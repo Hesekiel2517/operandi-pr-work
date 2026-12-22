@@ -319,10 +319,13 @@ impl Operandi {
                 let picked = (kind, name.clone());
                 match how {
                     ClickHow::Toggle => {
-                        if !panel.picked.contains(&picked) {
+                        let selected = kind == MapKind::Weight
+                            && self.editor.selected_weight_map.as_deref() == Some(&*name);
+                        if !selected && !panel.picked.contains(&picked) {
                             panel.picked.push(picked);
                         } else {
                             panel.picked.retain(|p| *p != picked);
+                            self.unselect_weight_map(kind, &name);
                             return;
                         }
                     }
@@ -386,6 +389,14 @@ impl Operandi {
         self.execute(&format!(
             "operandi.statistics.move row:{{{row}}} index:{to}"
         ));
+    }
+
+    /// Ctrl-click on the selected weight map takes it out of the pick, so
+    /// Edge Weight goes back to subdivision weights (WX-90).
+    fn unselect_weight_map(&mut self, kind: MapKind, name: &str) {
+        if kind == MapKind::Weight && self.editor.selected_weight_map.as_deref() == Some(name) {
+            self.run(Command::SelectWeightMap(None));
+        }
     }
 
     /// Makes a weight map the selected one, or a UV map the current one;

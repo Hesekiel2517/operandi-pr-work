@@ -163,7 +163,9 @@ impl Editor {
             return Ok(());
         }
         // VW-02: Edge Weight in Vertex mode weights the points themselves.
-        if t == Tool::EdgeCrease && from == Mode::Vertex {
+        // WX-02: on a weight map it weights the points of whatever is
+        // selected, so there is nothing to convert either.
+        if t == Tool::EdgeCrease && (from == Mode::Vertex || self.weight_tool_map().is_some()) {
             return Ok(());
         }
         let target = match card.takes {

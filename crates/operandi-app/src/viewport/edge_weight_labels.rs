@@ -49,7 +49,9 @@ impl Operandi {
         let scene = &self.editor.scene;
         let selection = &live.base.selection;
         // VW-03: Vertices mode weights points, which have no readout.
-        if selection.mode == operandi_core::Mode::Vertex {
+        // On a weight map (WX-90) the edges aren't what is weighted.
+        if selection.mode == operandi_core::Mode::Vertex || self.editor.weight_tool_map().is_some()
+        {
             return;
         }
         for id in scene.active_meshes() {

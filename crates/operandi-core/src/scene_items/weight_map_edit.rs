@@ -35,6 +35,18 @@ fn selected_points(scene: &Scene, id: u64) -> BTreeSet<u32> {
 }
 
 impl Editor {
+    /// The weight map the Edge Weight tool writes instead of subdivision
+    /// weights (WX-90): the selected one, when an active mesh has it.
+    pub fn weight_tool_map(&self) -> Option<&str> {
+        let name = self.selected_weight_map.as_deref()?;
+        self.scene
+            .active_meshes()
+            .into_iter()
+            .filter_map(|id| self.scene.item(id))
+            .any(|i| i.mesh.attributes.point_weights.contains_key(name))
+            .then_some(name)
+    }
+
     /// The weight map value commands; hands any other command on.
     pub(crate) fn route_weight_map_edit(&mut self, cmd: Command) -> Result<Option<Command>> {
         match cmd {

@@ -68,6 +68,17 @@ impl Editor {
                 && self.session.last_transform_step.is_some()
                 && self.active_falloff().is_some_and(|f| f.reads_map());
             let mut next = self.clone();
+            // WX-90: what Edge Weight has done so far stays with the map (or
+            // the edges) it was done to; the next drag goes to the new pick.
+            if name != self.selected_weight_map
+                && next
+                    .session
+                    .live
+                    .as_ref()
+                    .is_some_and(|l| l.tool == Tool::EdgeCrease && l.applied)
+            {
+                next.dispatch(Command::Apply)?;
+            }
             next.selected_weight_map = name;
             if next.spatial_falloff.is_some()
                 && let Some(l) = next.session.live.as_ref().filter(|l| l.applied)

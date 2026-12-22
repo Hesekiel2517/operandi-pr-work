@@ -255,3 +255,77 @@ fn shift_w_again_starts_at_the_last_weight_and_changes_nothing() {
     assert_eq!(p.shift, 0.);
     assert!(!p.edge_weight_show && !p.edge_weight_fine && !p.edge_weight_additive);
 }
+
+/// Weight map "W" of the active mesh.
+fn map_values(a: &Operandi) -> std::collections::BTreeMap<u32, f64> {
+    let item = a.editor.scene.active().unwrap();
+    item.mesh.attributes.point_weights["W"].clone()
+}
+
+/// A rig in `mode` with an empty weight map "W" selected.
+fn map_rig(mode: Mode) -> Rig {
+    let mut rig = Rig::new(mode);
+    rig.a.run(Command::NewWeightMap {
+        name: "W".into(),
+        value: None,
+    });
+    rig
+}
+
+#[test]
+fn with_a_weight_map_selected_the_tool_writes_the_map() {
+    // WX-02: the points of two neighbouring polygons, the shared ones too.
+    let mut rig = map_rig(Mode::Polygon);
+    rig.a.editor.scene.selection.faces = vec![4].into();
+    let mut want = rig.a.editor.scene.active().unwrap().mesh.faces[4]
+        .vertices
+        .clone();
+    want.sort_unstable();
+    shift_w(&mut rig);
+    assert!(map_values(&rig.a).is_empty(), "nothing before a drag");
+    let corner = rig.corner();
+    rig.drag(corner, vec2(40., 0.));
+    let w = live_weight(&rig.a);
+    assert!(w > 0., "{}", rig.a.status);
+    rig.a.run(Command::Drop);
+    let got = map_values(&rig.a);
+    assert_eq!(got.keys().copied().collect::<Vec<_>>(), want);
+    assert!(got.values().all(|&v| v == w), "{got:?}");
+    // Subdivision weights stay as they were.
+    assert_eq!(crease_count(&rig.a), 0);
+    assert!(vertex_weights(&rig.a).is_empty());
+    rig.a.run(Command::Undo);
+    assert!(map_values(&rig.a).is_empty());
+}
+
+#[test]
+fn on_a_weight_map_additive_has_no_limit_and_no_selection_means_every_point() {
+    let mut rig = map_rig(Mode::Vertex);
+    {
+        let a = &mut rig.a.editor.scene.active_mut().unwrap().mesh.attributes;
+        a.point_weights.get_mut("W").unwrap().insert(5, 1.);
+    }
+    rig.a.editor.scene.selection.vertices = vec![].into();
+    shift_w(&mut rig);
+    set_params(&mut rig.a, |p| p.edge_weight_additive = true);
+    set_params(&mut rig.a, |p| p.shift = 0.1);
+    set_params(&mut rig.a, |p| p.shift = 0.3);
+    let got = map_values(&rig.a);
+    let all = rig.a.editor.scene.active().unwrap().mesh.vertices.len();
+    assert_eq!(got.len(), all);
+    assert!((got[&5] - 1.3).abs() < 1e-12 && (got[&0] - 0.3).abs() < 1e-12);
+}
+
+#[test]
+fn changing_the_pick_mid_tool_keeps_what_was_done() {
+    let mut rig = map_rig(Mode::Edge);
+    rig.a.editor.scene.selection.edges = vec![(5, 6)].into();
+    shift_w(&mut rig);
+    set_params(&mut rig.a, |p| p.shift = 0.4);
+    rig.a.run(Command::SelectWeightMap(None));
+    set_params(&mut rig.a, |p| p.shift = 0.7);
+    assert_eq!(weight(&rig.a, (5, 6)), Some(0.7), "{}", rig.a.status);
+    let kept = map_values(&rig.a);
+    assert_eq!(kept.keys().copied().collect::<Vec<_>>(), [5, 6]);
+    assert!(kept.values().all(|&v| v == 0.4), "{kept:?}");
+}

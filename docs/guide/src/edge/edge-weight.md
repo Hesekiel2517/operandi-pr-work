@@ -21,6 +21,12 @@
 
 In Vertices mode (press **1**) the same tool weights the selected points instead of edges; with nothing selected, every point is weighted. The edges' own weights stay as they are. A weighted point keeps the surface pinned to it: 10 % holds it in place for one subdivision level, 30 % for three, and then the corner rounds off. Weights below zero do nothing. Point weights only show on Catmull-Clark subdivision; they are kept on the other kind but don't change it. **Show Weight** has no readout for points.
 
+## On a weight map
+
+When a weight map is selected in the [Vertex Maps panel](../panels/vertex-maps.md), the same tool changes that map instead of the subdivision weights. It works on the selected points, or the points of the selected edges or polygons; with nothing selected, on every point. A point with no value counts as 0 and gets one. Values aren't limited, so 130 % is kept.
+
+To go back to subdivision weights, **Control**-click (**Cmd**-click on a Mac) the weight map in the list to unselect it. **Show Weight** has no readout on a weight map.
+
 ## Related
 
 - [Edge tab](index.md)
