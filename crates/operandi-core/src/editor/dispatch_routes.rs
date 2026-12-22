@@ -14,23 +14,15 @@ impl Editor {
         if let Command::CenterSelection(axes) = cmd {
             return self.center_selection(axes).map(|()| None);
         }
-        if let Command::ResetTransform { items, part } = cmd {
-            return self.reset_transform(items, part).map(|()| None);
-        }
-        if let Command::TransformStackEdit { item, edit } = cmd {
-            return self.edit_transform_stack(item, edit).map(|()| None);
-        }
+        let cmd = match self.route_transform_edits(cmd)? {
+            Some(cmd) => cmd,
+            None => return Ok(None),
+        };
         if let Command::MatchWorkplane(edit) = cmd {
             return self.match_workplane(edit).map(|()| None);
         }
         if let Command::ApplyChannelPreset(preset) = cmd {
             return self.apply_channel_preset(preset).map(|()| None);
-        }
-        if let Command::FreezeTransform { items, part } = cmd {
-            return self.freeze_transform(items, part).map(|()| None);
-        }
-        if let Command::ZeroTransform { items, part } = cmd {
-            return self.zero_transform(items, part).map(|()| None);
         }
         if let Command::VertexCommand(command) = cmd {
             return self.vertex_command(command).map(|()| None);
@@ -171,6 +163,19 @@ impl Editor {
                 .map(|()| None);
         }
         Ok(Some(cmd))
+    }
+
+    /// Reset, Freeze, Zero and the other edits of an item's transform rows.
+    /// Returns as `route_direct_edits` does.
+    fn route_transform_edits(&mut self, cmd: Command) -> Result<Option<Command>> {
+        match cmd {
+            Command::ResetTransform { items, part } => self.reset_transform(items, part)?,
+            Command::FreezeTransform { items, part } => self.freeze_transform(items, part)?,
+            Command::ZeroTransform { items, part } => self.zero_transform(items, part)?,
+            Command::TransformStackEdit { item, edit } => self.edit_transform_stack(item, edit)?,
+            other => return Ok(Some(other)),
+        }
+        Ok(None)
     }
 
     /// Picking a tool, inserting a unit or changing the item selection
