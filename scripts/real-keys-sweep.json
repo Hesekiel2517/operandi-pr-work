@@ -1381,7 +1381,7 @@
     },
     {
       "expect": [
-        "edge.growQuads"
+        "edge.growQuads auto:true"
       ],
       "keys": "shift+q",
       "mode": "E",

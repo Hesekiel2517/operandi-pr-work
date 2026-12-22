@@ -19,7 +19,7 @@ Each choice is one undo step for the whole selection. If nothing would change, n
 | **Reset Rotation** | Sets rotation to 0. |
 | **Reset Scale** | Sets scale to 100%. |
 | **Reset Shear** | Sets the three **Shear** values to 0, so the item no longer leans. |
-| **Reset All** | Resets position, rotation, scale and shear together. |
+| **Reset All** | Resets position, rotation, scale and shear together, and sets the [pivot](center-pivot.md)'s values to 0. |
 | **Freeze Position** | Moves the mesh's points by the item's position, then sets position to 0. Nothing moves on screen. |
 | **Freeze Rotation** | Bakes the rotation into the points, then sets rotation to 0. |
 | **Freeze Scale** | Bakes the scale into the points, then sets scale to 100%. |
@@ -35,6 +35,7 @@ Each choice is one undo step for the whole selection. If nothing would change, n
 - Freezing only the rotation of an unevenly scaled parent can leave a turned child leaning. The child stays exactly where it was, and its **Shear** rows show the lean; **Freeze Shear** on the child bakes it in.
 - An item picks up a shear when an uneven scale leans it (see [Action Centers](../interface/action-centers.md)).
 - Freezing a negative (mirrored) scale reverses the polygons so they still face outward. UVs, weights and materials are kept as they are.
+- Freeze keeps a [pivot](center-pivot.md)'s values as they are. **Freeze Position** therefore moves the pivot by the item's old position.
 - Drop the active tool before you use Freeze.
 
 ## Related
