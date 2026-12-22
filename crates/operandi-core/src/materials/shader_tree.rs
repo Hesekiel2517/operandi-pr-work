@@ -121,6 +121,12 @@ labelled_enum! {
         TransparentColor => "Transparent Color",
         Dpdu => "dPdu",
         Dpdv => "dPdv",
+        // #1192: a gradient or mask kept in a Driver, as a soft mask for
+        // compositing.
+        DriverA => "Driver A",
+        DriverB => "Driver B",
+        DriverC => "Driver C",
+        DriverD => "Driver D",
         // Cycles built-in outputs, group A (2026-11-20).
         IlluminationDirect => "Illumination (Direct)",
         IlluminationIndirect => "Illumination (Indirect)",
@@ -239,6 +245,10 @@ impl OutputEffect {
             TransparentColor => "Transparent Color Output",
             Dpdu => "dPdu Output",
             Dpdv => "dPdv Output",
+            DriverA => "Driver A Output",
+            DriverB => "Driver B Output",
+            DriverC => "Driver C Output",
+            DriverD => "Driver D Output",
             IlluminationDirect => "Illumination (Direct) Output",
             IlluminationIndirect => "Illumination (Indirect) Output",
             IlluminationTotal => "Illumination (Total) Output",
@@ -271,6 +281,10 @@ impl OutputEffect {
             TransparentColor => V::TransparentColor,
             Dpdu => V::Dpdu,
             Dpdv => V::Dpdv,
+            DriverA => V::DriverA,
+            DriverB => V::DriverB,
+            DriverC => V::DriverC,
+            DriverD => V::DriverD,
             _ => return None,
         })
     }
@@ -292,6 +306,10 @@ impl OutputEffect {
             TransparentColor,
             Dpdu,
             Dpdv,
+            DriverA,
+            DriverB,
+            DriverC,
+            DriverD,
         ]
     };
     /// One plain line on what a material-value output writes (UIC-04).
@@ -315,6 +333,10 @@ impl OutputEffect {
             TransparentColor => "Writes each surface's Transparent Color.",
             Dpdu => "Writes the surface direction of increasing U, from the first UV map.",
             Dpdv => "Writes the surface direction of increasing V, from the first UV map.",
+            DriverA => "Writes what the layers with the Driver A effect add up to.",
+            DriverB => "Writes what the layers with the Driver B effect add up to.",
+            DriverC => "Writes what the layers with the Driver C effect add up to.",
+            DriverD => "Writes what the layers with the Driver D effect add up to.",
             _ => return None,
         })
     }

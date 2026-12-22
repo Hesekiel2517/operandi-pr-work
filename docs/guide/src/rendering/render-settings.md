@@ -101,6 +101,7 @@ More outputs come straight from the renderer, with no rows of their own beyond t
 | **World Coordinates** | Each pixel's position in the scene, in metres. **Object Coordinates** is the same in each item's own space. |
 | **Denoising Albedo** | The surface colours the denoiser uses as a guide, for denoising later in compositing. |
 | **Denoising Normal** | The surface directions the denoiser uses as a guide, as the camera sees them. |
+| **Driver A** to **Driver D** (under **Material Values**) | What the layers with that Driver effect add up to, black where no layer uses it. Set a Gradient's effect to Driver A and this output gives you the gradient as a soft mask for compositing. |
 
 The Environment item's **Environment** tab ends with a **Mist** section that sets what every Mist output measures. The environment the camera sees decides (or the newest environment if the camera sees none):
 

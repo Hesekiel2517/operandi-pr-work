@@ -123,8 +123,7 @@ const PERFORMANCE_ROWS_VERSION: u32 = 176;
 const FOLDED_ITEMS_VERSION: u32 = 179;
 
 /// Version 183: bake items (`Scene::bake_items`, render/bake_items). Older
-/// builds refuse the unknown field. (182 belongs to other open work;
-/// whichever lands later renumbers.)
+/// builds refuse the unknown field.
 const BAKE_ITEMS_VERSION: u32 = 183;
 
 fn has_bake_items(scene: &Scene) -> bool {
@@ -155,6 +154,16 @@ fn has_vertex_weights(scene: &Scene) -> bool {
 /// MRF-01). Older builds refuse the unknown field. (177 belongs to
 /// other open work; whichever lands second renumbers.)
 const ABSOLUTE_MORPHS_VERSION: u32 = 178;
+
+/// Version 182: the Driver A to D outputs (#1192). Older builds refuse the
+/// unknown effect.
+const DRIVER_OUTPUTS_VERSION: u32 = 182;
+
+fn has_driver_outputs(scene: &Scene) -> bool {
+    use crate::shader_tree::NodeKind;
+    let tree = &scene.shader_tree;
+    (tree.nodes.iter()).any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v182()))
+}
 
 fn has_absolute_morphs(scene: &Scene) -> bool {
     scene.items.iter().any(|i| {
@@ -2065,8 +2074,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 84] = [
+    let checks: [(VersionCheck, u32); 85] = [
         (has_bake_items, BAKE_ITEMS_VERSION),
+        (has_driver_outputs, DRIVER_OUTPUTS_VERSION),
         (has_rgba_colors, RGBA_COLORS_VERSION),
         (has_pivot_rows, PIVOT_ROWS_VERSION),
         (has_folded_items, FOLDED_ITEMS_VERSION),
@@ -2933,9 +2943,11 @@ fn settle_document(
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
 /// 167, 168 and 172), the motion blur rows (166) and the placement
 /// spec's outputs (173) an Environment's Mist rows (174) and the Fast
-/// GI and Light Paths rows (175) and the Performance rows (176).
+/// GI and Light Paths rows (175), the Performance rows (176) and the
+/// Driver outputs (182).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 12] = [
+    let rows: [(VersionCheck, u32, &str); 13] = [
+        (has_driver_outputs, DRIVER_OUTPUTS_VERSION, "Driver outputs"),
         (
             has_performance_rows,
             PERFORMANCE_ROWS_VERSION,
