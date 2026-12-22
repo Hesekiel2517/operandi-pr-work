@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
+use crate::clock::Clock;
 use crate::cloth::{ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
 use crate::expr::{self, Global, OWN, Parsed, Scope, WRITABLE_OWN};
@@ -82,7 +83,8 @@ struct Rule {
 #[derive(Clone, Debug, Default)]
 pub struct Rules {
     rules: Vec<Rule>,
-    frame_seconds: f32,
+    /// Simulated time, for `time` and `dt` (slow motion, clock.rs).
+    clock: Clock,
 }
 
 fn refuse<T>(rule: &RuleDesc, what: String) -> Result<T> {
@@ -175,7 +177,9 @@ struct Element<'a> {
     index: usize,
     names: &'a [String],
     frame: i32,
-    frame_seconds: f32,
+    /// Simulated seconds at the end of the frame's step, and its length.
+    time: f32,
+    dt: f32,
     near: &'a [Vec3],
     /// Per `around()` of the expression, its result for every element.
     arounds: &'a [Vec<f32>],
@@ -206,8 +210,8 @@ impl Scope for Element<'_> {
     fn global(&self, g: Global) -> f32 {
         match g {
             Global::Frame => self.frame as f32,
-            Global::Time => self.frame as f32 * self.frame_seconds,
-            Global::Dt => self.frame_seconds,
+            Global::Time => self.time,
+            Global::Dt => self.dt,
             Global::Pi => std::f32::consts::PI,
         }
     }
@@ -249,13 +253,13 @@ struct List<'a> {
 }
 
 impl Rules {
-    pub fn new(rules: &[RuleDesc], frame_seconds: f32) -> Result<Rules> {
+    pub(crate) fn new(rules: &[RuleDesc], clock: &Clock) -> Result<Rules> {
         let compiled = (rules.iter().enumerate())
             .map(|(n, r)| compile(r, n))
             .collect::<Result<_>>()?;
         Ok(Rules {
             rules: compiled,
-            frame_seconds,
+            clock: clock.clone(),
         })
     }
 
@@ -319,6 +323,10 @@ impl Rules {
     }
 
     fn apply(&self, target: RuleTarget, list: &mut List, frame: i32) {
+        let (time, dt) = (
+            self.clock.time(frame),
+            self.clock.step_seconds(frame) as f32,
+        );
         let len = list.positions.len();
         for rule in self.rules.iter().filter(|r| r.target == target) {
             let near = |at: &[usize]| -> Vec<Vec3> {
@@ -345,7 +353,8 @@ impl Rules {
                     index: i,
                     names,
                     frame,
-                    frame_seconds: self.frame_seconds,
+                    time,
+                    dt,
                     near,
                     arounds,
                     salt: rule.salt,

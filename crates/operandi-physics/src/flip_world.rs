@@ -37,6 +37,7 @@ use rapier3d::math::Vector;
 use rapier3d::parry::query::Ray;
 
 use crate::abort::Abort;
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::flip::{
     FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS,
@@ -135,8 +136,10 @@ pub(crate) struct FlipWorld {
     pub(crate) runs: Vec<FlipRun>,
     colliders: Vec<SmokeCollider>,
     forces: ForceField,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
-    frame_start: i32,
+    clock: Clock,
     seed: u64,
 }
 
@@ -153,6 +156,12 @@ pub(crate) struct Moment<'a> {
 }
 
 impl FlipWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+    }
+
     /// `None` when the setup has no liquid.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<FlipWorld>> {
         if setup.flips.is_empty() {
@@ -183,14 +192,9 @@ impl FlipWorld {
         Ok(Some(FlipWorld {
             runs,
             colliders: body_colliders(setup, shapes),
-            forces: ForceField::new(
-                &setup.forces,
-                &[],
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
-            frame_start: s.frame_start,
+            clock: Clock::new(s),
             seed: s.seed,
         }))
     }
@@ -303,8 +307,7 @@ impl FlipWorld {
             let t = (k + 1) as f32 / steps as f32;
             let time = StepTime {
                 frame,
-                frame_start: self.frame_start,
-                frame_seconds: f64::from(self.frame_seconds),
+                clock: &self.clock,
                 t0: k as f32 / steps as f32,
                 t1: t,
             };

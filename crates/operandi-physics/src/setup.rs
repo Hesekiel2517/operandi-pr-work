@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::{MAX_TIME_SCALE, MIN_TIME_SCALE};
 use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceDesc, ForceId, GoalDesc, validate_force, validate_goal};
@@ -119,6 +120,13 @@ pub struct SolverSettings {
     /// CPU, like `method`.
     #[serde(default, skip_serializing_if = "Compute::is_default")]
     pub compute: Compute,
+    /// Slow motion: the simulated seconds each frame steps, as a share of
+    /// the frame's own length. Empty is real time; one value holds for
+    /// every frame; more give one per step, the first for the step into
+    /// `frame_start + 1`, the last holding after (clock.rs). Left out
+    /// while empty, so setups and caches made before it keep their hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub time_scale: Vec<f32>,
 }
 
 /// Where a simulation computes what it can. The CPU is the reference; the
@@ -853,6 +861,12 @@ fn validate_settings(s: &SolverSettings) -> Result<()> {
     }
     if !finite(&s.gravity) {
         return invalid("gravity is not a finite vector".into());
+    }
+    let scale_ok = |v: &f32| (MIN_TIME_SCALE..=MAX_TIME_SCALE).contains(v);
+    if !s.time_scale.iter().all(scale_ok) {
+        return invalid(format!(
+            "the time scale must be between {MIN_TIME_SCALE} and {MAX_TIME_SCALE}"
+        ));
     }
     Ok(())
 }
