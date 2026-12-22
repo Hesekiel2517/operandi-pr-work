@@ -13,7 +13,7 @@
 //!   (*provisional*, MRF-Q06 is open).
 use crate::morph_maps::{self, MorphKind};
 use crate::symmetry::{Side, Symmetry, match_tolerance, partners_of};
-use crate::{Command, Editor, Mesh, Result};
+use crate::{Editor, Mesh, Result};
 use glam::DVec3;
 use std::collections::BTreeMap;
 
@@ -146,14 +146,6 @@ impl Editor {
         self.record("Mirror Morph".into(), before);
         Ok(())
     }
-}
-
-/// `operandi.morph.mirror source [dest]` (`dest` defaults to the source).
-pub(crate) fn script_command(a: &serde_json::Map<String, serde_json::Value>) -> Result<Command> {
-    use crate::command_exec::{opt_str, req_str};
-    let source = req_str(a, "source")?.to_owned();
-    let dest = opt_str(a, "dest")?.map_or_else(|| source.clone(), str::to_owned);
-    Ok(Command::MirrorMorph { source, dest })
 }
 
 #[cfg(test)]

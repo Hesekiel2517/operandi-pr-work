@@ -31,7 +31,6 @@ pub mod last_mesh;
 pub mod many_items;
 pub mod morph_edit;
 pub mod morph_maps;
-pub mod morph_mirror;
 pub mod polygon_groups;
 pub mod profile;
 pub mod profile_preset;
