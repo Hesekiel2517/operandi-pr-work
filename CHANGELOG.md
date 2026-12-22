@@ -46,6 +46,9 @@ Notable changes, newest first. The day-to-day build log is
 - Holding Ctrl while dragging a side handle of a Cube, Sphere or Cylinder
   makes all three sizes equal, around its middle, instead of moving it
   (#1451).
+
+- Curve Extrude and Curve Clone light up the background curve your next
+  click will use as the path (#2095).
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 
