@@ -198,6 +198,16 @@ impl PackJob {
         // Scene b's 2,000 packed parts made that command take 0.8 s
         // instead of 0.2 s (WinDev, 2026-12-22).
         self.facts.edges.get_or_init(|| self.mesh.edges().len());
+        // The same for the bounds and the material summary: the open form
+        // remembered its own, and the first frame that asks a freshly
+        // packed slot would read all its points and polygons (2,000 parts
+        // at once: one 0.29 s frame on WinDev after the first command).
+        self.facts
+            .extent
+            .get_or_init(|| packed_mesh::extent(&packed));
+        self.facts
+            .summary
+            .get_or_init(|| Arc::new(packed_mesh::face_summary(&packed)));
         let _ = self.facts.packed.set(packed);
         true
     }
