@@ -18,8 +18,9 @@
 //! - **Pick**: viewport picking and snapping. The document scene: tools
 //!   edit the Base Mesh, and picking on a result would need a map back to
 //!   Base Mesh elements (AR-04, provisional). The one exception is
-//!   selecting on a stack's geometry (MSS-30/31): in a component mode the
-//!   active mesh with a stack is drawn and picked at the selected row,
+//!   selecting on a stack's geometry (MSS-30/31): in a component mode or
+//!   while a selection row is picked, the active mesh with a stack is
+//!   drawn and picked at the selected row,
 //!   and that selection numbers that geometry, not the Base Mesh
 //!   (`Editor::evaluated`, mesh_stack_selection.rs).
 use crate::Scene;

@@ -17,6 +17,9 @@ changed in the Input Map.
 stay with the original. **Duplicate Hierarchy** copies every child too and
 keeps the links between them; the copies are selected.
 
+In-place duplicates and item instances keep the source item's center and
+pivot, including when the source came from an imported scene.
+
 ## Related
 
 - [Drag out copies (Duplicate Mode)](duplicate-mode.md): **Control**+**Shift**+drag with Move, on a handle or anywhere in the view, to copy and move in one go

@@ -926,6 +926,12 @@ type icons and names; the selected rows darker with names in accent.
   - disabled/hidden rows: dimmed name [OP];
   - a short note after the name in dimmed text, e.g. "(Full Mesh)" on a
     deformer operator that moves the whole mesh (MOL-03, 2026-12-16).
+  - the render camera, when the scene has two or more cameras: its name
+    in the theme's Render Camera colour (a light yellow-green), selected
+    or not, and still **bold** (CL-21). In the viewport the unselected
+    render camera draws in that colour, and a small filled marker of that
+    colour above it stays while it is selected (selection orange wins on
+    the body). One camera: no highlight [OP, Jason 2026-12-22].
 - **UIC-142** A row can carry a user-chosen **editor colour**, drawn as a
   tint behind the row (12 colours to choose from). [ref]
 - **UIC-143** Drag rows to reorder or reparent them. Dropping **on** a row
@@ -1225,6 +1231,13 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   column, and the rest of that row is free for buttons to come. When the
   top row doesn't fit, it starts at the left and overflows as UIC-323
   says. Docked at the bottom the bar keeps its single row.
+  Update (the maintainer, 2026-12-21): back to one row; the two-row bar
+  spent a strip of the views on the set buttons. The set buttons keep the
+  row's left end; the timeline button and the zone buttons keep the
+  window's right edge and never go into the » menu. The selection
+  switches through Render/Preview are centred in the window between them,
+  coming no further left than the toolbox column's edge (nor onto the
+  set buttons), then overflow as UIC-323 says.
 - **UIC-198** Every way of switching runs one command, `layout.restore`.
   Switching back shows a layout exactly as it was left. [ref]
 - **UIC-199** Changes are remembered automatically. Save Layout, Save
