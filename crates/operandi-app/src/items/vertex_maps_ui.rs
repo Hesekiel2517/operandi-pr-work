@@ -169,13 +169,14 @@ impl TreeHooks<usize> for Hooks<'_> {
                 ui.close();
             }
             self.app.apply_morph_menu(ui, &name);
-            self.app.mirror_morph_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
         }
         if kind == MapKind::Weight {
             self.app.weight_map_values_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
         }
         if kind == MapKind::Color
             && self.app.editor.edit_color_map() == Some(name.as_str())

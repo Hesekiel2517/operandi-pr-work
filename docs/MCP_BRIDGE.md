@@ -2575,6 +2575,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weightMap.cull`** — Remove every value of the selected weight map that is below cutoff, so those points have none. hollow keeps the ones joined by an edge to a kept value, as a one-point ring. Selected points only, or every point when nothing is selected. One undo step.
   - `cutoff` (number, required): The lowest value kept (1 = 100 %).
   - `hollow` (boolean): Keep a one-point ring of low values round the kept ones (default false).
+- **`operandi.weightMap.falloff`** — Write weight map name on the active meshes, making it when it is new: 1 at the selected points, falling evenly to 0 at radius from the nearest of them. connectivity measures along the mesh's edges, so only joined points are reached, and stores 0 on the first points past radius; off, distance is straight. The map keeps no other values. With nothing selected every point gets 1. Selects the map. One undo step.
+  - `name` (string): The weight map written (default "Weight").
+  - `radius` (number): Where the weight reaches 0, in metres (default 0.1).
+  - `connectivity` (boolean): Measure along edges (default true) or straight.
 - **`operandi.weightMap.jitter`** — Add to each value of the selected weight map its own random offset, anywhere from -amount to amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
   - `amount` (number, required): The largest offset (0.1 = 10 %).
   - `seed` (number): A whole number; the same seed gives the same offsets. Left out, every run is different.
@@ -2594,11 +2598,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `bIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).
   - `bScale` (number): 1 = 100 % (default 1).
   - `bOffset` (number): Added to the value before the scale (default 0).
+- **`operandi.weightMap.mirror`** — Copy the values of weight map source across the symmetry plane on every active mesh that has it. Into the same map the + side wins where both sides have a value; into another map the whole source is reflected and stays as it is. With points selected only their mirror partners are written. Other values of the destination are kept. Needs Symmetry on. One undo step.
+  - `source` (string, required): The weight map to mirror.
+  - `dest` (string): The weight map to write into: the source (default), another one, or a new name.
 - **`operandi.weightMap.normalize`** — Remap the selected weight map's values in proportion so the lowest becomes min and the highest max. With points selected, only they are measured and changed. When all the values are equal they become max. One undo step.
   - `min` (number): The new lowest value (default -1 = -100 %).
   - `max` (number): The new highest value (default 1 = 100 %).
 - **`operandi.weightMap.quantize`** — Round every value of the selected weight map to the nearest multiple of amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
   - `amount` (number, required): The step size, above 0 (0.25 = 25 %).
+- **`operandi.weightMap.setVertex`** — Set point number point of the active mesh to value in weight map name. A map or point the mesh doesn't have is left alone, without an error. One undo step.
+  - `name` (string, required): The weight map.
+  - `point` (number, required): The point's number, from 0.
+  - `value` (number, required): The new value (1 = 100 %).
 - **`operandi.weightMap.smooth`** — Blend each point's value in the selected weight map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected; a point with no value counts as 0 and gets one. Amount 0 changes nothing. One undo step.
   - `amount` (number): How strongly the neighbours pull, 1 = 100 % (default 0).
   - `count` (number): How many passes (default 3).

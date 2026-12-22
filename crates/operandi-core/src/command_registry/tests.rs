@@ -298,7 +298,7 @@ fn headless_entries_carry_their_arguments() {
     // operandi.render.addOutput (scripts and kits add Render Outputs).
     // operandi.transform.zero (Zero, ITS-41).
     // operandi.weightMap.* (7, weight map values and Math).
-    assert_eq!(crate::command_exec::specs().count(), 671);
+    assert_eq!(crate::command_exec::specs().count(), 674);
 }
 
 #[test]

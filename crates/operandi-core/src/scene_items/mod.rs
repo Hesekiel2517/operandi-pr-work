@@ -61,6 +61,7 @@ pub(crate) mod volume_channels;
 pub mod volume_memory;
 pub mod volume_sequence;
 pub mod weight_map_edit;
+pub mod weight_map_falloff;
 pub mod weight_map_math;
 pub mod weight_map_values;
 pub(crate) mod zero_transform;

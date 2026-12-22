@@ -11,7 +11,7 @@ pub use transforms::{
     action_center, align_tools, angle_snap, auto_axis, element_center, freeze, item_pivots,
     morph_mirror, multi_tools, multi_transform, part_action_center, pivot_service, selection_axes,
     symmetrize_tool, symmetry, symmetry_fix, symmetry_sides, symmetry_support, transform_repeat,
-    units,
+    units, weight_map_mirror,
 };
 pub mod bake;
 mod sculpting;
@@ -159,7 +159,8 @@ pub use scene_items::{
     project_paths, scene, scene_index, scene_time, splat_bake_sequence, splat_item, stamped_items,
     static_mesh, statistics, statistics_edit, transform_stack, transform_stack_commands,
     usd_origin, vdb_write, vertex_color, vertex_map_names, vertex_map_order, volume, volume_bricks,
-    volume_memory, volume_sequence, weight_map_edit, weight_map_math, weight_map_values,
+    volume_memory, volume_sequence, weight_map_edit, weight_map_falloff, weight_map_math,
+    weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};

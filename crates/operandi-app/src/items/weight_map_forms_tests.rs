@@ -1,5 +1,5 @@
 //! A weight map row's Edit Values forms (weight_map_forms.rs).
-use crate::items::weight_map_forms::{ITEMS, WeightMapDrafts};
+use crate::items::weight_map_forms::{ITEMS, WeightMapDrafts, falloff_form};
 use crate::*;
 use egui::RawInput;
 use operandi_core::statistics::MapKind;
@@ -60,11 +60,21 @@ fn the_forms_draw_and_start_with_the_measured_settings() {
     theme::install(&ctx);
     let mut drafts = WeightMapDrafts::default();
     let mut edits = Vec::new();
+    let mut falloff = None;
     let _ = ctx.run(RawInput::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             edits = ITEMS.iter().map(|i| (i.form)(ui, &mut drafts)).collect();
+            falloff = Some(falloff_form(ui, "Mask", &mut drafts));
         });
     });
+    assert_eq!(
+        falloff,
+        Some(operandi_core::weight_map_falloff::FalloffWeight {
+            name: "Mask".into(),
+            radius: 0.1,
+            connectivity: true,
+        })
+    );
     assert_eq!(
         edits,
         [

@@ -90,6 +90,7 @@ a command back.
 | **Normalize…** | Spreads the values so the lowest becomes **Min** and the highest **Max**. If they are all the same, they all become **Max**. |
 | **Smooth…** | Blends each value with the points next to it. **Amount** is how strongly, **Count** how many times. Empty points get a value. |
 | **Math…** | Combines two maps and writes the result into this one. See below. |
+| **Falloff Weight…** | Fills the map from the selected points outwards. See below. |
 
 ### Combine maps with Math
 
@@ -110,6 +111,32 @@ a command back.
 Only points where a source has a value are written; the others keep what
 they had. A source with no value on a point counts as 0 there. A point
 where **Divide** would divide by 0 also keeps what it had.
+
+### Fade out from a selection
+
+1. Select the points, edges or polygons to start from.
+2. Right-click the weight map to fill, and choose **Edit Values** >
+   **Falloff Weight…**.
+3. Set **Radius**: the weight is 100 % at the selection and falls evenly
+   to 0 at this distance.
+4. Leave **Use Connectivity** on to measure along the mesh's edges, so the
+   weight stays on the connected part. Turn it off to measure in a straight
+   line, across gaps too.
+5. Click **OK**.
+
+This replaces everything in the map: points out of reach end up with no
+value. With nothing selected, every point gets 100 %.
+
+### Mirror a weight map
+
+Turn **Symmetry** on, right-click a weight map and open **Mirror…**.
+
+- With **Destination** empty, the + side's values are copied to the − side.
+  A value that exists on one side only is copied to the other.
+- Type another weight map's name, or a new one, to write a flipped copy of
+  the whole map into it. The map you right-clicked doesn't change, and the
+  other values in the destination stay.
+- With points selected, only the selected points copy across.
 
 A weight map imported with different values per polygon at the same point
 can't be changed by these commands yet. Operandi says so and leaves the

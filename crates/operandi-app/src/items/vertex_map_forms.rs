@@ -272,9 +272,10 @@ impl Operandi {
         r.on_hover_text(tip);
     }
 
-    /// A morph row's Mirror… (MRF-34): needs Symmetry on; the command
-    /// says so when it's off.
-    pub(crate) fn mirror_morph_menu(&mut self, ui: &mut Ui, source: &str) {
+    /// A morph or weight map row's Mirror… (MRF-34, WX-100): needs
+    /// Symmetry on; the command says so when it's off.
+    pub(crate) fn mirror_map_menu(&mut self, ui: &mut Ui, kind: MapKind, source: &str) {
+        let weight = kind == MapKind::Weight;
         let (r, _) = egui::containers::menu::SubMenuButton::new("Mirror…")
             .config(form_config())
             .ui(ui, |ui| {
@@ -286,9 +287,12 @@ impl Operandi {
                 });
                 if ui.button("OK").clicked() {
                     let dest = dest.trim();
-                    let cmd = Command::MirrorMorph {
-                        source: source.to_owned(),
-                        dest: if dest.is_empty() { source } else { dest }.to_owned(),
+                    let dest = if dest.is_empty() { source } else { dest }.to_owned();
+                    let source = source.to_owned();
+                    let cmd = if weight {
+                        Command::MirrorWeightMap { source, dest }
+                    } else {
+                        Command::MirrorMorph { source, dest }
                     };
                     if self.run_ok(cmd) {
                         ui.close();
@@ -296,7 +300,8 @@ impl Operandi {
                 }
             });
         r.on_hover_text(format!(
-            "operandi.morph.mirror · copy {source} across the symmetry plane (selected points are the sources; empty Destination writes into {source})"
+            "operandi.{}.mirror · copy {source} across the symmetry plane (selected points are the sources; empty Destination writes into {source})",
+            if weight { "weightMap" } else { "morph" }
         ));
     }
 

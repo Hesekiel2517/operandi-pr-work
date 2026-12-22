@@ -12894,6 +12894,14 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **WX-Q11 (open, not built):** the Weight tool's Normalize, which evens out
   maps assigned to joints. On plain weight maps it does nothing (measured).
 - **Weight tool, Show Weight on a weight map:** not measured; no readout.
+- **Falloff Weight (WX-130, WX-131):** a form with OK for now, not a live
+  tool, so dragging for Radius, Show Vertex and Show Edge aren't there.
+  WX-Q17 (open): only the Linear shape; the other presets and In/Out
+  aren't measured.
+- **Mirror into the same map (WX-101, deliberate difference):** the + side
+  wins, as for morphs. The reference goes by point number.
+- **Set Vertex Value (WX-110):** weight maps only, on the active mesh. The
+  other kinds of map can follow.
 
 ## Lasso Partial on 8 (2026-12-22, branch lasso-tap-pivot-keys)
 
