@@ -24,6 +24,7 @@ pub mod merge_instance;
 pub mod mesh_instance;
 pub mod point_freeze;
 pub mod point_op;
+pub mod point_op_extra;
 pub mod point_set;
 pub mod push_apart;
 pub mod radial;

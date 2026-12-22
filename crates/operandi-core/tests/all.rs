@@ -1070,6 +1070,8 @@ mod physics_test_scenes;
 mod physics_whitewater;
 #[path = "pick_order.rs"]
 mod pick_order;
+#[path = "point_ops_extra.rs"]
+mod point_ops_extra;
 #[path = "point_stream.rs"]
 mod point_stream;
 #[cfg(operandi_specs)]

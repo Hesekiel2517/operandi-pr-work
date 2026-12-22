@@ -19,6 +19,9 @@
 //! The Instancer's Operators stack (Properties) lists the chain upstream
 //! of an Instancer and adds, removes and reorders operators there; each
 //! is one undo step. Native version 182.
+use super::point_op_extra::{
+    AlignOp, AttributeOp, ExpressionOp, FilterOp, TimeOp, VariantOp, validate_finite,
+};
 use super::point_set::{PointSet, attr};
 use crate::{Result, Scene};
 use glam::{DMat4, DQuat, DVec3, EulerRot};
@@ -65,6 +68,13 @@ impl Default for PointOp {
 pub enum OpKind {
     Transform(TransformOp),
     Shade(ShadeOp),
+    // Test build (point_op_extra.rs): kept or dropped after users try them.
+    Attribute(AttributeOp),
+    Variant(VariantOp),
+    Time(TimeOp),
+    Filter(FilterOp),
+    Align(AlignOp),
+    Expression(ExpressionOp),
 }
 
 impl OpKind {
@@ -73,14 +83,38 @@ impl OpKind {
         match self {
             OpKind::Transform(_) => TRANSFORM_NAME,
             OpKind::Shade(_) => SHADE_NAME,
+            OpKind::Attribute(_) => "Point Attribute",
+            OpKind::Variant(_) => "Point Variant",
+            OpKind::Time(_) => "Point Time",
+            OpKind::Filter(_) => "Point Filter",
+            OpKind::Align(_) => "Point Align",
+            OpKind::Expression(_) => "Point Expression",
         }
     }
+
+    /// Every kind's word for `parse`, in menu order.
+    pub const WORDS: [&'static str; 8] = [
+        "transform",
+        "shade",
+        "attribute",
+        "variant",
+        "time",
+        "filter",
+        "align",
+        "expression",
+    ];
 
     /// A new operator of the kind called `word` (`transform`, `shade`).
     pub fn parse(word: &str) -> Option<OpKind> {
         match word {
             "transform" => Some(OpKind::Transform(TransformOp::default())),
             "shade" => Some(OpKind::Shade(ShadeOp::default())),
+            "attribute" => Some(OpKind::Attribute(AttributeOp::default())),
+            "variant" => Some(OpKind::Variant(VariantOp::default())),
+            "time" => Some(OpKind::Time(TimeOp::default())),
+            "filter" => Some(OpKind::Filter(FilterOp::default())),
+            "align" => Some(OpKind::Align(AlignOp::default())),
+            "expression" => Some(OpKind::Expression(ExpressionOp::default())),
             _ => None,
         }
     }
@@ -214,6 +248,33 @@ impl PointOp {
                     return Err("Point Shade settings must be finite".into());
                 }
             }
+            OpKind::Attribute(a) => {
+                validate_finite(&[a.value, a.low, a.high], "Point Attribute")?;
+                if a.name.trim().is_empty() {
+                    return Err("Name the attribute Point Attribute writes".into());
+                }
+            }
+            OpKind::Variant(v) => validate_finite(&[v.low, v.high], "Point Variant")?,
+            OpKind::Time(t) => validate_finite(
+                &[t.offset, t.random_offset, t.speed, t.random_speed],
+                "Point Time",
+            )?,
+            OpKind::Filter(f) => {
+                validate_finite(&[f.threshold, f.keep, f.low, f.high], "Point Filter")?
+            }
+            OpKind::Align(a) => {
+                if !(a.direction.is_finite() && a.up.is_finite()) || a.axis > 2 {
+                    return Err("Point Align settings must be finite, axis 0-2".into());
+                }
+            }
+            OpKind::Expression(e) => {
+                if e.attribute.trim().is_empty() {
+                    return Err("Name the attribute Point Expression writes".into());
+                }
+                if e.text.len() > 2000 {
+                    return Err("The expression is too long".into());
+                }
+            }
         }
         Ok(())
     }
@@ -232,21 +293,29 @@ pub fn operated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
     if !op.enabled || set.is_empty() {
         return Some(set);
     }
-    let weights = weights(scene, id, op, &set);
+    let falloff = falloff_weights(scene, id, op.falloff, &set);
+    let weights = weights(op, falloff.as_deref(), set.len());
+    use super::point_op_extra as extra;
+    let seed = op.seed;
     match &op.kind {
-        OpKind::Transform(t) => transform(&mut set, t, op.seed, &weights),
-        OpKind::Shade(s) => shade(&mut set, s, op.seed, &weights),
+        OpKind::Transform(t) => transform(&mut set, t, seed, &weights),
+        OpKind::Shade(s) => shade(&mut set, s, seed, &weights),
+        OpKind::Attribute(a) => extra::attribute(&mut set, a, seed, &weights),
+        OpKind::Variant(v) => extra::variant(&mut set, v, seed, &weights, falloff.as_deref()),
+        OpKind::Time(t) => extra::time(&mut set, t, seed, &weights),
+        OpKind::Filter(f) => extra::filter(&mut set, f, seed, &weights),
+        OpKind::Align(a) => extra::align(scene, &mut set, a, &weights),
+        OpKind::Expression(e) => extra::expression(scene, &mut set, e, seed, &weights),
     }
     Some(set)
 }
 
 /// Each point's weight: Strength × the falloff at its world position (1
 /// with no falloff; 0 where a falloff link names a gone item).
-fn weights(scene: &Scene, id: u64, op: &PointOp, set: &PointSet) -> Vec<f64> {
+fn weights(op: &PointOp, falloff: Option<&[f64]>, n: usize) -> Vec<f64> {
     let strength = op.strength / 100.;
-    let falloff = falloff_weights(scene, id, op.falloff, set);
-    (0..set.len())
-        .map(|i| strength * falloff.as_ref().map_or(1., |w| w[i]))
+    (0..n)
+        .map(|i| strength * falloff.map_or(1., |w| w[i]))
         .collect()
 }
 
@@ -496,6 +565,7 @@ impl crate::Editor {
             return Err("Pick the Instancer's Point Source first".into());
         }
         let label = format!("Add {}", kind.name());
+        let kind_is_variant = matches!(kind, OpKind::Variant(_));
         let before = self.scene.clone();
         let mut scene = self.scene.clone();
         let id = scene.add_point_op(kind)?;
@@ -507,6 +577,15 @@ impl crate::Editor {
             }
         }
         set_reader_input(&mut scene, rep, id);
+        // A Point Variant only takes effect when the Instancer picks by
+        // the stream's `variant`.
+        if kind_is_variant
+            && let Some(r) = scene
+                .item_mut(rep)
+                .and_then(|i| i.replicator.as_deref_mut())
+        {
+            r.pick = super::replicator::VariantPick::PointMap;
+        }
         self.commit_replicator_edit(scene, before, &label)?;
         Ok(id)
     }

@@ -47,7 +47,7 @@ pub(crate) fn command(
                 args.get("type")
                     .and_then(Value::as_str)
                     .and_then(crate::duplication::point_op::OpKind::parse)
-                    .ok_or("type is transform or shade")?,
+                    .ok_or("type is transform, shade, attribute, variant, time, filter, align or expression")?,
             ),
         },
         "operandi.replicator.set" => Command::SetReplicator {

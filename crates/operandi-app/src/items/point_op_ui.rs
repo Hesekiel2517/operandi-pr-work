@@ -42,6 +42,12 @@ impl Operandi {
                     match &mut next.kind {
                         OpKind::Transform(t) => transform_rows(ui, t),
                         OpKind::Shade(s) => shade_rows(ui, s),
+                        other => {
+                            super::point_op_extra_ui::extra_rows(ui, other, &falloffs_items(scene))
+                        }
+                    }
+                    if let Some(problem) = super::point_op_extra_ui::problem(&next.kind) {
+                        ui.colored_label(ui.visuals().warn_fg_color, problem);
                     }
                     let group = operandi_core::polygon_subdivide::group_thousands;
                     crate::form::rows::note(ui, &format!("{} points.", group(count as u64)));
@@ -117,6 +123,12 @@ impl Operandi {
                                 item.id
                             ));
                         }
+                    }
+                    if let Some(kind) = super::point_op_extra_ui::add_menu(ui) {
+                        action = Some(format!(
+                            "operandi.replicator.addOperator item:{} type:{kind}",
+                            item.id
+                        ));
                     }
                 });
                 for (n, (id, label, shared)) in rows.iter().enumerate() {
@@ -242,7 +254,7 @@ fn common_rows(
     });
 }
 
-fn number_row(ui: &mut Ui, label: &str, v: &mut f64, suffix: &str, hint: &str) {
+pub(super) fn number_row(ui: &mut Ui, label: &str, v: &mut f64, suffix: &str, hint: &str) {
     ui.horizontal(|ui| {
         crate::option_row::label(ui, label);
         crate::option_row::fill(ui, |ui| {
@@ -256,7 +268,7 @@ fn number_row(ui: &mut Ui, label: &str, v: &mut f64, suffix: &str, hint: &str) {
     });
 }
 
-fn vector_rows(ui: &mut Ui, label: &str, v: &mut glam::DVec3, suffix: &str, hint: &str) {
+pub(super) fn vector_rows(ui: &mut Ui, label: &str, v: &mut glam::DVec3, suffix: &str, hint: &str) {
     for (axis, value) in [("X", &mut v.x), ("Y", &mut v.y), ("Z", &mut v.z)] {
         number_row(ui, &format!("{label} {axis}"), value, suffix, hint);
     }
@@ -340,6 +352,13 @@ fn shade_rows(ui: &mut Ui, s: &mut ShadeOp) {
             "This value gets the end colour",
         );
     }
+}
+
+/// Every item but the operator's own chain, for pickers (Align's Target).
+fn falloffs_items(scene: &operandi_core::Scene) -> Vec<(u64, String)> {
+    std::iter::once((0, "(none)".to_string()))
+        .chain(scene.items.iter().map(|i| (i.id, i.name.clone())))
+        .collect()
 }
 
 fn colour_row(ui: &mut Ui, label: &str, c: &mut glam::DVec3) {

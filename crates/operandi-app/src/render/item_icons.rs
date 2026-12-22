@@ -73,6 +73,8 @@ pub(crate) fn row_icon(item: &Item) -> RowIcon {
         None if let Some(op) = &item.point_op => match op.kind {
             operandi_core::duplication::point_op::OpKind::Transform(_) => Kind::PointTransform,
             operandi_core::duplication::point_op::OpKind::Shade(_) => Kind::PointShade,
+            // Test-build operators share Point Transform's placeholder.
+            _ => Kind::PointTransform,
         },
         None if let Some(generator) = &item.generator => match generator.kind {
             GeneratorKind::Surface => Kind::SurfaceGenerator,

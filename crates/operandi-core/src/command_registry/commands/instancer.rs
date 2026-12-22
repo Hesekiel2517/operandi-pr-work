@@ -37,7 +37,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .example("operandi.pointOp.remove item:5"),
     script("operandi.pointOp.set", Items, "Replaces a Point Transform's or Point Shade's settings.")
-        .on_editor("Sets input item ID, enabled, strength in percent, falloff item ID, seed and kind (transform or shade with their settings).", &[ITEM, SETTINGS, MERGE], command)
+        .on_editor("Sets input item ID, enabled, strength in percent, falloff item ID, seed and kind (transform, shade, attribute, variant, time, filter, align or expression, with their settings).", &[ITEM, SETTINGS, MERGE], command)
         .operandi()
         .undo()
         .example(r#"operandi.pointOp.set item:5 settings:{{"strength":50}} merge:true"#),
@@ -47,7 +47,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .example(r#"operandi.pushApart.set item:2 settings:{{"padding":0.1,"iterations":30}}"#),
     script("operandi.replicator.addOperator", Items, "Adds a point operator just below an Instancer in its Operators stack.")
-        .on_editor("Makes a Point Transform or Point Shade that reads the Instancer's Point Source and becomes its new Point Source.", &[ITEM, jreq("type", "string", "transform or shade.")], command)
+        .on_editor("Makes a point operator that reads the Instancer's Point Source and becomes its new Point Source.", &[ITEM, jreq("type", "string", "transform, shade, attribute, variant, time, filter, align or expression.")], command)
         .operandi()
         .undo()
         .example("operandi.replicator.addOperator item:2 type:transform"),

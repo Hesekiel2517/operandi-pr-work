@@ -94,6 +94,7 @@ pub(crate) mod physics_values_ui;
 pub(crate) mod physics_whitewater_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_whitewater_ui_tests;
+mod point_op_extra_ui;
 pub(crate) mod point_op_ui;
 pub(crate) mod push_apart_ui;
 pub(crate) mod python_meshop_ui;
