@@ -1321,6 +1321,7 @@ impl Operandi {
         } else if item.replicator.is_some() {
             self.replicator_properties(ui, item);
             self.instancer_operator_stack(ui, item);
+            self.points_graph_view(ui, item);
         } else if item.generator.is_some() {
             self.generator_properties(ui, item);
         } else if item.push_apart.is_some() {

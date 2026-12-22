@@ -378,3 +378,68 @@ fn expression_writes_attributes_and_positions() {
         "a bad text changes nothing"
     );
 }
+
+#[test]
+fn the_points_level_shows_the_chain_and_its_links() {
+    let (mut e, p, g, rep) = scene();
+    let a = op(&mut e, rep, "transform", |_| {}).unwrap();
+    let falloff = e
+        .scene
+        .add_falloff_item(
+            None,
+            ShapeWeights::new(Falloff::Linear(LinearFalloff::default()), Vec::new()).unwrap(),
+        )
+        .unwrap();
+    let mut o = e
+        .scene
+        .item(a)
+        .unwrap()
+        .point_op
+        .as_deref()
+        .unwrap()
+        .clone();
+    o.falloff = falloff;
+    e.dispatch(Command::SetPointOp {
+        item: a,
+        settings: Box::new(o),
+    })
+    .unwrap();
+    let b = op(&mut e, rep, "filter", |_| {}).unwrap();
+    let graph = operandi_core::nodes::points_graph::build(&e.scene, rep).unwrap();
+    let keys: Vec<String> = graph.nodes.iter().map(|n| n.key.to_string()).collect();
+    let k = |id: u64| format!("item:{id}");
+    assert_eq!(keys, [k(g), k(a), k(b), k(rep), k(falloff), k(p)]);
+    let wires: Vec<(String, String)> = graph
+        .wires
+        .iter()
+        .map(|w| (w.from.to_string(), w.to.to_string()))
+        .collect();
+    for (from, to) in [
+        (format!("{}.points", k(g)), format!("{}.points", k(a))),
+        (format!("{}.points", k(a)), format!("{}.points", k(b))),
+        (format!("{}.points", k(b)), format!("{}.points", k(rep))),
+        (
+            format!("{}.falloff", k(falloff)),
+            format!("{}.falloff", k(a)),
+        ),
+        (format!("{}.mesh", k(p)), format!("{}.prototype", k(rep))),
+    ] {
+        assert!(
+            wires.contains(&(from.clone(), to.clone())),
+            "{from} -> {to}"
+        );
+    }
+    let answer =
+        command_line::run_line(&mut e, &format!("operandi.graph.query level:points:{rep}"))
+            .expect("headless")
+            .unwrap()
+            .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(v["domain"], "points");
+    assert_eq!(v["nodes"].as_array().unwrap().len(), 6);
+    let levels = command_line::run_line(&mut e, "operandi.graph.levels")
+        .expect("headless")
+        .unwrap()
+        .unwrap();
+    assert!(levels.contains(&format!("points:{rep}")));
+}

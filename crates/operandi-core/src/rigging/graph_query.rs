@@ -310,6 +310,7 @@ fn levels(e: &Editor) -> Value {
     }
     let mut out = vec![json!({ "level": RIG, "domain": "rigging", "name": "Rig", "pages": pages })];
     out.extend(crate::nodes::material_graph_query::levels(e));
+    out.extend(crate::nodes::points_graph::levels(e));
     // Plan 4.1: one level per mesh item with a Mesh Stack (NG-360).
     for (item, name) in stack_level::levels(e) {
         let level = stack_level::address(item);
@@ -493,6 +494,13 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
             stack_answer(e, name, a, item)
                 .and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())),
         );
+    }
+    // Points levels (test build): reading only.
+    if READING.contains(&name)
+        && name != "operandi.graph.levels"
+        && let Some(v) = crate::nodes::points_graph::answer(e, name, a)
+    {
+        return Some(v.and_then(|v| serde_json::to_string(&v).map_err(|e| e.to_string())));
     }
     let material = crate::nodes::material_graph_query::answer(e, name, a);
     let value = match (name, material) {

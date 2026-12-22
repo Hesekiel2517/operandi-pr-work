@@ -17,4 +17,5 @@ pub mod node_view;
 pub mod node_view_board;
 pub mod node_view_commands;
 pub mod node_view_settings;
+pub mod points_graph;
 pub mod value_nodes;
