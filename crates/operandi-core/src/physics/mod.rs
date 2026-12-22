@@ -81,7 +81,9 @@ pub mod physics_surface_channels;
 pub mod physics_surface_commands;
 pub mod physics_surface_mesh;
 pub(crate) mod physics_surface_motion;
+pub(crate) mod physics_surface_near;
 pub(crate) mod physics_surface_nets;
+pub(crate) mod physics_surface_values;
 pub mod physics_values;
 pub mod physics_whitewater;
 #[cfg(feature = "physics")]

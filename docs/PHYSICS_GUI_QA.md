@@ -175,3 +175,10 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     scale 1 and a rule Set scale To max(0.1, 1 - @age): older copies are
     smaller. The Add Value list shows scale and member with their hover
     text.
+42. A Particle Surface coloured by its particles' values. Two Point
+    Emitters 2 m apart on one Particles item; on the left one Add Value
+    phase 0, on the right one phase 1. Add Particle Surface. In the
+    surface's material add a Vertex Map texture layer: its Vertex Map list
+    offers "phase (Weight)" before anything is simulated. Pick it,
+    simulate, F9 in Cycles: the texture shows on the right blob only. The Vertex Maps list shows phase on
+    the surface. Freeze Surface: the frozen mesh keeps the map.
