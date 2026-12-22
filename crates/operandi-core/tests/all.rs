@@ -1473,6 +1473,8 @@ mod uv_atlas_peel_export;
 mod uv_copy_pick;
 #[path = "uv_editing.rs"]
 mod uv_editing;
+#[path = "uv_errors.rs"]
+mod uv_errors;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_ops.rs"]

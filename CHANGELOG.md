@@ -23,6 +23,11 @@ Notable changes, newest first. The day-to-day build log is
   **Negative Depth** to **Positive Depth**. Subtract cuts a pocket with
   walls and a floor. They work on open meshes too, and in the Mesh Stack.
   Primitive Slice's **Exponent** makes rounded corners squarer.
+
+- Select Error UVs checks every selected mesh, adds what it finds to the
+  selection and says how many polygons that is. You can pick which UV map
+  to check. Cross Intersection finds every overlap and no longer mistakes
+  touching or odd-shaped polygons for one, and Stacked starts unticked.
 - Triple cuts four-sided polygons along their shorter diagonal, so long,
   leaning quads no longer turn into thin slivers.
 

@@ -194,6 +194,7 @@
         - [Flip U and Flip V](uv/flip-uvs.md)
         - [Project](uv/project.md)
         - [Selecting UVs](uv/selecting-uvs.md)
+        - [Select Error UVs](uv/select-error-uvs.md)
     - [Modeling aids]()
         - [Reset, Freeze and Zero transforms](modeling/reset-freeze-transforms.md)
 - [Sculpting]()

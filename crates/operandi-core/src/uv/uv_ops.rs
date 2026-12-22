@@ -7,8 +7,8 @@
 //!   (UVT-55), Orient Pieces (UVT-56), To Origin (UVT-57), Texel Density and
 //!   Real World Size (UVT-58/59).
 //! - E9 cut and join: Split (UVT-60), Sew (UVT-61), Move and Sew (UVT-62).
-//! - E11 queries: Select Border (UVT-80), Select Error UVs (UVT-81), Select
-//!   Unmapped (UVT-82).
+//! - E11 queries: Select Border (UVT-80), Select Error UVs (UVT-81,
+//!   `uv_errors.rs`), Select Unmapped (UVT-82).
 //! - E12 values: Copy / Cut / Paste (UVT-90/91), Delete (UVT-93), Set Value
 //!   (UVT-94), Rotate Polygons (UVT-95), Merge UV Maps (UVT-96).
 //!
@@ -22,9 +22,9 @@
 //! Rotate Polygons gives each corner the next corner's UV; Sew's "selected
 //! side" is the side whose island holds more selected polygons (the larger
 //! island when that ties); Paste Connectivity walks both selections from
-//! their first polygons; Error UVs' overlap test is between triangles of
-//! different polygons.
+//! their first polygons.
 use crate::topology::edge_key;
+pub use crate::uv::uv_errors::ErrorTests;
 use crate::{Mesh, Mode, Result, Scene, Selection};
 use glam::{DMat2, DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -97,30 +97,6 @@ pub enum ConnectTo {
     Selected,
     /// The selected side goes to the unselected one.
     Unselected,
-}
-
-/// Select Error UVs' tests (UVT-81).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(default)]
-pub struct ErrorTests {
-    pub cross: bool,
-    pub self_intersection: bool,
-    pub flipped: bool,
-    pub stacked: bool,
-    pub udim_border: bool,
-    pub zero_area: bool,
-}
-impl Default for ErrorTests {
-    fn default() -> Self {
-        Self {
-            cross: true,
-            self_intersection: true,
-            flipped: true,
-            stacked: true,
-            udim_border: false,
-            zero_area: true,
-        }
-    }
 }
 
 /// Paste's matching (UVT-91).
@@ -722,133 +698,6 @@ fn similarity(from: &[DVec2], to: &[DVec2], scale: bool) -> impl Fn(DVec2) -> DV
     }
 }
 
-/// Polygon `f`'s UV triangles (a fan).
-fn triangles(rows: &Rows, f: usize) -> Vec<[DVec2; 3]> {
-    let pts: Vec<DVec2> = rows[f].iter().flatten().copied().collect();
-    (1..pts.len().saturating_sub(1))
-        .map(|i| [pts[0], pts[i], pts[i + 1]])
-        .collect()
-}
-
-fn segments_cross(a: DVec2, b: DVec2, c: DVec2, d: DVec2) -> bool {
-    let o = |p: DVec2, q: DVec2, r: DVec2| (q - p).perp_dot(r - p);
-    let (d1, d2, d3, d4) = (o(c, d, a), o(c, d, b), o(a, b, c), o(a, b, d));
-    ((d1 > 1e-12 && d2 < -1e-12) || (d1 < -1e-12 && d2 > 1e-12))
-        && ((d3 > 1e-12 && d4 < -1e-12) || (d3 < -1e-12 && d4 > 1e-12))
-}
-
-fn point_in_triangle(p: DVec2, t: &[DVec2; 3]) -> bool {
-    let s = |a: DVec2, b: DVec2| (b - a).perp_dot(p - a);
-    let (a, b, c) = (s(t[0], t[1]), s(t[1], t[2]), s(t[2], t[0]));
-    (a > 1e-12 && b > 1e-12 && c > 1e-12) || (a < -1e-12 && b < -1e-12 && c < -1e-12)
-}
-
-fn triangles_overlap(p: &[DVec2; 3], q: &[DVec2; 3]) -> bool {
-    for i in 0..3 {
-        for j in 0..3 {
-            if segments_cross(p[i], p[(i + 1) % 3], q[j], q[(j + 1) % 3]) {
-                return true;
-            }
-        }
-    }
-    let inside = |a: &[DVec2; 3], b: &[DVec2; 3]| {
-        let c = (b[0] + b[1] + b[2]) / 3.;
-        point_in_triangle(c, a)
-    };
-    inside(p, q) || inside(q, p)
-}
-
-/// Select Error UVs (UVT-81): the polygons that fail any ticked test.
-fn error_faces(u: &Uvs<'_>, tests: ErrorTests) -> BTreeSet<u32> {
-    let mesh = u.mesh;
-    let faces: Vec<usize> = (0..mesh.faces.len()).filter(|&f| u.used[f]).collect();
-    let mut bad = BTreeSet::new();
-    let pts = |f: usize| -> Vec<DVec2> { u.rows[f].iter().flatten().copied().collect() };
-    for &f in &faces {
-        let p = pts(f);
-        let area = signed_area(&p);
-        if tests.zero_area && area.abs() < 1e-12 {
-            bad.insert(f as u32);
-        }
-        if tests.flipped && area < -1e-12 {
-            bad.insert(f as u32);
-        }
-        if tests.self_intersection && p.len() >= 4 {
-            let n = p.len();
-            let crossed = (0..n).any(|i| {
-                (i + 2..n).any(|j| {
-                    (i + 1) % n != j
-                        && (j + 1) % n != i
-                        && segments_cross(p[i], p[(i + 1) % n], p[j], p[(j + 1) % n])
-                })
-            });
-            if crossed {
-                bad.insert(f as u32);
-            }
-        }
-        if tests.udim_border {
-            let (lo, hi) = bounds(p.iter().copied());
-            if lo.x.floor() != (hi.x - 1e-9).floor() || lo.y.floor() != (hi.y - 1e-9).floor() {
-                bad.insert(f as u32);
-            }
-        }
-    }
-    if tests.cross || tests.stacked {
-        // Bucket polygons by their UV bounds on a coarse grid.
-        let cell = 1. / 64.;
-        let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-        let mut boxes = HashMap::new();
-        for &f in &faces {
-            let (lo, hi) = bounds(pts(f).into_iter());
-            boxes.insert(f, (lo, hi));
-            for x in (lo.x / cell).floor() as i64..=(hi.x / cell).floor() as i64 {
-                for y in (lo.y / cell).floor() as i64..=(hi.y / cell).floor() as i64 {
-                    grid.entry((x, y)).or_default().push(f);
-                }
-            }
-        }
-        let mut seen = BTreeSet::new();
-        for list in grid.values() {
-            for (i, &a) in list.iter().enumerate() {
-                for &b in &list[i + 1..] {
-                    if !seen.insert((a.min(b), a.max(b))) {
-                        continue;
-                    }
-                    let (pa, pb) = (pts(a), pts(b));
-                    if tests.stacked {
-                        let mut ka: Vec<_> = pa.iter().map(|&p| key(p)).collect();
-                        let mut kb: Vec<_> = pb.iter().map(|&p| key(p)).collect();
-                        ka.sort();
-                        kb.sort();
-                        if ka == kb {
-                            bad.insert(a as u32);
-                            bad.insert(b as u32);
-                            continue;
-                        }
-                    }
-                    if tests.cross {
-                        let (la, ha) = boxes[&a];
-                        let (lb, hb) = boxes[&b];
-                        if la.x > hb.x || lb.x > ha.x || la.y > hb.y || lb.y > ha.y {
-                            continue;
-                        }
-                        let hit = triangles(u.rows, a).iter().any(|ta| {
-                            triangles(u.rows, b)
-                                .iter()
-                                .any(|tb| triangles_overlap(ta, tb))
-                        });
-                        if hit {
-                            bad.insert(a as u32);
-                            bad.insert(b as u32);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    bad
-}
-
 /// Paste Connectivity (UVT-91): the target polygon and corner offset of
 /// each clipboard row, walking both meshes from their first polygons.
 fn match_by_topology(
@@ -923,6 +772,10 @@ impl crate::Editor {
     pub(crate) fn uv_op(&mut self, op: UvOp) -> Result<()> {
         self.require_idle()?;
         let label = op.label();
+        // Works on every selected mesh, the others on the primary.
+        if let UvOp::SelectErrors(tests) = &op {
+            return self.uv_select_errors(tests, label);
+        }
         let hidden = self.uv_hidden();
         let before = self.scene.clone();
         let (selection, op) = self.brush_selection(op);
@@ -978,14 +831,6 @@ impl crate::Editor {
             } => uv_sew(&j, &mut out, connect, selected_only)?,
             UvOp::MoveSew { connect, scale } => uv_move_sew(&j, &mut out, connect, scale)?,
             UvOp::SelectBorder => new_selection = Some(uv_select_border(&j)),
-            UvOp::SelectErrors(tests) => {
-                new_selection = Some(Selection {
-                    mode: Mode::Polygon,
-                    item: selection.item,
-                    faces: error_faces(&u, *tests).into_iter().collect(),
-                    ..Default::default()
-                });
-            }
             UvOp::SelectUnmapped { invert } => {
                 new_selection = Some(uv_select_unmapped(&j, invert));
             }
@@ -1012,7 +857,7 @@ impl crate::Editor {
                     &mesh, &rows, &mut out, &selection, &hidden, o,
                 )?;
             }
-            UvOp::MergeMaps(_) => unreachable!("handled above"),
+            UvOp::MergeMaps(_) | UvOp::SelectErrors(_) => unreachable!("handled above"),
             UvOp::Brush { connect, .. } => uv_sew_brush(&j, &mut out, connect)?,
             UvOp::SelectTile { udim } => new_selection = Some(uv_select_tile(&j, udim)?),
             UvOp::NudgeTile { du, dv } => {
@@ -1881,6 +1726,7 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
             let d = ErrorTests::default();
             let b = |k: &str, v: bool| Ok::<bool, String>(opt_bool(a, k)?.unwrap_or(v));
             UvOp::SelectErrors(ErrorTests {
+                map: crate::command_exec::opt_str(a, "map")?.map(str::to_owned),
                 cross: b("cross", d.cross)?,
                 self_intersection: b("self", d.self_intersection)?,
                 flipped: b("flipped", d.flipped)?,

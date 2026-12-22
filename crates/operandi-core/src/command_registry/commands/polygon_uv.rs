@@ -429,29 +429,31 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless("Select UV Border (UVT-80): select the edges on every island's outline.", &[])
         .undo()
         .example("operandi.uv.selectBorder"),
-    script("operandi.uv.selectErrors", Modeling, "Select Error UVs: selects polygons failing the ticked tests.")
+    script("operandi.uv.selectErrors", Modeling, "Select Error UVs: selects polygons failing the ticked checks.")
         .operandi()
         .headless(
-            "Select Error UVs (UVT-81): select the polygons that fail any ticked test.",
+            "Select Error UVs (UVT-81): add the polygons that fail any ticked check to the polygon selection, on every selected mesh.",
             &[
+                jopt("map", "string", "The UV map to check (default: the selected one)."),
                 jopt("cross", "boolean", "Overlapping another UV polygon."),
-                jopt("self", "boolean", "Twisted (bow-tie) UV polygons."),
+                jopt("self", "boolean", "Its own edges cross (a bow tie)."),
                 jopt("flipped", "boolean", "Wound clockwise in UV."),
-                jopt("stacked", "boolean", "Exactly on top of another."),
+                jopt("stacked", "boolean", "The same UV polygon in the same place as another."),
                 jopt("udim", "boolean", "Crossing a UDIM tile border."),
                 jopt("zero", "boolean", "Zero UV area."),
             ],
         )
         .args(&[
+            opt("map", TEXT, N, None),
             opt("cross", BOOL, N, Some("true")),
             opt("self", BOOL, N, Some("true")),
             opt("flipped", BOOL, N, Some("true")),
-            opt("stacked", BOOL, N, Some("true")),
+            opt("stacked", BOOL, N, Some("false")),
             opt("udim", BOOL, N, Some("false")),
             opt("zero", BOOL, N, Some("true")),
         ])
         .undo()
-        .example("operandi.uv.selectErrors flipped:true cross:false"),
+        .example("operandi.uv.selectErrors stacked:true cross:false"),
     script("operandi.uv.selectUnmapped", Modeling, "Select Unmapped: selects polygons with no UVs in the map.")
         .operandi()
         .headless(
