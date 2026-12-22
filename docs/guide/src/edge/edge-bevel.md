@@ -52,6 +52,7 @@ The greyed rows (**Sharp**, **Coplanar** and the others below them) aren't avail
 
 ## Tips
 
+- On a scaled item, the distances you type are in the mesh's own units: 0.2 on an item scaled by 2 looks like 0.4 in the scene. Dragging still follows the pointer.
 - Where a bevelled loop turns a corner, every row turns it mitred, like a picture frame, whether the corner points out or in. A gentle turn makes the bevel a little narrower there; a square turn keeps the full width.
 - Where a bevelled chain turns onto an edge that lies flat, such as an inset's diagonal, the rows round the bend evenly, sliding the full Inset along the edges beside it.
 - A wide bevel pushes nearby points along their edges, or across the polygon beyond when they sit on a straight line, only as far as it needs. Corners of the solid stay where they are.

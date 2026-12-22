@@ -11,6 +11,10 @@ const RADIAL_DRAG_MIN_RADIUS: f64 = 1e-4;
 const EDGE_WEIGHT_PER_POINT: f64 = 0.01;
 const EDGE_WEIGHT_FINE_SHARE: f64 = 1. / 32.;
 
+/// An item squashed flatter than this along a drag gets world lengths: a
+/// smaller scale would type huge distances.
+const MIN_TYPED_UNIT: f64 = 1e-9;
+
 /// How much a sideways drag of `dx` screen points changes Edge Weight's
 /// Weight (a fraction: 0.01 = 1 %).
 pub(crate) fn edge_weight_step(dx: f32, fine: bool) -> f64 {
@@ -137,7 +141,7 @@ impl Operandi {
                 .map_or(1., |axes| axes.col(axis).length());
             amount / scale
         } else {
-            amount
+            amount / self.typed_unit(tool, Some(direction))
         };
         let mut params = base;
         let saved_delta = params.delta;
@@ -261,9 +265,9 @@ impl Operandi {
             // Off the handle: dragging right widens the Inset, left narrows it
             // (Jason's GUI test, 2026-10-31), at the axis handles' scale.
             let pixels = (p.x - start.x) as f64;
+            let scale = self.camera.distance / (r.height() as f64 * 0.9);
             let mut params = base;
-            params.inset =
-                (params.inset + pixels * self.camera.distance / (r.height() as f64 * 0.9)).max(0.);
+            params.inset = (params.inset + pixels * scale / self.typed_unit(tool, None)).max(0.);
             self.publish_handle_params(tool, params);
             return None;
         }
@@ -299,6 +303,27 @@ impl Operandi {
             return None;
         }
         Some(base)
+    }
+
+    /// How long one unit of `tool`'s typed distances is in the world, so a
+    /// drag types the value that gives the shape it shows: 1 for a tool that
+    /// types world lengths, else the item's scale along the world direction
+    /// `along` (a mesh direction n moves W·n, whose share along `along` is
+    /// n·Wᵀ·along), or its mean scale for a drag off the handles.
+    fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
+        let scene = &self.editor.scene;
+        let world = scene
+            .active()
+            .filter(|_| tool.types_mesh_distances())
+            .and_then(|item| scene.world_matrix(item.id).ok());
+        let Some(world) = world.map(glam::DMat3::from_mat4) else {
+            return 1.;
+        };
+        let unit = match along {
+            Some(along) => (world.transpose() * along.normalize_or_zero()).length(),
+            None => world.determinant().abs().cbrt(),
+        };
+        if unit > MIN_TYPED_UNIT { unit } else { 1. }
     }
 
     /// Apply one axis-handle drag sample to `params`.
@@ -777,7 +802,7 @@ impl Operandi {
             .shaped_off_handle_travel(tool, p - start)
             .unwrap_or(Vec2::ZERO)
             * self.off_handle_speed(kind, tool);
-        let scale = self.camera.distance / (r.height() as f64 * 0.9);
+        let scale = self.camera.distance / (r.height() as f64 * 0.9) / self.typed_unit(tool, None);
         let vertical = -d.y as f64 * scale;
         let horizontal = d.x as f64 * scale;
         let mut params = base;

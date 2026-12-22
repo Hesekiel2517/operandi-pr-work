@@ -265,23 +265,15 @@ impl Editor {
         } else {
             scene.selection.edges.to_vec()
         };
-        // Widths are world distances; the mesh is local (uniform
-        // scale assumed for the basic profile).
-        let scale = crate::scene::uniform_scale(scene.world_matrix(item.id)?);
+        // Offset and Mitering are mesh distances, whatever the item's scale
+        // (`Tool::types_mesh_distances`).
         let weights = self.falloff_weights(scene, item.id)?;
-        let chamfer = live.tool == Tool::EdgeChamfer;
-        let mut options = p.edge_bevel.clone();
-        if chamfer {
-            // A world distance, as the Offset is. Edge Bevel's Mitering
-            // Offset is a mesh distance, as measured (EBC-Q-MIT2).
-            options.support /= scale;
-        }
         let settings = crate::EdgeBevelSettings {
-            width: p.chamfer.offset / scale,
+            width: p.chamfer.offset,
             rows: p.chamfer.segments,
             depth: p.chamfer.depth,
-            chamfer,
-            options,
+            chamfer: live.tool == Tool::EdgeChamfer,
+            options: p.edge_bevel.clone(),
         };
         let result = crate::edge_bevel_with(&item.mesh, &edges, &settings, weights.as_deref())?;
         scene.active_mut().unwrap().mesh = result.mesh.into();

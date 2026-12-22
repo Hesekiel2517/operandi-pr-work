@@ -171,6 +171,22 @@ impl Tool {
     pub fn is_smooth_shift(self) -> bool {
         matches!(self, Self::SmoothShift | Self::Thicken)
     }
+    /// The bevel family types its distances in the mesh's own units: on an
+    /// item scaled by 2, 0.2 looks like 0.4 in the scene (DISTANCE-UNITS,
+    /// measured 2026-12-22; Jason, 2026-12-22: match the reference tool by
+    /// tool). Their Mesh Stack steps do the same. The other tools' distances
+    /// are world lengths.
+    pub fn types_mesh_distances(self) -> bool {
+        matches!(
+            self,
+            Self::Bevel
+                | Self::EdgeBevel
+                | Self::EdgeChamfer
+                | Self::VertexBevel
+                | Self::SmoothShift
+                | Self::Thicken
+        )
+    }
     /// The geometry creation tools whose middle press keeps the step and
     /// starts the next with the same values (middle-click repeat spec v1,
     /// MR-02, 2026-12-02). Their Continue keeps the step and starts a new

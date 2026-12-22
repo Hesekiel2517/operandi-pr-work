@@ -1416,6 +1416,8 @@ mod tweak_oracles;
 mod twist_bevel;
 #[path = "twist_bevel_options.rs"]
 mod twist_bevel_options;
+#[path = "typed_distances_scaled_items.rs"]
+mod typed_distances_scaled_items;
 #[path = "typeop_rich_text.rs"]
 mod typeop_rich_text;
 #[path = "undo_fold.rs"]
