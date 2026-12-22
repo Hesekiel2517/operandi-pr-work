@@ -78,9 +78,7 @@
 186 crates/operandi-core/src/interchange/ply.rs read
 204 crates/operandi-core/src/interchange/step.rs write
 223 crates/operandi-core/src/interchange/threemf.rs read
-232 crates/operandi-core/src/lxo/export.rs write
-179 crates/operandi-core/src/lxo/lxe.rs geometry
-192 crates/operandi-core/src/lxo/phase1.rs geometry
+220 crates/operandi-core/src/lxo/export.rs write
 205 crates/operandi-core/src/lxo/q001.rs validate
 446 crates/operandi-core/src/lxo/rig_import.rs pieces
 165 crates/operandi-core/src/lxo/rig_import.rs plan
