@@ -7,7 +7,7 @@
 #   scripts/huge-scene-nightly.sh
 #
 # It tests GitHub's newest `main` in its own detached worktree,
-# ~/Developer/Operandi-huge-scene, three runs a scene, against this Mac's
+# ~/Developer/Operandi-huge-scene-nightly, three runs a scene, against this Mac's
 # limits. Timings only mean something on a quiet machine, so it first
 # waits until the nightly test run, merge checks and other builds have
 # finished, and gives up for the night if they are still going at
@@ -30,7 +30,7 @@ export PATH
 # The repo this script belongs to (any checkout of it) finds GitHub.
 REPO=$(cd "$(dirname "$0")/.." && git rev-parse --path-format=absolute --git-common-dir)
 REPO=$(dirname "$REPO")
-TREE="${OPERANDI_HUGE_NIGHTLY_TREE:-$HOME/Developer/Operandi-huge-scene}"
+TREE="${OPERANDI_HUGE_NIGHTLY_TREE:-$HOME/Developer/Operandi-huge-scene-nightly}"
 RESULTS="${OPERANDI_NIGHTLY_OUT:-$HOME/Developer/Operandi-Test-Results}"
 OUT="$RESULTS/huge-scene"
 STAMP=$(date +%Y-%m-%d)
