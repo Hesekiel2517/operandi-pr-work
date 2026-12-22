@@ -82,13 +82,12 @@ fn set_windows_main_stack() {
 fn embed_windows_icon() {
     println!("cargo:rerun-if-changed=windows/operandi.rc");
     println!("cargo:rerun-if-changed=windows/operandi.ico");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
-    }
     #[cfg(windows)]
-    embed_resource::compile("windows/operandi.rc", embed_resource::NONE)
-        .manifest_required()
-        .expect("embedding the Windows program icon (windows/operandi.rc)");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_resource::compile("windows/operandi.rc", embed_resource::NONE)
+            .manifest_required()
+            .expect("embedding the Windows program icon (windows/operandi.rc)");
+    }
 }
 
 fn git(args: &[&str]) -> Option<String> {
