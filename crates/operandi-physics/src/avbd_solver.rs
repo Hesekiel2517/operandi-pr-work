@@ -44,10 +44,13 @@ const SLEEP_LINEAR: f32 = 0.05;
 const SLEEP_ANGULAR: f32 = 0.1;
 const SLEEP_SECONDS: f32 = 0.5;
 
-/// What never changes during a run.
+/// What never changes during a run, but `kind` for a dynamic body the
+/// stepper holds (`Solver::set_active`: kinematic, with no track).
 struct BodyConst {
     id: BodyId,
     kind: BodyKind,
+    /// Dynamic in the setup.
+    dynamic: bool,
     mass: f32,
     /// About the centre of mass, in the body's frame.
     inertia: Matrix,
@@ -592,6 +595,7 @@ impl AvbdSolver {
             smokes: Vec::new(),
             whitewaters: Vec::new(),
             shapes: Vec::new(),
+            body_values: Default::default(),
         }
     }
 
@@ -708,6 +712,30 @@ impl Solver for AvbdSolver {
                 }
             }
         }
+    }
+
+    fn set_active(&mut self, body: BodyId, active: bool) {
+        let Ok(i) = self.bodies.binary_search_by_key(&body, |b| b.id) else {
+            return;
+        };
+        if !self.bodies[i].dynamic {
+            return;
+        }
+        let was = self.bodies[i].kind == BodyKind::Dynamic;
+        if was == active {
+            return;
+        }
+        self.bodies[i].kind = if active {
+            BodyKind::Dynamic
+        } else {
+            BodyKind::Kinematic
+        };
+        let m = &mut self.motions[i];
+        m.v = Vector::ZERO;
+        m.w = Vector::ZERO;
+        m.v_prev = Vector::ZERO;
+        m.asleep = false;
+        m.still = 0.0;
     }
 
     fn current(&self, frame: i32) -> SolvedFrame {
@@ -900,6 +928,7 @@ fn build_body(
     let body = BodyConst {
         id: desc.id,
         kind: desc.kind,
+        dynamic: desc.kind == BodyKind::Dynamic,
         mass,
         inertia,
         com,

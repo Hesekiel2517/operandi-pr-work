@@ -45,6 +45,10 @@ pub(crate) const TAG_BROKEN: [u8; 4] = *b"BRKN";
 /// then postcard `Vec<(i32, Vec<ShapeFrame>)>`, the frames that have any.
 pub(crate) const TAG_SHAPES: [u8; 4] = *b"SHPS";
 pub(crate) const SHAPES_FORMAT: u8 = 1;
+/// The values of the bodies rules run on (body_rules.rs): a format byte,
+/// then postcard `Vec<(i32, Values)>`, the frames that have any.
+pub(crate) const TAG_BODY_VALUES: [u8; 4] = *b"BVAL";
+pub(crate) const BODY_VALUES_FORMAT: u8 = 1;
 /// Every frame's particles (stage 4): a format byte, then the frames and
 /// their systems in postcard form; only written when there are particles.
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
@@ -362,11 +366,13 @@ fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Sav
     let cache = &mut block.cache;
     let broken = encode_broken(cache);
     let shapes = encode_shapes(cache);
+    let body_values = encode_body_values(cache);
     let has = |kind: &Kind| cache.frames.values().any(|f| f.has(*kind));
     let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(has).collect();
     let chunks = 2
         + u32::from(broken.is_some())
         + u32::from(shapes.is_some())
+        + u32::from(body_values.is_some())
         + kinds.len() as u32
         + cache.checkpoints.len() as u32;
     let mut head = Vec::new();
@@ -388,6 +394,9 @@ fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Sav
     }
     if let Some(raw) = shapes {
         put_chunk(out, TAG_SHAPES, &raw)?;
+    }
+    if let Some(raw) = body_values {
+        put_chunk(out, TAG_BODY_VALUES, &raw)?;
     }
     for kind in kinds {
         stream_chunk(out, kind.tag(), |chunk| {
@@ -543,6 +552,18 @@ fn encode_shapes(cache: &SimCache) -> Option<Vec<u8>> {
         return None;
     }
     postcard::to_extend(&frames, vec![SHAPES_FORMAT]).ok()
+}
+
+/// The frames with body values, those values (`TAG_BODY_VALUES`).
+fn encode_body_values(cache: &SimCache) -> Option<Vec<u8>> {
+    let frames: Vec<(i32, &crate::values::Values)> = (cache.frames.iter())
+        .map(|(&frame, f)| (frame, &f.small().state.body_values))
+        .filter(|(_, values)| !values.is_empty())
+        .collect();
+    if frames.is_empty() {
+        return None;
+    }
+    postcard::to_extend(&frames, vec![BODY_VALUES_FORMAT]).ok()
 }
 
 /// Per frame with broken constraints: frame `i32`, count `u32`, ids `u64`.

@@ -167,6 +167,8 @@ A **goal** makes a dynamic body follow another item, as if a spring tied it ther
 
 In the body's **Physics** tab, pick the item in **Goal**. **Goal Strength** sets how hard it pulls, **Goal Damping** how quickly it calms down, and **Goal Turns** also turns the body to the goal's rotation. The goal can be animated; the body still collides on its way.
 
+To hold or pull bodies only where or when something happens (a crate that hangs until frame 50, every body in reach of a magnet), use the `active` and `goal` values of a [rule](simulation-rules.md#rules-on-bodies) instead.
+
 ## See what happened
 
 Short marks just above the cache bar show what happened at each frame: a light mark where bodies hit each other hard (an impact of at least 1 N·s), a red one where a constraint broke. Scripts can read the same list, with the bodies, the place and how hard, with `operandi.physics.events`.
@@ -183,6 +185,7 @@ Changing a body or the solver makes the cache out of date. Changing a kinematic 
 
 ## Related
 
+- [Simulation rules](simulation-rules.md)
 - [Particles](particles.md)
 - [Cloth](cloth.md)
 - [Time settings](time-settings.md)

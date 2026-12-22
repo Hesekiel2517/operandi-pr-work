@@ -14,6 +14,7 @@ mod avbd_math;
 mod avbd_restitution;
 mod avbd_solver;
 pub mod bake;
+mod body_rules;
 mod cache;
 mod cloth;
 mod cloth_drive;
@@ -130,6 +131,8 @@ pub use whitewater::{
 
 #[cfg(test)]
 mod avbd_tests;
+#[cfg(test)]
+mod body_rules_tests;
 #[cfg(test)]
 mod bond_tests;
 #[cfg(test)]

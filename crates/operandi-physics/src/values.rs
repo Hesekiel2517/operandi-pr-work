@@ -2,13 +2,14 @@
 //! (particles, material points, ...). Solvers read a short list of fixed
 //! names ([`STICK`], [`SLEEP`], [`REMOVE`], and on cloth points
 //! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets,
-//! [`BREAK_STRETCH`]), and write [`STUCK`], [`TORN`] and the [`HIT`]
+//! [`BREAK_STRETCH`], on rigid bodies [`ACTIVE`] and [`GOAL`]), and
+//! write [`STUCK`], [`TORN`] and the [`HIT`]
 //! names; any
 //! other name is the user's own and travels with its element untouched.
 //! An element without a channel has the name's default ([`default_of`]).
 //!
 //! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37,
-//! PHYS-Q38, PHYS-Q39).
+//! PHYS-Q38, PHYS-Q39, PHYS-Q40).
 
 use serde::{Deserialize, Serialize};
 
@@ -34,11 +35,15 @@ pub const STIFFNESS: &str = "stiffness";
 /// the cloth around it hangs from it.
 pub const PIN: &str = "pin";
 pub const PIN_AT: [&str; 3] = ["pinX", "pinY", "pinZ"];
-/// Cloth: 0 to 1, the share of the way to `goalX/Y/Z` (each axis without
-/// one: the point's start place) the point is pulled each frame, spread
-/// over the substeps.
+/// Cloth and rigid bodies: 0 to 1, the share of the way to `goalX/Y/Z`
+/// (each axis without one: the start place) the point or body is pulled
+/// each frame (for cloth spread over the substeps).
 pub const GOAL: &str = "goal";
 pub const GOAL_AT: [&str; 3] = ["goalX", "goalY", "goalZ"];
+
+/// Rigid bodies (body_rules.rs): below 0.5 the body is held where it is
+/// (others still meet it); 1 by default.
+pub const ACTIVE: &str = "active";
 
 /// Cloth: above 0, how far a spring on the point may stretch past its
 /// rest length (0.5: half as long again) before it tears; a spring takes
@@ -72,7 +77,7 @@ pub fn is_hit(name: &str) -> bool {
 /// The value an element without the channel has.
 pub fn default_of(name: &str) -> f32 {
     match name {
-        STIFFNESS => 1.0,
+        STIFFNESS | ACTIVE => 1.0,
         _ => 0.0,
     }
 }

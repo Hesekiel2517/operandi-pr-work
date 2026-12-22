@@ -137,7 +137,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
     crate::physics_smoke_adapter::add_smokes(&start, scene, solver_id, &mut out)?;
     crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
     if let Some(keyed) = start.item(solver_id).and_then(Item::dynamics_solver) {
-        crate::physics::physics_rules_adapter::add_rules(scene, &keyed.rules, &mut out)?;
+        crate::physics::physics_rules_adapter::add_rules(scene, solver_id, &keyed.rules, &mut out)?;
     }
     out.setup.kinematic_tracks = kinematic_tracks(scene, &out.setup.settings, &kinematic)?;
     if !out.reshapes.is_empty() {

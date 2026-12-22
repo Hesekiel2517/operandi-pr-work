@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Rules can run on dynamic bodies, one body or all of the solver's:
+  `active` 0 holds a body in place until a rule lets it go, `goal`
+  pulls it towards `goalX/Y/Z`, and `vx`, `vy`, `vz` set its speed.
 - Rules can react to contact: `@hit` is 1 while a particle, a grain or a
   cloth point touches a body, with where (`@hitX/Y/Z`), the way out
   (`@hitNX/NY/NZ`) and how fast it slides (`@hitSpeed`).
