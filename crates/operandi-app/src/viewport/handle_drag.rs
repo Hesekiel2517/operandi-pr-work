@@ -946,7 +946,7 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         // Tweak has no handles in TWK-1; it drags through its own gesture.
         Tool::TwistBevel | Tool::PolyHaul | Tool::SketchExtrude | Tool::Tweak => true,
         // No handles: they drag anywhere (`update_off_handle`).
-        Tool::Smooth | Tool::SymmetryTool => true,
+        Tool::Smooth | Tool::SymmetryTool | Tool::VertexColor => true,
         Tool::Jitter | Tool::Quantize | Tool::RadialAlign | Tool::LinearAlign => true,
         // The UV tab's tools have no handles: fields, a click (Project
         // from View) or a drag anywhere (Iterations).

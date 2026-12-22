@@ -243,6 +243,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::DuplicateForDrag(_)
             | Command::DuplicateItem
             | Command::InstanceItems
+            | Command::InstanceItemsAlone
             | Command::InsertItems { .. }
             | Command::RemoveBranch { .. }
             | Command::ItemTransform { .. }

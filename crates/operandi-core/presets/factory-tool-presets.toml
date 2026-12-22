@@ -472,6 +472,10 @@ tool = "Jitter"
 auto_activate = false
 
 [[tool]]
+tool = "VertexColor"
+auto_activate = false
+
+[[tool]]
 tool = "Quantize"
 auto_activate = false
 

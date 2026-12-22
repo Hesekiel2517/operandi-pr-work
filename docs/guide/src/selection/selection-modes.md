@@ -24,6 +24,11 @@ view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
 the two selected vertices again.
 
+### Pick meshes from the keyboard
+
+- **'** (**Swap Active and Background**) selects the visible meshes that aren't selected and drops the selected ones. Press it again to swap back. Hidden meshes are never picked up.
+- With the pointer over the **Items list**, **Shift+1** to **Shift+9** select the first to the ninth mesh in the list, and **Shift+0** the tenth. Only meshes count.
+
 ### Space for the selection modes
 
 To switch modes with the space bar, put **Select Next Mode** on **Space** in **Edit > Input Map…** and give **Mini Properties** another key. Then **Space** steps through the component modes and **Shift+Space** goes to **Items** and back.
