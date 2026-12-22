@@ -304,13 +304,9 @@ impl EdgeClick {
     }
 }
 
-/// Edge Split's command name.
-pub(crate) const SPLIT_VERB: &str = "edge.split";
-
-fn parse_split(rest: &str) -> std::result::Result<operandi_core::EdgeSplitOptions, String> {
-    use operandi_core::{command_args, command_line};
-    let tokens = command_line::tokens(rest)?;
-    let args = command_args::bind(SPLIT_VERB, &tokens, &["caps", "gap"])?;
+fn parse_split(words: &[String]) -> std::result::Result<operandi_core::EdgeSplitOptions, String> {
+    use operandi_core::command_args;
+    let args = command_args::bind(EdgeCommand::Split.verb(), words, &["caps", "gap"])?;
     let caps = args[0]
         .map(|v| command_args::boolean("caps", v))
         .transpose()?;
@@ -519,9 +515,9 @@ impl Operandi {
     }
 
     /// `edge.split [caps:<bool>] [gap:<distance>]` (MTS-04), by name or
-    /// position. Without either it is the panel row's plain Split.
-    pub(crate) fn edge_split_line(&mut self, rest: &str) {
-        match parse_split(rest) {
+    /// position; `words` are the ones after the name.
+    pub(crate) fn edge_split_words(&mut self, words: &[String]) {
+        match parse_split(words) {
             Ok(options) => {
                 if self.run_ok(Command::SplitEdges(options)) {
                     self.status = format!("{} done", EdgeCommand::Split.label());

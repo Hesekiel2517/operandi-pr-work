@@ -699,7 +699,8 @@ fn edge_split_takes_caps_and_gap_by_name_or_position() {
         "edge.split size:1",
     ] {
         let a = run(bad);
-        assert!(a.last_failure.is_some(), "{bad}: {}", a.status);
+        assert!(!a.status.contains("done"), "{bad}: {}", a.status);
+        assert_eq!(faces(&a), 6, "{bad}");
         assert_eq!(a.editor.scene.selection.edges.len(), 4, "{bad}");
     }
     let mut a = run("help edge.split");

@@ -912,6 +912,8 @@ impl Operandi {
         };
         if args.len() == 1 {
             self.run_edge_command(command);
+        } else if command == EdgeCommand::Split {
+            self.edge_split_words(&args[1..]);
         } else {
             fail(self, &format!("{} takes no arguments", command.verb()));
         }
