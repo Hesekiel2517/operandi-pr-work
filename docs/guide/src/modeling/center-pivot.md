@@ -9,7 +9,7 @@ Edit a mesh's origin or the point it turns around while its geometry stays in pl
 2. Pick a marker or an item in the view or in **Items**. Shift-click to add to the selection.
 3. Use **Move**, **Rotate** or **Transform**. The current **Action Center**, **Snapping** and **Work Plane** steer the drag. Press **Esc** to cancel or release to keep the change.
 
-On an independent base mesh, a center edit leaves mesh points and children in their world positions. Moving a locator, camera or light's center moves the item itself. Pivot edits leave the item in place. The next time you rotate or scale in **Items** mode, the item uses the new pivot. Scaling in **Center** or **Pivot** mode leaves the frame unchanged.
+On an independent base mesh, a center edit leaves mesh points and children in their world positions. Moving a locator, camera or light's center moves the item itself. If you moved the item's pivot before, it goes along when you move the center and stays put when you turn it. Pivot edits leave the item in place. The next time you rotate or scale in **Items** mode, the item uses the new pivot. Turning an item doesn't turn its pivot. Scale always follows the item's own axes, even with a turned pivot. Scaling in **Center** or **Pivot** mode leaves the frame unchanged.
 
 With snapping on, a pivot snaps to the item's own points, edges and polygons as well as to other items, whatever **Layers** is set to. A center snaps only to other items, since the item's own points move against it. Both use the **Global** and **Items** snap types.
 
@@ -28,6 +28,28 @@ Use [Set to Work Plane](../interface/window.md#place-a-locator-on-the-work-plane
 To match another item, select the items to change first and the item to match last. Use **Setup > Match > Position** or **Rotation**. In **Center** or **Pivot** mode, the command matches that frame.
 
 Native scenes save both frames. LXO files exported by Operandi retain the editable pivot when reopened in Operandi.
+
+## Pivot values and keys
+
+The first time you move or turn a pivot, its values appear among the item's transforms in the [Channels](../panels/channels.md) panel:
+
+| Values | What they hold |
+|---|---|
+| **Pivot Position** | Where the pivot is, in the item's own space. |
+| **Pivot Rotation** | How the pivot is turned. |
+| **Pivot Position Compensation**, **Pivot Rotation Compensation** | What keeps the item still when you move or turn the pivot. The item's own **Position** and **Rotation** don't change. |
+
+You can key all of them. If you type a pivot value yourself, the compensation doesn't follow, so the item moves. To keep it still, move the pivot in **Pivot** mode or with **Setup > Set** instead.
+
+**Setup > Set** and **Setup > Match** add keys at the current time to the pivot channels that already have keys, whatever **Auto Key** is set to.
+
+### Example: roll a cube along the ground
+
+1. Key the cube's **Rotation X** at 0, -90, -180 and -270 degrees, 24 frames apart.
+2. At frame 0, key all the pivot and compensation channels and make their keys **Stepped**.
+3. At frame 0, 24 and 48, use **Setup > Set > Position…** in **Pivot** mode to put the pivot on the edge the cube tips over next.
+
+The cube rolls from edge to edge while its **Position** stays the same.
 
 ## Related
 

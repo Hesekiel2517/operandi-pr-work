@@ -16,7 +16,7 @@
 //!
 //! Item pivots (RG-14) are rows of the item's transform stack
 //! (scene_items/item_pivot.rs); this file reads and writes their channels.
-pub use crate::scene_items::item_pivot::Pivot;
+pub use crate::scene_items::item_pivot::{Pivot, PivotRow};
 use glam::{DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -733,14 +733,10 @@ pub fn read(scene: &crate::Scene, item: u64, name: &str) -> Option<Option<f64>> 
     if name.starts_with("world.") || name.starts_with("local.") {
         return Some(matrix_channel(scene, item, name));
     }
-    let (group, axis) = pivot_part(name)?;
+    let (row, axis) = pivot_part(name)?;
     scene.item(item)?;
     let p = scene.pivot_of(item).unwrap_or_default();
-    Some(Some(if group == "pos" {
-        p.position[axis]
-    } else {
-        p.rotation[axis]
-    }))
+    Some(p.value(row).map(|v| v[axis]))
 }
 
 /// See [`read`]; `None` when not a rig channel.
@@ -762,14 +758,10 @@ pub fn write(
     if name.starts_with("world.") || name.starts_with("local.") {
         return Some(Err(format!("{name} is read-only (an output, RG-63)")));
     }
-    let (group, axis) = pivot_part(name)?;
+    let (row, axis) = pivot_part(name)?;
     scene.item(item)?;
     let mut p = scene.pivot_of(item).unwrap_or_default();
-    if group == "pos" {
-        p.position[axis] = value;
-    } else {
-        p.rotation[axis] = value;
-    }
+    p.value_mut(row)?[axis] = value;
     Some(scene.set_pivot_of(item, p))
 }
 
@@ -779,26 +771,35 @@ pub fn op_channel_names(scene: &crate::Scene, id: u64) -> Vec<String> {
     crate::meshops::meshop_channels::names(scene, id)
 }
 
-/// `pivot.pos.X` → ("pos", 0).
-pub fn pivot_part(name: &str) -> Option<(&'static str, usize)> {
-    let rest = name.strip_prefix("pivot.")?;
-    let (group, axis) = rest.split_once('.')?;
-    let group = match group {
-        "pos" => "pos",
-        "rot" => "rot",
-        _ => return None,
-    };
-    Some((group, XYZ.iter().position(|a| *a == axis)?))
+/// `pivot.pos.X` → (Position row, 0).
+pub fn pivot_part(name: &str) -> Option<(PivotRow, usize)> {
+    let (group, axis) = name.rsplit_once('.')?;
+    let row = [
+        PivotRow::Position,
+        PivotRow::Rotation,
+        PivotRow::PositionCompensation,
+        PivotRow::RotationCompensation,
+    ]
+    .into_iter()
+    .find(|row| row.channel_group() == Some(group))?;
+    Some((row, XYZ.iter().position(|a| *a == axis)?))
 }
 
-/// The pivot channels every item has (RG-14).
-pub const PIVOT_CHANNELS: [&str; 6] = [
+/// The pivot channels every item has (RG-14), and what keeps the item still
+/// when its pivot moves (ITS-23).
+pub const PIVOT_CHANNELS: [&str; 12] = [
     "pivot.pos.X",
     "pivot.pos.Y",
     "pivot.pos.Z",
     "pivot.rot.X",
     "pivot.rot.Y",
     "pivot.rot.Z",
+    "pivot.posComp.X",
+    "pivot.posComp.Y",
+    "pivot.posComp.Z",
+    "pivot.rotComp.X",
+    "pivot.rotComp.Y",
+    "pivot.rotComp.Z",
 ];
 
 /// Whether `name` on the item is driven by one of its enabled pieces

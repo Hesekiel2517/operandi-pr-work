@@ -12,7 +12,7 @@ const FRAME_VALUES: usize = 6;
 const RECORD_BYTES: usize = 4 + FRAME_VALUES * 8;
 
 pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
-    if scene.items.iter().all(|i| scene.pivot_of(i.id).is_none()) {
+    if scene.items.iter().all(|i| i.pivot().is_none()) {
         return super::export::write(scene, notes);
     }
     let mut projected = scene.clone();
@@ -24,7 +24,7 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         })
     });
     for (layer, item) in items.enumerate() {
-        if scene.pivot_of(item.id).is_none() {
+        if item.pivot().is_none() {
             continue;
         }
         let pivot = frame(scene, item.id, Mode::Pivot)?;

@@ -133,6 +133,8 @@ struct Motion<'a> {
     scene: &'a Scene,
     item: &'a Item,
     pivot: DVec3,
+    /// From the item's Position to Layout's, which is the pivot's place.
+    offset: DVec3,
     transform: crate::Transform,
     folded: bool,
 }
@@ -147,7 +149,10 @@ impl<'a> Motion<'a> {
         {
             return Err("Animated pivots require a sampled interchange export".into());
         }
-        if item.transform_stack.as_ref().is_some_and(|s| s.has_extras())
+        if item
+            .transform_stack
+            .as_ref()
+            .is_some_and(|s| s.has_extras())
             || item.transform.shear != DVec3::ZERO
             || scene.animation.setup
             || scene.animation.rig.on(id).next().is_some()
@@ -164,6 +169,7 @@ impl<'a> Motion<'a> {
             scene,
             item,
             pivot: pivot.position,
+            offset: pivot.position + pivot.position_compensation,
             transform,
             folded,
         })
@@ -172,7 +178,7 @@ impl<'a> Motion<'a> {
     fn channel(&self, axes: &Axes, src: usize) -> Result<Values> {
         let (dest, sign) = axes.channel(src);
         let axis = dest % 3;
-        let offset = if dest < 3 { self.pivot[axis] } else { 0. };
+        let offset = if dest < 3 { self.offset[axis] } else { 0. };
         let key = ChannelKey::new(self.item.id, TRANSFORM_CHANNELS[dest]);
         if is_pending(self.scene, &key) {
             return Err(format!(

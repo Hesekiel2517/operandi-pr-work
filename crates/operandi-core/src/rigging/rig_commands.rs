@@ -660,24 +660,16 @@ fn rig_pivot(e: &mut Editor, a: &Args) -> Out {
         return Err("Give position and/or rotation (x,y,z)".into());
     }
     e.anim_step("Set Pivot", |e| {
-        let before = e.scene.world_matrix(item)?;
+        let before = e.scene.clone();
         let old = e.scene.pivot_of(item).unwrap_or_default();
-        let new = rig::Pivot {
-            position: position.unwrap_or(old.position),
-            rotation: rotation.unwrap_or(old.rotation),
-            ..old
-        };
-        e.scene.set_pivot_of(item, new)?;
-        // RG-14: the geometry stays; the position compensates.
-        let after = e.scene.world_matrix(item)?;
-        let shift = before.w_axis.truncate() - after.w_axis.truncate();
-        let parent = match e.scene.item(item).and_then(|i| i.parent) {
-            Some(p) => e.scene.world_matrix(p)?,
-            None => DMat4::IDENTITY,
-        };
-        let local_shift = parent.inverse().transform_vector3(shift);
-        let it = e.scene.item_mut(item).expect("checked");
-        it.transform.translation += local_shift;
+        let turn = rotation.map_or(old.turn(), |angles| old.order.quat(angles));
+        // RG-14, ITS-20: the geometry stays.
+        e.scene
+            .move_pivot_of(item, position.unwrap_or(old.position), turn)?;
+        let at = e.key_time();
+        if !e.scene.animation.setup {
+            e.scene.key_pivot_edits(&before, at);
+        }
         Ok(true)
     })?;
     Ok(None)
@@ -1758,8 +1750,12 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                 .collect();
             out["user"] = json!(user);
             if let Some(pv) = e.scene.pivot_of(i) {
-                out["pivot"] =
-                    json!({"position": pv.position.to_array(), "rotation": pv.rotation.to_array()});
+                out["pivot"] = json!({
+                    "position": pv.position.to_array(),
+                    "rotation": pv.rotation.to_array(),
+                    "position_compensation": pv.position_compensation.to_array(),
+                    "rotation_compensation": pv.rotation_compensation.to_array(),
+                });
             }
         }
         Ok(out.to_string())

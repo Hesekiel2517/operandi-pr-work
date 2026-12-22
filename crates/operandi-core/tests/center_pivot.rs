@@ -192,11 +192,13 @@ fn set_match_and_work_plane_share_the_selection_mode() {
     let center = e.scene.item_frame(first, Mode::Center).unwrap();
     close(center.w_axis.truncate(), e.scene.workplane.center);
     assert!(glam::DMat3::from_mat4(center).abs_diff_eq(e.scene.workplane.frame(), 1e-9));
+    // The pivot went along with the center's moves and stayed at its turn.
+    let moved = DMat4::from_translation(e.scene.workplane.center - DVec3::X * 2.);
     assert!(
         e.scene
             .item_frame(first, Mode::Pivot)
             .unwrap()
-            .abs_diff_eq(pivot, 1e-9)
+            .abs_diff_eq(moved * pivot, 1e-9)
     );
     let world = e.scene.world_matrix(first).unwrap();
     line(&mut e, "Pivot");

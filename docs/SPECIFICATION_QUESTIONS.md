@@ -12716,3 +12716,22 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   `vertex_weights` (VW-01).
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
+
+## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
+
+- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
+  measured behaviour makes the geometry jump; ours keeps the geometry and
+  the pivot still, as before, until it is decided.
+- **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
+  edits are measured (they key only the pivot channels that have keys); a
+  drag still follows the Auto Key setting, as before.
+- **PIV-Q2 (open):** Scale in Pivot mode (CP-32) still does nothing.
+- **PIV-Q3 (open):** where pivot rows go in a stack that already has added
+  entries. Built: position rows around the whole list, rotation rows
+  around the item's own Rotation.
+- **PIV-Q4 (open):** a pivot turned to a world rotation on an item with a
+  parent. Built, as before: the angles are read in the parent's axes.
+- **PIV-Q5 (open):** Center to Pivot. Built, as before: the pivot stays
+  where it is, so both end up at one place.
+- **PIV-Q6 (open):** Freeze Position on an item with an offset pivot.
+  Built: the geometry stays; the pivot keeps its values.

@@ -1,6 +1,5 @@
 //! Center and Pivot selection frames (CP-10..51).
 use super::item_shear::own_axes;
-use super::item_pivot::Pivot;
 use crate::{Mode, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot};
 
@@ -38,7 +37,9 @@ fn inverse(matrix: DMat4) -> Result<DMat4> {
 /// Evaluated origin or pivot, with its world orientation.
 pub(crate) fn frame(scene: &Scene, id: u64, mode: Mode) -> Result<DMat4> {
     if mode == Mode::Pivot {
-        let rotation = own_axes(parent_world(scene, id)?) * scene.item_pivot_offset(id).1;
+        // The pivot's own axes: turning the item doesn't turn them.
+        let turn = DMat3::from_quat(scene.pivot_of(id).unwrap_or_default().turn());
+        let rotation = own_axes(parent_world(scene, id)?) * turn;
         return Ok(crate::item_shear::placed(rotation, scene.item_pivot(id)?));
     }
     let world = scene.world_matrix(id)?;
@@ -93,9 +94,10 @@ pub(crate) fn set_center(scene: &mut Scene, id: u64, world: DMat4) -> Result<()>
         .filter(|child| child.parent == Some(id))
         .map(|child| Ok((child.id, scene.world_matrix(child.id)?)))
         .collect::<Result<Vec<_>>>()?;
-    let fixed_pivot = scene
-        .pivot_of(id)
-        .is_some()
+    // Moving the center takes the pivot along and changes nothing but the
+    // item's Position. Turning it leaves the pivot where it is.
+    let turns = !DMat3::from_mat4(old).abs_diff_eq(DMat3::from_mat4(world), FRAME_EPSILON);
+    let fixed_pivot = (turns && scene.pivot_of(id).is_some())
         .then(|| frame(scene, id, Mode::Pivot))
         .transpose()?;
     write_item_world(scene, id, world)?;
@@ -114,8 +116,9 @@ pub(crate) fn set_center(scene: &mut Scene, id: u64, world: DMat4) -> Result<()>
     Ok(())
 }
 
-/// Changing a pivot preserves the evaluated local matrix, including the
-/// origin. Solve for its parent-space offset against that same matrix.
+/// Puts a pivot at `desired` in the world. The item stays where it is: the
+/// pivot's compensation takes the difference (ITS-20), its Position and
+/// Rotation keep their values.
 pub(crate) fn set_pivot(scene: &mut Scene, id: u64, desired: DMat4) -> Result<()> {
     if frame(scene, id, Mode::Pivot)?.abs_diff_eq(desired, FRAME_EPSILON) {
         return Ok(());
@@ -123,14 +126,15 @@ pub(crate) fn set_pivot(scene: &mut Scene, id: u64, desired: DMat4) -> Result<()
     let world = scene.world_matrix(id)?;
     let parent = own_axes(parent_world(scene, id)?);
     let local = parent.transpose() * DMat3::from_mat4(desired);
-    let old = scene.pivot_of(id).unwrap_or_default();
-    let stored = Pivot {
-        position: inverse(world)?.transform_point3(desired.w_axis.truncate()),
-        rotation: old.order.angles(DQuat::from_mat3(&local)),
-        ..old
+    let old = scene.item_pivot(id)?;
+    let point = desired.w_axis.truncate();
+    // A pivot that only turns keeps its exact place.
+    let position = if point.abs_diff_eq(old, FRAME_EPSILON) {
+        scene.pivot_of(id).unwrap_or_default().position
+    } else {
+        inverse(world)?.transform_point3(point)
     };
-    scene.set_pivot_of(id, stored)?;
-    write_item_world(scene, id, world)
+    scene.move_pivot_of(id, position, DQuat::from_mat3(&local).normalize())
 }
 
 /// Typed or dragged angles as a rotation, Z turned first.

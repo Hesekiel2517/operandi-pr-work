@@ -19,7 +19,7 @@ Each choice is one undo step for the whole selection. If nothing would change, n
 | **Reset Rotation** | Sets rotation to 0. |
 | **Reset Scale** | Sets scale to 100%. |
 | **Reset Shear** | Sets the three **Shear** values to 0, so the item no longer leans. |
-| **Reset All** | Resets position, rotation, scale and shear together. |
+| **Reset All** | Resets position, rotation, scale and shear together, and sets the [pivot](center-pivot.md)'s values to 0. |
 | **Freeze Position** | Moves the mesh's points by the item's position, then sets position to 0. Nothing moves on screen. |
 | **Freeze Rotation** | Bakes the rotation into the points, then sets rotation to 0. |
 | **Freeze Scale** | Bakes the scale into the points, then sets scale to 100%. |

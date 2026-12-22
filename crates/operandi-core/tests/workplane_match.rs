@@ -266,8 +266,8 @@ fn matching_an_offset_pivot_keeps_the_item_matrix_and_round_trips() {
     );
     close(world(&editor, id), before);
     let turn = editor.scene.pivot_of(id).unwrap().turn();
-    let axes = operandi_core::item_pivots::own_axes(world(&editor, parent))
-        * DMat3::from_quat(turn);
+    let axes =
+        operandi_core::item_pivots::own_axes(world(&editor, parent)) * DMat3::from_quat(turn);
     assert!(axes.abs_diff_eq(editor.scene.workplane.frame(), EPSILON));
     let reopened = persistence::decode(&persistence::encode(&editor.scene).unwrap()).unwrap();
     assert!(

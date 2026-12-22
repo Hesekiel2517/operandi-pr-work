@@ -21,9 +21,11 @@
 //! values: it always undoes its partner (ITS-12). A tilted pivot tilts the
 //! axes Rotation turns about, but Scale stays along the item's own axes
 //! (ITS-14): the Rotation Inverse sits above Scale.
-use super::scene::RotationOrder;
+use super::scene::{RotationOrder, Transform};
 use super::transform_stack::{StackKind, StackSlot, TransformStack};
-use crate::{Result, Scene};
+use crate::animation::ChannelKey;
+use crate::time_tick::Tick;
+use crate::{Item, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -75,6 +77,22 @@ fn is_zero(v: &DVec3) -> bool {
 }
 
 impl Pivot {
+    /// The values of `row`, for the rows that have any.
+    pub fn value(&self, row: PivotRow) -> Option<DVec3> {
+        let mut copy = *self;
+        copy.value_mut(row).copied()
+    }
+
+    pub(crate) fn value_mut(&mut self, row: PivotRow) -> Option<&mut DVec3> {
+        match row {
+            PivotRow::PositionCompensation => Some(&mut self.position_compensation),
+            PivotRow::Position => Some(&mut self.position),
+            PivotRow::RotationCompensation => Some(&mut self.rotation_compensation),
+            PivotRow::Rotation => Some(&mut self.rotation),
+            PivotRow::RotationInverse | PivotRow::PositionInverse => None,
+        }
+    }
+
     fn uses_position_rows(&self) -> bool {
         self.position != DVec3::ZERO || self.position_compensation != DVec3::ZERO
     }
@@ -89,10 +107,49 @@ impl Pivot {
         DMat3::from_quat(self.order.quat(self.rotation_compensation) * self.turn())
     }
 
+    /// This pivot moved to `position` and turned to `turn`, with the
+    /// compensation that keeps an item placed by `transform` still
+    /// (ITS-20..22). `own` is the matrix the item's stack made with the old
+    /// values. Position and Rotation aren't touched.
+    pub(crate) fn moved(
+        &self,
+        transform: &Transform,
+        own: DMat4,
+        position: DVec3,
+        turn: DQuat,
+    ) -> Self {
+        let mut next = *self;
+        if !same_turn(turn, self.turn()) {
+            // ITS-22: with R the item's Rotation and W its whole turn just
+            // before, W = C·P·R·P⁻¹ gives C' = W·P'·R⁻¹·P'⁻¹.
+            let item = transform.rotation_quat();
+            let compensation = self.order.quat(self.rotation_compensation);
+            let whole = compensation * self.turn() * item * self.turn().inverse();
+            next.rotation = self.order.angles(turn);
+            let turn = next.turn();
+            next.rotation_compensation = self
+                .order
+                .angles(whole * turn * item.inverse() * turn.inverse())
+                .map(crate::rig::clean);
+        }
+        if position != self.position {
+            // ITS-21.
+            let step = self.position - position;
+            next.position = position;
+            next.position_compensation += step - own.transform_vector3(step);
+        }
+        next
+    }
+
     /// Its Pivot Rotation, as a rotation.
     pub fn turn(&self) -> DQuat {
         self.order.quat(self.rotation)
     }
+}
+
+/// Two pivot turns closer than this (a quaternion dot product) are one.
+fn same_turn(a: DQuat, b: DQuat) -> bool {
+    1. - a.dot(b).abs() < 1e-15
 }
 
 /// Which pivot entry a stack row is.
@@ -107,11 +164,51 @@ pub enum PivotRow {
 }
 
 impl PivotRow {
+    /// The value row's name in lists; an Inverse row has no channels and
+    /// isn't listed.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PositionCompensation => "Pivot Position Compensation",
+            Self::Position => "Pivot Position",
+            Self::RotationCompensation => "Pivot Rotation Compensation",
+            Self::Rotation => "Pivot Rotation",
+            Self::RotationInverse => "Pivot Rotation Inverse",
+            Self::PositionInverse => "Pivot Position Inverse",
+        }
+    }
+
+    /// What the row's channel names start with (`pivot.pos` in
+    /// `pivot.pos.X`); none for an Inverse row (ITS-12).
+    pub fn channel_group(self) -> Option<&'static str> {
+        match self {
+            Self::PositionCompensation => Some("pivot.posComp"),
+            Self::Position => Some("pivot.pos"),
+            Self::RotationCompensation => Some("pivot.rotComp"),
+            Self::Rotation => Some("pivot.rot"),
+            Self::RotationInverse | Self::PositionInverse => None,
+        }
+    }
+
+    /// Whether the row's values keep the item still, not place its pivot.
+    pub fn compensates(self) -> bool {
+        matches!(
+            self,
+            Self::PositionCompensation | Self::RotationCompensation
+        )
+    }
+
+    /// Whether the row's channels are angles.
+    pub fn is_turn(self) -> bool {
+        self.turns_only()
+    }
+
     pub(crate) fn matrix(self, pivot: &Pivot) -> DMat4 {
         match self {
             Self::PositionCompensation => DMat4::from_translation(pivot.position_compensation),
             Self::Position => DMat4::from_translation(pivot.position),
-            Self::RotationCompensation => DMat4::from_quat(pivot.order.quat(pivot.rotation_compensation)),
+            Self::RotationCompensation => {
+                DMat4::from_quat(pivot.order.quat(pivot.rotation_compensation))
+            }
             Self::Rotation => DMat4::from_quat(pivot.turn()),
             Self::RotationInverse => DMat4::from_quat(pivot.turn().inverse()),
             Self::PositionInverse => DMat4::from_translation(-pivot.position),
@@ -168,10 +265,17 @@ impl TransformStack {
     }
 }
 
+impl Item {
+    /// Its pivot's values, when it has a pivot of its own.
+    pub fn pivot(&self) -> Option<&Pivot> {
+        self.transform_stack.as_ref()?.pivot()
+    }
+}
+
 impl Scene {
     /// Item `id`'s pivot values, when it has a pivot of its own.
     pub fn pivot_of(&self, id: u64) -> Option<Pivot> {
-        self.item(id)?.transform_stack.as_ref()?.pivot().copied()
+        self.item(id)?.pivot().copied()
     }
 
     /// Sets item `id`'s pivot values and nothing else: the item moves when
@@ -185,6 +289,50 @@ impl Scene {
             .get_or_insert_with(Default::default)
             .set_pivot(pivot);
         Ok(())
+    }
+
+    /// Moves item `id`'s pivot to `position` (in the item's space) and turns
+    /// it to `turn` (in its parent's) without moving the item (ITS-20).
+    pub(crate) fn move_pivot_of(&mut self, id: u64, position: DVec3, turn: DQuat) -> Result<()> {
+        let item = self.item(id).ok_or("Missing item")?;
+        let pivot = self.pivot_of(id).unwrap_or_default();
+        let next = pivot.moved(&item.transform, item.placement_matrix(), position, turn);
+        self.set_pivot_of(id, next)
+    }
+
+    /// Keys the pivot edits since `before` at `at`: each edited pivot's
+    /// position (or turn) channels that already have keys get one, the
+    /// unchanged axes and the compensation too; the others get none
+    /// (measured for scripted edits, with ITS-25).
+    pub(crate) fn key_pivot_edits(&mut self, before: &Scene, at: Tick) {
+        let edits: Vec<(u64, Pivot, Pivot)> = self
+            .items_changed_from(before)
+            .map(|(_, item, old)| {
+                let value = |i: &Item| i.pivot().copied().unwrap_or_default();
+                (item.id, value(old), value(item))
+            })
+            .filter(|(_, old, new)| old != new)
+            .collect();
+        for (id, old, new) in edits {
+            let moved = (old.position, old.position_compensation)
+                != (new.position, new.position_compensation);
+            let turned = (old.rotation, old.rotation_compensation)
+                != (new.rotation, new.rotation_compensation);
+            for name in crate::rig::PIVOT_CHANNELS {
+                let edited = crate::rig::pivot_part(name)
+                    .is_some_and(|(value, _)| if value.is_turn() { turned } else { moved });
+                let key = ChannelKey::new(id, name);
+                if !edited || !self.animation.is_animated(&key) {
+                    continue;
+                }
+                let Some(value) = crate::animation::read(self, &key) else {
+                    continue;
+                };
+                if let Some(channel) = self.animation.channels.get_mut(&key) {
+                    channel.curve.set(at, value);
+                }
+            }
+        }
     }
 
     /// Pivots from before native version 180 were kept with the rig, by
@@ -371,11 +519,6 @@ mod tests {
         scene.adopt_rig_pivots();
         assert!(scene.animation.rig.old_pivots.is_empty());
         assert_eq!(scene.pivot_of(id), Some(old));
-        assert!(
-            scene
-                .world_matrix(id)
-                .unwrap()
-                .abs_diff_eq(was, TOLERANCE)
-        );
+        assert!(scene.world_matrix(id).unwrap().abs_diff_eq(was, TOLERANCE));
     }
 }

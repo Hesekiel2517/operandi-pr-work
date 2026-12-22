@@ -191,7 +191,10 @@ impl Writer<'_> {
         if own
             && pivot == animated_pivot
             && pivot.axes() == DMat3::IDENTITY
-            && !item.transform_stack.as_ref().is_some_and(|s| s.has_extras())
+            && !item
+                .transform_stack
+                .as_ref()
+                .is_some_and(|s| s.has_extras())
             && let Some((position, angles, scale)) = self.axes.direct(
                 &item.transform,
                 pivot.position + pivot.position_compensation,
@@ -484,7 +487,7 @@ pub(super) fn export(path: &Path, scene: &Scene) -> Result<ExportReport> {
     if scene
         .items
         .iter()
-        .filter_map(|item| scene.pivot_of(item.id))
+        .filter_map(|item| item.pivot())
         .any(|p| p.rotation != DVec3::ZERO)
         || scene
             .animation

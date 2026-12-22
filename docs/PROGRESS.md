@@ -5746,3 +5746,12 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- 2026-12-22 Item pivots in the transform stack (#1074, spec ITS-10..25,
+  ITS-42): the rig pivot is now rows of the item's stack
+  (`scene_items/item_pivot.rs`, native version 180; older files move over
+  on opening). Moving or turning a pivot changes Pivot Position / Rotation
+  and their Compensation, never Position or Rotation; all twelve channels
+  key and list in stack order; Scale follows the item's own axes under a
+  turned pivot; Reset All zeroes the pivot. Freeze now keeps the geometry
+  of an item with a pivot or added entries. LXO still writes the evaluated
+  placement. GUI check: `docs/ITEM_PIVOTS_GUI_QA.md`.
