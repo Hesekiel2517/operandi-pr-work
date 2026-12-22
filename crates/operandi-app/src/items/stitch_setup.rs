@@ -3,14 +3,13 @@
 //! stitches rest on is the selected one. OK runs a `stitchPtGen.addNew`
 //! line with the dialog's values, so the record replays them (UIC-224).
 //!
-//! Unconfirmed, and all kept in this file so they are easy to change:
-//! - the first Curve Source is New Mesh ([`FIRST_SOURCE`]), from the
-//!   reference's documentation rather than seen;
-//! - Existing Curve Mesh is greyed unless Curve Source is Existing Mesh
-//!   ([`rows`]), our own rule (UIC-92);
-//! - Curve Type is left out until it is known what it changes.
+//! Start values and lists are as seen in the reference (STM-17, STM-19).
+//! Unconfirmed, in [`rows`] so they are easy to change: Curve Type and
+//! Existing Curve Mesh are greyed for the two edge sources too, where
+//! neither does anything (UIC-92).
 use crate::*;
 use create_tools::curve_hands_on::CurveDialog;
+use draw_tools::DrawKind;
 use operandi_core::duplication::stitch_item::only_curves;
 use operandi_core::duplication::stitch_shapes::StitchShape;
 
@@ -29,10 +28,22 @@ const EXISTING: &str = "curves";
 /// Curve Source until one is remembered: New Mesh.
 const FIRST_SOURCE: usize = 2;
 
+/// Curve Type's choices: the tool that starts on the new curve mesh.
+const TYPES: [DrawKind; 2] = [DrawKind::Curve, DrawKind::Bezier];
+/// Curve Type until one is remembered: Bezier.
+const FIRST_TYPE: usize = 1;
+
+/// The Stitch Mesh last picked is remembered by its name, as the list's
+/// places change with the scene.
+const LAST_STITCH: &str = "stitch_name";
+fn last_stitch() -> form::Row {
+    form::Row::text(LAST_STITCH, "Stitch Mesh", "")
+}
+
 /// The open dialog and the meshes its lists name, in order.
 pub(crate) struct StitchSetup {
     pub form: form::Dialog,
-    meshes: Vec<u64>,
+    meshes: Vec<(u64, String)>,
 }
 
 /// The scene's meshes by id and name, and which rows start on which.
@@ -70,20 +81,30 @@ impl Offered {
     }
 }
 
-/// STM-17's rows, without the two preset fields and Curve Type.
-fn rows(offered: &Offered) -> Vec<form::Row> {
-    use form::{Row, When};
+/// Holds while Curve Source is the choice run as `word`.
+fn when_source(word: &str) -> form::When {
+    let at = SOURCES.iter().position(|(_, w)| *w == word);
+    form::When::ChoiceIn("source", at.into_iter().collect())
+}
+
+/// STM-17's rows, without the two preset fields. `last` is the name of the
+/// Stitch Mesh picked last.
+fn rows(offered: &Offered, last: &str) -> Vec<form::Row> {
+    use form::Row;
     let names = || offered.meshes.iter().map(|(_, name)| name.as_str());
     let shapes = StitchShape::ALL.map(StitchShape::label);
     let stitches: Vec<&str> = shapes.into_iter().chain(names()).collect();
     let curves: Vec<&str> = ["(none)"].into_iter().chain(names()).collect();
-    let existing = (SOURCES.iter()).position(|(_, word)| *word == EXISTING);
+    let stitch = match offered.stitch {
+        Some(_) => offered.place(offered.stitch, shapes.len()),
+        None => stitches.iter().position(|s| *s == last).unwrap_or(0),
+    };
     vec![
         Row::choice(
             "stitch",
             "Stitch Mesh",
             &stitches,
-            offered.place(offered.stitch, shapes.len()),
+            stitch,
         )
         .fresh()
         .tip("One stitch to lay along the curves: a built-in shape, or a mesh of your own"),
@@ -96,6 +117,9 @@ fn rows(offered: &Offered) -> Vec<form::Row> {
         .tip(
             "Procedural: follows the selected edges as the mesh changes. Unlinked: one smooth curve made from them. New Mesh: an empty mesh to draw curves in",
         ),
+        Row::choice("type", "Curve Type", &TYPES.map(|t| t.label()), FIRST_TYPE)
+            .when(when_source(NEW))
+            .tip("The tool to draw the new curves with. Used by New Mesh"),
         Row::choice(
             "existing",
             "Existing Curve Mesh",
@@ -103,24 +127,24 @@ fn rows(offered: &Offered) -> Vec<form::Row> {
             offered.place(offered.curves, 1),
         )
         .fresh()
-        .when(When::ChoiceIn("source", existing.into_iter().collect()))
+        .when(when_source(EXISTING))
         .tip("The mesh with the curves. Set Curve Source to Existing Mesh to pick one"),
     ]
 }
 
 /// The line the dialog's values run.
-fn line(values: &form::Values, meshes: &[u64]) -> String {
+fn line(values: &form::Values, meshes: &[(u64, String)]) -> String {
     let (_, along) = SOURCES[values.choice("source").min(SOURCES.len() - 1)];
     let mut line = format!("stitchPtGen.addNew along:{along}");
     let picked = values.choice("stitch");
     if let Some(shape) = StitchShape::ALL.get(picked) {
         line += &format!(" shape:{}", shape.key());
-    } else if let Some(id) = meshes.get(picked - StitchShape::ALL.len()) {
+    } else if let Some((id, _)) = meshes.get(picked - StitchShape::ALL.len()) {
         line += &format!(" stitch:{id}");
     }
     let source = values.choice("existing").checked_sub(1);
     if along == EXISTING
-        && let Some(id) = source.and_then(|at| meshes.get(at))
+        && let Some((id, _)) = source.and_then(|at| meshes.get(at))
     {
         line += &format!(" source:{id}");
     }
@@ -143,9 +167,11 @@ impl Operandi {
             return;
         }
         let offered = Offered::of(scene);
+        let last = self.dialog_memory.values(TITLE, &[last_stitch()]);
+        let rows = rows(&offered, last.text(LAST_STITCH));
         self.curve_dialog = Some(CurveDialog::StitchSetup(StitchSetup {
-            form: self.form_dialog(TITLE, rows(&offered)),
-            meshes: offered.meshes.into_iter().map(|(id, _)| id).collect(),
+            form: self.form_dialog(TITLE, rows),
+            meshes: offered.meshes,
         }));
     }
 
@@ -164,14 +190,38 @@ impl Operandi {
                     self.curve_dialog = Some(CurveDialog::StitchSetup(setup));
                     return;
                 }
-                self.remember_form(&setup.form);
-                let drawn = SOURCES[setup.form.values.choice("source")].1 == NEW;
-                if let Some(curves) = self.editor.scene.active().filter(|_| drawn) {
-                    self.status =
-                        format!("Draw a curve in {}; the stitches follow it", curves.name);
+                self.remember_setup(&setup);
+                let values = &setup.form.values;
+                if SOURCES[values.choice("source")].1 == NEW {
+                    self.draw_stitch_curve(TYPES[values.choice("type")]);
                 }
             }
             _ => self.curve_dialog = Some(CurveDialog::StitchSetup(setup)),
+        }
+    }
+
+    /// Keeps the dialog's values for the next time (UIC-95).
+    fn remember_setup(&mut self, setup: &StitchSetup) {
+        let picked = setup.form.values.choice("stitch");
+        let shapes = StitchShape::ALL.iter().map(|s| s.label());
+        let names = setup.meshes.iter().map(|(_, name)| name.as_str());
+        if let Some(name) = shapes.chain(names).nth(picked) {
+            let mut stitch = form::Values::default();
+            stitch.set(LAST_STITCH, form::Value::Text(name.to_owned()));
+            (self.dialog_memory).remember(TITLE, &[last_stitch()], &stitch);
+        }
+        self.remember_form(&setup.form);
+    }
+
+    /// Starts curve tool `kind` on the new, selected curve mesh, held to
+    /// the meshes behind it (STM-19).
+    fn draw_stitch_curve(&mut self, kind: DrawKind) {
+        if self.editor.background_constraint.is_none() {
+            self.const_bg_set("on");
+        }
+        self.activate_draw(kind);
+        if let Some(curves) = self.editor.scene.active() {
+            self.status = format!("Draw a curve in {}; the stitches follow it", curves.name);
         }
     }
 }
@@ -228,6 +278,12 @@ mod tests {
         let active = a.editor.scene.active().unwrap();
         assert_eq!(active.name, "Sofa_CurveSource");
         assert!(a.status.contains("Draw a curve"), "{}", a.status);
+        // STM-19: Bezier's tool, held to the sofa.
+        let kind = a.draw.as_ref().map(|d| d.kind);
+        assert_eq!(kind, Some(DrawKind::Bezier));
+        assert!(a.editor.background_constraint.is_some());
+        let last = a.dialog_memory.values(TITLE, &[last_stitch()]);
+        assert_eq!(last.text(LAST_STITCH), StitchShape::ALL[0].label());
         let records = &a.editor.history.undo.last().unwrap().records.0;
         let ran = "stitchPtGen.addNew along:new shape:thread";
         assert!(records[0].line.contains(ran), "{}", records[0].line);
@@ -258,16 +314,22 @@ mod tests {
     fn the_lists_name_the_meshes_they_run_with() {
         let a = open();
         let offered = Offered::of(&a.editor.scene);
-        let rows = rows(&offered);
+        let rows = rows(&offered, "Sofa");
         form::check_rows(&rows).unwrap();
         let mut values = form::Values::defaults(&rows);
-        assert!(!values.enabled(&rows[2]), "greyed for New Mesh");
+        assert_eq!(
+            (values.choice("source"), values.choice("type")),
+            (FIRST_SOURCE, FIRST_TYPE)
+        );
+        // The last pick comes back by name.
+        assert_eq!(values.choice("stitch"), StitchShape::ALL.len());
+        assert!(values.enabled(&rows[2]) && !values.enabled(&rows[3]));
         values.set("stitch", form::Value::Choice(StitchShape::ALL.len() + 1));
         values.set("source", form::Value::Choice(3));
         values.set("existing", form::Value::Choice(1));
-        assert!(values.enabled(&rows[2]));
+        assert!(!values.enabled(&rows[2]) && values.enabled(&rows[3]));
         assert_eq!(
-            line(&values, &[7, 9]),
+            line(&values, &[(7, "Seam".into()), (9, "Knot".into())]),
             "stitchPtGen.addNew along:curves stitch:9 source:7"
         );
     }

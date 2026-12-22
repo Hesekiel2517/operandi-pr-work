@@ -1104,11 +1104,14 @@ fn holes_dent_the_surface_at_both_ends_of_every_stitch() {
         let surface = floor_surface(e, &ids);
         value_at(surface.get(shader_eval::Ch::DiffuseAmount), ends[0], 0., z)
     };
-    with_effect(&mut e, &ids, TextureEffect::DiffuseAmount, 0.02);
-    assert!((amount(&e, 0.) / amount(&e, 0.1) - 0.98).abs() < 1e-9);
-    with_effect(&mut e, &ids, TextureEffect::DiffuseAmount, 1.);
-    assert_eq!(amount(&e, 0.), 0.);
-    assert!((amount(&e, 0.00025) - (amount(&e, 0.1) - 0.5)).abs() < 1e-9);
+    let plain = amount(&e, 0.1);
+    assert!(plain > 0.5 && plain < 1., "{plain}");
+    for (opacity, at_centre) in [(0.02, plain - 0.02), (1., 0.)] {
+        with_effect(&mut e, &ids, TextureEffect::DiffuseAmount, opacity);
+        assert!((amount(&e, 0.) - at_centre).abs() < 1e-9);
+        assert!((amount(&e, 0.00025) - (plain - opacity / 2.)).abs() < 1e-9);
+        assert_eq!(amount(&e, 0.1), plain);
+    }
 }
 
 /// Every set of every variant has its holes, and they follow the curve,

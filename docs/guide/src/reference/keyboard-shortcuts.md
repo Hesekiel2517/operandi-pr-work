@@ -14,6 +14,9 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Top View | **Numpad 1** |
 | Front View | **Numpad 2** |
 | Right View | **Numpad 3** |
+| Bottom View | **Shift+Numpad 1** |
+| Back View | **Shift+Numpad 2** |
+| Left View | **Shift+Numpad 3** |
 | Perspective View | **Numpad .** |
 | Maximise Viewport | **Numpad 0** |
 | Maximise Viewport (Alternate) | **Alt+0** |
@@ -103,6 +106,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Subdivide Options | **Shift+D** |
 | Toggle UV Tear Off | **Shift+D** |
 | Instance | **Shift+D** |
+| Instance Without Children | **Shift+Alt+D** |
 | Frame All | **A** |
 | Parent to Group Locator | **Control+G** |
 | Parent in Place | **P** |
@@ -135,6 +139,11 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Repeat Last Edit | **Control+R** |
 | Zoom In | **Period** |
 | Zoom Out | **Comma** |
+| Zoom In More | **Shift+Period** |
+| Zoom Out More | **Shift+Comma** |
+| Work Plane Settings | **Shift+End** |
+| Go to Command Line | **Alt+Enter** |
+| Swap Active and Background | **Quote** |
 | Turn | **Slash** |
 | Turn Upright | **Shift+Slash** |
 | Align Selected | **Ctrl+A** |
@@ -159,6 +168,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Convert to Vertices | **Alt+1** |
 | Convert to Edges | **Alt+2** |
 | Convert to Polygons | **Alt+3** |
+| Boundary Edges | **Ctrl+Alt+2** |
 | Set Material | **M** |
 | Split | **Control+L** |
 | Spin Quad | **Alt+V** |
@@ -253,3 +263,15 @@ These keys work only where the second column says, and there they win over the s
 | operandi.layout.zone zone:right | Anywhere · any mode | **Ctrl+Numpad 6** |
 | operandi.graph.pinSelection | Over a Schematic · any mode | **P** |
 | operandi.graph.tool value:cut | Over a Schematic · any mode | **X** |
+| Unhide | Anywhere · any mode | **Shift+U** |
+| operandi.panel.show kind:{Command History} | Anywhere · any mode | **F5** |
+| Select Mesh Number 1 | Over the Items list · any mode · no active tool | **Shift+1** |
+| Select Mesh Number 2 | Over the Items list · any mode · no active tool | **Shift+2** |
+| Select Mesh Number 3 | Over the Items list · any mode · no active tool | **Shift+3** |
+| Select Mesh Number 4 | Over the Items list · any mode · no active tool | **Shift+4** |
+| Select Mesh Number 5 | Over the Items list · any mode · no active tool | **Shift+5** |
+| Select Mesh Number 6 | Over the Items list · any mode · no active tool | **Shift+6** |
+| Select Mesh Number 7 | Over the Items list · any mode · no active tool | **Shift+7** |
+| Select Mesh Number 8 | Over the Items list · any mode · no active tool | **Shift+8** |
+| Select Mesh Number 9 | Over the Items list · any mode · no active tool | **Shift+9** |
+| Select Mesh Number 10 | Over the Items list · any mode · no active tool | **Shift+0** |

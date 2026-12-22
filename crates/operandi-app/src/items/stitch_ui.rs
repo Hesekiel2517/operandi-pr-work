@@ -260,7 +260,7 @@ fn placement_rows(ui: &mut Ui, next: &mut Generator) {
         number(
             ui,
             "Stitch Count",
-            DragValue::new(&mut stitch.count).range(0..=most).speed(0.2),
+            DragValue::new(&mut stitch.count).range(1..=most).speed(0.2),
             "Stitches along each curve, or in each inch of it",
         );
     });
@@ -384,13 +384,13 @@ fn variation_rows(ui: &mut Ui, next: &mut Generator) {
     number(
         ui,
         "Rotation",
-        degrees(&mut stitch.vary_rotation).range(0.0..=180.0),
+        degrees(&mut stitch.vary_rotation).range(0.0..=MOST),
         "How far stitches turn either way on the surface",
     );
     number(
         ui,
         "Scale",
-        percent(&mut stitch.vary_scale).range(0.0..=100.0),
+        percent(&mut stitch.vary_scale),
         "How much stitches grow or shrink",
     );
 }

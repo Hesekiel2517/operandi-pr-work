@@ -73,17 +73,11 @@
 205 crates/operandi-core/src/lxo/q001.rs validate
 446 crates/operandi-core/src/lxo/rig_import.rs pieces
 165 crates/operandi-core/src/lxo/rig_import.rs plan
-172 crates/operandi-core/src/materials/shader_eval/eval.rs eval_inner
-284 crates/operandi-core/src/materials/shader_eval/fold.rs fold
-203 crates/operandi-core/src/materials/shader_eval/fold.rs texture_value
 154 crates/operandi-core/src/materials/shader_eval/placement.rs of
-268 crates/operandi-core/src/materials/shader_osl.rs emit
 163 crates/operandi-core/src/materials/shader_tree/channels.rs channels
 166 crates/operandi-core/src/materialx/export.rs chain
 188 crates/operandi-core/src/materialx/export.rs material_x
 188 crates/operandi-core/src/materialx/import.rs surface_preset
-234 crates/operandi-core/src/materialx/tree.rs build
-282 crates/operandi-core/src/materialx/tree.rs node
 194 crates/operandi-core/src/materialx/tree_standard.rs document_with
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
@@ -139,7 +133,6 @@
 194 crates/operandi-core/src/uv/uv_charts.rs charts
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
 204 crates/operandi-core/src/uv/uv_relax.rs relax_mesh
-379 crates/operandi-cycles/src/lib.rs emit
 198 crates/operandi-cycles/src/lib.rs scene_lights
 177 crates/operandi-icon-studio/src/studio.rs dup_layout
 6624 crates/operandi-icon-studio/src/studio.rs sample_mesh

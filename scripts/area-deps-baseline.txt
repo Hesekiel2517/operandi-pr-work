@@ -309,6 +309,7 @@ core/commands -> core/bake
 core/commands -> core/command_registry
 core/commands -> core/curve_tools
 core/commands -> core/deformers
+core/commands -> core/duplication
 core/commands -> core/edges
 core/commands -> core/editor
 core/commands -> core/geometry
@@ -413,6 +414,7 @@ core/interchange -> core/geometry
 core/interchange -> core/lxo
 core/interchange -> core/materials
 core/interchange -> core/materialx
+core/interchange -> core/meshops
 core/interchange -> core/nodes
 core/interchange -> core/preset
 core/interchange -> core/scene_items
@@ -429,6 +431,7 @@ core/lxo -> core/render
 core/lxo -> core/rigging
 core/lxo -> core/scene_items
 core/materials -> core/commands
+core/materials -> core/duplication
 core/materials -> core/editor
 core/materials -> core/geometry
 core/materials -> core/meshops

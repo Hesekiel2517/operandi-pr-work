@@ -8,8 +8,8 @@
 Along a curve you draw:
 
 1. In **Items** mode, select the mesh to stitch on (the alignment mesh).
-2. Choose **Item > Stitch Mesh…**, leave **Curve Source** on **New Mesh** and click **OK**. An empty mesh named after yours, ending in **_CurveSource**, is selected.
-3. Draw a curve in it with any curve tool. The stitches appear along it.
+2. Choose **Item > Stitch Mesh…**, leave **Curve Source** on **New Mesh** and click **OK**. You get an empty mesh named after yours, ending in **_CurveSource**, and the curve tool starts with Background Constraint on.
+3. Draw the curve on your mesh. The stitches appear along it.
 
 Along a curve you have:
 
@@ -27,6 +27,7 @@ The dialog, **Stitch Mesh Setup**:
 |---|---|---|
 | **Stitch Mesh** | The stitch to copy: a built-in **Thread**, **Twisted** or **Flat Stitch**, or a mesh of your own. | Thread Stitch |
 | **Curve Source** | **Selected Edges (Procedural)** follows the edges. **Selected Edges (Unlinked)** makes one smooth curve from them that doesn't follow the mesh. **New Mesh** and **Existing Mesh** use the curves in a mesh. | New Mesh |
+| **Curve Type** | The tool to draw with, for **New Mesh**: **Curve** or **Bezier**. | Bezier |
 | **Existing Curve Mesh** | The mesh with the curves, for **Existing Mesh**. | The selected one |
 
 You get a **Stitch Generator** named after the alignment mesh, with an Instancer under it. Without a stitch of your own you get a small built-in thread, 8 mm long. The stitches follow every later edit of the curves, the edges, the alignment mesh and the stitch.

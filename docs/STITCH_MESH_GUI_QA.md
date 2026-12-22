@@ -26,8 +26,9 @@ first (Viewport Properties, Instancers: All) or the stitches show as boxes.
 10. Select nothing and choose Item > Stitch Mesh…: the status line says what to
     select.
 11. Select the cube in Item mode, Item > Stitch Mesh…, Curve Source **New
-    Mesh**: Existing Curve Mesh is greyed. OK, then draw a curve on top of the
-    cube with the Curve tool and drop it: stitches run along it.
+    Mesh**, Curve Type Bezier: Existing Curve Mesh is greyed. OK: the Bezier
+    tool starts with Background Constraint on. Draw a curve on top of the cube
+    and drop the tool (Q): stitches run along it.
 12. Select the Stitch item. In Properties, open **Stitch Holes** and tick it.
     Set Hole Size 0.01 and Opacity 100: a small dent at both ends of each
     stitch, in the 3D view (Lux) and in the Cycles preview. Drag Opacity: one
@@ -39,10 +40,10 @@ first (Viewport Properties, Instancers: All) or the stitches show as boxes.
 
 ## Not confirmed yet
 
-The setup window's start values and greying come from the reference's
-documentation and our own rules, not from seeing it; both sit at the top of
-`items/stitch_setup.rs`. Curve Type is left out: it changes nothing that was
-measured, and which curve tool it starts after New Mesh is not known.
+The setup window greys Curve Type and Existing Curve Mesh for the two edge
+sources, where neither does anything; that part wasn't seen in the reference
+(`rows` in `items/stitch_setup.rs`). OK there also switches two view settings;
+ours leaves the view alone, as the spec recommends.
 
 ## Where Operandi differs on purpose
 

@@ -249,7 +249,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[arg("name", TEXT, N)])
         .undo()
-        .example("operandi.uvMap.delete \"Texture 2,Texture 3\""),
+        .example("operandi.uvMap.delete \"Texture (2),Texture (3)\""),
     script("operandi.uvMap.copy", Modeling, "Copies a whole UV map of the active mesh to the UV map clipboard.")
         .operandi()
         .headless(
@@ -523,7 +523,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[opt("names", TEXT, N, None)])
         .undo()
-        .example("operandi.uv.mergeMaps names:Texture,Texture 2"),
+        .example("operandi.uv.mergeMaps names:Texture,Texture (2)"),
     script("operandi.uv.seam", Modeling, "Seams menu: adds, clears, selects or deletes a UV seam map's edges; marker grows a Conditional Loop into it.")
         .operandi()
         .headless(

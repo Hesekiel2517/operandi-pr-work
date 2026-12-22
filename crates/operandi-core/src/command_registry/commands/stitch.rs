@@ -20,7 +20,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .example("operandi.stitch.shape shape:twisted"),
     script("operandi.stitch.setup", Items, "Stitch Mesh Setup: asks for the stitch and where its curves come from, then runs stitchPtGen.addNew.")
-        .operandi(),
+        .operandi()
+        .ui(),
     script("stitchPtGen.addBBall", Items, "Baseball stitches: a line on each side of the curve, leaning towards each other.")
         .on_editor("Turns Baseball on; refused with Double, Cross or V.", ONE, run)
         .undo()

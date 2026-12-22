@@ -153,6 +153,17 @@ pub struct ShaderOp {
     /// pattern's parameters (see `pattern_params`).
     pub xform: [f32; 12],
 }
+/// An op with nothing set: a black constant.
+const BLANK_OP: ShaderOp = ShaderOp {
+    op: ShaderOp::CONST,
+    mode: 0,
+    a: -1,
+    b: -1,
+    fac: -1,
+    value: [0.; 3],
+    image: -1,
+    xform: [0.; 12],
+};
 impl ShaderOp {
     pub const CONST: u32 = 0;
     pub const IMAGE_COLOR: u32 = 1;
@@ -656,115 +667,86 @@ impl RenderShader {
             free: Vec::new(),
         })
     }
-    /// Flattens `e` (and what it reads) into `ops`; `raw` reads its images
-    /// as plain numbers.
-    fn emit(
+    /// The op reading free node output `n` (NE-03).
+    fn nodes_op(&mut self, n: &std::sync::Arc<operandi_core::node_view::NodeOut>) -> ShaderOp {
+        let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
+        let start = match g.free.iter().find(|(x, _)| **x == **n) {
+            Some((_, at)) => *at,
+            None => {
+                let at = g.graph.nodes.len();
+                g.append(n.flat.clone());
+                g.free.push((n.clone(), at));
+                at
+            }
+        };
+        let socket = g.socket(&n.at.1);
+        ShaderOp {
+            op: ShaderOp::NODE,
+            a: (start + n.at.0) as i32,
+            image: socket as i32,
+            ..BLANK_OP
+        }
+    }
+    /// The op of the dots `field` around the point at op `point`. Their
+    /// nodes join the surface's node list too, fed by the point.
+    fn dots_op(&mut self, field: &operandi_core::dot_field::DotField, point: i32) -> ShaderOp {
+        let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
+        g.drivers.push(point);
+        let nodes = field.cycles_nodes(g.drivers.len() - 1);
+        let (start, count) = (g.graph.nodes.len(), nodes.nodes.len());
+        g.append(nodes);
+        ShaderOp {
+            op: ShaderOp::NODE,
+            a: (start + count - 1) as i32,
+            image: g.socket("Value") as i32,
+            ..BLANK_OP
+        }
+    }
+    /// Where the image lookup `l` at op `vector` is in `images`, added at
+    /// its first read.
+    fn image_at(
+        &mut self,
+        l: &operandi_core::shader_eval::ImageLookup,
+        vector: i32,
+        raw: bool,
+        scene: &Scene,
+    ) -> i32 {
+        let path = scene
+            .images
+            .iter()
+            .find(|i| i.id == l.image)
+            .map_or(String::new(), |i| i.path.clone());
+        let filter = filter_code(l.filtering);
+        let extension = tile_code(l.extension);
+        let raw = u32::from(raw);
+        match (0..self.images.len()).position(|i| {
+            self.images[i] == path
+                && self.image_filters[i] == filter
+                && self.image_raw[i] == raw
+                && self.image_vectors[i] == vector
+                && self.image_extensions[i] == extension
+        }) {
+            Some(i) => i as i32,
+            None => {
+                self.images.push(path);
+                self.image_filters.push(filter);
+                self.image_raw.push(raw);
+                self.image_vectors.push(vector);
+                self.image_extensions.push(extension);
+                self.images.len() as i32 - 1
+            }
+        }
+    }
+    /// The op of an expression that says where a texture is looked up.
+    fn placement_op(
         &mut self,
         e: &Expr,
         raw: bool,
         scene: &Scene,
         seen: &mut Vec<(Expr, bool, i32)>,
-    ) -> i32 {
-        if let Some((_, _, i)) = seen.iter().find(|(x, r, _)| x == e && *r == raw) {
-            return *i;
-        }
-        let blank = ShaderOp {
-            op: ShaderOp::CONST,
-            mode: 0,
-            a: -1,
-            b: -1,
-            fac: -1,
-            value: [0.; 3],
-            image: -1,
-            xform: [0.; 12],
-        };
-        let op = match e {
-            Expr::Const(c) => ShaderOp {
-                value: c.map(|v| v as f32),
-                ..blank
-            },
-            // Graph layers render through their own node list (NM-30); a
-            // tree surface never holds these viewport sums. Their average
-            // if one ever arrives.
-            Expr::Func(_) => ShaderOp {
-                value: e.eval(&|_, _| [0.5; 4]).map(|v| v as f32),
-                ..blank
-            },
-            // A free node's output (NE-03): its Cycles nodes join the
-            // surface's node list once, and the op reads their output.
-            Expr::Nodes(n) => {
-                let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
-                let start = match g.free.iter().find(|(x, _)| **x == **n) {
-                    Some((_, at)) => *at,
-                    None => {
-                        let at = g.graph.nodes.len();
-                        g.append(n.flat.clone());
-                        g.free.push((n.clone(), at));
-                        at
-                    }
-                };
-                let socket = g.socket(&n.at.1);
-                ShaderOp {
-                    op: ShaderOp::NODE,
-                    a: (start + n.at.0) as i32,
-                    image: socket as i32,
-                    ..blank
-                }
-            }
-            // Its nodes join the surface's node list too, fed by the point.
-            Expr::Dots { of, field } => {
-                let point = self.emit(of, raw, scene, seen);
-                let g = self.node_graph.get_or_insert_with(RenderGraph::empty);
-                g.drivers.push(point);
-                let nodes = field.cycles_nodes(g.drivers.len() - 1);
-                let (start, count) = (g.graph.nodes.len(), nodes.nodes.len());
-                g.append(nodes);
-                ShaderOp {
-                    op: ShaderOp::NODE,
-                    a: (start + count - 1) as i32,
-                    image: g.socket("Value") as i32,
-                    ..blank
-                }
-            }
-            Expr::ImageColor(l) | Expr::ImageAlpha(l) => {
-                let path = scene
-                    .images
-                    .iter()
-                    .find(|i| i.id == l.image)
-                    .map_or(String::new(), |i| i.path.clone());
-                let filter = filter_code(l.filtering);
-                // The vector comes first, so the image node (made at its
-                // first read) only reads earlier nodes.
-                let vector = self.emit(&l.vector, raw, scene, seen);
-                let extension = tile_code(l.extension);
-                let raw = u32::from(raw);
-                let image = match (0..self.images.len()).position(|i| {
-                    self.images[i] == path
-                        && self.image_filters[i] == filter
-                        && self.image_raw[i] == raw
-                        && self.image_vectors[i] == vector
-                        && self.image_extensions[i] == extension
-                }) {
-                    Some(i) => i,
-                    None => {
-                        self.images.push(path);
-                        self.image_filters.push(filter);
-                        self.image_raw.push(raw);
-                        self.image_vectors.push(vector);
-                        self.image_extensions.push(extension);
-                        self.images.len() - 1
-                    }
-                } as i32;
-                ShaderOp {
-                    op: if matches!(e, Expr::ImageColor(..)) {
-                        ShaderOp::IMAGE_COLOR
-                    } else {
-                        ShaderOp::IMAGE_ALPHA
-                    },
-                    image,
-                    ..blank
-                }
-            }
+    ) -> ShaderOp {
+        let blank = BLANK_OP;
+        match e {
             Expr::Locator(m) => ShaderOp {
                 op: ShaderOp::LOCATOR,
                 xform: m.map(|v| v as f32),
@@ -881,6 +863,156 @@ impl RenderShader {
                 a: self.emit(a, raw, scene, seen),
                 ..blank
             },
+            _ => unreachable!("emit sends placements only"),
+        }
+    }
+    /// Where the colour curve `stops` starts in `ramps`, added at its first
+    /// read, and its length.
+    fn ramp_at(&mut self, stops: &[[f64; 4]]) -> (usize, usize) {
+        let table: Vec<[f32; 4]> = stops.iter().map(|s| s.map(|v| v as f32)).collect();
+        // The colour and alpha reads of one curve share a table.
+        let start = self
+            .ramps
+            .windows(table.len().max(1))
+            .position(|w| w == table.as_slice())
+            .unwrap_or_else(|| {
+                self.ramps.extend(&table);
+                self.ramps.len() - table.len()
+            });
+        (start, table.len())
+    }
+    /// The op of an expression read off the surface or its surroundings, or
+    /// that shifts a colour's hue.
+    fn shading_op(
+        &mut self,
+        e: &Expr,
+        raw: bool,
+        scene: &Scene,
+        seen: &mut Vec<(Expr, bool, i32)>,
+    ) -> ShaderOp {
+        let blank = BLANK_OP;
+        match e {
+            Expr::Attribute { name, alpha } => {
+                let at = match self.attributes.iter().position(|a| a == name) {
+                    Some(i) => i,
+                    None => {
+                        self.attributes.push(name.clone());
+                        self.attributes.len() - 1
+                    }
+                };
+                ShaderOp {
+                    op: if *alpha {
+                        ShaderOp::ATTRIBUTE_ALPHA
+                    } else {
+                        ShaderOp::ATTRIBUTE_COLOR
+                    },
+                    image: at as i32,
+                    ..blank
+                }
+            }
+            Expr::Hsv {
+                of,
+                hue_scale,
+                hue_shift,
+                saturation_scale,
+            } => ShaderOp {
+                op: ShaderOp::HSV,
+                a: self.emit(of, raw, scene, seen),
+                value: [
+                    *hue_scale as f32,
+                    *hue_shift as f32,
+                    *saturation_scale as f32,
+                ],
+                ..blank
+            },
+            Expr::Occlusion {
+                rays,
+                distance,
+                same_surface,
+                inside,
+                toward,
+            } => ShaderOp {
+                op: ShaderOp::OCCLUSION,
+                mode: u32::from(*same_surface) | u32::from(*inside) << 1 | toward.code() << 2,
+                value: [*distance as f32, 0.0, 0.0],
+                image: (*rays).min(1024) as i32,
+                ..blank
+            },
+            Expr::Geometry(g) => ShaderOp {
+                op: ShaderOp::GEOMETRY,
+                mode: g.code(),
+                ..blank
+            },
+            Expr::LocatorIncidence(p) => ShaderOp {
+                op: ShaderOp::LOCATOR_INCIDENCE,
+                value: p.map(|v| v as f32),
+                ..blank
+            },
+            Expr::DistanceTo(p) => ShaderOp {
+                op: ShaderOp::DISTANCE,
+                value: p.map(|v| v as f32),
+                ..blank
+            },
+            _ => unreachable!("emit sends shading inputs only"),
+        }
+    }
+    /// Flattens `e` (and what it reads) into `ops`; `raw` reads its images
+    /// as plain numbers.
+    fn emit(
+        &mut self,
+        e: &Expr,
+        raw: bool,
+        scene: &Scene,
+        seen: &mut Vec<(Expr, bool, i32)>,
+    ) -> i32 {
+        if let Some((_, _, i)) = seen.iter().find(|(x, r, _)| x == e && *r == raw) {
+            return *i;
+        }
+        let blank = BLANK_OP;
+        let op = match e {
+            Expr::Const(c) => ShaderOp {
+                value: c.map(|v| v as f32),
+                ..blank
+            },
+            // Graph layers render through their own node list (NM-30); a
+            // tree surface never holds these viewport sums. Their average
+            // if one ever arrives.
+            Expr::Func(_) => ShaderOp {
+                value: e.eval(&|_, _| [0.5; 4]).map(|v| v as f32),
+                ..blank
+            },
+            // A free node's output (NE-03): its Cycles nodes join the
+            // surface's node list once, and the op reads their output.
+            Expr::Nodes(n) => self.nodes_op(n),
+            Expr::Dots { of, field } => {
+                let point = self.emit(of, raw, scene, seen);
+                self.dots_op(field, point)
+            }
+            Expr::ImageColor(l) | Expr::ImageAlpha(l) => {
+                // The vector comes first, so the image node (made at its
+                // first read) only reads earlier nodes.
+                let vector = self.emit(&l.vector, raw, scene, seen);
+                ShaderOp {
+                    op: if matches!(e, Expr::ImageColor(..)) {
+                        ShaderOp::IMAGE_COLOR
+                    } else {
+                        ShaderOp::IMAGE_ALPHA
+                    },
+                    image: self.image_at(l, vector, raw, scene),
+                    ..blank
+                }
+            }
+            Expr::Locator(_)
+            | Expr::Planar { .. }
+            | Expr::Wrap { .. }
+            | Expr::Probe { .. }
+            | Expr::Normal(_)
+            | Expr::FaceWeight { .. }
+            | Expr::Facing(..)
+            | Expr::Falloff { .. }
+            | Expr::MeshUv { .. }
+            | Expr::Tile(..)
+            | Expr::Inside(..) => self.placement_op(e, raw, scene, seen),
             Expr::Pattern(p) => {
                 let (mode, params) = pattern_params(&p.pattern, p.axis);
                 ShaderOp {
@@ -948,67 +1080,12 @@ impl RenderShader {
                 b: self.emit(b, raw, scene, seen),
                 ..blank
             },
-            Expr::Attribute { name, alpha } => {
-                let at = match self.attributes.iter().position(|a| a == name) {
-                    Some(i) => i,
-                    None => {
-                        self.attributes.push(name.clone());
-                        self.attributes.len() - 1
-                    }
-                };
-                ShaderOp {
-                    op: if *alpha {
-                        ShaderOp::ATTRIBUTE_ALPHA
-                    } else {
-                        ShaderOp::ATTRIBUTE_COLOR
-                    },
-                    image: at as i32,
-                    ..blank
-                }
-            }
-            Expr::Hsv {
-                of,
-                hue_scale,
-                hue_shift,
-                saturation_scale,
-            } => ShaderOp {
-                op: ShaderOp::HSV,
-                a: self.emit(of, raw, scene, seen),
-                value: [
-                    *hue_scale as f32,
-                    *hue_shift as f32,
-                    *saturation_scale as f32,
-                ],
-                ..blank
-            },
-            Expr::Occlusion {
-                rays,
-                distance,
-                same_surface,
-                inside,
-                toward,
-            } => ShaderOp {
-                op: ShaderOp::OCCLUSION,
-                mode: u32::from(*same_surface) | u32::from(*inside) << 1 | toward.code() << 2,
-                value: [*distance as f32, 0.0, 0.0],
-                image: (*rays).min(1024) as i32,
-                ..blank
-            },
-            Expr::Geometry(g) => ShaderOp {
-                op: ShaderOp::GEOMETRY,
-                mode: g.code(),
-                ..blank
-            },
-            Expr::LocatorIncidence(p) => ShaderOp {
-                op: ShaderOp::LOCATOR_INCIDENCE,
-                value: p.map(|v| v as f32),
-                ..blank
-            },
-            Expr::DistanceTo(p) => ShaderOp {
-                op: ShaderOp::DISTANCE,
-                value: p.map(|v| v as f32),
-                ..blank
-            },
+            Expr::Attribute { .. }
+            | Expr::Hsv { .. }
+            | Expr::Occlusion { .. }
+            | Expr::Geometry(_)
+            | Expr::LocatorIncidence(_)
+            | Expr::DistanceTo(_) => self.shading_op(e, raw, scene, seen),
             Expr::Ramp {
                 input,
                 lo,
@@ -1017,23 +1094,14 @@ impl RenderShader {
                 alpha,
             } => {
                 let a = self.emit(input, raw, scene, seen);
-                let table: Vec<[f32; 4]> = stops.iter().map(|s| s.map(|v| v as f32)).collect();
-                // The colour and alpha reads of one curve share a table.
-                let start = self
-                    .ramps
-                    .windows(table.len().max(1))
-                    .position(|w| w == table.as_slice())
-                    .unwrap_or_else(|| {
-                        self.ramps.extend(&table);
-                        self.ramps.len() - table.len()
-                    });
+                let (start, len) = self.ramp_at(stops);
                 ShaderOp {
                     op: if *alpha {
                         ShaderOp::RAMP_ALPHA
                     } else {
                         ShaderOp::RAMP_COLOR
                     },
-                    mode: table.len() as u32,
+                    mode: len as u32,
                     a,
                     value: [*lo as f32, *hi as f32, 0.0],
                     image: start as i32,
