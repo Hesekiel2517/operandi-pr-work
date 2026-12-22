@@ -908,6 +908,22 @@ impl Operandi {
         };
     }
 
+    /// `help edge.<verb>`: an Edge command row's topic.
+    fn edge_command_help(&mut self, command: EdgeCommand) {
+        let action = edge_panel::edge_action(command);
+        let binding = self
+            .bindings
+            .get(action)
+            .filter(|b| !b.is_empty())
+            .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
+        self.status = format!(
+            "Help: {} (no arguments) runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
+            command.verb(),
+            command.label(),
+            command.label()
+        );
+    }
+
     /// `help [topic]`: list help topics or show one.
     fn command_help(&mut self, args: &[String]) {
         // A multi-word topic is an action phrase ("help Top View").
@@ -978,18 +994,7 @@ impl Operandi {
                 .iter()
                 .find(|c| c.verb().eq_ignore_ascii_case(&topic))
             {
-                let action = edge_panel::edge_action(command);
-                let binding = self
-                    .bindings
-                    .get(action)
-                    .filter(|b| !b.is_empty())
-                    .map_or("no shortcut assigned".into(), |b| format!("shortcut {b}"));
-                self.status = format!(
-                    "Help: {} (no arguments) runs {} on the selected edges in Edge mode, as one undo step. Edge panel row {} ({binding}).",
-                    command.verb(),
-                    command.label(),
-                    command.label()
-                );
+                self.edge_command_help(command);
                 return;
             }
             if topic == "chamfer.edit" {
