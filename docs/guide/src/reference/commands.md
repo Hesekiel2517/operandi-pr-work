@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1592 of them: 1153 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1593 of them: 1154 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1629,6 +1629,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.project.set [path:path]` | Sets the project to the folder path:; without path: opens Set Project. Needs the window. | `operandi.project.set` |
 | `operandi.scene.clearRecent` | Empties File > Open Recent. Needs the window. | `operandi.scene.clearRecent` |
 | `operandi.scene.current index:int` | Makes the open scene at index: (from 0, the File > Current list's order) the current one. Needs the window. | `operandi.scene.current index:0` |
+| `operandi.scene.file` | Reads where the open scene is saved as JSON: path and name (null before its first save) and modified (unsaved changes). Read-only: for kits that name their files after the scene. Query: use `operandi.query`. Needs the window. | `operandi.scene.file` |
 | `operandi.scene.import filename:string` | Import: adds the meshes of an interchange file to the open scene as one undo step, without a dialog (scripts). Undoable.<br>`filename` (string, required): The file to import. | `operandi.scene.import filename:/tmp/part.obj` |
 | `operandi.scene.openRecent [index:int]` | Opens File > Open Recent's scene index: (from 0, newest first). Needs the window. | `operandi.scene.openRecent index:0` |
 | `operandi.usd.import [filename:path] [upAxis:file\|y\|z=file] [units:file\|m\|cm\|mm\|in\|ft=file] [materials:materialx\|preview\|none=materialx] [cameras:bool=true] [lights:bool=true] [graphs:bool=true] [graphsFile:path] [instances:instances\|copies=instances] [payloads:bool=true]` | Opens a USD file (.usd, .usda, .usdc, .usdz) as a new unsaved scene with these import options and shows the import report: upAxis file/y/z, units file/m/cm/mm/in/ft, materials materialx/preview/none, cameras, lights and graphs (the node graph sidecar, graphsFile or &lt;name>_graphs.json beside it) true/false, payloads:false to leave payloads unloaded (each payload prim a box to load later). Without a filename opens the file panel, whose USD files ask the Import USD options. | `operandi.usd.import` |
