@@ -159,6 +159,30 @@ fn packed_slots_save_exactly_like_open_ones() {
     assert!(reopened.items[1].mesh.validate().is_ok());
 }
 
+/// A packed slot is written from its lists (`mesh_pack::from_lists`):
+/// byte for byte what its open form writes, with parts, labels, both
+/// kinds of UVs and flat shading in play, and without opening it.
+#[test]
+fn a_dressed_packed_slot_saves_the_same_bytes_without_opening() {
+    let mut mesh = dressed(40);
+    for (i, face) in mesh.faces.iter_mut().enumerate() {
+        if i % 7 == 0 {
+            face.material_label = Some(format!("label{}", i % 2));
+        }
+    }
+    let open = MeshSlot::new(mesh);
+    let as_open = serde_json::to_string(&open).unwrap();
+    let mut slot = open.clone();
+    assert!(slot.pack());
+    let opens = mesh_slot::read_opens();
+    let as_packed = serde_json::to_string(&slot).unwrap();
+    assert_eq!(mesh_slot::read_opens(), opens, "saving opened the slot");
+    assert!(slot.is_packed());
+    assert_eq!(as_open, as_packed);
+    let back: MeshSlot = serde_json::from_str(&as_packed).unwrap();
+    assert_eq!(back, open);
+}
+
 /// A grid with two materials, parts on some polygons, a UV map and a
 /// legacy per-polygon UV list on every third polygon.
 fn dressed(n: u32) -> Mesh {

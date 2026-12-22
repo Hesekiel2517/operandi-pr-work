@@ -723,8 +723,13 @@ impl Serialize for MeshSlot {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         match self.read() {
             MeshView::Open(mesh) => mesh.serialize(s),
-            // Stage 4 writes packed arrays directly; until then a packed
-            // slot is saved through a temporary open copy.
+            // Written from its lists, the same bytes as its open form
+            // would write; a mesh with a list too short to pack (rare: a
+            // packed mesh has 1,024 polygons or more) goes through a
+            // temporary open copy.
+            MeshView::Packed(packed) if crate::mesh_pack::from_lists::writes(packed) => {
+                crate::mesh_pack::from_lists::serialize(packed, s)
+            }
             MeshView::Packed(packed) => packed.to_mesh().serialize(s),
         }
     }
