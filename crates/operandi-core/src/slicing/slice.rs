@@ -627,9 +627,9 @@ fn across(f: &[u32], p: u32, q: u32, ngon: bool) -> Option<(u32, u32)> {
 
 /// The walk found no quad to cross.
 pub(super) const NO_QUAD: &str = "Loop Slice needs a quad next to the ring's edge";
-/// The same with polygons selected that LSC-27/28 don't cover (a lone
-/// triangle, a cap with triangles), which aren't measured yet (LSC-Q5).
-const NO_QUAD_SELECTED: &str = "Loop Slice can't cut this polygon selection yet: select two or more neighbouring triangles, or click an edge";
+/// The same with polygons selected that LSC-D2/28 don't cover.
+const NO_QUAD_SELECTED: &str =
+    "Loop Slice can't cut across this polygon selection: click an edge instead";
 
 /// Walk the band in both directions from edge `a`→`b`. Polygons outside
 /// `allowed` end the walk like a triangle does (they take the points but
@@ -1100,12 +1100,12 @@ fn rings_to_cut(
     edge_selection: bool,
     allowed: Option<&BTreeSet<usize>>,
 ) -> Result<Vec<Ring>> {
-    // LSC-23/27/28: tip triangles or a cap cut the same way whether Slice
+    // LSC-23/D2/28: tip triangles or a cap cut the same way whether Slice
     // Selected is on or off.
-    if let Some(ring) =
-        super::selected_cone_cut::selected_cone_ring(mesh, selected_faces, o.slice_ngon)?
+    if let Some(rings) =
+        super::selected_cone_cut::selected_cone_rings(mesh, selected_faces, o.slice_ngon)?
     {
-        return Ok(vec![ring]);
+        return Ok(rings);
     }
     let counts = mesh.edge_counts();
     let mut covered: BTreeSet<(u32, u32)> = BTreeSet::new();
@@ -1146,9 +1146,8 @@ fn rings_to_cut(
                 if !counts.contains_key(&edge_key(a, b)) {
                     return Err("A ring edge is no longer in the mesh".into());
                 }
-                // LSC-09..15 are measured for a picked edge. Polygon
-                // selections not covered by LSC-27/28 (a lone triangle, a
-                // cap with triangles) aren't explained yet: plain walk.
+                // LSC-09..15 are measured for a picked edge; polygon
+                // selections not covered by LSC-D2/28 keep the plain walk.
                 let ring = if selected_faces.is_empty() {
                     super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?
                 } else {

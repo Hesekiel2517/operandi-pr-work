@@ -36,10 +36,11 @@ that is a ring round the tip. When both ends of the edge are alike (a
 base edge of a one-segment cone), it goes round the end nearer where you
 clicked.
 
-With polygons selected on a cone: a few neighbouring side triangles are
-cut only inside the selection, running round the cone the way the
-triangles' corners are listed; all the side triangles give the ring
-round the tip; the base alone is cut straight across.
+With side triangles of a cone selected, each loop is cut straight
+across them at the same height: the loops make rows of quads, and the
+triangles stay at the tip. Select all the side triangles for full rings;
+the base, if selected too, is left alone. The base alone is cut straight
+across.
 
 ### Loop Slice properties
 

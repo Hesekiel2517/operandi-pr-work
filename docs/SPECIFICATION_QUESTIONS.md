@@ -12648,8 +12648,16 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   (LSC-28) only where the usual walk from its first side finds no quad (as
   on a cone cap); a cylinder's cap keeps its ring round the sides. Caps on
   other meshes weren't measured.
-- **LSC-Q5 (not built):** a lone selected triangle, and a cap selected
-  together with triangles (order-dependent, LSC-20), keep the old walk.
+- **LSC-D2 (Jason 2026-12-22, departure from LSC-27/19/20):** selected
+  triangles at a tip (a point with only triangles round it) are cut
+  straight across: each loop runs from tip edge to tip edge at the same
+  height, so every loop below makes a row of quads and the top row stays
+  triangles. A single triangle works too; all of a tip's triangles give
+  the closed ring; a few give the ring's piece inside the selection, the
+  unselected neighbours taking the end points; a cap selected with them is
+  left uncut. Position counts from the tip, as for a picked side edge. The
+  reference instead turns a corner and leaves through the last triangle's
+  rim edge, and refuses or order-depends with the cap.
 - **LSC-16 (not built):** with nothing selected, a click on a cone rim
   edge cuts something other than a point loop in the reference; not
   explained yet.

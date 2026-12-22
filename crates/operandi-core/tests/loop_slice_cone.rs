@@ -207,55 +207,42 @@ fn slice_selected(mesh: &Mesh, faces: &[u32], selected_only: bool) -> slice::Sli
     slice::loop_slice_geometry(mesh, &o, faces).unwrap()
 }
 
-/// LSC-27: two neighbouring side triangles (rims 11-12 and 12-13) are cut
-/// in through 11-tip, across 12-tip and out through rim 12-13, the same with
-/// Slice Selected on or off (LSC-23).
+/// LSC-D2 (Jason 2026-12-22, departure from the measured LSC-27): selected
+/// side triangles are cut straight across, a triangle above and a quad
+/// below; the unselected neighbours take the end points. Same with Slice
+/// Selected on or off.
 #[test]
-fn two_tip_triangles_cut_in_their_rim_order() {
+fn selected_tip_triangles_are_cut_straight_across() {
     let base = cone(1, ConeCap::Single);
     let tip = SIDES;
     for selected_only in [false, true] {
         let (out, _, _) = slice_selected(&base, &[12, 11], selected_only);
         assert_eq!((out.vertices.len(), out.faces.len()), (28, 27));
         let new = added(&base, &out);
-        for p in [mid(&base, 11, tip), mid(&base, 12, tip), mid(&base, 12, 13)] {
+        for p in [
+            mid(&base, 11, tip),
+            mid(&base, 12, tip),
+            mid(&base, 13, tip),
+        ] {
             assert!(has_point(&new, p), "point at {p}");
         }
+        assert!(new.iter().all(|p| p.y.abs() < EPS), "level cut");
     }
 }
 
-/// LSC-27: flipped triangles reverse the walk.
+/// LSC-D2: one triangle, runs of three and four, the whole fan, and the
+/// cap selected too (left uncut).
 #[test]
-fn flipped_tip_triangles_cut_the_other_way() {
-    // Every polygon flipped (a mesh with mixed winding is refused); without
-    // UVs, so reversing a polygon's points needs no UV fix-up.
-    let mut base = cone_geometry(&ConeParameters {
-        sides: SIDES,
-        segments: 1,
-        make_uvs: false,
-        ..Default::default()
-    })
-    .unwrap();
-    for f in &mut base.faces {
-        f.vertices.reverse();
-    }
-    let tip = SIDES;
-    let (out, _, _) = slice_selected(&base, &[11, 12], false);
-    assert_eq!((out.vertices.len(), out.faces.len()), (28, 27));
-    let new = added(&base, &out);
-    for p in [mid(&base, 13, tip), mid(&base, 12, tip), mid(&base, 11, 12)] {
-        assert!(has_point(&new, p), "point at {p}");
-    }
-}
-
-/// LSC-19 counts for three and four triangles, and the whole fan.
-#[test]
-fn tip_triangle_runs_match_the_measured_counts() {
+fn tip_triangle_selections_cut_level() {
     let base = cone(1, ConeCap::Single);
     for (faces, points, polys) in [
+        (vec![12], 27, 26),
         (vec![10, 11, 12], 29, 28),
         (vec![9, 10, 11, 12], 30, 29),
+        (vec![3, 12], 29, 27),
         ((0..SIDES).collect(), 49, 49),
+        ((0..=SIDES).collect(), 49, 49),
+        (vec![SIDES, 12, 11], 28, 27),
     ] {
         let (out, _, _) = slice_selected(&base, &faces, false);
         assert_eq!(
@@ -263,7 +250,32 @@ fn tip_triangle_runs_match_the_measured_counts() {
             (points, polys),
             "{faces:?}"
         );
+        assert!(
+            added(&base, &out).iter().all(|p| p.y.abs() < EPS),
+            "{faces:?}"
+        );
+        assert_eq!(sides_count(&out, SIDES as usize + 2), 0, "cap uncut");
     }
+}
+
+/// LSC-D2 with Count 2: two rows of quads, the triangles stay at the tip.
+#[test]
+fn two_loops_make_two_rows_of_quads() {
+    let base = cone(1, ConeCap::Single);
+    let o = LoopSlice {
+        positions: vec![1. / 3., 2. / 3.],
+        rings: vec![(11, 12)],
+        ..Default::default()
+    };
+    let (out, _, _) =
+        slice::loop_slice_geometry(&base, &o, &(0..SIDES).collect::<Vec<_>>()).unwrap();
+    assert_eq!(out.vertices.len(), 25 + 2 * SIDES as usize);
+    assert_eq!(sides_count(&out, 3), SIDES as usize, "one row of triangles");
+    assert_eq!(
+        sides_count(&out, 4),
+        2 * SIDES as usize,
+        "two rows of quads"
+    );
 }
 
 /// LSC-28: the cap alone is cut from the middle of its side 0 (points 0-23)
@@ -304,22 +316,5 @@ fn a_click_picks_the_nearer_end_on_a_tie() {
     assert_eq!(
         point_loop::picked_ring(&tall, SIDES, 0, true, false),
         (0, SIDES)
-    );
-}
-
-/// A lone selected triangle isn't measured yet (LSC-Q5): a clear message.
-#[test]
-fn a_lone_triangle_says_why() {
-    let base = cone(1, ConeCap::Single);
-    let o = LoopSlice {
-        positions: vec![0.5],
-        rings: vec![(0, 1)],
-        ..Default::default()
-    };
-    let err = slice::loop_slice_geometry(&base, &o, &[0]).unwrap_err();
-    assert!(
-        err.to_string()
-            .contains("can't cut this polygon selection yet"),
-        "{err}"
     );
 }
