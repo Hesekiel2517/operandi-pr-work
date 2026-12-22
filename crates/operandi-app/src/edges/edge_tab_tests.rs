@@ -418,7 +418,7 @@ fn edge_command_rows_shortcuts_and_verbs_share_one_operation() {
     let mut a = cube();
     draw(&mut a, &ctx, size, vec![]);
     for name in [
-        "Grow Quads",
+        "edge.growQuads",
         "Fill Quads",
         "Set Position",
         "Edge Split",
@@ -660,6 +660,98 @@ fn every_m2_edge_row_is_callable_from_the_command_line() {
     }
     a.execute("help vert.set");
     assert!(a.status.starts_with("Help: "), "{}", a.status);
+}
+
+#[test]
+fn edge_split_takes_caps_and_gap_by_name_or_position() {
+    let top = |a: &Operandi| -> Vec<(u32, u32)> {
+        let m = &a.editor.scene.active().unwrap().mesh;
+        let high = |v: u32| m.vertices[v as usize].y > 0.4;
+        let edges = m.edges();
+        edges
+            .into_iter()
+            .filter(|&(x, y)| high(x) && high(y))
+            .collect()
+    };
+    let run = |line: &str| {
+        let mut a = Operandi::empty();
+        a.run(Command::NewMesh);
+        a.editor.scene.active_mut().unwrap().mesh =
+            operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0)
+                .unwrap()
+                .into();
+        a.run(Command::Mode(Mode::Edge));
+        a.editor.scene.selection.edges = top(&a).into();
+        a.execute(line);
+        a
+    };
+    let faces = |a: &Operandi| a.editor.scene.active().unwrap().mesh.faces.len();
+    let named = run("edge.split caps:true gap:100mm");
+    assert_eq!(faces(&named), 8, "{}", named.status);
+    let mesh = |a: &Operandi| a.editor.scene.active().unwrap().mesh.clone();
+    assert_eq!(mesh(&run("edge.split true 0.1")), mesh(&named));
+    assert_eq!(faces(&run("edge.split caps:false")), 6);
+    for bad in [
+        "edge.split maybe",
+        "edge.split true 0.1 3",
+        "edge.split size:1",
+    ] {
+        let a = run(bad);
+        assert!(!a.status.contains("done"), "{bad}: {}", a.status);
+        assert_eq!(faces(&a), 6, "{bad}");
+        assert_eq!(a.editor.scene.selection.edges.len(), 4, "{bad}");
+    }
+    let mut a = run("help edge.split");
+    assert!(a.status.contains("caps:"), "{}", a.status);
+    a.execute("help edge.subdivide");
+    assert!(a.status.contains("(no arguments)"), "{}", a.status);
+}
+
+/// Split… opens its dialog (Cap Sections, then Gap); Cancel changes
+/// nothing, OK is one undo step and its values come back next time.
+#[test]
+fn edge_split_dialog_cancels_applies_and_remembers() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let size = vec2(1440., 900.);
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    let cube = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap();
+    let high = |v: u32| cube.vertices[v as usize].y > 0.4;
+    let edges = cube.edges().into_iter();
+    let top: Vec<_> = edges.filter(|&(x, y)| high(x) && high(y)).collect();
+    a.editor.scene.active_mut().unwrap().mesh = cube.into();
+    a.run(Command::Mode(Mode::Edge));
+    a.editor.scene.selection.edges = top.clone().into();
+    let before = a.editor.scene.clone();
+    for line in ["Edge Split", "edge.split"] {
+        a.execute(line);
+        let dialog = a.cut_dialog.as_ref().expect(line);
+        assert!(!dialog.form.values.bool("caps"));
+        assert_eq!(dialog.form.values.number("gap"), 0.);
+        draw(&mut a, &ctx, size, vec![]);
+        draw(&mut a, &ctx, size, vec![key(Key::Escape)]);
+        assert!(a.cut_dialog.is_none());
+        assert_eq!(a.editor.scene, before, "Cancel changes nothing");
+    }
+    a.execute("Edge Split");
+    let values = &mut a.cut_dialog.as_mut().unwrap().form.values;
+    values.set("caps", form::Value::Bool(true));
+    values.set("gap", form::Value::Number(0.1));
+    let steps = a.editor.history.undo.len();
+    draw(&mut a, &ctx, size, vec![]);
+    draw(&mut a, &ctx, size, vec![key(Key::Enter)]);
+    assert!(a.cut_dialog.is_none(), "{}", a.status);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    assert_eq!(a.editor.scene.active().unwrap().mesh.faces.len(), 8);
+    assert!(a.editor.scene.selection.edges.is_empty());
+    let records = &a.editor.history.undo.last().unwrap().records.0;
+    assert_eq!(records[0].line, "edge.split caps:true gap:0.1m");
+    a.run(Command::Undo);
+    a.execute("Edge Split");
+    let values = &a.cut_dialog.as_ref().unwrap().form.values;
+    assert!(values.bool("caps"));
+    assert_eq!(values.number("gap"), 0.1);
 }
 
 /// Edge Bevel / Edge Chamfer options through `tool.attr` and the panel's

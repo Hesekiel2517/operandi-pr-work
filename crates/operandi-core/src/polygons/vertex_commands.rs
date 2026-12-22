@@ -262,6 +262,9 @@ fn join(
         mesh.vertices[last as usize]
     };
     let (mut out, remap) = weld_with(mesh, &[(sel.to_vec(), position)], options.keep_small, what)?;
+    // Morphs: the mean, or the last pick's own values (MRF-41/44).
+    let keep = (!average).then_some(last);
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &[(sel, keep)]);
     let kept: Vec<u32> = remap[last as usize].into_iter().collect();
     if options.merge_uvs {
         share_matching_uvs(&mut out, &kept);
@@ -384,14 +387,21 @@ fn merge_groups(
         i
     }
     let p = |i: usize| mesh.vertices[sel[i] as usize];
-    let morphs = &mesh.attributes.relative_morphs;
+    // Absolute morphs compare as offsets too (value − base).
+    let morphs: Vec<_> = if test_morphs {
+        crate::morph_maps::all_offsets(mesh)
+            .map(|(_, m)| m)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let delta =
         |map: &BTreeMap<u32, DVec3>, i: usize| map.get(&sel[i]).copied().unwrap_or_default();
     let close = |i: usize, j: usize| {
         p(i).distance(p(j)) <= distance
             && (!test_morphs
                 || morphs
-                    .values()
+                    .iter()
                     .all(|m| (p(i) + delta(m, i)).distance(p(j) + delta(m, j)) <= distance))
     };
     let mut join = |i: usize, j: usize| {
@@ -445,6 +455,9 @@ fn merge(
         return Ok((mesh.clone(), Vec::new()));
     }
     let (mut out, remap) = weld_with(mesh, &groups, options.keep_small, "Merge")?;
+    // Morphs: each group's mean (MRF-45).
+    let means: Vec<_> = groups.iter().map(|(g, _)| (&g[..], None)).collect();
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &means);
     if options.merge_uvs {
         let merged: Vec<u32> = groups
             .iter()
@@ -776,8 +789,81 @@ pub enum MakeType {
     Subdivs,
     CatmullClark,
     Curve,
+    /// Cubic: curve point, handle, handle, curve point, and so on.
+    Bezier,
     Polyline,
 }
+
+impl MakeType {
+    /// Every type, in the options box's measured order.
+    pub const ALL: [Self; 7] = [
+        Self::Face,
+        Self::Subdivs,
+        Self::Curve,
+        Self::CatmullClark,
+        Self::Polyline,
+        Self::Bezier,
+        Self::Auto,
+    ];
+
+    /// The words `poly.make type:` takes, in [`Self::ALL`]'s order.
+    pub const WORDS: [&'static str; 7] = [
+        "face", "subdiv", "curve", "psubdiv", "line", "bezier", "auto",
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Face => "Face",
+            Self::Subdivs => "Subdivs",
+            Self::CatmullClark => "Catmull-Clark",
+            Self::Curve => "Curve",
+            Self::Bezier => "Bezier",
+            Self::Polyline => "Polyline",
+        }
+    }
+
+    /// Whether Close Curve changes what this type makes (MTS-01). Closing a
+    /// Bezier would drop picked points, so it isn't offered.
+    pub fn closes(self) -> bool {
+        matches!(self, Self::Curve | Self::Polyline)
+    }
+
+    /// `poly.make`'s `type` and `close` as given; `None` for no type.
+    pub fn from_args(kind: Option<&str>, close: Option<bool>) -> Result<Option<(Self, bool)>> {
+        let Some(word) = kind else {
+            return match close {
+                Some(_) => Err("poly.make: close needs a type, like type:curve".into()),
+                None => Ok(None),
+            };
+        };
+        let index = Self::WORDS
+            .iter()
+            .position(|w| w.eq_ignore_ascii_case(word))
+            .ok_or_else(|| {
+                format!(
+                    "poly.make: unknown type {word}; use {}",
+                    Self::WORDS.join(", ")
+                )
+            })?;
+        let (kind, close) = (Self::ALL[index], close.unwrap_or(false));
+        if kind == Self::Bezier && close {
+            return Err(CLOSED_BEZIER.into());
+        }
+        Ok(Some((kind, close)))
+    }
+
+    /// Open Bezier (MTS-05.4): how many of `picked` points it uses, always
+    /// the last ones: a curve point, then two handles and a curve point for
+    /// each span.
+    pub fn bezier_points_used(picked: usize) -> usize {
+        picked - (picked + 2) % 3
+    }
+}
+
+/// Why a closed Bezier is refused.
+const CLOSED_BEZIER: &str =
+    "Make Polygon can't close a Bezier; use Curve with Close Curve, or leave it open";
 
 /// Make Polygon (P key: Auto) from the ordered point selection.
 pub fn make_polygon_from_points(mesh: &Mesh, selected: &[u32]) -> Result<(Mesh, u32)> {
@@ -787,8 +873,10 @@ pub fn make_polygon_from_points(mesh: &Mesh, selected: &[u32]) -> Result<(Mesh, 
 /// Make Polygon from points (make-split-2026-11-05 rules 1–6): one polygon
 /// through the points in selection order (a crossing order makes a crossing
 /// polygon). Where the points border existing polygons the new one is wound
-/// to agree with them; floating points keep the selection order. Curve and
-/// Polyline make an open curve (Close Curve closes a Curve).
+/// to agree with them; floating points keep the selection order. Curve,
+/// Bezier and Polyline make an open curve; `close` closes a Curve or a
+/// Polyline. One or two points make a one-point polygon or a line whatever
+/// the type, except that two closed as a Curve stay a Curve (MTS-05.3).
 pub fn make_polygon_typed(
     mesh: &Mesh,
     selected: &[u32],
@@ -852,7 +940,22 @@ fn make_in_order(
     if order.len() > 4096 {
         return Err("Make Polygon supports at most 4096 points".into());
     }
-    let curve = matches!(kind, MakeType::Curve | MakeType::Polyline);
+    let kind = match (kind, order.len()) {
+        (MakeType::Bezier, _) if close => return Err(CLOSED_BEZIER.into()),
+        (MakeType::Bezier, 3) => {
+            return Err("Make Polygon needs four or more points for a Bezier".into());
+        }
+        (MakeType::Curve, 2) if close => MakeType::Curve,
+        (_, 1 | 2) => MakeType::Auto,
+        _ => kind,
+    };
+    if kind == MakeType::Bezier {
+        order.drain(..order.len() - MakeType::bezier_points_used(order.len()));
+    }
+    let curve = matches!(
+        kind,
+        MakeType::Curve | MakeType::Bezier | MakeType::Polyline
+    );
     let surface = !curve && order.len() >= 3;
     // Neighbour winding: a new edge a→b must run opposite to an existing
     // polygon's a→b. The first such edge decides.
@@ -904,21 +1007,15 @@ fn make_in_order(
                 end_control: false,
             },
         }),
-        MakeType::Polyline => Some(PolygonRepresentation::Polyline {
+        MakeType::Bezier => Some(PolygonRepresentation::Polyline {
             closed: false,
+            curve: crate::curves::CurveKind::Bezier,
+        }),
+        MakeType::Polyline => Some(PolygonRepresentation::Polyline {
+            closed: close,
             curve: crate::curves::CurveKind::Line,
         }),
     };
-    if matches!(
-        kind,
-        MakeType::Face | MakeType::Subdivs | MakeType::CatmullClark
-    ) && order.len() < 3
-    {
-        return Err("Make Polygon needs three or more points for this type".into());
-    }
-    if curve && order.len() < 2 {
-        return Err("Make Polygon needs two or more points for a curve".into());
-    }
     let mut out = mesh.clone();
     let before = out.faces.len();
     append_face(&mut out, order, template);

@@ -273,13 +273,13 @@ impl PresetSource {
                         item.parent = None;
                         if is_mesh(&item) {
                             // PB-44: a mesh preset keeps no item transform.
-                            if item.transform != crate::Transform::default() {
+                            if item.placement_matrix() != glam::DMat4::IDENTITY {
                                 notes.push(format!(
                                     "{} will load at the origin: mesh presets don't keep the item transform",
                                     item.name
                                 ));
                             }
-                            item.transform = crate::Transform::default();
+                            item.place_whole(crate::Transform::default());
                         }
                         out.items.push(item);
                     }

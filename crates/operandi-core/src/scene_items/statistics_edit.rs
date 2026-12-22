@@ -509,6 +509,10 @@ fn rename_on_mesh(mesh: &mut crate::MeshSlot, row: &Row, from: &str, to: &str) -
                 MapKind::Color => {
                     rename_key(&mut a.point_colors, from, to)?;
                     rename_key(&mut a.corner_colors, from, to)?;
+                    a.rgba_colors.remove(to);
+                    if a.rgba_colors.remove(from) {
+                        a.rgba_colors.insert(to.to_owned());
+                    }
                 }
                 MapKind::Uv => {
                     rename_key(&mut m.uv_maps, from, to)?;
@@ -667,6 +671,7 @@ pub fn delete(e: &mut Editor, row: &Row) -> Result<()> {
                     MapKind::Color => {
                         m.attributes.point_colors.remove(&name);
                         m.attributes.corner_colors.remove(&name);
+                        m.attributes.rgba_colors.remove(&name);
                     }
                     MapKind::Uv => {
                         m.uv_maps.remove(&name);
@@ -855,6 +860,16 @@ fn paste_map(m: &mut crate::Mesh, kind: MapKind, src: &str, to: &str) -> Result<
                 }
             }
         }
+    }
+    // CLR-31: an RGB and an RGBA map aren't the same type.
+    if kind == MapKind::Color
+        && let (Some(from), Some(into)) = (
+            crate::color_maps::kind_of(m, src),
+            crate::color_maps::kind_of(m, to),
+        )
+        && from != into
+    {
+        return Err("Paste needs two colour maps of the same kind (RGB or RGBA)".into());
     }
     let a = &mut *m.attributes;
     match kind {

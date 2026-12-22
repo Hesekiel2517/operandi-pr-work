@@ -4,14 +4,11 @@
 # number: split the function instead (CONTRIBUTING.md, "Code style").
 # Format: <max code lines> <file> <fn name>, sorted by file.
 186 crates/operandi-app/src/anim/timeline.rs ruler
-346 crates/operandi-app/src/commands/command.rs canonical_command
-211 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
 190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
 269 crates/operandi-app/src/commands/command_handlers.rs tables
 151 crates/operandi-app/src/create_tools/solid_sketch_ui.rs form
 202 crates/operandi-app/src/deformers/deform_panel.rs deform_finish_form
-154 crates/operandi-app/src/edges/edge_panel.rs edge_bevel_property
 162 crates/operandi-app/src/files/image_viewer_ui.rs viewer_picture
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
@@ -41,10 +38,7 @@
 195 crates/operandi-app/src/render/light_tier2_ui.rs physical_sun_rows
 222 crates/operandi-app/src/render/pass_group_tree_ui.rs pass_group_menu
 157 crates/operandi-app/src/render/render_ui.rs poll_render
-269 crates/operandi-app/src/slicing/path_slice_panel.rs primitive_slice_form
 192 crates/operandi-app/src/tools/live_fields.rs bevel_form
-216 crates/operandi-app/src/tools/live_fields.rs edge_bevel_form
-398 crates/operandi-app/src/tools/live_fields.rs live_body
 216 crates/operandi-app/src/topology_tools/topology_pen_ui.rs pen_form
 314 crates/operandi-app/src/viewport/handles.rs all_handles
 154 crates/operandi-app/src/window_layout/form/command_form.rs add_form
@@ -76,7 +70,6 @@
 186 crates/operandi-core/src/interchange/ply.rs read
 204 crates/operandi-core/src/interchange/step.rs write
 223 crates/operandi-core/src/interchange/threemf.rs read
-220 crates/operandi-core/src/lxo/export.rs write
 205 crates/operandi-core/src/lxo/q001.rs validate
 446 crates/operandi-core/src/lxo/rig_import.rs pieces
 165 crates/operandi-core/src/lxo/rig_import.rs plan
@@ -151,7 +144,6 @@
 177 crates/operandi-icon-studio/src/studio.rs dup_layout
 6624 crates/operandi-icon-studio/src/studio.rs sample_mesh
 528 crates/operandi-icon-studio/src/studio.rs slug
-187 crates/operandi-mcp/src/primitives.rs primitive_add
 235 crates/operandi-python/src/embed.rs item_put_of
 168 crates/operandi-usd/src/curves.rs curves_prims
 189 crates/operandi-usd/src/curves.rs line_elements

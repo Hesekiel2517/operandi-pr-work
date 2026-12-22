@@ -47,6 +47,8 @@ possible.
   `PointOrigin::Copy`/`Average` for new points); the edge commands'
   `rebuild` and Polygon Subdivide call it. Old-vs-new checks reuse the
   random valid meshes in `mesh_carry/test_meshes.rs`.
+  `mesh_carry/morph_carry.rs`: morph values of averaged and welded points
+  (MRF-41/44/45); `rebuilt` and the Join/Merge welds use it.
 - `slice_cut.rs`: the shared cutting engine of the Slice tools.
 - `polygon_maths.rs`: polygon normal sums (Newell and cross sum), signed
   area and the ray-triangle test. Use these instead of a local copy.

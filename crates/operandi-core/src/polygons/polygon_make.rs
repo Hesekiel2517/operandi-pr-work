@@ -385,7 +385,10 @@ impl Editor {
         // polygon through its points, wound like its neighbours.
         // Several separate chains each make their own polygon, in one step
         // (Sylvain, 2026-12-08).
+        // Type and Close Curve don't apply to edges (MTS-05.1/2): every type
+        // makes what Auto makes.
         if self.scene.selection.mode == crate::Mode::Edge {
+            let (kind, close) = (crate::MakeType::Auto, false);
             let edges = &self.scene.selection.edges;
             match edge_chains(edges) {
                 Some(mut chains) if chains.len() == 1 => {

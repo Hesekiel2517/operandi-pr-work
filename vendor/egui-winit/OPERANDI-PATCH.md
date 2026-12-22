@@ -37,6 +37,10 @@ module at the end of `src/lib.rs`):
   spots (oe/ae) already worked through the physical-key fallback.
   Not in `operandi.patch` yet; re-apply by hand on upgrade.
 
+- The keypad's `*` (2026-12-22): egui has no key for it and dropped it, so
+  it is reported as `Key::F35`, which the app names "NumpadMultiply"
+  (`input::KEYPAD_MULTIPLY`). Not in `operandi.patch`; re-apply by hand.
+
 **Upgrading eframe/egui:** copy the new egui-winit release here, re-apply
 `operandi.patch` (`patch -p0 src/lib.rs < operandi.patch` from this
 folder, or by hand), and check `cargo test -p egui-winit`. Drop this copy
