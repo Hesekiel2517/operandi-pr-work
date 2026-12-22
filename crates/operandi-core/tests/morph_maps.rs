@@ -333,6 +333,47 @@ fn case_51_absolute_into_the_picked_relative_morph_adds_the_moves() {
 }
 
 #[test]
+fn case_61_absolute_into_the_picked_absolute_morph_moves_toward_it() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Absolute);
+    move_points(&mut e, &[6], [0., 0.5, 0.]);
+    new_morph(&mut e, "T", MorphKind::Absolute);
+    move_points(&mut e, &[6, 7], [0.2, 0., 0.]);
+    e.dispatch(Command::ApplyMorph {
+        source: "A".into(),
+        amount: 0.25,
+    })
+    .unwrap();
+    // MRF-30: T += Amount × (S − T). (Point 7 waits on research: the
+    // case keeps it, the rule as written moves it toward A's value.)
+    assert!(close(values(&e, "T")[6], [0.65, 0.625, 0.5]));
+    base_is_cube(&e);
+}
+
+#[test]
+fn case_62_a_picked_point_without_a_value_starts_at_its_base() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Absolute);
+    move_points(&mut e, &[6], [0., 0.5, 0.]);
+    new_morph(&mut e, "T", MorphKind::Absolute);
+    let id = e.scene.active().unwrap().id;
+    let mut mesh = (*e.scene.item(id).unwrap().mesh).clone();
+    mesh.attributes
+        .relative_morphs
+        .get_mut("T")
+        .unwrap()
+        .remove(&6);
+    e.scene.item_mut(id).unwrap().mesh = mesh.into();
+    e.dispatch(Command::ApplyMorph {
+        source: "A".into(),
+        amount: 0.5,
+    })
+    .unwrap();
+    assert!(close(values(&e, "T")[6], [0.5, 0.75, 0.5]), "MRF-D04");
+    base_is_cube(&e);
+}
+
+#[test]
 fn case_08_and_17_clear_removes_every_value() {
     let mut e = cube();
     new_morph(&mut e, "M", MorphKind::Relative);

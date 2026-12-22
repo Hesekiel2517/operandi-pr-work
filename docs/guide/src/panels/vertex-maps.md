@@ -81,6 +81,8 @@ it to add: 100 % adds all of it, 50 % half, -100 % the opposite.
 
 - With no morph picked, it moves the mesh's own points.
 - With a morph picked, it adds into that morph instead.
+- Applying an absolute morph into a picked absolute morph moves each
+  point Amount of the way toward the applied morph's position.
 
 The morph you apply doesn't change.
 
