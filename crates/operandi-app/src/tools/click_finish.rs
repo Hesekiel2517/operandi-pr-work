@@ -7,8 +7,8 @@
 //! a new selection or another edit settles it. Drags still drive the tool
 //! (DRAG-Q01, UIC-76). When
 //! the tool can't apply, nothing changes and the status line says why.
-//! Clicks never select while the tool is on (the maintainer, 2026-11-25):
-//! select first, then pick the tool.
+//! Clicks apply while the tool is on (the maintainer, 2026-11-25).
+//! With Select Through on, Bridge selects on its working mesh (#1951).
 use crate::*;
 use input::NumericDrag;
 

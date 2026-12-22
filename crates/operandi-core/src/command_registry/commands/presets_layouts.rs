@@ -489,6 +489,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("samples", INT, N, None),
             opt("noiseThreshold", FLOAT, N, None),
             opt("denoise", BOOL, N, None),
+            opt("denoiseStartSample", INT, N, None),
             opt("shadows", BOOL, N, None),
             opt("reflections", BOOL, N, None),
             opt("refraction", BOOL, N, None),

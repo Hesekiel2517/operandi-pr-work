@@ -30,6 +30,15 @@ is coral. Lights have warm details and a different shape for each type.
 
 Selecting an item highlights its name and row. Its icon keeps its color.
 
+The render camera's name is **bold**. When the scene has two or more
+cameras, its name and the dot after it are also light green, and in the
+3D view the render camera is drawn light green with a green dot above
+it. When you select it, the camera turns the selection color but the dot
+stays green. Right-click another camera and choose
+**Set as Render Camera** to move the highlight. The greens are
+**Render Camera** and **Items Render Camera Text** under
+**Preferences > Display > Colors**.
+
 ## Common tasks
 
 - **Select an item**: click its name. **Shift**-click selects a range;

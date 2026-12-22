@@ -370,9 +370,12 @@ impl OutputEffect {
             self,
             Alpha
                 | Depth
+                | Mist
                 | ShadingNormal
                 | GeometricNormal
                 | ObjectCoordinates
+                | WorldCoordinates
+                | DenoisingNormal
                 | UvCoordinates
                 | MotionVector
                 | ShadingIncidence
@@ -392,6 +395,14 @@ impl OutputEffect {
                 | Dpdv
                 // A false-colour diagnostic picture (RO-Q29).
                 | ShadedAaSamples
+        )
+    }
+    /// The Cycles placement spec's outputs (CP-37..CP-40; native v173).
+    pub fn needs_v173(self) -> bool {
+        use OutputEffect::*;
+        matches!(
+            self,
+            Mist | WorldCoordinates | DenoisingAlbedo | DenoisingNormal
         )
     }
     /// Group D outputs (native v55).

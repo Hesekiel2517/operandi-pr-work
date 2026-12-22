@@ -235,6 +235,9 @@ pub(crate) struct NameStyle {
     pub empty: bool,
     /// Hidden or disabled: dimmed.
     pub dimmed: bool,
+    /// The render camera in a scene with two or more cameras: the name
+    /// (and its marker) in the Render Camera colour, selected or not.
+    pub render_camera: bool,
 }
 
 /// The type icon before a row's name.
@@ -2307,6 +2310,15 @@ fn paint_cross(painter: &Painter, cell: Rect, color: Color32) {
 
 /// The colour a row's name is drawn in (UIC-141, UIC-33/34).
 pub(crate) fn name_color(row_selected: Selected, style: NameStyle) -> Color32 {
+    // The row fill still shows selection, so the green stays. Selected
+    // fills are dark in every scheme, so they take the viewport's colour;
+    // unselected rows the list's own (darker on light lists).
+    if style.render_camera {
+        return match row_selected {
+            Selected::No => palette::render_camera_text(),
+            Selected::Yes | Selected::Primary => theme::viewport::render_camera(),
+        };
+    }
     match row_selected {
         Selected::Primary => accent(true),
         Selected::Yes => accent(false),
@@ -2945,6 +2957,27 @@ mod tests {
             last_fills: false,
         };
         assert!(worded.check_shape().is_err());
+    }
+
+    /// The render camera's name stays green whether or not its row is
+    /// selected (the row fill shows the selection).
+    #[test]
+    fn render_camera_name_stays_green_when_selected() {
+        let style = NameStyle {
+            bold: true,
+            render_camera: true,
+            ..NameStyle::default()
+        };
+        assert_eq!(
+            name_color(Selected::No, style),
+            palette::render_camera_text()
+        );
+        for selected in [Selected::Yes, Selected::Primary] {
+            assert_eq!(
+                name_color(selected, style),
+                theme::viewport::render_camera()
+            );
+        }
     }
 
     #[test]

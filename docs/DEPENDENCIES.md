@@ -1657,3 +1657,14 @@ installed. It brings **digest 0.10.7**, **block-buffer 0.10.4**,
 the tree. Downloading, unzipping and the Mac signature check use the
 system's own tools (`curl`, `ditto`, `hdiutil`, `codesign`, Windows'
 `tar.exe` and PowerShell), as the update check already does with `curl`.
+
+The Windows program icon (2026-12-22, branch windows-exe-icon) makes
+operandi-app's build script depend on **embed-resource 3.0.12** (MIT) on
+Windows hosts only, to compile `crates/operandi-app/windows/operandi.rc`
+(the icon Explorer shows for Operandi.exe) with the Windows SDK's rc.exe.
+It brings **vswhom 0.1.0** and **vswhom-sys 0.1.3** (MIT), **winreg
+0.56.0** (MIT), and **toml 1.2.3**, **serde_spanned 1.1.3** and
+**toml_writer 1.2.0** (MIT OR Apache-2.0); toml_datetime and toml_parser,
+already in the tree, move up a patch version. Nothing from it ships in the
+app; the icon is `assets/branding/operandi-dock-icon.png` cropped to its
+tile.

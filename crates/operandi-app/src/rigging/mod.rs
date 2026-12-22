@@ -18,6 +18,7 @@ pub(crate) mod muscle_live_ui;
 pub(crate) mod node_icons;
 #[cfg(test)]
 pub(crate) mod node_icons_tests;
+pub(crate) mod node_port_menu;
 pub(crate) mod pose_tool_ui;
 pub(crate) mod preset_canvas;
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # Node graphs: glossary and data model
 
-**Draft 20, 2026-12-20** (each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
+**Draft 21, 2026-12-21** (a channel is mapped from its menu in Properties and the Channels list too, NG-17c, NG-178c; **Draft 20, 2026-12-20**: each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
 the words and the structure every Operandi node graph shares (rig
 Schematic, material board, imported material graphs, and future levels
 such as procedural modelling). UI and interaction come in later pages.
@@ -182,7 +182,8 @@ targets its nodes may reference.
 - **NG-17c** **Mapping and unmapping work like group ports** (Sylvain,
   2026-12-13, Q40; NG-54, NG-128a, NG-217). A channel is mapped by dropping a
   wire on the node's add connector or by its hover "+" (page 04,
-  NG-178); a mapped port that **no wire uses** gets a ✕ that unmaps it
+  NG-178), or from a channel's right-click menu in Properties or the
+  Channels list (page 04, NG-178c); a mapped port that **no wire uses** gets a ✕ that unmaps it
   (page 03, NG-128b). Unmapping a channel that still has wires (from the
   picker or the properties panel) removes those wires in the same undo
   step, and the command says which (as for dynamic ports, NG-25).

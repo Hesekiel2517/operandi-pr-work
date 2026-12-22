@@ -283,6 +283,7 @@ impl Operandi {
         // with thousands selected (panel_speed_tests.rs).
         let also: operandi_core::fxhash::FxHashSet<u64> = s.also.iter().copied().collect();
         let render_camera = self.editor.scene.render_camera();
+        let highlighted_camera = self.editor.scene.highlighted_render_camera();
         for ListRow {
             id,
             depth,
@@ -319,6 +320,7 @@ impl Operandi {
             row.style = NameStyle {
                 // CL-21: the render camera's row is bold, with its marker.
                 bold: render_camera == Some(id),
+                render_camera: highlighted_camera == Some(id),
                 italic: item.instance_of.is_some(),
                 empty: plain_mesh && item.mesh.point_count() == 0,
                 // Kept only to place a shown child (IL-06/08), or hidden.

@@ -59,7 +59,21 @@ extern "C" {
 /* v34 (viewport quality): OcSettings.texture_size_limit caps uploaded images. */
 /* v35 (Antialiasing Filter, RS-S05): OcSettings.pixel_filter and
  * filter_width at its end. Before, Cycles' own 1 px Box was used. */
-#define OC_ABI_VERSION 42
+/* v43 (live viewport): oc_live_new / oc_live_update / oc_live_free, a
+ * running interactive session; OcControl.on_live at its end and the
+ * OC_LIVE_* states; OcSettings.denoise_start_sample,
+ * live_fixed_resolution and lights_rig_key at its end. oc_render and oc_session_render
+ * ignore the new fields and render exactly as in v42. */
+/* v44 (Geometry rows, CP-05..CP-08): OcView
+ * and OcSettings.dicing at its end. Defaults render as in v42. */
+/* v45 (render outputs CP-37..CP-40): OC_PASS_MIST ... OC_PASS_COUNT 57.
+ * Renders without them render as in v44. */
+/* v46 (Environment Mist rows): OcSettings.mist_start .. mist_falloff at
+ * its end. */
+/* v47 (Fast GI, Light Paths): OcGi and OcSettings.gi at its end. */
+/* v48 (Performance ▸ Acceleration, CP-19, CP-20): OcSettings
+ * bvh_spatial_splits and bvh_compact at its end. */
+#define OC_ABI_VERSION 48
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -599,6 +613,47 @@ typedef struct OcEnvironment {
   float aerosol;
 } OcEnvironment;
 
+/* A camera as Cycles sees it: the same fields OcSettings has for the
+ * render camera (camera_right .. clip_far, panorama, panorama_range). */
+typedef struct OcView {
+  float right[3];
+  float up[3];
+  float forward[3];
+  float position[3];
+  float fov;
+  uint32_t orthographic;
+  float ortho_half_short;
+  float shift[2];
+  float clip_near;
+  float clip_far;
+  uint32_t panorama;
+  float panorama_range[4];
+} OcView;
+
+/* Settings ▸ Geometry (ABI 44): how displaced surfaces are diced, besides
+ * OcSettings.dicing_rate. offscreen_scale coarsens pieces out of view
+ * (Cycles' Camera offscreen_dicing_scale; 1 = not at all). max_level caps
+ * the dicing (Cycles' Mesh subd_max_level). use_view 1 = dice as seen
+ * through `view` (the Dicing Camera row), else through the render camera. */
+typedef struct OcDicing {
+  float offscreen_scale;
+  uint32_t max_level;
+  uint32_t use_view;
+  OcView view;
+} OcDicing;
+
+/* Global Illumination ▸ Fast GI and ▸ Light Paths (ABI 47, CP-11..CP-15).
+ * fast_gi 0 leaves Cycles' ambient occlusion bounces off. light_paths:
+ * Cycles' integrator use_direct_light, use_indirect_light, use_diffuse,
+ * use_glossy, use_transmission, use_emission. */
+typedef struct OcGi {
+  uint32_t fast_gi;
+  uint32_t ao_bounces;
+  float ao_factor;
+  float ao_distance;
+  uint32_t light_paths[6];
+} OcGi;
+
 typedef struct OcSettings {
   uint32_t width;
   uint32_t height;
@@ -812,6 +867,30 @@ typedef struct OcSettings {
   uint32_t denoise_quality;
   uint32_t denoise_passes;
   uint32_t denoise_prefilter;
+  /* Live viewport (ABI 43). denoise_start_sample: the sample the live
+   * view starts denoising at (CP-46); 0 keeps Cycles' default. Final
+   * renders denoise once, at the end, and ignore it.
+   * live_fixed_resolution: 1 when the caller sizes the picture itself
+   * while the camera moves (a fixed Navigation Resolution), so Cycles
+   * starts at full size; 0 lets Cycles pick its start resolution. */
+  uint32_t denoise_start_sample;
+  uint32_t live_fixed_resolution;
+  /* lights_key without the studio sun's direction (ABI 43): equal while
+   * only that sun turns with the camera, so a kept session turns the sun
+   * instead of building the lights again. 0 always rebuilds. */
+  uint64_t lights_rig_key;
+  /* Settings ▸ Geometry (ABI 44). */
+  OcDicing dicing;
+  /* The Environment's Mist rows (ABI 46, CP-37a..c): Cycles' film
+   * mist_start, mist_depth (metres) and mist_falloff. */
+  float mist_start;
+  float mist_depth;
+  float mist_falloff;
+  OcGi gi;
+  /* Performance ▸ Acceleration (ABI 48): Cycles' SceneParams
+   * use_bvh_spatial_split and use_bvh_compact_structure, 0 or 1. */
+  uint32_t bvh_spatial_splits;
+  uint32_t bvh_compact;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise
@@ -861,7 +940,13 @@ enum {
   OC_PASS_VOLUME_DIRECT = 50,
   OC_PASS_VOLUME_INDIRECT = 51,
   OC_PASS_BACKGROUND = 52,
-  OC_PASS_COUNT = 53
+  /* ABI 45 (CP-37..CP-40): Cycles' Mist (with the film's mist settings),
+   * Position (world space) and the denoiser's albedo and normal guides. */
+  OC_PASS_MIST = 53,
+  OC_PASS_POSITION = 54,
+  OC_PASS_DENOISING_ALBEDO = 55,
+  OC_PASS_DENOISING_NORMAL = 56,
+  OC_PASS_COUNT = 57
 };
 
 /* What actually happened, filled by oc_render when not NULL. */
@@ -900,7 +985,26 @@ typedef struct OcControl {
   /* CPU (NULL name), or a GPU with working kernels before the bulk scene upload. */
   void (*on_device)(void *user, const char *gpu_name, const char *device_id,
                     uint64_t metal_registry_id, uint64_t estimated_peak);
+  /* Live viewport only (ABI 43): `generation` is the oc_live_update the
+   * call belongs to. With state OC_LIVE_PICTURE, rgba holds the picture
+   * shown now: width * height * 4 linear floats, top row first, borrowed
+   * for the call; while the camera moves it can be smaller than the view
+   * (Cycles' start resolution), to be stretched over it. Otherwise rgba
+   * is NULL and samples_done / samples_total tell the progress; state
+   * OC_LIVE_DONE means no more work until the next update, and
+   * OC_LIVE_FAILED comes with a message. */
+  void (*on_live)(void *user, uint64_t generation, const float *rgba, uint32_t width,
+                  uint32_t height, uint32_t samples_done, uint32_t samples_total,
+                  uint32_t state, const char *message);
 } OcControl;
+
+/* OcControl.on_live states. */
+enum {
+  OC_LIVE_PICTURE = 0,
+  OC_LIVE_RENDERING = 1,
+  OC_LIVE_DONE = 2,
+  OC_LIVE_FAILED = 3,
+};
 
 /* Renders and fills rgba_out (width * height * 4 linear floats,
  * top row first). With a region, only the region's pixels are written and
@@ -939,6 +1043,34 @@ OC_API int oc_session_render(OcSession *session,
                              OcReport *report,
                              char *error,
                              size_t error_len);
+
+/* The live viewport: one interactive Cycles session that keeps running,
+ * as Blender's viewport does. Its render thread starts with the first
+ * update and waits for work once the picture converges. */
+typedef struct OcLive OcLive;
+
+OC_API OcLive *oc_live_new(void);
+/* Cancels the live render, waits for its thread to stop and frees it. */
+OC_API void oc_live_free(OcLive *live);
+
+/* Syncs the scene, settings, camera and size into the live session and
+ * restarts sampling, under `generation` (increasing). Pictures and
+ * progress arrive through control->on_live on Cycles' threads, tagged with
+ * the generation they belong to; one picture of the previous generation
+ * may still arrive after this returns. control must stay valid until the
+ * next update or oc_live_free. Meshes and settings are only read during
+ * the call. report gets the device and whether it denoises (samples 0).
+ * Returns 0, or 1 with a message in error; after an error the next update
+ * starts a fresh session. */
+OC_API int oc_live_update(OcLive *live,
+                          uint64_t generation,
+                          const OcMesh *meshes,
+                          uint32_t mesh_count,
+                          const OcSettings *settings,
+                          OcControl *control,
+                          OcReport *report,
+                          char *error,
+                          size_t error_len);
 
 /* Cycles version string, e.g. "5.1.0". */
 OC_API const char *oc_cycles_version(void);

@@ -69,6 +69,76 @@ fn passes_reach_the_outputs() {
     assert!(centre(3)[2] > 0.9, "normal +Z: {:?}", centre(3));
 }
 
+/// CP-37..CP-40: Mist, World Coordinates and the denoiser's guides come
+/// from Cycles' own passes.
+#[test]
+fn cycles_placement_outputs_reach_the_outputs() {
+    let mut scene = Scene::default();
+    scene.new_mesh().unwrap();
+    scene.items.last_mut().unwrap().mesh =
+        Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    if let Some(NodeKind::Material(m)) = scene
+        .shader_tree
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == 4)
+        .map(|n| &mut n.kind)
+    {
+        m.diffuse_color = [0.6, 0.3, 0.1];
+    }
+    let outputs = vec![
+        output(OutputEffect::Mist),
+        output(OutputEffect::WorldCoordinates),
+        output(OutputEffect::DenoisingAlbedo),
+        output(OutputEffect::DenoisingNormal),
+    ];
+    let mut settings = Settings::studio(
+        8,
+        8,
+        View::perspective(
+            DVec3::new(0.0, 0.0, 5.5),
+            DVec3::X,
+            DVec3::Y,
+            -DVec3::Z,
+            0.05,
+        ),
+    );
+    settings.samples = 4;
+    settings.gpu = false;
+    settings.denoise = false;
+    settings.passes = output_passes(&outputs);
+    let image = render(&scene_meshes(&scene).unwrap(), &settings).unwrap();
+    let pics = output_pictures(&outputs, &image);
+    let centre = |k: usize| {
+        let p = (4 * 8 + 4) * 4;
+        [pics[k].1[p], pics[k].1[p + 1], pics[k].1[p + 2]]
+    };
+    // CP-37a..c: the Environment's Mist rows. Start 4 m, Depth 2 m: the
+    // face, 5 m away, is half way in.
+    let mut misty = settings.clone();
+    misty.mist = [4.0, 2.0, 1.0];
+    let half = render(&scene_meshes(&scene).unwrap(), &misty).unwrap();
+    let half = output_pictures(&outputs[..1], &half)[0].1[(4 * 8 + 4) * 4];
+    assert!((half - 0.5).abs() < 0.05, "mist {half}");
+    // Cycles' film mist defaults: Start 0, Depth 100, linear. The face is
+    // 5 m away.
+    let mist = centre(0)[0];
+    assert!((mist - 0.05).abs() < 0.01, "mist {mist}");
+    let at = centre(1);
+    assert!(
+        at[0].abs() < 0.1 && at[1].abs() < 0.1 && (at[2] - 0.5).abs() < 0.05,
+        "position {at:?}"
+    );
+    let albedo = centre(2);
+    assert!(
+        (albedo[0] - 0.6).abs() < 0.1 && (albedo[2] - 0.1).abs() < 0.1,
+        "albedo {albedo:?}"
+    );
+    // Camera space: the face looks straight back down the view axis.
+    let n = centre(3);
+    assert!(n[2].abs() > 0.9, "normal {n:?}");
+}
+
 /// RO-Q03 v2: a Diffuse Color output inside a Material Group masked to
 /// tag "Left" is filled only by the left box; the same output outside any
 /// group sees both boxes.
@@ -424,4 +494,83 @@ fn illumination_uv_segment_and_cryptomatte_render() {
         operandi_core::render_outputs::id_color(left),
         "preview"
     );
+}
+
+/// CP-15: Light Paths reach Cycles' integrator. With direct and indirect
+/// light both off, a plain lit box goes black; Fast GI (CP-11) still
+/// renders.
+#[test]
+fn light_paths_and_fast_gi_reach_cycles() {
+    let mut scene = Scene::default();
+    scene.new_mesh().unwrap();
+    scene.items.last_mut().unwrap().mesh =
+        Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    let mut settings = Settings::studio(
+        8,
+        8,
+        View::perspective(
+            DVec3::new(0.0, 0.0, 5.5),
+            DVec3::X,
+            DVec3::Y,
+            -DVec3::Z,
+            0.05,
+        ),
+    );
+    settings.samples = 4;
+    settings.gpu = false;
+    settings.denoise = false;
+    let meshes = scene_meshes(&scene).unwrap();
+    let centre = |image: &Image| image.rgba[(4 * 8 + 4) * 4];
+    let lit = centre(&render(&meshes, &settings).unwrap());
+    assert!(lit > 0.05, "lit {lit}");
+    let mut dark = settings.clone();
+    dark.rays.gi.light_paths[0] = false;
+    dark.rays.gi.light_paths[1] = false;
+    let unlit = centre(&render(&meshes, &dark).unwrap());
+    assert!(unlit < 0.01, "no light paths: {unlit}");
+    let mut fast = settings.clone();
+    fast.rays.gi.fast_gi = Some((1, 1.0, 10.0));
+    let quick = centre(&render(&meshes, &fast).unwrap());
+    assert!(quick > 0.05, "fast GI {quick}");
+}
+
+/// CP-18..CP-20: with Persistent Data on, two final renders share one
+/// kept renderer; flipping the BVH switches remakes it and the picture
+/// doesn't change beyond noise; turning Persistent Data off frees it.
+#[test]
+fn persistent_data_and_bvh_rows_render() {
+    let mut scene = Scene::default();
+    scene.new_mesh().unwrap();
+    scene.items.last_mut().unwrap().mesh =
+        Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    let mut settings = Settings::studio(
+        8,
+        8,
+        View::perspective(
+            DVec3::new(0.0, 0.0, 5.5),
+            DVec3::X,
+            DVec3::Y,
+            -DVec3::Z,
+            0.05,
+        ),
+    );
+    settings.samples = 16;
+    settings.gpu = false;
+    settings.denoise = false;
+    settings.persistent_data = true;
+    let meshes = scene_meshes(&scene).unwrap();
+    let control = RenderControl::default();
+    control.set_card_watch(None);
+    let centre = |image: &Image| image.rgba[(4 * 8 + 4) * 4];
+    let first = crate::render_card::render_final(&meshes, &settings, None, &control).unwrap();
+    let again = crate::render_card::render_final(&meshes, &settings, None, &control).unwrap();
+    assert_eq!(centre(&first), centre(&again), "the kept renderer");
+    let mut tuned = settings.clone();
+    tuned.bvh_spatial_splits = true;
+    tuned.bvh_compact = false;
+    let split = crate::render_card::render_final(&meshes, &tuned, None, &control).unwrap();
+    assert!((centre(&split) - centre(&first)).abs() < 0.05);
+    settings.persistent_data = false;
+    crate::render_card::render_final(&meshes, &settings, None, &control).unwrap();
+    crate::render_card::release_final_kept();
 }

@@ -84,10 +84,13 @@ mimalloc = { version = "0.1", default-features = false }
 # wgpu, at this version.
 windows = { version = "=0.58.0", default-features = false, features = ["Win32_Graphics_Dxgi", "Wdk_Graphics_Direct3D"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-# This process's footprint and its peak (graphics/process_memory.rs).
+[target.'cfg(unix)'.dependencies]
+# macOS: this process's footprint and its peak (graphics/process_memory.rs).
+# All Unix: swapping stdout/stderr for an app-owned pipe (files/stdio_guard.rs).
 # Already in the build through many crates, at this version.
 libc = "=0.2.191"
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.5.3"
 objc2-app-kit = { version = "=0.2.2", default-features = false, features = ["NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSCell", "NSColor", "NSColorPanel", "NSColorSpace", "NSPanel", "NSWindow", "NSResponder", "NSScreen", "NSAttributedString", "NSFont", "NSParagraphStyle", "NSStringDrawing", "NSText"] }
 objc2-foundation = { version = "=0.2.2", default-features = false, features = ["NSThread", "NSArray", "NSGeometry", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSAttributedString", "NSDictionary", "NSRange", "NSProcessInfo"] }
@@ -122,3 +125,9 @@ default = ["physics", "python"]
 # Without it, scenes with physics bodies still open and save, and the
 # physics commands say the build has no physics.
 physics = ["operandi-core/physics"]
+
+# The program icon inside Operandi.exe (build.rs `embed_windows_icon`):
+# compiles windows/operandi.rc with the Windows SDK's rc.exe. Build-time
+# only, on Windows hosts. MIT (docs/DEPENDENCIES.md).
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3.0.12"
