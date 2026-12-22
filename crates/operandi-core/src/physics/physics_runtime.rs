@@ -295,7 +295,7 @@ impl PhysicsRuntime {
             };
             // A frame read back from the spill file leaves memory again.
             run.sim.trim_cache();
-            Some(volume)
+            volume
         })
     }
     fn last_read(&self) -> MutexGuard<'_, LastRead> {

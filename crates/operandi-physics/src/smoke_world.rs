@@ -39,10 +39,12 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::{
-    GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource,
+    FRAME_TILE, GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape,
+    SmokeSource,
 };
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
-use crate::smoke_islands::{Busy, hull, rebox};
+use crate::smoke_frame_tiles::{DENSE_FRAME_VOXELS, fill_tiles};
+use crate::smoke_islands::{Busy, rebox, together};
 use crate::smoke_live::{Live, cover};
 use crate::smoke_pressure::{Boundary, face_sides, project};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
@@ -256,6 +258,19 @@ impl SmokeWorld {
     #[cfg(feature = "gpu")]
     pub fn compute_path(&self) -> Option<crate::solver::ComputePath> {
         self.gpu.as_ref().map(|g| g.path())
+    }
+
+    /// [`Self::frames`] with a frame whose box holds more than
+    /// `dense_most` voxels kept in tiles.
+    #[cfg(test)]
+    pub(crate) fn frames_within(
+        &self,
+        grids: &[Vec<SmokeGrid>],
+        dense_most: usize,
+    ) -> Vec<SmokeFrame> {
+        (self.runs.iter().zip(grids))
+            .map(|(run, grid)| frame_within(run, grid, dense_most))
+            .collect()
     }
 
     /// What core sees of each domain.
@@ -551,7 +566,7 @@ fn windows(
         }
     }
     let next = busy.windows(d, MARGIN + reach);
-    if !run.desc.grow || hull(&next) as u64 <= MAX_VOXELS {
+    if !run.desc.grow || together(&next) as u64 <= MAX_VOXELS {
         return next;
     }
     // Too big: the boxes stay, and what reaches their edge leaves there.
@@ -1109,8 +1124,15 @@ pub(crate) fn for_cells(
 }
 
 /// The box around the voxels with anything in them, and the channels
-/// over it.
+/// over it; in tiles when that box holds more than
+/// [`DENSE_FRAME_VOXELS`] (`smoke_frame_tiles.rs`).
 fn frame_of(run: &SmokeRun, boxes: &[SmokeGrid]) -> SmokeFrame {
+    frame_within(run, boxes, DENSE_FRAME_VOXELS)
+}
+
+/// [`frame_of`] with a frame whose box holds more than `dense_most`
+/// voxels kept in tiles.
+fn frame_within(run: &SmokeRun, boxes: &[SmokeGrid], dense_most: usize) -> SmokeFrame {
     let d = &run.d;
     let mut busy = Busy::default();
     for grid in boxes {
@@ -1127,12 +1149,18 @@ fn frame_of(run: &SmokeRun, boxes: &[SmokeGrid]) -> SmokeFrame {
         voxel_size: d.dx,
         active_min: min.map(|v| v as u32),
         active_max: max.map(|v| v as u32),
-        density: vec![0.0; cells],
-        temperature: vec![0.0; cells],
-        fuel: vec![0.0; cells],
-        flame: vec![0.0; cells],
-        velocity: vec![[0.0; 3]; if velocity { cells } else { 0 }],
+        ..SmokeFrame::default()
     };
+    if cells > dense_most {
+        let near = busy.tiles().map(|t| t.map(|v| (v as u32) * FRAME_TILE));
+        fill_tiles(&mut frame, d, boxes, near.collect(), velocity);
+        return frame;
+    }
+    frame.density = vec![0.0; cells];
+    frame.temperature = vec![0.0; cells];
+    frame.fuel = vec![0.0; cells];
+    frame.flame = vec![0.0; cells];
+    frame.velocity = vec![[0.0; 3]; if velocity { cells } else { 0 }];
     let to = (min, n);
     for grid in boxes {
         let from = (grid.window.lo, grid.window.n);

@@ -153,8 +153,16 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Smoke Source tab. Play: flames rise from the box and turn to smoke
     above them; frame 0 shows an empty domain. Put a collider sphere
     above the box: the smoke flows around it. Make Smoke Source on a
-    Locator instead: grey smoke from a ball. Voxel Size 0.02 on the
-    domain: the tab refuses it past 256³. Export VDB Sequence… into an
+    Locator instead: grey smoke from a ball. Voxel Size 0.0001 on the
+    domain: the tab refuses it past 2048³. Export VDB Sequence… into an
     empty folder: one .vdb per simulated frame; load one into a new VDB
     Volume item: the same smoke. Save, reopen: domain and source settings
     come back.
+43. A fine, wide smoke domain (section 12). A Smoke Domain at the origin,
+    Grow off, Size 6, 1, 6, Voxel Size 0.01: the tab shows 600 × 100 ×
+    600 voxels and takes it. Two 0.1 m boxes made Smoke Sources near
+    opposite corners (−2.6, 0.2, −2.6 and 2.6, 0.7, 2.6). Simulate to
+    frame 10: both plumes show, sharp, and memory stays low. Voxel Size
+    0.0005: refused past 2048³. Export VDB Sequence…: the files load into
+    a new VDB Volume item with both plumes. Size 0.05, 0.1, 0.05 and Voxel
+    Size 0.0002 (a match flame's box): taken, 250 × 500 × 250.

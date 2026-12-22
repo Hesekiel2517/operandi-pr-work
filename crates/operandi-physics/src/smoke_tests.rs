@@ -361,8 +361,14 @@ fn bad_domains_are_refused() {
     assert!(refused(&|d| d.voxel_size = f32::NAN));
     assert!(refused(&|d| d.domain_max = d.domain_min));
     assert!(refused(&|d| d.domain_max[1] = -1.0));
-    // 300³ voxels is past the cap.
-    assert!(refused(&|d| d.voxel_size = 1.0 / 300.0));
+    // 2100³ voxels is past the cap; 300³ only when the boxes don't
+    // follow the smoke (CFL 0).
+    assert!(refused(&|d| d.voxel_size = 1.0 / 2100.0));
+    assert!(!refused(&|d| d.voxel_size = 1.0 / 300.0));
+    assert!(refused(&|d| {
+        d.voxel_size = 1.0 / 300.0;
+        d.cfl = 0.0;
+    }));
     assert!(refused(
         &|d| d.sources[0].shape = SmokeShape::Sphere { radius: 0.0 }
     ));
