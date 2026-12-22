@@ -99,7 +99,10 @@ pub fn target(
             }
             animation::transform_part(channel)?;
             Some(match pivot {
-                Some(_) => ChannelKey::new(oid(owner), &format!("pivot.{channel}")),
+                Some(row) => {
+                    let (_, axis) = channel.rsplit_once('.')?;
+                    ChannelKey::new(oid(owner), &format!("{}.{axis}", row.channel_group()?))
+                }
                 None => ChannelKey::new(oid(owner), channel),
             })
         }

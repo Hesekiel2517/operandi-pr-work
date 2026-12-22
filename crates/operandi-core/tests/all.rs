@@ -1145,6 +1145,8 @@ mod quadruple_clean_spec;
 mod ready_to_edit;
 #[path = "reference_item.rs"]
 mod reference_item;
+#[path = "render_add_output.rs"]
+mod render_add_output;
 #[path = "render_item.rs"]
 mod render_item;
 #[path = "render_normal_space.rs"]
@@ -1401,6 +1403,8 @@ mod transform_stack_commands;
 mod transform_stack_keys;
 #[path = "transform_steps.rs"]
 mod transform_steps;
+#[path = "transform_zero.rs"]
+mod transform_zero;
 #[path = "transformed_component_tools.rs"]
 mod transformed_component_tools;
 #[path = "tree_list_commands.rs"]

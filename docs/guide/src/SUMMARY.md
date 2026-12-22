@@ -195,7 +195,7 @@
         - [Project](uv/project.md)
         - [Selecting UVs](uv/selecting-uvs.md)
     - [Modeling aids]()
-        - [Reset and Freeze transforms](modeling/reset-freeze-transforms.md)
+        - [Reset, Freeze and Zero transforms](modeling/reset-freeze-transforms.md)
 - [Sculpting]()
     - [Inflate brush](sculpting/inflate-brush.md)
     - [Move brush](sculpting/move-brush.md)

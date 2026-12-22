@@ -19,6 +19,10 @@ The entries of the **Item** menu, in order. A **▸** opens a submenu. Keys in b
   - **Freeze Scale** · `transform.freeze scale`
   - **Freeze Shear** · `transform.freeze shear`
   - **Freeze All** · `transform.freeze all`
+  - **Zero Position** · `operandi.transform.zero translation`
+  - **Zero Rotation** · `operandi.transform.zero rotation`
+  - **Zero Scale** · `operandi.transform.zero scale`
+  - **Zero All** · `operandi.transform.zero all`
 - **Primitive ▸**
   - **Cube** · `Cube`
   - **Sphere** · `Sphere`

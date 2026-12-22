@@ -6,7 +6,7 @@
 ## What comes in
 
 - **Meshes, locators and groups** keep their names, places and parents. Keyed items open with their keys, so a mesh that moves still moves.
-- **Pivots.** An item's [pivot](../modeling/center-pivot.md) comes in with its position, rotation and keys, and the item turns and scales about it.
+- **Pivots.** An item's [pivot](../modeling/center-pivot.md) comes in with its position, rotation and keys, and the item turns and scales about it. Transforms made by Zero come in too.
 - **Replicators** in newer LXO scenes (including versions 16 and 17) keep their point-source mesh and prototype mesh or group of meshes. **File > Import** links them to the newly imported items. Copies start at the source points with full density and no random offsets. The report lists missing, unsupported or ambiguous links so you can reconnect them in **Properties**. The legacy reader for LXO formats 2.x through 4.x imports geometry and leaves Replicators out.
 - **Keys and curves.** Every keyed channel Operandi has becomes a key curve on that channel, with the same shape between keys, the same slopes and handle weights, stepped and linear segments, and the same behaviour before the first key and after the last (Repeat, Oscillate, Offset Repeat, Linear and the rest). Where Operandi would work a handle out differently, the handle comes in as **Manual** so the curve keeps its exact shape. A key whose in and out values differ comes in as two keys one tick apart.
 - **Time.** The frame rate, the scene range, the playback range, the time display and the current time.
@@ -26,7 +26,7 @@
 
 ## Exporting LXO
 
-**File > Export > LXO Scene…** writes every vertex map with the meshes: UV, weight, color, vertex normal and morph maps (relative and absolute), vertex, edge and polygon selection sets, and edge and vertex weights. Maps keep their order. The export notes list anything that can't go into an LXO file, by name, such as a map type LXO has no kind for, or a polygon selection set whose name contains a semicolon (LXO uses the semicolon to join set names). Nothing is left out without a note. A mesh with [added transforms](../panels/channels.md) exports in the right place, with those transforms combined into its Position, Rotation and Scale.
+**File > Export > LXO Scene…** writes every vertex map with the meshes: UV, weight, color, vertex normal and morph maps (relative and absolute), vertex, edge and polygon selection sets, and edge and vertex weights. Maps keep their order. The export notes list anything that can't go into an LXO file, by name, such as a map type LXO has no kind for. A polygon selection set whose name contains a semicolon is exported, but LXO uses the semicolon to join set names, so it reopens as several sets (a set named `x;y` comes back as sets `x` and `y`); the notes say so. Nothing is left out without a note. A mesh with [added transforms](../panels/channels.md) exports in the right place, with those transforms combined into its Position, Rotation and Scale.
 
 ## ACS3 characters and older samples
 
@@ -46,7 +46,7 @@ The import report lists everything it didn't bring in, by kind. The common ones:
 - Extra animation layers; only the main animation comes in.
 - Render pass groups when you use **File > Import** (use **File > Open** for them).
 - Changes made at the current time without keying them, on keyed channels. The report says how many.
-- Keys on added and zeroed transforms.
+- Keys on added and zeroed transforms (the transforms themselves come in).
 
 ## Tips
 

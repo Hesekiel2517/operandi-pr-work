@@ -518,6 +518,13 @@ pub enum Command {
         items: Vec<u64>,
         part: crate::camera_props::TransformReset,
     },
+    /// ITS-41 Zero: part of every item's transform moved into a new entry
+    /// of its transform stack, nothing moving; one undo step
+    /// (zero_transform.rs).
+    ZeroTransform {
+        items: Vec<u64>,
+        part: crate::camera_props::TransformReset,
+    },
     /// One light panel control, applied to `item` and to every other
     /// selected light (LP-51). One undo step named after the property.
     EditLight {
@@ -1110,6 +1117,12 @@ pub enum Command {
     SetMorphValue {
         axis: usize,
         value: f64,
+    },
+    /// Mirror morph `source` into `dest` across the symmetry plane
+    /// (`operandi.morph.mirror`, MRF-34; morph_mirror.rs).
+    MirrorMorph {
+        source: String,
+        dest: String,
     },
     /// MV-C16 Sync Index Order from a captured source item and two polygons
     /// to the active item's two selected polygons.

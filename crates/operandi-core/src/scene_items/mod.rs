@@ -57,3 +57,4 @@ pub mod volume_bricks;
 pub(crate) mod volume_channels;
 pub mod volume_memory;
 pub mod volume_sequence;
+pub(crate) mod zero_transform;

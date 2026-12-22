@@ -29,6 +29,9 @@ impl Editor {
         if let Command::FreezeTransform { items, part } = cmd {
             return self.freeze_transform(items, part).map(|()| None);
         }
+        if let Command::ZeroTransform { items, part } = cmd {
+            return self.zero_transform(items, part).map(|()| None);
+        }
         if let Command::VertexCommand(command) = cmd {
             return self.vertex_command(command).map(|()| None);
         }

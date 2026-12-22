@@ -15,6 +15,11 @@ Freeze Instancer
   Freeze Scale (greyed: Freeze bakes a mesh item's transform; select a mesh item)
   Freeze Shear (greyed: Freeze bakes a mesh item's transform; select a mesh item)
   Freeze All (greyed: Freeze bakes a mesh item's transform; select a mesh item)
+  ---
+  Zero Position (greyed: Select an item)
+  Zero Rotation (greyed: Select an item)
+  Zero Scale (greyed: Select an item)
+  Zero All (greyed: Select an item)
 > Primitive
   Cube
   Sphere
@@ -48,6 +53,11 @@ Freeze Instancer
   Freeze Scale
   Freeze Shear
   Freeze All
+  ---
+  Zero Position
+  Zero Rotation
+  Zero Scale
+  Zero All
 > Primitive
   Cube
   Sphere
@@ -81,6 +91,11 @@ Freeze Instancer
   Freeze Scale
   Freeze Shear
   Freeze All
+  ---
+  Zero Position
+  Zero Rotation
+  Zero Scale
+  Zero All
 > Primitive
   Cube
   Sphere
@@ -114,6 +129,11 @@ Freeze Instancer
   Freeze Scale (greyed: Drop or Cancel the active tool first)
   Freeze Shear (greyed: Drop or Cancel the active tool first)
   Freeze All (greyed: Drop or Cancel the active tool first)
+  ---
+  Zero Position (greyed: Drop or Cancel the active tool first)
+  Zero Rotation (greyed: Drop or Cancel the active tool first)
+  Zero Scale (greyed: Drop or Cancel the active tool first)
+  Zero All (greyed: Drop or Cancel the active tool first)
 > Primitive
   Cube
   Sphere
@@ -147,6 +167,11 @@ Freeze Instancer
   Freeze Scale
   Freeze Shear
   Freeze All
+  ---
+  Zero Position
+  Zero Rotation
+  Zero Scale
+  Zero All
 > Primitive
   Cube
   Sphere
@@ -180,6 +205,11 @@ Freeze Instancer
   Freeze Scale
   Freeze Shear
   Freeze All
+  ---
+  Zero Position
+  Zero Rotation
+  Zero Scale
+  Zero All
 > Primitive
   Cube
   Sphere
@@ -213,6 +243,11 @@ Freeze Instancer (greyed: Finish the open dialog, menu or drag first)
   Freeze Scale (greyed: Finish the open dialog, menu or drag first)
   Freeze Shear (greyed: Finish the open dialog, menu or drag first)
   Freeze All (greyed: Finish the open dialog, menu or drag first)
+  ---
+  Zero Position (greyed: Finish the open dialog, menu or drag first)
+  Zero Rotation (greyed: Finish the open dialog, menu or drag first)
+  Zero Scale (greyed: Finish the open dialog, menu or drag first)
+  Zero All (greyed: Finish the open dialog, menu or drag first)
 > Primitive
   Cube (greyed: Finish the open dialog, menu or drag first)
   Sphere (greyed: Finish the open dialog, menu or drag first)
@@ -246,6 +281,11 @@ Freeze Instancer
   Freeze Scale
   Freeze Shear
   Freeze All
+  ---
+  Zero Position
+  Zero Rotation
+  Zero Scale
+  Zero All
 > Primitive
   Cube
   Sphere

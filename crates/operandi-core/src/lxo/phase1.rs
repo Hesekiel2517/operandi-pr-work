@@ -18,7 +18,7 @@
 //! PART tags become polygon parts
 //! (Q-LX-05); `visible` values other than `default` and `off` import as
 //! visible and are reported (Q-LX-06).
-use super::transform_stack_import::pivot_row;
+use super::transform_stack_import::{is_extra_type, pivot_row};
 use super::vmap_read::{self, Domain};
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, MAX_LAYER_SETTINGS_BYTES, Report, Result};
@@ -935,9 +935,9 @@ fn instance_source(item: &RawItem, items: &BTreeMap<u32, RawItem>) -> Option<u64
 
 /// An item's transform from its stack of transform items. Each of
 /// position, rotation and scale is read from the stack's main ("core")
-/// item of that kind; other transforms in the stack (zeroed transforms,
-/// shear) are left out, with a note when they aren't identity
-/// (provisional, LXO-AN-Q02).
+/// item of that kind; the added and zeroed ones and the pivot make its
+/// `TransformStack`. Others are left out, with a note when they aren't
+/// identity.
 fn item_transform(
     stack: &[(u32, &RawItem)],
     report: &mut Report,
@@ -977,9 +977,8 @@ fn item_transform(
         };
         mains.push(main as *const RawItem);
         for other in all.iter().filter(|t| !std::ptr::eq(**t, main)) {
-            // Entries the file adds become stack entries (ITS-61); zero
-            // ones are still left out with the note.
-            if added_entry_type(other) {
+            // Added and zeroed ones become stack entries (ITS-61).
+            if is_extra_type(text(other, "type")) {
                 continue;
             }
             if (read(other) - DVec3::splat(default)).abs().max_element() > 1e-9 {
@@ -1013,12 +1012,6 @@ fn item_transform(
     }
     let stack = item_stack(stack, &mains);
     (transform, stack)
-}
-
-/// True for a transform item whose `type` word marks an added entry rather
-/// (provisional, see `transform_stack_import`).
-fn added_entry_type(t: &RawItem) -> bool {
-    text(t, "type") == Some(super::transform_stack_import::ADDED_TYPE)
 }
 
 /// The item's `TransformStack` when the file adds entries (ITS-61).
