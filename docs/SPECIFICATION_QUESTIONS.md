@@ -12891,6 +12891,9 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **Several meshes:** each active mesh with the map is worked out on its
   own (Normalize takes its own range); with a selection on any of them,
   meshes with nothing selected stay as they are.
+- **WX-Q11 (open, not built):** the Weight tool's Normalize, which evens out
+  maps assigned to joints. On plain weight maps it does nothing (measured).
+- **Weight tool, Show Weight on a weight map:** not measured; no readout.
 
 ## Lasso Partial on 8 (2026-12-22, branch lasso-tap-pivot-keys)
 

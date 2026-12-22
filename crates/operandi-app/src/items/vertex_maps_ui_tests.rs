@@ -230,6 +230,24 @@ fn dragging_a_map_within_its_group_reorders_it_one_undo_step() {
 }
 
 #[test]
+fn ctrl_click_unselects_the_selected_weight_map() {
+    let ctx = Context::default();
+    let mut a = app(&ctx);
+    let list = list(&a);
+    let key = key_of(&a, &Entry::Map(MapKind::Weight, "Bend".into()));
+    assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Bend"));
+    let mut panel = VertexMapsPanel::default();
+    let click = || TreeEvent::Click {
+        key,
+        how: ClickHow::Toggle,
+    };
+    a.vertex_maps_event(&mut panel, &list, click());
+    assert_eq!(a.editor.selected_weight_map, None);
+    a.vertex_maps_event(&mut panel, &list, click());
+    assert_eq!(a.editor.selected_weight_map.as_deref(), Some("Bend"));
+}
+
+#[test]
 fn drop_places_count_the_moved_map_out_first() {
     use crate::vertex_maps_ui::drop_place;
     let list = vec![

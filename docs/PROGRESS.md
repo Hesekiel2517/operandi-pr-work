@@ -5800,6 +5800,15 @@ Provisional material, lighting and overlay choices are recorded under
   Subdivision view level, with Alt the Catmull-Clark one; 0 switches both
   off (`subdivision/view_levels.rs`). The input map now tells the keypad's
   + and - from the main row's = and - (NumpadPlus, NumpadMinus).
+- 2026-12-22 Weight map values (SPEC-WEIGHT-EXTRAS v1.4): Clamp, Quantize,
+  Jitter, Cull (Hollow Area), Normalize, Smooth and Vertex Map Math on weight
+  maps, from a weight map row's Edit Values menu and `operandi.weightMap.*`.
+  `scene_items/weight_map_values.rs`, `weight_map_math.rs`,
+  `weight_map_edit.rs`; tests `tests/weight_map_values.rs`. Not built: Unify,
+  maps with corner values (docs/SPECIFICATION_QUESTIONS.md).
+- 2026-12-22 Edge Weight (Shift+W) writes the selected weight map when there
+  is one (WX-90, WX-91, WX-02): the selected elements' points, or all.
+  Ctrl-click unselects a weight map in the Vertex Maps list.
 - 2026-12-22 Item pivots in the transform stack (#1074, spec ITS-10..25,
   ITS-42): the rig pivot is now rows of the item's stack
   (`scene_items/item_pivot.rs`, native version 180; older files move over

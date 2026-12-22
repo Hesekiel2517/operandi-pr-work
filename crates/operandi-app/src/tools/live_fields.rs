@@ -2238,7 +2238,7 @@ fn edge_weight_form(f: &mut Form) {
         )
         .tip("Drag in much smaller steps (1/32 of the normal rate)"),
     )
-    .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
+    .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. With a weight map selected in Vertex Maps, the tool changes that map's points instead. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
 }
 
 /// Vertex Color (CLR-20..29): Color, Alpha, Use Alpha, Discontinuous.

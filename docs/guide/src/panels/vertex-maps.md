@@ -39,6 +39,11 @@ keeps a current UV map.
   tools use it. You can also pick it without this panel: open the mode
   bar's **Falloff** menu and choose a map under **Weight Map** at the
   bottom.
+  **Control**-click (**Cmd**-click on a Mac) the selected one to unselect
+  it.
+- **Set weights by dragging**: with a weight map selected, press
+  **Shift+W** and drag sideways. See
+  [Edge Weight](../edge/edge-weight.md#on-a-weight-map).
 - **See painted weights on the surface**: select a weight map, then choose
   **Vertex Map** from the 3D viewport’s **Display** menu. This shading
   style colours the surface from the weights and updates as you paint or
