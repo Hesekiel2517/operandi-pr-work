@@ -61,7 +61,9 @@ fn text_row(ui: &mut Ui, label: &str, text: &mut String, hint: &str) {
     ui.horizontal(|ui| {
         crate::option_row::label(ui, label);
         crate::option_row::fill(ui, |ui| {
-            ui.text_edit_singleline(text).on_hover_text(hint);
+            let r = ui.add(crate::controls::field_edit::singleline(text));
+            crate::numeric_tab::register(ui, &r, Some(text.as_str()));
+            r.on_hover_text(hint);
         });
     });
 }
@@ -248,11 +250,12 @@ fn expression_rows(ui: &mut Ui, e: &mut ExpressionOp) {
     ui.horizontal(|ui| {
         crate::option_row::label(ui, "Expression");
         crate::option_row::fill(ui, |ui| {
-            ui.add(egui::TextEdit::multiline(&mut e.text).desired_rows(2))
-                .on_hover_text(
-                    "Simulation rule language: @name reads an attribute, @x @y @z @id @age, \
-                     frame, time, rand(), near(Item), if(a, b, c), smoothstep(...)",
-                );
+            let r = ui.add(crate::controls::field_edit::multiline(&mut e.text).desired_rows(2));
+            crate::numeric_tab::register(ui, &r, Some(e.text.as_str()));
+            r.on_hover_text(
+                "Simulation rule language: @name reads an attribute, @x @y @z @id @age, \
+                 frame, time, rand(), near(Item), if(a, b, c), smoothstep(...)",
+            );
         });
     });
 }

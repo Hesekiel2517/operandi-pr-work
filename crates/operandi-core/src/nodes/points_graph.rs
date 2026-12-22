@@ -116,10 +116,37 @@ fn wire(from: u64, out: &str, to: u64, inp: &str) -> Wire {
     }
 }
 
+/// The operators from `first` upstream (nearest the Instancer first) and
+/// the source they start from, read from the items' own links (the same
+/// walk as `point_op::operator_chain`, kept here so the nodes area doesn't
+/// reach up into duplication). Stops at a loop.
+fn chain(scene: &Scene, first: u64) -> (Vec<u64>, Option<u64>) {
+    let mut ops = Vec::new();
+    let mut at = first;
+    while at != 0 && !ops.contains(&at) {
+        let Some(item) = scene.item(at) else {
+            return (ops, None);
+        };
+        let input = item
+            .point_op
+            .as_deref()
+            .map(|o| o.input)
+            .or_else(|| item.push_apart.as_deref().map(|p| p.input));
+        match input {
+            Some(next) => {
+                ops.push(at);
+                at = next;
+            }
+            None => return (ops, Some(at)),
+        }
+    }
+    (ops, None)
+}
+
 /// The level's graph; `None` when `instancer` isn't an Instancer.
 pub fn build(scene: &Scene, instancer: u64) -> Option<Graph> {
     let rep = scene.item(instancer)?.replicator.as_deref()?;
-    let (chain, root) = crate::duplication::point_op::operator_chain(scene, instancer);
+    let (chain, root) = chain(scene, rep.point_source);
     // Upstream first: source, then operators nearest the source.
     let mut items: Vec<u64> = root.into_iter().collect();
     items.extend(chain.iter().rev());

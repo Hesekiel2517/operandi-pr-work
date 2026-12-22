@@ -195,7 +195,7 @@ pub(crate) fn variant(
         // A point the falloff leaves out keeps its variant; Strength is a
         // share of points that change, drawn per point.
         let chance = if v.by == VariantBy::Falloff {
-            w.min(1.).max(0.)
+            w.clamp(0., 1.)
         } else {
             w
         };
@@ -632,6 +632,6 @@ pub(crate) fn validate_finite(values: &[f64], what: &str) -> Result<()> {
     if values.iter().all(|v| v.is_finite()) {
         Ok(())
     } else {
-        Err(format!("{what} settings must be finite").into())
+        Err(format!("{what} settings must be finite"))
     }
 }

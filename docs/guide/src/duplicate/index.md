@@ -86,6 +86,20 @@ More on the **Instancer** tab:
   input). Each is one undo step. Operators are items too (**Add Item ▾ ›
   Particles**), so one can feed several Instancers; the stack marks such
   a row *shared*.
+- **More ▾** (test build, provisional) adds more operators: **Point
+  Attribute** sets, adds to, multiplies or randomizes a named value;
+  **Point Variant** picks each copy's variant at random, by falloff, by a
+  value or in turn (adding it sets the Instancer's **Variant Pick** to
+  **Point Map**); **Point Time** shifts and speeds up each copy's
+  animation; **Point Filter** hides copies by falloff, at random or by a
+  value's range (**Invert** keeps the others); **Point Align** turns a
+  copy's axis towards an item, a direction, its velocity or outward;
+  **Point Expression** writes a value or the position from a formula in
+  the simulation rules' language (`@x * 2`, `near(Sphere)`).
+- **Points Graph** (under Operators, test build) draws the Instancer's
+  chain as nodes: source, operators, falloffs and prototype. Click a node
+  to select it. Scripts read the same graph with
+  `operandi.graph.query level:points:<instancer id>`.
 - Points carry values by name: a vertex map on a point-cloud mesh comes
   along under its own name, a Point Shade writes `color`, and a value
   named `visible` under 0.5 hides that copy, `time_offset` (seconds) and

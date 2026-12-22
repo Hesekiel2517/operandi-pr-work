@@ -1005,7 +1005,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `direction` (string, required): up or down.
 - **`operandi.pointOp.remove`** — Every item that read the operator reads its input instead.
   - `item` (integer, required): The item ID.
-- **`operandi.pointOp.set`** — Sets input item ID, enabled, strength in percent, falloff item ID, seed and kind (transform or shade with their settings).
+- **`operandi.pointOp.set`** — Sets input item ID, enabled, strength in percent, falloff item ID, seed and kind (transform, shade, attribute, variant, time, filter, align or expression, with their settings).
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
@@ -1013,9 +1013,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
-- **`operandi.replicator.addOperator`** — Makes a Point Transform or Point Shade that reads the Instancer's Point Source and becomes its new Point Source.
+- **`operandi.replicator.addOperator`** — Makes a point operator that reads the Instancer's Point Source and becomes its new Point Source.
   - `item` (integer, required): The item ID.
-  - `type` (string, required): transform or shade.
+  - `type` (string, required): transform, shade, attribute, variant, time, filter, align or expression.
 - **`operandi.replicator.detach`** — Detaches the given instance IDs at Display Density and selects the new roots.
   - `item` (integer, required): The item ID.
   - `ids` (array of integers, required): Picked instance IDs, distinct from item IDs.
