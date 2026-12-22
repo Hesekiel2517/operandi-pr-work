@@ -9,6 +9,8 @@ Chamfer Edit and the one-shot edge commands.
 - `edge_bevel.rs` → `edge_bevel_junctions.rs`: Edge Bevel / Chamfer. The
   junctions file (3,600 lines) builds the corners where bevelled edges
   meet; most bevel bugs end up there.
+- `edge_chamfer_mitering.rs`: Edge Chamfer's Mitering (support lines beside
+  the finished chamfer; Edge Bevel's own ring is in `edge_bevel.rs`).
 - `edge_commands.rs`: the one-shot edge commands (ME-C01..C13).
 - `edge_insert.rs`: Add Loop and Add Point.
 - `edge_extend.rs`, `edge_extrude.rs`, `edge_slide.rs`, `edge_relax.rs`,

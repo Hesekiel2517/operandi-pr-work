@@ -387,11 +387,12 @@ impl Operandi {
                 "inset" | "offset" | "width" => {
                     p.chamfer.offset = numeric::parse_quantity(value, numeric::Quantity::Distance)?
                 }
-                // Mitering: the second handle's edge on each side (2026-11-23).
-                "mitering" | "miteringoffset" if bevel => {
+                // Mitering: the added edge on each side (Edge Bevel's second
+                // handle, 2026-11-23; Edge Chamfer's ECO-03).
+                "mitering" | "miteringoffset" => {
                     let d = numeric::parse_quantity(value, numeric::Quantity::Distance)?;
                     if d.is_nan() || d < 0. {
-                        return Err("Mitering Offset is a distance of 0 or more".into());
+                        return Err("Mitering is a distance of 0 or more".into());
                     }
                     o.support = d;
                 }
@@ -491,9 +492,7 @@ impl Operandi {
         if self.run_ok(Command::Preview(p)) {
             self.sync_numeric_value("chamfer_offset", offset, " m");
             self.sync_numeric_value("chamfer_depth", depth, "");
-            if bevel {
-                self.sync_numeric_value("ebc_mitering", mitering, " m");
-            }
+            self.sync_numeric_value("ebc_mitering", mitering, " m");
             self.sync_numeric_value("chamfer_segments", segments as f64, "");
         }
     }

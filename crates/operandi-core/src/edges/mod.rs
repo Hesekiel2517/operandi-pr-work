@@ -11,6 +11,7 @@ pub mod chamfer;
 pub mod diagonal_redirect;
 pub mod edge_bevel;
 pub(crate) mod edge_bevel_junctions;
+pub(crate) mod edge_chamfer_mitering;
 pub mod edge_commands;
 pub mod edge_crease;
 pub mod edge_extend;

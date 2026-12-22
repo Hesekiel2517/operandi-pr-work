@@ -917,7 +917,8 @@ Provisional, for Jason to take back:
   Level, Segments and Depth; Depth blends Round's middle points linearly
   from flat to the arc and does nothing at Level 0. Built. Still open:
   EBS-05, Square vs Sharp on a non-90° edge (identical at 90°).
-- EBC-Q03 still open: Mitering, Coplanar, Flatness, Sharp, Sharp Corner,
+- EBC-Q03 still open (Mitering is built: Edge Bevel's in EBC-Q-MO1, Edge
+  Chamfer's in EBC-Q-MIT1): Coplanar, Flatness, Sharp, Sharp Corner,
   Boundary Extend, Boundary Coplanar and Reverse X/Y are shown greyed out at
   their Reset values. Each needs at least one measured case where it
   changes the result.
@@ -11329,6 +11330,14 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: EBV-03/06 (the ring also goes round the cap closing a strip's end where four or more polygons meet: one band in each polygon bordering it, the cap unchanged), EBV-05 (a strip's far cap too). EBV-01/02 (the caps themselves) already held. V4, V5 and T4 match point and polygon counts with mitering on and off.
 - Built: EBV-04 (two strips meeting at a corner share an edge; with mitering their bands meet on a mitre edge from the shared corner to the bands' inset corner) and Square/Sharp at a four-polygon corner (the old point stays as the strip's middle point, no cap). T3 and V4 Square/Sharp match the reference counts.
 - **EBV-Q1** Round Level above 0 at a cap corner, three or more bevelled edges at one corner, and Width mode's distance rule weren't measured. *Provisional.*
+
+## Edge Chamfer Mitering (research ECO-03, 03a..03m, 2026-12-22, branch edge-chamfer-mitering)
+
+- Built: a support line in each polygon beside a chamfered edge, Mitering further along its side edges (ECO-03a); two chamfered edges in a polygon meet at one inset point, Mitering square from both borders (03b, 03c, 03j, 03k); at a point with three edges, all chamfered, the lines cross and cut the strips (03d); one straight line outside a turn on a surface and one point ahead of an end that stops partway, none where two edges lie ahead (03e, 03m); Offset 0 keeps the edges and adds only the lines (03h, 03l). Edge Bevel's own ring is unchanged.
+- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied: Edge Chamfer still refuses a rim edge.
+- **EBC-Q-MIT2 (open).** Mitering is a world distance on a scaled item, like the Offset. Edge Bevel's Mitering Offset is not divided by the item's scale, so on an item scaled by 2 it comes out twice as wide as typed. Left alone here (Edge Bevel's behaviour was not to change); needs its own fix.
+- **EBC-Q-MIT3 (found, not changed).** The plain Edge Chamfer differs from the reference on a flat surface: an end inside it is refused at even Segments ("Degenerate face"; reference: 32 points, 23 polygons), the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
+- **EBC-Q-MIT4 (open).** Four or more edges at a solid corner (a pyramid's tip), all chamfered: built like the flat plus, no crossing. Falloff weights: Mitering isn't scaled by them.
 
 ## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
 
