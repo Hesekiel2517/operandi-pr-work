@@ -292,10 +292,11 @@ fn headless_entries_carry_their_arguments() {
     // operandi.physics.rule.add / set / remove (simulation rules).
     // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource,
     // item.instanceToMesh.
-    // operandi.morph.apply / setValue (morph maps).
+    // operandi.morph.apply / setValue / mirror (morph maps).
     // operandi.key.addMany (keys in bulk, #1965).
     // operandi.colorMap.setValue (colour maps).
-    assert_eq!(crate::command_exec::specs().count(), 661);
+    // operandi.render.addOutput (scripts and kits add Render Outputs).
+    assert_eq!(crate::command_exec::specs().count(), 663);
 }
 
 #[test]

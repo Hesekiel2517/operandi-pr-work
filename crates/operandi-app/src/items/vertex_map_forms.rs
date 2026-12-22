@@ -68,6 +68,8 @@ pub(crate) struct VertexMapDrafts {
     pub set_value: f64,
     /// The colour map's Set Value component (0 R, 1 G, 2 B, 3 A).
     pub component: usize,
+    /// Mirror's Destination map name (empty: the source itself).
+    pub mirror_dest: String,
 }
 impl Default for VertexMapDrafts {
     fn default() -> Self {
@@ -85,6 +87,7 @@ impl Default for VertexMapDrafts {
             axis: 0,
             set_value: 0.,
             component: 0,
+            mirror_dest: String::new(),
         }
     }
 }
@@ -231,6 +234,34 @@ impl Operandi {
                 }
             });
         r.on_hover_text(tip);
+    }
+
+    /// A morph row's Mirror… (MRF-34): needs Symmetry on; the command
+    /// says so when it's off.
+    pub(crate) fn mirror_morph_menu(&mut self, ui: &mut Ui, source: &str) {
+        let (r, _) = egui::containers::menu::SubMenuButton::new("Mirror…")
+            .config(form_config())
+            .ui(ui, |ui| {
+                self.menu_owned_input = true;
+                let dest = &mut self.vertex_maps.drafts.mirror_dest;
+                ui.horizontal(|ui| {
+                    crate::option_row::label(ui, "Destination");
+                    crate::controls::field_edit::add_singleline(ui, dest);
+                });
+                if ui.button("OK").clicked() {
+                    let dest = dest.trim();
+                    let cmd = Command::MirrorMorph {
+                        source: source.to_owned(),
+                        dest: if dest.is_empty() { source } else { dest }.to_owned(),
+                    };
+                    if self.run_ok(cmd) {
+                        ui.close();
+                    }
+                }
+            });
+        r.on_hover_text(format!(
+            "operandi.morph.mirror · copy {source} across the symmetry plane (selected points are the sources; empty Destination writes into {source})"
+        ));
     }
 
     /// The picked morph's Set Value… (MRF-18).
