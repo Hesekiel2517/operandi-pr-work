@@ -78,16 +78,29 @@ impl Editor {
                 p.inset / scale,
                 self.falloff_weights(scene, item.id)?.as_deref(),
             )?,
-            Tool::VertexMerge => crate::vertex_merge_with(
-                &item.mesh,
-                &points,
-                p.shift / scale,
-                crate::MergeOptions {
-                    keep_small: p.vertex_merge_keep_small,
-                    test_morphs: p.vertex_merge_test_morphs,
-                    ..Default::default()
-                },
-            )?,
+            Tool::VertexMerge => {
+                // SSF-06: a falloff only leaves out the points it doesn't
+                // reach; the rest merge at the full Distance.
+                if let Some(weights) = self.falloff_weights(scene, item.id)? {
+                    let reached =
+                        |&v: &u32| !crate::polygons::falloff_topology::is_zero_weight(&weights, v);
+                    points = points.iter().copied().filter(reached).collect();
+                    // No points would mean every point to the command.
+                    if points.is_empty() {
+                        return Ok(());
+                    }
+                }
+                crate::vertex_merge_with(
+                    &item.mesh,
+                    &points,
+                    p.shift / scale,
+                    crate::MergeOptions {
+                        keep_small: p.vertex_merge_keep_small,
+                        test_morphs: p.vertex_merge_test_morphs,
+                        ..Default::default()
+                    },
+                )?
+            }
             _ => crate::vertex_tear_geometry(
                 &item.mesh,
                 &points,
