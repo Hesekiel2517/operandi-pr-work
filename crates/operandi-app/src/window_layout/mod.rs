@@ -14,6 +14,16 @@ pub(crate) mod form;
 pub(crate) mod form_app;
 pub(crate) mod form_editor;
 #[cfg(test)]
+pub(crate) mod form_editor_add_tests;
+#[cfg(test)]
+pub(crate) mod form_editor_backup_tests;
+#[cfg(test)]
+pub(crate) mod form_editor_copy_tests;
+#[cfg(test)]
+pub(crate) mod form_editor_dynamic_tests;
+#[cfg(test)]
+pub(crate) mod form_editor_inline_tests;
+#[cfg(test)]
 pub(crate) mod form_editor_pie_tests;
 #[cfg(test)]
 pub(crate) mod form_editor_tests;
@@ -106,6 +116,9 @@ pub(crate) mod toolbox_rhythm;
 pub(crate) mod toolbox_rhythm_tests;
 #[cfg(test)]
 pub(crate) mod toolbox_sets_tests;
+pub(crate) mod toolbox_user_tabs;
+#[cfg(test)]
+pub(crate) mod toolbox_user_tabs_tests;
 #[cfg(test)]
 pub(crate) mod tooltip_names_tests;
 pub(crate) mod view_tab_presets;
