@@ -295,9 +295,7 @@ fn morph_maps(
 ) -> Result<()> {
     let a = &s.mesh.attributes;
     for name in crate::scene_items::vertex_map_order::ordered(s.mesh, MapKind::Morph) {
-        let (kind, values) = if let Some(m) = a.relative_morphs.get(&name) {
-            (b"MORF", m.clone())
-        } else if let Some(m) = super::vmap_storage::absolute_morph(s.mesh, &name) {
+        let (kind, values) = if let Some(m) = super::vmap_storage::absolute_morph(s.mesh, &name) {
             if super::vmap_storage::absolute_has_corners(s.mesh, &name) {
                 notes.push(format!(
                     "{}: per-corner positions of morph '{name}' not exported (LXO morphs are per point)",
@@ -305,6 +303,8 @@ fn morph_maps(
                 ));
             }
             (b"SPOT", m)
+        } else if let Some(m) = a.relative_morphs.get(&name) {
+            (b"MORF", m.clone())
         } else if let Some(t) = typed(s.mesh, &name, &["relative_morph3"]) {
             let m = (t.points.iter())
                 .map(|(&v, d)| (v, glam::DVec3::new(d[0], d[1], d[2])))
@@ -370,21 +370,24 @@ fn edge_sets(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> {
     Ok(())
 }
 
-/// Subdivision edge weights: VMED `SUBV` named `Subdivision`, the weight
-/// as a fraction (LXV-03, LXV-15).
+/// Subdivision weights: VMED `SUBV` named `Subdivision`, the weight as a
+/// fraction (LXV-03, LXV-15); a vertex weight is a record from the point
+/// to itself (LXV-14).
 fn subdivision_weights(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> {
-    let creases = &s.mesh.attributes.creases;
-    if creases.is_empty() {
+    let attributes = &s.mesh.attributes;
+    if attributes.creases.is_empty() && attributes.vertex_weights.is_empty() {
         return Ok(());
     }
     let mut p = head(b"SUBV", 1, "Subdivision");
     let mut any = false;
-    for crease in creases {
-        match (s.file_point(crease.a), s.file_point(crease.b)) {
+    let edges = (attributes.creases.iter()).map(|c| (c.a, c.b, c.weight));
+    let points = (attributes.vertex_weights.iter()).map(|(&v, &w)| (v, v, w));
+    for (a, b, weight) in edges.chain(points) {
+        match (s.file_point(a), s.file_point(b)) {
             (Some(a), Some(b)) => {
                 p.vx(a);
                 p.vx(b);
-                p.f32(crease.weight);
+                p.f32(weight);
                 any = true;
             }
             _ => *off += 1,

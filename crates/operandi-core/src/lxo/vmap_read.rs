@@ -164,7 +164,7 @@ pub(super) struct Gathered {
 struct Dropped {
     off_polygon: usize,
     stray_edges: usize,
-    point_subdivision: usize,
+    stray_points: usize,
     self_edges: usize,
 }
 
@@ -175,6 +175,7 @@ struct Dropped {
 pub(super) fn apply(mesh: &mut Mesh, gathered: Gathered, name: &str, notes: &mut Vec<String>) {
     let mut dropped = Dropped::default();
     let mut creases: BTreeMap<(u32, u32), f64> = BTreeMap::new();
+    let mut vertex_weights: BTreeMap<u32, f64> = BTreeMap::new();
     let mut normals: Vec<&MapRecords> = Vec::new();
     for map in &gathered.maps {
         match &map.kind {
@@ -185,13 +186,14 @@ pub(super) fn apply(mesh: &mut Mesh, gathered: Gathered, name: &str, notes: &mut
             b"SPOT" => morphs(mesh, map, true),
             b"PICK" => vertex_set(mesh, map),
             b"EPCK" => edge_set(mesh, map, &mut dropped),
-            b"SUBV" => subdivision_weights(map, &mut creases, &mut dropped),
+            b"SUBV" => subdivision_weights(map, &mut creases, &mut vertex_weights),
             _ => {}
         }
     }
     normal_maps(mesh, &normals, &mut dropped);
     polygon_sets(mesh, gathered.picks);
     keep_creases(mesh, creases, &mut dropped);
+    keep_vertex_weights(mesh, vertex_weights, &mut dropped);
     for (n, what) in [
         (
             dropped.off_polygon,
@@ -202,8 +204,8 @@ pub(super) fn apply(mesh: &mut Mesh, gathered: Gathered, name: &str, notes: &mut
             "edge weights on edges no polygon has were not imported",
         ),
         (
-            dropped.point_subdivision,
-            "vertex subdivision weight(s) were not imported (Operandi can't store them yet)",
+            dropped.stray_points,
+            "vertex subdivision weight(s) on points outside the mesh were not imported",
         ),
         (
             dropped.self_edges,
@@ -401,14 +403,12 @@ fn edge_set(mesh: &mut Mesh, map: &MapRecords, dropped: &mut Dropped) {
 fn subdivision_weights(
     map: &MapRecords,
     creases: &mut BTreeMap<(u32, u32), f64>,
-    dropped: &mut Dropped,
+    vertex_weights: &mut BTreeMap<u32, f64>,
 ) {
     for i in 0..map.len() {
         let (a, b, w) = (map.a[i], map.b[i], f64::from(map.value(i)[0]));
         if a == b {
-            if w != 0. {
-                dropped.point_subdivision += 1;
-            }
+            vertex_weights.insert(a, w);
         } else {
             creases.insert((a.min(b), a.max(b)), w);
         }
@@ -431,6 +431,22 @@ fn keep_creases(mesh: &mut Mesh, weights: BTreeMap<(u32, u32), f64>, dropped: &m
         })
         .map(|((a, b), weight)| MeshCrease { a, b, weight })
         .collect();
+}
+
+/// Vertex SubD weights (LXV-14), as the mesh stores them: a fraction per
+/// point, zero meaning no weight (VW-01).
+fn keep_vertex_weights(mesh: &mut Mesh, weights: BTreeMap<u32, f64>, dropped: &mut Dropped) {
+    let points = mesh.vertices.len();
+    for (p, w) in weights {
+        if w == 0. {
+            continue;
+        }
+        if w.is_finite() && (p as usize) < points {
+            mesh.attributes.vertex_weights.insert(p, w);
+        } else {
+            dropped.stray_points += 1;
+        }
+    }
 }
 
 /// Polygon selection sets from `PTAG PICK` tags: a tag names one set, or

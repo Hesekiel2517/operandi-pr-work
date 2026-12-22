@@ -64,6 +64,8 @@ fn old_no_handles(tool: Tool) -> bool {
             // No handle drawn (ACS-Q-HANDLE1). Vertex Bevel has its Inset
             // arrow now (2026-11-23), so every Bevel shows a gizmo.
             | Tool::EdgeRelax
+            // Edge Weight: a sideways drag anywhere, no handle (SW-07).
+            | Tool::EdgeCrease
             // Contour draws its own line (contour_ui.rs).
             | Tool::Contour
     ) || tool == Tool::VertexCreate
@@ -107,7 +109,7 @@ fn old_axis_count(tool: Tool) -> usize {
         tool,
         Tool::Chamfer
             | Tool::EdgeSlide
-            | Tool::EdgeCrease
+            // Edge Weight lost its handle (SW-07, 2026-12-22).
             | Tool::EdgeChamfer
             | Tool::EdgeRelax
             | Tool::VertexBevel
@@ -161,7 +163,6 @@ fn old_anchor(tool: Tool) -> Option<HandleAnchor> {
         Tool::EdgeExtrude => HandleAnchor::Edge,
         Tool::EdgeSlide => HandleAnchor::EdgeRail,
         Tool::EdgeBevel | Tool::EdgeChamfer => HandleAnchor::Edge,
-        Tool::EdgeCrease => HandleAnchor::Edge,
         Tool::VertexBevel
         | Tool::VertexExtrude
         | Tool::VertexMerge
@@ -208,7 +209,7 @@ fn old_axes(tool: Tool) -> HandleAxes {
     if matches!(tool, Tool::EdgeChamfer | Tool::EdgeRelax) {
         return HandleAxes::EdgeSide;
     }
-    if matches!(tool, Tool::EdgeExtrude | Tool::EdgeCrease) {
+    if tool == Tool::EdgeExtrude {
         return HandleAxes::EdgeNormal;
     }
     HandleAxes::Tool

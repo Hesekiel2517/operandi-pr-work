@@ -1192,8 +1192,6 @@ fn axis_handle_label(tool: Tool, params: &Parameters, axis: usize) -> String {
         if axis == 0 { "Extrude" } else { "Width" }.into()
     } else if tool == Tool::EdgeSlide {
         "Slide".into()
-    } else if tool == Tool::EdgeCrease {
-        "Weight".into()
     } else if tool == Tool::EdgeBevel {
         if axis == 1 {
             "Mitering Offset"
