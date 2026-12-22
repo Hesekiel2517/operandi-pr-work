@@ -52,7 +52,11 @@ For a button:
   **Tooltip**, **Icon** and **Shortcut**.
 - **Look** (not in menus): **Width**, **Toggle** and **Pop-up**.
 - **When It Shows**: the **Level** it shows from (Basic, Standard or
-  Advanced). A divider can also show only when a condition holds.
+  Advanced). A section title, a row and a button stack can also show only
+  in some selection modes: light **Vertices**, **Edges**, **Polygons** or
+  **Items** under **In Mode** (several at once is fine; **Any** shows it
+  in every mode). The canvas marks such a section, for example "Edges
+  only". **Or When** takes any other condition as a command line.
 - **Advanced** (folded at first): in menus, the **Key Equivalent** the
   macOS menu bar shows.
 
@@ -62,7 +66,8 @@ For the form itself:
 - **Look**: **Icons**, **Icon Size**, **Columns**, **Customizable
   Workbench** and **Keys in Compact**. A toolbox tab also has the tool
   bar's **Tool Bar Buttons** (see [The tool bar](tool-bar.md)).
-- **When It Shows**: a condition the form shows only under.
+- **When It Shows**: the selection modes the form shows in (**In
+  Mode**), or another condition (**Or When**).
 - **Advanced** (folded at first): **Slot In Form** puts this form at the
   head or tail of another form.
 - **Save Form to File…** saves the form to its own file to share.

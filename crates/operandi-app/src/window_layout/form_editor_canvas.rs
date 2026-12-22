@@ -624,6 +624,20 @@ impl Operandi {
                     font,
                     theme::weak_text(),
                 );
+                // A section that shows only in some selection modes says so.
+                if let Some(names) = c
+                    .show_when
+                    .as_deref()
+                    .and_then(super::inspector::mode_names)
+                {
+                    painter.text(
+                        pos2(rect.right() - 6., rect.center().y),
+                        Align2::RIGHT_CENTER,
+                        format!("{names} only"),
+                        TextStyle::Small.resolve(ui.style()),
+                        theme::orange(),
+                    );
+                }
             }
             return;
         }

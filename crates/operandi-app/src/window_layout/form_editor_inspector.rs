@@ -12,6 +12,71 @@ use super::*;
 use crate::form::inline_path as ip;
 use crate::form::rows;
 
+/// The selection modes When It Shows offers: the button and its
+/// `operandi.mode.is` word, in the mode bar's order.
+const MODES: [(&str, &str); 4] = [
+    ("Vertices", "vertex"),
+    ("Edges", "edge"),
+    ("Polygons", "polygon"),
+    ("Items", "item"),
+];
+
+/// The command a mode condition runs.
+const MODE_LINE: &str = "operandi.mode.is";
+
+/// The modes a condition names, in `MODES` order: `Some(empty)` for no
+/// condition, `None` for a condition that isn't (only) a mode check.
+pub(super) fn mode_words(when: &str) -> Option<Vec<&'static str>> {
+    let when = when.trim();
+    if when.is_empty() {
+        return Some(Vec::new());
+    }
+    let rest = when.strip_prefix(MODE_LINE)?;
+    let named: Vec<String> = rest
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    if named.is_empty() || named.iter().any(|w| !MODES.iter().any(|(_, m)| m == w)) {
+        return None;
+    }
+    Some(
+        MODES
+            .iter()
+            .map(|(_, m)| *m)
+            .filter(|m| named.iter().any(|w| w == m))
+            .collect(),
+    )
+}
+
+/// The condition for `words` (none: no condition).
+pub(super) fn mode_line(words: &[&str]) -> String {
+    let ordered: Vec<&str> = MODES
+        .iter()
+        .map(|(_, m)| *m)
+        .filter(|m| words.contains(m))
+        .collect();
+    if ordered.is_empty() {
+        String::new()
+    } else {
+        format!("{MODE_LINE} {}", ordered.join(" "))
+    }
+}
+
+/// The modes a condition names, as people say them ("Vertices, Edges"),
+/// for the canvas's section titles; `None` with no mode condition.
+pub(super) fn mode_names(when: &str) -> Option<String> {
+    let words = mode_words(when)?;
+    if words.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = MODES
+        .iter()
+        .filter(|(_, m)| words.contains(m))
+        .map(|(label, _)| *label)
+        .collect();
+    Some(names.join(", "))
+}
+
 /// The fold key of a Form Editor section, so its fold is its own and not
 /// shared with another panel's section of the same name.
 fn key(name: &str) -> String {
@@ -123,7 +188,12 @@ impl Operandi {
             );
             if c.divider.is_some() {
                 let when = c.show_when.as_deref().unwrap_or_default();
-                self.form_text_field(ui, "Only When", id, Some(i), "showWhen", when);
+                self.when_picker(ui, id, Some(i), when);
+            }
+            // A row or button stack: its own condition (it is a form).
+            if let Some(FormRef::Inline(inner)) = &c.form {
+                let when = inner.show_when.as_deref().unwrap_or_default();
+                self.when_picker(ui, &ip::child(id, i), None, when);
             }
         });
         if c.command.is_some() && menu {
@@ -263,7 +333,7 @@ impl Operandi {
         }
         rows::section_keyed(ui, &key("FormWhen"), "When It Shows", false, |ui| {
             let when = form.show_when.as_deref().unwrap_or_default();
-            self.form_text_field(ui, "Only When", &id, None, "showWhen", when);
+            self.when_picker(ui, &id, None, when);
         });
         rows::section_keyed(ui, &key("FormAdvanced"), "Advanced", true, |ui| {
             // UIC-214: the head/tail slot.
@@ -325,7 +395,7 @@ impl Operandi {
         });
         rows::section_keyed(ui, &key("FormWhen"), "When It Shows", false, |ui| {
             let when = form.show_when.as_deref().unwrap_or_default();
-            self.form_text_field(ui, "Only When", &id, None, "showWhen", when);
+            self.when_picker(ui, &id, None, when);
         });
         if let Some((outer, place)) = ip::parent(&id) {
             ui.add_space(8.);
@@ -379,6 +449,54 @@ impl Operandi {
                 }
             });
         }
+    }
+
+    /// When It Shows' condition (LAY-85): selection-mode buttons, lit for
+    /// the modes it shows in (none lit: every mode), which write an
+    /// `operandi.mode.is` line, and the line itself for any other
+    /// condition (Jason, 2026-12-22: picking a mode beats typing one).
+    fn when_picker(&mut self, ui: &mut Ui, form: &str, index: Option<usize>, current: &str) {
+        let modes = mode_words(current);
+        let mut picked: Option<Vec<&str>> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.add_sized([96., 18.], egui::Label::new("In Mode"));
+            let any = modes.as_ref().is_some_and(Vec::is_empty);
+            if ui
+                .add(Button::new("Any").selected(any))
+                .on_hover_text("Shows in every selection mode")
+                .clicked()
+            {
+                picked = Some(Vec::new());
+            }
+            for (label, word) in MODES {
+                let on = modes.as_ref().is_some_and(|m| m.contains(&word));
+                if ui
+                    .add(Button::new(label).selected(on))
+                    .on_hover_text(format!(
+                        "Shows while the selection mode is {label}; light several to show in each"
+                    ))
+                    .clicked()
+                {
+                    let mut now = modes.clone().unwrap_or_default();
+                    if on {
+                        now.retain(|w| *w != word);
+                    } else {
+                        now.push(word);
+                    }
+                    picked = Some(now);
+                }
+            }
+        });
+        if let Some(words) = picked {
+            self.form_set(form, index, "showWhen", &mode_line(&words));
+        }
+        if modes.is_none() {
+            ui.horizontal(|ui| {
+                ui.add_space(100.);
+                ui.weak("Shows by the condition below; a mode button replaces it.");
+            });
+        }
+        self.form_text_field(ui, "Or When", form, index, "showWhen", current);
     }
 
     /// A form's Look: icons, icon size, columns, workbench and keys.
@@ -473,5 +591,36 @@ impl Operandi {
                 self.form_set(form, index, attr, c);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mode_line, mode_names, mode_words};
+
+    #[test]
+    fn mode_conditions_read_and_write_as_buttons() {
+        assert_eq!(mode_words(""), Some(vec![]), "no condition: Any");
+        assert_eq!(
+            mode_words("operandi.mode.is polygon vertex"),
+            Some(vec!["vertex", "polygon"]),
+            "in the mode bar's order"
+        );
+        assert_eq!(
+            mode_words("operandi.mode.is center"),
+            None,
+            "not one of the four"
+        );
+        assert_eq!(mode_words("Drop Weld"), None, "another condition");
+        assert_eq!(
+            mode_line(&["edge", "vertex"]),
+            "operandi.mode.is vertex edge"
+        );
+        assert_eq!(mode_line(&[]), "", "none lit clears it");
+        assert_eq!(
+            mode_names("operandi.mode.is item edge polygon").as_deref(),
+            Some("Edges, Polygons, Items")
+        );
+        assert_eq!(mode_names(""), None);
     }
 }
