@@ -180,6 +180,13 @@ pub struct Editor {
     /// edits write the first one, and the views draw it. Tool context, not
     /// scene data (morph_edit.rs).
     pub picked_morphs: Vec<String>,
+    /// The picked colour maps' names, first-picked first (CLR-10, CLR-29b):
+    /// colour edits write only the first, and the views' Vertex Map style
+    /// shows it. Tool context (color_maps.rs).
+    pub picked_color_maps: Vec<String>,
+    /// The Vertex Map style shows the picked colour map rather than the
+    /// selected weight map: whichever of the two was picked last.
+    pub color_map_shown: bool,
     /// The meshes drawn at the picked morph, kept until a mesh changes.
     #[doc(hidden)]
     pub morph_lens: crate::morph_edit::LensCache,

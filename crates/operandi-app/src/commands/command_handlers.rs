@@ -1969,6 +1969,21 @@ fn history_and_view_phrases(r: &mut Commands) {
     on(r, &["wireframe view"], |a, _| {
         a.display.set_style(view_display::Style::Wireframe, false)
     });
+    on(r, &["texture view"], |a, _| {
+        a.display.set_style(view_display::Style::Texture, false)
+    });
+    on(r, &["matcap view"], |a, _| {
+        a.display.set_style(view_display::Style::Reflection, false)
+    });
+    on(r, &["solid view"], |a, _| {
+        a.display.set_style(view_display::Style::Solid, false)
+    });
+    on(r, &["vertex map view"], |a, _| {
+        a.display.set_style(view_display::Style::VertexMap, false)
+    });
+    on(r, &[crate::input::WORK_PLANE_ACTION], |a, _| {
+        a.toggle_workplane_display()
+    });
     on(r, &["wireframe overlay none"], |a, _| {
         a.display.settings.active.overlay = view_display::Overlay::None;
     });
