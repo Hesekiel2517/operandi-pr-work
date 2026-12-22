@@ -12,7 +12,7 @@ const FRAME_VALUES: usize = 6;
 const RECORD_BYTES: usize = 4 + FRAME_VALUES * 8;
 
 pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
-    if scene.items.iter().all(|i| i.pivot().is_none()) {
+    if scene.items.iter().all(|i| i.transform_stack.is_none()) {
         return super::export::write(scene, notes);
     }
     let mut projected = scene.clone();
@@ -24,6 +24,24 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         })
     });
     for (layer, item) in items.enumerate() {
+        let Some(stack) = &item.transform_stack else {
+            continue;
+        };
+        // The file gets one Position, Rotation and Scale per mesh, so they
+        // carry what the whole stack makes.
+        let local = scene.local_matrix(item);
+        let transform = crate::item_shear::from_matrix(local, &item.transform)
+            .ok_or("LXO export cannot preserve a pivot or added transform on a flat item")?;
+        projected
+            .item_mut(item.id)
+            .ok_or("Missing mesh")?
+            .place_whole(transform);
+        if stack.has_extras() {
+            notes.push(format!(
+                "{}: added transforms combined into its Position, Rotation and Scale",
+                item.name
+            ));
+        }
         if item.pivot().is_none() {
             continue;
         }
@@ -39,13 +57,6 @@ pub(crate) fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         {
             records.extend(value.to_be_bytes());
         }
-        let local = scene.local_matrix(item);
-        let transform = crate::item_shear::from_matrix(local, &item.transform)
-            .ok_or("LXO export cannot preserve a pivot on a flat item")?;
-        projected
-            .item_mut(item.id)
-            .ok_or("Missing mesh")?
-            .place_whole(transform);
     }
     let mut bytes = super::export::write(&projected, notes)?;
     if !records.is_empty() {
