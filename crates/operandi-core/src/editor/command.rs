@@ -1089,11 +1089,14 @@ pub enum Command {
         value: Option<f64>,
     },
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
-    /// active meshes: relative starts empty, absolute holds every point's
-    /// position. It becomes the picked morph.
+    /// active meshes: relative starts empty; absolute holds every point's
+    /// position with `init` on and nothing with it off. It becomes the
+    /// picked morph.
     NewMorph {
         name: String,
         kind: crate::morph_maps::MorphKind,
+        /// Init Value; a relative morph ignores it.
+        init: bool,
     },
     /// The picked morph maps, first-picked first (MRF-13,
     /// `select.vertexMap type:morf`). Point-moving edits go to the first;
