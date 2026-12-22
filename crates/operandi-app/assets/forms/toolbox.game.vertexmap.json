@@ -71,7 +71,7 @@
     {
       "command": "Vertex Color",
       "label": "Vertex Color",
-      "icon": "vmap-set-value"
+      "icon": "vmap-set-color"
     },
     {
       "command": "operandi.vertMap.transfer",
