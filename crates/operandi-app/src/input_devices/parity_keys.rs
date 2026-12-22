@@ -86,6 +86,7 @@ pub(crate) fn migrate(
             bindings.insert(action.into(), String::new());
         }
     }
+    crate::input_devices::new_defaults::migrate_version_1(stored, bindings);
     if stored.contains_key(SAVED_AFTER) {
         return;
     }
@@ -105,7 +106,7 @@ pub(crate) fn migrate(
 
 /// Whether another action in `stored` uses `default`'s chord where both
 /// can apply at once.
-fn chord_taken(stored: &BTreeMap<String, String>, action: &str, default: &str) -> bool {
+pub(crate) fn chord_taken(stored: &BTreeMap<String, String>, action: &str, default: &str) -> bool {
     let Some((mods, key)) = chord(default) else {
         return false;
     };

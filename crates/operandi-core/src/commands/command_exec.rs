@@ -1436,6 +1436,9 @@ fn built_in_maps_and_scene(
 ) -> Result<Option<Command>> {
     // Morph maps (MRF-10/13/18/30): vertMap.new and select.vertexMap with
     // a morph type, and the operandi.morph.* commands.
+    if let Some(cmd) = crate::color_maps::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
     if let Some(cmd) = crate::morph_edit::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
@@ -1479,7 +1482,7 @@ fn built_in_maps_and_scene(
             if let Some(t) = opt_str(a, "type")?
                 && !t.eq_ignore_ascii_case("weight")
             {
-                return Err("Operandi makes weight and UV maps only".into());
+                return Err("type is weight, uv, morf, spot, rgb or rgba".into());
             }
             let value = match a.get("value").filter(|v| !v.is_null()) {
                 None => None,
