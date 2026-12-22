@@ -4290,6 +4290,9 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // A launcher that stops reading our output must not crash the app
+    // (Linux startup crash "failed printing to stderr: Broken pipe").
+    files::stdio_guard::protect_stdout_and_stderr();
     let environment = app_environment::AppEnvironment::capture();
     // Windows with the console hidden: its output goes to a log file per
     // launch, so a launch that dies early still says why (#1747).
