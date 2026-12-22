@@ -400,6 +400,7 @@ impl<'a> WorldFrame<'a> {
             || self.editor.anim.playing.is_some()
             || self.anim_ui.time_moved;
         self.resident_cache.begin_frame(ctx.cumulative_pass_nr());
+        self.resident_cache.set_moving(live);
         // A giant mesh is built behind the frames, unless this one must
         // show everything (a picture capture).
         self.resident_cache.set_behind(self.gpu_memory.fill.waits());
