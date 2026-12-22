@@ -11310,6 +11310,12 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q16** (slow step answered by v0.3 DT-24, built 2026-12-05: 66.7 px) DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
 - **DT-Q17** (answered by v0.3 DT-25, built 2026-12-05: reach 25 px, between the measured 20 reused and 30 not; the reference's pull with Merge off, which may be a snapping setting, isn't built) DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
 
+- **Q-PH-1932A.** Poly Haul Offset on one polygon keeps the older stretch in two cases nobody has measured: a polygon on an open rim, and pushing in one that has both square and flat neighbours.
+- **Q-PH-1932B.** The reference slid an edge only one way in every drag tried; the cause isn't known, so Slide goes both ways. A sliding point still keeps to one edge (Q-PH-06).
+- **Q-PH-1932C, deliberate difference.** Bevel on an edge puts the new points where measured, but leaves out the four polygons of no size the reference makes at the ends (59 polygons there, 55 here).
+- **Q-PH-1932D.** Split over a polygon isn't built: whether the corner order or the axes decide the cut isn't known (PH4). Push Angle Limit isn't built either; its effect is unknown.
+- **Q-PH-1932E, deliberate difference.** A drag from empty space hauls the selected polygons (Jason, 2026-11-04, DRAG-Q01); the reference does nothing.
+- **Q-PH-1932F.** Remove on a point beside an open border also takes the border points left with only two edges, as Edge Delete does; only a point away from any border was measured (one point goes, its polygons join).
 - **Q-PH-836, provisional.** After a changed haul, Shift+click keeps that edit and readies the same mode at its default drag amounts. The next drag supplies a fresh target in element modes. The Poly Haul specs mention Shift as a temporary mode modifier in Offset but give no rule for a Shift-click after a haul. How should the two gestures be distinguished if that modifier is wired?
 
 ## Drag-tool parity v0.3 Ctrl+Shift drags (spec drag-tools-2026-12-05 DT-20, DT-23, branch edge-vertex-ctrl-shift)

@@ -506,7 +506,9 @@ pub use remesh::{CountMode, OctreeMode, OctreeOptions, RemeshOp, RetopoOptions, 
 pub use chamfer::*;
 
 pub use poly_haul::*;
-pub use poly_haul_modes::{HaulAmount, HaulTarget, PolyHaulMode, poly_haul_mode_geometry};
+pub use poly_haul_modes::{
+    HaulAmount, HaulOutcome, HaulTarget, PolyHaulMode, poly_haul_mode_geometry,
+};
 
 pub mod solid_sketch;
 pub use sketch_extrude::*;

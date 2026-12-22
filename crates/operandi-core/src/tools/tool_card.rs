@@ -486,14 +486,12 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::Normal, At::ChamferStrip, Ax::Tool)
             .drag_anywhere()
             .multi_mesh(),
-        // Poly Haul hauls the patch under the pointer; Sketch Extrude
-        // follows a drawn path. Class C, phase 2 for Symmetry.
-        Tool::PolyHaul => c(tool, F::Polygon, Modes::POLYGON.or(Modes::VERTEX)).layers(
-            Neutral,
-            NO_FALLOFF,
-            Built,
-            Snap::None,
-        ),
+        // Poly Haul hauls what is under the pointer, in any component mode
+        // (#1932); Sketch Extrude follows a drawn path. Class C, phase 2 for
+        // Symmetry.
+        Tool::PolyHaul => {
+            c(tool, F::Polygon, Modes::COMPONENTS).layers(Neutral, NO_FALLOFF, Built, Snap::None)
+        }
         Tool::SketchExtrude => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::PolygonModeOnly)
             .layers(Neutral, NO_FALLOFF, Built, Snap::None),
