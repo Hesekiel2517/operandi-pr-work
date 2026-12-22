@@ -1365,6 +1365,15 @@ fn uv_move_sew(j: &UvJob, out: &mut Rows, connect: &ConnectTo, scale: &bool) -> 
     } else {
         move_sew_picked_islands(j, &seams)
     };
+    // Use the same side for fitting and welding, even after the islands move.
+    let seam_selected_side = |e: &SeamEdge| {
+        if let [Some(a), Some(b)] = e.sides.map(|(f, _, _)| u.island_of_face(f))
+            && let Some(&id) = picked.get(&(a.min(b), a.max(b)))
+        {
+            return usize::from(b == id);
+        }
+        selected_side(u, selection, e, &sizes)
+    };
     // Per pair of islands: the seam points on each side.
     let mut pairs: BTreeMap<(usize, usize), (Vec<DVec2>, Vec<DVec2>)> = BTreeMap::new();
     for e in &seams {
@@ -1374,10 +1383,7 @@ fn uv_move_sew(j: &UvJob, out: &mut Rows, connect: &ConnectTo, scale: &bool) -> 
         if a == b {
             continue;
         }
-        let sel = picked.get(&(a.min(b), a.max(b))).map_or_else(
-            || selected_side(u, selection, e, &sizes),
-            |&id| usize::from(b == id),
-        );
+        let sel = seam_selected_side(e);
         let (fs, as_, bs) = e.sides[sel];
         let (fo, ao, bo) = e.sides[1 - sel];
         let islands = [a, b];
@@ -1409,19 +1415,29 @@ fn uv_move_sew(j: &UvJob, out: &mut Rows, connect: &ConnectTo, scale: &bool) -> 
             }
         }
     }
-    // Then weld the seam: both sides to their average.
+    // Weld to the chosen destination, including any residual fitting error.
     let moved = Uvs::new(mesh, out, hidden);
     let mut welded = out.clone();
     for e in &seams {
+        let sel = seam_selected_side(e);
         for end in 0..2 {
             let at = |k: usize| {
                 let (f, a, b) = e.sides[k];
                 (f, if end == 0 { a } else { b })
             };
-            let ((f0, c0), (f1, c1)) = (at(0), at(1));
-            let to = (moved.uv(f0, c0) + moved.uv(f1, c1)) * 0.5;
-            move_position(&moved, &mut welded, f0, c0, to);
-            move_position(&moved, &mut welded, f1, c1, to);
+            let ((fs, cs), (fo, co)) = (at(sel), at(1 - sel));
+            let (ps, po) = (moved.uv(fs, cs), moved.uv(fo, co));
+            // Use the original UV groups for directional welds so fitting
+            // cannot accidentally merge the moving and stationary copies.
+            match connect {
+                ConnectTo::Selected => move_position(u, &mut welded, fo, co, ps),
+                ConnectTo::Unselected => move_position(u, &mut welded, fs, cs, po),
+                ConnectTo::Average => {
+                    let to = (ps + po) * 0.5;
+                    move_position(&moved, &mut welded, fs, cs, to);
+                    move_position(&moved, &mut welded, fo, co, to);
+                }
+            }
         }
     }
     *out = welded;
@@ -1797,9 +1813,10 @@ fn side(a: &Args, k: &str) -> Result<Side> {
     })
 }
 
-fn connect(a: &Args) -> Result<ConnectTo> {
+fn connect(a: &Args, default: ConnectTo) -> Result<ConnectTo> {
     Ok(match word(a, "connect")?.as_deref() {
-        None | Some("average") => ConnectTo::Average,
+        None => default,
+        Some("average") => ConnectTo::Average,
         Some("selected") => ConnectTo::Selected,
         Some("unselected") => ConnectTo::Unselected,
         Some(w) => {
@@ -1869,11 +1886,11 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
             },
         },
         "operandi.uv.sew" => UvOp::Sew {
-            connect: connect(a)?,
+            connect: connect(a, ConnectTo::Average)?,
             selected_only: opt_bool(a, "selectedOnly")?.unwrap_or(false),
         },
         "operandi.uv.moveSew" => UvOp::MoveSew {
-            connect: connect(a)?,
+            connect: connect(a, ConnectTo::Selected)?,
             scale: opt_bool(a, "scale")?.unwrap_or(true),
         },
         "operandi.uv.selectBorder" => UvOp::SelectBorder,

@@ -414,12 +414,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Move and Sew (UVT-62): move (turn, and scale) the island across each selected seam so the seam lines up, then join it, one undo step.",
             &[
-                jopt("connect", "string", "average (default), selected or unselected."),
+                jopt("connect", "string", "average, selected (default) or unselected."),
                 jopt("scale", "boolean", "Scale the island to fit (default true)."),
             ],
         )
         .args(&[
-            opt("connect", ArgType::Choice(&["average", "selected", "unselected"]), N, Some("average")),
+            opt("connect", ArgType::Choice(&["average", "selected", "unselected"]), N, Some("selected")),
             opt("scale", BOOL, N, Some("true")),
         ])
         .undo()

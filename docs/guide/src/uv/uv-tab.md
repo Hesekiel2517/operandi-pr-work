@@ -49,7 +49,7 @@ there.
 
 ## Move and Sew
 
-Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.
+Click a seam edge in the UV view on the island you want to keep in place. **Move and Sew** brings the other island to it. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, **Unselected** to join them on the opposite side, or **Average** to bring both islands together halfway.
 
 ## Rectangle
 

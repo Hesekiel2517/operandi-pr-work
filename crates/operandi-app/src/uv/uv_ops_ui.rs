@@ -166,7 +166,7 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
                 .tip("Keep the unselected side still"),
         ],
         OpDialog::MoveSew => vec![
-            Row::choice("connect", "Connect To", &["Average", "Selected", "Unselected"], 0)
+            Row::choice("connect", "Connect To", &["Average", "Selected", "Unselected"], 1)
                 .tip("Which island moves: both halfway, the other one to the selected, or the selected one"),
             Row::check("scale", "Scale", true).tip("Scale the moving island so the seam fits"),
         ],

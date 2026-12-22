@@ -428,7 +428,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `connect` (string): average (default), selected or unselected.
   - `selectedOnly` (boolean): Keep the unselected side still (Move Selected Only).
 - **`operandi.uv.moveSew`** — Move and Sew (UVT-62): move (turn, and scale) the island across each selected seam so the seam lines up, then join it, one undo step.
-  - `connect` (string): average (default), selected or unselected.
+  - `connect` (string): average, selected (default) or unselected.
   - `scale` (boolean): Scale the island to fit (default true).
 - **`operandi.uv.selectBorder`** — Select UV Border (UVT-80): select the edges on every island's outline. No arguments.
 - **`operandi.uv.selectErrors`** — Select Error UVs (UVT-81): select the polygons that fail any ticked test.
