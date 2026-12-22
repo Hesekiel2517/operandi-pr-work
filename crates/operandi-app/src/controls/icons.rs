@@ -566,6 +566,10 @@ pub enum Icon {
     DeleteHigher,
     ApplyMultires,
     MirrorOperation,
+    /// A flat view locked to the others: light art, tinted with the accent.
+    ViewLockClosed,
+    /// A flat view that moves on its own.
+    ViewLockOpen,
     VmapTransfer,
     VmapSetColor,
     SelectSoftEdges,
@@ -1429,6 +1433,8 @@ icon_files! {
     DeleteHigher => "multires-delete-higher",
     ApplyMultires => "multires-apply",
     MirrorOperation => "mirror-operation",
+    ViewLockClosed => "view-lock-closed",
+    ViewLockOpen => "view-lock-open",
     VmapTransfer => "vmap-transfer",
     VmapSetColor => "vmap-set-color",
     SelectSoftEdges => "select-soft-edges",

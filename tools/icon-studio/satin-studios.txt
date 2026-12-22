@@ -550,6 +550,8 @@ uv-pelt satin-charcoal
 vector-displacement satin-charcoal
 velocity satin-charcoal
 vertex-slide satin-silver
+view-lock-closed satin-silver
+view-lock-open satin-silver
 vmap-erase satin-charcoal
 vmap-paint satin-charcoal
 vmap-scale-down satin-charcoal
