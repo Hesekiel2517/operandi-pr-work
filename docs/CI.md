@@ -35,6 +35,9 @@ and by hand from the repo's Actions tab.
   GitHub's Linux machine instead.
 - **macOS** runs on GitHub's `macos-latest` (2026-12-08; the self-hosted
   Mac runner and the "github_mac" option are gone).
+  The Mac's nightly huge-scene test needs the real machine, so it runs
+  from the Mac's own scheduler instead of a runner
+  (`scripts/huge-scene-nightly-install.sh`, docs/HUGE_SCENE_TEST.md).
 - Only runs Jason starts himself (his pushes and pull requests) use his
   machines. A push or pull request by anyone else runs on GitHub's machines
   (Mac at 10x minutes), so contributors' code never runs on Jason's.
