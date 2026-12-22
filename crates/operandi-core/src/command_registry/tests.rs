@@ -295,8 +295,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.morph.apply / setValue / mirror (morph maps).
     // operandi.key.addMany (keys in bulk, #1965).
     // operandi.render.addOutput (scripts and kits add Render Outputs).
-    // operandi.weightMap.* (7, weight map values and Math).
-    assert_eq!(crate::command_exec::specs().count(), 669);
+    // operandi.weightMap.* (10: weight map values, Math, Falloff Weight,
+    // Mirror and Set Vertex).
+    assert_eq!(crate::command_exec::specs().count(), 672);
 }
 
 #[test]

@@ -135,13 +135,14 @@ impl TreeHooks<usize> for Hooks<'_> {
                 ui.close();
             }
             self.app.apply_morph_menu(ui, &name);
-            self.app.mirror_morph_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
         }
         if kind == MapKind::Weight {
             self.app.weight_map_values_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
         }
         // VMO-04: one place up or down among the kind's maps; greyed with
         // the reason at either end (UIC-07 via unavailable::Gate).

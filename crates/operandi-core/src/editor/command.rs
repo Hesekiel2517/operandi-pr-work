@@ -1098,6 +1098,19 @@ pub enum Command {
     /// filled from the selected points outwards, on the active meshes.
     /// Selects it.
     FalloffWeight(crate::weight_map_falloff::FalloffWeight),
+    /// Mirror weight map `source` into `dest` across the symmetry plane
+    /// (`operandi.weightMap.mirror`, WX-100..102; weight_map_mirror.rs).
+    MirrorWeightMap {
+        source: String,
+        dest: String,
+    },
+    /// Set Vertex Value (WX-110, `operandi.weightMap.setVertex`) on the
+    /// active mesh. A point or map it doesn't have: nothing happens.
+    SetVertexWeight {
+        name: String,
+        point: u32,
+        value: f64,
+    },
     /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
     /// active meshes: relative starts empty, absolute holds every point's
     /// position. It becomes the picked morph.

@@ -5759,3 +5759,6 @@ Provisional material, lighting and overlay choices are recorded under
 - 2026-12-22 Edge Weight (Shift+W) writes the selected weight map when there
   is one (WX-90, WX-91, WX-02): the selected elements' points, or all.
   Ctrl-click unselects a weight map in the Vertex Maps list.
+- 2026-12-22 Falloff Weight (WX-130, WX-131, Linear, as a form), Mirror for
+  weight maps (WX-100..102) and Set Vertex Value (`operandi.weightMap.setVertex`,
+  WX-110). `scene_items/weight_map_falloff.rs`, `transforms/weight_map_mirror.rs`.

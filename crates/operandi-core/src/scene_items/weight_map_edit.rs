@@ -11,7 +11,7 @@ use crate::weight_map_falloff::{FalloffWeight, falloff_weight};
 use crate::weight_map_math::{
     MathOperation, MathSource, SourceMap, SourceMode, WeightMapMath, apply_math,
 };
-use crate::weight_map_values::{WeightMapEdit, edit_weight_map};
+use crate::weight_map_values::{WeightMapEdit, edit_weight_map, refuse_corner_values};
 use crate::{Command, Editor, Mesh, Mode, Result, Scene};
 use std::collections::BTreeSet;
 
@@ -84,15 +84,46 @@ impl Editor {
                 self.selected_weight_map = Some(falloff.name);
                 Ok(None)
             }
+            Command::MirrorWeightMap { source, dest } => {
+                self.mirror_weight_map(&source, &dest).map(|()| None)
+            }
+            Command::SetVertexWeight { name, point, value } => {
+                self.set_vertex_weight(&name, point, value).map(|()| None)
+            }
             cmd => Ok(Some(cmd)),
         }
+    }
+
+    /// WX-110, WX-111.
+    fn set_vertex_weight(&mut self, name: &str, point: u32, value: f64) -> Result<()> {
+        self.require_idle()?;
+        if !value.is_finite() {
+            return Err("Value must be a number".into());
+        }
+        let Some(item) = self.scene.active().filter(|i| i.is_mesh()) else {
+            return Err("Select a mesh first".into());
+        };
+        let id = item.id;
+        if point as usize >= item.mesh.vertices.len()
+            || !item.mesh.attributes.point_weights.contains_key(name)
+        {
+            return Ok(());
+        }
+        refuse_corner_values(&item.mesh, name)?;
+        let before = self.scene.clone();
+        let item = self.scene.item_mut(id).ok_or("A mesh went away")?;
+        let map = item.mesh.attributes.point_weights.get_mut(name);
+        if map.is_some_and(|m| m.insert(point, value) != Some(value)) {
+            self.record("Set Vertex Weight".into(), before);
+        }
+        Ok(())
     }
 
     /// Runs `change` (which says whether it changed anything) on every
     /// active mesh with weight map `name`, given the points to act on, as
     /// one undo step named `label`. No step when nothing changed; an error
     /// on any mesh leaves them all as they were.
-    fn change_weight_map(
+    pub(crate) fn change_weight_map(
         &mut self,
         name: &str,
         label: &str,
@@ -248,6 +279,19 @@ pub(crate) fn script_command(
                 a: math_source(a, "a")?.ok_or("aMap is required")?,
                 b: math_source(a, "b")?,
             }))));
+        }
+        "mirror" => {
+            // `dest` defaults to the source.
+            let source = req_str(a, "source")?.to_owned();
+            let dest = opt_str(a, "dest")?.map_or_else(|| source.clone(), str::to_owned);
+            return Ok(Some(Command::MirrorWeightMap { source, dest }));
+        }
+        "setVertex" => {
+            return Ok(Some(Command::SetVertexWeight {
+                name: req_str(a, "name")?.to_owned(),
+                point: whole(a, "point")?.ok_or("point is required")?,
+                value: req_num(a, "value")?,
+            }));
         }
         // WX-130: the measured defaults.
         "falloff" => {

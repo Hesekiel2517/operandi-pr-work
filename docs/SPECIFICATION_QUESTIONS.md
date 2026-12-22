@@ -12756,6 +12756,10 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   tool, so dragging for Radius, Show Vertex and Show Edge aren't there.
   WX-Q17 (open): only the Linear shape; the other presets and In/Out
   aren't measured.
+- **Mirror into the same map (WX-101, deliberate difference):** the + side
+  wins, as for morphs. The reference goes by point number.
+- **Set Vertex Value (WX-110):** weight maps only, on the active mesh. The
+  other kinds of map can follow.
 
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 

@@ -107,6 +107,17 @@ where **Divide** would divide by 0 also keeps what it had.
 This replaces everything in the map: points out of reach end up with no
 value. With nothing selected, every point gets 100 %.
 
+### Mirror a weight map
+
+Turn **Symmetry** on, right-click a weight map and open **Mirror…**.
+
+- With **Destination** empty, the + side's values are copied to the − side.
+  A value that exists on one side only is copied to the other.
+- Type another weight map's name, or a new one, to write a flipped copy of
+  the whole map into it. The map you right-clicked doesn't change, and the
+  other values in the destination stay.
+- With points selected, only the selected points copy across.
+
 A weight map imported with different values per polygon at the same point
 can't be changed by these commands yet. Operandi says so and leaves the
 map alone.

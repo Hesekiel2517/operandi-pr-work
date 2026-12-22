@@ -446,3 +446,92 @@ fn falloff_weight_measures_from_the_nearest_source() {
     let bad = bad.as_object().unwrap();
     assert!(command_exec::run(&mut e, "operandi.weightMap.falloff", bad).is_err());
 }
+
+/// `W` after mirroring into `dest` across X, on a cube centred on it.
+/// Points 0, 3, 4, 7 are on the − side; 1, 2, 5, 6 their partners.
+fn mirrored(w: Weights, dest: Weights, points: &[u32], into: &str) -> (Weights, Weights) {
+    let mut e = editor_with(w);
+    let mut mesh = Mesh::clone(&e.scene.active().unwrap().mesh);
+    for p in &mut mesh.vertices {
+        p.x -= 0.5;
+    }
+    if !dest.is_empty() {
+        mesh.attributes.point_weights.insert("D".into(), dest);
+    }
+    e.scene.active_mut().unwrap().mesh = mesh.into();
+    e.scene.selection.vertices = points.to_vec().into();
+    let args = json!({"source": "W", "dest": into});
+    let run = |e: &mut Editor| {
+        command_exec::run(e, "operandi.weightMap.mirror", args.as_object().unwrap())
+    };
+    assert!(run(&mut e).is_err(), "Symmetry is off");
+    e.symmetry = symmetry::Symmetry::x();
+    run(&mut e).unwrap();
+    let maps = &e.scene.active().unwrap().mesh.attributes.point_weights;
+    (
+        maps["W"].clone(),
+        maps.get("D").cloned().unwrap_or_default(),
+    )
+}
+
+#[test]
+fn mirror_into_the_same_map_lets_the_plus_side_win() {
+    let w = Weights::from([(0, 0.1), (1, 0.7), (5, 0.3), (7, 0.2)]);
+    let (w, _) = mirrored(w, Weights::new(), &[], "W");
+    let want = [(0, 0.7), (1, 0.7), (4, 0.3), (5, 0.3), (6, 0.2), (7, 0.2)];
+    assert_eq!(w, Weights::from(want));
+}
+
+#[test]
+fn mirror_into_another_map_reflects_the_whole_source() {
+    let w = Weights::from([(0, 0.1), (1, 0.7), (5, 0.3)]);
+    let (after, d) = mirrored(w.clone(), Weights::new(), &[], "D");
+    assert_eq!(after, w, "the source stays as it is");
+    assert_eq!(d, Weights::from([(0, 0.7), (1, 0.1), (4, 0.3)]));
+    // The destination's other values stay.
+    let (_, d) = mirrored(w.clone(), Weights::from([(0, 0.9), (2, 0.55)]), &[], "D");
+    assert_eq!(d, Weights::from([(0, 0.7), (1, 0.1), (2, 0.55), (4, 0.3)]));
+    // With a point selected, only its partner is written.
+    let (_, d) = mirrored(w, Weights::new(), &[5], "D");
+    assert_eq!(d, Weights::from([(4, 0.3)]));
+}
+
+#[test]
+fn mirror_keeps_points_on_the_plane() {
+    let mut mesh = grid();
+    for p in &mut mesh.vertices {
+        p.x -= 0.5;
+    }
+    let w = Weights::from([(2, 0.4), (0, 0.2)]);
+    mesh.attributes.point_weights.insert("W".into(), w);
+    let x = symmetry::Symmetry::x();
+    let all = Default::default();
+    assert!(weight_map_mirror::mirror_weight_map(&mut mesh, x, "W", "D", &all).unwrap());
+    let d = &mesh.attributes.point_weights["D"];
+    assert_eq!(*d, Weights::from([(2, 0.4), (4, 0.2)]));
+}
+
+#[test]
+fn set_vertex_writes_one_point_and_ignores_unknown_ones() {
+    let mut e = editor_with(Weights::from([(0, 0.5)]));
+    let mut set = |name: &str, point: u32| {
+        let args = json!({"name": name, "point": point, "value": 0.25});
+        command_exec::run(
+            &mut e,
+            "operandi.weightMap.setVertex",
+            args.as_object().unwrap(),
+        )
+        .unwrap();
+        e.scene
+            .active()
+            .unwrap()
+            .mesh
+            .attributes
+            .point_weights
+            .clone()
+    };
+    let want = BTreeMap::from([("W".to_owned(), Weights::from([(0, 0.5), (3, 0.25)]))]);
+    assert_eq!(set("W", 3), want);
+    assert_eq!(set("W", 8), want);
+    assert_eq!(set("Nope", 3), want);
+}

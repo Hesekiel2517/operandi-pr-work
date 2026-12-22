@@ -197,6 +197,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.weightMap.math Mask multiply aMap:Height bMap:Noise"),
+    script("operandi.weightMap.mirror", Modeling, "Mirror a weight map across the symmetry plane (WX-100).")
+        .headless(
+            "Copy the values of weight map source across the symmetry plane on every active mesh that has it. Into the same map the + side wins where both sides have a value; into another map the whole source is reflected and stays as it is. With points selected only their mirror partners are written. Other values of the destination are kept. Needs Symmetry on. One undo step.",
+            &[
+                jreq("source", "string", "The weight map to mirror."),
+                jopt("dest", "string", "The weight map to write into: the source (default), another one, or a new name."),
+            ],
+        )
+        .args(&[arg("source", TEXT, N), opt("dest", TEXT, N, None)])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.mirror Mask"),
     script("operandi.weightMap.normalize", Modeling, "Normalize the selected weight map: spread its values from min to max (WX-70).")
         .headless(
             "Remap the selected weight map's values in proportion so the lowest becomes min and the highest max. With points selected, only they are measured and changed. When all the values are equal they become max. One undo step.",
@@ -218,6 +230,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.weightMap.quantize 0.25"),
+    script("operandi.weightMap.setVertex", Modeling, "Set one point's value in a weight map (WX-110).")
+        .headless(
+            "Set point number point of the active mesh to value in weight map name. A map or point the mesh doesn't have is left alone, without an error. One undo step.",
+            &[
+                jreq("name", "string", "The weight map."),
+                jreq("point", "number", "The point's number, from 0."),
+                jreq("value", "number", "The new value (1 = 100 %)."),
+            ],
+        )
+        .args(&[arg("name", TEXT, N), arg("point", INT, N), arg("value", FLOAT, N)])
+        .undo()
+        .operandi()
+        .example("operandi.weightMap.setVertex Mask 3 0.25"),
     script("operandi.weightMap.smooth", Modeling, "Smooth the selected weight map across the points' edges (WX-80).")
         .headless(
             "Blend each point's value in the selected weight map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected; a point with no value counts as 0 and gets one. Amount 0 changes nothing. One undo step.",
