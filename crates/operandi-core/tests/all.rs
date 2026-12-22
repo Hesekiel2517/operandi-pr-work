@@ -595,6 +595,8 @@ mod locator_shapes;
 mod lock_hide;
 #[path = "loop_ngon_rim.rs"]
 mod loop_ngon_rim;
+#[path = "loop_slice_cone.rs"]
+mod loop_slice_cone;
 #[path = "loop_slice_options.rs"]
 mod loop_slice_options;
 #[path = "loop_slice_selection.rs"]

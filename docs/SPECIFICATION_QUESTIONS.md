@@ -12644,3 +12644,37 @@ Not built; each waits for research (no guessed behaviour):
 - **NGP-Q2 (open, provisional):** a Properties row showing the same channel
   on several selected items maps the **first** item's only (one undo step,
   one port). Mapping it on every selected item's node is the other reading.
+
+## Loop Slice on cones and triangle fans (LSC-01..14, 2026-12-22)
+
+Built to the measured rules: a ring that crosses one quad or none before
+a triangle or n-gon becomes a loop round the picked edge's busier end
+(`slicing/point_loop.rs`).
+
+- **LSC-D1 (Jason 2026-12-22, departure):** on a tie (same edge count at
+  both ends) a click loops round the end of the edge nearer the click. The
+  reference ignores the click and depends on the view side (LSC-26).
+  Open: an edge chosen with no click (Edge mode selection, a script)
+  uses its lower point number; Jason hasn't picked that fallback yet.
+- **LSC-Q4 (provisional):** a lone n-gon is cut across its own point list
+  (LSC-28) only where the usual walk from its first side finds no quad (as
+  on a cone cap); a cylinder's cap keeps its ring round the sides. Caps on
+  other meshes weren't measured.
+- **LSC-D2 (Jason 2026-12-22, departure from LSC-27/19/20):** selected
+  triangles at a tip (a point with only triangles round it) are cut
+  straight across: each loop runs from tip edge to tip edge at the same
+  height, so every loop below makes a row of quads and the top row stays
+  triangles. A single triangle works too; all of a tip's triangles give
+  the closed ring; a few give the ring's piece inside the selection, the
+  unselected neighbours taking the end points; a cap selected with them is
+  left uncut. Position counts from the tip, as for a picked side edge. The
+  reference instead turns a corner and leaves through the last triangle's
+  rim edge, and refuses or order-depends with the cap.
+- **LSC-16 (not built):** with nothing selected, a click on a cone rim
+  edge cuts something other than a point loop in the reference; not
+  explained yet.
+- **LSC-Q2 (provisional):** the corner cuts count Position from the point
+  (only 50% was measured), and Count above 1 gives nested loops round it.
+- **LSC-Q3 (provisional):** with Slice N-gon on, an even n-gon the walk
+  crosses counts as a crossed polygon; with Split, Gap or Keep Quads the
+  loop uses the same code as other rings. None of these was measured.
