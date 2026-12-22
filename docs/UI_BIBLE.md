@@ -895,7 +895,13 @@ type icons and names; the selected rows darker with names in accent.
   with "…" [OP].
 - **UIC-138** **Eye column:** one click toggles that row. Dragging down
   the column toggles every eye it passes over to the same new state.
-  Alt+click shows only this one (click again to bring the rest back). [ref]
+  Alt+click isolates: the 3D views show only the selected items when the
+  clicked one is among them, else only the clicked one, each with its
+  subtree. The isolate is a layer over the eyes: no eye changes, it is no
+  undo step and it isn't saved; eyes of the items it hides draw faded.
+  Shift+click on an eye adds that item to the isolate or takes it out; a
+  plain click still shows or hides the item itself. Alt+click on any eye
+  ends it, and every item shows as its eye says again. [ref]
   Other state-column icons work the same way: click to toggle, and the
   icon is in accent when on. [ref]
   A visible mesh unloaded from viewport graphics memory (UIC-325) shows a

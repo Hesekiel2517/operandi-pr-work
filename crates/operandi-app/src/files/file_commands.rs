@@ -139,9 +139,14 @@ impl Operandi {
                 }
             }
             "scene.saveAs" => {
-                let bound = command_args::bind(name, args, &["filename", "format", "export"])?;
+                let bound =
+                    command_args::bind(name, args, &["filename", "format", "export", "selected"])?;
                 let export = match bound[2] {
                     Some(v) => command_args::boolean("export", v)?,
+                    None => false,
+                };
+                let selected = match bound[3] {
+                    Some(v) => command_args::boolean("selected", v)?,
                     None => false,
                 };
                 let format = match bound[1] {
@@ -174,8 +179,16 @@ impl Operandi {
                     (true, None, _) => {
                         return Err("scene.saveAs: export:true needs a format:".into());
                     }
+                    (_, Some(format), Some(path)) if selected => {
+                        self.export_selected_to(PathBuf::from(path), format);
+                    }
                     (_, Some(format), Some(path)) => {
                         self.export_to(PathBuf::from(path), format);
+                    }
+                    (_, _, _) if selected => {
+                        return Err(
+                            "scene.saveAs: selected:true exports, and needs a filename with a format".into(),
+                        );
                     }
                     (_, Some(format), None) => self.request_file(FileAction::Export(format)),
                     (false, None, Some(path)) => {

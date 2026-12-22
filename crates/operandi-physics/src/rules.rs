@@ -218,6 +218,10 @@ impl Scope for Element<'_> {
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
     }
 
+    fn pos(&self, k: usize, axis: usize) -> f32 {
+        self.near[k][axis]
+    }
+
     fn around(&self, k: usize) -> f32 {
         self.arounds[k][self.index]
     }
