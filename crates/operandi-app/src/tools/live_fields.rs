@@ -1778,6 +1778,18 @@ fn edge_bevel_form(
     }
     edge_bevel_material_fields(p, f);
     edge_bevel_unmeasured_fields(f, bevel);
+    if !bevel {
+        // ECO-06: last, where the greyed box was.
+        f.field(
+            check(
+                "ebc_boundary_extend",
+                "Boundary Extend",
+                |p| p.edge_bevel.boundary_extend,
+                |p, on| p.edge_bevel.boundary_extend = on,
+            )
+            .tip("A selected open edge grows a strip of new polygons, Offset wide, in line with its polygon; off leaves open edges as they are"),
+        );
+    }
 }
 
 /// Mode, the width and the mitering distance.
@@ -2033,12 +2045,14 @@ fn edge_bevel_unmeasured_fields(f: &mut Form, bevel: bool) {
                 why,
             ));
     }
-    f.field(greyed_check(
-        "ebc_boundary_extend",
-        "Boundary Extend",
-        true,
-        why,
-    ));
+    if bevel {
+        f.field(greyed_check(
+            "ebc_boundary_extend",
+            "Boundary Extend",
+            true,
+            why,
+        ));
+    }
 }
 
 /// Chamfer Edit (CE-P02 builds Mode Inset; PT-CHE-02/03/07/08/09/11 are

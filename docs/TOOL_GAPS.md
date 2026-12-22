@@ -122,7 +122,7 @@ and the archived reports it links to; they already describe the exact setup.
 
 | Tool | Gap | Kind | Questions / plan "later" |
 |---|---|---|---|
-| Edge Bevel / Edge Chamfer | Built 2026-11-03: Inset/Width, Round/Square/Sharp, Round Level/Segments, Depth, Use Material, Parallel, Stop At Edge, Auto Weld, Edge End, Mitering; junctions, border ends, corner patches. Missing: Coplanar, Flatness, Sharp, Sharp Corner, Boundary Extend, Boundary Coplanar, Reverse X/Y (greyed out, unmeasured). Provisional: patch inner points, Chamfer Width at 60°, the unmeasured options' readings. B runs Edge Bevel in Edge mode (KEY-01). | Missing / Provisional | EBC-Q02, Q03, Q08, Q10 |
+| Edge Bevel / Edge Chamfer | Built 2026-11-03: Inset/Width, Round/Square/Sharp, Round Level/Segments, Depth, Use Material, Parallel, Stop At Edge, Auto Weld, Edge End, Mitering, Edge Chamfer's Boundary Extend; junctions, border ends, corner patches. Missing: Coplanar, Flatness, Sharp, Sharp Corner, Edge Bevel's Boundary Extend, Boundary Coplanar, Reverse X/Y (greyed out, unmeasured). Provisional: patch inner points, Chamfer Width at 60°, the unmeasured options' readings. B runs Edge Bevel in Edge mode (KEY-01). | Missing / Provisional | EBC-Q02, Q03, Q08, Q10 |
 | Edge Extrude | Only separate interior edges; general configurations and mapping. | Basic limit | plan "later" |
 | Extend | Open boundary edges only; complex handles, local offsets, propagation, UV modes. | Basic limit / Missing | plan "later" |
 | Edge Bridge | Curved and unequal-count bridges, automatic connections, guide curves. | Missing | M2 packet |

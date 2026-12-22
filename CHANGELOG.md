@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Edge Chamfer works on open edges: with Boundary Extend on (the default)
+  each one grows a strip in line with its polygon. It used to refuse them.
 - Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
   each side, to hold its shape when smoothed. In the tool and as a Mesh
   Stack step.
