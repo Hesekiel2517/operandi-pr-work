@@ -12113,7 +12113,7 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 
 ### Edge Bevel Square corners (EBQ-01..09, 2026-12-14, provisional)
 
-- **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where two or more strips meet, the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*
+- **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where three or more strips meet (two just pass through on the old point, EBQ-09, #1672), the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*
 
 ### Curve display and Edge picking (curve-display-1442, CDE-xx, #1442, provisional)
 
