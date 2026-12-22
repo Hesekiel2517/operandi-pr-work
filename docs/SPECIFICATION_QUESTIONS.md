@@ -1213,6 +1213,16 @@ numbers BD-Q12..15; they are listed here as BD-Q12o..15o.
 - **BD-Q16o** The reference's command for the switch isn't in the name
   map, so it is `operandi.view3d.backdropOverlay` for now.
 
+## Tube with a profile (#1457) — 2026-12-22
+
+Built from measured rules TP-01..32. Two deliberate differences: a closed
+tube with Repeat off makes no ring on top of its first one (TP-19), and an
+end closed by Scale 100 % is one point with no cap (TP-28). Refused until
+measured: TPQ-1 a curved profile with more than one piece; TPQ-2 a profile
+that runs past its own first or last point (T Slot). With fewer Segments
+than profile points, Reverse Direction mirrors the same rings (TP-07's
+rule; that mix wasn't measured on its own).
+
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 
 Spec: specifications/new-primitives-2026-11-03 (NPR). All 36 oracles pass
