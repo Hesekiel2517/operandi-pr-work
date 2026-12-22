@@ -1346,11 +1346,11 @@ impl Operandi {
         self.layouts.toolbox_default = self.toolbox_selection();
         if let Some(saved) = &doc.toolbox
             && let Some(set) = ToolSet::named(&saved.set)
-            && let Some(tab) = self.tab_named(&saved.tab)
+            && let Some(tab) = Category::named(&saved.tab)
         {
             self.layouts.tool_set = set;
             // A tab its set doesn't have falls back to the set's first.
-            self.category = if self.set_tabs(set).contains(&tab) {
+            self.category = if set.tabs().contains(&tab) {
                 tab
             } else {
                 set.first_category().unwrap_or(tab)
