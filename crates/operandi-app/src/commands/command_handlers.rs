@@ -347,9 +347,12 @@ fn deform_answers(r: &mut Commands) {
 fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
-    let toggles: [(&str, StateHandler); 6] = [
+    let toggles: [(&str, StateHandler); 7] = [
         ("view3d.showweights", |a, _| {
             CommandState::lit(a.display.settings.drawing.weights)
+        }),
+        ("operandi.view3d.showEdgeWeights", |a, _| {
+            CommandState::lit(a.display.settings.drawing.edge_weights)
         }),
         ("view.topologyMode", |a, _| {
             CommandState::lit(a.display.settings.drawing.topology)

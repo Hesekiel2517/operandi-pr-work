@@ -9,6 +9,8 @@ pub(crate) mod edge_panel;
 #[cfg(test)]
 pub(crate) mod edge_tab_tests;
 #[cfg(test)]
+mod edge_weight_display_tests;
+#[cfg(test)]
 mod edge_weight_shift_w_tests;
 pub(crate) mod edges_to_curves_ui;
 pub(crate) mod vertex_panel;

@@ -700,6 +700,9 @@ Not built:
 - EW-07: Operandi's Edge Crease tool is now the Edge Weight tool (input-map
   name "Edge Weight"; the command id stays edge.crease). An empty selection
   refuses with "Select edges to weight", like the other edge tools.
+- EW-08 (the maintainer, 2026-12-22): weighted edges are coloured only while
+  the view's Show Edge Weights is on or the Edge Weight tool is live, not
+  always in Edge mode. On, they show in every selection mode (provisional).
 - EW-09: Bridge and the other tools that make new edges give them no
   weight; Add Loop and Edge Insert split a weighted edge into two weighted
   halves. Extrude, Bevel and Smooth Shift keep weights on the moved copies
