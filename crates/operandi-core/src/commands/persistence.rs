@@ -23,6 +23,20 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // main's 97 (stack rows), 99 (generators) and 100.
 const CURRENT_VERSION: u32 = DRIVER_OUTPUTS_VERSION;
 
+/// Version 180:
+/// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
+/// Older builds refuse the unknown rows. Files before it keep pivots with
+/// the rig (`Scene::adopt_rig_pivots`).
+const PIVOT_ROWS_VERSION: u32 = 180;
+
+fn has_pivot_rows(scene: &Scene) -> bool {
+    scene.items.iter().any(|i| {
+        i.transform_stack
+            .as_ref()
+            .is_some_and(|s| s.pivot().is_some())
+    })
+}
+
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
 /// (motion_blur.rs, CP-21..CP-28). Older builds refuse the unknown fields;
@@ -2038,8 +2052,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 82] = [
+    let checks: [(VersionCheck, u32); 83] = [
         (has_driver_outputs, DRIVER_OUTPUTS_VERSION),
+        (has_pivot_rows, PIVOT_ROWS_VERSION),
         (has_folded_items, FOLDED_ITEMS_VERSION),
         (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
@@ -2821,6 +2836,7 @@ fn settle_document(
     if doc.version < XYZ_FIRST_VERSION {
         scene.xyz_items_to_x_first();
     }
+    scene.adopt_rig_pivots();
     scene.settle_environment_transforms();
     // The Final Color output's old Bloom rows become the scene's Bloom.
     scene.move_old_output_bloom();
@@ -3066,6 +3082,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < PIVOT_ROWS_VERSION && has_pivot_rows(&doc.scene) {
+        return Err(format!(
+            "Pivots in the transform stack require native version {PIVOT_ROWS_VERSION}"
+        ));
+    }
     if doc.version < STACK_GRAPH_VERSION && has_stack_graph(&doc.scene) {
         return Err(format!(
             "Mesh Stack graph layouts and unplugged steps require native version {STACK_GRAPH_VERSION}"
