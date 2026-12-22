@@ -142,7 +142,7 @@ mod tests {
             ("Make Closed Curve", "Ctrl+P"),
             ("Make Open Curve", "Shift+O"),
             ("Vertex Map Set Value", "Shift+W"),
-            ("Items: Duplicate Hierarchy", "Cmd+D"),
+            ("Items: Duplicate Hierarchy", "Ctrl+D"),
             ("Items: Duplicate", "Ctrl+Alt+D"),
             ("Items: Frame Selection", "F"),
             ("Action Center Selection Center Auto Axis", "Alt+D"),
@@ -284,13 +284,29 @@ mod tests {
     #[test]
     fn the_shipped_ctrl_d_and_shift_w_never_block_the_items_keys() {
         // Every old map has Cmd+D on Reset Tool Attributes and Shift+W on
-        // Key Position; neither applies where the new keys do.
-        let path = saved("shipped", &[]);
+        // Key Position; neither applies where the new keys do. The old
+        // factory Cmd+D moves to the real Control key (#1990).
+        let path = saved(
+            "shipped",
+            &[
+                ("Reset Tool Attributes", "Cmd+D"),
+                ("Items: Duplicate Hierarchy", "Cmd+D"),
+            ],
+        );
         let map = input::load_bindings(&path);
-        assert_eq!(map["Reset Tool Attributes"], "Cmd+D");
-        assert_eq!(map["Items: Duplicate Hierarchy"], "Cmd+D");
+        assert_eq!(map["Reset Tool Attributes"], "Ctrl+D");
+        assert_eq!(map["Items: Duplicate Hierarchy"], "Ctrl+D");
         assert_eq!(map["Key Position"], "Shift+W");
         assert_eq!(map["Vertex Map Set Value"], "Shift+W");
+    }
+
+    #[test]
+    fn a_reset_key_of_the_users_own_survives_the_ctrl_d_move() {
+        // #1990: only the old factory Cmd+D moves; a chosen key stays.
+        let path = saved("own-reset", &[("Reset Tool Attributes", "Shift+F9")]);
+        let map = input::load_bindings(&path);
+        assert_eq!(map["Reset Tool Attributes"], "Shift+F9");
+        assert_eq!(map["Items: Duplicate Hierarchy"], "Ctrl+D");
     }
 
     #[test]

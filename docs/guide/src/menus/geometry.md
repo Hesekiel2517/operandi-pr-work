@@ -69,7 +69,7 @@ The entries of the **Geometry** menu, in order. A **▸** opens a submenu. Keys 
   - **Tack Tool** · `Tack Tool`
   - **Paste** · `Paste Tool`
   - **Duplicate** (**Control+Alt+D**) · `Duplicate Item`
-  - **Duplicate Hierarchy** (**Ctrl+D**) · `Duplicate Hierarchy`
+  - **Duplicate Hierarchy** (**Control+D**) · `Duplicate Hierarchy`
 
 ## Related
 

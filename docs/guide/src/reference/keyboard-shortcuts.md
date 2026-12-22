@@ -87,8 +87,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Make Open Curve | **Shift+O** |
 | Redo | **Shift+Ctrl+Z** |
 | Preferences | **Ctrl+,** |
-| Reset Tool Attributes | **Ctrl+D** |
-| Items: Duplicate Hierarchy | **Ctrl+D** |
+| Reset Tool Attributes | **Control+D** |
+| Items: Duplicate Hierarchy | **Control+D** |
 | Items: Duplicate | **Control+Alt+D** |
 | Flip | **F** |
 | Toggle Subdivision | **Shift+Tab** |
@@ -225,6 +225,7 @@ These keys work only where the second column says, and there they win over the s
 |---|---|---|
 | Frame Selection | Over the Items list · any mode | **F** |
 | Add Locator | Over the Items list · any mode · no active tool | **L** |
+| Items: Duplicate Hierarchy | Over the Items list · any mode · no active tool | **Control+D** |
 | Group Stack Rows | Over the Mesh Stack · any mode | **Control+G** |
 | Channel Haul | Over a view · any mode | **C** |
 | Key Selected Channels | Over the Channels panel · any mode | **S** |

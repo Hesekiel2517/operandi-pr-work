@@ -334,6 +334,19 @@ pub fn default_extra_keys() -> Vec<Binding> {
                 ..Scope::default()
             },
         },
+        // #1990 (Jason, 2026-12-22): over the Items list with no tool
+        // active, Ctrl+D duplicates the selected items with their children
+        // in every selection mode (in Items mode it does so anywhere: its
+        // own row). With a tool active it stays Reset Tool Attributes.
+        Binding {
+            chord: "Ctrl+D".into(),
+            command: "Items: Duplicate Hierarchy".into(),
+            scope: Scope {
+                panel: Panel::ItemsList,
+                when: When::IDLE,
+                ..Scope::default()
+            },
+        },
         // Over the Mesh Stack panel, Ctrl+G groups the picked selection or
         // falloff rows in place, like the row menu's Group (MSS-Q11,
         // provisional: Operandi's own key). Elsewhere it stays Parent to
