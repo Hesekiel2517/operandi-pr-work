@@ -977,37 +977,7 @@ impl Operandi {
                 vertex_material_fields(p, &mut f);
                 f.note("Nothing selected extrudes every edge; Width 0 changes nothing.");
             }
-            Tool::PolyHaul => {
-                // Add Loop is open (Q-PH-05), so it isn't listed.
-                let modes: Vec<_> = operandi_core::PolyHaulMode::ALL
-                    .iter()
-                    .map(|&m| (m, m.label()))
-                    .collect();
-                f.field(pick(
-                    "poly-haul-mode",
-                    "Mode",
-                    &modes,
-                    |p| p.poly_haul_mode,
-                    |p, m| {
-                        if p.poly_haul_mode != m {
-                            // A new mode starts from the scene as it is.
-                            p.poly_haul_target = Default::default();
-                        }
-                        p.poly_haul_mode = m;
-                    },
-                ))
-                .field(dist(
-                    "poly_haul_offset",
-                    "Offset",
-                    |p| p.poly_haul_offset,
-                    |p, v| p.poly_haul_offset = v,
-                ))
-                .note(if p.poly_haul_mode.uses_selection() {
-                    "Drag anywhere: acts on the selected polygons."
-                } else {
-                    "Start the drag on the edge, point or polygon to work on."
-                });
-            }
+            Tool::PolyHaul => poly_haul_form(p, &mut f),
             Tool::Chamfer => chamfer_edit_form(&mut f),
             Tool::Box | Tool::Sphere | Tool::Cylinder => {
                 unreachable!("primitives have their own form")
@@ -1684,6 +1654,39 @@ impl Operandi {
             f.field(field);
         }
     }
+}
+
+/// Poly Haul's Mode and Offset.
+fn poly_haul_form(p: &Parameters, f: &mut ToolForm<Parameters>) {
+    // Add Loop is open (Q-PH-05), so it isn't listed.
+    let modes: Vec<_> = operandi_core::PolyHaulMode::ALL
+        .iter()
+        .map(|&m| (m, m.label()))
+        .collect();
+    f.field(pick(
+        "poly-haul-mode",
+        "Mode",
+        &modes,
+        |p| p.poly_haul_mode,
+        |p, m| {
+            if p.poly_haul_mode != m {
+                // A new mode starts from the scene as it is.
+                p.poly_haul_target = Default::default();
+            }
+            p.poly_haul_mode = m;
+        },
+    ))
+    .field(dist(
+        "poly_haul_offset",
+        "Offset",
+        |p| p.poly_haul_offset,
+        |p, v| p.poly_haul_offset = v,
+    ))
+    .note(if p.poly_haul_mode.uses_selection() {
+        "Drag anywhere: acts on the selected polygons."
+    } else {
+        "Start the drag on the edge, point or polygon to work on."
+    });
 }
 
 /// Edge Slide's Percent and Distance rows. Both are always shown; the one
