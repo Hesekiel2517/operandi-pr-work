@@ -451,8 +451,7 @@ impl crate::viewport::KitItemDrawings for super::ItemDraws {
                 .push((item.id, generation, strokes, placement));
         }
         if let Some((geometry, generation, placement)) =
-            self.meshes
-                .mesh(item.id, &drawing, item.world, item.live)
+            self.meshes.mesh(item.id, &drawing, item.world, item.live)
         {
             // Drawn like an inactive mesh, highlighted whole when
             // selected; nothing edits it.
