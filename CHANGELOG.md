@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Rules can react to contact: `@hit` is 1 while a particle, a grain or a
+  cloth point touches a body, with where (`@hitX/Y/Z`), the way out
+  (`@hitNX/NY/NZ`) and how fast it slides (`@hitSpeed`).
 - Cloth tears: a point's **breakStretch** says how far the cloth may
   stretch there before it rips. The polygons on the tear are gone, and
   the torn points get **torn** 1 for rules to react to.
