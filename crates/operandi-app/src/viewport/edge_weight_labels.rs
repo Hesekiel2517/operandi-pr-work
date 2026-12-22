@@ -2,7 +2,8 @@
 //! while the tool is live with Show Weight on, each weighted target edge
 //! shows its weight as text near its middle ("58.5 %"). The targets are the
 //! tool's edges on each active mesh, or every edge when none are listed
-//! (SW-04); only edges that carry a weight get a label.
+//! (SW-04); only edges that carry a weight get a label. Vertices mode shows
+//! none (VW-03).
 use super::*;
 
 /// How far the label sits from the edge's middle, in screen points, so it
@@ -47,6 +48,10 @@ impl Operandi {
         }
         let scene = &self.editor.scene;
         let selection = &live.base.selection;
+        // VW-03: Vertices mode weights points, which have no readout.
+        if selection.mode == operandi_core::Mode::Vertex {
+            return;
+        }
         for id in scene.active_meshes() {
             let targets: Vec<(u32, u32)> = if selection.item == Some(id) {
                 selection.edges.to_vec()

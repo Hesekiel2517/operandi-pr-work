@@ -1,5 +1,6 @@
 //! Shift+W Edge Weight (spec shift-w-edge-weights 2026-12-22, SW-01..11):
-//! the key, what gets weighted in each mode, the sideways drag anywhere,
+//! the key, what gets weighted in each mode (Vertices mode: point SubD
+//! weights, VW-01..06), the sideways drag anywhere,
 //! Additive, no limits, the remembered Weight and Show Weight's labels.
 use crate::tools::drag_anywhere_tests::Rig;
 use crate::*;
@@ -17,6 +18,12 @@ fn weight(a: &Operandi, e: (u32, u32)) -> Option<f64> {
         .iter()
         .find(|c| (c.a, c.b) == e)
         .map(|c| c.weight)
+}
+
+/// The active mesh's vertex SubD weights (VW-01).
+fn vertex_weights(a: &Operandi) -> std::collections::BTreeMap<u32, f64> {
+    let item = a.editor.scene.active().unwrap();
+    item.mesh.attributes.vertex_weights.clone()
 }
 
 fn crease_count(a: &Operandi) -> usize {
@@ -108,7 +115,7 @@ fn sideways_drag_anywhere_weights_both_edges_live_and_vertical_does_nothing() {
 }
 
 #[test]
-fn polygon_mode_weights_the_outline_and_vertex_mode_refuses() {
+fn polygon_mode_weights_the_outline() {
     // SW-04: one quad gives its 4 edges.
     let mut rig = Rig::new(Mode::Polygon);
     shift_w(&mut rig);
@@ -128,11 +135,38 @@ fn polygon_mode_weights_the_outline_and_vertex_mode_refuses() {
     rig.a.run(Command::Drop);
     assert_eq!(crease_count(&rig.a), 6, "{}", rig.a.status);
     assert_eq!(weight(&rig.a, (6, 10)), None);
-    // SW-Q1: Vertex mode is left out for now, with feedback.
+}
+
+#[test]
+fn vertex_mode_weights_the_selected_points_not_their_edges() {
+    // VW-02: the same sideways drag weights the selected points.
     let mut rig = Rig::new(Mode::Vertex);
-    rig.a.execute("Edge Weight");
-    assert!(rig.a.editor.session.live.is_none());
-    assert!(rig.a.status.contains("Edge mode"), "{}", rig.a.status);
+    rig.a.editor.scene.selection.vertices = vec![5, 6].into();
+    shift_w(&mut rig);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(40., 0.));
+    let w = live_weight(&rig.a);
+    assert!(w > 0., "{}", rig.a.status);
+    rig.a.run(Command::Drop);
+    let weights = vertex_weights(&rig.a);
+    assert_eq!(weights.keys().copied().collect::<Vec<_>>(), vec![5, 6]);
+    assert!(weights.values().all(|&v| v == w), "{weights:?}");
+    assert_eq!(crease_count(&rig.a), 0, "edge weights stay as they were");
+    // Undo takes the point weights away again.
+    rig.a.run(Command::Undo);
+    assert!(vertex_weights(&rig.a).is_empty());
+}
+
+#[test]
+fn vertex_mode_with_nothing_selected_weights_every_point() {
+    let mut rig = Rig::new(Mode::Vertex);
+    rig.a.editor.scene.selection.vertices = vec![].into();
+    shift_w(&mut rig);
+    let corner = rig.corner();
+    rig.drag(corner, vec2(40., 0.));
+    rig.a.run(Command::Drop);
+    let all = rig.a.editor.scene.active().unwrap().mesh.vertices.len();
+    assert_eq!(vertex_weights(&rig.a).len(), all, "{}", rig.a.status);
 }
 
 #[test]

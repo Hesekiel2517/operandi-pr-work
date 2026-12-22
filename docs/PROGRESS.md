@@ -5718,3 +5718,11 @@ Provisional material, lighting and overlay choices are recorded under
   every edge, Weight remembered between uses, Show Weight labels. Vertex
   Map Set Value has no key now; Vertices mode refuses with a message until
   per-vertex weights land. GUI check: docs/SHIFT_W_EDGE_WEIGHT_GUI_QA.md.
+
+## 2026-12-22 — Vertex SubD weights (branch vertex-subd-weights)
+
+- Shift+W in Vertices mode weights points (spec VW-01..06): stored per
+  mesh, saved at native version 177, pinned/blended corners on
+  Catmull-Clark (all 52 measured cases match), no effect on the
+  Subdivision kind. Open: boundary points and 3+ weighted edges (VW-Q1),
+  LXO (VW-Q2), display (VW-Q3).

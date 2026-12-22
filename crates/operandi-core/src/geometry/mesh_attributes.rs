@@ -86,6 +86,11 @@ pub struct MeshAttributes {
     /// Empty denotes legacy all-Face. Otherwise one representation per face.
     pub representations: Vec<PolygonRepresentation>,
     pub creases: Vec<MeshCrease>,
+    /// Per-point SubD weights (VW-01): point index -> weight as a fraction
+    /// (1.0 = 100 %), kept as typed; 0 is never stored (absent = 0).
+    /// Native version 177.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub vertex_weights: BTreeMap<u32, f64>,
     /// Per-map face/corner assignment identities. None means ownership is unknown
     /// for legacy assigned coordinates, or unassigned when the UV slot is absent.
     /// Coordinates remain in Mesh::uv_maps. Never merge records by equal values.
@@ -403,6 +408,14 @@ impl MeshAttributes {
 
     /// Point weights and colours, and the degenerate polygon list.
     fn validate_point_maps(&self, mesh: &(impl MeshRead + ?Sized)) -> Result<()> {
+        // VW-01: a weight on a point that exists, finite and never 0.
+        if self
+            .vertex_weights
+            .iter()
+            .any(|(&v, w)| v as usize >= mesh.point_count() || !w.is_finite() || *w == 0.)
+        {
+            return Err("Invalid vertex SubD weight".into());
+        }
         for map in self.point_weights.values() {
             for (&v, w) in map {
                 if v as usize >= mesh.point_count() || !w.is_finite() {

@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ENVIRONMENT_MIST_VERSION;
+const CURRENT_VERSION: u32 = VERTEX_WEIGHTS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -92,6 +92,15 @@ const CYCLES_OUTPUTS_VERSION: u32 = 173;
 /// Version 174: an Environment's Mist rows (CP-37a..c). Older builds
 /// refuse the unknown field.
 const ENVIRONMENT_MIST_VERSION: u32 = 174;
+
+/// Version 177: per-point SubD weights (VW-01, `vertex_weights`). Older
+/// builds refuse the unknown field. (175 and 176 are taken by the Cycles
+/// options work in flight; whichever lands second renumbers.)
+const VERTEX_WEIGHTS_VERSION: u32 = 177;
+
+fn has_vertex_weights(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|i| !i.mesh.attributes.vertex_weights.is_empty())
+}
 
 fn has_environment_mist(scene: &Scene) -> bool {
     (scene.items.iter())
@@ -1980,7 +1989,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 76] = [
+    let checks: [(VersionCheck, u32); 77] = [
+        (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION),
         (has_cycles_outputs, CYCLES_OUTPUTS_VERSION),
         (has_geometry_rows, GEOMETRY_ROWS_VERSION),
@@ -3005,6 +3015,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
     }
     check_simulation_methods(doc)?;
     check_graph_page_features(doc)?;
+    if doc.version < VERTEX_WEIGHTS_VERSION && has_vertex_weights(&doc.scene) {
+        return Err(format!(
+            "Vertex SubD weights require native version {VERTEX_WEIGHTS_VERSION}"
+        ));
+    }
     if doc.version < MAP_ORDER_VERSION && has_map_order(&doc.scene) {
         return Err(format!(
             "Vertex map order requires native version {MAP_ORDER_VERSION}"
@@ -3857,5 +3872,31 @@ mod stream_tests {
         assert!(!save_unless_called_off(&path, &scene, once).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    /// Vertex SubD weights (VW-01) survive save and reopen, and a scene
+    /// that has them is written at their version.
+    #[test]
+    fn vertex_subd_weights_survive_save_and_reopen() {
+        let mut scene = cube_scene();
+        let weights = std::collections::BTreeMap::from([(0, 0.5), (3, 1.25), (5, -0.2)]);
+        scene
+            .items
+            .last_mut()
+            .unwrap()
+            .mesh
+            .attributes
+            .vertex_weights = weights.clone();
+        let bytes = encode(&scene).unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc["version"], VERTEX_WEIGHTS_VERSION);
+        let back = decode(&bytes).unwrap();
+        assert_eq!(
+            back.items.last().unwrap().mesh.attributes.vertex_weights,
+            weights
+        );
+        let plain: serde_json::Value =
+            serde_json::from_slice(&encode(&cube_scene()).unwrap()).unwrap();
+        assert!(plain["version"].as_u64().unwrap() < u64::from(VERTEX_WEIGHTS_VERSION));
     }
 }

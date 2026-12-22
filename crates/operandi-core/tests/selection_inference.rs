@@ -369,12 +369,6 @@ fn m05_set_position_in_edge_mode_with_nothing_selected_moves_every_point() {
 fn every_inferring_card_starts_in_every_component_mode() {
     for card in cards() {
         match card.takes {
-            // Edge Weight leaves Vertex mode out (SW-04; per-vertex
-            // weights there come later, VW-02).
-            Takes::Edges if card.tool == Tool::EdgeCrease => {
-                assert!(!card.modes.contains(Mode::Vertex));
-                assert!(card.modes.contains(Mode::Edge) && card.modes.contains(Mode::Polygon));
-            }
             Takes::Points | Takes::Edges => {
                 for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
                     assert!(card.modes.contains(mode), "{:?} {mode:?}", card.tool);

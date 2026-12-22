@@ -147,6 +147,23 @@ impl Editor {
     /// Edge Crease: the subdivision weight of the selected edges.
     pub(super) fn preview_edge_crease(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let item = scene.active().ok_or("Select a mesh for Edge Weight")?;
+        // VW-02: Vertex mode weights the selected points (none: every
+        // point) and never touches edge weights.
+        if scene.selection.mode == Mode::Vertex {
+            let points: Vec<u32> = if scene.selection.vertices.is_empty() {
+                (0..item.mesh.vertices.len() as u32).collect()
+            } else {
+                scene.selection.vertices.to_vec()
+            };
+            let mesh = crate::vertex_weight_geometry(
+                &item.mesh,
+                &points,
+                p.shift,
+                p.edge_weight_additive,
+            )?;
+            scene.active_mut().unwrap().mesh = mesh.into();
+            return Ok(());
+        }
         // SW-04: with nothing selected, every edge of the mesh.
         let edges = if scene.selection.edges.is_empty() {
             item.mesh.edges()

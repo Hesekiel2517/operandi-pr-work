@@ -162,6 +162,10 @@ impl Editor {
         if from == Mode::Item {
             return Ok(());
         }
+        // VW-02: Edge Weight in Vertex mode weights the points themselves.
+        if t == Tool::EdgeCrease && from == Mode::Vertex {
+            return Ok(());
+        }
         let target = match card.takes {
             Takes::Native => return Ok(()),
             Takes::PolygonModeOnly => {

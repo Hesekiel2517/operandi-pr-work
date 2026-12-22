@@ -1,7 +1,7 @@
 <!-- help-ids: Edge Weight ; template: tool ; since: 0.1.0 -->
 # Edge Weight
 
-**Edge Weight** sets how sharp edges stay when the mesh is shown as a subdivision surface.
+**Edge Weight** sets how sharp edges, or corner points, stay when the mesh is shown as a subdivision surface.
 
 ## How to use
 
@@ -17,7 +17,9 @@
 - **Show Weight**: shows each weighted edge's value in the view.
 - **Fine Steps**: drags change Weight in much smaller steps.
 
-In Vertices mode Shift+W tells you Edge Weight works in Edge or Polygon mode.
+## Point weights
+
+In Vertices mode (press **1**) the same tool weights the selected points instead of edges; with nothing selected, every point is weighted. The edges' own weights stay as they are. A weighted point keeps the surface pinned to it: 10 % holds it in place for one subdivision level, 30 % for three, and then the corner rounds off. Weights below zero do nothing. Point weights only show on Catmull-Clark subdivision; they are kept on the other kind but don't change it. **Show Weight** has no readout for points.
 
 ## Related
 
