@@ -163,6 +163,7 @@ pub fn copy_tab(tab: Tab, from: &Settings, to: &mut Settings) {
             t.uv_seams = f.uv_seams;
             t.weights = f.weights;
             t.distortion = f.distortion;
+            t.edge_weights = f.edge_weights;
             t.show_vertices = f.show_vertices;
             t.independent_point_size = f.independent_point_size;
             t.point_size = f.point_size;

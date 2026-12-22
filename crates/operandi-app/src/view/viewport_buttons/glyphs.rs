@@ -11,11 +11,16 @@ pub(crate) enum Glyph {
     Gear,
     Transparency(TransparencyMode),
     Weights,
+    EdgeWeights,
     Distortion,
     Locators,
     InactiveInvisible,
     SameAsActive,
 }
+
+/// The heavy edge's width in the Show Edge Weights glyph, in points: about
+/// twice the glyphs' own lines, so it reads as the weighted one.
+const HEAVY_EDGE: f32 = 2.6;
 
 /// One header button's slot at the cursor: the button centred in it.
 pub(super) fn header_slot(ui: &mut Ui) -> Rect {
@@ -161,6 +166,16 @@ pub(crate) fn paint_glyph(painter: &Painter, c: Pos2, glyph: Glyph, color: Color
             mesh.add_triangle(0, 2, 3);
             painter.add(mesh);
             painter.rect_stroke(r, 1., stroke, StrokeKind::Middle);
+        }
+        // Show Edge Weights, a placeholder like the others: two polygons
+        // side by side, the edge between them heavy.
+        Glyph::EdgeWeights => {
+            let r = Rect::from_center_size(c, vec2(11., 8.));
+            painter.rect_stroke(r, 0., stroke, StrokeKind::Middle);
+            painter.line_segment(
+                [c + vec2(0., -5.5), c + vec2(0., 5.5)],
+                Stroke::new(HEAVY_EDGE, color),
+            );
         }
         // HT-6 UV Distortion: three short wavy vertical strokes.
         Glyph::Distortion => {
