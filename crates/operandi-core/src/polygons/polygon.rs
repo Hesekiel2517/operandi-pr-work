@@ -223,10 +223,8 @@ impl Mesh {
         {
             return Err("Bevel on extended Extrude attributes is outside its current remapping domain; source retained".into());
         }
-        if !self.attributes.relative_morphs.is_empty()
-            || !self.attributes.smoothing_labels.is_empty()
-        {
-            return Err("Bevel/Extrude remapping of relative morphs/smoothing groups is not implemented; source retained".into());
+        if !self.attributes.smoothing_labels.is_empty() {
+            return Err("Bevel/Extrude remapping of smoothing groups is not implemented; source retained".into());
         }
 
         let PolygonEdit::Extrude { extent, sides } = edit else {
@@ -354,6 +352,12 @@ impl Mesh {
                     let id =
                         u32::try_from(out.vertices.len()).map_err(|_| "Vertex identity budget")?;
                     out.vertices.push(position);
+                    // MRF-40: a copied point keeps its source's morph values.
+                    for map in out.attributes.relative_morphs.values_mut() {
+                        if let Some(&value) = map.get(&v) {
+                            map.insert(id, value);
+                        }
+                    }
                     id
                 };
                 current.insert(v, id);
