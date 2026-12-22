@@ -358,6 +358,6 @@ fn tangent_basis_takes_the_picked_uv_maps() {
     a.run(Command::CreateTangentBasis {
         uvs: vec!["Iris".into()],
     });
-    let list = entries(Some(mesh(&a)), &BTreeSet::new());
+    let list = entries(&[mesh(&a)], &BTreeSet::new());
     assert!(list.contains(&Entry::Map(MapKind::Other, "Iris".into())));
 }
