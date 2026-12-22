@@ -1896,6 +1896,7 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
         return Err("USD export needs the running app's exporter: start Operandi with Window > MCP Bridge on and connect with operandi-mcp --attach".into());
     }
     let path = std::path::Path::new(path);
+    let selected = opt_bool(a, "selected")?.unwrap_or(false);
     // TL-83: animation:on (default), off or current, for this export.
     let before = interchange::io_options();
     if let Some(word) = opt_str(a, "animation")? {
@@ -1906,12 +1907,13 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
             ..before.clone()
         });
     }
-    let mut scene = e.evaluated(crate::evaluate::Purpose::Final);
-    if opt_bool(a, "selected")?.unwrap_or(false) {
-        scene = std::borrow::Cow::Owned(scene.only_items(&e.scene.selected_items())?);
+    let scene = e.evaluated(crate::evaluate::Purpose::Final);
+    let result = if selected {
+        interchange::export_selected::export_only(path, &scene, &e.scene.selected_items(), format)
+    } else {
+        interchange::export(path, &scene, format)
     }
-    let result = interchange::export(path, &scene, format)
-        .map_err(|err| format!("Export {}: {err}", path.display()));
+    .map_err(|err| format!("Export {}: {err}", path.display()));
     interchange::set_io_options(before);
     result
 }

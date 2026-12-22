@@ -166,6 +166,8 @@ pub(crate) enum Purpose {
     AddReference,
     Mdd(crate::files::mdd_ui::Request),
     Export(operandi_core::interchange::ExportFormat),
+    /// Export Selected Layers (export_selected_ui.rs).
+    ExportSelected(crate::files::export_selected_ui::Asked),
     /// File > Export USD Overrides: `full` writes changed meshes whole.
     ExportOverrides {
         full: bool,
@@ -968,6 +970,7 @@ impl crate::Operandi {
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }
+            Purpose::ExportSelected(asked) => self.export_selected_chosen(asked, path),
             Purpose::ExportOverrides { full } => self.export_overrides_to(&path, full),
             Purpose::SetProject => match operandi_core::Project::open(&path) {
                 Ok(project) => self.set_project(project),

@@ -106,6 +106,9 @@ stays green. Right-click another camera and choose
   name you type and the other selected items numbered copies of it
   ("Bolt (2)", "Bolt (3)", ...). Right-click a row that isn't selected
   to work on just that item.
+- **Export part of a scene**: right-click a selected item and choose
+  **Export Selected Layers…**. See
+  [Export selected layers](../reference/export-selected.md).
 - **Mesh steps**: a mesh with [Mesh Stack](mesh-stack-tool-steps.md)
   steps has a small gear on its row. The steps themselves are listed in
   the **Mesh Stack** panel, not here. A deformer's

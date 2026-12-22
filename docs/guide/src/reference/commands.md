@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1605 of them: 1166 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1606 of them: 1167 script commands (dotted names such as `poly.flip`) and 439 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1615,6 +1615,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 
 | Command | What it does | Example |
 |---|---|---|
+| `operandi.item.exportSelected [filename:path] [format:obj\|stl\|stlAscii\|gltf\|glb\|geo\|svg\|lxo\|ply\|plyAscii\|abc\|usd\|usda\|usdc\|usdz\|fbx\|3mf\|step\|iges\|lwo\|lws\|lwo3] [allLayers:bool=false] [separate:bool=false] [justLayers:bool=false]` | Exports only the selected items (Export Selected Layers in the Items list's right-click menu), each where it is in the scene. One selected item brings its children, except to OBJ; several bring only themselves. allLayers:true takes every mesh layer instead. separate:true writes one file per layer, named after it, into the folder filename names. justLayers:true leaves out children, material settings and the default camera and light. Without a filename opens the save panel; with no arguments, the dialog. | `operandi.item.exportSelected` |
 | `operandi.kit.check path:path [format:text\|json=text]` | Reads a kit written for the reference app (path: folder or .zip) without running anything and reports each part: works, partly, not yet (with the step) or never, where it came from, and the command names it uses that Operandi doesn't have. format:json gives the same report as JSON. Query: use `operandi.query`.<br>`path` (string, required): The kit folder or .zip.<br>`format` (string): "text" (default) or "json". | `operandi.kit.check path:/nonexistent/reference_kit` |
 | `operandi.kit.disable id:text` | Turns a kit off (id:): its file types leave File > Import; scenes that used it still open. Not undoable. | `operandi.kit.disable id:off_import` |
 | `operandi.kit.enable id:text` | Turns a kit on (id:). A kit can run programs on this computer: only turn on kits you trust. Its file types join File > Import. Not undoable. | `operandi.kit.enable id:off_import` |

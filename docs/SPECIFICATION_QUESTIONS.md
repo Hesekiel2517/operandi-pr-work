@@ -12748,3 +12748,26 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Export Selected Layers (2026-12-22, spec export-selected-layers v1.1)
+
+- **ESL-D1 (departures, the maintainer's call pending).** The spec's section
+  9 results lose data and are built the other way: an item written without
+  its parent keeps its place (`export_selected.rs::KEEP_PLACE`), an instance
+  without its source becomes a mesh, a hidden mesh keeps its geometry.
+- **ESL-Q1 (XQ1, XQ2, open):** starting values, the proposed name and the
+  overwrite question are Operandi's own: OBJ with every box off, then the
+  last values used; the normal export name; a question before separate
+  files replace existing ones.
+- **ESL-Q2 (XQ3, open):** nothing selected is refused with a message, as
+  other exports refuse an empty scene; the spec measured an empty file.
+  Separate files skip and list items a format can't hold (N5: an empty
+  file each).
+- **ESL-Q3 (XQ4, open):** an Instancer's copies count as part of it. Mesh
+  Stacks and deformers export their results, as in every export.
+- **ESL-Q4 (XQ5, open):** the File I/O preferences apply, except glTF's
+  Export Type, which would filter the selection twice.
+- **Format limits:** LXO export writes no cameras, lights, materials or
+  empty groups yet, so D1 and M1's shader tree group don't apply to it and
+  a group's contents move to the top level in place. FBX export writes
+  meshes only.
