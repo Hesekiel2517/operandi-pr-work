@@ -7,12 +7,18 @@
 //! work on it as on any other; nothing here is special at run time.
 //!
 //! `operandi.panel.popover panel:form.<id>` opens one just right of the
-//! pointer (panel_popover.rs). Which key does that by default waits for
-//! Jason (the Layouts pie holds Ctrl+` today).
+//! pointer (panel_popover.rs). The shipped one, `toolbox.dynamic`, opens
+//! on Ctrl+` (Jason, 2026-12-22; the Layouts pie moved to Ctrl+Alt+`).
 use super::*;
 
 /// The `preset:` word of `operandi.form.new` that makes one.
 pub(crate) const PRESET: &str = "dynamic";
+/// The shipped Dynamic Toolbox (`assets/forms/toolbox.dynamic.json`),
+/// made the same way as a new one (`OPEN_LINE` names it).
+#[cfg(test)]
+pub(crate) const SHIPPED: &str = "toolbox.dynamic";
+/// The line Ctrl+` runs: the shipped Dynamic Toolbox beside the pointer.
+pub(crate) const OPEN_LINE: &str = "operandi.panel.popover panel:form.toolbox.dynamic";
 
 /// Each group's name, its mode word and the shipped tab it starts with.
 const MODES: [(&str, &str, Option<&str>); 4] = [

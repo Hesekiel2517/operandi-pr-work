@@ -133,3 +133,35 @@ fn a_form_opens_just_right_of_the_pointer() {
     assert!(a.panel_popovers.active.is_none());
     assert!(a.status.contains("no form toolbox.nowhere"), "{}", a.status);
 }
+
+/// The shipped Dynamic Toolbox is the same as a new one, and Ctrl+` opens
+/// it right of the pointer (Jason, 2026-12-22; Layouts moved to Ctrl+Alt+`).
+#[test]
+fn ctrl_backtick_opens_the_shipped_dynamic_toolbox() {
+    use crate::form_editor::dynamic;
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    let shipped = a.forms.get(dynamic::SHIPPED).cloned().expect("shipped");
+    assert_eq!(shipped.controls, dynamic::controls());
+    assert_eq!(a.bindings[dynamic::OPEN_LINE], "Ctrl+`");
+    let size = crate::layouts_tests::SIZE;
+    let at = pos2(500., 400.);
+    crate::tests::draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    let press = Event::Key {
+        key: Key::Backtick,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: ctrl,
+    };
+    crate::tests::draw(&mut a, &ctx, size, vec![press]);
+    assert_eq!(
+        a.panel_popovers.active.as_ref().map(|p| p.panel.clone()),
+        Some(PopPanel::Form(dynamic::SHIPPED.into()))
+    );
+    assert!(a.pie.is_none(), "not the Layouts pie");
+}

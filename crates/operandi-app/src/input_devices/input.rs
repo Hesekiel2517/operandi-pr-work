@@ -312,6 +312,9 @@ const ADDED_LATER: &[&str] = &[
     crate::pie_menu::SHADING_LINE,
     crate::pie_menu::TOGGLES_LINE,
     crate::pie_menu::INACTIVE_LINE,
+    // Ctrl+` (Jason, 2026-12-22): an old map holding it for the Layouts
+    // pie keeps it there.
+    crate::form_editor::dynamic::OPEN_LINE,
     "Action Center Automatic",
     "Action Center Origin",
     "Action Center Selection",
@@ -790,8 +793,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // the factory map and every shipped layout's keys.
     (crate::pie_menu::INACTIVE_LINE, "Ctrl+6"),
     // Layouts stage 2 (UIC-18, LAY-32): "Ctrl" is the real Control key on
-    // macOS (Cmd+Shift+Tab and Cmd+` are the system's).
-    (crate::pie_menu::LAYOUTS_LINE, "Ctrl+`"),
+    // macOS (Cmd+Shift+Tab and Cmd+` are the system's). Jason, 2026-12-22:
+    // the Layouts pie moves to Ctrl+Alt+` and Ctrl+` opens the Dynamic
+    // Toolbox beside the pointer (form_editor_dynamic.rs).
+    (crate::pie_menu::LAYOUTS_LINE, "Ctrl+Alt+`"),
+    (crate::form_editor::dynamic::OPEN_LINE, "Ctrl+`"),
     // The Windows pie (window_pie.rs): Option+Space, as Leo asked
     // (2026-11-29). Deviates from UIC-63, which gives Alt+Space to the
     // quick-access popover (not built yet); WIN-PIE-Q2 asks the maintainer.

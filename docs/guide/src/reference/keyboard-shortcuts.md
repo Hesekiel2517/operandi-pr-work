@@ -193,7 +193,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | operandi.pie.open pie.brushes | **B** |
 | Pie: Panels | **Control+3** |
 | Pie: Inactive Meshes | **Control+6** |
-| Pie: Layouts | **Control+` (backtick)** |
+| Pie: Layouts | **Control+Alt+` (backtick)** |
+| operandi.panel.popover panel:form.toolbox.dynamic | **Control+` (backtick)** |
 | operandi.pie.open pie.windows | **Alt+Space** |
 | Next Tool Tab | **Control+Tab** |
 | Previous Tool Tab | **Control+Shift+Tab** |
