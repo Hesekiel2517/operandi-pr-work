@@ -421,7 +421,8 @@ fn has_map_order(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| !i.mesh.attributes.map_order.is_empty())
+        // Read without opening: saving must not unpack a packed mesh.
+        .any(|i| !i.mesh.read_attributes().map_order.is_empty())
 }
 
 /// Version 143: Layout Repeat and Reset can take effect at the last

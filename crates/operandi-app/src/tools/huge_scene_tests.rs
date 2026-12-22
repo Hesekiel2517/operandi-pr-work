@@ -373,7 +373,8 @@ fn largest_item(a: &Operandi) -> Option<u64> {
         .items
         .iter()
         .filter(|i| i.instance_of.is_none())
-        .max_by_key(|i| i.mesh.faces.len())
+        // Counted without opening: a packed mesh stays packed.
+        .max_by_key(|i| i.mesh.polygon_count())
         .map(|i| i.id)
 }
 
@@ -557,6 +558,14 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     run.measure(a, "save", |_, a| {
         (Vec::new(), save_bytes(&a.editor.scene, scratch))
     });
+    // Every packed mesh opened again to be read since the scene came in
+    // (the `PACKED` line counts only the packing phase): an action or the
+    // save that unpacks meshes behind the packer's back shows here.
+    println!(
+        "REOPENS {} through_save {}",
+        run.scene,
+        operandi_core::mesh_slot::read_opens()
+    );
     if run.shape == Shape::ManyParts {
         fill_while_orbiting(run, a, path);
         fill_zoomed_in(run, a, path);

@@ -31,7 +31,9 @@ save, close, and the whole run. Between redo and the journal write, the
 scene is left alone until the idle packer (`items/idle_packer.rs`) has
 packed every mesh nobody is editing (`idle_pack`, with a `PACKED` line
 and a memory readout), then orbits a full turn again (`orbit_packed`):
-a packed mesh the view opened again would show there. Set
+a packed mesh the view opened again would show there. After the save a
+`REOPENS` line counts every packed mesh opened again since the scene
+came in; it should stay near zero. Set
 `OPERANDI_IDLE_PACK=0` to turn the packer, and these two, off. `picture_in_view` is when no item inside
 the view still waits as a box (before the whole fill ends). Scene b is
 then imported again and filled with an orbit drag held through every
