@@ -447,6 +447,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `u` (number): The U value.
   - `v` (number): The V value.
 - **`operandi.uv.rotatePolygons`** — Rotate Polygon UVs (UVT-95): each selected polygon's corners take the next corner's UV, one undo step. No arguments.
+- **`operandi.tangentBasis.create`** — Store the tangent and bitangent of every triangle and quad corner for a UV map on the active meshes, by the MikkTSpace method, in a tangent basis map with the UV map's name; run again to refresh it after an edit. Polygons with 5 or more sides get no values. One undo step.
+  - `uvMap` (string): The UV map; left out, every UV map gets one.
 - **`operandi.uv.straighten`** — Straighten UV edges (STR-01..08): each open chain of selected edges in UV space goes onto the line between its ends, one undo step; loops and branches stay.
   - `align` (boolean): Auto Align: the line runs along U or V (default true).
   - `keepLength` (boolean): Keep Length: the chain keeps its UV length (default false).
