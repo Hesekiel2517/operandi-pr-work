@@ -2,8 +2,9 @@
 //! (BEHAVIOR-WRITER.md, LXE-00 to LXE-15) on top of the import spec's
 //! encodings. LXE-00: Modo crashes rather than refusing a bad file, so this
 //! writes exactly the verified layout and nothing experimental. Anything the
-//! spec doesn't cover (empty meshes, polylines, degenerate polygons, maps
-//! other than UVs) is left out and listed in the notes, never improvised.
+//! spec doesn't cover (empty meshes, polylines, degenerate polygons, map
+//! kinds LXO has no row for) is left out and listed in the notes, never
+//! improvised. Vertex maps other than UVs: `vmap_write.rs` (LXV-xx).
 use crate::{Mesh, Result, Scene};
 use glam::{DQuat, DVec2, EulerRot};
 use std::collections::BTreeMap;
@@ -30,28 +31,28 @@ const MAX_LAYER_POINTS: usize = 1 << 24;
 
 /// Big-endian writer for the IFF-style primitives in format/01-container.md.
 #[derive(Default)]
-struct Bytes(Vec<u8>);
+pub(super) struct Bytes(pub(super) Vec<u8>);
 impl Bytes {
-    fn u16(&mut self, v: u16) {
+    pub(super) fn u16(&mut self, v: u16) {
         self.0.extend_from_slice(&v.to_be_bytes());
     }
-    fn u32(&mut self, v: u32) {
+    pub(super) fn u32(&mut self, v: u32) {
         self.0.extend_from_slice(&v.to_be_bytes());
     }
-    fn i16(&mut self, v: i16) {
+    pub(super) fn i16(&mut self, v: i16) {
         self.0.extend_from_slice(&v.to_be_bytes());
     }
-    fn i32(&mut self, v: i32) {
+    pub(super) fn i32(&mut self, v: i32) {
         self.0.extend_from_slice(&v.to_be_bytes());
     }
-    fn f32(&mut self, v: f64) {
+    pub(super) fn f32(&mut self, v: f64) {
         self.0.extend_from_slice(&(v as f32).to_be_bytes());
     }
-    fn id(&mut self, id: &[u8; 4]) {
+    pub(super) fn id(&mut self, id: &[u8; 4]) {
         self.0.extend_from_slice(id);
     }
     /// NUL-terminated, padded to an even length from the string's start.
-    fn s0(&mut self, s: &str) {
+    pub(super) fn s0(&mut self, s: &str) {
         self.0.extend_from_slice(s.as_bytes());
         self.0.push(0);
         if (s.len() + 1) % 2 == 1 {
@@ -59,7 +60,7 @@ impl Bytes {
         }
     }
     /// Two bytes below 0xFF00, else FF plus 24 value bits.
-    fn vx(&mut self, v: u32) {
+    pub(super) fn vx(&mut self, v: u32) {
         debug_assert!(v < 1 << 24, "LXO point index {v} needs more than 24 bits");
         if v < 0xFF00 {
             self.u16(v as u16);
@@ -67,7 +68,7 @@ impl Bytes {
             self.u32(0xFF00_0000 | v);
         }
     }
-    fn chunk(&mut self, id: &[u8; 4], payload: &Bytes) -> Result<()> {
+    pub(super) fn chunk(&mut self, id: &[u8; 4], payload: &Bytes) -> Result<()> {
         let len = u32::try_from(payload.0.len()).map_err(|_| "LXO chunk exceeds 4 GiB")?;
         self.id(id);
         self.u32(len);
@@ -77,7 +78,7 @@ impl Bytes {
         }
         Ok(())
     }
-    fn sub(&mut self, id: &[u8; 4], payload: &Bytes) -> Result<()> {
+    pub(super) fn sub(&mut self, id: &[u8; 4], payload: &Bytes) -> Result<()> {
         let len = u16::try_from(payload.0.len()).map_err(|_| "LXO subchunk exceeds 64 KiB")?;
         self.id(id);
         self.u16(len);
@@ -90,13 +91,20 @@ impl Bytes {
 }
 
 /// Strings are S0, so an embedded NUL would end them early.
-fn text(s: &str) -> String {
+pub(super) fn text(s: &str) -> String {
     s.replace('\0', "")
 }
 
 /// One item's geometry, filtered to what the spec covers.
-struct Layer {
+struct Layer<'a> {
     name: String,
+    mesh: &'a Mesh,
+    /// The mesh's face index of each written polygon.
+    kept: Vec<usize>,
+    /// Each mesh point's index in the file, `u32::MAX` when unused.
+    remap: Vec<u32>,
+    /// Per written polygon, its polygon selection tag (LXV-12).
+    picks: Vec<Option<String>>,
     points: Vec<glam::DVec3>,
     polygons: Vec<Vec<u32>>,
     /// Per kept polygon: (material label, part label).
@@ -106,7 +114,7 @@ struct Layer {
     uvs: Vec<(String, Vec<Vec<Option<DVec2>>>)>,
 }
 
-fn layer(name: &str, mesh: &Mesh, notes: &mut Vec<String>) -> Result<Layer> {
+fn layer<'a>(name: &str, mesh: &'a Mesh, notes: &mut Vec<String>) -> Result<Layer<'a>> {
     let mut kept = Vec::new();
     let (mut lines, mut degenerate, mut subdivision) = (0, 0, 0);
     for (f, face) in mesh.faces.iter().enumerate() {
@@ -142,18 +150,6 @@ fn layer(name: &str, mesh: &Mesh, notes: &mut Vec<String>) -> Result<Layer> {
             notes.push(format!("{name}: {count} {what}"));
         }
     }
-    if mesh.attributes.has_typed_data()
-        || !mesh.attributes.point_weights.is_empty()
-        || !mesh.attributes.point_colors.is_empty()
-        || !mesh.attributes.corner_weights.is_empty()
-        || !mesh.attributes.corner_colors.is_empty()
-        || !mesh.attributes.corner_normals.is_empty()
-        || !mesh.attributes.relative_morphs.is_empty()
-    {
-        notes.push(format!(
-            "{name}: weight, color, normal, morph maps and selection sets not exported"
-        ));
-    }
     // LXE-Q04 leaves unused points unverified: write only points in use.
     let mut remap = vec![u32::MAX; mesh.vertices.len()];
     for &f in &kept {
@@ -176,8 +172,11 @@ fn layer(name: &str, mesh: &Mesh, notes: &mut Vec<String>) -> Result<Layer> {
             kept.iter().map(|&f| values[f].clone()).collect::<Vec<_>>(),
         ));
     }
+    let picks = super::vmap_write::polygon_set_tags(mesh, name, &kept, notes);
     Ok(Layer {
         name: text(name),
+        mesh,
+        picks,
         points,
         polygons: kept
             .iter()
@@ -201,6 +200,8 @@ fn layer(name: &str, mesh: &Mesh, notes: &mut Vec<String>) -> Result<Layer> {
             })
             .collect(),
         uvs,
+        kept,
+        remap,
     })
 }
 
@@ -218,17 +219,17 @@ fn zxy_angles(t: &crate::Transform) -> glam::DVec3 {
 
 /// Labels, shared by every mesh (LXE-08): the TAGS strings in first-use
 /// order, and each one's index.
-fn tag_table(layers: &[Layer]) -> Result<(Vec<String>, BTreeMap<String, u16>)> {
+fn tag_table(layers: &[Layer<'_>]) -> Result<(Vec<String>, BTreeMap<String, u16>)> {
     let mut tags: Vec<String> = Vec::new();
     let mut tag_index: BTreeMap<String, u16> = BTreeMap::new();
     for l in layers {
-        for (m, p) in &l.labels {
-            for label in [m, p].into_iter().flatten() {
-                if !tag_index.contains_key(label) {
-                    let i = u16::try_from(tags.len()).map_err(|_| "Too many distinct labels")?;
-                    tag_index.insert(label.clone(), i);
-                    tags.push(label.clone());
-                }
+        let labels = l.labels.iter().flat_map(|(m, p)| [m, p]);
+        // Polygon selection tags share the table (LXV-12).
+        for label in labels.chain(&l.picks).flatten() {
+            if !tag_index.contains_key(label) {
+                let i = u16::try_from(tags.len()).map_err(|_| "Too many distinct labels")?;
+                tag_index.insert(label.clone(), i);
+                tags.push(label.clone());
             }
         }
     }
@@ -482,12 +483,12 @@ pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
 }
 
 /// LXE-04 to LXE-08 for one mesh: LAYR, PNTS, POLS, then UV maps (VMAD only
-/// after POLS) and polygon tags.
+/// after POLS), the other vertex maps (LXV-01) and polygon tags.
 fn write_layer(
     body: &mut Bytes,
     ordinal: u16,
     item_id: u32,
-    l: &Layer,
+    l: &Layer<'_>,
     tags: &BTreeMap<String, u16>,
     notes: &mut Vec<String>,
 ) -> Result<()> {
@@ -584,6 +585,14 @@ fn write_layer(
             l.name
         ));
     }
+    let source = super::vmap_write::Source {
+        mesh: l.mesh,
+        name: &l.name,
+        kept: &l.kept,
+        remap: &l.remap,
+        points: l.points.len(),
+    };
+    super::vmap_write::write_maps(body, &source, notes)?;
     // LXE-08: material then part tags, per polygon.
     for (kind, pick) in [(b"MATR", 0), (b"PART", 1)] {
         let entries: Vec<(u32, u16)> = l
@@ -606,8 +615,27 @@ fn write_layer(
         }
         body.chunk(b"PTAG", &p)?;
     }
-    Ok(())
+    write_picks(body, l, tags)
+}
+
+/// Polygon selection sets: one `PTAG PICK` record per polygon in a set
+/// (LXV-12).
+fn write_picks(body: &mut Bytes, l: &Layer<'_>, tags: &BTreeMap<String, u16>) -> Result<()> {
+    if l.picks.iter().all(Option::is_none) {
+        return Ok(());
+    }
+    let mut p = Bytes::default();
+    p.id(b"PICK");
+    for (f, pick) in l.picks.iter().enumerate() {
+        if let Some(pick) = pick {
+            p.vx(f as u32);
+            p.u16(tags[pick]);
+        }
+    }
+    body.chunk(b"PTAG", &p)
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vmap_tests;

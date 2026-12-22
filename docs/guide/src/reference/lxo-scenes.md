@@ -17,10 +17,15 @@
 - **Channel links and modifiers.** A channel driving another comes in as a link (or, between a rotation and a distance, as an Expression that converts degrees). A Channel Relationship comes in as a link in **Relationship** mode with its curve. Math (add, subtract, multiply, divide, min, max) and Expression modifiers come in as Operandi modifiers.
 - **IK.** Two-bone IK and two-bar planar IK come in as two-bone IK; three-bar planar IK comes in as chain IK.
 - **Materials in newer LXO scenes** keep their basic saved settings, including color and roughness. In the **Shading** tab, the Shader Tree shows the imported material layers and their groups. If a material's refractive index exceeds Operandi's limit, the import caps it at 10 and lists the adjustment in the report. Polygon material tags still come in from older scenes.
-- **Morph maps** come in as morph shapes on the mesh, and weight maps as weight maps.
-- **Edge weights** (the subdivision weights on a mesh's edges) come in as edge weights, from older LXO scenes (formats 2.x to 4.x) as well as newer ones, so a subdivided mesh keeps its creases. Weights on edges no polygon has are left out, and the report counts them.
+- **Vertex maps.** Weight maps, color maps (with or without alpha), vertex normal maps and relative morph maps come in with their values, including values that differ per polygon corner. Absolute morph maps come in as absolute morph maps.
+- **Selection sets.** Vertex, edge and polygon selection sets come in by name. A polygon that belongs to several sets is in each of them.
+- **Edge weights** (the subdivision weights on a mesh's edges) come in as edge weights, from older LXO scenes (formats 2.x to 4.x) as well as newer ones, so a subdivided mesh keeps its creases. Subdivision weights on single vertices come in as vertex weights. Weights on edges no polygon has are left out, and the report counts them.
 - **Channel sets** come in with their names, their channels in the same order, and the same set current, so the channel panel opens as it was. Whole items placed in a set, and channels Operandi has no equivalent for (such as a mesh's visibility), are left out. Key sets and other kinds of group are not channel sets and stay out.
 - **Render pass groups** come in with **File > Open** and show in the **Render Passes** panel: each group with its name, its channels and items, and its passes in the same order with their names, their **Render** setting and the values each pass stores. Material settings a pass changes, such as a colour, come in as that material's channels. No pass is active when the scene opens, so it shows its base values; click a pass to switch to it. Values on channels Operandi has no equivalent for are left out, and the report counts them.
+
+## Exporting LXO
+
+**File > Export > LXO Scene…** writes every vertex map with the meshes: UV, weight, color, vertex normal and morph maps (relative and absolute), vertex, edge and polygon selection sets, and edge and vertex weights. Maps keep their order. The export notes list anything that can't go into an LXO file, by name, such as a map type LXO has no kind for. A polygon selection set whose name contains a semicolon is exported, but LXO uses the semicolon to join set names, so it reopens as several sets (a set named `x;y` comes back as sets `x` and `y`); the notes say so. Nothing is left out without a note.
 
 ## ACS3 characters and older samples
 
@@ -32,6 +37,7 @@ The import report lists unsupported rig modules, skipped instances and any maps 
 
 The import report lists everything it didn't bring in, by kind. The common ones:
 
+- Morph values stored per polygon corner.
 - Sculpt and multiresolution levels. The base mesh comes in, and the report names the layers whose sculpt levels were left out.
 - Animated morph amounts (the shapes come in, still).
 - Deformers other than skins, most rig modifiers (including matrix blends, and Math's remainder and average), physics, particles and baked point caches.

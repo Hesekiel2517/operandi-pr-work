@@ -37,6 +37,7 @@ pub(crate) mod hidden_opens_probe_tests;
 pub(crate) mod i2_route;
 pub(crate) mod identity_audit;
 pub(crate) mod mcp;
+pub(crate) mod mcp_capture_frame;
 pub(crate) mod mcp_pointer;
 #[cfg(test)]
 pub(crate) mod mcp_pointer_tests;
@@ -57,6 +58,7 @@ pub(crate) mod qa;
 pub(crate) mod selection_with_tool_tests;
 #[cfg(test)]
 pub(crate) mod ui_inventory;
+pub(crate) mod undo_dropped_notice;
 #[cfg(test)]
 pub(crate) mod uv_with_tool_tests;
 pub(crate) mod view_camera;

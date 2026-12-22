@@ -130,11 +130,18 @@ fn alt_click_on_an_eye_shows_only_that_row_and_again_brings_the_rest_back() {
     let (mut a, ctx, ids) = four_items();
     let p0 = eye(&a, ids[1]).center();
     click_with(&mut a, &ctx, p0, Modifiers::ALT);
-    let visible: Vec<bool> = a.editor.scene.items.iter().map(|i| i.visible).collect();
-    assert_eq!(visible, [false, true, false, false]);
+    // The isolate is a layer over the eyes: they stay on, and the views
+    // leave out the other rows.
+    let scene = &a.editor.scene;
+    assert!(scene.items.iter().all(|i| i.visible));
+    let drawn: Vec<bool> = (scene.items.iter())
+        .map(|i| !scene.is_display_hidden(i.id))
+        .collect();
+    assert_eq!(drawn, [false, true, false, false]);
     let p0 = eye(&a, ids[1]).center();
     click_with(&mut a, &ctx, p0, Modifiers::ALT);
-    assert!(a.editor.scene.items.iter().all(|i| i.visible));
+    let scene = &a.editor.scene;
+    assert!(scene.items.iter().all(|i| !scene.is_display_hidden(i.id)));
 }
 
 #[test]

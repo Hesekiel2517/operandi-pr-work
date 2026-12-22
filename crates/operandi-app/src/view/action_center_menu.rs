@@ -249,6 +249,55 @@ impl Operandi {
         }
     }
 
+    /// The line a key runs: an Action Center key names a mode, and when
+    /// that mode is already in force the key sets (none) instead, as in
+    /// Modo, where pressing the key of the mode in force turns the Action
+    /// Center off and another mode's key switches to it (#1814, checked in
+    /// Modo 17.1 with the factory keymap). Only keys do this: the menu,
+    /// the pies and typed lines pick the mode again, as before.
+    pub(crate) fn action_center_key_line(&self, line: &str) -> String {
+        let lowered = line.trim().to_lowercase();
+        let in_force = lowered
+            .strip_prefix("action center ")
+            .and_then(NamedMode::named)
+            .is_some_and(|m| m.key != "none" && self.editor.action_context.is(m));
+        if in_force {
+            "action center none".into()
+        } else {
+            line.into()
+        }
+    }
+
+    /// Esc over a view with an Action Center in force and no tool on (no
+    /// tool session, Pen draft, draw tool, utility or brush) sets it to
+    /// (none), as in Modo (#1814, Jason checked it in Modo 2026-12-20): the
+    /// first Esc clears the Action Center and keeps the selection, the
+    /// second clears the selection. A tool on is dropped first (SC-080), so
+    /// the order is tool, Action Center, selection.
+    pub(crate) fn escape_clears_action_center(&self) -> bool {
+        self.editor.action_context != ActionContext::default()
+            && !self.editor.session.has_active_task()
+            && self
+                .editor
+                .session
+                .pen_draft
+                .as_ref()
+                .is_none_or(|d| d.points().is_empty())
+            && self.draw.is_none()
+            && self.utility.is_none()
+            && self.sculpt.brush.is_none()
+    }
+
+    /// Set the Action Center to (none) through the menu's own (none) entry.
+    pub(crate) fn clear_action_center(&mut self) {
+        if let Some(none) = Pick::named("none") {
+            self.choose_pick(none);
+        }
+        if self.editor.action_context == ActionContext::default() {
+            self.status = "Action Center: (none)".into();
+        }
+    }
+
     /// The toolbar button's text: one word for the centre in use (Jason,
     /// 2026-12-20, replacing N31's "Action Center: Pivot · Parent Axis").
     /// Plain "Action Center" for (none). The menu keeps the full names.

@@ -102,7 +102,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   most-recently-used order with the next one outlined. It opens from a
   Layouts button in the bottom toolbar and from the Layout menu ("Recent
   Layouts…"); a Layout > Layouts sub-menu lists them all; a pie version
-  opens on Ctrl+` (the backtick/tilde key), the real Ctrl key on a Mac.
+  opens on Ctrl+Alt+` (the backtick/tilde key), the real Ctrl key on a Mac
+  [Owner-approved, 2026-12-22: Ctrl+` opens the Dynamic Toolbox beside the
+  pointer instead].
   [ref] The switcher has **no default key**: Ctrl+Shift+Tab pages the tool
   tabs instead (Ctrl+Tab next, Ctrl+Shift+Tab previous). A user who binds a
   held chord to it in the Input Map gets the held behaviour: each further
@@ -893,7 +895,13 @@ type icons and names; the selected rows darker with names in accent.
   with "…" [OP].
 - **UIC-138** **Eye column:** one click toggles that row. Dragging down
   the column toggles every eye it passes over to the same new state.
-  Alt+click shows only this one (click again to bring the rest back). [ref]
+  Alt+click isolates: the 3D views show only the selected items when the
+  clicked one is among them, else only the clicked one, each with its
+  subtree. The isolate is a layer over the eyes: no eye changes, it is no
+  undo step and it isn't saved; eyes of the items it hides draw faded.
+  Shift+click on an eye adds that item to the isolate or takes it out; a
+  plain click still shows or hides the item itself. Alt+click on any eye
+  ends it, and every item shows as its eye says again. [ref]
   Other state-column icons work the same way: click to toggle, and the
   icon is in accent when on. [ref]
   A visible mesh unloaded from viewport graphics memory (UIC-325) shows a

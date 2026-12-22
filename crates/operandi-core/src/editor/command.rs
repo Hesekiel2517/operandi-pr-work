@@ -1088,6 +1088,35 @@ pub enum Command {
         name: String,
         value: Option<f64>,
     },
+    /// New morph map (MRF-10/11, `vertMap.new type:morf|spot`) on the
+    /// active meshes: relative starts empty, absolute holds every point's
+    /// position. It becomes the picked morph.
+    NewMorph {
+        name: String,
+        kind: crate::morph_maps::MorphKind,
+    },
+    /// The picked morph maps, first-picked first (MRF-13,
+    /// `select.vertexMap type:morf`). Point-moving edits go to the first;
+    /// empty edits the base. Tool context, not scene data.
+    PickMorphs(Vec<String>),
+    /// Apply Morph (MRF-30, `operandi.morph.apply`): `amount` (1 = 100 %)
+    /// of morph `source` into the base, or into the picked morph.
+    ApplyMorph {
+        source: String,
+        amount: f64,
+    },
+    /// Set Value on the picked morph (MRF-18, `operandi.morph.setValue`):
+    /// component `axis` (0 X, 1 Y, 2 Z) of the selected points.
+    SetMorphValue {
+        axis: usize,
+        value: f64,
+    },
+    /// Mirror morph `source` into `dest` across the symmetry plane
+    /// (`operandi.morph.mirror`, MRF-34; morph_mirror.rs).
+    MirrorMorph {
+        source: String,
+        dest: String,
+    },
     /// MV-C16 Sync Index Order from a captured source item and two polygons
     /// to the active item's two selected polygons.
     SyncVertexOrder {
