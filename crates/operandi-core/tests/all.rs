@@ -538,6 +538,8 @@ mod item_groups;
 mod item_list_header;
 #[path = "item_menu_many.rs"]
 mod item_menu_many;
+#[path = "item_pivot_stack.rs"]
+mod item_pivot_stack;
 #[path = "item_reorder.rs"]
 mod item_reorder;
 #[path = "item_shear.rs"]

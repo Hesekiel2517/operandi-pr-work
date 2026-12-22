@@ -12817,3 +12817,24 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   (0,1)(1,-1)(-2,1)(-1,1). Ours is also five quads and no new points, but
   cut as a ladder from one end. Not changed: one measured size doesn't give
   the rule. A 4x3 hole is refused with Grid Pattern off.
+
+## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
+
+- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
+  measured behaviour makes the geometry jump; ours keeps the geometry and
+  the pivot still, as before, until it is decided.
+- **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
+  edits are measured (they key only the pivot channels that have keys); a
+  drag still follows the Auto Key setting, as before.
+- **PIV-Q2 (open):** Scale in Pivot mode (CP-32) still does nothing.
+- **PIV-Q3 (answered, measured):** in a stack with added entries, the
+  position rows go around the whole list and the rotation rows around the
+  item's own Rotation only. Built so.
+- **PIV-Q4 (open):** a pivot turned to a world rotation on an item with a
+  parent. Built, as before: the angles are read in the parent's axes.
+- **PIV-Q5 (answered, measured):** Center to Pivot takes the pivot's place
+  and turn, removes the pivot's rows and keeps the geometry. Built so for
+  meshes, with the pivot's keys removed too (ours). A locator, camera or
+  light still just moves to the pivot (not measured).
+- **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
+  Freeze Position moves the pivot by the old Position. Built so.

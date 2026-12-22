@@ -115,7 +115,11 @@ impl Editor {
         }
         if next != *before {
             let before = std::mem::replace(&mut self.scene, next);
-            self.record(edit.part.label().into(), before);
+            if subject == Subject::Pivot {
+                self.record_pivot_edit(edit.part.label().into(), before);
+            } else {
+                self.record(edit.part.label().into(), before);
+            }
         }
         Ok(())
     }
