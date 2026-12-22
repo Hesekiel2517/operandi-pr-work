@@ -55,9 +55,9 @@ pub(crate) fn profile_choices(user: &[Arc<CustomProfile>]) -> Vec<(Option<Profil
 }
 
 /// The tool-panel profile pickers built from [`profile_choices`] (Edge
-/// Bevel and Edge Chamfer, Loop Slice). Bevel's own picker is a menu and
+/// Bevel and Edge Chamfer, Loop Slice, Tube). Bevel's own picker is a menu and
 /// gets its pictures where it is built (`bevel_extras`).
-const PICKER_KEYS: [&str; 2] = ["edge-bevel-profile", "loop-slice-profile"];
+const PICKER_KEYS: [&str; 3] = ["edge-bevel-profile", "loop-slice-profile", "tub-profile"];
 
 /// A picture of `profile`: its own curve, drawn from its points, so the
 /// user's saved profiles get one too. A data preview like the Content
