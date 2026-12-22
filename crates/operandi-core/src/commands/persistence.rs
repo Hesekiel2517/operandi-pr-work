@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = GI_ROWS_VERSION;
+const CURRENT_VERSION: u32 = PERFORMANCE_ROWS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -97,6 +97,15 @@ const ENVIRONMENT_MIST_VERSION: u32 = 174;
 /// (cycles_extras.rs CP-11..CP-15). Older builds refuse the unknown
 /// fields.
 const GI_ROWS_VERSION: u32 = 175;
+
+/// Version 176: Performance's Persistent Data and Acceleration rows
+/// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
+/// fields.
+const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+fn has_performance_rows(scene: &Scene) -> bool {
+    scene.render.cycles.has_performance_rows()
+}
 
 fn has_gi_rows(scene: &Scene) -> bool {
     scene.render.cycles.has_gi_rows()
@@ -1989,7 +1998,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 77] = [
+    let checks: [(VersionCheck, u32); 78] = [
+        (has_performance_rows, PERFORMANCE_ROWS_VERSION),
         (has_gi_rows, GI_ROWS_VERSION),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION),
         (has_cycles_outputs, CYCLES_OUTPUTS_VERSION),
@@ -2849,9 +2859,14 @@ fn settle_document(
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
 /// 167, 168 and 172), the motion blur rows (166) and the placement
 /// spec's outputs (173) an Environment's Mist rows (174) and the Fast
-/// GI and Light Paths rows (175).
+/// GI and Light Paths rows (175) and the Performance rows (176).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 11] = [
+    let rows: [(VersionCheck, u32, &str); 12] = [
+        (
+            has_performance_rows,
+            PERFORMANCE_ROWS_VERSION,
+            "Persistent Data and Acceleration rows",
+        ),
         (has_gi_rows, GI_ROWS_VERSION, "Fast GI and Light Paths rows"),
         (has_environment_mist, ENVIRONMENT_MIST_VERSION, "Mist rows"),
         (has_cycles_outputs, CYCLES_OUTPUTS_VERSION, "Render outputs"),

@@ -3946,12 +3946,15 @@ SceneParams scene_params_for(const OcSettings &s)
   SceneParams scene_params;
   scene_params.shadingsystem = SHADINGSYSTEM_SVM;
   scene_params.texture_limit = int(std::min(s.texture_size_limit, uint32_t(INT32_MAX)));
+  scene_params.use_bvh_spatial_split = s.bvh_spatial_splits != 0;
+  scene_params.use_bvh_compact_structure = s.bvh_compact != 0;
   return scene_params;
 }
 
 /* True when a kept session can't serve `session_params` and `scene_params`:
- * a new device or denoise device, or a texture cap change (which must also
- * drop the uploaded images). */
+ * a new device or denoise device, a texture cap change (which must also
+ * drop the uploaded images) or a BVH switch change (the scene's parameters
+ * are fixed when it is made). */
 bool session_outdated(const Session *session,
                       const SessionParams &kept,
                       const SessionParams &session_params,
@@ -3959,7 +3962,7 @@ bool session_outdated(const Session *session,
 {
   return session == nullptr || kept.modified(session_params) ||
          !(kept.denoise_device == session_params.denoise_device) ||
-         session->scene->params.texture_limit != scene_params.texture_limit;
+         session->scene->params.modified(scene_params);
 }
 
 /* The bounce limits. -1 keeps Cycles' default (the integrator socket's
