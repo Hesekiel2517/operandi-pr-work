@@ -5,7 +5,10 @@
 //! `SPEC` is the expected list, written from the behaviour specs, not from
 //! the code: Default shortcuts v1.1 (SC-xxx), the missing-keys spec of
 //! 2026-12-02 (KD-xx) and the maintainer's later rulings (named in the
-//! row). Each row presses its key in the app's real key dispatch
+//! row). Later rulings replace SC rows: KD-Q1 (Shift+R stays Quick Align,
+//! as in the reference), UIC-18 (Ctrl+Tab and Ctrl+Shift+Tab page the
+//! tool tabs, owner-approved 2026-11-25), UIC-206 (` hides and shows
+//! the palettes). Each row presses its key in the app's real key dispatch
 //! (`key_event_commands`, what a key press runs) with the pointer over the
 //! 3D view, in each selection mode it names, and checks that exactly the
 //! named command runs (or nothing, for "-").
@@ -32,6 +35,7 @@ const SIZE: Vec2 = vec2(1440., 900.);
 /// Mac, Control elsewhere, spec v1.1); "Ctrl" is the real Control key.
 /// Sorted by id.
 const SPEC: &[&str] = &[
+    "KD-Q1 | Shift+R | VEPI | Quick Align",
     "PF-10 | Shift+Tab | VEPI | Toggle Subdivision",
     "PF-10 | Tab | VEPI | Toggle Catmull-Clark",
     "SC-001 | F1 | VEPI | What's This?",
@@ -203,19 +207,17 @@ const SPEC: &[&str] = &[
     "SC-250 | Z | I | Select Item Channels",
     "SC-258 | F9 | VEPI | Render",
     "SC-263 | Alt+Shift+F9 | VEPI | Open Render Window",
+    "UIC-18 | Ctrl+Shift+Tab | VEPI | Previous Tool Tab",
+    "UIC-18 | Ctrl+Tab | VEPI | Next Tool Tab",
+    "UIC-206 | ` | VEPI | Toggle Palettes",
 ];
 
 /// Spec rows the app answers differently today, `id | chord | modes |
 /// what the app runs | what the spec says`, for the maintainer to rule on.
 /// The test checks the app still runs that, so a fix (or a new change)
 /// shows up here first. Sorted by id.
-const DIFFERS: &[&str] = &[
-    "SC-018 | Ctrl+Shift+Tab | VEPI | Previous Tool Tab | layout switcher, most recent first",
-    "SC-082 | Ctrl+Tab | VEPI | Next Tool Tab | show or hide the tool HUD",
-    "SC-091 | Shift+R | VEPI | Quick Align | uniform scale",
-    "SC-117 | P | P | - | make a polygon from the selected vertices, in every component mode",
-    "SC-134 | ` | VEPI | Toggle Palettes | Mesh Ops list pop-over (the docs say toggle floating windows)",
-];
+const DIFFERS: &[&str] =
+    &["SC-117 | P | P | - | make a polygon from the selected vertices, in every component mode"];
 
 /// Spec rows whose key opens something before the dispatch this file
 /// presses (pies, the Mini Properties, Tool Properties), `id | chord |
