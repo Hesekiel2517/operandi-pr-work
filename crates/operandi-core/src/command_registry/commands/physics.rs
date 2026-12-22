@@ -223,7 +223,7 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "target",
         "integer",
-        "The Particles item, sand, snow, soil or slurry Material Body, or cloth it changes.",
+        "The Particles item, Material Body (liquids too), cloth or dynamic body it changes, or the Dynamics Solver for all its dynamic bodies.",
     ),
     jopt(
         "when",
@@ -240,15 +240,24 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
         "string",
         "The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep, if(condition, then, else)); default 1.",
     ),
+    jopt(
+        "everySubstep",
+        "any",
+        "on runs the rule after every substep instead of once a frame (rules on particles only); default off.",
+    ),
     RULE_SOLVER,
 ];
 const RULE_SET_ARGS: &[JsonArg] = &[
     RULE_INDEX,
-    jreq("attr", "string", "enable, target, when, set or to."),
+    jreq(
+        "attr",
+        "string",
+        "enable, target, when, set, to or everySubstep.",
+    ),
     jreq(
         "value",
         "any",
-        "The new value: on/off (enable), an item id or none (target), or the text (when, set, to).",
+        "The new value: on/off (enable, everySubstep), an item id or none (target), or the text (when, set, to).",
     ),
     RULE_SOLVER,
 ];
@@ -474,7 +483,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.rule.add when:\"near(Ember) < 0.05\" set:sleep to:0"),
     script("operandi.physics.rule.set", Items, "Sets one part of a simulation rule.")
         .on_editor(
-            "Set one part of a Dynamics Solver's rule: enable, target, when, set or to. One undo step.",
+            "Set one part of a Dynamics Solver's rule: enable, target, when, set, to or everySubstep. One undo step.",
             RULE_SET_ARGS,
             crate::physics_commands::run,
         )

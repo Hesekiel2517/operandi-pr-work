@@ -374,6 +374,7 @@ fn a_source_by_a_value_emits_only_where_the_value_is() {
     let mut setup = scene(still(source), 4);
     setup.cloths.push(cloth);
     let on = |name: &str, when: &str| crate::rules::RuleDesc {
+        every_substep: false,
         name: name.into(),
         target: crate::rules::RuleTarget::Cloth(ClothId(CLOTH)),
         when: when.into(),

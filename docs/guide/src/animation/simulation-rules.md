@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q42. -->
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q42, PHYS-Q43. -->
 <!-- requires-feature: physics -->
 # Simulation rules
 
@@ -13,6 +13,7 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | **When** | The condition. Empty means everywhere. |
 | **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
+| **Every Substep** | Runs the rule after every small step of the solver instead of once a frame. Only for rules on particles. |
 
 Type in **When** or **To** and press Enter. Rules run in their order, so a later rule sees what an earlier one set. A rule the solver can't run (no target, a name `near()` can't find) is listed on the solver's tab and left out.
 
@@ -41,6 +42,10 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
 Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+
+## Every substep
+
+A rule runs once a frame, after the solver's small steps (substeps) for that frame. A fast particle can pass a place between two frames without a rule ever seeing it there. Turn on **Every Substep** and the rule runs after each substep instead: `dt` is then the substep's length and `time` the moment within the frame, so `@clock + dt` still counts seconds. Use it for particles that must react at once: sparks that stop the moment they pass a plate, or a speed limit that holds within the frame. Every-substep rules cost more and keep their particles off the graphics card. They read `@hit` from the end of the frame before. Script: `operandi.physics.rule.set index:1 attr:everySubstep value:on`.
 
 ## Forces that push only some
 

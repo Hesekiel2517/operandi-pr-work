@@ -59,6 +59,9 @@ fn desc(
             .map_or("its target".to_string(), |i| i.name.clone());
         return Err(format!("{name} isn't simulated by this solver"));
     };
+    if r.every_substep && !matches!(target, op::rules::RuleTarget::Particles(_)) {
+        return Err("Every Substep works on rules on particles only".into());
+    }
     let mut points = Vec::new();
     for text in [&r.when, &r.to] {
         if text.trim().is_empty() {
@@ -80,6 +83,7 @@ fn desc(
         }
     }
     Ok(op::rules::RuleDesc {
+        every_substep: r.every_substep,
         name: label.to_string(),
         target,
         when: r.when.clone(),

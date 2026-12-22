@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = FORCE_BY_VALUE_VERSION;
+const CURRENT_VERSION: u32 = RULE_SUBSTEPS_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -102,6 +102,17 @@ const GI_ROWS_VERSION: u32 = 175;
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+/// Version 178: a simulation rule that runs every substep
+/// (physics_rules.rs, PHYS-Q43). An older build would run it once a
+/// frame.
+const RULE_SUBSTEPS_VERSION: u32 = 178;
+
+fn has_rule_substeps(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        (item.dynamics_solver()).is_some_and(|s| s.rules.iter().any(|r| r.every_substep))
+    })
+}
 
 /// Version 177: a Dynamics Force's Scale by Value (physics_forces.rs,
 /// PHYS-Q42). An older build would push everything fully.
@@ -2006,7 +2017,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 79] = [
+    let checks: [(VersionCheck, u32); 80] = [
+        (has_rule_substeps, RULE_SUBSTEPS_VERSION),
         (has_force_by_value, FORCE_BY_VALUE_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
         (has_gi_rows, GI_ROWS_VERSION),
@@ -2916,6 +2928,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < RULE_SUBSTEPS_VERSION && has_rule_substeps(&doc.scene) {
+        return Err(format!(
+            "A rule that runs every substep requires native version {RULE_SUBSTEPS_VERSION}"
+        ));
+    }
     if doc.version < FORCE_BY_VALUE_VERSION && has_force_by_value(&doc.scene) {
         return Err(format!(
             "Scale by Value on a force requires native version {FORCE_BY_VALUE_VERSION}"

@@ -23,6 +23,7 @@ fn curtain(free: bool) -> ClothDesc {
 
 fn rule(when: &str, set: &str, to: &str) -> RuleDesc {
     RuleDesc {
+        every_substep: false,
         name: set.into(),
         target: RuleTarget::Cloth(ClothId(CLOTH)),
         when: when.into(),

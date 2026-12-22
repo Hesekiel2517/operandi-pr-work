@@ -205,6 +205,8 @@ mod reshape_tests;
 #[cfg(test)]
 mod rope_tests;
 #[cfg(test)]
+mod rule_substep_tests;
+#[cfg(test)]
 mod rules_tests;
 #[cfg(test)]
 mod setup_tests;

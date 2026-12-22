@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A rule on particles can run every substep instead of once a frame,
+  so fast particles react at once (native version 178).
 - A force can push only some particles, cloth points or grains: its
   **Scale by Value** names a value that a rule sets (native version 177).
 - Liquids take simulation values and rules: values follow each

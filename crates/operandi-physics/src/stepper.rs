@@ -421,7 +421,7 @@ impl Stepper {
             &mut self.particle_state,
             (before_state, &solved.state),
             &impacts,
-            frame,
+            (frame, &self.rules),
             abort,
         );
         if abort.gave_up() {

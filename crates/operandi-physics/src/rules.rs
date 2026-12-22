@@ -62,6 +62,23 @@ pub struct RuleDesc {
     /// The points its expressions' `near()` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<RulePoint>,
+    /// Runs after every substep instead of once a frame (particles only,
+    /// PHYS-Q43).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub every_substep: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// When a rule pass runs: its time and step for `time` and `dt`, and the
+/// substep (for `rand()`), `None` for the once-a-frame pass.
+#[derive(Clone, Copy, Debug)]
+struct Moment {
+    time: f32,
+    dt: f32,
+    substep: Option<u32>,
 }
 
 /// What a rule writes.
@@ -83,6 +100,7 @@ struct Rule {
     to_points: Vec<usize>,
     points: Vec<RulePoint>,
     salt: u64,
+    every_substep: bool,
 }
 
 /// The rules of a setup.
@@ -157,6 +175,7 @@ fn compile(rule: &RuleDesc, index: usize) -> Result<Rule> {
         to_points,
         points: rule.points.clone(),
         salt: (index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+        every_substep: rule.every_substep,
     })
 }
 
@@ -166,6 +185,9 @@ pub(crate) fn validate(rules: &[RuleDesc], has: impl Fn(RuleTarget) -> bool) -> 
     for (n, rule) in rules.iter().enumerate() {
         if !has(rule.target) {
             return refuse(rule, "its target isn't simulated".into());
+        }
+        if rule.every_substep && !matches!(rule.target, RuleTarget::Particles(_)) {
+            return refuse(rule, "only rules on particles run every substep".into());
         }
         compile(rule, n)?;
     }
@@ -182,7 +204,7 @@ struct Element<'a> {
     index: usize,
     names: &'a [String],
     frame: i32,
-    frame_seconds: f32,
+    moment: Moment,
     near: &'a [Vec3],
     /// Per `around()` of the expression, its result for every element.
     arounds: &'a [Vec<f32>],
@@ -213,8 +235,8 @@ impl Scope for Element<'_> {
     fn global(&self, g: Global) -> f32 {
         match g {
             Global::Frame => self.frame as f32,
-            Global::Time => self.frame as f32 * self.frame_seconds,
-            Global::Dt => self.frame_seconds,
+            Global::Time => self.moment.time,
+            Global::Dt => self.moment.dt,
             Global::Pi => std::f32::consts::PI,
         }
     }
@@ -234,7 +256,11 @@ impl Scope for Element<'_> {
     }
 
     fn rand(&self) -> f32 {
-        let mut h = self.id ^ self.salt ^ (self.frame as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
+        let step = self.moment.substep.map_or(0, |k| u64::from(k) + 1);
+        let mut h = self.id
+            ^ self.salt
+            ^ (self.frame as u64).wrapping_mul(0xD1B5_4A32_D192_ED03)
+            ^ step.wrapping_mul(0x94D0_49BB_1331_11EB);
         h ^= h >> 33;
         h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
         h ^= h >> 33;
@@ -285,6 +311,37 @@ impl Rules {
     /// Whether a rule changes particle system `id`.
     pub fn touch_particles(&self, id: ParticleSystemId) -> bool {
         (self.rules.iter()).any(|r| r.target == RuleTarget::Particles(id))
+    }
+
+    /// Whether a rule runs every substep on particle system `id`.
+    pub fn every_substep(&self, id: ParticleSystemId) -> bool {
+        (self.rules.iter()).any(|r| r.every_substep && r.target == RuleTarget::Particles(id))
+    }
+
+    /// Runs the every-substep rules on one system's particles after
+    /// substep `k` (of `h` seconds, ending `t` through the step into
+    /// `frame`).
+    pub fn apply_particles_substep(
+        &self,
+        p: &mut ParticleFrame,
+        frame: i32,
+        (k, t, h): (u32, f32, f32),
+    ) {
+        let target = RuleTarget::Particles(p.system);
+        let ids = p.ids.clone();
+        let mut list = List {
+            positions: &p.positions,
+            velocities: &mut p.velocities,
+            ages: Some(&p.ages),
+            ids,
+            values: &mut p.values,
+        };
+        let moment = Moment {
+            time: (frame as f32 - 1.0 + t) * self.frame_seconds,
+            dt: h,
+            substep: Some(k),
+        };
+        self.apply_at(target, &mut list, frame, moment);
     }
 
     /// Runs the rules on the particles, at the end of stepping into `frame`.
@@ -380,10 +437,20 @@ impl Rules {
     }
 
     fn apply(&self, target: RuleTarget, list: &mut List, frame: i32) {
+        let moment = Moment {
+            time: frame as f32 * self.frame_seconds,
+            dt: self.frame_seconds,
+            substep: None,
+        };
+        self.apply_at(target, list, frame, moment);
+    }
+
+    fn apply_at(&self, target: RuleTarget, list: &mut List, frame: i32, moment: Moment) {
         let len = list.positions.len();
         let runs = |r: &&Rule| {
-            r.target == target
-                || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_)))
+            r.every_substep == moment.substep.is_some()
+                && (r.target == target
+                    || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_))))
         };
         for rule in self.rules.iter().filter(runs) {
             let only = match rule.target {
@@ -418,7 +485,7 @@ impl Rules {
                     index: i,
                     names,
                     frame,
-                    frame_seconds: self.frame_seconds,
+                    moment,
                     near,
                     arounds,
                     salt: rule.salt,

@@ -194,7 +194,7 @@ impl ParticleWorld {
         state: &mut [ParticleFrame],
         (before, now): (&FrameState, &FrameState),
         impacts: &[Impact],
-        frame: i32,
+        (frame, rules): (i32, &crate::rules::Rules),
         abort: &Abort,
     ) {
         // Event emitters read the hits and deaths of the step before.
@@ -216,8 +216,10 @@ impl ParticleWorld {
         // read the step before), so each runs all its substeps in turn.
         for (si, system) in self.systems.iter().enumerate() {
             let p = &mut state[si];
+            let every_substep = rules.every_substep(system.id);
             #[cfg(feature = "gpu")]
-            if self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h) {
+            if !every_substep && self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h)
+            {
                 continue;
             }
             let cap = system.max_particles as usize;
@@ -239,6 +241,9 @@ impl ParticleWorld {
                     self.collide(system, p, &colliders[k as usize], h);
                 }
                 age(p, h);
+                if every_substep {
+                    rules.apply_particles_substep(p, frame, (k, t1, h));
+                }
                 remove_marked(p);
             }
         }

@@ -280,3 +280,47 @@ fn a_rule_holds_a_dynamic_body_in_the_air() {
         assert!(height(&mut e, 30) < 2.9, "falls once let go ({on_solver})");
     }
 }
+
+/// Every Substep (PHYS-Q43): set by command, listed, saved as native
+/// version 178 (older files refuse it), and refused on anything but
+/// particles with a problem on the solver's tab.
+#[test]
+fn a_rule_runs_every_substep_and_saves_as_178() {
+    let (mut e, s, solver) = sleeping();
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.add target:{s} set:n to:\"@n + 1\" everySubstep:on"),
+    );
+    assert!(rules(&e, solver)[0].every_substep);
+    let q: Value = serde_json::from_str(
+        &command_line::run_line(&mut e, "operandi.physics.query")
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(q["solvers"][0]["rules"][0]["everySubstep"], true);
+    e.physics_sync();
+    assert!(e.physics_problems(solver).is_empty());
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["version"], 178);
+    let back = persistence::decode(&bytes).unwrap();
+    assert_eq!(
+        back.item(solver).unwrap().dynamics_solver().unwrap().rules,
+        rules(&e, solver)
+    );
+    doc["version"] = 177.into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).unwrap_err().contains("178"));
+    ok(
+        &mut e,
+        &format!("operandi.physics.rule.set index:1 attr:target value:{solver}"),
+    );
+    e.physics_sync();
+    let problems = e.physics_problems(solver);
+    assert!(
+        problems.iter().any(|p| p.contains("Every Substep")),
+        "{problems:?}"
+    );
+}

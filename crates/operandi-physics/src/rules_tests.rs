@@ -50,6 +50,7 @@ fn row(values: &[(&str, f32)]) -> SimSetup {
 
 fn rule(when: &str, set: &str, to: &str) -> RuleDesc {
     RuleDesc {
+        every_substep: false,
         name: "1".into(),
         target: RuleTarget::Particles(ParticleSystemId(SYSTEM)),
         when: when.into(),
