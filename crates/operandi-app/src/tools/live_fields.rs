@@ -927,17 +927,30 @@ impl Operandi {
                         "edge_weight_additive",
                         "Additive",
                         |p| p.edge_weight_additive,
-                        |p, on| {
-                            p.edge_weight_additive = on;
-                            // The field becomes the amount added, from 0.
-                            if on {
-                                p.shift = 0.;
-                            }
-                        },
+                        // SW-08a: switching Additive keeps the Weight value.
+                        |p, on| p.edge_weight_additive = on,
                     )
-                    .tip("Add Weight to each edge's current weight instead of replacing it"),
+                    .tip("Add Weight to each edge's weight from when the tool started, instead of replacing it"),
                 )
-                .note("Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). The effect stops at ±100%.");
+                .field(
+                    check(
+                        "edge_weight_show",
+                        "Show Weight",
+                        |p| p.edge_weight_show,
+                        |p, on| p.edge_weight_show = on,
+                    )
+                    .tip("Show each weighted edge's value in the view"),
+                )
+                .field(
+                    check(
+                        "edge_weight_fine",
+                        "Fine Steps",
+                        |p| p.edge_weight_fine,
+                        |p, on| p.edge_weight_fine = on,
+                    )
+                    .tip("Drag in much smaller steps (1/32 of the normal rate)"),
+                )
+                .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
             }
             Tool::EdgeSlide => {
                 f.field(interpolation("edge-slide-interpolation"));

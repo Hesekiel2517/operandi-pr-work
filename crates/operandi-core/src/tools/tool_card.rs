@@ -371,6 +371,13 @@ impl ToolCard {
         self.continues = true;
         self
     }
+    /// Narrows the modes `takes` opened to `modes`: selection inference
+    /// then converts only from these (Edge Weight leaves Vertex mode out,
+    /// SW-04).
+    const fn only_in(mut self, modes: Modes) -> Self {
+        self.modes = modes;
+        self
+    }
     /// The tool acts on `takes`: it also starts from the modes that
     /// selection inference converts from (SI-01).
     const fn takes(mut self, takes: Takes) -> Self {
@@ -548,10 +555,13 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::Single, At::EdgeRail, Ax::EdgeRail)
             .drag_anywhere()
             .multi_mesh(),
+        // SW-04/SW-07: Edge Weight works on edges from Edge mode and on
+        // the polygons' outline from Polygon mode (not Vertex mode, SW-Q1);
+        // a sideways drag anywhere sets Weight, with no handle.
         Tool::EdgeCrease => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
+            .only_in(Modes::EDGE.or(Modes::POLYGON))
             .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
-            .handles(K::Single, At::Edge, Ax::EdgeNormal)
             .drag_anywhere()
             .multi_mesh(),
         // Edge Bevel (2026-11-23): the bevel arrow follows the selected

@@ -10,6 +10,7 @@ pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
 mod drag_feel;
+mod edge_weight_labels;
 mod extend_handles;
 mod falloff_drag;
 mod frozen_view;
