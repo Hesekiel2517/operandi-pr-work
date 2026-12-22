@@ -31,3 +31,25 @@ fn unset_point_reads_as_base() {
     assert_eq!(morphed_point(&m, "A", 0), DVec3::ZERO);
     assert_eq!(morphed_points(&m, "A").unwrap()[1], DVec3::new(1., 2., 0.));
 }
+
+#[test]
+fn morph_lines_are_not_sculpt_lines() {
+    use crate::command_line::morph_map_line;
+    assert!(morph_map_line("vertMap.new M type:morf"));
+    assert!(morph_map_line("vertMap.new M spot"));
+    assert!(morph_map_line("select.vertexMap M morf set"));
+    assert!(!morph_map_line("vertMap.new W weight"));
+    assert!(!morph_map_line("select.vertexMap W type:weight"));
+    assert!(!morph_map_line("sculpt.push"));
+}
+
+#[test]
+fn with_offsets_turns_absolute_into_relative() {
+    let m = two_points();
+    let r = with_offsets(&m);
+    assert!(r.attributes.absolute_morphs.is_empty());
+    assert_eq!(
+        r.attributes.relative_morphs["A"][&1],
+        DVec3::new(0., 2., 0.)
+    );
+}

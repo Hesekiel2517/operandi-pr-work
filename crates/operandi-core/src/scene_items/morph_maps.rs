@@ -121,6 +121,22 @@ pub fn all_offsets(mesh: &Mesh) -> impl Iterator<Item = (&String, Cow<'_, BTreeM
     (mesh.attributes.relative_morphs.keys()).filter_map(|n| Some((n, offsets(mesh, n)?)))
 }
 
+/// `mesh` with every absolute morph turned into offsets (value − base),
+/// for writers that only know offset morphs; borrowed when it has none.
+pub fn with_offsets(mesh: &Mesh) -> Cow<'_, Mesh> {
+    if mesh.attributes.absolute_morphs.is_empty() {
+        return Cow::Borrowed(mesh);
+    }
+    let maps: BTreeMap<String, BTreeMap<u32, DVec3>> = all_offsets(mesh)
+        .map(|(n, o)| (n.clone(), o.into_owned()))
+        .collect();
+    let mut out = mesh.clone();
+    let a = &mut *out.attributes;
+    a.relative_morphs = maps;
+    a.absolute_morphs.clear();
+    Cow::Owned(out)
+}
+
 /// Where morph `name` puts point `v` (the base position without the map).
 pub fn morphed_point(mesh: &Mesh, name: &str, v: u32) -> DVec3 {
     let base = mesh.vertices[v as usize];

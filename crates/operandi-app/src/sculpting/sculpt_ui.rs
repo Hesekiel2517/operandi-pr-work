@@ -1359,6 +1359,10 @@ impl Operandi {
     pub(crate) fn sculpt_execute(&mut self, text: &str) -> bool {
         use operandi_core::command_line::{SculptLine, Switch, parse_sculpt};
         // Parsing is core's (command_line::parse_sculpt); the app runs it.
+        // Morph map lines are commands of their own (MRF-10/13).
+        if operandi_core::command_line::morph_map_line(text) {
+            return false;
+        }
         let Some(line) = parse_sculpt(text) else {
             return false;
         };
