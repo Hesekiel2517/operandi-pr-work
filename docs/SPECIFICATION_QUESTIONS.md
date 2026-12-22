@@ -12761,9 +12761,12 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   (MRF-47 replaces SA-007's stored zero).
 - **MRF-Q11 (open):** Reduction's unwelded duplicate points. Operandi's
   Reduction leaves none; survivors keep their values (MRF-48).
-- **Not measured, still refused with morphs:** Symmetrize/Mirror geometry
-  (`check_mirrorable`) and the legacy `cap_edit` Extrude path (no tool
-  reaches it).
+- **Symmetrize / mirrored copies (MRF-49..52 of the Symmetrize section,
+  built):** new mirrored points get the source's relative offset mirrored
+  and its absolute value reflected (clean rule: the reference sometimes
+  copies an absolute value unreflected). Topology mode moves points only,
+  so values stay as they were (MRF-49). Still refused with morphs: the
+  legacy `cap_edit` Extrude path (no tool reaches it).
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
