@@ -8,7 +8,14 @@ impl Editor {
     pub(super) fn preview_chamfer(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let selected = scene.selection.faces.clone();
         let item = scene.active().ok_or("Select a mesh for Chamfer Edit")?;
-        let output = crate::chamfer_geometry(&item.mesh, &selected, p.chamfer)?;
+        // SSF-06: a falloff weighs Offset, point by point.
+        let weights = self.falloff_weights(scene, item.id)?;
+        let output = crate::chamfer::chamfer_geometry_weighted(
+            &item.mesh,
+            &selected,
+            p.chamfer,
+            weights.as_deref(),
+        )?;
         // Rule 11: the selection stays when no polygons were added
         // or removed (CE02, CE10); a rebuilt strip clears it.
         let rebuilt = output.faces.len() != item.mesh.faces.len();

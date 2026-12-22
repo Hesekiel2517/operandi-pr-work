@@ -42,7 +42,11 @@ With **Absolute Size** on, start by typing an **Offset**: at 0 the chamfer
 closes up or gets very narrow.
 
 Narrowing stops before the chamfer would close up; the status line says
-so. Chamfer Edit doesn't work with a falloff turned on.
+so.
+
+A [falloff](../deform/index.md) fades **Offset**: where it is at half
+strength, the border moves half as far as it would without it. **Segments**
+and **Depth** ignore it.
 
 ## Related
 
