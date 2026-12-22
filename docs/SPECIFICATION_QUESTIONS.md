@@ -12748,3 +12748,28 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Shot list (SHOT-Q1..Q6, 2026-12-22)
+
+Original Operandi design (no Modo spec), trimmed to the maintainer's
+first version: one row per shot on top of Render Passes; a shot only
+picks and never stores scene changes. Clips, takes and an edit timeline
+wait for the actors and actions measurements. Choices are *provisional*.
+
+- **SHOT-Q1 (open):** a pass group a shot picks nothing in keeps whatever
+  pass is active when the shot is entered; an alternative is to switch
+  the group to its base. *Provisional:* keep.
+- **SHOT-Q2 (open):** leaving a shot puts back the frame range and render
+  camera, but not the passes (they stay as after any pass switch).
+- **SHOT-Q3 (open):** a shot with no frames renders one picture at the
+  current frame.
+- **SHOT-Q4 (open):** the default render name is `{code}_{passes}`; empty
+  tokens leave no doubled separators; two renders with the same name stop
+  the render before it starts.
+- **SHOT-Q5 (open):** CSV import matches rows by `code`; a column named
+  like a pass group picks passes; `group:Name` makes a missing group with
+  `create`; any other column is kept for templates. Several passes in a
+  cell are split with `|` in both `,` and `;` files.
+- **SHOT-Q6 (open):** shot renders reuse the pass batch runner; each shot
+  run enters the shot (with its pass combination) and renders its frames
+  to `<name>_<frame>.<format>`.

@@ -280,6 +280,11 @@ pub(crate) enum Purpose {
         export: bool,
         semicolon: bool,
     },
+    /// Shots › CSV › Export or Import (shots_ui.rs).
+    ShotCsv {
+        export: bool,
+        semicolon: bool,
+    },
 }
 
 /// A native panel shown as a sheet on the window. It doesn't block: a modal
@@ -1052,6 +1057,9 @@ impl crate::Operandi {
                 export,
                 semicolon,
             } => self.pass_csv_chosen(group, export, semicolon, &path),
+            Purpose::ShotCsv { export, semicolon } => {
+                self.shot_csv_chosen(export, semicolon, &path)
+            }
             Purpose::PadTexture => self.pad_texture(&path),
             Purpose::PaintImage(tab, image) => self.paint_image_chosen(tab, image, path),
             Purpose::UvLayout(eps) => self.export_uv_layout(&path, eps),

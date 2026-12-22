@@ -2731,6 +2731,66 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
+- **`operandi.shot.add`** — Add a shot below the selected row, one undo step; it becomes the selected row. Takes the same fields as operandi.shot.set.
+  - `code` (string): Its code (default the next free SH010, SH020 ...).
+  - `name` (string): Its name.
+  - `frames` (string): First-last frame (1-120), or one frame for a still.
+  - `camera` (string): Camera id or name.
+  - `note` (string): Note.
+  - `status` (string): Status text.
+- **`operandi.shot.delete`** — Delete a shot, one undo step; an entered shot is left first.
+  - `shot` (string): Shot id or code (default the selected row).
+- **`operandi.shot.duplicate`** — Copy a shot below itself with a free code, one undo step.
+  - `shot` (string): Shot id or code (default the selected row).
+- **`operandi.shot.move`** — Move a shot to row index (from 0), one undo step.
+  - `shot` (string): Shot id or code (default the selected row).
+  - `index` (integer, required): The row it moves to, from 0.
+- **`operandi.shot.set`** — Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none).
+  - `shot` (string): Shot id or code (default the selected row).
+  - `code` (string): New code.
+  - `name` (string): Name.
+  - `frames` (string): First-last frame, one frame, or empty to keep the scene's range.
+  - `camera` (string): Camera id or name (empty: the scene's render camera).
+  - `note` (string): Note.
+  - `status` (string): Status text.
+  - `render` (boolean): Ticked for Render Marked.
+  - `group` (string): A pass group (id or name).
+  - `passes` (string): Its passes, split by | (Oak|Walnut).
+  - `column` (string): A free column (for name templates).
+  - `value` (string): The free column's value (empty removes it).
+- **`operandi.shot.current`** — Pick the row the panel selects; not an undo step.
+  - `shot` (string): Shot id or code, or none.
+- **`operandi.shot.enter`** — Activate the pass the shot picks in each shown group, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.
+  - `shot` (string): Shot id or code (default the selected row).
+- **`operandi.shot.leave`** — Put back the frame range and render camera the scene had before the shot, one undo step; passes stay as they are. No arguments.
+- **`operandi.shot.skip`** — Skip one combination of the groups a shot picks several passes in, one undo step.
+  - `shot` (string): Shot id or code (default the selected row).
+  - `combo` (string, required): One pass per such group, in column order, split by |.
+  - `skip` (boolean): false takes it back in (default true).
+- **`operandi.shot.template`** — Set the template ({code}, {name}, {status}, {passes}, a pass group's name or a free CSV column), one undo step.
+  - `template` (string): The template; empty uses {code}_{passes}.
+- **`operandi.shot.showGroup`** — Add a pass group column (each shot picks its passes there), one undo step.
+  - `group` (string, required): Pass group id or name.
+  - `index` (integer): Column place, from 0 (default the end).
+- **`operandi.shot.hideGroup`** — Remove the column (the pass group stays), one undo step.
+  - `group` (string, required): Pass group id or name.
+- **`operandi.shot.render`** — Render shots one after another with Cycles, each frame of each shot to <name>_<frame>.<format>; the scene comes back as it was. The app runs it; cancel:true stops after the current picture.
+  - `shots` (string): Shot ids or codes, split by | (default every ticked shot).
+  - `marked` (boolean): Only ticked shots (default true without shots).
+  - `folder` (string): Folder (default the project's renders folder).
+  - `format` (string): png or exr (default png).
+  - `samples` (integer): Samples per pixel.
+  - `width` (integer): Picture width (with height).
+  - `height` (integer): Picture height (with width).
+  - `cancel` (boolean): Stop the running batch.
+- **`operandi.shot.exportCsv`** — Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |) and the free columns.
+  - `path` (string, required): The .csv file.
+  - `semicolon` (boolean): Separate fields with ; for a spreadsheet set to German.
+- **`operandi.shot.importCsv`** — Read a CSV into the shot list, one undo step; new codes make shots, create:true makes missing passes and group:Name columns; dryRun:true only reports.
+  - `path` (string): The .csv file.
+  - `text` (string): The CSV text instead of a file.
+  - `create` (boolean): Make missing passes and pass groups.
+  - `dryRun` (boolean): Only report what would change.
 <!-- /command-args -->
 
 ### Commands made headless on 2026-11-11 (branch mcp-gaps)
