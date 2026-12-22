@@ -511,6 +511,9 @@ impl Operandi {
         for request in crate::form::rows::take_anim_requests() {
             self.execute(&request);
         }
+        // NG-178c: why a Properties channel menu's node port entries are
+        // greyed, for its next frame.
+        self.answer_port_menu();
         // RG-24's one-off hint, and Compensation kept in the preferences.
         if let Some(note) = self.editor.anim.note.take() {
             self.status = note;

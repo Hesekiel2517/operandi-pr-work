@@ -12632,3 +12632,15 @@ Not built; each waits for research (no guessed behaviour):
   MR-33 is kept as it was, and only applies when no target snapped.
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
   Rotation and Three Points handles, Left/Up handle snapping.
+
+## Node graph ports from the panels (NG-178c; Sylvain, 2026-12-21, branch ng-panel-ports)
+
+- **NGP-Q1 (open, provisional):** Add Node Port In / Out on a channel's
+  menu maps the channel on the item's **rig** node, the only level that
+  maps channels so far. Once an item has mappable nodes on several levels
+  (a mesh step, plan 4.11; a material node), the issue says the entry maps
+  it on the graph shown in the last used Schematic panel, "else asks
+  which". Built: rig only; to settle when a second level maps channels.
+- **NGP-Q2 (open, provisional):** a Properties row showing the same channel
+  on several selected items maps the **first** item's only (one undo step,
+  one port). Mapping it on every selected item's node is the other reading.
