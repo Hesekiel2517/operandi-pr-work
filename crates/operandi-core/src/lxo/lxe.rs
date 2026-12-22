@@ -607,173 +607,206 @@ fn geometry(
     total_corners: &mut usize,
 ) -> Step<()> {
     match &ch.id {
-        b"PNTS" => {
-            if layer.points || layer.polygons {
-                return refuse(
-                    ch,
-                    "unsupported_repeated_geometry_block",
-                    "PNTS must come once, before POLS",
-                );
-            }
-            layer.points = true;
-            if !ch.data.len().is_multiple_of(12) {
-                return refuse(
-                    ch,
-                    "invalid_point_payload_size",
-                    "PNTS must contain F32 triples",
-                );
-            }
-            let n = ch.data.len() / 12;
-            *total_points += n;
-            if *total_points > MAX_POINTS {
-                return refuse(ch, "resource_limit", "Point budget");
-            }
-            c.charge(n * 24)?;
-            let mesh = &mut layer.mesh;
-            mesh.vertices.reserve_exact(n);
-            for _ in 0..n {
-                // LXE-IMP-05: file space negates Z.
-                let (x, y, z) = (r.f32()?, r.f32()?, r.f32()?);
-                mesh.vertices.push(DVec3::new(x, y, -z));
-            }
+        b"PNTS" => points_chunk(ch, r, layer, c, total_points),
+        b"POLS" => polygons_chunk(ch, r, layer, c, total_polygons, total_corners),
+        b"VMAP" | b"VMAD" => map_chunk(ch, r, layer, c),
+        b"PTAG" => tag_chunk(ch, r, layer, tags),
+        _ => Ok(()),
+    }
+}
+
+/// PNTS: once, before POLS; Z negated (LXE-IMP-05).
+fn points_chunk(
+    ch: &Chunk<'_>,
+    r: &mut Reader<'_>,
+    layer: &mut Layer,
+    c: &mut Control<'_>,
+    total_points: &mut usize,
+) -> Step<()> {
+    if layer.points || layer.polygons {
+        return refuse(
+            ch,
+            "unsupported_repeated_geometry_block",
+            "PNTS must come once, before POLS",
+        );
+    }
+    layer.points = true;
+    if !ch.data.len().is_multiple_of(12) {
+        return refuse(
+            ch,
+            "invalid_point_payload_size",
+            "PNTS must contain F32 triples",
+        );
+    }
+    let n = ch.data.len() / 12;
+    *total_points += n;
+    if *total_points > MAX_POINTS {
+        return refuse(ch, "resource_limit", "Point budget");
+    }
+    c.charge(n * 24)?;
+    let mesh = &mut layer.mesh;
+    mesh.vertices.reserve_exact(n);
+    for _ in 0..n {
+        // LXE-IMP-05: file space negates Z.
+        let (x, y, z) = (r.f32()?, r.f32()?, r.f32()?);
+        mesh.vertices.push(DVec3::new(x, y, -z));
+    }
+    Ok(())
+}
+
+/// POLS: one FACE block, corners reversed keeping the first (LXE-IMP-05).
+fn polygons_chunk(
+    ch: &Chunk<'_>,
+    r: &mut Reader<'_>,
+    layer: &mut Layer,
+    c: &mut Control<'_>,
+    total_polygons: &mut usize,
+    total_corners: &mut usize,
+) -> Step<()> {
+    if layer.polygons {
+        return refuse(ch, "unsupported_repeated_geometry_block", "Repeated POLS");
+    }
+    layer.polygons = true;
+    if r.id()? != *b"FACE" {
+        return Err(Fail::NotProfile);
+    }
+    let mesh = &mut layer.mesh;
+    while !r.done() {
+        c.check("LXE polygons")?;
+        let n = r.u16()? as usize;
+        if !(3..=1023).contains(&n) {
+            return refuse(
+                ch,
+                "unsupported_polygon",
+                "FACE polygons have 3 to 1023 corners",
+            );
         }
-        b"POLS" => {
-            if layer.polygons {
-                return refuse(ch, "unsupported_repeated_geometry_block", "Repeated POLS");
-            }
-            layer.polygons = true;
-            if r.id()? != *b"FACE" {
-                return Err(Fail::NotProfile);
-            }
-            let mesh = &mut layer.mesh;
-            while !r.done() {
-                c.check("LXE polygons")?;
-                let n = r.u16()? as usize;
-                if !(3..=1023).contains(&n) {
-                    return refuse(
-                        ch,
-                        "unsupported_polygon",
-                        "FACE polygons have 3 to 1023 corners",
-                    );
-                }
-                *total_polygons += 1;
-                *total_corners += n;
-                if *total_polygons > MAX_POLYGONS || *total_corners > MAX_CORNERS {
-                    return refuse(ch, "resource_limit", "Polygon budget");
-                }
-                c.charge(64 + n * 8)?;
-                let mut vertices = Vec::with_capacity(n);
-                for _ in 0..n {
-                    let v = r.vx()?;
-                    if v as usize >= mesh.vertices.len() {
-                        return refuse(ch, "invalid_point_reference", "Polygon point out of range");
-                    }
-                    vertices.push(v);
-                }
-                // LXE-IMP-05: reverse keeping the first corner.
-                vertices[1..].reverse();
-                mesh.faces.push(Face {
-                    vertices,
-                    uv: None,
-                    material: String::new(),
-                    smooth: false,
-                    part: None,
-                    material_label: None,
-                });
-            }
+        *total_polygons += 1;
+        *total_corners += n;
+        if *total_polygons > MAX_POLYGONS || *total_corners > MAX_CORNERS {
+            return refuse(ch, "resource_limit", "Polygon budget");
         }
-        b"VMAP" | b"VMAD" => {
-            if r.id()? != *b"TXUV" || r.u16()? != 2 {
-                return refuse(
-                    ch,
-                    "unsupported_map",
-                    "Only 2D TXUV maps are in this profile",
-                );
+        c.charge(64 + n * 8)?;
+        let mut vertices = Vec::with_capacity(n);
+        for _ in 0..n {
+            let v = r.vx()?;
+            if v as usize >= mesh.vertices.len() {
+                return refuse(ch, "invalid_point_reference", "Polygon point out of range");
             }
-            let name = r.string(c)?;
-            let vmad = ch.id == *b"VMAD";
-            if vmad && !layer.polygons {
-                return refuse(ch, "map_before_polygons", "VMAD must follow POLS");
-            }
-            let repeat = if vmad {
-                layer.vmad.contains_key(&name)
-            } else {
-                layer.vmap.contains_key(&name)
-            };
-            if repeat {
-                return refuse(ch, "duplicate_map", "Repeated map");
-            }
-            let mut known: BTreeSet<&String> = layer.vmap.keys().collect();
-            known.extend(layer.vmad.keys());
-            if !known.contains(&name) && known.len() >= MAX_MAPS {
-                return refuse(ch, "resource_limit", "64 maps per mesh");
-            }
-            let mut points = BTreeMap::new();
-            let mut seams = Vec::new();
-            while !r.done() {
-                c.check("LXE maps")?;
-                let point = r.vx()?;
-                let poly = if vmad { Some(r.vx()?) } else { None };
-                let uv = DVec2::new(r.f32()?, r.f32()?);
-                if point as usize >= layer.mesh.vertices.len() {
-                    return refuse(ch, "invalid_map_reference", "Map point out of range");
-                }
-                c.charge(48)?;
-                match poly {
-                    Some(f) => seams.push((point, f, uv)),
-                    None => {
-                        if points.insert(point, uv).is_some() {
-                            return refuse(ch, "duplicate_map_record", "Repeated VMAP point");
-                        }
-                    }
-                }
-            }
-            if vmad {
-                layer.vmad.insert(name, seams);
-            } else {
-                layer.vmap.insert(name, points);
-            }
+            vertices.push(v);
         }
-        b"PTAG" => {
-            let kind = r.id()?;
-            if !layer.polygons || !matches!(&kind, b"MATR" | b"PART") {
-                return refuse(
-                    ch,
-                    "unsupported_polygon_tag",
-                    "PTAG is MATR or PART after POLS",
-                );
-            }
-            while !r.done() {
-                let f = r.vx()?;
-                let label = tags
-                    .get(r.u16()? as usize)
-                    .ok_or_else(|| {
-                        Error::new(
-                            "invalid_tag_reference",
-                            ch.offset,
-                            "TAGS index out of range",
-                        )
-                    })?
-                    .clone();
-                if !layer.tagged.insert((kind, f)) {
-                    return refuse(ch, "duplicate_polygon_membership", "Repeated polygon tag");
-                }
-                let face = layer.mesh.faces.get_mut(f as usize).ok_or_else(|| {
-                    Error::new(
-                        "invalid_tag_reference",
-                        ch.offset,
-                        "PTAG polygon out of range",
-                    )
-                })?;
-                if kind == *b"MATR" {
-                    face.material = label.clone();
-                    face.material_label = Some(label);
-                } else {
-                    face.part = Some(label);
+        // LXE-IMP-05: reverse keeping the first corner.
+        vertices[1..].reverse();
+        mesh.faces.push(Face {
+            vertices,
+            uv: None,
+            material: String::new(),
+            smooth: false,
+            part: None,
+            material_label: None,
+        });
+    }
+    Ok(())
+}
+
+/// VMAP and VMAD: 2D TXUV maps.
+fn map_chunk(
+    ch: &Chunk<'_>,
+    r: &mut Reader<'_>,
+    layer: &mut Layer,
+    c: &mut Control<'_>,
+) -> Step<()> {
+    if r.id()? != *b"TXUV" || r.u16()? != 2 {
+        return refuse(
+            ch,
+            "unsupported_map",
+            "Only 2D TXUV maps are in this profile",
+        );
+    }
+    let name = r.string(c)?;
+    let vmad = ch.id == *b"VMAD";
+    if vmad && !layer.polygons {
+        return refuse(ch, "map_before_polygons", "VMAD must follow POLS");
+    }
+    let repeat = if vmad {
+        layer.vmad.contains_key(&name)
+    } else {
+        layer.vmap.contains_key(&name)
+    };
+    if repeat {
+        return refuse(ch, "duplicate_map", "Repeated map");
+    }
+    let mut known: BTreeSet<&String> = layer.vmap.keys().collect();
+    known.extend(layer.vmad.keys());
+    if !known.contains(&name) && known.len() >= MAX_MAPS {
+        return refuse(ch, "resource_limit", "64 maps per mesh");
+    }
+    let mut points = BTreeMap::new();
+    let mut seams = Vec::new();
+    while !r.done() {
+        c.check("LXE maps")?;
+        let point = r.vx()?;
+        let poly = if vmad { Some(r.vx()?) } else { None };
+        let uv = DVec2::new(r.f32()?, r.f32()?);
+        if point as usize >= layer.mesh.vertices.len() {
+            return refuse(ch, "invalid_map_reference", "Map point out of range");
+        }
+        c.charge(48)?;
+        match poly {
+            Some(f) => seams.push((point, f, uv)),
+            None => {
+                if points.insert(point, uv).is_some() {
+                    return refuse(ch, "duplicate_map_record", "Repeated VMAP point");
                 }
             }
         }
-        _ => {}
+    }
+    if vmad {
+        layer.vmad.insert(name, seams);
+    } else {
+        layer.vmap.insert(name, points);
+    }
+    Ok(())
+}
+
+/// PTAG: material and part tags after POLS.
+fn tag_chunk(ch: &Chunk<'_>, r: &mut Reader<'_>, layer: &mut Layer, tags: &[String]) -> Step<()> {
+    let kind = r.id()?;
+    if !layer.polygons || !matches!(&kind, b"MATR" | b"PART") {
+        return refuse(
+            ch,
+            "unsupported_polygon_tag",
+            "PTAG is MATR or PART after POLS",
+        );
+    }
+    while !r.done() {
+        let f = r.vx()?;
+        let label = tags
+            .get(r.u16()? as usize)
+            .ok_or_else(|| {
+                Error::new(
+                    "invalid_tag_reference",
+                    ch.offset,
+                    "TAGS index out of range",
+                )
+            })?
+            .clone();
+        if !layer.tagged.insert((kind, f)) {
+            return refuse(ch, "duplicate_polygon_membership", "Repeated polygon tag");
+        }
+        let face = layer.mesh.faces.get_mut(f as usize).ok_or_else(|| {
+            Error::new(
+                "invalid_tag_reference",
+                ch.offset,
+                "PTAG polygon out of range",
+            )
+        })?;
+        if kind == *b"MATR" {
+            face.material = label.clone();
+            face.material_label = Some(label);
+        } else {
+            face.part = Some(label);
+        }
     }
     Ok(())
 }

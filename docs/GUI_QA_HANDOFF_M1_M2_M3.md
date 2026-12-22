@@ -488,7 +488,7 @@ undone and the tool is still active.
 | DA-G03 Edge and Vertex Extrude | Drag diagonally up-right: both Extrude and Width grow. |
 | DA-G04 One-value tools | Chamfer, Edge Bevel, Edge Chamfer, Edge Relax, Edge Crease, Vertex Merge: drag right grows the value, left shrinks it. |
 | DA-G05 Slides, Extend, Tear | Edge/Vertex Slide follow the rail; Edge Extend and Vertex Tear follow the pointer in the view. |
-| DA-G06 Poly Haul | Drag up from empty space: the selected polygons pull out. |
+| DA-G06 Poly Haul | Drag up from empty space: the selected polygons pull out. Release and drag again to haul from the result. In Tear and Slide modes, make two edits at different points and check that the first edit stays. |
 | DA-G07 Sphere / Cylinder | Draw one, then drag away from it: the nearest side handle resizes. |
 | DA-G08 Spike, Bridge, Reduction | Spike: up lengthens. Bridge (two loops selected): right adds segments. Reduction: press initializes, drag left reduces. |
 | DA-G09 Torus, Capsule, Arc, Tube | Arm, then drag on the grid: the shape is drawn from the press, sized by the drag. |
