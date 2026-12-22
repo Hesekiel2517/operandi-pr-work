@@ -12,6 +12,7 @@ use operandi_core::Result;
 
 pub mod kit_outputs;
 pub mod kit_renderer;
+pub mod live;
 pub mod motion_samples;
 mod normal_depth_outputs;
 mod outputs;
@@ -2184,6 +2185,9 @@ pub struct DenoiseOptions {
     pub quality: u32,
     pub passes: u32,
     pub prefilter: u32,
+    /// CP-46: the sample the live viewport starts denoising at; 0 keeps
+    /// Cycles' default. Final renders denoise once and ignore it.
+    pub start_sample: u32,
 }
 
 impl Default for DenoiseOptions {
@@ -2199,6 +2203,7 @@ impl DenoiseOptions {
             quality: r.cycles.denoise_quality.cycles_code(),
             passes: r.cycles.denoise_guides.cycles_passes(),
             prefilter: r.cycles.denoise_prefilter.cycles_code(),
+            start_sample: 0,
         }
     }
 }
@@ -4133,7 +4138,7 @@ mod abi {
     /// (CP-01..CP-17).
     /// v42: OcSettings denoiser, denoise_on_gpu and denoise quality,
     /// passes and prefilter (CP-32..CP-34, CP-42, CP-43).
-    pub const OC_ABI_VERSION: u32 = 42;
+    pub const OC_ABI_VERSION: u32 = 43;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4183,6 +4188,8 @@ mod abi {
 
 #[cfg(feature = "cycles")]
 mod ffi {
+    pub(crate) mod live;
+
     use super::abi::{OC_ABI_VERSION, StructSize, mismatch};
     use super::{Image, RenderControl, RenderMesh, Settings};
     use operandi_core::Result;
@@ -4556,13 +4563,16 @@ mod ffi {
         direct_light_sampling: u32,
         transparent_glass: u32,
         transparent_roughness: f32,
-        /// OcSettings.denoiser .. denoise_prefilter (ABI 42).
+        /// OcSettings.denoiser .. live_fixed_resolution (ABI 42, 43).
         denoising: OcDenoising,
+        /// lights_key without the studio sun's direction (ABI 43).
+        lights_rig_key: u64,
     }
 
-    /// The last five OcSettings fields, flat in C (five `uint32_t`, so the
-    /// same layout): the computer's denoiser choice (CP-42, CP-43) and
-    /// Final Color's rows (CP-32..CP-34).
+    /// The last seven OcSettings fields, flat in C (seven `uint32_t`, so
+    /// the same layout): the computer's denoiser choice (CP-42, CP-43),
+    /// Final Color's rows (CP-32..CP-34), the live view's denoise start
+    /// (CP-46) and whether the live view sizes its pictures itself.
     #[repr(C)]
     #[derive(Clone, Copy)]
     struct OcDenoising {
@@ -4571,6 +4581,8 @@ mod ffi {
         denoise_quality: u32,
         denoise_passes: u32,
         denoise_prefilter: u32,
+        denoise_start_sample: u32,
+        live_fixed_resolution: u32,
     }
 
     impl OcDenoising {
@@ -4581,6 +4593,8 @@ mod ffi {
                 denoise_quality: o.quality,
                 denoise_passes: o.passes,
                 denoise_prefilter: o.prefilter,
+                denoise_start_sample: o.start_sample,
+                live_fixed_resolution: 0,
             }
         }
     }
@@ -4611,6 +4625,8 @@ mod ffi {
         on_tile: Option<unsafe extern "C" fn(*mut c_void, u32, u32, u32, u32)>,
         on_device:
             Option<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, u64, u64)>,
+        /// Live viewport pictures and progress (ABI 43, `live.rs`).
+        on_live: Option<crate::live::OnLive>,
     }
 
     impl OcControl {
@@ -4627,6 +4643,7 @@ mod ffi {
                     .get()
                     .and_then(Option::as_ref)
                     .map(|_| on_device as _),
+                on_live: None,
             }
         }
     }
@@ -4754,6 +4771,20 @@ mod ffi {
         let mut h = std::hash::DefaultHasher::new();
         format!("{value:?}").hash(&mut h);
         h.finish().max(1)
+    }
+
+    /// The lights' content key without the studio sun's direction: equal
+    /// while only that sun turns with the camera, which a kept session
+    /// does in place. The world's importance sampling (HDRI stage 5) is
+    /// built with the lights, so it is part of the key.
+    fn lights_rig_key(s: &crate::Settings) -> u64 {
+        debug_key(&(
+            &s.lights,
+            s.sun_strength,
+            s.light_paths.shadows,
+            s.rays.direct_caustics,
+            super::world_samples_image(&s.world),
+        ))
     }
 
     /// `bytes_of` for plain number arrays: their memory as bytes.
@@ -5497,16 +5528,7 @@ mod ffi {
             direct_caustics: s.rays.direct_caustics as u32,
             time_limit: s.time_limit.max(0.0),
             world_key: debug_key(&(&s.world, s.dome)),
-            // The world's importance sampling (HDRI stage 5) is built
-            // with the lights, so it is part of their key.
-            lights_key: debug_key(&(
-                &s.lights,
-                s.sun_direction,
-                s.sun_strength,
-                s.light_paths.shadows,
-                s.rays.direct_caustics,
-                super::world_samples_image(&s.world),
-            )),
+            lights_key: debug_key(&(lights_rig_key(s), s.sun_direction)),
             value_passes: value_codes.as_ptr(),
             value_out: value_out_ptrs.as_ptr(),
             value_count: value_codes.len() as u32,
@@ -5550,6 +5572,7 @@ mod ffi {
             transparent_glass: s.rays.transparent_glass.0 as u32,
             transparent_roughness: s.rays.transparent_glass.1,
             denoising: OcDenoising::new(s.denoise_options),
+            lights_rig_key: lights_rig_key(s),
         }
     }
 
@@ -5603,16 +5626,28 @@ mod ffi {
             .collect()
     }
 
-    pub fn render(
+    /// The pictures the C side writes besides the main one, and the
+    /// Cryptomatte manifests it sends, kept alive across a call.
+    #[derive(Default)]
+    struct Outputs {
+        group_names: Vec<CString>,
+        group_pixels: Vec<Vec<f32>>,
+        pass_pixels: Vec<Vec<f32>>,
+        value_pixels: Vec<Vec<f32>>,
+        manifests: Vec<(u32, String)>,
+    }
+
+    /// Converts `meshes` and `s` for the C side and runs `call` with them.
+    /// Everything the C structs point at lives until `call` returns;
+    /// pictures the C side writes besides the main one land in `out`.
+    fn with_c_scene<R>(
         meshes: &[RenderMesh],
         geometry_keys: Option<&[u64]>,
         s: &Settings,
-        mut rgba: Vec<f32>,
-        control: &RenderControl,
-        session: Option<&mut RawSession>,
-    ) -> Result<Image> {
+        out: &mut Outputs,
+        call: impl FnOnce(&[OcMesh], &mut OcSettings) -> R,
+    ) -> Result<R> {
         check_abi()?;
-        // Everything the C side points at is kept alive for the whole call.
         let owned: Vec<Option<OwnedSurface>> = meshes
             .iter()
             .map(|m| m.shader.as_ref().map(OwnedSurface::of))
@@ -5628,41 +5663,47 @@ mod ffi {
         let motion_points = motion_points(meshes);
         let raw = oc_meshes(meshes, &surfaces, &names, geometry_keys, &motion_points);
         let camera_motion = camera_motion_rows(s);
-        // Keep the C string alive for the whole call.
         let resources = super::resource_path()
             .and_then(|p| CString::new(p.to_string_lossy().into_owned()).ok());
         let ies = ies_texts(s);
         let light_extras = light_extras(s);
         let lights = oc_lights(s, &ies, &light_extras);
         // LP-22: a picture per light group, written by the C side.
-        let group_names: Vec<CString> = s
+        out.group_names = s
             .light_groups
             .iter()
             .filter_map(|g| CString::new(g.as_str()).ok())
             .collect();
-        let group_name_ptrs: Vec<*const c_char> = group_names.iter().map(|c| c.as_ptr()).collect();
+        let group_name_ptrs: Vec<*const c_char> =
+            out.group_names.iter().map(|c| c.as_ptr()).collect();
         // Group D: the world's light group (Light Path Expressions).
         let world_group: Option<CString> = s
             .world_lightgroup
             .as_deref()
             .and_then(|g| CString::new(g).ok());
-        let mut group_pixels = blank_pictures(group_names.len(), s);
-        let group_out_ptrs: Vec<*mut f32> =
-            group_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
+        out.group_pixels = blank_pictures(out.group_names.len(), s);
+        let group_out_ptrs: Vec<*mut f32> = out
+            .group_pixels
+            .iter_mut()
+            .map(|p| p.as_mut_ptr())
+            .collect();
         // Render Output passes, written by the C side.
         let pass_codes: Vec<u32> = s.passes.iter().map(|p| *p as u32).collect();
-        let mut pass_pixels = blank_pictures(s.passes.len(), s);
-        let pass_out_ptrs: Vec<*mut f32> = pass_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
+        out.pass_pixels = blank_pictures(s.passes.len(), s);
+        let pass_out_ptrs: Vec<*mut f32> =
+            out.pass_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
         // Material values (OC_VALUE_*), written like the passes.
         let value_codes: Vec<u32> = s.values.iter().map(|v| v.index() as u32).collect();
-        let mut value_pixels = blank_pictures(s.values.len(), s);
-        let value_out_ptrs: Vec<*mut f32> =
-            value_pixels.iter_mut().map(|p| p.as_mut_ptr()).collect();
-        let mut manifests: Vec<(u32, String)> = Vec::new();
+        out.value_pixels = blank_pictures(s.values.len(), s);
+        let value_out_ptrs: Vec<*mut f32> = out
+            .value_pixels
+            .iter_mut()
+            .map(|p| p.as_mut_ptr())
+            .collect();
         let env_paths = env_paths(s)?;
         let env_layers = env_layers(s, &env_paths);
         let environments = oc_environments(s, &env_layers);
-        let settings = oc_settings(
+        let mut settings = oc_settings(
             s,
             SettingsParts {
                 environments: &environments,
@@ -5674,54 +5715,70 @@ mod ffi {
                 pass_out_ptrs: &pass_out_ptrs,
                 value_codes: &value_codes,
                 value_out_ptrs: &value_out_ptrs,
-                manifest_user: (&mut manifests as *mut Vec<(u32, String)>).cast(),
+                manifest_user: (&mut out.manifests as *mut Vec<(u32, String)>).cast(),
                 world_group: &world_group,
                 camera_motion: &camera_motion,
             },
         );
-        let mut report = OcReport {
-            device: [0; 128],
-            used_gpu: 0,
-            denoised: 0,
-            samples: 0,
-        };
-        let mut raw_control = OcControl::for_render(control);
-        let mut error = [0 as c_char; 512];
-        // SAFETY: every pointer refers to memory owned by this function or
-        // borrowed from `meshes` (or `resources`, `lights`, `control`) for the
-        // whole call; lengths match the counts passed (checked in
-        // `super::render_live`), `rgba` holds width*height*4 floats, and the
-        // C side keeps no pointer after returning. `command` points at an
-        // AtomicU32 (same layout as u32) that C only reads atomically;
-        // callbacks only run during the call. It
-        // catches all C++ exceptions.
-        let status = unsafe {
-            match session {
-                // SAFETY (as above): the session pointer is live and used
-                // by this call only (`&mut`).
-                Some(session) => oc_session_render(
-                    session.0,
-                    raw.as_ptr(),
-                    raw.len() as u32,
-                    &settings,
-                    rgba.as_mut_ptr(),
-                    &mut raw_control,
-                    &mut report,
-                    error.as_mut_ptr(),
-                    error.len(),
-                ),
-                None => oc_render(
-                    raw.as_ptr(),
-                    raw.len() as u32,
-                    &settings,
-                    rgba.as_mut_ptr(),
-                    &mut raw_control,
-                    &mut report,
-                    error.as_mut_ptr(),
-                    error.len(),
-                ),
-            }
-        };
+        Ok(call(&raw, &mut settings))
+    }
+
+    pub fn render(
+        meshes: &[RenderMesh],
+        geometry_keys: Option<&[u64]>,
+        s: &Settings,
+        mut rgba: Vec<f32>,
+        control: &RenderControl,
+        session: Option<&mut RawSession>,
+    ) -> Result<Image> {
+        let mut out = Outputs::default();
+        let (status, report, error) =
+            with_c_scene(meshes, geometry_keys, s, &mut out, |raw, settings| {
+                let mut report = OcReport {
+                    device: [0; 128],
+                    used_gpu: 0,
+                    denoised: 0,
+                    samples: 0,
+                };
+                let mut raw_control = OcControl::for_render(control);
+                let mut error = [0 as c_char; 512];
+                // SAFETY: every pointer refers to memory owned by this function or
+                // borrowed from `meshes` (or `resources`, `lights`, `control`) for the
+                // whole call; lengths match the counts passed (checked in
+                // `super::render_live`), `rgba` holds width*height*4 floats, and the
+                // C side keeps no pointer after returning. `command` points at an
+                // AtomicU32 (same layout as u32) that C only reads atomically;
+                // callbacks only run during the call. It
+                // catches all C++ exceptions.
+                let status = unsafe {
+                    match session {
+                        // SAFETY (as above): the session pointer is live and used
+                        // by this call only (`&mut`).
+                        Some(session) => oc_session_render(
+                            session.0,
+                            raw.as_ptr(),
+                            raw.len() as u32,
+                            &*settings,
+                            rgba.as_mut_ptr(),
+                            &mut raw_control,
+                            &mut report,
+                            error.as_mut_ptr(),
+                            error.len(),
+                        ),
+                        None => oc_render(
+                            raw.as_ptr(),
+                            raw.len() as u32,
+                            &*settings,
+                            rgba.as_mut_ptr(),
+                            &mut raw_control,
+                            &mut report,
+                            error.as_mut_ptr(),
+                            error.len(),
+                        ),
+                    }
+                };
+                (status, report, error)
+            })?;
         if status != 0 {
             // SAFETY: the C side always NUL-terminates `error`.
             let message = unsafe { CStr::from_ptr(error.as_ptr()) };
@@ -5744,14 +5801,15 @@ mod ffi {
             used_gpu: report.used_gpu != 0,
             denoised: report.denoised != 0,
             samples: report.samples,
-            light_groups: group_names
+            light_groups: out
+                .group_names
                 .iter()
                 .map(|c| c.to_string_lossy().into_owned())
-                .zip(group_pixels)
+                .zip(out.group_pixels)
                 .collect(),
-            passes: s.passes.iter().copied().zip(pass_pixels).collect(),
-            values: s.values.iter().copied().zip(value_pixels).collect(),
-            cryptomatte_manifests: cryptomatte_manifests(manifests),
+            passes: s.passes.iter().copied().zip(out.pass_pixels).collect(),
+            values: s.values.iter().copied().zip(out.value_pixels).collect(),
+            cryptomatte_manifests: cryptomatte_manifests(out.manifests),
         })
     }
 }
@@ -9759,6 +9817,9 @@ mod outputs_d_render_tests;
 
 #[cfg(test)]
 mod session_tests;
+
+#[cfg(all(test, feature = "cycles"))]
+mod live_tests;
 
 #[cfg(test)]
 mod materialx_graph_tests;

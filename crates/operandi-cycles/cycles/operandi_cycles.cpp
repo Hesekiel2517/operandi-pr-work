@@ -34,6 +34,8 @@
 #include "scene/shader_graph.h"
 #include "scene/shader_nodes.h"
 #include "session/buffers.h"
+#include "session/display_driver.h"
+#include "util/time.h"
 #include "session/output_driver.h"
 #include "session/session.h"
 #include "scene/integrator.h"
@@ -2611,6 +2613,17 @@ ShaderOutput *environment_stack(ShaderGraph *graph, const OcEnvironment &env)
  * look each piece up by a key, build it only when missing, and delete
  * whatever the new scene no longer uses. Objects are kept by position, so
  * when nothing moved their setters change nothing and Cycles does no work. */
+/* Scene::delete_nodes tags its manager even for an empty set (objects:
+ * OBJECT_REMOVED, which makes Cycles rebuild every mesh's BVH and
+ * attributes). Delete only when there is something to delete, so a kept
+ * session whose scene didn't change does no geometry work. */
+template<typename T> void delete_any(Scene *scene, const set<T *> &nodes)
+{
+  if (!nodes.empty()) {
+    scene->delete_nodes(nodes);
+  }
+}
+
 struct Kept {
   /* Surfaces by full key (shader_key), meshes by geometry key and surface. */
   std::map<uint64_t, Shader *> shaders;
@@ -2626,6 +2639,10 @@ struct Kept {
   uint64_t world_key = 0;
   bool lights_built = false;
   uint64_t lights_key = 0;
+  uint64_t lights_rig_key = 0;
+  /* The studio sun (no scene lights), turned in place while only its
+   * direction changes (lights_rig_key). */
+  Object *view_sun = nullptr;
   bool default_light_built = false;
   set<Object *> light_objects;
   set<Geometry *> light_geometry;
@@ -2960,12 +2977,26 @@ void sync_lights(Kept &kept, Scene *scene, const OcSettings &s)
   if (kept.lights_built && s.lights_key != 0 && s.lights_key == kept.lights_key) {
     return;
   }
+  if (kept.lights_built && kept.view_sun != nullptr && s.lights_rig_key != 0 &&
+      s.lights_rig_key == kept.lights_rig_key)
+  {
+    /* Only the studio sun turned (it follows the camera): turn it rather
+     * than replace it, which would add and remove objects. */
+    kept.lights_key = s.lights_key;
+    kept.view_sun->set_tfm(aim_along(f3(s.sun_direction)));
+    if (kept.view_sun->is_modified()) {
+      kept.view_sun->tag_update(scene);
+    }
+    return;
+  }
   kept.lights_built = true;
   kept.lights_key = s.lights_key;
+  kept.lights_rig_key = s.lights_rig_key;
+  kept.view_sun = nullptr;
   /* Out with the old lights, then note every node the new ones add. */
-  scene->delete_nodes(kept.light_objects);
-  scene->delete_nodes(kept.light_geometry);
-  scene->delete_nodes(kept.light_shaders);
+  delete_any(scene, kept.light_objects);
+  delete_any(scene, kept.light_geometry);
+  delete_any(scene, kept.light_shaders);
   kept.light_objects.clear();
   kept.light_geometry.clear();
   kept.light_shaders.clear();
@@ -3156,6 +3187,7 @@ void sync_lights(Kept &kept, Scene *scene, const OcSettings &s)
     sun_object->set_geometry(sun);
     sun_object->set_tfm(aim_along(f3(s.sun_direction)));
     sun_object->set_visibility(PATH_RAY_VISIBILITY_ALL & ~PATH_RAY_VISIBILITY_CAMERA);
+    kept.view_sun = sun_object;
   }
 
   if (any_portal || world_image) {
@@ -3443,12 +3475,21 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
     if (surface != scene->default_surface && src.material_name != nullptr) {
       surface->name = ustring(src.material_name);
     }
+    /* Tell Cycles what changed, as its Hydra delegate does: setters only
+     * mark sockets, and an untagged change (a moved item) would keep the
+     * old BVH. Nothing changed, nothing tagged, no geometry work. */
+    if (mesh->is_modified()) {
+      mesh->tag_update(scene, true);
+    }
+    if (object->is_modified()) {
+      object->tag_update(scene);
+    }
   }
   /* Drop what the new scene doesn't use: spare objects first, then the
    * geometry and surfaces nothing points at any more. */
   if (slot < kept.objects.size()) {
     set<Object *> spare(kept.objects.begin() + slot, kept.objects.end());
-    scene->delete_nodes(spare);
+    delete_any(scene, spare);
     kept.objects.resize(slot);
   }
   set<Geometry *> unused_geometry = kept.loose_geometry;
@@ -3461,14 +3502,14 @@ void sync_meshes(Kept &kept, Scene *scene, const OcMesh *meshes, uint32_t mesh_c
       unused_geometry.insert(mesh);
     }
   }
-  scene->delete_nodes(unused_geometry);
+  delete_any(scene, unused_geometry);
   set<Shader *> unused_shaders = kept.loose_shaders;
   for (const auto &[key, shader] : kept.shaders) {
     if (shaders.find(key) == shaders.end()) {
       unused_shaders.insert(shader);
     }
   }
-  scene->delete_nodes(unused_shaders);
+  delete_any(scene, unused_shaders);
   kept.shaders = std::move(shaders);
   kept.meshes = std::move(kept_meshes);
   kept.loose_shaders = std::move(loose_shaders);
@@ -4018,7 +4059,7 @@ void sync_passes(Kept &kept,
   const std::string passes_wanted = pass_signature(s);
   const bool new_passes = kept.passes.empty() || passes_wanted != kept.pass_signature;
   if (new_passes) {
-    scene->delete_nodes(kept.passes);
+    delete_any(scene, kept.passes);
     kept.passes.clear();
     kept.pass_signature = passes_wanted;
     Pass *pass = scene->create_node<Pass>();
@@ -4479,5 +4520,359 @@ extern "C" size_t oc_struct_size(uint32_t which)
       return sizeof(OcNodeLink);
     default:
       return 0;
+  }
+}
+
+/* ---- The live viewport (oc_live_*) ----
+ *
+ * One Cycles session that keeps running, as in Blender's viewport: an
+ * interactive (not background) session whose render thread waits for work
+ * once its picture converges. Each oc_live_update syncs the scene and calls
+ * Session::reset, which restarts sampling without a new thread, a new
+ * device or a rebuild of the kept geometry. Pictures come through the
+ * display driver below, the hook Blender draws through: Cycles picks the
+ * resolution while the camera moves (its own start resolution) and sends
+ * the denoised picture once there is one. */
+
+namespace {
+
+/* Which oc_live_update the live session's work belongs to. Session::reset
+ * only asks for a reset; the render thread applies it at its next step,
+ * and until then it may still report the old work (a last picture, or
+ * "Rendering Done" as it wakes). Applying a reset restarts the session's
+ * progress clock (Progress::set_start_time, interactive sessions only),
+ * so work reported while the clock started before the update's own time
+ * still belongs to the previous generation. */
+class LiveGenerations {
+ public:
+  /* Called with the scene locked, right before Session::reset. */
+  void begin(const uint64_t generation)
+  {
+    const thread_scoped_lock lock(mutex_);
+    previous_ = current_locked();
+    pending_ = generation;
+    requested_at_ = time_dt();
+    applied_ = false;
+  }
+
+  /* The generation `progress` reports work for now. */
+  uint64_t current(Progress &progress)
+  {
+    double total = 0.0, render = 0.0;
+    progress.get_time(total, render);
+    const double started = time_dt() - total;
+    const thread_scoped_lock lock(mutex_);
+    if (started >= requested_at_) {
+      applied_ = true;
+    }
+    return current_locked();
+  }
+
+ private:
+  uint64_t current_locked() const
+  {
+    return applied_ ? pending_ : previous_;
+  }
+
+  thread_mutex mutex_;
+  uint64_t previous_ = 0;
+  uint64_t pending_ = 0;
+  double requested_at_ = 0.0;
+  bool applied_ = true;
+};
+
+/* Cycles' display picture, kept in memory and handed to OcControl.on_live
+ * with the generation it belongs to. */
+class LiveDisplayDriver : public DisplayDriver {
+ public:
+  std::atomic<const OcControl *> control{nullptr};
+  LiveGenerations generations;
+  /* The session's progress (set once the session exists). */
+  Progress *progress = nullptr;
+
+  void next_tile_begin() override {}
+
+  bool update_begin(const Params & /*params*/, const int width, const int height) override
+  {
+    width_ = width;
+    height_ = height;
+    texture_.resize(size_t(width) * height);
+    return true;
+  }
+
+  half4 *map_texture_buffer() override
+  {
+    return texture_.data();
+  }
+
+  void unmap_texture_buffer() override {}
+
+  /* Cycles clears the display texture before the first picture of a
+   * render; the caller keeps showing what it has until one arrives. */
+  void zero() override
+  {
+    std::fill(texture_.begin(), texture_.end(), half4{});
+  }
+
+  /* The caller draws: pictures leave through on_live in update_end. */
+  void draw(const Params & /*params*/) override {}
+
+  void update_end() override
+  {
+    const OcControl *c = control.load();
+    if (c == nullptr || c->on_live == nullptr || progress == nullptr || width_ <= 0 ||
+        height_ <= 0)
+    {
+      return;
+    }
+    /* The texture's rows run bottom-first; on_live's run top-first. */
+    rgba_.resize(texture_.size() * 4);
+    for (int y = 0; y < height_; y++) {
+      const half4 *row = texture_.data() + size_t(height_ - 1 - y) * width_;
+      float *out = rgba_.data() + size_t(y) * width_ * 4;
+      for (int x = 0; x < width_; x++) {
+        out[x * 4 + 0] = half_to_float(row[x].x);
+        out[x * 4 + 1] = half_to_float(row[x].y);
+        out[x * 4 + 2] = half_to_float(row[x].z);
+        out[x * 4 + 3] = half_to_float(row[x].w);
+      }
+    }
+    c->on_live(c->user,
+               generations.current(*progress),
+               rgba_.data(),
+               uint32_t(width_),
+               uint32_t(height_),
+               0,
+               0,
+               OC_LIVE_PICTURE,
+               nullptr);
+  }
+
+ private:
+  int width_ = 0;
+  int height_ = 0;
+  vector<half4> texture_;
+  vector<float> rgba_;
+};
+
+}  // namespace
+
+/* A live viewport renderer (operandi_cycles.h). */
+struct OcLive {
+  unique_ptr<Session> session;
+  SessionParams params;
+  /* Owned by `session`. */
+  LiveDisplayDriver *display = nullptr;
+  Kept kept;
+  std::atomic<uint32_t> samples{1};
+};
+
+namespace {
+
+/* Drops the live session (its thread stops first) and everything it
+ * built; the next update starts afresh. */
+void drop_live_session(OcLive &live)
+{
+  if (live.session != nullptr) {
+    live.display->control.store(nullptr);
+    live.session->progress.set_update_callback(nullptr);
+  }
+  live.session.reset();
+  live.display = nullptr;
+  live.kept = Kept();
+}
+
+/* Tells on_live how far the live render is: samples so far, and whether it
+ * has stopped (converged, or failed). Runs on Cycles' threads. */
+void report_live_progress(OcLive &live)
+{
+  const OcControl *c = live.display->control.load();
+  if (c == nullptr || c->on_live == nullptr) {
+    return;
+  }
+  Session &session = *live.session;
+  string status, substatus;
+  session.progress.get_status(status, substatus);
+  uint32_t state = OC_LIVE_RENDERING;
+  std::string message;
+  if (session.progress.get_error()) {
+    state = OC_LIVE_FAILED;
+    message = "Cycles: " + session.progress.get_error_message();
+  }
+  else if (status == "Rendering Done") {
+    state = OC_LIVE_DONE;
+  }
+  const int done = session.progress.get_current_sample();
+  c->on_live(c->user,
+             live.display->generations.current(session.progress),
+             nullptr,
+             0,
+             0,
+             uint32_t(done > 0 ? done : 0),
+             live.samples.load(),
+             state,
+             message.empty() ? nullptr : message.c_str());
+}
+
+/* CP-46: the sample the live view starts denoising at. 0 keeps the
+ * integrator socket's default (set again so a kept session forgets an
+ * earlier value). */
+void set_denoise_start(Integrator *integrator, const OcSettings &s)
+{
+  int start = int(s.denoise_start_sample);
+  if (start == 0) {
+    const SocketType *type = integrator->type->find_input(ustring("denoise_start_sample"));
+    start = type != nullptr ? *static_cast<const int *>(type->default_value) : 1;
+  }
+  integrator->set_denoise_start_sample(start);
+}
+
+/* How the live session renders `s`: interactive, Cycles' own start
+ * resolution while the camera moves (unless the caller asked for a fixed
+ * navigation size, OcSettings.live_fixed_resolution), whole picture. */
+SessionParams live_session_params(const OcSettings &s,
+                                  const DeviceInfo &device,
+                                  const DeviceInfo &denoiser)
+{
+  SessionParams params = session_params_for(s, device, denoiser);
+  params.background = false;
+  params.headless = false;
+  params.use_auto_tile = false;
+  params.pixel_size = 1;
+  params.use_resolution_divider = s.live_fixed_resolution == 0;
+  return params;
+}
+
+/* The live session, made (and started) afresh when it can't serve these
+ * parameters. */
+Session &live_session(OcLive &live,
+                      const SessionParams &params,
+                      const SceneParams &scene_params,
+                      const OcControl *control)
+{
+  if (session_outdated(live.session.get(), live.params, params, scene_params)) {
+    drop_live_session(live);
+    live.session = make_unique<Session>(params, scene_params);
+    auto display = make_unique<LiveDisplayDriver>();
+    live.display = display.get();
+    live.display->progress = &live.session->progress;
+    live.session->set_display_driver(std::move(display));
+    OcLive *owner = &live;
+    live.session->progress.set_update_callback([owner]() { report_live_progress(*owner); });
+  }
+  live.params = params;
+  live.display->control.store(control);
+  return *live.session;
+}
+
+int live_update(OcLive &live,
+                uint64_t generation,
+                const OcMesh *meshes,
+                uint32_t mesh_count,
+                const OcSettings &s,
+                OcControl *control,
+                OcReport *report,
+                char *error,
+                size_t error_len)
+{
+  Area area;
+  if (!rendered_area(s, area, error, error_len)) {
+    return 1;
+  }
+  const DeviceInfo device = pick_device(s);
+  if (device.type == DEVICE_NONE) {
+    set_error(error, error_len, "Cycles found no render device");
+    return 1;
+  }
+  const DenoisePick denoise_pick = pick_denoiser(device, s);
+  const bool denoise = s.denoise && denoise_pick.device.denoisers != 0;
+  const SessionParams params = live_session_params(s, device, denoise_pick.device);
+  const bool fresh = live.session == nullptr ||
+                     session_outdated(live.session.get(), live.params, params, scene_params_for(s));
+  Session &session = live_session(live, params, scene_params_for(s), control);
+  if (session.progress.get_error()) {
+    const std::string message = "Cycles: " + session.progress.get_error_message();
+    drop_live_session(live);
+    set_error(error, error_len, message);
+    return 1;
+  }
+  live.samples.store(uint32_t(params.samples));
+  Scene *scene = session.scene.get();
+  {
+    /* Session::reset under the scene lock, as Blender does: the render
+     * thread takes the reset in only after this sync is complete. */
+    const thread_scoped_lock scene_lock(scene->mutex);
+    sync_scene(live.kept, scene, meshes, mesh_count, s);
+    set_bounce_limits(scene->integrator, s);
+    set_sampling_rows(scene, s);
+    set_denoise_rows(scene->integrator, s, denoise, denoise_pick);
+    set_denoise_start(scene->integrator, s);
+    vector<std::pair<std::string, float *>> no_outputs;
+    sync_passes(live.kept, scene, s, no_outputs);
+    live.display->generations.begin(generation);
+    session.reset(params, buffer_params_for(s, area));
+  }
+  if (fresh) {
+    session.start();
+  }
+  if (report != nullptr) {
+    std::snprintf(report->device, sizeof(report->device), "%s", device.description.c_str());
+    report->used_gpu = device.type != DEVICE_CPU;
+    report->denoised = denoise;
+    report->samples = 0;
+  }
+  return 0;
+}
+
+}  // namespace
+
+extern "C" OcLive *oc_live_new(void)
+{
+  try {
+    return new OcLive();
+  }
+  catch (...) {
+    return nullptr;
+  }
+}
+
+extern "C" int oc_live_update(OcLive *live,
+                              uint64_t generation,
+                              const OcMesh *meshes,
+                              uint32_t mesh_count,
+                              const OcSettings *settings,
+                              OcControl *control,
+                              OcReport *report,
+                              char *error,
+                              size_t error_len)
+{
+  if (live == nullptr || settings == nullptr || (mesh_count > 0 && meshes == nullptr)) {
+    set_error(error, error_len, "Invalid live render arguments");
+    return 1;
+  }
+  try {
+    return live_update(
+        *live, generation, meshes, mesh_count, *settings, control, report, error, error_len);
+  }
+  catch (const std::exception &e) {
+    set_error(error, error_len, std::string("Cycles: ") + e.what());
+  }
+  catch (...) {
+    set_error(error, error_len, "Cycles: unknown error");
+  }
+  /* Its state is unknown after a throw: start afresh next time. */
+  drop_live_session(*live);
+  return 1;
+}
+
+extern "C" void oc_live_free(OcLive *live)
+{
+  try {
+    if (live != nullptr) {
+      drop_live_session(*live);
+    }
+    delete live;
+  }
+  catch (...) {
   }
 }
