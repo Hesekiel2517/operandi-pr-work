@@ -391,15 +391,14 @@ impl Job<'_> {
                     .u16(tag_index(&surface_name(&mesh.faces[f].material)));
             }
             out.chunk(b"PTAG", s);
-            let tagged: Vec<(usize, &String)> = faces
+            let tagged: Vec<(usize, &str)> = faces
                 .iter()
                 .enumerate()
                 .filter_map(|(i, &f)| {
                     mesh.faces[f]
                         .part
-                        .as_ref()
                         .filter(|p| !p.is_empty())
-                        .map(|p| (i, p))
+                        .map(|p| (i, p.as_str()))
                 })
                 .collect();
             if !tagged.is_empty() {
@@ -667,10 +666,10 @@ pub(super) fn write_in(
             }
             let user = users.entry(s).or_insert((item.id, false));
             user.1 |= f.smooth;
-            if let Some(p) = f.part.as_ref().filter(|p| !p.is_empty())
-                && !parts.contains(p)
+            if let Some(p) = f.part.filter(|p| !p.is_empty())
+                && !parts.iter().any(|known| *known == p)
             {
-                parts.push(p.clone());
+                parts.push(p.to_string());
             }
         }
     }

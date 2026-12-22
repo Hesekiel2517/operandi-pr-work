@@ -454,10 +454,10 @@ fn common_face(mesh: &Mesh) -> Result<Face> {
     Ok(Face {
         vertices: Vec::new(),
         uv: None,
-        material: first.material.clone(),
+        material: first.material,
         smooth: first.smooth,
-        part: first.part.clone(),
-        material_label: first.material_label.clone(),
+        part: first.part,
+        material_label: first.material_label,
     })
 }
 

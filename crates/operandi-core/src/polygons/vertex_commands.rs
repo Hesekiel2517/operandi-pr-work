@@ -730,13 +730,10 @@ pub(crate) fn append_face(out: &mut Mesh, vertices: Vec<u32>, template: Option<u
             .as_ref()
             .and_then(|f| f.uv.as_ref())
             .map(|_| vec![glam::DVec2::ZERO; corners]),
-        material: source
-            .as_ref()
-            .map(|f| f.material.clone())
-            .unwrap_or_default(),
+        material: source.as_ref().map(|f| f.material).unwrap_or_default(),
         smooth: source.as_ref().is_some_and(|f| f.smooth),
-        part: source.as_ref().and_then(|f| f.part.clone()),
-        material_label: source.as_ref().and_then(|f| f.material_label.clone()),
+        part: source.as_ref().and_then(|f| f.part),
+        material_label: source.as_ref().and_then(|f| f.material_label),
     });
     for map in out.uv_maps.values_mut() {
         map.push(vec![None; corners]);
@@ -2252,8 +2249,8 @@ pub fn new_vertex_tool_polygons(source: &Mesh, result: &Mesh) -> std::ops::Range
 pub fn assign_material(mesh: &mut Mesh, faces: std::ops::Range<usize>, name: &str) {
     for f in faces {
         if let Some(face) = mesh.faces.get_mut(f) {
-            face.material = name.to_string();
-            face.material_label = Some(name.to_string());
+            face.material = name.to_string().into();
+            face.material_label = Some(name.to_string().into());
         }
     }
 }

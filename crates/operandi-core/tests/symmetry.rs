@@ -61,7 +61,7 @@ fn editor(o: &Value) -> Editor {
             .map(|p| Face {
                 vertices: indices(p),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -752,7 +752,7 @@ fn mesh_of(points: &Value, polygons: &Value) -> Mesh {
             .map(|p| Face {
                 vertices: indices(p),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

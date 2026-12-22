@@ -327,7 +327,7 @@ fn lathe_turns_the_mirror_profile_the_other_way() {
         m.faces.push(Face {
             vertices: (start..start + 4).collect(),
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

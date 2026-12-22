@@ -110,7 +110,7 @@ fn chamfer_offsets_in_parallel_where_bevel_slides_along_sides() {
         .map(|vertices| Face {
             vertices,
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

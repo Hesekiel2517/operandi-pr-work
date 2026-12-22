@@ -1334,7 +1334,7 @@ pub(super) fn box_mesh(m: &Mesh) -> Mesh {
         out.faces.push(crate::Face {
             vertices: vec![a, b],
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

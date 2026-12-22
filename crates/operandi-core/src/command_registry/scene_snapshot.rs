@@ -387,7 +387,7 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
             let ancestors = scene.item_ancestors(item.id);
             let locators = scene.locator_frames(item.id);
             for face in item.mesh.faces.iter() {
-                if materials.contains_key(&face.material) {
+                if materials.contains_key(face.material.as_str()) {
                     continue;
                 }
                 let ctx = Context {
@@ -406,7 +406,7 @@ fn snapshot(scene: &crate::Scene, geometry: &Geometry) -> Map<String, Value> {
                 {
                     o.insert("kit_layer".into(), json!(id));
                 }
-                materials.insert(face.material.clone(), m);
+                materials.insert(face.material.to_string(), m);
             }
         }
         let wanted = match geometry {
@@ -621,7 +621,7 @@ fn mesh_geometry(scene: &crate::Scene, item: &crate::Item) -> Map<String, Value>
     let mut tags = Vec::with_capacity(mesh.faces.len());
     for (f, face) in mesh.faces.iter().enumerate() {
         polygons.push(face.vertices.clone());
-        tags.push(face.material.clone());
+        tags.push(face.material);
         for c in 0..face.vertices.len() {
             if has_uvs {
                 let uv = face

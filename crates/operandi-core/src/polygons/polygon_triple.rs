@@ -353,10 +353,10 @@ fn split_faces(faces: &[Face], origins: &[FaceSplitOrigin]) -> Vec<Face> {
                 Some(cs) => Face {
                     vertices: cs.iter().map(|&c| vertices[c]).collect(),
                     uv: uv.as_ref().map(|uv| cs.iter().map(|&c| uv[c]).collect()),
-                    material: material.clone(),
+                    material: *material,
                     smooth: *smooth,
-                    part: part.clone(),
-                    material_label: material_label.clone(),
+                    part: *part,
+                    material_label: *material_label,
                 },
             }
         })

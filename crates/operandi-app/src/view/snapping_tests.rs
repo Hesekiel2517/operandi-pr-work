@@ -463,7 +463,7 @@ fn slanted_edge(targets: Targets) -> (Operandi, Rect) {
     let quad = |v: [u32; 4]| Face {
         vertices: v.to_vec(),
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,

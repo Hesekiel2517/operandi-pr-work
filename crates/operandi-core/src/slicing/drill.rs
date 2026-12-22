@@ -1684,8 +1684,8 @@ pub(crate) fn drill_mesh(
     let material = o.stencil_material().to_owned();
     for (face, s) in result.faces.iter_mut().zip(&stencil) {
         if *s {
-            face.material = material.clone();
-            face.material_label = Some(material.clone());
+            face.material = material.as_str().into();
+            face.material_label = Some(material.as_str().into());
         }
     }
     let was_used: BTreeSet<u32> = mesh

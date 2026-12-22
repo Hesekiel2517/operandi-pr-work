@@ -1115,7 +1115,7 @@ pub fn update_surface(
             Face {
                 vertices,
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: face.smooth,
                 part: None,
                 material_label: None,
@@ -1238,10 +1238,10 @@ fn surface_with(
     let plain = |f: &Face| Face {
         vertices: f.vertices.clone(),
         uv: None,
-        material: f.material.clone(),
+        material: f.material,
         smooth: f.smooth,
-        part: f.part.clone(),
-        material_label: f.material_label.clone(),
+        part: f.part,
+        material_label: f.material_label,
     };
     let mut sources = Vec::new();
     let mut traced: Vec<Vec<Side>> = Vec::new();

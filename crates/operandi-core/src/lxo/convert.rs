@@ -542,7 +542,7 @@ impl LayerGeometry<'_> {
             self.mesh.faces.push(Face {
                 vertices,
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -1022,10 +1022,10 @@ fn apply_layer_tags(
             ));
         }
         if kind == *b"MATR" {
-            face_mut.material = label.clone();
-            face_mut.material_label = Some(label.clone());
+            face_mut.material = label.as_str().into();
+            face_mut.material_label = Some(label.as_str().into());
         } else {
-            face_mut.part = Some(label.clone());
+            face_mut.part = Some(label.as_str().into());
         }
     }
     if broken_tags > 0 {
@@ -1989,16 +1989,16 @@ fn count_imported(scene: &Scene, report: &mut Report) {
         for face in &item.mesh.faces {
             report.corners += face.vertices.len();
             if let Some(m) = &face.material_label {
-                materials.insert(m.clone());
+                materials.insert(*m);
             }
             if let Some(p) = &face.part {
-                parts.insert(p.clone());
+                parts.insert(*p);
             }
         }
     }
     report.uv_maps = uv;
-    report.materials = materials.into_iter().collect();
-    report.parts = parts.into_iter().collect();
+    report.materials = materials.into_iter().map(String::from).collect();
+    report.parts = parts.into_iter().map(String::from).collect();
 }
 
 pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Candidate> {

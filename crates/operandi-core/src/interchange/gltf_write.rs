@@ -450,7 +450,7 @@ impl Writer<'_> {
             uv_list.clone()
         };
         // (tag, part, selection sets) → material.
-        type FaceContext<'k> = (String, Option<String>, Vec<&'k str>);
+        type FaceContext<'k> = (crate::Tag, Option<crate::Tag>, Vec<&'k str>);
         let mut seen: HashMap<FaceContext, Option<usize>> = HashMap::new();
         type Key = (u32, [u64; 3], Vec<[u64; 2]>, Option<[u64; 4]>);
         let mut key_of: HashMap<Key, u32> = HashMap::new();
@@ -461,11 +461,7 @@ impl Writer<'_> {
         let mut by_material: BTreeMap<Option<usize>, Vec<u32>> = BTreeMap::new();
         for f in wm.surface_faces() {
             let face = &mesh.faces[f];
-            let key = (
-                face.material.clone(),
-                face.part.clone(),
-                set_names[f].clone(),
-            );
+            let key = (face.material, face.part, set_names[f].clone());
             let material = match seen.get(&key) {
                 Some(m) => *m,
                 None => {

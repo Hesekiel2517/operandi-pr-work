@@ -635,10 +635,10 @@ fn tag_chunk(
         };
         match &kind {
             b"MATR" => {
-                layer.faces[f].material = name.clone();
-                layer.faces[f].material_label = Some(name.clone());
+                layer.faces[f].material = name.as_str().into();
+                layer.faces[f].material_label = Some(name.as_str().into());
             }
-            b"PART" => layer.faces[f].part = Some(name.clone()),
+            b"PART" => layer.faces[f].part = Some(name.as_str().into()),
             _ => {}
         }
     }
@@ -1171,16 +1171,16 @@ fn report_meshes(scene: &Scene, report: &mut Report) {
         for face in &item.mesh.faces {
             report.corners += face.vertices.len();
             if let Some(m) = &face.material_label {
-                materials.insert(m.clone());
+                materials.insert(*m);
             }
             if let Some(p) = &face.part {
-                parts.insert(p.clone());
+                parts.insert(*p);
             }
         }
     }
     report.uv_maps = uv;
-    report.materials = materials.into_iter().collect();
-    report.parts = parts.into_iter().collect();
+    report.materials = materials.into_iter().map(String::from).collect();
+    report.parts = parts.into_iter().map(String::from).collect();
 }
 
 fn scene(

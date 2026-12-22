@@ -344,7 +344,7 @@ pub(crate) fn surface_to_mesh(m: &SurfaceMesh, world: DMat4, s: &ParticleSurface
         .map(|q| Face {
             vertices: q.to_vec(),
             uv: None,
-            material: s.material.clone(),
+            material: s.material.as_str().into(),
             smooth: true,
             part: None,
             material_label: None,

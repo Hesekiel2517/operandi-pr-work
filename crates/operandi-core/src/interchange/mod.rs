@@ -1524,7 +1524,7 @@ fn clean_face(f: RawFace, any_uv: bool) -> Option<CleanFace> {
     let face = Face {
         vertices,
         uv: None,
-        material: f.material,
+        material: f.material.into(),
         smooth: f.smooth,
         part: None,
         material_label: None,

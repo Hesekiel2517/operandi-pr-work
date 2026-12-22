@@ -421,7 +421,7 @@ mod tests {
             m.faces.push(crate::Face {
                 vertices: f,
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

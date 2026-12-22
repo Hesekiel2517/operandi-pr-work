@@ -333,7 +333,7 @@ impl CableGeometryOp {
         Template {
             points,
             polys,
-            material: input.faces[faces[0]].material.clone(),
+            material: input.faces[faces[0]].material.to_string(),
             wrap: None,
         }
     }
@@ -512,8 +512,8 @@ impl TypedOp for CableGeometryOp {
             entries.push(Entry {
                 face: f,
                 tags: PathTags {
-                    material: face.material.clone(),
-                    part: face.part.clone(),
+                    material: face.material.to_string(),
+                    part: face.part.map(Into::into),
                 },
                 line: kind_of(input, f).0 == CurveKind::Line,
             });
@@ -824,12 +824,12 @@ impl TypedOp for CableGeometryOp {
                     vertices: p.clone(),
                     uv: None,
                     material: if t.material.is_empty() {
-                        crate::material::DEFAULT_MATERIAL.to_owned()
+                        crate::material::DEFAULT_MATERIAL.into()
                     } else {
-                        t.material
+                        t.material.into()
                     },
                     smooth: true,
-                    part: t.part,
+                    part: t.part.map(Into::into),
                     material_label: None,
                 }
             })

@@ -1341,7 +1341,7 @@ impl<'a> Builder<'a> {
             out.faces.push(Face {
                 vertices: (base..base + e.points.len() as u32).collect(),
                 uv: None,
-                material: tag.clone(),
+                material: tag.as_str().into(),
                 smooth: true,
                 part: None,
                 material_label: None,
@@ -1474,7 +1474,7 @@ impl<'a> Builder<'a> {
             out.faces.push(Face {
                 vertices: kept.iter().map(|&c| base + indices[c] as u32).collect(),
                 uv: None,
-                material: tag,
+                material: tag.into(),
                 smooth,
                 part: None,
                 material_label: None,
@@ -1664,7 +1664,7 @@ impl<'a> Builder<'a> {
         }
         let tag = display_colour_tag(c);
         for f in faces.iter_mut().filter(|f| f.material.is_empty()) {
-            f.material = tag.clone();
+            f.material = tag.as_str().into();
         }
         self.display_colours.insert(tag, c);
         Ok(true)

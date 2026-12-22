@@ -1587,11 +1587,7 @@ fn to_curves(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>
         out.faces.push(Face {
             vertices: ids,
             uv: None,
-            material: mesh
-                .faces
-                .first()
-                .map(|f| f.material.clone())
-                .unwrap_or_default(),
+            material: mesh.faces.first().map(|f| f.material).unwrap_or_default(),
             smooth: false,
             part: None,
             material_label: None,

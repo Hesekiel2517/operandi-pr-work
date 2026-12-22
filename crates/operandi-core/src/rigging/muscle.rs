@@ -795,7 +795,7 @@ pub fn capsule(shape: &Shape, sides: u32, segments: u32, into: DMat4) -> Mesh {
     let face = |vertices: Vec<u32>| Face {
         vertices,
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: true,
         part: None,
         material_label: None,
