@@ -5767,3 +5767,10 @@ Provisional material, lighting and overlay choices are recorded under
   turned pivot; Reset All zeroes the pivot. Freeze now keeps the geometry
   of an item with a pivot or added entries. LXO still writes the evaluated
   placement. GUI check: `docs/ITEM_PIVOTS_GUI_QA.md`.
+- **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
+  parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
+  matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S
+  Smooth, ; Select Through, Shift+[ Invert, Shift+F5 Run Script; in Items
+  mode / , . Shift+R Shift+Y (play, step, key scale, key all) and Shift+/
+  Turn. A key the user set wins over a new one
+  (`input_devices/new_defaults.rs`).

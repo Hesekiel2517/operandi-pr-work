@@ -20,6 +20,8 @@ shortcut text, pen tablets (pressure, tilt), and 3D mice (SpaceMouse).
 - `keymap.rs`: the scoped key map: each key's chord, command and scope
   (panel, modes, tool state); the most specific match wins (IM-22).
 - `keymap_file.rs`: input-map.json as a diff from the factory keys.
+- `new_defaults.rs`: factory keys added in an update, and the rule that
+  the user's own key wins over them. Add new default keys to its list.
 - `key_dispatch.rs`: which commands a key press runs.
 
 The editable input map itself (shortcuts and the Input Map editor) is in

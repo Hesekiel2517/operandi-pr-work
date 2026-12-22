@@ -351,6 +351,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Offset Work Plane to Surface", "Alt+O"),
     ("Shaded View", "Numpad4"),
     ("Wireframe View", "Numpad7"),
+    // SC-062..066, SC-073 (shortcut audit 2026-12-22): the other styles,
+    // like Numpad 4 and 7 for the active meshes; the keypad's * shows or
+    // hides the work plane.
+    ("Texture View", "Numpad5"),
+    ("Matcap View", "Numpad6"),
+    ("Solid View", "Numpad8"),
+    ("Vertex Map View", "Numpad9"),
+    (WORK_PLANE_ACTION, "NumpadMultiply"),
     // VP-30..34: the active meshes' Wireframe Overlay in the view under the
     // pointer, on the keypad's / (FK-4, forum report 2026-12-02); the main
     // row's / and Shift+/ stay Turn and Turn Upright (VP-Q01).
@@ -494,6 +502,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Flare", ""),
     // KD-01: "Ctrl" is the real Control key on macOS, like Ctrl+E (Bend).
     ("Soft Drag", "Ctrl+T"),
+    // SC-098: component modes; Shift+S keys the items in Items mode.
+    ("Smooth", "Shift+S"),
     ("Bend", "Ctrl+E"),
     ("Move", "W"),
     // TWK-01 / KEY-O-KEY-P06: plain T is Tweak (Element Move).
@@ -702,6 +712,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Select More", "ArrowUp"),
     ("Select Less", "ArrowDown"),
     ("Select Between", "Shift+G"),
+    // SC-161.
+    ("Select Through", "Semicolon"),
     // KBD-125/127 (SEL-057): Left/Right step to the previous/next loop.
     ("Previous Loop", "ArrowLeft"),
     ("Next Loop", "ArrowRight"),
@@ -833,12 +845,13 @@ pub const ACTIONS: &[(&str, &str)] = &[
     // where Ctrl+Shift+L is free; "Ctrl" is the real Control key on macOS.
     ("UI Build Mode", "Ctrl+Shift+L"),
     // Animation keys (anim_ui.rs, SC-241..249), Items mode only.
-    ("Play/Stop", ""),
+    // SC-243/246: Items mode; , . and / zoom and turn the view elsewhere.
+    ("Play/Stop", "Slash"),
     ("Play Backwards", ""),
     ("Back One Frame", "Shift+ArrowLeft"),
     ("Forward One Frame", "Shift+ArrowRight"),
-    ("Step Back", ""),
-    ("Step Forward", ""),
+    ("Step Back", "Comma"),
+    ("Step Forward", "Period"),
     ("First Frame", "Shift+ArrowUp"),
     ("Last Frame", "Shift+ArrowDown"),
     ("Previous Key", "Ctrl+ArrowLeft"),
@@ -849,8 +862,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Key Selected Items", "Shift+S"),
     ("Key Position", "Shift+W"),
     ("Key Rotation", "Shift+E"),
-    ("Key Scale", ""),
-    ("Key Transforms", ""),
+    ("Key Scale", "Shift+R"),
+    ("Key Transforms", "Shift+Y"),
     // #1204: F7 toggles the Graph Editor, in every mode.
     ("Graph Editor", "F7"),
 ];
@@ -894,6 +907,8 @@ const M2_EDGE_ACTIONS: &[&str] = &[
     "Edge Remove",
     "Edge Subdivide",
 ];
+/// The action that shows or hides the work plane's grid (keypad *).
+pub(crate) const WORK_PLANE_ACTION: &str = "Toggle Work Plane Display";
 /// NAV-12: the view centre moves to the point under the pointer.
 pub const RECENTRE: &str = "Re-centre";
 /// Navigation, geometry lock and hide actions (nav-lock-hide-2026-11-07).
@@ -964,7 +979,7 @@ pub fn same_chord(a: &str, b: &str) -> bool {
 /// A version 2 file is a diff on the factory keys plus the key maps in
 /// the Key Maps folder beside it (G9, key_map_files.rs).
 pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::Keys {
-    use crate::input_devices::{key_map_files, keymap_file};
+    use crate::input_devices::{key_map_files, keymap_file, new_defaults};
     let Some(bytes) = std::fs::read(path).ok() else {
         // No map of the user's own yet: the factory and Key Maps folder.
         return key_map_files::base_beside(path);
@@ -972,12 +987,14 @@ pub fn load_keys(path: &std::path::Path) -> crate::input_devices::keymap_file::K
     if let Some(file) = keymap_file::read(&bytes) {
         return keymap_file::apply_onto(key_map_files::base_beside(path), &file);
     }
-    let bytes = Some(bytes);
-    keymap_file::Keys {
-        actions: migrate_version_1(bytes),
+    let mut keys = keymap_file::Keys {
+        actions: migrate_version_1(Some(bytes)),
         extras: crate::input_devices::keymap::default_extra_keys(),
         modifiers: vec![],
-    }
+    };
+    let changed = new_defaults::changed_rows(&keys.actions);
+    new_defaults::yield_to_own_keys(&mut keys, &changed, &[], 0);
+    keys
 }
 
 /// `keys` as the bytes of the input map file at `path`: only what differs
@@ -1175,6 +1192,8 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
                     eframe::egui::Key::Period
                 } else if suffix == "Divide" {
                     eframe::egui::Key::Slash
+                } else if suffix == "Multiply" {
+                    KEYPAD_MULTIPLY
                 } else if suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit() {
                     eframe::egui::Key::from_name(suffix)?
                 } else {
@@ -1204,6 +1223,9 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
     }
     None
 }
+/// The keypad's * ("NumpadMultiply"). egui has no key for it, so our
+/// patched egui-winit reports it as F35, which no keyboard we know has.
+pub const KEYPAD_MULTIPLY: eframe::egui::Key = eframe::egui::Key::F35;
 /// `NumberKey::digit` for the keypad's / and the main row's (FK-4): like
 /// the digits and the decimal point, the native layer says which it was.
 pub const SLASH_DIGIT: u8 = 11;
@@ -1409,9 +1431,9 @@ pub fn available(action: &str, mode: operandi_core::Mode, live: bool) -> bool {
         // Ctrl+P meanings); the commands refuse a live tool with feedback.
         // SW-01/SW-04: Edge Weight's Shift+W reaches Vertex mode too, where
         // it weights the points (VW-02).
-        "Edge Weight" | "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve" => {
-            mode != operandi_core::Mode::Item
-        }
+        // SC-098: Shift+S is Smooth there, Key Selected Items in Items mode.
+        "Edge Weight" | "Vertex Map Set Value" | "Make Closed Curve" | "Make Open Curve"
+        | "Smooth" => mode != operandi_core::Mode::Item,
         // KD-03: Ctrl+D resets the live tool; in Items mode with no tool on
         // it duplicates instead (MN-05.3: with no tool the reset is a no-op).
         "Reset Tool Attributes" => live || mode != operandi_core::Mode::Item,
