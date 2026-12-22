@@ -55,7 +55,10 @@ report a problem.
    active. See [The tool bar](tool-bar.md).
 4. **Panel-group tabs**: click a tab (**Items**, **Shader Tree**,
    **Groups**, **Mesh Stack**) to choose which list fills this panel; the
-   **+** adds another one.
+   **+** adds another one. From the keyboard, hold **Control+Shift** with
+   the pointer over a panel: **Page Up** opens its next tab, **Page Down**
+   the one before, **Home** the first and **End** the last. A 3D or UV view
+   docked with others as tabs works the same way.
 5. **Transform tools**: **Transform**, **Move**, **Rotate** and **Scale**,
    the tools you use most. Their keys are **Y**, **W**, **E** and **R**,
    and they work in every tool bar mode, though this row shows only in

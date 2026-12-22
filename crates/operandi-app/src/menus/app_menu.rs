@@ -1100,6 +1100,10 @@ mod tests {
                 "Freeze Scale",
                 "Freeze Shear",
                 "Freeze All",
+                "Zero Position",
+                "Zero Rotation",
+                "Zero Scale",
+                "Zero All",
             ]
         );
         assert!(transform.leaves().iter().all(|i| i.enabled));

@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) mod nurbs;
 pub mod patches;
 mod smooth_uvs;
+mod view_levels;
 pub use smooth_uvs::{PatchUvGrids, patch_grids as patch_uv_grids};
 
 /// SDV-06 Boundary Rule.
@@ -50,6 +51,11 @@ pub struct SubdivisionSettings {
         skip_serializing_if = "is_default_patch_cells"
     )]
     pub patch_subdivisions: u32,
+    /// The view levels (subdivision, Catmull-Clark) to go back to after
+    /// the level keys switched both off (view_levels.rs). Not saved: a
+    /// reopened mesh that is off starts again from 0.
+    #[serde(skip)]
+    pub levels_before_off: Option<(u8, u8)>,
 }
 fn default_patch_cells() -> u32 {
     crate::patch_live::DEFAULT_CELLS
@@ -68,6 +74,7 @@ impl Default for SubdivisionSettings {
             uv_boundary_rule: BoundaryRule::Crease,
             linear_uvs: false,
             patch_subdivisions: crate::patch_live::DEFAULT_CELLS,
+            levels_before_off: None,
         }
     }
 }
@@ -1838,6 +1845,17 @@ impl crate::Editor {
 
     /// SDV-03: levels and rules for the active mesh, one undo step.
     pub(crate) fn set_subdivision(&mut self, settings: SubdivisionSettings) -> Result<()> {
+        let id = self.scene.active().ok_or("Select a mesh")?.id;
+        self.set_subdivision_of(id, settings, "Subdivision Settings")
+    }
+
+    /// Item `id`'s settings, one undo step called `label`.
+    fn set_subdivision_of(
+        &mut self,
+        id: u64,
+        mut settings: SubdivisionSettings,
+        label: &str,
+    ) -> Result<()> {
         self.subdivision_ready("changing subdivision")?;
         if settings.subdivision_level > HARD_MAX_LEVEL
             || settings.catmull_clark_level > HARD_MAX_LEVEL
@@ -1846,16 +1864,20 @@ impl crate::Editor {
         {
             return Err(format!("Subdivision levels go up to {HARD_MAX_LEVEL}"));
         }
-        let item = self.scene.active().ok_or("Select a mesh")?;
+        if settings.subdivision_level > 0 || settings.catmull_clark_level > 0 {
+            // Not off, so there is nothing to go back to.
+            settings.levels_before_off = None;
+        }
+        let item = self.scene.item(id).ok_or("Select a mesh")?;
         if item.subdivision.clone().unwrap_or_default() == settings {
             return Ok(());
         }
-        self.check_display_memory([(&*item.mesh, Some(&settings))], "Subdivision Settings")?;
+        self.check_display_memory([(&*item.mesh, Some(&settings))], label)?;
         let mut candidate = self.scene.clone();
-        candidate.active_mut().ok_or("Missing mesh")?.subdivision =
+        candidate.item_mut(id).ok_or("Missing mesh")?.subdivision =
             (settings != SubdivisionSettings::default()).then_some(settings);
         let before = std::mem::replace(&mut self.scene, candidate);
-        self.record("Subdivision Settings".into(), before);
+        self.record(label.into(), before);
         Ok(())
     }
 }

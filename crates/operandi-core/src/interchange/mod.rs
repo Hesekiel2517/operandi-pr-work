@@ -21,6 +21,7 @@ mod bvh;
 mod cad;
 #[cfg(test)]
 mod cad_tests;
+pub mod export_selected;
 mod fbx;
 mod fbx_write;
 mod geo;
@@ -710,6 +711,9 @@ pub struct IoOptions {
     pub obj_save_groups: bool,
     /// Write a .mtl beside the .obj.
     pub obj_save_mtl: bool,
+    /// Give each .mtl material its color. Off, the file only lists the
+    /// names (Export Selected Layers' Just Layers; not a preference).
+    pub obj_mtl_colors: bool,
     pub stl_import_units: FileUnit,
     pub stl_export_units: FileUnit,
     pub gltf_export: GltfExportType,
@@ -769,6 +773,7 @@ impl Default for IoOptions {
             obj_export_units: FileUnit::Meters,
             obj_save_groups: false,
             obj_save_mtl: true,
+            obj_mtl_colors: true,
             stl_import_units: FileUnit::Meters,
             stl_export_units: FileUnit::Meters,
             gltf_export: GltfExportType::All,
@@ -936,6 +941,7 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
                 &meshes,
                 options.obj_save_groups,
                 options.obj_save_mtl.then_some(mtl_name.as_str()),
+                options.obj_mtl_colors,
                 &mut report.notes,
             );
             if let Some(library) = library {

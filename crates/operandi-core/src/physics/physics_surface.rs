@@ -301,6 +301,9 @@ impl Scene {
     /// [`Scene::particle_surface_mesh`] as the cached slot (the same slot
     /// each time the same frame is shown).
     fn particle_surface_slot(&self, id: u64) -> Option<Result<MeshSlot>> {
+        if let Some(moved) = self.physics_motion.moved() {
+            return crate::physics::physics_surface_motion::moved_slot(self, id, moved);
+        }
         let job = self.particle_surface_job(id, &self.particle_points)?;
         Some(job.and_then(|j| j.run()))
     }

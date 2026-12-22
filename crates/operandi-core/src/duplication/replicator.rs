@@ -894,7 +894,7 @@ fn random_transform(rep: &Replicator, k: usize) -> DMat4 {
 /// spent a quarter of every frame making them again). The copies read
 /// nothing else of the scene. The memo's items are shared, not copied, and
 /// keep their stamp, so the view's own caches see an unchanged list too.
-pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
+pub fn expand(scene: &Scene, doc: &Scene, display: bool) -> Option<Scene> {
     if !scene.items.iter().any(|i| i.replicator.is_some()) {
         return None;
     }
@@ -908,7 +908,7 @@ pub fn expand(scene: &Scene, display: bool) -> Option<Scene> {
         out.carried = carried;
         return Some(out);
     }
-    let out = expand_anew(scene, display)?;
+    let out = expand_anew(scene, doc, display)?;
     if let Ok(mut memo) = slot.lock() {
         *memo = Some(ExpandMemo {
             base: super::replica_carry::Base::new(scene.items.clone()),
@@ -959,7 +959,7 @@ impl ExpandMemo {
 }
 
 /// [`expand`] without the memo.
-pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
+pub(super) fn expand_anew(scene: &Scene, doc: &Scene, display: bool) -> Option<Scene> {
     let reps: Vec<u64> = scene
         .items
         .iter()
@@ -971,6 +971,9 @@ pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
     }
     let mut out = scene.clone();
     let mut identities = crate::scene_items::stamped_items::ReplicaIdentities::default();
+    // Per-instance time for deformation: a copy at another time shows
+    // its prototype's stack result at that time (instance_time_mesh.rs).
+    let mut timed = super::instance_time_mesh::TimedMeshes::new(doc);
     for rep in reps {
         // A hidden Replicator (or a hiding parent) shows no copies.
         let Some(item) = scene.item(rep) else {
@@ -998,7 +1001,7 @@ pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
                 &mut identities,
                 (rep, settings),
                 made,
-                &at,
+                (&at, &mut timed),
                 &mut slots,
             );
             continue;
@@ -1018,6 +1021,7 @@ pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
             };
             let id = copy_id(rep, slot);
             let mut c = virtual_copy(at, source, id);
+            timed.swap(&mut c, source.id, at.time.current);
             c.place_whole(transform);
             c.parent = None;
             out.items.push(c);
@@ -1031,6 +1035,8 @@ pub(super) fn expand_anew(scene: &Scene, display: bool) -> Option<Scene> {
             if settings.hierarchy
                 && copy_children(at, source.id, id, |mut child, parent| {
                     let random = copy_shading_random(settings.seed, rep, copy.id, Some(child.id));
+                    let original = child.id;
+                    timed.swap(&mut child, original, at.time.current);
                     child.id = copy_id(rep, slots.take(None).ok_or(())?);
                     child.parent = Some(parent);
                     let id = child.id;
@@ -1062,7 +1068,10 @@ fn push_flat_copies<'s>(
     identities: &mut crate::scene_items::stamped_items::ReplicaIdentities,
     (rep, settings): (u64, &Replicator),
     made: Vec<Copy>,
-    at: &(dyn Fn(usize) -> &'s Scene + Sync),
+    (at, timed): (
+        &(dyn Fn(usize) -> &'s Scene + Sync),
+        &mut super::instance_time_mesh::TimedMeshes<'_>,
+    ),
     slots: &mut Slots,
 ) {
     use rayon::prelude::*;
@@ -1079,7 +1088,9 @@ fn push_flat_copies<'s>(
                 .entry((scene as *const Scene, copy.source))
                 .or_insert_with(|| {
                     let source = scene.item(copy.source)?;
-                    templates.push(virtual_copy(scene, source, 0));
+                    let mut template = virtual_copy(scene, source, 0);
+                    timed.swap(&mut template, copy.source, scene.time.current);
+                    templates.push(template);
                     Some(templates.len() - 1)
                 })
         })
@@ -1700,7 +1711,10 @@ pub(crate) fn freeze(
                             || r.members.contains(&c.id)
                             || r.variants.iter().any(|v| v.item == c.id)
                             || r.lod.proxy == c.id
-                    }) || other.generator.as_ref().is_some_and(|g| g.source == c.id)
+                    }) || other
+                        .generator
+                        .as_ref()
+                        .is_some_and(|g| g.inputs().any(|i| i == c.id))
                         || other.push_apart.as_ref().is_some_and(|p| p.input == c.id)
                         || other.parent == Some(c.id)
                         || other.instance_of == Some(c.id))

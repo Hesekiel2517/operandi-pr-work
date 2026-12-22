@@ -339,6 +339,12 @@ impl Editor {
         if t == Tool::EdgeCrease && self.scene.selection.mode == Mode::Vertex {
             return Ok(());
         }
+        // WX-02: on a weight map, any selected elements stand for their points.
+        if t == Tool::EdgeCrease
+            && let Some(name) = self.weight_tool_map()
+        {
+            return crate::weight_map_values::refuse_corner_values(&item.mesh, name);
+        }
         if t.card().family == crate::tool_card::Family::Edge {
             // TA-06 (tool-activation v1): Edge Bevel with nothing selected
             // acts on every edge, and so do Edge Extrude (extrude-2026-11-05,

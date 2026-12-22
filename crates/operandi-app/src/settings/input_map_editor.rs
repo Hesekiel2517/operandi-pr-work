@@ -164,6 +164,9 @@ pub fn chord_text(mods: Modifiers, key: Key, keypad: bool) -> String {
     parts.push(match (keypad, key) {
         (true, Key::Period) => "NumpadDecimal".into(),
         (true, Key::Slash) => "NumpadDivide".into(),
+        (true, Key::Minus) => "NumpadMinus".into(),
+        // Shift turns the keypad's + into its twin.
+        (true, Key::Plus | Key::Equals) => "NumpadPlus".into(),
         (true, _) if name.len() == 1 && name.as_bytes()[0].is_ascii_digit() => {
             format!("Numpad{name}")
         }

@@ -1,6 +1,6 @@
 //! A weight map row's Edit Values menu in the Vertex Maps list
 //! (SPEC-WEIGHT-EXTRAS, WX-xx): Clamp, Quantize, Jitter, Cull, Normalize,
-//! Smooth and Math, each a small form that stays open while typing (#1378)
+//! Smooth, Math and Falloff Weight, each a small form that stays open while typing (#1378)
 //! and keeps the values last used. They run `operandi.weightMap.*` on the
 //! row's map, which becomes the selected weight map first.
 //!
@@ -11,6 +11,7 @@ use crate::items::vertex_map_forms::form_config;
 use crate::*;
 use operandi_core::statistics::MapKind;
 use operandi_core::weight_map_edit::fresh_seed;
+use operandi_core::weight_map_falloff::FalloffWeight;
 use operandi_core::weight_map_math::{
     MathOperation, MathSource, SourceMap, SourceMode, WeightMapMath,
 };
@@ -38,11 +39,17 @@ pub(crate) struct WeightMapDrafts {
     pub max: f64,
     pub smooth: f64,
     pub count: u32,
+    /// Unify's Cutoff (colour maps only, color_map_forms.rs).
+    pub unify: f64,
     pub operation: MathOperation,
     /// Math's Amount, in percent.
     pub amount: f64,
     pub a: SourceDraft,
     pub b: SourceDraft,
+    /// Falloff Weight's Radius, in metres.
+    pub radius: f64,
+    /// Falloff Weight's Use Connectivity.
+    pub connectivity: bool,
 }
 impl Default for WeightMapDrafts {
     fn default() -> Self {
@@ -60,10 +67,13 @@ impl Default for WeightMapDrafts {
             max: 100.,
             smooth: 0.,
             count: 3,
+            unify: 1.,
             operation: MathOperation::Add,
             amount: 100.,
             a: source.clone(),
             b: source,
+            radius: 0.1,
+            connectivity: true,
         }
     }
 }
@@ -147,14 +157,14 @@ pub(crate) const ITEMS: [Item; 6] = [
     },
 ];
 
-fn number(ui: &mut Ui, label: &str, value: &mut f64) {
+pub(crate) fn number(ui: &mut Ui, label: &str, value: &mut f64) {
     ui.horizontal(|ui| {
         crate::option_row::label(ui, label);
         ui.add(crate::numeric_tab::DragValue::new(value).speed(0.01));
     });
 }
 
-fn percent(ui: &mut Ui, label: &str, value: &mut f64) {
+pub(crate) fn percent(ui: &mut Ui, label: &str, value: &mut f64) {
     ui.horizontal(|ui| {
         crate::option_row::label(ui, label);
         ui.add(
@@ -217,6 +227,25 @@ fn source_form(ui: &mut Ui, title: &str, draft: &mut SourceDraft, maps: &[(MapKi
     });
 }
 
+/// Falloff Weight's fields; returns what OK runs.
+pub(crate) fn falloff_form(ui: &mut Ui, name: &str, d: &mut WeightMapDrafts) -> FalloffWeight {
+    ui.horizontal(|ui| {
+        crate::option_row::label(ui, "Radius");
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut d.radius)
+                .speed(0.01)
+                .distance(),
+        );
+    });
+    ui.checkbox(&mut d.connectivity, "Use Connectivity")
+        .on_hover_text("Measure along the mesh's edges; off, measure in a straight line");
+    FalloffWeight {
+        name: name.to_owned(),
+        radius: d.radius,
+        connectivity: d.connectivity,
+    }
+}
+
 impl SourceDraft {
     fn source(&self) -> Option<MathSource> {
         let (kind, name) = self.map.clone()?;
@@ -250,6 +279,7 @@ impl Operandi {
                 r.on_hover_text(item.tip);
             }
             self.weight_map_math_menu(ui, name);
+            self.falloff_weight_menu(ui, name);
         });
         r.response
             .on_hover_text("Change this weight map's values on the selected points, or on every point when nothing is selected");
@@ -315,6 +345,22 @@ impl Operandi {
             });
         r.on_hover_text(format!(
             "operandi.weightMap.math · combine two maps into {destination}"
+        ));
+    }
+
+    /// Falloff Weight… into weight map `name` (WX-130, WX-131).
+    fn falloff_weight_menu(&mut self, ui: &mut Ui, name: &str) {
+        let (r, _) = egui::containers::menu::SubMenuButton::new("Falloff Weight…")
+            .config(form_config())
+            .ui(ui, |ui| {
+                self.menu_owned_input = true;
+                let falloff = falloff_form(ui, name, &mut self.vertex_maps.drafts.weight);
+                if ui.button("OK").clicked() && self.run_ok(Command::FalloffWeight(falloff)) {
+                    ui.close();
+                }
+            });
+        r.on_hover_text(format!(
+            "operandi.weightMap.falloff · fill {name} from the selected points outwards"
         ));
     }
 

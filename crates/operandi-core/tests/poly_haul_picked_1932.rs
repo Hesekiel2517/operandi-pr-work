@@ -341,3 +341,52 @@ fn the_live_tool_hauls_a_picked_point_and_its_mirror() {
         assert_eq!(*e.scene.active().unwrap().mesh, m);
     }
 }
+
+/// PH5: the corner order decides Split's cut on a polygon. The cut joins the
+/// first and third sides, counted from the second side to the fourth; the
+/// squares beside it get its ends and aren't cut themselves.
+#[test]
+fn split_on_a_polygon_follows_its_corner_order() {
+    // The list as built runs along Z first; one and two corners later.
+    let ends = [
+        [dvec3(-S, 0.5, -0.06), dvec3(S, 0.5, -0.06)],
+        [dvec3(-0.06, 0.5, -S), dvec3(-0.06, 0.5, S)],
+        [dvec3(-S, 0.5, 0.06), dvec3(S, 0.5, 0.06)],
+    ];
+    let order = [
+        dvec3(-S, 0.5, -S),
+        dvec3(-S, 0.5, S),
+        dvec3(S, 0.5, S),
+        dvec3(S, 0.5, -S),
+    ];
+    for (later, ends) in ends.into_iter().enumerate() {
+        let mut m = cube();
+        let f = square(&m, 0., 0.);
+        let ring: Vec<u32> = (0..4).map(|i| point(&m, order[(i + later) % 4])).collect();
+        m.faces[f as usize].vertices = ring;
+        let target = HaulTarget::Polygon(f);
+        let at = |position| HaulAmount {
+            position,
+            ..Default::default()
+        };
+        let r = haul(&m, &[], PolyHaulMode::Split, target, at(0.68));
+        assert_eq!(counts(&r.mesh), (58, 55), "{later}");
+        assert!(ends.iter().all(|&p| has(&r.mesh, p)), "{later}");
+        let five = r.mesh.faces.iter().filter(|f| f.vertices.len() == 5);
+        assert_eq!(five.count(), 2, "{later}");
+        // At an end nothing is cut.
+        let r = haul(&m, &[], PolyHaulMode::Split, target, at(1.));
+        assert_eq!(r.mesh, m);
+    }
+}
+
+#[test]
+fn split_refuses_a_polygon_without_four_sides() {
+    let m = cube();
+    let target = HaulTarget::Polygon(square(&m, 0., 0.));
+    let m = haul(&m, &[], PolyHaulMode::Split, target, Default::default()).mesh;
+    let five = m.faces.iter().position(|f| f.vertices.len() == 5).unwrap();
+    let target = HaulTarget::Polygon(five as u32);
+    let split = PolyHaulMode::Split;
+    assert!(poly_haul_mode_geometry(&m, &[], split, target, Default::default()).is_err());
+}

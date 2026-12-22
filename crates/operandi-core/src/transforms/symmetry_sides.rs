@@ -426,6 +426,26 @@ pub fn mirrored_haul_target(
     }
 }
 
+/// Quad `f`'s mirror partner, with its corners in the order of `f`'s own.
+/// `None` with Symmetry off, when `f` is its own mirror (across the plane)
+/// or has no partner.
+pub(crate) fn mirrored_quad(base: &Mesh, f: u32, symmetry: Symmetry) -> Option<(u32, [u32; 4])> {
+    symmetry.axis?;
+    let tolerance = match_tolerance(base);
+    let ring = &base.faces.get(f as usize)?.vertices;
+    let centre = symmetry.mirror(base.center(f as usize));
+    let partner = faces_at(base, &[(centre, ring.len())], tolerance)[0]?;
+    let twins: Vec<DVec3> = (ring.iter())
+        .map(|&v| symmetry.mirror(base.vertices[v as usize]))
+        .collect();
+    let twins: Vec<u32> = points_at(base, &twins, tolerance)
+        .into_iter()
+        .collect::<Option<_>>()?;
+    let theirs = &base.faces[partner as usize].vertices;
+    let whole = twins.iter().all(|v| theirs.contains(v));
+    (partner != f && whole).then_some((partner, twins.try_into().ok()?))
+}
+
 /// A selection sorted by side for one-shot commands that pair elements
 /// (Join): what lies on the positive side, the negative side, and on or
 /// across the plane, each in selection order.

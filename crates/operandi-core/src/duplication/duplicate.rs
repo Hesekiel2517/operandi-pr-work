@@ -709,7 +709,7 @@ pub(crate) fn transformed_copy(src: &Mesh, m: DMat4, flip: bool) -> Mesh {
 
 /// Join many meshes into one, pairwise so each point is validated only a
 /// few times (`append_mesh` checks both sides on every call).
-fn concat(mut parts: Vec<Mesh>) -> Result<Mesh> {
+pub(crate) fn concat(mut parts: Vec<Mesh>) -> Result<Mesh> {
     if parts.is_empty() {
         return Ok(Mesh::default());
     }

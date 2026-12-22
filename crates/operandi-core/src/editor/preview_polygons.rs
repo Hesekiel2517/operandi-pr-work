@@ -95,24 +95,40 @@ impl Editor {
         // Nothing to act on yet (no selection, or no drag started on
         // an element): the base scene stays.
         if !untouched {
-            let mut output = crate::poly_haul_mode_geometry(
-                &item.mesh,
-                &selected,
-                p.poly_haul_mode,
-                p.poly_haul_target,
-                amount,
-            )?;
+            let symmetry = self.active_symmetry();
+            let splits = match (p.poly_haul_mode, p.poly_haul_target) {
+                (crate::PolyHaulMode::Split, crate::HaulTarget::Polygon(f)) => Some(f),
+                _ => None,
+            };
+            let mut output = match splits {
+                // Cuts the mirror polygon too.
+                Some(f) => crate::poly_haul_modes::split_picked_polygon(
+                    &item.mesh,
+                    f,
+                    amount.position,
+                    symmetry,
+                )?,
+                None => crate::poly_haul_mode_geometry(
+                    &item.mesh,
+                    &selected,
+                    p.poly_haul_mode,
+                    p.poly_haul_target,
+                    amount,
+                )?,
+            };
             // SYM3-10/12: a picked edge, point or polygon has its
             // mirror partner hauled too, with the mirrored drag. A
             // haul of the selection acts on a symmetric one already.
-            let symmetry = self.active_symmetry();
-            if let Some(target) = crate::symmetry_sides::mirrored_haul_target(
-                &item.mesh,
-                &output.mesh,
-                p.poly_haul_target,
-                symmetry,
-                p.poly_haul_mode == crate::PolyHaulMode::Tear,
-            ) {
+            let partner = || {
+                crate::symmetry_sides::mirrored_haul_target(
+                    &item.mesh,
+                    &output.mesh,
+                    p.poly_haul_target,
+                    symmetry,
+                    p.poly_haul_mode == crate::PolyHaulMode::Tear,
+                )
+            };
+            if let Some(target) = splits.is_none().then(partner).flatten() {
                 let mirrored = crate::HaulAmount {
                     vector: symmetry.mirror_vector(amount.vector),
                     ..amount

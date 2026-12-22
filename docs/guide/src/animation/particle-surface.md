@@ -51,7 +51,8 @@ Hide the source if you only want to see the surface. The source keeps simulating
 
 ## Good to know
 
-- The surface has no UVs and no velocity for motion blur yet.
+- The surface has no UVs yet.
+- In a render with motion blur the surface moves with its particles, each part at the speed of the particles around it. It keeps the shape of the frame shown, so a splash that changes shape fast within one frame blurs as it moves, not as it changes.
 - Very large splashes far from the main body cost only the grid around them, but a very small **Voxel Size** over a wide spread is refused with a message.
 - Names, defaults and ranges are Operandi's own and may still change.
 
