@@ -625,6 +625,12 @@ fn across(f: &[u32], p: u32, q: u32, ngon: bool) -> Option<(u32, u32)> {
     Some((f[np], f[nq]))
 }
 
+/// The walk found no quad to cross.
+pub(super) const NO_QUAD: &str = "Loop Slice needs a quad next to the ring's edge";
+/// The same with polygons selected that LSC-27/28 don't cover (a lone
+/// triangle, a cap with triangles), which aren't measured yet (LSC-Q5).
+const NO_QUAD_SELECTED: &str = "Loop Slice can't cut this polygon selection yet: select two or more neighbouring triangles, or click an edge";
+
 /// Walk the band in both directions from edge `a`→`b`. Polygons outside
 /// `allowed` end the walk like a triangle does (they take the points but
 /// aren't cut).
@@ -680,7 +686,7 @@ pub(super) fn walk_ring(
         }
     }
     if splits.is_empty() {
-        return Err("Loop Slice needs a quad next to the ring's edge".into());
+        return Err(NO_QUAD.into());
     }
     Ok(Ring {
         edges,
@@ -1146,7 +1152,13 @@ fn rings_to_cut(
                 let ring = if selected_faces.is_empty() {
                     super::point_loop::ring_or_point_loop(mesh, a, b, o.slice_ngon)?
                 } else {
-                    walk_ring(mesh, a, b, None, o.slice_ngon)?
+                    walk_ring(mesh, a, b, None, o.slice_ngon).map_err(|e| {
+                        if e == NO_QUAD {
+                            NO_QUAD_SELECTED.into()
+                        } else {
+                            e
+                        }
+                    })?
                 };
                 covered.extend(ring.edges.iter().map(|&(x, y)| edge_key(x, y)));
                 walked.push(ring);

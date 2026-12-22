@@ -31,7 +31,7 @@ pub(super) fn ring_or_point_loop(mesh: &Mesh, a: u32, b: u32, ngon: bool) -> Res
     if loops_round_a_point(mesh, &point_faces, (a, b), ring.as_ref()) {
         return loop_round(mesh, busier_end(mesh, &point_faces, a, b));
     }
-    ring.ok_or_else(|| "Loop Slice needs a quad next to the ring's edge".into())
+    ring.ok_or_else(|| super::slice::NO_QUAD.into())
 }
 
 /// The walked ring (`None`: nothing crossed) is short and stops at a

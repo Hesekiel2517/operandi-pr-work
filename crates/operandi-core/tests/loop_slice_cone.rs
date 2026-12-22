@@ -306,3 +306,20 @@ fn a_click_picks_the_nearer_end_on_a_tie() {
         (0, SIDES)
     );
 }
+
+/// A lone selected triangle isn't measured yet (LSC-Q5): a clear message.
+#[test]
+fn a_lone_triangle_says_why() {
+    let base = cone(1, ConeCap::Single);
+    let o = LoopSlice {
+        positions: vec![0.5],
+        rings: vec![(0, 1)],
+        ..Default::default()
+    };
+    let err = slice::loop_slice_geometry(&base, &o, &[0]).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("can't cut this polygon selection yet"),
+        "{err}"
+    );
+}
