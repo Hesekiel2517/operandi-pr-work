@@ -4042,7 +4042,7 @@ Built readings, each in its own function in `path_slice.rs`:
   lying flattest in the face (X, then Z, then Y). Heading turns about the
   face normal, Pitch about the shape's X, Bank about its Y.
 - **W2-PS-Q12 (not built).** Right-drag resize from the centre, Show Rotate
-  Handles, Exponent, Preset profiles and Extend Open Edge are greyed. The
+  Handles, Preset profiles and Extend Open Edge are greyed. The
   Pen's points are placed on the work plane, not on the surface.
 - **W2-PS-Q13 (clones).** Clone X/Y repeat the shape at its full size plus
   Clone Gap; Center off puts the first copy on the place, the rest to +X/+Y.
@@ -9338,8 +9338,10 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   and Primitive Slice (Operandi ids `curve.slice.item`, `pen.slice.item`,
   `prim.slice.item`; the reference saves generator + `effector.cutter.item`
   pairs) cut in mesh space with the tools' engine. Operation lists the
-  built cuts by position (Core, Tunnel, Stencil, Slice); Axis by position
-  X, Y, Z, Custom, Action Axis; depth0/depth1/preview kept, not shown.
+  cuts by position (Core, Tunnel, Stencil, Slice, Union, Intersect,
+  Subtract, Add); Axis by position
+  X, Y, Z, Custom, Action Axis; depth0/depth1 are
+  Negative/Positive Depth; preview kept, not shown.
   Select Sliced Edges adds the new edges to the named edge set. Slice
   Effector alone (needs a generator) not built; Lace Geometry built
   2026-11-27 (MOQ-69).
@@ -9352,7 +9354,7 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
 - **MOQ-65 Primitive Slice shape, provisional.** Type = Rectangle,
   Circle, Ellipse (Preset not built, Content Preset channels not kept);
   the shape's axis is always the Axis X/Y/Z vector (default Z); Action
-  Axis = that vector. Handles, Lazy Apply, Exponent, Extend Open Edge not
+  Axis = that vector. Handles, Lazy Apply, Extend Open Edge not
   kept.
 - **MOQ-66 Tool pipe steps, provisional.** Symmetry (`symmetry.tool.item`)
   and Set Work Plane (`pmodel.workplane.item`) pass the mesh through and
@@ -12748,3 +12750,24 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Solids from the path slices (SSF-01..03, SB-Q1..Q8, 2026-12-22)
+
+Measured and built in `slicing/slice_solid.rs`. Where Operandi differs on
+purpose:
+
+- **Open curves (SSF-02):** the whole curve is used, closed with a straight
+  line; the reference leaves the last step out. A curve that encloses
+  nothing is refused with a message instead of making a flat sheet.
+- **No thickness (SB-Q5):** with both depths 0 the outline is cut only into
+  polygons it lies on. The reference leaves a flat double sheet elsewhere.
+- **Holes inside one polygon** are bridged with two pieces (no keyholes), so
+  such results have one polygon more.
+- **Select Sliced Edges (SB-Q8)** works in all three Mesh Stack steps, not
+  only Primitive Slice; the direct tools grey it for these operations.
+- **Pen Slice** shares the cutter, so it has the operations too (measured
+  with Curve Slice and the shapes only).
+- **Points on a shared edge:** an unselected polygon next to a cut one takes
+  the new points on their edge, as plain Slice does.
+- **SB-Q7 (open):** what Preview Geometry draws. Not shown.
+- **SSF-04 (open):** Extend Open Edge stays greyed.

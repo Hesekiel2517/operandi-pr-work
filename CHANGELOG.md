@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Curve Slice, Pen Slice and Primitive Slice can use their outline as a
+  solid: **Union**, **Intersect**, **Subtract** and **Add**, from
+  **Negative Depth** to **Positive Depth**. Subtract cuts a pocket with
+  walls and a floor. They work on open meshes too, and in the Mesh Stack.
+  Primitive Slice's **Exponent** makes rounded corners squarer.
+
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the

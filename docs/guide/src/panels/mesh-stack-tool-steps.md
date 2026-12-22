@@ -129,16 +129,21 @@ or only the step's chosen polygons. No point moves.
 
 | Step | What it cuts with |
 |---|---|
-| **Primitive Slice** | A **Rectangle**, **Circle** or **Ellipse** at **Center**, lying square to its own **Axis X/Y/Z** (Action Axis cuts along that axis). **Half Size**, **Radius**, **Sides**, **Corner Radius**, **Heading**, **Pitch**, **Bank**, **Flip** and the **Clone X/Y** grid work as in the tool. |
+| **Primitive Slice** | A **Rectangle**, **Circle** or **Ellipse** at **Center**, lying square to its own **Axis X/Y/Z** (Action Axis cuts along that axis). **Half Size**, **Radius**, **Sides**, **Corner Radius**, **Exponent**, **Heading**, **Pitch**, **Bank**, **Flip** and the **Clone X/Y** grid work as in the tool. |
 | **Curve Slice** | One of the mesh's own curves, picked by **Curve Index** (0 is the first). **Steps** sets how many straight pieces the curve is cut in (or **Automatic**, by **Smoothing Angle**). **Start** and **End** keep part of the curve and **Slide** moves that part along it. The curve itself isn't cut and stays. |
 | **Pen Slice** | One of the mesh's curves, picked by **Polyline Index**, as straight lines between its points. A closed curve cuts a closed outline. |
 
 **Operation** picks what the cut does: **Slice** only cuts; **Stencil**
 gives the polygons inside a closed outline **Material**; **Core** keeps
-only those inside polygons; **Tunnel** deletes them, leaving a hole. **Select
+only those inside polygons; **Tunnel** deletes them, leaving a hole.
+**Union**, **Intersect**, **Subtract** and **Add** use the outline as a
+solid from **Negative Depth** to **Positive Depth** (see
+[Cutting with a solid](../edit/slice-tools.md#cutting-with-a-solid)). **Select
 Sliced Edges** adds the new edges to the edge selection set named in
 **Edge Selection Set**, so a step above can use them. With no curves in
-the mesh, Curve Slice and Pen Slice pass the mesh through.
+the mesh, Curve Slice and Pen Slice pass the mesh through. With a solid
+it adds only the edges where the solid crosses the mesh's old surface. A
+curve that encloses nothing can't make a solid: the step says so.
 
 ## Tool pipe steps
 
