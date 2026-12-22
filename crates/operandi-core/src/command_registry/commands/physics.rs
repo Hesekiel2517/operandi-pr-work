@@ -257,12 +257,12 @@ const SOLVER_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, start, end, substeps, iterations, gravity, seed, checkpoint, method or compute.",
+        "enable, start, end, substeps, iterations, gravity, seed, checkpoint, timeScale, method or compute.",
     ),
     jreq(
         "value",
         "any",
-        "The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).",
+        "The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², timeScale the simulated time per frame (1 real time, 0.1 ten times slower; 0.001 to 100), method rapier or avbd, compute cpu or gpu (particles on the graphics card).",
     ),
     jopt(
         "item",

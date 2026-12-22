@@ -62,6 +62,7 @@ The Dynamics Solver tab has three parts, by what each setting reaches. A part is
 | **Enable** | A disabled solver moves nothing. |
 | **Start Frame**, **End Frame** | The frames it covers. **Scene Range** follows the scene's time range. |
 | **Gravity** | In m/s². |
+| **Time Scale** | How much simulated time each frame covers. **1** is real time; **0.1** shows a tenth of a second over what would be a whole second of frames, so everything moves ten times slower (slow motion); above 1 speeds it up. Key it to ease into slow motion and out again. Animated items still move by frames, so in slow motion a keyed collider moves ten times faster in simulated time and hits much harder. |
 | **Seed** | The random numbers of particles and of how liquid, sand, snow and soil fill their meshes. |
 | **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. With very large collision meshes that state is large too, and the solver keeps it less often. |
 
@@ -157,7 +158,8 @@ The force's tab in **Properties** has its settings:
 The Dynamics Solver's, a force's, a body's and a constraint's settings are channels, so they can be keyed like any other value, set from a script with `item.channel` (for example `item.channel name:forceStrength value:20`), and mapped on the item's node in the **Schematic** to drive them from other items.
 
 - A keyed force **Strength** changes during the simulation: key it at 0 and later at 20, and the force switches on part way through.
-- Every other force setting, every solver setting and every body setting (Mass, Friction, Bounce, Start Velocity…) is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
+- A keyed solver **Time Scale** is read on every frame too: key it at 1 and a few frames later at 0.05 to drop into slow motion just before a splash.
+- Every other force setting, every other solver setting and every body setting (Mass, Friction, Bounce, Start Velocity…) is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
 - Each body has its own channels, so two boxes can have different keyed or wired masses.
 - A constraint's Type, Limits, Motor, Spring and Collide rows are channels too (`constraintMotorSpeed`, `constraintStiffness`…), read at the **Start Frame**. Its bodies, pivot, Rest Length and Break Force aren't.
 

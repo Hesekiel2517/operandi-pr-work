@@ -443,8 +443,10 @@ ranges are refused, and every one of them holds keys.
 - **Dynamics Solver:** `solverEnable` (bool), `solverSubsteps`,
   `solverIterations`, `solverSeed`, `solverCheckpoint` (int),
   `solverGravityX`, `solverGravityY`, `solverGravityZ` (float, m/s²),
-  `solverMethod` (enum rapier | avbd), `solverCompute` (enum cpu | gpu).
-  Keyed values are read at the solver's start frame. Start and End Frame
+  `solverTimeScale` (float, simulated time per frame), `solverMethod`
+  (enum rapier | avbd), `solverCompute` (enum cpu | gpu). Keyed values
+  are read at the solver's start frame, except Time Scale, which is read
+  on every frame. Start and End Frame
   aren't channels yet (they can follow the scene's range).
 - **Dynamics Force:** `forceType` (enum directional | wind | radial |
   newton | drag | vortex | turbulence), `forceStrength`, `forceSpeed`,

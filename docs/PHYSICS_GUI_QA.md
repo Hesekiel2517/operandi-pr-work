@@ -158,3 +158,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     empty folder: one .vdb per simulated frame; load one into a new VDB
     Volume item: the same smoke. Save, reopen: domain and source settings
     come back.
+40. Slow motion. A 0.5 m cube at y = 5 made Dynamic, nothing below it.
+    On the Dynamics Solver tab set Time Scale to 0.25: Play, the cube
+    falls much slower (a sixteenth as far by frame 12 as at 1). Key Time
+    Scale at 1 on frame 0 and 6 and at 0.1 on frame 7: it falls normally
+    until frame 6, then almost hangs. Time Scale 0 or 1000: the row
+    refuses it. Save, reopen: the value and its keys come back.

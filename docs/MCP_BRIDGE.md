@@ -1584,8 +1584,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.solver.add`** — Add a Dynamics Solver item and select it. One undo step. No arguments.
 - **`operandi.physics.solver.set`** — Set one setting of a Dynamics Solver. One undo step.
-  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint, method or compute.
-  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).
+  - `attr` (string, required): enable, start, end, substeps, iterations, gravity, seed, checkpoint, timeScale, method or compute.
+  - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², timeScale the simulated time per frame (1 real time, 0.1 ten times slower; 0.001 to 100), method rapier or avbd, compute cpu or gpu (particles on the graphics card).
   - `item` (integer): The solver; default the selected one, else the scene's first.
 - **`operandi.physics.rule.add`** — Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item, point of a Material Body or point of a cloth where its condition holds, it sets a value or a velocity component. One undo step.
   - `target` (integer): The Particles item, sand, snow, soil or slurry Material Body, or cloth it changes.

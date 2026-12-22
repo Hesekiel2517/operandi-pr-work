@@ -53,6 +53,9 @@ pub const MARGIN_RANGE: std::ops::RangeInclusive<f64> = 0.0..=1.0;
 pub const SPEED_LIMIT: f64 = 1.0e4;
 /// m/s², per axis.
 pub const GRAVITY_LIMIT: f64 = 1.0e4;
+/// Time Scale's range: a thousandth of real time (slow motion) to a
+/// hundred times it. Operandi's own and *provisional* (PHYS-Q01).
+pub const TIME_SCALE_RANGE: std::ops::RangeInclusive<f64> = 0.001..=100.0;
 /// Metres, a locator body's collider size.
 pub const SIZE_RANGE: std::ops::RangeInclusive<f64> = 1.0e-4..=1.0e4;
 
@@ -376,6 +379,16 @@ pub struct DynamicsSolver {
     /// (physics_rules.rs, native version 163).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<crate::physics_rules::SimRule>,
+    /// Slow motion: the simulated seconds of each frame as a share of the
+    /// frame (1 real time, 0.1 ten times slower). A keyed channel is read
+    /// on every frame (physics_adapter.rs). Left out of the scene file at
+    /// 1 (native version 179).
+    #[serde(skip_serializing_if = "is_real_time")]
+    pub time_scale: f64,
+}
+
+fn is_real_time(v: &f64) -> bool {
+    *v == 1.0
 }
 
 impl Default for DynamicsSolver {
@@ -392,6 +405,7 @@ impl Default for DynamicsSolver {
             method: SolverMethod::Rapier,
             compute: SolverCompute::Cpu,
             rules: Vec::new(),
+            time_scale: 1.0,
         }
     }
 }
@@ -527,6 +541,7 @@ pub enum SolverEdit {
     CheckpointInterval(u32),
     Method(SolverMethod),
     Compute(SolverCompute),
+    TimeScale(f64),
     /// The whole list of rules.
     Rules(Vec<crate::physics_rules::SimRule>),
 }
@@ -544,6 +559,7 @@ impl SolverEdit {
             SolverEdit::CheckpointInterval(_) => "Checkpoint Interval",
             SolverEdit::Method(_) => "Solver Method",
             SolverEdit::Compute(_) => "Solver Compute",
+            SolverEdit::TimeScale(_) => "Time Scale",
             SolverEdit::Rules(_) => "Simulation Rules",
         }
     }
@@ -576,6 +592,11 @@ impl SolverEdit {
             {
                 Err("That frame is out of range".into())
             }
+            SolverEdit::TimeScale(v) if !TIME_SCALE_RANGE.contains(v) => Err(format!(
+                "Time Scale must be between {} and {}",
+                TIME_SCALE_RANGE.start(),
+                TIME_SCALE_RANGE.end()
+            )),
             SolverEdit::Rules(rules) => crate::physics_rules::check(rules),
             _ => Ok(()),
         }
@@ -597,6 +618,7 @@ impl SolverEdit {
             SolverEdit::CheckpointInterval(v) => solver.checkpoint_interval = v,
             SolverEdit::Method(v) => solver.method = v,
             SolverEdit::Compute(v) => solver.compute = v,
+            SolverEdit::TimeScale(v) => solver.time_scale = v,
             SolverEdit::Rules(_) => {}
         }
     }

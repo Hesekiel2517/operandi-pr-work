@@ -1042,6 +1042,8 @@ mod physics_surface;
 mod physics_surface_cache;
 #[path = "physics_test_scenes.rs"]
 mod physics_test_scenes;
+#[path = "physics_time_scale.rs"]
+mod physics_time_scale;
 #[path = "physics_whitewater.rs"]
 mod physics_whitewater;
 #[path = "pick_order.rs"]

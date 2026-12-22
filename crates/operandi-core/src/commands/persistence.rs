@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = ABSOLUTE_MORPHS_VERSION;
+const CURRENT_VERSION: u32 = TIME_SCALE_VERSION;
 
 /// Version 166 (161 to 165 are taken by open branches; renumber at merge):
 /// a camera's Motion Blur rows or a mesh's own motion blur rows
@@ -97,6 +97,14 @@ const ENVIRONMENT_MIST_VERSION: u32 = 174;
 /// (cycles_extras.rs CP-11..CP-15). Older builds refuse the unknown
 /// fields.
 const GI_ROWS_VERSION: u32 = 175;
+
+/// Version 179: a Dynamics Solver's Time Scale (slow motion). An older
+/// build would simulate in real time.
+const TIME_SCALE_VERSION: u32 = 179;
+
+fn has_time_scale(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.dynamics_solver().is_some_and(|s| s.time_scale != 1.0))
+}
 
 /// Version 176: Performance's Persistent Data and Acceleration rows
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
@@ -2018,7 +2026,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 80] = [
+    let checks: [(VersionCheck, u32); 81] = [
+        (has_time_scale, TIME_SCALE_VERSION),
         (has_absolute_morphs, ABSOLUTE_MORPHS_VERSION),
         (has_vertex_weights, VERTEX_WEIGHTS_VERSION),
         (has_performance_rows, PERFORMANCE_ROWS_VERSION),
@@ -2947,6 +2956,11 @@ fn check_simulation_methods(doc: &Document) -> Result<()> {
     if doc.version < SIM_FIELDS_VERSION && has_sim_fields(&doc.scene) {
         return Err(format!(
             "Simulation values on a cloth, Emit by Value and rules on a cloth require native version {SIM_FIELDS_VERSION}"
+        ));
+    }
+    if doc.version < TIME_SCALE_VERSION && has_time_scale(&doc.scene) {
+        return Err(format!(
+            "A Dynamics Solver's Time Scale requires native version {TIME_SCALE_VERSION}"
         ));
     }
     if doc.version < SIM_RULES_VERSION && has_sim_rules(&doc.scene) {
