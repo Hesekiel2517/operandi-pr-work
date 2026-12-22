@@ -124,8 +124,14 @@ fn merge_map_sources(names: &[String], values: &form::Values) -> Result<Vec<Stri
     Ok(maps)
 }
 
-/// Select Error UVs' checks (SEU-01). The checks are remembered (UIC-95);
-/// UV Map starts at the selected map every time.
+/// Keeps the name of the map Select Error UVs last checked. The name, not
+/// the row's place in the list, because the list differs per mesh.
+fn last_checked_map_row() -> form::Row {
+    form::Row::text("last_map", "UV Map", "")
+}
+
+/// Select Error UVs' checks (SEU-01), remembered after OK (UIC-95). UV Map
+/// is remembered by name instead (`last_checked_map_row`).
 fn error_rows(maps: &[String]) -> Vec<form::Row> {
     use form::Row;
     let d = ErrorTests::default();
@@ -356,10 +362,29 @@ impl Operandi {
             &self.editor.uv_seam_name(),
             seams,
         );
-        self.uv_dialog = Some(uv_dialogs::UvDialog::Op(
-            self.form_dialog(kind.title(), rows),
-            kind,
-        ));
+        let mut dialog = self.form_dialog(kind.title(), rows);
+        if let OpDialog::Errors(maps) = &kind {
+            // SEU-01: the last checked map, even when another is selected.
+            let last = self
+                .dialog_memory
+                .values(kind.title(), &[last_checked_map_row()]);
+            if let Some(index) = maps.iter().position(|name| name == last.text("last_map")) {
+                dialog.values.set("map", form::Value::Choice(index));
+            }
+        }
+        self.uv_dialog = Some(uv_dialogs::UvDialog::Op(dialog, kind));
+    }
+
+    /// Keeps what Select Error UVs checked for the next time it opens
+    /// (SEU-01). Called after OK only, so Cancel keeps nothing.
+    pub(crate) fn remember_error_checks(&mut self, dialog: &form::Dialog, maps: &[String]) {
+        if let Some(name) = maps.get(dialog.values.choice("map")) {
+            let row = last_checked_map_row();
+            let mut values = form::Values::defaults(std::slice::from_ref(&row));
+            values.set(&row.key, form::Value::Text(name.clone()));
+            self.dialog_memory.remember(&dialog.title, &[row], &values);
+        }
+        self.remember_form(dialog);
     }
 
     /// The UV maps of every selected mesh, the primary's selected map first.
