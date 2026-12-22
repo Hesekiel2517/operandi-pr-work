@@ -582,8 +582,17 @@ fn kinds_lxo_cannot_hold_are_named_in_the_notes() {
     a.polygon_sets.insert("A;B".into(), BTreeSet::from([0]));
     let (bytes, notes) = export(m);
     assert!(notes.iter().any(|n| n.contains("'Tangents'")), "{notes:?}");
-    assert!(notes.iter().any(|n| n.contains("'A;B'")), "{notes:?}");
-    assert!(polygon_tags(&bytes).is_empty());
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("'A;B' will reopen as the sets 'A', 'B'")),
+        "{notes:?}"
+    );
+    // LXV-12: written as is, so the polygon keeps its set.
+    assert_eq!(
+        polygon_tags(&bytes),
+        BTreeMap::from([(0, "A;B".to_owned())])
+    );
 }
 
 /// LXV-14 case 03: a 0.4 vertex SubD weight on point 6 and a 0.25 edge

@@ -17,19 +17,17 @@
 //! chunk, or data URIs in a .gltf, which stays one file). A material the
 //! Set Material dialog stored also keeps Operandi's exact settings in
 //! `extras`, so a round trip restores them.
-use super::gltf_io::{
-    ARRAY_BUFFER, Builder, ELEMENT_ARRAY_BUFFER, FLOAT, UNSIGNED_INT, UNSIGNED_SHORT, floats, glb,
-    material_key, vertex_tangents,
-};
+mod mesh;
+
+use super::GltfExportType;
+use super::gltf_io::{Builder, glb, material_key};
 use super::gltf_material::{self, Channel, Notes, Read, Source, Textures};
-use super::gltf_scene::COLOR_MAP;
-use super::{GltfExportType, UV_MAP, WorldMesh};
 use crate::camera_light::{FilmFit, LightKind, Projection};
-use crate::shader_eval::{Context, Principled};
+use crate::shader_eval::Principled;
 use crate::texture_locator::Tiling;
 use crate::{Item, Result, Scene};
 use base64::Engine;
-use glam::{DMat4, DVec2, DVec3, DVec4};
+use glam::{DMat4, DVec3};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -334,18 +332,6 @@ struct Writer<'s> {
     skipped: BTreeMap<&'static str, usize>,
 }
 
-/// What decides a polygon's material: (tag, part, selection sets).
-type FaceContext<'k> = (String, Option<String>, Vec<&'k str>);
-
-/// `face`'s material context, `sets` being the selection sets it is in.
-fn face_context<'k>(face: &crate::Face, sets: &[&'k str]) -> FaceContext<'k> {
-    (
-        face.material.to_string(),
-        face.part.map(Into::into),
-        sets.to_vec(),
-    )
-}
-
 impl Writer<'_> {
     /// The node for an item, `None` for kinds glTF has no node for.
     fn node(&mut self, item: &Item, local: DMat4) -> Result<Option<Value>> {
@@ -405,249 +391,6 @@ impl Writer<'_> {
         let m = self.meshes.len() - 1;
         self.mesh_of.insert(item.id, m);
         Ok(Some(m))
-    }
-
-    /// One mesh: unique corners (point, normal, every UV set, colour), one
-    /// primitive per surface.
-    fn write_mesh(&mut self, item: &Item, owner: &Item) -> Result<Option<Value>> {
-        let source = &owner.mesh;
-        let polyline: Vec<bool> = (0..source.faces.len())
-            .map(|f| source.is_polyline(f))
-            .collect();
-        let wm = WorldMesh {
-            name: item.name.clone(),
-            mesh: (**source).clone(),
-            polyline,
-            uvs: None,
-            smoothing: self.scene.smoothing.clone(),
-            materials: self.scene.materials.clone(),
-        };
-        self.lines += wm.polyline.iter().filter(|&&p| p).count();
-        let normals = super::corner_normals(&wm);
-        let mesh = &wm.mesh;
-        // TEXCOORD_n order: the Texture map (else the first), then the rest
-        // by name.
-        let mut uv_list: Vec<String> = Vec::new();
-        if mesh.uv_maps.contains_key(UV_MAP) {
-            uv_list.push(UV_MAP.into());
-        }
-        uv_list.extend(
-            mesh.uv_maps
-                .keys()
-                .filter(|k| k.as_str() != UV_MAP)
-                .cloned(),
-        );
-        // Polygons with their own UVs and no map: one set from them.
-        let face_uvs = uv_list.is_empty() && mesh.faces.iter().any(|f| f.uv.is_some());
-        let sets = if face_uvs { 1 } else { uv_list.len() };
-        let colours = mesh
-            .attributes
-            .corner_colors
-            .get(COLOR_MAP)
-            .or_else(|| mesh.attributes.corner_colors.values().next());
-        // Surfaces per polygon context, as the renderer reads them.
-        let ancestors = self.scene.item_ancestors(owner.id);
-        let locators = self.scene.locator_frames(owner.id);
-        let mut set_names: Vec<Vec<&str>> = vec![Vec::new(); mesh.faces.len()];
-        for (name, faces) in &mesh.attributes.polygon_sets {
-            for &f in faces {
-                if let Some(list) = set_names.get_mut(f as usize) {
-                    list.push(name.as_str());
-                }
-            }
-        }
-        self.pics.uv_list = if face_uvs {
-            vec![UV_MAP.into()]
-        } else {
-            uv_list.clone()
-        };
-        let mut seen: HashMap<FaceContext, Option<usize>> = HashMap::new();
-        type Key = (u32, [u64; 3], Vec<[u64; 2]>, Option<[u64; 4]>);
-        let mut key_of: HashMap<Key, u32> = HashMap::new();
-        let mut pos: Vec<DVec3> = Vec::new();
-        let mut nrm: Vec<DVec3> = Vec::new();
-        let mut tex: Vec<Vec<DVec2>> = vec![Vec::new(); sets];
-        let mut col: Vec<DVec4> = Vec::new();
-        let mut by_material: BTreeMap<Option<usize>, Vec<u32>> = BTreeMap::new();
-        for f in wm.surface_faces() {
-            let face = &mesh.faces[f];
-            let key = face_context(face, &set_names[f]);
-            let material = match seen.get(&key) {
-                Some(m) => *m,
-                None => {
-                    let m = self.context_material(owner.id, &ancestors, &locators, &key);
-                    seen.insert(key, m);
-                    m
-                }
-            };
-            let mut corner = |c: usize| {
-                let point = face.vertices[c];
-                let n = normals[f][c];
-                let uvs: Vec<DVec2> = (0..sets)
-                    .map(|s| {
-                        let uv = if face_uvs {
-                            face.uv.as_ref().and_then(|u| u.get(c).copied())
-                        } else {
-                            mesh.uv_maps[&uv_list[s]]
-                                .get(f)
-                                .and_then(|row| row.get(c).copied().flatten())
-                        };
-                        uv.unwrap_or_default()
-                    })
-                    .collect();
-                let colour = colours.map(|rows| {
-                    rows.get(f)
-                        .and_then(|row| row.get(c).copied().flatten())
-                        .unwrap_or(DVec4::ONE)
-                });
-                let k = (
-                    point,
-                    n.to_array().map(f64::to_bits),
-                    uvs.iter().map(|u| u.to_array().map(f64::to_bits)).collect(),
-                    colour.map(|c| c.to_array().map(f64::to_bits)),
-                );
-                *key_of.entry(k).or_insert_with(|| {
-                    pos.push(mesh.vertices[point as usize]);
-                    nrm.push(n);
-                    for (s, uv) in uvs.iter().enumerate() {
-                        // V turned over to glTF's top-left origin.
-                        tex[s].push(DVec2::new(uv.x, 1.0 - uv.y));
-                    }
-                    if let Some(c) = colour {
-                        col.push(c);
-                    }
-                    pos.len() as u32 - 1
-                })
-            };
-            let indices = by_material.entry(material).or_default();
-            for [x, y, z] in wm.triangles(f) {
-                indices.extend([corner(x), corner(y), corner(z)]);
-            }
-        }
-        if pos.is_empty() {
-            return Ok(None);
-        }
-        let b = &mut self.b;
-        let (lo, hi) = pos.iter().fold(
-            (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
-            |(lo, hi), p| (lo.min(*p), hi.max(*p)),
-        );
-        let bounds = |v: DVec3| v.to_array().map(|c| c as f32).to_vec();
-        let position = b.accessor(
-            &floats(pos.iter().flat_map(|p| p.to_array())),
-            pos.len(),
-            "VEC3",
-            FLOAT,
-            ARRAY_BUFFER,
-            json!({"min": bounds(lo), "max": bounds(hi)}),
-        );
-        let normal = b.accessor(
-            &floats(nrm.iter().flat_map(|n| n.to_array())),
-            nrm.len(),
-            "VEC3",
-            FLOAT,
-            ARRAY_BUFFER,
-            json!({}),
-        );
-        let texcoords: Vec<usize> = tex
-            .iter()
-            .map(|t| {
-                b.accessor(
-                    &floats(t.iter().flat_map(|t| t.to_array())),
-                    t.len(),
-                    "VEC2",
-                    FLOAT,
-                    ARRAY_BUFFER,
-                    json!({}),
-                )
-            })
-            .collect();
-        let colour = (!col.is_empty()).then(|| {
-            b.accessor(
-                &floats(col.iter().flat_map(|c| c.to_array())),
-                col.len(),
-                "VEC4",
-                FLOAT,
-                ARRAY_BUFFER,
-                json!({}),
-            )
-        });
-        // Save Tangent Basis (provisional, not MikkTSpace).
-        let tangent = (self.options.gltf_tangents && !tex.is_empty()).then(|| {
-            let tangents = vertex_tangents(&pos, &nrm, &tex[0], by_material.values().flatten());
-            b.accessor(
-                &floats(tangents.iter().flat_map(|t| t.to_array())),
-                tangents.len(),
-                "VEC4",
-                FLOAT,
-                ARRAY_BUFFER,
-                json!({}),
-            )
-        });
-        let short = self.options.gltf_short_indices && pos.len() < 65_536;
-        let mut primitives = Vec::new();
-        for (material, indices) in by_material {
-            let data: Vec<u8> = if short {
-                indices
-                    .iter()
-                    .flat_map(|&i| (i as u16).to_le_bytes())
-                    .collect()
-            } else {
-                indices.iter().flat_map(|i| i.to_le_bytes()).collect()
-            };
-            let accessor = b.accessor(
-                &data,
-                indices.len(),
-                "SCALAR",
-                if short { UNSIGNED_SHORT } else { UNSIGNED_INT },
-                ELEMENT_ARRAY_BUFFER,
-                json!({}),
-            );
-            let mut attributes = json!({"POSITION": position, "NORMAL": normal});
-            for (s, t) in texcoords.iter().enumerate() {
-                attributes[format!("TEXCOORD_{s}")] = json!(t);
-            }
-            if let Some(c) = colour {
-                attributes["COLOR_0"] = json!(c);
-            }
-            if let Some(t) = tangent {
-                attributes["TANGENT"] = json!(t);
-            }
-            let mut primitive = json!({"attributes": attributes, "indices": accessor, "mode": 4});
-            if let Some(m) = material {
-                primitive["material"] = json!(m);
-            }
-            primitives.push(primitive);
-        }
-        Ok(Some(json!({"name": owner.name, "primitives": primitives})))
-    }
-    /// The glTF material of polygons in context `key` on item `item`, as
-    /// the renderer reads their surface; none when materials aren't
-    /// exported.
-    fn context_material(
-        &mut self,
-        item: u64,
-        ancestors: &[u64],
-        locators: &[crate::texture_locator::LocatorFrame],
-        key: &FaceContext,
-    ) -> Option<usize> {
-        if !self.options.gltf_materials {
-            return None;
-        }
-        let ctx = Context {
-            item,
-            ancestors,
-            material: &key.0,
-            part: key.1.as_deref(),
-            sets: &key.2,
-            locators,
-        };
-        let surface = crate::materialx::saved::surface(
-            self.scene,
-            &ctx,
-            self.tree.evaluate(&ctx).principled(),
-        );
-        Some(self.material(surface, &key.0))
     }
 
     /// The glTF material for a surface on polygons tagged `tag`, shared by

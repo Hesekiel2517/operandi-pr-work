@@ -60,6 +60,15 @@ pub(crate) fn cylinder_marks(world: glam::DMat4, light: &LightSettings) -> Vec<M
     out
 }
 
+/// The direction of IES angles `v`, `h` (degrees) in the light's own
+/// space, as Cycles reads them (svm_node_ies: v = acos(−z), h = atan2(x,
+/// y) + 180°): vertical 0° down −Z, horizontal 0° along −Y, 90° along −X.
+/// The viewport shape and the Advanced viewport's light share it.
+pub(crate) fn ies_direction(v: f64, h: f64) -> DVec3 {
+    let (v, h) = (v.to_radians(), h.to_radians());
+    DVec3::new(-v.sin() * h.sin(), -v.sin() * h.cos(), -v.cos())
+}
+
 /// Photometric light (LP-PH-05): the file's light as a web, each direction
 /// pushed out by its brightness (peak = Display Size metres), in the four
 /// vertical planes 0°, 45°, 90° and 135° and the horizontal ring at 90°.
@@ -70,13 +79,9 @@ pub(crate) fn photometric_marks(world: glam::DMat4, light: &LightSettings) -> Ve
         return star(world, 0.25 * size);
     };
     let peak = file.peak_candela();
-    // Vertical 0° shines down the light's −Z.
-    let dir = |v: f64, h: f64| {
-        let (v, h) = (v.to_radians(), h.to_radians());
-        DVec3::new(v.sin() * h.cos(), v.sin() * h.sin(), -v.cos())
+    let point = |v: f64, h: f64| {
+        world.transform_point3(ies_direction(v, h) * (size * file.sample(v, h) / peak))
     };
-    let point =
-        |v: f64, h: f64| world.transform_point3(dir(v, h) * (size * file.sample(v, h) / peak));
     let mut out = Vec::new();
     for h in [0.0, 45.0, 90.0, 135.0] {
         let pts: Vec<DVec3> = (0..=72)
