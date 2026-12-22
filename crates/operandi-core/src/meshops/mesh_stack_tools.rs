@@ -756,6 +756,7 @@ impl TypedOp for EdgeChamferOp {
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
                 support: self.mitering,
+                boundary_extend: self.bound_extend,
                 corner: crate::edge_bevel::CornerPattern::Patch,
                 profile: Default::default(),
             },
@@ -949,6 +950,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
         Field::new("depth", "Depth", FieldKind::Percent),
         check("parallel", "Offset in Parallel"),
         choice("edgeEnd", "Edge End", &["Profile", "Triangle Fan"]),
+        check("boundExtend", "Boundary Extend"),
     ];
     chamfer.extend(material());
     chamfer.extend(
@@ -957,7 +959,6 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
             "flatness",
             "reversex",
             "reversey",
-            "boundExtend",
             "sharpCorner",
             "bCoplanar",
         ]
