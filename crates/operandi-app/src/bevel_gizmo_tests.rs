@@ -161,7 +161,7 @@ fn edge_bevel_has_a_support_edges_handle() {
 
 /// The Mitering field (2026-11-23) is the second handle's value: typing it
 /// or setting it from a script adds the edges, and the handle's drag shows
-/// in it. Edge Chamfer keeps it greyed.
+/// in it.
 #[test]
 fn edge_bevel_mitering_field_and_script_attribute() {
     let probe = box_app();
@@ -225,6 +225,31 @@ fn edge_bevel_old_loop_slide_scripts_still_run() {
         a.execute(&format!("tool.attr edge.bevel loopSlide {value}"));
         assert_eq!(mesh(&a).vertices, before, "loopSlide {value}");
     }
+}
+
+/// Edge Chamfer's Mitering (ECO-03): typed in the panel or set from a script,
+/// it adds a line on each side of the chamfer; a drag off the handles leaves
+/// it alone.
+#[test]
+fn edge_chamfer_mitering_field_and_script_attribute() {
+    let [e1, _] = two_edges(&box_app());
+    let mut a = live(Mode::Edge, Tool::EdgeChamfer, |a| {
+        a.editor.scene.selection.edges = vec![e1].into();
+    });
+    a.fields.insert("chamfer_offset".into(), "0.2 m".into());
+    assert!(a.confirm_fields(), "{}", a.status);
+    let plain = mesh(&a).faces.len();
+    a.fields.insert("ebc_mitering".into(), "0.1 m".into());
+    assert!(a.confirm_fields(), "{}", a.status);
+    assert_eq!(mesh(&a).faces.len(), plain + 2);
+    a.execute("tool.attr edge.chamfer mitering 0.05");
+    a.execute("tool.attr edge.chamfer mitering ?");
+    assert_eq!(a.status, "0.05 m");
+    let field = a.fields.get("ebc_mitering").map(String::as_str);
+    assert_eq!(field, Some("0.05 m"));
+    assert_eq!(mesh(&a).faces.len(), plain + 2);
+    a.execute("tool.attr edge.chamfer mitering -1");
+    assert!(a.status.contains("Mitering"), "{}", a.status);
 }
 
 /// Edge Bevel's Mitering Style dropdown (2026-11-24; Corner Pattern until

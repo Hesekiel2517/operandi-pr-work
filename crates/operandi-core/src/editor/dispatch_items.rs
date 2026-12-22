@@ -10,6 +10,7 @@ impl Editor {
     pub(super) fn run_item_command(&mut self, cmd: Command) -> Result<()> {
         self.require_idle()?;
         let before = self.scene.clone();
+        let edits_pivots = self.edits_pivots(&cmd);
         let label = self.item_command_meshes_and_backdrops(cmd)?;
         // Deleted items leave every group.
         self.scene.prune_groups();
@@ -18,7 +19,11 @@ impl Editor {
             return Err(e);
         }
         if before != self.scene {
-            self.record(label.into(), before);
+            if edits_pivots {
+                self.record_pivot_edit(label.into(), before);
+            } else {
+                self.record(label.into(), before);
+            }
         }
         self.revision = self.revision.wrapping_add(1);
         Ok(())
