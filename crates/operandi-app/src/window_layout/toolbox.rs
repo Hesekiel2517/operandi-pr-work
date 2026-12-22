@@ -1078,6 +1078,38 @@ impl Operandi {
         }
     }
 
+    /// The toolbox as an extra copy (the Panels pie's popover, a Layout
+    /// menu copy): always the full Open view, whatever mode the docked
+    /// bar is in (Jason, 2026-12-22: Compact or Collapsed on the left bar
+    /// spoiled the floating one). The docked bar's mode and its per-frame
+    /// rects are put back afterwards, so the copy can't move its strip,
+    /// pop-out or flyout.
+    pub(crate) fn toolbox_full(&mut self, ui: &mut Ui) {
+        let mode = self.layouts.toolbar_mode;
+        let t = &self.toolbar;
+        let kept = (
+            t.grip_width,
+            t.strip_rect,
+            t.popout_rect,
+            t.flyout,
+            t.flyout_rect,
+            t.compact_fit,
+        );
+        self.layouts.toolbar_mode = crate::toolbar_mode::ToolbarMode::Open;
+        self.toolbar.grip_width = None;
+        self.toolbox(ui);
+        self.layouts.toolbar_mode = mode;
+        let t = &mut self.toolbar;
+        (
+            t.grip_width,
+            t.strip_rect,
+            t.popout_rect,
+            t.flyout,
+            t.flyout_rect,
+            t.compact_fit,
+        ) = kept;
+    }
+
     /// The tool drawer: the shown tab's form in a scroll area with no
     /// scroll bar unless Tool Bar Scroll Bars is on, plus its scroll arrows.
     fn tool_list(
