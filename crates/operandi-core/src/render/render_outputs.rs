@@ -394,6 +394,10 @@ impl OutputEffect {
                 | TransparentAmount
                 | Dpdu
                 | Dpdv
+                | DriverA
+                | DriverB
+                | DriverC
+                | DriverD
                 // A false-colour diagnostic picture (RO-Q29).
                 | ShadedAaSamples
         )
@@ -405,6 +409,11 @@ impl OutputEffect {
             self,
             Mist | WorldCoordinates | DenoisingAlbedo | DenoisingNormal
         )
+    }
+    /// The Driver outputs (#1192; native v182).
+    pub fn needs_v182(self) -> bool {
+        use OutputEffect::*;
+        matches!(self, DriverA | DriverB | DriverC | DriverD)
     }
     /// Group D outputs (native v55).
     pub fn needs_v55(self) -> bool {
