@@ -169,6 +169,10 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Convert to Edges | **Alt+2** |
 | Convert to Polygons | **Alt+3** |
 | Boundary Edges | **Ctrl+Alt+2** |
+| Subdivision Level Up | **Numpad +** |
+| Subdivision Level Down | **Numpad -** |
+| Catmull-Clark Level Up | **Alt+Numpad +** |
+| Catmull-Clark Level Down | **Alt+Numpad -** |
 | Set Material | **M** |
 | Split | **Control+L** |
 | Spin Quad | **Alt+V** |

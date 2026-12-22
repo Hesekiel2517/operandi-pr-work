@@ -444,6 +444,9 @@ impl Editor {
             Command::SetSubdivision(settings) => {
                 return self.set_subdivision(settings.clone()).map(|()| None);
             }
+            Command::StepSubdivisionLevel(which, up) => {
+                return self.step_subdivision_level(*which, *up).map(|()| None);
+            }
             Command::Freeze(options) => return self.freeze_mesh(options).map(|()| None),
             Command::SetSmoothing {
                 settings,
