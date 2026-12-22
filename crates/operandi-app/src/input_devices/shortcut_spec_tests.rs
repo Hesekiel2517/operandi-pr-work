@@ -230,6 +230,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-AUDIT-4 | Cmd+Alt+2 | VEP | Boundary Edges",
     "SC-AUDIT-4 | F5 | VEPI | operandi.panel.show kind:{Command History}",
     "SC-AUDIT-4 | Quote | VEPI | Swap Active and Background",
+    "SC-AUDIT-4 | Shift+Alt+D | I | Instance Without Children",
     "SC-AUDIT-4 | Shift+Comma | VEP | Zoom Out More",
     "SC-AUDIT-4 | Shift+End | VEPI | Work Plane Settings",
     "SC-AUDIT-4 | Shift+Numpad1 | VEPI | Bottom View",

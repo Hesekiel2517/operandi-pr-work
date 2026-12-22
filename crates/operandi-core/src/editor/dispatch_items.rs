@@ -682,8 +682,13 @@ impl Editor {
                 self.scene.drop_environment_locators(&locators);
                 "Delete Item"
             }
-            Command::InstanceItems => {
-                crate::duplicate_items::instance_selected(&mut self.scene, self.next_item_id)?;
+            Command::InstanceItems | Command::InstanceItemsAlone => {
+                let children = matches!(cmd, Command::InstanceItems);
+                crate::duplicate_items::instance_selected(
+                    &mut self.scene,
+                    self.next_item_id,
+                    children,
+                )?;
                 self.next_item_id = self.scene.next_id;
                 "Instance"
             }

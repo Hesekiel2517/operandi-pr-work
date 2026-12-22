@@ -612,8 +612,11 @@ pub enum Command {
     /// selected (transform_duplicate.rs).
     DuplicateForDrag(crate::transform_duplicate::TransformDuplicate),
     /// DX-38 Instance: an instance of each selected mesh item in the same
-    /// place (duplicate_items.rs); the instances end up selected.
+    /// place, with everything under it (duplicate_items.rs); the instances
+    /// end up selected.
     InstanceItems,
+    /// The same without the items under it, unless selected themselves.
+    InstanceItemsAlone,
     /// DX-51 Duplicate Hierarchy: each selected item copied with all its
     /// children, links kept (duplicate_hierarchy.rs). One undo step.
     DuplicateHierarchy,
