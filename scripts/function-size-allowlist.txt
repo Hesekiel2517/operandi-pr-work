@@ -4,7 +4,7 @@
 # number: split the function instead (CONTRIBUTING.md, "Code style").
 # Format: <max code lines> <file> <fn name>, sorted by file.
 186 crates/operandi-app/src/anim/timeline.rs ruler
-346 crates/operandi-app/src/commands/command.rs canonical_command
+328 crates/operandi-app/src/commands/command.rs canonical_command
 200 crates/operandi-app/src/commands/command.rs command_help
 163 crates/operandi-app/src/commands/command.rs command_tool_attr
 190 crates/operandi-app/src/commands/command_handlers.rs menu_commands
