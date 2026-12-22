@@ -270,6 +270,29 @@ fn flaps_meet_inside_an_l() {
     );
 }
 
+/// ECO-06e: rim edges that meet at 60 and at 120 degrees.
+#[test]
+fn corners_that_are_not_square() {
+    let regular = |sides: u32| {
+        let points: Vec<[f64; 3]> = (0..sides)
+            .map(|i| std::f64::consts::TAU * f64::from(i) / f64::from(sides))
+            .map(|a| [a.cos(), a.sin(), 0.])
+            .collect();
+        mesh(&points, &[&(0..sides).collect::<Vec<_>>()])
+    };
+    let triangle = mesh(
+        &[[0., 0., 0.], [1., 0., 0.], [0.5, 0.75_f64.sqrt(), 0.]],
+        &[&[0, 1, 2]],
+    );
+    let sharp = run(&triangle, &[(0, 1), (1, 2)], &settings()).mesh;
+    assert_eq!(counts(&sharp), (9, 5));
+    assert!(find(&sharp, [1.173205, -0.1, 0.]).is_some());
+    assert!(find(&sharp, [1.0866025, -0.05, 0.]).is_some());
+    let wide = run(&regular(6), &[(0, 1), (1, 2)], &settings()).mesh;
+    assert_eq!(counts(&wide), (12, 5));
+    assert!(find(&wide, [0.557735, 0.966025, 0.]).is_some());
+}
+
 /// A chamfer ending at the rim cuts the rim short; the flap runs along the
 /// rest of it.
 #[test]

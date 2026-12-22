@@ -11342,8 +11342,8 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - Built: on (the default), a selected open rim edge grows a flap in its polygon's plane, Offset high in Segments even rows, one row for Square and Sharp, Offset times 0.7071 in Width mode; flaps meeting at a rim point share it on the mitre (06b); beside another chamfer the flap runs along what is left of the rim; Use Material covers it; Depth and Parallel don't change it (06c); a rim edge that only got a flap stays selected (06d). Edge Chamfer used to refuse any selection with a rim edge in it.
 - **EBC-Q-BEX1 (deliberate difference).** Off, a rim edge selected together with other edges is skipped and the others are chamfered. The reference also cuts the rim's free corners back, which leaves small open triangles.
 - **EBC-Q-BEX2 (deliberate difference).** Mitering does nothing for a rim edge itself; the reference adds three lopsided points. Where a neighbouring chamfer's Mitering line ends on the rim, it runs on through the flap. *Provisional.*
-- **EBC-Q-BEX3 (open).** UV, weight and Morph values of the flap's new points: left unassigned, as Edge Extend does. Asked.
-- **EBC-Q-BEX4 (open).** The shared corner is measured where rim edges meet at 90 degrees; other angles use the same formula. Asked.
+- **EBC-Q-BEX3 (open).** UV, weight and Morph values of the flap's new points: left unassigned, as Edge Extend does. Couldn't be measured (2026-12-22).
+- **EBC-Q-BEX4 (answered, ECO-06e).** Rim edges meeting at 60 and at 120 degrees follow the same mitre as at 90.
 - **EBC-Q-BEX5 (open).** With a Profile picked the flap has Segments rows; a falloff scales its height as it does a chamfer's width. Neither measured. *Provisional.*
 
 ## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
