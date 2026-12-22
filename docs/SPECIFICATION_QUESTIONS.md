@@ -13090,3 +13090,17 @@ purpose:
 - **WFS-Q1 (open).** Which setting, if any, controls the weaker fill seen through a solid inactive mesh. About 7 % on average was measured, so ours is fixed at 30 % of the dots. Two selected polygons that are both hidden there add up a little (not measured).
 - **WFS-Q2 (not changed).** The reference uses the same dots in its shaded styles. Operandi's shaded views keep their own full fill.
 - Kept from Operandi's own settings: Selection Style Wires Only turns the dots off, and a lower Selection Fill Opacity mixes their colour with the material's. Symmetry's selection fills in its own colour. Locked polygons don't fill.
+
+## Stitch Mesh (STM, 2026-12-22)
+
+- **STM-Q1 (answered by STM-14, not built yet):** how Stitch Holes render.
+  Seam Texture stays out (STM-16: it can't be measured).
+- **STM-Q2 (partly answered by STM-17, not built yet):** the setup window's
+  fields are known; its start values, what greys out when, the panel's limits
+  and which tool Curve Source New Mesh starts are not.
+- **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
+  of refused pairs; ours refuses it, as each stitch takes one pattern.
+- **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right
+  angle was measured; ours reaches at most 4 times Stitch Radius.
+- **STM-Q5 (open):** stitches on an alignment mesh with deformers. Ours
+  follow the mesh as it shows.

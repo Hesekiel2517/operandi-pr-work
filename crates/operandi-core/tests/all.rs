@@ -1362,6 +1362,8 @@ mod stack_unfold;
 mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
+#[path = "stitch.rs"]
+mod stitch;
 #[path = "straight_skeleton.rs"]
 mod straight_skeleton;
 #[path = "subdivide_loop.rs"]

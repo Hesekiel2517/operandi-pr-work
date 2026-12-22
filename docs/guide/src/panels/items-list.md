@@ -25,7 +25,8 @@ a mesh instance. A gear on the cube means the mesh has operations.
 
 Look for the green four-handle icon to find an effector you can move.
 An ordinary locator has three colored axes. Violet marks an **Instancer**,
-**Curve Generator**, **Surface Generator** or **Push Apart**. A muscle
+**Curve Generator**, **Stitch Generator**, **Surface Generator** or
+**Push Apart**. A muscle
 is coral. Lights have warm details and a different shape for each type.
 
 Selecting an item highlights its name and row. Its icon keeps its color.

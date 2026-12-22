@@ -36,6 +36,7 @@ mod sculpt;
 mod selection;
 mod selection_sets;
 mod statistics;
+mod stitch;
 mod tool_starters;
 mod tool_tab_order;
 mod transform_stack;
@@ -135,6 +136,7 @@ const SECTIONS: &[&[Entry]] = &[
     kit_drivers::COMMANDS,
     kits::COMMANDS,
     statistics::COMMANDS,
+    stitch::COMMANDS,
     selection_sets::COMMANDS,
     sculpt::COMMANDS,
     files::COMMANDS,

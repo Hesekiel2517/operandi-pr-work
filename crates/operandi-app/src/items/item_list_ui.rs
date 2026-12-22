@@ -95,6 +95,7 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
             ("Curve Generator", AddItemKind::CurveGenerator),
             ("Instancer", AddItemKind::Replicator),
             ("Push Apart", AddItemKind::PushApart),
+            ("Stitch Generator", AddItemKind::StitchGenerator),
             ("Surface Generator", AddItemKind::SurfaceGenerator),
         ],
     ),
