@@ -466,6 +466,82 @@ fn an_added_position_entry_becomes_a_stack_entry() {
     );
 }
 
+/// A locator with a moved and tilted pivot, as the note
+/// lxo-transform-types-2026-12-11 lists its transform items.
+fn pivoted_locator(f: &mut File) {
+    f.item("locator", "Loc", 1, &[]);
+    let inverse = [string_channel(TYPE, "inv"), link_at("xfrmCore", 1, 0)];
+    f.item("transform", "", 2, &inverse);
+    transform(f, 3, "scale", 1, 1, [2., 1., 0.5], &[]);
+    let inverse = [string_channel(TYPE, "inv"), link_at("xfrmCore", 1, 2)];
+    f.item("transform", "", 4, &inverse);
+    transform(f, 5, "rotation", 1, 3, [0., 0.7, 0.], &[]);
+    let turn = [
+        string_channel(TYPE, "sys"),
+        string_channel(ORDER, "zxy"),
+        vector("rot", [0.5, 0., 0.]),
+        link_at("xfrmCore", 1, 4),
+        link("xfrmLocal", 4),
+    ];
+    f.item("rotation", "", 6, &turn);
+    transform(f, 7, "translation", 1, 5, [1., 2., 3.], &[]);
+    let place = [
+        string_channel(TYPE, "piv"),
+        vector("pos", [1., 0., 0.5]),
+        link_at("xfrmCore", 1, 6),
+        link("xfrmLocal", 2),
+    ];
+    f.item("translation", "", 8, &place);
+}
+
+#[test]
+fn a_pivot_comes_in_as_the_item_s_pivot() {
+    use glam::{DMat4, DVec3};
+    let mut f = File::new(&["Default"], &NAMES);
+    pivoted_locator(&mut f);
+    let c = import(&f.bytes()).unwrap();
+    let item = &c.scene.items[0];
+    let pivot = item.pivot().expect("pivot kept");
+    assert_eq!(pivot.position, DVec3::new(1., 0., 0.5));
+    assert_eq!(pivot.rotation, DVec3::new(0.5, 0., 0.));
+    assert_eq!(item.transform.translation, DVec3::new(1., 2., 3.));
+    // The product of the file's list, last to first.
+    let (place, turn) = (
+        DMat4::from_translation(pivot.position),
+        DMat4::from_rotation_x(0.5),
+    );
+    let want = place
+        * DMat4::from_translation(DVec3::new(1., 2., 3.))
+        * turn
+        * DMat4::from_rotation_y(f64::from(0.7f32))
+        * turn.inverse()
+        * DMat4::from_scale(DVec3::new(2., 1., 0.5))
+        * place.inverse();
+    let got = c.scene.world_matrix(item.id).unwrap();
+    assert!(got.abs_diff_eq(want, 1e-6), "{got} {want}");
+    let left_out = |k: &&String| k.contains("transform");
+    assert_eq!(c.report.omissions.keys().find(left_out), None);
+    // A pivot made here has the same rows, so both edit alike.
+    let mut own = operandi_core::transform_stack::TransformStack::default();
+    own.set_pivot(*pivot);
+    assert_eq!(item.transform_stack.as_ref().unwrap().slots, own.slots);
+}
+
+#[test]
+fn keys_on_a_pivot_come_in_on_the_item_s_pivot_channels() {
+    let mut f = File::new(&["Default"], &["type", "order", "visible", "pos.X"]);
+    pivoted_locator(&mut f);
+    envelope(&mut f, 1, &[(0., 1., 0.), (1., 3., 0.)]);
+    f.action("scene", 2, &[owner(8), keyed(3, 1, 1.)]);
+    let c = import(&f.bytes()).unwrap();
+    let id = c.scene.items[0].id;
+    let key = operandi_core::animation::ChannelKey::new(id, "pivot.pos.X");
+    let channel = c.scene.animation.channels.get(&key).expect("keys kept");
+    assert_eq!(channel.curve.keys.len(), 2);
+    let left_out = |k: &&String| k.contains("transform");
+    assert_eq!(c.report.omissions.keys().find(left_out), None);
+}
+
 #[test]
 fn all_off_hides_the_item_and_its_children() {
     let mut f = File::new(&["Default"], &NAMES);

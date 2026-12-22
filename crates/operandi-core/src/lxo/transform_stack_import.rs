@@ -3,24 +3,68 @@
 //! A file lists an item's transform items in order (ordinal 0 = applied
 //! first, so bottom of our top-to-bottom list). The core Position, Rotation
 //! and Scale are the primaries (ITS-03); a further item of one of those
-//! kinds is an added entry. Zero, pivot and shear items are not entries yet
-//! (pivot stage): the callers keep composing or noting them as before.
+//! kinds is an added entry, and a pivot with its inverse makes the stack's
+//! pivot rows (ITS-10, ITS-11). Zero and shear items are not entries yet:
+//! the callers keep noting them.
 //!
 //! Type words (research note LXO-STACK-Q1): `none` is a user-added entry,
 //! `core` the item's own Position / Rotation / Scale, `21` a Zero item,
-//! `piv` / `sys` pivots and `inv` their inverse. Only `none` is an entry
-//! here; the rest are read as before.
+//! `piv` / `sys` a Pivot Position / Pivot Rotation and `inv` the inverse of
+//! one, which the pivot's `xfrmLocal` link names.
 
 use glam::DVec3;
 
+use super::phase1::{RawItem, text};
+use crate::scene::RotationOrder;
+use crate::scene_items::item_pivot::{Pivot, PivotRow};
 use crate::scene_items::transform_stack::{StackEntry, StackKind, StackSlot, TransformStack};
 
 /// The `type` word of an entry the user added (answered, LXO-STACK-Q1).
 pub(super) const ADDED_TYPE: &str = "none";
 
+const PIVOT_POSITION_TYPE: &str = "piv";
+const PIVOT_ROTATION_TYPE: &str = "sys";
+/// The graph that links a pivot to its inverse.
+const INVERSE_LINK: &str = "xfrmLocal";
+
+/// What a transform item stands for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum FileSlot {
+    Entry(StackKind),
+    Pivot(PivotRow),
+}
+
+/// The item that undoes the pivot `t`, by its link.
+pub(super) fn inverse_of(t: &RawItem) -> Option<u32> {
+    t.link(INVERSE_LINK)
+}
+
+/// The pivot row the transform item `t` gives values to, if it is a pivot
+/// and has its inverse.
+pub(super) fn pivot_row(t: &RawItem) -> Option<PivotRow> {
+    inverse_of(t)?;
+    match (t.kind.as_str(), text(t, "type")?) {
+        ("translation", PIVOT_POSITION_TYPE) => Some(PivotRow::Position),
+        ("rotation", PIVOT_ROTATION_TYPE) => Some(PivotRow::Rotation),
+        _ => None,
+    }
+}
+
+/// The inverse row the item `t` is, going by the pivots of its `stack`.
+pub(super) fn inverse_row(t: &RawItem, stack: &[(u32, &RawItem)]) -> Option<PivotRow> {
+    let (_, pivot) = stack
+        .iter()
+        .find(|(_, p)| pivot_row(p).is_some() && inverse_of(p) == Some(t.id))?;
+    match pivot_row(pivot)? {
+        PivotRow::Position => Some(PivotRow::PositionInverse),
+        PivotRow::Rotation => Some(PivotRow::RotationInverse),
+        _ => None,
+    }
+}
+
 /// One transform item of a stack, in file terms.
 pub(super) struct FileEntry {
-    pub kind: StackKind,
+    pub slot: FileSlot,
     pub name: String,
     /// The `type` channel word, if the file has one.
     pub type_word: Option<String>,
@@ -35,23 +79,42 @@ impl FileEntry {
 
 /// The stack for entries given bottom first (ordinal order), or `None` when
 /// the file adds nothing to the plain Position / Rotation / Scale. `core`
-/// marks the entry that stands for each primary.
-pub(super) fn build(entries: &[(FileEntry, bool)]) -> Option<TransformStack> {
-    if !entries.iter().any(|(e, core)| !core && e.is_added()) {
+/// marks the entry that stands for each primary; `order` is the order the
+/// pivot's angles apply in.
+pub(super) fn build(entries: &[(FileEntry, bool)], order: RotationOrder) -> Option<TransformStack> {
+    let more = |e: &FileEntry| e.is_added() || matches!(e.slot, FileSlot::Pivot(_));
+    if !entries.iter().any(|(e, core)| !core && more(e)) {
         return None;
     }
+    let mut pivot = Pivot {
+        order,
+        ..Default::default()
+    };
     let mut bottom_first: Vec<StackSlot> = Vec::new();
     let mut next_id = 0;
     let mut seen = [false; 3];
     for (entry, core) in entries {
-        let index = StackKind::ALL.iter().position(|k| *k == entry.kind)?;
+        let kind = match entry.slot {
+            FileSlot::Entry(kind) => kind,
+            FileSlot::Pivot(row) => {
+                // An item has one pivot: the first of each row counts.
+                if !bottom_first.contains(&StackSlot::Pivot(row)) {
+                    bottom_first.push(StackSlot::Pivot(row));
+                    if let Some(value) = pivot.value_mut(row) {
+                        *value = entry.value;
+                    }
+                }
+                continue;
+            }
+        };
+        let index = StackKind::ALL.iter().position(|k| *k == kind)?;
         if *core && !seen[index] {
             seen[index] = true;
-            bottom_first.push(StackSlot::Primary(entry.kind));
+            bottom_first.push(StackSlot::Primary(kind));
         } else if entry.is_added() {
             bottom_first.push(StackSlot::Extra(StackEntry {
                 id: next_id,
-                kind: entry.kind,
+                kind,
                 name: entry.name.clone(),
                 value: entry.value,
             }));
@@ -75,12 +138,31 @@ pub(super) fn build(entries: &[(FileEntry, bool)]) -> Option<TransformStack> {
             .map_or(0, |i| i + 1);
         bottom_first.insert(at, StackSlot::Primary(kind));
     }
+    add_compensation_rows(&mut bottom_first);
     bottom_first.reverse();
     Some(TransformStack {
         slots: bottom_first,
         next_id,
-        ..Default::default()
+        pivot,
     })
+}
+
+/// A pivot row always has its compensation directly above it (ITS-10,
+/// ITS-11), so a later pivot edit can hold the item still.
+fn add_compensation_rows(bottom_first: &mut Vec<StackSlot>) {
+    for (row, compensation) in [
+        (PivotRow::Position, PivotRow::PositionCompensation),
+        (PivotRow::Rotation, PivotRow::RotationCompensation),
+    ] {
+        let at = bottom_first
+            .iter()
+            .position(|s| *s == StackSlot::Pivot(row));
+        if let Some(at) = at
+            && !bottom_first.contains(&StackSlot::Pivot(compensation))
+        {
+            bottom_first.insert(at + 1, StackSlot::Pivot(compensation));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -89,7 +171,7 @@ mod tests {
 
     fn entry(kind: StackKind, word: &str, v: f64) -> FileEntry {
         FileEntry {
-            kind,
+            slot: FileSlot::Entry(kind),
             name: format!("{kind:?}"),
             type_word: Some(word.into()),
             value: DVec3::splat(v),
@@ -103,7 +185,7 @@ mod tests {
             (entry(StackKind::Rotation, "core", 0.), true),
             (entry(StackKind::Position, "core", 0.), true),
         ];
-        assert!(build(&e).is_none());
+        assert!(build(&e, RotationOrder::Zxy).is_none());
     }
 
     #[test]
@@ -114,7 +196,7 @@ mod tests {
             (entry(StackKind::Rotation, "core", 0.), true),
             (entry(StackKind::Position, "core", 0.), true),
         ];
-        let s = build(&e).unwrap();
+        let s = build(&e, RotationOrder::Zxy).unwrap();
         assert_eq!(s.slots.len(), 4);
         assert_eq!(s.slots[0], StackSlot::Primary(StackKind::Position));
         assert_eq!(s.slots[1], StackSlot::Primary(StackKind::Rotation));
@@ -128,7 +210,7 @@ mod tests {
             (entry(StackKind::Position, "core", 0.), true),
             (entry(StackKind::Position, ADDED_TYPE, 2.), false),
         ];
-        let s = build(&e).unwrap();
+        let s = build(&e, RotationOrder::Zxy).unwrap();
         for k in StackKind::ALL {
             assert!(s.slots.contains(&StackSlot::Primary(k)));
         }
