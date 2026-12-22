@@ -828,127 +828,10 @@ impl Operandi {
             Tool::UvPelt => uv_tool_forms::pelt_form(self, p, &mut f),
             Tool::UvPeeler => uv_tool_forms::peel_form(p, &mut f),
             Tool::UvBoxTransform => uv_tool_forms::box_form(p, &mut f),
-            Tool::SketchExtrude => {
-                // Spec: SKE-P03 builds Sweep with these fixed; the rest of
-                // PT-SKE-01..13 is unmeasured, so it's left out (UIC-117).
-                let later = "Not measured yet: Sketch Extrude sweeps a fixed section for now";
-                f.unbuilt(
-                    "Mode",
-                    "Sweep",
-                    "Edit Path, Delete Knot and Uniform Spans aren't measured yet",
-                )
-                .unbuilt("Move by Path", "off", later)
-                .unbuilt("Uniform", "off", later)
-                .unbuilt("Align to Path", "off", later)
-                .field(tf::number(
-                    "sketch_precision",
-                    "Precision (px)",
-                    Unit::Scalar,
-                    |p: &Parameters| p.sketch_precision,
-                    |p, v| {
-                        if !v.is_finite() || !(1. ..=1000.).contains(&v) {
-                            return Err(
-                                "Sketch Extrude Precision requires 1–1000 logical pixels".into()
-                            );
-                        }
-                        p.sketch_precision = v;
-                        Ok(())
-                    },
-                ))
-                .unbuilt("Scale", "100 %", later)
-                .unbuilt("Spin", "0°", later)
-                .separator()
-                .unbuilt("Make UVs", "off", later)
-                .unbuilt("U Repeat", "1", later)
-                .unbuilt("V Repeat", "1", later)
-                .unbuilt("U Rotate", "0°", later)
-                .unbuilt("Profiles", "(none)", later)
-                .note("Drag sensitivity and sampling may change.");
-            }
-            Tool::EdgeExtend => {
-                // SPEC-EDGE-EXTEND-ROTATE-SCALE: Offset, then Rotate and
-                // Scale about the action centre, then Local offsets.
-                vec3(
-                    &mut f,
-                    "delta",
-                    "Offset",
-                    Unit::Distance,
-                    " m",
-                    |p| p.delta,
-                    |p, a, v| p.delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "rotation_delta",
-                    "Rotate",
-                    Unit::Angle,
-                    "",
-                    |p| p.rotation_delta,
-                    |p, a, v| p.rotation_delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "scale_delta",
-                    "Scale",
-                    Unit::Percent,
-                    " %",
-                    |p| p.scale_delta * 100.,
-                    |p, a, v| p.scale_delta[a] = v / 100.,
-                );
-                f.field(dist("inset", "Inset", |p| p.inset, |p, v| p.inset = v))
-                    .field(dist("shift", "Shift", |p| p.shift, |p, v| p.shift = v));
-                f.field(whole(
-                    "segments0",
-                    "Segments",
-                    (1., u32::MAX as f64),
-                    "Segments require a positive integer within the preview budget",
-                    |p| p.segments[0] as f64,
-                    |p, n| p.segments[0] = n,
-                ))
-                .note("Selected boundary edges extend by Offset; the new outer edges stay selected for another Extend.");
-                extend_options(&mut f);
-            }
+            Tool::SketchExtrude => sketch_extrude_form(&mut f),
+            Tool::EdgeExtend => edge_extend_form(&mut f),
             Tool::EdgeCrease => edge_weight_form(&mut f),
-            Tool::EdgeSlide => {
-                f.field(interpolation("edge-slide-interpolation"));
-                edge_slide_amounts(p, &mut f);
-                f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
-                slide_extras(p, &mut f, true);
-                // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
-                // slides that map's UVs along their UV edges, from any view.
-                let maps: Vec<String> = self
-                    .editor
-                    .scene
-                    .active()
-                    .map(|i| i.mesh.uv_maps.keys().cloned().collect())
-                    .unwrap_or_default();
-                let mut options: Vec<(Option<String>, &str)> = vec![(None, "(none)")];
-                options.extend(maps.iter().map(|m| (Some(m.clone()), m.as_str())));
-                let untouched = self.editor.scene == live.base;
-                f.field(
-                    pick(
-                        "slide_uv_map",
-                        "UV Map",
-                        &options,
-                        |p| p.uv.as_ref().map(|s| s.map.clone()),
-                        |p, m| {
-                            p.uv = m.map(|map| operandi_core::uv_edit::UvToolSpace {
-                                map,
-                                ..Default::default()
-                            })
-                        },
-                    )
-                    .command(|app, p| {
-                        let map = p.uv.as_ref().map(|s| s.map.clone());
-                        app.run(Command::UvToolSpace(map.map(Some)));
-                    })
-                    .enabled_if(
-                        untouched,
-                        "Drop the tool before switching between UV and 3D",
-                    )
-                    .tip("Slide this UV map's UVs along their UV edges instead of the points"),
-                );
-            }
+            Tool::EdgeSlide => self.edge_slide_form(live, p, &mut f),
             Tool::EdgeBevel | Tool::EdgeChamfer => edge_bevel_form(
                 p,
                 &mut f,
@@ -977,37 +860,7 @@ impl Operandi {
                 vertex_material_fields(p, &mut f);
                 f.note("Nothing selected extrudes every edge; Width 0 changes nothing.");
             }
-            Tool::PolyHaul => {
-                // Add Loop is open (Q-PH-05), so it isn't listed.
-                let modes: Vec<_> = operandi_core::PolyHaulMode::ALL
-                    .iter()
-                    .map(|&m| (m, m.label()))
-                    .collect();
-                f.field(pick(
-                    "poly-haul-mode",
-                    "Mode",
-                    &modes,
-                    |p| p.poly_haul_mode,
-                    |p, m| {
-                        if p.poly_haul_mode != m {
-                            // A new mode starts from the scene as it is.
-                            p.poly_haul_target = Default::default();
-                        }
-                        p.poly_haul_mode = m;
-                    },
-                ))
-                .field(dist(
-                    "poly_haul_offset",
-                    "Offset",
-                    |p| p.poly_haul_offset,
-                    |p, v| p.poly_haul_offset = v,
-                ))
-                .note(if p.poly_haul_mode.uses_selection() {
-                    "Drag anywhere: acts on the selected polygons."
-                } else {
-                    "Start the drag on the edge, point or polygon to work on."
-                });
-            }
+            Tool::PolyHaul => poly_haul_form(p, &mut f),
             Tool::Chamfer => chamfer_edit_form(&mut f),
             Tool::Box | Tool::Sphere | Tool::Cylinder => {
                 unreachable!("primitives have their own form")
@@ -1021,151 +874,12 @@ impl Operandi {
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Transform if p.uv.is_some() => {
                 uv_tool_form(live.tool, p, &mut f)
             }
-            Tool::Transform => {
-                vec3(
-                    &mut f,
-                    "delta",
-                    "Position",
-                    Unit::Distance,
-                    " m",
-                    |p| p.delta,
-                    |p, a, v| p.delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "rotation_delta",
-                    "Rotation °",
-                    Unit::Angle,
-                    "",
-                    |p| p.rotation_delta,
-                    |p, a, v| p.rotation_delta[a] = v,
-                );
-                vec3(
-                    &mut f,
-                    "scale_delta",
-                    "Scale Factor",
-                    Unit::Scalar,
-                    "",
-                    |p| p.scale_delta,
-                    |p, a, v| p.scale_delta[a] = v,
-                );
-                f.field(self.duplicate_mode_field())
-                    .note(self.center_axis_note())
-                    .note("Scale, Rotate, then Move");
-            }
-            // Size Absolute (snaps-precision C): Absolute is the base size,
-            // Relative the size wanted; the factor is Relative ÷ Absolute.
+            Tool::Transform => self.transform_form(&mut f),
             Tool::Scale if p.absolute_handles.is_some_and(|a| a.size) => {
-                vec3(
-                    &mut f,
-                    "absolute",
-                    "Absolute",
-                    Unit::Distance,
-                    " m",
-                    |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
-                    |p, a, v| {
-                        if let Some(h) = p.absolute_handles.as_mut()
-                            && v.is_finite()
-                            && v.abs() > 1e-9
-                        {
-                            // The size wanted stays; the factor follows.
-                            let relative = h.base[a] * p.delta[a];
-                            h.base[a] = v;
-                            p.delta[a] = relative / v;
-                        }
-                    },
-                );
-                vec3(
-                    &mut f,
-                    "relative",
-                    "Relative",
-                    Unit::Distance,
-                    " m",
-                    |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base) * p.delta,
-                    |p, a, v| {
-                        if let Some(h) = p.absolute_handles
-                            && v.is_finite()
-                        {
-                            p.delta[a] = v / h.base[a];
-                        }
-                    },
-                );
-                f.note(self.center_axis_note()).note(
-                    "Drag a circle onto a point for the base size, then its square for the size",
-                );
+                self.size_absolute_form(&mut f)
             }
-            // Axis Rotate (TC-33): one Angle, about its ring's axis.
-            Tool::Rotate if self.axis_rotate_axis().is_some() => {
-                let axis = self.axis_rotate_axis().unwrap_or(1);
-                f.field(
-                    tf::number(
-                        "delta",
-                        "Angle",
-                        Unit::Angle,
-                        move |p: &Parameters| p.delta[axis],
-                        move |p, v| {
-                            p.delta[axis] = v;
-                            Ok(())
-                        },
-                    )
-                    .tip(format!(
-                        "The turn about world {}, the axis the view looks along",
-                        ["X", "Y", "Z"][axis]
-                    )),
-                )
-                .note(format!(
-                    "Ctrl+drag the ring to snap to Snap Angle ({}°, Preferences ▸ Handles).",
-                    self.handle_preferences.rotation_snap
-                ))
-                .buttons(vec![
-                    tf::Button::command("Apply", Command::Apply)
-                        .tip("Turn the selection by Angle about the ring's centre"),
-                ]);
-            }
-            Tool::Move | Tool::Rotate | Tool::Scale => {
-                let (label, unit, suffix) = match live.tool {
-                    Tool::Move => ("Position (offset)", Unit::Distance, " m"),
-                    Tool::Rotate => ("Rotation (degrees)", Unit::Angle, ""),
-                    _ => ("Scale Factor", Unit::Scalar, ""),
-                };
-                vec3(
-                    &mut f,
-                    "delta",
-                    label,
-                    unit,
-                    suffix,
-                    |p| p.delta,
-                    |p, a, v| p.delta[a] = v,
-                );
-                // Scale Absolute (snaps-precision B): the base handles'
-                // lengths; they change how a drag maps, not typed factors.
-                if live.tool == Tool::Scale && p.absolute_handles.is_some() {
-                    vec3(
-                        &mut f,
-                        "absolute_size",
-                        "Absolute Size",
-                        Unit::Distance,
-                        " m",
-                        |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
-                        |p, a, v| {
-                            if let Some(h) = p.absolute_handles.as_mut()
-                                && v.is_finite()
-                                && v.abs() > 1e-9
-                            {
-                                h.base[a] = v;
-                            }
-                        },
-                    );
-                }
-                f.field(self.duplicate_mode_field());
-                f.note(self.center_axis_note()).note(
-                    if self.editor.scene.selection.mode == Mode::Item {
-                        "Editing item transform"
-                    } else {
-                        "Editing component positions"
-                    },
-                );
-            }
+            Tool::Rotate if self.axis_rotate_axis().is_some() => self.axis_rotate_form(&mut f),
+            Tool::Move | Tool::Rotate | Tool::Scale => self.one_transform_form(live, p, &mut f),
             Tool::Tweak if self.topology_pen_open() => topology_pen_ui::pen_form(p, &mut f),
             Tool::Tweak => tweak_form(p, &mut f),
             Tool::Push
@@ -1175,8 +889,205 @@ impl Operandi {
             | Tool::Quantize
             | Tool::RadialAlign
             | Tool::LinearAlign => deform_panel::deform_tool_form(live.tool, p, &mut f),
-            Tool::SymmetryTool => {
-                f.field(dist(
+            Tool::SymmetryTool => self.symmetry_tool_form(&mut f),
+        }
+        f
+    }
+
+    /// Edge Slide: its amounts, extras and the UV map to slide in.
+    fn edge_slide_form(&self, live: &Live, p: &Parameters, f: &mut Form) {
+        f.field(interpolation("edge-slide-interpolation"));
+        edge_slide_amounts(p, f);
+        f.note("Along each connected edge (1 = all the way, where points merge); negative slides to the other side.");
+        slide_extras(p, f, true);
+        // UVT-137 / UVT-Q16: (none) slides points in 3D; a map
+        // slides that map's UVs along their UV edges, from any view.
+        let maps: Vec<String> = self
+            .editor
+            .scene
+            .active()
+            .map(|i| i.mesh.uv_maps.keys().cloned().collect())
+            .unwrap_or_default();
+        let mut options: Vec<(Option<String>, &str)> = vec![(None, "(none)")];
+        options.extend(maps.iter().map(|m| (Some(m.clone()), m.as_str())));
+        let untouched = self.editor.scene == live.base;
+        f.field(
+            pick(
+                "slide_uv_map",
+                "UV Map",
+                &options,
+                |p| p.uv.as_ref().map(|s| s.map.clone()),
+                |p, m| {
+                    p.uv = m.map(|map| operandi_core::uv_edit::UvToolSpace {
+                        map,
+                        ..Default::default()
+                    })
+                },
+            )
+            .command(|app, p| {
+                let map = p.uv.as_ref().map(|s| s.map.clone());
+                app.run(Command::UvToolSpace(map.map(Some)));
+            })
+            .enabled_if(
+                untouched,
+                "Drop the tool before switching between UV and 3D",
+            )
+            .tip("Slide this UV map's UVs along their UV edges instead of the points"),
+        );
+    }
+
+    /// Transform: position, rotation and scale.
+    fn transform_form(&self, f: &mut Form) {
+        vec3(
+            f,
+            "delta",
+            "Position",
+            Unit::Distance,
+            " m",
+            |p| p.delta,
+            |p, a, v| p.delta[a] = v,
+        );
+        vec3(
+            f,
+            "rotation_delta",
+            "Rotation °",
+            Unit::Angle,
+            "",
+            |p| p.rotation_delta,
+            |p, a, v| p.rotation_delta[a] = v,
+        );
+        vec3(
+            f,
+            "scale_delta",
+            "Scale Factor",
+            Unit::Scalar,
+            "",
+            |p| p.scale_delta,
+            |p, a, v| p.scale_delta[a] = v,
+        );
+        f.field(self.duplicate_mode_field())
+            .note(self.center_axis_note())
+            .note("Scale, Rotate, then Move");
+    }
+
+    /// Size Absolute (snaps-precision C): Absolute is the base size,
+    /// Relative the size wanted; the factor is Relative ÷ Absolute.
+    fn size_absolute_form(&self, f: &mut Form) {
+        vec3(
+            f,
+            "absolute",
+            "Absolute",
+            Unit::Distance,
+            " m",
+            |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
+            |p, a, v| {
+                if let Some(h) = p.absolute_handles.as_mut()
+                    && v.is_finite()
+                    && v.abs() > 1e-9
+                {
+                    // The size wanted stays; the factor follows.
+                    let relative = h.base[a] * p.delta[a];
+                    h.base[a] = v;
+                    p.delta[a] = relative / v;
+                }
+            },
+        );
+        vec3(
+            f,
+            "relative",
+            "Relative",
+            Unit::Distance,
+            " m",
+            |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base) * p.delta,
+            |p, a, v| {
+                if let Some(h) = p.absolute_handles
+                    && v.is_finite()
+                {
+                    p.delta[a] = v / h.base[a];
+                }
+            },
+        );
+        f.note(self.center_axis_note())
+            .note("Drag a circle onto a point for the base size, then its square for the size");
+    }
+
+    /// Axis Rotate (TC-33): one Angle, about its ring's axis.
+    fn axis_rotate_form(&self, f: &mut Form) {
+        let axis = self.axis_rotate_axis().unwrap_or(1);
+        f.field(
+            tf::number(
+                "delta",
+                "Angle",
+                Unit::Angle,
+                move |p: &Parameters| p.delta[axis],
+                move |p, v| {
+                    p.delta[axis] = v;
+                    Ok(())
+                },
+            )
+            .tip(format!(
+                "The turn about world {}, the axis the view looks along",
+                ["X", "Y", "Z"][axis]
+            )),
+        )
+        .note(format!(
+            "Ctrl+drag the ring to snap to Snap Angle ({}°, Preferences ▸ Handles).",
+            self.handle_preferences.rotation_snap
+        ))
+        .buttons(vec![
+            tf::Button::command("Apply", Command::Apply)
+                .tip("Turn the selection by Angle about the ring's centre"),
+        ]);
+    }
+
+    /// Move, Rotate or Scale: the change, and Scale Absolute's base size.
+    fn one_transform_form(&self, live: &Live, p: &Parameters, f: &mut Form) {
+        let (label, unit, suffix) = match live.tool {
+            Tool::Move => ("Position (offset)", Unit::Distance, " m"),
+            Tool::Rotate => ("Rotation (degrees)", Unit::Angle, ""),
+            _ => ("Scale Factor", Unit::Scalar, ""),
+        };
+        vec3(
+            f,
+            "delta",
+            label,
+            unit,
+            suffix,
+            |p| p.delta,
+            |p, a, v| p.delta[a] = v,
+        );
+        // Scale Absolute (snaps-precision B): the base handles'
+        // lengths; they change how a drag maps, not typed factors.
+        if live.tool == Tool::Scale && p.absolute_handles.is_some() {
+            vec3(
+                f,
+                "absolute_size",
+                "Absolute Size",
+                Unit::Distance,
+                " m",
+                |p| p.absolute_handles.map_or(DVec3::ONE, |a| a.base),
+                |p, a, v| {
+                    if let Some(h) = p.absolute_handles.as_mut()
+                        && v.is_finite()
+                        && v.abs() > 1e-9
+                    {
+                        h.base[a] = v;
+                    }
+                },
+            );
+        }
+        f.field(self.duplicate_mode_field());
+        f.note(self.center_axis_note())
+            .note(if self.editor.scene.selection.mode == Mode::Item {
+                "Editing item transform"
+            } else {
+                "Editing component positions"
+            });
+    }
+
+    /// The Symmetry Tool: how partners are found, and how many are missing.
+    fn symmetry_tool_form(&self, f: &mut Form) {
+        f.field(dist(
                     "symmetry_threshold",
                     "Threshold",
                     |p| p.symmetry_fix.threshold,
@@ -1200,8 +1111,8 @@ impl Operandi {
                     )
                     .tip("Off: the negative side moves to match the positive side. On: the other way"),
                 );
-                let unpaired = self.editor.symmetry_unpaired.len();
-                f.note(if unpaired == 0 {
+        let unpaired = self.editor.symmetry_unpaired.len();
+        f.note(if unpaired == 0 {
                     "Drag right to raise Threshold. Every point has a mirror partner.".to_string()
                 } else {
                     format!(
@@ -1209,9 +1120,6 @@ impl Operandi {
                         if unpaired == 1 { "" } else { "s" }
                     )
                 });
-            }
-        }
-        f
     }
 
     /// Polygon Bevel: offsets, profile, grouping and weld settings.
@@ -1684,6 +1592,121 @@ impl Operandi {
             f.field(field);
         }
     }
+}
+
+/// Sketch Extrude: its measured setting, and what is left out.
+fn sketch_extrude_form(f: &mut Form) {
+    // Spec: SKE-P03 builds Sweep with these fixed; the rest of
+    // PT-SKE-01..13 is unmeasured, so it's left out (UIC-117).
+    let later = "Not measured yet: Sketch Extrude sweeps a fixed section for now";
+    f.unbuilt(
+        "Mode",
+        "Sweep",
+        "Edit Path, Delete Knot and Uniform Spans aren't measured yet",
+    )
+    .unbuilt("Move by Path", "off", later)
+    .unbuilt("Uniform", "off", later)
+    .unbuilt("Align to Path", "off", later)
+    .field(tf::number(
+        "sketch_precision",
+        "Precision (px)",
+        Unit::Scalar,
+        |p: &Parameters| p.sketch_precision,
+        |p, v| {
+            if !v.is_finite() || !(1. ..=1000.).contains(&v) {
+                return Err("Sketch Extrude Precision requires 1–1000 logical pixels".into());
+            }
+            p.sketch_precision = v;
+            Ok(())
+        },
+    ))
+    .unbuilt("Scale", "100 %", later)
+    .unbuilt("Spin", "0°", later)
+    .separator()
+    .unbuilt("Make UVs", "off", later)
+    .unbuilt("U Repeat", "1", later)
+    .unbuilt("V Repeat", "1", later)
+    .unbuilt("U Rotate", "0°", later)
+    .unbuilt("Profiles", "(none)", later)
+    .note("Drag sensitivity and sampling may change.");
+}
+
+/// Edge Extend: the offsets, Segments and its options.
+fn edge_extend_form(f: &mut Form) {
+    // SPEC-EDGE-EXTEND-ROTATE-SCALE: Offset, then Rotate and
+    // Scale about the action centre, then Local offsets.
+    vec3(
+        f,
+        "delta",
+        "Offset",
+        Unit::Distance,
+        " m",
+        |p| p.delta,
+        |p, a, v| p.delta[a] = v,
+    );
+    vec3(
+        f,
+        "rotation_delta",
+        "Rotate",
+        Unit::Angle,
+        "",
+        |p| p.rotation_delta,
+        |p, a, v| p.rotation_delta[a] = v,
+    );
+    vec3(
+        f,
+        "scale_delta",
+        "Scale",
+        Unit::Percent,
+        " %",
+        |p| p.scale_delta * 100.,
+        |p, a, v| p.scale_delta[a] = v / 100.,
+    );
+    f.field(dist("inset", "Inset", |p| p.inset, |p, v| p.inset = v))
+        .field(dist("shift", "Shift", |p| p.shift, |p, v| p.shift = v));
+    f.field(whole(
+                    "segments0",
+                    "Segments",
+                    (1., u32::MAX as f64),
+                    "Segments require a positive integer within the preview budget",
+                    |p| p.segments[0] as f64,
+                    |p, n| p.segments[0] = n,
+                ))
+                .note("Selected boundary edges extend by Offset; the new outer edges stay selected for another Extend.");
+    extend_options(f);
+}
+
+/// Polygon Haul: Mode and Offset.
+fn poly_haul_form(p: &Parameters, f: &mut Form) {
+    // Add Loop is open (Q-PH-05), so it isn't listed.
+    let modes: Vec<_> = operandi_core::PolyHaulMode::ALL
+        .iter()
+        .map(|&m| (m, m.label()))
+        .collect();
+    f.field(pick(
+        "poly-haul-mode",
+        "Mode",
+        &modes,
+        |p| p.poly_haul_mode,
+        |p, m| {
+            if p.poly_haul_mode != m {
+                // A new mode starts from the scene as it is.
+                p.poly_haul_target = Default::default();
+            }
+            p.poly_haul_mode = m;
+        },
+    ))
+    .field(dist(
+        "poly_haul_offset",
+        "Offset",
+        |p| p.poly_haul_offset,
+        |p, v| p.poly_haul_offset = v,
+    ))
+    .note(if p.poly_haul_mode.uses_selection() {
+        "Drag anywhere: acts on the selected polygons."
+    } else {
+        "Start the drag on the edge, point or polygon to work on."
+    });
 }
 
 /// Edge Slide's Percent and Distance rows. Both are always shown; the one
