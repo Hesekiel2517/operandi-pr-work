@@ -90,7 +90,25 @@ pub(super) struct WorldFrame<'a> {
     /// Point sizes (`point_radii`).
     pub radii: [f32; 2],
     /// Kit items' own drawings and their stroke lists.
-    pub kit_draws: &'a mut crate::kits::kit_item_draw::ItemDraws,
+    pub kit_draws: &'a mut dyn KitItemDrawings,
+}
+
+/// What a 3D view asks of kit items that draw themselves
+/// (kits/kit_item_draw.rs), so the view doesn't depend on the kits area.
+pub(crate) trait KitItemDrawings {
+    /// Add `item`'s depth-tested drawing, if it has one, to `draw`.
+    fn add_to_world(&mut self, draw: &mut crate::gpu::WorldDraw, item: KitItemView<'_>);
+}
+
+/// One kit item as this frame's view sees it.
+pub(crate) struct KitItemView<'a> {
+    pub id: u64,
+    pub world: glam::DMat4,
+    pub selected: bool,
+    /// A tool, a drag or playback is running (`ItemPass::live`).
+    pub live: bool,
+    pub camera: &'a Camera,
+    pub rect: Rect,
 }
 
 /// What one frame's walks over the items share.
@@ -1519,29 +1537,18 @@ impl WorldFrame<'_> {
             if item.kit.is_none() || !scene.drawn_in_viewport(item.id, locators) {
                 continue;
             }
-            let Some(drawing) = self.kit_draws.drawing(item.id).cloned() else {
-                continue;
-            };
             let Ok(world) = scene.world_matrix(item.id) else {
                 continue;
             };
-            let selected = scene.selection.has_item(item.id);
-            let (strokes, generation, placement) = self
-                .kit_draws
-                .strokes
-                .strokes(item.id, &drawing, world, selected, pass.live);
-            if !strokes.is_empty() {
-                draw.kit_drawings
-                    .push((item.id, generation, strokes, placement));
-            }
-            crate::kits::kit_item_draw::view::append_tested_points(
-                &drawing,
+            let view = KitItemView {
+                id: item.id,
                 world,
-                selected,
-                self.camera,
-                self.r,
-                &mut draw.overlay.edges,
-            );
+                selected: scene.selection.has_item(item.id),
+                live: pass.live,
+                camera: self.camera,
+                rect: self.r,
+            };
+            self.kit_draws.add_to_world(draw, view);
         }
     }
 }

@@ -284,3 +284,30 @@ pub(crate) fn distance(
     }
     nearest
 }
+
+impl crate::viewport::KitItemDrawings for super::ItemDraws {
+    fn add_to_world(
+        &mut self,
+        draw: &mut crate::gpu::WorldDraw,
+        item: crate::viewport::KitItemView<'_>,
+    ) {
+        let Some(drawing) = self.drawing(item.id).cloned() else {
+            return;
+        };
+        let (strokes, generation, placement) =
+            self.strokes
+                .strokes(item.id, &drawing, item.world, item.selected, item.live);
+        if !strokes.is_empty() {
+            draw.kit_drawings
+                .push((item.id, generation, strokes, placement));
+        }
+        append_tested_points(
+            &drawing,
+            item.world,
+            item.selected,
+            item.camera,
+            item.rect,
+            &mut draw.overlay.edges,
+        );
+    }
+}
