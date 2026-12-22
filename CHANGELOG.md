@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A cloth reads four new values on each point: **inflate** blows it up
+  or sucks it in, **stiffness** makes it softer or stiffer there,
+  **pin** holds a point (and moves it where `pinX/Y/Z` say), **goal**
+  pulls it back to its start shape or to `goalX/Y/Z`. Rules set them
+  per point while it runs, and `posx(Item)`, `posy(Item)`, `posz(Item)`
+  give an item's place for a target.
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,
