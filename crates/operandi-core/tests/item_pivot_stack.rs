@@ -556,3 +556,35 @@ fn an_older_file_s_rig_pivot_becomes_rows_that_place_the_item_as_before() {
     let again = persistence::decode(&persistence::encode(&back).unwrap()).unwrap();
     assert_eq!(again.item(id), back.item(id));
 }
+
+/// LXO export writes one Position, Rotation and Scale per mesh: they carry
+/// the added transforms, so the mesh lands where it is.
+#[test]
+fn lxo_export_places_a_mesh_with_added_transforms() {
+    use operandi_core::{interchange, lxo};
+    let (mut e, id) = posed();
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    line(&mut e, "operandi.transform.addEntry position");
+    let entry = {
+        let stack = e.scene.item(id).unwrap().transform_stack.as_ref().unwrap();
+        stack.slots.iter().find_map(|s| match s {
+            operandi_core::transform_stack::StackSlot::Extra(x) => Some(x.id),
+            _ => None,
+        })
+    }
+    .unwrap();
+    let item = e.scene.item_mut(id).unwrap();
+    let stack = item.transform_stack.as_mut().unwrap();
+    stack.entry_by_id_mut(entry).unwrap().value = DVec3::new(0., 5., 0.);
+    let want = e.scene.world_matrix(id).unwrap();
+    let file = format!("operandi-added-transforms-{}.lxo", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    let report = interchange::export(&path, &e.scene, interchange::ExportFormat::Lxo).unwrap();
+    let loaded = lxo::load(&path, &mut lxo::Control::new(&mut |_| true)).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let back = loaded.scene.active().unwrap().id;
+    let got = loaded.scene.world_matrix(back).unwrap();
+    assert!(got.abs_diff_eq(want, MEASURED), "{got} {want}");
+    let told = |n: &String| n.contains("added transforms combined");
+    assert!(report.notes.iter().any(told), "{:?}", report.notes);
+}

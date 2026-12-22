@@ -11742,7 +11742,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   old turn axis and Both Sides are dropped.
 - DI-Q2: Weight Map weights are clamped to 0..1.
 
-- LXO-STACK-Q1: answered (research note lxo-transform-types-2026-12-11): `none` = user-added entry, `21` = Zero, `piv`/`sys`/`inv` = pivots. Built: `none` entries kept as stack entries. Open: an added Rotation entry uses the item's rotation order; the format 2-4 reader and export still use the fixed stack.
+- LXO-STACK-Q1: answered (research note lxo-transform-types-2026-12-11): `none` = user-added entry, `21` = Zero, `piv`/`sys`/`inv` = pivots. Built: `none`, `21` and the pivot entries (with their compensation, `pivc` and `7`) kept in the stack. Open: an added Rotation entry uses the item's rotation order; the format 2-4 reader and export still use the fixed stack.
 
 ## Channels list panel (CHL-xx, 2026-12-11, provisional)
 
