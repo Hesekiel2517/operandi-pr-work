@@ -1577,11 +1577,7 @@ pub fn link_sets(scene: &Scene) -> LinkSets {
 /// LM-01 / LM-04: the light material's Enable and Opacity scale the light
 /// (with one material, Opacity dims it; off is off).
 pub fn material_factor(light: &LightSettings) -> f64 {
-    if light.stored.material_enabled {
-        light.stored.opacity.clamp(0.0, 1.0)
-    } else {
-        0.0
-    }
+    light.material_factor()
 }
 
 /// Cycles Mix Color type (NodeMix) for a light blend mode.
@@ -9884,6 +9880,8 @@ mod instance_shading_tests;
 #[cfg(test)]
 mod replica_render_tests;
 
+#[cfg(test)]
+mod snapshot_light_tests;
 #[cfg(test)]
 mod snapshot_tests;
 

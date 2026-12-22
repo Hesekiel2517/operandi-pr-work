@@ -33,6 +33,11 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "string",
                 "USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).",
             ),
+            jopt(
+                "selected",
+                "boolean",
+                "true: only the selected items, everything under them and the items above them (which keep them in place); the rest is left out as if deleted. Default false, the whole scene.",
+            ),
         ],
         )
         .args(&[
@@ -40,6 +45,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("format", EXPORT_FORMATS, N, None),
             opt("export", BOOL, N, Some("false")),
             opt("animation", ArgType::Choice(&["on", "off", "current"]), N, None),
+            opt("selected", BOOL, N, Some("false")),
         ]).side_effect(),
     script("scene.close", Files, "Closes the current scene (asks first when it has unsaved changes).").side_effect(),
     script("scene.closeAll", Files, "Asks to close every open scene.").side_effect(),

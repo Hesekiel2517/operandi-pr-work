@@ -113,6 +113,8 @@ The Environment item's **Environment** tab ends with a **Mist** section that set
 
 Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize** and **Normal Space** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
 
+Scripts and kits add a Render Output with `operandi.render.addOutput effect:<type>`, the type as the Shader Tree names it (`effect:Depth`, `effect:"Shading Normal"`), then set its rows with `item.channel <row> <value> layer:<id>`.
+
 Depth and normal pictures for image generators:
 
 - A Depth output with **Remap Pixel Values** and **Normalize** on stretches the depth over what the picture shows: the nearest surface is white, the farthest black, and the background black too. **Maximum Depth** is greyed while **Normalize** is on. Save it as a 16-bit PNG for smooth steps.
