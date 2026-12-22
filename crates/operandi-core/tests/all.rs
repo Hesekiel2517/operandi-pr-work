@@ -1018,6 +1018,8 @@ mod physics_pace;
 mod physics_particle_display;
 #[path = "physics_particles.rs"]
 mod physics_particles;
+#[path = "physics_point_values.rs"]
+mod physics_point_values;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]

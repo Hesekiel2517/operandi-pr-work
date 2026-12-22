@@ -42,6 +42,7 @@ pub mod physics_particle_adapter;
 pub mod physics_particle_commands;
 pub mod physics_particles;
 pub mod physics_particles_channels;
+pub mod physics_point_values;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
 pub mod physics_replicas;

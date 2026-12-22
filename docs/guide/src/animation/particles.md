@@ -54,6 +54,11 @@ The **Values** section gives every particle the emitter makes a few numbers the 
 - **sleep**: above 0.5 a particle holds still where it was made, until something changes the value.
 - **remove**: above 0.5 the particle is taken out.
 
+Two more change only how particles look, never how they fly:
+
+- **scale**: times the particle's size where it is shown, and the size of its [Instancer](#put-meshes-on-particles) copy. 0 hides it. A [rule](simulation-rules.md) such as `max(0.1, 1 - @age)` on **scale** makes sparks dwindle as they cool.
+- **member**: which of an Instancer's meshes the particle shows: 0 the first, 1 the second, and so on (rounded; past the last mesh it shows the last). A rule can pick it from a value, for example `if(@temp > 500, 1, 0)` to swap a kernel for popped corn.
+
 Pick one with **Add Value**, or type a name of your own in **New Value** and press Enter; your own values travel with the particles for [rules](simulation-rules.md) to read and change. The ✕ takes a value away. Particles with values are simulated on the processor, not the graphics card. In scripts: `operandi.physics.emitter.set attr:value name:stick value:1` (and `value:none` to take it away).
 
 ## Particles settings
@@ -90,7 +95,7 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 2. Choose **Animate > Dynamics > Replicate on Particles**. An Instancer appears and shows a copy of a mesh on every particle, turning and scaling with it. With several meshes, each particle picks one.
 3. Hide the original meshes if they shouldn't show at their own place.
 
-The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets.
+The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets. The particles' **scale** and **member** [values](#values) size the copies and pick their meshes, and every value shows on the particles' points as a weight map of the same name.
 
 The 3D view shows the particle count for each visible simulation with particles on the current frame. If the view draws more than 100,000 Instancer copies, it also shows a warning. To draw fewer copies while you work, select the Instancer and lower **Display Density** in **Properties**. **Density** controls the copies in renders and exports.
 
