@@ -605,9 +605,10 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::Pair, At::Vertex, Ax::VertexNormal)
             .drag_anywhere()
             .multi_mesh(),
+        // A falloff only leaves out points of weight 0 (SSF-06).
         Tool::VertexMerge => c(tool, F::Vertex, Modes::VERTEX)
             .takes(Takes::Points)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Single, At::Vertex, Ax::VertexRail)
             .drag_anywhere()
             .multi_mesh(),
