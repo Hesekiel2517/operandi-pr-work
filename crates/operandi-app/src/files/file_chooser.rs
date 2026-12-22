@@ -125,6 +125,13 @@ pub(crate) enum Choose {
         folder: PathBuf,
         name: Option<String>,
     },
+    /// A render pass group's CSV (pass_list_ui.rs, #2009): where to
+    /// export it, `name` suggested, or with no name one to import.
+    PassCsv {
+        folder: PathBuf,
+        title: &'static str,
+        name: Option<String>,
+    },
     /// A folder (new ones can be made in the panel), starting in `folder`.
     Folder {
         folder: PathBuf,
@@ -265,6 +272,14 @@ pub(crate) enum Purpose {
     /// Export All Forms / Import Forms (form_editor_backup.rs).
     ExportForms,
     ImportForms,
+
+    /// Render Passes › ⋯ › Export CSV… or Import CSV… for pass group
+    /// `group`; `semicolon` exports for a German spreadsheet (#2009).
+    PassCsv {
+        group: u64,
+        export: bool,
+        semicolon: bool,
+    },
 }
 
 /// A native panel shown as a sheet on the window. It doesn't block: a modal
@@ -589,6 +604,17 @@ fn asset_panel(request: Choose) -> Answer {
                 .set_title(title)
                 .set_directory(folder)
                 .add_filter(filter, extensions);
+            save_or_pick(d, name)
+        }
+        Choose::PassCsv {
+            folder,
+            title,
+            name,
+        } => {
+            let d = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .add_filter("CSV", &["csv", "CSV", "txt", "TXT"]);
             save_or_pick(d, name)
         }
         Choose::KeyMapFile { folder, name } => {
@@ -1021,6 +1047,11 @@ impl crate::Operandi {
             Purpose::WorkbenchIcon => self.workbench_icon_chosen(&path),
             Purpose::BakeTo => self.bake_to(&path),
             Purpose::RigFile(line) => self.rig_file_chosen(line, &path),
+            Purpose::PassCsv {
+                group,
+                export,
+                semicolon,
+            } => self.pass_csv_chosen(group, export, semicolon, &path),
             Purpose::PadTexture => self.pad_texture(&path),
             Purpose::PaintImage(tab, image) => self.paint_image_chosen(tab, image, path),
             Purpose::UvLayout(eps) => self.export_uv_layout(&path, eps),
