@@ -172,8 +172,12 @@ Morphs stay with the mesh when you model:
   values.
 - **Delete**, **Reduction**: the points that stay keep their values.
 - **Spike**: the tip point gets no value in any morph.
-- **Symmetry**: each side's new points copy their own source points'
-  values; nothing is mirrored across.
+- **Symmetry** (a tool run on both sides): each side's new points copy
+  their own source points' values; nothing is mirrored across.
+- **Symmetrize** and other mirrored copies: each new point gets its
+  source's morph mirrored, so a move to the right becomes a move to the
+  left. With **Topology** on, Symmetrize only moves points, and the morphs
+  keep their values.
 
 ## Morphs in FBX and glTF files
 
