@@ -118,13 +118,13 @@ pub(crate) const TIMELINE_KEYS: &[(Modifiers, Key, &str)] = &[
 pub(crate) const GRAPH_KEYS: &[(Modifiers, Key, &str)] = &[
     (Modifiers::SHIFT, Key::A, "operandi.graph.view fit:selected"),
     (Modifiers::NONE, Key::A, "operandi.graph.view fit:all"),
-    (Modifiers::SHIFT, Key::F, "operandi.graph.view fit:values"),
+    (Modifiers::SHIFT, Key::F, "operandi.graph.view fit:time"),
     (
         Modifiers::COMMAND,
         Key::F,
         "operandi.graph.view fit:visible",
     ),
-    (Modifiers::NONE, Key::F, "operandi.graph.view fit:time"),
+    (Modifiers::NONE, Key::F, "operandi.graph.view fit:values"),
     (
         Modifiers::NONE,
         Key::N,

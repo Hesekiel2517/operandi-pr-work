@@ -5782,3 +5782,6 @@ Provisional material, lighting and overlay choices are recorded under
   `scene_items/weight_map_values.rs`, `weight_map_math.rs`,
   `weight_map_edit.rs`; tests `tests/weight_map_values.rs`. Not built: Unify,
   maps with corner values (docs/SPECIFICATION_QUESTIONS.md).
+- **Graph Editor fits (GE-21, 2026-12-22, branch graph-editor-fit-keys):**
+  F fits values and Shift+F time (they were swapped); both and Ctrl+F go by
+  the keys in the time range showing. Time fits leave a tenth free.

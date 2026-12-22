@@ -12879,3 +12879,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   light still just moves to the pivot (not measured).
 - **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
   Freeze Position moves the pivot by the old Position. Built so.
+
+## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
+
+- **GE-21a (open):** fits with one key time to go by. The reference shows a
+  wider range whose rule is unknown; ours keeps one frame on each side.
+- **GE-21b (open):** F or Ctrl+F with no key in the time range showing now.
+  Not measured. Values stay as they are; time goes to the scene range with
+  a tenth on each side, as Shift+F was seen to do.
+- **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
+  measured; the selection is ignored.
