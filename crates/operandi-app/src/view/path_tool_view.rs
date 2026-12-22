@@ -73,6 +73,7 @@ fn remove_point(t: &mut PathTool, index: usize) -> bool {
     if c.kind != PathKind::Bezier || c.points.len() < 4 {
         if index < c.points.len() {
             c.points.remove(index);
+            c.forget_point(index);
             return true;
         }
         return false;
@@ -85,6 +86,7 @@ fn remove_point(t: &mut PathTool, index: usize) -> bool {
         return false;
     }
     anchors.remove(index / 3);
+    c.forget_point(index / 3);
     c.points = if anchors.len() == 1 {
         vec![anchors[0][1]]
     } else {
@@ -176,6 +178,15 @@ impl Operandi {
         })
     }
 
+    /// Makes path point `point` the one the panel edits (`None`: the last),
+    /// dropping whatever was half typed for the one before.
+    fn set_path_current(&mut self, point: Option<usize>) {
+        if self.point_modes.path_current != point {
+            self.point_modes.path_current = point;
+            self.clear_fields();
+        }
+    }
+
     /// The path point under `pos`, if any.
     fn path_hit(&self, t: &PathTool, pos: Pos2, r: Rect) -> Option<usize> {
         t.curve
@@ -206,7 +217,11 @@ impl Operandi {
         let hit = self.path_hit(get_mut(&mut p), pos, r);
         let drag = match (mode, hit) {
             (PathMode::Delete, Some(i)) => {
-                if remove_point(get_mut(&mut p), i) {
+                let t = get_mut(&mut p);
+                let point = t.curve.point_of(i);
+                if remove_point(t, i) {
+                    // The point before the gap is current, as on the Tube.
+                    self.set_path_current(Some(point.saturating_sub(1)));
                     self.slice_publish(p);
                 } else {
                     self.status =
@@ -220,10 +235,14 @@ impl Operandi {
                 let at = self.path_point(pos, r)?;
                 Some(DupDrag::PathStroke { points: vec![at] })
             }
-            (_, Some(index)) => Some(DupDrag::PathPoint { index }),
+            (_, Some(index)) => {
+                self.set_path_current(Some(get_mut(&mut p).curve.point_of(index)));
+                Some(DupDrag::PathPoint { index })
+            }
             (PathMode::Edit, None) => None,
             (PathMode::Add, None) if self.take_existing_curve(get_mut(&mut p)) => {
                 // EC-33: the click loaded a curve and adds no point.
+                self.set_path_current(None);
                 self.slice_publish(p);
                 None
             }
@@ -233,7 +252,10 @@ impl Operandi {
                         format!("{}: the view is edge-on to the work plane", tool.label());
                     return Some(input::GestureKind::Blocked);
                 };
-                let index = push_point(get_mut(&mut p), at);
+                let t = get_mut(&mut p);
+                let index = push_point(t, at);
+                let point = t.curve.point_of(index);
+                self.set_path_current(Some(point));
                 self.slice_publish(p);
                 Some(DupDrag::PathPoint { index })
             }
@@ -307,7 +329,9 @@ impl Operandi {
             self.status = "Sketch: drag a longer stroke".into();
             return;
         }
+        t.curve.clear_points();
         t.curve.points = path;
+        self.set_path_current(None);
         self.slice_publish(p);
     }
 
@@ -347,10 +371,12 @@ impl Operandi {
                 line(&[a[0], a[1], a[2]], Stroke::new(1_f32, handle));
             }
         }
+        let current = self.path_current(t);
         for (i, &w) in t.curve.points.iter().enumerate() {
             if let Some(q) = project(w) {
-                let lit = hover.is_some_and(|h| h.distance(q) <= GRAB);
                 let anchor = !bezier || i.is_multiple_of(3);
+                let lit = hover.is_some_and(|h| h.distance(q) <= GRAB)
+                    || (anchor && current == Some(t.curve.point_of(i)));
                 let s = if lit { 6. } else { 4.5 };
                 let color = if lit { active } else { handle };
                 if anchor {
@@ -385,6 +411,8 @@ mod tests {
         assert!(remove_point(&mut t, 3));
         assert_eq!(t.curve.points.len(), 4);
         assert!(!remove_point(&mut t, 1), "a handle alone stays");
+        // A handle belongs to its anchor; the removed anchor's bank went.
+        assert_eq!([0, 1, 2, 3].map(|i| t.curve.point_of(i)), [0, 0, 1, 1]);
     }
 
     #[test]

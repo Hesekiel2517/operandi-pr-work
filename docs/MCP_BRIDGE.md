@@ -228,13 +228,15 @@ refused, as are rings that cross inside one polygon. Example:
 `{"tool": "poly.loopSlice", "params": {"slice": {"rings": [[0, 1]], "count": 3}}}`.
 Router profiles aren't reachable from here yet.
 
-`tool_run CurveExtrude` extrudes the selected polygons along a path, one
-undo step, from the Curve Extrude button's Reset values (Start at Source
+`tool_run CurveExtrude` extrudes the selected polygons (or, with no polygon
+selected, the selected curves) along a path, one undo step, from the Curve Extrude button's Reset values (Start at Source
 on, Cap Start off, Invert on). Its options go in `params.curve_extrude`:
 `points` (`[[x, y, z], ...]`, world metres, in order; required), `closed`,
 `steps` (default 24), `kind` (`curve`, `bezier`, `b_spline`, `pen`),
 `start_control`, `end_control`, `by_length`, `create_curve_polygon`,
-`bank` and `twist` (radians), `automatic`, `smoothing_angle` (radians),
+`bank` and `twist` (radians), `banks` (Bank Angle, radians, one per point
+in order, on top of `bank`; not on Bezier paths), `weights` (B-Spline paths,
+one per point, 0 = 0 %), `curve_cage`, `automatic`, `smoothing_angle` (radians),
 `align_to_path`, `start_at_source`, `cap_start`, `cap_end`, `invert`,
 `size` (the last section's scale) and `corner_scale` (pen paths). Example:
 `{"tool": "CurveExtrude", "params": {"curve_extrude": {"points": [[0, 0, 0],
