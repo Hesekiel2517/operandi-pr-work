@@ -322,6 +322,9 @@ fn job<'a>(b: &'a Bridge, request: &Request) -> Result<(Job<'a>, Option<u64>)> {
     if let Some(plan) = &plan {
         settings.light_groups.clear();
         notes.extend(plan.notes.iter().cloned());
+    } else {
+        // Physics stage 7: smoke and fire (VDB Volume items), Cycles only.
+        notes.extend(settings.add_scene_volumes(scene));
     }
     let kit = kit.zip(plan.map(|p| p.names));
     let job = Job {

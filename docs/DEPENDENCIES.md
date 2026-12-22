@@ -964,9 +964,14 @@ dev-dependency of operandi-cycles for its example renderer.
 | Expat | 2.7.5 | MIT | inside OpenColorIO | [source](https://github.com/libexpat/libexpat) |
 | minizip-ng | 4.2.2 | Zlib | inside OpenColorIO | [source](https://github.com/zlib-ng/minizip-ng) |
 | pystring | 1.1.3 | BSD-3-Clause | inside OpenColorIO | [source](https://github.com/imageworks/pystring) |
+| OpenVDB (with NanoVDB) | 13.0.0 | Apache-2.0 | libopenvdb (the same file the USD build ships); NanoVDB's headers inside liboperandi_cycles and Cycles' kernels | [source](https://github.com/AcademySoftwareFoundation/openvdb) |
 
 Versions come from the pack's `deps.md`; "inside" entries were confirmed by
-the version strings in the built libraries (2026-11-05). OpenImageIO's own
+the version strings in the built libraries (2026-11-05). OpenVDB was added
+for smoke, fire and VDB Volumes in renders (physics stage 7, 2026-12-22);
+its version is the one the USD table lists, to be re-checked against the
+pack's `deps.md` on the first Mac build, together with any library it
+brings along (such as Blosc). OpenImageIO's own
 list of code it borrows is in `docs/licenses/native/openimageio-3.1.16.0/THIRD-PARTY.md`.
 Re-check this table whenever `build-cycles.sh` changes its pinned commit.
 

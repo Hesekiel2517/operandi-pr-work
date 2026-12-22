@@ -3424,6 +3424,7 @@ dependencies = [
  "glam 0.30.10",
  "image",
  "operandi-core",
+ "operandi-physics",
  "png",
  "serde_json",
 ]

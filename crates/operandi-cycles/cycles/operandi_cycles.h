@@ -73,7 +73,10 @@ extern "C" {
 /* v47 (Fast GI, Light Paths): OcGi and OcSettings.gi at its end. */
 /* v48 (Performance ▸ Acceleration, CP-19, CP-20): OcSettings
  * bvh_spatial_splits and bvh_compact at its end. */
-#define OC_ABI_VERSION 48
+/* v49 (smoke and fire in renders, physics stage 7): OcVolume and, at the
+ * end of OcSettings, volumes / volume_count. A render without volumes
+ * renders exactly as in v48. */
+#define OC_ABI_VERSION 49
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -110,6 +113,7 @@ enum {
   OC_STRUCT_NODE = 9,
   OC_STRUCT_NODE_VALUE = 10,
   OC_STRUCT_NODE_LINK = 11,
+  OC_STRUCT_VOLUME = 12,
   OC_STRUCT_COUNT
 };
 
@@ -654,6 +658,62 @@ typedef struct OcGi {
   uint32_t light_paths[6];
 } OcGi;
 
+/* One smoke or fire volume (ABI 49): VDB grids rendered with a Principled
+ * Volume. The grids come from `file` (an OpenVDB file, read with OpenVDB)
+ * or, when file is NULL, from the dense arrays below. Needs a library
+ * built with OpenVDB and NanoVDB (oc_volumes_supported); others skip it. */
+typedef struct OcVolume {
+  /* NULL, or the .vdb file to read the grids from, by these names (NULL
+   * or "" = no such grid). */
+  const char *file;
+  const char *density_grid;
+  const char *temperature_grid;
+  const char *flame_grid;
+  /* Without a file: dims[0] * dims[1] * dims[2] values per grid, x
+   * fastest, then y, then z (NULL = no such grid). Voxel (0, 0, 0)'s near
+   * corner is `origin` and every voxel is voxel_size wide, in the
+   * volume's own space. */
+  uint32_t dims[3];
+  float origin[3];
+  float voxel_size;
+  const float *density;
+  const float *temperature;
+  const float *flame;
+  /* Voxels below this (in every grid) are left out. */
+  float cutoff;
+  /* Row-major 3x4 matrix from the volume's own space to the world. */
+  float transform[12];
+  /* Principled Volume: scattering colour (linear RGB), density per unit
+   * of the density grid (1/m), absorption colour and anisotropy. */
+  float color[3];
+  float density_scale;
+  float absorption_color[3];
+  float anisotropy;
+  /* Glow from heat: Cycles' blackbody (Stefan-Boltzmann) at the temperature
+   * grid's value plus temperature_offset kelvin, times blackbody_intensity
+   * and blackbody_tint. 0 = none. */
+  float blackbody_intensity;
+  float blackbody_tint[3];
+  float temperature_offset;
+  /* Glow from the flame grid: flame_strength times the grid, in flame_color. */
+  float flame_strength;
+  float flame_color[3];
+  /* Glow from heat as the viewport draws a VDB Volume's fire: with
+   * k = (temperature - fire_low) / (fire_high - fire_low) clamped to 0..1,
+   * fire_strength * k^2 per metre, coloured by a mix of fire_color and the
+   * blackbody colour at 800 + 5700 k kelvin, by fire_blackbody (0..1).
+   * fire_strength 0 = none. */
+  float fire_strength;
+  float fire_low;
+  float fire_high;
+  float fire_color[3];
+  float fire_blackbody;
+  /* Ray-marching step, in voxels (Cycles' volume step size); 0 = automatic. */
+  float step_scale;
+  /* Cryptomatte Object id (NULL = ""). */
+  const char *name;
+} OcVolume;
+
 typedef struct OcSettings {
   uint32_t width;
   uint32_t height;
@@ -891,6 +951,9 @@ typedef struct OcSettings {
    * use_bvh_spatial_split and use_bvh_compact_structure, 0 or 1. */
   uint32_t bvh_spatial_splits;
   uint32_t bvh_compact;
+  /* Smoke and fire (ABI 49). */
+  const OcVolume *volumes;
+  uint32_t volume_count;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise
@@ -1080,6 +1143,9 @@ OC_API uint32_t oc_has_optix(void);
 
 /* OC_ABI_VERSION as this library was built. */
 OC_API uint32_t oc_abi_version(void);
+
+/* 1 when this library renders OcVolume (built with OpenVDB and NanoVDB). */
+OC_API uint32_t oc_volumes_supported(void);
 
 /* sizeof() of the shared struct `which` (OC_STRUCT_*) as this library was
  * built; 0 for an unknown one. */

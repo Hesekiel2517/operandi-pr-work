@@ -22,6 +22,7 @@ pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
 mod surface_export;
+pub mod volumes;
 use operandi_core::camera_light::{
     AreaShape, LightFalloff, LightKind, LightSettings, LinkMode, Projection, ShadowType,
 };
@@ -2185,6 +2186,8 @@ pub struct Settings {
     /// CP-21..CP-25: motion blur through the render camera; `None` renders
     /// one instant (motion_samples.rs).
     pub motion: Option<CameraMotion>,
+    /// Smoke and fire (physics stage 7; volumes.rs).
+    pub volumes: Vec<volumes::RenderVolume>,
 }
 
 /// Cycles' denoise settings: `DenoiserQuality`, `DenoiserPassMask` bits and
@@ -2667,6 +2670,7 @@ impl Settings {
             world_lightgroup: None,
             lamps_only: false,
             motion: None,
+            volumes: Vec::new(),
             denoise_options: DenoiseOptions::default(),
         }
     }
@@ -2699,6 +2703,25 @@ impl Settings {
         self.dome = scene_dome(scene);
         self.light_groups = scene_light_groups(scene);
         self
+    }
+
+    /// Adds the scene's smoke and fire: every shown VDB Volume at the
+    /// current frame (volumes.rs; physics stage 7). Reads each volume's
+    /// file, so a render does this once, not every live update. Returns
+    /// notes for the status line: volumes left out and why.
+    pub fn add_scene_volumes(&mut self, scene: &Scene) -> Vec<String> {
+        if !scene.items.iter().any(|i| i.volume.is_some()) {
+            return Vec::new();
+        }
+        if available() && !volumes_supported() {
+            return vec!["This Cycles build renders without VDB Volumes and smoke".into()];
+        }
+        let (volumes, failed) = volumes::scene_volumes(scene);
+        self.volumes = volumes;
+        failed
+            .into_iter()
+            .map(|e| format!("VDB Volume left out of the render: {e}"))
+            .collect()
     }
 
     /// Cycles takes the field of view across the image's shorter side.
@@ -3826,6 +3849,20 @@ pub fn has_optix() -> bool {
     }
 }
 
+/// Whether renders show smoke and fire (`Settings::volumes`): the Cycles
+/// library was built with OpenVDB and NanoVDB. False without Cycles or
+/// when the library is out of date.
+pub fn volumes_supported() -> bool {
+    #[cfg(feature = "cycles")]
+    {
+        ffi::check_abi().is_ok() && ffi::volumes_supported()
+    }
+    #[cfg(not(feature = "cycles"))]
+    {
+        false
+    }
+}
+
 /// Cycles' version, when it's included.
 pub fn cycles_version() -> Option<String> {
     #[cfg(feature = "cycles")]
@@ -4176,7 +4213,9 @@ mod abi {
     /// v46: OcSettings mist_start, mist_depth, mist_falloff (CP-37a..c).
     /// v47: OcGi and OcSettings.gi (Fast GI, Light Paths; CP-11..CP-15).
     /// v48: OcSettings bvh_spatial_splits, bvh_compact (CP-19, CP-20).
-    pub const OC_ABI_VERSION: u32 = 48;
+    /// v49: OcVolume and OcSettings volumes / volume_count (smoke and fire
+    /// in renders, physics stage 7).
+    pub const OC_ABI_VERSION: u32 = 49;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4229,6 +4268,7 @@ mod ffi {
     pub(crate) mod live;
 
     use super::abi::{OC_ABI_VERSION, StructSize, mismatch};
+    use super::volumes::ffi::{OcVolume, VolumeNames, oc_volumes};
     use super::{Image, RenderControl, RenderMesh, Settings};
     use operandi_core::Result;
     use std::ffi::c_void;
@@ -4611,6 +4651,9 @@ mod ffi {
         /// Performance ▸ Acceleration (ABI 48): spatial splits, compact.
         bvh_spatial_splits: u32,
         bvh_compact: u32,
+        /// Smoke and fire (ABI 49).
+        volumes: *const OcVolume,
+        volume_count: u32,
     }
 
     /// The last seven OcSettings fields, flat in C (seven `uint32_t`, so
@@ -4892,10 +4935,18 @@ mod ffi {
         fn oc_has_optix() -> u32;
         fn oc_abi_version() -> u32;
         fn oc_struct_size(which: u32) -> usize;
+        fn oc_volumes_supported() -> u32;
+    }
+
+    /// Whether the linked library renders volumes (built with OpenVDB and
+    /// NanoVDB).
+    pub fn volumes_supported() -> bool {
+        // SAFETY: takes nothing, returns a plain integer.
+        unsafe { oc_volumes_supported() != 0 }
     }
 
     /// The shared structs, in OC_STRUCT_* order (operandi_cycles.h).
-    const STRUCTS: [(&str, usize); 12] = [
+    const STRUCTS: [(&str, usize); 13] = [
         ("OcExpr", size_of::<OcExpr>()),
         ("OcSurface", size_of::<OcSurface>()),
         ("OcMesh", size_of::<OcMesh>()),
@@ -4908,6 +4959,7 @@ mod ffi {
         ("OcNode", size_of::<OcNode>()),
         ("OcNodeValue", size_of::<OcNodeValue>()),
         ("OcNodeLink", size_of::<OcNodeLink>()),
+        ("OcVolume", size_of::<OcVolume>()),
     ];
 
     /// [`super::abi`]'s check against the linked library, done once.
@@ -5473,6 +5525,7 @@ mod ffi {
         world_group: &'a Option<CString>,
         /// The camera at each shutter sample (`camera_motion_rows`).
         camera_motion: &'a [f32],
+        volumes: &'a [OcVolume],
     }
 
     /// The render settings as the C side reads them.
@@ -5490,6 +5543,7 @@ mod ffi {
             manifest_user,
             world_group,
             camera_motion,
+            volumes,
         } = parts;
         let ortho_half_short = crate::dicing::ortho_half_short(&s.view, s.width, s.height);
         let bounces = s.light_paths.bounce_limits(s.rays.depths);
@@ -5610,6 +5664,8 @@ mod ffi {
             gi: crate::gi_rows::ffi::OcGi::new(&s.rays.gi),
             bvh_spatial_splits: u32::from(s.bvh_spatial_splits),
             bvh_compact: u32::from(s.bvh_compact),
+            volumes: volumes.as_ptr(),
+            volume_count: volumes.len() as u32,
         }
     }
 
@@ -5740,6 +5796,8 @@ mod ffi {
         let env_paths = env_paths(s)?;
         let env_layers = env_layers(s, &env_paths);
         let environments = oc_environments(s, &env_layers);
+        let volume_names = VolumeNames::of(&s.volumes);
+        let volumes = oc_volumes(&s.volumes, &volume_names);
         let mut settings = oc_settings(
             s,
             SettingsParts {
@@ -5755,6 +5813,7 @@ mod ffi {
                 manifest_user: (&mut out.manifests as *mut Vec<(u32, String)>).cast(),
                 world_group: &world_group,
                 camera_motion: &camera_motion,
+                volumes: &volumes,
             },
         );
         Ok(call(&raw, &mut settings))
@@ -9908,3 +9967,6 @@ mod kit_renderer_tests;
 
 #[cfg(test)]
 mod live_hydra_tests;
+
+#[cfg(test)]
+mod volume_render_tests;
