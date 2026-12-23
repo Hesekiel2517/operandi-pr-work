@@ -3953,6 +3953,14 @@ impl Operandi {
         self.route_os_file_drop(ctx, self.shading.file_drop);
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
+        self.pack_and_shed(ctx);
+        self.editor.scene.pack_static();
+        // Big meshes' picking parts, built ahead while nothing changes.
+        self.warm_picking(ctx);
+    }
+    /// The frame's end for packed meshes: the idle packer's turn, then
+    /// what this frame opened of a packed mesh is let go again.
+    fn pack_and_shed(&mut self, ctx: &Context) {
         // What this frame opened of a Static Mesh to build or read it goes
         // back to its packed form (static_mesh.rs, HS-11). Undo steps share
         // the item list, so the copies a read opened are shed from all of
@@ -3979,9 +3987,6 @@ impl Operandi {
                 crate::graphics::process_memory::give_back_freed();
             }
         }
-        self.editor.scene.pack_static();
-        // Big meshes' picking parts, built ahead while nothing changes.
-        self.warm_picking(ctx);
     }
 }
 impl Operandi {
