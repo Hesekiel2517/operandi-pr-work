@@ -98,6 +98,11 @@ fn a_swelling_fire_simulates_differently_and_zero_as_before() {
 fn expansion_saves_as_version_196_and_older_files_refuse_it() {
     let mut e = Editor::default();
     let d = fire(&mut e);
+    // A share-of-fuel burn needs 196 too (physics_fire_burn.rs).
+    ok(
+        &mut e,
+        &format!("operandi.physics.smoke.set item:{d} attr:burnMode value:fixed"),
+    );
     let plain: Value = serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
     assert!(plain["version"].as_u64().unwrap() < 196);
     ok(

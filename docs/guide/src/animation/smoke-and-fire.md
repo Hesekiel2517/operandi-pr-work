@@ -36,7 +36,8 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 
 **Fire**
 - **Ignition**: fuel this much hotter than the air catches fire.
-- **Burn Rate**, **Flame Heat** and **Flame Smoke**: how fast fuel burns, how much heat it makes, and how much smoke it leaves.
+- **Burn Mode**: what Burn Rate means. **Share of Fuel** (new domains): Burn Rate is the share of the fuel that burns each second, so rich fuel burns hard and the rest is carried on and fades. The flame then trails off its source and dims towards its tip, the way Burn Rate works in most fire tools. **Fixed Amount**: Burn Rate units of fuel burn each second until none is left. A source that adds less fuel a second than that burns all of it where it starts, so the fire is a glowing ball. Scenes saved before this setting burn this way and keep their look.
+- **Burn Rate**, **Flame Heat** and **Flame Smoke**: how fast fuel burns, how much heat it makes, and how much smoke it leaves. With Share of Fuel, a lower Burn Rate makes a taller flame.
 - **Expansion** (0 by default, up to 50): how much gas each unit of burnt fuel makes. Burning gas then swells: the flame balloons out, pushes the air around it away and folds at its edge, the way a real fire puffs up. 0 burns without swelling, as fires did before this setting. Start low: the gas made grows with **Burn Rate** too, so a fire that burns fast needs a much smaller Expansion, and too much turns a flame into a fireball. Swelling fire moves the air faster, so it takes more steps per frame (up to Max Substeps) and simulates more slowly.
 
 ## Smoke sources

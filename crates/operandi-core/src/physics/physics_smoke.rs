@@ -77,6 +77,10 @@ pub struct SmokeDomain {
     /// air around it away (0 doesn't, as before native version 196).
     #[serde(skip_serializing_if = "is_no_expansion")]
     pub expansion: f64,
+    /// What Burn Rate means. New domains burn a share of their fuel;
+    /// files from before native version 196 burn a fixed amount.
+    #[serde(default = "fixed_burn", skip_serializing_if = "BurnMode::is_fixed")]
+    pub burn_mode: BurnMode,
     /// The fewest steps per frame.
     pub substeps: u32,
     /// Faster air takes more steps: none moves it further than this many
@@ -93,8 +97,6 @@ pub struct SmokeDomain {
     pub max_substeps: u32,
 }
 
-/// What a file that says nothing about growing means: the domain holds
-/// its smoke, as every one did.
 fn is_no_expansion(v: &f64) -> bool {
     *v == 0.0
 }
@@ -104,6 +106,53 @@ fn is_no_expansion(v: &f64) -> bool {
 /// builds the solver's setup).
 pub const MAX_EXPANSION: f64 = 50.0;
 
+/// What a fire's Burn Rate means (`operandi_physics::BurnMode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BurnMode {
+    /// Burn Rate units of fuel a second until none is left: a source that
+    /// adds less than that burns all of it where it starts, a glowing ball.
+    Fixed,
+    /// Burn Rate is the share of the fuel that burns a second: the rest
+    /// is carried on, so the flame trails off its source and dims towards
+    /// its tip.
+    #[default]
+    Proportional,
+}
+
+impl BurnMode {
+    pub const ALL: [BurnMode; 2] = [BurnMode::Proportional, BurnMode::Fixed];
+    pub fn word(self) -> &'static str {
+        match self {
+            BurnMode::Fixed => "fixed",
+            BurnMode::Proportional => "proportional",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            BurnMode::Fixed => "Fixed Amount",
+            BurnMode::Proportional => "Share of Fuel",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        let word = word.trim();
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word) || m.label().eq_ignore_ascii_case(word))
+    }
+    pub fn is_fixed(&self) -> bool {
+        *self == BurnMode::Fixed
+    }
+}
+
+/// What a file that says nothing about the burn means: a fixed amount, as
+/// every fire burned before native version 196.
+pub(crate) fn fixed_burn() -> BurnMode {
+    BurnMode::Fixed
+}
+
+/// What a file that says nothing about growing means: the domain holds
+/// its smoke, as every one did.
 pub(crate) fn held() -> bool {
     false
 }
@@ -164,6 +213,7 @@ impl Default for SmokeDomain {
             flame_heat: 400.0,
             flame_smoke: 0.5,
             expansion: 0.0,
+            burn_mode: BurnMode::Proportional,
             substeps: 1,
             cfl: DEFAULT_CFL,
             max_substeps: DEFAULT_MAX_SUBSTEPS,
@@ -322,6 +372,7 @@ pub enum DomainEdit {
     FlameHeat(f64),
     FlameSmoke(f64),
     Expansion(f64),
+    BurnMode(BurnMode),
     Substeps(u32),
     Cfl(f64),
     MaxSubsteps(u32),
@@ -355,6 +406,7 @@ impl DomainEdit {
             DomainEdit::FlameHeat(_) => "Flame Heat",
             DomainEdit::FlameSmoke(_) => "Flame Smoke",
             DomainEdit::Expansion(_) => "Expansion",
+            DomainEdit::BurnMode(_) => "Burn Mode",
             DomainEdit::Substeps(_) => "Smoke Substeps",
             DomainEdit::Cfl(_) => "Smoke CFL Number",
             DomainEdit::MaxSubsteps(_) => "Smoke Max Substeps",
@@ -420,6 +472,7 @@ impl DomainEdit {
             DomainEdit::FlameHeat(v) => d.flame_heat = *v,
             DomainEdit::FlameSmoke(v) => d.flame_smoke = *v,
             DomainEdit::Expansion(v) => d.expansion = *v,
+            DomainEdit::BurnMode(v) => d.burn_mode = *v,
             // The fewest steps are never more than the most.
             DomainEdit::Substeps(v) => {
                 d.substeps = *v;

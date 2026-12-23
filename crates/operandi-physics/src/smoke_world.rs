@@ -977,7 +977,7 @@ fn burn(run: &SmokeRun, grid: &mut SmokeGrid, h: f32) {
     for c in 0..grid.fuel.len() {
         let fuel = grid.fuel[c];
         if fuel > 0.0 && grid.temperature[c] >= fire.ignition_temperature {
-            let burned = fuel.min(fire.burn_rate * h);
+            let burned = fire.burn.burned(fuel, fire.burn_rate, h);
             grid.fuel[c] = fuel - burned;
             grid.temperature[c] += fire.heat * burned;
             grid.density[c] += fire.smoke * burned;

@@ -188,3 +188,10 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     section (its hover text explains it) and simulate again: the flame is
     wider, rounder at the top and its edge folds into curls. Undo puts 0
     back. Save, reopen: Expansion is still 4.
+44. Fire that rises. Add a cube 0.2 m wide and make it a Smoke Source of
+    type fire. In the new Smoke Domain's Fire section, **Burn Mode** reads
+    Share of Fuel. Simulate 48 frames: the flame rises well above the cube
+    and fades towards its top. Set Burn Mode to Fixed Amount and simulate
+    again: only the cube's own box glows. Undo puts Share of Fuel back.
+    Raise Burn Rate to 6: the flame gets shorter. Save, reopen: the mode
+    is kept.

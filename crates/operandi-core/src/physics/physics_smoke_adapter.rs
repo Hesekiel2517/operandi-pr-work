@@ -6,7 +6,7 @@ use operandi_physics as op;
 
 use crate::physics_adapter::{SolverSetup, pose};
 use crate::physics_force_adapter::frame_parts;
-use crate::physics_smoke::{SmokeDomain, SmokeSource};
+use crate::physics_smoke::{BurnMode, SmokeDomain, SmokeSource};
 use crate::{Item, Result, Scene};
 
 const _: () = assert!(
@@ -63,6 +63,10 @@ pub(crate) fn add_smokes(
                 heat: d.flame_heat as f32,
                 smoke: d.flame_smoke as f32,
                 expansion: d.expansion as f32,
+                burn: match d.burn_mode {
+                    BurnMode::Fixed => op::BurnMode::Fixed,
+                    BurnMode::Proportional => op::BurnMode::Proportional,
+                },
             });
         }
         out.setup.smokes.push(desc);

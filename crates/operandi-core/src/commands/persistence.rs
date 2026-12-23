@@ -211,12 +211,18 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
 
-/// Version 196: a Smoke Domain whose fire swells (Expansion, PHYS-Q53).
-/// An older build would burn it without swelling.
+/// Version 196: a Smoke Domain whose fire swells (Expansion, PHYS-Q53) or
+/// burns a share of its fuel (Burn Mode, PHYS-Q55). An older build would
+/// burn it without swelling, a fixed amount a second.
 const FIRE_EXPANSION_VERSION: u32 = 196;
 
-fn has_fire_expansion(scene: &Scene) -> bool {
-    (scene.items.iter()).any(|item| item.smoke_domain().is_some_and(|d| d.expansion != 0.0))
+fn has_new_fire(scene: &Scene) -> bool {
+    // Without fuel nothing burns, so smoke alone opens in older builds.
+    let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
+    (scene.items.iter()).any(|item| {
+        (item.smoke_domain())
+            .is_some_and(|d| d.expansion != 0.0 || (fuel && !d.burn_mode.is_fixed()))
+    })
 }
 
 /// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
@@ -2121,7 +2127,7 @@ type VersionCheck = fn(&Scene) -> bool;
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
     let checks: [(VersionCheck, u32); 90] = [
-        (has_fire_expansion, FIRE_EXPANSION_VERSION),
+        (has_new_fire, FIRE_EXPANSION_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
         (has_bake_items, BAKE_ITEMS_VERSION),
@@ -3157,9 +3163,10 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
-    if doc.version < FIRE_EXPANSION_VERSION && has_fire_expansion(&doc.scene) {
+    if doc.version < FIRE_EXPANSION_VERSION && has_new_fire(&doc.scene) {
         return Err(format!(
-            "A fire with Expansion requires native version {FIRE_EXPANSION_VERSION}"
+            "A fire with Expansion or a Share of Fuel burn requires native version \
+             {FIRE_EXPANSION_VERSION}"
         ));
     }
     if doc.version < STITCH_HOLES_VERSION && has_stitch_holes(&doc.scene) {

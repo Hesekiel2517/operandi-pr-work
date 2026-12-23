@@ -12,7 +12,7 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_smoke::{
-    DomainEdit, MAX_CFL, MAX_SUBSTEPS, MIN_CFL, SmokeDomain, SmokeSource, SourceEdit,
+    BurnMode, DomainEdit, MAX_CFL, MAX_SUBSTEPS, MIN_CFL, SmokeDomain, SmokeSource, SourceEdit,
 };
 use operandi_core::physics_smoke_commands::SmokeCommand;
 
@@ -46,7 +46,9 @@ impl Operandi {
             domain_rows(ui, item.id, &mut next, &solvers, &light);
         });
         crate::form::rows::section(ui, "Air", false, |ui| air_rows(ui, &mut next, &light));
-        crate::form::rows::section(ui, "Fire", false, |ui| fire_rows(ui, &mut next, &light));
+        crate::form::rows::section(ui, "Fire", false, |ui| {
+            fire_rows(ui, item.id, &mut next, &light)
+        });
         let [x, y, z] = next.dims();
         ui.weak(format!("{x} × {y} × {z} voxels"));
         if crate::option_row::button(ui, "Export VDB Sequence…")
@@ -411,8 +413,8 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
         .on_hover_text("The floor is a wall the smoke spreads along; the other sides are open");
 }
 
-/// Ignition, Burn Rate, Flame Heat, Flame Smoke.
-fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
+/// Ignition, Burn Mode, Burn Rate, Flame Heat, Flame Smoke, Expansion.
+fn fire_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, light: RowLights) {
     let new = SmokeDomain::default();
     light(&["smokeIgnition"], next.ignition != new.ignition);
     number(
@@ -424,7 +426,26 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
         " K",
         "Fuel this much hotter than the air catches fire",
     );
+    let modes: Vec<(BurnMode, &str)> = BurnMode::ALL.iter().map(|m| (*m, m.label())).collect();
+    light(&["smokeBurnMode"], next.burn_mode != new.burn_mode);
+    crate::option_row::choice(
+        ui,
+        &format!("smoke-burn-mode-{id}"),
+        "Burn Mode",
+        &mut next.burn_mode,
+        &modes,
+    )
+    .response
+    .on_hover_text(
+        "Share of Fuel: Burn Rate is the share of the fuel that burns a second, so the \
+         flame trails off its source and dims towards its tip. Fixed Amount: Burn Rate \
+         units a second until none is left, how fires burned before this setting",
+    );
     light(&["smokeBurnRate"], next.burn_rate != new.burn_rate);
+    let rate_tip = match next.burn_mode {
+        BurnMode::Proportional => "Share of the fuel burned per second",
+        BurnMode::Fixed => "Fuel burned per second",
+    };
     number(
         ui,
         "Burn Rate",
@@ -432,7 +453,7 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
         0.01,
         (0.0, 1.0e3),
         " /s",
-        "Fuel burned per second",
+        rate_tip,
     );
     light(&["smokeFlameHeat"], next.flame_heat != new.flame_heat);
     number(
@@ -683,6 +704,7 @@ fn domain_change(old: &SmokeDomain, new: &SmokeDomain) -> Option<DomainEdit> {
         (old.flame_heat != new.flame_heat).then_some(DomainEdit::FlameHeat(new.flame_heat)),
         (old.flame_smoke != new.flame_smoke).then_some(DomainEdit::FlameSmoke(new.flame_smoke)),
         (old.expansion != new.expansion).then_some(DomainEdit::Expansion(new.expansion)),
+        (old.burn_mode != new.burn_mode).then_some(DomainEdit::BurnMode(new.burn_mode)),
     ];
     edits.into_iter().flatten().next()
 }
