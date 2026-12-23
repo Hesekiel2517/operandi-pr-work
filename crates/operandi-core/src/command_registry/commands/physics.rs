@@ -343,7 +343,7 @@ const FORCE_SET_ARGS: &[JsonArg] = &[
 const SHAPE_ARG: JsonArg = jopt(
     "type",
     "string",
-    "point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break); default point.",
+    "point, sphere, box, disc, surface (a mesh's polygons), impacts (where bodies hit), hits or deaths (of particles), breaks (where constraints break), elements (where elements have a value, by byValue); default point.",
 );
 const PARTICLES_ADD_ARGS: &[JsonArg] = &[
     SHAPE_ARG,
@@ -397,12 +397,12 @@ const EMITTER_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, system, type, size, surface, eventSystem, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin, randomRotation or value.",
+        "enable, system, type, size, surface, eventSystem (also what an elements emitter emits from: Particles, cloth, Material Body, body or the solver), byValue, inheritValues, minImpulse, rate, burst, start, end, speed, speedRandom, spread, inherit, lifetime, lifetimeRandom, particleSize, sizeRandom, spin, randomRotation or value.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end. Rate per second (per event for impacts, hits, deaths, breaks), speed m/s, spread degrees, lifetime s, spin rad/s; value a number or none (with name).",
+        "The new value: a word, a number, on/off, [x, y, z] for size, an item id (none to clear), a frame or auto for start and end, a value's name (none to clear) for byValue. Rate per second (per event for impacts, hits, deaths, breaks; per element and unit of the value for elements), speed m/s, spread degrees, lifetime s, spin rad/s; value a number or none (with name).",
     ),
     VALUE_NAME,
     jopt("item", "integer", "The emitter; default the selected ones."),

@@ -998,6 +998,8 @@ mod physics_continua_ground;
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_element_emit.rs"]
+mod physics_element_emit;
 #[path = "physics_events.rs"]
 mod physics_events;
 #[path = "physics_forces.rs"]

@@ -492,16 +492,7 @@ impl SimSetup {
         self.validate_mpms(&ids)?;
         self.validate_smokes(&ids)?;
         self.validate_whitewaters(&ids)?;
-        crate::rules::validate(&self.rules, |t| match t {
-            crate::rules::RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
-            crate::rules::RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
-            crate::rules::RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
-            crate::rules::RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
-            crate::rules::RuleTarget::Bodies => true,
-            crate::rules::RuleTarget::Body(id) => {
-                (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
-            }
-        })?;
+        crate::rules::validate(&self.rules, |t| self.has_target(t))?;
         crate::rule_fields::validate(&self.rules, |f| match f {
             crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),
             crate::rule_fields::FieldSource::Body(id) => ids.binary_search(&id).is_ok(),
@@ -759,8 +750,33 @@ impl SimSetup {
         }
         for system in &self.particles {
             validate_system(system, |s| ids.binary_search(&s).is_ok(), pose_ok)?;
+            for e in &system.emitters {
+                if let crate::particles::EmitterSource::Elements { from, .. } = e.source
+                    && !self.has_target(from)
+                {
+                    return invalid(format!(
+                        "emitter {} emits from elements this setup doesn't have",
+                        e.id.0
+                    ));
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Whether the elements a rule or an emitter names are in the setup.
+    fn has_target(&self, target: crate::rules::RuleTarget) -> bool {
+        use crate::rules::RuleTarget;
+        match target {
+            RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
+            RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
+            RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
+            RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
+            RuleTarget::Bodies => true,
+            RuleTarget::Body(id) => {
+                (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
+            }
+        }
     }
 
     fn validate_forces(

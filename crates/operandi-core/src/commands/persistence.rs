@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = RULE_SUBSTEPS_VERSION;
+const CURRENT_VERSION: u32 = ELEMENT_EMIT_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -116,6 +116,20 @@ const GI_ROWS_VERSION: u32 = 175;
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+/// Version 183: a Particle Emitter that emits from elements by a value
+/// (physics_particles.rs, PHYS-Q49). An older build doesn't know the type.
+const ELEMENT_EMIT_VERSION: u32 = 183;
+
+fn has_element_emitters(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter().is_some_and(|e| {
+            e.shape == crate::physics_particles::EmitterShape::Elements
+                || e.by_value.is_some()
+                || !e.inherit_values
+        })
+    })
+}
 
 /// Version 182: a simulation rule that runs every substep
 /// (physics_rules.rs, PHYS-Q43). An older build would run it once a
@@ -2060,7 +2074,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 84] = [
+    let checks: [(VersionCheck, u32); 85] = [
+        (has_element_emitters, ELEMENT_EMIT_VERSION),
         (has_rule_substeps, RULE_SUBSTEPS_VERSION),
         (has_force_by_value, FORCE_BY_VALUE_VERSION),
         (has_pivot_rows, PIVOT_ROWS_VERSION),
@@ -2976,6 +2991,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < ELEMENT_EMIT_VERSION && has_element_emitters(&doc.scene) {
+        return Err(format!(
+            "An emitter that emits from elements requires native version {ELEMENT_EMIT_VERSION}"
+        ));
+    }
     if doc.version < RULE_SUBSTEPS_VERSION && has_rule_substeps(&doc.scene) {
         return Err(format!(
             "A rule that runs every substep requires native version {RULE_SUBSTEPS_VERSION}"

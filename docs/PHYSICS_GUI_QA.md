@@ -166,3 +166,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     fall. Change When to `dist(Ball) < 0.3` with a collider sphere Ball
     off to the side: nothing wakes; move Ball next to them: they fall.
     Type `dist(Steam)`: the solver's tab lists the rule as not a body.
+41. Particles born from elements (plan section 9). Add Particles (Point
+    Emitter) with Burst 1, Rate 0, Speed 8. Add Particle Emitter for the
+    same Particles item, Type Element Values: Elements From, Emit by Value
+    and Inherit Values light up, the Event System row stays grey. Elements
+    From Its Own, Emit by Value `burst`, Rate 30, Speed 4, Spread 180. On
+    the solver add rules on the Particles: Set `burst` To
+    `@age > 1 && @generation < 2`, then Set `remove` To `@burst`. Play: a
+    rocket rises, bursts into sparks, and each spark bursts again. Clear
+    Emit by Value: the solver's tab names the emitter. Save, reopen: the
+    emitter keeps its type and rows.

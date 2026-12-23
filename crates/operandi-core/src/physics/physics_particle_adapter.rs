@@ -43,7 +43,7 @@ pub(crate) fn add_particles(
             if !e.enabled {
                 continue;
             }
-            match emitter_desc(start, e_item, e, item.id, &ids, &out.setup.settings) {
+            match emitter_desc(start, e_item, e, (solver_id, item.id), &ids, &out.setup) {
                 Ok((d, follows)) => {
                     desc.emitters.push(d);
                     animated.push((e_item.id, follows));
@@ -76,16 +76,18 @@ fn system_desc(id: u64, s: &ParticleSystem) -> op::ParticleSystemDesc {
     }
 }
 
-/// The crate's emitter for one item, and the item whose frame it
-/// follows (itself, or its Surface mesh).
+/// The crate's emitter for one item of `system` (of `solver`), and the
+/// item whose frame it follows (itself, or its Surface mesh). `setup` has
+/// every element but the particles (`systems`) already.
 fn emitter_desc(
     scene: &Scene,
     item: &Item,
     e: &ParticleEmitter,
-    system: u64,
+    (solver, system): (u64, u64),
     systems: &[u64],
-    settings: &op::SolverSettings,
+    setup: &op::SimSetup,
 ) -> Result<(op::EmitterDesc, u64)> {
+    let settings = &setup.settings;
     let mut follows = item.id;
     let (scale, rotation, position) = frame_parts(scene, item.id)?;
     let size = DVec3::from_array(e.extent) * scale;
@@ -137,6 +139,7 @@ fn emitter_desc(
                 op::EmitterSource::ParticleDeaths { system }
             }
         }
+        EmitterShape::Elements => element_source(scene, e, (solver, system), systems, setup)?,
     };
     let frame_of = |f: Option<i64>, or: i32| -> Result<i32> {
         f.map_or(Ok(or), |f| {
@@ -165,6 +168,29 @@ fn emitter_desc(
     d.random_rotation = e.random_rotation;
     d.values = crate::physics_values::to_physics(&e.values);
     Ok((d, follows))
+}
+
+/// An Element Values emitter's source: the elements of its Event Source
+/// (its own system when none is picked) and the value that emits.
+fn element_source(
+    scene: &Scene,
+    e: &ParticleEmitter,
+    (solver, system): (u64, u64),
+    systems: &[u64],
+    setup: &op::SimSetup,
+) -> Result<op::EmitterSource> {
+    let value = (e.by_value.clone()).ok_or("name the value that emits (Emit by Value)")?;
+    let from = e.events_from.unwrap_or(system);
+    let from = if systems.contains(&from) {
+        op::rules::RuleTarget::Particles(op::ParticleSystemId(from))
+    } else {
+        crate::physics::physics_rules_adapter::target_of(scene, solver, from, setup)?
+    };
+    Ok(op::EmitterSource::Elements {
+        from,
+        value,
+        inherit_values: e.inherit_values,
+    })
 }
 
 /// Samples the items emitters follow once per frame and gives the ones

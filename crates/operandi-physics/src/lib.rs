@@ -154,6 +154,8 @@ mod cloth_vbd_tests;
 #[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]
+mod element_emit_tests;
+#[cfg(test)]
 mod expr_tests;
 #[cfg(test)]
 mod flip_apic_tests;

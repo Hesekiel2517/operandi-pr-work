@@ -36,6 +36,10 @@ const ROLL_SHARE: f32 = 2.0 / 7.0;
 #[path = "particle_world_gpu.rs"]
 mod gpu_step;
 
+/// Emitters that emit from elements (plan section 9).
+#[path = "element_emit.rs"]
+pub(crate) mod element_emit;
+
 /// One body collider as particles see it.
 struct ParticleCollider {
     body: BodyId,
@@ -62,6 +66,9 @@ pub(crate) struct ParticleWorld {
     gravity: Vec3,
     frame_seconds: f32,
     substeps: u32,
+    /// The dynamic bodies in id order, as `FrameState::body_values` has
+    /// them (emitters that emit from bodies read them).
+    dynamic_bodies: Vec<BodyId>,
     /// The graphics card, when the solver computes there (stage 7).
     #[cfg(feature = "gpu")]
     gpu: Option<std::sync::Arc<crate::particle_gpu::Gpu>>,
@@ -80,6 +87,16 @@ pub(crate) struct Impact {
     /// A break's piece velocity, m/s (zero for a contact).
     pub velocity: Vec3,
     pub broke: bool,
+}
+
+/// What event emitters read: the rigid impacts of this step, the hits and
+/// deaths of every system in the step before (system, hits, deaths), and
+/// the elements that emit (element_emit.rs).
+#[derive(Clone, Copy)]
+struct Events<'a> {
+    impacts: &'a [Impact],
+    last: &'a [(ParticleSystemId, Vec<Vec3>, Vec<Vec3>)],
+    parents: &'a element_emit::Parents,
 }
 
 impl ParticleWorld {
@@ -145,6 +162,8 @@ impl ParticleWorld {
                     gpu.is_some()
                         && !forces.reaches(BodyId(sys.id.0))
                         && sys.emitters.iter().all(|e| e.values.is_empty())
+                        && !(sys.emitters.iter())
+                            .any(|e| matches!(e.source, EmitterSource::Elements { .. }))
                         && !sys.keep_apart
                         && !(setup.rules.iter())
                             .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
@@ -153,6 +172,11 @@ impl ParticleWorld {
                 .collect();
             (gpu, on_gpu)
         };
+        let mut dynamic_bodies: Vec<BodyId> = (setup.bodies.iter())
+            .filter(|b| b.kind == crate::setup::BodyKind::Dynamic)
+            .map(|b| b.id)
+            .collect();
+        dynamic_bodies.sort();
         Ok(Some(ParticleWorld {
             systems,
             colliders,
@@ -161,6 +185,7 @@ impl ParticleWorld {
             gravity: s.gravity,
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             substeps: s.substeps.max(1),
+            dynamic_bodies,
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "gpu")]
@@ -187,13 +212,13 @@ impl ParticleWorld {
 
     /// Steps every system from the frame before into `frame`. `before` and
     /// `now` are the bodies at those frames; `impacts` the rigid impacts
-    /// of this step. Told to give up by `abort`, it leaves between two
-    /// substeps with the state part-way.
+    /// of this step, `parents` the elements that emit. Told to give up by
+    /// `abort`, it leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ParticleFrame],
         (before, now): (&FrameState, &FrameState),
-        impacts: &[Impact],
+        (impacts, parents): (&[Impact], &element_emit::Parents),
         (frame, rules, fields): (i32, &crate::rules::Rules, &crate::rule_fields::Fields),
         abort: &Abort,
     ) {
@@ -212,6 +237,11 @@ impl ParticleWorld {
         let colliders: Vec<_> = (0..self.substeps)
             .map(|k| self.collider_poses(before, now, (k + 1) as f32 / self.substeps as f32))
             .collect();
+        let events = Events {
+            impacts,
+            last: &last_hits,
+            parents,
+        };
         // Systems don't touch each other within a step (event emitters
         // read the step before), so each runs all its substeps in turn.
         for (si, system) in self.systems.iter().enumerate() {
@@ -219,8 +249,7 @@ impl ParticleWorld {
             size_by_radius(system, p);
             let every_substep = rules.every_substep(system.id);
             #[cfg(feature = "gpu")]
-            if !every_substep && self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h)
-            {
+            if !every_substep && self.step_on_gpu(si, p, frame, events, &colliders, h) {
                 continue;
             }
             let cap = system.max_particles as usize;
@@ -231,7 +260,7 @@ impl ParticleWorld {
                 let t0 = k as f32 / self.substeps as f32;
                 let t1 = (k + 1) as f32 / self.substeps as f32;
                 if k == 0 {
-                    self.emit_events(si, p, frame, impacts, &last_hits, cap);
+                    self.emit_events(si, p, frame, events, cap);
                 }
                 self.emit_timed(si, p, frame, t0, h, k == 0, cap);
                 self.move_particles(system, p, frame, t1, h);
@@ -348,16 +377,27 @@ impl ParticleWorld {
         si: usize,
         p: &mut ParticleFrame,
         frame: i32,
-        impacts: &[Impact],
-        last: &[(ParticleSystemId, Vec<Vec3>, Vec<Vec3>)],
+        events: Events,
         cap: usize,
     ) {
+        let Events {
+            impacts,
+            last,
+            parents,
+        } = events;
         let system = &self.systems[si];
         for e in &system.emitters {
             if !(e.start..=e.end).contains(&frame) {
                 continue;
             }
             let points: Vec<(Vec3, Vec3)> = match &e.source {
+                EmitterSource::Elements { .. } => {
+                    let (pose, _) = self.emitter_at(e, frame, 0.0);
+                    let aim = element_emit::aim(pose.rotation);
+                    let rate = e.rate_at(frame);
+                    element_emit::emit((system, e), p, (frame, rate), aim, parents, cap);
+                    continue;
+                }
                 EmitterSource::Impacts { min_impulse } => impacts
                     .iter()
                     .filter(|i| !i.broke && i.impulse >= *min_impulse)

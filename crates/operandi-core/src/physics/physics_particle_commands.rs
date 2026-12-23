@@ -180,6 +180,26 @@ impl Editor {
         }
     }
 
+    /// An Event System or the item an Element Values emitter emits from:
+    /// a Particles item, a cloth, a Material Body, a rigid body or a
+    /// Dynamics Solver (the adapter says when it doesn't fit the type).
+    fn check_event_source(&self, id: u64) -> Result<()> {
+        let fits = |i: &crate::Item| {
+            i.is_particles()
+                || i.cloth().is_some()
+                || i.continuum().is_some()
+                || i.physics_body().is_some()
+                || i.dynamics_solver().is_some()
+        };
+        if self.scene.item(id).is_some_and(fits) {
+            Ok(())
+        } else {
+            Err(format!(
+                "Item {id} isn't a Particles item, cloth, Material Body, body or Dynamics Solver"
+            ))
+        }
+    }
+
     fn check_emitter_edit(&self, edit: &EmitterEdit) -> Result<()> {
         let particles = |id: u64| {
             if self.scene.item(id).is_some_and(|i| i.is_particles()) {
@@ -189,7 +209,8 @@ impl Editor {
             }
         };
         match edit {
-            EmitterEdit::System(Some(id)) | EmitterEdit::EventsFrom(Some(id)) => particles(*id),
+            EmitterEdit::System(Some(id)) => particles(*id),
+            EmitterEdit::EventsFrom(Some(id)) => self.check_event_source(*id),
             EmitterEdit::Surface(Some(id)) => self.check_surface(*id),
             EmitterEdit::Start(Some(a)) | EmitterEdit::End(Some(a))
                 if i32::try_from(*a).is_err() =>
@@ -344,7 +365,8 @@ fn system_edit(a: &Args) -> Result<SystemEdit> {
     })
 }
 
-const SHAPES: &str = "type is point, sphere, box, disc, surface, impacts, hits, deaths or breaks";
+const SHAPES: &str =
+    "type is point, sphere, box, disc, surface, impacts, hits, deaths, breaks or elements";
 
 fn shape_word(v: &str) -> Result<EmitterShape> {
     EmitterShape::from_word(v).ok_or_else(|| SHAPES.to_string())
@@ -359,6 +381,11 @@ fn emitter_edit(a: &Args) -> Result<EmitterEdit> {
         "size" => EmitterEdit::Extent(vector(a)?.to_array()),
         "surface" => EmitterEdit::Surface(optional_id(a)?),
         "eventSystem" => EmitterEdit::EventsFrom(optional_id(a)?),
+        "byValue" => EmitterEdit::ByValue(match text(a)?.trim() {
+            "" | "none" => None,
+            name => Some(name.to_string()),
+        }),
+        "inheritValues" => EmitterEdit::InheritValues(boolean(a)?),
         "minImpulse" => EmitterEdit::MinImpulse(number(a)?),
         "rate" => EmitterEdit::Rate(number(a)?),
         "burst" => EmitterEdit::Burst(whole_u32(a, "burst")?),
@@ -527,6 +554,8 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "size": m.extent,
                 "surface": m.surface,
                 "eventSystem": m.events_from,
+                "byValue": m.by_value,
+                "inheritValues": m.inherit_values,
                 "minImpulse": m.min_impulse,
                 "rate": m.rate,
                 "burst": m.burst,
