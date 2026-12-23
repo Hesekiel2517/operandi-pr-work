@@ -182,13 +182,19 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     offers "phase (Weight)" before anything is simulated. Pick it,
     simulate, F9 in Cycles: the texture shows on the right blob only. The Vertex Maps list shows phase on
     the surface. Freeze Surface: the frozen mesh keeps the map.
-43. Fire that swells. Add a cube 0.2 m wide, Smoke Source type fire on
+44. Thin liquid sheets and surface tension. A flat box 0.16 × 0.004 ×
+    0.16 m on a collider floor and a 16 mm sphere 0.32 m above it, both
+    Make Liquid, Surface Tension 0.17, Resolution 1 mm. Play frame by
+    frame: the sphere splashes into the layer, the crown's wall rises and
+    its top edge rolls into a round rim; no flat, ragged collar spreads
+    outward from the top.
+49. Fire that swells. Add a cube 0.2 m wide, Smoke Source type fire on
     it, and in the Smoke Domain set Voxel Size 0.03 m. Simulate 30 frames
     and look at the flame from the side. Set **Expansion** to 4 in the Fire
     section (its hover text explains it) and simulate again: the flame is
     wider, rounder at the top and its edge folds into curls. Undo puts 0
     back. Save, reopen: Expansion is still 4.
-44. Fire that rises. Add a cube 0.2 m wide and make it a Smoke Source of
+50. Fire that rises. Add a cube 0.2 m wide and make it a Smoke Source of
     type fire. In the new Smoke Domain's Fire section, **Burn Mode** reads
     Share of Fuel. Simulate 48 frames: the flame rises well above the cube
     and fades towards its top. Set Burn Mode to Fixed Amount and simulate

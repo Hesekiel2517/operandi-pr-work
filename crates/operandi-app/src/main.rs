@@ -1950,7 +1950,7 @@ impl Operandi {
         self.saved = Scene::default();
         self.clear_fields();
         self.status = "Recovered unsaved scene; Save As to preserve it".into();
-        self.frame(false);
+        self.frame_opened_document();
         if !kept {
             self.journal();
         }
@@ -2775,7 +2775,7 @@ impl Operandi {
             .map(|i| i.name.clone())
             .unwrap_or_default();
         self.status = "Scene opened".into();
-        self.frame(false);
+        self.frame_opened_document();
     }
     /// Shows a failed Save or Open as a dialog, as well as in the status line.
     fn report_file_error(&mut self, title: &str, message: String) {

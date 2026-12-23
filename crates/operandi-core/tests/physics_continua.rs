@@ -199,6 +199,29 @@ fn bad_input_is_refused_and_changes_nothing() {
 }
 
 #[test]
+fn a_milk_drop_sized_liquid_takes_a_fifth_of_a_millimetre() {
+    let mut e = Editor::default();
+    let block = add_block(&mut e, DVec3::ZERO);
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.make item:{block} type:liquid"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.continuum.set item:{block} attr:resolution value:0.0002"),
+    );
+    let c = e.scene.item(block).unwrap().continuum().unwrap();
+    assert_eq!(c.resolution, 0.0002);
+    assert!(
+        err(
+            &mut e,
+            &format!("operandi.physics.continuum.set item:{block} attr:resolution value:0.00005"),
+        )
+        .contains("between")
+    );
+}
+
+#[test]
 fn sand_falls_as_points_and_the_mesh_shows_before_the_start() {
     let (mut e, block) = simulated("sand");
     go_to(&mut e, 0);

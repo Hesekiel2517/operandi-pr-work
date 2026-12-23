@@ -199,8 +199,9 @@ fn items_copy_into_another_scene() {
     e.scene.active_mut().unwrap().transform.translation = DVec3::new(2., 0., 0.);
     e.scene.active_mut().unwrap().name = "Copied Cube".into();
     e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    let steps = e.history.undo.len();
     e.copy_selection().unwrap();
-    assert!(e.history.undo.is_empty(), "Copy isn't an undo step");
+    assert_eq!(e.history.undo.len(), steps, "Copy isn't an undo step");
     // Switch to a second, empty scene.
     let mut other = Editor::default();
     e.swap_document_state(&mut other);
