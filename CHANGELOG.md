@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Bevel's **Content Browse** shows the folders your saved profiles are in,
+  as a list or as thumbnails, with Back, Forward and Parent to move around
+  (#2156).
 - Buttons that are on now let a little of the button color through the
   accent, so their icons stand out, and have a thin solid rim. **Lit Button
   Transparency** in Preferences > Display > Colors sets how much, from 0%
