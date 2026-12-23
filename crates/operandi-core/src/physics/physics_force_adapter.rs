@@ -189,7 +189,7 @@ fn flow(scene: &Scene, f: &PhysicsForce, smokes: &[op::SmokeDesc]) -> Result<op:
         .item(id)
         .map_or("its Smoke Domain", |i| i.name.as_str());
     if !smokes.iter().any(|s| s.id.0 == id) {
-        return Err(format!("{name} isn't a Smoke Domain this solver simulates").into());
+        return Err(format!("{name} isn't a Smoke Domain this solver simulates"));
     }
     Ok(op::ForceKind::Flow {
         domain: op::SmokeId(id),

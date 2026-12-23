@@ -94,7 +94,7 @@ fn mean_height(e: &mut Editor, s: u64, frame: i64) -> f64 {
     let shown = e.evaluated(Purpose::Final);
     let points = &shown.item(s).unwrap().mesh.vertices;
     assert!(!points.is_empty(), "particles on frame {frame}");
-    points.iter().map(|p| p.position.y).sum::<f64>() / points.len() as f64
+    points.iter().map(|p| p.y).sum::<f64>() / points.len() as f64
 }
 
 #[test]
@@ -170,10 +170,15 @@ fn flow_forces_save_as_version_184_and_older_files_refuse_them() {
         refused.contains("Smoke Flow force requires native version 184"),
         "{refused}"
     );
+    ok(
+        &mut e,
+        &format!("operandi.physics.force.set item:{force} attr:domain value:none"),
+    );
+    assert_eq!(f(&e.scene).unwrap().domain, None);
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(
         f(&e.scene).unwrap().domain,
-        None,
+        Some(d),
         "the domain row is one undo step"
     );
 }
