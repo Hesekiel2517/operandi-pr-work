@@ -63,7 +63,10 @@ impl Editor {
             && t.transforms_items()
             && !self.scene.selection.mode.is_item_selection()
         {
-            self.dispatch(Command::Mode(Mode::Item))?;
+            // Part of starting the tool, so not an undo step of its own.
+            self.scene.selection.mode = Mode::Item;
+            self.scene.selection.tag = None;
+            self.uv_tear_off = false;
         }
         // PNM-02..04, PNM-D1: a primitive finds or makes its mesh.
         if t.is_primitive() {

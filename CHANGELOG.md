@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Switching between Vertices, Edges, Polygons, Items and the other modes is
+  an undo step now, so Undo and Redo bring the mode back too. Switching
+  after an Undo clears Redo, like any other step.
+
 - Drawing or resizing a Capsule leaves **End Size** as you set it, so one
   longer than two End Sizes has a straight middle. Drawn with Control it
   always came out as a sphere. If yours still does, click **Reset** in the
