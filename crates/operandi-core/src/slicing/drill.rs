@@ -1602,8 +1602,8 @@ impl Editor {
 fn tag_stencil(mesh: &mut Mesh, stencil: &[bool], material: &str) {
     for (face, s) in mesh.faces.iter_mut().zip(stencil) {
         if *s {
-            face.material = material.to_owned();
-            face.material_label = Some(material.to_owned());
+            face.material = material.into();
+            face.material_label = Some(material.into());
         }
     }
 }

@@ -221,10 +221,10 @@ fn kept_faces(
             uv: uv
                 .as_ref()
                 .map(|uv| f.corners.iter().map(|&c| uv[c]).collect()),
-            material: material.clone(),
+            material: *material,
             smooth: *smooth,
-            part: part.clone(),
-            material_label: material_label.clone(),
+            part: *part,
+            material_label: *material_label,
         });
         if partial == PartialPolygonRecords::Kept || f.corners.len() == vertices.len() {
             whole.insert(f.source, i as u32);

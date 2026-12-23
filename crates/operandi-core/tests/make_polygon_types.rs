@@ -53,7 +53,7 @@ fn grid(edges: &[(u32, u32)]) -> Editor {
                 mesh.faces.push(Face {
                     vertices: vec![a, a + 1, a + 5, a + 4],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

@@ -1822,7 +1822,7 @@ impl Operandi {
         let tags: BTreeSet<String> = scene
             .items
             .iter()
-            .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.clone()))
+            .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.to_string()))
             .filter(|t| !t.is_empty() && !operandi_core::material::is_default_name(t))
             .collect();
         for tag in tags {
@@ -1959,7 +1959,7 @@ impl Operandi {
             .collect();
         Some(DropHover {
             item,
-            tag: tag.clone(),
+            tag: tag.to_string(),
             faces,
         })
     }

@@ -608,12 +608,12 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
     let mut parts = BTreeSet::new();
     for item in &scene.items {
         for f in &item.mesh.faces {
-            materials.extend(f.material_label.clone());
-            parts.extend(f.part.clone());
+            materials.extend(f.material_label);
+            parts.extend(f.part);
         }
     }
-    report.materials = materials.into_iter().collect();
-    report.parts = parts.into_iter().collect();
+    report.materials = materials.into_iter().map(String::from).collect();
+    report.parts = parts.into_iter().map(String::from).collect();
     let first = scene.items.first().map(|i| i.id);
     scene.select_item(first);
     scene
@@ -734,7 +734,7 @@ fn polygons_chunk(
         mesh.faces.push(Face {
             vertices,
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -871,10 +871,10 @@ fn tag_chunk(ch: &Chunk<'_>, r: &mut Reader<'_>, layer: &mut Layer, tags: &[Stri
             )
         })?;
         if kind == *b"MATR" {
-            face.material = label.clone();
-            face.material_label = Some(label);
+            face.material = label.as_str().into();
+            face.material_label = Some(label.into());
         } else {
-            face.part = Some(label);
+            face.part = Some(label.into());
         }
     }
     Ok(())

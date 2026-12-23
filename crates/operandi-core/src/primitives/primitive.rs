@@ -161,7 +161,7 @@ pub fn cube_geometry(position: DVec3, size: DVec3) -> Result<crate::Mesh> {
         faces: vec![crate::Face {
             vertices: vec![0, 1, 2, 3],
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -181,7 +181,7 @@ pub fn append_geometry(target: &mut crate::Mesh, mut generated: crate::Mesh) -> 
     if !material.is_empty() {
         for face in &mut generated.faces {
             if face.material.is_empty() {
-                face.material = material.clone();
+                face.material = material.as_str().into();
             }
         }
     }
@@ -276,7 +276,7 @@ pub fn segmented_cube(position: DVec3, size: DVec3, segments: [u32; 3]) -> Resul
                 mesh.faces.push(crate::Face {
                     vertices: corners,
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

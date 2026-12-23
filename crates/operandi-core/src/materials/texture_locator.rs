@@ -709,10 +709,12 @@ impl Scene {
                     }
                 }
             }
-            let mut checked: std::collections::HashMap<(String, Option<String>, Vec<&str>), bool> =
-                Default::default();
+            let mut checked: std::collections::HashMap<
+                (crate::Tag, Option<crate::Tag>, Vec<&str>),
+                bool,
+            > = Default::default();
             for (f, face) in item.mesh.faces.iter().enumerate() {
-                let key = (face.material.clone(), face.part.clone(), sets[f].clone());
+                let key = (face.material, face.part, sets[f].clone());
                 let applies = *checked.entry(key).or_insert_with(|| {
                     tree.layer_applies(
                         layer,

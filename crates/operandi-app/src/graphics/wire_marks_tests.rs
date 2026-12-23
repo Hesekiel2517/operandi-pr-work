@@ -18,7 +18,7 @@ fn squares(list: &[(f64, bool)]) -> Mesh {
         mesh.faces.push(Face {
             vertices: order.map(|i| first + i).to_vec(),
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
