@@ -4,9 +4,10 @@
 //! 17.0v8, recognized only when a file matches every LXE-IMP-01 rule. A file
 //! that matches only some of them is handed to the Modo profile rules
 //! unchanged; the two rule sets are never mixed in one file.
+use super::transform_stack_import::INVERSE_LINK;
 use super::vmap_read::{self, Domain, Gathered};
 use super::wire::{Chunk, Reader};
-use super::{Candidate, Control, Error, Report, Result};
+use super::{Candidate, Control, Error, Report, Result, lxe_stack};
 use crate::statistics::MapKind;
 use crate::{Face, Mesh, Scene};
 use glam::{DVec2, DVec3};
@@ -75,12 +76,16 @@ struct Layer {
     tagged: BTreeSet<([u8; 4], u32)>,
 }
 
-struct Item {
-    kind: String,
+pub(super) struct Item {
+    pub(super) kind: String,
     name: String,
     parent: Option<u32>,
     /// (target mesh id, ordinal) of an `xfrmCore` link.
-    core: Option<(u32, u32)>,
+    pub(super) core: Option<(u32, u32)>,
+    /// The inverse a pivot row links to (`xfrmLocal`).
+    pub(super) inverse: Option<u32>,
+    /// An added row's name (VNAM).
+    pub(super) visible_name: Option<String>,
     /// The COLR item tag (Editor Color, IC-Q1), if any.
     color: Option<crate::EditorColor>,
 }
@@ -231,7 +236,7 @@ fn read_items(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<BTreeMap<u32, I
         let kind = shape(r.string(c))?;
         require(matches!(
             kind.as_str(),
-            "mesh" | "translation" | "rotation" | "scale" | "polyRender"
+            "mesh" | "translation" | "rotation" | "scale" | "transform" | "polyRender"
         ))?;
         let name = r.string(c)?;
         let id = r.u32()?;
@@ -241,6 +246,8 @@ fn read_items(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<BTreeMap<u32, I
             name,
             parent: None,
             core: None,
+            inverse: None,
+            visible_name: None,
             color: None,
         };
         let mut colr = 0;
@@ -261,18 +268,22 @@ fn read_items(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<BTreeMap<u32, I
                         ("parent", "mesh") if item.parent.is_none() && ordinal == 0 => {
                             item.parent = Some(target)
                         }
-                        ("xfrmCore", "scale" | "rotation" | "translation")
+                        ("xfrmCore", "scale" | "rotation" | "translation" | "transform")
                             if item.core.is_none() =>
                         {
-                            let expected = ["scale", "rotation", "translation"]
-                                .iter()
-                                .position(|k| *k == kind)
-                                .unwrap() as u32;
-                            require(ordinal == expected)?;
                             item.core = Some((target, ordinal));
+                        }
+                        (INVERSE_LINK, "rotation" | "translation")
+                            if item.inverse.is_none() && ordinal == 0 =>
+                        {
+                            item.inverse = Some(target);
                         }
                         _ => return Err(Fail::NotProfile),
                     }
+                }
+                (b"VNAM", "scale" | "rotation" | "translation") if item.visible_name.is_none() => {
+                    item.visible_name = Some(shape(s.string(c))?);
+                    require(s.done())?;
                 }
                 // Editor Color: one COLR item tag; unknown or "none" names
                 // read as none.
@@ -368,6 +379,7 @@ fn setup_values(
                         "translation" => &["type", "pos.X", "pos.Y", "pos.Z"],
                         "rotation" => &["type", "order", "rot.X", "rot.Y", "rot.Z"],
                         "scale" => &["type", "scl.X", "scl.Y", "scl.Z"],
+                        "transform" => &["type"],
                         _ => &[],
                     };
                     if !allowed.contains(&name.as_str()) {
@@ -487,7 +499,19 @@ fn place_items(
     values: &BTreeMap<u32, BTreeMap<String, Value>>,
     scene_id: &BTreeMap<u32, u64>,
     scene: &mut Scene,
+    report: &mut Report,
+    c: &mut Control<'_>,
 ) -> Step<()> {
+    let rows = lxe_stack::stacks(items, values).ok_or(Fail::NotProfile)?;
+    for (mesh, rows) in &rows {
+        // An unknown mesh is refused below.
+        let target = scene_id.get(mesh).and_then(|id| scene.item_mut(*id));
+        if let Some(target) = target {
+            let (transform, stack) = lxe_stack::transform(rows, c, report)?;
+            target.transform = transform;
+            target.transform_stack = stack.map(Box::new);
+        }
+    }
     let mut stacks: BTreeSet<(u32, u32)> = BTreeSet::new();
     for (id, item) in items {
         if let Some(parent) = item.parent {
@@ -511,6 +535,9 @@ fn place_items(
                 "Transform target is not a mesh",
             )
         })?;
+        if rows.contains_key(&target) {
+            continue;
+        }
         if !stacks.insert((target, ordinal)) {
             return Err(Error::new("duplicate_transform", 0, "Repeated transform ordinal").into());
         }
@@ -575,7 +602,7 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
     let values = setup_values(chunks, c, &items, &names)?;
     let mut scene = Scene::default();
     let scene_id = build_meshes(layers, &items, &values, c, &mut scene, &mut report)?;
-    place_items(&items, &values, &scene_id, &mut scene)?;
+    place_items(&items, &values, &scene_id, &mut scene, &mut report, c)?;
     // Labels for the result dialog.
     let mut materials = BTreeSet::new();
     let mut parts = BTreeSet::new();
@@ -596,7 +623,7 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Value {
+pub(super) enum Value {
     Float(f64),
     Text(String),
 }

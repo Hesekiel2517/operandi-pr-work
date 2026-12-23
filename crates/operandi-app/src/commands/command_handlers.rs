@@ -870,6 +870,7 @@ fn build() -> Commands {
         a.gpu_unload_command(c.rest)
     });
     key_commands(&mut r);
+    crate::window_layout::panel_tab_keys::register(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
     crate::window_layout::toolbox_user_tabs::register(&mut r);
@@ -978,9 +979,11 @@ fn key_commands(r: &mut Commands) {
 /// library folders (`operandi.kit.libraryFolder`,
 /// kit_library_preferences.rs).
 fn kit_downloads_and_libraries(r: &mut Commands) {
-    on_words(r, &["operandi.kit.tool"], |a, c| {
-        a.kit_command(c.entry.name, c.rest)
-    });
+    on_words(
+        r,
+        &["operandi.kit.tool", "operandi.kit.itemDraw"],
+        |a, c| a.kit_command(c.entry.name, c.rest),
+    );
     on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
     on_words(r, &["operandi.kit.libraryFolder"], |a, c| {
         a.kit_library_folder_command(c.rest)
@@ -1049,6 +1052,7 @@ fn menu_answers(r: &mut Commands) {
     file_answers(r);
     select_answers(r);
     item_answers(r);
+    super::instance_commands::answers(r);
     view_answers(r);
     layout_answers(r);
     r.answer("app.undo", |a, _| {
@@ -1430,7 +1434,7 @@ fn file_answers(r: &mut Commands) {
 }
 
 /// Item > Transform's answers (spec freeze-transforms section 10 Q10):
-/// Reset needs a selected item, Freeze a selected mesh item, neither a
+/// Reset and Zero need a selected item, Freeze a selected mesh item, neither a
 /// live tool nor only locked items.
 fn item_answers(r: &mut Commands) {
     fn reason(a: &Operandi, freeze: bool) -> Option<String> {
@@ -1457,12 +1461,14 @@ fn item_answers(r: &mut Commands) {
             None
         }
     }
-    r.answer("transform.reset", |a, _| CommandState {
-        unavailable: reason(a, false),
-        on: false,
-        title: None,
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
+    for name in ["transform.reset", "operandi.transform.zero"] {
+        r.answer(name, |a, _| CommandState {
+            unavailable: reason(a, false),
+            on: false,
+            title: None,
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
     r.answer("transform.freeze", |a, _| CommandState {
         unavailable: reason(a, true),
         on: false,
@@ -2176,9 +2182,15 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     on(r, &["subdivide options"], |a, _| a.open_subdivide_options());
     // DX-38: one instance of each selected mesh item.
     on(r, &["instance"], |a, _| a.run(Command::InstanceItems));
+    on(r, &["instance without children"], |a, _| {
+        a.run(Command::InstanceItemsAlone)
+    });
     on(r, &["merge instance"], |a, _| a.run(Command::MergeInstance));
     on(r, &["freeze instancer"], |a, _| {
         a.run(Command::FreezeReplicator)
+    });
+    on(r, &["detach picked copies"], |a, _| {
+        a.detach_view_picked_copies()
     });
     on(r, &["convert to instancer"], |a, _| {
         a.run(Command::ConvertToReplicator)

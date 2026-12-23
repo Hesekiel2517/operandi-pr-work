@@ -673,6 +673,8 @@ pub fn hovered_view_action(action: &str) -> bool {
                 | "Frame Selection"
                 | "Zoom In"
                 | "Zoom Out"
+                | "Zoom In More"
+                | "Zoom Out More"
                 | crate::input::RECENTRE
                 | "Turn"
                 | "Turn Upright"

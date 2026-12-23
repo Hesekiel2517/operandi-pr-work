@@ -176,7 +176,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `command_run` | one-shot commands (poly.*, edge.*, vert.*, item.*, symmetry.set, select.symmetrical, smoothing.set); an argument the command doesn't take is an error | the matching `Command` variant |
 | `command_help` | every command's arguments: name, type, unit, default (below) | `crates/operandi-mcp/src/commands.rs` |
 | `primitive_add` | Cube, Sphere, Cylinder, Cone, Ellipsoid, Torus, Capsule, Arc or Tube (any case) on the active mesh from the tool's Reset values plus the given settings; `position` is the centre in **world space** (below), e.g. `{"shape": "torus", "params": {"ring_radius": 1, "sides": 32}}` or `{"shape": "tube", "params": {"points": [[0,0,0],[0,1,0]]}}`; one undo step | Cube/Sphere/Cylinder: `Activate` → `Preview` → `Apply` → `Drop`; others `ArmCone`/`ArmEllipsoid`/`ArmShape` → `Configure…` → `Apply` → `Drop` |
-| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's subdivision levels and polygon kinds; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part), each with its unit | reads `Scene` |
+| `item_get` | one item's kind, transform and own properties (camera lens, film, clipping, depth of field, resolution; light type, intensity, colour, shape; a mesh's subdivision levels and polygon kinds; an Instancer's, generator's or Push Apart's settings as their `*.set` command takes them, which `merge: true` changes in part; an Instancer's `picked_copies`, and with `copies: true` each copy the view shows: instance id, item copied, world position, rotation in radians, scale, override, at most 10,000), each with its unit | reads `Scene` |
 | `shader_tree_get` | the shader tree top row first (id, parent, depth, name, type, effect, eye, group tag); with `layer`, one layer in full: Layer block, channels with units, Gradient input and keys, Vertex Map map, Image Map image | `Scene::render_shader_tree` |
 | `graph_query` / `graph_kinds` / `graph_types` / `graph_can_connect` | the node graph's read tools (NG-392): a level's nodes, typed ports (channel, own `value`, `live` with `live: true`), wires, groups and nodegraph ports; the kinds the Add menu makes; the port types; whether a wire can be made and what it would replace, or why not. Nodes may be given by name (`{name:Arm}`). Make the wire with `command_run operandi.graph.connect`. Read only | `rigging/graph_query.rs` |
 | `material_get` / `material_set` | one Material's channels by material tag (`poly.setMaterial` name, default "Default"), Material layer name or `layer` id, e.g. `{"material": "Red", "diffuse_color": [0.8, 0.05, 0.05], "roughness": 0.25, "metallic": 1}`; also shading_model, name, enable, opacity, blend; a material tag with no Material yet gets one (as `poly.setMaterial` makes it) in the same undo step | `ShaderTreeEdit::Replace` (the Shading panel's edit) |
@@ -228,13 +228,15 @@ refused, as are rings that cross inside one polygon. Example:
 `{"tool": "poly.loopSlice", "params": {"slice": {"rings": [[0, 1]], "count": 3}}}`.
 Router profiles aren't reachable from here yet.
 
-`tool_run CurveExtrude` extrudes the selected polygons along a path, one
-undo step, from the Curve Extrude button's Reset values (Start at Source
+`tool_run CurveExtrude` extrudes the selected polygons (or, with no polygon
+selected, the selected curves) along a path, one undo step, from the Curve Extrude button's Reset values (Start at Source
 on, Cap Start off, Invert on). Its options go in `params.curve_extrude`:
 `points` (`[[x, y, z], ...]`, world metres, in order; required), `closed`,
 `steps` (default 24), `kind` (`curve`, `bezier`, `b_spline`, `pen`),
 `start_control`, `end_control`, `by_length`, `create_curve_polygon`,
-`bank` and `twist` (radians), `automatic`, `smoothing_angle` (radians),
+`bank` and `twist` (radians), `banks` (Bank Angle, radians, one per point
+in order, on top of `bank`; not on Bezier paths), `weights` (B-Spline paths,
+one per point, 0 = 0 %), `curve_cage`, `automatic`, `smoothing_angle` (radians),
 `align_to_path`, `start_at_source`, `cap_start`, `cap_end`, `invert`,
 `size` (the last section's scale) and `corner_scale` (pen paths). Example:
 `{"tool": "CurveExtrude", "params": {"curve_extrude": {"points": [[0, 0, 0],
@@ -429,11 +431,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `connect` (string): average (default), selected or unselected.
   - `scale` (boolean): Scale the island to fit (default true).
 - **`operandi.uv.selectBorder`** — Select UV Border (UVT-80): select the edges on every island's outline. No arguments.
-- **`operandi.uv.selectErrors`** — Select Error UVs (UVT-81): select the polygons that fail any ticked test.
+- **`operandi.uv.selectErrors`** — Select Error UVs (UVT-81): add the polygons that fail any ticked check to the polygon selection, on every selected mesh.
+  - `map` (string): The UV map to check (default: the selected one).
   - `cross` (boolean): Overlapping another UV polygon.
-  - `self` (boolean): Twisted (bow-tie) UV polygons.
+  - `self` (boolean): Its own edges cross (a bow tie).
   - `flipped` (boolean): Wound clockwise in UV.
-  - `stacked` (boolean): Exactly on top of another.
+  - `stacked` (boolean): The same UV polygon in the same place as another.
   - `udim` (boolean): Crossing a UDIM tile border.
   - `zero` (boolean): Zero UV area.
 - **`operandi.uv.selectUnmapped`** — Select Unmapped (UVT-82): select the polygons with no UVs in the selected map, or the mapped ones with invert.
@@ -447,6 +450,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `u` (number): The U value.
   - `v` (number): The V value.
 - **`operandi.uv.rotatePolygons`** — Rotate Polygon UVs (UVT-95): each selected polygon's corners take the next corner's UV, one undo step. No arguments.
+- **`operandi.tangentBasis.create`** — Store the tangent and bitangent of every triangle and quad corner for a UV map on the active meshes, by the MikkTSpace method, in a tangent basis map with the UV map's name; run again to refresh it after an edit. Polygons with 5 or more sides get no values. One undo step.
+  - `uvMap` (string): The UV map; left out, every UV map gets one.
 - **`operandi.uv.straighten`** — Straighten UV edges (STR-01..08): each open chain of selected edges in UV space goes onto the line between its ends, one undo step; loops and branches stay.
   - `align` (boolean): Auto Align: the line runs along U or V (default true).
   - `keepLength` (boolean): Keep Length: the chain keeps its UV length (default false).
@@ -697,7 +702,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `offset` (number): How far to grow in metres with auto false (default 0; below 0 counts as 0).
 - **`edge.fillQuads`** — Fill the hole bounded by the selected edges with quads.
   - `grid` (boolean): Grid Pattern: an even grid that may add points (true), or only the border's own points (false, default).
-- **`edge.split`** — Split the mesh along the selected edges. No arguments.
+- **`edge.split`** — Split the mesh along the selected edges.
+  - `caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).
+  - `gap` (number): Distance between the two sides, in metres (default 0).
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
 - **`edge.join`** — Join each selected edge's ends.
   - `average` (boolean): At their average position (true) or not (false, default).
@@ -989,7 +996,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `points` (array, required): Points as [x, y, z] lists.
   - `rotations` (array): Per point [x, y, z] rotation in radians; default none.
   - `scales` (array): Per point [x, y, z] scale, or one number for a uniform scale; default 1.
-- **`operandi.generator.set`** — Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.
+- **`operandi.generator.set`** — Sets kind (surface, curve or stitch, matching the item), source mesh ID, spacing in metres, seed and align. A Stitch Generator's other settings are under stitch: surface and mesh item IDs, edges (an edge selection set's name), placement (stitch_size, stitch_count, spacing_distance or stitches_per_inch), count, offset, gap_scale, vary_placement, vary_rotation, vary_scale, double, pattern (straight, cross, v or baseball), turn and insets.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
   - `merge` (boolean): True: only the fields given change; the rest keep their current values (item_get reports them).
@@ -1000,6 +1007,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.replicator.detach`** — Detaches the given instance IDs at Display Density and selects the new roots.
   - `item` (integer, required): The item ID.
   - `ids` (array of integers, required): Picked instance IDs, distinct from item IDs.
+- **`operandi.replicator.pickCopies`** — Selects the Instancer and picks the given instance IDs; add:true toggles them in the current pick. Any other selection change drops the pick.
+  - `item` (integer, required): The item ID.
+  - `ids` (array of integers, required): Instance IDs to pick, distinct from item IDs.
+  - `add` (boolean): True: toggle the IDs in the current pick instead of replacing it.
 - **`operandi.replicator.set`** — Sets the Instancer's Properties in scene-file units, including point_source and prototype item IDs, density and display_density in percent, and overrides by instance ID.
   - `item` (integer, required): The item ID.
   - `settings` (object, required): Settings in scene-file JSON format. Omitted fields take their defaults, unless merge is true. In a typed line, enclose the JSON object in another pair of braces.
@@ -2436,6 +2447,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `entry` (integer, required): The entry's id, as `operandi.transform.addEntry` made it. Rows can move; the id stays.
   - `value` (array, required): [x, y, z].
   - `item` (integer): Item id; default the active item.
+- **`operandi.transform.zero`** — Move part of every selected item's transform into a new entry of its transform stack, named Position Zero, Rotation Zero or Scale Zero, and set the item's own value to 0 (100% for scale), so nothing moves on screen. Locked items are skipped. One undo step, none when nothing changes.
+  - `type` (string): translation, rotation, scale or all; default all.
 - **`operandi.workPlane.matchPosition`** — Move to the Work Plane origin. No arguments.
 - **`operandi.workPlane.matchRotation`** — Turn to the Work Plane axes. No arguments.
 - **`operandi.workPlane.matchItemPosition`** — Move the selected items to the Work Plane origin. No arguments.
@@ -2529,6 +2542,35 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `from` (string, required): The copied row.
 - **`operandi.statistics.clear`** — Clear a vertex map's values to zero (the map stays), one undo step.
   - `row` (string, required): A Statistics row, e.g. polygons.vertices:3, edges.border:flat, polygons.part:Wheel.
+- **`operandi.stitch.shape`** — Adds the shape as a hidden mesh under the Stitch Generator and lays copies of it; the mesh can be edited like any other.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+  - `shape` (string, required): thread, twisted or flat.
+- **`stitchPtGen.addBBall`** — Turns Baseball on; refused with Double, Cross or V.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addCross`** — Turns Cross on; refused with V or Baseball.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addDouble`** — Turns Double on; refused with Baseball.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addNew`** — Makes a Stitch Generator with an Instancer under it, selected, in one undo step. What isn't given comes from the selection: in Edge mode the selected edges on the active mesh, otherwise a mesh of curves, then the alignment mesh, then the stitch mesh in the order picked. With no stitch mesh, a built-in shape is added. Says what is missing.
+  - `along` (string): curves; edges (the selected edges, followed live); or unlinked (one smooth curve made from them).
+  - `source` (integer): The mesh with the curves.
+  - `surface` (integer): The alignment mesh the stitches rest on.
+  - `stitch` (integer): The stitch mesh.
+  - `shape` (string): A built-in stitch instead: thread, twisted or flat.
+  - `name` (string): The new item's name (default the alignment mesh's name with _StitchItem).
+- **`stitchPtGen.addV`** — Turns V on; refused with Cross or Baseball.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.freeze`** — One new mesh with every stitch where it shows, its materials kept; the Stitch Generator and its Instancer are hidden, not removed. One undo step.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+  - `name` (string): The mesh's name (default Stitches_ and the alignment mesh's name).
+- **`stitchPtGen.remBBall`** — The stitches go back to one straight line.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remCross`** — The stitches turn back to straight.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remDouble`** — The stitches go back onto the curve.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remV`** — The stitches turn back to straight.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`select.editSet`** — Store the current selection as a named selection set.
   - `name` (string, required): Set name.
 - **`select.useSet`** — Select a named selection set.
@@ -2544,17 +2586,29 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `sets` (array of strings): Set names; default every set of the current mode.
 - **`vertMap.new`** — Add a weight map to the active meshes and select it (the one the Vertex Map Tools and the Vertex Map falloff use), or with type uv a UV map to the active mesh that becomes its selected UV map; one undo step.
   - `name` (string, required): The new map's name.
-  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position; MRF-11). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map (CLR-01).
-  - `init` (boolean): Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. Default: filled only when value or color is given.
+  - `type` (string): "weight" (the default), "uv" (also "txuv"), "morf" (a relative morph, starts empty) or "spot" (an absolute morph, starts at every point's position, or empty with init false; MRF-11). A new morph becomes the picked morph. "rgb" or "rgba" makes a colour map, which becomes the picked colour map (CLR-01).
+  - `init` (boolean): Fill every point with value (0 when value is left out; a colour map takes color, or light grey when color is left out); false leaves the map empty. A relative morph always starts empty. Default: an absolute morph is filled; other maps only when value or color is given.
   - `color` (string): For type rgb or rgba: the colour every point gets, "r g b" or "r g b a" (rgba, alpha 1 when left out), linear, e.g. "0.2 0.4 0.6". Ignored for other types.
   - `value` (number): The weight every point gets, e.g. 0.5.
 - **`select.vertexMap`** — Select the weight map the Vertex Map Tools and the Vertex Map falloff use (one at a time).
   - `name` (string): The map's name; left out selects none.
   - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10).
   - `mode` (string): "set" (default) or "add" select it; "remove" selects none.
+- **`operandi.colorMap.clamp`** — Lower every component of the picked colour map that is above cutoff to cutoff. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.
+  - `cutoff` (number, required): The highest component left (1 = full).
+- **`operandi.colorMap.jitter`** — Add to each component of the picked colour map its own random offset, anywhere from -amount to amount. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. Points with no colour stay empty. One undo step.
+  - `amount` (number, required): The largest offset (0.1 = 10 %).
+  - `seed` (number): A whole number; the same seed gives the same offsets. Left out, every run is different.
+- **`operandi.colorMap.quantize`** — Round every component of the picked colour map to the nearest multiple of amount, halves up. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.
+  - `amount` (number, required): The step between components, above 0.
 - **`operandi.colorMap.setValue`** — Set one component of the picked colour map (select.vertexMap type:rgb) on the active meshes: the selected points, or the selected edges' or polygons' points, or every point when nothing is selected. The other components become 0 where a point had no value; corners of those points with a colour of their own get the component too. One undo step.
   - `component` (number, required): 0 (R), 1 (G), 2 (B) or 3 (A, RGBA maps only).
   - `value` (number, required): The component's new value, 1 = full.
+- **`operandi.colorMap.smooth`** — Blend each point's colour in the picked RGB map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected. A point's corner colours are averaged in and replaced by the result; points with no colour get one. RGBA maps are refused. One undo step.
+  - `amount` (number): How strongly the neighbours count (1 = 100 %, default 0).
+  - `count` (number): How many passes (default 3).
+- **`operandi.colorMap.unify`** — Remove each corner colour of the picked colour map whose components are all within cutoff of its point's colour, so the point's colour shows there. Selected polygons only, or every polygon when nothing is selected; refused with points or edges selected. A point with no colour keeps its corners. One undo step.
+  - `cutoff` (number): The largest difference removed (default 1).
 - **`operandi.morph.apply`** — Add amount times morph source to every active mesh that has it: into the picked morph where the mesh has one, else into the base points. The source map is unchanged; one undo step.
   - `source` (string, required): The morph map to apply.
   - `amount` (number, required): 1 = 100 %; may be negative or past 1.
@@ -2569,6 +2623,10 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weightMap.cull`** — Remove every value of the selected weight map that is below cutoff, so those points have none. hollow keeps the ones joined by an edge to a kept value, as a one-point ring. Selected points only, or every point when nothing is selected. One undo step.
   - `cutoff` (number, required): The lowest value kept (1 = 100 %).
   - `hollow` (boolean): Keep a one-point ring of low values round the kept ones (default false).
+- **`operandi.weightMap.falloff`** — Write weight map name on the active meshes, making it when it is new: 1 at the selected points, falling evenly to 0 at radius from the nearest of them. connectivity measures along the mesh's edges, so only joined points are reached, and stores 0 on the first points past radius; off, distance is straight. The map keeps no other values. With nothing selected every point gets 1. Selects the map. One undo step.
+  - `name` (string): The weight map written (default "Weight").
+  - `radius` (number): Where the weight reaches 0, in metres (default 0.1).
+  - `connectivity` (boolean): Measure along edges (default true) or straight.
 - **`operandi.weightMap.jitter`** — Add to each value of the selected weight map its own random offset, anywhere from -amount to amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
   - `amount` (number, required): The largest offset (0.1 = 10 %).
   - `seed` (number): A whole number; the same seed gives the same offsets. Left out, every run is different.
@@ -2588,11 +2646,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `bIndex` (number): The component for "component": 0 (X, the default), 1 (Y) or 2 (Z).
   - `bScale` (number): 1 = 100 % (default 1).
   - `bOffset` (number): Added to the value before the scale (default 0).
+- **`operandi.weightMap.mirror`** — Copy the values of weight map source across the symmetry plane on every active mesh that has it. Into the same map the + side wins where both sides have a value; into another map the whole source is reflected and stays as it is. With points selected only their mirror partners are written. Other values of the destination are kept. Needs Symmetry on. One undo step.
+  - `source` (string, required): The weight map to mirror.
+  - `dest` (string): The weight map to write into: the source (default), another one, or a new name.
 - **`operandi.weightMap.normalize`** — Remap the selected weight map's values in proportion so the lowest becomes min and the highest max. With points selected, only they are measured and changed. When all the values are equal they become max. One undo step.
   - `min` (number): The new lowest value (default -1 = -100 %).
   - `max` (number): The new highest value (default 1 = 100 %).
 - **`operandi.weightMap.quantize`** — Round every value of the selected weight map to the nearest multiple of amount. Selected points only, or every point when nothing is selected; points with no value stay empty. One undo step.
   - `amount` (number, required): The step size, above 0 (0.25 = 25 %).
+- **`operandi.weightMap.setVertex`** — Set point number point of the active mesh to value in weight map name. A map or point the mesh doesn't have is left alone, without an error. One undo step.
+  - `name` (string, required): The weight map.
+  - `point` (number, required): The point's number, from 0.
+  - `value` (number, required): The new value (1 = 100 %).
 - **`operandi.weightMap.smooth`** — Blend each point's value in the selected weight map with the points it shares an edge with, count times. Selected points only, or every point when nothing is selected; a point with no value counts as 0 and gets one. Amount 0 changes nothing. One undo step.
   - `amount` (number): How strongly the neighbours pull, 1 = 100 % (default 0).
   - `count` (number): How many passes (default 3).
@@ -2771,6 +2836,66 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
+- **`operandi.shot.add`** — Add a shot below the selected row, one undo step; it becomes the selected row. Takes the same fields as operandi.shot.set.
+  - `code` (string): Its code (default the next free SH010, SH020 ...).
+  - `name` (string): Its name.
+  - `frames` (string): First-last frame (1-120), or one frame for a still.
+  - `camera` (string): Camera id or name.
+  - `note` (string): Note.
+  - `status` (string): Status text.
+- **`operandi.shot.delete`** — Delete a shot, one undo step; an entered shot is left first.
+  - `shot` (string): Shot id or code (default the selected row).
+- **`operandi.shot.duplicate`** — Copy a shot below itself with a free code, one undo step.
+  - `shot` (string): Shot id or code (default the selected row).
+- **`operandi.shot.move`** — Move a shot to row index (from 0), one undo step.
+  - `shot` (string): Shot id or code (default the selected row).
+  - `index` (integer, required): The row it moves to, from 0.
+- **`operandi.shot.set`** — Change shot fields, one undo step. group: with passes: picks passes in that pass group (several, split by |, render once per combination; empty picks none).
+  - `shot` (string): Shot id or code (default the selected row).
+  - `code` (string): New code.
+  - `name` (string): Name.
+  - `frames` (string): First-last frame, one frame, or empty to keep the scene's range.
+  - `camera` (string): Camera id or name (empty: the scene's render camera).
+  - `note` (string): Note.
+  - `status` (string): Status text.
+  - `render` (boolean): Ticked for Render Marked.
+  - `group` (string): A pass group (id or name).
+  - `passes` (string): Its passes, split by | (Oak|Walnut).
+  - `column` (string): A free column (for name templates).
+  - `value` (string): The free column's value (empty removes it).
+- **`operandi.shot.current`** — Pick the row the panel selects; not an undo step.
+  - `shot` (string): Shot id or code, or none.
+- **`operandi.shot.enter`** — Activate the pass the shot picks in each shown group, make its camera the render camera and its frames the scene range, one undo step. The shot only picks: nothing else changes.
+  - `shot` (string): Shot id or code (default the selected row).
+- **`operandi.shot.leave`** — Put back the frame range and render camera the scene had before the shot, one undo step; passes stay as they are. No arguments.
+- **`operandi.shot.skip`** — Skip one combination of the groups a shot picks several passes in, one undo step.
+  - `shot` (string): Shot id or code (default the selected row).
+  - `combo` (string, required): One pass per such group, in column order, split by |.
+  - `skip` (boolean): false takes it back in (default true).
+- **`operandi.shot.template`** — Set the template ({code}, {name}, {status}, {passes}, a pass group's name or a free CSV column), one undo step.
+  - `template` (string): The template; empty uses {code}_{passes}.
+- **`operandi.shot.showGroup`** — Add a pass group column (each shot picks its passes there), one undo step.
+  - `group` (string, required): Pass group id or name.
+  - `index` (integer): Column place, from 0 (default the end).
+- **`operandi.shot.hideGroup`** — Remove the column (the pass group stays), one undo step.
+  - `group` (string, required): Pass group id or name.
+- **`operandi.shot.render`** — Render shots one after another with Cycles, each frame of each shot to <name>_<frame>.<format>; the scene comes back as it was. The app runs it; cancel:true stops after the current picture.
+  - `shots` (string): Shot ids or codes, split by | (default every ticked shot).
+  - `marked` (boolean): Only ticked shots (default true without shots).
+  - `folder` (string): Folder (default the project's renders folder).
+  - `format` (string): png or exr (default png).
+  - `samples` (integer): Samples per pixel.
+  - `width` (integer): Picture width (with height).
+  - `height` (integer): Picture height (with width).
+  - `cancel` (boolean): Stop the running batch.
+- **`operandi.shot.exportCsv`** — Write one row per shot: code, name, frames, camera, status, note, render, one column per shown pass group (several passes split by |) and the free columns.
+  - `path` (string, required): The .csv file.
+  - `semicolon` (boolean): Separate fields with ; for a spreadsheet set to German.
+- **`operandi.shot.importCsv`** — Read a CSV into the shot list, one undo step; new codes make shots, create:true makes missing passes and group:Name columns; dryRun:true only reports.
+  - `path` (string): The .csv file.
+  - `text` (string): The CSV text instead of a file.
+  - `create` (boolean): Make missing passes and pass groups.
+  - `dryRun` (boolean): Only report what would change.
 <!-- /command-args -->
 
 ### Commands made headless on 2026-11-11 (branch mcp-gaps)

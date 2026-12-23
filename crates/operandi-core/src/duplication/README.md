@@ -24,6 +24,9 @@ drag), mesh instances and Replicators.
   and what carries the kept ones along while it is dragged in the view.
 - `generator.rs`, `push_apart.rs`: generated point sources and overlap
   removal before placement.
+- `stitch.rs`, `stitch_item.rs`, `stitch_shapes.rs`: Stitch Mesh: a
+  generator that rests stitches on a second mesh along curves or edges, its
+  commands, and the built-in stitches.
 - `instance_override.rs`, `instancer_commands.rs`: per-copy edits, Detach
   Selected and the headless command arguments.
 - `best_fit.rs`, `merge_instance.rs`: Convert to Instancer support and
@@ -34,7 +37,7 @@ drag), mesh instances and Replicators.
 
 - `tests/duplicate_tools.rs`, `duplicate_instances.rs`,
   `duplicate_hierarchy.rs`, `duplicate_transform.rs`, `transform_duplicate.rs`,
-  `replicator.rs`, `merge_instance_spec.rs`.
+  `replicator.rs`, `merge_instance_spec.rs`, `stitch.rs`.
 - `scripts/check-fast.sh duplicate`.
 
 ## Gotchas

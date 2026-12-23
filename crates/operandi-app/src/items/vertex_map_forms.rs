@@ -3,7 +3,8 @@
 //! - New Map… in the list's tool row (MRF-10, CLR-01): Type (Weight,
 //!   Relative Morph, Absolute Morph, RGB or RGBA Map) and Name; Init Value
 //!   with Value for a weight map, or Color and Alpha for a colour map
-//!   (CLR-02, CLR-03). It does nothing on a morph. Runs `vertMap.new`.
+//!   (CLR-02, CLR-03), or alone for an absolute morph (MRF-10a). Runs
+//!   `vertMap.new`.
 //! - Apply Morph… on a morph's row menu (MRF-30): Amount in percent, into
 //!   the base, or into the picked morph when one is picked. Runs
 //!   `operandi.morph.apply`.
@@ -16,18 +17,22 @@
 use crate::*;
 use operandi_core::color_maps::ColorKind;
 use operandi_core::morph_maps::MorphKind;
+use operandi_core::statistics::MapKind;
+use operandi_core::uv_maps::UvMapEdit;
 
 /// What New Map… makes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum NewMapType {
     #[default]
     Weight,
+    Uv,
     Morph(MorphKind),
     Color(ColorKind),
 }
 impl NewMapType {
-    const ALL: [NewMapType; 5] = [
+    const ALL: [NewMapType; 6] = [
         NewMapType::Weight,
+        NewMapType::Uv,
         NewMapType::Morph(MorphKind::Relative),
         NewMapType::Morph(MorphKind::Absolute),
         NewMapType::Color(ColorKind::Rgb),
@@ -36,16 +41,30 @@ impl NewMapType {
     fn label(self) -> &'static str {
         match self {
             NewMapType::Weight => "Weight Map",
+            NewMapType::Uv => "UV Map",
             NewMapType::Morph(MorphKind::Relative) => "Relative Morph Map",
             NewMapType::Morph(MorphKind::Absolute) => "Absolute Morph Map",
             NewMapType::Color(kind) => kind.label(),
         }
     }
-    /// The name the form starts with: the type's own, or Color (CLR-03).
+    /// What a group's "(new map)" row starts as (VML-03a); `None` for a
+    /// kind this form can't make.
+    pub(crate) fn of(kind: MapKind) -> Option<Self> {
+        match kind {
+            MapKind::Weight => Some(NewMapType::Weight),
+            MapKind::Uv => Some(NewMapType::Uv),
+            MapKind::Morph => Some(NewMapType::Morph(MorphKind::Relative)),
+            MapKind::Color => Some(NewMapType::Color(ColorKind::Rgba)),
+            MapKind::Normal | MapKind::Other => None,
+        }
+    }
+    /// The name the form starts with (MRF-10a, WX-120, CLR-03, VML-03a).
     fn start_name(self) -> &'static str {
         match self {
             NewMapType::Color(_) => operandi_core::color_maps::START_NAME,
-            other => other.label(),
+            NewMapType::Weight => "Weight",
+            NewMapType::Morph(_) => "Morph",
+            NewMapType::Uv => operandi_core::uv_tools::DEFAULT_UV_MAP,
         }
     }
 }
@@ -59,6 +78,8 @@ pub(crate) struct VertexMapDrafts {
     /// A colour map's Init Value, its colour (linear) and an RGBA map's
     /// alpha (CLR-03).
     pub color_init: bool,
+    /// An absolute morph's Init Value (MRF-10a, MRF-11).
+    pub morph_init: bool,
     pub color: [f64; 3],
     pub alpha: f64,
     /// Apply Morph's Amount, in percent.
@@ -77,10 +98,12 @@ impl Default for VertexMapDrafts {
     fn default() -> Self {
         Self {
             kind: NewMapType::Weight,
-            name: "Weight Map".into(),
-            init: false,
-            value: 0.,
+            // WX-120: Weight, Init Value on, 1.
+            name: NewMapType::Weight.start_name().into(),
+            init: true,
+            value: 1.,
             color_init: true,
+            morph_init: true,
             color: operandi_core::color_maps::start_color()
                 .truncate()
                 .to_array(),
@@ -91,6 +114,38 @@ impl Default for VertexMapDrafts {
             weight: Default::default(),
             component: 0,
             mirror_dest: String::new(),
+        }
+    }
+}
+
+impl VertexMapDrafts {
+    /// New Map… as `kind`'s "(new map)" row opens it (VML-03).
+    pub(crate) fn start(&mut self, kind: MapKind) {
+        if let Some(kind) = NewMapType::of(kind) {
+            self.kind = kind;
+            self.name = kind.start_name().into();
+        }
+    }
+    /// What the form's OK runs.
+    pub(crate) fn new_map_command(&self) -> Command {
+        match self.kind {
+            NewMapType::Weight => Command::NewWeightMap {
+                name: self.name.clone(),
+                value: self.init.then_some(self.value),
+            },
+            NewMapType::Uv => Command::UvMap(UvMapEdit::New(Some(self.name.clone()))),
+            NewMapType::Morph(kind) => Command::NewMorph {
+                name: self.name.clone(),
+                kind,
+                init: self.morph_init,
+            },
+            NewMapType::Color(kind) => Command::NewColorMap {
+                name: self.name.clone(),
+                kind,
+                value: self
+                    .color_init
+                    .then(|| glam::DVec3::from_array(self.color).extend(self.alpha)),
+            },
         }
     }
 }
@@ -126,13 +181,34 @@ fn color_init_rows(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: ColorKind) {
     });
 }
 
+/// A new morph's Init Value (MRF-10a, MRF-11): an absolute morph's choice;
+/// ticked and greyed for a relative one, which starts empty either way.
+fn morph_init_row(ui: &mut Ui, drafts: &mut VertexMapDrafts, kind: MorphKind) {
+    use crate::unavailable::{Gate, unless};
+    let absolute = kind == MorphKind::Absolute;
+    let off = unless(absolute, "A relative morph map always starts empty");
+    let mut shown = true;
+    let init = if absolute {
+        &mut drafts.morph_init
+    } else {
+        &mut shown
+    };
+    ui.gated_ui(off, |ui| {
+        ui.checkbox(init, "Init Value")
+            .on_hover_text("Start every point at its current position; off starts the map empty");
+    });
+}
+
 impl Operandi {
-    /// The tool row's New Map… button (MRF-10, MRF-12).
-    pub(crate) fn new_vertex_map_button(&mut self, ui: &mut Ui) {
+    /// The tool row's New Map… button (MRF-10, MRF-12); returns its
+    /// popup's id.
+    pub(crate) fn new_vertex_map_button(&mut self, ui: &mut Ui) -> egui::Id {
         let (r, _) = egui::containers::menu::MenuButton::new("New Map…")
             .config(form_config())
             .ui(ui, |ui| self.new_vertex_map_form(ui));
-        r.on_hover_text("vertMap.new · add a weight, morph or colour map to the active meshes");
+        let form = egui::Popup::default_response_id(&r);
+        r.on_hover_text("vertMap.new · add a weight, UV, morph or colour map to the selected meshes; a used name gets a number");
+        form
     }
 
     fn new_vertex_map_form(&mut self, ui: &mut Ui) {
@@ -164,6 +240,9 @@ impl Operandi {
         if let NewMapType::Color(kind) = drafts.kind {
             color_init_rows(ui, &mut drafts, kind);
         }
+        if let NewMapType::Morph(kind) = drafts.kind {
+            morph_init_row(ui, &mut drafts, kind);
+        }
         if drafts.kind == NewMapType::Weight {
             ui.checkbox(&mut drafts.init, "Init Value");
             use crate::unavailable::Gate;
@@ -181,23 +260,7 @@ impl Operandi {
             );
         }
         if ui.button("OK").clicked() {
-            let cmd = match drafts.kind {
-                NewMapType::Weight => Command::NewWeightMap {
-                    name: drafts.name.clone(),
-                    value: drafts.init.then_some(drafts.value),
-                },
-                NewMapType::Morph(kind) => Command::NewMorph {
-                    name: drafts.name.clone(),
-                    kind,
-                },
-                NewMapType::Color(kind) => Command::NewColorMap {
-                    name: drafts.name.clone(),
-                    kind,
-                    value: drafts
-                        .color_init
-                        .then(|| glam::DVec3::from_array(drafts.color).extend(drafts.alpha)),
-                },
-            };
+            let cmd = drafts.new_map_command();
             if self.run_ok(cmd) {
                 ui.close();
             }
@@ -239,9 +302,10 @@ impl Operandi {
         r.on_hover_text(tip);
     }
 
-    /// A morph row's Mirror… (MRF-34): needs Symmetry on; the command
-    /// says so when it's off.
-    pub(crate) fn mirror_morph_menu(&mut self, ui: &mut Ui, source: &str) {
+    /// A morph or weight map row's Mirror… (MRF-34, WX-100): needs
+    /// Symmetry on; the command says so when it's off.
+    pub(crate) fn mirror_map_menu(&mut self, ui: &mut Ui, kind: MapKind, source: &str) {
+        let weight = kind == MapKind::Weight;
         let (r, _) = egui::containers::menu::SubMenuButton::new("Mirror…")
             .config(form_config())
             .ui(ui, |ui| {
@@ -253,9 +317,12 @@ impl Operandi {
                 });
                 if ui.button("OK").clicked() {
                     let dest = dest.trim();
-                    let cmd = Command::MirrorMorph {
-                        source: source.to_owned(),
-                        dest: if dest.is_empty() { source } else { dest }.to_owned(),
+                    let dest = if dest.is_empty() { source } else { dest }.to_owned();
+                    let source = source.to_owned();
+                    let cmd = if weight {
+                        Command::MirrorWeightMap { source, dest }
+                    } else {
+                        Command::MirrorMorph { source, dest }
                     };
                     if self.run_ok(cmd) {
                         ui.close();
@@ -263,7 +330,8 @@ impl Operandi {
                 }
             });
         r.on_hover_text(format!(
-            "operandi.morph.mirror · copy {source} across the symmetry plane (selected points are the sources; empty Destination writes into {source})"
+            "operandi.{}.mirror · copy {source} across the symmetry plane (selected points are the sources; empty Destination writes into {source})",
+            if weight { "weightMap" } else { "morph" }
         ));
     }
 

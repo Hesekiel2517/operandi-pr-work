@@ -556,3 +556,75 @@ fn an_older_file_s_rig_pivot_becomes_rows_that_place_the_item_as_before() {
     let again = persistence::decode(&persistence::encode(&back).unwrap()).unwrap();
     assert_eq!(again.item(id), back.item(id));
 }
+
+/// The scene written as LXO and opened again, with the export's notes.
+fn through_lxo(scene: &Scene, name: &str) -> (Scene, Vec<String>) {
+    use operandi_core::{interchange, lxo};
+    let file = format!("operandi-{name}-{}.lxo", std::process::id());
+    let path = std::env::temp_dir().join(file);
+    let report = interchange::export(&path, scene, interchange::ExportFormat::Lxo).unwrap();
+    let loaded = lxo::load(&path, &mut lxo::Control::new(&mut |_| true)).unwrap();
+    std::fs::remove_file(path).unwrap();
+    (loaded.scene, report.notes)
+}
+
+/// The posed item with an added Position and
+/// a zeroed Rotation.
+fn every_kind_of_row() -> (Editor, u64) {
+    let (mut e, id) = posed();
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    line(&mut e, "operandi.transform.zero rotation");
+    line(&mut e, "operandi.transform.addEntry position");
+    let stack = e.scene.item_mut(id).unwrap().transform_stack.as_mut();
+    for slot in &mut stack.unwrap().slots {
+        if let StackSlot::Extra(entry) = slot
+            && !entry.zero
+        {
+            entry.name = "Lift".into();
+            entry.value = DVec3::new(0., 5., 0.);
+        }
+    }
+    (e, id)
+}
+
+/// LXO files keep a mesh's pivot, added and Zero rows (ITS-61).
+#[test]
+fn lxo_export_keeps_every_row() {
+    let (e, id) = every_kind_of_row();
+    let (loaded, notes) = through_lxo(&e.scene, "transform-rows");
+    let back = loaded.active().unwrap().id;
+    let (want, got) = (e.scene.world_matrix(id), loaded.world_matrix(back));
+    assert!(got.unwrap().abs_diff_eq(want.unwrap(), 1e-5));
+    let (want, got) = (e.scene.item_pivot(id), loaded.item_pivot(back));
+    near(got.unwrap(), want.unwrap(), 1e-5);
+    let names = |scene: &Scene, id| -> Vec<String> {
+        let stack = scene.item(id).unwrap().transform_stack.clone().unwrap();
+        let name = |s: &StackSlot| match s {
+            StackSlot::Extra(x) => format!("{} {:?} {}", x.name, x.kind, x.zero),
+            other => format!("{other:?}"),
+        };
+        stack.slots.iter().map(name).collect()
+    };
+    assert_eq!(names(&loaded, back), names(&e.scene, id));
+    assert!(names(&loaded, back).contains(&"Lift Position false".to_string()));
+    assert!(!notes.iter().any(|n| n.contains("transform")), "{notes:?}");
+}
+
+/// A mesh with shear can't have its rows written yet: its Position,
+/// Rotation and Scale carry the added transforms, so it lands where it is.
+#[test]
+fn lxo_export_places_a_leaning_mesh_with_added_transforms() {
+    let (mut e, id) = every_kind_of_row();
+    let lean = &mut e.scene.item_mut(id).unwrap().transform.shear;
+    *lean = DVec3::new(0.3, 0., 0.);
+    let corner = |scene: &Scene, id| {
+        let item = scene.item(id).unwrap();
+        let point = item.mesh.vertices[0];
+        scene.world_matrix(id).unwrap().transform_point3(point)
+    };
+    let want = corner(&e.scene, id);
+    let (loaded, notes) = through_lxo(&e.scene, "leaning-rows");
+    near(corner(&loaded, loaded.active().unwrap().id), want, 1e-5);
+    let told = |n: &String| n.contains("added transforms combined");
+    assert!(notes.iter().any(told), "{notes:?}");
+}

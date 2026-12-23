@@ -249,7 +249,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[arg("name", TEXT, N)])
         .undo()
-        .example("operandi.uvMap.delete \"Texture 2,Texture 3\""),
+        .example("operandi.uvMap.delete \"Texture (2),Texture (3)\""),
     script("operandi.uvMap.copy", Modeling, "Copies a whole UV map of the active mesh to the UV map clipboard.")
         .operandi()
         .headless(
@@ -429,29 +429,31 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless("Select UV Border (UVT-80): select the edges on every island's outline.", &[])
         .undo()
         .example("operandi.uv.selectBorder"),
-    script("operandi.uv.selectErrors", Modeling, "Select Error UVs: selects polygons failing the ticked tests.")
+    script("operandi.uv.selectErrors", Modeling, "Select Error UVs: selects polygons failing the ticked checks.")
         .operandi()
         .headless(
-            "Select Error UVs (UVT-81): select the polygons that fail any ticked test.",
+            "Select Error UVs (UVT-81): add the polygons that fail any ticked check to the polygon selection, on every selected mesh.",
             &[
+                jopt("map", "string", "The UV map to check (default: the selected one)."),
                 jopt("cross", "boolean", "Overlapping another UV polygon."),
-                jopt("self", "boolean", "Twisted (bow-tie) UV polygons."),
+                jopt("self", "boolean", "Its own edges cross (a bow tie)."),
                 jopt("flipped", "boolean", "Wound clockwise in UV."),
-                jopt("stacked", "boolean", "Exactly on top of another."),
+                jopt("stacked", "boolean", "The same UV polygon in the same place as another."),
                 jopt("udim", "boolean", "Crossing a UDIM tile border."),
                 jopt("zero", "boolean", "Zero UV area."),
             ],
         )
         .args(&[
+            opt("map", TEXT, N, None),
             opt("cross", BOOL, N, Some("true")),
             opt("self", BOOL, N, Some("true")),
             opt("flipped", BOOL, N, Some("true")),
-            opt("stacked", BOOL, N, Some("true")),
+            opt("stacked", BOOL, N, Some("false")),
             opt("udim", BOOL, N, Some("false")),
             opt("zero", BOOL, N, Some("true")),
         ])
         .undo()
-        .example("operandi.uv.selectErrors flipped:true cross:false"),
+        .example("operandi.uv.selectErrors stacked:true cross:false"),
     script("operandi.uv.selectUnmapped", Modeling, "Select Unmapped: selects polygons with no UVs in the map.")
         .operandi()
         .headless(
@@ -498,6 +500,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless("Rotate Polygon UVs (UVT-95): each selected polygon's corners take the next corner's UV, one undo step.", &[])
         .undo()
         .example("operandi.uv.rotatePolygons"),
+    script("operandi.tangentBasis.create", Modeling, "Create Tangent Basis: stores each corner's tangents for a UV map (RVM-02).")
+        .operandi()
+        .headless(
+            "Store the tangent and bitangent of every triangle and quad corner for a UV map on the active meshes, by the MikkTSpace method, in a tangent basis map with the UV map's name; run again to refresh it after an edit. Polygons with 5 or more sides get no values. One undo step.",
+            &[jopt("uvMap", "string", "The UV map; left out, every UV map gets one.")],
+        )
+        .args(&[opt("uvMap", TEXT, N, None)])
+        .undo()
+        .example("operandi.tangentBasis.create Texture"),
     script("operandi.uv.straighten", Modeling, "Straighten UVs: lays each selected edge chain onto the straight line between its ends.")
         .operandi()
         .headless(
@@ -523,7 +534,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[opt("names", TEXT, N, None)])
         .undo()
-        .example("operandi.uv.mergeMaps names:Texture,Texture 2"),
+        .example("operandi.uv.mergeMaps names:Texture,Texture (2)"),
     script("operandi.uv.seam", Modeling, "Seams menu: adds, clears, selects or deletes a UV seam map's edges; marker grows a Conditional Loop into it.")
         .operandi()
         .headless(

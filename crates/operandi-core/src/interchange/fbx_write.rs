@@ -417,9 +417,9 @@ fn definitions_node(models: usize, geometries: usize, materials: usize, deformer
 
 /// FXM-01..03: a mesh's morph maps as one BlendShape deformer on its
 /// geometry, a BlendShapeChannel per map and a Shape per channel (the
-/// offsets of the points that move, normals zero). DeformPercent is 0: a
-/// map with no Morph Influence is written at 0 (FXM-04 v1.1). Says how
-/// many deformers and shapes it added.
+/// offsets of the points that move, normals zero). DeformPercent is the
+/// map's Morph Influence strength now × 100, 0 with none (FXM-04/05).
+/// Says how many deformers and shapes it added.
 fn blend_shapes(
     m: &WorldMesh,
     geometry_id: i64,
@@ -453,6 +453,7 @@ fn blend_shapes(
             vertices.extend([d.x, d.y, d.z]);
         }
         let normals = vec![0.0; vertices.len()];
+        let percent = 100.0 * m.morph_strengths.get(&morph.name).copied().unwrap_or(0.0);
         objects.add(
             Node::with(
                 "Geometry",
@@ -477,7 +478,7 @@ fn blend_shapes(
                 ],
             )
             .child(single("Version", Prop::I32(100)))
-            .child(single("DeformPercent", Prop::F64(0.0)))
+            .child(single("DeformPercent", Prop::F64(percent)))
             .child(single("FullWeights", Prop::F64s(vec![100.0]))),
         );
         connect(connections, channel_id, deformer_id);

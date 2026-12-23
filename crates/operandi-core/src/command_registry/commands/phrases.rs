@@ -34,10 +34,14 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().undo(),
     action("Merge Instance", Items, "Bakes the selected mesh's one instance back into it, placed where the instance is; the instance item goes (missing-tools-g3 MT12).")
         .operandi().undo(),
-    action("Instance", Items, "Adds an instance of each selected mesh item in the same place: it shares its source's mesh (DX-38).")
+    action("Instance", Items, "Adds an instance of each selected mesh item, with its children, in the same place: it shares its source's mesh (DX-38).")
+        .operandi().undo(),
+    action("Instance Without Children", Items, "Adds an instance of each selected mesh item in the same place, leaving its children out.")
         .operandi().undo(),
     action("Freeze Instancer", Items, "Turns the selected Instancer into a group of instance items, one per copy, at the same places; the Instancer and its point cloud go (missing-tools-g8 RP-5).")
         .aliases(&["Freeze Replicator"]).operandi().undo(),
+    action("Detach Picked Copies", Items, "Turns the Instancer copies picked in the view (double-click a copy) into real items beside the Instancer, selected, and hides the copies (RP2-Q10, RP2-Q13).")
+        .operandi().undo(),
     action("Assign Instance Ids", Items, "Gives each point of the selected Instancer's point cloud a stable instance id (the Replica Id map), so copies keep their random values and density when points are added, deleted or reordered.")
         .aliases(&["Assign Replica Ids"]).operandi().undo(),
     action("Convert to Instancer", Items, "Turns the other selected meshes that are copies of the primary selected mesh (same points, moved, turned or uniformly scaled, also when baked into the vertices) into one Instancer of it with a point per copy; mirrored or different meshes stay as they are.")
@@ -57,6 +61,14 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Toggle Subdivision", Modeling, "Toggles subdivision surfaces on the selection.")
         .operandi().undo(),
     action("Toggle Catmull-Clark", Modeling, "Toggles Catmull-Clark subdivision on the selection.")
+        .operandi().undo(),
+    action("Subdivision Level Up", Modeling, "Raises the selected mesh's Subdivision Level by one.")
+        .operandi().undo(),
+    action("Subdivision Level Down", Modeling, "Lowers the selected mesh's Subdivision Level by one. 0 switches Catmull-Clark off too.")
+        .operandi().undo(),
+    action("Catmull-Clark Level Up", Modeling, "Raises the selected mesh's Catmull-Clark Level by one.")
+        .operandi().undo(),
+    action("Catmull-Clark Level Down", Modeling, "Lowers the selected mesh's Catmull-Clark Level by one. 0 switches Subdivision off too.")
         .operandi().undo(),
     action("Freeze", Modeling, "Freezes curves and subdivision surfaces into plain geometry with the last Freeze settings.")
         .operandi().undo(),
@@ -229,7 +241,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("edge.growQuads auto:true").undo(),
     action("Fill Quads", Modeling, "Fills the hole inside the selected border edges (opens its options).")
         .modo("edge.fillQuads").undo(),
-    action("Edge Split", Modeling, "Splits along the selected edges.")
+    action("Edge Split", Modeling, "Opens Split: Cap Sections and Gap, for the selected edges.")
         .modo("edge.split").undo(),
     action("Split Normals", Modeling, "Splits normals along the selected edges.")
         .modo("edge.splitNormals").undo(),

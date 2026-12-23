@@ -15,7 +15,7 @@ mesh's own tabs, click the mesh in **Items** again.
 
 | Tab | Holds |
 |---|---|
-| **Mesh** | The item's name, **Item Transform** (position, rotation, scale and shear, with **Reset** and **Freeze**), **Subdivision** and **Render** (motion blur settings for this item, folded shut until you open it). |
+| **Mesh** | The item's name, **Item Transform** (position, rotation, scale and shear, with **Reset**, **Freeze** and **Zero**), **Subdivision** and **Render** (motion blur settings for this item, folded shut until you open it). |
 | **Surface** | Smoothing and other surface settings. |
 | **Display** | How the item draws in the 3D view. |
 | **Assembly** | Settings for the item's place in an assembly. |
@@ -77,6 +77,8 @@ Motion blur works on final renders (**F9**), not in the live Preview. Each mesh 
 - **Deformation Blur**: also blurs changes in the mesh's shape (a bending arm, not just a moving item). Turn it off to blur only the item's movement.
 
 Lights don't blur yet, and an item that is displaced blurs its movement but not its change of shape.
+
+Simulations blur too. A simulated body follows its simulated frames through the shutter, turning about its middle, so a spinning body blurs along its arc. Cloth, particles, sand, liquids and a [Particle Surface](../animation/particle-surface.md) move on at their simulated speed. At the last simulated frame, a body carries on as it moved in the frame before. Smoke and fire don't blur yet.
 
 ## Common tasks
 
@@ -155,7 +157,8 @@ Lights don't blur yet, and an item that is displaced blurs its movement but not 
   fields and links to other items aren't saved yet.
 - **Freeze** the transform into the mesh, or **Reset** it to zero, with the
   **Reset** and **Freeze** buttons under **Item Transform**: each opens a
-  list of Position, Rotation, Scale and All.
+  list of Position, Rotation, Scale and All. **Zero**, next to them, makes
+  the transform read zero without moving the item or changing the mesh.
   On an animated (or baked) channel, Reset also sets a key with the reset
   value at the current frame, replacing a key already there; keys on other
   frames stay. A channel without keys is just set. Auto Key makes no
