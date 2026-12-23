@@ -47,6 +47,9 @@ pub(crate) mod mode_bar_on_text_tests;
 pub(crate) mod mode_bar_overflow;
 #[cfg(test)]
 pub(crate) mod narrow_window_tests;
+pub(crate) mod nested_buttons;
+#[cfg(test)]
+pub(crate) mod nested_buttons_tests;
 pub(crate) mod option_row;
 pub(crate) mod palettes;
 #[cfg(test)]
