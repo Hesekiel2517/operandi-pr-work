@@ -164,6 +164,34 @@ fn mirror_click_places_the_centre_and_the_grip_follows_the_pointer() {
     assert_eq!(a.editor.history.undo.last().unwrap().label, "Mirror");
 }
 
+/// MIC-01..04, MIC-06: no handle before the first press, which places the
+/// centre and the copy anywhere, the plane's own centre included; only
+/// that press counts. Later clicks change nothing.
+#[test]
+fn mirror_places_once_and_later_clicks_change_nothing() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::Mirror);
+    a.snapping.enabled = false;
+    draw(&mut a, &ctx, size, vec![]);
+    let before = mesh(&a).faces.len();
+    let centre = live_params(&a).duplicate.mirror.center;
+    let (at, away) = (screen(&a, centre), screen(&a, DVec3::new(1.5, 0., 1.5)));
+    drag(&mut a, &ctx, size, at, away);
+    let placed = live_params(&a).duplicate;
+    assert!(placed.placed, "{}", a.status);
+    assert!(placed.mirror.center.distance(centre) < 0.05, "{placed:?}");
+    assert_eq!(mesh(&a).faces.len(), 2 * before);
+    for later in [at, away] {
+        draw(&mut a, &ctx, size, vec![]);
+        click(&mut a, &ctx, size, later);
+        assert_eq!(live_params(&a).duplicate, placed);
+        assert_eq!(mesh(&a).faces.len(), 2 * before);
+    }
+}
+
 /// #1917, MS-01..03: Mirror's centre snaps to the mesh being mirrored
 /// when it's placed and when its grip is dragged; Layers = Background
 /// leaves that mesh out.
