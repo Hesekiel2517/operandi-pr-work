@@ -1,11 +1,13 @@
 //! Simulation values: named numbers on every element a solver steps
 //! (particles, material points, ...). Solvers read a short list of fixed
 //! names ([`STICK`], [`SLEEP`], [`REMOVE`], and on cloth points
-//! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets); any
+//! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets,
+//! [`BREAK_STRETCH`]); any
 //! other name is the user's own and travels with its element untouched.
 //! An element without a channel has the name's default ([`default_of`]).
 //!
-//! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37).
+//! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37,
+//! PHYS-Q38).
 
 use serde::{Deserialize, Serialize};
 
@@ -37,12 +39,20 @@ pub const PIN_AT: [&str; 3] = ["pinX", "pinY", "pinZ"];
 pub const GOAL: &str = "goal";
 pub const GOAL_AT: [&str; 3] = ["goalX", "goalY", "goalZ"];
 
+/// Cloth: above 0, how far a spring on the point may stretch past its
+/// rest length (0.5: half as long again) before it tears; a spring takes
+/// the smaller of its two points' (where both have one). The triangles on
+/// a torn spring leave the cloth. 0 or less never tears.
+pub const BREAK_STRETCH: &str = "breakStretch";
+
 /// Names the solvers write; set from outside they are overwritten.
 /// `stuck`: 1 + the index of the collider a stuck particle rides, 0 when
 /// free. `stuckX`, `stuckY`, `stuckZ`: where on that collider, in its own
 /// frame.
 pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
+/// Cloth: 1 on a point once a spring on it has torn, else 0.
+pub const TORN: &str = "torn";
 
 /// The value an element without the channel has.
 pub fn default_of(name: &str) -> f32 {
@@ -150,7 +160,7 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
     });
     match bad {
         Some((_, (name, _))) => Err(crate::error::PhysicsError::InvalidSetup(format!(
-            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck or stuckX/Y/Z) and a finite number"
+            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z or torn) and a finite number"
         ))),
         None => Ok(()),
     }
@@ -161,6 +171,7 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name != STUCK
+        && name != TORN
         && !STUCK_AT.contains(&name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
