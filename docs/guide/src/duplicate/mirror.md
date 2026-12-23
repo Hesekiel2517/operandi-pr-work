@@ -23,7 +23,7 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 
 | Handle | Drag it to |
 |---|---|
-| **Cube** at the plane's corner | Move the plane's centre with the pointer, on the work plane. With snapping on it snaps to points, edges, polygons or the grid, including the mesh you are mirroring (unless **Layers** is set to **Background**). With **World Axis** ticked in **Snapping Options** it also jumps onto a world axis line when it comes near one. |
+| **Cube** at the plane's corner | Move the plane's centre with the pointer, on the work plane. With snapping on it snaps to points, edges, polygons or the grid, including the mesh you are mirroring (unless **Layers** is set to **Background**). With **World Axis** ticked in **Snapping Options** it also jumps onto the work plane's axis lines when it comes near them (the world's axes, unless you moved the work plane). |
 | **Cross** at the plane's top edge | Turn the plane about its hinge (**Angle**). |
 
 ## Properties
@@ -34,7 +34,6 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 | **Angle** | Turns the plane about its centre. | 0° |
 | **Mode** | **Axis** sets the plane from **Axis**; **Free Rotation** lets you type its direction. | Axis |
 | **Center** | Where the plane passes. | 0 m |
-| **Snap to World Axis** | Doesn't affect the **Center** handle: tick **World Axis** in **Snapping Options** for that. | On |
 | **Replace Source** | Removes the original; a copy takes its place. | Off |
 | **Invert Polygons** | Turns the copies' normals the other way. | Off |
 | **Merge Vertices**, **Distance** | Welds copy points that land within **Distance** of another point. | Off, 0 m |

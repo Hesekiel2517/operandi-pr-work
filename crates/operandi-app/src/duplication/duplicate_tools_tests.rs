@@ -334,11 +334,65 @@ fn mirror_centre_grip_snaps_to_both_world_axes_by_the_snapping_tick() {
     assert!(c.x.abs() > 1e-3, "{c}");
     let c = place(&mut a, on_x, vec2(0., 30.));
     assert!(c.z.abs() > 1e-3, "{c}");
+    // Near the crossing it lands on both (MIC-15).
+    for off in [vec2(10., 10.), vec2(5., 15.), vec2(15., 5.)] {
+        let c = place(&mut a, DVec3::ZERO, off);
+        assert_eq!(c, DVec3::ZERO, "{off:?}");
+    }
     // Only Vertex ticked: no jump, though Mirror's own setting is on.
     a.snapping.global = crate::snapping::Targets::vertex_only();
     assert!(live_params(&a).duplicate.mirror.snap_world_axis);
     let c = place(&mut a, on_z, vec2(12., 0.));
     assert!(c.x.abs() > 1e-3, "{c}");
+}
+
+/// MIC-14, MIC-16: the lines are the work plane's own, moved and turned
+/// with it, not the world's; the first press doesn't snap to them. The
+/// centre stays on a tilted work plane.
+#[test]
+fn mirror_centre_grip_snaps_to_a_moved_work_planes_axes() {
+    use glam::{DMat3, DQuat, EulerRot};
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    for tilt in [0., 0.4] {
+        let mut a = grid_app(&ctx);
+        let turn = DQuat::from_euler(EulerRot::YXZ, 30_f64.to_radians(), tilt, 0.);
+        let center = DVec3::new(0.7, 0.3, 0.6);
+        a.run(Command::Workplane(
+            operandi_core::Workplane::fixed_with_frame(center, DMat3::from_quat(turn)),
+        ));
+        draw(&mut a, &ctx, size, vec![]);
+        a.activate(Tool::Mirror);
+        a.snapping.enabled = true;
+        a.snapping.global = crate::snapping::Targets::vertex_only();
+        a.snapping.global.vertex = false;
+        a.snapping.global.world_axis = true;
+        draw(&mut a, &ctx, size, vec![]);
+        let frame = a.editor.scene.workplane_origin_frame();
+        let at =
+            |a: &Operandi, x: f64, z: f64| screen(a, frame.transform_point3(DVec3::new(x, 0., z)));
+        // The first press, 12 points off the plane's X axis line.
+        let press = at(&a, 1.5, 0.) + vec2(0., 12.);
+        click(&mut a, &ctx, size, press);
+        let c = live_params(&a).duplicate.mirror.center;
+        assert!(c.y.abs() < 1e-9 && c.z.abs() > 1e-3, "tilt {tilt}: {c}");
+        // The same spot by a drag lands on the line.
+        draw(&mut a, &ctx, size, vec![]);
+        let away = at(&a, 1.5, 1.2);
+        drag(&mut a, &ctx, size, press, away);
+        draw(&mut a, &ctx, size, vec![]);
+        drag(&mut a, &ctx, size, away, press);
+        let c = live_params(&a).duplicate.mirror.center;
+        assert!(c.y.abs() < 1e-9 && c.z.abs() < 1e-9, "tilt {tilt}: {c}");
+        assert!((c.x - 1.5).abs() < 0.1, "tilt {tilt}: {c}");
+        // On the world's own Z axis it stays free.
+        draw(&mut a, &ctx, size, vec![]);
+        let world = screen(&a, DVec3::new(0., 0., 2.));
+        let grip = at(&a, c.x, 0.);
+        drag(&mut a, &ctx, size, grip, world);
+        let c = live_params(&a).duplicate.mirror.center;
+        assert!(c.x.abs() > 0.05 && c.z.abs() > 0.05, "tilt {tilt}: {c}");
+    }
 }
 
 #[test]
