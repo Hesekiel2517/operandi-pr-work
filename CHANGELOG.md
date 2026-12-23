@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Drawing or resizing a Capsule leaves **End Size** as you set it, so one
+  longer than two End Sizes has a straight middle. Drawn with Control it
+  always came out as a sphere. If yours still does, click **Reset** in the
+  tool once: the old size may be remembered.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 
