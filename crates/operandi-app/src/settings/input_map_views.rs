@@ -109,7 +109,7 @@ fn every_key() -> Vec<String> {
         .map(String::from),
     );
     keys.extend((0..=9).map(|n| format!("Numpad{n}")));
-    keys.push("NumpadMultiply".into());
+    keys.extend(["NumpadMultiply", "NumpadMinus", "NumpadPlus"].map(String::from));
     keys
 }
 

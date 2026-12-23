@@ -27,7 +27,7 @@ the two selected vertices again.
 ### Pick meshes from the keyboard
 
 - **'** (**Swap Active and Background**) selects the visible meshes that aren't selected and drops the selected ones. Press it again to swap back. Hidden meshes are never picked up.
-- With the pointer over the **Items list**, **Shift+1** to **Shift+9** select the first to the ninth mesh in the list, and **Shift+0** the tenth. Only meshes count.
+- With the pointer over the **Items list**, **Shift+1** to **Shift+9** select the first to the ninth mesh, and **Shift+0** the tenth. They count in the order the meshes were made, not the order the list shows. Only meshes count, hidden ones too.
 
 ### Space for the selection modes
 

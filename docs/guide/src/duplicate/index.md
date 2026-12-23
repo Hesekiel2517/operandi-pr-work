@@ -1,4 +1,4 @@
-<!-- help-ids: operandi.generator.freeze, operandi.generator.set, operandi.pointOp.move, operandi.pointOp.remove, operandi.pointOp.set, operandi.pushApart.set, operandi.replicator.addOperator, operandi.replicator.detach, operandi.replicator.set ; template: concept ; since: 0.1.0 -->
+<!-- help-ids: operandi.generator.freeze, operandi.generator.set, operandi.pointOp.move, operandi.pointOp.remove, operandi.pointOp.set, operandi.pushApart.set, operandi.replicator.addOperator, operandi.replicator.detach, operandi.replicator.pickCopies, operandi.replicator.set ; template: concept ; since: 0.1.0 -->
 # Duplicate tab
 
 The **Duplicate** tool tab makes copies: in a line, a grid, round a circle,
@@ -34,7 +34,7 @@ More on the **Instancer** tab:
   along its polygon's normal (its Y axis), so **Random Rotation Y** spins
   copies on the surface. One generator can feed several Instancers. Good
   for scattering stones or plants on a ground mesh.
-- **Max Points** (on both generators, 1,000 to start) is a safety limit:
+- **Max Points** (on the Surface and Curve Generators, 1,000 to start) is a safety limit:
   when Spacing would make more points than that, the generator spreads
   them wider so they still cover the whole Source, and the count under
   the settings says how many Spacing alone would make. Raise it when you
@@ -47,6 +47,8 @@ More on the **Instancer** tab:
   follows the curve and its Y axis stays upright. Good for fence posts,
   lamps along a road or beads on a wire. Editing one curve leaves the
   copies on the other curves alone.
+- A **Stitch Generator** lays stitches along curves or edges, resting on
+  another mesh. See [Stitch Mesh](stitch-mesh.md).
 - A **Push Apart** (**Add Item ▾ › Particles › Push Apart**) sits between
   a generator (or a mesh) and the Instancer so copies don't overlap: set
   its **Input** to the generator and pick the Push Apart as the
@@ -130,7 +132,11 @@ More on the **Instancer** tab:
   more, per copy), **Speed** and **Random Speed** (percent), and **Time
   Loop** (Hold, Loop or Ping-Pong within the scene's range). Copies of
   flickering lights or a rig of moving parts then don't move in
-  lockstep. Deformed meshes still show the scene's time.
+  lockstep. A prototype shaped by its Mesh Stack (deformers, a skin on a
+  rig, an MDD cache, keyed op values) plays offset too: each copy shows
+  the stack's result at its own time. Each distinct time costs one more
+  evaluation of the stack, so many random times on a heavy rig slow
+  playback. Simulated cloth and smoke still show the scene's time.
   **Viewport Detail** keeps big fields quick to navigate: past the
   **Detail Distance** from the view (or everywhere, at 0) copies draw as
   a **Proxy** (a lighter mesh you pick, placed like each copy), a
@@ -153,18 +159,30 @@ More on the **Instancer** tab:
   selected one shows all its copies in the selection color: boxes as
   colored boxes, shaded copies as **Item Highlight** says (an outline by
   default).
-  With the extended options on, that click also picks the copy (Shift+click adds more of
-  the same Instancer's copies) for the **Picked Copies** rows: with one
-  copy picked, **Copy Offset**, **Copy Rotation**, **Copy Scale** and
-  **Copy Variant** change only that copy; **Hide Copies** hides the picked
-  copies, **Reset Copies** gives them back what the Instancer gives them,
-  and **Clear Overrides** does that for every copy. **Detach Selected**
-  turns the picked viewport copies into items beside the Instancer, even
-  if **Density** would leave them out of the render. When **Hierarchy** is
-  on, each detached item keeps its copied children. The original copies
-  are hidden in the Instancer. Overrides follow stable ids when other
-  points change (a generator's points, or
-  **Assign Instance Ids**).
+- **Double-click** a copy to pick that copy on its own (Shift+double-click
+  adds more copies of the same Instancer, or takes one out again). While
+  copies are picked, **Move**, **Rotate**, **Scale** and **Transform** move
+  only them: the handle sits on the picked copies, and a drag is one undo
+  step. The copies stay part of the Instancer; the drag changes their
+  overrides. A single click, a pick in the Items list or another mode ends
+  the pick, and the tools move the whole Instancer again.
+- The picked copies show in the Instancer tab's **Picked Copies** rows:
+  with one copy picked, **Copy Offset**, **Copy Rotation**, **Copy Scale**
+  and **Copy Variant** change only that copy; **Hide Copies** hides the
+  picked copies, **Reset Copies** gives them back what the Instancer gives
+  them, and **Clear Overrides** does that for every copy.
+- **Detach Selected** (or **Item > Detach Picked Copies**, also in the
+  view's right-click menu) turns the picked copies into real items beside
+  the Instancer, even if **Density** would leave them out of the render.
+  When **Hierarchy** is on, each detached item keeps its copied children.
+  The original copies are hidden in the Instancer. Overrides follow stable
+  ids when other points change (a generator's points, or **Assign Instance
+  Ids**).
+- Scripts reach single copies too: `item_get` with `copies:true` lists
+  them (Python `operandi.instancer_copies`), `operandi.replicator.pickCopies`
+  picks them (Python `operandi.pick_copies`), and
+  `operandi.replicator.set merge:true` changes one override (Python
+  `operandi.copy_set`).
 - To turn the copies into ordinary instance items, right-click the
   Instancer (or its group) in the Items list and choose **Freeze
   Instancer**. It keeps the copied children when **Hierarchy** is on and

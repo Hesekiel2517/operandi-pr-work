@@ -25,6 +25,9 @@ drag), mesh instances and Replicators.
 - `generator.rs`, `push_apart.rs`: generated point sources and overlap
   removal before placement; `array_generator.rs`: the Array Generator's
   grid, circle and line.
+- `stitch.rs`, `stitch_item.rs`, `stitch_shapes.rs`: Stitch Mesh: a
+  generator that rests stitches on a second mesh along curves or edges, its
+  commands, and the built-in stitches.
 - `point_set.rs`: the point stream every source hands an Instancer, with
   named attributes; `point_op.rs`: Point Transform / Point Shade and the
   Instancer's Operators stack; `point_freeze.rs`: Freeze Points.
@@ -40,7 +43,7 @@ drag), mesh instances and Replicators.
 
 - `tests/duplicate_tools.rs`, `duplicate_instances.rs`,
   `duplicate_hierarchy.rs`, `duplicate_transform.rs`, `transform_duplicate.rs`,
-  `replicator.rs`, `merge_instance_spec.rs`, `point_stream.rs`.
+  `replicator.rs`, `merge_instance_spec.rs`, `stitch.rs`, `point_stream.rs`.
 - `scripts/check-fast.sh duplicate`.
 
 ## Gotchas

@@ -316,6 +316,7 @@ item-list-point-transform ListPointTransform
 item-list-portal ListPortal
 item-list-push-apart ListPushApart
 item-list-spot-light ListSpotLight
+item-list-stitch-generator ListStitchGenerator
 item-list-surface-generator ListSurfaceGenerator
 item-list-vdb-volume ListVdbVolume
 item-merge Merge

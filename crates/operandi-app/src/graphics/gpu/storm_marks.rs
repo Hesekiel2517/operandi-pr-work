@@ -92,7 +92,11 @@ pub(super) fn pipeline(
 /// Whether item `id`'s geometry may hold highlighted polygons: a whole
 /// selected item, a mesh with selected polygons' sides, or lists already
 /// given back to the card (which can't say, so they draw).
-fn may_be_marked(world: &WorldDraw, id: u64, geometry: &crate::gpu_scene::ItemGeometry) -> bool {
+pub(super) fn may_be_marked(
+    world: &WorldDraw,
+    id: u64,
+    geometry: &crate::gpu_scene::ItemGeometry,
+) -> bool {
     world.whole_selected.contains(&id)
         || geometry.released
         || !geometry.highlight.is_empty()

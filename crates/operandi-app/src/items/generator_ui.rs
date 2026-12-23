@@ -14,6 +14,9 @@ impl Operandi {
         if current.kind == generator::GeneratorKind::Array {
             return self.array_generator_properties(ui, item);
         }
+        if current.stitch.is_some() {
+            return self.stitch_rows(ui, item);
+        }
         let mut next = current.clone();
         let kind = current.kind;
         let curve = kind == generator::GeneratorKind::Curve;
@@ -119,6 +122,17 @@ impl Operandi {
             self.run_command_line(&format!("operandi.generator.freeze item:{}", item.id));
             return;
         }
+        self.commit_generator(ui, item.id, &current, &next);
+    }
+
+    /// Generator `item`'s settings became `next` in this frame's rows.
+    pub(crate) fn commit_generator(
+        &mut self,
+        ui: &Ui,
+        item: u64,
+        current: &generator::Generator,
+        next: &generator::Generator,
+    ) {
         // A field drag is one undo step: every change while the button is
         // held folds into the step the press started.
         if ui.input(|i| i.pointer.primary_pressed()) {
@@ -132,7 +146,7 @@ impl Operandi {
             } else {
                 self.editor.history.undo_fold
             };
-            self.execute_instancer_settings("operandi.generator.set", item.id, &next);
+            self.execute_instancer_settings("operandi.generator.set", item, next);
             self.editor.history.undo_fold = previous;
         }
     }

@@ -1,5 +1,5 @@
 //! Picking whole meshes from the keyboard (measured 2026-12-22):
-//! Swap Active and Background, and the Nth mesh of the Items list.
+//! Swap Active and Background, and the Nth mesh made.
 use crate::{Result, Scene};
 
 /// The selection with its meshes swapped for the background ones (visible
@@ -22,14 +22,20 @@ pub fn swapped_with_background(scene: &Scene) -> Option<Vec<u64>> {
 }
 
 /// The selection with its meshes replaced by the `number`th mesh (from 1)
-/// of the Items list. Only meshes count, nested ones in their place.
+/// in the order they were made, wherever the Items list shows them. Hidden
+/// meshes and those under a folded item count too. Ids only go up, so they
+/// give that order.
 pub fn nth_mesh(scene: &Scene, number: usize) -> Result<Vec<u64>> {
-    let mesh = scene
-        .tree_order()
-        .into_iter()
-        .filter(|&id| scene.item(id).is_some_and(|i| i.is_mesh()))
-        .nth(number.wrapping_sub(1))
-        .ok_or_else(|| format!("There is no mesh {number} in the list"))?;
+    let mut meshes: Vec<u64> = scene
+        .items
+        .iter()
+        .filter(|i| i.is_mesh())
+        .map(|i| i.id)
+        .collect();
+    meshes.sort_unstable();
+    let mesh = *meshes
+        .get(number.wrapping_sub(1))
+        .ok_or_else(|| format!("There is no mesh number {number}"))?;
     Ok(with_other_items(scene, vec![mesh]))
 }
 

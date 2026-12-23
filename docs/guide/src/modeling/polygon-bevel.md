@@ -85,6 +85,7 @@ These are in **Tool Properties** while Bevel is active. Distances use your
 
 ## Tips
 
+- On a scaled item, the distances you type are in the mesh's own units: 0.2 on an item scaled by 2 looks like 0.4 in the scene. Dragging still follows the pointer.
 - Zero **Shift** and zero **Inset** still build new side polygons, flat on
   top of the old edges. That's useful as a start for a second bevel, but it
   leaves overlapping points if you stop there; press **Ctrl+Z** to take it

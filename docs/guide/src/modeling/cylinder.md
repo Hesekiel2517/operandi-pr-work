@@ -38,7 +38,7 @@ size.
 
 | Handle | Drag it to |
 |---|---|
-| Square on a side | Change the **Radius** along that axis; hold **Control** to move the cylinder instead |
+| Square on a side | Change the **Radius** along that axis; hold **Ctrl** before you press to give all three axes the radius you drag to |
 | Arrows in the middle | Move the cylinder |
 
 ## Properties

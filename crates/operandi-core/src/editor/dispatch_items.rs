@@ -227,6 +227,9 @@ impl Editor {
                 use crate::duplication::point_op::{OpKind, ShadeOp};
                 self.scene.add_point_op(OpKind::Shade(ShadeOp::default()))?;
             }
+            AddItemKind::StitchGenerator => {
+                self.scene.add_stitches()?;
+            }
         }
         let id = self.scene.items.last().map(|i| i.id);
         // A muscle stays at the end, after the locators it
@@ -255,6 +258,7 @@ impl Editor {
             AddItemKind::ArrayGenerator => "New Array Generator",
             AddItemKind::PointTransform => "New Point Transform",
             AddItemKind::PointShade => "New Point Shade",
+            AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }
 

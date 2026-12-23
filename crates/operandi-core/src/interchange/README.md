@@ -14,6 +14,8 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   `import`, `finish_mesh` (the checks every imported mesh gets) and the
   hooks where USD and kit importers plug in. Real code, not only `mod`
   lines.
+- `export_selected.rs`: Export Selected Layers: cuts a copy of the scene
+  down to the picked items, then calls `export` like any other export.
 - One file per format: `obj.rs` (writing) + `obj_read.rs` (reading, on
   every core: the text is cut into pieces read in parallel;
   `obj_read/flat.rs` reads Import as Static Mesh into flat lists and

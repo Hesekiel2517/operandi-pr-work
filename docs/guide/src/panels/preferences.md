@@ -84,7 +84,9 @@ selection looks in the views:
   with the polygons' own colour. In the UV view, 100% gives a translucent
   tint with 40% opacity so the texture and tool handles stay visible.
   While a polygon is selected in the 3D view, its image or
-  pattern shows as its base colour. Greyed with **Wires Only**.
+  pattern shows as its base colour. Greyed with **Wires Only**. In a
+  **Wireframe** view, selected polygons fill with a fine pattern of dots
+  instead, in **Polygons** mode, so you can see the wires behind them.
 - **Item Highlight**: how a selected item shows in Item mode.
   **Outline** (the default) draws only the item's outer silhouette in the
   selection colour: no tint, and the edges inside it keep their usual
@@ -209,6 +211,9 @@ mid-grey panels and light blue-grey lists with black names. **Pewter**
 gives the views a lighter neutral grey background with the same classic
 interface. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.
+
+In **Steel**, **Selection** and **Selection Fill** follow **Accent**, so
+selected parts are blue until you pick a color of your own for them.
 
 To find one color quickly, type in the **Filter colors** field above the
 list. The list keeps only the colors whose name or section has every word

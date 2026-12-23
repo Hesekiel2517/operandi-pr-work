@@ -50,11 +50,14 @@ pub enum AddItemKind {
     PointTransform,
     /// A Point Shade operator (point_op.rs) with no input yet.
     PointShade,
+    /// A Stitch Generator with its Instancer (stitch_item.rs), nothing
+    /// picked yet.
+    StitchGenerator,
 }
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 25] = [
+    pub const ALL: [AddItemKind; 26] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
@@ -80,6 +83,7 @@ impl AddItemKind {
         AddItemKind::ArrayGenerator,
         AddItemKind::PointTransform,
         AddItemKind::PointShade,
+        AddItemKind::StitchGenerator,
     ];
     /// The menu entry, which is also the new item's name (IL-03 point 2).
     pub fn label(self) -> &'static str {
@@ -107,6 +111,9 @@ impl AddItemKind {
             }
             AddItemKind::PointTransform => crate::duplication::point_op::TRANSFORM_NAME,
             AddItemKind::PointShade => crate::duplication::point_op::SHADE_NAME,
+            AddItemKind::StitchGenerator => {
+                crate::duplication::generator::GeneratorKind::Stitch.name()
+            }
         }
     }
     /// Script key (provisional, IL-CMD), e.g. "mesh", "light.spot".
@@ -145,6 +152,7 @@ impl AddItemKind {
             AddItemKind::ArrayGenerator => "generator.array",
             AddItemKind::PointTransform => "operator.transform",
             AddItemKind::PointShade => "operator.shade",
+            AddItemKind::StitchGenerator => "generator.stitch",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
