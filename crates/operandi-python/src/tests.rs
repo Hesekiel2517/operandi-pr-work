@@ -643,7 +643,7 @@ print(operandi.tag({id}, "KIT.JSON") == value, operandi.tags({id})["KIT.JSON"] =
 }
 
 #[test]
-fn material_get_and_set_round_trip() {
+fn material_group_round_trip() {
     let (mut e, _) = triangle();
     e.scene
         .shader_tree
@@ -652,12 +652,12 @@ fn material_get_and_set_round_trip() {
     let out = ok(
         &mut e,
         r#"import operandi
-m = operandi.material_get("Red")
+m = operandi.material_group("Red")
 m["group"]["name"] = "Red Paint"
-operandi.material_set("Red", {"group": m["group"]})
-print(operandi.material_get("Red")["group"]["name"])
+operandi.set_material_group("Red", {"group": m["group"]})
+print(operandi.material_group("Red")["group"]["name"])
 try:
-    operandi.material_set("Red", {"group": dict(m["group"], parent=12345)})
+    operandi.set_material_group("Red", {"group": dict(m["group"], parent=12345)})
 except operandi.CommandError as e:
     print("refused")"#,
     );

@@ -40,8 +40,10 @@ def _line(command, args):
         elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
             # Text that itself starts with a brace or holds a double quote
             # (JSON written by the caller) is wrapped, or the command line
-            # would strip its braces or read its quotes.
-            value = "{" + value + "}"
+            # would strip its braces or read its quotes. One pair also
+            # covers any spaces in it.
+            parts.append(f"{key}:{{{value}}}")
+            continue
         value = str(value)
         if any(c.isspace() for c in value) or value == "":
             value = "{" + value + "}"
@@ -138,21 +140,21 @@ def file_meshes(path):
     return out
 
 
-def material_get(tag):
+def material_group(tag):
     """The material tag's Material Group and every layer in it, as the
     scene file saves them: {"group", "layers", "images", "locators"}.
     images gives the path of each image its texture layers use (by image
     id); locators each Texture Locator's settings and transform (by item
-    id). Change values and give them back to material_set."""
+    id). Change values and give them back to set_material_group."""
     ok, text = _operandi.material_get(str(tag))
     if not ok:
         raise CommandError(text)
     return _json.loads(text)
 
 
-def material_set(tag, data):
+def set_material_group(tag, data):
     """Writes layers back into the material tag's group as one undo step:
-    data holds "group" and/or "layers" in the shape material_get gives.
+    data holds "group" and/or "layers" in the shape material_group gives.
     Each layer must already be in that material and keeps its place, kind,
     image and locator; only its settings change."""
     ok, text = _operandi.material_set(str(tag), _json.dumps(data))
@@ -162,7 +164,7 @@ def material_set(tag, data):
 
 def file_materials(path):
     """Reads the materials of an interchange file without importing it:
-    {"materials": {tag: as material_get gives it}, "notes": [...]}. The
+    {"materials": {tag: as material_group gives it}, "notes": [...]}. The
     scene stays as it is."""
     ok, text = _operandi.file_materials(str(path))
     if not ok:

@@ -36,17 +36,17 @@ data=True adds the rest of the mesh in the shapes mesh_set takes: materials (a t
 
 Reads the meshes of an interchange file without importing it: the scene, its materials and the undo history stay as they are. Returns {"meshes": [...], "notes": [...]}: per mesh, in the order File > Import would add them, its name, position (the item's world position; an LWO layer's pivot), points, polygons and the data mesh_get(data=True) gives. notes are what an import would report.
 
-### `operandi.material_get(tag)`
+### `operandi.material_group(tag)`
 
-The material tag's Material Group and every layer in it, as the scene file saves them: {"group", "layers", "images", "locators"}. images gives the path of each image its texture layers use (by image id); locators each Texture Locator's settings and transform (by item id). Change values and give them back to material_set.
+The material tag's Material Group and every layer in it, as the scene file saves them: {"group", "layers", "images", "locators"}. images gives the path of each image its texture layers use (by image id); locators each Texture Locator's settings and transform (by item id). Change values and give them back to set_material_group.
 
-### `operandi.material_set(tag, data)`
+### `operandi.set_material_group(tag, data)`
 
-Writes layers back into the material tag's group as one undo step: data holds "group" and/or "layers" in the shape material_get gives. Each layer must already be in that material and keeps its place, kind, image and locator; only its settings change.
+Writes layers back into the material tag's group as one undo step: data holds "group" and/or "layers" in the shape material_group gives. Each layer must already be in that material and keeps its place, kind, image and locator; only its settings change.
 
 ### `operandi.file_materials(path)`
 
-Reads the materials of an interchange file without importing it: {"materials": {tag: as material_get gives it}, "notes": [...]}. The scene stays as it is.
+Reads the materials of an interchange file without importing it: {"materials": {tag: as material_group gives it}, "notes": [...]}. The scene stays as it is.
 
 ### `operandi.mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None)`
 
