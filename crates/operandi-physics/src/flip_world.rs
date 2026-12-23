@@ -50,7 +50,7 @@ use crate::flip_grid::{
     liquid_faces, to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, liquid_level_on, solid_faces};
+use crate::flip_level::{SolidFaces, liquid_level_on, solid_faces, solid_faces_from};
 use crate::flip_pressure::{
     LiquidBoundary, enforce_shut, liquid_outflow, project_liquid, volume_targets,
     with_solid_neighbours,
@@ -58,6 +58,7 @@ use crate::flip_pressure::{
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::flip_sheet::keep_sheets;
+use crate::flip_solid_cache::{At, SolidCache};
 use crate::flip_viscosity::{ViscousGrid, apply_viscosity};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::blend;
@@ -114,6 +115,8 @@ pub(crate) struct FlipRun {
     walls: Walls,
     /// m/s², the setup's gravity times the domain's scale.
     gravity: [f32; 3],
+    /// Which box of the domain `d` is: the whole domain until cut.
+    window: Window,
 }
 
 /// A domain's box and which of its walls are closed.
@@ -130,6 +133,7 @@ impl FlipRun {
     /// open, which is what the air beyond them is to the liquid.
     fn cut_to(&mut self, window: &Window) {
         self.d = window.dims(&self.walls.d);
+        self.window = *window;
         self.desc.closed_walls = window.closed(&self.walls.d, self.walls.closed);
     }
 }
@@ -147,6 +151,8 @@ pub(crate) struct FlipWorld {
     /// has a card that computes (`flip_gpu.rs`).
     #[cfg(feature = "gpu")]
     gpu: Option<std::sync::Arc<crate::flip_gpu::FlipGpu>>,
+    /// The solid voxels and body distances while no body moves.
+    still: SolidCache,
 }
 
 /// The bodies and the moment of one step.
@@ -192,6 +198,7 @@ impl FlipWorld {
                     d,
                     walls,
                     gravity,
+                    window: Window::whole(&d),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -206,6 +213,7 @@ impl FlipWorld {
             gpu: (s.compute == crate::setup::Compute::Gpu)
                 .then(crate::flip_gpu::flip_gpu)
                 .flatten(),
+            still: SolidCache::default(),
         }))
     }
 
@@ -406,6 +414,18 @@ impl FlipWorld {
     /// The voxels of the run's box inside a body, with its velocity.
     fn solids(&self, run: &FlipRun, m: &Moment) -> Solids {
         let d = &run.d;
+        if run.desc.collide && !self.colliders.is_empty() {
+            let at = At {
+                colliders: &self.colliders,
+                before: m.before,
+                now: m.now,
+                t: m.t,
+            };
+            let placed = self.placed(m.before, m.now, m.t);
+            if let Some(still) = self.still.still(&run.walls.d, &run.window, &placed, &at) {
+                return still.solids(&run.window);
+            }
+        }
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
@@ -656,13 +676,28 @@ impl FlipWorld {
                 *p = inside;
             }
         }
-        let mut faces = solid_faces(
-            d,
-            desc.closed_walls,
-            (&solids.solid, &unknown),
-            &solids.velocity,
-            placed,
-        );
+        let kept = || self.still.kept(&run.walls.d, &run.window, placed);
+        let still = desc.collide.then(kept).flatten();
+        let mut faces = match still {
+            Some(still) => {
+                let nodes = still.nodes(d, &run.window, &solids.solid);
+                let cells = (&solids.solid[..], &unknown[..]);
+                solid_faces_from(
+                    d,
+                    desc.closed_walls,
+                    cells,
+                    &solids.velocity,
+                    (placed, &nodes),
+                )
+            }
+            None => solid_faces(
+                d,
+                desc.closed_walls,
+                (&solids.solid, &unknown),
+                &solids.velocity,
+                placed,
+            ),
+        };
         let floaters = couple::floaters(d, afloat, &faces, placed);
         let mut targets = volume_targets(
             d,
@@ -962,6 +997,7 @@ pub(crate) fn move_alone(
         d,
         walls,
         gravity: [0.0; 3],
+        window: Window::whole(&d),
     };
     par_map(particles.len(), |i| {
         move_one(&run, particles, i, grid, &[], h)
