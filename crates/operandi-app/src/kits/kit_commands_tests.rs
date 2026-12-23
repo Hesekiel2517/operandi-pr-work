@@ -168,7 +168,19 @@ fn a_python_kit_starts_when_on_and_its_commands_queue_jobs() {
         queued[0].code
     );
 
+    // What the kit served (operandi.serve_volume) goes when it is off.
+    let served = root.join("served.vdb");
+    let tiny = operandi_core::volume_memory::DenseVolume {
+        dims: [1, 1, 1],
+        origin: glam::DVec3::ZERO,
+        voxel_size: 1.0,
+        grids: vec![("density".into(), vec![1.0])],
+        cutoff: 0.0,
+    };
+    operandi_core::volume_memory::serve_dense("py_toy", served.clone(), tiny);
     a.execute("operandi.kit.disable id:py_toy");
+    assert!(operandi_core::volume_memory::served_by("py_toy").is_empty());
+    assert!(!operandi_core::volume_memory::state(&served).0);
     queued.clear();
     take(&mut queued);
     assert!(

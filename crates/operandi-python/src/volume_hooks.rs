@@ -1,8 +1,10 @@
-//! `operandi.write_vdb` (docs/KITS.md, "Volumes"): a kit or script hands
-//! over grids it computed (numpy arrays, `array('f')`, `bytes`) and core
-//! writes them as a `.vdb` file (operandi_core::volume_write). The
-//! buffers are copied while Python holds the GIL; checking, compressing
-//! and writing run with it released, so a kit's other threads keep going.
+//! `operandi.write_vdb`, `serve_volume` and `forget_volume` (docs/KITS.md,
+//! "Volumes"): a kit or script hands over grids it computed (numpy
+//! arrays, `array('f')`, `bytes`) and core writes them as a `.vdb` file
+//! (operandi_core::volume_write) and/or serves them to the viewport from
+//! memory (volume_memory.rs). The buffers are copied while Python holds
+//! the GIL; checking, compressing and writing run with it released, so a
+//! kit's other threads keep going.
 use operandi_core::kit_write_folders::{self, Refused};
 use operandi_core::volume_write::{GridValues, VolumeData};
 use pyo3::buffer::PyBuffer;
@@ -96,12 +98,14 @@ pub(crate) fn volume_of(
     Ok((path, volume))
 }
 
-/// `volume_write(path, dims, origin, voxel_size, grids, cutoff, kit)`:
-/// writes the file, gives the bytes written. Bad input raises
-/// `ValueError`, a path outside the kit's folders `PermissionError`, a
-/// failed write `OSError`; none of them writes anything.
+/// `volume_write(path, dims, origin, voxel_size, grids, cutoff, kit,
+/// write=True, serve=False)`: writes the file (giving the bytes written)
+/// and/or serves the voxels from memory under the path (the owner is the
+/// kit, or "" for a script). Bad input raises `ValueError`, a path
+/// outside the kit's folders `PermissionError`, a failed write `OSError`;
+/// none of them writes or serves anything.
 #[pyfunction]
-#[pyo3(signature = (path, dims, origin, voxel_size, grids, cutoff, kit=None))]
+#[pyo3(signature = (path, dims, origin, voxel_size, grids, cutoff, kit=None, write=true, serve=false))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn volume_write(
     py: Python<'_>,
@@ -112,10 +116,31 @@ pub(crate) fn volume_write(
     grids: Vec<(String, String, Bound<'_, PyAny>)>,
     cutoff: f32,
     kit: Option<&str>,
+    write: bool,
+    serve: bool,
 ) -> PyResult<u64> {
     let (path, volume) = volume_of(py, path, dims, origin, voxel_size, grids, cutoff, kit)?;
-    py.detach(|| volume.write(&path))
-        .map_err(PyOSError::new_err)
+    let owner = kit.unwrap_or("");
+    py.detach(|| {
+        let written = if write {
+            volume.write(&path).map_err(PyOSError::new_err)?
+        } else {
+            0
+        };
+        if serve {
+            volume.serve(owner, path).map_err(PyValueError::new_err)?;
+        }
+        Ok(written)
+    })
+}
+
+/// `volume_forget(path, kit)`: the viewport reads `path` from its file
+/// again. Only paths the same kit (or, for `None`, a script) served are
+/// forgotten; false for any other.
+#[pyfunction]
+#[pyo3(signature = (path, kit=None))]
+pub(crate) fn volume_forget(path: &str, kit: Option<&str>) -> bool {
+    operandi_core::volume_memory::forget_owned(kit.unwrap_or(""), std::path::Path::new(path))
 }
 
 /// `kit_folders(kit)`: the kit's `[permissions] folders` as paths on this

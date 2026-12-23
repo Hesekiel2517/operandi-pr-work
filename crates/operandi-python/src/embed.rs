@@ -391,6 +391,7 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(put_items, m)?)?;
     m.add_function(wrap_pyfunction!(kit_post, m)?)?;
     m.add_function(wrap_pyfunction!(crate::volume_hooks::kit_folders, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::volume_hooks::volume_forget, m)?)?;
     m.add_function(wrap_pyfunction!(crate::volume_hooks::volume_write, m)?)?;
     Ok(())
 }

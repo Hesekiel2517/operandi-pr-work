@@ -133,6 +133,32 @@ impl VolumeData {
     }
 }
 
+impl VolumeData {
+    /// Hands the voxels to whoever reads `path` (the viewport) from
+    /// memory, until `owner` forgets the path or is turned off
+    /// (volume_memory.rs). Only float grids are served: the viewport's
+    /// reader skips vec3 grids in files too.
+    pub fn serve(self, owner: &str, path: std::path::PathBuf) -> Result<(), String> {
+        self.check()?;
+        check_path(&path)?;
+        let grids = (self.grids.into_iter())
+            .filter_map(|(name, values)| match values {
+                GridValues::Float(v) => Some((name, v)),
+                GridValues::Vec3(_) => None,
+            })
+            .collect();
+        let dense = crate::volume_memory::DenseVolume {
+            dims: self.dims,
+            origin: self.origin,
+            voxel_size: self.voxel_size,
+            grids,
+            cutoff: self.cutoff,
+        };
+        crate::volume_memory::serve_dense(owner, path, dense);
+        Ok(())
+    }
+}
+
 /// A volume file's name ends in `.vdb`.
 pub fn check_path(path: &Path) -> Result<(), String> {
     let ext = path.extension().and_then(|e| e.to_str());
