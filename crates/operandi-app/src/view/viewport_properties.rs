@@ -619,6 +619,7 @@ impl Operandi {
     fn mode_row(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = crate::panel_presets::MENU_GAP;
                 let all = self.header_menu(ui, "All Tabs ⏷", |a, ui| a.all_tabs_menu(ui));
                 all.on_hover_text(
                     "Presets for every tab of this view (or chosen tabs), and the \
@@ -673,7 +674,7 @@ impl Operandi {
         text: &str,
         menu: impl FnOnce(&mut Self, &mut Ui),
     ) -> Response {
-        let button = Button::new(RichText::new(text).color(theme::text()).small()).frame(false);
+        let button = crate::panel_presets::menu_button(text);
         let response = egui::containers::menu::MenuButton::from_button(button)
             .ui(ui, |ui| {
                 self.menu_owned_input = true;

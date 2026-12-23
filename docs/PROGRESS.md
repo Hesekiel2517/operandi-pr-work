@@ -5881,6 +5881,10 @@ Provisional material, lighting and overlay choices are recorded under
   (`window_layout/panel_tab_keys.rs`). Shift+number over the Items list
   counts meshes in the order made. With Poly Haul active, Numpad 0, 1, 2, 4
   and 5 pick its mode; 3 waits for Add Loop (Q-PH-05).
+- **Smaller preset menu names (2026-12-22, branch smaller-preset-menus):**
+  Presets, One Tab and All Tabs at the top of Properties and Viewport
+  Properties are one size smaller with a wider gap (UIC-103 exception;
+  `window_layout/panel_presets.rs`).
 - **Quick in the Display menu (2026-12-22, branch quick-in-display-menu):**
   the 3D view's Display menu lists Quick beside Lux and ticks the one the
   button names. Lux picked from Quick now applies the Lux preset; before, it

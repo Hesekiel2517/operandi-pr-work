@@ -717,6 +717,11 @@ small header row at the top holds the preset pop-ups.
   How the tabs
   are shown (one at a time or merged into one scrolling page) is a view
   option on the O key (ui-architecture 03), not this header. [ref]
+  Exception to "same font size" (UIC-120; the maintainer, 2026-12-22):
+  these three words, and only these, are **one size smaller** than the rest
+  of the UI (9 on the Mac, 10 elsewhere), with a gap of 12 between them so
+  they don't run together. The same row in Viewport Properties matches. The
+  menus they open use the normal size.
 - **UIC-104** Item properties start with a **Name** row (text field)
   above all sections. It is shared by every tab, and is shown once
   when tabs are merged. [ref]
