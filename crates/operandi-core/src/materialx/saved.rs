@@ -19,7 +19,8 @@
 //! polygons: renders and exports use it, so the scene renders as it was
 //! saved. A pin holds only until the layers that shade those polygons
 //! change (an edit in the Shader Tree is a new truth), and a save writes
-//! whichever is in force. The viewport still draws the layers
+//! whichever is in force. One difference is never pinned: the reflection of
+//! files from before SPA-01, which take today's. The viewport still draws the layers
 //! (provisional, MXG-Q12).
 //!
 //! Older scenes carry no graphs; they open from their layers and save
@@ -27,8 +28,8 @@
 //! graphs are made by the same code that renders them.
 use super::tree;
 use crate::geometry::shared::Shared;
-use crate::shader_eval::{Context, Principled};
-use crate::shader_tree::ShaderTree;
+use crate::shader_eval::{Context, Expr, Input, Principled, SPECULAR_IOR, Surface};
+use crate::shader_tree::{ShaderTree, ShadingModel};
 use crate::texture_locator::LocatorFrame;
 use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
@@ -405,6 +406,33 @@ pub fn graphs(scene: &Scene) -> SavedGraphs {
     out
 }
 
+/// Whether `graph` is `layers` (what `surface` gives) but for the weaker
+/// reflection files from before SPA-01 (2026-12-23) hold: every shading
+/// model reflected as Principled does, at IOR 1.5. The other models now
+/// reflect the full Specular Amount in existing scenes too (the
+/// maintainer), so such a graph isn't pinned. They never write IOR 1.5
+/// themselves, except for an amount of 4 %, where both looks agree.
+fn only_reflects_as_before_spa_01(
+    graph: &Principled,
+    layers: &Principled,
+    surface: &Surface,
+) -> bool {
+    if surface.shading_model == ShadingModel::Principled || surface.use_refractive_index {
+        return false;
+    }
+    let old_ior = graph
+        .inputs
+        .iter()
+        .any(|(i, v)| *i == Input::Ior && *v == Expr::scalar(SPECULAR_IOR));
+    let mut now = graph.clone();
+    for ((input, value), (other, new)) in now.inputs.iter_mut().zip(&layers.inputs) {
+        if input == other && matches!(input, Input::Ior | Input::SpecularIorLevel) {
+            *value = new.clone();
+        }
+    }
+    old_ior && now == *layers
+}
+
 /// On open: reads the saved graphs and pins each one whose polygons the
 /// layers would now render differently. Returns a note per pinned
 /// material. A binding whose polygons are gone (the file was edited) is
@@ -457,7 +485,8 @@ pub fn open(scene: &mut Scene, saved: &SavedGraphs) -> Result<Vec<String>> {
                 return;
             }
         }
-        let layers = tree.evaluate(ctx).principled();
+        let evaluated = tree.evaluate(ctx);
+        let layers = evaluated.principled();
         let graph = if saved_graph.placed {
             match tree::read(&place(&saved_graph.materialx, ctx.locators)) {
                 Ok(p) => p,
@@ -466,7 +495,7 @@ pub fn open(scene: &mut Scene, saved: &SavedGraphs) -> Result<Vec<String>> {
         } else {
             read[g].clone()
         };
-        if graph == layers {
+        if graph == layers || only_reflects_as_before_spa_01(&graph, &layers, &evaluated) {
             return;
         }
         let name = saved_graph.name.clone();

@@ -7,7 +7,9 @@ use operandi_core::materialx::{saved, tree};
 use operandi_core::mesh_stack::MeshStack;
 use operandi_core::procedural::ProceduralKind;
 use operandi_core::shader_eval::{Context, Expr, Input};
-use operandi_core::shader_tree::{ItemMask, NewLayer, NodeKind, ShaderTreeEdit, TagMask, TagType};
+use operandi_core::shader_tree::{
+    ItemMask, NewLayer, NodeKind, ShaderTreeEdit, ShadingModel, TagMask, TagType,
+};
 use operandi_core::{Command, Editor, Scene, persistence};
 
 fn add(e: &mut Editor, layer: NewLayer, selected: Option<u64>) -> u64 {
@@ -533,4 +535,70 @@ fn copies_of_a_scene_share_its_pins() {
     };
     let shown = editor.evaluated_display().expect("a Mesh Stack is shown");
     assert!(shown.material_pins.shared_with(&editor.scene.material_pins));
+}
+
+/// Every Material layer of `scene` set to `model`.
+fn set_shading_model(scene: &mut Scene, model: ShadingModel) {
+    for node in &mut scene.shader_tree.nodes {
+        if let NodeKind::Material(m) = &mut node.kind {
+            m.shading_model = model;
+        }
+    }
+}
+
+/// A Physically Based scene's file as a build from before SPA-01 wrote it:
+/// every graph reflects as Principled does (IOR 1.5, level = the amount).
+fn physically_based_file_before_spa_01(e: &mut Editor) -> String {
+    set_shading_model(&mut e.scene, ShadingModel::PhysicallyBased);
+    let mut principled = e.scene.clone();
+    set_shading_model(&mut principled, ShadingModel::Principled);
+    let reflects = saved::graphs(&principled);
+    let mut doc: serde_json::Value = serde_json::from_str(&text(&e.scene)).unwrap();
+    let graphs = doc["material_graphs"]["graphs"].as_array_mut().unwrap();
+    assert_eq!(graphs.len(), reflects.graphs.len());
+    for (graph, old) in graphs.iter_mut().zip(&reflects.graphs) {
+        let mut surface = tree::read(graph["materialx"].as_str().unwrap()).unwrap();
+        let old = tree::read(&old.materialx).unwrap();
+        for ((input, value), (old_input, old_value)) in surface.inputs.iter_mut().zip(old.inputs) {
+            assert_eq!(*input, old_input);
+            if matches!(input, Input::Ior | Input::SpecularIorLevel) {
+                *value = old_value;
+            }
+        }
+        graph["materialx"] = tree::write(&surface, &e.scene, "Old").into();
+    }
+    doc.to_string()
+}
+
+/// The maintainer, 2026-12-23: existing scenes take SPA-01's stronger
+/// reflection too, in renders and exports as in the viewport.
+#[test]
+fn files_from_before_spa_01_take_the_full_specular_amount() {
+    let mut e = rich_scene();
+    let file = physically_based_file_before_spa_01(&mut e);
+    let opened = persistence::decode(file.as_bytes()).unwrap();
+    assert!(
+        opened.material_pins.is_empty(),
+        "nothing keeps the old look"
+    );
+    assert_eq!(saved::graphs(&opened), saved::graphs(&e.scene));
+}
+
+/// Only the reflection is let go: any other difference still pins.
+#[test]
+fn an_old_file_that_differs_in_more_than_its_reflection_is_pinned() {
+    let mut e = rich_scene();
+    let file = physically_based_file_before_spa_01(&mut e);
+    let mut doc: serde_json::Value = serde_json::from_str(&file).unwrap();
+    for g in doc["material_graphs"]["graphs"].as_array_mut().unwrap() {
+        let mut p = tree::read(g["materialx"].as_str().unwrap()).unwrap();
+        for (input, value) in &mut p.inputs {
+            if *input == Input::Roughness {
+                *value = Expr::scalar(0.123);
+            }
+        }
+        g["materialx"] = tree::write(&p, &e.scene, "Edited").into();
+    }
+    let opened = persistence::decode(doc.to_string().as_bytes()).unwrap();
+    assert!(!opened.material_pins.is_empty());
 }
