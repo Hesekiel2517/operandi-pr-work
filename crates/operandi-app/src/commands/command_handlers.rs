@@ -538,7 +538,9 @@ fn create_answers(r: &mut Commands) {
     for (name, state) in lit {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
-    for name in ["Ruler", "Protractor", "Dimensions", "Retopo Sketch"] {
+    r.answer("Dimensions", |a, _| CommandState::lit(a.dimensions.on))
+        .unwrap_or_else(|e| panic!("{e}"));
+    for name in ["Ruler", "Protractor", "Retopo Sketch"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })

@@ -8,7 +8,63 @@ use crate::view::advanced_view::{Detail, Preset};
 use crate::view::view_display::Style;
 use crate::*;
 
+/// One shading row of the Display menu. Quick and Lux are the same style
+/// (`Style::Advanced`) at different levels, so a style alone can't name a row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ShadingLook {
+    Style(Style),
+    Quick,
+}
+
+impl ShadingLook {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Style(style) => style.label(),
+            Self::Quick => QUICK,
+        }
+    }
+}
+
+/// The Simple level's name on the Display button and in its menu.
+const QUICK: &str = "Quick";
+
 impl Operandi {
+    /// The Display menu's shading rows, each with whether it is the view's
+    /// look now: the short list (`Style::MENU`), then Quick. A view already
+    /// in a retired style still sees that style, ticked.
+    pub(crate) fn shading_looks(&self) -> Vec<(ShadingLook, bool)> {
+        let active = self.display.settings.active.style;
+        let quick = self.lux_preset_is(Preset::Simple);
+        Style::MENU
+            .into_iter()
+            .map(|style| (ShadingLook::Style(style), style == active && !quick))
+            .chain([(ShadingLook::Quick, quick)])
+            .chain((!Style::MENU.contains(&active)).then_some((ShadingLook::Style(active), true)))
+            .collect()
+    }
+
+    /// Pick a Display menu shading row for this view's active meshes.
+    pub(crate) fn pick_shading_look(&mut self, look: ShadingLook) {
+        self.set_storm(false);
+        self.stop_cycles_view(self.active_view);
+        let simple = self.display.settings.drawing.advanced.detail == Detail::Simple;
+        let preset = match look {
+            ShadingLook::Quick => Some(Preset::Simple),
+            // At Quick's level, the style alone would leave the view on
+            // Quick. At a richer level, keep the view's own Lux Options.
+            ShadingLook::Style(Style::Advanced) if simple => Some(Preset::Lux),
+            ShadingLook::Style(_) => None,
+        };
+        match look {
+            ShadingLook::Quick => self.display.set_style(Style::Advanced, false),
+            ShadingLook::Style(style) => self.display.set_style(style, false),
+        }
+        if let Some(preset) = preset {
+            preset.apply(&mut self.display.settings);
+        }
+        self.status = format!("Shading style: {}", look.label());
+    }
+
     /// Whether this view's active meshes show `preset`'s look now: Lux,
     /// and Simple's level for Simple, any richer level for the rest.
     pub(crate) fn lux_preset_is(&self, preset: Preset) -> bool {
@@ -22,7 +78,7 @@ impl Operandi {
     /// the active meshes' style.
     pub(crate) fn shading_button_label(&self) -> &'static str {
         if self.lux_preset_is(Preset::Simple) {
-            "Quick"
+            QUICK
         } else if self.display.settings.active.style == Style::Advanced
             && !self.lux_settings_match()
         {
