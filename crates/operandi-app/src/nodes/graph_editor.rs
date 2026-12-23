@@ -1745,7 +1745,10 @@ impl Operandi {
             "Cycle: the last key matches the first (GE-62)"
         };
         if ui
-            .add(crate::icons::button(ui, Icon::CycleCurve, "").selected(cycled))
+            .add(crate::theme::lit::button(
+                crate::icons::button(ui, Icon::CycleCurve, ""),
+                cycled,
+            ))
             .on_hover_text(format!("{tip}\n{line}"))
             .clicked()
         {
@@ -1839,7 +1842,7 @@ impl Operandi {
                 (Icon::BoxScale, self.graph.box_scale, "operandi.graph.view boxScale:toggle", "Box Scale: a box around the selected keys to move and scale them (GE-44)"),
                 (Icon::Retime, self.graph.retime, "operandi.graph.view retime:toggle", "Retime: click the time strip for markers, drag one to stretch the timing (GE-X5)"),
             ] {
-                if ui.add(crate::icons::button(ui, icon, "").selected(on)).on_hover_text(format!("{tip}\n{line}")).clicked() {
+                if ui.add(crate::theme::lit::button(crate::icons::button(ui, icon, ""), on)).on_hover_text(format!("{tip}\n{line}")).clicked() {
                     lines.push(line.into());
                 }
             }
@@ -2081,7 +2084,10 @@ impl Operandi {
                 ),
             ] {
                 if ui
-                    .add(crate::icons::button(ui, icon, "").selected(on))
+                    .add(crate::theme::lit::button(
+                        crate::icons::button(ui, icon, ""),
+                        on,
+                    ))
                     .on_hover_text(format!("{tip}\n{line}"))
                     .clicked()
                 {
@@ -2089,7 +2095,10 @@ impl Operandi {
                 }
             }
             if ui
-                .add(crate::icons::button(ui, Icon::CurveSpeed, "").selected(self.graph.speed))
+                .add(crate::theme::lit::button(
+                    crate::icons::button(ui, Icon::CurveSpeed, ""),
+                    self.graph.speed,
+                ))
                 .on_hover_text(
                     "Speed: each curve's rate of change (GE-81)\noperandi.graph.view speed:toggle",
                 )

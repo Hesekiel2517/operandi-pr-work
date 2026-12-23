@@ -828,6 +828,9 @@ impl State {
                 }
             } else if code == winit::keyboard::KeyCode::NumpadEnter && pressed {
                 operandi_keys::record_keypad_enter();
+            } else if code == winit::keyboard::KeyCode::NumpadEqual {
+                // It types "=", which would read as the main row's key.
+                logical_key = physical_key;
             }
         }
 
@@ -1295,6 +1298,8 @@ fn key_from_key_code(key: winit::keyboard::KeyCode) -> Option<egui::Key> {
         KeyCode::NumpadAdd => Key::Plus,
         // OPERANDI PATCH: egui has no key for the keypad's * and dropped it.
         KeyCode::NumpadMultiply => Key::F35,
+        // OPERANDI PATCH: nor for the keypad's = (Mac keyboards have one).
+        KeyCode::NumpadEqual => Key::F34,
         KeyCode::Equal => Key::Equals,
 
         KeyCode::Digit0 | KeyCode::Numpad0 => Key::Num0,
@@ -2109,6 +2114,12 @@ pub mod operandi_keys {
             assert_eq!(number(KeyCode::Equal), Some((13, false)));
             assert_eq!(number(KeyCode::NumpadAdd), Some((13, true)));
             assert_eq!(number(KeyCode::KeyA), None);
+            // The keypad's = has a key of its own instead of a number.
+            assert_eq!(number(KeyCode::NumpadEqual), None);
+            assert_eq!(
+                crate::key_from_key_code(KeyCode::NumpadEqual),
+                Some(egui::Key::F34)
+            );
         }
 
         #[test]

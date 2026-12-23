@@ -114,6 +114,10 @@ struct ViewCamera {
     /// in layouts from builds whose Maximise scaled the lens instead.
     #[serde(default)]
     own_lens: bool,
+    /// LV-35: locked to the other locked flat views (view_lock.rs).
+    /// Missing, so off, in older layouts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    locked: bool,
 }
 
 impl From<&Camera> for ViewCamera {
@@ -128,6 +132,7 @@ impl From<&Camera> for ViewCamera {
             lens: camera.lens,
             near_depth: Some(camera.near_surface_depth()).filter(|d| d.is_finite()),
             own_lens: true,
+            locked: camera.lock.is_some(),
         }
     }
 }
@@ -164,6 +169,7 @@ pub(super) fn camera_from_slot(slot: &Slot) -> Camera {
         } else {
             f64::INFINITY
         },
+        lock: saved.locked.then(Default::default),
         ..Camera::default()
     }
 }
@@ -839,7 +845,7 @@ impl Operandi {
     }
 
     /// At launch, once the view properties loaded: the old layout files'
-    /// migration, then every view on the new-view look (Quick).
+    /// migration, then every view on the new-view look (Performance).
     pub(super) fn finish_layouts_at_launch(&mut self, ctx: &Context) {
         self.finish_layout_migration(ctx);
         self.start_views_on_new_look();

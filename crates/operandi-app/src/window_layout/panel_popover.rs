@@ -17,6 +17,8 @@
 //! back after a relaunch.
 use crate::command_handlers::Commands;
 use crate::panel_registry::{self, PanelKind};
+use crate::toolbox::ToolSet;
+use crate::window_layout::tool_set_popover;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 use std::sync::Arc;
@@ -43,6 +45,9 @@ pub(crate) enum PopPanel {
     /// A registered panel kind (UIC-157) on its own, without its group.
     Kind(PanelKind),
     Toolbox,
+    /// One toolbox set's tools with the tool properties below (F2, F3 and
+    /// F4; tool_set_popover.rs).
+    ToolSet(ToolSet),
     Timeline,
     GraphEditor,
     /// A kit's panel by its id (`<kit>.<panel>`).
@@ -56,6 +61,7 @@ impl PopPanel {
     /// Every panel a popover can show, in the Form Editor's order.
     pub(crate) fn all() -> Vec<PopPanel> {
         let mut out = vec![PopPanel::Toolbox];
+        out.extend(tool_set_popover::SETS.map(|(set, _)| PopPanel::ToolSet(set)));
         out.extend(
             panel_registry::REGISTRY
                 .iter()
@@ -72,6 +78,7 @@ impl PopPanel {
         match self {
             PopPanel::Kind(kind) => panel_registry::panel_type(*kind).name,
             PopPanel::Toolbox => "Toolbox",
+            PopPanel::ToolSet(set) => tool_set_popover::name(*set),
             PopPanel::Timeline => "Timeline",
             PopPanel::GraphEditor => "Graph Editor",
             PopPanel::Kit(id) | PopPanel::Form(id) => id,
@@ -141,6 +148,7 @@ impl PopPanel {
             self,
             PopPanel::Kind(PanelKind::Items | PanelKind::Properties)
                 | PopPanel::Toolbox
+                | PopPanel::ToolSet(_)
                 | PopPanel::Timeline
                 | PopPanel::GraphEditor
                 | PopPanel::Kit(_)
@@ -160,6 +168,7 @@ impl PopPanel {
     fn size(&self) -> Vec2 {
         match self {
             PopPanel::Toolbox => vec2(260., 600.),
+            PopPanel::ToolSet(_) => vec2(300., 760.),
             PopPanel::Timeline => vec2(900., 200.),
             PopPanel::GraphEditor => vec2(900., 340.),
             PopPanel::Kind(PanelKind::Properties) => vec2(340., 560.),
@@ -217,7 +226,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             COMMAND,
             Area::View,
-            "Opens panel: (items, properties, toolbox, timeline, graphEditor, shaderTree, groups, meshStack, …, a kit's kit.<kit>.<panel>, or any form as form.<id>) on its own as a popover near the pointer (a form just right of it), beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens.",
+            "Opens panel: (items, properties, toolbox, modelingTools, brushTools, setupTools, timeline, graphEditor, shaderTree, groups, meshStack, …, a kit's kit.<kit>.<panel>, or any form as form.<id>) on its own as a popover near the pointer (a form just right of it), beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens.",
         )
         .args(PANEL_ARGS)
         .example("operandi.panel.popover panel:items")
@@ -329,6 +338,7 @@ impl Operandi {
         }
         let mut rects = self.pinned_popovers_frame(ctx);
         rects.extend(self.open_popover_frame(ctx));
+        rects.extend(self.add_item_browser_frame(ctx));
         rects
     }
 
@@ -418,6 +428,7 @@ impl Operandi {
                                 (panel_registry::panel_type(*kind).draw)(self, ui, body)
                             }
                             PopPanel::Toolbox => self.toolbox_full(ui),
+                            PopPanel::ToolSet(set) => self.tool_set_popover_ui(ui, *set),
                             PopPanel::Timeline => self.timeline_ui(ui),
                             PopPanel::GraphEditor => self.graph_editor_ui(ui),
                             PopPanel::Kit(id) => {

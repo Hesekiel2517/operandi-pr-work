@@ -360,6 +360,19 @@ fn cases() -> Vec<(String, Expr)> {
             Expr::mix(Mix::Add, Expr::scalar(1.), img(Tiling::Repeat), e),
         ));
     }
+    // Dots all over the test points, some overlapping (Stitch Holes).
+    let dots = (0..600).map(|i| {
+        let a = f64::from(i) * 0.37;
+        glam::DVec3::new(a.sin(), (a * 1.3).cos(), (a * 0.7).sin())
+    });
+    let field = operandi_core::dot_field::DotField::new(dots, 0.25);
+    out.push((
+        "dots".into(),
+        Expr::Dots {
+            of: b(locator()),
+            field: Arc::new(field.expect("dots with a size")),
+        },
+    ));
     // A procedural pattern rides in per corner (the slot).
     let pattern = Expr::Pattern(Box::new(se::PatternLookup {
         pattern: operandi_core::procedural::Procedural::new(

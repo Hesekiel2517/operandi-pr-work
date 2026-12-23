@@ -912,7 +912,7 @@ impl Operandi {
         let state = self.line_state(line).unwrap_or_default();
         let response = ui.gated(
             state.unavailable.as_deref(),
-            Button::new(label).selected(state.on),
+            crate::theme::lit::button(Button::new(label), state.on),
         );
         self.toolbox_rects.insert(label.to_owned(), response.rect);
         if response.clicked() {

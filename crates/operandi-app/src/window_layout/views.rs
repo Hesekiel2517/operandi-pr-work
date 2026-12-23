@@ -860,6 +860,7 @@ impl Operandi {
         if let Some(&rect) = self.view_rects.get(&self.active_view) {
             self.viewport_rect = rect;
         }
+        self.follow_locked_views(ctx);
     }
 
     /// The main window's dock tree with the mode bar docked at the

@@ -1567,6 +1567,7 @@ pub(crate) struct PatchRaster {
     samples: u32,
     fill: wgpu::RenderPipeline,
     material_fill: Option<(String, wgpu::RenderPipeline)>,
+    pub(crate) marks: wgpu::RenderPipeline,
     pub(crate) edges: wgpu::RenderPipeline,
     pub(crate) outline_mask: [wgpu::RenderPipeline; 2],
     /// A Wireframe view's selected polygons (gpu/wire_marks.rs).
@@ -1590,6 +1591,16 @@ impl PatchRaster {
                 "vs_patch_fill",
                 "fs_fill",
                 true,
+            ),
+            marks: crate::gpu::storm_marks::pipeline(
+                &crate::gpu::PipelineParts {
+                    device,
+                    layout,
+                    shader,
+                    samples,
+                },
+                "vs_patch_fill",
+                &[],
             ),
             edges: make_pipeline(
                 device,

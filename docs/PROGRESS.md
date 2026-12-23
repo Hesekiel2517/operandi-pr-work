@@ -1,8 +1,18 @@
 # Milestone progress ledger
 
 - **Saved profiles browse by folder (#2156, 2026-12-22, branch bug-loop/2026-12-22_1815).** `presets/profile_library.rs` groups the user's 1D profiles by their folder under Presets; My Profiles in `presets/profile_browser.rs` opens those folders in both List and Thumbnails. Test: `saved_profile_directories_are_browsable_in_both_views`.
+- **Stitch Holes and Stitch Mesh Setup (spec STM-14, 17, 18; 2026-12-22, branch stitch-holes).** The holes are a `TextureSource::StitchHoles` layer (native version 189) whose dots come live from the Stitch Generator: one lookup table (`materials/dot_field.rs`) read by the CPU, viewport, OSL, MaterialX and Cycles. Item > Stitch Mesh… opens the setup dialog (`items/stitch_setup.rs`; New Mesh starts the curve tool on it). `stitchPtGen.addNew along:new`. Not built: Seam Texture (STM-16). Tests: `tests/stitch.rs`, `stitch_holes_tests.rs` in operandi-cycles, `items/stitch_*.rs`.
+- **Turning a Center with an offset pivot (#1074, PIV-D01; 2026-12-22, branch center-turn-offset-pivot).** `scene_items/center_pivot.rs` `set_center`: the geometry slides without turning, as measured. By command the center and children go along and the pivot stays; with the Rotate tool the center and children stay and the pivot moves (`CenterEdit`). Tests: `tests/item_pivot_stack.rs`.
+- **UV option windows remember their values after OK (UIC-95, 2026-12-23, branch uv-windows-remember).** `OpDialog::remembers` in `uv/uv_ops_ui.rs`: Split, Sew, Move and Sew, Set UV Value (not its numbers), Paste, Quick Align, Orient Pieces, Symmetrize, To Origin, Select UVs in Tile, Real World Size. Difference UVW-D01. Test: `uv_option_windows_remember_after_ok_only`.
+- **Lock flat views together (the maintainer, 2026-12-22, LV-01..37, branch lock-flat-views).** A padlock leads the header buttons of Top, Bottom, Front, Back, Left and Right views (`operandi.view3d.lockFlatView`). Locked views zoom by the same ratio and pan on the axes they share, whatever moved them: `view/view_lock.rs` compares them once per frame. A click jumps to match, Cmd/Ctrl+click doesn't. Saved with the layout. Tests: `view_lock_tests`. Not hand-checked: docs/VIEW_LOCK_GUI_QA.md.
+- **Lit Button Transparency and the solid rim (UIC-23, the maintainer, 2026-12-22, branch claude/lit-button-transparency).** `theme/lit.rs`: the accent thinned over the button colour (25% by default, `ui.lit_button_transparency`, Preferences > Display > Colors), a solid 1-point rim, and a label that turns black or white under 4.5:1. Draw lit buttons with `theme::lit::button`; tints, lines and ticks keep `theme::orange()`. Tests: `theme/lit_tests.rs`. Not hand-checked.
+- **Move and Sew follows the measured rules (#2127, MAS-01..05; 2026-12-23).** `uv/uv_ops/move_sew.rs` replaces the old fit: the picked side stays (Shift) or moves (Alt), plain meets halfway. Several edges average; edges only. Open: UVO-P03.
+- **Selected polygons fill over the Cycles picture (#2105; 2026-12-23).** `cycles_raster_look` turns on the see-through fill of `gpu/storm_marks.rs`, SubD patches included. Tests check it against surfaces in front and after an orbit.
+- **Texel density sampling (#2128).** The Texel Density dialog can sample selected islands into its remembered density, or run `operandi.uv.sampleTexel`. Apply Individually uses that value for the next selection. Tests: `texel_density_sampling`.
+- **Ctrl+Shift draws even primitives (#2120, PRD-01..06; 2026-12-23, branch ctrl-shift-even-primitive).** `primitive_input.rs::even_radius`: size is twice the sideways distance, centred on the press, for all seven shapes; the Cone is as tall as it is wide. Open: which way a Cone or Cylinder should point in an angled Perspective view.
 - **Smart Inset drags right to inset (2026-12-22, branch smart-inset-drag).** A drag off the handle ran backwards, so dragging right stayed at 0. Now the same direction and rate as Inset, stopping at 0 (`viewport/handle_drag.rs`). Test: `smart_inset_drag_right_insets_more`.
 - **Preset Browser reads folders in a viewport zone (2026-12-22, branch preset-browser-zone-loading).** Finished folder readings and thumbnails were only taken while the browser was a side column's front tab or in its own window, so in a zone it stayed on "Reading the folder…". `PresetBrowser::drawn` now says it's on screen, wherever it lives. Test: `the_preset_browser_reads_its_folder_in_a_zone`.
+- **New Quality preset defaults (the preset was Lux; the maintainer, 2026-12-22, branch lux-defaults).** `advanced_view.rs`: Quality now sets Fast screen-space reflections, Hybrid ambient occlusion at 100 % and System surface anti-aliasing. Neither Quality nor Performance changes the view's lighting (Lighting Source, Ambient Intensity and Color) or Background any more; new views start on Default Viewport lighting. Performance is otherwise unchanged. Tests: `quality_preset_settings`, `presets_keep_the_background`, `presets_keep_the_lighting`, `new_views_start_with_scene_lights_on`.
 - **LXO export keeps pivots, added and Zero transforms (#1074, ITS-61; 2026-12-22, branch lxo-pivot-export, on lxo-item-pivots and lxo-export-split).** `lxo/transform_rows_write.rs` writes a mesh's stack as the measured transform items; `lxo/lxe_stack.rs` reads them back. Below shear they are still combined (`lxo/center_pivot.rs`). Three sample files opened correctly in the reference app (LXE-00). Keys aren't written.
 - **LXO files keep pivots and Zero entries (#1074, ITS-61; 2026-12-22, branch lxo-item-pivots, on zero-transforms).** `lxo/transform_stack_import.rs`: `piv`, `sys`, `pivc`, `7` and `inv` items become the pivot's rows and `21` items Zero entries; keys on pivots and their compensation come in (`anim_import::target`). Export: a mesh with added transforms is written where it is (`lxo/center_pivot.rs`; it was written at its own Position before). Still to do: export writes the stack itself. Tests in `tests/lxo_animation.rs`, `tests/item_pivot_stack.rs`.
 - **Zero for item transforms (#1074, ITS-41; 2026-12-22, branch zero-transforms, on item-pivots-in-stack).** `scene_items/zero_transform.rs`, command `operandi.transform.zero` (translation, rotation, scale, all), Item > Transform and the Zero button in Item Transform. The value goes into a "<Kind> Zero" stack entry directly above the item's own row. `TransformStack::primaries_for` now solves past entries between Position, Rotation and Scale, so every placing tool works on such items; `turn_inside_pivot` keeps a pivot turn still over a Rotation Zero. Tests: `tests/transform_zero.rs`.
@@ -37,15 +47,14 @@
 - **Export Selected Layers (2026-12-22, branch export-selected-items, spec export-selected-layers v1.1).** Items list right-click > Export Selected Layers…: Format, Export All Layers, Individual/Separate Files, Just Layers. Core `interchange/export_selected.rs` cuts a copy of the evaluated scene down to what the rules say (X, S, H, D, T, M, F, N) and hands it to the normal writers; `files/export_selected_ui.rs` has the dialog, panels and `operandi.item.exportSelected`. The spec's three lossy results are built the other way: items keep their place (`KEEP_PLACE` switches it; USD samples the world path of a child whose moving parent is left out), lone instances keep their mesh (and share it), hidden meshes keep theirs. `scene.saveAs selected:true` also gains Instancer copies, instances without their source and glTF's Export Type no longer filtering twice. Open: ESL-Q1..Q4. Guide: reference/export-selected.md.
 - **Edge Chamfer ends inside a flat surface at any Segments (2026-12-22, branch edge-chamfer-flat-end, on edge-chamfer-mitering).** Even numbers were refused ("Degenerate face"): the end's middle row landed on the kept point. They are one point now, and the rows beside it join the polygon next to them. Tests `tests/edge_chamfer_flat_ends.rs` (Segments 1 to 8). EBC-Q-MIT3 keeps what still differs.
 - **Edge Chamfer Mitering (research ECO-03, 2026-12-22, branch edge-chamfer-mitering, on split-edge-bevel-panel-rows).** `edges/edge_chamfer_mitering.rs`: support lines beside the finished chamfer, crossing at three-edge corners; panel field, `tool.attr edge.chamfer mitering`, Mesh Stack step. `slice_cut::Node::Inner` lets a chord end on an inner point. Tests `tests/edge_chamfer_mitering.rs` hold the measured cases. Open: EBC-Q-MIT2..MIT4.
-- **Stitch Mesh (spec STM-01..13; 2026-12-22, branch stitch-mesh).** A Stitch Generator (`duplication/stitch.rs`, native version 182) feeds an Instancer: four Placement Modes, Double, Cross, V, Baseball, variation, live edges through an Edge Selection Set, Freeze Stitches, three built-in stitches. `stitchPtGen.*`, Item > Stitch Mesh, Properties tab. Follows the spec's clean rules instead of six faults it measured (docs/STITCH_MESH_GUI_QA.md lists them). Not built yet: Stitch Holes, the setup window, New Mesh as a curve source. Placeholder icon: item-list-stitch-generator. Tests: `tests/stitch.rs`, `items/stitch_ui.rs`.
 - **Shot list on top of Render Passes (Leo, 2026-12-22, branch shot-list).** Core `shots/`: one row per shot (code, name, frames, camera, the passes it picks in each pass group shown as a column, note, status, Render tick, free CSV columns), saved at native version 182. A shot only picks: `operandi.shot.enter` activates its passes, render camera and range in one undo step, `leave` puts range and camera back. Several passes in a group render once per combination (`skip` leaves one out); render names from a template (`{code}_{passes}` by default); CSV both ways with `|` inside cells. Renders go through the pass batch runner (`PassRun::shot`, per-run frames). App: Shots panel (`render/shots_ui.rs`), Render › Shots and Render Marked Shots. Tests: core `tests/shots.rs` (8), app `shot_renders_enter_each_shot_and_name_files_from_the_template`. SHOT-Q1..Q6. Clips, takes and the edit timeline wait for the actors and actions measurements.
 - **Fixed views don't turn (#2097, spec VH-01, 2026-12-22, branch fixed-views-dont-turn).** In Top, Bottom, Front, Back, Left and Right the orbit drag (trackball or not) pans and the look around drag does nothing, instead of turning the view into a free Orthographic one (`Camera::drag_kind`, `Camera::is_fixed`). The 3D mouse already never turned them. Tests: `view/fixed_view_tests.rs`.
 - **Poly Haul's Split starts on a polygon (#1932, MOUSE-RESULTS PH4/PH5, 2026-12-22, branch poly-haul-split-polygon).** A press cuts a four-sided polygon halfway, from its first side to its third; sideways moves the cut. `poly_haul_modes.rs::split_picked_polygon` (Symmetry cuts the mirror polygon alike). Not built: Push Angle Limit. Tests: `split_on_a_polygon_follows_its_corner_order`, `poly_haul_split_cuts_the_mirror_polygon`.
 - **Ctrl on a primitive's side handle makes all sizes equal (#1451, MOUSE-RESULTS PR4, 2026-12-22, branch ctrl-side-handles-even).** Cube, Sphere and Cylinder: every axis takes the size the dragged side would have in Resize from Center, centre kept, in both resize modes; Move All still moves. It used to move the shape (HM-52, from documentation). `BoxBounds::haul_evenly`, `radial_side_drag`.
-- **The path tools light the curve the next click takes (#2095, 2026-12-22, branch highlight-next-curve; our own addition, not reference behaviour).** `view/path_tool_view.rs::lit_curve`: with no path yet, in the Add mode and the pointer over the view, the curve EC-33's click takes is drawn in the Rollover colour. The click and the light ask the same function. Not Pen paths, not Curve Slice (it takes no curve). Tests: `view/curve_highlight_tests.rs`.
 - **Stitch Mesh (spec STM-01..13; 2026-12-22, branch stitch-mesh).** A Stitch Generator (`duplication/stitch.rs`, native version 182) feeds an Instancer: four Placement Modes, Double, Cross, V, Baseball, variation, live edges through an Edge Selection Set, Freeze Stitches, three built-in stitches. `stitchPtGen.*`, Item > Stitch Mesh, Properties tab. Follows the spec's clean rules instead of six faults it measured (docs/STITCH_MESH_GUI_QA.md lists them). Not built yet: Stitch Holes, the setup window, New Mesh as a curve source. Tests: `tests/stitch.rs`, `items/stitch_ui.rs`.
 - **Edge Split's Gap and Cap Sections (MTS-03, MTS-04, 2026-12-22, branch claude/split-edge-gap-caps).** Core `edges/edge_split.rs` (split moved out of `edge_commands.rs`), used by Split… (its dialog is in `slicing/cut_dialogs.rs`), `edge.split [caps] [gap]` (`Command::SplitEdges`) and the Mesh Stack's Edge Split step, which ignored both values. Split now always leaves nothing selected. One deliberate difference, ESP-D01. Tests: `tests/edge_split.rs`, `mesh_stack_tools.rs`, app `edge_split_takes_caps_and_gap_by_name_or_position`.
 - **Poly Haul works on what's under the pointer (#1932, 2026-12-22, branch poly-haul-modes-1932).** `deformers/poly_haul_pick.rs` + `tools/poly_haul_drag.rs`: every mode takes the point, edge or polygon the drag starts on, whatever is selected; Offset adds walls, Bevel, Scale, Remove, Tear and Slide take more kinds of element. From MOUSE-RESULTS PH to PH4. Not built: Split over a polygon, Push Angle Limit (Q-PH-1932D). Tests: `poly_haul_picked_1932`, `poly_haul_acts_on_what_is_under_the_pointer`.
+- **Driver A to D render outputs (#1192, 2026-12-22, branch driver-render-outputs-1192).** Add Layer ▸ Special ▸ Render Output ▸ Material Values offers the four Drivers: the folded Driver channel as a soft mask, through the same value AOVs as the other material values. Native version 184, Cycles ABI 49 (rerun `scripts/build-cycles.sh`). Tests: `material_values`, `cycles_outputs`, `outputs_render_tests::a_driver_layer_reaches_its_output`.
 - **Grow Quads and Fill Quads settings (specs GQ-01, GQ-02, FQ-01..06; 2026-12-22, branch fill-grow-quads).** Grow Quads goes along each point's own side edge, with Auto Offset (on) or a set Offset (`edge.growQuads auto: offset:`), and leaves nothing selected. Fill Quads has Fill with Grid Pattern (`edge.fillQuads grid:`): four-cornered holes with uneven or lifted sides, holes open on one side, and round holes with an even edge count. Both buttons open their options first; Shift+Q still grows at once. Not built: Max. Smoothing Angle and Background Constraint (greyed, unmeasured), L-shaped and odd-edged holes. Tests: `fill_grow_quads.rs`, app `quads_ui.rs`.
 - **Make Polygon types (specs MTS-01, MTS-05; 2026-12-22, branch make-polygon-types).** `poly.make type: close:` makes Face, Subdivs, Catmull-Clark, Curve, Bezier (open) and Polyline from picked points; bare `poly.make`, Alt+click on Make and Geometry > Polygon > Make Polygon... open its options. Close Curve now closes a Polyline too. Edges ignore both. P stays Auto. Not built: closed Bezier (drops points in the reference), Spline Patch on loose points (Operandi's patches need border curves), Text. Tests: `make_polygon_types.rs`, `vertex_panel_tests.rs`.
 - **Triple cuts quads along the shorter diagonal (MTS-06, 2026-12-22, branch claude/triple-shorter-diagonal).** `polygon_triple.rs::QuadCut::ShorterDiagonal`, used only by the Triple command; 1-3 on a tie or when the shorter one can't be used. `triangulate_polygon` (Boolean, Drill and others), the Mesh Stack step and Static Mesh are unchanged. Known difference: MTS-Q01. Tests: `polygon_triple::mts_06_*`.
@@ -5811,6 +5820,20 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- 2026-12-22 Texture bakes through Cycles, the engine (bake items spec v2,
+  sections 3 to 5; branch bake-cycles-plumbing): `operandi-cycles`
+  `bake.rs` lays the render outputs of one or more meshes out in a UV map,
+  with their own look or that of source meshes within a distance or a cage
+  morph map. One UDIM tile per call. Cycles ABI 50. No command or panel
+  yet: Bake Items come next. Tests: `bake_tests.rs`.
+- 2026-12-22 Bake items (bake items spec v2, sections 2 to 9; branch
+  bake-items, on bake-cycles-plumbing): bakes of render outputs a scene
+  keeps, with target, source and output lists, UDIM tiles and file names
+  (native v185). Commands `operandi.bake.item.*`; the app bakes them one
+  after another in the Render window (`render/render_bake_items.rs`).
+  `render/bake_items/checks.rs` says what is wrong before a bake. No panel yet;
+  the border is fixed at 32, the only size measured (spec 16.1).
+  Tests: core `tests/bake_items.rs`, app `render_bake_items_tests.rs`.
 - **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
   parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
   matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S
@@ -5857,6 +5880,36 @@ Provisional material, lighting and overlay choices are recorded under
   turned pivot; Reset All zeroes the pivot. Freeze now keeps the geometry
   of an item with a pivot or added entries. LXO still writes the evaluated
   placement. GUI check: `docs/ITEM_PIVOTS_GUI_QA.md`.
+- 2026-12-22 Bake Items panel (bake items spec v2, sections 3, 8 and 9;
+  branch bake-panel, on bake-items): Render > Bake Items. App
+  `render/bake_items_panel.rs` (list, bake buttons, the question before a
+  bake) and `render/bake_items_form.rs` (settings, lists, drops).
+  `operandi.bake.item.bake` gains `createFolder:`. No preference for the
+  border size yet: only 32 was measured (spec 16.1). Guide:
+  rendering/bake-items.md.
+- 2026-12-22 Baked normals and occlusion (bake items spec v2, sections 11
+  and 12; branch bake-normals, on bake-panel): a bake item can bake a
+  tangent space normal map, `tangentNormal:` (`operandi-cycles`
+  `bake/tangents.rs`; our own addition to the outputs list, by the measured
+  rules, default tangent type only). Normal outputs gain Remap Pixel
+  Values. A double-sided source seen from behind bakes its normal as if it
+  faced the target. Tests: `tangents_tests.rs`, occlusion included.
+- 2026-12-22 Texture bakes of colours and values (texture bake effects
+  spec TBE-01..09; branch bake-texture-effects, on bake-textures): a
+  texture bake item fills any texture whose Effect gives a surface a value,
+  from the layers under it, without light. `shader_eval/baked_value.rs`.
+  Tests: core `tests/bake_textures.rs`, app `render_texture_bakes_tests.rs`.
+- 2026-12-22 Texture bakes (bake items spec v2, sections 10 to 12; branch
+  bake-textures, on bake-normals and #2043): bake items of a second kind
+  (`kind:textures`, native v186) bake into the images of Image Map layers
+  with the Effect Normal, Object Normal or Displacement, one undo step per
+  image; its file changes when the image is saved. Core
+  `render/bake_items/textures.rs`, `operandi-cycles`
+  `bake/displacement.rs`, app `render/render_texture_bakes.rs`. The Texture
+  Locator's Tangent Type now does something. Not built, because not
+  measured: Vector Displacement (spec 16.6), Use Normal Map
+  Preset (N15), Mikk tangent maps (N14, needs #2102). Tests: core
+  `tests/bake_textures.rs`, app `render_texture_bakes_tests.rs`.
 - **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
   parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
   matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S
@@ -5882,7 +5935,16 @@ Provisional material, lighting and overlay choices are recorded under
   (`window_layout/panel_tab_keys.rs`). Shift+number over the Items list
   counts meshes in the order made. With Poly Haul active, Numpad 0, 1, 2, 4
   and 5 pick its mode; 3 waits for Add Loop (Q-PH-05).
+- **Smaller preset menu names (2026-12-22, branch smaller-preset-menus):**
+  Presets, One Tab and All Tabs at the top of Properties and Viewport
+  Properties are one size smaller with a wider gap (UIC-103 exception;
+  `window_layout/panel_presets.rs`).
 - **Quick in the Display menu (2026-12-22, branch quick-in-display-menu):**
   the 3D view's Display menu lists Quick beside Lux and ticks the one the
   button names. Lux picked from Quick now applies the Lux preset; before, it
   left the view on Quick (`menus/pie_lux.rs::shading_looks`).
+- **Performance and Quality presets (the maintainer, 2026-12-22, branch
+  performance-quality-presets):** the viewport presets Quick and Lux are now
+  Performance and Quality; Lux is the renderer. `Viewport Preset Quick`,
+  `Simple` and `Lux` still run them (`view_display.rs::renamed_built_in`).
+  Lux Options' own Quality reads "Quality (AVP)", its Simple "Performance".

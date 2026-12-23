@@ -791,6 +791,101 @@ fn switching_the_pick_mid_tool_keeps_the_work_so_far() {
     );
 }
 
+fn set_position_y(e: &mut Editor, value: f64, expected: Option<PositionTarget>) -> Result<()> {
+    e.dispatch(Command::SetPosition(PositionAssignment {
+        space: PositionSpace::Local,
+        axis: PositionAxis::Y,
+        value,
+        expected,
+    }))
+}
+
+#[test]
+fn mrf_14_set_position_writes_the_picked_relative_morph() {
+    let mut e = cube();
+    new_morph(&mut e, "M", MorphKind::Relative);
+    move_points(&mut e, &[6], [0., 0.25, 0.]);
+    select_points(&mut e, &[6]);
+    let target = e.set_position_target().unwrap();
+    set_position_y(&mut e, 1.0, Some(target)).unwrap();
+    base_is_cube(&e);
+    let m = values(&e, "M");
+    assert!(close(m[6], [0., 0.5, 0.]), "{:?}", m[6]);
+    assert!(m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()));
+    e.dispatch(Command::Undo).unwrap();
+    base_is_cube(&e);
+    assert!(close(values(&e, "M")[6], [0., 0.25, 0.]), "undo");
+    e.dispatch(Command::Redo).unwrap();
+    base_is_cube(&e);
+    assert!(close(values(&e, "M")[6], [0., 0.5, 0.]), "redo");
+}
+
+#[test]
+fn mrf_14_set_position_writes_the_picked_absolute_morph() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Absolute);
+    select_points(&mut e, &[6, 7]);
+    set_position_y(&mut e, 2.0, None).unwrap();
+    base_is_cube(&e);
+    let a = values(&e, "A");
+    assert!(close(a[6], [0.5, 2.0, 0.5]));
+    assert!(close(a[7], [-0.5, 2.0, 0.5]));
+    assert!(close(a[0], [-0.5, -0.5, -0.5]), "others keep their value");
+}
+
+#[test]
+fn set_position_with_no_morph_picked_still_moves_the_base() {
+    let mut e = cube();
+    new_morph(&mut e, "M", MorphKind::Relative);
+    pick(&mut e, &[]);
+    select_points(&mut e, &[6]);
+    set_position_y(&mut e, 1.0, None).unwrap();
+    assert_eq!(mesh(&e).vertices[6], DVec3::new(0.5, 1.0, 0.5));
+    assert!(values(&e, "M").iter().all(Option::is_none));
+}
+
+#[test]
+fn mrf_14_align_works_on_the_morphed_points() {
+    let mut e = cube();
+    new_morph(&mut e, "M", MorphKind::Relative);
+    move_points(&mut e, &[6], [0., 0.25, 0.]);
+    // 7 and 5 set the line (both at height 0.5); 6 sits above it in M.
+    select_points(&mut e, &[7, 6, 5]);
+    e.dispatch(Command::VertexCommand(VertexCommand::Align {
+        axes: [true, true, true],
+        uniform: false,
+    }))
+    .unwrap();
+    base_is_cube(&e);
+    let m = values(&e, "M");
+    let six = DVec3::new(0.5, 0.5, 0.5) + m[6].unwrap();
+    assert!((six.y - 0.5).abs() < 1e-9, "6 lands on the line: {m:?}");
+    assert!(
+        m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()),
+        "{m:?}"
+    );
+}
+
+#[test]
+fn mrf_40_legacy_extrude_copies_morph_values() {
+    let mut m = cube_mesh();
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(6u32, DVec3::new(0., 0.25, 0.));
+    m.attributes.relative_morphs.insert("M".into(), map);
+    let out = m.cap_edit(1, 0., DVec3::Y * 0.2).unwrap();
+    let morph = &out.attributes.relative_morphs["M"];
+    assert_eq!(out.vertices.len(), 12);
+    let copies: Vec<u32> = (8..12).filter(|v| morph.contains_key(v)).collect();
+    assert_eq!(copies.len(), 1, "only the copy of point 6 gets a value");
+    assert_eq!(morph[&copies[0]], DVec3::new(0., 0.25, 0.));
+    assert_eq!(out.vertices[copies[0] as usize], DVec3::new(0.5, 0.7, 0.5));
+    assert_eq!(
+        morph[&6],
+        DVec3::new(0., 0.25, 0.),
+        "the source keeps its value"
+    );
+}
+
 /// MRF-11: Init off starts an absolute morph with no values; moved points
 /// then get theirs, the rest stay with the base.
 #[test]

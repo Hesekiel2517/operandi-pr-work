@@ -791,7 +791,7 @@ impl Operandi {
     /// Fresh views just put in the layout get cameras and settings (as a
     /// layout file opening does).
     fn adopt_new_views(&mut self, slots: &BTreeMap<u32, Slot>) {
-        let mut camera = self.camera.clone();
+        let mut camera = self.camera.unlocked();
         camera.view = camera::View::Perspective;
         for (&key, slot) in slots {
             self.cameras.insert(key, camera.clone());

@@ -418,6 +418,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `density` (number): Target pixels per metre (the panel's value).
   - `worldSpace` (boolean): Item scale counts (the panel's value).
   - `upright` (boolean): Turn islands upright first (Alt).
+- **`operandi.uv.sampleTexel`** — Sample selected UV islands at their combined texel density, saving the target density for subsequent applications.
+  - `imageSize` (number): Texture size in pixels (the panel's value).
+  - `worldSpace` (boolean): Item scale counts (the panel's value).
 - **`operandi.uv.realWorldSize`** — Real World Size: scale the selected islands together so one UV unit covers size metres, one undo step.
   - `size` (number): Metres one UV unit stands for (default 1).
   - `worldSpace` (boolean): Item scale counts (default true).
@@ -427,8 +430,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.uv.sew`** — Sew UVs (UVT-61): join each selected seam's two sides into one UV position, one undo step.
   - `connect` (string): average (default), selected or unselected.
   - `selectedOnly` (boolean): Keep the unselected side still (Move Selected Only).
-- **`operandi.uv.moveSew`** — Move and Sew (UVT-62): move (turn, and scale) the island across each selected seam so the seam lines up, then join it, one undo step.
-  - `connect` (string): average (default), selected or unselected.
+- **`operandi.uv.moveSew`** — Move and Sew (UVT-62): move (turn, and scale) whole islands so the selected seam edges line up, then join those edges, one undo step. Edges only; none stay selected.
+  - `connect` (string): The island that stays: average (default, both meet halfway), selected (the one the edge was picked on) or unselected.
   - `scale` (boolean): Scale the island to fit (default true).
 - **`operandi.uv.selectBorder`** — Select UV Border (UVT-80): select the edges on every island's outline. No arguments.
 - **`operandi.uv.selectErrors`** — Select Error UVs (UVT-81): add the polygons that fail any ticked check to the polygon selection, on every selected mesh.
@@ -2551,8 +2554,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.addDouble`** — Turns Double on; refused with Baseball.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addEyes`** — Adds a Stitch Holes texture layer above the Base Material; its Opacity, Effect and Hole Size are the layer's. Refused when the stitches have holes already.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.addNew`** — Makes a Stitch Generator with an Instancer under it, selected, in one undo step. What isn't given comes from the selection: in Edge mode the selected edges on the active mesh, otherwise a mesh of curves, then the alignment mesh, then the stitch mesh in the order picked. With no stitch mesh, a built-in shape is added. Says what is missing.
-  - `along` (string): curves; edges (the selected edges, followed live); or unlinked (one smooth curve made from them).
+  - `along` (string): curves; edges (the selected edges, followed live); unlinked (one smooth curve made from them); or new (an empty mesh, selected, to draw curves in).
   - `source` (integer): The mesh with the curves.
   - `surface` (integer): The alignment mesh the stitches rest on.
   - `stitch` (integer): The stitch mesh.
@@ -2568,6 +2573,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`stitchPtGen.remCross`** — The stitches turn back to straight.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.remDouble`** — The stitches go back onto the curve.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remEyes`** — Removes the stitches' Stitch Holes layers.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.remV`** — The stitches turn back to straight.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
@@ -2836,6 +2843,60 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
+- **`operandi.bake.item.add`** — Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked (none of them with tangentNormal:true).
+  - `kind` (string): outputs (default: render outputs into pictures) or textures (into the images of Image Map textures; it has no uvMap, outputs, size, file or UDIM settings).
+  - `name` (string): Its name (default Bake Item).
+  - `uvMap` (string): The UV map baked into.
+  - `cage` (string): A morph map of the targets that says how far to look for sources, instead of distance.
+  - `distance` (number): How far to look for sources on both sides, in metres (default 0).
+  - `fromSource` (boolean): Bake the sources' look instead of the targets' own (default false).
+  - `hiddenTargets` (boolean): Bake hidden targets too (default false).
+  - `hiddenSources` (boolean): Bake from hidden sources too (default false).
+  - `hiddenOutputs` (boolean): Bake listed render outputs that are switched off too (default false).
+  - `tangentNormal` (boolean): Bake a tangent space normal map too, green up (default false). With an empty outputs list it is the only picture.
+  - `save` (boolean): Write files (default false: the pictures only go to the Render window).
+  - `width` (integer): Picture width, 1-16384 (default 1024).
+  - `height` (integer): Picture height, 1-16384 (default 1024).
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `folder` (string): The folder files go to.
+  - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
+  - `udim` (boolean): One set of pictures per UDIM tile (default false).
+  - `udimStart` (integer): First UDIM tile (default 1001).
+  - `udimEnd` (integer): Last UDIM tile (default 1001).
+- **`operandi.bake.item.delete`** — Delete bake items, one undo step.
+  - `items` (string, required): Bake item ids or names, comma separated.
+- **`operandi.bake.item.set`** — Change the given settings of a bake item, one undo step; the others stay.
+  - `item` (string): Bake item id or name (default the only one).
+  - `name` (string): Its name (default Bake Item).
+  - `uvMap` (string): The UV map baked into.
+  - `cage` (string): A morph map of the targets that says how far to look for sources, instead of distance.
+  - `distance` (number): How far to look for sources on both sides, in metres (default 0).
+  - `fromSource` (boolean): Bake the sources' look instead of the targets' own (default false).
+  - `hiddenTargets` (boolean): Bake hidden targets too (default false).
+  - `hiddenSources` (boolean): Bake from hidden sources too (default false).
+  - `hiddenOutputs` (boolean): Bake listed render outputs that are switched off too (default false).
+  - `tangentNormal` (boolean): Bake a tangent space normal map too, green up (default false). With an empty outputs list it is the only picture.
+  - `save` (boolean): Write files (default false: the pictures only go to the Render window).
+  - `width` (integer): Picture width, 1-16384 (default 1024).
+  - `height` (integer): Picture height, 1-16384 (default 1024).
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `folder` (string): The folder files go to.
+  - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
+  - `udim` (boolean): One set of pictures per UDIM tile (default false).
+  - `udimStart` (integer): First UDIM tile (default 1001).
+  - `udimEnd` (integer): Last UDIM tile (default 1001).
+- **`operandi.bake.item.link`** — Change one of a bake item's lists, one undo step.
+  - `item` (string): Bake item id or name (default the only one).
+  - `list` (string, required): targets (meshes baked into), sources (meshes whose look is baked), outputs, or for a texture bake item textures (Image Map layers with the Effect Normal, Object Normal or Displacement).
+  - `mode` (string): add (default), set or remove.
+  - `from` (string): Which meshes: selected (default), active or inactive.
+  - `ids` (string): These meshes, render outputs or textures instead, ids or names, comma separated.
+- **`operandi.bake.item.query`** — Read every bake item as JSON: id, name, kind, settings, targets, sources, outputs, textures, and problems (stops: the bake wouldn't start). No arguments.
+- **`operandi.bake.item.bake`** — Bake with Cycles, one bake item after another. The app runs it; an item with a problem that stops it is skipped and reported. cancel:true stops.
+  - `items` (string): Bake item ids or names, comma separated, baked in this order (default all).
+  - `index` (integer): The bake item at this place instead, counted from 0.
+  - `createFolder` (boolean): Make the folders the items save in when they aren't there (default false: such an item is skipped).
+  - `cancel` (boolean): Stop the running bake.
 - **`operandi.shot.add`** — Add a shot below the selected row, one undo step; it becomes the selected row. Takes the same fields as operandi.shot.set.
   - `code` (string): Its code (default the next free SH010, SH020 ...).
   - `name` (string): Its name.

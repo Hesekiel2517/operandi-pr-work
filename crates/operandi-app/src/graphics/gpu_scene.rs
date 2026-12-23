@@ -1820,6 +1820,7 @@ impl MaterialLooks {
         let placed = scene.shader_tree.nodes.iter().any(|n| {
             matches!(&n.kind, operandi_core::shader_tree::NodeKind::Texture(t)
                 if matches!(t.source, operandi_core::shader_tree::TextureSource::Procedural(_)
+                    | operandi_core::shader_tree::TextureSource::StitchHoles(_)
                     | operandi_core::shader_tree::TextureSource::ImageMap { .. }))
         });
         if placed {

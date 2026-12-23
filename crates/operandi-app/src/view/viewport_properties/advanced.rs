@@ -495,7 +495,7 @@ impl Operandi {
         self.status = match tokens.as_slice() {
             [_, name] => match operandi_core::command_args::choice(
                 "Preset",
-                name.strip_prefix("name:").unwrap_or(name),
+                Preset::current_label(name.strip_prefix("name:").unwrap_or(name)),
                 &names(Preset::CHOICES),
             ) {
                 Ok(index) => {

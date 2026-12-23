@@ -198,6 +198,8 @@ pub struct Camera {
     /// started looking through the item, put back on leaving (forum report
     /// 2026-12-02: numpad "." twice left Perspective where the camera was).
     pub own_view: Option<ViewPose>,
+    /// The view is locked to the other locked flat views (view_lock.rs).
+    pub lock: Option<crate::view::view_lock::ViewLock>,
 }
 /// A view's own placement and lens, kept while it looks through an item.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -231,6 +233,7 @@ impl Default for Camera {
             near_depth: f64::INFINITY,
             near_distance: f64::INFINITY,
             own_view: None,
+            lock: None,
         }
     }
 }

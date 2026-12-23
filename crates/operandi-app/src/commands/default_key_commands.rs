@@ -5,6 +5,7 @@
 //! `input::ACTIONS`; saved maps take them in `parity_keys.rs`.
 use crate::commands::command_handlers::{Commands, on, on_words};
 use crate::handle_preferences::{HandleDetail, SCALE_RANGE};
+use crate::view_display::Style;
 use crate::*;
 use operandi_core::command_registry::Area;
 use operandi_core::subdivision::Toggle;
@@ -218,6 +219,8 @@ fn flip_view(a: &mut Operandi, view: View, other: View) {
 
 /// The shortcut audit's small commands (2026-12-22, section 4).
 fn audit_commands(r: &mut Commands) {
+    crate::render_selected::register(r);
+    crate::items::add_item_key::register(r);
     on(r, &["bottom view"], |a, _| {
         flip_view(a, View::Bottom, View::Top)
     });
@@ -251,6 +254,16 @@ fn audit_commands(r: &mut Commands) {
     on(r, &["work plane settings"], |a, _| {
         a.show_plane = !a.show_plane
     });
+    on(r, &["lux view"], |a, _| {
+        a.display.set_style(Style::Advanced, false)
+    });
+    // Measured 2026-12-22: the active meshes' Smooth Shade only. Inactive
+    // meshes follow where Make Inactive Same as Active is on.
+    on(r, &["toggle smooth shade"], |a, _| {
+        let smoothing = &mut a.display.settings.active.smoothing;
+        *smoothing = !*smoothing;
+    });
+    on(r, &["load image"], |a, _| a.choose_clip_file(None, ""));
     on(r, &["go to command line"], |a, _| {
         a.focus_command_line = true
     });
@@ -331,6 +344,41 @@ mod tests {
             a.execute("app.undo");
             assert_eq!(parent_of(&a, child), Some(top), "{unparent} undo");
         }
+    }
+
+    #[test]
+    fn smooth_shade_and_lux_view_change_only_the_view() {
+        let (mut a, _, _) = app();
+        let scene = a.editor.scene.clone();
+        a.execute("Toggle Smooth Shade");
+        let shown = &a.display.settings;
+        assert!(!shown.active.smoothing);
+        assert!(shown.inactive.smoothing && shown.drawing.smoothing);
+        a.execute("Toggle Smooth Shade");
+        assert!(a.display.settings.active.smoothing);
+        // Lux is set, not toggled: a second press keeps it.
+        for _ in 0..2 {
+            a.execute("Lux View");
+            assert_eq!(a.display.settings.active.style, Style::Advanced);
+        }
+        assert!(a.editor.scene == scene);
+    }
+
+    /// Load Image adds the picture to the scene's images and nothing to
+    /// the Shader Tree, whatever is selected.
+    #[test]
+    fn load_image_adds_only_an_image() {
+        let (mut a, _, _) = app();
+        let layers = a.editor.scene.shader_tree.clone();
+        let picture = std::env::temp_dir().join(format!("load-image-{}.png", std::process::id()));
+        image::RgbaImage::new(2, 2).save(&picture).unwrap();
+        a.held_panel = Some(Default::default());
+        a.execute("Load Image");
+        assert!(a.choosing.is_some(), "{}", a.status);
+        a.clip_file_chosen(None, &picture);
+        assert_eq!(a.editor.scene.images.len(), 1, "{}", a.status);
+        assert!(a.editor.scene.shader_tree == layers);
+        let _ = std::fs::remove_file(&picture);
     }
 
     #[test]

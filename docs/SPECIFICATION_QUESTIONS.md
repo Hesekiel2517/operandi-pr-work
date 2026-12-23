@@ -67,7 +67,7 @@ claim reference behavior. Items marked "Research:" still need a spec.
 
 | ID | Decision | Code today |
 |---|---|---|
-| PM-Q01 / BOX-Q07 | Ctrl before drawing: Cube is a perfect cube; Cylinder has equal X/Y/Z proportions (diameter = height) along the tool's Axis; Sphere unchanged. | Already implemented (`initial_draw_bounds`). |
+| PM-Q01 / BOX-Q07 | Ctrl or Ctrl+Shift before drawing: all three sizes equal, twice the sideways screen distance, centred on the press (measured 2026-12-22, PRD-01..06, #2120). A Torus is a third as deep as wide. | Done 2026-12-23 (`even_radius`). Open: a Ctrl drag beside a shape in Perspective. |
 | PM-Q02 | Ctrl (or other modifiers) pressed or released mid-drag is ignored; only the state at press counts. | Done 2026-11-01. |
 | BOX-Q04 | No Cube corner handles for now; Show Corner stays unavailable. | Matches. |
 | BOX-Q09 / SP-Q08 / CYL-Q11 | Revised by Jason the same day: primitives keep their last settings like Modo (the Cone spec CA-CON-003 records retention), with Reset Tool Attributes to restore the starting values. | Done 2026-11-01 for Cube/Sphere/Cylinder segment settings; Cone and Ellipsoid already kept theirs. |
@@ -488,9 +488,9 @@ a rule the spec states; Topology's matching walk is Operandi's own.
 
 Jason-specified, provisional until measured (questions for research):
 - Cone and Ellipsoid draw in the viewport: press sets the centre on the
-  construction plane, the drag sets the radius; the Ellipsoid is round and
-  the Cone stands on the plane 1.5 radii tall (EA-Q01 and the Cone's own
-  handles remain open). PRIM-Q04: how does the reference draw these, and
+  construction plane, the drag sets the size; with Ctrl or Ctrl+Shift all
+  three sizes are equal, the Cone included (measured, PRD-04; EA-Q01 and the
+  Cone's own handles remain open). PRIM-Q04: how does the reference draw these, and
   with which handles afterwards?
 - ITEM-Q01: drag an item row onto another to parent it (keeping its world
   position), onto empty list space to unparent. Does the reference keep the
@@ -8374,9 +8374,19 @@ and `specifications/uv-2026-11-16`. All *provisional*.
 - **UVO-P02** Split sizes (UVT-Q07): plain 0.00001 (invisible, but two UV
   positions), Ctrl 0.01, Shift 0.03 UV units; each side moves half the
   distance square away from the cut.
-- **UVO-P03** Sew / Move and Sew's "selected side": the side whose island
-  holds more selected polygons, else the larger island. Shift moves the
-  selected side onto the other, Alt the other onto the selected.
+- **UVO-P03** Sew's "selected side": the side whose island holds more
+  selected polygons, else the larger island. Shift moves the selected side
+  onto the other, Alt the other onto the selected. Move and Sew no longer
+  uses this: its rules are measured (MAS-01..05, 2026-12-22, #2127). The
+  side is the one the edge was picked on in the UV view; Connect To names
+  the island that stays (Shift Selected, Alt Unselected). Our own choices:
+  - Average brings both islands halfway, as documented; the reference
+    moves nothing.
+  - A third island follows when the island it is joined to moves; the
+    reference leaves it behind.
+  - *Provisional:* with several edges, their common middle lands exactly;
+    edges between the same two islands picked on both sides count as no
+    side; islands joined in a ring keep the first one still.
 - **UVO-P04** Rotate Polygons (UVT-Q10): each corner takes the next
   corner's UV.
 - **UVO-P05** Island Align's toolbox shows U Min / Center / Max and V Min /
@@ -12839,8 +12849,11 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   built):** new mirrored points get the source's relative offset mirrored
   and its absolute value reflected (clean rule: the reference sometimes
   copies an absolute value unreflected). Topology mode moves points only,
-  so values stay as they were (MRF-49). Still refused with morphs: the
-  legacy `cap_edit` Extrude path (no tool reaches it).
+  so values stay as they were (MRF-49). The legacy `cap_edit` Extrude
+  path now copies values too (MRF-40); no tool refuses morphs any more.
+- **MRF-14 typed edits (built):** Set Position, Absolute Scale, Center,
+  Align and Relax Mesh run on the morphed points with a morph picked and
+  write the morph; the undo step goes from base to folded result.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -13024,9 +13037,16 @@ purpose:
 
 ## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
 
-- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
-  measured behaviour makes the geometry jump; ours keeps the geometry and
-  the pivot still, as before, until it is decided.
+- **PIV-D01 (decided by the maintainer, 2026-12-22: as measured):** turning
+  a Center whose pivot is offset slides the geometry without turning it.
+  Set by command, the pivot stays, and the center and the children go along
+  with the geometry. With the Rotate tool, the center goes where the tool
+  puts it, the children stay and the pivot moves. Built so.
+- **PIV-Q7 (answered, measured):** the Rotate tool follows the same rule
+  about any axis, with a tilted pivot and on a scaled item. Deliberate
+  difference: in the measured app a scaled mesh loses its scale when its
+  Center turns; ours keeps its size. Derived, not measured: an item in a
+  scaled or turned parent, two turns in a row, scale with a tilted pivot.
 - **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
   edits are measured (they key only the pivot channels that have keys); a
   drag still follows the Auto Key setting, as before.
@@ -13059,6 +13079,18 @@ purpose:
   map; after OK it remembers the ticks and the map, after Cancel nothing.
   Built so. When no selected mesh has the remembered map (not measured),
   it offers the selected one.
+
+## UV option windows remember (2026-12-23, branch uv-windows-remember)
+
+- Built as measured: the windows keep their values after OK; Set UV
+  Value's numbers start at 0 again. Texel Density already kept its own.
+- **UVW-D01 (deliberate difference):** in the reference, Cancel puts a
+  window back to its factory values. Ours keeps the values last OK'd, as
+  all our dialogs do (UIC-95, UIC-96).
+- **UVW-D02:** Quick Align, Select UVs in Tile and Real World Size have no
+  OK in the reference but keep their values there; ours do so after OK.
+  Real World Size doesn't share its length with Texel Density, as it does
+  there.
 
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 
@@ -13102,11 +13134,11 @@ purpose:
 
 ## Stitch Mesh (STM, 2026-12-22)
 
-- **STM-Q1 (answered by STM-14, not built yet):** how Stitch Holes render.
+- **STM-Q1 (answered by STM-14 and STM-18, built):** how Stitch Holes render.
   Seam Texture stays out (STM-16: it can't be measured).
-- **STM-Q2 (partly answered by STM-17, not built yet):** the setup window's
-  fields are known; its start values, what greys out when, the panel's limits
-  and which tool Curve Source New Mesh starts are not.
+- **STM-Q2 (answered by STM-17, 19, 20, built):** the setup window. Open:
+  what is greyed there for the two edge sources (ours greys Curve Type and
+  Existing Curve Mesh), and Surface Offset's limits (ours has none).
 - **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
   of refused pairs; ours refuses it, as each stitch takes one pattern.
 - **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right

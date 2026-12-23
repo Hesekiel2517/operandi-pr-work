@@ -477,7 +477,7 @@ impl Operandi {
     /// A UV view palette's window: a UV view of its own, at its place.
     fn open_view_palette(&mut self, p: &Palette) {
         let key = self.views.new_viewport_key();
-        self.cameras.insert(key, self.camera.clone());
+        self.cameras.insert(key, self.camera.unlocked());
         self.uv_views.entry(key).or_default();
         let place = self.palettes.place(&p.hash);
         self.views

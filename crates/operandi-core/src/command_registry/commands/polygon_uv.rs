@@ -367,6 +367,21 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .undo()
         .example("operandi.uv.texel action:overall density:512"),
+    script("operandi.uv.sampleTexel", Modeling, "Sample Texel Density: remembers the density of selected islands.")
+        .operandi()
+        .headless(
+            "Sample selected UV islands at their combined texel density, saving the target density for subsequent applications.",
+            &[
+                jopt("imageSize", "number", "Texture size in pixels (the panel's value)."),
+                jopt("worldSpace", "boolean", "Item scale counts (the panel's value)."),
+            ],
+        )
+        .args(&[
+            opt("imageSize", FLOAT, N, None),
+            opt("worldSpace", BOOL, N, None),
+        ])
+        .quiet()
+        .example("operandi.uv.sampleTexel"),
     script("operandi.uv.realWorldSize", Modeling, "Real World Size: one UV unit stands for a length.")
         .operandi()
         .headless(
@@ -412,9 +427,9 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.uv.moveSew", Modeling, "Move and Sew: moves an island to the seam, then joins it.")
         .operandi()
         .headless(
-            "Move and Sew (UVT-62): move (turn, and scale) the island across each selected seam so the seam lines up, then join it, one undo step.",
+            "Move and Sew (UVT-62): move (turn, and scale) whole islands so the selected seam edges line up, then join those edges, one undo step. Edges only; none stay selected.",
             &[
-                jopt("connect", "string", "average (default), selected or unselected."),
+                jopt("connect", "string", "The island that stays: average (default, both meet halfway), selected (the one the edge was picked on) or unselected."),
                 jopt("scale", "boolean", "Scale the island to fit (default true)."),
             ],
         )
