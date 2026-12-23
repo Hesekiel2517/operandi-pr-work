@@ -197,38 +197,6 @@ pub fn card_description(info: &egui_wgpu::wgpu::AdapterInfo) -> String {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_this_process_on_every_platform() {
-        let r = read();
-        // A test program holds more than 1 MB and less than 1 TB.
-        assert!(r.now > 1 << 20 && r.now < 1 << 40, "{r:?}");
-        assert!(r.peak >= r.now / 2, "the peak is at least about now: {r:?}");
-        assert!(r.resident > 0, "{r:?}");
-    }
-
-    #[test]
-    fn the_watch_catches_a_short_peak() {
-        let watch = PeakWatch::start();
-        // 256 MB, filled so it counts, held for a few readings, then gone
-        // before `take`: only the watch saw it.
-        let block = vec![1u8; 256 << 20];
-        let held = read().now;
-        std::thread::sleep(WATCH_EVERY * 5);
-        std::hint::black_box(&block);
-        drop(block);
-        let peak = watch.take();
-        // Other tests running at once move the figure a little.
-        assert!(
-            peak >= held - held / 10,
-            "peak {peak} should be about the {held} held with the block"
-        );
-    }
-}
-
 /// How long the helper waits before handing memory back, so the frees of
 /// one round of packing are all in.
 #[cfg(target_os = "windows")]
@@ -267,4 +235,36 @@ unsafe extern "C" {
     /// mimalloc: frees what this thread holds spare and, forced, hands
     /// every freed range back to the system at once.
     fn mi_collect(force: bool);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_this_process_on_every_platform() {
+        let r = read();
+        // A test program holds more than 1 MB and less than 1 TB.
+        assert!(r.now > 1 << 20 && r.now < 1 << 40, "{r:?}");
+        assert!(r.peak >= r.now / 2, "the peak is at least about now: {r:?}");
+        assert!(r.resident > 0, "{r:?}");
+    }
+
+    #[test]
+    fn the_watch_catches_a_short_peak() {
+        let watch = PeakWatch::start();
+        // 256 MB, filled so it counts, held for a few readings, then gone
+        // before `take`: only the watch saw it.
+        let block = vec![1u8; 256 << 20];
+        let held = read().now;
+        std::thread::sleep(WATCH_EVERY * 5);
+        std::hint::black_box(&block);
+        drop(block);
+        let peak = watch.take();
+        // Other tests running at once move the figure a little.
+        assert!(
+            peak >= held - held / 10,
+            "peak {peak} should be about the {held} held with the block"
+        );
+    }
 }
