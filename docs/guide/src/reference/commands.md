@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1687 of them: 1217 script commands (dotted names such as `poly.flip`) and 470 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1688 of them: 1217 script commands (dotted names such as `poly.flip`) and 471 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -852,7 +852,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.mode.is modes:text` | Available only while the selection mode is one of these (item, vertex, edge, polygon); a form's showWhen names it. Running it says which mode is on. | `operandi.mode.is vertex edge` |
 | `operandi.notBuilt name:text` | A placeholder for a command Operandi doesn't have yet (name:, e.g. "Shortest Path"); does nothing but say so. | `operandi.notBuilt "Shortest Path"` |
 | `operandi.panel.kind kind:text [panel:int]` | Makes view-area panel: (the active one without it) show kind: (3D View, UV View or Empty), in the same place (the content arrow, LAY-73). Needs the window. | `operandi.panel.kind {UV View}` |
-| `operandi.panel.popover panel:text` | Opens panel: (items, properties, toolbox, timeline, graphEditor, shaderTree, groups, meshStack, …, a kit's kit.&lt;kit>.&lt;panel>, or any form as form.&lt;id>) on its own as a popover near the pointer (a form just right of it), beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens. Needs the window. | `operandi.panel.popover panel:items` |
+| `operandi.panel.popover panel:text` | Opens panel: (items, properties, toolbox, modelingTools, brushTools, setupTools, timeline, graphEditor, shaderTree, groups, meshStack, …, a kit's kit.&lt;kit>.&lt;panel>, or any form as form.&lt;id>) on its own as a popover near the pointer (a form just right of it), beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens. Needs the window. | `operandi.panel.popover panel:items` |
 | `operandi.panel.show kind:text` | Brings the registered panel kind: to the front, or restores it on the right when missing. Needs the window. | `operandi.panel.show kind:{Shader Tree}` |
 | `operandi.pie.assignKey id:text [key:text]` | Opens the Input Map on pie id:'s line, waiting for its key; key: puts that key there straight away (with the usual clash warning; nothing is saved until Save Input Map). Needs the window. | `operandi.pie.assignKey pie.view key:Ctrl+Space` |
 | `operandi.pie.export id:text [filename:path]` | Export Pie: writes pie id: and every sub-pie it opens to one file, filename: (else the data folder's Saved Pies folder). | `operandi.pie.export pie.view` |
@@ -1517,6 +1517,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 
 | Command | What it does | Example |
 |---|---|---|
+| `Add Item` | Opens a searchable list of everything you can add, at the pointer: items, forces, particles and mesh operations. Again closes it. Needs the window. | `Add Item` |
 | `Add Locator` | Adds a Locator after the selected item (L). Undoable. | `Add Locator` |
 | `Assign Instance Ids` | Gives each point of the selected Instancer's point cloud a stable instance id (the Replica Id map), so copies keep their random values and density when points are added, deleted or reordered. Undoable. Also: `Assign Replica Ids`. | `Assign Instance Ids` |
 | `Back One Frame` | Steps back one frame (TK-63, Shift+Left). Needs the window. | `Back One Frame` |
