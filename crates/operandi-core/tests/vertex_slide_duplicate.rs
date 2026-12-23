@@ -175,17 +175,50 @@ fn no_direction_and_no_amount_do_nothing() {
     assert_eq!((mesh(&e), selected(&e)), (g3(), vec![5]));
 }
 
-#[test]
-fn along_the_normal_the_points_themselves_move() {
-    let mut e = sliding(&[5]);
-    duplicate(&mut e, 0.5, |p| {
+/// Preview a duplicate of the selected points along their normals (+Z).
+fn lift(e: &mut Editor, distance: f64, set: impl FnOnce(&mut Parameters)) {
+    duplicate(e, distance, |p| {
         p.vertex_slide_along_normal = true;
         p.edge_slide_distance = true;
+        set(p);
     })
     .unwrap();
+}
+
+/// VS-Q12: the copies leave the surface, the points and polygons stay.
+#[test]
+fn along_the_normal_the_copies_move_and_the_points_stay() {
+    let mut e = sliding(&[5, 6]);
+    lift(&mut e, 0.5, |_| {});
     let m = mesh(&e);
-    assert_eq!(m.vertices.len(), 16);
-    assert_eq!(m.vertices[5], DVec3::new(1., 1., 0.5));
+    m.validate().unwrap();
+    assert_eq!(m.vertices[..16], g3().vertices[..]);
+    assert_eq!(m.faces, g3().faces);
+    assert_eq!(
+        m.vertices[16..],
+        [DVec3::new(1., 1., 0.5), DVec3::new(2., 1., 0.5)]
+    );
+    assert_eq!(selected(&e), vec![5, 6, 16, 17]);
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(mesh(&e).vertices.len(), 18);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(mesh(&e), g3());
+}
+
+#[test]
+fn along_the_normal_segments_fill_in_and_no_distance_adds_nothing() {
+    let mut e = sliding(&[5]);
+    lift(&mut e, -0.6, |p| p.slide_extras.segments = 2);
+    let m = mesh(&e);
+    let heights: Vec<f64> = m.vertices[16..].iter().map(|p| p.z).collect();
+    assert_eq!(heights.len(), 3);
+    for (got, want) in heights.iter().zip([-0.2, -0.4, -0.6]) {
+        assert!((got - want).abs() < 1e-12, "{got} not {want}");
+    }
+    // Only the last one is the copy.
+    assert_eq!(selected(&e), vec![5, 18]);
+    lift(&mut e, 0., |_| {});
+    assert_eq!((mesh(&e), selected(&e)), (g3(), vec![5]));
 }
 
 #[test]

@@ -20,11 +20,7 @@ impl Operandi {
         let modifiers = press.modifiers;
         let press_time = press.press_time;
         let double_click_delay = press.double_click_delay;
-        if let Some(nav) = self
-            .input_preferences
-            .navigation
-            .navigation(PointerButton::Primary, modifiers)
-        {
+        if let Some(nav) = self.view_navigation(PointerButton::Primary, modifiers) {
             input::GestureKind::Navigate(nav)
         } else if modifiers.is_none() && self.uv_view_project_click(r) {
             // UVT-19: Project from View projects from this view.

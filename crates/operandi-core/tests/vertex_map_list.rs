@@ -72,6 +72,7 @@ fn a_new_map_goes_on_every_selected_mesh_under_one_free_name() {
         e.dispatch(Command::NewMorph {
             name: "W".into(),
             kind: MorphKind::Relative,
+            init: true,
         })
         .unwrap();
         assert_eq!(e.picked_morphs, [want]);

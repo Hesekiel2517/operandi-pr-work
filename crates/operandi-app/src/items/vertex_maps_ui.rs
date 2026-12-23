@@ -24,7 +24,7 @@
 //!   Normalize, Smooth and Math (weight_map_forms.rs, WX-xx).
 //! - Colour maps (SPEC-COLOUR-MAPS, CLR-10): a click picks the one that
 //!   colour edits write and the views' Vertex Map style shows; its menu
-//!   has Set Value… (CLR-30).
+//!   has Set Value… (CLR-30) and Edit Values (color_map_forms.rs).
 //! - Each group ends in a "(new map)" row (VML-03): New Map… with that kind
 //!   chosen. Groups you can add to show even while empty.
 //! - Picks are per kind (VML-10): a plain click replaces the pick in its
@@ -132,6 +132,8 @@ const NOT_ACTIVE: &str =
 struct Hooks<'a> {
     app: &'a mut Operandi,
     entries: Vec<Entry>,
+    /// The picked UV maps (RVM-02).
+    picked_uvs: Vec<String>,
 }
 
 impl TreeHooks<usize> for Hooks<'_> {
@@ -169,13 +171,26 @@ impl TreeHooks<usize> for Hooks<'_> {
                 ui.close();
             }
             self.app.apply_morph_menu(ui, &name);
-            self.app.mirror_morph_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
             if self.app.editor.picked_morphs.first() == Some(&name) {
                 self.app.morph_set_value_menu(ui);
             }
         }
+        if kind == MapKind::Uv
+            && ui
+                .button("Create Tangent Basis")
+                .on_hover_text(
+                    "operandi.tangentBasis.create · store each corner's tangents for this UV map, or for every picked one, in a map of the same name (MikkTSpace)",
+                )
+                .clicked()
+        {
+            let uvs = tangent_basis_uvs(&self.picked_uvs, &name);
+            self.app.run(Command::CreateTangentBasis { uvs });
+            ui.close();
+        }
         if kind == MapKind::Weight {
             self.app.weight_map_values_menu(ui, &name);
+            self.app.mirror_map_menu(ui, kind, &name);
         }
         if kind == MapKind::Color
             && self.app.editor.edit_color_map() == Some(name.as_str())
@@ -183,6 +198,7 @@ impl TreeHooks<usize> for Hooks<'_> {
                 .find_map(|m| operandi_core::color_maps::kind_of(m, &name))
         {
             self.app.color_set_value_menu(ui, color);
+            self.app.color_map_values_menu(ui, color);
         }
         // VMO-04: one place up or down among the kind's maps; greyed with
         // the reason at either end (UIC-07 via unavailable::Gate).
@@ -241,6 +257,16 @@ impl TreeHooks<usize> for Hooks<'_> {
                 .execute(&format!("operandi.statistics.delete row:{{{row}}}"));
             ui.close();
         }
+    }
+}
+
+/// The UV maps Create Tangent Basis runs on from the row of `name`: the
+/// picked ones when it is one of them, else itself.
+pub(crate) fn tangent_basis_uvs(picked: &[String], name: &str) -> Vec<String> {
+    if picked.iter().any(|p| p == name) {
+        picked.to_vec()
+    } else {
+        vec![name.to_owned()]
     }
 }
 
@@ -331,6 +357,10 @@ impl Operandi {
         let mut hooks = Hooks {
             app: self,
             entries: list.clone(),
+            picked_uvs: (panel.picked.iter())
+                .filter(|(kind, _)| *kind == MapKind::Uv)
+                .map(|(_, name)| name.clone())
+                .collect(),
         };
         let events = tree_list::show(
             ui,

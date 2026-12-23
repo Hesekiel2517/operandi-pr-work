@@ -19,6 +19,7 @@ pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
 use crate::camera::{Camera, View};
+use crate::gpu::wire_marks::LOCKED_MARK;
 use crate::theme::viewport as palette;
 use eframe::egui::{Color32, Rect};
 use glam::{DMat4, DVec3};
@@ -3170,7 +3171,7 @@ pub const RELEASE_BYTES: u64 = 256 << 20;
 /// rebuilding it every frame. `None` means rebuild: outside a live drag
 /// (the settled geometry is exact again), and for a mirroring change,
 /// whose triangles must be wound the other way.
-fn delta(now: DMat4, built: DMat4, live: bool) -> Option<glam::Mat4> {
+pub(crate) fn delta(now: DMat4, built: DMat4, live: bool) -> Option<glam::Mat4> {
     if now.to_cols_array() == built.to_cols_array() {
         return Some(glam::Mat4::IDENTITY);
     }
@@ -3266,7 +3267,7 @@ fn dots_still_match(entry: &DotEntry, key: &DotKey) -> bool {
 /// switch and item ids repeat between scenes, so a per-cache counter that
 /// restarted let the GPU side keep the previous scene's mesh for an item
 /// whose new build happened to get the same number.
-fn fresh_generation() -> u64 {
+pub(crate) fn fresh_generation() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
@@ -5888,6 +5889,8 @@ struct FaceLook {
     /// The polygon fills as selected, and with a highlight colour.
     selected: bool,
     highlight: bool,
+    /// The highlight is only the locked colour (`LOCKED_MARK`).
+    locked_only: bool,
 }
 
 /// One triangle's corners added to `fill`, wound for the item's placement.
@@ -6597,6 +6600,7 @@ impl<'a> Source<'a> {
             // (`marked`).
             selected: self.filled(f).0,
             highlight: self.highlighted(f),
+            locked_only: self.locked(f) && self.filled(f) == (false, false),
         }
     }
 
@@ -6636,7 +6640,12 @@ impl<'a> Source<'a> {
             Some(base) if look.selected && !self.whole_selected() => map.lerp_to_gamma(base, 0.45),
             _ => map,
         };
-        marked(map, look.highlight)
+        let mark = marked(map, look.highlight);
+        if look.locked_only {
+            let [r, g, b, _] = mark.to_array();
+            return Color32::from_rgba_premultiplied(r, g, b, LOCKED_MARK);
+        }
+        mark
     }
 
     /// A polygon drawn as patches on the graphics card: the look the patch

@@ -9,6 +9,8 @@ The entries of the **Render** menu, in order. A **▸** opens a submenu. Keys in
 - **Open Render Window** (**Alt+Shift+F9**) · `Open Render Window`
 - **Render Passes** · `operandi.panel.show kind:{Render Passes}`
 - **Render Passes of Current Group** · `operandi.pass.render`
+- **Shots** · `operandi.panel.show kind:Shots`
+- **Render Marked Shots** · `operandi.shot.render`
 - **Add Per-Light Render Outputs** · `operandi.render.addPerLightOutputs`
 
 ## Related

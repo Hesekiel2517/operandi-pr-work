@@ -35,6 +35,7 @@ mod schematic_graph;
 mod sculpt;
 mod selection;
 mod selection_sets;
+mod shots;
 mod statistics;
 mod stitch;
 mod tool_starters;
@@ -148,6 +149,7 @@ const SECTIONS: &[&[Entry]] = &[
     view::COMMANDS,
     render_app::COMMANDS,
     render_passes::COMMANDS,
+    shots::COMMANDS,
 ];
 
 static ALL: [Entry; count(SECTIONS)] = join(SECTIONS);

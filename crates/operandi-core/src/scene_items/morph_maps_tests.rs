@@ -6,7 +6,7 @@ fn two_points() -> Mesh {
         vertices: vec![DVec3::ZERO, DVec3::X],
         ..Mesh::default()
     };
-    new_morph(&mut m, "A", MorphKind::Absolute).unwrap();
+    new_morph(&mut m, "A", MorphKind::Absolute, true).unwrap();
     m.attributes
         .relative_morphs
         .get_mut("A")

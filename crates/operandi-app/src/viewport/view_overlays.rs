@@ -71,7 +71,7 @@ impl Operandi {
             // press or release is input, so the frames that change it
             // come by themselves. Only over a view (NC-28), and over a
             // tool's own pointer (NC-29).
-            nav_cursor::show(ui.ctx(), kind, false);
+            nav_cursor::show(ui.ctx(), self.camera.drag_kind(kind), false);
         }
     }
 

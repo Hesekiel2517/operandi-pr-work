@@ -66,7 +66,7 @@ changes, in any selection mode.
 | **Extrude** | a polygon | Up or down moves it, with new walls on every side each time. |
 | **Bevel** | a polygon, edge or point | Right insets a polygon; up bevels an edge or point. |
 | **Scale** | a polygon or edge | Left or right. |
-| **Split** | an edge | Start on the edge; the polygon is cut across from there. |
+| **Split** | a four-sided polygon or an edge | Click a polygon to cut it in half; drag left or right on it to move the cut. On an edge, the polygon is cut across from where you drag. |
 | **Remove** | a polygon, edge or point | Click it. Removing an edge or point joins the polygons round it. |
 | **Tear** | an edge or point | Pulls it loose from its neighbours. |
 | **Slide** | an edge or point | Moves it along the edges beside it. |
@@ -81,3 +81,8 @@ the current result. Each new haul keeps the previous edit as its own undo
 step. You can also **Shift**-click to keep the current result.
 In **Extrude** mode, dragging the same polygon again adds another step;
 in **Offset** mode it just moves further.
+
+While **Poly Haul** is active, the numeric keypad picks its **Mode**:
+**0** Offset, **1** Extrude, **2** Split, **4** Scale and **5** Bevel. The
+keys only change the mode; drag to use it. Drop the tool and they do their
+usual jobs again.

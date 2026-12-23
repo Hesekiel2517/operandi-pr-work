@@ -266,6 +266,20 @@ fn swapping_active_and_background_meshes() {
     // The Nth mesh replaces the picked meshes only.
     pick(&mut e, vec![a, locator]);
     assert_eq!(mesh_picks::nth_mesh(&e.scene, 2).unwrap(), vec![b, locator]);
+    // In the order made, whatever the list shows, hidden ones too.
+    e.scene.item_mut(a).unwrap().parent = Some(c);
+    e.scene.item_mut(a).unwrap().visible = false;
+    assert_eq!(
+        e.scene
+            .tree_order()
+            .iter()
+            .filter(|id| meshes.contains(id))
+            .count(),
+        3
+    );
+    assert_ne!(e.scene.tree_order().iter().position(|&id| id == a), Some(0));
+    assert_eq!(mesh_picks::nth_mesh(&e.scene, 1).unwrap()[0], a);
+    assert_eq!(mesh_picks::nth_mesh(&e.scene, 3).unwrap()[0], c);
     assert!(mesh_picks::nth_mesh(&e.scene, 0).is_err());
     assert!(mesh_picks::nth_mesh(&e.scene, 4).is_err());
 }

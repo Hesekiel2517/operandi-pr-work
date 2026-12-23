@@ -90,7 +90,7 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 2. Choose **Animate > Dynamics > Replicate on Particles**. An Instancer appears and shows a copy of a mesh on every particle, turning and scaling with it. With several meshes, each particle picks one.
 3. Hide the original meshes if they shouldn't show at their own place.
 
-The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets.
+The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets. In a render with motion blur, each copy blurs along its particle's path.
 
 The 3D view shows the particle count for each visible simulation with particles on the current frame. If the view draws more than 100,000 Instancer copies, it also shows a warning. To draw fewer copies while you work, select the Instancer and lower **Display Density** in **Properties**. **Density** controls the copies in renders and exports.
 

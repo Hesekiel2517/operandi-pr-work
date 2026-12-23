@@ -122,6 +122,15 @@ const PERFORMANCE_ROWS_VERSION: u32 = 176;
 /// with no folded rows keeps its older number.
 const FOLDED_ITEMS_VERSION: u32 = 179;
 
+/// Version 183: the shot list (`Scene::shots`,
+/// shots/shot_list.rs). Older builds refuse the unknown field; a scene
+/// with no shot list keeps its older number.
+const SHOTS_VERSION: u32 = 183;
+
+fn has_shots(scene: &Scene) -> bool {
+    !scene.shots.is_default()
+}
+
 fn has_folded_items(scene: &Scene) -> bool {
     !scene.folded_items.is_empty()
 }
@@ -173,9 +182,9 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
 
-/// Version 183: Stitch Holes texture layers (STM-14). Older builds don't
+/// Version 184: Stitch Holes texture layers (STM-14). Older builds don't
 /// know the texture.
-const STITCH_HOLES_VERSION: u32 = 183;
+const STITCH_HOLES_VERSION: u32 = 184;
 
 fn has_stitch_holes(scene: &Scene) -> bool {
     !crate::duplication::stitch_holes::layers(&scene.shader_tree).is_empty()
@@ -2074,8 +2083,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 85] = [
+    let checks: [(VersionCheck, u32); 86] = [
         (has_stitch_holes, STITCH_HOLES_VERSION),
+        (has_shots, SHOTS_VERSION),
         (has_stitches, STITCH_VERSION),
         (has_rgba_colors, RGBA_COLORS_VERSION),
         (has_pivot_rows, PIVOT_ROWS_VERSION),
@@ -3248,6 +3258,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for versions 178 and later, kept apart so
 /// `check_newer_features` stays under the function size limit.
 fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < SHOTS_VERSION && has_shots(&doc.scene) {
+        return Err(format!(
+            "A shot list requires native version {SHOTS_VERSION}"
+        ));
+    }
     if doc.version < FOLDED_ITEMS_VERSION && has_folded_items(&doc.scene) {
         return Err(format!(
             "Folded Items list rows require native version {FOLDED_ITEMS_VERSION}"

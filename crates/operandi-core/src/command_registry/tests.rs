@@ -306,11 +306,13 @@ fn headless_entries_carry_their_arguments() {
     // item.instanceToMesh.
     // operandi.morph.apply / setValue / mirror (morph maps).
     // operandi.key.addMany (keys in bulk, #1965).
-    // operandi.colorMap.setValue (colour maps).
+    // operandi.colorMap.setValue (colour maps), and clamp / quantize / jitter / smooth / unify.
     // operandi.render.addOutput (scripts and kits add Render Outputs).
+    // operandi.transform.zero (Zero, ITS-41).
     // operandi.weightMap.* (7, weight map values and Math).
     // stitchPtGen.* (12) and operandi.stitch.shape (Stitch Mesh).
-    assert_eq!(crate::command_exec::specs().count(), 683);
+    // Fifteen operandi.shot.* commands (the shot list).
+    assert_eq!(crate::command_exec::specs().count(), 708);
 }
 
 #[test]

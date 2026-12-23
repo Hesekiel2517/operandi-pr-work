@@ -13,11 +13,15 @@
 //!   isn't measured, so it's refused, as Edge Slide's Duplicate does.
 //! - A copy that wouldn't leave its point (no direction, or a falloff
 //!   weight of 0) isn't made.
+//!
+//! Along the normal the copies leave the surface, so there is no edge to put
+//! them on: they are points of no polygon. The reference makes the copy but
+//! leaves it on the original; moving it is Operandi's own rule (VS-Q12).
 use super::vertex_commands::{SlideOptions, lands_on_neighbour, ordered, slide_moves};
 use crate::topology::edge_key;
 use crate::{Mesh, Result, SlideExtras};
 use glam::DVec3;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The closest two new points on one edge may be for their corner data (UVs,
 /// weights), as a share of the edge. Points placed on the same spot, or on
@@ -101,7 +105,53 @@ pub(crate) fn vertex_slide_duplicate(
             .filter(|(_, c)| **c)
             .map(|(v, _)| *v),
     );
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     after.retain(|&v| seen.insert(v));
+    Ok((out, after))
+}
+
+/// Duplicate `selected` along each point's own normal (VS-Q12). `distance`
+/// and `weights` read as in `vertex_slide_along_normals`; `segments` puts
+/// that many more points evenly between each point and its copy. The new
+/// points keep their original's maps. Returns the mesh, in which every old
+/// point keeps its number, and the points to select: the originals and the
+/// copies.
+pub(crate) fn vertex_duplicate_along_normals(
+    mesh: &Mesh,
+    selected: &[u32],
+    distance: f64,
+    segments: u32,
+    weights: Option<&[f64]>,
+) -> Result<(Mesh, Vec<u32>)> {
+    // Checks the selection and the distance, and says where each copy goes.
+    let (moved, mut after) =
+        super::vertex_commands::vertex_slide_along_normals(mesh, selected, distance, weights)?;
+    let copied: BTreeSet<u32> = after
+        .iter()
+        .copied()
+        .filter(|&v| moved.vertices[v as usize] != mesh.vertices[v as usize])
+        .collect();
+    let mut out = mesh.clone();
+    if copied.is_empty() {
+        return Ok((out, after));
+    }
+    let (points, new_index) = crate::clipboard::subset(mesh, &[], &copied)?;
+    let steps = segments + 1;
+    for step in 1..=steps {
+        let share = f64::from(step) / f64::from(steps);
+        let start = out.vertices.len() as u32;
+        let mut row = points.clone();
+        for &v in &copied {
+            let Some(new) = new_index[v as usize] else {
+                continue;
+            };
+            let (from, to) = (mesh.vertices[v as usize], moved.vertices[v as usize]);
+            row.vertices[new as usize] = from.lerp(to, share);
+            if step == steps {
+                after.push(start + new);
+            }
+        }
+        crate::append_mesh(&mut out, row)?;
+    }
     Ok((out, after))
 }

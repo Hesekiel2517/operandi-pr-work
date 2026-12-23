@@ -5,7 +5,9 @@
 //! spec doesn't cover (empty meshes, polylines, degenerate polygons, map
 //! kinds LXO has no row for) is left out and listed in the notes, never
 //! improvised. Vertex maps other than UVs: `vmap_write.rs` (LXV-xx).
+use super::transform_rows_write::{self, Row};
 use crate::scene::Item;
+use crate::scene_items::transform_stack::StackKind;
 use crate::{Mesh, Result, Scene};
 use glam::{DQuat, DVec2, EulerRot};
 use std::collections::BTreeMap;
@@ -208,7 +210,7 @@ fn layer<'a>(name: &str, mesh: &'a Mesh, notes: &mut Vec<String>) -> Result<Laye
 
 /// ZXY Euler angles (radians) for an item's rotation. Items already in ZXY
 /// keep their values; XYZ items are converted to the same rotation.
-fn zxy_angles(t: &crate::Transform) -> glam::DVec3 {
+pub(super) fn zxy_angles(t: &crate::Transform) -> glam::DVec3 {
     if t.rotation_order() == crate::scene::RotationOrder::Zxy {
         return t.rotation;
     }
@@ -255,7 +257,7 @@ pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
     let scene = &resolved;
     let (items, layers) = exported_meshes(scene, notes)?;
     check_sizes(&layers)?;
-    // File-local item ids: meshes 1..=n, then three transform items each.
+    // File-local item ids: meshes 1..=n, then their transform items.
     let mesh_id: BTreeMap<u64, u32> = items
         .iter()
         .enumerate()
@@ -286,14 +288,21 @@ pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
     }
     write_mesh_items(&mut body, &items, &mesh_id)?;
     let n = items.len() as u32;
-    write_transform_items(&mut body, n)?;
+    // LXE-11: the spec allows omitting the scale, rotation and translation
+    // items for identity transforms; writing them always is the verified
+    // form and what Operandi's importer expects.
+    let stacks: Vec<Vec<Row>> = items
+        .iter()
+        .map(|i| transform_rows_write::rows(i))
+        .collect();
+    transform_rows_write::write_items(&mut body, &stacks, n + 1)?;
     // LXE-16 (v3): one bare render item; Modo fills in its settings.
     let mut p = Bytes::default();
     p.s0("polyRender");
     p.s0("");
-    p.u32(transform_id(n, n, 0));
+    p.u32(n + 1 + stacks.iter().map(Vec::len).sum::<usize>() as u32);
     body.chunk(b"ITEM", &p)?;
-    write_setup(&mut body, &items, &channels)?;
+    write_setup(&mut body, &items, &stacks, &channels)?;
     form(&body)
 }
 
@@ -361,12 +370,6 @@ fn check_sizes(layers: &[Layer<'_>]) -> Result<()> {
         return Err("Scene exceeds the LXO export budget (a billion points or polygons)".into());
     }
     Ok(())
-}
-
-/// The file's id for the transform item at `ordinal` in mesh `i`'s stack,
-/// after the `n` meshes. `i == n` gives the first id after them all.
-fn transform_id(n: u32, i: u32, ordinal: u32) -> u32 {
-    n + 1 + i * 3 + ordinal
 }
 
 /// Where `name` is in the CHNM list.
@@ -443,30 +446,13 @@ fn write_mesh_items(body: &mut Bytes, items: &[&Item], mesh_id: &BTreeMap<u64, u
     Ok(())
 }
 
-/// LXE-11: scale, rotation, translation items for every one of `n` meshes.
-/// The spec allows omitting them for identity transforms; writing them
-/// always is the verified form and what Operandi's importer expects.
-fn write_transform_items(body: &mut Bytes, n: u32) -> Result<()> {
-    for i in 0..n {
-        for (ordinal, kind) in ["scale", "rotation", "translation"].into_iter().enumerate() {
-            let mut p = Bytes::default();
-            p.s0(kind);
-            p.s0("");
-            p.u32(transform_id(n, i, ordinal as u32));
-            let mut s = Bytes::default();
-            s.s0("xfrmCore");
-            s.i32((i + 1) as i32);
-            s.i32(ordinal as i32);
-            p.sub(b"LINK", &s)?;
-            body.chunk(b"ITEM", &p)?;
-        }
-    }
-    Ok(())
-}
-
 /// LXE-12: one setup action holding every channel value.
-fn write_setup(body: &mut Bytes, items: &[&Item], channels: &[&str]) -> Result<()> {
-    let n = items.len() as u32;
+fn write_setup(
+    body: &mut Bytes,
+    items: &[&Item],
+    stacks: &[Vec<Row>],
+    channels: &[&str],
+) -> Result<()> {
     let mut p = Bytes::default();
     p.s0("setup");
     p.s0("setup");
@@ -492,28 +478,29 @@ fn write_setup(body: &mut Bytes, items: &[&Item], channels: &[&str]) -> Result<(
         s.u32(id);
         p.sub(b"ITEM", &s)
     };
-    for (i, item) in items.iter().enumerate() {
-        let i = i as u32;
-        let t = &item.transform;
-        let rot = zxy_angles(t);
-        owner(&mut p, transform_id(n, i, 0))?;
-        string(&mut p, "type", "core")?;
-        float(&mut p, "scl.X", t.scale.x)?;
-        float(&mut p, "scl.Y", t.scale.y)?;
-        float(&mut p, "scl.Z", t.scale.z)?;
-        owner(&mut p, transform_id(n, i, 1))?;
-        string(&mut p, "type", "core")?;
-        string(&mut p, "order", "zxy")?;
-        float(&mut p, "rot.X", rot.x)?;
-        float(&mut p, "rot.Y", rot.y)?;
-        float(&mut p, "rot.Z", rot.z)?;
-        owner(&mut p, transform_id(n, i, 2))?;
-        string(&mut p, "type", "core")?;
-        float(&mut p, "pos.X", t.translation.x)?;
-        float(&mut p, "pos.Y", t.translation.y)?;
-        float(&mut p, "pos.Z", t.translation.z)?;
+    let mut id = items.len() as u32;
+    for ((mesh, item), rows) in (1..).zip(items).zip(stacks) {
+        for row in rows {
+            id += 1;
+            owner(&mut p, id)?;
+            string(&mut p, "type", row.type_word)?;
+            let Some((kind, value)) = row.values else {
+                continue;
+            };
+            let base = match kind {
+                StackKind::Position => "pos",
+                StackKind::Rotation => "rot",
+                StackKind::Scale => "scl",
+            };
+            if kind == StackKind::Rotation {
+                string(&mut p, "order", "zxy")?;
+            }
+            for (axis, v) in ["X", "Y", "Z"].into_iter().zip(value.to_array()) {
+                float(&mut p, &format!("{base}.{axis}"), v)?;
+            }
+        }
         if !item.visible {
-            owner(&mut p, i + 1)?;
+            owner(&mut p, mesh)?;
             string(&mut p, "visible", "off")?;
         }
     }
