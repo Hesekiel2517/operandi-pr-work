@@ -441,8 +441,8 @@ impl Operandi {
                         self.status = e.clone();
                         form.error = Some(e);
                         self.uv_dialog = Some(dialog);
-                    } else if let uv_ops_ui::OpDialog::Errors(maps) = &kind {
-                        self.remember_error_checks(form, maps);
+                    } else {
+                        self.remember_uv_op(form, &kind);
                     }
                 }
                 _ => self.uv_dialog = Some(dialog),

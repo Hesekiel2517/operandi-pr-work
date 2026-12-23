@@ -13060,6 +13060,18 @@ purpose:
   Built so. When no selected mesh has the remembered map (not measured),
   it offers the selected one.
 
+## UV option windows remember (2026-12-23, branch uv-windows-remember)
+
+- Built as measured: the windows keep their values after OK; Set UV
+  Value's numbers start at 0 again. Texel Density already kept its own.
+- **UVW-D01 (deliberate difference):** in the reference, Cancel puts a
+  window back to its factory values. Ours keeps the values last OK'd, as
+  all our dialogs do (UIC-95, UIC-96).
+- **UVW-D02:** Quick Align, Select UVs in Tile and Real World Size have no
+  OK in the reference but keep their values there; ours do so after OK.
+  Real World Size doesn't share its length with Texel Density, as it does
+  there.
+
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 
 - **GE-21a (open):** fits with one key time to go by. The reference shows a
