@@ -45,6 +45,7 @@ import builtins as _builtins
 import json as _json
 import math as _math
 import traceback as _traceback
+from itertools import chain as _chain
 
 SCRIPT_FILE = "<python mesh op>"
 
@@ -449,19 +450,37 @@ def _is_array(v):
     return t.__module__ == "numpy" and t.__name__ == "ndarray"
 
 
+_SCALARS = frozenset((float, int, bool, str, type(None)))
+_NUMBERS = frozenset((float, int, bool, type(None)))
+
+
+def _flat_kind(v):
+    """For a list or tuple: "scalars" when it holds only numbers, text,
+    True/False and None, "tuples" when it holds only tuples of those,
+    else None. Type sets are built in C, so this is quick for 50k points."""
+    types = set(map(type, v))
+    if types <= _SCALARS:
+        return "scalars"
+    if types == {tuple} and set(map(type, _chain.from_iterable(v))) <= _SCALARS:
+        return "tuples"
+    return None
+
+
 def _copy_state(v):
     """A copy of state value v deep enough that the script editing it
     leaves the snapshot alone: dicts and lists are copied, immutable
     values shared, numpy arrays copied."""
     t = type(v)
-    if t is float or t is int or t is bool or t is str or v is None:
+    if t in _SCALARS:
         return v
     if t is list:
-        return [x if type(x) in (float, int) else _copy_state(x) for x in v]
+        if _flat_kind(v):
+            return list(v)
+        return [_copy_state(x) for x in v]
     if t is dict:
         return {k: _copy_state(x) for k, x in v.items()}
     if t is tuple:
-        return tuple(_copy_state(x) for x in v)
+        return v if _flat_kind(v) else tuple(_copy_state(x) for x in v)
     if _is_array(v):
         return v.copy()
     return v
@@ -470,15 +489,19 @@ def _copy_state(v):
 def _state_bytes(v, where):
     """Roughly how much memory v takes, refusing what state can't keep."""
     t = type(v)
-    if t is float or t is int or t is bool or v is None:
+    if t in _NUMBERS:
         return 32
     if t is str:
         return 56 + len(v)
     if t is list or t is tuple:
+        kind = _flat_kind(v)
+        if kind == "scalars":
+            return 64 + 40 * len(v)
+        if kind == "tuples":
+            return 64 + 8 * len(v) + sum(map(len, v)) * 40 + 48 * len(v)
         size = 64 + 8 * len(v)
         for i, x in enumerate(v):
-            tx = type(x)
-            size += 32 if tx is float or tx is int else _state_bytes(x, "%s[%d]" % (where, i))
+            size += _state_bytes(x, "%s[%d]" % (where, i))
         return size
     if t is dict:
         size = 64
