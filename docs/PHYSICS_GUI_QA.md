@@ -109,7 +109,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     it puffs up round. Self Collision on a cloth falling onto itself in
     folds: the layers stay apart, also where the points of one layer
     don't sit over the points of the other, and with a coarse mesh
-    (10 × 10) dropped from 1 m. A Wind Force listing the cloth in
+    (10 × 10) dropped from 1 m. Two such cloths laid on a tilted
+    board with Friction 0.6: the top one stays on the bottom one; with
+    Friction 0 it slides off. A Wind Force listing the cloth in
     Bodies: it flutters.
 33. At the last frame, Freeze Simulation on the Cloth tab: the draped
     shape stays and the Cloth tab is gone; Ctrl+Z brings both back.
