@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Big LXO scenes open: a CAD model with thousands of parts, or a scene full
+  of a renderer plug-in's materials, used to stop at "Metadata record count
+  limit". How big a scene can be now depends on the computer's free memory.
+  When a scene can't open, the message says why in plain words.
+
 - **Storm** and the other live renderers show "Starting…" and "stopped" at
   the bottom centre of the view, as Cycles does, not in the lower-left
   corner.
