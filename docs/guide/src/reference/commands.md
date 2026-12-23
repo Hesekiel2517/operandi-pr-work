@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1682 of them: 1217 script commands (dotted names such as `poly.flip`) and 465 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1687 of them: 1217 script commands (dotted names such as `poly.flip`) and 470 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1047,6 +1047,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Inactive Transparency X-Ray` | This view's inactive meshes in X-Ray. Needs the window. | `Inactive Transparency X-Ray` |
 | `Instancers` | Steps the view's Instancers option: None (every copy a box), Selected (the selected Instancer's copies shaded), All (missing-tools-g8 RP-3). Needs the window. Also: `Replicators`. | `Instancers` |
 | `Lux Preset preset:quality\|simple` | Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly). Needs the window. | `lux preset simple` |
+| `Lux View` | Lux drawing style: materials, lights, shadows and effects. Needs the window. | `Lux View` |
 | `Matcap View` | Matcap drawing style. Needs the window. | `Matcap View` |
 | `Pie: Inactive Meshes` | Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6). Needs the window. | `Pie: Inactive Meshes` |
 | `Pie: Shading Style` | Opens the Shading Style pie. Needs the window. | `Pie: Shading Style` |
@@ -1058,6 +1059,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Texture View` | Texture drawing style: material colours and image maps. Needs the window. | `Texture View` |
 | `Toggle option:lights\|cameras\|wireframe overlay\|show verts\|grid\|background gradient\|texture locators\|locators\|inactive invisible\|inactive same as active\|show weightmaps\|materials` | Toggles a viewport display option. Needs the window. | `toggle grid` |
 | `Toggle Orbit Selected` | Flips Orbit Selected in the active view. No default key. Needs the window. | `Toggle Orbit Selected` |
+| `Toggle Smooth Shade` | Draws this view's active meshes flat, or smooth again as their materials say (the Smooth Shade row). Renders don't change. Needs the window. | `Toggle Smooth Shade` |
 | `Toggle Work Plane Display` | Shows the work plane's grid in this view, or hides it. Needs the window. | `Toggle Work Plane Display` |
 | `Transparency Ghost` | This view's active meshes in Ghost: polygons facing you see-through and tinted. Needs the window. | `Transparency Ghost` |
 | `Transparency Normal` | This view's active meshes drawn solid (Transparency Overrides off). Needs the window. | `Transparency Normal` |
@@ -1626,6 +1628,12 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `texture.setLocator locator:string layer:integer` | Sets a texture layer's Texture Locator item (or none). Undoable.<br>`locator` (string, required): Locator item id, or "none".<br>`layer` (integer, required): The texture layer's id. | `texture.setLocator` |
 | `texture.setVMap name:string layer:integer` | Sets a Vertex Map texture layer's map (or none). Undoable.<br>`name` (string, required): Vertex map name, or "none".<br>`layer` (integer, required): The Vertex Map layer's id. | `texture.setVMap` |
 
+### Action phrases
+
+| Command | What it does | Example |
+|---|---|---|
+| `Load Image` | Opens the file panel and adds the picture you pick to the scene's images, without putting it on a layer. Needs the window. | `Load Image` |
+
 ## Presets
 
 ### Script commands
@@ -1789,6 +1797,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 |---|---|---|
 | `Open Render Window` | Opens the Render window. Needs the window. | `Open Render Window` |
 | `Preview` | Opens Preview. Needs the window. | `Preview` |
+| `Render Selected` | Renders only the selected meshes and Instancers' copies, hidden ones too. The lights and the environment stay. Needs the window. | `Render Selected` |
+| `Render Visible` | Renders the visible meshes whatever is selected, as Render does. Needs the window. | `Render Visible` |
 
 ## Preferences
 
