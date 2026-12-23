@@ -429,6 +429,7 @@ fn bevel_polygons(
     let skin_vertices = if p.thicken {
         add_skin_points(
             ask,
+            &regions,
             &incidence,
             &mut build.out,
             &mut build.origins,
@@ -769,46 +770,51 @@ fn check_bevel_budget(
     Ok(())
 }
 
-/// Thicken: every point whose polygons are all selected, and that is not on
-/// an open border, gets a twin for the inner skin. Returns source point to twin.
+/// Thicken adds a back skin only to regions disconnected from unselected polygons.
+fn region_has_skin(ask: BevelAsk, region: &Region) -> bool {
+    ask.p.thicken
+        && region
+            .vertices
+            .iter()
+            .all(|v| !ask.outside_points[*v as usize])
+}
+
+/// Thicken: only points needed by a back skin, and not on an open border,
+/// get a twin. Returns source point to twin.
 fn add_skin_points(
     ask: BevelAsk,
+    regions: &[Region],
     incidence: &crate::topology_cache::EdgeCounts,
     out: &mut Mesh,
     origins: &mut Vec<u32>,
     levels: &mut Vec<f64>,
 ) -> BTreeMap<u32, u32> {
-    let BevelAsk {
-        source,
-        is_selected,
-        p,
-        ..
-    } = ask;
+    let source = ask.source;
     let mut skin_vertices = BTreeMap::new();
-    if p.thicken {
-        // Per point: its polygons, and whether it is on an open border.
-        let mut point_faces = vec![Vec::new(); source.vertices.len()];
-        for (f, face) in source.faces.iter().enumerate() {
-            for &v in &face.vertices {
-                point_faces[v as usize].push(f);
+    // A fully selected point can still belong to a region that has no skin.
+    // Allocate twins only when the same region test as add_skin_faces passes.
+    let mut needed = vec![false; source.vertices.len()];
+    for (index, region) in regions.iter().enumerate() {
+        if region_has_skin(ask, region) && !ask.placer.is_some_and(|p| p.skip(index)) {
+            for &v in &region.vertices {
+                needed[v as usize] = true;
             }
         }
-        let mut on_border = vec![false; source.vertices.len()];
-        for (&(a, b), &count) in incidence.iter() {
-            if count == 1 {
-                on_border[a as usize] = true;
-                on_border[b as usize] = true;
-            }
+    }
+    let mut on_border = vec![false; source.vertices.len()];
+    for (&(a, b), &count) in incidence.iter() {
+        if count == 1 {
+            on_border[a as usize] = true;
+            on_border[b as usize] = true;
         }
-        for v in 0..source.vertices.len() as u32 {
-            let fs = &point_faces[v as usize];
-            if !fs.is_empty() && fs.iter().all(|&f| is_selected[f]) && !on_border[v as usize] {
-                let id = out.vertices.len() as u32;
-                out.vertices.push(source.vertices[v as usize]);
-                origins.push(v);
-                levels.push(0.);
-                skin_vertices.insert(v, id);
-            }
+    }
+    for v in 0..source.vertices.len() as u32 {
+        if needed[v as usize] && !on_border[v as usize] {
+            let id = out.vertices.len() as u32;
+            out.vertices.push(source.vertices[v as usize]);
+            origins.push(v);
+            levels.push(0.);
+            skin_vertices.insert(v, id);
         }
     }
     skin_vertices
@@ -1911,12 +1917,7 @@ fn add_skin_faces(
     skin_vertices: &BTreeMap<u32, u32>,
     build: &mut BevelBuild,
 ) {
-    let BevelAsk {
-        source,
-        outside_points,
-        p,
-        ..
-    } = ask;
+    let source = ask.source;
     let BevelBuild {
         out,
         descendants,
@@ -1924,7 +1925,7 @@ fn add_skin_faces(
         owners,
         ..
     } = build;
-    if p.thicken && region.vertices.iter().all(|v| !outside_points[*v as usize]) {
+    if region_has_skin(ask, region) {
         for &f in &region.faces {
             let mut skin = source.faces[f].clone();
             skin.vertices = skin
