@@ -311,9 +311,9 @@ fn a_rule_runs_every_substep_and_saves_as_191() {
         back.item(solver).unwrap().dynamics_solver().unwrap().rules,
         rules(&e, solver)
     );
-    doc["version"] = 177.into();
+    doc["version"] = 190.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("182"));
+    assert!(persistence::decode(&older).unwrap_err().contains("191"));
     ok(
         &mut e,
         &format!("operandi.physics.rule.set index:1 attr:target value:{solver}"),
