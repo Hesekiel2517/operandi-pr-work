@@ -710,6 +710,8 @@ typedef struct OcVolume {
   float fire_blackbody;
   /* Ray-marching step, in voxels (Cycles' volume step size); 0 = automatic. */
   float step_scale;
+  /* 1 = sample the grids with cubic interpolation (smooth), 0 = linear. */
+  int smooth;
   /* Cryptomatte Object id (NULL = ""). */
   const char *name;
 } OcVolume;

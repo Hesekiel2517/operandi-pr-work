@@ -3754,6 +3754,8 @@ Shader *volume_shader(Scene *scene, const OcVolume &src, bool has_temperature, b
   }
   graph->connect(pv->output("Volume"), graph->output()->input("Volume"));
   Shader *shader = scene->create_node<Shader>();
+  shader->set_volume_interpolation_method(src.smooth ? VOLUME_INTERPOLATION_CUBIC :
+                                                       VOLUME_INTERPOLATION_LINEAR);
   shader->set_graph(std::move(graph));
   shader->tag_update(scene);
   return shader;

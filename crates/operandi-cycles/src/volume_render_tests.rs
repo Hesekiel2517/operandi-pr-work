@@ -1,6 +1,7 @@
 //! Smoke and fire in Cycles (volumes.rs): a ball of smoke darkens what is
-//! behind it, a hot or burning ball glows, and a ball read from a .vdb file
-//! renders like the same voxels handed over in memory.
+//! behind it, a hot or burning ball glows, a ball read from a .vdb file
+//! renders like the same voxels handed over in memory, and a flame sheet a
+//! voxel thick renders smooth instead of striped.
 #![cfg_attr(not(feature = "cycles"), allow(dead_code))]
 use super::volumes::{RenderVolume, VolumeGrids, VolumeLook};
 use super::*;
@@ -388,4 +389,99 @@ fn scene_volumes_follow_the_viewport() {
     // The fixture's voxels are 0.1 wide: 2 * 4 / 0.1 per unit of density.
     assert!((v.look.density - 80.0).abs() < 1e-3, "{}", v.look.density);
     assert!(v.look.fire.strength > 0.0 && v.look.fire.high > v.look.fire.low);
+}
+
+/// Voxels across the tilted sheet's box.
+const SHEET_N: u32 = 32;
+/// The sheet's plane is y = SHEET_SLOPE · x, so it crosses the voxel rows.
+const SHEET_SLOPE: f32 = 0.3;
+
+/// A flame sheet about a voxel thick: 1 on the plane, falling to 0 one
+/// voxel either side, the same at every depth (z), so a pixel looking down
+/// -z sees the grid's value at one spot of the sheet.
+fn tilted_sheet() -> Vec<f32> {
+    let n = SHEET_N as usize;
+    let voxel = 1.0 / SHEET_N as f32;
+    let across = (1.0 + SHEET_SLOPE * SHEET_SLOPE).sqrt();
+    let mut v = vec![0.0; n * n * n];
+    for z in 0..n {
+        for y in 0..n {
+            for x in 0..n {
+                let [px, py] = [x, y].map(|c| (c as f32 + 0.5) * voxel - 0.5);
+                let d = (py - SHEET_SLOPE * px) / across;
+                v[x + n * (y + n * z)] = (1.0 - d.abs() / voxel).max(0.0);
+            }
+        }
+    }
+    v
+}
+
+/// How much the sheet's brightest pixel changes along it: the spread
+/// (standard deviation over mean) of each column's peak, over the middle
+/// of the picture, each averaged with its neighbours to quiet the noise
+/// (a stripe is several columns wide).
+fn ripple(image: &Image) -> f32 {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let peak = |x: usize| {
+        (0..h)
+            .map(|y| {
+                let i = (y * w + x) * 4;
+                luminance([image.rgba[i], image.rgba[i + 1], image.rgba[i + 2]])
+            })
+            .fold(0.0, f32::max)
+    };
+    let peaks: Vec<f32> = (w / 6..w - w / 6)
+        .map(|x| (peak(x - 1) + peak(x) + peak(x + 1)) / 3.0)
+        .collect();
+    let n = peaks.len() as f32;
+    let mean = peaks.iter().sum::<f32>() / n;
+    let spread = (peaks.iter().map(|p| (p - mean).powi(2)).sum::<f32>() / n).sqrt();
+    spread / mean.max(1e-6)
+}
+
+#[cfg(feature = "cycles")]
+#[test]
+fn a_thin_flame_sheet_renders_smooth_not_striped() {
+    if no_volumes() {
+        return;
+    }
+    let sheet = Arc::new(tilted_sheet());
+    let grids = VolumeGrids::Dense {
+        dims: [SHEET_N; 3],
+        origin: [-0.5; 3],
+        voxel_size: 1.0 / SHEET_N as f32,
+        density: sheet.clone(),
+        temperature: Arc::new(Vec::new()),
+        flame: sheet,
+    };
+    // Close up on the band the sheet crosses, about three pixels a voxel,
+    // and only the sheet lights the picture.
+    let eye = DVec3::new(0.0, 0.0, 4.0);
+    let mut s = Settings::studio(
+        64,
+        24,
+        View::perspective(eye, DVec3::X, DVec3::Y, DVec3::NEG_Z, 0.03),
+    );
+    s.samples = 96;
+    s.gpu = false;
+    s.denoise = false;
+    s.threads = 2;
+    s.sun_strength = 0.0;
+    s.world.clear();
+    let mut look = VolumeLook {
+        density: 0.1,
+        flame_strength: 1.0,
+        flame_color: [1.0, 1.0, 1.0],
+        ..VolumeLook::default()
+    };
+    assert!(look.smooth, "smooth sampling is the default");
+    s.volumes = vec![volume(grids.clone(), look)];
+    let smooth = ripple(&render(&[], &s).unwrap());
+    look.smooth = false;
+    s.volumes = vec![volume(grids, look)];
+    let linear = ripple(&render(&[], &s).unwrap());
+    eprintln!("ripple along the sheet: smooth {smooth:.3}, linear {linear:.3}");
+    // Measured: linear 0.110, smooth 0.050 (the rest is noise).
+    assert!(linear > 0.08, "linear sampling shows the voxels: {linear}");
+    assert!(smooth < 0.7 * linear, "smooth {smooth} vs linear {linear}");
 }

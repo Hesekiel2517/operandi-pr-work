@@ -71,6 +71,10 @@ pub struct VolumeLook {
     pub fire: Fire,
     /// Ray-marching step in voxels; 0 lets Cycles choose.
     pub step_scale: f32,
+    /// Samples the grids with cubic interpolation instead of linear. A
+    /// thin flame sheet a voxel or two thick shows the voxels as stripes
+    /// with linear sampling; cubic smooths them out.
+    pub smooth: bool,
 }
 
 impl Default for VolumeLook {
@@ -87,6 +91,7 @@ impl Default for VolumeLook {
             flame_color: [1.0, 0.4, 0.1],
             fire: Fire::default(),
             step_scale: 0.0,
+            smooth: true,
         }
     }
 }
@@ -118,7 +123,7 @@ pub struct RenderVolume {
 #[cfg(feature = "cycles")]
 pub(crate) mod ffi {
     use super::{RenderVolume, VolumeGrids};
-    use std::ffi::{CString, c_char};
+    use std::ffi::{CString, c_char, c_int};
     use std::ptr::null;
 
     /// `OcVolume` in operandi_cycles.h.
@@ -151,6 +156,7 @@ pub(crate) mod ffi {
         fire_color: [f32; 3],
         fire_blackbody: f32,
         step_scale: f32,
+        smooth: c_int,
         name: *const c_char,
     }
 
@@ -251,6 +257,7 @@ pub(crate) mod ffi {
                     fire_color: l.fire.color,
                     fire_blackbody: l.fire.blackbody,
                     step_scale: l.step_scale,
+                    smooth: c_int::from(l.smooth),
                     name: ptr(&n[4]),
                 }
             })
