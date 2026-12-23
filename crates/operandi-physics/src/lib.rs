@@ -32,6 +32,7 @@ mod flip_band;
 mod flip_grid;
 mod flip_islands;
 mod flip_level;
+mod flip_packed;
 mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
