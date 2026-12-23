@@ -12839,8 +12839,11 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   built):** new mirrored points get the source's relative offset mirrored
   and its absolute value reflected (clean rule: the reference sometimes
   copies an absolute value unreflected). Topology mode moves points only,
-  so values stay as they were (MRF-49). Still refused with morphs: the
-  legacy `cap_edit` Extrude path (no tool reaches it).
+  so values stay as they were (MRF-49). The legacy `cap_edit` Extrude
+  path now copies values too (MRF-40); no tool refuses morphs any more.
+- **MRF-14 typed edits (built):** Set Position, Absolute Scale, Center,
+  Align and Relax Mesh run on the morphed points with a morph picked and
+  write the morph; the undo step goes from base to folded result.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
