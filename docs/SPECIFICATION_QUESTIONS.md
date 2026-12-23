@@ -472,7 +472,7 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
   Brush stroke are spaced, and what middle-drag changes there. Strength past 200 % is split into passes.
   The Mesh Stack's Smooth step follows the same rule, to 100 % Strength
   (SMO-01..08), and gives the same result every time.
-- Smooth's Preserve Volume follows SPV-01..10 (`smooth_preserve.rs`,
+- Smooth's Preserve Volume follows SPV-01..12 (`smooth_preserve.rs`,
   2026-12-23), but corrects every point, where the reference now and then
   misses a few (SPV-10). Not measured, our choice: polygons with more than
   six corners are cut by the same rule, a corner that only touches a cut

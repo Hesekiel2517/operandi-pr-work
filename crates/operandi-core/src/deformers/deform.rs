@@ -128,7 +128,7 @@ pub struct SmoothOptions {
     /// Border points used by only one polygon stay put.
     pub lock_corner: bool,
     /// Smoothed points go back onto the surface the mesh had at the start
-    /// (SPV-01..10, `smooth_preserve.rs`).
+    /// (SPV-01..12, `smooth_preserve.rs`).
     pub preserve_volume: bool,
     /// Points on an edge whose polygons meet at more than `sharp_angle`
     /// stay put.

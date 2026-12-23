@@ -1,4 +1,4 @@
-//! Smooth's Preserve Volume (SPV-01..10, measured 2026-12-23): smoothed
+//! Smooth's Preserve Volume (SPV-01..12, measured 2026-12-23): smoothed
 //! points go back onto the surface the mesh had at the start. Nothing is
 //! scaled.
 use crate::{Mesh, background_constraint::Background, geometry::polygon_maths::signed_area};
