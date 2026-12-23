@@ -127,9 +127,9 @@ pub fn selected_curve(scene: &Scene) -> Option<PathCurve> {
 /// The curve the direct path tool's first click in empty space takes as
 /// its path (EC-33, answers EC-Q1): a curve selected with the source
 /// polygons (EC-01), else a curve in a background mesh (visible, not
-/// selected, not the one being edited), in world space. Which of several
-/// background curves wins is open; provisional: the first in the Items
-/// list's order.
+/// selected, not the one being edited), in world space. Of several, the
+/// item made first wins, and in it the curve made first (CPC-01): item ids
+/// only ever go up, so the lowest is the oldest, wherever it is listed.
 pub fn click_curve(scene: &Scene) -> Option<PathCurve> {
     if let Some(curve) = selected_curve(scene) {
         return Some(curve);
@@ -138,7 +138,8 @@ pub fn click_curve(scene: &Scene) -> Option<PathCurve> {
     let selected = scene.selected_items();
     scene_curves(scene)
         .into_iter()
-        .find(|c| Some(c.item) != active && !selected.contains(&c.item))
+        .filter(|c| Some(c.item) != active && !selected.contains(&c.item))
+        .min_by_key(|c| (c.item, c.element))
         .map(|c| c.path)
 }
 

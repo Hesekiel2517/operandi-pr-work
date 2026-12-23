@@ -554,7 +554,9 @@ impl crate::Operandi {
         if let Some(message) = status.as_ref().or(state.color_status.as_ref()) {
             ui.label(message);
         }
+        self.lit_button_row(ui);
         ui.separator();
+        let state = &mut self.preferences_ui;
         let filter = crate::settings::color_filter::field(ui, &mut state.color_filter);
         let filter_id = filter.id;
         changed |= color_groups(ui, &state.color_filter);
@@ -710,7 +712,7 @@ impl PreferencesUi {
                         && scheme == Scheme::BuiltIn(Preset::Steel));
                 let name = egui::RichText::new(scheme.name());
                 let name = if active {
-                    name.color(theme::on_orange())
+                    name.color(theme::lit::ink())
                 } else {
                     name
                 };
@@ -1046,6 +1048,9 @@ impl crate::Operandi {
                     color_theme::ColorFile::new(&color_theme::current(), None)
                         .save(&paths.color_theme()),
                 );
+                self.ui_preferences.lit_button_transparency = theme::lit::DEFAULT_TRANSPARENCY;
+                self.ui_preferences.apply();
+                note(self.ui_preferences.save(&paths.ui_preferences()));
             }
             Page::ToolHandles => {
                 self.handle_preferences = Default::default();
@@ -1164,7 +1169,11 @@ impl crate::Operandi {
             }
             Page::NodeGraph => note(self.reset_node_graph_preferences()),
             Page::Ui => {
+                // Lit Button Transparency's row is on the Colors page, so it
+                // resets there.
+                let lit = self.ui_preferences.lit_button_transparency;
                 self.ui_preferences = Default::default();
+                self.ui_preferences.lit_button_transparency = lit;
                 self.ui_preferences.apply();
                 note(self.ui_preferences.save(&paths.ui_preferences()));
                 self.choose_icon_pack(None);

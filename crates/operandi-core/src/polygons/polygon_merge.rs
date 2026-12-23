@@ -316,10 +316,10 @@ fn merged_faces(faces: &[Face], origins: &[FaceMergeOrigin]) -> Vec<Face> {
                         .iter()
                         .map(|&(f, c)| faces[f].uv.as_ref().map(|uv| uv[c]))
                         .collect(),
-                    material: material.clone(),
+                    material: *material,
                     smooth: *smooth,
-                    part: part.clone(),
-                    material_label: material_label.clone(),
+                    part: *part,
+                    material_label: *material_label,
                 }
             }
         })

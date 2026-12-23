@@ -188,7 +188,7 @@ pub(crate) use render::environment_channels;
 pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
-    backdrop, camera_light, camera_light_defaults, camera_props, environment,
+    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
     light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
     physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
@@ -218,10 +218,11 @@ pub use history_settings::*;
 mod geometry;
 #[allow(unused_imports)]
 pub(crate) use geometry::slice_cut;
+pub use geometry::tag::Tag;
 #[allow(unused_imports)]
 pub use geometry::{
     component_modes, fxhash, heat_geodesic, mesh, mesh_attributes, mesh_pack, mesh_slot,
-    packed_mesh, polygon_kind, shared, topology, topology_cache,
+    packed_mesh, polygon_kind, shared, tag, topology, topology_cache,
 };
 pub mod polygons;
 #[allow(unused_imports)]
@@ -256,8 +257,8 @@ mod materials;
 pub use materials::shader_osl;
 #[allow(unused_imports)]
 pub use materials::{
-    blender_principled, colour_math, cycles_noise, cycles_voronoi, dispersion, editor_color,
-    gradient, material, material_values, process_occlusion, shader_eval, shader_func,
+    blender_principled, colour_math, cycles_noise, cycles_voronoi, dispersion, dot_field,
+    editor_color, gradient, material, material_values, process_occlusion, shader_eval, shader_func,
     shader_instances, shader_layer_menu, shader_library, shader_tree, shader_wgsl, shading,
     texture_locator,
 };

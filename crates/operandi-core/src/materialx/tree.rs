@@ -18,12 +18,14 @@ use super::doc::{self, Element, Port};
 use crate::Result;
 use crate::Scene;
 use crate::material_values::MaterialValue;
+use crate::materials::dot_field::DotField;
 use crate::shader_eval::{
     AoToward, Expr, FaceKind, GeometryInput, ImageLookup, Input, Mix, NodeUse, PatternLookup,
     Principled, SeeThrough, SeeThroughKind,
 };
 use crate::shader_tree::Filtering;
 use crate::texture_locator::{FalloffType, Tiling};
+use glam::DVec3;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -390,33 +392,23 @@ impl Writer<'_> {
             .collect()
     }
 
-    /// Writes `e`'s node (after the nodes it reads) and names it.
-    fn node(&mut self, e: &Expr) -> String {
-        if let Some((_, n)) = self.seen.iter().find(|(x, _)| x == e) {
-            return n.clone();
-        }
-        // A free node's output (NE-03): the standard MaterialX nodes as
-        // they are, each once, so the form is the combined graph.
-        if let Expr::Nodes(n) = e {
-            for el in &n.elements {
-                if self.free.insert(el.name.clone()) {
-                    super::write::element(&mut self.body, el, "  ");
-                }
-            }
-            self.seen.push((e.clone(), n.node.clone()));
-            return n.node.clone();
-        }
-        let (category, inputs): (String, Vec<In>) = match e {
-            Expr::Const(c) => ("operandi_constant".into(), vec![self.vector3("value", *c)]),
-            // Only graph layers' viewport stand-ins make these, never a
-            // tree surface; written as their average if one ever arrives.
-            Expr::Nodes(_) => unreachable!("written above"),
-            Expr::Func(_) => (
-                "operandi_constant".into(),
-                vec![self.vector3("value", e.eval(&|_, _| [0.5; 4]))],
-            ),
-            Expr::ImageColor(l) => ("operandi_image".into(), self.image(l)),
-            Expr::ImageAlpha(l) => ("operandi_image_alpha".into(), self.image(l)),
+    /// The category and inputs of Stitch Holes' dots.
+    fn dots(&mut self, of: &Expr, field: &DotField) -> (String, Vec<In>) {
+        let flat: Vec<f64> = field.points().iter().flatten().copied().collect();
+        (
+            "operandi_dots".into(),
+            vec![
+                self.expr("in", of),
+                self.floats("points", &flat),
+                self.float("radius", field.radius()),
+            ],
+        )
+    }
+
+    /// The category and inputs of a node that says where a texture is
+    /// looked up.
+    fn placement(&mut self, e: &Expr) -> (String, Vec<In>) {
+        match e {
             Expr::Locator(m) => ("operandi_locator".into(), self.rows(&m[..], 4)),
             // One node per projection axis, so each has a MaterialX
             // implementation; other numbers keep the general node.
@@ -502,6 +494,13 @@ impl Writer<'_> {
                     self.vector2("repeat", *repeat),
                 ],
             ),
+            _ => self.coverage(e),
+        }
+    }
+
+    /// [`Self::placement`] for normals, faces, falloffs, UVs and tiles.
+    fn coverage(&mut self, e: &Expr) -> (String, Vec<In>) {
+        match e {
             Expr::Normal(m) => ("operandi_normal".into(), self.rows(&m[..], 3)),
             Expr::FaceWeight { normal, face, kind } if face_category(*face, *kind).is_some() => {
                 let mut ins = vec![self.expr("in", normal)];
@@ -564,6 +563,48 @@ impl Writer<'_> {
                     self.boolean("vertical", b[1]),
                 ],
             ),
+            _ => unreachable!("node sends placements only"),
+        }
+    }
+
+    /// Writes `e`'s node (after the nodes it reads) and names it.
+    fn node(&mut self, e: &Expr) -> String {
+        if let Some((_, n)) = self.seen.iter().find(|(x, _)| x == e) {
+            return n.clone();
+        }
+        // A free node's output (NE-03): the standard MaterialX nodes as
+        // they are, each once, so the form is the combined graph.
+        if let Expr::Nodes(n) = e {
+            for el in &n.elements {
+                if self.free.insert(el.name.clone()) {
+                    super::write::element(&mut self.body, el, "  ");
+                }
+            }
+            self.seen.push((e.clone(), n.node.clone()));
+            return n.node.clone();
+        }
+        let (category, inputs): (String, Vec<In>) = match e {
+            Expr::Const(c) => ("operandi_constant".into(), vec![self.vector3("value", *c)]),
+            // Only graph layers' viewport stand-ins make these, never a
+            // tree surface; written as their average if one ever arrives.
+            Expr::Nodes(_) => unreachable!("written above"),
+            Expr::Func(_) => (
+                "operandi_constant".into(),
+                vec![self.vector3("value", e.eval(&|_, _| [0.5; 4]))],
+            ),
+            Expr::ImageColor(l) => ("operandi_image".into(), self.image(l)),
+            Expr::ImageAlpha(l) => ("operandi_image_alpha".into(), self.image(l)),
+            Expr::Locator(_)
+            | Expr::Planar { .. }
+            | Expr::Wrap { .. }
+            | Expr::Probe { .. }
+            | Expr::Normal(_)
+            | Expr::FaceWeight { .. }
+            | Expr::Facing(..)
+            | Expr::Falloff { .. }
+            | Expr::MeshUv { .. }
+            | Expr::Tile(..)
+            | Expr::Inside(..) => self.placement(e),
             Expr::Pattern(l) => ("operandi_pattern".into(), self.pattern(l)),
             Expr::CellRandom(l) => ("operandi_cell_random".into(), self.pattern(l)),
             Expr::BiasGain(v, b, g) => (
@@ -654,6 +695,7 @@ impl Writer<'_> {
                 .into(),
                 vec![self.string("attribute", name)],
             ),
+            Expr::Dots { of, field } => self.dots(of, field),
             Expr::Ramp {
                 input,
                 lo,
@@ -807,6 +849,10 @@ pub fn read(text: &str) -> Result<Principled> {
     Ok(p)
 }
 
+/// Input `k` of `el`, which can't do without it.
+fn needed<'e>(el: &'e Element, k: &str) -> Result<&'e Port> {
+    el.input(k).ok_or_else(|| format!("no input '{k}'"))
+}
 fn text_of(p: &Port) -> Result<String> {
     p.value
         .clone()
@@ -887,25 +933,35 @@ impl Reader<'_> {
         Ok(e)
     }
 
-    fn build(&mut self, el: &Element) -> Result<Expr> {
-        let get = |k: &str| el.input(k).ok_or_else(|| format!("no input '{k}'"));
-        let input = |s: &mut Self, k: &str| -> Result<Box<Expr>> { Ok(Box::new(s.expr(get(k)?)?)) };
-        let pattern = |s: &mut Self| -> Result<Box<PatternLookup>> {
-            Ok(Box::new(PatternLookup {
-                pattern: serde_json::from_str(&text_of(get("pattern")?)?)
-                    .map_err(|e| format!("pattern: {e}"))?,
-                axis: integer(get("axis")?)?,
-                vector: s.expr(get("in")?)?,
-            }))
-        };
+    /// Input `k` of `el`, built.
+    fn input(&mut self, el: &Element, k: &str) -> Result<Box<Expr>> {
+        Ok(Box::new(self.expr(needed(el, k)?)?))
+    }
+
+    /// The dots [`Writer::dots`] wrote.
+    fn build_dots(&mut self, el: &Element) -> Result<Expr> {
+        let flat = numbers(needed(el, "points")?)?;
+        let points = flat.as_chunks::<3>().0.iter().map(|p| DVec3::from(*p));
+        let field = DotField::new(points, float(needed(el, "radius")?)?);
+        Ok(Expr::Dots {
+            of: self.input(el, "in")?,
+            field: Arc::new(field.ok_or("dots without a point or a size")?),
+        })
+    }
+
+    /// The nodes whose category carries a choice after its name, such as
+    /// `operandi_mix_<mode>`; `None` for any other.
+    fn build_named(&mut self, el: &Element) -> Result<Option<Expr>> {
+        let get = |k: &str| needed(el, k);
+        let input = |s: &mut Self, k: &str| s.input(el, k);
         let cat = el.category.as_str();
         if let Some(mode) = cat.strip_prefix("operandi_mix_") {
-            return Ok(Expr::Mix {
+            return Ok(Some(Expr::Mix {
                 mode: value_of(&MIXES, mode, "mix mode")?,
                 fac: input(self, "mix")?,
                 a: input(self, "bg")?,
                 b: input(self, "fg")?,
-            });
+            }));
         }
         let axis_of = |a: &str| -> Result<u8> {
             AXES.iter()
@@ -921,23 +977,23 @@ impl Reader<'_> {
             } else {
                 return Err(format!("unknown wrap '{rest}'"));
             };
-            return Ok(Expr::Wrap {
+            return Ok(Some(Expr::Wrap {
                 of: input(self, "in")?,
                 axis: axis_of(axis)?,
                 spherical,
                 centre: float(get("centre")?)?,
                 repeat: fixed::<2>(get("repeat")?)?,
-            });
+            }));
         }
         if let Some(axis) = cat.strip_prefix("operandi_probe_") {
-            return Ok(Expr::Probe {
+            return Ok(Some(Expr::Probe {
                 of: input(self, "in")?,
                 axis: axis_of(axis)?,
                 repeat: fixed::<2>(get("repeat")?)?,
-            });
+            }));
         }
         if let Some(face) = cat.strip_prefix("operandi_box_") {
-            return Ok(Expr::FaceWeight {
+            return Ok(Some(Expr::FaceWeight {
                 normal: input(self, "in")?,
                 face: BOX_FACES
                     .iter()
@@ -945,24 +1001,24 @@ impl Reader<'_> {
                     .ok_or_else(|| format!("unknown box face '{face}'"))?
                     as u8,
                 kind: FaceKind::Signed,
-            });
+            }));
         }
         if let Some(axis) = cat.strip_prefix("operandi_cubic_") {
-            return Ok(Expr::FaceWeight {
+            return Ok(Some(Expr::FaceWeight {
                 normal: input(self, "in")?,
                 face: axis_of(axis)?,
                 kind: FaceKind::Dominant,
-            });
+            }));
         }
         if let Some(axis) = cat.strip_prefix("operandi_triplanar_") {
-            return Ok(Expr::FaceWeight {
+            return Ok(Some(Expr::FaceWeight {
                 normal: input(self, "in")?,
                 face: axis_of(axis)?,
                 kind: FaceKind::Power(float(get("power")?)?),
-            });
+            }));
         }
         if let Some(axis) = cat.strip_prefix("operandi_planar_") {
-            return Ok(Expr::Planar {
+            return Ok(Some(Expr::Planar {
                 of: input(self, "in")?,
                 axis: AXES
                     .iter()
@@ -972,25 +1028,43 @@ impl Reader<'_> {
                 repeat: fixed::<2>(get("repeat")?)?,
                 mirror: u8::from(boolean(get("mirror_u")?)?)
                     | u8::from(boolean(get("mirror_v")?)?) << 1,
-            });
+            }));
         }
         if let Some(shape) = cat.strip_prefix("operandi_falloff_") {
-            return Ok(Expr::Falloff {
+            return Ok(Some(Expr::Falloff {
                 of: input(self, "in")?,
                 kind: value_of(&FALLOFFS, shape, "falloff")?,
                 amount: fixed::<3>(get("amount")?)?,
-            });
+            }));
         }
         if let Some(modes) = cat.strip_prefix("operandi_tile_") {
             let (h, v) = TILINGS
                 .iter()
                 .find_map(|(t, n)| Some((*t, modes.strip_prefix(n)?.strip_prefix('_')?)))
                 .ok_or_else(|| format!("unknown tiling '{modes}'"))?;
-            return Ok(Expr::Tile(
+            return Ok(Some(Expr::Tile(
                 input(self, "in")?,
                 [h, value_of(&TILINGS, v, "tiling")?],
-            ));
+            )));
         }
+        Ok(None)
+    }
+
+    fn build(&mut self, el: &Element) -> Result<Expr> {
+        if let Some(e) = self.build_named(el)? {
+            return Ok(e);
+        }
+        let get = |k: &str| needed(el, k);
+        let input = |s: &mut Self, k: &str| s.input(el, k);
+        let pattern = |s: &mut Self| -> Result<Box<PatternLookup>> {
+            Ok(Box::new(PatternLookup {
+                pattern: serde_json::from_str(&text_of(get("pattern")?)?)
+                    .map_err(|e| format!("pattern: {e}"))?,
+                axis: integer(get("axis")?)?,
+                vector: s.expr(get("in")?)?,
+            }))
+        };
+        let cat = el.category.as_str();
         let rows = |n: usize| -> Result<Vec<f64>> {
             let mut out = Vec::new();
             for i in 0..3 {
@@ -1105,6 +1179,7 @@ impl Reader<'_> {
                 name: text_of(get("attribute")?)?,
                 alpha: cat == "operandi_attribute_alpha",
             },
+            "operandi_dots" => self.build_dots(el)?,
             "operandi_ramp" => {
                 let flat = numbers(get("stops")?)?;
                 if flat.len() % 4 != 0 {

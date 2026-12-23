@@ -192,7 +192,7 @@ impl TypedOp for MaterialTagOp {
         // The tag only, on the chosen polygons (or every polygon).
         let mut mesh = ctx.input.clone();
         for f in ctx.chosen_or_all()? {
-            mesh.faces[f as usize].material = self.material_name.clone();
+            mesh.faces[f as usize].material = self.material_name.as_str().into();
         }
         Ok(mesh)
     }

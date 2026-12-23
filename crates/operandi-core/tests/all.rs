@@ -147,6 +147,10 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bake_items.rs"]
+mod bake_items;
+#[path = "bake_textures.rs"]
+mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
 #[path = "bend_spine_fit.rs"]
@@ -236,6 +240,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "copy_pick.rs"]
+mod copy_pick;
 #[path = "curve_boolean.rs"]
 mod curve_boolean;
 #[path = "curve_commands.rs"]
@@ -542,6 +548,8 @@ mod instance_select;
 mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
+#[path = "instance_time_mesh.rs"]
+mod instance_time_mesh;
 #[path = "instance_to_mesh.rs"]
 mod instance_to_mesh;
 #[path = "item_gimbal_rings.rs"]
@@ -887,6 +895,8 @@ mod morph_maps;
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]
 mod motion_blur;
+#[path = "move_and_sew.rs"]
+mod move_and_sew;
 #[path = "multi_active_meshes.rs"]
 mod multi_active_meshes;
 #[path = "multi_active_tools.rs"]

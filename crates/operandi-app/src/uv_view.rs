@@ -2403,11 +2403,11 @@ impl Operandi {
                 if let Some(edit) = pick {
                     self.run(Command::UvMap(edit));
                 }
-                ui.toggle_value(&mut uv.show_overlap, "Overlap")
+                crate::theme::lit::toggle(ui, &mut uv.show_overlap, "Overlap")
                     .on_hover_text("Tint polygons whose UVs overlap another's red");
-                ui.toggle_value(&mut uv.show_islands, "Islands")
+                crate::theme::lit::toggle(ui, &mut uv.show_islands, "Islands")
                     .on_hover_text("Tint each UV island its own soft colour");
-                ui.toggle_value(&mut uv.show_flipped, "Flipped")
+                crate::theme::lit::toggle(ui, &mut uv.show_flipped, "Flipped")
                     .on_hover_text("Tint UV polygons that face away (wound clockwise) yellow");
                 // UVT-70: the UV Symmetry layer.
                 let sym = self.editor.uv_symmetry;
@@ -2435,12 +2435,12 @@ impl Operandi {
                 if let Some(s) = next {
                     self.run(Command::UvSymmetry(s));
                 }
-                ui.toggle_value(&mut uv.show_distortion, "Distortion")
+                crate::theme::lit::toggle(ui, &mut uv.show_distortion, "Distortion")
                     .on_hover_text(
                         "Colour polygons by UV size against 3D size: red too small, blue too large",
                     );
                 // UVT-114: approved Operandi extra (Jason, 2026-11-16).
-                ui.toggle_value(&mut uv.show_checker, "Checker").on_hover_text(
+                crate::theme::lit::toggle(ui, &mut uv.show_checker, "Checker").on_hover_text(
                     "A numbered grey and white check, 8 × 8 per tile, behind the UVs; the 3D view's Checker shows it on the model",
                 );
                 // A UV panel stays UV; only a 3D view switched to UV

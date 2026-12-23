@@ -13,7 +13,7 @@ mod render_device;
 mod render_stills;
 mod screen_reflections;
 mod ssao;
-mod storm_marks;
+pub(super) mod storm_marks;
 pub(crate) mod view_colour;
 pub(crate) mod wire_marks;
 
@@ -90,9 +90,8 @@ pub struct Look {
     pub(crate) ssao_receiver: bool,
     pub(crate) curvature_receiver: bool,
     pub(crate) wire_pixel_size: f32,
-    /// Under Storm's picture (#1229): the group draws no fill of its own
-    /// except its highlighted polygons, see-through over the picture
-    /// (gpu/storm_marks.rs).
+    /// Highlighted polygons draw see-through over the renderer's picture
+    /// (Storm #1229, Cycles #2105; gpu/storm_marks.rs).
     pub(crate) marks_only: bool,
     /// A Wireframe view's selected polygons fill with dots (#2096,
     /// `dots_selected`): the active meshes' in Polygons mode, unless the
@@ -6437,7 +6436,7 @@ fn world_pipelines(
     };
     let instanced = instanced_pipelines(&parts, &edge_attributes);
     let storm_marks = [("vs_fill", FULL_FILL), ("vs_fill_slim", SLIM_FILL)]
-        .map(|corners| storm_marks::pipeline(&parts, corners));
+        .map(|(entry, buffer)| storm_marks::pipeline(&parts, entry, &[buffer]));
     let wire_marks = [("vs_fill", FULL_FILL), ("vs_fill_slim", SLIM_FILL)]
         .map(|(entry, buffer)| wire_marks::pipelines(&parts, entry, &[buffer]));
     WorldPipelines {
@@ -7109,7 +7108,7 @@ struct WorldPipelines {
     glass: [wgpu::RenderPipeline; GLASS_PASSES],
     outline_mask: [wgpu::RenderPipeline; 2],
     slim: SlimPipelines,
-    /// Highlighted polygons over Storm's picture, full and slim fills
+    /// Highlighted polygons over a rendered picture, full and slim fills
     /// (gpu/storm_marks.rs).
     storm_marks: [wgpu::RenderPipeline; 2],
     /// A Wireframe view's selected polygons, per corner form

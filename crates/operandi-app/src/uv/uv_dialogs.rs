@@ -441,6 +441,8 @@ impl Operandi {
                         self.status = e.clone();
                         form.error = Some(e);
                         self.uv_dialog = Some(dialog);
+                    } else {
+                        self.remember_uv_op(form, &kind);
                     }
                 }
                 _ => self.uv_dialog = Some(dialog),

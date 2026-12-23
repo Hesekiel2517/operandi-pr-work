@@ -47,6 +47,8 @@ pub enum PanelKind {
     /// Render passes (render_passes_ui.rs): the pass table and
     /// combinations.
     RenderPasses,
+    /// Bakes of render outputs into textures (bake_items_panel.rs).
+    BakeItems,
     /// The shot list (shots_ui.rs): shots, takes, Looks and clip stacks.
     Shots,
     /// Tool Properties as a panel of its own (TMB-43): a tab in any panel
@@ -229,6 +231,12 @@ pub static REGISTRY: &[PanelType] = &[
         name: "Render Passes",
         category: Category::Editors,
         draw: |a, ui, rect| a.render_passes_panel(ui, rect),
+    },
+    PanelType {
+        kind: PanelKind::BakeItems,
+        name: "Bake Items",
+        category: Category::Editors,
+        draw: |a, ui, rect| a.bake_items_panel(ui, rect),
     },
     PanelType {
         kind: PanelKind::Shots,
@@ -670,6 +678,7 @@ mod tests {
             PanelKind::Statistics,
             PanelKind::ImportStructure,
             PanelKind::RenderPasses,
+            PanelKind::BakeItems,
             PanelKind::Shots,
             PanelKind::ToolProperties,
             PanelKind::Channels,

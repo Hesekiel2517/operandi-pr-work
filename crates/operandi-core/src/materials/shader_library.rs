@@ -8,6 +8,7 @@
 //! render time [`ShaderTree::resolved`] puts a copy of the group in the
 //! reference's place and leaves the Library out, so editing the Library
 //! group updates every reference.
+use crate::shader_layer_menu::LayerExtras;
 use crate::shader_tree::{Drop, Node, NodeId, NodeKind, ShaderTree};
 use crate::{Result, Scene};
 use std::borrow::Cow;
@@ -126,7 +127,10 @@ impl ShaderTree {
             for b in branch {
                 let mut copy = b.clone();
                 copy.id = ids[&b.id];
-                copy.extras = Default::default();
+                copy.extras = LayerExtras {
+                    baked: b.extras.baked,
+                    ..Default::default()
+                };
                 if b.id == target {
                     copy.parent = n.parent;
                     copy.layer.enable &= n.layer.enable;

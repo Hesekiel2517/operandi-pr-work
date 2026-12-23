@@ -253,16 +253,16 @@ impl Operandi {
             if on { "Background" } else { "off" }
         );
         let response = ui
-            .add(
+            .add(crate::theme::lit::button(
                 // UIC-330: a fixed width whichever of its texts it shows.
                 icons::steady_mode_bar_button(
                     ui,
                     icons::Icon::MeshConstraint,
                     label,
                     &[BUTTON, "Background", "Options"],
-                )
-                .selected(on && !options),
-            )
+                ),
+                on && !options,
+            ))
             .on_hover_text(tip);
         if response.clicked() {
             if options {

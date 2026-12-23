@@ -3,15 +3,19 @@
 //! Freeze Stitches. Each change is one undo step (`operandi.generator.set`);
 //! a field drag ends as one step too. Rows use the option-row layout of the
 //! other item tabs (UIC-87, UIC-100); a setting that does nothing with the
-//! others as they are is greyed with the reason (UIC-101).
+//! others as they are is greyed with the reason (UIC-101). Stitch Holes
+//! (STM-14) shows the settings of the holes' layer in the Shader Tree, and
+//! changes that layer.
 use crate::numeric_tab::DragValue;
 use crate::option_row as row;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::duplication::generator::{self, Generator};
 use operandi_core::duplication::stitch::{self, Double, Pattern, Placement, Stitch};
+use operandi_core::duplication::stitch_holes;
 use operandi_core::duplication::stitch_shapes::StitchShape;
 use operandi_core::evaluate::Purpose;
+use operandi_core::shader_tree::{NodeKind, TextureSource};
 
 /// The largest number the fields take; a script may store more.
 const MOST: f64 = 1e6;
@@ -21,6 +25,8 @@ const MOST: f64 = 1e6;
 struct Asked {
     shape: Option<StitchShape>,
     freeze: bool,
+    /// Stitch Holes on or off.
+    holes: Option<bool>,
 }
 
 impl Operandi {
@@ -33,6 +39,8 @@ impl Operandi {
         let mut asked = Asked::default();
         let (missing, count) = self.stitch_state(ui, item.id);
         let names = MeshNames::of(&self.editor.scene, current);
+        let holes = stitch_holes::layer_of(&self.editor.scene, item.id).cloned();
+        let mut edited = holes.clone();
         let title = current.kind.name();
         let section = ui.scope(|ui| {
             crate::form::rows::section(ui, title, false, |ui| {
@@ -54,6 +62,9 @@ impl Operandi {
                 crate::form::rows::section(ui, "Pattern", false, |ui| pattern_rows(ui, stitch));
             }
             crate::form::rows::section(ui, "Variation", false, |ui| variation_rows(ui, &mut next));
+            crate::form::rows::section(ui, "Stitch Holes", false, |ui| {
+                holes_rows(ui, edited.as_mut(), &mut asked);
+            });
         });
         // UIC-301: the Properties rows open their command's guide page.
         self.help_region(
@@ -61,6 +72,11 @@ impl Operandi {
             "stitchPtGen.addNew",
         );
         self.commit_generator(ui, item.id, current, &next);
+        if edited != holes
+            && let Some(node) = edited
+        {
+            self.commit_holes(ui, node);
+        }
         if let Some(shape) = asked.shape {
             let key = shape.key();
             self.run_command_line(&format!(
@@ -71,6 +87,20 @@ impl Operandi {
         if asked.freeze {
             self.run_command_line(&format!("stitchPtGen.freeze item:{}", item.id));
         }
+        if let Some(on) = asked.holes {
+            let word = if on { "addEyes" } else { "remEyes" };
+            self.run_command_line(&format!("stitchPtGen.{word} item:{}", item.id));
+        }
+    }
+
+    /// Changes the holes' layer; a field drag is one undo step, as in
+    /// [`Self::commit_generator`].
+    fn commit_holes(&mut self, ui: &Ui, node: operandi_core::shader_tree::Node) {
+        let held = ui.input(|i| i.pointer.primary_down());
+        let slot = Id::new("stitch-holes-drag");
+        let continuing = held && ui.data(|d| d.get_temp(slot)) == Some(self.fold_serial);
+        self.replace_layer(node, continuing);
+        ui.data_mut(|d| d.insert_temp(slot, self.fold_serial));
     }
 
     /// What stitch item `id` still needs, and how many stitches it makes,
@@ -124,11 +154,13 @@ impl MeshNames {
     }
 }
 
-fn number(ui: &mut Ui, label: &str, field: DragValue<'_>, hover: &str) {
+/// A number row; whether it was changed.
+fn number(ui: &mut Ui, label: &str, field: DragValue<'_>, hover: &str) -> bool {
     ui.horizontal(|ui| {
         row::label(ui, label);
-        row::fill(ui, |ui| ui.add(field).on_hover_text(hover));
-    });
+        row::fill(ui, |ui| ui.add(field).on_hover_text(hover)).changed()
+    })
+    .inner
 }
 
 fn percent(value: &mut f64) -> DragValue<'_> {
@@ -228,7 +260,7 @@ fn placement_rows(ui: &mut Ui, next: &mut Generator) {
         number(
             ui,
             "Stitch Count",
-            DragValue::new(&mut stitch.count).range(0..=most).speed(0.2),
+            DragValue::new(&mut stitch.count).range(1..=most).speed(0.2),
             "Stitches along each curve, or in each inch of it",
         );
     });
@@ -352,14 +384,55 @@ fn variation_rows(ui: &mut Ui, next: &mut Generator) {
     number(
         ui,
         "Rotation",
-        degrees(&mut stitch.vary_rotation).range(0.0..=180.0),
+        degrees(&mut stitch.vary_rotation).range(0.0..=MOST),
         "How far stitches turn either way on the surface",
     );
     number(
         ui,
         "Scale",
-        percent(&mut stitch.vary_scale).range(0.0..=100.0),
+        percent(&mut stitch.vary_scale),
         "How much stitches grow or shrink",
+    );
+}
+
+/// STM-14's settings, of the holes' layer `node` once there is one.
+fn holes_rows(ui: &mut Ui, node: Option<&mut operandi_core::shader_tree::Node>, asked: &mut Asked) {
+    let had = node.is_some();
+    let mut on = had;
+    row::check(ui, "Stitch Holes", &mut on).on_hover_text(
+        "A small soft dot at both ends of every stitch, pressed into any surface it touches",
+    );
+    asked.holes = (on != had).then_some(on);
+    let Some(node) = node else {
+        return;
+    };
+    let mut opacity = node.layer.opacity * 100.;
+    let NodeKind::Texture(texture) = &mut node.kind else {
+        return;
+    };
+    if let TextureSource::StitchHoles(holes) = &mut texture.source {
+        number(
+            ui,
+            "Hole Size",
+            metres(&mut holes.size).range(0.0..=MOST),
+            "How wide each hole is",
+        );
+    }
+    let field = percent(&mut opacity).range(0.0..=100.0);
+    if number(ui, "Opacity", field, "How deep or dark the holes are") {
+        node.layer.opacity = opacity / 100.;
+    }
+    let effects = stitch_holes::EFFECTS.map(|e| (e, e.label()));
+    row::choice(
+        ui,
+        "stitch-holes-effect",
+        "Effect",
+        &mut texture.effect,
+        &effects,
+    )
+    .response
+    .on_hover_text(
+        "Bump: looks dented. Diffuse Amount: darker. Displacement: the surface moves in",
     );
 }
 
@@ -407,6 +480,45 @@ mod tests {
         );
         // Drawing the rows changes nothing.
         assert_eq!(a.editor.scene.active().unwrap(), &item);
+    }
+
+    /// Stitch Holes: the switch adds the layer, its settings are the
+    /// layer's, and one drag of a setting is one undo step.
+    #[test]
+    fn the_holes_settings_are_their_layers() {
+        let mut a = Operandi::empty();
+        a.run(Command::AddItem(AddItemKind::StitchGenerator));
+        let id = a.editor.scene.selection.item.unwrap();
+        a.run_command_line(&format!("stitchPtGen.addEyes item:{id}"));
+        let layer = |a: &Operandi| stitch_holes::layer_of(&a.editor.scene, id).cloned();
+        let steps = a.editor.history.undo.len();
+        let ctx = egui::Context::default();
+        a.fold_serial = 7;
+        for (frame, opacity) in [0.1, 0.2, 0.3].into_iter().enumerate() {
+            let mut input = egui::RawInput::default();
+            if frame == 0 {
+                input.events.push(egui::Event::PointerButton {
+                    pos: pos2(5., 5.),
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Default::default(),
+                });
+            }
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut node = layer(&a).unwrap();
+                    node.layer.opacity = opacity;
+                    a.commit_holes(ui, node);
+                });
+            });
+        }
+        assert_eq!(layer(&a).unwrap().layer.opacity, 0.3);
+        assert_eq!(a.editor.history.undo.len(), steps + 1);
+        a.run(Command::Undo);
+        assert_eq!(
+            layer(&a).unwrap().layer.opacity,
+            stitch_holes::DEFAULT_OPACITY
+        );
     }
 
     /// Item > Stitch Mesh and the tab's buttons go through the commands.

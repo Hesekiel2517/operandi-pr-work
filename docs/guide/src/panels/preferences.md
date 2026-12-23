@@ -212,6 +212,18 @@ gives the views a lighter neutral grey background with the same classic
 interface. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.
 
+In **Steel**, **Selection** and **Selection Fill** follow **Accent**, so
+selected parts are blue until you pick a color of your own for them.
+
+**Lit Button Transparency** sets how see-through the accent color is on
+buttons that are on, so their icons stand out. It starts at 25%. At 0% a lit
+button is filled with the solid accent; higher values let more of the normal
+button color through, up to 90%. The thin rim round a lit button always
+stays solid, and its text turns dark or light by itself when it would be
+hard to read. The setting applies to every color scheme and shows as you
+change it. If your own scheme has light buttons, a low value keeps lit ones
+easier to spot. **Reset Panel** puts it back to 25%.
+
 To find one color quickly, type in the **Filter colors** field above the
 list. The list keeps only the colors whose name or section has every word
 you typed, in any order and ignoring capitals: `curves` finds **Curves**,

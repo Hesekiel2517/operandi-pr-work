@@ -104,7 +104,7 @@ fn grid(side: u32) -> Mesh {
                     y * row + x + 1,
                 ],
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: true,
                 part: None,
                 material_label: None,

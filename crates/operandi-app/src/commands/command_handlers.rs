@@ -373,6 +373,8 @@ fn toggle_answers(r: &mut Commands) {
     for (name, state) in toggles {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer(crate::view::view_lock::COMMAND, |a, _| a.view_lock_state())
+        .unwrap_or_else(|e| panic!("{e}"));
     // Lazy Selection and Shortest Path Mode light while on (SL-03, SL-70).
     r.answer("select.lazyState", |a, _| {
         CommandState::lit(a.selection_preferences.lazy_selection)
@@ -538,7 +540,9 @@ fn create_answers(r: &mut Commands) {
     for (name, state) in lit {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
-    for name in ["Ruler", "Protractor", "Dimensions", "Retopo Sketch"] {
+    r.answer("Dimensions", |a, _| CommandState::lit(a.dimensions.on))
+        .unwrap_or_else(|e| panic!("{e}"));
+    for name in ["Ruler", "Protractor", "Retopo Sketch"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })
@@ -1072,13 +1076,7 @@ fn menu_answers(r: &mut Commands) {
         history_state(a, HistoryAction::Redo, "Redo")
     })
     .unwrap_or_else(|e| panic!("{e}"));
-    r.answer("render", |_, _| {
-        CommandState::unless(crate::unavailable::unless(
-            operandi_cycles::available(),
-            NO_CYCLES,
-        ))
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
+    crate::render_selected::answers(r);
     r.answer("Preview", |a, _| CommandState {
         unavailable: crate::unavailable::unless(operandi_cycles::available(), NO_CYCLES)
             .map(str::to_owned),
@@ -2189,6 +2187,9 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     on(r, &["freeze instancer"], |a, _| {
         a.run(Command::FreezeReplicator)
     });
+    on(r, &["detach picked copies"], |a, _| {
+        a.detach_view_picked_copies()
+    });
     on(r, &["convert to instancer"], |a, _| {
         a.run(Command::ConvertToReplicator)
     });
@@ -2224,6 +2225,9 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::panel_popover::register(r);
     crate::window_pie::register(r);
     crate::form_icons::register(r);
+    on_words(r, &[crate::view::view_lock::COMMAND], |a, c| {
+        a.lock_flat_view_command(c.rest)
+    });
     on_words(r, &["view.topologyMode"], |a, c| {
         a.set_topology_mode(c.rest)
     });
@@ -2354,6 +2358,7 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     on_words(r, &[edges_to_curves_ui::VERB], |a, c| {
         a.edges_to_curves_line(c.rest)
     });
+    on(r, &[items::stitch_setup::VERB], |a, _| a.stitch_setup());
     on(r, &["select.shortestPath"], |a, _| a.shortest_path());
     on(r, &["select.conditionalLoop"], |a, _| a.conditional_loop());
     on(r, &["select.lazyState"], |a, _| {

@@ -67,7 +67,7 @@ claim reference behavior. Items marked "Research:" still need a spec.
 
 | ID | Decision | Code today |
 |---|---|---|
-| PM-Q01 / BOX-Q07 | Ctrl before drawing: Cube is a perfect cube; Cylinder has equal X/Y/Z proportions (diameter = height) along the tool's Axis; Sphere unchanged. | Already implemented (`initial_draw_bounds`). |
+| PM-Q01 / BOX-Q07 | Ctrl or Ctrl+Shift before drawing: all three sizes equal, twice the sideways screen distance, centred on the press (measured 2026-12-22, PRD-01..06, #2120). A Torus is a third as deep as wide. | Done 2026-12-23 (`even_radius`). Open: a Ctrl drag beside a shape in Perspective. |
 | PM-Q02 | Ctrl (or other modifiers) pressed or released mid-drag is ignored; only the state at press counts. | Done 2026-11-01. |
 | BOX-Q04 | No Cube corner handles for now; Show Corner stays unavailable. | Matches. |
 | BOX-Q09 / SP-Q08 / CYL-Q11 | Revised by Jason the same day: primitives keep their last settings like Modo (the Cone spec CA-CON-003 records retention), with Reset Tool Attributes to restore the starting values. | Done 2026-11-01 for Cube/Sphere/Cylinder segment settings; Cone and Ellipsoid already kept theirs. |
@@ -488,9 +488,9 @@ a rule the spec states; Topology's matching walk is Operandi's own.
 
 Jason-specified, provisional until measured (questions for research):
 - Cone and Ellipsoid draw in the viewport: press sets the centre on the
-  construction plane, the drag sets the radius; the Ellipsoid is round and
-  the Cone stands on the plane 1.5 radii tall (EA-Q01 and the Cone's own
-  handles remain open). PRIM-Q04: how does the reference draw these, and
+  construction plane, the drag sets the size; with Ctrl or Ctrl+Shift all
+  three sizes are equal, the Cone included (measured, PRD-04; EA-Q01 and the
+  Cone's own handles remain open). PRIM-Q04: how does the reference draw these, and
   with which handles afterwards?
 - ITEM-Q01: drag an item row onto another to parent it (keeping its world
   position), onto empty list space to unparent. Does the reference keep the
@@ -8374,9 +8374,19 @@ and `specifications/uv-2026-11-16`. All *provisional*.
 - **UVO-P02** Split sizes (UVT-Q07): plain 0.00001 (invisible, but two UV
   positions), Ctrl 0.01, Shift 0.03 UV units; each side moves half the
   distance square away from the cut.
-- **UVO-P03** Sew / Move and Sew's "selected side": the side whose island
-  holds more selected polygons, else the larger island. Shift moves the
-  selected side onto the other, Alt the other onto the selected.
+- **UVO-P03** Sew's "selected side": the side whose island holds more
+  selected polygons, else the larger island. Shift moves the selected side
+  onto the other, Alt the other onto the selected. Move and Sew no longer
+  uses this: its rules are measured (MAS-01..05, 2026-12-22, #2127). The
+  side is the one the edge was picked on in the UV view; Connect To names
+  the island that stays (Shift Selected, Alt Unselected). Our own choices:
+  - Average brings both islands halfway, as documented; the reference
+    moves nothing.
+  - A third island follows when the island it is joined to moves; the
+    reference leaves it behind.
+  - *Provisional:* with several edges, their common middle lands exactly;
+    edges between the same two islands picked on both sides count as no
+    side; islands joined in a ring keep the first one still.
 - **UVO-P04** Rotate Polygons (UVT-Q10): each corner takes the next
   corner's UV.
 - **UVO-P05** Island Align's toolbox shows U Min / Center / Max and V Min /
@@ -8638,8 +8648,11 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   to Path. EC-33 (EC-Q1) the first click in empty space with no path yet
   takes a curve selected with the polygons, else a curve in a visible,
   unselected mesh other than the edited one; the click adds no point and
-  activation loads nothing. Provisional: with several background curves,
-  the first in Items order. Open: EC-30b for polygons joined to the mesh
+  activation loads nothing. With several background curves, the item made
+  first wins and in it the curve made first, whatever the Items order
+  (CPC-01, measured). A save keeps that order, there as here (ours by item
+  id, which is saved and never reused). CPC-Q1 (open): that the reference's
+  tools still go by it after a reopen is likely, not seen. Open: EC-30b for polygons joined to the mesh
   (keep CX-Q5's rule).
 - **EC-Q901 (provisional).** Follow Curve and EC-33 use evaluated Mesh
   Stack curves on other meshes. The active mesh stays at the level being
@@ -11123,6 +11136,10 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - RP2-Q07 **Push Apart (Beyond Modo, Leo 2026-12-06: "nur eine zusätzliche node").** A point-operator item (Add Item › Particles › Push Apart; key `operator.pushApart`, provisional; `Item::push_apart`, native version 99) between a point source and an Instancer. Input: a generator, a mesh or another Push Apart (loops refused). Shapes come from the first Instancer in the Items list that reads it, per point as it places the copy (variant pick, randoms, Base Scale; Density ignored): Sphere (bounding-box sphere), Footprint (box centre, radius from X and Z extent), Detailed (spheres on the occupied cells of a 3 x 3 x 3 grid over the box). Push Apart mode: Iterations rounds (default 20, 1..200), each overlapping pair moves half its depth each way (Jacobi, pairs in instance-id order); Surface Generator points slide in their polygon's plane, Curve Generator points along their direction (no re-projection onto curved surfaces or curves yet). Remove Leftovers (default on) and Remove Overlaps mode drop greedily in id order. Padding in the points' space (a scaled source scales it). Solved on the source's own points, so an animated item transform moves the result rigidly; solves are memoised by input content. Unclear: whether drops should prefer keeping bigger copies, re-projection on curved surfaces, a minimum distance without an Instancer, and per-variant shapes from several Instancers. *Provisional.*
 - RP2-Q08 **Extended Instancer Options, Weighted Variants and Any Item Type (Beyond Modo, Jason's OK via Leo 2026-12-06).** One preference, Preferences › Defaults › Mesh Items › **Extended Instancer Options** (off by default), shows the Instancer tab's options beyond the reference: **Use Weighted Variants** (parked 2026-11-30, back behind it) and **Any Item Type**. A scene already using one always shows its rows. Any Item Type (per Instancer, saved only when on, native version 99): the Prototype, a group's members and variants may be lights, cameras and plain locators, not only meshes; a plain locator Prototype is copied itself (with Hierarchy, with its children), a Group Locator still means "pick one of its children". Instancers, generators, Push Aparts and environments are never copied. Light and camera copies are real items in the evaluated scene; past 256 the tab warns. Unclear: whether cameras should be copyable at all, and a hard limit for light copies. *Provisional.*
 - RP2-Q09 **Per-instance time (Beyond Modo, Jason's OK).** Instancer settings `time` (saved only when not default, native version 99): Time Offset (s), Random Time Offset (s, 0..), Speed (%, default 100), Random Speed (± %), Time Loop (Hold / Loop / Ping-Pong within the scene's start..end). A copy's time = start + (now − start)·speed − offset, randoms from the Seed and instance id (channels 11, 12), rounded to the nearest frame; the scene is posed once per distinct frame, at most 64 poses per Instancer per evaluation (coarser groups past that). Follows: the copied item's and (Hierarchy) its children's animated channels. Not yet: mesh deformation (deformers, rigs, caches) per copy time, a loop range other than the scene's. Shown under Extended Instancer Options. *Provisional.*
+- RP2-Q10 **Single-instance overrides and Detach Selected (Beyond Modo, Jason's OK).** Instancer setting `overrides` (instance id → hidden, offset m, rotation °, scale, variant; saved only when not empty, native version 99). Applied in the point's frame before the Instancer's random values (copy = point · override · random · own); a variant override applies only when the Instancer can pick that item. A viewport click on a copy picks it (Shift adds copies of the same Instancer); the Instancer tab's Picked Copies rows edit one copy, Hide / Reset the picked ones, Clear Overrides all. Detach Selected (`DetachInstances`, one undo step) makes items beside the Instancer (meshes become Mesh Instances of the source), named after the source, selected, and hides the copies. Unclear: whether an override should follow a point whose id changes (without stable ids it follows the point index); the view's gizmo came with RP2-Q13. *Provisional.*
+- RP2-Q13 **Moving and detaching single copies in the view (Beyond Modo, Jason's OK; Leo, 2026-12-22).** A double-click on an Instancer copy in Item mode picks it alone (`PickInstanceCopies`, `operandi.replicator.pickCopies`, one selection step; Shift+double-click toggles more copies of the same Instancer); a single click still selects the whole Instancer, so moving it in the view is unchanged. The pick lives in `Selection::instance_copies` (not saved) and holds only while its Instancer is the one selected item in Item mode; any other item pick or mode change drops it. While it holds, Item-mode Move, Rotate, Scale and Transform put the handle at the picked copies' box centre (world axes; the first copy's axes under Local) and write the drag into each copy's override (point · new = edit · point · old), one undo step; a shear the override can't hold is dropped. Item > Detach Picked Copies (also the view's right-click menu) runs Detach Selected on the pick. `item_get` answers `picked_copies` and with `copies:true` the copies the view shows (id, source, world position, rotation in radians, scale, override; at most 10,000). Unclear: a highlight of the picked copies other than the handle (none yet); per-copy Action Centers (Local centre moves each copy about the shared centre). *Provisional.*
+
+- RP2-Q09 **Per-instance time (Beyond Modo, Jason's OK).** Instancer settings `time` (saved only when not default, native version 99): Time Offset (s), Random Time Offset (s, 0..), Speed (%, default 100), Random Speed (± %), Time Loop (Hold / Loop / Ping-Pong within the scene's start..end). A copy's time = start + (now − start)·speed − offset, randoms from the Seed and instance id (channels 11, 12), rounded to the nearest frame; the scene is posed once per distinct frame, at most 64 poses per Instancer per evaluation (coarser groups past that). Follows: the copied item's and (Hierarchy) its children's animated channels. Mesh deformation follows since 2026-12-22 (Leo): a copy whose time isn't the scene's shows its prototype's (and with Hierarchy its children's) Mesh Stack result at that time, the document posed there by keys and rig and the stack run through a runtime kept per time, so deformers, skins, MDD caches and keyed op values play offset; copies at one time share one mesh (no longer a Mesh Instance of the source). Not yet: simulated cloth, smoke and particle shapes per copy time, a live patch's tessellation on a timed mesh, a detached copy keeping its time's shape, a loop range other than the scene's. Shown under Extended Instancer Options. *Provisional.*
 - RP2-Q10 **Single-instance overrides and Detach Selected (Beyond Modo, Jason's OK).** Instancer setting `overrides` (instance id → hidden, offset m, rotation °, scale, variant; saved only when not empty, native version 99). Applied in the point's frame before the Instancer's random values (copy = point · override · random · own); a variant override applies only when the Instancer can pick that item. A viewport click on a copy picks it (Shift adds copies of the same Instancer); the Instancer tab's Picked Copies rows edit one copy, Hide / Reset the picked ones, Clear Overrides all. Detach Selected (`DetachInstances`, one undo step) makes items beside the Instancer (meshes become Mesh Instances of the source), named after the source, selected, and hides the copies. Unclear: whether an override should follow a point whose id changes (without stable ids it follows the point index); no override gizmo in the view yet (fields only). *Provisional.*
 - RP2-Q11 **Viewport level of detail (Beyond Modo, Jason's OK).** Instancer setting `lod` (saved only when not default, native version 99): Viewport Detail Full / Proxy / Bounding Box / Point, Detail Distance (m, 0: every copy), Proxy (a plain mesh item). Copies whose centre is nearer the view's eye than the distance draw in full; the rest take the style, in the viewport only (renders, exports and Freeze are unchanged). Proxy draws the proxy item's mesh with the copy's placement (model it at the prototype's origin and size); every variant gets the same proxy; no proxy picked draws full. Point draws a small wire box (2% of the copy's size). Unclear: per-variant proxies, a screen-size rule instead of a distance, a hard cap on drawn copies. *Provisional.*
 - RP2-Q12 **Shading per copy (Beyond Modo's Instance Info, Jason's OK).** The Variation Texture's Particle source (until now r = 0) reads Cycles' Object Info Random. Each Instancer copy's object gets random id = SplitMix(copy id, Instancer Seed) (`replicator::shading_random`, Cycles C ABI 32: `OcMesh.random_id`, `OC_GEOMETRY_OBJECT_RANDOM`); any other mesh 0, so Particle on an ordinary mesh still renders 0. Copies keep their number while points elsewhere change when ids are stable; a Seed change reshuffles. Not yet: the viewport preview (shows 0), Texture Particle, render snapshots and kit renderers (Hydra, 3Delight, Arnold) and USD/MaterialX export of the number; with Hierarchy each child copy gets its own number rather than its parent copy's. *Provisional.*
@@ -12832,8 +12849,11 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   built):** new mirrored points get the source's relative offset mirrored
   and its absolute value reflected (clean rule: the reference sometimes
   copies an absolute value unreflected). Topology mode moves points only,
-  so values stay as they were (MRF-49). Still refused with morphs: the
-  legacy `cap_edit` Extrude path (no tool reaches it).
+  so values stay as they were (MRF-49). The legacy `cap_edit` Extrude
+  path now copies values too (MRF-40); no tool refuses morphs any more.
+- **MRF-14 typed edits (built):** Set Position, Absolute Scale, Center,
+  Align and Relax Mesh run on the morphed points with a morph picked and
+  write the morph; the undo step goes from base to folded result.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -13017,9 +13037,16 @@ purpose:
 
 ## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
 
-- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
-  measured behaviour makes the geometry jump; ours keeps the geometry and
-  the pivot still, as before, until it is decided.
+- **PIV-D01 (decided by the maintainer, 2026-12-22: as measured):** turning
+  a Center whose pivot is offset slides the geometry without turning it.
+  Set by command, the pivot stays, and the center and the children go along
+  with the geometry. With the Rotate tool, the center goes where the tool
+  puts it, the children stay and the pivot moves. Built so.
+- **PIV-Q7 (answered, measured):** the Rotate tool follows the same rule
+  about any axis, with a tilted pivot and on a scaled item. Deliberate
+  difference: in the measured app a scaled mesh loses its scale when its
+  Center turns; ours keeps its size. Derived, not measured: an item in a
+  scaled or turned parent, two turns in a row, scale with a tilted pivot.
 - **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
   edits are measured (they key only the pivot channels that have keys); a
   drag still follows the Auto Key setting, as before.
@@ -13048,8 +13075,22 @@ purpose:
   flat onto a neighbour it shares a point with, which Stacked never finds.
 - **SEU-D03:** hidden and locked polygons are checked and counted in the
   message but not selected (LCK-22, HID-04). The reference selects them.
-- **SEU-Q01 (open):** which map the window offers first, and whether it
-  remembers the choices. Built: the selected map, and yes.
+- **SEU-Q01 (answered, measured):** the window first offers the selected
+  map; after OK it remembers the ticks and the map, after Cancel nothing.
+  Built so. When no selected mesh has the remembered map (not measured),
+  it offers the selected one.
+
+## UV option windows remember (2026-12-23, branch uv-windows-remember)
+
+- Built as measured: the windows keep their values after OK; Set UV
+  Value's numbers start at 0 again. Texel Density already kept its own.
+- **UVW-D01 (deliberate difference):** in the reference, Cancel puts a
+  window back to its factory values. Ours keeps the values last OK'd, as
+  all our dialogs do (UIC-95, UIC-96).
+- **UVW-D02:** Quick Align, Select UVs in Tile and Real World Size have no
+  OK in the reference but keep their values there; ours do so after OK.
+  Real World Size doesn't share its length with Texel Density, as it does
+  there.
 
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 
@@ -13093,11 +13134,11 @@ purpose:
 
 ## Stitch Mesh (STM, 2026-12-22)
 
-- **STM-Q1 (answered by STM-14, not built yet):** how Stitch Holes render.
+- **STM-Q1 (answered by STM-14 and STM-18, built):** how Stitch Holes render.
   Seam Texture stays out (STM-16: it can't be measured).
-- **STM-Q2 (partly answered by STM-17, not built yet):** the setup window's
-  fields are known; its start values, what greys out when, the panel's limits
-  and which tool Curve Source New Mesh starts are not.
+- **STM-Q2 (answered by STM-17, 19, 20, built):** the setup window. Open:
+  what is greyed there for the two edge sources (ours greys Curve Type and
+  Existing Curve Mesh), and Surface Offset's limits (ours has none).
 - **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
   of refused pairs; ours refuses it, as each stitch takes one pattern.
 - **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right
@@ -13134,3 +13175,20 @@ wait for the actors and actions measurements. Choices are *provisional*.
 
 - Built as measured: the orbit drag pans, the look around drag does nothing. Measured in Top, Front and Left; Bottom, Back and Right follow the same rule.
 - **VH-Q1** The roll drag (Alt+middle) still turns a fixed view into a tilted Orthographic one, as before. What the reference does there isn't measured. The 3D mouse isn't either: it keeps panning and never turning these views (Jason, 2026-11-10), which matches the drags.
+
+## Ctrl on primitive side handles (#1451, MOUSE-RESULTS PR4, branch ctrl-side-handles-even)
+
+- Built as measured on uneven Cubes, Cylinders and Spheres: Ctrl held at the press gives all three axes the size the dragged side would reach in Resize from Center; the centre stays, also in Resize. Move All still moves. Replaces HM-52 and PM-C04, which were read from documentation. PHC-Q1 (amount or proportion: neither) and PHC-Q2 (the Sphere does the same) are answered.
+- **PHC-Q3, deliberate difference.** The reference counts a Ctrl drag from where the shape was first drawn, so it can jump after a typed size. Ours starts from the present size.
+- **PHC-Q4 (not built).** The reference's corner handles with Ctrl add one amount to two axes. Operandi's primitives have no corner handles.
+- Away from the handles, a Ctrl drag acts on the nearest side handle, as a plain drag does (BOX-Q02).
+
+## Dimensions beside other tools (2026-12-22, branch dimensions-stays-on)
+
+- **DMN-Q1 (open):** which corner of the box the three lines meet at. Not
+  measured; ours keeps the edges its numbers were already on.
+- **DMN-Q2 (gap):** the reference draws the lines and numbers fainter where
+  the mesh is in front. Ours draws them at full strength everywhere.
+- **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
+  Ours shows them in the view, and in Tool Properties while no other tool
+  is on.

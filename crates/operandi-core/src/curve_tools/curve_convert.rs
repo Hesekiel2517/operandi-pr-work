@@ -194,7 +194,7 @@ pub fn convert_mesh(mesh: &Mesh, selected: &[u32], from: CurveType, to: CurveTyp
         out.vertices.extend(pts.iter().copied());
         let ids: Vec<u32> = (first..out.vertices.len() as u32).collect();
         crate::vertex_commands::append_face(&mut out, ids, None);
-        out.faces.last_mut().unwrap().material = mesh.faces[f].material.clone();
+        out.faces.last_mut().unwrap().material = mesh.faces[f].material;
         out.attributes
             .representations
             .push(PolygonRepresentation::Polyline {

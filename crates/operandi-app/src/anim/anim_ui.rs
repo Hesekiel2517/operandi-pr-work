@@ -532,6 +532,8 @@ impl Operandi {
         self.run_job(ctx);
         // Pass batch renders (render_passes_ui.rs).
         self.pass_frame();
+        // Bake items (render_bake_items.rs).
+        self.bake_frame();
         self.poll_encoding();
         self.anim_dialog(ctx);
         // The timeline's and graph editor's one-value dialogs.

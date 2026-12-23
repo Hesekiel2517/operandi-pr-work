@@ -23,6 +23,8 @@ pub(crate) enum CurveDialog {
     EdgesToCurves(form::Dialog),
     /// Grow Quads and Fill Quads (edges/quads_ui.rs).
     Quads(edges::quads_ui::QuadsKind, form::Dialog),
+    /// Stitch Mesh Setup (items/stitch_setup.rs).
+    StitchSetup(items::stitch_setup::StitchSetup),
 }
 
 fn named<'a>(rest: &'a str, key: &str) -> Option<&'a str> {
@@ -246,6 +248,7 @@ impl Operandi {
                 form::Outcome::Ok => self.edges_to_curves_ok(form),
                 _ => self.curve_dialog = Some(CurveDialog::EdgesToCurves(form)),
             },
+            CurveDialog::StitchSetup(setup) => self.stitch_setup_frame(ctx, setup),
             CurveDialog::Quads(kind, mut form) => match self.show_form(ctx, &mut form) {
                 form::Outcome::Cancel => {
                     self.history.dialog_source = None;

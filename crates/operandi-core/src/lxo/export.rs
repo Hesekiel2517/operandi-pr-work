@@ -197,8 +197,7 @@ fn layer<'a>(name: &str, mesh: &'a Mesh, notes: &mut Vec<String>) -> Result<Laye
                 let face = &mesh.faces[f];
                 let material = face
                     .material_label
-                    .clone()
-                    .or_else(|| (!face.material.is_empty()).then(|| face.material.clone()));
+                    .or_else(|| (!face.material.is_empty()).then_some(face.material));
                 (material.map(|m| text(&m)), face.part.as_deref().map(text))
             })
             .collect(),

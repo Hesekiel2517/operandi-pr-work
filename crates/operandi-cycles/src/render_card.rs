@@ -63,6 +63,18 @@ pub fn render_final(
         .render(meshes, settings, base, control)
 }
 
+/// Bakes with device announcements, as `render_final`, and a renderer of
+/// its own.
+pub fn bake_final(
+    meshes: &super::bake::BakeMeshes,
+    setup: &super::bake::BakeSetup,
+    settings: &Settings,
+    control: &RenderControl,
+) -> operandi_core::Result<super::bake::Baked> {
+    control.card_watch.wait();
+    super::bake::bake(&mut Session::new(), meshes, setup, settings, control)
+}
+
 /// The renderer final renders keep while the scene's Persistent Data row
 /// (CP-18) is on: the next F9 or Render Range frame only rebuilds what
 /// changed, at the cost of holding its memory between renders.

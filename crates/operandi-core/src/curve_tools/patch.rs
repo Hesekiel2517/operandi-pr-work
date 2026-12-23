@@ -177,7 +177,7 @@ pub fn coons_patch(
             m.faces.push(Face {
                 vertices: corners.iter().map(|c| c.0).collect(),
                 uv: make_uvs.then(|| corners.iter().map(|c| c.1).collect()),
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

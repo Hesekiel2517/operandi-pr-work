@@ -1016,6 +1016,10 @@ impl Operandi {
         let (include_image, max_size) = (image.is_some(), image.unwrap_or(DEFAULT_IMAGE_SIZE));
         let before = self.camera.clone();
         let view = self.mcp_point_view(args)?;
+        if changes_view {
+            // Borrowing the view for a picture moves no locked view.
+            self.camera.lock = None;
+        }
         let restore_display = match self.mcp_capture_setup(args) {
             Ok(r) => r,
             Err(err) => {
@@ -1229,6 +1233,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::VertexNormalTools => "vertex_normal_tools",
         PanelKind::Statistics => "statistics",
         PanelKind::RenderPasses => "render_passes",
+        PanelKind::BakeItems => "bake_items",
         PanelKind::Shots => "shots",
         PanelKind::NodeView => "node_view",
         PanelKind::ImportStructure => "import_structure",

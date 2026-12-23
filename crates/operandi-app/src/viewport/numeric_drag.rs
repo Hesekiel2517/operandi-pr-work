@@ -5,6 +5,7 @@
 //! left/right only). Each
 //! press-to-release is one tweak of the session. Provisional (DRAG-Q01).
 use super::*;
+use crate::primitive_input::plane_normal;
 use input::NumericDrag;
 
 /// Pixels of left/right drag per Bridge segment.
@@ -15,6 +16,10 @@ const BRIDGE_DRAG_SEGMENTS: f32 = 64.;
 /// polygon's mean edge length, so 100 px raises a cube's top by one edge).
 /// Kept from the old up/down drag; provisional (SA-Q01).
 const SPIKE_STRENGTH_PER_PIXEL: f64 = 0.01;
+/// The default Torus' Cross Section over its Ring Radius, and its Height
+/// over its Cross Section: for a Torus that has no size to keep.
+const TORUS_CROSS_SECTION: f64 = 0.5;
+const TORUS_HEIGHT: f64 = 1.;
 
 impl Operandi {
     /// Start the drag for whichever numeric session is armed.
@@ -340,10 +345,66 @@ impl Operandi {
         input::GestureKind::Numeric(NumericDrag::TubePoint { plane, index: at })
     }
 
+    /// A Torus or Capsule drawn with Ctrl or Ctrl+Shift held (#2120): as
+    /// wide as twice the pointer's sideways distance from the press, its
+    /// middle. The Capsule is as long as it is wide; the Torus keeps its
+    /// proportions, a third as deep as it is wide to start with (PRD-04).
+    fn shape_draw_even(&mut self, plane: u8, anchor: DVec3, pos: Pos2, r: Rect) {
+        let radius = self
+            .level_with(anchor, pos, r)
+            .and_then(|level| self.work_point(level, r, plane, self.workplane_center()))
+            .and_then(|side| self.distance_across(anchor, side));
+        let (Some(radius), Some(session)) = (radius, &self.editor.session.shape) else {
+            return;
+        };
+        let normal = plane_normal(plane);
+        let mut p = session.requested.clone();
+        match &mut p {
+            ShapeParameters::Torus(t) => {
+                let kept = |part: f64, whole: f64, unset: f64| {
+                    if part > 0. && whole > 0. {
+                        part / whole
+                    } else {
+                        unset
+                    }
+                };
+                let cross = kept(t.cross_section, t.ring_radius, TORUS_CROSS_SECTION);
+                let height = kept(t.height, t.cross_section, TORUS_HEIGHT);
+                t.position = anchor;
+                t.ring_radius = radius / (1. + cross);
+                t.cross_section = t.ring_radius * cross;
+                t.height = t.cross_section * height;
+                t.axis = normal;
+            }
+            ShapeParameters::Capsule(c) => {
+                c.position = anchor;
+                c.axis = normal;
+                c.radius = DVec3::splat(radius);
+                c.set_drawn_height(radius);
+            }
+            _ => return,
+        }
+        // #42: the footprint shows while the shape is drawn.
+        self.note_radius_drag(crate::radius_feedback::RadiusFeedback::round(
+            anchor, radius, normal,
+        ));
+        self.run(Command::ConfigureShape(p));
+    }
+
     /// The press is the centre; the distance on the
     /// plane sets the size, keeping the shape's proportions, standing along
     /// the plane's normal.
     fn shape_draw(&mut self, plane: u8, anchor: DVec3, pos: Pos2, r: Rect, uniform: bool) {
+        let session = self.editor.session.shape.as_ref();
+        let sized_evenly = session.is_some_and(|s| {
+            matches!(
+                s.requested,
+                ShapeParameters::Torus(_) | ShapeParameters::Capsule(_)
+            )
+        });
+        if uniform && sized_evenly {
+            return self.shape_draw_even(plane, anchor, pos, r);
+        }
         let Some(q) = self.work_point(pos, r, plane, self.workplane_center()) else {
             return;
         };
@@ -354,91 +415,42 @@ impl Operandi {
         let Some(session) = &self.editor.session.shape else {
             return;
         };
-        let normal = match plane {
-            0 => 1,
-            1 => 0,
-            _ => 2,
-        };
+        let normal = plane_normal(plane);
         let mut p = session.requested.clone();
+        let extent = crate::session_draw::flat_extent(anchor, q, normal);
         // #42: Torus and Capsule show the footprint their radii take: the
-        // ring is round, the Capsule's base follows each in-plane size
-        // without Ctrl.
-        let capsule_flat = matches!(p, ShapeParameters::Capsule(_)) && !uniform;
-        if matches!(p, ShapeParameters::Torus(_) | ShapeParameters::Capsule(_)) {
-            self.note_radius_drag(if capsule_flat {
-                crate::radius_feedback::RadiusFeedback {
-                    anchor,
-                    center: anchor,
-                    radius: crate::session_draw::flat_extent(anchor, q, normal),
-                }
-            } else {
-                crate::radius_feedback::RadiusFeedback::round(anchor, size, normal)
+        // ring is round, the Capsule's base follows each in-plane size.
+        if matches!(p, ShapeParameters::Torus(_)) {
+            self.note_radius_drag(crate::radius_feedback::RadiusFeedback::round(
+                anchor, size, normal,
+            ));
+        } else if matches!(p, ShapeParameters::Capsule(_)) {
+            self.note_radius_drag(crate::radius_feedback::RadiusFeedback {
+                anchor,
+                center: anchor,
+                radius: extent,
             });
         }
-        // Without Ctrl, Torus and Capsule start as a flat base on the plane
-        // centred on the press (drag-creation-2026-11-06; `session_draw`).
-        if !uniform {
-            let extent = crate::session_draw::flat_extent(anchor, q, normal);
-            match &mut p {
-                ShapeParameters::Torus(t) => {
-                    let ratio = if t.ring_radius > 0. {
-                        t.cross_section / t.ring_radius
-                    } else {
-                        0.5
-                    };
-                    t.position = anchor;
-                    t.ring_radius = size;
-                    t.cross_section = size * ratio;
-                    t.height = 0.;
-                    t.axis = normal;
-                    self.run(Command::ConfigureShape(p));
-                    return;
-                }
-                ShapeParameters::Capsule(c) => {
-                    if (0..3).filter(|&i| i != normal).any(|i| extent[i] < 1e-6) {
-                        return;
-                    }
-                    c.radius = extent;
-                    c.position = anchor;
-                    c.axis = normal;
-                    self.run(Command::ConfigureShape(p));
-                    return;
-                }
-                _ => {}
-            }
-        }
+        // Torus and Capsule start as a flat base on the plane centred on the
+        // press (drag-creation-2026-11-06; `session_draw`).
         match &mut p {
             ShapeParameters::Torus(t) => {
                 let ratio = if t.ring_radius > 0. {
                     t.cross_section / t.ring_radius
                 } else {
-                    0.5
-                };
-                let height = if t.cross_section > 0. {
-                    t.height / t.cross_section
-                } else {
-                    1.
+                    TORUS_CROSS_SECTION
                 };
                 t.position = anchor;
                 t.ring_radius = size;
                 t.cross_section = size * ratio;
-                t.height = t.cross_section * height;
+                t.height = 0.;
                 t.axis = normal;
             }
             ShapeParameters::Capsule(c) => {
-                let mut radius = c.radius;
-                // Keep the proportions with the long axis along the normal.
-                let old = c.axis.min(2);
-                if old != normal {
-                    radius.as_mut().swap(old, normal);
+                if (0..3).filter(|&i| i != normal).any(|i| extent[i] < 1e-6) {
+                    return;
                 }
-                let across = (0..3)
-                    .filter(|&i| i != normal)
-                    .map(|i| radius[i])
-                    .fold(0., f64::max);
-                let factor = if across > 0. { size / across } else { 1. };
-                c.end_size *= factor;
-                c.radius = radius * factor;
+                c.radius = extent;
                 c.position = anchor;
                 c.axis = normal;
             }

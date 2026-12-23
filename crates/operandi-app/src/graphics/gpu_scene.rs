@@ -1820,6 +1820,7 @@ impl MaterialLooks {
         let placed = scene.shader_tree.nodes.iter().any(|n| {
             matches!(&n.kind, operandi_core::shader_tree::NodeKind::Texture(t)
                 if matches!(t.source, operandi_core::shader_tree::TextureSource::Procedural(_)
+                    | operandi_core::shader_tree::TextureSource::StitchHoles(_)
                     | operandi_core::shader_tree::TextureSource::ImageMap { .. }))
         });
         if placed {
@@ -8221,7 +8222,7 @@ mod tests {
         let quad = |vertices: Vec<u32>| operandi_core::Face {
             vertices,
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -10149,7 +10150,7 @@ mod tests {
                         y * row + x + 1,
                     ],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: k % 3 != 0,
                     part: None,
                     material_label: None,
@@ -10250,7 +10251,7 @@ mod tests {
                         y * row + x + 1,
                     ],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: k % 3 != 0,
                     part: None,
                     material_label: None,
@@ -10468,7 +10469,7 @@ mod tests {
                 .map(|vertices| operandi_core::Face {
                     vertices,
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

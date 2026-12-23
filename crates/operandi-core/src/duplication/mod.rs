@@ -4,6 +4,7 @@
 
 pub mod best_fit;
 pub mod cloud_set;
+pub mod copy_pick;
 pub mod curve_generator;
 pub mod duplicate;
 pub mod duplicate_copier;
@@ -16,6 +17,7 @@ pub mod instance_lod;
 pub mod instance_override;
 pub mod instance_source;
 pub mod instance_time;
+pub(crate) mod instance_time_mesh;
 pub mod instance_to_mesh;
 pub(crate) mod instancer_commands;
 pub mod merge_instance;
@@ -26,6 +28,7 @@ pub mod radial;
 pub mod replica_carry;
 pub mod replicator;
 pub mod stitch;
+pub mod stitch_holes;
 pub mod stitch_item;
 pub mod stitch_shapes;
 pub mod surface_generator;

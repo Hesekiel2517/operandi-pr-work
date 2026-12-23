@@ -305,6 +305,8 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Select Output Items", Items, "Selects the items the selected channels drive (O over the Channels panel).")
         .ui()
         .operandi(),
+    action("Add Item", Items, "Opens a searchable list of everything you can add, at the pointer: items, forces, particles and mesh operations. Again closes it.")
+        .operandi().ui(),
     action("Swap Active and Background", Items, "Selects the visible meshes that aren't selected and deselects the selected ones.")
         .ui()
         .operandi(),

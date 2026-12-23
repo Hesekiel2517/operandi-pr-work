@@ -64,6 +64,20 @@ pointer. Drag it to resize the tool bar in **Open**, or to switch between
 **Open**, **Compact** and **Collapsed**. In **Collapsed** it runs down the
 right edge of the tabs.
 
+## Tools at the pointer
+
+Press a key to open a set of tools beside the pointer, with their tabs and
+the active tool's settings under them. Press it again, click outside or
+press **Esc** to close it. The circle in its title pins it open. Each one
+opens on the tab you used last, and the tool bar on the left doesn't
+change.
+
+| Key | Tools |
+|---|---|
+| **F2** | Modeling |
+| **F3** | Brushes |
+| **F4** | Setup |
+
 ## Recognizing Paint Tools
 
 In **Brush** → **Paint Tools**, look for the checked picture to choose the

@@ -470,6 +470,11 @@ pub struct Selection {
     /// The picked polygon side of UV edges, for the current selection and map.
     #[serde(skip)]
     pub uv_edge_picks: Option<std::sync::Arc<crate::selections::uv_copy_selection::UvEdgePicks>>,
+    /// Instancer copies picked on their own (copy_pick.rs, RP2-Q13): the
+    /// transform tools move them instead of the Instancer. Not saved
+    /// (provisional).
+    #[serde(skip)]
+    pub instance_copies: Option<Box<crate::duplication::copy_pick::CopyPick>>,
 }
 /// How many world units one unit of an item's own space is, for turning
 /// world distances into the item's units. Uniform scale is assumed (the X
@@ -590,6 +595,10 @@ pub struct Scene {
         skip_serializing_if = "crate::render_passes::RenderPasses::is_default"
     )]
     pub render_passes: crate::render_passes::RenderPasses,
+    /// Bakes of render outputs into textures (render/bake_items), in the order
+    /// added. Saved only when there are any; native version 185.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bake_items: Vec<crate::bake_items::BakeItem>,
     /// The shot list: sequences, shots, takes, Looks and clips
     /// (shots/shot_list.rs). Saved only when there is one; native version
     /// 180.
@@ -725,6 +734,7 @@ impl Default for Scene {
             shader_tree: Default::default(),
             groups: Vec::new(),
             render_passes: Default::default(),
+            bake_items: Vec::new(),
             shots: Default::default(),
             item_draw_size: 1.,
             time: Default::default(),
@@ -844,6 +854,9 @@ impl Scene {
         Ok(())
     }
     pub fn select_item(&mut self, id: Option<u64>) {
+        // Any item pick ends a copy pick (copy_pick.rs); picking copies
+        // sets it again after this.
+        self.selection.instance_copies = None;
         if id != self.selection.item || !self.selection.also.is_empty() {
             // VP-04: the mesh being let go stays active while nothing is.
             self.note_last_mesh();

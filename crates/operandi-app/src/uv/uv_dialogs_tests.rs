@@ -389,3 +389,153 @@ fn select_error_uvs_dialog_runs_the_ticked_checks() {
     let error = a.uv_op_dialog_ok(&kind, &values).unwrap_err();
     assert!(error.contains("tick at least one check"), "{error}");
 }
+
+/// Select Error UVs... (SEU-01): OK keeps the ticks and the map for next
+/// time, even with another map selected; Cancel keeps nothing.
+#[test]
+fn select_error_uvs_dialog_remembers_after_ok_only() {
+    use uv_dialogs::UvDialog;
+    fn open(a: &mut Operandi) -> &mut form::Dialog {
+        a.open_uv_op_dialog("errors");
+        match &mut a.uv_dialog {
+            Some(UvDialog::Op(form, _)) => form,
+            _ => panic!("Select Error UVs didn't open: {}", a.status),
+        }
+    }
+    /// The offered map's name and whether Stacked is ticked.
+    fn offered(a: &Operandi) -> (String, bool) {
+        let Some(UvDialog::Op(form, uv_ops_ui::OpDialog::Errors(maps))) = &a.uv_dialog else {
+            panic!("the window isn't open");
+        };
+        let map = maps[form.values.choice("map")].clone();
+        (map, form.values.bool("stacked"))
+    }
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    let key = |key| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let close = |a: &mut Operandi, with: Key| {
+        draw(a, &ctx, size, vec![]);
+        draw(a, &ctx, size, vec![key(with)]);
+        assert!(a.uv_dialog.is_none(), "still open: {}", a.status);
+    };
+    let select = |a: &mut Operandi, name: &str| {
+        let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+        mesh.attributes.current_uv_map = Some(name.into());
+    };
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    for name in ["One", "Two"] {
+        mesh.uv_maps.insert(name.into(), vec![vec![None; 4]; 4]);
+    }
+    select(&mut a, "Two");
+    for (closed_with, next) in [(Key::Escape, ("Two", false)), (Key::Enter, ("One", true))] {
+        let form = open(&mut a);
+        form.values.set("map", form::Value::Choice(1));
+        form.values.set("stacked", form::Value::Bool(true));
+        assert_eq!(offered(&a), ("One".into(), true));
+        close(&mut a, closed_with);
+        open(&mut a);
+        assert_eq!(offered(&a), (next.0.into(), next.1), "{closed_with:?}");
+        close(&mut a, Key::Escape);
+    }
+    // By name: the last map is found wherever it is in the list.
+    select(&mut a, "One");
+    open(&mut a);
+    assert_eq!(offered(&a), ("One".into(), true));
+    close(&mut a, Key::Escape);
+    // A mesh without the last map: back to its selected map.
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    mesh.uv_maps.remove("One");
+    select(&mut a, "Two");
+    open(&mut a);
+    assert_eq!(offered(&a), ("Two".into(), true));
+}
+
+/// Every other UV option window: OK keeps its values for next time, Cancel
+/// leaves the last OK'd ones; Set UV Value's numbers start at 0 again.
+#[test]
+fn uv_option_windows_remember_after_ok_only() {
+    fn values(a: &mut Operandi) -> &mut form::Dialog {
+        match &mut a.uv_dialog {
+            Some(uv_dialogs::UvDialog::Op(form, _)) => form,
+            _ => panic!("the window didn't open: {}", a.status),
+        }
+    }
+    /// Moves every row that remembers one step off its present value.
+    fn change(form: &mut form::Dialog) {
+        for row in form.rows.clone().iter().filter(|r| r.remember) {
+            let new = match (&row.kind, form.values.get(&row.key).unwrap()) {
+                (_, form::Value::Bool(on)) => form::Value::Bool(!on),
+                (_, form::Value::Number(n)) => form::Value::Number(n + 1.),
+                (
+                    form::Kind::Choice(names) | form::Kind::Segments(names),
+                    form::Value::Choice(i),
+                ) => form::Value::Choice((i + 1) % names.len()),
+                other => panic!("{}: {other:?}", row.key),
+            };
+            form.values.set(&row.key, new);
+        }
+    }
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    let close = |a: &mut Operandi, key: Key| {
+        draw(a, &ctx, size, vec![]);
+        let press = Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        draw(a, &ctx, size, vec![press]);
+        assert!(a.uv_dialog.is_none(), "still open: {}", a.status);
+    };
+    let square = [(0., 0.), (1., 0.), (1., 1.), (0., 1.)]
+        .map(|(u, v)| Some(glam::DVec2::new(u, v)))
+        .to_vec();
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    mesh.uv_maps.insert("Texture".into(), vec![square; 4]);
+    mesh.attributes.current_uv_map = Some("Texture".into());
+    // Real World Size goes first: it stays open on the flat UVs that Set UV
+    // Value leaves.
+    for word in [
+        "realWorldSize",
+        "split",
+        "sew",
+        "moveSew",
+        "setValue",
+        "paste",
+        "quickAlign",
+        "orient",
+        "symmetrize",
+        "toOrigin",
+        "selectTile",
+    ] {
+        a.open_uv_op_dialog(word);
+        let first = values(&mut a).values.clone();
+        change(values(&mut a));
+        let mut kept = values(&mut a).values.clone();
+        assert_ne!(kept, first, "{word}");
+        if word == "setValue" {
+            values(&mut a).values.set("u", form::Value::Number(0.5));
+        }
+        close(&mut a, Key::Enter);
+        a.open_uv_op_dialog(word);
+        if word == "setValue" {
+            kept.set("u", form::Value::Number(0.));
+        }
+        assert_eq!(values(&mut a).values, kept, "{word} after OK");
+        change(values(&mut a));
+        close(&mut a, Key::Escape);
+        a.open_uv_op_dialog(word);
+        assert_eq!(values(&mut a).values, kept, "{word} after Cancel");
+        close(&mut a, Key::Escape);
+    }
+}

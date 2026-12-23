@@ -20,7 +20,7 @@ The path tools work along a path you click out in the view: a smooth **Curve**, 
 Already drew the curve? Use it as the path instead of clicking a new one.
 
 1. Select the polygons to extrude. For a curve in the same mesh, click the curve first. If its Draw tool opens, drop that tool, then Shift-click the polygons. A curve on another visible mesh can stay unselected.
-2. Click **Curve Extrude** (or Curve Clone, or a Bezier or B-Spline version), then click once in empty space in the view. That click takes the curve as the path; it doesn't add a point.
+2. Click **Curve Extrude** (or Curve Clone, or a Bezier or B-Spline version), then click once in empty space in the view. That click takes the curve as the path; it doesn't add a point. While the pointer is over the view, the curve that click will take is lit up. With several background curves it is the one made first, wherever it is in the Items list; use **Follow Curve** for another.
 3. Press **Q**, or click **Drop Tool**, to keep the result.
 
 You can also pick any curve in the scene from **Follow Curve** in the path section of the tool's properties. The list shows usable curves on visible meshes by item name, including curves produced by a Mesh Stack on another mesh.

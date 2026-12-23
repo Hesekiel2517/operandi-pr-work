@@ -740,6 +740,8 @@ vertex-split-polygon VertexSplitPolygon
 vertex-sync-index VertexSyncIndex
 vertex-tear VertexTear
 vertex-weld VertexWeld
+view-lock-closed ViewLockClosed
+view-lock-open ViewLockOpen
 vmap-erase VmapErase
 vmap-paint VmapPaint
 vmap-scale-down VmapScaleDown

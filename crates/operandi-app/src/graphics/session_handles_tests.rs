@@ -22,7 +22,7 @@ fn drawn(which: usize) -> Operandi {
     let r = rect();
     let plane = a.actual_plane();
     let from = a.camera.project(DVec3::new(2., 0., 0.), r).unwrap().0;
-    let to = a.camera.project(DVec3::new(3., 0., 1.), r).unwrap().0;
+    let to = a.camera.project(DVec3::new(3.4, 0., 0.), r).unwrap().0;
     if which < 2 {
         let cone = which == 0;
         let input::GestureKind::SolidDraw { anchor, .. } = a.begin_solid_draw(cone, from, r) else {

@@ -241,7 +241,7 @@ fn geometry_node(m: &WorldMesh, faces: &[usize], geometry_id: i64) -> Result<(No
         let slot = match slots.iter().position(|s| *s == face.material) {
             Some(i) => i,
             None => {
-                slots.push(face.material.clone());
+                slots.push(face.material.to_string());
                 slots.len() - 1
             }
         };
