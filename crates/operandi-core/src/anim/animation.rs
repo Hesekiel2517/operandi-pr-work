@@ -1058,6 +1058,11 @@ pub fn pose_values(
 /// Writes channel values into their fields (`pose_values`).
 pub fn write_values(scene: &mut Scene, values: Vec<(ChannelKey, f64)>) {
     for (k, v) in values {
+        // A value the scene already holds is left alone: writing it would
+        // still copy the item's shared data.
+        if read(scene, &k) == Some(v) {
+            continue;
+        }
         // A channel whose item went away (or can't be posed) is skipped.
         let _ = write(scene, &k, v);
     }
