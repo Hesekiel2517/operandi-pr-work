@@ -240,9 +240,9 @@ fn mirror_centre_grip_moves_freely() {
     a.activate(Tool::Mirror);
     a.snapping.enabled = false;
     draw(&mut a, &ctx, size, vec![]);
-    let away = screen(&a, DVec3::new(1.5, 0., 1.5));
-    click(&mut a, &ctx, size, away);
-    let from = screen(&a, DVec3::ZERO);
+    let from = screen(&a, DVec3::new(1.5, 0., 1.5));
+    click(&mut a, &ctx, size, from);
+    draw(&mut a, &ctx, size, vec![]);
     let target = DVec3::new(-0.5, 0., 1.2);
     let to = screen(&a, target);
     drag(&mut a, &ctx, size, from, to);
@@ -262,9 +262,9 @@ fn mirror_centre_grip_snaps_to_source_vertex() {
     a.snapping.enabled = true;
     a.snapping.global = crate::snapping::Targets::vertex_only();
     draw(&mut a, &ctx, size, vec![]);
-    let away = screen(&a, DVec3::new(1.5, 0., 1.5));
-    click(&mut a, &ctx, size, away);
-    let from = screen(&a, DVec3::ZERO);
+    let from = screen(&a, DVec3::new(1.5, 0., 1.5));
+    click(&mut a, &ctx, size, from);
+    draw(&mut a, &ctx, size, vec![]);
     let target = DVec3::new(1., 0., 1.);
     let to = screen(&a, target) + vec2(6., -5.);
     drag(&mut a, &ctx, size, from, to);
@@ -272,14 +272,73 @@ fn mirror_centre_grip_snaps_to_source_vertex() {
     assert_eq!(mirror.center, target);
     assert_eq!(mirror.axis, 0);
     assert_eq!(mirror.angle, 0.);
+}
 
-    // Snap to World Axis still works between vertices.
-    let from = screen(&a, target);
-    let to = screen(&a, DVec3::new(0., 0., 1.5)) + vec2(6., 0.);
+/// MIC-10: once the centre is placed, a press and drag in empty space
+/// changes nothing, like a click there (MIC-04).
+#[test]
+fn mirror_later_drags_in_empty_space_change_nothing() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::Mirror);
+    a.snapping.enabled = false;
+    draw(&mut a, &ctx, size, vec![]);
+    let at = screen(&a, DVec3::new(1.5, 0., 1.5));
+    click(&mut a, &ctx, size, at);
+    draw(&mut a, &ctx, size, vec![]);
+    let (placed, copied) = (live_params(&a).duplicate, mesh(&a).clone());
+    let steps = a.editor.history.undo.len();
+    let from = screen(&a, DVec3::new(-1., 0., -0.5));
+    let to = screen(&a, DVec3::new(-1.5, 0., 1.));
     drag(&mut a, &ctx, size, from, to);
-    let centre = live_params(&a).duplicate.mirror.center;
-    assert_eq!(centre.x, 0.);
-    assert!((centre.z - 1.5).abs() < 0.05, "{centre}");
+    assert_eq!(live_params(&a).duplicate, placed);
+    assert_eq!(*mesh(&a), copied);
+    assert_eq!(a.editor.history.undo.len(), steps);
+}
+
+/// MIC-11, MIC-12: with World Axis ticked in the snapping options, the
+/// centre handle jumps onto either world axis seen in the view and stays
+/// free along it. Mirror's own saved Snap to World Axis plays no part.
+#[test]
+fn mirror_centre_grip_snaps_to_both_world_axes_by_the_snapping_tick() {
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    draw(&mut a, &ctx, size, vec![]);
+    a.activate(Tool::Mirror);
+    a.snapping.enabled = true;
+    a.snapping.global = crate::snapping::Targets::vertex_only();
+    a.snapping.global.vertex = false;
+    a.snapping.global.world_axis = true;
+    draw(&mut a, &ctx, size, vec![]);
+    let away = screen(&a, DVec3::new(1.5, 0., 1.5));
+    click(&mut a, &ctx, size, away);
+    // Drags the grip to `off` points from `target`; where it ends up.
+    let place = |a: &mut Operandi, target: DVec3, off: Vec2| {
+        draw(a, &ctx, size, vec![]);
+        let from = screen(a, live_params(a).duplicate.mirror.center);
+        let to = screen(a, target) + off;
+        drag(a, &ctx, size, from, to);
+        live_params(a).duplicate.mirror.center
+    };
+    // Axis X: the plane faces X, and both lines count all the same.
+    let (on_z, on_x) = (DVec3::new(0., 0., 1.4), DVec3::new(1.4, 0., 0.));
+    let c = place(&mut a, on_z, vec2(12., 0.));
+    assert!(c.x == 0. && (c.z - 1.4).abs() < 0.05, "{c}");
+    let c = place(&mut a, on_x, vec2(0., 12.));
+    assert!(c.z == 0. && (c.x - 1.4).abs() < 0.05, "{c}");
+    // Past Inner Range (24) it is free.
+    let c = place(&mut a, on_z, vec2(30., 0.));
+    assert!(c.x.abs() > 1e-3, "{c}");
+    let c = place(&mut a, on_x, vec2(0., 30.));
+    assert!(c.z.abs() > 1e-3, "{c}");
+    // Only Vertex ticked: no jump, though Mirror's own setting is on.
+    a.snapping.global = crate::snapping::Targets::vertex_only();
+    assert!(live_params(&a).duplicate.mirror.snap_world_axis);
+    let c = place(&mut a, on_z, vec2(12., 0.));
+    assert!(c.x.abs() > 1e-3, "{c}");
 }
 
 #[test]

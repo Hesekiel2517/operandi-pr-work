@@ -73,7 +73,8 @@ pub struct Mirror {
     pub center: DVec3,
     pub left: DVec3,
     pub up: DVec3,
-    /// MR-33: the centre grip snaps to the reference frame's origin.
+    /// The tool's own Snap to World Axis. The centre handle follows the
+    /// snapping options' World Axis instead (MIC-12).
     pub snap_world_axis: bool,
     pub copies: Copies,
 }

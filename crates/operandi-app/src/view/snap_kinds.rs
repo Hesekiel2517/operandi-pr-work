@@ -71,7 +71,9 @@ impl Kind {
             Kind::Intersection => "Snap to where an edge passes through a polygon",
             Kind::Box => "Snap to the corners of each item's box and of one box around them all",
             Kind::Pivot => "Snap to an item's pivot",
-            Kind::WorldAxis => "Pen: a new segment locks to the nearest world axis",
+            Kind::WorldAxis => {
+                "Pen: a new segment locks to the nearest world axis. Mirror: the Center handle snaps to one"
+            }
             Kind::StraightLine => "Pen: a new segment locks onto the line of the one before",
             Kind::RightAngle => "Pen: a new segment locks at a right angle to the one before",
         }
