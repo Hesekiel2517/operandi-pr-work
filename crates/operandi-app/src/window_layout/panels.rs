@@ -894,7 +894,9 @@ impl Operandi {
     pub(crate) fn sidebars(&mut self, ctx: &Context) {
         if self.layouts.mixed_dock {
             if self.layouts.bottom_collapsed
-                && !crate::views::bottom_row_tiles(&self.views.main).is_empty()
+                && crate::views::bottom_row_tiles(&self.views.main)
+                    .into_iter()
+                    .any(|tile| !self.holds_zone(&self.views.main, tile))
             {
                 self.collapsed_bottom(ctx);
             }
