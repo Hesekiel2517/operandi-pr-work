@@ -4136,6 +4136,7 @@ impl eframe::App for Operandi {
         self.sync_tool_presets();
         self.remember_component_mode();
         self.settle_topology_pen();
+        self.settle_smooth_brush();
         self.apply_render_preferences();
         self.document_opens.extend(open_documents::take());
         self.open_next_document();

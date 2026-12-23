@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- More buttons change while a key is held. In Create, Shift turns Ellipsoid
+  into Teapot Item. In Topology, Control turns Smooth into the new Smooth
+  Brush: paint over the mesh to smooth it there. In Edge, Option (Alt) turns
+  Edge Subdivide into Options..., with Percent and Segments.
+
 - Hold Option (Alt) and a stacked button changes to its other version:
   Array reads Instance Array, and changes back when you let go. A click runs
   what the button showed when you pressed it, so letting go of Option a

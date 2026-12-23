@@ -230,6 +230,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("tool.set ElementPush on").tool(),
     action("Soft Drag", Tools, "Starts Soft Drag: Move with a Screen falloff around the pointer.")
         .modo("tool.set xfrm.softDrag on").tool(),
+    action("Smooth Brush", Tools, "Starts Smooth Brush: Smooth with an Airbrush falloff; paint over the mesh to smooth it there.")
+        .operandi().tool(),
     action("Vortex", Tools, "Starts Vortex: Rotate with a Cylinder falloff; the middle turns most.")
         .modo("tool.set xfrm.vortex on").tool(),
     action("Soft Selection Move", Tools, "Starts Soft Selection Move: Move with a Soft Selection falloff about the selection.")

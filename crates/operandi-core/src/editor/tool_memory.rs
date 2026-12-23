@@ -377,6 +377,7 @@ fn read_every_key(p: &mut ToolPresets, saved: &serde_json::Map<String, serde_jso
     p.read_saved::<crate::slicing::drill::AxisDrillPreset>(saved);
     p.read_saved::<crate::slicing::drill::SolidDrillPreset>(saved);
     p.read_saved::<crate::slicing::slice::SlicePreset>(saved);
+    p.read_saved::<crate::tools::tool_preset::SmoothBrushPreset>(saved);
     p.read_saved::<crate::transforms::freeze::FreezePreset>(saved);
     p.read_saved::<crate::uv::uv_atlas::UvAtlasPreset>(saved);
     p.read_saved::<crate::uv::uv_tools::UvPackPreset>(saved);

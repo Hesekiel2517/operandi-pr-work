@@ -1,4 +1,4 @@
-<!-- help-ids: Smooth, xfrm.smooth ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: Smooth, xfrm.smooth, Smooth Brush ; template: tool ; since: 0.1.0 -->
 # Smooth
 
 **Smooth** evens out bumps: it pulls each point toward its neighbours, or lets the surface flow smooth along its curvature.
@@ -36,6 +36,21 @@ Curvature Flow works on polygons; lines and loose points stay put.
 | **Preserve Volume** | Keeps the shape from shrinking. | Off |
 | **Lock Sharp Edges** | Keeps edges sharper than **Sharp Angle** in place. | Off, 60° |
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. Not in Item mode. | Off |
+
+## Smooth Brush
+
+**Smooth Brush** smooths only where you paint. Hold **Control** and
+**Smooth** on the **Topology** tab turns into it; click it while it shows.
+
+- Drag over the mesh to smooth it there. Nothing moves until you paint.
+- **Shift**-drag lowers what you painted, **Control**-drag erases it.
+- Right-drag changes the brush's **Size**.
+
+It starts with **Iterations** at 80 and an **Airbrush** falloff
+with a **Size** of 100 pixels and a **Strength** of 10 %. The values you
+change come back next time and don't affect plain **Smooth**. While the
+brush is on, points stick to the background mesh; dropping it puts your own
+falloff and **Constrain to Background** settings back.
 
 ## Related
 
