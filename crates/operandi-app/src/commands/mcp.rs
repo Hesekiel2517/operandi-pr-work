@@ -30,6 +30,9 @@ const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const SIMULATE_WAIT: Duration = Duration::from_secs(3600);
 /// A render call's wait when it names none, seconds.
 const RENDER_WAIT: f64 = 120.;
+/// How many of the newest command records scene_info lists: enough for one
+/// key press that runs several commands, plus the setup calls before it.
+const RECENT_COMMANDS: usize = 12;
 
 #[derive(Default)]
 pub(crate) struct McpState {
@@ -652,6 +655,7 @@ impl Operandi {
                     r["result"]["structuredContent"]["document"] = doc;
                     // An open dialog blocks edits; say which one.
                     r["result"]["structuredContent"]["dialog"] = json!(self.open_dialog());
+                    r["result"]["structuredContent"]["recent_commands"] = self.recent_commands();
                     let text = r["result"]["structuredContent"].to_string();
                     r["result"]["content"][0]["text"] = json!(text);
                 }
@@ -669,6 +673,29 @@ impl Operandi {
             }
         }
         response
+    }
+
+    /// The newest command records, oldest first, with where each came from
+    /// (`key`, `menu`, `bridge` ...). scripts/real-keys.py reads them to
+    /// see what a real key press ran: the app's own key rules, or the Mac
+    /// menu bar (#1990).
+    fn recent_commands(&self) -> Value {
+        let records = &self.history.log.records;
+        let skip = records.len().saturating_sub(RECENT_COMMANDS);
+        Value::Array(
+            records
+                .iter()
+                .skip(skip)
+                .map(|r| {
+                    json!({
+                        "line": r.line,
+                        "source": r.source.label(),
+                        "ok": r.ok,
+                        "time": r.time,
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// Why an editing call can't run now, if it can't. The person at the
@@ -1202,6 +1229,7 @@ fn panel_name(kind: panel_registry::PanelKind) -> &'static str {
         PanelKind::VertexNormalTools => "vertex_normal_tools",
         PanelKind::Statistics => "statistics",
         PanelKind::RenderPasses => "render_passes",
+        PanelKind::Shots => "shots",
         PanelKind::NodeView => "node_view",
         PanelKind::ImportStructure => "import_structure",
         PanelKind::ToolProperties => "tool_properties",
@@ -1491,6 +1519,17 @@ mod tests {
         let info = call(&mut a, "scene_info", json!({})).unwrap();
         assert_eq!(info["undo"].as_array().map(Vec::len), Some(0));
         assert!(a.editor.scene.active().unwrap().mesh.faces.is_empty());
+    }
+
+    #[test]
+    fn scene_info_lists_recent_commands_with_their_source() {
+        let mut a = app();
+        a.execute_from(operandi_core::Source::Key, "app.undo");
+        let info = call(&mut a, "scene_info", json!({})).unwrap();
+        let recent = info["recent_commands"].as_array().unwrap();
+        let last = recent.last().unwrap();
+        assert_eq!(last["line"], "app.undo");
+        assert_eq!(last["source"], "key");
     }
 
     #[test]

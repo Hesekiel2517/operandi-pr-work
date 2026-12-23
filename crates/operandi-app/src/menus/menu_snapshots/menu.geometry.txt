@@ -10,6 +10,7 @@ New MeshBlend
   Toggle Catmull-Clark	Tab
   Freeze
 > Polygon
+  Make Polygon...
   Smooth Shift
   Thicken
   Shift
@@ -82,6 +83,7 @@ New MeshBlend
   Toggle Catmull-Clark	Tab
   Freeze
 > Polygon
+  Make Polygon...
   Smooth Shift
   Thicken
   Shift
@@ -154,6 +156,7 @@ New MeshBlend
   Toggle Catmull-Clark	Tab
   Freeze
 > Polygon
+  Make Polygon...
   Smooth Shift
   Thicken
   Shift
@@ -226,6 +229,7 @@ New MeshBlend
   Toggle Catmull-Clark	Tab
   Freeze
 > Polygon
+  Make Polygon...
   Smooth Shift
   Thicken
   Shift
@@ -298,6 +302,7 @@ New MeshBlend
   Toggle Catmull-Clark	Tab
   Freeze
 > Polygon
+  Make Polygon...
   Smooth Shift
   Thicken
   Shift
@@ -370,6 +375,7 @@ New MeshBlend
   Toggle Catmull-Clark	Tab
   Freeze
 > Polygon
+  Make Polygon...
   Smooth Shift
   Thicken
   Shift
@@ -442,6 +448,7 @@ New MeshBlend (greyed: Finish the open dialog, menu or drag first)
   Toggle Catmull-Clark	Tab (greyed: Finish the open dialog, menu or drag first)
   Freeze (greyed: Finish the open dialog, menu or drag first)
 > Polygon
+  Make Polygon... (greyed: Finish the open dialog, menu or drag first)
   Smooth Shift (greyed: Finish the open dialog, menu or drag first)
   Thicken (greyed: Finish the open dialog, menu or drag first)
   Shift (greyed: Finish the open dialog, menu or drag first)
@@ -514,6 +521,7 @@ New MeshBlend
   Toggle Catmull-Clark	Tab
   Freeze
 > Polygon
+  Make Polygon...
   Smooth Shift
   Thicken
   Shift

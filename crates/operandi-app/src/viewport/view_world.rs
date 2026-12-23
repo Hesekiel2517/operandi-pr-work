@@ -7,7 +7,7 @@
 //! drawing caches, so this can't be a method on `Operandi` (that would
 //! borrow all of it). `WorldFrame` borrows just the parts it needs, under
 //! the names they have on `Operandi`, so the code reads the same.
-use super::view_components::{HIGHLIGHT_EDGE_WIDTH, WEIGHTED_EDGE_BRIGHTNESS, WEIGHTED_EDGE_WIDTH};
+use super::view_components::{HIGHLIGHT_EDGE_WIDTH, WEIGHTED_EDGE_WIDTH, weighted_edge_color};
 use super::*;
 use crate::items::item_extras_ui::draw_options_color;
 
@@ -89,6 +89,26 @@ pub(super) struct WorldFrame<'a> {
     pub wide_wire: bool,
     /// Point sizes (`point_radii`).
     pub radii: [f32; 2],
+    /// Kit items' own drawings and their stroke lists.
+    pub kit_draws: &'a mut dyn KitItemDrawings,
+}
+
+/// What a 3D view asks of kit items that draw themselves
+/// (kits/kit_item_draw.rs), so the view doesn't depend on the kits area.
+pub(crate) trait KitItemDrawings {
+    /// Add `item`'s depth-tested drawing, if it has one, to `draw`.
+    fn add_to_world(&mut self, draw: &mut crate::gpu::WorldDraw, item: KitItemView<'_>);
+}
+
+/// One kit item as this frame's view sees it.
+pub(crate) struct KitItemView<'a> {
+    pub id: u64,
+    pub world: glam::DMat4,
+    pub selected: bool,
+    /// A tool, a drag or playback is running (`ItemPass::live`).
+    pub live: bool,
+    pub camera: &'a Camera,
+    pub rect: Rect,
 }
 
 /// What one frame's walks over the items share.
@@ -170,6 +190,7 @@ impl<'a> WorldFrame<'a> {
         self.add_point_dots(&mut draw, selection, &pass);
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
+        self.add_kit_drawings(&mut draw, &pass);
         self.resident_cache.retain(&self.sets.held);
         self.gpu_memory
             .restoring
@@ -294,6 +315,7 @@ impl<'a> WorldFrame<'a> {
             replica_boxes: Vec::new(),
             instances: Vec::new(),
             seams: Vec::new(),
+            kit_drawings: Vec::new(),
             shadows: drawing.shadows && lights.iter().any(|light| light.casts),
             lights,
             display_override,
@@ -1318,8 +1340,9 @@ impl<'a> WorldFrame<'a> {
         }
     }
 
-    /// Edge mode: the active items' creased, locked and selected edges,
-    /// depth-tested on the graphics card like the points.
+    /// The active items' weighted edges (while the view shows edge weights,
+    /// in any mode), and Edge mode's locked and selected edges, depth-tested
+    /// on the graphics card like the points.
     fn add_edge_mode_edges(
         &mut self,
         draw: &mut crate::gpu::WorldDraw,
@@ -1330,14 +1353,16 @@ impl<'a> WorldFrame<'a> {
         let resident = self.resident;
         let selections_drawn = self.selections_drawn;
         let shows_selections = selections_drawn;
-        // Edge mode: the active item's creased and selected edges,
-        // depth-tested on the graphics card like the points (a CPU
+        // The active item's weighted and selected edges, depth-tested on the graphics card like the points (a CPU
         // hidden-line test needs the picking surface, which a drag
         // changes every frame). The pre-highlighted edge stays on
         // the CPU path below.
         let active = pass.active_items.iter().map(|&i| &display_scene.items[i]);
+        let edge_mode = selection.mode == Mode::Edge;
+        let shows_weights =
+            super::edge_weight_labels::edge_weights_shown(self.editor, self.display);
         for item in active.filter(|i| {
-            selection.mode == Mode::Edge
+            (edge_mode || shows_weights)
                 && resident.contains(&i.id)
                 && !self.gpu_memory.unloaded(i.id)
         }) {
@@ -1352,6 +1377,7 @@ impl<'a> WorldFrame<'a> {
                 .attributes
                 .creases
                 .iter()
+                .filter(|_| shows_weights)
                 .map(|c| {
                     (
                         (c.a.min(c.b), c.a.max(c.b)),
@@ -1363,11 +1389,11 @@ impl<'a> WorldFrame<'a> {
             let selected: std::collections::BTreeSet<(u32, u32)> = selection
                 .edges_of(item.id)
                 .iter()
-                .filter(|_| shows_selections)
+                .filter(|_| edge_mode && shows_selections)
                 .map(|&(a, b)| (a.min(b), a.max(b)))
                 .collect();
             // LCK-23: locked edges in the locked colour.
-            let locked: std::collections::BTreeSet<(u32, u32)> = if self.show_locked {
+            let locked: std::collections::BTreeSet<(u32, u32)> = if edge_mode && self.show_locked {
                 operandi_core::Protection::of(&item.mesh, &item.elements)
                     .map(|p| {
                         p.locked_edges()
@@ -1401,9 +1427,7 @@ impl<'a> WorldFrame<'a> {
                             pa,
                             pb,
                             WEIGHTED_EDGE_WIDTH[0] + WEIGHTED_EDGE_WIDTH[1] * w,
-                            palette::edge_weight().gamma_multiply(
-                                WEIGHTED_EDGE_BRIGHTNESS[0] + WEIGHTED_EDGE_BRIGHTNESS[1] * w,
-                            ),
+                            weighted_edge_color(w),
                         );
                     }
                 }
@@ -1499,6 +1523,34 @@ impl<'a> WorldFrame<'a> {
                     );
                 }
             }
+        }
+    }
+}
+
+impl WorldFrame<'_> {
+    /// Kit items that draw themselves: their depth-tested strokes, kept on
+    /// the graphics card, and their depth-tested points for this frame.
+    /// The overlay marks and labels are painted with the locators
+    /// (camera_light_ui.rs `draw_kit_item_drawing`).
+    fn add_kit_drawings(&mut self, draw: &mut crate::gpu::WorldDraw, pass: &ItemPass) {
+        let scene = self.display_scene;
+        let locators = self.display.settings.drawing.locators;
+        for item in &scene.items {
+            if item.kit.is_none() || !scene.drawn_in_viewport(item.id, locators) {
+                continue;
+            }
+            let Ok(world) = scene.world_matrix(item.id) else {
+                continue;
+            };
+            let view = KitItemView {
+                id: item.id,
+                world,
+                selected: scene.selection.has_item(item.id),
+                live: pass.live,
+                camera: self.camera,
+                rect: self.r,
+            };
+            self.kit_draws.add_to_world(draw, view);
         }
     }
 }

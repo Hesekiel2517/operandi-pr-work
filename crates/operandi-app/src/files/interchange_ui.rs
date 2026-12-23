@@ -147,14 +147,27 @@ impl Operandi {
 
     /// Write the committed scene (live tool previews are not exported).
     pub(crate) fn export_to(&mut self, path: PathBuf, format: ExportFormat) -> bool {
+        self.export_items_to(path, format, false)
+    }
+
+    /// `scene.saveAs selected:true`: write only the selected items, what is
+    /// under them and the items above them (`Scene::only_items`).
+    pub(crate) fn export_selected_to(&mut self, path: PathBuf, format: ExportFormat) -> bool {
+        self.export_items_to(path, format, true)
+    }
+
+    fn export_items_to(&mut self, path: PathBuf, format: ExportFormat, selected: bool) -> bool {
         interchange::set_file_info(self.defaults_preferences.file_info());
-        match interchange::export(
-            &path,
-            &self
-                .editor
-                .evaluated(operandi_core::evaluate::Purpose::Final),
-            format,
-        ) {
+        let scene = self
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Final);
+        let result = if selected {
+            let items = self.editor.scene.selected_items();
+            interchange::export_selected::export_only(&path, &scene, &items, format)
+        } else {
+            interchange::export(&path, &scene, format)
+        };
+        match result {
             Ok(report) => {
                 let file = path
                     .file_name()
@@ -230,6 +243,81 @@ mod tests {
         let selection = &app.editor.scene.selection;
         assert_eq!(selection.mode, Mode::Item);
         assert_eq!(selection.item, Some(app.editor.scene.items[0].id));
+    }
+
+    /// `scene.saveAs selected:true` writes only the selected items, what
+    /// is under them and the items above them; without it, the whole scene.
+    #[test]
+    fn save_as_selected_exports_only_the_selected_items() {
+        let dir = scratch("selected");
+        let mut app = app();
+        let first = app.editor.scene.items[0].id;
+        let boxed = |app: &mut Operandi| {
+            app.run(Command::NewMesh);
+            let id = app.editor.scene.active().unwrap().id;
+            let item = app
+                .editor
+                .scene
+                .items
+                .iter_mut()
+                .find(|i| i.id == id)
+                .unwrap();
+            item.mesh = operandi_core::Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1)
+                .unwrap()
+                .into();
+            id
+        };
+        let parent = boxed(&mut app);
+        let child = boxed(&mut app);
+        app.run(Command::SetParent {
+            item: child,
+            parent: Some(parent),
+            keep_position: true,
+        });
+        let items = app.editor.scene.items.len();
+        let path = dir.join("part.obj");
+        let export = |app: &mut Operandi, selected: Option<u64>| {
+            app.editor.scene.select_item(selected);
+            app.execute(&format!(
+                "scene.saveAs filename:{{{}}} selected:{}",
+                path.display(),
+                selected.is_some()
+            ));
+            app.status.clone()
+        };
+        assert!(
+            export(&mut app, None).starts_with("Exported 3 item(s)"),
+            "{}",
+            app.status
+        );
+        // The child brings the parent above it, the parent the child under it.
+        assert!(
+            export(&mut app, Some(child)).starts_with("Exported 2 item(s)"),
+            "{}",
+            app.status
+        );
+        assert!(
+            export(&mut app, Some(parent)).starts_with("Exported 2 item(s)"),
+            "{}",
+            app.status
+        );
+        assert!(
+            export(&mut app, Some(first)).starts_with("Exported 1 item(s)"),
+            "{}",
+            app.status
+        );
+        // The document keeps every item.
+        assert_eq!(app.editor.scene.items.len(), items);
+        app.editor.scene.select_item(None);
+        app.execute(&format!(
+            "scene.saveAs filename:{{{}}} selected:true",
+            path.display()
+        ));
+        assert!(
+            app.status.contains("Select the items to export"),
+            "{}",
+            app.status
+        );
     }
 
     #[test]

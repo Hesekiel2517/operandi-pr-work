@@ -95,6 +95,7 @@ center-mode satin-charcoal
 center-x satin-silver
 center-y satin-silver
 center-z satin-silver
+change-instance-source satin-charcoal
 channel-links satin-charcoal
 channels-animated-only satin-charcoal
 channels-group-members satin-charcoal
@@ -244,6 +245,7 @@ instance-clone satin-silver
 instance-mirror satin-silver
 instance-radial-array satin-silver
 instance-scatter satin-silver
+instance-to-mesh satin-charcoal
 isolate-curve satin-charcoal
 isolate-weights satin-charcoal
 item-list-area-light satin-silver
@@ -269,6 +271,7 @@ item-list-point-light satin-silver
 item-list-portal satin-silver
 item-list-push-apart satin-silver
 item-list-spot-light satin-silver
+item-list-stitch-generator satin-silver
 item-list-surface-generator satin-silver
 item-list-vdb-volume satin-silver
 item-merge satin-silver
@@ -434,6 +437,8 @@ select-edge satin-charcoal
 select-grow satin-silver
 select-hard-edges satin-charcoal
 select-ik-solvers satin-charcoal
+select-instance-source satin-charcoal
+select-instances satin-charcoal
 select-invert satin-silver
 select-invert-connected satin-silver
 select-item satin-charcoal
@@ -549,6 +554,7 @@ vertex-slide satin-silver
 vmap-erase satin-charcoal
 vmap-paint satin-charcoal
 vmap-scale-down satin-charcoal
+vmap-set-color satin-charcoal
 vmap-set-value satin-charcoal
 vmap-smooth satin-charcoal
 vmap-transfer satin-charcoal

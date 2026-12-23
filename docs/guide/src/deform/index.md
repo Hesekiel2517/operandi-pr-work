@@ -40,8 +40,11 @@ blends smoothly into place.
   - **Vertex Slide** slides each point its weight's share of the
     distance (with Merge on, a point that reaches its neighbour still
     merges), and **Edge Relax** weighs Offset point by point.
-  - Smart Inset, Chamfer Edit, Poly Haul, Merge and Tear don't take a
-    falloff yet: with one active they say so and change nothing.
+  - **Chamfer Edit** weighs Offset at each border point. The **Merge
+    Tool** merges the points the falloff reaches, however weak it is
+    there.
+  - Smart Inset, Poly Haul and Tear don't take a falloff yet: with one
+    active they say so and change nothing.
   - **Bevel** scales Shift and Inset by the weight. A polygon at zero
     weight is still beveled, its new points on top of the old ones.
 - A transform that squashes some polygons flat (for example a Scale

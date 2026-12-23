@@ -108,7 +108,7 @@ impl Operandi {
     ) -> input::GestureKind {
         self.run(Command::Drop);
         self.run(Command::BeginSelection);
-        self.select_press_hit = self.click_at(None, press.pos, press.r, press.modifiers);
+        self.select_press_hit = self.select_at(press.pos, press.r, press.modifiers);
         self.select_through_resume = Some(tool);
         input::GestureKind::Select
     }
@@ -127,7 +127,7 @@ impl Operandi {
     fn select_through_pick(&mut self, tool: Tool, press: Press, mods: egui::Modifiers) -> bool {
         self.run(Command::Drop);
         self.run(Command::BeginSelection);
-        let picked = self.click_at(None, press.pos, press.r, mods);
+        let picked = self.select_at(press.pos, press.r, mods);
         self.run(Command::EndSelection { cancel: false });
         self.activate(tool);
         picked

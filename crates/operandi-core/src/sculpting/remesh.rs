@@ -619,7 +619,7 @@ fn build_mesh(
             .map(|vertices| Face {
                 vertices,
                 uv: None,
-                material: material.clone(),
+                material: material.as_str().into(),
                 smooth,
                 part: None,
                 material_label: None,
@@ -922,11 +922,12 @@ impl crate::Editor {
     ) -> Result<()> {
         let next = self.scene.next_id.max(self.next_item_id);
         self.scene.next_id = next;
-        let (name, transform, subdivision) = {
+        let (name, transform, stack, subdivision) = {
             let it = self.scene.item(source).ok_or("Select a mesh")?;
             (
                 it.name.clone(),
                 it.transform.clone(),
+                it.transform_stack.clone(),
                 it.subdivision.clone(),
             )
         };
@@ -941,6 +942,7 @@ impl crate::Editor {
         if let Some(it) = self.scene.items.last_mut() {
             it.name = new_name;
             it.transform = transform;
+            it.transform_stack = stack;
             it.subdivision = subdivision;
             it.mesh = mesh.into();
         }
@@ -1238,7 +1240,7 @@ mod speed {
                     m.faces.push(Face {
                         vertices: v,
                         uv: None,
-                        material: String::new(),
+                        material: Default::default(),
                         smooth: true,
                         part: None,
                         material_label: None,

@@ -14,12 +14,15 @@ pub(crate) mod bug_report_capture;
 pub(crate) mod cone_new_document_retention_tests;
 #[cfg(test)]
 pub(crate) mod drop_files_tests;
+pub(crate) mod export_selected_ui;
 pub(crate) mod file_chooser;
 #[cfg(test)]
 pub(crate) mod file_chooser_tests;
 pub(crate) mod file_commands;
 #[cfg(test)]
 pub(crate) mod file_error_tests;
+#[cfg(test)]
+pub(crate) mod folded_items_tests;
 pub(crate) mod image_decode;
 pub(crate) mod image_preview;
 pub(crate) mod image_viewer;

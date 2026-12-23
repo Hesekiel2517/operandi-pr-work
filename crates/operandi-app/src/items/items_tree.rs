@@ -352,15 +352,18 @@ impl Operandi {
             // GV-05: a child hidden by a hidden parent keeps its own eye,
             // drawn faded.
             let under_hidden = self.editor.scene.hidden_by_parent_eye(item);
+            // UIC-138: an item the isolate hides keeps its eye, faded too.
+            let isolated_out = self.isolate.is_some() && self.editor.scene.isolated_out(item);
             row.cells[EYE] = Cell::Toggle {
                 on: item.visible,
-                tip: match (item.visible, under_hidden) {
-                    (_, true) => "Hidden by its parent · Alt+click: show only this one",
-                    (true, false) => "Hide · Alt+click: show only this one",
-                    (false, false) => "Show · Alt+click: show only this one",
+                tip: match (item.visible, under_hidden, isolated_out) {
+                    (_, _, true) => "Outside the isolate · Shift+click: add it · Alt+click: end",
+                    (_, true, _) => "Hidden by its parent · Alt+click: isolate",
+                    (true, false, _) => "Hide · Alt+click: isolate",
+                    (false, false, _) => "Show · Alt+click: isolate",
                 }
                 .into(),
-                dimmed: under_hidden,
+                dimmed: under_hidden || isolated_out,
             };
             // #146: in Items mode any item can be the transform target.
             if s.mode.is_item_selection() {
@@ -698,13 +701,16 @@ impl Operandi {
                 key: ItemKey::Item(s, id),
                 column,
                 solo,
+                add,
             } if s == here => {
                 if column == EDIT && self.editor.scene.selection.mode.is_item_selection() {
                     self.make_transform_target(id);
                 } else if column == EDIT {
                     self.run(Command::SelectItem(Some(id)));
                 } else if solo {
-                    self.item_solo(id);
+                    self.item_isolate(id);
+                } else if add && self.isolate.is_some() {
+                    self.isolate_add_or_take(id);
                 } else if self.gpu_memory.unloaded(id)
                     && self.editor.scene.item(id).is_some_and(|item| item.visible)
                 {
@@ -845,76 +851,47 @@ impl Operandi {
         }
     }
 
-    /// UIC-138 Alt+click: show only this item; Alt+click it again brings
-    /// the others back. One undo step each way.
-    fn item_solo(&mut self, id: u64) {
-        if let Some((solo, hidden)) = self.item_solo.take()
-            && solo == id
+    /// UIC-138 Alt+click: isolate. With none on, the 3D views show only
+    /// the selected items when this one is among them, else only this
+    /// one, each with its subtree; the eyes aren't touched, so the layer
+    /// only hides. With one on, Alt+click on any eye ends it and the views
+    /// show what the eyes say again, whatever was done in between.
+    fn item_isolate(&mut self, id: u64) {
+        if self.isolate.take().is_some() {
+            self.status = "Isolate off".into();
+        } else {
+            let selected = self.editor.scene.selected_items();
+            let items = if selected.contains(&id) {
+                selected.into_iter().collect()
+            } else {
+                [id].into()
+            };
+            self.isolate = Some(items);
+            self.status =
+                "Isolate: Shift+click an eye to add or take an item, Alt+click to end".into();
+        }
+        self.sync_isolate();
+    }
+
+    /// UIC-138 Shift+click with an isolate on: the item joins it, or
+    /// leaves it when it's in. A plain click on an eye still shows or
+    /// hides the item itself and leaves the isolate as it is.
+    fn isolate_add_or_take(&mut self, id: u64) {
+        if let Some(items) = self.isolate.as_mut()
+            && !items.remove(&id)
         {
-            let hidden: Vec<u64> = hidden
-                .into_iter()
-                .filter(|h| self.editor.scene.item(*h).is_some())
-                .collect();
-            if !hidden.is_empty() {
-                self.run(Command::SetItemsVisible {
-                    items: hidden,
-                    visible: true,
-                    hides_children: false,
-                });
-            }
-            return;
+            items.insert(id);
         }
-        // Solo keeps the item's whole subtree showing (GV-06). Every other
-        // row is hidden on its own (plain off), so hidden ancestors don't
-        // hide the soloed item; a child hidden on its own stays hidden
-        // (GV-02). An ancestor whose eye hides its children is turned to a
-        // plain off for the same reason (Alt+click again shows it).
-        let items = &self.editor.scene.items;
-        let mut keep = vec![id];
-        let mut at = 0;
-        while let Some(&parent) = keep.get(at) {
-            at += 1;
-            keep.extend(
-                items
-                    .iter()
-                    .filter(|i| i.parent == Some(parent))
-                    .map(|i| i.id),
-            );
+        self.sync_isolate();
+    }
+
+    /// Puts the isolate the Items list keeps into the scene the views
+    /// read (`Scene::isolated`), after an undo or a tab switch too.
+    pub(crate) fn sync_isolate(&mut self) {
+        if self.editor.scene.isolated.items() != self.isolate.as_ref() {
+            self.editor.scene.isolated =
+                operandi_core::item_common::Isolated::new(self.isolate.as_ref());
         }
-        let me = items.iter().find(|i| i.id == id);
-        let shown = me.is_some_and(|i| i.visible);
-        let mut others: Vec<u64> = items
-            .iter()
-            // Only rows of this list: environments keep their eye (§1).
-            .filter(|i| {
-                !keep.contains(&i.id)
-                    && !i.is_locked()
-                    && i.in_item_list()
-                    && (i.visible || i.hides_children)
-            })
-            .map(|i| i.id)
-            .collect();
-        others.retain(|o| {
-            // Hidden-with-children items that aren't ancestors stay as they are.
-            let item = items.iter().find(|i| i.id == *o);
-            item.is_some_and(|i| i.visible)
-                || me.is_some_and(|m| is_ancestor(&self.editor.scene, *o, m))
-        });
-        if !shown {
-            self.run(Command::SetItemsVisible {
-                items: vec![id],
-                visible: true,
-                hides_children: false,
-            });
-        }
-        if !others.is_empty() {
-            self.run(Command::SetItemsVisible {
-                items: others.clone(),
-                visible: false,
-                hides_children: false,
-            });
-        }
-        self.item_solo = Some((id, others));
     }
 
     /// #55 (UIC-75): items dragged from the 3D view and let go over the
@@ -1099,6 +1076,21 @@ impl Operandi {
             }
         });
     }
+    /// Export Selected Layers… for the selection, which item `id` becomes
+    /// when it isn't in it.
+    fn export_selected_entry(&mut self, ui: &mut Ui, id: u64) {
+        if ui
+            .button("Export Selected Layers…")
+            .on_hover_text("Write only the selected items to a file, or one file each")
+            .clicked()
+        {
+            if !self.editor.scene.selected_items().contains(&id) {
+                self.run(Command::SelectItem(Some(id)));
+            }
+            self.execute(crate::files::export_selected_ui::COMMAND);
+            ui.close();
+        }
+    }
     /// #447: the order a multi-item Rename… names `items` in: the edited
     /// row `clicked` takes the typed name, the others the numbered ones in
     /// item list order.
@@ -1271,6 +1263,7 @@ impl Operandi {
             }
         }
         self.duplicate_submenu(ui, item.id);
+        self.export_selected_entry(ui, item.id);
         // PB-41: the selection (this row joins it if it wasn't in it) as an
         // item or assembly preset. UIC-03.
         ui.separator();
@@ -1680,19 +1673,6 @@ impl Operandi {
             ui.close();
         }
     }
-}
-
-/// Whether `ancestor` is a parent, grandparent... of `item`.
-fn is_ancestor(scene: &operandi_core::Scene, ancestor: u64, item: &operandi_core::Item) -> bool {
-    let mut parent = item.parent;
-    for _ in 0..scene.items.len() {
-        match parent {
-            Some(p) if p == ancestor => return true,
-            Some(p) => parent = scene.item(p).and_then(|i| i.parent),
-            None => return false,
-        }
-    }
-    false
 }
 
 #[cfg(test)]

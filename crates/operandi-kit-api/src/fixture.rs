@@ -67,6 +67,8 @@ pub enum Target {
 pub enum EvaluationKind {
     MeshPositions,
     ChannelDriver,
+    /// A kit item's viewport drawing. The reply is [`Reply::Drawn`].
+    ItemDraw,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,6 +85,12 @@ pub enum Reply {
     Evaluated {
         basis: SnapshotBasis,
         values: Vec<Value>,
+    },
+    /// The reply to an [`EvaluationKind::ItemDraw`] request: the item's
+    /// whole drawing. The host validates it before drawing any of it.
+    Drawn {
+        basis: SnapshotBasis,
+        draw: Vec<DrawPrimitive>,
     },
     Echo {
         value: Request,

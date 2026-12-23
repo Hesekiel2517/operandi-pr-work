@@ -4,8 +4,9 @@
 Lux (named Advanced before) shows materials and lighting as you work in a
 3D view.
 
-1. Choose **Lux** from the view header's **Display** menu, or **Lux** or
-   **Quick** from the **Shading Style** pie (**Control+2**).
+1. Choose **Lux** or **Quick** from the view header's **Display** menu or
+   the **Shading Style** pie (**Control+2**). Quick is a lighter look for
+   modeling, without shadows or the environment behind.
 2. Press **O** over the view to open **Viewport Properties**, then choose
    **Lux Options**, the tab just above **Cycles Options**. You can edit
    these settings before choosing **Lux**.
@@ -101,6 +102,13 @@ In **Basic** and **Full**, scene lights contribute according to their
 properties. Local lights use **Falloff Type**. Spot lights
 also use **Cone Angle** and **Soft Edge** to shape the beam.
 
+A **Photometric** light with an IES file shines in the file's pattern, as
+in a Cycles render: each direction gets the share of **Radiant Intensity**
+the file gives it, with the full value toward the file's brightest
+direction. Turning the light round its own axis turns the pattern with it.
+A **Cone Angle** under 180° cuts the light off like a spot light. Without a
+readable file the light shines evenly in all directions.
+
 When graphics memory runs low, the viewport uses smaller shadow maps or
 skips some shadows. Direct lighting stays active.
 
@@ -112,6 +120,7 @@ Each pair uses the same scene and camera. The shadow pair uses **Low** resolutio
 | --- | --- | --- |
 | Red and blue point lights | ![One light illuminates the spheres and floor](../images/advanced-two-lights-before.png) | ![Both lights colour the spheres and overlap on the floor](../images/advanced-two-lights-after.png) |
 | Area light over smooth and rough metal | ![Round highlights on both spheres](../images/advanced-area-light-before.png) | ![A smaller, shaped highlight on the smooth sphere and a broad highlight on the rough sphere](../images/advanced-area-light-after.png) |
+| Photometric light over the floor | ![Without a file the floor is lit evenly round the light](../images/advanced-photometric-before.png) | ![With a downlight file the light falls off toward the sides](../images/advanced-photometric-after.png) |
 | Directional light over two boxes | ![One map leaves soft, uneven edges on the near shadow](../images/advanced-near-far-shadows-before.png) | ![Three cascades keep the near shadow sharper and still show the far shadow](../images/advanced-near-far-shadows-after.png) |
 
 ### Compare environment reflections

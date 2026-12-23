@@ -192,7 +192,7 @@ impl TypedOp for MaterialTagOp {
         // The tag only, on the chosen polygons (or every polygon).
         let mut mesh = ctx.input.clone();
         for f in ctx.chosen_or_all()? {
-            mesh.faces[f as usize].material = self.material_name.clone();
+            mesh.faces[f as usize].material = self.material_name.as_str().into();
         }
         Ok(mesh)
     }
@@ -730,8 +730,11 @@ impl Default for EdgeChamferOp {
 }
 impl TypedOp for EdgeChamferOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        finite(&[self.offset, self.depth], "Offset and Depth")?;
-        if self.offset == 0. {
+        finite(
+            &[self.offset, self.depth, self.mitering],
+            "Offset, Depth and Mitering",
+        )?;
+        if self.offset == 0. && self.mitering == 0. {
             return Ok(ctx.input.clone());
         }
         let settings = crate::EdgeBevelSettings {
@@ -752,8 +755,8 @@ impl TypedOp for EdgeChamferOp {
                 },
                 use_material: self.use_mat,
                 material: self.mat_name.clone(),
-                // Edge Chamfer has no Mitering (support edges).
-                support: 0.,
+                support: self.mitering,
+                boundary_extend: self.bound_extend,
                 corner: crate::edge_bevel::CornerPattern::Patch,
                 profile: Default::default(),
             },
@@ -841,7 +844,7 @@ impl Default for EdgeRelaxOp {
 impl TypedOp for EdgeRelaxOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         finite(&[self.offset], "Offset")?;
-        if self.offset == 0. {
+        if self.offset == 0. && !self.convergence && !self.arc_approx {
             return Ok(ctx.input.clone());
         }
         let options = crate::edge_relax::EdgeRelaxOptions {
@@ -873,12 +876,15 @@ pub struct EdgeSplitOp {
 }
 impl TypedOp for EdgeSplitOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        Ok(crate::edge_commands::edge_command_geometry(
+        finite(&[self.gap], "Gap")?;
+        crate::edge_split_geometry(
             ctx.input,
             &chosen_edges(ctx),
-            crate::EdgeCommand::Split,
-        )?
-        .0)
+            crate::EdgeSplitOptions {
+                caps: self.caps,
+                gap: self.gap,
+            },
+        )
     }
 }
 
@@ -934,6 +940,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
     bevel.extend(["sharp", "mitering", "coplanar", "boundExtend"].map(hidden));
     let mut chamfer = vec![
         distance("offset", "Offset"),
+        distance("mitering", "Mitering"),
         choice("mode", "Mode", &["Inset", "Width"]),
         Field::new(
             "segments",
@@ -946,6 +953,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
         Field::new("depth", "Depth", FieldKind::Percent),
         check("parallel", "Offset in Parallel"),
         choice("edgeEnd", "Edge End", &["Profile", "Triangle Fan"]),
+        check("boundExtend", "Boundary Extend"),
     ];
     chamfer.extend(material());
     chamfer.extend(
@@ -954,8 +962,6 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
             "flatness",
             "reversex",
             "reversey",
-            "boundExtend",
-            "mitering",
             "sharpCorner",
             "bCoplanar",
         ]
@@ -995,7 +1001,7 @@ pub(crate) fn edge_entries() -> Vec<Arc<dyn OpDef>> {
             "Edge Split",
             "Edge",
             true,
-            vec![hidden("caps"), hidden("gap")],
+            vec![check("caps", "Cap Sections"), distance("gap", "Gap")],
         )),
         Arc::new(
             Typed::<EdgeExtrudeOp>::new("edge.extrude.item", "Edge Extrude", "Edge", true, extrude)

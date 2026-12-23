@@ -149,10 +149,10 @@ fn shown_from<'a>(
     let shown = match purpose {
         Purpose::Pick => shown,
         Purpose::Display { .. } => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), true).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, true).or(shown)
         }
         Purpose::Final => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), false).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, false).or(shown)
         }
     };
     match shown {
@@ -193,18 +193,26 @@ impl crate::Editor {
     /// The viewport, Cycles, export, the bridge and picking all read the
     /// shown scene through this.
     pub fn evaluated(&self, purpose: Purpose) -> Cow<'_, Scene> {
-        let rigged = pose_step(&self.scene, &self.eval, self.scene.time.current, purpose);
+        // A picked morph is drawn and picked on (MRF-20, morph_edit.rs).
+        match self.morph_shown_document(purpose) {
+            Cow::Borrowed(doc) => self.evaluated_on(doc, purpose),
+            Cow::Owned(doc) => Cow::Owned(self.evaluated_on(&doc, purpose).into_owned()),
+        }
+    }
+    /// [`Self::evaluated`] of the document `doc`.
+    fn evaluated_on<'a>(&'a self, doc: &'a Scene, purpose: Purpose) -> Cow<'a, Scene> {
+        let rigged = pose_step(doc, &self.eval, doc.time.current, purpose);
         // The viewport draws and picks a stack's geometry at the selected
         // row while selecting on it (MSS-31, mesh_stack_selection.rs),
         // read on the rigged scene the stacks evaluate on.
-        let base = rigged.as_ref().unwrap_or(&self.scene);
+        let base = rigged.as_ref().unwrap_or(doc);
         let view = match purpose {
             Purpose::Final => None,
             // A caller's own Edit Base Mesh item shows its Base Mesh.
             Purpose::Display { base_edit } => self.stack_view_on(base, base_edit),
             Purpose::Pick => self.stack_view_on(base, None),
         };
-        let shown = shown_from(&self.scene, rigged, &self.mesh_stack, purpose);
+        let shown = shown_from(doc, rigged, &self.mesh_stack, purpose);
         match view {
             Some(view) => view.apply(shown),
             None => shown,
@@ -213,19 +221,25 @@ impl crate::Editor {
     /// The scene as `purpose` sees it at `time` instead of the current
     /// time: the document posed there (keys, then rig and Mesh Stacks).
     /// Motion blur reads the scene across the shutter through this.
-    /// Physics shows its current state at every time.
+    /// The shown simulation moves on from the frame it shows, as far as
+    /// `time` is from it (physics_motion.rs).
     pub fn evaluated_at(&self, time: crate::time_tick::Tick, purpose: Purpose) -> Scene {
         let mut posed = self.scene.clone();
         posed.time.current = time;
         crate::animation::pose(&mut posed, time);
+        let frame = time.seconds() * posed.time.rate.as_f64();
+        crate::physics_motion::move_to(&mut posed, frame);
         evaluate(&posed, &self.mesh_stack, &self.eval, time, purpose).into_owned()
     }
     /// The shown scene just before copy expansion. Picking reads the same
     /// point sources as the viewport, and destructive edits use current results.
     pub fn before_replicators(&self, purpose: Purpose) -> Cow<'_, Scene> {
-        let rigged = pose_step(&self.scene, &self.eval, self.scene.time.current, purpose);
-        before_replicators(&self.scene, rigged, &self.mesh_stack, purpose)
-            .map_or(Cow::Borrowed(&self.scene), Cow::Owned)
+        let doc = self.morph_shown_document(purpose);
+        let rigged = pose_step(&doc, &self.eval, doc.time.current, purpose);
+        match before_replicators(&doc, rigged, &self.mesh_stack, purpose) {
+            Some(shown) => Cow::Owned(shown),
+            None => doc,
+        }
     }
 
     /// The scene Mesh Stacks evaluate on for the view and renders: the
@@ -236,13 +250,25 @@ impl crate::Editor {
     /// stack asked on the unposed document instead sees other inputs and
     /// runs again, and the two would take turns forever.
     pub fn stack_scene(&self) -> Cow<'_, Scene> {
-        evaluate(
-            &self.scene,
-            &self.mesh_stack,
-            &self.eval,
-            self.scene.time.current,
-            Purpose::Pick,
-        )
+        match self.morph_shown_document(Purpose::Pick) {
+            Cow::Borrowed(doc) => evaluate(
+                doc,
+                &self.mesh_stack,
+                &self.eval,
+                doc.time.current,
+                Purpose::Pick,
+            ),
+            Cow::Owned(doc) => Cow::Owned(
+                evaluate(
+                    &doc,
+                    &self.mesh_stack,
+                    &self.eval,
+                    doc.time.current,
+                    Purpose::Pick,
+                )
+                .into_owned(),
+            ),
+        }
     }
     /// Item `item`'s Mesh Stack result as the view shows it (see
     /// [`Self::stack_scene`]); `None` without a stack or before the first

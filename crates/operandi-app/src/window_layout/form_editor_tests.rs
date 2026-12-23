@@ -96,6 +96,9 @@ fn uic210_converted_menus_paint_as_the_old_ones() {
                 None,
                 false,
             ),
+            // The shot list (shots_ui.rs).
+            ("Shots".to_owned(), true, None, false),
+            ("Render Marked Shots".to_owned(), true, None, false),
             // Render outputs group D (RO-Q27).
             ("Add Per-Light Render Outputs".to_owned(), true, None, false),
         ]
@@ -626,10 +629,11 @@ fn lay83_find_form_jumps_to_the_clicked_buttons_form_without_running_it() {
         ],
     );
     assert!(!a.form_editor.finding);
+    // Jason, 2026-12-22: the button itself, inside its row.
     let (id, index) = a.form_editor.selected.clone().unwrap();
-    assert_eq!(id, "toolbox.create");
+    assert_eq!(id, "toolbox.create#1", "the row holding Cube");
     let c = &form(&a, &id).controls[index.unwrap()];
-    assert!(c.form.is_some(), "the row holding Cube");
+    assert_eq!(c.command.as_deref(), Some("Cube"));
     assert!(
         a.editor.session.live.is_none() && a.editor.session.shape.is_none(),
         "Cube didn't start"

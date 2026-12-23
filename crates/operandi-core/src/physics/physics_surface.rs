@@ -301,6 +301,9 @@ impl Scene {
     /// [`Scene::particle_surface_mesh`] as the cached slot (the same slot
     /// each time the same frame is shown).
     fn particle_surface_slot(&self, id: u64) -> Option<Result<MeshSlot>> {
+        if let Some(moved) = self.physics_motion.moved() {
+            return crate::physics::physics_surface_motion::moved_slot(self, id, moved);
+        }
         let job = self.particle_surface_job(id, &self.particle_points)?;
         Some(job.and_then(|j| j.run()))
     }
@@ -344,7 +347,7 @@ pub(crate) fn surface_to_mesh(m: &SurfaceMesh, world: DMat4, s: &ParticleSurface
         .map(|q| Face {
             vertices: q.to_vec(),
             uv: None,
-            material: s.material.clone(),
+            material: s.material.as_str().into(),
             smooth: true,
             part: None,
             material_label: None,

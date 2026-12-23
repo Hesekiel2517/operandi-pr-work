@@ -48,17 +48,29 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None)`
+### `operandi.export_file(path, format=None, selected=False)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state.
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). selected=True writes only the selected items, what is under them and the items above them. The document keeps its own file name and saved state.
 
 ### `operandi.select_items(ids, mode="set")`
 
 Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "set" makes them the item selection (the first one primary), "add" adds them, "remove" takes them out, "toggle" flips each. One step for the whole list.
 
-### `operandi.item_get(item)`
+### `operandi.item_get(item, copies=False)`
 
-One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. Changes nothing.
+One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
+
+### `operandi.instancer_copies(item)`
+
+An Instancer's copies as the view shows them: a list of dicts with the instance id, source (item copied), world position (m), rotation (radians XYZ), scale and override (None without one); hidden copies come last with hidden True. Changes nothing.
+
+### `operandi.pick_copies(item, ids, add=False)`
+
+Picks an Instancer's copies by instance id, as a double-click in the view does: tool_run("TransformMove", ...) then moves them and not the Instancer. add=True toggles the ids in the current pick. One undo step.
+
+### `operandi.copy_set(item, id, offset=None, rotation=None, scale=None, hidden=None, variant=None)`
+
+Changes one copy's override (offset m and rotation degrees in its point's frame, scale factors, hidden, variant item id); what isn't given keeps its value. One undo step.
 
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
@@ -162,7 +174,7 @@ Sets the item's tag of type kind; "" removes it (one undo step).
 
 ### `operandi.scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None)`
 
-The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
+The evaluated scene for a bridge to an outside renderer, as a dict: time, render size, render camera, every mesh (id, name, parent, visible, world, revision), materials by tag, lights, Replicators as scatters and the environment. Each light also carries what the render snapshot says about it: intensity_unit, dissolve, size, shape, falloff, visibility, light_group, links, a mesh light's mesh and use_mesh_transform, a dome light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons, tags, UVs and normals come too. time: seconds, the scene at that moment (the document doesn't move). lxo: True adds "lxo", the records an LXO import kept for kits (plug-in materials, node graphs and settings). matrices: which scatters carry their copies' world rows: None or "all" (every one), "none", or scatter ids. Every scatter has a count and a revision, so a bridge that polls asks for rows only when one changed. transforms: True answers only where things are (camera, lights, meshes' id, visible and world), cheap enough for every tick.
 
 ### `operandi.view_camera()`
 
@@ -171,6 +183,10 @@ The active 3D view's eye, in the shape scene_snapshot() gives the render camera 
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
+
+### `operandi.scene_file()`
+
+Where the open scene is saved, read-only, as a dict: path and name (None before its first save) and modified (it has unsaved changes). For a kit that names what it writes after the scene. Only the app answers it.
 
 ### `operandi.post(fn, label="Kit", kit=None)`
 

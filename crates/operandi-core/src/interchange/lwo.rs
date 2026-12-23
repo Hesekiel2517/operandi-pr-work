@@ -1186,10 +1186,11 @@ fn base_mesh(
                 uv: None,
                 material: face
                     .surface
-                    .clone()
-                    .unwrap_or_else(|| crate::material::DEFAULT_MATERIAL.into()),
+                    .as_deref()
+                    .unwrap_or(crate::material::DEFAULT_MATERIAL)
+                    .into(),
                 smooth,
-                part: face.part.clone(),
+                part: face.part.as_deref().map(Into::into),
                 material_label: None,
             }
         })
@@ -1357,11 +1358,8 @@ impl Maps<'_> {
                         dropped.insert("selection sets past 1,024");
                     }
                 }
+                // MRF-04: no count limit on morph maps.
                 b"MORF" | b"SPOT" if map.dim >= 3 => {
-                    if mesh.attributes.relative_morphs.len() >= 64 {
-                        dropped.insert("morphs past 64");
-                        continue;
-                    }
                     if !map.corners.is_empty() {
                         notes.insert(format!(
                             "{name}: per-polygon values of morph '{label}' left out"
@@ -1408,6 +1406,9 @@ impl Maps<'_> {
                         })
                         .collect();
                     if rows.iter().flatten().any(Option::is_some) {
+                        if kind == b"RGBA" {
+                            mesh.attributes.rgba_colors.insert(label.clone());
+                        }
                         mesh.attributes.corner_colors.insert(label, rows);
                     }
                 }

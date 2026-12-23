@@ -186,14 +186,17 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None):
+def export_file(path, format=None, selected=False):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
-    file's extension). The document keeps its own file name and saved
-    state."""
+    file's extension). selected=True writes only the selected items, what
+    is under them and the items above them. The document keeps its own
+    file name and saved state."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
+    if selected:
+        args["selected"] = True
     run("scene.saveAs", **args)
 
 
@@ -222,12 +225,42 @@ def _bridge(name, args):
     return _json.loads(text) if text else None
 
 
-def item_get(item):
+def item_get(item, copies=False):
     """One item as a dict: id, name, kind, parent, visible and its local
     transform (translation m, rotation radians XYZ, scale, shear), plus a
     mesh's counts and Mesh Operations, as the MCP bridge's item_get
-    answers. Changes nothing."""
-    return _bridge("item_get", {"item": int(item)})
+    answers. An Instancer also answers picked_copies and, with
+    copies=True, its copies (see instancer_copies). Changes nothing."""
+    args = {"item": int(item)}
+    if copies:
+        args["copies"] = True
+    return _bridge("item_get", args)
+
+
+def instancer_copies(item):
+    """An Instancer's copies as the view shows them: a list of dicts with
+    the instance id, source (item copied), world position (m), rotation
+    (radians XYZ), scale and override (None without one); hidden copies
+    come last with hidden True. Changes nothing."""
+    return item_get(item, copies=True)["copies"]["list"]
+
+
+def pick_copies(item, ids, add=False):
+    """Picks an Instancer's copies by instance id, as a double-click in the
+    view does: tool_run("TransformMove", ...) then moves them and not the
+    Instancer. add=True toggles the ids in the current pick. One undo
+    step."""
+    run("operandi.replicator.pickCopies", item=int(item), ids=[int(i) for i in ids], add=bool(add))
+
+
+def copy_set(item, id, offset=None, rotation=None, scale=None, hidden=None, variant=None):
+    """Changes one copy's override (offset m and rotation degrees in its
+    point's frame, scale factors, hidden, variant item id); what isn't
+    given keeps its value. One undo step."""
+    values = {"offset": offset, "rotation": rotation, "scale": scale, "hidden": hidden, "variant": variant}
+    values = {k: v for k, v in values.items() if v is not None}
+    settings = {"overrides": {str(int(id)): values}}
+    run("operandi.replicator.set", item=int(item), merge=True, settings=settings)
 
 
 def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
@@ -443,7 +476,10 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
-    the environment. geometry: mesh ids (or "all") whose points, polygons,
+    the environment. Each light also carries what the render snapshot says
+    about it: intensity_unit, dissolve, size, shape, falloff, visibility,
+    light_group, links, a mesh light's mesh and use_mesh_transform, a dome
+    light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons,
     tags, UVs and normals come too. time: seconds, the scene at that moment
     (the document doesn't move). lxo: True adds "lxo", the records an LXO
     import kept for kits (plug-in materials, node graphs and settings).
@@ -485,6 +521,14 @@ def project_paths():
     without a project. For a kit that saves renders or caches where the
     project keeps them. Only the app answers it."""
     return query("operandi.project.paths")
+
+
+def scene_file():
+    """Where the open scene is saved, read-only, as a dict: path and name
+    (None before its first save) and modified (it has unsaved changes).
+    For a kit that names what it writes after the scene. Only the app
+    answers it."""
+    return query("operandi.scene.file")
 
 # -- kits (kit API 2, docs/KITS.md) ------------------------------------------
 

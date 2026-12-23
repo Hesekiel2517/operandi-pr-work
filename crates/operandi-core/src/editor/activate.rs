@@ -95,6 +95,7 @@ impl Editor {
             preview_error: None,
             point_copy_drag: false,
             pivots: Default::default(),
+            morph_on_base: false,
             // The action-centre layer: tools that work about a frame
             // capture it now.
             placed_centre: None,
@@ -262,6 +263,9 @@ impl Editor {
         if t == Tool::SymmetryTool && self.active_symmetry().axis.is_none() {
             return Err("Turn Symmetry on (X, Y or Z) to use the Symmetry Tool".into());
         }
+        if t == Tool::VertexColor {
+            self.check_start_vertex_color(&item.mesh)?;
+        }
         if t.card().family == crate::tool_card::Family::Deform
             && self.scene.selection.mode.is_item_selection()
         {
@@ -330,12 +334,24 @@ impl Editor {
     /// The edge tools need edges they can work on; each is probed with a
     /// tiny change.
     fn check_start_edges(&self, t: Tool, item: &crate::Item) -> Result<()> {
+        // VW-02: Edge Weight in Vertex mode weights points, any or none
+        // selected (none: every point).
+        if t == Tool::EdgeCrease && self.scene.selection.mode == Mode::Vertex {
+            return Ok(());
+        }
+        // WX-02: on a weight map, any selected elements stand for their points.
+        if t == Tool::EdgeCrease
+            && let Some(name) = self.weight_tool_map()
+        {
+            return crate::weight_map_values::refuse_corner_values(&item.mesh, name);
+        }
         if t.card().family == crate::tool_card::Family::Edge {
             // TA-06 (tool-activation v1): Edge Bevel with nothing selected
-            // acts on every edge, and so does Edge Extrude (extrude-2026-11-05,
-            // EE07). The other edge tools still need a selection.
+            // acts on every edge, and so do Edge Extrude (extrude-2026-11-05,
+            // EE07) and Edge Weight (SW-04). The other edge tools still need
+            // a selection.
             let all_edges;
-            let edges = if matches!(t, Tool::EdgeBevel | Tool::EdgeExtrude)
+            let edges = if matches!(t, Tool::EdgeBevel | Tool::EdgeExtrude | Tool::EdgeCrease)
                 && self.scene.selection.mode == Mode::Edge
                 && self.scene.selection.edges.is_empty()
             {
@@ -487,7 +503,6 @@ impl Editor {
             // Probe eligibility; nothing selected means every polygon (IN10).
             crate::inset_geometry(&item.mesh, &self.scene.selection.faces, 0.)?;
         }
-        // Poly Haul: Tear and Slide pick points, so Vertex mode works too (C8).
         if t == Tool::PolyHaul && !self.scene.selection.faces.is_empty() {
             crate::poly_haul_geometry(&item.mesh, &self.scene.selection.faces, 0.)?;
         }
@@ -505,30 +520,9 @@ impl Editor {
         item: &crate::Item,
         params: Parameters,
     ) -> Result<Parameters> {
-        // Edge Weight starts at the first selected edge's current weight.
-        let params = if t == Tool::EdgeCrease {
-            let first = self.scene.selection.edges.first().copied();
-            let weight = first.and_then(|(a, b)| {
-                let (a, b) = (a.min(b), a.max(b));
-                item.mesh
-                    .attributes
-                    .creases
-                    .iter()
-                    .find(|c| (c.a, c.b) == (a, b))
-                    .map(|c| c.weight)
-            });
-            // With Additive the field is the amount added, from 0.
-            Parameters {
-                shift: if params.edge_weight_additive {
-                    0.
-                } else {
-                    weight.unwrap_or(0.)
-                },
-                ..params
-            }
-        } else {
-            params
-        };
+        // Edge Weight starts at its remembered Weight, not the edges'
+        // (SW-06): tool memory keeps it (`Parameters::remembered`).
+
         // Edge and Vertex Extrude start with Width 0, as the reference does
         // after a reset (LO-05, LO-Q1): the tool does nothing until a Width
         // is dragged or typed.

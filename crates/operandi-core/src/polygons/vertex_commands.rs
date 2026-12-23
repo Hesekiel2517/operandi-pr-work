@@ -126,7 +126,7 @@ impl VertexCommand {
 }
 
 /// Validated, de-duplicated selection in selection order.
-fn ordered(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
+pub(super) fn ordered(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
     mesh.validate()?;
     if !mesh.attributes.extrude_edge_uses.is_empty() {
         return Err(format!("{what} needs consistent winding; use Align first"));
@@ -262,6 +262,9 @@ fn join(
         mesh.vertices[last as usize]
     };
     let (mut out, remap) = weld_with(mesh, &[(sel.to_vec(), position)], options.keep_small, what)?;
+    // Morphs: the mean, or the last pick's own values (MRF-41/44).
+    let keep = (!average).then_some(last);
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &[(sel, keep)]);
     let kept: Vec<u32> = remap[last as usize].into_iter().collect();
     if options.merge_uvs {
         share_matching_uvs(&mut out, &kept);
@@ -384,14 +387,21 @@ fn merge_groups(
         i
     }
     let p = |i: usize| mesh.vertices[sel[i] as usize];
-    let morphs = &mesh.attributes.relative_morphs;
+    // Absolute morphs compare as offsets too (value − base).
+    let morphs: Vec<_> = if test_morphs {
+        crate::morph_maps::all_offsets(mesh)
+            .map(|(_, m)| m)
+            .collect()
+    } else {
+        Vec::new()
+    };
     let delta =
         |map: &BTreeMap<u32, DVec3>, i: usize| map.get(&sel[i]).copied().unwrap_or_default();
     let close = |i: usize, j: usize| {
         p(i).distance(p(j)) <= distance
             && (!test_morphs
                 || morphs
-                    .values()
+                    .iter()
                     .all(|m| (p(i) + delta(m, i)).distance(p(j) + delta(m, j)) <= distance))
     };
     let mut join = |i: usize, j: usize| {
@@ -445,6 +455,9 @@ fn merge(
         return Ok((mesh.clone(), Vec::new()));
     }
     let (mut out, remap) = weld_with(mesh, &groups, options.keep_small, "Merge")?;
+    // Morphs: each group's mean (MRF-45).
+    let means: Vec<_> = groups.iter().map(|(g, _)| (&g[..], None)).collect();
+    crate::geometry::mesh_carry::morph_carry::weld_morphs(mesh, &mut out, &remap, &means);
     if options.merge_uvs {
         let merged: Vec<u32> = groups
             .iter()
@@ -730,13 +743,10 @@ pub(crate) fn append_face(out: &mut Mesh, vertices: Vec<u32>, template: Option<u
             .as_ref()
             .and_then(|f| f.uv.as_ref())
             .map(|_| vec![glam::DVec2::ZERO; corners]),
-        material: source
-            .as_ref()
-            .map(|f| f.material.clone())
-            .unwrap_or_default(),
+        material: source.as_ref().map(|f| f.material).unwrap_or_default(),
         smooth: source.as_ref().is_some_and(|f| f.smooth),
-        part: source.as_ref().and_then(|f| f.part.clone()),
-        material_label: source.as_ref().and_then(|f| f.material_label.clone()),
+        part: source.as_ref().and_then(|f| f.part),
+        material_label: source.as_ref().and_then(|f| f.material_label),
     });
     for map in out.uv_maps.values_mut() {
         map.push(vec![None; corners]);
@@ -779,8 +789,81 @@ pub enum MakeType {
     Subdivs,
     CatmullClark,
     Curve,
+    /// Cubic: curve point, handle, handle, curve point, and so on.
+    Bezier,
     Polyline,
 }
+
+impl MakeType {
+    /// Every type, in the options box's measured order.
+    pub const ALL: [Self; 7] = [
+        Self::Face,
+        Self::Subdivs,
+        Self::Curve,
+        Self::CatmullClark,
+        Self::Polyline,
+        Self::Bezier,
+        Self::Auto,
+    ];
+
+    /// The words `poly.make type:` takes, in [`Self::ALL`]'s order.
+    pub const WORDS: [&'static str; 7] = [
+        "face", "subdiv", "curve", "psubdiv", "line", "bezier", "auto",
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Face => "Face",
+            Self::Subdivs => "Subdivs",
+            Self::CatmullClark => "Catmull-Clark",
+            Self::Curve => "Curve",
+            Self::Bezier => "Bezier",
+            Self::Polyline => "Polyline",
+        }
+    }
+
+    /// Whether Close Curve changes what this type makes (MTS-01). Closing a
+    /// Bezier would drop picked points, so it isn't offered.
+    pub fn closes(self) -> bool {
+        matches!(self, Self::Curve | Self::Polyline)
+    }
+
+    /// `poly.make`'s `type` and `close` as given; `None` for no type.
+    pub fn from_args(kind: Option<&str>, close: Option<bool>) -> Result<Option<(Self, bool)>> {
+        let Some(word) = kind else {
+            return match close {
+                Some(_) => Err("poly.make: close needs a type, like type:curve".into()),
+                None => Ok(None),
+            };
+        };
+        let index = Self::WORDS
+            .iter()
+            .position(|w| w.eq_ignore_ascii_case(word))
+            .ok_or_else(|| {
+                format!(
+                    "poly.make: unknown type {word}; use {}",
+                    Self::WORDS.join(", ")
+                )
+            })?;
+        let (kind, close) = (Self::ALL[index], close.unwrap_or(false));
+        if kind == Self::Bezier && close {
+            return Err(CLOSED_BEZIER.into());
+        }
+        Ok(Some((kind, close)))
+    }
+
+    /// Open Bezier (MTS-05.4): how many of `picked` points it uses, always
+    /// the last ones: a curve point, then two handles and a curve point for
+    /// each span.
+    pub fn bezier_points_used(picked: usize) -> usize {
+        picked - (picked + 2) % 3
+    }
+}
+
+/// Why a closed Bezier is refused.
+const CLOSED_BEZIER: &str =
+    "Make Polygon can't close a Bezier; use Curve with Close Curve, or leave it open";
 
 /// Make Polygon (P key: Auto) from the ordered point selection.
 pub fn make_polygon_from_points(mesh: &Mesh, selected: &[u32]) -> Result<(Mesh, u32)> {
@@ -790,8 +873,10 @@ pub fn make_polygon_from_points(mesh: &Mesh, selected: &[u32]) -> Result<(Mesh, 
 /// Make Polygon from points (make-split-2026-11-05 rules 1–6): one polygon
 /// through the points in selection order (a crossing order makes a crossing
 /// polygon). Where the points border existing polygons the new one is wound
-/// to agree with them; floating points keep the selection order. Curve and
-/// Polyline make an open curve (Close Curve closes a Curve).
+/// to agree with them; floating points keep the selection order. Curve,
+/// Bezier and Polyline make an open curve; `close` closes a Curve or a
+/// Polyline. One or two points make a one-point polygon or a line whatever
+/// the type, except that two closed as a Curve stay a Curve (MTS-05.3).
 pub fn make_polygon_typed(
     mesh: &Mesh,
     selected: &[u32],
@@ -855,7 +940,22 @@ fn make_in_order(
     if order.len() > 4096 {
         return Err("Make Polygon supports at most 4096 points".into());
     }
-    let curve = matches!(kind, MakeType::Curve | MakeType::Polyline);
+    let kind = match (kind, order.len()) {
+        (MakeType::Bezier, _) if close => return Err(CLOSED_BEZIER.into()),
+        (MakeType::Bezier, 3) => {
+            return Err("Make Polygon needs four or more points for a Bezier".into());
+        }
+        (MakeType::Curve, 2) if close => MakeType::Curve,
+        (_, 1 | 2) => MakeType::Auto,
+        _ => kind,
+    };
+    if kind == MakeType::Bezier {
+        order.drain(..order.len() - MakeType::bezier_points_used(order.len()));
+    }
+    let curve = matches!(
+        kind,
+        MakeType::Curve | MakeType::Bezier | MakeType::Polyline
+    );
     let surface = !curve && order.len() >= 3;
     // Neighbour winding: a new edge a→b must run opposite to an existing
     // polygon's a→b. The first such edge decides.
@@ -907,21 +1007,15 @@ fn make_in_order(
                 end_control: false,
             },
         }),
-        MakeType::Polyline => Some(PolygonRepresentation::Polyline {
+        MakeType::Bezier => Some(PolygonRepresentation::Polyline {
             closed: false,
+            curve: crate::curves::CurveKind::Bezier,
+        }),
+        MakeType::Polyline => Some(PolygonRepresentation::Polyline {
+            closed: close,
             curve: crate::curves::CurveKind::Line,
         }),
     };
-    if matches!(
-        kind,
-        MakeType::Face | MakeType::Subdivs | MakeType::CatmullClark
-    ) && order.len() < 3
-    {
-        return Err("Make Polygon needs three or more points for this type".into());
-    }
-    if curve && order.len() < 2 {
-        return Err("Make Polygon needs two or more points for a curve".into());
-    }
     let mut out = mesh.clone();
     let before = out.faces.len();
     append_face(&mut out, order, template);
@@ -2134,6 +2228,61 @@ pub fn vertex_slide_weighted(
     weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
     let sel = ordered(mesh, selected, "Slide")?;
+    let mut out = mesh.clone();
+    let Some(moves) = slide_moves(mesh, &sel, |_| direction, amount, options, extras, weights)?
+    else {
+        return Ok((out, sel));
+    };
+    let mut picked = vec![false; mesh.vertices.len()];
+    for &v in &sel {
+        picked[v as usize] = true;
+    }
+    let mut merges = Vec::new();
+    for &(v, rail, fraction) in &moves {
+        out.vertices[v as usize] = extras.position(mesh, v, rail, fraction);
+        if options.merge && lands_on_neighbour(fraction) && !picked[rail as usize] {
+            merges.push((vec![v, rail], mesh.vertices[rail as usize]));
+        }
+    }
+    if extras.slip_uvs {
+        crate::edge_slide::slip_uvs(&mut out, mesh, &moves);
+    }
+    if moves.iter().any(|&(_, _, f)| f > 1. + 1e-9) {
+        mark_folded(&mut out, &moves);
+    }
+    if merges.is_empty() {
+        return Ok((finish(out, "Slide")?, sel));
+    }
+    let (merged, remap) = weld(&out, &merges, "Slide")?;
+    let mut after = Vec::new();
+    for &v in &sel {
+        if let Some(w) = remap[v as usize]
+            && !after.contains(&w)
+        {
+            after.push(w);
+        }
+    }
+    Ok((finish(merged, "Slide")?, after))
+}
+
+/// Whether a slide by `fraction` of its edge ends on the neighbouring point.
+pub(super) fn lands_on_neighbour(fraction: f64) -> bool {
+    (fraction - 1.).abs() <= 1e-9
+}
+
+/// Where Vertex Slide takes each point of `sel`: the neighbour it slides
+/// toward and the share of that edge it covers (over 1 past the
+/// neighbour). `direction` gives each point's own slide direction. `None`
+/// when the settings slide nothing.
+pub(super) fn slide_moves(
+    mesh: &Mesh,
+    sel: &[u32],
+    direction: impl Fn(u32) -> DVec3,
+    amount: f64,
+    options: SlideOptions,
+    extras: &crate::SlideExtras,
+    weights: Option<&[f64]>,
+) -> Result<Option<Vec<(u32, u32, f64)>>> {
     extras.check()?;
     if !amount.is_finite()
         || amount.abs() > 1e6
@@ -2141,15 +2290,13 @@ pub fn vertex_slide_weighted(
     {
         return Err("Slide Percent must be between -100% and 100%".into());
     }
-    let mut out = mesh.clone();
     if amount == 0. || (extras.stop_negative && amount < 0.) {
-        return Ok((out, sel));
+        return Ok(None);
     }
-    let towards = if amount > 0. { direction } else { -direction };
     // Neighbours of the selected points only (Fast drags: no per-point scan
     // of every edge).
     let mut picked = vec![false; mesh.vertices.len()];
-    for &v in &sel {
+    for &v in sel {
         picked[v as usize] = true;
     }
     let mut neighbours: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -2161,10 +2308,10 @@ pub fn vertex_slide_weighted(
             neighbours.entry(b).or_default().push(a);
         }
     }
-    let mut merges = Vec::new();
-    let mut moves = Vec::new();
-    for &v in &sel {
+    let mut moves = Vec::with_capacity(sel.len());
+    for &v in sel {
         let pv = mesh.vertices[v as usize];
+        let towards = direction(v) * amount.signum();
         let rail = neighbours
             .get(&v)
             .into_iter()
@@ -2194,31 +2341,9 @@ pub fn vertex_slide_weighted(
         if extras.stop_negative {
             fraction = fraction.min(1.);
         }
-        out.vertices[v as usize] = extras.position(mesh, v, rail, fraction);
         moves.push((v, rail, fraction));
-        if options.merge && (fraction - 1.).abs() <= 1e-9 && !picked[rail as usize] {
-            merges.push((vec![v, rail], target));
-        }
     }
-    if extras.slip_uvs {
-        crate::edge_slide::slip_uvs(&mut out, mesh, &moves);
-    }
-    if moves.iter().any(|&(_, _, f)| f > 1. + 1e-9) {
-        mark_folded(&mut out, &moves);
-    }
-    if merges.is_empty() {
-        return Ok((finish(out, "Slide")?, sel));
-    }
-    let (merged, remap) = weld(&out, &merges, "Slide")?;
-    let mut after = Vec::new();
-    for &v in &sel {
-        if let Some(w) = remap[v as usize]
-            && !after.contains(&w)
-        {
-            after.push(w);
-        }
-    }
-    Ok((finish(merged, "Slide")?, after))
+    Ok(Some(moves))
 }
 
 /// A point slid past its neighbour (ES-05) can fold a polygon so flat that
@@ -2252,8 +2377,8 @@ pub fn new_vertex_tool_polygons(source: &Mesh, result: &Mesh) -> std::ops::Range
 pub fn assign_material(mesh: &mut Mesh, faces: std::ops::Range<usize>, name: &str) {
     for f in faces {
         if let Some(face) = mesh.faces.get_mut(f) {
-            face.material = name.to_string();
-            face.material_label = Some(name.to_string());
+            face.material = name.to_string().into();
+            face.material_label = Some(name.to_string().into());
         }
     }
 }

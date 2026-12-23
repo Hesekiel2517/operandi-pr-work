@@ -42,6 +42,7 @@ size.
 | Handle | Drag it to |
 |---|---|
 | Square on a side | Move that side; the box grows or shrinks (see **Handle Mode**) |
+| Square on a side, with **Ctrl** held | Make a cube around the box's middle: all three sizes follow the side you drag |
 | Arrows in the middle | Move the whole box |
 
 ## Properties

@@ -637,7 +637,7 @@ fn material_and_position_refuse_armed_reduction_without_changing_state() {
 fn dialog_opens_with_defaults_and_ok_stores_the_settings_in_one_step() {
     let mut source = fixture();
     // An untagged selection opens on Default with factory settings.
-    source.scene.active_mut().unwrap().mesh.faces[0].material = String::new();
+    source.scene.active_mut().unwrap().mesh.faces[0].material = Default::default();
     source.scene.active_mut().unwrap().mesh.faces[0].material_label = None;
     let ctx = context();
     let mut a = app(&source);

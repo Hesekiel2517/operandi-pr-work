@@ -102,6 +102,12 @@ pub(crate) enum Choose {
     },
     /// A picture for a control's custom icon (UIC-314): PNG, JPEG or SVG.
     IconFile { folder: PathBuf },
+    /// The Form Editor's backup of every form you changed or made (Jason,
+    /// 2026-12-22): where to save one, `name` suggested, or one to open.
+    FormsFile {
+        folder: PathBuf,
+        name: Option<String>,
+    },
     /// An Auto Rig preset or retarget map (auto_rig_files_ui.rs): where to
     /// save one, `name` suggested, or with no name one to open.
     RigFile {
@@ -117,6 +123,13 @@ pub(crate) enum Choose {
     /// or the reference app's `.cfg` / `.xml`).
     KeyMapFile {
         folder: PathBuf,
+        name: Option<String>,
+    },
+    /// A render pass group's CSV (pass_list_ui.rs, #2009): where to
+    /// export it, `name` suggested, or with no name one to import.
+    PassCsv {
+        folder: PathBuf,
+        title: &'static str,
         name: Option<String>,
     },
     /// A folder (new ones can be made in the panel), starting in `folder`.
@@ -153,6 +166,8 @@ pub(crate) enum Purpose {
     AddReference,
     Mdd(crate::files::mdd_ui::Request),
     Export(operandi_core::interchange::ExportFormat),
+    /// Export Selected Layers (export_selected_ui.rs).
+    ExportSelected(crate::files::export_selected_ui::Asked),
     /// File > Export USD Overrides: `full` writes changed meshes whole.
     ExportOverrides {
         full: bool,
@@ -256,6 +271,22 @@ pub(crate) enum Purpose {
     KeyMapFile(bool),
     /// Choose File… for the control in `pie_edit.icon_target` (UIC-314).
     FormIcon,
+    /// Export All Forms / Import Forms (form_editor_backup.rs).
+    ExportForms,
+    ImportForms,
+
+    /// Render Passes › ⋯ › Export CSV… or Import CSV… for pass group
+    /// `group`; `semicolon` exports for a German spreadsheet (#2009).
+    PassCsv {
+        group: u64,
+        export: bool,
+        semicolon: bool,
+    },
+    /// Shots › CSV › Export or Import (shots_ui.rs).
+    ShotCsv {
+        export: bool,
+        semicolon: bool,
+    },
 }
 
 /// A native panel shown as a sheet on the window. It doesn't block: a modal
@@ -512,6 +543,18 @@ fn scene_panel(request: Choose, purpose: &Purpose) -> Answer {
                 .add_filter("Operandi pie", &types);
             save_or_pick(d, name)
         }
+        Choose::FormsFile { folder, name } => {
+            let title = if name.is_some() {
+                "Export All Forms"
+            } else {
+                "Import Forms"
+            };
+            let d = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .add_filter("Operandi forms", &["json"]);
+            save_or_pick(d, name)
+        }
         Choose::IconFile { folder } => {
             let types: Vec<String> = ["png", "jpg", "jpeg", "svg"]
                 .iter()
@@ -568,6 +611,17 @@ fn asset_panel(request: Choose) -> Answer {
                 .set_title(title)
                 .set_directory(folder)
                 .add_filter(filter, extensions);
+            save_or_pick(d, name)
+        }
+        Choose::PassCsv {
+            folder,
+            title,
+            name,
+        } => {
+            let d = D::new()
+                .set_title(title)
+                .set_directory(folder)
+                .add_filter("CSV", &["csv", "CSV", "txt", "TXT"]);
             save_or_pick(d, name)
         }
         Choose::KeyMapFile { folder, name } => {
@@ -921,6 +975,7 @@ impl crate::Operandi {
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }
+            Purpose::ExportSelected(asked) => self.export_selected_chosen(asked, path),
             Purpose::ExportOverrides { full } => self.export_overrides_to(&path, full),
             Purpose::SetProject => match operandi_core::Project::open(&path) {
                 Ok(project) => self.set_project(project),
@@ -990,6 +1045,8 @@ impl crate::Operandi {
             Purpose::ImportPie => self.import_pie_chosen(path),
             Purpose::KeyMapFile(save) => self.key_map_file_chosen(save, &path),
             Purpose::FormIcon => self.form_icon_chosen(path),
+            Purpose::ExportForms => self.forms_file_chosen(true, path),
+            Purpose::ImportForms => self.forms_file_chosen(false, path),
             Purpose::ImportMaterialX(beside) => self.import_materialx_from(&path, beside),
             Purpose::ExportMaterialX(node) => self.export_materialx_to(path, node),
             Purpose::PresetBrowserRoot => {
@@ -998,6 +1055,14 @@ impl crate::Operandi {
             Purpose::WorkbenchIcon => self.workbench_icon_chosen(&path),
             Purpose::BakeTo => self.bake_to(&path),
             Purpose::RigFile(line) => self.rig_file_chosen(line, &path),
+            Purpose::PassCsv {
+                group,
+                export,
+                semicolon,
+            } => self.pass_csv_chosen(group, export, semicolon, &path),
+            Purpose::ShotCsv { export, semicolon } => {
+                self.shot_csv_chosen(export, semicolon, &path)
+            }
             Purpose::PadTexture => self.pad_texture(&path),
             Purpose::PaintImage(tab, image) => self.paint_image_chosen(tab, image, path),
             Purpose::UvLayout(eps) => self.export_uv_layout(&path, eps),

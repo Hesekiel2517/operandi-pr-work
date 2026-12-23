@@ -478,22 +478,20 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .continues(),
         // Chamfer Edit works on the strips it finds, never about an action
         // centre, so it ignores the setting (Jason, 2026-12-14: under
-        // Automatic it refused to start at all). Falloff stays refused
-        // (falloff-more-tools: not measured).
+        // Automatic it refused to start at all). A falloff weighs Offset
+        // (SSF-06).
         Tool::Chamfer => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::Polygons)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Normal, At::ChamferStrip, Ax::Tool)
             .drag_anywhere()
             .multi_mesh(),
-        // Poly Haul hauls the patch under the pointer; Sketch Extrude
-        // follows a drawn path. Class C, phase 2 for Symmetry.
-        Tool::PolyHaul => c(tool, F::Polygon, Modes::POLYGON.or(Modes::VERTEX)).layers(
-            Neutral,
-            NO_FALLOFF,
-            Built,
-            Snap::None,
-        ),
+        // Poly Haul hauls what is under the pointer, in any component mode
+        // (#1932); Sketch Extrude follows a drawn path. Class C, phase 2 for
+        // Symmetry.
+        Tool::PolyHaul => {
+            c(tool, F::Polygon, Modes::COMPONENTS).layers(Neutral, NO_FALLOFF, Built, Snap::None)
+        }
         Tool::SketchExtrude => c(tool, F::Polygon, Modes::POLYGON)
             .takes(Takes::PolygonModeOnly)
             .layers(Neutral, NO_FALLOFF, Built, Snap::None),
@@ -548,10 +546,13 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::Single, At::EdgeRail, Ax::EdgeRail)
             .drag_anywhere()
             .multi_mesh(),
+        // SW-04/SW-07: Edge Weight works on edges from Edge mode and on
+        // the polygons' outline from Polygon mode; in Vertex mode it sets
+        // the points' own weights (VW-02, no inference); a sideways drag
+        // anywhere sets Weight, with no handle.
         Tool::EdgeCrease => c(tool, F::Edge, Modes::EDGE)
             .takes(Takes::Edges)
             .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
-            .handles(K::Single, At::Edge, Ax::EdgeNormal)
             .drag_anywhere()
             .multi_mesh(),
         // Edge Bevel (2026-11-23): the bevel arrow follows the selected
@@ -602,9 +603,10 @@ fn component_card(tool: Tool) -> Option<ToolCard> {
             .handles(K::Pair, At::Vertex, Ax::VertexNormal)
             .drag_anywhere()
             .multi_mesh(),
+        // A falloff only leaves out points of weight 0 (SSF-06).
         Tool::VertexMerge => c(tool, F::Vertex, Modes::VERTEX)
             .takes(Takes::Points)
-            .layers(Unused, NO_FALLOFF, ViaSelection, Snap::None)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .handles(K::Single, At::Vertex, Ax::VertexRail)
             .drag_anywhere()
             .multi_mesh(),
@@ -655,6 +657,12 @@ fn other_card(tool: Tool) -> ToolCard {
         Tool::Jitter | Tool::Quantize | Tool::RadialAlign => c(tool, F::Deform, Modes::COMPONENTS)
             .layers(Unused, FALLOFF, Built, Snap::None)
             .drag_anywhere()
+            .multi_mesh(),
+        // Vertex Color writes a colour map, never points; a symmetric
+        // selection colours both sides. Its panel does everything: no
+        // handle, no drag. A falloff blends the colour (CLR-26a).
+        Tool::VertexColor => c(tool, F::Deform, Modes::COMPONENTS)
+            .layers(Unused, FALLOFF, ViaSelection, Snap::None)
             .multi_mesh(),
         // A polygon border is a closed loop, which has no ends to line up
         // between (DFF-Q06), so Linear Align takes points and edges.

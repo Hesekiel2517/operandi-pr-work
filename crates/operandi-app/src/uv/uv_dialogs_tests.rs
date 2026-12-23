@@ -279,3 +279,116 @@ fn uv_panel_draws_uv_and_copies_its_state() {
     let copy = a.copy_view(uv);
     assert_eq!(a.uv_views[&copy].zoom, framed);
 }
+
+/// Select Error UVs... (SEU-01, SEU-08): UV Map lists the selected map
+/// first, OK runs the ticked checks once and the status line says what
+/// they found; a run that checks nothing keeps the window open.
+#[test]
+fn select_error_uvs_dialog_runs_the_ticked_checks() {
+    use crate::uv_ops_ui::OpDialog;
+    let ctx = Context::default();
+    let mut a = grid_app(&ctx);
+    a.open_uv_op_dialog("errors");
+    assert!(a.uv_dialog.is_none(), "no UV map yet");
+    assert!(a.status.contains("no selected mesh has a UV map"));
+    let square = |u: f64| {
+        [(0., 0.), (1., 0.), (1., 1.), (0., 1.)]
+            .map(|(x, y)| Some(glam::DVec2::new(u + x, y)))
+            .to_vec()
+    };
+    // Polygons 0 and 1 overlap in "Clash"; "Clean" is the selected map.
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    for (name, second) in [("Clash", 0.5), ("Clean", 1.)] {
+        let rows = [0., second, 4., 5.].map(square).to_vec();
+        mesh.uv_maps.insert(name.into(), rows);
+    }
+    mesh.attributes.current_uv_map = Some("Clean".into());
+    a.open_uv_op_dialog("errors");
+    let Some(uv_dialogs::UvDialog::Op(form, kind)) = a.uv_dialog.take() else {
+        panic!("Select Error UVs didn't open: {}", a.status);
+    };
+    assert_eq!(kind, OpDialog::Errors(vec!["Clean".into(), "Clash".into()]));
+    let mut values = form.values.clone();
+    assert!(values.bool("cross") && !values.bool("stacked"));
+    let steps = a.editor.history.undo.len();
+    a.uv_op_dialog_ok(&kind, &values).unwrap();
+    assert_eq!(a.status, "Select Error UVs: No UV problems found");
+    assert_eq!(a.editor.history.undo.len(), steps);
+    values.set("map", form::Value::Choice(1));
+    a.uv_op_dialog_ok(&kind, &values).unwrap();
+    assert_eq!(a.status, "Select Error UVs: 2 polygons with UV problems");
+    assert_eq!(a.editor.scene.selection.faces, vec![0, 1]);
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    for check in ["cross", "self", "flipped", "zero"] {
+        values.set(check, form::Value::Bool(false));
+    }
+    let error = a.uv_op_dialog_ok(&kind, &values).unwrap_err();
+    assert!(error.contains("tick at least one check"), "{error}");
+}
+
+/// Select Error UVs... (SEU-01): OK keeps the ticks and the map for next
+/// time, even with another map selected; Cancel keeps nothing.
+#[test]
+fn select_error_uvs_dialog_remembers_after_ok_only() {
+    use uv_dialogs::UvDialog;
+    fn open(a: &mut Operandi) -> &mut form::Dialog {
+        a.open_uv_op_dialog("errors");
+        match &mut a.uv_dialog {
+            Some(UvDialog::Op(form, _)) => form,
+            _ => panic!("Select Error UVs didn't open: {}", a.status),
+        }
+    }
+    /// The offered map's name and whether Stacked is ticked.
+    fn offered(a: &Operandi) -> (String, bool) {
+        let Some(UvDialog::Op(form, uv_ops_ui::OpDialog::Errors(maps))) = &a.uv_dialog else {
+            panic!("the window isn't open");
+        };
+        let map = maps[form.values.choice("map")].clone();
+        (map, form.values.bool("stacked"))
+    }
+    let ctx = Context::default();
+    let size = vec2(1440., 900.);
+    let mut a = grid_app(&ctx);
+    let key = |key| Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let close = |a: &mut Operandi, with: Key| {
+        draw(a, &ctx, size, vec![]);
+        draw(a, &ctx, size, vec![key(with)]);
+        assert!(a.uv_dialog.is_none(), "still open: {}", a.status);
+    };
+    let select = |a: &mut Operandi, name: &str| {
+        let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+        mesh.attributes.current_uv_map = Some(name.into());
+    };
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    for name in ["One", "Two"] {
+        mesh.uv_maps.insert(name.into(), vec![vec![None; 4]; 4]);
+    }
+    select(&mut a, "Two");
+    for (closed_with, next) in [(Key::Escape, ("Two", false)), (Key::Enter, ("One", true))] {
+        let form = open(&mut a);
+        form.values.set("map", form::Value::Choice(1));
+        form.values.set("stacked", form::Value::Bool(true));
+        assert_eq!(offered(&a), ("One".into(), true));
+        close(&mut a, closed_with);
+        open(&mut a);
+        assert_eq!(offered(&a), (next.0.into(), next.1), "{closed_with:?}");
+        close(&mut a, Key::Escape);
+    }
+    // By name: the last map is found wherever it is in the list.
+    select(&mut a, "One");
+    open(&mut a);
+    assert_eq!(offered(&a), ("One".into(), true));
+    close(&mut a, Key::Escape);
+    // A mesh without the last map: back to its selected map.
+    let mesh = &mut a.editor.scene.active_mut().unwrap().mesh;
+    mesh.uv_maps.remove("One");
+    select(&mut a, "Two");
+    open(&mut a);
+    assert_eq!(offered(&a), ("Two".into(), true));
+}

@@ -13,6 +13,7 @@ shortcut text, pen tablets (pressure, tilt), and 3D mice (SpaceMouse).
   shows (#1144), drawn in code and shown through the patched egui-winit.
 - `key_toggles.rs`, `drop_keys.rs`: hold-to-use and the way out of any
   tool.
+- `lasso_partial_key.rs`: 8, tapped or held, for Lasso Partial.
 - `tablet.rs`: pen tablet input.
 - `space_mouse/`: 3D mice (decode, motion, buttons, preferences, and the
   3DxWare driver source on macOS).
@@ -20,6 +21,8 @@ shortcut text, pen tablets (pressure, tilt), and 3D mice (SpaceMouse).
 - `keymap.rs`: the scoped key map: each key's chord, command and scope
   (panel, modes, tool state); the most specific match wins (IM-22).
 - `keymap_file.rs`: input-map.json as a diff from the factory keys.
+- `new_defaults.rs`: factory keys added in an update, and the rule that
+  the user's own key wins over them. Add new default keys to its list.
 - `key_dispatch.rs`: which commands a key press runs.
 
 The editable input map itself (shortcuts and the Input Map editor) is in
@@ -31,6 +34,19 @@ The editable input map itself (shortcuts and the Input Map editor) is in
 `input_focus_tests.rs` (shortcuts vs text fields vs modals),
 `key_toggles_tests.rs`, `drop_keys_tests.rs`, `mouse_rule_tests.rs`,
 `nav_lock_hide_tests.rs`, `look_around_tests.rs`, `shifted_key_tests.rs`.
+
+`shortcut_spec_tests.rs` presses every default shortcut against the
+written shortcut specs (SC-xxx, KD-xx, later rulings) in each selection
+mode. A new default key must get a row there: in `SPEC` with its spec
+id, or in `NO_SPEC` until it has one. `DIFFERS` lists where the app and
+the spec disagree, waiting for a ruling. The real Mac menu bar is covered
+by the nightly real-key test (`scripts/real-keys.py`).
+
+`real_key_sweep_tests.rs` writes `scripts/real-keys-sweep.json`: every
+`SPEC` row the Mac Key Tester can type, with the command lines a press
+records. The nightly presses each one as a real key and compares. When a
+shortcut changes, rewrite the list with
+`OPERANDI_WRITE_REAL_KEYS=1 cargo test -p operandi-app real_key_sweep`.
 
 ## Gotchas
 

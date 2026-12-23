@@ -297,7 +297,7 @@ mod tests {
         m.faces.push(Face {
             vertices: vec![a, b],
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -315,7 +315,7 @@ mod tests {
         m.faces.push(Face {
             vertices: corners,
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

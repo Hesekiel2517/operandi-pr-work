@@ -318,10 +318,10 @@ impl PackedMesh {
                     .get(f)
                     .then(|| uvs.values[self.corner_range(f)].to_vec())
             }),
-            material: self.material(f).to_owned(),
+            material: self.material(f).into(),
             smooth: self.smooth(f),
-            part: self.part(f).map(str::to_owned),
-            material_label: self.material_label(f).map(str::to_owned),
+            part: self.part(f).map(Into::into),
+            material_label: self.material_label(f).map(Into::into),
         };
         let parallel = count >= PARALLEL_OPEN_POLYGONS;
         let faces: Vec<Face> = if parallel {
@@ -626,13 +626,7 @@ pub fn full_heap_bytes(mesh: &Mesh) -> usize {
     let faces: usize = mesh
         .faces
         .iter()
-        .map(|f| {
-            f.vertices.capacity() * 4
-                + f.uv.as_ref().map_or(0, |u| u.capacity() * 16)
-                + f.material.capacity()
-                + f.part.as_ref().map_or(0, String::capacity)
-                + f.material_label.as_ref().map_or(0, String::capacity)
-        })
+        .map(|f| f.vertices.capacity() * 4 + f.uv.as_ref().map_or(0, |u| u.capacity() * 16))
         .sum();
     let uvs: usize = mesh
         .uv_maps

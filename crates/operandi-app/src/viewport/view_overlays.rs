@@ -32,6 +32,17 @@ impl Operandi {
         .show(|ui| {
             self.menu_owned_input = true;
             ui.set_min_width(170.);
+            // RP2-Q13: copies picked by a double-click can be made real
+            // right here.
+            if self.editor.scene.selection.picked_copies().is_some()
+                && ui
+                    .button("Detach Picked Copies")
+                    .on_hover_text("Turn the picked Instancer copies into real items")
+                    .clicked()
+            {
+                self.execute("Detach Picked Copies");
+                ui.close();
+            }
             if self.context_modeling_operations(ui) {
                 ui.close();
             }
@@ -71,7 +82,7 @@ impl Operandi {
             // press or release is input, so the frames that change it
             // come by themselves. Only over a view (NC-28), and over a
             // tool's own pointer (NC-29).
-            nav_cursor::show(ui.ctx(), kind, false);
+            nav_cursor::show(ui.ctx(), self.camera.drag_kind(kind), false);
         }
     }
 
@@ -575,6 +586,8 @@ impl Operandi {
             );
         }
         self.draw_tool_handles(ui, painter, response, r);
+        // SW-10: Edge Weight's Show Weight labels.
+        self.draw_edge_weight_labels(painter, r);
         // TP-19: the falloff's Size boxes sit on top of the tool's
         // handles, as they win the press where both are (FO-41).
         self.draw_falloff_size_boxes(painter, r);

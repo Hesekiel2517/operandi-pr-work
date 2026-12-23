@@ -9,7 +9,12 @@ edges.
 
 - `slice.rs`: Loop, Edge and Polygon Slice. The shared cutting engine is
   `geometry/slice_cut.rs`.
+- `point_loop.rs`: Loop Slice's loop round one point, where the ring
+  crosses one quad or none before a triangle or n-gon (a cone's tip).
 - `path_slice.rs`: one Slice cutter shared by the path slices.
+- `slice_solid.rs`: that cutter's Union, Intersect, Subtract and Add, for
+  closed and open meshes. It cuts with Drill's polygon splitter; Manifold
+  only joins outlines that overlap.
 - `axis_slice.rs`: straight cuts along planes.
 - `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.
 - `drill.rs`: Solid Drill and Axis Drill.
@@ -18,7 +23,7 @@ edges.
 
 ## Testing
 
-`tests/slice_tools.rs`, `loop_slice_*.rs`, `path_slice_*.rs`,
+`tests/slice_tools.rs`, `loop_slice_*.rs`, `path_slice_*.rs`, `slice_solids.rs`,
 `axis_slice_cases.rs`, `booleans.rs`, `drills.rs`, `dicer.rs`.
 
 ## Gotchas

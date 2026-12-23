@@ -400,6 +400,7 @@ core/editor -> core/rigging
 core/editor -> core/scene_items
 core/editor -> core/sculpting
 core/editor -> core/selections
+core/editor -> core/shots
 core/editor -> core/slicing
 core/editor -> core/solid_sketch
 core/editor -> core/subdivision
@@ -413,6 +414,7 @@ core/interchange -> core/geometry
 core/interchange -> core/lxo
 core/interchange -> core/materials
 core/interchange -> core/materialx
+core/interchange -> core/meshops
 core/interchange -> core/nodes
 core/interchange -> core/preset
 core/interchange -> core/scene_items
@@ -524,6 +526,7 @@ core/preset -> core/render
 core/preset -> core/rigging
 core/preset -> core/scene_items
 core/preset -> core/uv
+core/primitives -> core/anim
 core/primitives -> core/commands
 core/primitives -> core/curve_tools
 core/primitives -> core/deformers
@@ -566,6 +569,7 @@ core/scene_items -> core/render
 core/scene_items -> core/rigging
 core/scene_items -> core/sculpting
 core/scene_items -> core/selections
+core/scene_items -> core/shots
 core/scene_items -> core/subdivision
 core/scene_items -> core/tools
 core/scene_items -> core/uv
@@ -622,6 +626,7 @@ core/tools -> core/uv
 core/transforms -> core/commands
 core/transforms -> core/curve_tools
 core/transforms -> core/deformers
+core/transforms -> core/duplication
 core/transforms -> core/edges
 core/transforms -> core/editor
 core/transforms -> core/geometry

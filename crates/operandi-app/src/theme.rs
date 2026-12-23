@@ -443,6 +443,8 @@ pub mod viewport {
     /// Tool handle parts not under the pointer, such as a curve tool's
     /// points other than the current one (colours spec row 21).
     pub const HANDLE: Color32 = swatch([0.40, 1.00, 1.00]);
+    /// Lines a tool draws to measure by, such as Dimensions' (DMN-02).
+    pub const GUIDE: Color32 = swatch([0.8, 0.6, 1.]);
     pub const HANDLES: [Color32; 3] = [
         swatch([0.96, 0.49, 0.49]),
         swatch([0.49, 0.91, 0.49]),
@@ -739,6 +741,10 @@ pub mod viewport {
     /// A tool handle part that is not under the pointer.
     pub fn handle() -> Color32 {
         color(ColorId::Handle)
+    }
+    /// A line a tool draws to measure by.
+    pub fn guide() -> Color32 {
+        color(ColorId::Guide)
     }
     /// A tool handle under the pointer or being dragged.
     pub fn handle_active() -> Color32 {
@@ -1074,6 +1080,7 @@ colors! {
         HandleX "viewport.handle_x" "Axis X" = viewport::HANDLES[0];
         HandleY "viewport.handle_y" "Y" = viewport::HANDLES[1];
         HandleZ "viewport.handle_z" "Z" = viewport::HANDLES[2];
+        Guide "viewport.guide" "Guide" = viewport::GUIDE;
         LightHandleCircle "viewport.light_handle_circle" "Light Handle Circles" = viewport::LIGHT_HANDLE_CIRCLE;
         LightHandleGrab "viewport.light_handle_grab" "Light Handle Grabs" = viewport::LIGHT_HANDLE_GRAB;
     }

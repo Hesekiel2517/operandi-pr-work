@@ -83,6 +83,9 @@ pub(crate) mod storm_gpu;
 pub(crate) mod subd_gpu;
 #[cfg(test)]
 pub(crate) mod subd_gpu_tests;
+pub(crate) mod viewport_ies;
+#[cfg(test)]
+pub(crate) mod viewport_ies_tests;
 pub(crate) mod viewport_lighting;
 pub(crate) mod viewport_shadows;
 pub(crate) mod volume_cache;
@@ -94,4 +97,6 @@ pub(crate) mod volume_light;
 pub(crate) mod wire_crowd;
 #[cfg(test)]
 pub(crate) mod wire_fade_tests;
+#[cfg(test)]
+mod wire_marks_tests;
 pub(crate) mod wire_pull;

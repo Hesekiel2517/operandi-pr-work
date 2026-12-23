@@ -80,6 +80,23 @@ A flag that burns from below needs three rules on the flag and a fire source:
 
 Then add a Fire Source with **Emit From** the flag and **Emit by Value** `fire` (see [Smoke and fire](smoke-and-fire.md)), so flames come only from where it burns.
 
+## Values the cloth reads
+
+Besides **remove**, the cloth solver reads four values on each point. Add them under **Values** for the whole cloth, or set them on single points with [rules](simulation-rules.md). A change made by a rule takes hold in the next frame.
+
+| Value | What it does |
+|---|---|
+| **inflate** | Pushes the point along the cloth's normal with this pressure in pascals; below 0 it sucks in. On a closed mesh whose normals face out, a positive value blows it up. Try 1 to 20 for light cloth. |
+| **stiffness** | How stiff the cloth is at the point, times its **Stretch** and **Bend** settings: 1 is as set, 2 stiffer, 0.1 much softer, 0 lets go there. Below 1 even a cloth that doesn't stretch gives. |
+| **pin** | Above 0.5 the point is held and the cloth hangs from it. On its own it stays where it is. With **pinX**, **pinY** or **pinZ** it moves there over the frame, on each axis that has one. |
+| **goal** | 0 to 1: how much of the way the point is pulled each frame to **goalX**, **goalY**, **goalZ**, or to its start place on an axis without one. At 1 it holds its start shape. |
+
+A few things you can build with them:
+
+- A vacuum-packed foil: a sheet over some objects with **goal** 1 on the rim (rule **When** at the rim, **Set** `goal`, **To** `1`), then **inflate** going negative over time (`-time * 5`), and **stiffness** rising once it has wrapped, so it keeps its shape.
+- A balloon pulled in on a string: the end of the string gets **pin** 1, and its **pinX**, **pinY**, **pinZ** follow a locator each frame with `posx(Holder)`, `posy(Holder)`, `posz(Holder)`.
+- A cloth that traces a shape and falls: **goalY** on a height, **goal** going from 1 to 0 over a second.
+
 ## Keep the shape
 
 **Freeze Simulation** on the Cloth tab (or **Animate > Dynamics > Freeze Cloth**) writes the simulated shape at the current frame into the mesh and stops it being cloth: drape a tablecloth, freeze it, and keep modelling. Undo brings the cloth back.
@@ -89,6 +106,7 @@ Then add a Fire Source with **Emit From** the flag and **Emit by Value** `fire` 
 ## Good to know
 
 - Cloth pushes nothing: bodies move it, it doesn't move bodies.
+- In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
 - Cloth only tears where points burn (**remove**); it doesn't tear by stretching yet.

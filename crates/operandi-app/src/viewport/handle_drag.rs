@@ -6,6 +6,25 @@ use super::*;
 /// PF-04: the smallest Radius a Radial Align drag leaves; 0 would mean
 /// "measured" (DP-11) and jump the ring back out.
 const RADIAL_DRAG_MIN_RADIUS: f64 = 1e-4;
+/// SW-07: Edge Weight's drag rate, as a fraction per screen point
+/// (1 % per point, measured on slow drags), and Fine Steps' share of it.
+const EDGE_WEIGHT_PER_POINT: f64 = 0.01;
+const EDGE_WEIGHT_FINE_SHARE: f64 = 1. / 32.;
+
+/// An item squashed flatter than this along a drag gets world lengths: a
+/// smaller scale would type huge distances.
+const MIN_TYPED_UNIT: f64 = 1e-9;
+
+/// How much a sideways drag of `dx` screen points changes Edge Weight's
+/// Weight (a fraction: 0.01 = 1 %).
+pub(crate) fn edge_weight_step(dx: f32, fine: bool) -> f64 {
+    let rate = if fine {
+        EDGE_WEIGHT_PER_POINT * EDGE_WEIGHT_FINE_SHARE
+    } else {
+        EDGE_WEIGHT_PER_POINT
+    };
+    dx as f64 * rate
+}
 
 /// Honor Negative Scale while keeping an item's scale invertible (IT-04).
 pub(super) fn clamp_drag_scale(value: f64, floor: f64, negative_scale: bool) -> f64 {
@@ -122,7 +141,7 @@ impl Operandi {
                 .map_or(1., |axes| axes.col(axis).length());
             amount / scale
         } else {
-            amount
+            amount / self.typed_unit(tool, Some(direction))
         };
         let mut params = base;
         let saved_delta = params.delta;
@@ -246,9 +265,9 @@ impl Operandi {
             // Off the handle: dragging right widens the Inset, left narrows it
             // (Jason's GUI test, 2026-10-31), at the axis handles' scale.
             let pixels = (p.x - start.x) as f64;
+            let scale = self.camera.distance / (r.height() as f64 * 0.9);
             let mut params = base;
-            params.inset =
-                (params.inset + pixels * self.camera.distance / (r.height() as f64 * 0.9)).max(0.);
+            params.inset = (params.inset + pixels * scale / self.typed_unit(tool, None)).max(0.);
             self.publish_handle_params(tool, params);
             return None;
         }
@@ -286,6 +305,27 @@ impl Operandi {
         Some(base)
     }
 
+    /// How long one unit of `tool`'s typed distances is in the world, so a
+    /// drag types the value that gives the shape it shows: 1 for a tool that
+    /// types world lengths, else the item's scale along the world direction
+    /// `along` (a mesh direction n moves W·n, whose share along `along` is
+    /// n·Wᵀ·along), or its mean scale for a drag off the handles.
+    fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
+        let scene = &self.editor.scene;
+        let world = scene
+            .active()
+            .filter(|_| tool.types_mesh_distances())
+            .and_then(|item| scene.world_matrix(item.id).ok());
+        let Some(world) = world.map(glam::DMat3::from_mat4) else {
+            return 1.;
+        };
+        let unit = match along {
+            Some(along) => (world.transpose() * along.normalize_or_zero()).length(),
+            None => world.determinant().abs().cbrt(),
+        };
+        if unit > MIN_TYPED_UNIT { unit } else { 1. }
+    }
+
     /// Apply one axis-handle drag sample to `params`.
     fn apply_axis_drag(&self, tool: Tool, drag: &AxisDragSample, params: &mut Parameters, r: Rect) {
         let AxisDragSample {
@@ -313,12 +353,6 @@ impl Operandi {
             // (rule 2: 0.5 - 0.1 = 0.4), so it goes below 0 to narrow it.
             Tool::Chamfer => params.chamfer.offset += amount,
             Tool::EdgeExtend => params.delta[axis] += amount,
-            Tool::EdgeCrease => {
-                // Dragging the handle by the camera's quarter-view raises
-                // the weight by 100 %; it runs from -100 % to 100 % (EW-01).
-                let span = (self.camera.distance * 0.25).max(1e-9);
-                params.shift = (params.shift + amount / span).clamp(-1., 1.);
-            }
             // Edge Bevel's second handle: Support Edges (2026-11-23).
             Tool::EdgeBevel if axis == 1 => {
                 params.edge_bevel.support = (params.edge_bevel.support + amount).max(0.);
@@ -768,7 +802,7 @@ impl Operandi {
             .shaped_off_handle_travel(tool, p - start)
             .unwrap_or(Vec2::ZERO)
             * self.off_handle_speed(kind, tool);
-        let scale = self.camera.distance / (r.height() as f64 * 0.9);
+        let scale = self.camera.distance / (r.height() as f64 * 0.9) / self.typed_unit(tool, None);
         let vertical = -d.y as f64 * scale;
         let horizontal = d.x as f64 * scale;
         let mut params = base;
@@ -795,8 +829,10 @@ impl Operandi {
             // inward), left goes negative (outward), up does nothing; at
             // the bevel rate, like Polygon Bevel's sideways drag (DT-02).
             Tool::Inset => params.inset += horizontal * BEVEL_HAUL_RATE,
+            // As Inset; Smart Inset only works inward, so left stops at 0.
             Tool::SmartInset => {
-                params.smart_inset.offset = (params.smart_inset.offset - horizontal).max(0.)
+                let inset = params.smart_inset.offset + horizontal * BEVEL_HAUL_RATE;
+                params.smart_inset.offset = inset.max(0.);
             }
             Tool::Shift => params.shift += vertical,
             // TB-Q08 (provisional): a drag off the handles changes Shift,
@@ -857,10 +893,10 @@ impl Operandi {
                     (params.smooth.strength + d.x as f64 / 200.).clamp(0., 100.);
             }
             Tool::VertexMerge => params.shift = (params.shift + horizontal).max(0.),
-            Tool::EdgeCrease => {
-                let span = (self.camera.distance * 0.25).max(1e-9);
-                params.shift = (params.shift + horizontal / span).clamp(-1., 1.);
-            }
+            // SW-07: sideways only, 1 % per screen point (1/32 of that with
+            // Fine Steps), added to the field's value at the press; no
+            // limit (the surface clamps the effect, EW2-01).
+            Tool::EdgeCrease => params.shift += edge_weight_step(d.x, params.edge_weight_fine),
             Tool::EdgeSlide => {
                 self.update_handle(0, params, start, p, tool, r);
                 return;
@@ -937,7 +973,7 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         // Tweak has no handles in TWK-1; it drags through its own gesture.
         Tool::TwistBevel | Tool::PolyHaul | Tool::SketchExtrude | Tool::Tweak => true,
         // No handles: they drag anywhere (`update_off_handle`).
-        Tool::Smooth | Tool::SymmetryTool => true,
+        Tool::Smooth | Tool::SymmetryTool | Tool::VertexColor => true,
         Tool::Jitter | Tool::Quantize | Tool::RadialAlign | Tool::LinearAlign => true,
         // The UV tab's tools have no handles: fields, a click (Project
         // from View) or a drag anywhere (Iterations).
