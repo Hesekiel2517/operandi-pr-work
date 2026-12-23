@@ -2,6 +2,7 @@
 use super::item_shear::own_axes;
 use crate::{Mode, Result, Scene};
 use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot};
+use std::borrow::Cow;
 
 pub(crate) fn parent_world(scene: &Scene, id: u64) -> Result<DMat4> {
     scene
@@ -25,6 +26,8 @@ pub(crate) fn validate_targets(scene: &Scene, ids: &[u64]) -> Result<()> {
 
 // Channel decomposition can add roundoff to an unchanged affine frame.
 const FRAME_EPSILON: f64 = 1e-12;
+/// A center that moves less than this (meters) while it turns, turns in place.
+const IN_PLACE: f64 = 1e-9;
 
 fn inverse(matrix: DMat4) -> Result<DMat4> {
     let inverse = matrix.inverse();
@@ -70,24 +73,42 @@ pub(crate) fn write_item_world(scene: &mut Scene, id: u64, world: DMat4) -> Resu
 
 /// Center edits rebase positions and direction maps in the mesh, plus the
 /// local transforms of direct children. Descendants inherit the compensation.
+///
+/// Moving the center takes the pivot along and changes nothing but the
+/// item's Position. Turning it changes only the item's Rotation, so the
+/// item turns about its pivot: with the pivot away from the center, the
+/// center swings around it. The geometry and the children go along by that
+/// step without turning (PIV-D01, measured 2026-12-22).
 pub(crate) fn set_center(scene: &mut Scene, id: u64, world: DMat4) -> Result<()> {
     let old = scene.world_matrix(id)?;
     if old.abs_diff_eq(world, FRAME_EPSILON) {
         return Ok(());
     }
     check_center_edit(scene, id)?;
-    // Moving the center takes the pivot along and changes nothing but the
-    // item's Position. Turning it leaves the pivot where it is.
     let turns = !DMat3::from_mat4(old).abs_diff_eq(DMat3::from_mat4(world), FRAME_EPSILON);
-    let fixed_pivot = (turns && scene.pivot_of(id).is_some())
-        .then(|| frame(scene, id, Mode::Pivot))
-        .transpose()?;
-    keep_geometry(scene, id, |scene| {
-        write_item_world(scene, id, world)?;
-        match fixed_pivot {
-            Some(pivot) => set_pivot(scene, id, pivot),
-            None => Ok(()),
-        }
+    let offset = scene.pivot_of(id).unwrap_or_default().position;
+    if !turns || offset == DVec3::ZERO {
+        return keep_geometry(scene, id, DVec3::ZERO, |scene| {
+            write_item_world(scene, id, world)
+        });
+    }
+    if !old.w_axis.abs_diff_eq(world.w_axis, IN_PLACE) {
+        // PIV-Q7: turned about another point, not measured yet. The pivot
+        // and the geometry both stay.
+        let pivot = frame(scene, id, Mode::Pivot)?;
+        return keep_geometry(scene, id, DVec3::ZERO, |scene| {
+            write_item_world(scene, id, world)?;
+            set_pivot(scene, id, pivot)
+        });
+    }
+    let swing = old.transform_vector3(offset) - world.transform_vector3(offset);
+    let position = scene.item(id).ok_or("Missing item")?.transform.translation;
+    keep_geometry(scene, id, swing, |scene| {
+        write_item_world(scene, id, DMat4::from_translation(swing) * world)?;
+        // Without the roundoff, so Position gets no key.
+        let item = scene.item_mut(id).ok_or("Missing item")?;
+        item.transform.translation = position;
+        Ok(())
     })
 }
 
@@ -104,7 +125,7 @@ pub(crate) fn center_to_pivot(scene: &mut Scene, id: u64) -> Result<()> {
     let t = &scene.item(id).ok_or("Missing item")?.transform;
     let shape = crate::item_shear::shape(t.shear, t.scale);
     let local = crate::item_shear::placed(DMat3::from_quat(pivot.turn()) * shape, at);
-    keep_geometry(scene, id, |scene| {
+    keep_geometry(scene, id, DVec3::ZERO, |scene| {
         scene.remove_pivot_of(id);
         write_item_world(scene, id, parent * local)
     })
@@ -129,12 +150,15 @@ fn check_center_edit(scene: &Scene, id: u64) -> Result<()> {
 }
 
 /// Runs `edit`, which places item `id` anew, then puts a mesh item's points
-/// and the item's children back where they were in the world.
+/// and the item's children back where they were in the world, moved by
+/// `shift`.
 fn keep_geometry(
     scene: &mut Scene,
     id: u64,
+    shift: DVec3,
     edit: impl FnOnce(&mut Scene) -> Result<()>,
 ) -> Result<()> {
+    let shift = DMat4::from_translation(shift);
     let old = scene.world_matrix(id)?;
     let children = scene
         .items
@@ -146,11 +170,11 @@ fn keep_geometry(
     let actual = scene.world_matrix(id)?;
     let item = scene.item_mut(id).ok_or("Missing item")?;
     if item.is_mesh() {
-        let rebase = inverse(actual)? * old;
+        let rebase = inverse(actual)? * shift * old;
         item.mesh = crate::item_transform_ops::bake_mesh(&item.mesh, rebase).into();
     }
     for (child, world) in children {
-        write_item_world(scene, child, world)?;
+        write_item_world(scene, child, shift * world)?;
     }
     Ok(())
 }
@@ -191,22 +215,50 @@ impl Scene {
 impl crate::Editor {
     /// The editable preview rebases the mesh and the inverse item placement
     /// together. The viewport can keep using the already cached geometry
-    /// while both changes cancel in world space.
-    pub(crate) fn unchanged_frame_edit_display(&self) -> Option<&Scene> {
+    /// while both changes cancel in world space. A center turned about a
+    /// pivot away from it carries its geometry along unturned; that is the
+    /// base scene with the item moved.
+    pub(crate) fn frame_edit_display(&self) -> Option<Cow<'_, Scene>> {
         let live = self.session.live.as_ref()?;
         let mode = live.base.selection.mode;
         if !mode.edits_item_frame() || !live.tool.transforms_items() {
             return None;
         }
-        if mode == Mode::Pivot
-            || live
-                .base
-                .selected_items()
-                .iter()
-                .all(|&id| live.base.item(id).is_some_and(|item| item.is_mesh()))
-        {
-            return Some(&live.base);
+        if mode == Mode::Pivot {
+            return Some(Cow::Borrowed(&live.base));
         }
-        None
+        let mut ids = live.base.selected_items();
+        if !ids
+            .iter()
+            .all(|&id| live.base.item(id).is_some_and(|item| item.is_mesh()))
+        {
+            return None;
+        }
+        ids.retain(|&id| {
+            live.base
+                .pivot_of(id)
+                .is_some_and(|pivot| pivot.position != DVec3::ZERO)
+        });
+        ids.sort_by_key(|&id| (crate::item_transform_ops::depth(&live.base, id), id));
+        let mut shown = Cow::Borrowed(&live.base);
+        for id in ids {
+            let swing = center_swing(&live.base, &self.scene, id).ok()?;
+            if !swing.abs_diff_eq(DVec3::ZERO, FRAME_EPSILON) {
+                let world = shown.world_matrix(id).ok()?;
+                let moved = DMat4::from_translation(swing) * world;
+                write_item_world(shown.to_mut(), id, moved).ok()?;
+            }
+        }
+        Some(shown)
     }
+}
+
+/// How far a center edit from `base` to `scene` swung item `id` around its
+/// pivot: the center's step without the part the pivot made too.
+fn center_swing(base: &Scene, scene: &Scene, id: u64) -> Result<DVec3> {
+    if scene.pivot_of(id) != base.pivot_of(id) {
+        return Ok(DVec3::ZERO); // Turned about another point (`set_center`).
+    }
+    let step = scene.world_matrix(id)?.w_axis - base.world_matrix(id)?.w_axis;
+    Ok(step.truncate() - (scene.item_pivot(id)? - base.item_pivot(id)?))
 }

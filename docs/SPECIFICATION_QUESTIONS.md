@@ -13017,9 +13017,15 @@ purpose:
 
 ## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
 
-- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
-  measured behaviour makes the geometry jump; ours keeps the geometry and
-  the pivot still, as before, until it is decided.
+- **PIV-D01 (decided by the maintainer, 2026-12-22: as measured):** turning
+  a Center whose pivot is offset changes only the item's Rotation. The
+  pivot stays, the center swings around it, and the geometry and the
+  children jump along by the same step without turning. Built so.
+- **PIV-Q7 (open):** a Center turned about a point other than itself (the
+  Rotate tool with another Action Center) when its pivot is offset, and
+  whether that tool matches the command at all. Until it is checked by
+  hand, a turn about another point keeps the geometry and the pivot still,
+  as before.
 - **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
   edits are measured (they key only the pivot channels that have keys); a
   drag still follows the Auto Key setting, as before.

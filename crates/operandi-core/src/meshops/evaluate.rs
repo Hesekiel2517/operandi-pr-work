@@ -295,10 +295,10 @@ impl crate::Editor {
 
     /// What the viewport draws: `None` when it is the document scene.
     pub fn evaluated_display(&self) -> Option<Scene> {
-        if let Some(base) = self.unchanged_frame_edit_display() {
+        if let Some(base) = self.frame_edit_display() {
             return Some(
                 evaluate(
-                    base,
+                    &base,
                     &self.mesh_stack,
                     &self.eval,
                     base.time.current,

@@ -9,7 +9,9 @@ Edit a mesh's origin or the point it turns around while its geometry stays in pl
 2. Pick a marker or an item in the view or in **Items**. Shift-click to add to the selection.
 3. Use **Move**, **Rotate** or **Transform**. The current **Action Center**, **Snapping** and **Work Plane** steer the drag. Press **Esc** to cancel or release to keep the change.
 
-On an independent base mesh, a center edit leaves mesh points and children in their world positions. Moving a locator, camera or light's center moves the item itself. If you moved the item's pivot before, it goes along when you move the center and stays put when you turn it. Pivot edits leave the item in place. The next time you rotate or scale in **Items** mode, the item uses the new pivot. Turning an item doesn't turn its pivot. Scale always follows the item's own axes, even with a turned pivot. Scaling in **Center** or **Pivot** mode leaves the frame unchanged.
+On an independent base mesh, a center edit leaves mesh points and children in their world positions, with one exception described below. Moving a locator, camera or light's center moves the item itself. If you moved the item's pivot before, it goes along when you move the center and stays put when you turn it. Pivot edits leave the item in place. The next time you rotate or scale in **Items** mode, the item uses the new pivot. Turning an item doesn't turn its pivot. Scale always follows the item's own axes, even with a turned pivot. Scaling in **Center** or **Pivot** mode leaves the frame unchanged.
+
+The exception is a center you turn in place while its pivot is somewhere else. The center then swings around the pivot, and the mesh and its children move along by the same distance without turning. To keep them still, put the pivot back on the center first.
 
 With snapping on, a pivot snaps to the item's own points, edges and polygons as well as to other items, whatever **Layers** is set to. A center snaps only to other items, since the item's own points move against it. Both use the **Global** and **Items** snap types.
 

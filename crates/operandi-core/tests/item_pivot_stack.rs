@@ -1,7 +1,7 @@
 //! An item's pivot as rows of its transform stack (#1074, ITS-10..25,
 //! ITS-42): moving or turning it keeps the item still through the
 //! Compensation rows, against the measured numbers.
-use glam::{DVec3, EulerRot};
+use glam::{DMat4, DVec3, EulerRot};
 use operandi_core::animation::{self, ChannelKey, pose};
 use operandi_core::rig::{Pivot, PivotRow};
 use operandi_core::transform_stack::{StackKind, StackSlot};
@@ -219,6 +219,188 @@ fn a_moved_center_takes_the_pivot_along() {
     let world = e.scene.world_matrix(id).unwrap();
     let after = world.transform_point3(e.scene.item(id).unwrap().mesh.vertices[0]);
     near(after, corner, EXACT);
+}
+
+/// The measured item with a child at the world origin and a grandchild, in
+/// Center mode; its pivot tilted 30 about X when `tilted`.
+fn center_mode(tilted: bool) -> (Editor, u64, [u64; 2]) {
+    let (mut e, id) = posed();
+    if !tilted {
+        turn_pivot(&mut e, 0., 0., 0.);
+    }
+    let mut parent = id;
+    let family = [DVec3::ZERO, DVec3::new(-1., 0., 2.)].map(|at| {
+        e.dispatch(Command::NewMesh).unwrap();
+        let child = e.scene.active().unwrap().id;
+        let world = e.scene.world_matrix(parent).unwrap();
+        let (_, turn, place) =
+            (world.inverse() * DMat4::from_translation(at)).to_scale_rotation_translation();
+        let item = e.scene.item_mut(child).unwrap();
+        item.parent = Some(parent);
+        item.transform.set_rotation_order(RotationOrder::Zxy);
+        item.transform.translation = place;
+        item.transform.rotation = RotationOrder::Zxy.angles(turn);
+        parent = child;
+        child
+    });
+    e.dispatch(Command::SelectItem(Some(id))).unwrap();
+    e.dispatch(Command::Mode(Mode::Center)).unwrap();
+    (e, id, family)
+}
+
+fn world_corners(scene: &Scene, id: u64) -> Vec<DVec3> {
+    let world = scene.world_matrix(id).unwrap();
+    let points = &scene.item(id).unwrap().mesh.vertices;
+    points.iter().map(|&p| world.transform_point3(p)).collect()
+}
+
+/// PIV-D01, measured: only Rotation changes, the pivot stays, and the
+/// geometry and the children jump along with the center, unturned.
+#[test]
+fn a_turned_center_swings_around_its_offset_pivot() {
+    let jump = DVec3::new(0.13397, 0., 0.5);
+    for (tilted, rotation) in [
+        (false, DVec3::new(0., 70., 0.)),
+        (true, DVec3::new(3.32575, 65.70535, -14.50247)),
+    ] {
+        let (mut e, id, [child, grandchild]) = center_mode(tilted);
+        let before = e.scene.clone();
+        turn_pivot(&mut e, 0., 70., 0.);
+        let item = e.scene.item(id).unwrap();
+        assert_eq!(item.transform.translation, DVec3::new(1., 2., 3.));
+        near(item.transform.rotation.map(f64::to_degrees), rotation, 1e-4);
+        assert_eq!(e.scene.pivot_of(id), before.pivot_of(id));
+        near(
+            e.scene.item_pivot(id).unwrap(),
+            DVec3::new(2., 2., 3.),
+            EXACT,
+        );
+        near(origin(&e, id), DVec3::new(1., 2., 3.) + jump, 1e-4);
+        for (a, b) in world_corners(&before, id)
+            .into_iter()
+            .zip(world_corners(&e.scene, id))
+        {
+            near(b, a + jump, 1e-4);
+        }
+        near(origin(&e, child), jump, 1e-4);
+        near(origin(&e, grandchild), DVec3::new(-1., 0., 2.) + jump, 1e-4);
+        let moved = &e.scene.item(child).unwrap().transform;
+        near(moved.translation, DVec3::new(2.47706, -2., -1.96575), 1e-4);
+        near(
+            moved.rotation.map(f64::to_degrees),
+            DVec3::new(0., -70., 0.),
+            1e-4,
+        );
+        assert_eq!(e.scene.item(grandchild), before.item(grandchild));
+        let after = e.scene.clone();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(e.scene, before);
+        e.dispatch(Command::Redo).unwrap();
+        assert_eq!(e.scene, after);
+    }
+}
+
+/// Measured: a pivot that is only tilted doesn't make the geometry jump.
+#[test]
+fn a_turned_center_with_only_a_tilted_pivot_keeps_the_geometry() {
+    let (mut e, id) = pivot_mode();
+    e.scene.item_mut(id).unwrap().transform.translation = DVec3::new(1., 2., 3.);
+    rotate_item(&mut e, id, 0., 40., 0.);
+    turn_pivot(&mut e, 30., 0., 0.);
+    let (corners, tilt) = (world_corners(&e.scene, id), pivot(&e, id));
+    e.dispatch(Command::Mode(Mode::Center)).unwrap();
+    turn_pivot(&mut e, 0., 70., 0.);
+    let rotation = e.scene.item(id).unwrap().transform.rotation;
+    near(
+        rotation.map(f64::to_degrees),
+        DVec3::new(3.32575, 65.70535, -14.50247),
+        1e-4,
+    );
+    assert_eq!(pivot(&e, id), tilt);
+    for (a, b) in corners.into_iter().zip(world_corners(&e.scene, id)) {
+        near(a, b, EXACT);
+    }
+}
+
+/// The Rotate tool about the center itself: the picture while dragging is
+/// the scene the drag leaves, and cancel puts everything back.
+#[test]
+fn a_dragged_center_turn_shows_the_jump_it_makes() {
+    let (mut e, id, [child, _]) = center_mode(true);
+    let before = e.scene.clone();
+    let drag = |e: &mut Editor| {
+        e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
+        let mut params = e.session.live.as_ref().unwrap().params.clone();
+        params.delta = DVec3::Y * 30.;
+        e.dispatch(Command::Preview(params)).unwrap();
+    };
+    drag(&mut e);
+    let shown = e.evaluated_display().unwrap();
+    for item in [id, child] {
+        assert!(!world_corners(&e.scene, id)[0].abs_diff_eq(world_corners(&before, id)[0], 0.1));
+        let live = e.scene.world_matrix(item).unwrap();
+        for (a, b) in world_corners(&shown, item)
+            .into_iter()
+            .zip(world_corners(&e.scene, item))
+        {
+            near(a, b, EXACT);
+        }
+        if item == child {
+            assert!(shown.world_matrix(item).unwrap().abs_diff_eq(live, EXACT));
+        }
+    }
+    e.dispatch(Command::Cancel).unwrap();
+    assert_eq!(e.scene, before);
+    drag(&mut e);
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(e.scene.pivot_of(id), before.pivot_of(id));
+    near(
+        e.scene.item_pivot(id).unwrap(),
+        before.item_pivot(id).unwrap(),
+        EXACT,
+    );
+}
+
+/// PIV-Q7, not measured yet: turned about another point, the center leaves
+/// the geometry and the pivot where they are.
+#[test]
+fn a_center_turned_about_another_point_keeps_the_geometry() {
+    let (mut e, id, _) = center_mode(true);
+    let (corners, place) = (world_corners(&e.scene, id), e.scene.item_pivot(id).unwrap());
+    e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
+    e.dispatch(Command::SetActionCenter(DVec3::ZERO)).unwrap();
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    params.delta = DVec3::Y * 30.;
+    e.dispatch(Command::Preview(params)).unwrap();
+    let shown = e.evaluated_display().unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    near(origin(&e, id), DVec3::new(2.36602, 2., 2.09808), 1e-4);
+    near(e.scene.item_pivot(id).unwrap(), place, EXACT);
+    for scene in [&shown, &e.scene] {
+        for (a, &b) in world_corners(scene, id).into_iter().zip(&corners) {
+            near(a, b, EXACT);
+        }
+    }
+}
+
+/// Measured: an item without geometry swings the same way.
+#[test]
+fn a_locator_s_turned_center_swings_too() {
+    let mut e = Editor::default();
+    let id = e.scene.add_locator().unwrap();
+    e.dispatch(Command::SelectItem(Some(id))).unwrap();
+    e.scene.item_mut(id).unwrap().transform.translation = DVec3::new(1., 2., 3.);
+    rotate_item(&mut e, id, 0., 40., 0.);
+    e.dispatch(Command::Mode(Mode::Pivot)).unwrap();
+    move_pivot(&mut e, 2., 2., 3.);
+    e.dispatch(Command::Mode(Mode::Center)).unwrap();
+    turn_pivot(&mut e, 0., 70., 0.);
+    near(origin(&e, id), DVec3::new(1.13397, 2., 3.5), 1e-4);
+    near(
+        e.scene.item_pivot(id).unwrap(),
+        DVec3::new(2., 2., 3.),
+        EXACT,
+    );
 }
 
 /// Measured: the item takes the pivot's place and its own turn, the pivot's
