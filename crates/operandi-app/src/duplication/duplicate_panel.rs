@@ -287,7 +287,7 @@ fn mirror_snap_rows() -> Vec<tf::Item<Parameters>> {
             |p| p.duplicate.mirror.snap_world_axis,
             |p, on| p.duplicate.mirror.snap_world_axis = on,
         )
-        .tip("With snapping on (X), the centre grip snaps the plane through the fixed work plane's centre or the world origin"),
+        .tip("Saved with the tool. The Center handle doesn't use it: tick World Axis in Snapping Options to snap that to the world axes"),
     );
     to_items(f)
 }

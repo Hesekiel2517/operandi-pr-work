@@ -279,6 +279,9 @@ impl Operandi {
             fs::airbrush_dab(&mut weights, m, w, v, a, at);
             weights
         });
+        // SBR-10: a new Smooth Brush stroke takes its share of what the
+        // strokes before it left.
+        let of_the_rest = stroke == AirbrushStroke::Add && self.editor.smooth_brush_open();
         let stamps = stamps
             .into_iter()
             .map(|(id, add)| {
@@ -287,7 +290,10 @@ impl Operandi {
                     .map(|w| w.as_ref().clone())
                     .filter(|w| w.len() == add.len())
                     .unwrap_or_else(|| vec![0.; add.len()]);
-                for (w, d) in w.iter_mut().zip(add) {
+                for (v, (w, mut d)) in w.iter_mut().zip(add).enumerate() {
+                    if of_the_rest && d > 0. {
+                        d *= 1. - self.editor.weight_before_stroke(layer, id, v);
+                    }
                     *w = stroke.apply(*w, d);
                 }
                 (id, w)

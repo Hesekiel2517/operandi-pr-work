@@ -43,6 +43,9 @@ Curvature Flow works on polygons; lines and loose points stay put.
 **Smooth** on the **Topology** tab turns into it; click it while it shows.
 
 - Drag over the mesh to smooth it there. Nothing moves until you paint.
+- One click takes 10 % of the bumps away in the middle of the brush and less
+  toward its edge. Each new stroke takes the same share of what is left.
+- **Undo** takes back one stroke and the brush stays on.
 - **Shift**-drag lowers what you painted, **Control**-drag erases it.
 - Right-drag changes the brush's **Size**.
 

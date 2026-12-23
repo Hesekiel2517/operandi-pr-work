@@ -801,6 +801,14 @@ impl crate::Editor {
         }))
     }
 
+    /// Whether Smooth Brush is the open row.
+    pub fn smooth_brush_open(&self) -> bool {
+        self.session
+            .preset
+            .as_ref()
+            .is_some_and(|p| p.row().actor.iterations.is_some())
+    }
+
     /// Give back every slot the open row took (TP-12) and close it.
     fn restore_preset_slots(&mut self) {
         let Some(session) = self.session.preset.take() else {

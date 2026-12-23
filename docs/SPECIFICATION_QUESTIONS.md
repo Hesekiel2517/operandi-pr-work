@@ -461,7 +461,15 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
   and Segments. Differences still open: with nothing selected, and in
   Vertices, Polygons and Items mode, the reference works on other edges
   (ESD limits table) while ours needs Edges mode; Percent counts from the
-  lower-numbered point, not the end picked first (ESD-04).
+  lower-numbered point, not the end picked first (ESD-04). After Cancel
+  our dialog opens with the values last used (UIC-95); the reference goes
+  back to 50 % and 2 (ESD-12). Our Percent field corrects itself to the
+  limits; the reference's doesn't (ESD-13).
+- Smooth Brush (SBR-09..13, 2026-12-23) blends each point toward the fully
+  smoothed mesh by its painted weight. Plain Smooth with a falloff still
+  weighs every pass, which differs; not measured with other falloffs. Not
+  measured either: how the dabs in one stroke are spaced, and what
+  middle-drag changes.
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff
@@ -12781,11 +12789,14 @@ Not built; each waits for research (no guessed behaviour):
   Built to MS-01/02; the old tests now check the new rules.
 - **MIC-01..06 (measured 2026-12-23) narrow MS-01:** only the first press
   places the centre, wherever it is, and no handle shows before it. Later
-  clicks change nothing. Open: pressing and dragging in empty space once
-  the centre is placed; it still brings the centre along.
-- **MS-04 is unmeasured:** its test never had Snap to World Axis on.
-- **MS-Q2 (open, unchanged):** what Snap to World Axis does for Mirror.
-  MR-33 is kept as it was, and only applies when no target snapped.
+  clicks and drags in empty space change nothing (MIC-10).
+- **MIC-11/12 (measured 2026-12-23) replace MS-04 and MR-33:** World Axis
+  in the snapping options decides, and the centre handle jumps to either
+  world axis seen in the view. A point target in range still wins.
+- **MS-Q2 (open, being measured):** what Mirror's own Snap to World Axis does
+  for the other handles; whether the first press snaps to an axis (built: no);
+  where both axes cross (built: the nearer line); a moved work plane (built:
+  the world's own axes, the depth kept).
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
   Rotation and Three Points handles, Left/Up handle snapping.
 
