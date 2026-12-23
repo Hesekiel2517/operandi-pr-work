@@ -829,8 +829,10 @@ impl Operandi {
             // inward), left goes negative (outward), up does nothing; at
             // the bevel rate, like Polygon Bevel's sideways drag (DT-02).
             Tool::Inset => params.inset += horizontal * BEVEL_HAUL_RATE,
+            // As Inset; Smart Inset only works inward, so left stops at 0.
             Tool::SmartInset => {
-                params.smart_inset.offset = (params.smart_inset.offset - horizontal).max(0.)
+                let inset = params.smart_inset.offset + horizontal * BEVEL_HAUL_RATE;
+                params.smart_inset.offset = inset.max(0.);
             }
             Tool::Shift => params.shift += vertical,
             // TB-Q08 (provisional): a drag off the handles changes Shift,
