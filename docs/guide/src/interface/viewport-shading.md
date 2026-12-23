@@ -30,11 +30,11 @@ still see its material and texture.
 | **Lighting Source** | **Default Viewport** combines the built-in light, the scene lights and the environment. **Scene** uses the scene lights. **Environment** uses the environment. **Scene + Environment** combines those two sources. **Default + Environment** combines the built-in light with the environment. |
 | **Area Light Samples** | Controls how many points the viewport samples across each area or cylinder light. Higher values give smoother highlights and take longer to draw. Material roughness changes the shape of the highlight. |
 | **Roughness-Aware Reflections** | In Basic and Full, rough materials show softer environment reflections and smooth materials show sharper reflections. Off by default. When graphics memory runs low, the viewport returns to its standard reflection blur. |
-| **Screen-Space Reflections** | **Off** by default. **Fast** adds sharp reflections of opaque scene surfaces in Basic and Full. **Blurry** softens them according to the reflecting material’s roughness. |
+| **Screen-Space Reflections** | **Fast** in the Quality preset. **Fast** adds sharp reflections of opaque scene surfaces in Basic and Full. **Blurry** softens them according to the reflecting material’s roughness. |
 | **Show Shadows** | Draws shadows from direct lights in Basic and Full. Set a light’s **Shadow Type** to **None** to keep its light without its shadow. |
 | **Shadow Cascades** | Splits directional shadow maps by distance so surfaces near the camera get more detail. **Off** uses one map for each directional light. **x2**, **x3** and **x4** use more graphics memory. |
 | **Shadow Resolution**, **Filter Shadows** | Low, Mid and High use shadow maps up to 1024, 2048 and 4096 pixels square. Higher resolutions use more graphics memory. Filtering smooths the edges. |
-| **Ambient Occlusion** | **Off** by default. Choose **Hybrid** to darken contacts and creases on opaque meshes in Lux shading. |
+| **Ambient Occlusion** | **Hybrid** in the Quality preset. It darkens contacts and creases on opaque meshes in Lux shading. **Off** turns it off. |
 | **AO Radius**, **AO Intensity**, **AO Blur Radius** | Set how far surfaces affect each other, how dark the effect is, and how much the edges soften. |
 | **Dither** | **Ordered** reduces banding across smooth surfaces. |
 | **Color Space** | How the view shows the colour of its Lux surfaces. **OCIO** is the default: it shows them through an OCIO colour configuration's default display and view (see below), which without a configuration of your own is the usual sRGB look. **sRGB** shows them with the standard sRGB curve. **Linear** shows the raw linear values without display encoding, so the picture looks darker. Each view keeps its own choice. |
@@ -42,7 +42,7 @@ still see its material and texture.
 | **Surface Anti-Aliasing** | **System** uses the viewport’s standard sample count. **Off** uses one sample. Choose **MSAA** to pick the **Multisample Count** directly. **4x** uses more graphics memory and falls back to one sample on graphics cards that lack support. |
 | **Progressive AA Frames** | Refines mesh edges while the view holds still. Set it to **1** to turn it off. Moving the camera, editing the scene or resizing the view starts the refinement over. When graphics memory is tight, the view can skip refinement. |
 | **Progressive Depth of Field** | Previews a perspective camera’s focus blur while the view holds still. Off by default. Enable the camera’s **Depth of Field** and look through it to use this setting. |
-| **Wireframe Anti-Aliasing** | **System** uses the graphics card’s standard coverage for strokes and is the default. **Full** smooths strokes in the shader. **Off** uses hard stroke edges. Use this control independently of **Progressive AA Frames**. |
+| **Wireframe Anti-Aliasing** | **System** uses the graphics card’s standard coverage for strokes. **Full** smooths strokes in the shader and is what the Quality preset uses. **Off** uses hard stroke edges. Use this control independently of **Progressive AA Frames**. |
 | **Display Override** | **Without Wireframe** hides mesh wires. **Without Wireframe and Widgets** also hides grids and scene overlays. The view header remains available for changing settings. |
 | **Curvature Display** | **Off** is the default. **Viewport** shows curvature on Lux shaded surfaces. Screen-space modes apply to opaque surfaces. **Material** limits the effect to surfaces with an enabled Occlusion layer set to **Curvature** in the Shader Tree. |
 | **Curvature Mode** | **Fast** uses derivatives of the mesh normals. **Screen-Space Geometric** emphasizes polygon edges and creases. **Screen-Space Normals** emphasizes smooth changes in the visible shape by estimating its normals over a wider area. |
@@ -50,6 +50,14 @@ still see its material and texture.
 
 Under graphics memory pressure, the viewport can temporarily skip screen-space
 curvature to keep meshes visible.
+
+Choosing the **Quality** viewport preset sets **Full** materials, shadows, **Fast** screen-space
+reflections, **Hybrid** ambient occlusion at 100% **AO Intensity**, **System**
+surface anti-aliasing and **Full** wireframe anti-aliasing.
+
+Switching to **Quality** or **Performance** keeps the view's own **Lighting Source**,
+**Ambient Intensity**, **Ambient Color** and **Background**. A new view starts
+with **Default Viewport** lighting, so lights you place in the scene light it.
 
 The button reads **Quality\*** when the view has Lux settings of its own.
 

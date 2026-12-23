@@ -277,21 +277,88 @@ fn lux_with_its_own_settings_reads_lux_star() {
     assert_eq!(a.shading_button_label(), "Quality*");
 }
 
-/// The Lux preset lights with the scene's lights (and the environment), so
-/// shadows follow a scene light's direction (Jason 2026-12-20).
+/// The Quality preset's own settings (Jason 2026-12-22). Performance has none of
+/// the costly ones.
 #[test]
-fn lux_preset_uses_scene_lights() {
-    use crate::view::advanced_view::Lighting;
+fn quality_preset_settings() {
+    use crate::view::advanced_view::{AmbientOcclusion, ScreenReflections, SurfaceAa, WireframeAa};
     let mut a = box_app();
     a.execute("Viewport Preset Quality");
     let d = &a.display.settings.drawing;
-    assert_eq!(d.advanced.lighting, Some(Lighting::SceneEnvironment));
     assert!(d.shadows);
-    // Quality shows the HDRI behind; Performance goes back to the plain background.
-    use crate::view::view_display::Background;
-    assert_eq!(d.background, Background::Environment);
+    assert_eq!(d.advanced.screen_reflections, ScreenReflections::Fast);
+    assert_eq!(d.advanced.occlusion.mode, AmbientOcclusion::Hybrid);
+    assert_eq!(d.advanced.occlusion.intensity_percent, 100);
+    assert_eq!(d.advanced.surface_aa, SurfaceAa::System);
+    assert_eq!(d.advanced.wireframe_aa, WireframeAa::Full);
     a.execute("Viewport Preset Performance");
-    assert_eq!(a.display.settings.drawing.background, Background::None);
+    let d = &a.display.settings.drawing;
+    assert_eq!(d.advanced.screen_reflections, ScreenReflections::Off);
+    assert_eq!(d.advanced.occlusion.mode, AmbientOcclusion::Off);
+}
+
+/// Switching viewport presets keeps the background the user chose
+/// (Jason 2026-12-22).
+#[test]
+fn presets_keep_the_background() {
+    use crate::view::view_display::{Background, built_in};
+    let mut a = box_app();
+    for background in [
+        Background::None,
+        Background::Gradient,
+        Background::Environment,
+    ] {
+        a.display.settings.drawing.background = background;
+        for preset in built_in() {
+            a.execute(&format!("Viewport Preset {}", preset.name));
+            assert_eq!(
+                a.display.settings.drawing.background, background,
+                "{}",
+                preset.name
+            );
+        }
+    }
+}
+
+/// Switching viewport presets keeps the lighting the user set up, and it
+/// doesn't turn Quality into Quality* (Jason 2026-12-22).
+#[test]
+fn presets_keep_the_lighting() {
+    use crate::view::advanced_view::Lighting;
+    let mut a = box_app();
+    for (lighting, _) in Lighting::CHOICES {
+        let d = &mut a.display.settings.drawing;
+        d.advanced.lighting = Some(*lighting);
+        d.scene_lighting = lighting.scene();
+        d.ambient_intensity = 70;
+        d.ambient_color = [255, 200, 100];
+        for preset in crate::view::view_display::built_in() {
+            a.execute(&format!("Viewport Preset {}", preset.name));
+            let d = &a.display.settings.drawing;
+            assert_eq!(d.advanced.lighting, Some(*lighting), "{}", preset.name);
+            assert_eq!(d.scene_lighting, lighting.scene(), "{}", preset.name);
+            assert_eq!(d.ambient_intensity, 70, "{}", preset.name);
+            assert_eq!(d.ambient_color, [255, 200, 100], "{}", preset.name);
+        }
+        a.execute("Viewport Preset Quality");
+        assert_eq!(a.shading_button_label(), "Quality");
+    }
+}
+
+/// A new view counts the scene's lights, the built-in light and the
+/// environment, in Performance and after switching to Quality.
+#[test]
+fn new_views_start_with_scene_lights_on() {
+    use crate::view::advanced_view::Lighting;
+    let mut a = box_app();
+    a.display = a.new_view_display();
+    for name in ["Performance", "Quality"] {
+        a.execute(&format!("Viewport Preset {name}"));
+        let d = &a.display.settings.drawing;
+        assert_eq!(d.advanced.lighting, Some(Lighting::DefaultViewport));
+        assert!(d.scene_lighting);
+        assert_eq!(d.ambient_intensity, 15);
+    }
 }
 
 /// A relaunch starts every view on Performance, even when the layout was saved
