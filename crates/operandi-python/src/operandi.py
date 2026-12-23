@@ -225,12 +225,42 @@ def _bridge(name, args):
     return _json.loads(text) if text else None
 
 
-def item_get(item):
+def item_get(item, copies=False):
     """One item as a dict: id, name, kind, parent, visible and its local
     transform (translation m, rotation radians XYZ, scale, shear), plus a
     mesh's counts and Mesh Operations, as the MCP bridge's item_get
-    answers. Changes nothing."""
-    return _bridge("item_get", {"item": int(item)})
+    answers. An Instancer also answers picked_copies and, with
+    copies=True, its copies (see instancer_copies). Changes nothing."""
+    args = {"item": int(item)}
+    if copies:
+        args["copies"] = True
+    return _bridge("item_get", args)
+
+
+def instancer_copies(item):
+    """An Instancer's copies as the view shows them: a list of dicts with
+    the instance id, source (item copied), world position (m), rotation
+    (radians XYZ), scale and override (None without one); hidden copies
+    come last with hidden True. Changes nothing."""
+    return item_get(item, copies=True)["copies"]["list"]
+
+
+def pick_copies(item, ids, add=False):
+    """Picks an Instancer's copies by instance id, as a double-click in the
+    view does: tool_run("TransformMove", ...) then moves them and not the
+    Instancer. add=True toggles the ids in the current pick. One undo
+    step."""
+    run("operandi.replicator.pickCopies", item=int(item), ids=[int(i) for i in ids], add=bool(add))
+
+
+def copy_set(item, id, offset=None, rotation=None, scale=None, hidden=None, variant=None):
+    """Changes one copy's override (offset m and rotation degrees in its
+    point's frame, scale factors, hidden, variant item id); what isn't
+    given keeps its value. One undo step."""
+    values = {"offset": offset, "rotation": rotation, "scale": scale, "hidden": hidden, "variant": variant}
+    values = {k: v for k, v in values.items() if v is not None}
+    settings = {"overrides": {str(int(id)): values}}
+    run("operandi.replicator.set", item=int(item), merge=True, settings=settings)
 
 
 def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):

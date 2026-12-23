@@ -11,6 +11,9 @@ pub(crate) mod create_utility;
 #[cfg(test)]
 pub(crate) mod create_utility_tests;
 pub(crate) mod deformer_influence_ui;
+pub(crate) mod dimensions;
+#[cfg(test)]
+pub(crate) mod dimensions_tests;
 pub(crate) mod duplicate_item_rows;
 pub(crate) mod effector_ui;
 #[cfg(test)]
@@ -116,6 +119,7 @@ pub(crate) mod stitch_ui;
 pub(crate) mod transform_target;
 #[cfg(test)]
 pub(crate) mod transform_target_tests;
+pub(crate) mod utility_draw;
 pub(crate) mod vertex_map_forms;
 pub(crate) mod vertex_maps_ui;
 #[cfg(test)]
