@@ -71,7 +71,7 @@ The Dynamics Solver tab has three parts, by what each setting reaches. A part is
 |---|---|
 | **Method** | How the solver works out contacts. **Rapier**, the default, suits most scenes. **AVBD** keeps tall stacks and a heavy body on a light one steady. Switching makes the cache out of date. |
 | **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |
-| **Substeps** | Steps per frame for rigid bodies and particles. Raise it for fast or small bodies that pass through each other. |
+| **Substeps** | Steps per frame for rigid bodies and particles. With **Rapier**, a frame in which small fast bodies would pass through each other takes more steps by itself (up to 64 times as many), and a fast body never passes through a static one; with **AVBD**, raise it for fast or small bodies that pass through each other. |
 
 **Particles, Smoke and Materials**: greyed without particles, a smoke domain or a material body.
 
