@@ -26,6 +26,7 @@
 //! their graphs from then on (the upgrade), which is exact because the
 //! graphs are made by the same code that renders them.
 use super::tree;
+use crate::geometry::shared::Shared;
 use crate::shader_eval::{Context, Principled};
 use crate::shader_tree::ShaderTree;
 use crate::texture_locator::LocatorFrame;
@@ -95,15 +96,22 @@ pub struct Pin {
     pub name: String,
 }
 
-/// The pins of an open scene (`Scene::material_pins`).
+/// The pins of an open scene (`Scene::material_pins`). Copies of a scene
+/// share them: the view copies and compares the scene several times a
+/// frame, and every pin holds two whole surfaces (#2239).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Pins(Vec<Pin>);
+pub struct Pins(Shared<Vec<Pin>>);
 impl Pins {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
     pub fn iter(&self) -> impl Iterator<Item = &Pin> {
         self.0.iter()
+    }
+    /// Whether both are one list in memory, so copying and comparing them
+    /// costs nothing however many pins there are.
+    pub fn shared_with(&self, other: &Pins) -> bool {
+        Shared::same(&self.0, &other.0)
     }
 }
 
@@ -474,6 +482,6 @@ pub fn open(scene: &mut Scene, saved: &SavedGraphs) -> Result<Vec<String>> {
             name,
         });
     });
-    scene.material_pins = Pins(pins);
+    scene.material_pins = Pins(Shared::new(pins));
     Ok(notes)
 }

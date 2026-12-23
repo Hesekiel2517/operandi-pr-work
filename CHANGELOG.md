@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Moving around a scene saved by an earlier build is fast again. When a
+  material now renders differently from how it was saved, Operandi keeps the
+  saved look, and it was copying all of those several times a frame (#2239).
+
 - The Left, Lower and Right Viewports open in single view again when they
   show a **3D View** or **UV View**: their button lit up but nothing
   appeared until you went back to quad view. They also stay visible when a
