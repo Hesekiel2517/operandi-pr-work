@@ -492,6 +492,8 @@ struct PanelPopovers {
     active: Option<panel_popover::PanelPopover>,
     /// Pinned popovers placed beside the active one.
     pinned: Vec<panel_popover::PanelPopover>,
+    /// The tab each toolbox popover showed last (tool_set_popover.rs).
+    tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
     mesh_constraint: Option<Pos2>,
     mesh_constraint_pinned: bool,

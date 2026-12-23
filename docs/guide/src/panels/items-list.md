@@ -80,6 +80,10 @@ stays green. Right-click another camera and choose
   the right edge of the search field. Your folder and search scope
   (**Search All** or **Search View**) stay the same. You can start typing
   a new search right away.
+- **Add from anywhere**: press **Shift+N** for the same list beside the
+  pointer, with forces, particles and every mesh operation too. Type to
+  search, then press **Enter** or double-click. A mesh operation goes on
+  the selected mesh, the first one you picked if there are several.
 - **Keep Add Item open**: click the circle at the right of the **Add
   Item** browser's title strip (or drag it by the strip) to pin it. A
   pinned browser stays open while you work: with the pointer over the 3D
