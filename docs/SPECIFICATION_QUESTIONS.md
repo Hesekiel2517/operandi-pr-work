@@ -1243,12 +1243,11 @@ rule; that mix wasn't measured on its own).
 
 ## Arc handles (#2170, ARC-TOOL ARC-01..05) — 2026-12-22
 
-- ARC-Q1 (provisional): dragging the Start or End handle past half a circle
-  does what typing the same point does (ARC-04): the arc runs the short way
-  round, on the other side. Whether the drag stops at 180° instead waits for
-  a hands-on check.
-- ARC-Q2: what the on-screen readout shows while dragging isn't measured, so
-  none is built.
+- Built as measured by hand: Start turns the whole arc and sets the radius,
+  End sets the angle the short way round, the angle and radius are written
+  beside the arc.
+- ARC-Q1: a big single jump of the Start handle was once seen to change
+  sides in the reference. Not copied (research recommendation).
 - The old squares on the arc's circle (#42, our own) are gone: the Start
   handle sets the radius.
 

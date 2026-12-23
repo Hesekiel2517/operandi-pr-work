@@ -823,7 +823,7 @@ impl ToolFields for ShapeFields {
         // Spec: NPR-Q01, NPR-Q02
         f.note(match kind {
             ShapeKind::Torus | ShapeKind::Capsule => "Set the values here; drawing and handles in the viewport and Polygon Type aren't available yet.",
-            ShapeKind::Arc => "Set the values here, or drag in the viewport: the arrows move the arc, Start sets its Angle and Radius, End only its Angle.",
+            ShapeKind::Arc => "Set the values here, or drag in the viewport: the arrows move the arc, Start turns it and sets its Radius, End sets its Angle.",
             ShapeKind::Text => "Type the text, then Drop to keep it as polygons. Drag in the viewport to move it. Dropped text can't be edited as text again yet.",
             // MT6-06: the shape's credit, as the data asks.
             ShapeKind::Teapot => "The Utah Teapot (1987 version, Frank Crow; University of Utah). Set the values here, or drag in the viewport: the arrows move it, the squares set its Size.",

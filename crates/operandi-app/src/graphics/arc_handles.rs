@@ -1,11 +1,9 @@
-//! The drawn Arc's Start and End handles (#2170, ARC-02): Start sets the
-//! angle and the radius, End only the angle. They follow the pointer in the
-//! arc's own plane, so an arc on a slant has them too. The arrows at the
-//! centre are the ones every drawn shape has (`session_handles.rs`).
-//!
-//! Provisional (ARC-Q1): past half a circle a handle does what typing the
-//! same point does (ARC-04): the arc runs the short way round, so it moves
-//! to the other side.
+//! The drawn Arc's Start and End handles and its readout (#2170, ARC-02).
+//! Start turns the whole arc and sets the radius; End sets only the angle,
+//! always the short way round, so past half a circle the arc changes sides.
+//! They follow the pointer in the arc's own plane, so an arc on a slant has
+//! them too. The arrows at the centre are the ones every drawn shape has
+//! (`session_handles.rs`).
 use crate::session_handles::SessionShape;
 use crate::*;
 use operandi_core::shapes::ShapeParameters;
@@ -14,6 +12,12 @@ use operandi_core::shapes::ShapeParameters;
 /// other shapes' squares (red, green).
 const START_HANDLE: usize = 3;
 const END_HANDLE: usize = 5;
+
+/// How far outside the arc's middle the angle is written, and beside the
+/// Start handle the radius, in pixels.
+const ANGLE_GAP: f32 = 18.;
+const RADIUS_OFFSET: Vec2 = Vec2::new(10., -8.);
+const READOUT_SIZE: f32 = 13.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ArcEnd {
@@ -42,7 +46,7 @@ impl Operandi {
             return Vec::new();
         };
         [
-            (START_HANDLE, start, "Start: angle and radius"),
+            (START_HANDLE, start, "Start: turn and radius"),
             (END_HANDLE, end, "End: angle"),
         ]
         .into_iter()
@@ -87,10 +91,51 @@ impl Operandi {
         // A snap target off the arc's plane must not tilt the arc.
         let point = point - arc.normal * arc.normal.dot(point - arc.center);
         match end {
-            ArcEnd::Start => arc.set_start(point),
+            ArcEnd::Start => arc.turn_start_to(point),
             ArcEnd::End => arc.set_end(point),
         }
         self.run(Command::ConfigureShape(ShapeParameters::Arc(arc)));
         self.clear_fields();
+    }
+
+    /// Writes the drawn angle outside the middle of the arc and the radius
+    /// beside its Start handle, while the handles show (ARC-02).
+    pub(crate) fn draw_arc_readout(&self, painter: &Painter, r: Rect) {
+        let Some(ShapeParameters::Arc(arc)) =
+            self.editor.session.shape.as_ref().map(|s| &s.requested)
+        else {
+            return;
+        };
+        if !self.handles(r).iter().any(|h| h.0 == START_HANDLE) {
+            return;
+        }
+        let project = |p| self.camera.project(p, r).map(|(at, _)| at);
+        let (Some(center), Some(start), Some(middle)) = (
+            project(arc.center),
+            project(arc.start()),
+            project(arc.middle()),
+        ) else {
+            return;
+        };
+        let write = |at, align, text| {
+            painter.text(
+                at,
+                align,
+                text,
+                FontId::proportional(READOUT_SIZE),
+                crate::theme::viewport::label(),
+            );
+        };
+        let outward = (middle - center).normalized();
+        write(
+            middle + outward * ANGLE_GAP,
+            Align2::CENTER_CENTER,
+            format!("{:.1}°", arc.drawn_angle()),
+        );
+        write(
+            start + RADIUS_OFFSET,
+            Align2::LEFT_BOTTOM,
+            operandi_core::units::format_distance(arc.radius),
+        );
     }
 }

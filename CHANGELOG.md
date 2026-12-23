@@ -5,8 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
-- A drawn Arc has a handle at each end: the start one sets its angle and
-  radius, the end one only its angle (#2170).
+- A drawn Arc has a handle at each end: the start one turns it and
+  sets its radius, the end one sets its angle. Both numbers show in the
+  view (#2170).
 
 - Deleting one of a live Patch's curves leaves that side straight; the
   patch used to disappear (#2171).

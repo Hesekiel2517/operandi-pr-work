@@ -77,14 +77,20 @@ fn the_end_handle_sets_the_angle_and_keeps_the_radius() {
 }
 
 #[test]
-fn the_start_handle_sets_the_angle_and_the_radius() {
+fn the_start_handle_turns_the_whole_arc_and_sets_the_radius() {
     let mut a = flat();
+    let side = arc(&a).normal;
     drag_to(&mut a, START, around(30., 2.));
     let after = arc(&a);
-    assert!((after.angle - 60.).abs() < 1., "{after:?} {}", a.status);
+    assert_eq!(after.angle, 90., "{}", a.status);
     assert!((after.radius - 2.).abs() < NEAR, "{after:?}");
-    // End keeps its direction and follows the radius.
-    assert!((after.end() - around(90., after.radius)).length() < 1e-6);
+    assert!((after.start() - around(30., 2.)).length() < NEAR);
+    assert!((after.end() - around(120., 2.)).length() < NEAR);
+    // One big jump never changes sides.
+    drag_to(&mut a, START, around(200., 3.));
+    let after = arc(&a);
+    assert_eq!((after.angle, after.normal), (90., side));
+    assert!((after.end() - around(290., 3.)).length() < NEAR);
 }
 
 #[test]
@@ -114,8 +120,12 @@ fn past_half_a_circle_the_arc_runs_the_short_way_round() {
 fn reverse_keeps_the_handles_on_the_same_ends() {
     let mut a = flat();
     let before: Vec<_> = a.handles(rect()).into_iter().map(|h| (h.0, h.2)).collect();
+    assert_eq!(arc(&a).drawn_angle(), 90.);
     let mut p = arc(&a);
     p.reverse = true;
+    // The readout shows what is drawn: the rest of the circle.
+    assert_eq!(p.drawn_angle(), 270.);
+    assert!((p.middle() - around(225., 3.)).length() < 1e-9);
     a.run(Command::ConfigureShape(ShapeParameters::Arc(p)));
     let after: Vec<_> = a.handles(rect()).into_iter().map(|h| (h.0, h.2)).collect();
     assert_eq!(before, after);
@@ -140,4 +150,29 @@ fn a_dropped_arc_keeps_the_dragged_angle_and_undoes() {
     assert!(has_end(&a), "{}", a.status);
     a.run(Command::Undo);
     assert!(!has_end(&a));
+}
+
+#[test]
+fn the_view_writes_the_angle_and_the_radius() {
+    fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(list) => list.iter().for_each(|s| texts(s, out)),
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            _ => {}
+        }
+    }
+    let mut a = flat();
+    drag_to(&mut a, END, around(45., 3.));
+    let ctx = Context::default();
+    let frame = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| a.draw_arc_readout(ui.painter(), rect()));
+    });
+    let mut found = Vec::new();
+    frame
+        .shapes
+        .iter()
+        .for_each(|s| texts(&s.shape, &mut found));
+    let angle = format!("{:.1}°", arc(&a).angle);
+    let radius = operandi_core::units::format_distance(3.);
+    assert_eq!(found, vec![angle, radius]);
 }

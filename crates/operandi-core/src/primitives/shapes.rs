@@ -920,6 +920,36 @@ impl ArcParameters {
         }
         self.reorient(d);
     }
+    /// Turns the whole arc about Center so that Start points at `start`,
+    /// and takes the radius from it (the Start handle, ARC-02). The angle
+    /// and the plane stay, so the arc never changes sides.
+    pub fn turn_start_to(&mut self, start: DVec3) {
+        let d = start - self.center;
+        let flat = d - self.normal * self.normal.dot(d);
+        if flat.length() <= 1e-12 || !flat.is_finite() {
+            return;
+        }
+        self.radius = flat.length();
+        self.start_direction = flat.normalize();
+    }
+    /// The signed turn from Start along the drawn edge, in degrees: the
+    /// angle, or with Reverse the rest of the circle the other way.
+    fn sweep(&self) -> f64 {
+        if self.reverse {
+            self.angle - 360.
+        } else {
+            self.angle
+        }
+    }
+    /// How far the drawn edge runs, in degrees.
+    pub fn drawn_angle(&self) -> f64 {
+        self.sweep().abs()
+    }
+    /// The middle of the drawn edge.
+    pub fn middle(&self) -> DVec3 {
+        let half = self.sweep().to_radians() * 0.5;
+        self.center + rotate(self.start_direction, self.normal, half) * self.radius
+    }
     fn reorient(&mut self, end_direction: DVec3) {
         let normal = self.start_direction.cross(end_direction);
         if normal.length() > 1e-12 * end_direction.length() {
@@ -973,12 +1003,7 @@ impl ArcParameters {
 pub fn arc_geometry(parameters: &ArcParameters) -> Result<Mesh> {
     let p = parameters.clone().normalized();
     p.validate()?;
-    let sweep = if p.reverse {
-        -(360. - p.angle)
-    } else {
-        p.angle
-    }
-    .to_radians();
+    let sweep = p.sweep().to_radians();
     let mut mesh = Mesh::default();
     for k in 0..=p.segments {
         let t = f64::from(k) / f64::from(p.segments);
