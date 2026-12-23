@@ -55,7 +55,10 @@ report a problem.
    active. See [The tool bar](tool-bar.md).
 4. **Panel-group tabs**: click a tab (**Items**, **Shader Tree**,
    **Groups**, **Mesh Stack**) to choose which list fills this panel; the
-   **+** adds another one.
+   **+** adds another one. From the keyboard, hold **Control+Shift** with
+   the pointer over a panel: **Page Up** opens its next tab, **Page Down**
+   the one before, **Home** the first and **End** the last. A 3D or UV view
+   docked with others as tabs works the same way.
 5. **Transform tools**: **Transform**, **Move**, **Rotate** and **Scale**,
    the tools you use most. Their keys are **Y**, **W**, **E** and **R**,
    and they work in every tool bar mode, though this row shows only in
@@ -117,7 +120,8 @@ report a problem.
     back to the automatic plane. Each edit shows the grid and gives you
     one **Work Plane** undo step. A fixed plane is saved with the scene.
 
-    Option-click or right-click **Work Plane** to open **Work Plane Settings**.
+    Option-click or right-click **Work Plane**, or press **Shift+End**, to
+    open **Work Plane Settings**.
     You can navigate the 3D view and use tools while the settings stay open.
     Use **Position and Rotation** to enter the centre and angles in world
     coordinates. The angles apply in Y, X, Z order. Set all six fields to

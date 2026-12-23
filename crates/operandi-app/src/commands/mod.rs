@@ -36,6 +36,7 @@ pub(crate) mod guide_shortcuts_tests;
 pub(crate) mod hidden_opens_probe_tests;
 pub(crate) mod i2_route;
 pub(crate) mod identity_audit;
+pub(crate) mod instance_commands;
 pub(crate) mod mcp;
 pub(crate) mod mcp_capture_frame;
 pub(crate) mod mcp_pointer;

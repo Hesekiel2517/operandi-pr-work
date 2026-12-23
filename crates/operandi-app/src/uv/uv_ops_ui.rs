@@ -17,7 +17,8 @@ pub(crate) enum OpDialog {
     Split,
     Sew,
     MoveSew,
-    Errors,
+    /// Holds the UV map names its UV Map row lists.
+    Errors(Vec<String>),
     SetValue,
     Paste,
     QuickAlign,
@@ -38,7 +39,7 @@ impl OpDialog {
             "split" => Self::Split,
             "sew" => Self::Sew,
             "movesew" => Self::MoveSew,
-            "errors" => Self::Errors,
+            "errors" => Self::Errors(Vec::new()),
             "setvalue" => Self::SetValue,
             "paste" => Self::Paste,
             "quickalign" => Self::QuickAlign,
@@ -58,7 +59,7 @@ impl OpDialog {
             Self::Split => "Split UVs",
             Self::Sew => "Sew UVs",
             Self::MoveSew => "Move and Sew",
-            Self::Errors => "Select Error UVs",
+            Self::Errors(_) => "Select Error UVs",
             Self::SetValue => "Set UV Value",
             Self::Paste => "Paste UVs",
             Self::QuickAlign => "Quick Align",
@@ -125,6 +126,37 @@ fn merge_map_sources(names: &[String], values: &form::Values) -> Result<Vec<Stri
     Ok(maps)
 }
 
+/// Keeps the name of the map Select Error UVs last checked. The name, not
+/// the row's place in the list, because the list differs per mesh.
+fn last_checked_map_row() -> form::Row {
+    form::Row::text("last_map", "UV Map", "")
+}
+
+/// Select Error UVs' checks (SEU-01), remembered after OK (UIC-95). UV Map
+/// is remembered by name instead (`last_checked_map_row`).
+fn error_rows(maps: &[String]) -> Vec<form::Row> {
+    use form::Row;
+    let d = ErrorTests::default();
+    let names: Vec<&str> = maps.iter().map(String::as_str).collect();
+    vec![
+        Row::choice("map", "UV Map", &names, 0)
+            .fresh()
+            .tip("The map to check, on every selected mesh that has it"),
+        Row::check("cross", "Cross Intersection", d.cross)
+            .tip("UV polygons that overlap another on the same mesh"),
+        Row::check("self", "Self Intersection", d.self_intersection)
+            .tip("UV polygons whose own edges cross, like a bow tie"),
+        Row::check("flipped", "Flipped", d.flipped)
+            .tip("Mirrored UV polygons: their corners run clockwise"),
+        Row::check("stacked", "Stacked", d.stacked)
+            .tip("Identical UV polygons in exactly the same place"),
+        Row::check("udim", "Crossing UDIM Borders", d.udim_border)
+            .tip("UV polygons that lie across a tile border"),
+        Row::check("zero", "Zero Area", d.zero_area)
+            .tip("UV polygons squashed to a line or a point"),
+    ]
+}
+
 fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -> Vec<form::Row> {
     use form::{Row, Unit, When};
     match kind {
@@ -174,22 +206,7 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
                 .tip("Which island moves: both halfway, the other one to the selected, or the selected one"),
             Row::check("scale", "Scale", true).tip("Scale the moving island so the seam fits"),
         ],
-        OpDialog::Errors => {
-            let d = ErrorTests::default();
-            vec![
-                Row::check("cross", "Cross Intersection", d.cross)
-                    .tip("UV polygons overlapping another"),
-                Row::check("self", "Self Intersection", d.self_intersection)
-                    .tip("Twisted (bow-tie) UV polygons"),
-                Row::check("flipped", "Flipped", d.flipped).tip("UV polygons wound clockwise"),
-                Row::check("stacked", "Stacked", d.stacked)
-                    .tip("UV polygons exactly on top of another"),
-                Row::check("udim", "Crossing UDIM Borders", d.udim_border)
-                    .tip("UV polygons crossing a tile edge"),
-                Row::check("zero", "Zero Area", d.zero_area)
-                    .tip("UV polygons squashed to a line or point"),
-            ]
-        }
+        OpDialog::Errors(maps) => error_rows(maps),
         OpDialog::SetValue => vec![
             Row::check("set_u", "Set U", true),
             Row::number("u", "U", Unit::Scalar, 0.).when(When::Checked("set_u")),
@@ -266,7 +283,8 @@ fn op_of(kind: &OpDialog, v: &form::Values) -> UvOp {
             connect: CONNECT_VALUES[v.choice("connect").min(2)],
             scale: v.bool("scale"),
         },
-        OpDialog::Errors => UvOp::SelectErrors(ErrorTests {
+        OpDialog::Errors(maps) => UvOp::SelectErrors(ErrorTests {
+            map: maps.get(v.choice("map")).cloned(),
             cross: v.bool("cross"),
             self_intersection: v.bool("self"),
             flipped: v.bool("flipped"),
@@ -329,6 +347,13 @@ impl Operandi {
                 names[..=index].rotate_right(1);
             }
         }
+        if let OpDialog::Errors(maps) = &mut kind {
+            *maps = self.error_check_maps();
+            if maps.is_empty() {
+                self.status = "Select Error UVs: no selected mesh has a UV map".into();
+                return;
+            }
+        }
         let seams = self
             .editor
             .scene
@@ -341,10 +366,49 @@ impl Operandi {
             &self.editor.uv_seam_name(),
             seams,
         );
-        self.uv_dialog = Some(uv_dialogs::UvDialog::Op(
-            self.form_dialog(kind.title(), rows),
-            kind,
-        ));
+        let mut dialog = self.form_dialog(kind.title(), rows);
+        if let OpDialog::Errors(maps) = &kind {
+            // SEU-01: the last checked map, even when another is selected.
+            let last = self
+                .dialog_memory
+                .values(kind.title(), &[last_checked_map_row()]);
+            if let Some(index) = maps.iter().position(|name| name == last.text("last_map")) {
+                dialog.values.set("map", form::Value::Choice(index));
+            }
+        }
+        self.uv_dialog = Some(uv_dialogs::UvDialog::Op(dialog, kind));
+    }
+
+    /// Keeps what Select Error UVs checked for the next time it opens
+    /// (SEU-01). Called after OK only, so Cancel keeps nothing.
+    pub(crate) fn remember_error_checks(&mut self, dialog: &form::Dialog, maps: &[String]) {
+        if let Some(name) = maps.get(dialog.values.choice("map")) {
+            let row = last_checked_map_row();
+            let mut values = form::Values::defaults(std::slice::from_ref(&row));
+            values.set(&row.key, form::Value::Text(name.clone()));
+            self.dialog_memory.remember(&dialog.title, &[row], &values);
+        }
+        self.remember_form(dialog);
+    }
+
+    /// The UV maps of every selected mesh, the primary's selected map first.
+    fn error_check_maps(&self) -> Vec<String> {
+        let mut maps: Vec<String> = Vec::new();
+        for id in self.editor.scene.selected_meshes() {
+            let Some(item) = self.editor.scene.item(id) else {
+                continue;
+            };
+            let current = operandi_core::uv_maps::current_map(&item.mesh);
+            for name in current
+                .into_iter()
+                .chain(operandi_core::vertex_map_order::ordered_uv_maps(&item.mesh))
+            {
+                if !maps.contains(&name) {
+                    maps.push(name);
+                }
+            }
+        }
+        maps
     }
 
     /// OK in a stage 3 dialog: run it once; Texel Density keeps its values.
@@ -402,8 +466,14 @@ impl Operandi {
         }
         let label = op.label();
         if self.run_ok(Command::UvOp(op)) {
-            self.status = format!("{label} done");
-        } else if matches!(kind, OpDialog::MergeMaps(_) | OpDialog::RealWorldSize) {
+            self.status = match self.editor.command_note.take() {
+                Some(note) => format!("{label}: {note}"),
+                None => format!("{label} done"),
+            };
+        } else if matches!(
+            kind,
+            OpDialog::Errors(_) | OpDialog::MergeMaps(_) | OpDialog::RealWorldSize
+        ) {
             return Err(self.status.clone());
         }
         Ok(())

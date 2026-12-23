@@ -28,12 +28,16 @@ const NORMAL_STEP: f64 = 1e-3;
 /// (0.047 for a drag that raises a polygon 0.126).
 const SMALL_BEVEL: f64 = 0.375;
 
+/// How much of the way across a polygon Split's cut moves for each point the
+/// pointer goes sideways (30 % for 98, 18 % for about 50; provisional).
+const SPLIT_GAIN: f64 = 0.0033;
+
 /// What a mode's drag starts on, for its message.
 fn takes(mode: PolyHaulMode) -> &'static str {
     match mode {
         PolyHaulMode::Offset | PolyHaulMode::Extrude => "a polygon",
         PolyHaulMode::Scale => "a polygon or an edge",
-        PolyHaulMode::Split => "an edge",
+        PolyHaulMode::Split => "an edge or a polygon",
         PolyHaulMode::Tear | PolyHaulMode::Slide => "a point or an edge",
         PolyHaulMode::Bevel | PolyHaulMode::Remove => "a point, an edge or a polygon",
     }
@@ -50,7 +54,9 @@ pub(crate) fn hint(mode: PolyHaulMode) -> &'static str {
             "Drag a polygon or an edge left or right. Off the mesh: scales the selected polygons."
         }
         M::Bevel => "Drag a polygon right, or an edge or point up.",
-        M::Split => "Start the drag on the edge to split across.",
+        M::Split => {
+            "Click a four-sided polygon, or drag left or right on it. Or start on the edge to split across."
+        }
         M::Remove => "Click a point, an edge or a polygon.",
         M::Tear | M::Slide => "Drag a point or an edge.",
     }
@@ -94,6 +100,10 @@ impl Operandi {
             }
             (PolyHaulMode::Split, HaulTarget::Edge(a, b)) => {
                 drag.edge = self.haul_screen(a, r).zip(self.haul_screen(b, r));
+            }
+            // A press alone cuts halfway (PH).
+            (PolyHaulMode::Split, HaulTarget::Polygon(_)) => {
+                self.preview_haul(&drag, Default::default());
             }
             (PolyHaulMode::Offset | PolyHaulMode::Extrude, HaulTarget::Polygon(f)) => {
                 drag.up = self.haul_up(f, r);
@@ -189,9 +199,8 @@ impl Operandi {
             return Some((HaulTarget::Edge(a, b), middle));
         }
         match face? {
-            // Tear and Slide do nothing on a polygon (PH2 4); Split's cut
-            // there isn't settled (PH4).
-            f if matches!(mode, M::Bevel | M::Scale | M::Remove) => Some(polygon(f)),
+            // Tear and Slide do nothing on a polygon (PH2 4).
+            f if matches!(mode, M::Bevel | M::Scale | M::Remove | M::Split) => Some(polygon(f)),
             _ => nothing,
         }
     }
@@ -229,6 +238,11 @@ impl Operandi {
                     let d = b - a;
                     amount.position =
                         ((pos - a).dot(d) / d.length_sq().max(1e-6)).clamp(0., 1.) as f64;
+                } else {
+                    // On a polygon only sideways moves the cut (PH4).
+                    let half = operandi_core::HaulAmount::default().position;
+                    let moved = f64::from(pos.x - start.x) * SPLIT_GAIN;
+                    amount.position = (half + moved).clamp(0., 1.);
                 }
             }
             PolyHaulMode::Tear | PolyHaulMode::Slide => {

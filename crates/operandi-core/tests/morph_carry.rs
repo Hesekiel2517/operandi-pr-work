@@ -61,7 +61,7 @@ fn mesh(e: &Editor) -> &Mesh {
 fn morph(e: &mut Editor, name: &str, kind: MorphKind, values: &[(u32, [f64; 3])]) {
     let id = e.scene.active().unwrap().id;
     let mut m = mesh(e).clone();
-    morph_maps::new_morph(&mut m, name, kind).unwrap();
+    morph_maps::new_morph(&mut m, name, kind, true).unwrap();
     let map = m.attributes.relative_morphs.get_mut(name).unwrap();
     for &(v, p) in values {
         map.insert(v, DVec3::from_array(p));
@@ -407,8 +407,8 @@ fn mrf_48_reduction_survivors_keep_their_values() {
             .into(),
         ..Default::default()
     };
-    morph_maps::new_morph(&mut mesh, "M", MorphKind::Relative).unwrap();
-    morph_maps::new_morph(&mut mesh, "A", MorphKind::Absolute).unwrap();
+    morph_maps::new_morph(&mut mesh, "M", MorphKind::Relative, true).unwrap();
+    morph_maps::new_morph(&mut mesh, "A", MorphKind::Absolute, true).unwrap();
     let a = &mut mesh.attributes;
     for v in [2u32, 4] {
         a.relative_morphs
@@ -455,8 +455,8 @@ fn mrf_51_52_symmetrize_copies_mirror_morph_values() {
         .into(),
         ..Default::default()
     };
-    morph_maps::new_morph(&mut m, "M", MorphKind::Relative).unwrap();
-    morph_maps::new_morph(&mut m, "A", MorphKind::Absolute).unwrap();
+    morph_maps::new_morph(&mut m, "M", MorphKind::Relative, true).unwrap();
+    morph_maps::new_morph(&mut m, "A", MorphKind::Absolute, true).unwrap();
     let a = &mut m.attributes.relative_morphs;
     a.get_mut("M").unwrap().insert(1, DVec3::new(0.1, 0.2, 0.3));
     a.get_mut("M").unwrap().insert(0, DVec3::new(0.5, 0., 0.));

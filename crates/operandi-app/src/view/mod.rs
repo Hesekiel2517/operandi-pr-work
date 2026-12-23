@@ -42,6 +42,8 @@ pub(crate) mod cursor_wrap;
 pub(crate) mod curve_edges;
 #[cfg(test)]
 pub(crate) mod curve_edges_tests;
+#[cfg(test)]
+pub(crate) mod curve_highlight_tests;
 pub(crate) mod duplicate_view;
 #[cfg(test)]
 pub(crate) mod extend_handles_tests;
@@ -50,6 +52,8 @@ pub(crate) mod fit_empty_scene_tests;
 pub(crate) mod fixed_grid_overlay;
 #[cfg(test)]
 pub(crate) mod fixed_grid_overlay_tests;
+#[cfg(test)]
+pub(crate) mod fixed_view_tests;
 #[cfg(test)]
 pub(crate) mod frame_selection_tests;
 #[cfg(test)]

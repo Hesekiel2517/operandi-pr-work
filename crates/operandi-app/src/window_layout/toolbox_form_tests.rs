@@ -1475,6 +1475,56 @@ fn create_tab_cells_light_and_merge_explains() {
     );
 }
 
+/// UIC-22, UIC-223: the Duplicate tab's Instances rows have their own
+/// icons, grey with the reason until they apply, and run their commands.
+#[test]
+fn duplicate_tab_instance_rows_grey_and_run() {
+    const ROWS: [(&str, &str); 4] = [
+        ("select.itemSourceSelected", "select-instance-source"),
+        ("select.itemInstances", "select-instances"),
+        ("item.instanceSource", "change-instance-source"),
+        ("item.instanceToMesh", "instance-to-mesh"),
+    ];
+    let ctx = Context::default();
+    let mut a = box_app(&ctx, toolbox::Category::Duplicate, Mode::Item);
+    let form = a.forms.get(toolbox_form::DUPLICATE_FORM).unwrap();
+    for (line, slug) in ROWS {
+        let row = form
+            .controls
+            .iter()
+            .find(|c| c.command.as_deref() == Some(line))
+            .unwrap_or_else(|| panic!("no {line} row"));
+        let icon = toolbox_form::control_icon(row, line).expect("icon");
+        assert_eq!(crate::controls::rendered_icons::slug(icon), Some(slug));
+    }
+    let why = |a: &Operandi, line: &str| a.line_state(line).unwrap().unavailable;
+    let source = a.editor.scene.items[0].id;
+    a.run(Command::NewMesh);
+    let copy = a.editor.scene.selection.item.unwrap();
+    a.editor.scene.item_mut(copy).unwrap().instance_of = Some(source);
+    a.run(Command::NewMesh);
+    let other = a.editor.scene.selection.item.unwrap();
+    for (line, _) in ROWS {
+        assert!(why(&a, line).is_some(), "{line} with a plain mesh");
+    }
+
+    a.run(Command::SelectItem(Some(source)));
+    draw(&mut a, &ctx, TALL, vec![]);
+    click_tall(&mut a, &ctx, "select.itemInstances", Modifiers::NONE);
+    assert_eq!(a.editor.scene.selected_items(), vec![copy]);
+    click_tall(&mut a, &ctx, "select.itemSourceSelected", Modifiers::NONE);
+    assert_eq!(a.editor.scene.selected_items(), vec![source]);
+    // The first id is the item picked last: the new source.
+    a.run(Command::SelectItems(vec![other, copy]));
+    click_tall(&mut a, &ctx, "item.instanceSource", Modifiers::NONE);
+    assert_eq!(a.editor.scene.instance_source(copy), Some(other));
+    a.run(Command::SelectItem(Some(copy)));
+    click_tall(&mut a, &ctx, "item.instanceToMesh", Modifiers::NONE);
+    assert_eq!(a.editor.scene.item(copy).unwrap().instance_of, None);
+    a.execute("undo");
+    assert_eq!(a.editor.scene.instance_source(copy), Some(other));
+}
+
 // UIC-160/223: the Create buttons use the ordinary command and show its active state.
 #[test]
 fn create_tab_primitives_start_with_automatic_action_center() {

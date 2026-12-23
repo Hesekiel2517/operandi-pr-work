@@ -179,6 +179,8 @@ Short marks just above the cache bar show what happened at each frame: a light m
 
 Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file has no name there, and its room is free again when you close the scene or Operandi ends, also after a crash. **Cache Size** on the Dynamics Solver shows how much is in memory and how much is in that file. Saving and opening a scene keep to the same limit: the cache is written and read one frame at a time, however big it is.
 
+With **Motion Blur** on in the render camera, simulated bodies blur in **F9** renders along their simulated path (see [Properties](../panels/properties.md)).
+
 Changing a body or the solver makes the cache out of date. Changing a kinematic body's keys only makes the frames from the first changed one on out of date.
 
 ## Related

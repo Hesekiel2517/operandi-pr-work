@@ -106,7 +106,7 @@ fn map_names() -> BTreeSet<String> {
 /// ui-architecture-2026-11-16 (CMD-40, HIS-11, HIS-22, HIS-50);
 /// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40);
 /// the three select.item* instance commands by instance-select-2026-12-21
-/// (IS-02).
+/// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13).
 const RECORDED: &[&str] = &[
     "componentMode.autoSelect",
     "transform.reset",
@@ -120,6 +120,16 @@ const RECORDED: &[&str] = &[
     "select.itemInstances",
     "select.itemSource",
     "select.itemSourceSelected",
+    "stitchPtGen.addBBall",
+    "stitchPtGen.addCross",
+    "stitchPtGen.addDouble",
+    "stitchPtGen.addNew",
+    "stitchPtGen.addV",
+    "stitchPtGen.freeze",
+    "stitchPtGen.remBBall",
+    "stitchPtGen.remCross",
+    "stitchPtGen.remDouble",
+    "stitchPtGen.remV",
 ];
 
 /// UIC-165: every command is a Modo name (or a phrase whose Modo
@@ -294,11 +304,15 @@ fn headless_entries_carry_their_arguments() {
     // item.instanceToMesh.
     // operandi.morph.apply / setValue / mirror (morph maps).
     // operandi.key.addMany (keys in bulk, #1965).
-    // operandi.colorMap.setValue (colour maps).
+    // operandi.colorMap.setValue (colour maps), and clamp / quantize / jitter / smooth / unify.
     // operandi.render.addOutput (scripts and kits add Render Outputs).
+    // operandi.transform.zero (Zero, ITS-41).
     // operandi.weightMap.* (7, weight map values and Math).
     // operandi.uv.sampleTexel (texel density sampling, #2128).
-    assert_eq!(crate::command_exec::specs().count(), 671);
+    // stitchPtGen.* (10) and operandi.stitch.shape (Stitch Mesh).
+    // Fifteen operandi.shot.* commands (the shot list).
+    // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
+    assert_eq!(crate::command_exec::specs().count(), 708);
 }
 
 #[test]

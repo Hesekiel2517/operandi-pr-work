@@ -133,6 +133,16 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("into", ArgType::Choice(&["new", "current"]), N, Some("new")),
         ])
         .side_effect(),
+    script("operandi.item.exportSelected", Files, "Exports only the selected items (Export Selected Layers in the Items list's right-click menu), each where it is in the scene. One selected item brings its children, except to OBJ; several bring only themselves. allLayers:true takes every mesh layer instead. separate:true writes one file per layer, named after it, into the folder filename names. justLayers:true leaves out children, material settings and the default camera and light. Without a filename opens the save panel; with no arguments, the dialog.")
+        .operandi()
+        .args(&[
+            opt("filename", ArgType::Path, N, None),
+            opt("format", EXPORT_FORMATS, N, None),
+            opt("allLayers", BOOL, N, Some("false")),
+            opt("separate", BOOL, N, Some("false")),
+            opt("justLayers", BOOL, N, Some("false")),
+        ])
+        .side_effect(),
     script("scene.importReference", Files, "Adds a scene or model file's items (Operandi or LXO scene, OBJ, STL, glTF, GEO, PLY, FBX, 3MF, Alembic, USD, SVG as curves; picked by extension) to the current scene, selected, as one undo step; meshes/shaders/lights/environments/cameras:false leave those out. options:{...} gives a kit importer's option values as JSON (keys from its [[importer.option]] tables; the rest take their defaults). Without a filename opens the import panel. scene.open opens a file as its own scene.")
         .args(&[
             opt("filename", ArgType::Path, N, None),

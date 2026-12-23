@@ -149,10 +149,10 @@ fn shown_from<'a>(
     let shown = match purpose {
         Purpose::Pick => shown,
         Purpose::Display { .. } => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), true).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, true).or(shown)
         }
         Purpose::Final => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), false).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, false).or(shown)
         }
     };
     match shown {
@@ -221,11 +221,14 @@ impl crate::Editor {
     /// The scene as `purpose` sees it at `time` instead of the current
     /// time: the document posed there (keys, then rig and Mesh Stacks).
     /// Motion blur reads the scene across the shutter through this.
-    /// Physics shows its current state at every time.
+    /// The shown simulation moves on from the frame it shows, as far as
+    /// `time` is from it (physics_motion.rs).
     pub fn evaluated_at(&self, time: crate::time_tick::Tick, purpose: Purpose) -> Scene {
         let mut posed = self.scene.clone();
         posed.time.current = time;
         crate::animation::pose(&mut posed, time);
+        let frame = time.seconds() * posed.time.rate.as_f64();
+        crate::physics_motion::move_to(&mut posed, frame);
         evaluate(&posed, &self.mesh_stack, &self.eval, time, purpose).into_owned()
     }
     /// The shown scene just before copy expansion. Picking reads the same

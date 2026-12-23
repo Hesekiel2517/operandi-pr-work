@@ -4,7 +4,10 @@ mod wheel;
 use super::kit_contract::KitContract;
 use super::kit_driver_package::{self, DriverContribution};
 use super::kit_get::sha256_hex;
-use super::kit_manifest::{KitManifest, MANIFEST_FILE, Permissions, check_inside, this_platform};
+use super::kit_manifest::{
+    ItemKindDecl, KitManifest, MANIFEST_FILE, Permissions, check_inside, check_item_decls,
+    this_platform,
+};
 use crate::Result;
 use crate::interchange::zip::Entry;
 use operandi_kit_api::MANIFEST_API;
@@ -20,6 +23,8 @@ const MAX_FILES: usize = 4096;
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 
 pub const ECHO_CAPABILITY: &str = "fixture.echo@1";
+/// What a kit whose `[[item]]`s draw themselves must require.
+pub const ITEM_DRAW_CAPABILITY: &str = "item.draw@1";
 pub const LOCK_FILE: &str = "runtime.lock";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -84,6 +89,7 @@ pub struct WorkerPackage {
     pub interaction: Interaction,
     contract: KitContract,
     drivers: Vec<DriverContribution>,
+    items: Vec<ItemKindDecl>,
     files: Vec<Entry>,
     wheels: Vec<wheel::Wheel>,
 }
@@ -121,6 +127,11 @@ impl WorkerPackage {
         &self.drivers
     }
 
+    /// The kit's `[[item]]` kinds, registered while its worker is enabled.
+    pub fn items(&self) -> &[ItemKindDecl] {
+        &self.items
+    }
+
     pub fn negotiate(&self, offered: &Catalog) -> Result<Catalog> {
         self.contract.negotiate(offered)
     }
@@ -143,9 +154,11 @@ impl WorkerPackage {
         let drivers: Vec<DriverContribution> =
             take(&mut table, "channel_driver")?.unwrap_or_default();
         let permissions: Permissions = take(&mut table, "permissions")?.unwrap_or_default();
+        let items: Vec<ItemKindDecl> = take(&mut table, "item")?.unwrap_or_default();
         let contract = KitContract::parse(&toml::to_string(&table).map_err(|e| e.to_string())?)?;
         let (entry, wheels) = entry_point(runtime, &files)?;
         kit_driver_package::check(&contract.kit.id, &entry, &drivers)?;
+        check_items(&entry, &items)?;
         let manifest = summary_manifest(&contract, permissions)?;
         let digest = package_digest(&files);
         Ok(Self {
@@ -155,10 +168,46 @@ impl WorkerPackage {
             interaction,
             contract,
             drivers,
+            items,
             files,
             wheels,
         })
     }
+}
+
+/// API 4 `[[item]]`s: the API 3 checks, and a drawing callback only with a
+/// Python worker (native item drawings need table slots not published yet).
+fn check_items(entry: &EntryPoint, items: &[ItemKindDecl]) -> Result<()> {
+    check_item_decls(items)?;
+    for item in items {
+        match &item.draw {
+            Some(callback) if !is_identifier(callback) => {
+                return Err(format!(
+                    "Item kind {}: draw must name a worker callback",
+                    item.name
+                ));
+            }
+            Some(_) if !matches!(entry, EntryPoint::Python { .. }) => {
+                return Err(format!(
+                    "Item kind {}: item drawings need a Python worker for now",
+                    item.name
+                ));
+            }
+            None if item.draw_time => {
+                return Err(format!(
+                    "Item kind {}: draw_time needs a draw callback",
+                    item.name
+                ));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn is_identifier(name: &str) -> bool {
+    name.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
+        && name.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric())
 }
 
 /// Inspect only the manifest to select the API 4 path. The legacy parser

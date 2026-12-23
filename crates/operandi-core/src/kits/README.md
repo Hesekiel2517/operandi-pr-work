@@ -50,6 +50,9 @@ API 4 package validation, dependency locks and private staging live in
 `kit_worker_package.rs`. The older loaders get only the package's metadata
 and never register its worker callbacks.
 
+`kit_draw_check.rs` checks API 4 draw lists for tools, widgets and kit
+item drawings, each with its own profile (spaces, handles, byte budget).
+
 `kit_meshop_bulk.rs`
 owns the API 4 position batch, validation and registration lifetime. Its
 runner is supplied by the binding for the enabled worker.

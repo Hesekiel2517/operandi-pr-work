@@ -15,6 +15,7 @@ mod screen_reflections;
 mod ssao;
 pub(super) mod storm_marks;
 pub(crate) mod view_colour;
+pub(crate) mod wire_marks;
 
 use self::advanced_shadows::ShadowMap;
 use crate::gpu_arena::{Arena, Runs, Store};
@@ -92,6 +93,10 @@ pub struct Look {
     /// Highlighted polygons draw see-through over the renderer's picture
     /// (Storm #1229, Cycles #2105; gpu/storm_marks.rs).
     pub(crate) marks_only: bool,
+    /// A Wireframe view's selected polygons fill with dots (#2096,
+    /// `dots_selected`): the active meshes' in Polygons mode, unless the
+    /// Selection Style is Wires Only.
+    pub(crate) wire_marks: bool,
 }
 /// Fade Wireframe on Small Polygons: an edge drawn shorter than
 /// `WIRE_FADE_GONE` points has no wire, one longer than `WIRE_FADE_FULL`
@@ -211,6 +216,7 @@ impl Look {
             curvature_receiver: false,
             wire_pixel_size: 0.,
             marks_only: false,
+            wire_marks: false,
         }
     }
     /// Whether see-through materials show through in this look (viewport
@@ -241,6 +247,7 @@ impl Look {
         }
         [true, false].map(|active| {
             let group = display.group(active).unwrap_or(display.settings.inactive);
+            let of = Self::of(display.effective(group, mode));
             Self {
                 plain_wire: display.plain_wire_color(active),
                 colored: group
@@ -251,7 +258,11 @@ impl Look {
                 ambient: display.settings.drawing.ambient(),
                 matcap: display.settings.drawing.matcap,
                 advanced,
-                ..Self::of(display.effective(group, mode))
+                wire_marks: active
+                    && !of.fills()
+                    && mode == operandi_core::Mode::Polygon
+                    && crate::theme::viewport::selection_fill_strength() > 0.,
+                ..of
             }
         })
     }
@@ -289,6 +300,11 @@ impl Look {
 
     fn fills(&self) -> bool {
         self.style != crate::view_display::Style::Wireframe
+    }
+    /// Whether selected polygons fill with dots (gpu/wire_marks.rs): the
+    /// look draws no fill of its own, and Storm's picture has its own marks.
+    fn dots_selected(&self) -> bool {
+        self.wire_marks && !self.fills() && !self.marks_only
     }
     fn wire(&self) -> bool {
         self.overlay != crate::view_display::Overlay::None && self.opacity > 0.
@@ -484,6 +500,14 @@ pub struct WorldDraw {
     pub instances: Vec<crate::graphics::instance_draw::InstanceList>,
     /// Show UV Seam: (item, generation, strokes, matrix) per shown item.
     pub seams: Vec<(
+        u64,
+        u64,
+        std::sync::Arc<Vec<crate::gpu_scene::EdgeVertex>>,
+        glam::Mat4,
+    )>,
+    /// Kit items' own depth-tested drawings: (item, generation, strokes,
+    /// matrix), like `seams` (kits/kit_item_draw/view.rs).
+    pub kit_drawings: Vec<(
         u64,
         u64,
         std::sync::Arc<Vec<crate::gpu_scene::EdgeVertex>>,
@@ -1323,6 +1347,8 @@ pub struct ViewportGpu {
     edge_arena: Arena,
     /// UV seam strokes per item, the same way.
     seam_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Kit items' drawings (`WorldDraw::kit_drawings`), by item.
+    kit_draw_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     /// Instancer box lists (`WorldDraw::replica_boxes`).
     box_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     placement_layout: wgpu::BindGroupLayout,
@@ -1562,6 +1588,7 @@ impl ViewportGpu {
             instance_lists: Default::default(),
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
+            kit_draw_buffers: Default::default(),
             box_buffers: Default::default(),
             placement_layout,
             identity,
@@ -2305,6 +2332,19 @@ impl ViewportGpu {
                 edge_bytes(seams)
             });
         }
+        for (id, generation, strokes, matrix) in &world.kit_drawings {
+            let list = StrokeList {
+                id: *id,
+                generation: *generation,
+                count: strokes.len(),
+                matrix: *matrix,
+                stride: EDGE_STRIDE,
+                label: "Operandi kit item drawing",
+            };
+            sent += list.sync(device, queue, layout, &mut self.kit_draw_buffers, &|| {
+                edge_bytes(strokes)
+            });
+        }
         sent
     }
     /// Whole selected items and Item mode's rollover: each item's state,
@@ -2525,6 +2565,10 @@ impl ViewportGpu {
         made.into_iter().flat_map(|(geometry, copies)| {
             copies.buffers.iter().map(move |copies| (geometry, copies))
         })
+    }
+    /// Keep only these kit items' drawings (`ItemDraws::drawn`).
+    pub fn retain_kit_drawings(&mut self, items: &operandi_core::fxhash::FxHashSet<u64>) {
+        self.kit_draw_buffers.retain(|id, _| items.contains(id));
     }
     /// Keep only these Instancer box lists (`ReplicaBoxes::ids`).
     pub fn retain_replica_boxes(&mut self, ids: &std::collections::BTreeSet<u64>) {
@@ -3222,17 +3266,21 @@ impl ViewportGpu {
         let patched: Vec<_> = world
             .items
             .iter()
-            .filter_map(|(id, ..)| self.resident.get(id))
-            .filter_map(|b| b.patches.as_ref().map(|p| (b, p)))
+            .filter_map(|(id, _, _, _, group, _)| {
+                let b = self.resident.get(id)?;
+                // Dots fill both sides of a polygon.
+                let backs = shown(*group).is_some_and(|k| world.looks[k].dots_selected());
+                Some((b, b.patches.as_ref()?, backs))
+            })
             // A small item's clusters all draw (`SMALL_CLUSTERS`).
-            .filter(|(_, p)| p.culls())
+            .filter(|(_, p, _)| p.culls())
             .collect();
         if !patched.is_empty() {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("Operandi patch culling"),
                 timestamp_writes: None,
             });
-            for (b, p) in patched {
+            for (b, p, backs) in patched {
                 let whole = b.matrix.as_dmat4() * b.built;
                 let to_item = if whole.determinant().abs() > 1e-300 {
                     whole.inverse()
@@ -3245,6 +3293,7 @@ impl ViewportGpu {
                     &mut pass,
                     to_item,
                     &world.camera,
+                    backs,
                 );
             }
         }
@@ -3386,6 +3435,9 @@ impl ViewportGpu {
             opaque_kinds(&mut pass);
         }
         self.draw_storm_marks(&mut pass, world, view);
+        // Backdrops in front of the meshes hide what they cover for good.
+        let covered = under.backdrops.as_ref().is_some_and(|b| b.over_meshes);
+        self.draw_wire_marks(&mut pass, world, view, !covered);
         self.bind_world_fills(&mut pass, view);
         // UIC-170: Cycles supplies surface colour, including transparency.
         if cycles_colour {
@@ -3836,6 +3888,23 @@ impl ViewportGpu {
             occlusion_query_set: None,
         })
     }
+    /// UV seams and kit item drawings: per-item stroke lists placed with
+    /// their own matrix, drawn with the wire pipeline that is bound.
+    fn draw_placed_strokes(&self, pass: &mut wgpu::RenderPass<'_>, world: &WorldDraw) {
+        for (buffers, list) in [
+            (&self.seam_buffers, &world.seams),
+            (&self.kit_draw_buffers, &world.kit_drawings),
+        ] {
+            for (id, ..) in list {
+                if let Some(b) = buffers.get(id)
+                    && b.count > 0
+                {
+                    pass.set_bind_group(3, &b.placement.group, &[]);
+                    b.buffer.draw(pass, 0..b.count);
+                }
+            }
+        }
+    }
     /// Cached wireframes, selection outlines, seams and Item mode's
     /// silhouette.
     fn draw_wires(
@@ -3982,14 +4051,7 @@ impl ViewportGpu {
                 pass.set_pipeline(&self.raster.world.edges);
             }
         }
-        for (id, ..) in &world.seams {
-            if let Some(b) = self.seam_buffers.get(id)
-                && b.count > 0
-            {
-                pass.set_bind_group(3, &b.placement.group, &[]);
-                b.buffer.draw(pass, 0..b.count);
-            }
-        }
+        self.draw_placed_strokes(pass, world);
         // Item mode's silhouette over the wire (UIC-316): its own
         // group 0, so the camera's goes back for what follows.
         if let Some(outline) = outlined {
@@ -4187,7 +4249,7 @@ impl ViewportGpu {
         camera: &[f32; 24],
         look: &Look,
     ) -> Vec<std::ops::Range<u32>> {
-        let backs = look.style != crate::view_display::Style::Advanced;
+        let backs = look.style != crate::view_display::Style::Advanced && !look.dots_selected();
         b.fill_cull
             .as_ref()
             .filter(|cull| cull.corners == b.fill_count && !crate::gpu_scene::reference_drawing())
@@ -5323,6 +5385,7 @@ fn world_shader(materials: &str) -> String {
                 + crate::graphics::fill_slim::SLIM_NORMAL_WGSL
                 + &screen_reflections::world_shader()
                 + &storm_marks::wgsl()
+                + &wire_marks::wgsl()
                 + &view_colour::world_shader()),
         )
         .replace(
@@ -6374,8 +6437,11 @@ fn world_pipelines(
     let instanced = instanced_pipelines(&parts, &edge_attributes);
     let storm_marks = [("vs_fill", FULL_FILL), ("vs_fill_slim", SLIM_FILL)]
         .map(|(entry, buffer)| storm_marks::pipeline(&parts, entry, &[buffer]));
+    let wire_marks = [("vs_fill", FULL_FILL), ("vs_fill_slim", SLIM_FILL)]
+        .map(|(entry, buffer)| wire_marks::pipelines(&parts, entry, &[buffer]));
     WorldPipelines {
         storm_marks,
+        wire_marks,
         instanced,
         fill,
         overlay,
@@ -7045,6 +7111,9 @@ struct WorldPipelines {
     /// Highlighted polygons over a rendered picture, full and slim fills
     /// (gpu/storm_marks.rs).
     storm_marks: [wgpu::RenderPipeline; 2],
+    /// A Wireframe view's selected polygons, per corner form
+    /// (gpu/wire_marks.rs `pipelines`).
+    wire_marks: [[wgpu::RenderPipeline; 2]; 2],
     /// Instancer copies drawn by instancing (instance_draw.rs).
     instanced: InstancedPipelines,
     layout: wgpu::PipelineLayout,
