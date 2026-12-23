@@ -23,8 +23,11 @@ use std::time::{Duration, Instant};
 #[cfg(all(test, feature = "cycles"))]
 mod benchmark;
 mod live_worker;
+mod plain;
 
 pub(crate) const COMMAND: &str = "operandi.view.cycles";
+/// The key's command: off, full, plain materials, off (SC-AUDIT-4).
+pub(crate) const STEP_ACTION: &str = "Ray-Traced View";
 const PERSPECTIVE_ONLY: &str = "Cycles viewport preview needs a Perspective view";
 // Match the existing live renderer status in the lower-left corner.
 const STATUS_INSET: f32 = 10.;
@@ -101,6 +104,8 @@ fn block_request(mut request: Request, divider: u32) -> Request {
 struct ViewRequest {
     preview: Request,
     quality: Quality,
+    /// Plain materials and hard shadows (`plain.rs`).
+    plain: bool,
 }
 
 impl ViewRequest {
@@ -113,6 +118,9 @@ impl ViewRequest {
     fn settings(&self, scene: &Scene) -> operandi_cycles::Settings {
         let mut settings = self.preview.settings(scene);
         self.quality.apply(&mut settings);
+        if self.plain {
+            plain::plain_light(&mut settings);
+        }
         settings
     }
 
@@ -197,15 +205,18 @@ pub(crate) fn register(registry: &mut Commands) {
         Ok(on) => app.set_cycles_view(on.unwrap_or(!app.cycles_on(app.active_view))),
         Err(error) => app.status = error,
     });
-    registry
-        .answer(COMMAND, |app, _| {
-            if operandi_cycles::available() {
-                CommandState::lit(app.cycles_on(app.active_view))
-            } else {
-                CommandState::unless(Some(UNAVAILABLE))
-            }
-        })
-        .expect("Cycles viewport command is registered");
+    on_words(registry, &[STEP_ACTION], |app, _| app.step_cycles_view());
+    for command in [COMMAND, STEP_ACTION] {
+        registry
+            .answer(command, |app, _| {
+                if operandi_cycles::available() {
+                    CommandState::lit(app.cycles_on(app.active_view))
+                } else {
+                    CommandState::unless(Some(UNAVAILABLE))
+                }
+            })
+            .expect("Cycles viewport command is registered");
+    }
 }
 
 /// A request handed to the live session: what it rendered, at what block
@@ -223,6 +234,8 @@ struct SentJob {
 
 pub(crate) struct CyclesView {
     pub(crate) view: u32,
+    /// The view shows plain materials (`plain.rs`).
+    plain: bool,
     worker: Option<LiveWorker>,
     evaluated: Option<(u64, Arc<Scene>)>,
     last_scene: Option<Scene>,
@@ -264,6 +277,7 @@ impl CyclesView {
     fn new(view: u32) -> Self {
         Self {
             view,
+            plain: false,
             worker: None,
             evaluated: None,
             last_scene: None,
@@ -333,6 +347,15 @@ impl CyclesView {
             self.scene_serial += 1;
         }
         self.scene_serial
+    }
+
+    /// Shows plain or full materials. The pictures of the other kind go,
+    /// as after a scene edit.
+    fn set_plain(&mut self, plain: bool) {
+        if self.plain != plain {
+            self.plain = plain;
+            self.last_scene = None;
+        }
     }
 
     /// Notes the view's request for this frame. A scene or size change
@@ -408,7 +431,10 @@ impl CyclesView {
     ) {
         let serial = request.preview.scene_serial;
         if self.evaluated.as_ref().is_none_or(|(s, _)| *s != serial) {
-            let scene = editor.evaluated(Purpose::Final).into_owned();
+            let mut scene = editor.evaluated(Purpose::Final).into_owned();
+            if request.plain {
+                scene = plain::plain_scene(&scene);
+            }
             self.evaluated = Some((serial, Arc::new(scene)));
         }
         let scene = Arc::clone(&self.evaluated.as_ref().expect("evaluated above").1);
@@ -635,13 +661,48 @@ impl Operandi {
             }
         } else if !operandi_cycles::available() {
             self.status = UNAVAILABLE.into();
-        } else if !self.cycles_on(view) {
+        } else if self.cycles_on(view) {
+            // Choosing Cycles by name means the full picture.
+            if let Some(cycles) = &mut self.storm_views.cycles {
+                cycles.set_plain(false);
+            }
+            self.status = "Shading style: Cycles".into();
+        } else {
             if let Some(old) = &self.storm_views.cycles {
                 self.stop_cycles_view(old.view);
             }
             self.set_storm(false);
             self.storm_views.cycles = Some(CyclesView::new(view));
             self.status = "Shading style: Cycles".into();
+        }
+    }
+
+    /// The Ray-Traced View key: off, full, plain materials, off.
+    fn step_cycles_view(&mut self) {
+        if !self.cycles_on(self.active_view) {
+            self.set_cycles_view(true);
+        } else if self.cycles_plain(self.active_view) {
+            self.set_cycles_view(false);
+        } else if let Some(cycles) = &mut self.storm_views.cycles {
+            cycles.set_plain(true);
+            self.status = "Shading style: Cycles, plain materials".into();
+        }
+    }
+
+    /// `view` shows plain materials in its live Cycles picture.
+    fn cycles_plain(&self, view: u32) -> bool {
+        self.storm_views
+            .cycles
+            .as_ref()
+            .is_some_and(|cycles| cycles.view == view && cycles.plain)
+    }
+
+    /// The Display button's name for `view`'s live Cycles picture.
+    pub(crate) fn cycles_label(&self, view: u32) -> &'static str {
+        if self.cycles_plain(view) {
+            "Cycles (Plain)"
+        } else {
+            "Cycles"
         }
     }
 
@@ -676,6 +737,7 @@ impl Operandi {
         let quality = self.render_preferences.cycles_viewport.quality;
         let request = ViewRequest {
             quality,
+            plain: cycles.plain,
             preview: Request {
                 width,
                 height,
@@ -877,6 +939,33 @@ mod tests {
     /// Waits out the settle time after the last change.
     fn settled(cycles: &CyclesView) -> Instant {
         cycles.wanted.as_ref().unwrap().1 + SETTLE
+    }
+
+    /// SC-AUDIT-4: full, plain materials, off; the third press ends it.
+    #[test]
+    fn the_key_steps_full_plain_off() {
+        let mut app = app();
+        let scene = app.editor.scene.clone();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        let view = app.active_view;
+        app.cycles_frame(&ctx, view, PIXELS);
+        deliver(&mut app);
+        assert!(app.cycles_frame(&ctx, view, PIXELS).is_some());
+        assert!(app.cycles_on(view) && !app.cycles_plain(view));
+
+        app.step_cycles_view();
+        assert_eq!(app.cycles_label(view), "Cycles (Plain)");
+        // The full picture goes: plain materials need a new one.
+        app.cycles_frame(&ctx, view, PIXELS);
+        assert!(app.storm_views.cycles.as_ref().unwrap().picture.is_none());
+        let request = requested(&app);
+        assert!(request.plain);
+        assert_eq!(request.settings(&app.editor.scene).rays.max_bounces, 0);
+
+        app.step_cycles_view();
+        assert!(!app.cycles_on(view) && !app.cycles_plain(view));
+        assert!(app.editor.scene == scene);
     }
 
     /// Jason's report: while orbiting, only the raster grid moved and the

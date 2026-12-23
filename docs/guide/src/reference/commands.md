@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1685 of them: 1214 script commands (dotted names such as `poly.flip`) and 471 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1686 of them: 1214 script commands (dotted names such as `poly.flip`) and 472 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -1052,6 +1052,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Pie: Inactive Meshes` | Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6). Needs the window. | `Pie: Inactive Meshes` |
 | `Pie: Shading Style` | Opens the Shading Style pie. Needs the window. | `Pie: Shading Style` |
 | `Pie: Viewport Toggles` | Opens the Viewport Toggles pie. Needs the window. | `Pie: Viewport Toggles` |
+| `Ray-Traced View` | Steps this Perspective view through Cycles: full, then plain materials (no textures or reflections), then off. Needs the window. | `Ray-Traced View` |
 | `Shaded View` | Shaded drawing style. Needs the window. | `Shaded View` |
 | `Shading style:wireframe\|shaded\|advanced\|texture\|default\|gooch\|vertex map\|reflection\|solid\|cel\|lux\|matcap\|random\|hidden line` | Sets the active meshes' drawing style. Needs the window. | `shading shaded` |
 | `Show Vertices` | Toggles vertex display. Needs the window. | `Show Vertices` |

@@ -366,6 +366,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Matcap View", "Numpad6"),
     ("Solid View", "Numpad8"),
     ("Lux View", "Cmd+Numpad0"),
+    (crate::render::cycles_view::STEP_ACTION, "Cmd+Numpad1"),
     // The keypad's =, which Mac keyboards have.
     ("Toggle Smooth Shade", "NumpadEquals"),
     ("Vertex Map View", "Numpad9"),

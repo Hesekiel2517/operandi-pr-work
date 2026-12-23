@@ -114,7 +114,7 @@ impl Operandi {
             .filter(|state| state.unavailable.is_none())
             .map(|_| self.cycles_on(self.drawing_view));
         let renderer = if cycles == Some(true) {
-            Some("Cycles")
+            Some(self.cycles_label(self.drawing_view))
         } else {
             storm_label.as_deref()
         };

@@ -128,6 +128,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Solid View", ViewportOptions, "Solid drawing style: flat, unlit fill.")
         .operandi().ui(),
+    action("Ray-Traced View", ViewportOptions, "Steps this Perspective view through Cycles: full, then plain materials (no textures or reflections), then off.")
+        .operandi().ui(),
     action("Lux View", ViewportOptions, "Lux drawing style: materials, lights, shadows and effects.")
         .operandi().ui(),
     action("Toggle Smooth Shade", ViewportOptions, "Draws this view's active meshes flat, or smooth again as their materials say (the Smooth Shade row). Renders don't change.")
