@@ -854,27 +854,56 @@ fn solve_springs(
             crate::cloth_vbd::descend(springs, &step, x);
         }
         _ => {
+            // The stretch pairs go forward and then back, around the bend
+            // pairs. Gauss-Seidel in one order only is not symmetric: on a
+            // stiff sheet some motions grew a little every substep, so a
+            // sheet in free fall shook itself up to 20 m/s within a second
+            // from float rounding alone, and worse at more substeps.
             let (edges, bends) = (&run.edges, &run.bends);
             let w = &run.inv_mass;
-            project_pairs(edges, d.stretch_compliance, &run.edge_scale, h, w, x);
-            project_pairs(bends, d.bend_compliance, &run.bend_scale, h, w, x);
+            let stretch = |order, x: &mut [Vector]| {
+                let c = d.stretch_compliance;
+                project_pairs(edges, c, &run.edge_scale, (h, order), w, x);
+            };
+            stretch(Sweep::Forward, x);
+            let bend = (h, Sweep::Once);
+            project_pairs(bends, d.bend_compliance, &run.bend_scale, bend, w, x);
+            stretch(Sweep::Back, x);
         }
     }
 }
 
+/// How [`project_pairs`] goes through its pairs.
+#[derive(Clone, Copy, PartialEq)]
+enum Sweep {
+    /// In order, the whole correction.
+    Once,
+    /// In order, then (`Back`) in reverse: each pass takes the share of
+    /// the correction that leaves, after both, what one pass would.
+    Forward,
+    Back,
+}
+
 /// One XPBD projection of distance constraints of `compliance` over a
-/// substep of `h` seconds, in order. A pair's `scale` (1 when the list
-/// is empty) changes its compliance (`cloth_drive::scaled_compliance`);
-/// at 0 the pair is left out.
+/// substep of `h` seconds, in `sweep`'s order. A pair's `scale` (1 when
+/// the list is empty) changes its compliance
+/// (`cloth_drive::scaled_compliance`); at 0 the pair is left out.
 fn project_pairs(
     pairs: &[(u32, u32, f32)],
     compliance: f32,
     scale: &[f32],
-    h: f32,
+    (h, sweep): (f32, Sweep),
     w: &[f32],
     x: &mut [Vector],
 ) {
-    for (k, &(i, j, rest)) in pairs.iter().enumerate() {
+    let n = pairs.len();
+    for step in 0..n {
+        let k = if sweep == Sweep::Back {
+            n - 1 - step
+        } else {
+            step
+        };
+        let (i, j, rest) = pairs[k];
         let (i, j) = (i as usize, j as usize);
         let c = match scale.get(k) {
             None => compliance,
@@ -883,8 +912,15 @@ fn project_pairs(
                 None => continue,
             },
         };
-        let alpha = c / (h * h);
-        let ws = w[i] + w[j] + alpha;
+        let mut alpha = c / (h * h);
+        let wij = w[i] + w[j];
+        if sweep != Sweep::Once && alpha > 0.0 && wij > TINY {
+            // One pass leaves alpha / (w + alpha) of the error; two leave
+            // that if each leaves its square root.
+            let left = (alpha / (wij + alpha)).sqrt();
+            alpha = wij * left / (1.0 - left);
+        }
+        let ws = wij + alpha;
         if ws <= TINY {
             continue;
         }
