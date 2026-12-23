@@ -44,10 +44,29 @@ pub fn has_patches(mesh: &Mesh) -> bool {
         .any(|r| *r == PolygonRepresentation::Patch)
 }
 
-/// One open curve of the mesh: its sampled points and end point ids.
+/// One open curve of the mesh: its sampled points, its end point ids and
+/// where each of its points sits in the samples (`None` when it isn't on
+/// the drawn curve).
 struct Boundary {
     samples: Vec<DVec3>,
     ends: [u32; 2],
+    points: Vec<(u32, Option<usize>)>,
+}
+
+impl Boundary {
+    /// The piece of the curve from its point `a` to its point `b`.
+    fn piece(&self, a: u32, b: u32) -> Option<Vec<DVec3>> {
+        let place = |id: u32| {
+            let on = |&(v, at): &(u32, Option<usize>)| at.filter(|_| v == id);
+            self.points.iter().find_map(on)
+        };
+        let (from, to) = (place(a)?, place(b)?);
+        let mut piece = self.samples[from.min(to)..=from.max(to)].to_vec();
+        if from > to {
+            piece.reverse();
+        }
+        (piece.len() > 1).then_some(piece)
+    }
 }
 
 fn boundaries(mesh: &Mesh) -> Vec<Boundary> {
@@ -65,8 +84,13 @@ fn boundaries(mesh: &Mesh) -> Vec<Boundary> {
                     return None;
                 }
                 Some(Boundary {
-                    samples,
                     ends: [ids[0], ids[ids.len() - 1]],
+                    points: ids
+                        .iter()
+                        .copied()
+                        .zip(crate::curve_pieces::point_places(&control, &samples))
+                        .collect(),
+                    samples,
                 })
             }
             _ => None,
@@ -75,11 +99,21 @@ fn boundaries(mesh: &Mesh) -> Vec<Boundary> {
 }
 
 /// The boundary from corner `a` to corner `b`, oriented a → b: the curve
-/// whose end points are `a` and `b`, or failing that whose ends sit on them.
+/// whose end points are `a` and `b`, failing that the shortest piece of a
+/// curve that passes through both (PAT-01), or a curve whose ends sit on
+/// them.
 fn find(mesh: &Mesh, curves: &[Boundary], a: u32, b: u32) -> Option<Vec<DVec3>> {
     let (pa, pb) = (mesh.vertices[a as usize], mesh.vertices[b as usize]);
     let near = |v: u32, p: DVec3| (mesh.vertices[v as usize] - p).length() <= END_TOLERANCE;
     let by_id = curves.iter().find(|c| c.ends == [a, b] || c.ends == [b, a]);
+    if by_id.is_none()
+        && let Some(piece) = curves
+            .iter()
+            .filter_map(|c| c.piece(a, b))
+            .min_by_key(Vec::len)
+    {
+        return Some(piece);
+    }
     let hit = by_id.or_else(|| {
         curves.iter().find(|c| {
             (near(c.ends[0], pa) && near(c.ends[1], pb))
@@ -103,7 +137,7 @@ fn patch_boundary(mesh: &Mesh, curves: &[Boundary], f: usize) -> Option<Vec<Vec<
     let n = corners.len();
     let sides = match n {
         // Three corners: the side from the last corner back to the first is
-        // the third curve; the patch collapses at the third corner (PC-Q1).
+        // the third curve; the patch collapses at the third corner (PAT-04).
         3 | 4 => n,
         _ => return None,
     };

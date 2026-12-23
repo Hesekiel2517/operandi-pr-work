@@ -15,6 +15,10 @@ Notable changes, newest first. The day-to-day build log is
 
 - Tube shows a square on each of its points while you draw it (#2145).
 
+- Patch works on a network of curves: where curves share a point, each part
+  has its own square to click, and the patch appears on the last pick
+  without clicking the first curve again (#2171).
+
 - A drawn Arc has a handle at each end: the start one turns it and
   sets its radius, the end one sets its angle. Both numbers show in the
   view (#2170).

@@ -98,7 +98,8 @@ use create_tools::{
 #[allow(unused_imports)]
 use create_tools::{
     cone_panel, contour_ui, curve_hands_on, curve_tab, draw_tools, ellipsoid_panel, guides_ui,
-    pen_interactive_ui, primitive_input, primitive_panel, shape_panel, solid_sketch_ui,
+    patch_curves, pen_interactive_ui, primitive_input, primitive_panel, shape_panel,
+    solid_sketch_ui,
 };
 mod items;
 #[allow(unused_imports)]
@@ -2101,6 +2102,9 @@ impl Operandi {
         // item (items/effector_ui.rs).
         if let Some(ok) = self.effector_step_tool(&c) {
             return ok;
+        }
+        if matches!(c, Command::Undo) && self.undo_patch_picks() {
+            return true;
         }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {

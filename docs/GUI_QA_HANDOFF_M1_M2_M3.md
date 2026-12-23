@@ -602,7 +602,7 @@ Material... in the Polygon panel).
 | CP2-G12 B-Spline | Same clicks: the curve starts and ends on the end points and stays inside the cage. Drop with three points: it disappears (too few). |
 | CP2-G13 Bezier | Click: sharp corner. Press and drag: handles pull out both ways; one Cmd+Z removes that anchor. Drag a handle end: the other side stays in line (Keep Tangent). |
 | CP2-G14 Sketch | Drag a wiggle: a curve. Change Type to Quads: the same stroke becomes a standing strip; Face: a filled outline. |
-| CP2-G15 Draw Patch | Draw four Curves whose ends meet (snap the ends onto each other), then Draw Patch and click the four middle handles in order: a 10 x 10 quad surface fills them, facing you. |
+| CP2-G15 Draw Patch | Draw four Curves whose ends meet (snap the ends onto each other), then Draw Patch, click once in the view (a square shows on each curve) and click the four squares in order: a surface fills them on the fourth, facing you. Join a fifth curve to the middle of two of them: those two show a square for each half. |
 | CP2-G16 Pen | Pen (Create > Draw), click three points, Shift-click: that triangle is made and a new polygon starts. Two points then Space: two loose points. |
 | CP2-G17 Pen walls | Pen, Wall Mode Both Sides (Offset becomes 0.1 m), click three points: an orange strip previews along them. Right-drag right: wider. Space: quads lie in the grid plane, one Cmd+Z removes them. Inner/Outer: the strip sits on one side. |
 | CP2-G18 Drag-out shapes | Click Torus, Capsule or Arc: nothing appears. Drag in the viewport: the shape draws out. Ctrl-click the cell: the unit shape lands at once. |

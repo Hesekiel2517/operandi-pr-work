@@ -13,6 +13,7 @@ geometry is in core ([`primitives/`](../../../operandi-core/src/primitives/READM
 - `primitive_panel.rs`, `shape_panel.rs`, `cone_panel.rs`,
   `ellipsoid_panel.rs`: Tool Properties for primitives.
 - `draw_tools.rs`: Curve, B-Spline and Bezier drawing.
+- `patch_curves.rs`: Draw Patch (Patch Curves).
 - `pen_interactive_ui.rs`, `contour_ui.rs`, `guides_ui.rs`,
   `solid_sketch_ui.rs`, `curve_tab.rs`, `curve_hands_on.rs`.
 - `radius_feedback.rs`: the shaded circle while dragging a radius.
