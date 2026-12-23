@@ -45,6 +45,7 @@ pub(crate) const FORCE_TYPE_WORDS: &[&str] = &[
     "vortex",
     "turbulence",
     "surface",
+    "flow",
 ];
 pub(crate) const FALLOFF_WORDS: &[&str] = &["none", "sphere", "box", "cylinder", "linear"];
 pub(crate) const CURVE_WORDS: &[&str] = &["linear", "easeIn", "easeOut", "smooth"];

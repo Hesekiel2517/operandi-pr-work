@@ -168,8 +168,8 @@ fn the_pull_brings_a_body_up_to_the_air_and_never_past_it() {
         mass: 3.0,
     };
     let push = field.pushes(&[probe], 2, 1.0, 0.01)[0];
-    for a in 0..3 {
-        assert!((push.linear[a] - air[a]).abs() < 1e-5, "{push:?}");
+    for (got, want) in push.linear.iter().zip(air) {
+        assert!((got - want).abs() < 1e-5, "{push:?}");
     }
     let other = Probe {
         id: BodyId(8),

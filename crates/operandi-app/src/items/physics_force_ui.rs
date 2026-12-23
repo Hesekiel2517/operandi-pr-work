@@ -457,7 +457,8 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
                 " m/s",
             );
         }
-        ForceType::Directional | ForceType::Radial => {}
+        // Flow Domain has its own row (`domain_row`).
+        ForceType::Directional | ForceType::Radial | ForceType::Flow => {}
     }
 }
 
