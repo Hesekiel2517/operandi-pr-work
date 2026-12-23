@@ -464,6 +464,7 @@ impl AvbdSolver {
                 q: m.q,
                 dx: m.x - s.x,
                 dq: rotation_between(s.q, m.q),
+                q0: s.q,
                 mass: if body.kind == BodyKind::Dynamic {
                     body.mass
                 } else {
@@ -610,6 +611,7 @@ impl AvbdSolver {
                 q: m.q,
                 dx: Vector::ZERO,
                 dq: Vector::ZERO,
+                q0: m.q,
                 mass: 0.0,
             })
             .collect();

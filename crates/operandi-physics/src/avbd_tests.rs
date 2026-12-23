@@ -111,6 +111,46 @@ both_solvers! {
         assert!(dead < 0.05, "the dead ball came back {dead} m");
     }
 
+    fn a_rolling_ball_stays_on_the_ground() {
+        // A 3 cm ball sent off at 1 m/s: it slides, starts to roll, and
+        // must stay on the ground (AVBD once read the turn as the contact
+        // opening and let it sink through the floor).
+        let mut setup = falling_cubes(0, 48);
+        let mut ball = body(100, BodyKind::Dynamic, [0.0, 0.03, 0.0]);
+        ball.mass = MassSpec::Density(100.0);
+        ball.start_velocity.linear = [1.0, 0.0, 0.0];
+        setup.bodies.push(ball);
+        setup
+            .colliders
+            .push(collider(BodyId(100), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, 48);
+        for frame in 1..=48 {
+            let y = pose_of(&sim, frame, 100).position[1];
+            assert!((y - 0.03).abs() < 0.003, "frame {frame}: the ball is at {y}");
+        }
+        let x = pose_of(&sim, 48, 100).position[0];
+        assert!(x > 0.8, "the ball stopped at {x}");
+    }
+
+    fn a_toppling_column_of_balls_lands_on_the_ground() {
+        // Six light balls stacked a little askew topple over; every one ends
+        // up resting on the ground, none in or under it.
+        let mut setup = falling_cubes(0, 48);
+        for n in 0..6u64 {
+            let at = [0.015 * n as f32, 0.031 + 0.0605 * n as f32, 0.0];
+            let mut ball = body(100 + n, BodyKind::Dynamic, at);
+            ball.mass = MassSpec::Density(100.0);
+            setup.bodies.push(ball);
+            let shape = ColliderShape::Sphere { radius: 0.03 };
+            setup.colliders.push(collider(BodyId(100 + n), shape));
+        }
+        let sim = run(setup, 48);
+        for n in 0..6 {
+            let y = pose_of(&sim, 48, 100 + n).position[1];
+            assert!(y > 0.025, "ball {n} sank to {y}");
+        }
+    }
+
     fn the_results_are_the_same_on_every_machine() {
         // Pinned on an Apple-silicon Mac; Linux and Windows CI check the
         // same bits. A change here means the solver's maths changed (or,
@@ -153,7 +193,7 @@ fn a_heavy_box_rests_on_a_light_one() {
 
 /// The fingerprints of `mixed_shapes(48)` on each solver.
 const PINNED_RAPIER: u64 = 0x1c43_a351_2bd7_311b;
-const PINNED_AVBD: u64 = 0x6c12_cbba_1f52_e263;
+const PINNED_AVBD: u64 = 0xcb76_592d_7d1f_ea53;
 
 /// A static ramp tilted 20° about z and a unit cube resting on it.
 fn on_a_slope(friction: f32) -> SimSetup {
