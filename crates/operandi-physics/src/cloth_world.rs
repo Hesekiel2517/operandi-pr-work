@@ -18,7 +18,7 @@
 //! Chentanez and Macklin 2016, "A Robust Method to Extract the Rotational
 //! Part of Deformations").
 
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 
 use parry3d::math::{Matrix, Rotation};
 use rapier3d::math::{Pose as RPose, Vector};
@@ -332,6 +332,9 @@ impl ClothWorld {
         // so a resumed frame gives the same result.
         let mut turn = Rotation::IDENTITY;
         let mut colliders = Vec::new();
+        // The self-contact pairs, found again only when the cloth has moved
+        // far enough (`cloth_self::Near`).
+        let mut near = crate::cloth_self::Near::default();
         for k in 0..substeps {
             if abort.asked() {
                 return;
@@ -435,7 +438,7 @@ impl ClothWorld {
                 };
                 let before = x.clone();
                 let mut still = vec![Vector::ZERO; x.len()];
-                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still);
+                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still, &mut near);
                 for i in 0..x.len() {
                     prev[i] += held_share(x[i] - before[i], still[i]);
                 }
@@ -1163,6 +1166,66 @@ fn aerodynamics(d: &ClothDesc, x: &[Vector], v: &[Vector], w: &[f32], h: f32, dv
 
 /// Points closer than twice the thickness that share no edge are pushed
 /// apart (spatial hash, cells two thicknesses wide).
+/// A cell of [`self_collide`]'s grid.
+type Cell = (i64, i64, i64);
+
+/// The occupied cells of a grid with where their points start and end in
+/// a list sorted by cell, in open addressing: [`self_collide`] looks up 27
+/// cells around every occupied one each substep, and a general map's
+/// hashing was most of the pass's time.
+struct Cells {
+    slots: Vec<(Cell, u32, u32)>,
+    mask: usize,
+}
+
+/// Marks an empty slot of [`Cells`] (no point reaches it).
+const NO_CELL: Cell = (i64::MIN, i64::MIN, i64::MIN);
+
+impl Cells {
+    fn slot(&self, k: Cell) -> usize {
+        let h = (k.0.wrapping_mul(92_837_111))
+            ^ (k.1.wrapping_mul(689_287_499))
+            ^ (k.2.wrapping_mul(283_923_481));
+        (h as u64 as usize) & self.mask
+    }
+
+    /// `sorted` must be sorted by cell.
+    fn new(sorted: &[(Cell, u32)]) -> Cells {
+        let size = (2 * sorted.len()).next_power_of_two().max(2);
+        let mut cells = Cells {
+            slots: vec![(NO_CELL, 0, 0); size],
+            mask: size - 1,
+        };
+        let mut first = 0;
+        while first < sorted.len() {
+            let k = sorted[first].0;
+            let last = first + sorted[first..].partition_point(|e| e.0 == k);
+            let mut s = cells.slot(k);
+            while cells.slots[s].0 != NO_CELL {
+                s = (s + 1) & cells.mask;
+            }
+            cells.slots[s] = (k, first as u32, last as u32);
+            first = last;
+        }
+        cells
+    }
+
+    /// Where cell `k`'s points start and end in the sorted list.
+    fn get(&self, k: Cell) -> std::ops::Range<usize> {
+        let mut s = self.slot(k);
+        loop {
+            let (key, from, to) = self.slots[s];
+            if key == k {
+                return from as usize..to as usize;
+            }
+            if key == NO_CELL {
+                return 0..0;
+            }
+            s = (s + 1) & self.mask;
+        }
+    }
+}
+
 fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]) {
     let r = run.desc.thickness;
     let cell = 2.0 * r;
@@ -1173,50 +1236,58 @@ fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]
             (p.z / cell).floor() as i64,
         )
     };
-    let mut grid: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::new();
-    for (i, p) in x.iter().enumerate() {
-        grid.entry(key(*p)).or_default().push(i as u32);
-    }
-    // Cells in a fixed order, so the result never depends on hashing.
-    let mut cells: Vec<(i64, i64, i64)> = grid.keys().copied().collect();
-    cells.sort_unstable();
+    // The points sorted by cell, each cell's in index order: the cells go
+    // in a fixed order, so the result never depends on hashing.
+    let mut sorted: Vec<(Cell, u32)> = (x.iter().enumerate())
+        .map(|(i, p)| (key(*p), i as u32))
+        .collect();
+    sorted.sort_unstable();
+    let cells = Cells::new(&sorted);
     let w = &run.inv_mass;
-    for k in cells {
-        let members = grid[&k].clone();
-        for &a in &members {
-            for dx in -1..=1 {
-                for dy in -1..=1 {
-                    for dz in -1..=1 {
-                        let Some(others) = grid.get(&(k.0 + dx, k.1 + dy, k.2 + dz)) else {
-                            continue;
-                        };
-                        for &b in others {
-                            if b <= a || run.neighbours.contains(&(a, b)) {
-                                continue;
-                            }
-                            let (ia, ib) = (a as usize, b as usize);
-                            // Nearer than that in the rest shape of one
-                            // piece: meant to be (a fine mesh's further
-                            // neighbours).
-                            if piece[ia] == piece[ib] && (rest[ia] - rest[ib]).length() < cell {
-                                continue;
-                            }
-                            let ws = w[ia] + w[ib];
-                            if ws <= TINY {
-                                continue;
-                            }
-                            let d = x[ia] - x[ib];
-                            let dist = d.length();
-                            if dist < cell && dist > TINY {
-                                let push = d / dist * (cell - dist);
-                                x[ia] += push * (w[ia] / ws);
-                                x[ib] -= push * (w[ib] / ws);
-                            }
-                        }
+    let mut around = Vec::with_capacity(27);
+    let mut first = 0;
+    while first < sorted.len() {
+        let k = sorted[first].0;
+        let here = cells.get(k);
+        around.clear();
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let others = cells.get((k.0 + dx, k.1 + dy, k.2 + dz));
+                    if !others.is_empty() {
+                        around.push(others);
                     }
                 }
             }
         }
+        for m in here.clone() {
+            let a = sorted[m].1;
+            for others in &around {
+                for &(_, b) in &sorted[others.clone()] {
+                    if b <= a || run.neighbours.contains(&(a, b)) {
+                        continue;
+                    }
+                    let (ia, ib) = (a as usize, b as usize);
+                    // Nearer than that in the rest shape of one piece:
+                    // meant to be (a fine mesh's further neighbours).
+                    if piece[ia] == piece[ib] && (rest[ia] - rest[ib]).length() < cell {
+                        continue;
+                    }
+                    let ws = w[ia] + w[ib];
+                    if ws <= TINY {
+                        continue;
+                    }
+                    let d = x[ia] - x[ib];
+                    let dist = d.length();
+                    if dist < cell && dist > TINY {
+                        let push = d / dist * (cell - dist);
+                        x[ia] += push * (w[ia] / ws);
+                        x[ib] -= push * (w[ib] / ws);
+                    }
+                }
+            }
+        }
+        first = here.end;
     }
 }
 

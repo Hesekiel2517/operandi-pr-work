@@ -149,13 +149,12 @@ pub(crate) fn descend(springs: &Springs, step: &Step, x: &mut [Vector]) {
                 .copied()
                 .flatten()
                 .map(|p| (p, inertia * CONTACT));
-            let (force, hessian) = block(&springs.around[i], x, i, inertia, y[i], contact);
+            let around = &springs.around[i];
+            let (force, hessian, before) = block(around, x, i, inertia, y[i], contact);
             if hessian.determinant().abs() <= SINGULAR {
                 continue;
             }
-            let around = &springs.around[i];
             let newton = clamp(hessian.inverse() * force, springs.reach[i]);
-            let before = energy(around, x, x[i], inertia, y[i], contact);
             // Backtracking: the projected Hessian is a model, and on a
             // strongly compressed spring a full Newton step can climb.
             let mut scale = 1.0;
@@ -171,7 +170,9 @@ pub(crate) fn descend(springs: &Springs, step: &Step, x: &mut [Vector]) {
     }
 }
 
-/// Point `i`'s force (minus the energy's gradient) and its 3x3 Hessian.
+/// Point `i`'s force (minus the energy's gradient), its 3x3 Hessian and
+/// its share of the energy where it is (as [`energy`] works it out, term
+/// for term, so a step is weighed against the same number).
 fn block(
     around: &[(u32, f32, f32)],
     x: &[Vector],
@@ -179,19 +180,24 @@ fn block(
     inertia: f32,
     y: Vector,
     contact: Option<(Plane, f32)>,
-) -> (Vector, Matrix) {
+) -> (Vector, Matrix, f32) {
     let mut force = (y - x[i]) * inertia;
     let mut hessian = Matrix::IDENTITY * inertia;
+    let mut e = 0.5 * inertia * (x[i] - y).length_squared();
     if let Some((plane, k)) = contact {
         let gap = plane.gap(x[i]);
         if gap < 0.0 {
             force -= plane.normal * (k * gap);
             hessian += outer(plane.normal) * k;
         }
+        let gap = gap.min(0.0);
+        e += 0.5 * k * gap * gap;
     }
     for &(j, rest, k) in around {
         let d = x[i] - x[j as usize];
         let length = d.length();
+        let stretch = length - rest;
+        e += 0.5 * k * stretch * stretch;
         if length <= TINY {
             continue;
         }
@@ -204,7 +210,7 @@ fn block(
         let across = (1.0 - rest / length).max(0.0);
         hessian += (along + (Matrix::IDENTITY - along) * across) * k;
     }
-    (force, hessian)
+    (force, hessian, e)
 }
 
 /// Point `i`'s share of the energy with it at `at`: inertia plus its

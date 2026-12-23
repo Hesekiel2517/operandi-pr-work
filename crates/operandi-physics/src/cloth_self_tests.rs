@@ -147,7 +147,9 @@ fn a_fine_thick_sheet_at_rest_stays_put() {
 /// Not a check: how long a 60 × 60 sheet falling in a heap on the ground
 /// takes with self-collision, for a speed probe
 /// (`cargo test --release cloth_self_speed -- --ignored --nocapture`).
-/// On 4 cores, 24 frames took 7.6 s, against 2.6 s with points alone.
+/// On 4 cores, 24 frames took 7.6 s, against 2.6 s with points alone;
+/// on 4 cloud cores 7.9 s before the pairs were kept between substeps and
+/// 8.0 s after (a fine cloth folding fast mostly finds them anew).
 #[test]
 #[ignore]
 fn cloth_self_speed() {
@@ -208,5 +210,26 @@ fn a_sheet_whose_gap_is_its_edge_drapes_without_tearing_apart() {
                 );
             }
         }
+    }
+}
+
+/// Not a check: frames per second of a 25 × 25 sheet (625 points per
+/// layer) standing 10 cm over the ground, toppling into a heap with
+/// self-collision, three seconds, for each solver (`cargo test --release
+/// cloth_heap_speed -- --ignored --nocapture`). On 4 cloud cores: VBD
+/// 12.7 fps and XPBD 14.6 before the self-collision passes were sped up,
+/// about 21 and 20 after.
+#[test]
+#[ignore]
+fn cloth_heap_speed() {
+    for solver in [ClothSolver::VBD, ClothSolver::Xpbd] {
+        let (points, triangles) = grid(25, 1.0, [0.0, 0.6, 0.0], true);
+        let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+        desc.solver = solver;
+        desc.self_collide = true;
+        let started = std::time::Instant::now();
+        let _ = run(scene(desc, 72), 72);
+        let seconds = started.elapsed().as_secs_f64();
+        println!("{solver:?}: {:.1} fps", 72.0 / seconds);
     }
 }
