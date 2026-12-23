@@ -937,8 +937,8 @@ impl Operandi {
         true
     }
 
-    /// UIC-143: dropping on a row parents the items to it (as its last
-    /// children); between rows puts them there, at that row's level; below
+    /// UIC-143: dropping on a row parents the items to it (as its first
+    /// children, ILD-04); between rows puts them there, at that row's level; below
     /// the last row or on a scene row makes them the last top-level items.
     /// Within a scene that is one `MoveItems` (one undo step, "Reorder"
     /// or "Parent"/"Unparent"); between scenes it copies or moves
@@ -1030,6 +1030,13 @@ impl Operandi {
             .map(|&(_, id)| id)
             .collect();
         let before = match at {
+            DropAt::On(ItemKey::Item(_, id)) => self
+                .editor
+                .scene
+                .items
+                .iter()
+                .find(|i| i.parent == Some(id) && i.in_item_list() && !items.contains(&i.id))
+                .map(|i| i.id),
             DropAt::Before(ItemKey::Item(s, id)) if s == here => Some(id),
             DropAt::After(ItemKey::Item(s, id)) if s == here => {
                 item_drop_after(&self.editor.scene, id, parent)

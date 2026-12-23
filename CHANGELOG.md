@@ -5,6 +5,42 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Switching between Vertices, Edges, Polygons, Items and the other modes is
+  an undo step now, so Undo and Redo bring the mode back too. Switching
+  after an Undo clears Redo, like any other step.
+
+- Mirror's first click works anywhere, also on the plane's own centre. The
+  handles show up once the copy is there, and a later click in empty space
+  no longer moves it. Dragged with snapping on, the centre no longer snaps
+  to the copy it is moving.
+
+- An item dropped on a parent in the Items list becomes its first child,
+  not its last.
+
+- Drawing or resizing a Capsule leaves **End Size** as you set it, so one
+  longer than two End Sizes has a straight middle. Drawn with Control it
+  always came out as a sphere. If yours still does, click **Reset** in the
+  tool once: the old size may be remembered.
+
+- Principled materials look the same brightness in the viewport as in a
+  render: the viewport no longer darkens them by Diffuse Amount, which
+  renders ignore on that Shading Model. The setting is hidden there.
+  Physically Based, Traditional and Energy Conserving still show it.
+
+- LXO export writes each material's settings: Shading Model, the diffuse,
+  specular, transparent, luminous and subsurface colors and amounts,
+  Roughness, Metallic, Smoothing and Double Sided, plus the Base Material.
+  Opening such a file in Operandi brings them back. Textures and other
+  settings are still left out, and the export notes name them.
+
+- Principled materials from other programs' LXO scenes and LXP presets no
+  longer come in up to 12 times too shiny, and stay Principled.
+
+- Traditional, Energy Conserving and Physically Based materials reflect
+  their full Specular Amount, in renders and in the viewport: 50% reflects
+  half the light, where it used to reflect 4%. Existing scenes that use
+  them look shinier. Principled materials don't change.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 

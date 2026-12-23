@@ -432,7 +432,7 @@ fn holes_rows(ui: &mut Ui, node: Option<&mut operandi_core::shader_tree::Node>, 
     )
     .response
     .on_hover_text(
-        "Bump: looks dented. Diffuse Amount: darker. Displacement: the surface moves in",
+        "Bump: looks dented. Diffuse Amount: darker, not on Principled. Displacement: the surface moves in",
     );
 }
 

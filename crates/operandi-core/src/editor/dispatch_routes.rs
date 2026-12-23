@@ -326,21 +326,7 @@ impl Editor {
             return Ok(None);
         }
         if let Command::EnterTagMode { convert } = cmd {
-            let kind = self.polygon_tag_kind;
-            if let Some(reason) = kind.unavailable_reason() {
-                return Err(format!("{}: {reason}", kind.label()));
-            }
-            // The shared mode route drops an open tool first.
-            let mode = self.scene.selection.mode;
-            self.dispatch_mode(Mode::Polygon)?;
-            let before = self.scene.clone();
-            // Convert reads the selection of the mode we came from.
-            self.scene.selection.mode = mode;
-            self.scene.enter_tag_mode(kind, convert)?;
-            if convert && self.scene.selection.faces != before.selection.faces {
-                self.record_selection("Convert to Tags".into(), before);
-            }
-            return Ok(None);
+            return self.dispatch_tag_mode(convert).map(|()| None);
         }
         if let Command::SolidSketchStrip = &cmd {
             return self.strip_solid_sketch().map(|()| None);
