@@ -2138,7 +2138,7 @@ impl TypedOp for SmoothOp {
             sharp_angle: self.sharp_threshold.to_degrees(),
         };
         let points: std::collections::BTreeSet<u32> = chosen_points(ctx).into_iter().collect();
-        crate::deform::smooth_geometry(ctx.input, &points, &o, None)
+        crate::deform::smooth_by_average(ctx.input, &points, &o)
     }
 }
 

@@ -9,6 +9,10 @@ Notable changes, newest first. The day-to-day build log is
   away in the middle of the brush, and every stroke takes its share of what
   is left. It used to flatten them almost at once.
 
+- **Smooth** is gentler on shapes and better at bumps: small bumps go, and
+  wide curves keep their form instead of melting. Smooth Brush uses it too.
+  With **Preserve Volume** on, and in the Mesh Stack, it works as before.
+
 - **Smooth** with a falloff moves each point its weight's share of the way:
   at 50 % half of a bump goes, however many **Iterations** you set. Before,
   more iterations made the falloff's soft part nearly as smooth as its

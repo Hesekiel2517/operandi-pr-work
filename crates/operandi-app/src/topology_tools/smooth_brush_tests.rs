@@ -11,10 +11,10 @@ const WIDTH: f64 = 2.;
 const BUMP: f64 = 0.02;
 const LINE: &str = "operandi.topology.tool \"Smooth Brush\"";
 
-/// A plane facing up at height `y`, with bumps `bump` high that 80 passes
-/// flatten completely.
+/// A plane facing up at height `y`, with bumps `bump` high and two points
+/// wide, which 80 iterations flatten completely.
 fn plane(y: f64, bump: f64) -> operandi_core::Mesh {
-    let wave = |k: usize| (k as f64 * std::f64::consts::FRAC_PI_3 + 0.5).sin();
+    let wave = |k: usize| if k % 4 < 2 { 1. } else { -1. };
     let along = |k: usize| (k as f64 / SIDE as f64 - 0.5) * WIDTH;
     let n = SIDE + 1;
     let vertices = (0..n * n)

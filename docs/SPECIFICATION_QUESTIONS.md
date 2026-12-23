@@ -465,11 +465,13 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
   our dialog opens with the values last used (UIC-95); the reference goes
   back to 50 % and 2 (ESD-12). Our Percent field corrects itself to the
   limits; the reference's doesn't (ESD-13).
-- Smooth's falloff is one blend after all iterations (SMF-01..04,
-  2026-12-23), for Smooth Brush too. Open: the smoothing step itself, which
-  keeps wide shapes better than our average of the neighbours; points at a
-  selection's border (SMF-07); how the dabs in one Smooth Brush stroke are
-  spaced, and what middle-drag changes there.
+- Smooth follows the measured step (STP-01..06, `smooth_step.rs`) and blends
+  its falloff once after all iterations (SMF-01..04), Smooth Brush too
+  (2026-12-23). Open: open borders bent strongly out of the surface come out
+  different (up to millimetres on a 10 cm bend); Preserve Volume isn't
+  measured and keeps our averaging, and so does the Mesh Stack's Smooth
+  step; how the dabs in one Smooth Brush stroke are spaced, and what
+  middle-drag changes there. Strength past 200 % is split into passes.
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff
@@ -2919,8 +2921,8 @@ STARTING-VALUES.md. Readings of my own, for Jason to confirm:
   message instead of switching modes.
 - **DF-Q5 Smooth starts applied.** Smooth works as soon as it starts, at
   Strength 1; fields and the drag rework that one result from the start.
-  A left/right drag changes Strength by 1 per 200 px. Strength above 1 is
-  split into more passes of at most 1 (SM-Q1 open). Preserve Volume is a
+  A left/right drag changes Strength by 1 per 200 px. With Preserve
+  Volume, Strength above 1 is split into passes of at most 1; it is a
   Taubin inflate step after each pass (SM-Q1). Lock Sharp Edges compares
   the angle between the two polygons' normals with Sharp Angle.
 - **DF-Q6 Push drag.** Up pushes out, down pulls in, at the move arrow's
