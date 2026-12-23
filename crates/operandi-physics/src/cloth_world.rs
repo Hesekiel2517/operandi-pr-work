@@ -638,7 +638,15 @@ fn span_contact(
     r: f32,
 ) -> Option<(Vector, Vector, f32)> {
     let c = query::contact(&RPose::IDENTITY, element, pose, shape, r).ok()??;
-    let depth = r - c.dist;
+    // How far the place on the element really is from the body. Parry's
+    // own distance can be far off for an element lying flat along a
+    // face: a triangle resting 1 cm over the ground came out 19 cm deep,
+    // and the push threw the cloth 20 m up. Trust the place, measure the
+    // depth again.
+    let proj = shape.project_point(pose, c.point1, false);
+    let apart = (c.point1 - proj.point).length();
+    let dist = if proj.is_inside { -apart } else { apart };
+    let depth = r - dist;
     (depth > 0.0).then_some((c.point1, -c.normal1, depth))
 }
 
@@ -1151,4 +1159,26 @@ fn vector(v: [f32; 3]) -> Vector {
 
 fn array(v: Vector) -> [f32; 3] {
     [v.x, v.y, v.z]
+}
+
+#[cfg(test)]
+mod span_tests {
+    use super::*;
+    use rapier3d::parry::shape::Cuboid;
+
+    #[test]
+    fn a_triangle_lying_on_the_ground_is_not_deep_in_it() {
+        // Taken from a sheet that flew up: 1 cm over the top of a ground
+        // box (top at y = 0), Parry put it 19 cm deep.
+        let ground = Cuboid::new(Vector::new(20.0, 0.5, 20.0));
+        let pose = RPose::from_translation(Vector::new(0.0, -0.5, 0.0));
+        let tri = Triangle::new(
+            Vector::new(0.32971886, 0.010000001, -0.35635585),
+            Vector::new(0.33033293, 0.010081769, -0.3981203),
+            Vector::new(0.37138185, 0.01, -0.35563743),
+        );
+        let found = span_contact(&tri, &pose, &ground, 0.01);
+        let depth = found.map_or(0.0, |(_, _, depth)| depth);
+        assert!(depth < 1.0e-3, "taken for {depth} m deep");
+    }
 }
