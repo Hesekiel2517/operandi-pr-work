@@ -5884,3 +5884,8 @@ Provisional material, lighting and overlay choices are recorded under
   the 3D view's Display menu lists Quick beside Lux and ticks the one the
   button names. Lux picked from Quick now applies the Lux preset; before, it
   left the view on Quick (`menus/pie_lux.rs::shading_looks`).
+- **Performance and Quality presets (the maintainer, 2026-12-22, branch
+  performance-quality-presets):** the viewport presets Quick and Lux are now
+  Performance and Quality; Lux is the renderer. `Viewport Preset Quick`,
+  `Simple` and `Lux` still run them (`view_display.rs::renamed_built_in`).
+  Lux Options' own Quality reads "Quality (AVP)", its Simple "Performance".

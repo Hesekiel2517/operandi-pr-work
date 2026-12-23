@@ -102,8 +102,8 @@ either draw like the active ones or in their own inactive style. The view's grad
 is a viewport preset. Clockwise from the top: **Wire**, **Hidden Line** (a wireframe you
 can't see through: surfaces take the background colour and hide the
 edges behind them),
-**Lux** (everything on, lit by your scene lights plus the environment, so shadows follow your lights, with the scene's HDRI shown behind), **Materials** (turns image, normal and bump
-maps on or off together), **Quick** (Lux with only basic lighting, for
+**Quality** (Lux with everything on, lit by your scene lights plus the environment, so shadows follow your lights, with the scene's HDRI shown behind), **Materials** (turns image, normal and bump
+maps on or off together), **Performance** (Lux with only basic lighting, for
 speed), **Random** (a different colour per item), **VMap** and
 **Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's direction,
 perspective or orthographic, stays as it is.
@@ -117,10 +117,11 @@ perspective or orthographic, stays as it is.
    your copy of that pie.
 
 The shipped presets (**Wireframe**, **Hidden Line**, **Vertex Map**,
-**Matcap**, **Random**, **Lux**, **Quick**) can't be deleted. A preset of your own
+**Matcap**, **Random**, **Quality**, **Performance**) can't be deleted. A preset of your own
 with the same name takes their place until you delete it. In the
 **Form Editor** a slot runs a preset with the command
-`Viewport Preset <name>`.
+`Viewport Preset <name>`. The earlier names **Lux** and **Quick** still run
+**Quality** and **Performance**.
 
 ### The Background Mesh Display pie
 

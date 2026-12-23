@@ -424,13 +424,25 @@ impl Options {
 }
 
 impl Preset {
+    /// The Lux Options presets. "(AVP)" keeps this Quality apart from the
+    /// viewport preset Quality (`Self::Lux`), whose settings differ.
     pub const CHOICES: &'static [(Self, &'static str)] = &[
-        (Self::Quality, "Quality"),
-        (Self::Simple, "Simple"),
+        (Self::Quality, "Quality (AVP)"),
+        (Self::Simple, super::view_display::PERFORMANCE),
         (Self::Simplified, "Simplified Modelling"),
         (Self::Topology, "Topology (AVP)"),
         (Self::TopologyIntersection, "Topology Intersection (AVP)"),
     ];
+
+    /// A Lux Options preset's name today, from the one it had before
+    /// 2026-12-22 (scripts and keys still say those).
+    pub fn current_label(name: &str) -> &str {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "quality" => "Quality (AVP)",
+            "simple" => super::view_display::PERFORMANCE,
+            _ => name,
+        }
+    }
 
     pub fn apply(self, settings: &mut Settings) {
         if matches!(self, Self::Topology | Self::TopologyIntersection) {
@@ -480,7 +492,7 @@ impl Preset {
                 // costly (viewport-modes trial, 2026-12-19).
                 options.detail = Detail::Simple;
                 options.lighting = Some(Lighting::DefaultViewport);
-                // Quick keeps modeling uncluttered: no HDRI behind (a
+                // Performance keeps modeling uncluttered: no HDRI behind (a
                 // flat or gradient background the user chose stays).
                 if drawing.background == super::view_display::Background::Environment {
                     drawing.background = super::view_display::Background::None;

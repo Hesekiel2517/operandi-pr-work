@@ -839,7 +839,7 @@ impl Operandi {
     }
 
     /// At launch, once the view properties loaded: the old layout files'
-    /// migration, then every view on the new-view look (Quick).
+    /// migration, then every view on the new-view look (Performance).
     pub(super) fn finish_layouts_at_launch(&mut self, ctx: &Context) {
         self.finish_layout_migration(ctx);
         self.start_views_on_new_look();

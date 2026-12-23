@@ -4,12 +4,12 @@
 Lux (named Advanced before) shows materials and lighting as you work in a
 3D view.
 
-1. Choose **Lux** or **Quick** from the view header's **Display** menu or
-   the **Shading Style** pie (**Control+2**). Quick is a lighter look for
-   modeling, without shadows or the environment behind.
+1. Choose **Quality** or **Performance** from the view header's **Display** menu or
+   the **Shading Style** pie (**Control+2**). Both draw with Lux. **Performance** is the
+   lighter look for modeling, without shadows or the environment behind.
 2. Press **O** over the view to open **Viewport Properties**, then choose
    **Lux Options**, the tab just above **Cycles Options**. You can edit
-   these settings before choosing **Lux**.
+   these settings before choosing **Quality**.
 
 If the panel is short, use the mouse wheel or press and drag the settings
 up or down. Scroll over the tab strip to reach tabs below its edge.
@@ -17,8 +17,8 @@ up or down. Scroll over the tab strip to reach tabs below its edge.
 You can also choose **Lux** for **Inactive Meshes** to give unselected
 meshes the same shading. Each viewport keeps its choices in its layout
 while Operandi runs. Every time Operandi starts, the views open on
-**Quick** (or your own **Default for 3D Viewport**), so a heavy scene never
-opens straight into **Lux**.
+**Performance** (or your own **Default for 3D Viewport**), so a heavy scene
+never opens straight into **Quality**.
 In **Polygons** mode, hovering over a polygon lightly tints it so you can
 still see its material and texture.
 
@@ -51,7 +51,9 @@ still see its material and texture.
 Under graphics memory pressure, the viewport can temporarily skip screen-space
 curvature to keep meshes visible.
 
-Choose **Quality** from **Presets** for Full materials, filtered High shadows
+The button reads **Quality\*** when the view has Lux settings of its own.
+
+In **Lux Options**, choose **Quality (AVP)** from **Presets** for Full materials, filtered High shadows
 with **x2** cascades, both kinds of surface detail, **Full** wireframe anti-aliasing
 and the **OCIO** color space (every preset uses **OCIO**). Choose **Simplified Modelling**
 for Basic materials with shadows, normal maps and bump maps switched off and
