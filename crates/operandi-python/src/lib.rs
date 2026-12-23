@@ -39,6 +39,8 @@ pub mod kit_jobs;
 pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
+#[cfg(feature = "python")]
+mod volume_hooks;
 
 /// Makes this build's Python the engine Python Mesh Ops run on
 /// (operandi-core `meshop_python.rs`). Without the `python` feature it

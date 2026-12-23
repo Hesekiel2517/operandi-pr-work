@@ -24,6 +24,7 @@ pub mod kit_reference;
 pub mod kit_render;
 pub mod kit_structure;
 pub mod kit_worker_package;
+pub mod kit_write_folders;
 pub mod live_delta;
 pub mod no_console;
 pub mod render_renderer;

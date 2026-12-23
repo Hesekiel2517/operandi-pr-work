@@ -5,6 +5,8 @@ use std::sync::Mutex;
 
 #[path = "tests_meshop_bulk.rs"]
 mod meshop_bulk;
+#[path = "tests_volume.rs"]
+mod volume;
 
 /// One Python thread serves one script at a time; tests take turns.
 static TURN: Mutex<()> = Mutex::new(());
