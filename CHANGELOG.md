@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- **Storm** and the other live renderers show "Starting…" and "stopped" at
+  the bottom centre of the view, as Cycles does, not in the lower-left
+  corner.
+
 - The Left, Lower and Right Viewports open in single view again when they
   show a **3D View** or **UV View**: their button lit up but nothing
   appeared until you went back to quad view. They also stay visible when a
