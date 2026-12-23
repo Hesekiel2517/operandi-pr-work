@@ -61,6 +61,10 @@ const ROTATION_PASSES: usize = 8;
 struct Moves<'a> {
     prev: &'a [Vector],
     predicted: &'a [Vector],
+    /// Where the springs' solve left them, before self-collision.
+    solved: &'a [Vector],
+    /// VBD's contact planes (empty for XPBD).
+    planes: &'a [Option<crate::cloth_vbd::Plane>],
 }
 
 /// One body collider as cloth sees it.
@@ -309,6 +313,7 @@ impl ClothWorld {
         // Where each point would be this substep with nothing holding it
         // (after the forces, before the springs and the bodies).
         let mut predicted = x.clone();
+        let mut solved = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -377,6 +382,9 @@ impl ClothWorld {
                 Vec::new()
             };
             solve_springs(run, &mut x, h, &planes);
+            if touches {
+                solved.copy_from_slice(&x);
+            }
             if let Some(factor) = d.pressure
                 && run.volume.abs() > TINY
             {
@@ -403,6 +411,8 @@ impl ClothWorld {
                 let moves = Moves {
                     prev: &prev,
                     predicted: &predicted,
+                    solved: &solved,
+                    planes: &planes,
                 };
                 self.collide(run, &mut x, moves, &colliders, h);
             }
@@ -491,7 +501,16 @@ impl ClothWorld {
                 // cloth slid on almost unbraked. Other pushes (the springs,
                 // self-collision) don't count: they aren't the body's.
                 let into = (-normal.dot(moves.predicted[i] - prev[i])).max(0.0);
-                let held = into.max(depth);
+                // Under a loaded spot (the bottom edge of a standing sheet)
+                // VBD's contact plane carried the weight of the cloth above
+                // too: its penalty force, as the distance it would move the
+                // point in a substep (CONTACT × how far the solve left the
+                // point inside the plane). Without it a standing sheet
+                // braked by one point's own weight and slid off sideways.
+                let carried = moves.planes.get(i).copied().flatten().map_or(0.0, |p| {
+                    crate::cloth_vbd::CONTACT * (-p.gap(moves.solved[i])).max(0.0)
+                });
+                let held = into.max(depth).max(carried);
                 let surface = (*lin + ang.cross(proj.point - pose.translation)) * h;
                 let moved = x[i] - prev[i] - surface;
                 let slide = moved - normal * moved.dot(normal);

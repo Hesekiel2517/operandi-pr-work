@@ -57,3 +57,38 @@ fn a_toppled_sheet_comes_to_rest_with_vbd() {
 fn a_toppled_sheet_comes_to_rest_with_vbd_and_self_collision() {
     check_with(ClothSolver::VBD, true);
 }
+
+/// The toppling sheet, leaning back `degrees` from upright.
+fn leaning(solver: ClothSolver, degrees: f32) -> ClothDesc {
+    let mut desc = toppling(solver);
+    let lean = degrees.to_radians().tan();
+    for p in &mut desc.points {
+        p[2] = lean * (p[1] - 0.1);
+    }
+    desc
+}
+
+#[test]
+fn a_leaning_sheet_falls_flat_and_stays_down() {
+    // Leaning 5°, the sheet's bottom edge slid as it fell, and a triangle
+    // lying flat on the ground was then taken for 19 cm deep in it: the
+    // push threw the cloth 20 m up.
+    for self_collide in [false, true] {
+        let mut desc = leaning(ClothSolver::VBD, 5.0);
+        desc.self_collide = self_collide;
+        let sim = run(scene(desc, 48), 48);
+        for f in 12..=48 {
+            let c = cloth(&sim, f);
+            let height = c.positions.iter().map(|p| p[1]).sum::<f32>() / c.positions.len() as f32;
+            assert!(
+                height < 0.1,
+                "self collision {self_collide}, frame {f}: mean height {height}"
+            );
+        }
+        let speed = mean_speed(&cloth(&sim, 48));
+        assert!(
+            speed < 0.05,
+            "self collision {self_collide}: still moving at {speed} m/s"
+        );
+    }
+}
