@@ -6,9 +6,10 @@ Notable changes, newest first. The day-to-day build log is
 ## Unreleased
 
 - **Mirror**: with **World Axis** ticked in Snapping Options, the centre
-  handle now snaps to either world axis in the view. The tick decides, not
-  the tool's own Snap to World Axis. Once the centre is placed, dragging in
-  empty space no longer moves it.
+  handle now snaps to either axis in the view, or to both where they cross.
+  They are the work plane's axes, so they move and turn with it. The tool's
+  own Snap to World Axis did nothing useful and is gone. Once the centre is
+  placed, dragging in empty space no longer moves it.
 
 - **Storm** and the other live renderers show "Starting…" and "stopped" at
   the bottom centre of the view, as Cycles does, not in the lower-left

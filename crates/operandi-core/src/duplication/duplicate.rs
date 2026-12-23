@@ -73,8 +73,8 @@ pub struct Mirror {
     pub center: DVec3,
     pub left: DVec3,
     pub up: DVec3,
-    /// The tool's own Snap to World Axis. The centre handle follows the
-    /// snapping options' World Axis instead (MIC-12).
+    /// Saved, but without effect and not shown: the snapping options'
+    /// World Axis decides (MIC-12, MIC-19).
     pub snap_world_axis: bool,
     pub copies: Copies,
 }
