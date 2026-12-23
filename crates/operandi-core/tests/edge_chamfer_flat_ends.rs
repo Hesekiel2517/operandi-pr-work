@@ -9,7 +9,7 @@ fn grid(z: impl Fn(f64) -> f64) -> Mesh {
     let square = |p: u32| Face {
         vertices: vec![p, p + 1, p + 6, p + 5],
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,
