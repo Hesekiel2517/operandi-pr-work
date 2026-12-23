@@ -67,9 +67,13 @@ pub(crate) mod couple;
 
 #[path = "mpm_still.rs"]
 mod still;
+
+#[path = "mpm_group.rs"]
+mod group;
 use couple::Carried;
 pub(crate) use couple::{Meeting, find_supports};
 pub use couple::{Mover, Pushed};
+use group::Group;
 use still::StillContacts;
 
 /// Points one task of the parallel passes takes at least: fewer cost
@@ -135,6 +139,8 @@ pub(crate) struct MpmWorld {
     #[cfg(feature = "gpu")]
     used_gpu: std::sync::atomic::AtomicBool,
     runs: Vec<MpmRun>,
+    /// The runs that share a grid (`mpm_group.rs`), each run in one.
+    groups: Vec<Group>,
     colliders: Vec<MpmCollider>,
     forces: ForceField,
     gravity: Vector,
@@ -185,6 +191,7 @@ impl MpmWorld {
             .into_iter()
             .map(|d| prepare(d, s.seed))
             .collect::<Result<Vec<_>>>()?;
+        let groups = group::groups(&runs);
         Ok(Some(MpmWorld {
             #[cfg(feature = "gpu")]
             gpu: (s.compute == crate::setup::Compute::Gpu)
@@ -193,6 +200,7 @@ impl MpmWorld {
             #[cfg(feature = "gpu")]
             used_gpu: Default::default(),
             runs,
+            groups,
             colliders,
             forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             gravity: vector(s.gravity),
@@ -222,9 +230,21 @@ impl MpmWorld {
         let mut pushes = Vec::new();
         // The next material meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
-        for (run, points) in self.runs.iter().zip(state.iter_mut()) {
-            let mut carried = self.carry(run, points, (before, &now), &movers);
-            self.step_run(run, points, (before, &now), (frame, abort), &mut carried);
+        let mut state: Vec<Option<&mut MpmFrame>> = state.iter_mut().map(Some).collect();
+        for g in &self.groups {
+            let mut points: Vec<&mut MpmFrame> = (g.members.iter())
+                .filter_map(|&m| state.get_mut(m)?.take())
+                .collect();
+            let carried = if let [only] = &mut points[..] {
+                let run = &self.runs[g.members[0]];
+                let mut carried = self.carry(run, only, (before, &now), &movers);
+                self.step_run(run, only, (before, &now), (frame, abort), &mut carried);
+                carried
+            } else {
+                let mut carried = self.carry_group(g, &points, (before, &now), &movers);
+                self.step_group(g, &mut points, (before, &now), (frame, abort), &mut carried);
+                carried
+            };
             if abort.gave_up() {
                 break;
             }
@@ -642,14 +662,25 @@ impl Reached {
 
     /// Finds the nodes `x` reach on `grid`.
     fn find(&mut self, grid: &Lattice, x: &[Vector]) {
-        let ny = grid.size[1];
         self.fit(grid.size);
+        self.mark(grid, x);
+        self.spread(grid.size[1]);
+    }
+
+    /// Marks the blocks `x`'s stencils start in.
+    fn mark(&mut self, grid: &Lattice, x: &[Vector]) {
+        let ny = grid.size[1];
         for &p in x {
             let (base, _, _) = stencil_in(grid, p);
             let (first, last) = (base[0] / self.block, (base[0] + 2) / self.block);
             self.rows[base[2] * ny + base[1]] |=
                 (1 << first) | (1 << ((first + last) / 2)) | (1 << last);
         }
+    }
+
+    /// Spreads the marks over the rows the stencils cover (`ny` rows of
+    /// nodes along y).
+    fn spread(&mut self, ny: usize) {
         // A stencil covers three rows each way from the one it starts in.
         // Going down, every row still reads the ones before as marked above.
         for row in (0..self.rows.len()).rev() {
