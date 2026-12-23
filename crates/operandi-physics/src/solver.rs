@@ -58,6 +58,12 @@ pub trait Solver: Send {
     fn current(&self, frame: i32) -> SolvedFrame;
     /// Attaches (or takes away) the user's step hook (hooks.rs).
     fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>);
+    /// Reads, for each Flow force, the smoke's air around each dynamic
+    /// body where it is now (`air`: domain, centre of mass and reach to
+    /// velocity, `None` outside the domain); the force pushes the body
+    /// with that air through the next frame. Not kept in a snapshot: the
+    /// stepper reads it again before every frame.
+    fn read_air(&mut self, air: &crate::forces::AirAt);
     /// Everything needed to carry on later from exactly here.
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.

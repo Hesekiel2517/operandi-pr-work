@@ -38,6 +38,7 @@ use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
 use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 
@@ -249,9 +250,8 @@ impl ClothWorld {
     pub fn step(
         &self,
         state: &mut [ClothFrame],
-        before: &FrameState,
-        now: &FrameState,
-        frame: i32,
+        (before, now): (&FrameState, &FrameState),
+        (frame, air): (i32, &Fields),
         abort: &Abort,
     ) {
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
@@ -265,7 +265,14 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
-            self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+            self.step_cloth(
+                run,
+                drive.as_ref(),
+                cloth,
+                (before, now),
+                (frame, air),
+                abort,
+            );
             if !abort.asked() {
                 cloth_tear::tear(&run.edges, cloth);
             }
@@ -278,7 +285,7 @@ impl ClothWorld {
         drive: Option<&Drive>,
         cloth: &mut ClothFrame,
         (before, now): (&FrameState, &FrameState),
-        frame: i32,
+        (frame, air): (i32, &Fields),
         abort: &Abort,
     ) {
         let d = &run.desc;
@@ -320,7 +327,7 @@ impl ClothWorld {
                     .collect();
                 for (i, push) in self
                     .forces
-                    .pushes_on_points(&probes, Some(&cloth.values), frame, t, h)
+                    .pushes_on_points(&probes, (Some(&cloth.values), air), frame, t, h)
                     .iter()
                     .enumerate()
                 {

@@ -263,6 +263,58 @@ impl SmokeWorld {
         crate::rule_fields::sample_boxes(&self.runs[k].d, boxes, read, at)
     }
 
+    /// How the air of domain `id` moves at `at` where `grids` hold the
+    /// smoke: `None` outside the domain's box (or without the domain).
+    pub(crate) fn flow(
+        &self,
+        grids: &[Vec<SmokeGrid>],
+        id: crate::smoke::SmokeId,
+        at: crate::setup::Vec3,
+    ) -> Option<crate::setup::Vec3> {
+        use crate::expr::FieldRead;
+        let k = self.runs.iter().position(|r| r.desc.id == id)?;
+        let d = &self.runs[k].d;
+        if !crate::rule_fields::inside(d, at) {
+            return None;
+        }
+        let boxes = grids.get(k).map_or(&[][..], |b| &b[..]);
+        let read = |a| crate::rule_fields::sample_boxes(d, boxes, FieldRead::Flow(a), at);
+        Some([read(0), read(1), read(2)])
+    }
+
+    /// How the air of domain `id` moves around a body whose centre of
+    /// mass is at `com` and that reaches `reach` metres from it. Where
+    /// the domain's air goes round bodies, the voxels inside one move with
+    /// the body, so the air is the mean of what moves one voxel beyond
+    /// its reach on either side along each axis (those of them inside the
+    /// domain); where the air goes through bodies, it is the air at
+    /// `com`. `None` when none of those places is inside the domain.
+    pub(crate) fn air_around(
+        &self,
+        grids: &[Vec<SmokeGrid>],
+        id: crate::smoke::SmokeId,
+        com: crate::setup::Vec3,
+        reach: f32,
+    ) -> Option<crate::setup::Vec3> {
+        let run = self.runs.iter().find(|r| r.desc.id == id)?;
+        if !run.desc.collide {
+            return self.flow(grids, id, com);
+        }
+        let out = reach.max(0.0) + run.d.dx;
+        let (mut sum, mut count) = ([0.0f32; 3], 0.0f32);
+        for axis in 0..3 {
+            for side in [-1.0, 1.0] {
+                let mut at = com;
+                at[axis] += side * out;
+                if let Some(a) = self.flow(grids, id, at) {
+                    (0..3).for_each(|k| sum[k] += a[k]);
+                    count += 1.0;
+                }
+            }
+        }
+        (count > 0.0).then(|| sum.map(|v| v / count))
+    }
+
     /// Every domain empty and still, without a box.
     pub fn start(&self) -> Vec<Vec<SmokeGrid>> {
         self.runs.iter().map(|_| Vec::new()).collect()
@@ -527,7 +579,9 @@ impl SmokeWorld {
                 }
             }
         }
-        let pushes = self.forces.pushes_on_points(&probes, None, frame, t, h);
+        // Smoke isn't pushed by its own air (or another domain's).
+        let still = crate::rule_fields::Fields::default();
+        let pushes = (self.forces).pushes_on_points(&probes, (None, &still), frame, t, h);
         for (&c, push) in cells.iter().zip(&pushes) {
             for (change, add) in dv[c].iter_mut().zip(push.linear) {
                 *change += add;

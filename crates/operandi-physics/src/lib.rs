@@ -174,6 +174,8 @@ mod flip_tests;
 #[cfg(test)]
 mod flip_values_tests;
 #[cfg(test)]
+mod flow_force_tests;
+#[cfg(test)]
 mod force_value_tests;
 #[cfg(test)]
 mod forces_tests;

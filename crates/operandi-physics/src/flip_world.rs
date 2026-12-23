@@ -150,6 +150,8 @@ pub(crate) struct Moment<'a> {
     pub h: f32,
     /// Which step of the frame this is (from 0).
     pub step: u32,
+    /// The smoke Flow forces read.
+    pub air: &'a crate::rule_fields::Fields<'a>,
 }
 
 impl FlipWorld {
@@ -260,7 +262,7 @@ impl FlipWorld {
         state: &mut [FlipFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
-        frame: i32,
+        (frame, air): (i32, &crate::rule_fields::Fields),
         abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
@@ -268,7 +270,13 @@ impl FlipWorld {
         let mut now = std::borrow::Cow::Borrowed(now);
         for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
             let mut afloat = self.carry(run, particles, (before, &now), &movers);
-            self.step_run(run, particles, (before, &now), (frame, abort), &mut afloat);
+            self.step_run(
+                run,
+                particles,
+                (before, &now),
+                (frame, air, abort),
+                &mut afloat,
+            );
             if abort.gave_up() {
                 break;
             }
@@ -291,7 +299,7 @@ impl FlipWorld {
         run: &FlipRun,
         particles: &mut FlipFrame,
         (before, now): (&FrameState, &FrameState),
-        (frame, abort): (i32, &Abort),
+        (frame, air, abort): (i32, &crate::rule_fields::Fields, &Abort),
         afloat: &mut Afloat,
     ) {
         let steps = self.steps_for(run, particles);
@@ -325,6 +333,7 @@ impl FlipWorld {
                 t,
                 h,
                 step: k,
+                air,
             };
             self.step_boxes(run, particles, reach, &moment, afloat);
             afloat.move_on(h);
@@ -760,7 +769,7 @@ impl FlipWorld {
         }
         let pushes = self
             .forces
-            .pushes_on_points(&probes, None, m.frame, m.t, m.h);
+            .pushes_on_points(&probes, (None, m.air), m.frame, m.t, m.h);
         let mut dv = vec![[0.0f32; 3]; d.cells()];
         for (&c, push) in cells.iter().zip(&pushes) {
             dv[c] = push.linear;

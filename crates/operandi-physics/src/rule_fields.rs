@@ -138,6 +138,14 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// How the air of smoke domain `id` moves at `at` (m/s, world):
+    /// `None` outside the domain's box or without smoke; still where no
+    /// smoke has been yet. Flow forces read it (forces.rs).
+    pub(crate) fn flow(&self, id: SmokeId, at: Vec3) -> Option<Vec3> {
+        let (world, grids) = self.smoke?;
+        world.flow(grids, id, at)
+    }
+
     /// What `source` holds for `read` at `at`.
     pub(crate) fn sample(&self, source: FieldSource, read: FieldRead, at: Vec3) -> f32 {
         match source {
@@ -149,6 +157,14 @@ impl<'a> Fields<'a> {
                 .map_or(FAR, |(shapes, state)| shapes.distance(state, body, at)),
         }
     }
+}
+
+/// Whether `at` is inside the box of the grid `d`.
+pub(crate) fn inside(d: &Dims, at: Vec3) -> bool {
+    (0..3).all(|a| {
+        let g = (at[a] - d.origin[a]) / d.dx;
+        g >= 0.0 && g < d.n[a] as f32
+    })
 }
 
 /// What one smoke domain (grid `d`, boxes `boxes`) holds for `read` at

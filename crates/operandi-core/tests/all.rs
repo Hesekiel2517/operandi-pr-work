@@ -1002,6 +1002,8 @@ mod physics_core;
 mod physics_element_emit;
 #[path = "physics_events.rs"]
 mod physics_events;
+#[path = "physics_flow_force.rs"]
+mod physics_flow_force;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]

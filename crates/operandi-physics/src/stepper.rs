@@ -387,6 +387,7 @@ impl Stepper {
         // Before anything moves: the elements that emit read the frame
         // before.
         let parents = self.element_parents(before, frame);
+        self.give_bodies_air();
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
         self.step_body_rules(&mut solved, frame);
@@ -399,6 +400,19 @@ impl Stepper {
         self.step_smokes(&mut solved, before, frame, abort);
         self.step_whitewaters(&mut solved, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
+    }
+
+    /// Flow forces push bodies with the smoke of the frame before, read
+    /// once a frame around each body where it is now.
+    fn give_bodies_air(&mut self) {
+        let grids = &self.smoke_state;
+        match &self.smokes {
+            Some(world) => {
+                let air = |id, at, reach| world.air_around(grids, id, at, reach);
+                self.solver.read_air(&air);
+            }
+            None => self.solver.read_air(&|_, _, _| None),
+        }
     }
 
     /// Runs goals and rules on the bodies just stepped into `frame`; a
@@ -525,7 +539,13 @@ impl Stepper {
             return;
         }
         let before = before.map_or(&solved.state, |b| &b.state);
-        world.step(&mut self.cloth_state, before, &solved.state, frame, abort);
+        let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state);
+        world.step(
+            &mut self.cloth_state,
+            (before, &solved.state),
+            (frame, &air),
+            abort,
+        );
         if abort.gave_up() {
             return;
         }
@@ -565,11 +585,13 @@ impl Stepper {
         } else {
             Vec::new()
         };
+        // Flow forces read the smoke of the frame before.
+        let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state);
         let pushes = world.step(
             &mut self.mpm_state,
             (before, &solved.state),
             movers,
-            frame,
+            (frame, &air),
             abort,
         );
         if abort.gave_up() {
@@ -641,11 +663,12 @@ impl Stepper {
         let taken: Vec<_> = (self.flip_state.iter_mut())
             .map(crate::flip_values::take)
             .collect();
+        let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state);
         let pushes = world.step(
             &mut self.flip_state,
             (before, &solved.state),
             movers,
-            frame,
+            (frame, &air),
             abort,
         );
         if abort.gave_up() {
