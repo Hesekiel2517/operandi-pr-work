@@ -150,6 +150,8 @@ mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
 #[cfg(test)]
+mod cloth_rest_tests;
+#[cfg(test)]
 mod cloth_tear_tests;
 #[cfg(test)]
 mod cloth_tests;
