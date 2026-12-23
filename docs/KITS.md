@@ -113,6 +113,7 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`kits/hydra`](../kits/hydra) | The bundled Hydra renderer (Storm): a C++ helper on OpenUSD, Apache-2.0, built by `scripts/build-hydra-helper.sh` (API 3). |
+| [`kits/nedo`](../kits/nedo) | NeDO neural cloth: a Python part (API 2) with commands, a panel and a time-dependent mesh operation, NumPy and a C kernel built by its `build-kit.sh`. |
 | [`fixtures/kits/reference_demo`](../fixtures/kits/reference_demo) | A hand-written Modo-style kit for `operandi.kit.check`. |
 
 ## Kit API compatibility checks

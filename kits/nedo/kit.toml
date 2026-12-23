@@ -1,0 +1,274 @@
+# NeDO cloth: neural cloth simulation with NeDO (Neural Deformable
+# Optimizer, Zhou et al. 2026), solved on the CPU in the kit's Python
+# part. The solver core is nedo-blender's (GPL-3.0-or-later), which ports
+# NeDO (Apache-2.0); NOTICE.md lists what comes from where.
+#
+# The kit ships no network weights: pick a .npz or .pt (NeDO's own
+# checkpoint format) in the panel. README.md says how to build the kit.
+#
+# Try it from a source checkout (after scripts/build-nedo-kit.sh):
+#   operandi.kit.install path:{kits/nedo}
+#   operandi.kit.enable id:nedo
+
+[kit]
+id = "nedo"
+name = "NeDO Cloth"
+version = "0.1.0"
+api_version = 2
+licence = "GPL-3.0-or-later"
+authors = ["The Operandi contributors"]
+description = "Neural cloth with NeDO: simulates cloth against colliders over a frame range and plays it back with a NeDO Cache step. Needs a NeDO weights file of your own."
+homepage = "https://github.com/operandi3d/operandi/tree/main/kits/nedo"
+
+[python]
+path = "python"
+
+[permissions]
+folders = ["{cache}/Operandi/NeDO", "{documents}"]
+programs = ["Web browser"]
+
+[[python.command]]
+name = "cloth"
+label = "Cloth"
+description = "Makes the selected meshes NeDO cloth, with the panel's material."
+
+[[python.command]]
+name = "collider"
+label = "Collider"
+description = "Makes the selected meshes NeDO colliders, with the panel's thickness."
+
+[[python.command]]
+name = "clearRole"
+label = "Clear Role"
+description = "The selected meshes are no longer NeDO cloth or colliders."
+
+[[python.command]]
+name = "pin"
+label = "Pin Selected"
+description = "Pins the selected points of the selected cloth (weight map nedo_pin): they follow the cloth item."
+
+[[python.command]]
+name = "unpin"
+label = "Unpin Selected"
+description = "Frees the selected points of the selected cloth."
+
+[[python.command]]
+name = "preset"
+label = "Apply Preset"
+description = "Fills the material values from the chosen preset."
+
+[[python.command]]
+name = "bake"
+label = "Bake"
+description = "Simulates the frame range and plays it back with a NeDO Cache step on every cloth."
+
+[[python.command]]
+name = "clearBake"
+label = "Clear Bake"
+description = "Removes the NeDO Cache steps: the cloths show their own mesh again."
+
+[[meshop]]
+name = "cache"
+label = "NeDO Cache"
+folder = "Deform"
+function = "cache_step"
+time = true
+
+[[meshop.field]]
+key = "cache"
+label = "Cache File"
+kind = "text"
+default = ""
+
+[[python.command]]
+name = "openPanel"
+label = "Panel"
+description = "Opens the NeDO panel."
+
+[[python.command]]
+name = "getWeights"
+label = "Get Weights"
+description = "Opens NeDO's checkpoints page in the web browser, to download the published network weights."
+
+[[menu]]
+path = "Kits/NeDO/Panel"
+command = "nedo.openPanel"
+
+[[menu]]
+path = "Kits/NeDO/Get Weights"
+command = "nedo.getWeights"
+
+[[menu]]
+path = "Kits/NeDO/Bake"
+command = "nedo.bake"
+separator_before = true
+
+[[menu]]
+path = "Kits/NeDO/Clear Bake"
+command = "nedo.clearBake"
+
+[[panel]]
+id = "main"
+label = "NeDO Cloth"
+status = "Starting"
+sections = ["Network", "Setup", "Material", "Simulation", "Bake"]
+
+[[panel.field]]
+key = "weights"
+label = "Network Weights"
+kind = "file"
+extensions = ["pt", "npz"]
+default = ""
+section = "Network"
+
+[[panel.button]]
+label = "Get Weights…"
+command = "nedo.getWeights"
+section = "Network"
+
+[[panel.button]]
+label = "Cloth"
+command = "nedo.cloth"
+section = "Setup"
+
+[[panel.button]]
+label = "Collider"
+command = "nedo.collider"
+section = "Setup"
+
+[[panel.button]]
+label = "Clear Role"
+command = "nedo.clearRole"
+section = "Setup"
+
+[[panel.button]]
+label = "Pin Selected"
+command = "nedo.pin"
+section = "Setup"
+
+[[panel.button]]
+label = "Unpin Selected"
+command = "nedo.unpin"
+section = "Setup"
+
+[[panel.field]]
+key = "thickness"
+label = "Collider Thickness"
+kind = "distance"
+default = 0.0
+section = "Setup"
+
+[[panel.field]]
+key = "preset"
+label = "Preset"
+kind = "choice"
+choices = ["Default", "Light", "Heavy"]
+default = 0
+section = "Material"
+
+[[panel.button]]
+label = "Apply Preset"
+command = "nedo.preset"
+section = "Material"
+
+[[panel.field]]
+key = "density"
+label = "Density (kg/m²)"
+kind = "number"
+default = 0.2
+section = "Material"
+
+[[panel.field]]
+key = "stretch"
+label = "Stretch Stiffness"
+kind = "number"
+default = 10.0
+section = "Material"
+
+[[panel.field]]
+key = "area"
+label = "Area Stiffness"
+kind = "number"
+default = 20.0
+section = "Material"
+
+[[panel.field]]
+key = "bend"
+label = "Bend Stiffness"
+kind = "number"
+default = 0.001
+section = "Material"
+
+[[panel.field]]
+key = "friction"
+label = "Friction"
+kind = "number"
+default = 0.6
+section = "Material"
+
+[[panel.field]]
+key = "substeps"
+label = "Substeps"
+kind = "count"
+default = 4
+min = 1
+max = 32
+section = "Simulation"
+
+[[panel.field]]
+key = "iterations"
+label = "Iterations"
+kind = "count"
+default = 5
+min = 1
+max = 50
+section = "Simulation"
+
+[[panel.field]]
+key = "gravity"
+label = "Gravity (m/s²)"
+kind = "number"
+default = 9.81
+section = "Simulation"
+
+[[panel.field]]
+key = "selfCollision"
+label = "Self Collision"
+kind = "check"
+default = true
+section = "Simulation"
+
+[[panel.field]]
+key = "sceneRange"
+label = "Use Scene Range"
+kind = "check"
+default = true
+section = "Bake"
+
+[[panel.field]]
+key = "start"
+label = "Start Frame"
+kind = "count"
+default = 0
+min = 0
+max = 100000
+section = "Bake"
+
+[[panel.field]]
+key = "end"
+label = "End Frame"
+kind = "count"
+default = 120
+min = 0
+max = 100000
+section = "Bake"
+
+[[panel.button]]
+label = "Bake"
+command = "nedo.bake"
+section = "Bake"
+
+[[panel.button]]
+label = "Clear Bake"
+command = "nedo.clearBake"
+section = "Bake"

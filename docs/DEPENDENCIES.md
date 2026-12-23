@@ -1048,6 +1048,28 @@ OpenUSD's plugin descriptions for Storm and its image readers and writers
 library (`materialx/libraries/`, Apache-2.0, text in
 `docs/licenses/native/materialx-1.39.4/`).
 
+## NeDO cloth kit (2026-12-23, `kits/nedo`, branch nedo-kit)
+
+An optional Python kit (kit API 2, `GPL-3.0-or-later`), not shipped with
+Operandi. Its solver, `kits/nedo/python/nedo/core/` (Python and the C
+kernel `native/nedo_core.c`), is taken from **nedo-blender** by Ni-zav
+(github.com/Ni-zav/nedo-blender, **GPL-3.0-or-later**), as carried by the
+NeDO kit for Modo 1.5. That in turn ports **NeDO** (Zhou, Zhou, Cao,
+Macklin, Chen 2026, github.com/zhojyu/nedo, **Apache-2.0**) and the DAT
+penetration-free projection of **Newton Physics** (Apache-2.0). Changed
+for Operandi: no bundled weights (`weights.py`) and the kernel's place in
+the kit (`native_bridge.py`), marked in the files. Nothing else of the
+Modo kit is used: it states no licence, so the kit's Operandi side
+(`host.py`, `session.py`, `colliders.py`, `cache.py`, `__init__.py`) is new
+code written for Operandi. `kits/nedo/NOTICE.md` has the details.
+
+`kits/nedo/build-kit.sh` adds **NumPy 2.3.5** (BSD-3-Clause, its wheel's
+own licence files go along in `bin/python/`) to the package; Operandi
+itself doesn't depend on it. The kit ships **no network weights**: NeDO's
+published checkpoints are Apache-2.0 but were trained on SMPL, AMASS-derived
+motions (VTO-Dataset) and HOOD / ContourCraft garments, whose terms are for
+non-commercial research; the person picks a weights file of their own.
+
 ## Helper skills (2026-12-06, `.claude/skills`)
 
 `diagnosing-bugs`, `grill-me`, `handoff`, `wait-what` and `write-a-prd` are adapted from
