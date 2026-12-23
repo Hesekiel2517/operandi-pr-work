@@ -182,9 +182,9 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
 
-/// Version 184: Stitch Holes texture layers (STM-14). Older builds don't
+/// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
 /// know the texture.
-const STITCH_HOLES_VERSION: u32 = 184;
+const STITCH_HOLES_VERSION: u32 = 189;
 
 fn has_stitch_holes(scene: &Scene) -> bool {
     !crate::duplication::stitch_holes::layers(&scene.shader_tree).is_empty()

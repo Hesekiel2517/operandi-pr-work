@@ -1163,7 +1163,7 @@ fn holes_follow_the_stitches() {
     all_dented(&e);
     let saved = persistence::encode(&e.scene).unwrap();
     let doc: serde_json::Value = serde_json::from_slice(&saved).unwrap();
-    assert_eq!(doc["version"], 184);
+    assert_eq!(doc["version"], 189);
     let opened = persistence::decode(&saved).unwrap();
     assert_eq!(opened.shader_tree, e.scene.shader_tree);
     // The layer needs no Texture Locator, now or on opening.

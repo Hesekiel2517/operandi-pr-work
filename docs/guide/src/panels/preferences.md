@@ -212,6 +212,9 @@ gives the views a lighter neutral grey background with the same classic
 interface. **Save to Scheme…**,
 **Export…** and **Import…** keep and share your own sets.
 
+In **Steel**, **Selection** and **Selection Fill** follow **Accent**, so
+selected parts are blue until you pick a color of your own for them.
+
 To find one color quickly, type in the **Filter colors** field above the
 list. The list keeps only the colors whose name or section has every word
 you typed, in any order and ignoring capitals: `curves` finds **Curves**,

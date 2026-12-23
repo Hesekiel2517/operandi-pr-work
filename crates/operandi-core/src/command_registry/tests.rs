@@ -312,7 +312,8 @@ fn headless_entries_carry_their_arguments() {
     // operandi.weightMap.* (7, weight map values and Math).
     // stitchPtGen.* (12) and operandi.stitch.shape (Stitch Mesh).
     // Fifteen operandi.shot.* commands (the shot list).
-    assert_eq!(crate::command_exec::specs().count(), 708);
+    // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
+    assert_eq!(crate::command_exec::specs().count(), 709);
 }
 
 #[test]
