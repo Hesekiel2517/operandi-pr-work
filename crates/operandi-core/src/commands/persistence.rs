@@ -148,7 +148,8 @@ fn has_gi_rows(scene: &Scene) -> bool {
 const VERTEX_WEIGHTS_VERSION: u32 = 177;
 
 fn has_vertex_weights(scene: &Scene) -> bool {
-    (scene.items.iter()).any(|i| !i.mesh.attributes.vertex_weights.is_empty())
+    // Read without opening: saving must not unpack a packed mesh.
+    (scene.items.iter()).any(|i| !i.mesh.read_attributes().vertex_weights.is_empty())
 }
 
 /// Version 178: absolute morph maps (`MeshAttributes::absolute_morphs`,

@@ -167,7 +167,7 @@ fn a_dressed_packed_slot_saves_the_same_bytes_without_opening() {
     let mut mesh = dressed(40);
     for (i, face) in mesh.faces.iter_mut().enumerate() {
         if i % 7 == 0 {
-            face.material_label = Some(format!("label{}", i % 2));
+            face.material_label = Some(format!("label{}", i % 2).into());
         }
     }
     let open = MeshSlot::new(mesh);
