@@ -224,3 +224,151 @@ fn milk_crown_probe() {
         "a crown rises well above the layer: {best}"
     );
 }
+
+/// Syrup on pancakes: a thin stream of thick syrup poured from above onto
+/// a stack of three pancakes on a plate. It should coil where it lands,
+/// pool on top and creep over the edges in slow tongues.
+pub(crate) struct Syrup {
+    pub voxel: f32,
+    /// Pa·s.
+    pub viscosity: f32,
+    pub frames: i32,
+    /// The pour: how high above the stack it starts, the nozzle's half
+    /// width and the syrup's speed leaving it, m and m/s.
+    pub pour_height: f32,
+    pub nozzle: f32,
+    pub speed: f32,
+}
+
+/// The pancakes' radius and thickness, m.
+const PANCAKE: (f32, f32) = (0.05, 0.009);
+const PLATE_TOP: f32 = 0.01;
+
+impl Syrup {
+    /// `OPERANDI_SYRUP_VOXEL` (m) and `OPERANDI_SYRUP_VISCOSITY` (Pa·s)
+    /// override the grid and the syrup.
+    pub fn standard() -> Syrup {
+        let env = |name: &str, default: f32| {
+            std::env::var(name)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(default)
+        };
+        Syrup {
+            voxel: env("OPERANDI_SYRUP_VOXEL", 0.0025),
+            viscosity: env("OPERANDI_SYRUP_VISCOSITY", 5.0),
+            frames: env("OPERANDI_SYRUP_FRAMES", 96.0) as i32,
+            pour_height: env("OPERANDI_SYRUP_HEIGHT", 0.06),
+            nozzle: env("OPERANDI_SYRUP_NOZZLE", 0.004),
+            speed: env("OPERANDI_SYRUP_SPEED", 0.2),
+        }
+    }
+
+    /// The top of the stack.
+    pub fn stack_top() -> f32 {
+        PLATE_TOP + 3.0 * PANCAKE.1
+    }
+
+    pub fn setup(&self) -> SimSetup {
+        let h = 0.08;
+        let top = Syrup::stack_top() + self.pour_height + 2.0 * self.nozzle;
+        let mut desc = FlipDesc::new(FlipId(1), [-h, 0.0, -h], [h, top, h], self.voxel);
+        desc.transfer = FlipTransfer::Apic;
+        desc.reseed = true;
+        desc.viscosity = self.viscosity;
+        desc.no_slip = true;
+        desc.surface_tension = 0.04;
+        let n = self.nozzle;
+        let mut emitter = FlipEmitter::new(
+            FlipEmitterShape::Box {
+                half_extents: [n, n, n],
+            },
+            Pose::at([0.008, Syrup::stack_top() + self.pour_height, -0.004]),
+        );
+        emitter.rate = 4.0 * n * n * self.speed;
+        emitter.velocity = [0.0, -self.speed, 0.0];
+        emitter.end = self.frames * 2 / 3;
+        desc.emitters.push(emitter);
+        let mut setup = Crown::standard().setup();
+        setup.settings = settings(self.frames);
+        setup.flips = vec![desc];
+        // The plate, then three pancakes, each a little smaller.
+        setup
+            .bodies
+            .push(body(10, BodyKind::Static, [0.0, 0.5 * PLATE_TOP, 0.0]));
+        setup.colliders.push(collider(
+            BodyId(10),
+            ColliderShape::Box {
+                half_extents: [0.075, 0.5 * PLATE_TOP, 0.075],
+            },
+        ));
+        for n in 0..3 {
+            let id = 11 + n as u64;
+            let y = PLATE_TOP + (n as f32 + 0.5) * PANCAKE.1;
+            let r = PANCAKE.0 * (1.0 - 0.04 * n as f32);
+            setup.bodies.push(body(id, BodyKind::Static, [0.0, y, 0.0]));
+            setup
+                .colliders
+                .push(collider(BodyId(id), pancake(r, 0.5 * PANCAKE.1)));
+        }
+        setup
+    }
+}
+
+/// A flat cylinder about y, slightly rounded at its rim.
+fn pancake(radius: f32, half: f32) -> ColliderShape {
+    const SIDES: usize = 32;
+    let mut points = Vec::new();
+    for s in 0..SIDES {
+        let a = s as f32 / SIDES as f32 * std::f32::consts::TAU;
+        let (sin, cos) = a.sin_cos();
+        for (r, y) in [
+            (radius - half * 0.5, -half),
+            (radius, 0.0),
+            (radius - half * 0.5, half),
+        ] {
+            points.push([r * cos, y, r * sin]);
+        }
+    }
+    ColliderShape::ConvexHull { points }
+}
+
+#[test]
+#[ignore = "a target scene: minutes even optimised"]
+fn syrup_probe() {
+    let syrup = Syrup::standard();
+    println!(
+        "syrup: voxel {} mm, {} Pa·s, {} frames, poured from {} mm through {} mm at {} m/s",
+        syrup.voxel * 1000.0,
+        syrup.viscosity,
+        syrup.frames,
+        syrup.pour_height * 1000.0,
+        syrup.nozzle * 2000.0,
+        syrup.speed
+    );
+    let top = Syrup::stack_top();
+    let mut sim = Simulation::new(syrup.setup()).unwrap();
+    let started = std::time::Instant::now();
+    for frame in 2..=syrup.frames {
+        sim.advance_to(frame, &AtomicBool::new(false), |_| {})
+            .unwrap();
+        let liquid = &sim.frame(frame).unwrap().state.flips[0];
+        dump("syrup", frame, &liquid.positions);
+        let on_top = liquid.positions.iter().filter(|p| p[1] < top + 0.02);
+        let spread = on_top
+            .map(|p| (p[0] * p[0] + p[2] * p[2]).sqrt())
+            .fold(0.0_f32, f32::max);
+        let lowest = liquid
+            .positions
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::MAX, f32::min);
+        println!(
+            "frame {frame:3}: {} particles, spread {:.1} mm, lowest {:.1} mm under the top, {:.1} s",
+            liquid.positions.len(),
+            spread * 1000.0,
+            (top - lowest) * 1000.0,
+            started.elapsed().as_secs_f32()
+        );
+    }
+}
