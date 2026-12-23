@@ -130,15 +130,29 @@ def make_module(doc):
             doc.panel[key] = value
 
     def create_item(type, name=None, parent=None, position=None, rotation=None, scale=None):
-        iid = max(doc.items) + 1
+        iid = max(doc.items, default=0) + 1
         world = np.eye(4)
         if position is not None:
             world[:3, 3] = position
+        if rotation is not None:
+            import math
+            ax = float(rotation[0])
+            c, sn = math.cos(ax), math.sin(ax)
+            world[:3, :3] = np.array([[1, 0, 0], [0, c, -sn], [0, sn, c]])
         doc.items[iid] = {"id": iid, "name": name or type, "kind": type, "parent": parent, "visible": True,
                           "tags": {}, "points": [], "polygons": [], "weights": {}, "stack": [], "world": world}
         doc.selected = [iid]
         return iid
 
+    def mesh_set(points, polygons=None, item=None, weights=None, **_):
+        it = doc.items[int(item)]
+        it["points"] = [tuple(map(float, q)) for q in points]
+        if polygons is not None:
+            it["polygons"] = [list(q) for q in polygons]
+        for name, values in (weights or {}).items():
+            it["weights"][name] = {int(k): float(v) for k, v in values.items()}
+
+    m.mesh_set = mesh_set
     m.create_item = create_item
     m.items = items
     m.tag = lambda item, kind: doc.items[int(item)]["tags"].get(kind, "")
@@ -342,6 +356,111 @@ class Commands(unittest.TestCase):
         reach = np.linalg.norm(end - pivot, axis=1).max()
         start = np.linalg.norm(np.asarray(mesh["points"]) - pivot, axis=1).max()
         self.assertAlmostEqual(reach, start, delta=2e-3)   # around its pivot
+
+    def _rigid_panel(self):
+        self.doc.panel.update({"rigidWeights": RIGID_WEIGHTS, "rigidDensity": 500.0, "rigidFriction": 0.5,
+                               "rigidIterations": 10, "rigidRate": 240.0, "limits": False, "motor": 0,
+                               "motorTarget": 0.0, "motorSpeed": 0.0, "motorAmplitude": 0.0,
+                               "motorPeriod": 2.0, "motorStiffness": 0.0, "motorDamping": 0.0,
+                               "distanceMin": 0.0, "distanceMax": 0.0})
+
+    def _end_points(self, iid, seconds=0.5):
+        stack = self.doc.items[iid]["stack"]
+        mesh = {"points": self.doc.items[iid]["points"], "polygons": self.doc.items[iid]["polygons"]}
+        return np.asarray(self.nedo.cache_step(mesh, {"cache": stack[0]["values"]["cache"]}, seconds)["points"])
+
+    @unittest.skipUnless(RIGID_WEIGHTS, "set NEDO_RIGID_WEIGHTS to a NeDO rigid weights file")
+    def test_the_pendulum_demo_swings_round_its_hinge(self):
+        self._rigid_panel()
+        self.doc.items = {}
+        self.doc.panel.update({"demo": 5, "weights": ""})
+        self.nedo.demo()
+        self.nedo.bake()
+        bob = next(k for k, it in self.doc.items.items() if it["name"] == "NeDO Pendulum")
+        end = self._end_points(bob).mean(0)
+        self.assertLess(end[1], 1.0)                                   # it swings down
+        self.assertAlmostEqual(np.linalg.norm(end - [0.0, 1.2, 0.0]), 0.6, delta=0.01)
+
+    @unittest.skipUnless(RIGID_WEIGHTS, "set NEDO_RIGID_WEIGHTS to a NeDO rigid weights file")
+    def test_the_box_stack_demo_holds_up_the_cloth(self):
+        self._rigid_panel()
+        self.doc.items = {}
+        self.doc.panel["demo"] = 6
+        self.nedo.demo()
+        self.nedo.bake()
+        cloth = next(k for k, it in self.doc.items.items() if it["name"] == "NeDO Cloth")
+        top = next(k for k, it in self.doc.items.items() if it["name"] == "NeDO Box 3")
+        self.assertGreater(self._end_points(top)[:, 1].min(), 0.55)   # the stack stands
+        self.assertGreater(self._end_points(cloth)[:, 1].max(), 0.85)  # the cloth lies on it
+
+    def test_pin_to_target_and_clear_target(self):
+        self.doc.add_mesh(3, "Hand", *grid(1, 0.2, 0.5))
+        self.doc.selected = [1, 3]
+        with self.assertRaises(RuntimeError):
+            self.nedo.pinTarget()            # neither is cloth yet
+        self.doc.selected = [1]
+        self.nedo.cloth()
+        self.doc.selected = [3, 1]
+        self.nedo.pinTarget()
+        self.assertEqual(json.loads(self.doc.items[1]["tags"]["NEDO"])["pin_target"], 3)
+        self.doc.selected = [1]
+        self.nedo.cloth()                    # a new material keeps the target
+        self.assertEqual(json.loads(self.doc.items[1]["tags"]["NEDO"])["pin_target"], 3)
+        self.nedo.clearTarget()
+        self.assertNotIn("pin_target", json.loads(self.doc.items[1]["tags"]["NEDO"]))
+
+    def test_settings_are_saved_in_the_scene_and_come_back(self):
+        with self.assertRaises(RuntimeError):
+            self.nedo.saveSettings()         # no NeDO item yet
+        self.doc.selected = [1]
+        self.nedo.cloth()
+        self.doc.panel["windStrength"] = 3.5
+        self.doc.panel["tearing"] = True
+        self.assertEqual(self.nedo.saveSettings(), 1)
+        self.doc.panel["windStrength"] = 0.0
+        self.doc.panel["tearing"] = False
+        self.assertEqual(self.nedo.loadSettings(), 2)
+        self.assertEqual(self.doc.panel["windStrength"], 3.5)
+        self.assertTrue(self.doc.panel["tearing"])
+
+    def test_wind_tearing_and_contact_come_from_the_panel(self):
+        self.doc.panel.update({"windStrength": 4.0, "windX": 0.0, "windZ": 1.0, "tearing": True,
+                               "tearThreshold": 1.8, "plasticity": True, "contactRadius": 0.01, "damping": 0.2})
+        s = self.nedo._settings(self.doc.panel)
+        self.assertEqual((s.wind, s.wind_strength), ((0.0, 0.0, 1.0), 4.0))
+        self.assertTrue(s.tearing and s.plasticity)
+        self.assertEqual((s.tear_threshold, s.contact_radius, s.damping), (1.8, 0.01, 0.2))
+
+    def test_every_demo_builds_valid_meshes_and_roles(self):
+        from nedo import demos, host
+        from nedo.colliders import is_closed
+        from nedo.session import triangulate
+        for index, name in enumerate(demos.DEMOS):
+            self.doc.items = {k: v for k, v in self.doc.items.items() if k in (1, 2)}
+            for it in self.doc.items.values():
+                it["tags"].clear()
+            self.doc.panel["demo"] = index
+            self.nedo.demo()
+            self.assertIn(name, self.doc.status)
+            made = [it for k, it in self.doc.items.items() if k > 2]
+            self.assertTrue(made, name)
+            for it in made:
+                r, d = host.role(it["id"])
+                self.assertIn(r, ("cloth", "soft", "rigid", "collider", "joint"), (name, it["name"]))
+                if r in ("soft", "rigid") or (r == "cloth" and d.get("pressure", 0.0) > 0.0):
+                    tris = triangulate(it["polygons"])
+                    self.assertTrue(is_closed(tris), (name, it["name"]))
+                    pts = np.asarray(it["points"])
+                    a, b, c = pts[tris[:, 0]], pts[tris[:, 1]], pts[tris[:, 2]]
+                    self.assertGreater(float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum()), 0.0, name)
+
+    def test_the_drape_demo_bakes(self):
+        self.doc.items = {}
+        self.doc.add_mesh(1, "Placeholder", *grid(1, 0.1, -5.0))
+        self.doc.panel["demo"] = 0
+        self.nedo.demo()
+        self.nedo.bake()
+        self.assertIn("Baked 12 frames of 1 mesh(es)", self.doc.status)
 
     def test_the_step_passes_its_input_without_a_cache(self):
         mesh = {"points": [(0.0, 0.0, 0.0)], "polygons": []}

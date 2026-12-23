@@ -147,6 +147,62 @@ WEIGHTS_NOTE = ("NeDO's weights are Apache-2.0, but they were trained on SMPL bo
 def openPanel():
     import operandi
     operandi.run("operandi.panel.popover", panel="kit.nedo.main")
+    # the first time a scene's panel opens, its saved settings come back
+    scene = _scene_name()
+    if _KIT.get("scene") != scene:
+        _KIT["scene"] = scene
+        try:
+            loadSettings(quiet=True)
+        except Exception:
+            pass
+
+
+SETTINGS_TAG = "NEDO_SETTINGS"   # the panel's values, saved on the scene's NeDO items at each bake
+_NOT_SAVED = {"status"}
+
+
+def _scene_name():
+    import operandi
+    try:
+        return (operandi.scene_file() or {}).get("name") or ""
+    except Exception:
+        return ""
+
+
+def saveSettings():
+    """Saves the panel's values in the scene (on every NeDO item), so they come back with it."""
+    import json
+    import operandi
+    from . import host
+    values = {k: v for k, v in _panel().items() if k not in _NOT_SAVED}
+    items = [it for it, _r, _d in host.tagged()]
+    if not items:
+        raise RuntimeError("No NeDO item in the scene to keep the settings on")
+    text = json.dumps(values, sort_keys=True)
+    for it in items:
+        operandi.set_tag(it["id"], SETTINGS_TAG, text)
+    return len(items)
+
+
+def loadSettings(quiet=False):
+    """Puts the settings saved in the scene back into the panel."""
+    import json
+    import operandi
+    for it in operandi.items(tag=SETTINGS_TAG):
+        text = operandi.tag(it["id"], SETTINGS_TAG)
+        try:
+            values = json.loads(text)
+        except ValueError:
+            continue
+        now = _panel()
+        changed = [k for k, v in values.items() if k not in _NOT_SAVED and now.get(k) != v]
+        for k in changed:
+            operandi.panel_set(PANEL, k, values[k])
+        _status("Loaded the scene's NeDO settings (%d changed)" % len(changed))
+        return len(changed)
+    if not quiet:
+        raise RuntimeError("This scene has no saved NeDO settings (they are saved at each Bake)")
+    return 0
 
 
 def getWeights():
@@ -178,6 +234,13 @@ def preset():
     _status("Preset %s" % name)
 
 
+def _kept(item):
+    """What a role keeps when its material is set again: the pin target."""
+    from . import host
+    d = host.role(item)[1]
+    return {"pin_target": d["pin_target"]} if "pin_target" in d else {}
+
+
 def cloth():
     """Makes the selected meshes NeDO cloth, with the panel's material."""
     from . import host
@@ -186,7 +249,7 @@ def cloth():
         raise RuntimeError("Select the meshes to make cloth")
     mat = _material(_panel())
     for it in meshes:
-        host.set_role(it["id"], dict(mat, role="cloth"))
+        host.set_role(it["id"], dict(mat, role="cloth", **_kept(it["id"])))
     _status("%d cloth" % len(meshes))
 
 
@@ -205,7 +268,7 @@ def soft():
             raise RuntimeError("%s isn't closed: a soft body needs a closed mesh" % it["name"])
     mat = _soft_material(_panel())
     for it in meshes:
-        host.set_role(it["id"], dict(mat, role="soft"))
+        host.set_role(it["id"], dict(mat, role="soft", **_kept(it["id"])))
     _status("%d soft bod%s" % (len(meshes), "y" if len(meshes) == 1 else "ies"))
 
 
@@ -384,6 +447,49 @@ def _pin_weight(value):
     _status("%d of %d points pinned" % (after, n))
 
 
+def demo():
+    """Builds the demo scene chosen in the panel in the open scene (its meshes get their NeDO roles)."""
+    from . import demos
+    p = _panel()
+    index = int(p.get("demo", 0))
+    name = demos.build(index)
+    _status("Built the demo %s: press Bake" % name)
+
+
+def pinTarget():
+    """Binds the pins of the selected cloth (or soft body) to the other selected mesh: at the start each pinned
+    point takes the nearest triangle of the target, then follows its animation and deformation."""
+    from . import host
+    meshes = host.selected_meshes()
+    if len(meshes) != 2:
+        raise RuntimeError("Select the cloth and the target mesh")
+    roles = {it["id"]: host.role(it["id"]) for it in meshes}
+    bodies = [it for it in meshes if roles[it["id"]][0] in ("cloth", "soft")]
+    if len(bodies) == 2:
+        cloth, target = meshes[0], meshes[1]
+    elif len(bodies) == 1:
+        cloth = bodies[0]
+        target = next(it for it in meshes if it is not cloth)
+    else:
+        raise RuntimeError("Make one of them NeDO cloth or a soft body first")
+    d = dict(roles[cloth["id"]][1])
+    d["pin_target"] = target["id"]
+    host.set_role(cloth["id"], d)
+    _status("The pins of %s follow %s" % (cloth["name"], target["name"]))
+
+
+def clearTarget():
+    from . import host
+    n = 0
+    for it in host.selected_meshes():
+        r, d = host.role(it["id"])
+        if r and "pin_target" in d:
+            d.pop("pin_target")
+            host.set_role(it["id"], d)
+            n += 1
+    _status("Cleared the pin target of %d mesh(es)" % n)
+
+
 def _pinned_count(item, name):
     import operandi
     try:
@@ -391,6 +497,30 @@ def _pinned_count(item, name):
     except Exception:
         return 0
     return sum(1 for v in values.values() if float(v) > 0.5)
+
+
+def _settings(p):
+    from .session import Settings
+    d = Settings()
+    get = lambda key, default: float(p.get(key, default))  # noqa: E731
+    return Settings(
+        substeps=int(p.get("substeps", d.substeps)),
+        iterations=int(p.get("iterations", d.iterations)),
+        gravity=get("gravity", d.gravity),
+        self_collision=bool(p.get("selfCollision", d.self_collision)),
+        contact_radius=get("contactRadius", d.contact_radius),
+        contact_stiffness=get("contactStiffness", d.contact_stiffness),
+        self_contact_radius=get("selfContactRadius", d.self_contact_radius),
+        query_radius=get("queryRadius", d.query_radius),
+        damping=get("damping", d.damping),
+        wind=(get("windX", 1.0), get("windY", 0.0), get("windZ", 0.0)),
+        wind_strength=get("windStrength", 0.0),
+        plasticity=bool(p.get("plasticity", False)),
+        plastic_yield=get("plasticYield", d.plastic_yield),
+        plastic_rate=get("plasticRate", d.plastic_rate),
+        tearing=bool(p.get("tearing", False)),
+        tear_threshold=get("tearThreshold", d.tear_threshold),
+    )
 
 
 def bake():
@@ -406,6 +536,8 @@ def bake():
     p = _panel()
     tagged = host.tagged()
     cloths = [(it["id"], Material.from_dict(d)) for it, r, d in tagged if r == "cloth"]
+    pin_targets = {it["id"]: int(d["pin_target"]) for it, r, d in tagged
+                   if r in ("cloth", "soft") and d.get("pin_target") is not None}
     softs = [(it["id"], SoftMaterial.from_dict(d)) for it, r, d in tagged if r == "soft"]
     colliders = [(it["id"], float(d.get("thickness", 0.0)), bool(d.get("deformable", False))) for it, r, d in tagged
                  if r == "collider" and it.get("visible", True)]
@@ -441,12 +573,7 @@ def bake():
     if end <= start:
         raise RuntimeError("The end frame must be after the start frame")
 
-    settings = Settings(
-        substeps=int(p.get("substeps", 4)),
-        iterations=int(p.get("iterations", 5)),
-        gravity=float(p.get("gravity", 9.81)),
-        self_collision=bool(p.get("selfCollision", True)),
-    )
+    settings = _settings(p)
     rigid_settings = RigidSettings(
         iterations=int(p.get("rigidIterations", 10)),
         max_dt=1.0 / max(float(p.get("rigidRate", 240.0)), 1.0),
@@ -460,13 +587,15 @@ def bake():
     session = Session(h, load_network(weights) if (cloths or softs) else None, cloths, colliders, settings,
                       softs=softs, rigids=rigids, joints=joints,
                       rigid_network=load_rigid_network(rigid_weights) if rigids else None,
-                      rigid_settings=rigid_settings)
+                      rigid_settings=rigid_settings, pin_targets=pin_targets)
     frames = session.run(start, end)
     folder = _cache_folder()
     written = 0
+    saveSettings()
+    torn = session.torn_polygons()
     for item, positions in frames.items():
         path = os.path.join(folder, "item%d.npz" % item)
-        cache.write(path, positions, start, h.fps(), item)
+        cache.write(path, positions, start, h.fps(), item, torn=torn.get(item))
         _add_cache_op(item, path)
         written += 1
     fps = (end - start) / session.seconds if session.seconds > 0 else 0.0
@@ -538,4 +667,8 @@ def cache_step(mesh, values, time):
     pts = cache.sample(path, float(time))
     if len(pts) != len(mesh["points"]):
         raise ValueError("The cache has %d points, the mesh %d: bake again" % (len(pts), len(mesh["points"])))
-    return {"points": [tuple(map(float, p)) for p in pts], "polygons": mesh["polygons"]}
+    polygons = mesh["polygons"]
+    torn = cache.torn_at(path, float(time))
+    if torn is not None and torn.any():
+        polygons = [poly for i, poly in enumerate(polygons) if not (i < len(torn) and torn[i])]
+    return {"points": [tuple(map(float, p)) for p in pts], "polygons": polygons}

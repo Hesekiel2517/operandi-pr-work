@@ -116,11 +116,27 @@ own tests (`tests/reference/`).
 kit's commands against a stand-in for the `operandi` module;
 `crates/operandi-core/tests/kit_nedo.rs` checks the manifest.
 
+## Panel extras
+
+- **Pin To Target / Clear Target** (Setup): select the cloth and a mesh;
+  the cloth's pins follow that mesh's animation and deformation.
+- **Wind and Tearing**: wind strength and direction, plasticity (yield and
+  rate) and tearing (stretch at which a triangle tears).
+- **Contact**: contact radius and stiffness, self contact radius, query
+  radius, damping.
+- **Save / Load Settings** (Bake): the panel's values are kept on the
+  scene's NeDO items (tag `NEDO_SETTINGS`); Bake saves them, and opening
+  the panel in a scene loads them.
+- **Demo**: seven scenes to try (drape, tablecloth, flag in the wind, soft
+  ball, balloon, pendulum on a hinge, cloth on a box stack).
+
 ## Not yet
 
-- Pin To Target, wind and tearing settings, keyed motor channels, and
-  cloth that pushes rigid bodies back (rigid bodies are moving colliders
-  to cloth and soft bodies, not the other way round) are in the solver or
-  the Modo kit but not in this kit.
+- Keyed motor channels, and cloth that pushes rigid bodies back (rigid
+  bodies are moving colliders to cloth and soft bodies, not the other way
+  round), are in the Modo kit but not in this kit.
+- Torn polygons drop out whole: the cache leaves out every polygon with a
+  torn triangle from the frame it tore at; points aren't split, so a tear
+  doesn't open new free edges for collision.
 - No live play, no grab tool (kits can't add interactive tools), no
   progress or cancel during a bake: Operandi waits until it is done.

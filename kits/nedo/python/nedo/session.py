@@ -109,6 +109,11 @@ class Settings:
     damping: float = 0.5
     wind: tuple = (0.0, 0.0, 0.0)      # direction, normalised by the solver
     wind_strength: float = 0.0
+    plasticity: bool = False           # stretched cloth keeps part of its new shape
+    plastic_yield: float = 0.15        # strain where it starts
+    plastic_rate: float = 0.1          # share of the strain kept per step
+    tearing: bool = False              # triangles stretched past tear_threshold tear off
+    tear_threshold: float = 2.2        # edge length / rest length
 
 
 @dataclass
@@ -132,6 +137,12 @@ class Body:
     sides: np.ndarray | None = None
     before: np.ndarray | None = None   # positions at the start of the substep
     deformable: list = field(default_factory=list)   # collider items solved in it
+    # Pin To Target: [(rows into pin_index, target item, triangles (K, 3),
+    # barycentric weights (K, 3), offset in the triangle's frame (K, 3))]
+    pin_binds: list = field(default_factory=list)
+    face_polygon: list = field(default_factory=list)  # per item: polygon of each of its solver triangles
+    face_ranges: list = field(default_factory=list)   # per item: its triangles' range in the solver
+    torn: np.ndarray | None = None                    # per solver triangle: frame it tore at, -1 none
 
     @property
     def surface(self):
@@ -147,13 +158,18 @@ class Collider:
     deformable: bool = False    # simulated in each cloth's solve: it gives a little
 
 
-def triangulate(polygons):
-    """Fan triangles of every polygon with three or more points."""
-    tris = []
-    for poly in polygons:
+def triangulate(polygons, with_polygon=False):
+    """Fan triangles of every polygon with three or more points (and, with
+    with_polygon, the polygon of each)."""
+    tris, owner = [], []
+    for i, poly in enumerate(polygons):
         for k in range(1, len(poly) - 1):
             tris.append((poly[0], poly[k], poly[k + 1]))
-    return np.asarray(tris, dtype=np.int32).reshape(-1, 3)
+            owner.append(i)
+    tris = np.asarray(tris, dtype=np.int32).reshape(-1, 3)
+    if with_polygon:
+        return tris, np.asarray(owner, dtype=np.int64)
+    return tris
 
 
 def lines(polygons):
@@ -176,7 +192,7 @@ class Session:
     by frame."""
 
     def __init__(self, host, network, cloths, colliders, settings=None, use_native=True, softs=(),
-                 rigids=(), joints=(), rigid_network=None, rigid_settings=None):
+                 rigids=(), joints=(), rigid_network=None, rigid_settings=None, pin_targets=None):
         """cloths: [(item, Material)]; softs: [(item, SoftMaterial)];
         colliders: [(item, thickness m)] or [(item, thickness m, deformable)].
         A deformable collider's surface is solved with each cloth (pulled to
@@ -184,7 +200,10 @@ class Session:
         ordinary collider.
         rigids: [(item, RigidMaterial)]; joints: [(JointSpec, locator item or None)]
         (with a locator, the joint's frame is the locator's world matrix at
-        the start); rigid_network: the loaded NeDO rigid weights."""
+        the start); rigid_network: the loaded NeDO rigid weights. pin_targets:
+        {cloth item: target mesh item}: that cloth's pinned points are bound
+        to the nearest triangle of the target at the start and follow its
+        evaluated (animated, deformed, skinned or rigid) surface."""
         self.host = host
         self.network = network
         self.settings = settings or Settings()
@@ -196,6 +215,10 @@ class Session:
         self.rigid_specs = list(rigids)
         self.joint_specs = list(joints)
         self.rigid_network = rigid_network
+        self.pin_targets = dict(pin_targets or {})
+        self._target_tris = {}       # target item -> triangles
+        self._target_prev = {}       # target item -> world points at the frame start
+        self._target_next = {}
         self.rigid_settings = rigid_settings or RigidSettings(gravity=self.settings.gravity)
         self.rigid: RigidWorld | None = None
         self.rigid_frames = {}       # rigid item -> [item-space points per frame]
@@ -217,6 +240,11 @@ class Session:
             damping_rate=s.damping,
             wind_velocity=tuple(float(v) for v in s.wind),
             wind_strength=s.wind_strength,
+            enable_plasticity=bool(s.plasticity),
+            plastic_yield=float(s.plastic_yield),
+            plastic_rate=float(s.plastic_rate),
+            enable_tearing=bool(s.tearing),
+            tear_threshold=float(s.tear_threshold),
             body_contact_radius=s.contact_radius,
             body_contact_stiffness=s.contact_stiffness,
             enable_self_collision=bool(s.self_collision),
@@ -235,10 +263,14 @@ class Session:
         """deformable: [(collider, world points at t)] solved in this body."""
         rest, faces, sew, pinned, ranges, items = [], [], [], [], [], []
         pin_item, pin_local, offset = [], [], 0
+        owners, face_ranges, face_offset = [], [], 0
         for item, _material in group:
             local, polygons = self.host.base_mesh(item)
             local = np.asarray(local, dtype=np.float32).reshape(-1, 3)
-            tris = triangulate(polygons)
+            tris, owner = triangulate(polygons, with_polygon=True)
+            owners.append(owner)
+            face_ranges.append((face_offset, face_offset + len(tris)))
+            face_offset += len(tris)
             if len(tris) == 0:
                 raise ValueError(f"Cloth {item} has no polygons")
             if len(np.unique(tris)) != len(local):
@@ -289,6 +321,9 @@ class Session:
                     deformable=[c.item for c, _p in deformable],
                     pin_index=np.nonzero(pinned)[0].astype(np.int32),
                     pin_item=np.concatenate(pin_item), pin_local=np.concatenate(pin_local).astype(np.float32))
+        body.face_polygon = owners
+        body.face_ranges = face_ranges
+        body.torn = np.full(face_offset, -1, np.int64)
         for item in items:
             local, _p = self.host.base_mesh(item)
             body.frames[item] = [np.asarray(local, np.float32).reshape(-1, 3).copy()]
@@ -377,6 +412,64 @@ class Session:
         for item, material in self.soft_specs:
             self.bodies.append(self._soft_body(item, material, t))
         self._rigid_start(t)
+        self._bind_pins(t)
+
+    def _target_points(self, items, t):
+        """World points of each pin target at t: rigid bodies from the rigid solve, the rest evaluated."""
+        out = {}
+        rest = [i for i in items if not (self.rigid is not None and i in self.rigid_frames)]
+        if rest:
+            ev = self.host.evaluated(rest, t)
+            for i in rest:
+                pts, polygons, m = ev[i]
+                out[i] = apply(m, np.asarray(pts, dtype=np.float32).reshape(-1, 3))
+                if i not in self._target_tris:
+                    self._target_tris[i] = triangulate(polygons)
+        for i in items:
+            if i not in out:
+                b = self.rigid.index[i]
+                out[i] = self.rigid.world_points(b).astype(np.float32)
+                self._target_tris.setdefault(i, self.rigid.bodies[b].tris.astype(np.int32))
+        return out
+
+    def _bind_pins(self, t):
+        targets = sorted({self.pin_targets[i] for b in self.bodies for i in b.items if i in self.pin_targets})
+        self._target_prev = {}
+        if not targets:
+            return
+        self._target_prev = self._target_points(targets, t)
+        for b in self.bodies:
+            if not len(b.pin_index):
+                continue
+            x = b.state.positions[b.pin_index]
+            for item in np.unique(b.pin_item):
+                target = self.pin_targets.get(int(item))
+                if target is None:
+                    continue
+                rows = np.nonzero(b.pin_item == item)[0]
+                verts = self._target_prev[target]
+                tris = self._target_tris[target]
+                if not len(tris):
+                    raise ValueError(f"Pin target {target} has no polygons")
+                reach = float(np.linalg.norm(verts.max(0) - verts.min(0))
+                              + np.linalg.norm(x[rows].max(0) - x[rows].min(0))) + 1.0
+                hit, cp, _n, face, bary = closest_on_triangles(x[rows], verts, tris, reach)
+                if not np.all(hit):
+                    raise ValueError(f"Pinned points of {int(item)} are too far from their target")
+                t3 = tris[face]
+                e1, e2, nrm = _tri_frame(verts, t3)
+                d = x[rows] - cp
+                offset = np.stack([(d * e1).sum(1), (d * e2).sum(1), (d * nrm).sum(1)], 1).astype(np.float32)
+                b.pin_binds.append((rows, target, t3, bary.astype(np.float32), offset))
+
+    def _bound_targets(self, b, a, targets):
+        """Pin targets of the bound pins of body b at the fraction a of the frame."""
+        for rows, target, t3, bary, offset in b.pin_binds:
+            v0, v1 = self._target_prev[target], self._target_next[target]
+            v = v0 + (v1 - v0) * np.float32(a)
+            cp = v[t3[:, 0]] * bary[:, :1] + v[t3[:, 1]] * bary[:, 1:2] + v[t3[:, 2]] * bary[:, 2:]
+            e1, e2, nrm = _tri_frame(v, t3)
+            targets[rows] = cp + offset[:, :1] * e1 + offset[:, 1:2] * e2 + offset[:, 2:] * nrm
 
     def _rigid_start(self, t):
         self.rigid = None
@@ -485,6 +578,8 @@ class Session:
             prev = self._prev_collider
         if self.rigid is not None:
             self._rigid_step(prev, nxt, t0, t1)
+        if self._target_prev:
+            self._target_next = self._target_points(list(self._target_prev), t1)
         items = {i for b in self.bodies for i in b.items} | set(self.rigid_frames)
         world0 = {i: self.host.world(i, t0) for i in items}
         world1 = {i: self.host.world(i, t1) for i in items}
@@ -514,6 +609,7 @@ class Session:
                         m = world0[item] + (world1[item] - world0[item]) * a1
                         sel = b.pin_item == item
                         targets[sel] = apply(m, b.pin_local[sel])
+                    self._bound_targets(b, a1, targets)
                     control.pin_targets = targets
                 # the other bodies, from where they began this substep to
                 # where they are now: moving surfaces
@@ -528,6 +624,8 @@ class Session:
                 b.solver.step(b.state, control)
         if nxt is not None:
             self._prev_collider = nxt
+        if self._target_prev:
+            self._target_prev = self._target_next
 
         self.frame += 1
         for b in self.bodies:
@@ -546,6 +644,11 @@ class Session:
             return
         for item, (lo, hi) in zip(b.items, b.ranges):
             b.frames[item].append(apply(np.linalg.inv(world[item]), x[lo:hi]))
+        active = b.state.active_faces
+        if b.torn is not None and active is not None:
+            n = len(b.torn)
+            newly = (~active[:n]) & (b.torn < 0)
+            b.torn[newly] = len(b.frames[b.items[0]]) - 1
 
     def _contacts(self, body, control, surfaces):
         """One contact point per surface and point (the solver takes
@@ -604,10 +707,42 @@ class Session:
         out.update({item: np.stack(frames) for item, frames in self.rigid_frames.items()})
         return out
 
+    def torn_polygons(self):
+        """{cloth item: (P,) the frame (from 0, the start) each polygon tore at, -1 not torn}, for cloths with a
+        torn triangle."""
+        out = {}
+        for b in self.bodies:
+            if b.kind != "cloth" or b.torn is None or not np.any(b.torn >= 0):
+                continue
+            for item, owner, (lo, hi) in zip(b.items, b.face_polygon, b.face_ranges):
+                torn = b.torn[lo:hi]
+                if not np.any(torn >= 0):
+                    continue
+                count = int(owner.max()) + 1 if len(owner) else 0
+                big = np.iinfo(np.int64).max
+                first = np.full(count, big, np.int64)
+                np.minimum.at(first, owner, np.where(torn >= 0, torn, big))
+                _l, polygons = self.host.base_mesh(item)
+                full = np.full(len(polygons), -1, np.int64)
+                full[:count] = np.where(first == big, -1, first)
+                out[item] = full
+        return out
+
     def backend(self):
         if self.bodies:
             return self.bodies[0].solver.backend_name
         return "rigid, NumPy" if self.rigid is not None else "-"
+
+
+def _tri_frame(v, t3):
+    """An orthonormal frame per triangle: along its first edge, across, along its normal."""
+    a, b, c = v[t3[:, 0]], v[t3[:, 1]], v[t3[:, 2]]
+    e1 = b - a
+    e1 = e1 / np.maximum(np.linalg.norm(e1, axis=1, keepdims=True), 1e-12)
+    n = np.cross(b - a, c - a)
+    n = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    e2 = np.cross(n, e1)
+    return e1.astype(np.float32), e2.astype(np.float32), n.astype(np.float32)
 
 
 def finite(frames):

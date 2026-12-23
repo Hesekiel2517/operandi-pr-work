@@ -6,6 +6,8 @@ Operandi's own code for the kit (GPL-3.0-or-later).
     start      the first frame
     fps        frames per second it was simulated at
     item       the mesh's item id (a check, not a link)
+    torn       (P,) int64, optional: the frame (from 0) each polygon tore
+               at, -1 for one that holds; the step leaves torn ones out
 """
 from __future__ import annotations
 
@@ -17,14 +19,15 @@ import numpy as np
 _LOADED = {}   # path -> (mtime, size, arrays)
 
 
-def write(path, positions, start, fps, item):
+def write(path, positions, start, fps, item, torn=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(suffix=".npz", dir=os.path.dirname(path))
     os.close(fd)
     try:
         with open(tmp, "wb") as f:
             np.savez(f, positions=np.ascontiguousarray(positions, np.float32),
-                     start=np.int64(start), fps=np.float64(fps), item=np.int64(item))
+                     start=np.int64(start), fps=np.float64(fps), item=np.int64(item),
+                     **({} if torn is None else {"torn": np.asarray(torn, np.int64)}))
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):
@@ -43,6 +46,7 @@ def read(path):
             "start": int(d["start"]),
             "fps": float(d["fps"]),
             "item": int(d["item"]),
+            "torn": np.asarray(d["torn"], np.int64) if "torn" in d.files else None,
         }
     _LOADED[path] = (st.st_mtime_ns, st.st_size, arrays)
     return arrays
@@ -62,6 +66,15 @@ def sample(path, seconds):
     i = int(np.floor(f))
     a = np.float32(f - i)
     return pos[i] + (pos[i + 1] - pos[i]) * a
+
+
+def torn_at(path, seconds):
+    """(P,) bool: the polygons torn by that time, or None for a cache without tearing."""
+    c = read(path)
+    if c["torn"] is None:
+        return None
+    f = seconds * c["fps"] - c["start"]
+    return (c["torn"] >= 0) & (c["torn"] <= f + 1e-6)
 
 
 def forget(path=None):

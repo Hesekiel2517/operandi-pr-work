@@ -140,6 +140,31 @@ name = "getRigidWeights"
 label = "Get Rigid Weights"
 description = "Opens newton-neural's weights folder in the web browser, to download nedo_rigid.pt."
 
+[[python.command]]
+name = "pinTarget"
+label = "Pin To Target"
+description = "Binds the pins of the selected cloth to the other selected mesh: they follow its animation and deformation."
+
+[[python.command]]
+name = "clearTarget"
+label = "Clear Target"
+description = "The pins of the selected cloths follow their own item again."
+
+[[python.command]]
+name = "saveSettings"
+label = "Save Settings in Scene"
+description = "Saves the panel's values in the scene (Bake does it too)."
+
+[[python.command]]
+name = "loadSettings"
+label = "Load Settings from Scene"
+description = "Puts the NeDO settings saved in the scene back into the panel."
+
+[[python.command]]
+name = "demo"
+label = "Build Demo Scene"
+description = "Builds the demo scene chosen in the NeDO panel in the open scene, with its roles set."
+
 [[menu]]
 path = "Kits/NeDO/Panel"
 command = "nedo.openPanel"
@@ -165,7 +190,7 @@ command = "nedo.clearBake"
 id = "main"
 label = "NeDO Cloth"
 status = "Starting"
-sections = ["Network", "Setup", "Material", "Soft Body", "Rigid Body", "Joints", "Simulation", "Bake"]
+sections = ["Network", "Setup", "Material", "Soft Body", "Rigid Body", "Joints", "Simulation", "Wind and Tearing", "Contact", "Bake", "Demo"]
 
 [[panel.field]]
 key = "weights"
@@ -564,3 +589,134 @@ section = "Joints"
 label = "Swap Parent/Child"
 command = "nedo.swapJoint"
 section = "Joints"
+
+[[panel.button]]
+label = "Pin To Target"
+command = "nedo.pinTarget"
+section = "Setup"
+
+[[panel.button]]
+label = "Clear Target"
+command = "nedo.clearTarget"
+section = "Setup"
+
+[[panel.field]]
+key = "windStrength"
+label = "Wind Strength"
+kind = "number"
+default = 0.0
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "windX"
+label = "Wind Direction X"
+kind = "number"
+default = 1.0
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "windY"
+label = "Wind Direction Y"
+kind = "number"
+default = 0.0
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "windZ"
+label = "Wind Direction Z"
+kind = "number"
+default = 0.0
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "plasticity"
+label = "Plasticity"
+kind = "check"
+default = false
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "plasticYield"
+label = "Plastic Yield (strain)"
+kind = "number"
+default = 0.15
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "plasticRate"
+label = "Plastic Rate"
+kind = "number"
+default = 0.1
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "tearing"
+label = "Tearing"
+kind = "check"
+default = false
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "tearThreshold"
+label = "Tear at Stretch"
+kind = "number"
+default = 2.2
+section = "Wind and Tearing"
+
+[[panel.field]]
+key = "contactRadius"
+label = "Contact Radius"
+kind = "distance"
+default = 0.004
+section = "Contact"
+
+[[panel.field]]
+key = "contactStiffness"
+label = "Contact Stiffness"
+kind = "number"
+default = 2000.0
+section = "Contact"
+
+[[panel.field]]
+key = "selfContactRadius"
+label = "Self Contact Radius"
+kind = "distance"
+default = 0.002
+section = "Contact"
+
+[[panel.field]]
+key = "queryRadius"
+label = "Query Radius"
+kind = "distance"
+default = 0.012
+section = "Contact"
+
+[[panel.field]]
+key = "damping"
+label = "Damping"
+kind = "number"
+default = 0.5
+section = "Contact"
+
+[[panel.button]]
+label = "Save Settings in Scene"
+command = "nedo.saveSettings"
+section = "Bake"
+
+[[panel.button]]
+label = "Load Settings from Scene"
+command = "nedo.loadSettings"
+section = "Bake"
+
+[[panel.field]]
+key = "demo"
+label = "Demo Scene"
+kind = "choice"
+choices = ["Drape on a Sphere", "Tablecloth", "Flag in the Wind", "Soft Ball", "Balloon", "Pendulum on a Hinge", "Cloth on a Box Stack"]
+default = 0
+section = "Demo"
+
+[[panel.button]]
+label = "Build Demo Scene"
+command = "nedo.demo"
+section = "Demo"

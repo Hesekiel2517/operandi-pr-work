@@ -208,6 +208,63 @@ class Simulation(unittest.TestCase):
             self.assertLess(float(np.abs(f[top] - cloth_pts[top]).max()), 1e-4)
         self.assertLess(float(out[1][13][~top][:, 1].min()), -0.7)
 
+    def test_pin_to_target_follows_a_moving_deforming_mesh(self):
+        """Pins bound to a target: it moves and stretches along X; the pinned row keeps to it."""
+        cloth_pts, cloth_polys = grid(12, 1.0, 0.0)
+        pins = np.zeros(len(cloth_pts), np.float32)
+        top = cloth_pts[:, 2] < -0.49
+        pins[top] = 1.0
+        bar, bar_polys = grid(4, 1.2, 0.01)          # a plane 1 cm above the pinned row
+
+        def moving(t):
+            p = bar.copy()
+            p[:, 0] = p[:, 0] * (1.0 + 0.5 * t) + 0.5 * t
+            return p
+        host = FakeHost({1: (cloth_pts, cloth_polys), 2: (bar, bar_polys)}, pins={1: pins}, moving={2: moving})
+        s = Session(host, self.net, [(1, Material())], [], Settings(), use_native=NATIVE, pin_targets={1: 2})
+        out = s.run(0, 24)
+        self.assertTrue(finite(out))
+        expect = cloth_pts[top].copy()
+        expect[:, 0] = expect[:, 0] * 1.5 + 0.5      # after one second
+        self.assertLess(float(np.abs(out[1][-1][top] - expect).max()), 2e-3)
+        self.assertLess(float(out[1][-1][~top][:, 1].min()), -0.2)   # the rest swings down
+
+    def test_wind_pushes_a_cloth(self):
+        cloth_pts, cloth_polys = grid(10, 0.5, 0.0)
+        # a vertical sheet across the wind (it blows along +Z)
+        cloth_pts = cloth_pts[:, [0, 2, 1]].copy()
+        host = FakeHost({1: (cloth_pts, cloth_polys)})
+        s, out = self._run(host, [(1, Material())], [], 12, gravity=0.0, wind=(0.0, 0.0, 1.0), wind_strength=5.0)
+        self.assertTrue(finite(out))
+        self.assertGreater(float(out[1][-1][:, 2].mean()), 0.02)
+
+    def test_a_cloth_torn_apart_loses_polygons(self):
+        cloth_pts, cloth_polys = grid(8, 0.4, 0.0)
+        left, right = cloth_pts[:, 0] < -0.19, cloth_pts[:, 0] > 0.19
+        pins = (left | right).astype(np.float32)
+        host = FakeHost({1: (cloth_pts, cloth_polys)}, pins={1: pins})
+        moving = {1: lambda t: np.eye(4)}
+        host.worlds = moving
+        s = Session(host, self.net, [(1, Material())], [], Settings(gravity=0.0, tearing=True, tear_threshold=1.5),
+                    use_native=NATIVE)
+        # pull the right edge away: move its pins by hand through a target per frame
+        s.start(0)
+        b = s.bodies[0]
+        moved = right[b.pin_index]
+        for f in range(12):
+            b.pin_local[moved] += np.array([0.05, 0.0, 0.0], np.float32)
+            s.step()
+        torn = s.torn_polygons()
+        self.assertIn(1, torn)
+        self.assertTrue(np.any(torn[1] >= 0))
+        self.assertTrue(np.all(torn[1] < 13))
+        from nedo import cache
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "c.npz")
+            cache.write(path, np.stack(b.frames[1]), 0, 24.0, 1, torn=torn[1])
+            self.assertFalse(cache.torn_at(path, 0.0).any())
+            self.assertEqual(int(cache.torn_at(path, 1.0).sum()), int((torn[1] >= 0).sum()))
+
     def test_a_cloth_dropped_on_a_thin_floor_stays_on_it(self):
         # An open collider: one quad, wound downwards (the cloth comes from
         # the back of its faces) and hit at about 1 m/s.
