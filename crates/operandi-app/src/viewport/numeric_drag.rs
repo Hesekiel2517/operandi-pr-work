@@ -226,6 +226,60 @@ impl Operandi {
             .map(|(i, _)| i)
     }
 
+    /// Draw the live Tube path points over the preview, including the first
+    /// point before there is any geometry to draw (#2145).
+    pub(super) fn draw_tube_points(&self, painter: &Painter, r: Rect, response: &Response) {
+        use crate::draw_tools::DrawMode;
+        // Match the curve tools' square point handles.
+        const POINT_SIZE: f32 = 7.;
+        const OUTLINE_WIDTH: f32 = 1.5;
+        let Some(points) = self.tube_points() else {
+            return;
+        };
+        let current = self
+            .point_modes
+            .tube_current
+            .filter(|&i| i < points.len())
+            .or(points.len().checked_sub(1));
+        let hovered = response
+            .hover_pos()
+            .filter(|_| self.navigation.is_none())
+            .and_then(|p| self.tube_hit(p, r));
+        let deleting = self.point_modes.tube == DrawMode::Delete;
+        let active = theme::viewport::handle_active();
+        for (i, &point) in points.iter().enumerate() {
+            let Some((q, _)) = self.camera.project(point, r) else {
+                continue;
+            };
+            // UIC-01: fill the current point; use the same hover and Delete
+            // mode colours as the Curve tool.
+            let (fill, outline) = if hovered == Some(i) && deleting {
+                (Color32::TRANSPARENT, theme::error())
+            } else if current == Some(i) {
+                (active, active)
+            } else if hovered == Some(i) {
+                (Color32::TRANSPARENT, active)
+            } else {
+                (Color32::TRANSPARENT, theme::viewport::handle())
+            };
+            painter.rect(
+                Rect::from_center_size(q, Vec2::splat(POINT_SIZE)),
+                0.,
+                fill,
+                Stroke::new(OUTLINE_WIDTH, outline),
+                egui::StrokeKind::Middle,
+            );
+        }
+        // UIC-05: describe what grabbing the highlighted point does.
+        if hovered.is_some() {
+            response.clone().on_hover_text(if deleting {
+                "Click to delete this tube point"
+            } else {
+                "Drag to move this tube point"
+            });
+        }
+    }
+
     /// DPM-04/06/08: remove Tube path point `index` (with `and_after`, it
     /// and every later one); the tube re-forms along the rest with its
     /// Sides and Radius unchanged. The point before the gap is current.
