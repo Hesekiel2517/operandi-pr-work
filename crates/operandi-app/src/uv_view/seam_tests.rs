@@ -90,8 +90,8 @@ fn move_and_sew_keeps_the_destination_island_fixed() {
     let rect = Rect::from_min_size(Pos2::ZERO, vec2(400., 400.));
     let uv = UvView::default();
     for (picked, target, args) in [
-        (0.4, 0, ""),
-        (0.5, 1, ""),
+        (0.4, 0, "connect:selected"),
+        (0.5, 1, "connect:selected"),
         (0.4, 0, "connect:selected scale:false"),
         (0.4, 1, "connect:unselected scale:false"),
     ] {

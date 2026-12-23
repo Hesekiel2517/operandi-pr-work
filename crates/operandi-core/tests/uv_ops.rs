@@ -311,29 +311,6 @@ fn split_pulls_a_shared_edge_apart_into_two_islands() {
 }
 
 #[test]
-fn move_and_sew_brings_the_other_island_to_the_seam() {
-    // The right quad's island sits 0.3 up and turned; Connect to Selected
-    // brings it to the left one.
-    let m = strip([
-        [(0., 0.), (0.5, 0.), (0.5, 0.5), (0., 0.5)],
-        [(0.5, 0.8), (1., 0.8), (1., 1.3), (0.5, 1.3)],
-    ]);
-    let mut e = editor_with(m, Mode::Polygon);
-    e.scene.selection.faces = vec![0].into();
-    run(
-        &mut e,
-        UvOp::MoveSew {
-            connect: ConnectTo::Selected,
-            scale: true,
-        },
-    );
-    assert!(near(uv(&e, 1, 0), DVec2::new(0.5, 0.)), "{:?}", rows(&e));
-    assert!(near(uv(&e, 1, 3), DVec2::new(0.5, 0.5)));
-    assert!(near(uv(&e, 1, 1), DVec2::new(1., 0.)));
-    assert!(near(uv(&e, 0, 0), DVec2::ZERO), "the selected island stays");
-}
-
-#[test]
 fn select_border_picks_every_island_outline() {
     let mut e = editor_with(two_islands(), Mode::Polygon);
     run(&mut e, UvOp::SelectBorder);

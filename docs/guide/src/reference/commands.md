@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1679 of them: 1214 script commands (dotted names such as `poly.flip`) and 465 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1680 of them: 1215 script commands (dotted names such as `poly.flip`) and 465 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -131,7 +131,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.uv.islandAlign [u:min\|max\|center\|unchanged=unchanged] [v:min\|max\|center\|unchanged=unchanged]` | Island Align: lines the selected islands up by their sides or centres. Undoable.<br>`u` (string): min, max, center or unchanged (default).<br>`v` (string): min, max, center or unchanged (default). | `operandi.uv.islandAlign u:min` |
 | `operandi.uv.mergeMaps [names:text]` | Merge UV Maps: merges maps into the first, deleting the others. Undoable.<br>`names` (string): The maps, comma separated, the target first. | `operandi.uv.mergeMaps names:Texture,Texture (2)` |
 | `operandi.uv.mirror [axis:u\|v=u] [center:number=0.5]` | Mirror UVs across a line on U or V. Undoable.<br>`axis` (string): u (default) or v.<br>`center` (number): The line's position (default 0.5, the last used). | `operandi.uv.mirror axis:u center:0.5` |
-| `operandi.uv.moveSew [connect:average\|selected\|unselected=selected] [scale:bool=true]` | Move and Sew: moves an island to the seam, then joins it. Undoable.<br>`connect` (string): average, selected (default) or unselected.<br>`scale` (boolean): Scale the island to fit (default true). | `operandi.uv.moveSew connect:selected` |
+| `operandi.uv.moveSew [connect:average\|selected\|unselected=average] [scale:bool=true]` | Move and Sew: moves an island to the seam, then joins it. Undoable.<br>`connect` (string): The island that stays: average (default, both meet halfway), selected (the one the edge was picked on) or unselected.<br>`scale` (boolean): Scale the island to fit (default true). | `operandi.uv.moveSew connect:selected` |
 | `operandi.uv.nudgeTile [u:int=0] [v:int=0]` | UDIM Indicator arrows: moves the selected islands whole tiles. Undoable.<br>`u` (integer): Tiles right (negative left).<br>`v` (integer): Tiles up (negative down). | `operandi.uv.nudgeTile u:1` |
 | `operandi.uv.orient [mode:auto\|horizontal\|vertical=auto]` | Orient Pieces: turns each selected island to sit squarely. Undoable.<br>`mode` (string): auto (default), horizontal or vertical. | `operandi.uv.orient mode:horizontal` |
 | `operandi.uv.paste [mode:connectivity\|selection=connectivity]` | Paste UVs: writes the UV clipboard onto the selected polygons. Undoable.<br>`mode` (string): connectivity (default) or selection. | `operandi.uv.paste mode:selection` |

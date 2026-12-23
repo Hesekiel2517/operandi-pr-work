@@ -49,7 +49,19 @@ there.
 
 ## Move and Sew
 
-Click a seam edge in the UV view on the island you want to keep in place. **Move and Sew** brings the other island to it. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, **Unselected** to join them on the opposite side, or **Average** to bring both islands together halfway.
+**Move and Sew** brings two islands together along a seam and joins the edges you picked. Work in **Edges** mode: points and polygons won't do.
+
+1. In the UV view, click the seam edge on one of the two islands.
+2. Hold **Shift** and click **Move and Sew**. The island you picked stays where it is, and the other one turns, scales and moves to meet it.
+
+- **Shift** keeps the island you picked.
+- **Alt** keeps the other island and moves the one you picked.
+- A plain click brings both islands together halfway.
+- **Ctrl** opens the options. **Connect To** names the island that stays: **Selected**, **Unselected**, or **Average** for halfway. Turn **Scale** off to keep the moving island's size. One end of the edge then lands exactly, and the other end is pulled over to meet it.
+
+With several edges picked, the island gets the average turn and scale. Only the edges you picked are joined, and nothing stays selected afterwards.
+
+If you picked the edge in the 3D view, there is no side to go by. **Shift** then only pulls that edge's points together, and **Alt** asks you to click the edge in the UV view.
 
 ## Match texel density
 

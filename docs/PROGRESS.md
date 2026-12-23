@@ -1,5 +1,7 @@
 # Milestone progress ledger
 
+- **Move and Sew follows the measured rules (#2127, MAS-01..05; 2026-12-23).** `uv/uv_ops/move_sew.rs` replaces the old fit: the picked side stays (Shift) or moves (Alt), plain meets halfway. Several edges average; edges only. Open: UVO-P03.
+- **Selected polygons fill over the Cycles picture (#2105; 2026-12-23).** `cycles_raster_look` turns on the see-through fill of `gpu/storm_marks.rs`, SubD patches included. Tests check it against surfaces in front and after an orbit.
 - **Texel density sampling (#2128).** The Texel Density dialog can sample selected islands into its remembered density, or run `operandi.uv.sampleTexel`. Apply Individually uses that value for the next selection. Tests: `texel_density_sampling`.
 - **Smart Inset drags right to inset (2026-12-22, branch smart-inset-drag).** A drag off the handle ran backwards, so dragging right stayed at 0. Now the same direction and rate as Inset, stopping at 0 (`viewport/handle_drag.rs`). Test: `smart_inset_drag_right_insets_more`.
 - **Preset Browser reads folders in a viewport zone (2026-12-22, branch preset-browser-zone-loading).** Finished folder readings and thumbnails were only taken while the browser was a side column's front tab or in its own window, so in a zone it stayed on "Reading the folder…". `PresetBrowser::drawn` now says it's on screen, wherever it lives. Test: `the_preset_browser_reads_its_folder_in_a_zone`.

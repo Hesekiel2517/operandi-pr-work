@@ -29,6 +29,8 @@ use crate::{Mesh, Mode, Result, Scene, Selection};
 use glam::{DMat2, DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod move_sew;
+
 /// UVT-Q07 (build guesses): Split's distances in UV units.
 pub const SPLIT_PLAIN: f64 = 1e-5;
 pub const SPLIT_MEDIUM: f64 = 0.01;
@@ -718,32 +720,6 @@ fn move_position(u: &Uvs<'_>, out: &mut Rows, f: usize, c: usize, to: DVec2) {
     }
 }
 
-/// Fits `from` onto `to` with one turn, (optionally) uniform scale and
-/// move, mirroring when needed: the transform as a closure.
-fn similarity(from: &[DVec2], to: &[DVec2], scale: bool) -> impl Fn(DVec2) -> DVec2 {
-    let n = from.len().max(1) as f64;
-    let (ca, cb) = (from.iter().sum::<DVec2>() / n, to.iter().sum::<DVec2>() / n);
-    let (mut re, mut im, mut den) = (0., 0., 0.);
-    for (a, b) in from.iter().zip(to) {
-        let (a, b) = (*a - ca, *b - cb);
-        re += b.x * a.x + b.y * a.y;
-        im += b.y * a.x - b.x * a.y;
-        den += a.length_squared();
-    }
-    let mut z = if den < 1e-24 {
-        DVec2::new(1., 0.)
-    } else {
-        DVec2::new(re / den, im / den)
-    };
-    if !scale {
-        z = z.normalize_or(DVec2::new(1., 0.));
-    }
-    move |p: DVec2| {
-        let d = p - ca;
-        cb + DVec2::new(z.x * d.x - z.y * d.y, z.x * d.y + z.y * d.x)
-    }
-}
-
 /// Paste Connectivity (UVT-91): the target polygon and corner offset of
 /// each clipboard row, walking both meshes from their first polygons.
 fn match_by_topology(
@@ -846,6 +822,8 @@ impl crate::Editor {
         let u = Uvs::new(&mesh, &rows, &hidden);
         let mut out = rows.clone();
         let mut new_selection: Option<Selection> = None;
+        // Edges left selected by a command that also changes the UVs.
+        let mut edges_after: Option<Vec<(u32, u32)>> = None;
         let j = UvJob {
             u: &u,
             mesh: &mesh,
@@ -875,7 +853,10 @@ impl crate::Editor {
                 connect,
                 selected_only,
             } => uv_sew(&j, &mut out, connect, selected_only)?,
-            UvOp::MoveSew { connect, scale } => uv_move_sew(&j, &mut out, connect, scale)?,
+            UvOp::MoveSew { connect, scale } => {
+                move_sew::uv_move_sew(&j, &mut out, connect, *scale)?;
+                edges_after = Some(Vec::new());
+            }
             UvOp::SelectBorder => new_selection = Some(uv_select_border(&j)),
             UvOp::SelectUnmapped { invert } => {
                 new_selection = Some(uv_select_unmapped(&j, invert));
@@ -929,6 +910,9 @@ impl crate::Editor {
         if mesh.attributes.uv_records.contains_key(&map) {
             let records = crate::corner_uv::records_from_uvs(&mesh.faces, &mesh.uv_maps[&map]);
             mesh.attributes.uv_records.insert(map, records);
+        }
+        if let Some(edges) = edges_after {
+            self.scene.selection.edges = edges.into();
         }
         self.finish_uv_op(id, mesh, before, label)
     }
@@ -1238,129 +1222,6 @@ fn uv_sew(j: &UvJob, out: &mut Rows, connect: &ConnectTo, selected_only: &bool) 
         }
     }
     Ok(())
-}
-
-/// Move and Sew: moves whole islands together, then welds the seam.
-fn uv_move_sew(j: &UvJob, out: &mut Rows, connect: &ConnectTo, scale: &bool) -> Result<()> {
-    let u = j.u;
-    let mesh = j.mesh;
-    let selection = j.selection;
-    let hidden = j.hidden;
-    let seams = seam_edges(u, selection);
-    if seams.is_empty() {
-        return Err("Move and Sew: select edges or points on a UV seam".into());
-    }
-    let sizes = island_sizes(u);
-    let picked = if *connect == ConnectTo::Average {
-        BTreeMap::new()
-    } else {
-        move_sew_picked_islands(j, &seams)
-    };
-    // Use the same side for fitting and welding, even after the islands move.
-    let seam_selected_side = |e: &SeamEdge| {
-        if let [Some(a), Some(b)] = e.sides.map(|(f, _, _)| u.island_of_face(f))
-            && let Some(&id) = picked.get(&(a.min(b), a.max(b)))
-        {
-            return usize::from(b == id);
-        }
-        selected_side(u, selection, e, &sizes)
-    };
-    // Per pair of islands: the seam points on each side.
-    let mut pairs: BTreeMap<(usize, usize), (Vec<DVec2>, Vec<DVec2>)> = BTreeMap::new();
-    for e in &seams {
-        let [Some(a), Some(b)] = e.sides.map(|(face, _, _)| u.island_of_face(face)) else {
-            continue;
-        };
-        if a == b {
-            continue;
-        }
-        let sel = seam_selected_side(e);
-        let (fs, as_, bs) = e.sides[sel];
-        let (fo, ao, bo) = e.sides[1 - sel];
-        let islands = [a, b];
-        let entry = pairs.entry((islands[sel], islands[1 - sel])).or_default();
-        entry.0.extend([u.uv(fs, as_), u.uv(fs, bs)]);
-        entry.1.extend([u.uv(fo, ao), u.uv(fo, bo)]);
-    }
-    let islands_faces = |i: usize| -> Vec<usize> {
-        (0..mesh.faces.len())
-            .filter(|&f| u.island_of_face(f) == Some(i))
-            .collect()
-    };
-    for ((is, io), (ps, po)) in pairs {
-        let mid: Vec<DVec2> = ps.iter().zip(&po).map(|(a, b)| (*a + *b) * 0.5).collect();
-        match connect {
-            ConnectTo::Selected => {
-                let t = similarity(&po, &ps, *scale);
-                transform_faces(out, &islands_faces(io), t);
-            }
-            ConnectTo::Unselected => {
-                let t = similarity(&ps, &po, *scale);
-                transform_faces(out, &islands_faces(is), t);
-            }
-            ConnectTo::Average => {
-                let t = similarity(&po, &mid, *scale);
-                transform_faces(out, &islands_faces(io), t);
-                let t = similarity(&ps, &mid, *scale);
-                transform_faces(out, &islands_faces(is), t);
-            }
-        }
-    }
-    // Weld to the chosen destination, including any residual fitting error.
-    let moved = Uvs::new(mesh, out, hidden);
-    let mut welded = out.clone();
-    for e in &seams {
-        let sel = seam_selected_side(e);
-        for end in 0..2 {
-            let at = |k: usize| {
-                let (f, a, b) = e.sides[k];
-                (f, if end == 0 { a } else { b })
-            };
-            let ((fs, cs), (fo, co)) = (at(sel), at(1 - sel));
-            let (ps, po) = (moved.uv(fs, cs), moved.uv(fo, co));
-            // Use the original UV groups for directional welds so fitting
-            // cannot accidentally merge the moving and stationary copies.
-            match connect {
-                ConnectTo::Selected => move_position(u, &mut welded, fo, co, ps),
-                ConnectTo::Unselected => move_position(u, &mut welded, fs, cs, po),
-                ConnectTo::Average => {
-                    let to = (ps + po) * 0.5;
-                    move_position(&moved, &mut welded, fs, cs, to);
-                    move_position(&moved, &mut welded, fo, co, to);
-                }
-            }
-        }
-    }
-    *out = welded;
-    Ok(())
-}
-
-/// Use the same picked island for every seam edge between a pair of islands.
-/// Tied picks leave the existing side heuristic in charge.
-fn move_sew_picked_islands(j: &UvJob, seams: &[SeamEdge]) -> BTreeMap<(usize, usize), usize> {
-    let Some(picks) = j.selection.uv_edge_picks(j.map) else {
-        return BTreeMap::new();
-    };
-    let mut counts: BTreeMap<_, [usize; 2]> = BTreeMap::new();
-    for seam in seams {
-        let Some(face) = picks.face(seam.edge) else {
-            continue;
-        };
-        let [Some(a), Some(b)] = seam.sides.map(|(f, _, _)| j.u.island_of_face(f)) else {
-            continue;
-        };
-        if a != b
-            && let Some(side) = seam.sides.iter().position(|&(f, _, _)| f == face as usize)
-        {
-            let picked_high_island = [a, b][side] == a.max(b);
-            counts.entry((a.min(b), a.max(b))).or_default()[usize::from(picked_high_island)] += 1;
-        }
-    }
-    counts
-        .into_iter()
-        .filter(|(_, [a, b])| a != b)
-        .map(|((a, b), [left, right])| ((a, b), if left > right { a } else { b }))
-        .collect()
 }
 
 /// Select UV Border: the edges on the rim of an island.
@@ -1781,7 +1642,7 @@ pub fn script_command(e: &crate::Editor, name: &str, a: &Args) -> Result<Option<
             selected_only: opt_bool(a, "selectedOnly")?.unwrap_or(false),
         },
         "operandi.uv.moveSew" => UvOp::MoveSew {
-            connect: connect(a, ConnectTo::Selected)?,
+            connect: connect(a, ConnectTo::Average)?,
             scale: opt_bool(a, "scale")?.unwrap_or(true),
         },
         "operandi.uv.selectBorder" => UvOp::SelectBorder,
