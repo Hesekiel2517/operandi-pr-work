@@ -14,9 +14,12 @@ mod avbd_math;
 mod avbd_restitution;
 mod avbd_solver;
 pub mod bake;
+mod body_rules;
 mod cache;
+pub mod clock;
 mod cloth;
 mod cloth_drive;
+mod cloth_tear;
 mod cloth_vbd;
 mod cloth_world;
 mod collider_mesh;
@@ -36,8 +39,11 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_values;
+mod flip_viscosity;
 mod flip_world;
 mod forces;
+mod hits;
 pub mod hooks;
 mod mpm;
 mod mpm_axes;
@@ -92,7 +98,8 @@ pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
     FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
-    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS, MAX_NARROW_BAND,
+    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VISCOSITY, MAX_FLIP_VOXELS,
+    MAX_NARROW_BAND,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
@@ -129,15 +136,21 @@ pub use whitewater::{
 #[cfg(test)]
 mod avbd_tests;
 #[cfg(test)]
+mod body_rules_tests;
+#[cfg(test)]
 mod bond_tests;
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod cloth_burn_tests;
 #[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
+#[cfg(test)]
+mod cloth_tear_tests;
 #[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]
@@ -161,9 +174,15 @@ mod flip_tank_tests;
 #[cfg(test)]
 mod flip_tests;
 #[cfg(test)]
+mod flip_values_tests;
+#[cfg(test)]
+mod flip_viscosity_tests;
+#[cfg(test)]
 mod forces_tests;
 #[cfg(test)]
 mod frame_step_tests;
+#[cfg(test)]
+mod hits_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
@@ -192,6 +211,8 @@ mod reshape_tests;
 mod rope_tests;
 #[cfg(test)]
 mod rules_tests;
+#[cfg(test)]
+mod scene_probes;
 #[cfg(test)]
 mod setup_tests;
 #[cfg(test)]

@@ -14,9 +14,11 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
+use crate::clock::Clock;
 use crate::cloth::{ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
 use crate::expr::{self, Global, OWN, Parsed, Scope, WRITABLE_OWN};
+use crate::flip::{FlipFrame, FlipId};
 use crate::mpm::{MpmFrame, MpmId};
 use crate::particles::{ParticleFrame, ParticleSystemId};
 use crate::setup::Vec3;
@@ -29,6 +31,12 @@ pub enum RuleTarget {
     Material(MpmId),
     /// The points of a cloth.
     Cloth(ClothId),
+    /// The particles of a liquid (flip_values.rs).
+    Liquid(FlipId),
+    /// Every dynamic body of the setup (body_rules.rs).
+    Bodies,
+    /// One dynamic body.
+    Body(crate::setup::BodyId),
 }
 
 /// A point `near()` measures to: where it is at `first_frame` and every
@@ -82,7 +90,8 @@ struct Rule {
 #[derive(Clone, Debug, Default)]
 pub struct Rules {
     rules: Vec<Rule>,
-    frame_seconds: f32,
+    /// Simulated time, for `time` and `dt` (slow motion, clock.rs).
+    clock: Clock,
 }
 
 fn refuse<T>(rule: &RuleDesc, what: String) -> Result<T> {
@@ -175,7 +184,9 @@ struct Element<'a> {
     index: usize,
     names: &'a [String],
     frame: i32,
-    frame_seconds: f32,
+    /// Simulated seconds at the end of the frame's step, and its length.
+    time: f32,
+    dt: f32,
     near: &'a [Vec3],
     /// Per `around()` of the expression, its result for every element.
     arounds: &'a [Vec<f32>],
@@ -206,8 +217,8 @@ impl Scope for Element<'_> {
     fn global(&self, g: Global) -> f32 {
         match g {
             Global::Frame => self.frame as f32,
-            Global::Time => self.frame as f32 * self.frame_seconds,
-            Global::Dt => self.frame_seconds,
+            Global::Time => self.time,
+            Global::Dt => self.dt,
             Global::Pi => std::f32::consts::PI,
         }
     }
@@ -253,18 +264,26 @@ struct List<'a> {
 }
 
 impl Rules {
-    pub fn new(rules: &[RuleDesc], frame_seconds: f32) -> Result<Rules> {
+    pub(crate) fn new(rules: &[RuleDesc], clock: &Clock) -> Result<Rules> {
         let compiled = (rules.iter().enumerate())
             .map(|(n, r)| compile(r, n))
             .collect::<Result<_>>()?;
         Ok(Rules {
             rules: compiled,
-            frame_seconds,
+            clock: clock.clone(),
         })
     }
 
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty()
+    }
+
+    /// Whether a rule on `target` reads one of the names hits.rs writes.
+    pub fn reads_hits(&self, target: RuleTarget) -> bool {
+        (self.rules.iter().filter(|r| r.target == target)).any(|r| {
+            let read = |p: &Parsed| p.values.iter().any(|n| crate::values::is_hit(n));
+            read(&r.to) || r.when.as_ref().is_some_and(read)
+        })
     }
 
     /// Whether a rule changes particle system `id`.
@@ -322,9 +341,63 @@ impl Rules {
         }
     }
 
+    /// Runs the rules on the liquids' particles, at the start frame and
+    /// after each frame's step.
+    pub fn apply_liquids(&self, frames: &mut [FlipFrame], frame: i32) {
+        for f in frames {
+            let target = RuleTarget::Liquid(f.flip);
+            let mut list = List {
+                positions: &f.positions,
+                velocities: &mut f.velocities,
+                ages: None,
+                ids: f.ids.clone(),
+                values: &mut f.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    /// Runs the rules on the dynamic bodies (`ids` their body ids, in
+    /// order), at the start frame and after each frame's step: a rule on
+    /// one body runs on that one only.
+    pub fn apply_bodies(
+        &self,
+        positions: &[Vec3],
+        velocities: &mut [Vec3],
+        ids: Vec<u64>,
+        values: &mut Values,
+        frame: i32,
+    ) {
+        let mut list = List {
+            positions,
+            velocities,
+            ages: None,
+            ids,
+            values,
+        };
+        self.apply(RuleTarget::Bodies, &mut list, frame);
+    }
+
+    /// Whether a rule runs on the bodies.
+    pub fn touch_bodies(&self) -> bool {
+        (self.rules.iter()).any(|r| matches!(r.target, RuleTarget::Bodies | RuleTarget::Body(_)))
+    }
+
     fn apply(&self, target: RuleTarget, list: &mut List, frame: i32) {
+        let (time, dt) = (
+            self.clock.time(frame),
+            self.clock.step_seconds(frame) as f32,
+        );
         let len = list.positions.len();
-        for rule in self.rules.iter().filter(|r| r.target == target) {
+        let runs = |r: &&Rule| {
+            r.target == target
+                || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_)))
+        };
+        for rule in self.rules.iter().filter(runs) {
+            let only = match rule.target {
+                RuleTarget::Body(b) => Some(b.0),
+                _ => None,
+            };
             let near = |at: &[usize]| -> Vec<Vec3> {
                 at.iter()
                     .map(|&k| point_at(&rule.points[k], frame))
@@ -340,6 +413,10 @@ impl Rules {
             let (when_around, to_around) = (arounds(rule.when.as_ref()), arounds(Some(&rule.to)));
             let mut out: Vec<Option<f32>> = Vec::with_capacity(len);
             for i in 0..len {
+                if only.is_some_and(|b| list.ids[i] != b) {
+                    out.push(None);
+                    continue;
+                }
                 let scope = |names, near, arounds| Element {
                     position: list.positions[i],
                     velocity: list.velocities[i],
@@ -349,7 +426,8 @@ impl Rules {
                     index: i,
                     names,
                     frame,
-                    frame_seconds: self.frame_seconds,
+                    time,
+                    dt,
                     near,
                     arounds,
                     salt: rule.salt,

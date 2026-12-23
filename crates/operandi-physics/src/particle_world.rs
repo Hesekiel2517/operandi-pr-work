@@ -12,6 +12,7 @@ use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::prelude::SharedShape;
 
 use crate::abort::Abort;
+use crate::clock::Clock;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
 use crate::particles::{
@@ -60,7 +61,10 @@ pub(crate) struct ParticleWorld {
     surfaces: Vec<SurfacePick>,
     forces: ForceField,
     gravity: Vec3,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
+    clock: Clock,
     substeps: u32,
     /// The graphics card, when the solver computes there (stage 7).
     #[cfg(feature = "gpu")]
@@ -83,6 +87,12 @@ pub(crate) struct Impact {
 }
 
 impl ParticleWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+    }
+
     /// `None` when the setup has no particle systems.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<ParticleWorld>> {
         if setup.particles.is_empty() {
@@ -128,12 +138,7 @@ impl ParticleWorld {
             }
         }
         let s = &setup.settings;
-        let forces = ForceField::new(
-            &setup.forces,
-            &[],
-            s.frame_rate.frame_seconds(),
-            s.frame_start,
-        );
+        let forces = ForceField::new(&setup.forces, &[], &Clock::new(s));
         #[cfg(feature = "gpu")]
         let (gpu, on_gpu) = {
             let gpu = (s.compute == crate::setup::Compute::Gpu)
@@ -160,6 +165,7 @@ impl ParticleWorld {
             forces,
             gravity: s.gravity,
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(s),
             substeps: s.substeps.max(1),
             #[cfg(feature = "gpu")]
             gpu,

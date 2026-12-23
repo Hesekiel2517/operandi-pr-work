@@ -186,6 +186,7 @@ pub(crate) fn still_state(setup: &SimSetup) -> FrameState {
         smokes: Vec::new(),
         whitewaters: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
     }
 }
 

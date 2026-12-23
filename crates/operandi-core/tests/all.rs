@@ -1042,6 +1042,8 @@ mod physics_pace;
 mod physics_particle_display;
 #[path = "physics_particles.rs"]
 mod physics_particles;
+#[path = "physics_point_values.rs"]
+mod physics_point_values;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
@@ -1080,6 +1082,8 @@ mod physics_solver_uses;
 mod physics_surface;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_surface_values.rs"]
+mod physics_surface_values;
 #[path = "physics_test_scenes.rs"]
 mod physics_test_scenes;
 #[path = "physics_whitewater.rs"]

@@ -318,6 +318,7 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         smokes: Vec::new(),
         whitewaters: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
     };
     let before = FrameState {
         frame: 4,
@@ -330,6 +331,7 @@ fn a_broken_constraint_is_an_event_on_its_frame() {
         smokes: Vec::new(),
         whitewaters: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
     };
     let view = |state| FrameView {
         state,

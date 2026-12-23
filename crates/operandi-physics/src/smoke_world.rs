@@ -31,6 +31,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::abort::Abort;
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
@@ -147,7 +148,10 @@ pub(crate) struct SmokeWorld {
     gpu: Option<std::sync::Arc<crate::smoke_gpu::SmokeGpu>>,
     colliders: Vec<SmokeCollider>,
     forces: ForceField,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
+    clock: Clock,
     /// What the sources that follow the simulation read.
     live: Live,
 }
@@ -196,6 +200,13 @@ pub(crate) struct Solids {
 }
 
 impl SmokeWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+        self.live.frame_seconds = self.frame_seconds;
+    }
+
     /// `None` when the setup has no smoke.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<SmokeWorld>> {
         if setup.smokes.is_empty() {
@@ -228,13 +239,9 @@ impl SmokeWorld {
                 .flatten(),
             runs,
             colliders,
-            forces: ForceField::new(
-                &setup.forces,
-                &[],
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(s),
             live: Live::new(setup, s.frame_rate.frame_seconds() as f32),
         }))
     }

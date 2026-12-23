@@ -214,8 +214,10 @@ fn sleeping_material_points_hold_still() {
     assert!(held > 0.75, "asleep it stays near y = 0.8: {held}");
 }
 
+/// A liquid takes values and rules (PHYS-Q41): a rule that takes out
+/// the liquid above a height leaves none there.
 #[test]
-fn a_liquid_with_values_is_reported() {
+fn a_liquid_takes_values_and_rules() {
     let mut e = Editor::default();
     let id = add_box(&mut e, "Water", dvec3(0., 1., 0.), DVec3::splat(0.4));
     ok(
@@ -224,17 +226,21 @@ fn a_liquid_with_values_is_reported() {
     );
     ok(
         &mut e,
-        &format!("operandi.physics.continuum.set item:{id} attr:value name:stick value:1"),
+        &format!("operandi.physics.continuum.set item:{id} attr:value name:heat value:1"),
+    );
+    ok(
+        &mut e,
+        &format!(
+            "operandi.physics.rule.add target:{id} when:\"@y > 1 && @heat > 0\" set:remove to:1"
+        ),
     );
     e.physics_sync();
     let solver = e.scene.dynamics_solvers().next().unwrap().id;
     let problems = e.physics_problems(solver);
-    assert!(
-        problems
-            .iter()
-            .any(|p| p.contains("Water") && p.contains("liquids don't take")),
-        "{problems:?}"
-    );
+    assert!(problems.is_empty(), "{problems:?}");
+    let pts = points_at(&mut e, id, 3);
+    assert!(!pts.is_empty(), "the lower half stays");
+    assert!(pts.iter().all(|p| p.y <= 1.0), "none above y = 1");
 }
 
 #[test]

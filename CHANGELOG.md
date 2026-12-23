@@ -132,6 +132,18 @@ Notable changes, newest first. The day-to-day build log is
   light off like a spot. The light's web shape in the viewport now
   points the file's horizontal angles the same way Cycles does.
 
+- Liquids take simulation values and rules: values follow each
+  particle, `remove` takes particles out, and a rule's `vx`, `vy`, `vz`
+  push the flow.
+- Rules can run on dynamic bodies, one body or all of the solver's:
+  `active` 0 holds a body in place until a rule lets it go, `goal`
+  pulls it towards `goalX/Y/Z`, and `vx`, `vy`, `vz` set its speed.
+- Rules can react to contact: `@hit` is 1 while a particle, a grain or a
+  cloth point touches a body, with where (`@hitX/Y/Z`), the way out
+  (`@hitNX/NY/NZ`) and how fast it slides (`@hitSpeed`).
+- Cloth tears: a point's **breakStretch** says how far the cloth may
+  stretch there before it rips. The polygons on the tear are gone, and
+  the torn points get **torn** 1 for rules to react to.
 - A cloth reads four new values on each point: **inflate** blows it up
   or sucks it in, **stiffness** makes it softer or stiffer there,
   **pin** holds a point (and moves it where `pinX/Y/Z` say), **goal**

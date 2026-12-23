@@ -43,6 +43,7 @@ pub mod physics_particle_adapter;
 pub mod physics_particle_commands;
 pub mod physics_particles;
 pub mod physics_particles_channels;
+pub mod physics_point_values;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
 pub mod physics_replicas;
@@ -80,7 +81,9 @@ pub mod physics_surface_channels;
 pub mod physics_surface_commands;
 pub mod physics_surface_mesh;
 pub(crate) mod physics_surface_motion;
+pub(crate) mod physics_surface_near;
 pub(crate) mod physics_surface_nets;
+pub(crate) mod physics_surface_values;
 pub mod physics_values;
 pub mod physics_whitewater;
 #[cfg(feature = "physics")]
