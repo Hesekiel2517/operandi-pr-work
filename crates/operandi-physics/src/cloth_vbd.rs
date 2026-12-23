@@ -50,7 +50,7 @@ pub(crate) struct Plane {
 
 impl Plane {
     /// How far `p` is outside the plane (negative inside).
-    fn gap(&self, p: Vector) -> f32 {
+    pub(crate) fn gap(&self, p: Vector) -> f32 {
         self.normal.dot(p) - self.offset
     }
 }
@@ -58,7 +58,7 @@ impl Plane {
 /// Contact stiffness as a multiple of a point's inertia (m/h²): the
 /// contact wins over inertia and the springs pull it in by little.
 /// Provisional.
-const CONTACT: f32 = 1.0e3;
+pub(crate) const CONTACT: f32 = 1.0e3;
 
 /// Two points and their rest length.
 pub(crate) type Pair = (u32, u32, f32);

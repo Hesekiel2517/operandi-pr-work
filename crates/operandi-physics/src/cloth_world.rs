@@ -44,6 +44,9 @@ use crate::shape_cache::ShapeCache;
 
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
+/// A point this share of the thickness further from a body than the
+/// thickness still touches it, for friction.
+const TOUCH_SLACK: f32 = 0.01;
 /// VBD looks for bodies this many thicknesses around each point.
 const CONTACT_REACH: f32 = 2.0;
 /// Passes of the strain limit per substep (a few converge the cap).
@@ -51,6 +54,18 @@ const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
 /// substep's, so a few suffice).
 const ROTATION_PASSES: usize = 8;
+
+/// Where the points were at a substep's start, and where they would be
+/// now with nothing holding them.
+#[derive(Clone, Copy)]
+struct Moves<'a> {
+    prev: &'a [Vector],
+    predicted: &'a [Vector],
+    /// Where the springs' solve left them, before self-collision.
+    solved: &'a [Vector],
+    /// VBD's contact planes (empty for XPBD).
+    planes: &'a [Option<crate::cloth_vbd::Plane>],
+}
 
 /// One body collider as cloth sees it.
 struct ClothCollider {
@@ -301,6 +316,10 @@ impl ClothWorld {
         } else {
             (Vec::new(), Vec::new())
         };
+        // Where each point would be this substep with nothing holding it
+        // (after the forces, before the springs and the bodies).
+        let mut predicted = x.clone();
+        let mut solved = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -360,6 +379,7 @@ impl ClothWorld {
             }
             let touches = d.collide && !self.colliders.is_empty();
             if touches {
+                predicted.copy_from_slice(&x);
                 self.collider_poses(before, now, t, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
@@ -368,6 +388,9 @@ impl ClothWorld {
                 Vec::new()
             };
             solve_springs(run, &mut x, h, &planes);
+            if touches {
+                solved.copy_from_slice(&x);
+            }
             if let Some(factor) = d.pressure
                 && run.volume.abs() > TINY
             {
@@ -406,7 +429,13 @@ impl ClothWorld {
                 }
             }
             if touches {
-                self.collide(run, &mut x, &prev, &colliders, h);
+                let moves = Moves {
+                    prev: &prev,
+                    predicted: &predicted,
+                    solved: &solved,
+                    planes: &planes,
+                };
+                self.collide(run, &mut x, moves, &colliders, h);
             }
             // Pinned points get their frame's velocity, so a cached frame
             // resumes exactly.
@@ -451,12 +480,16 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         x: &mut [Vector],
-        prev: &[Vector],
+        moves: Moves,
         colliders: &[PosedCollider],
         h: f32,
     ) {
         let d = &run.desc;
         let r = d.thickness;
+        let prev = moves.prev;
+        // Resting points sit right at the thickness (VBD's contact planes
+        // put them there): just past it they still touch.
+        let reach = r * (1.0 + TOUCH_SLACK);
         for i in 0..x.len() {
             if run.inv_mass[i] <= 0.0 {
                 continue;
@@ -474,20 +507,37 @@ impl ClothWorld {
                         continue;
                     }
                     (-offset / distance, r + distance)
-                } else if distance < r && distance > TINY {
-                    (offset / distance, r - distance)
+                } else if distance < reach && distance > TINY {
+                    (offset / distance, (r - distance).max(0.0))
                 } else {
                     continue;
                 };
                 x[i] += normal * depth;
                 // Friction: the slide relative to the body's surface this
-                // substep shrinks by friction × how far it was pushed out.
+                // substep shrinks by friction × how far the body held the
+                // point back this substep: pushed out here, or how far the
+                // point was headed into it (its fall), which VBD's contact
+                // planes already stopped in the springs' solve and left
+                // nothing to push out. Counting only the push out, VBD
+                // cloth slid on almost unbraked. Other pushes (the springs,
+                // self-collision) don't count: they aren't the body's.
+                let into = (-normal.dot(moves.predicted[i] - prev[i])).max(0.0);
+                // Under a loaded spot (the bottom edge of a standing sheet)
+                // VBD's contact plane carried the weight of the cloth above
+                // too: its penalty force, as the distance it would move the
+                // point in a substep (CONTACT × how far the solve left the
+                // point inside the plane). Without it a standing sheet
+                // braked by one point's own weight and slid off sideways.
+                let carried = moves.planes.get(i).copied().flatten().map_or(0.0, |p| {
+                    crate::cloth_vbd::CONTACT * (-p.gap(moves.solved[i])).max(0.0)
+                });
+                let held = into.max(depth).max(carried);
                 let surface = (*lin + ang.cross(proj.point - pose.translation)) * h;
                 let moved = x[i] - prev[i] - surface;
                 let slide = moved - normal * moved.dot(normal);
                 let slide_len = slide.length();
                 if slide_len > TINY {
-                    let stop = (d.friction * depth).min(slide_len);
+                    let stop = (d.friction * held).min(slide_len);
                     x[i] -= slide * (stop / slide_len);
                 }
             }
@@ -628,7 +678,15 @@ fn span_contact(
     r: f32,
 ) -> Option<(Vector, Vector, f32)> {
     let c = query::contact(&RPose::IDENTITY, element, pose, shape, r).ok()??;
-    let depth = r - c.dist;
+    // How far the place on the element really is from the body. Parry's
+    // own distance can be far off for an element lying flat along a
+    // face: a triangle resting 1 cm over the ground came out 19 cm deep,
+    // and the push threw the cloth 20 m up. Trust the place, measure the
+    // depth again.
+    let proj = shape.project_point(pose, c.point1, false);
+    let apart = (c.point1 - proj.point).length();
+    let dist = if proj.is_inside { -apart } else { apart };
+    let depth = r - dist;
     (depth > 0.0).then_some((c.point1, -c.normal1, depth))
 }
 
@@ -1159,4 +1217,26 @@ fn held_share(moved: Vector, still: Vector) -> Vector {
         return Vector::ZERO;
     }
     moved * (still.dot(moved) / len2).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod span_tests {
+    use super::*;
+    use rapier3d::parry::shape::Cuboid;
+
+    #[test]
+    fn a_triangle_lying_on_the_ground_is_not_deep_in_it() {
+        // Taken from a sheet that flew up: 1 cm over the top of a ground
+        // box (top at y = 0), Parry put it 19 cm deep.
+        let ground = Cuboid::new(Vector::new(20.0, 0.5, 20.0));
+        let pose = RPose::from_translation(Vector::new(0.0, -0.5, 0.0));
+        let tri = Triangle::new(
+            Vector::new(0.32971886, 0.010000001, -0.35635585),
+            Vector::new(0.33033293, 0.010081769, -0.3981203),
+            Vector::new(0.37138185, 0.01, -0.35563743),
+        );
+        let found = span_contact(&tri, &pose, &ground, 0.01);
+        let depth = found.map_or(0.0, |(_, _, depth)| depth);
+        assert!(depth < 1.0e-3, "taken for {depth} m deep");
+    }
 }
