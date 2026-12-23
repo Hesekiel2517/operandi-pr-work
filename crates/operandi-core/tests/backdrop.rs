@@ -666,6 +666,42 @@ fn exports_leave_backdrops_out() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The notes name each kind left out: a camera and a light used to be
+/// counted as Backdrops, and lost material settings weren't mentioned.
+#[test]
+fn lxo_export_names_what_it_leaves_out() {
+    let mut e = Editor::default();
+    e.scene.add_default_camera_and_light().unwrap();
+    e.dispatch(Command::NewMesh).unwrap();
+    let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap();
+    for f in &mut mesh.faces {
+        f.material = "Tire".into();
+    }
+    e.scene.items.last_mut().unwrap().mesh = mesh.into();
+    e.scene
+        .shader_tree
+        .ensure_material("Tire", &Default::default())
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("operandi-lxo-notes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let report = interchange::export(
+        &dir.join("model.lxo"),
+        &e.scene,
+        interchange::ExportFormat::Lxo,
+    )
+    .unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+    let has = |text: &str| report.notes.iter().any(|n| n.contains(text));
+    assert!(!has("Backdrop"), "{:?}", report.notes);
+    assert!(has("1 Camera(s) not exported"), "{:?}", report.notes);
+    assert!(has("1 Light(s) not exported"), "{:?}", report.notes);
+    assert!(
+        has("Material settings not exported, only the material names on polygons: Tire"),
+        "{:?}",
+        report.notes
+    );
+}
+
 #[test]
 #[cfg(operandi_specs)]
 fn bd_o_62_63_image_entry_names() {
