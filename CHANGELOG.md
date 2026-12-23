@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A Particle Surface has **Point Smoothing** and a **Blob Shape**: smoothed,
+  stretched blobs make a liquid one smooth body, and thin sheets and
+  pouring streams stay thin instead of breaking into beads. A new surface
+  on a liquid starts with both (native version 195).
+
 - Bevel's **Content Browse** shows the folders your saved profiles are in,
   as a list or as thumbnails, with Back, Forward and Parent to move around
   (#2156).

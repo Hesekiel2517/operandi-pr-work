@@ -10,7 +10,8 @@ use crate::physics_force_ui::RowLights;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_surface::{
-    ParticleSurface, REACH_RANGE, SIZE_RANGE, SMOOTHING_LIMIT, SurfaceEdit,
+    BlobShape, POINT_SMOOTHING_RANGE, ParticleSurface, REACH_RANGE, SIZE_RANGE, SMOOTHING_LIMIT,
+    STRETCH_RANGE, SurfaceEdit,
 };
 use operandi_core::physics_surface_commands::SurfaceCommand;
 
@@ -55,6 +56,9 @@ impl Operandi {
         });
         crate::form::rows::section(ui, "Shape", false, |ui| {
             shape_rows(ui, &mut next, &light);
+        });
+        crate::form::rows::section(ui, "Blobs", false, |ui| {
+            blob_rows(ui, item.id, &mut next, &light);
         });
         if crate::option_row::button(ui, "Freeze Surface")
             .on_hover_text(
@@ -233,6 +237,48 @@ fn shape_rows(ui: &mut Ui, next: &mut ParticleSurface, light: RowLights) {
     });
 }
 
+/// Point Smoothing, Blob Shape, Stretch (PHYS-Q52).
+fn blob_rows(ui: &mut Ui, id: u64, next: &mut ParticleSurface, light: RowLights) {
+    let new = ParticleSurface::default();
+    light(
+        &["surfacePointSmoothing"],
+        next.point_smoothing != new.point_smoothing,
+    );
+    crate::option_row::field_row(ui, "Point Smoothing", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.point_smoothing)
+                .speed(0.01)
+                .range(POINT_SMOOTHING_RANGE.0..=POINT_SMOOTHING_RANGE.1)
+                .max_decimals(2),
+        )
+        .on_hover_text("Moves each particle towards its neighbours before meshing: 0 keeps the grain of single particles, 1 smooths it away. A lone drop stays where it is");
+    });
+    light(&["surfaceBlobShape"], next.blob_shape != new.blob_shape);
+    crate::option_row::choice(
+        ui,
+        &format!("surface-blob-shape-{id}"),
+        "Blob Shape",
+        &mut next.blob_shape,
+        &[(BlobShape::Round, "Round"), (BlobShape::Stretched, "Stretched")],
+    )
+    .response
+    .on_hover_text("Stretched shapes each particle's blob like its neighbours spread: thin sheets and threads stay smooth instead of beading");
+    light(&["surfaceStretch"], next.stretch != new.stretch);
+    let stretched = next.blob_shape == BlobShape::Stretched;
+    ui.add_enabled_ui(stretched, |ui| {
+        crate::option_row::field_row(ui, "Stretch", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.stretch)
+                    .speed(0.01)
+                    .range(STRETCH_RANGE.0..=STRETCH_RANGE.1)
+                    .max_decimals(2)
+                    .suffix("×"),
+            )
+            .on_hover_text("How much longer than wide a stretched blob may get");
+        });
+    });
+}
+
 /// The one setting the tab changed this frame, as an edit.
 fn surface_change(old: &ParticleSurface, new: &ParticleSurface) -> Option<SurfaceEdit> {
     let source = match new.source {
@@ -248,6 +294,10 @@ fn surface_change(old: &ParticleSurface, new: &ParticleSurface) -> Option<Surfac
         (old.reach != new.reach).then_some(SurfaceEdit::Reach(new.reach)),
         (old.smoothing != new.smoothing).then_some(SurfaceEdit::Smoothing(new.smoothing)),
         (old.material != new.material).then(|| SurfaceEdit::Material(new.material.clone())),
+        (old.point_smoothing != new.point_smoothing)
+            .then_some(SurfaceEdit::PointSmoothing(new.point_smoothing)),
+        (old.blob_shape != new.blob_shape).then_some(SurfaceEdit::BlobShape(new.blob_shape)),
+        (old.stretch != new.stretch).then_some(SurfaceEdit::Stretch(new.stretch)),
     ];
     edits.into_iter().flatten().next()
 }

@@ -182,3 +182,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     offers "phase (Weight)" before anything is simulated. Pick it,
     simulate, F9 in Cycles: the texture shows on the right blob only. The Vertex Maps list shows phase on
     the surface. Freeze Surface: the frozen mesh keeps the map.
+43. Particle Surface blobs. A 0.3 m box made a liquid (Animate > Dynamics),
+    simulate to frame 24, Add Particle Surface on it: the Blobs section
+    shows Point Smoothing 0.9 and Blob Shape Stretched, and the water is
+    one smooth body. Set Point Smoothing 0 and Blob Shape Round: the top
+    turns into a heap of balls; back to 0.9 and Stretched: smooth again.
+    Stretch is greyed out while Round. Each change is one undo step.

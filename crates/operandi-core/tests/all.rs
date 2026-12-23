@@ -1080,6 +1080,8 @@ mod physics_smoke_emit_from;
 mod physics_solver_uses;
 #[path = "physics_surface.rs"]
 mod physics_surface;
+#[path = "physics_surface_blobs.rs"]
+mod physics_surface_blobs;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
 #[path = "physics_surface_values.rs"]
