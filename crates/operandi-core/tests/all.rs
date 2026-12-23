@@ -1082,6 +1082,8 @@ mod physics_solver_uses;
 mod physics_surface;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_surface_values.rs"]
+mod physics_surface_values;
 #[path = "physics_test_scenes.rs"]
 mod physics_test_scenes;
 #[path = "physics_whitewater.rs"]
