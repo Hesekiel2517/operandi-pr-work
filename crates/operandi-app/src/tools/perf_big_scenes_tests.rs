@@ -356,6 +356,17 @@ fn wire_cost(b: &Bench, a: &mut Operandi, name: &str) {
     a.display.settings.drawing.item_mode_wireframe = false;
     turn(a, "no_wire");
     a.display.settings = shown;
+    // OPERANDI_PERF_ZOOM=<factor>: the scene as shown again from that many
+    // times nearer (below 1: further), where the fade leaves less or more.
+    if let Some(zoom) = std::env::var("OPERANDI_PERF_ZOOM")
+        .ok()
+        .and_then(|z| z.parse::<f64>().ok())
+    {
+        let distance = a.camera.distance;
+        a.camera.distance = distance / zoom;
+        turn(a, &format!("as_shown_zoomed_{zoom}"));
+        a.camera.distance = distance;
+    }
     b.frame(a, vec![]);
 }
 
