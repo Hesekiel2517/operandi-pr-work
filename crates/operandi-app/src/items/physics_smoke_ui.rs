@@ -485,6 +485,16 @@ fn fire_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, light: RowLights) {
         "",
         "Gas made by each unit of fuel burned: the fire swells, pushes the air around it away and folds at its edge. 0 burns without swelling",
     );
+    light(&["smokeRichLimit"], next.rich_limit != new.rich_limit);
+    number(
+        ui,
+        "Rich Limit",
+        &mut next.rich_limit,
+        0.01,
+        (0.0, operandi_core::physics_smoke::MAX_RICH_LIMIT),
+        "",
+        "Fuel this thick has no air left to burn with, so a rich fire burns only where the air mixes in: a thin, folded sheet around its fuel, like a real flame. Set it below the fuel in the fire's core; if the fire doesn't catch, raise it. 0 burns fuel wherever it is hot enough",
+    );
 }
 
 /// Enable, Domain, Density, Temperature, Fuel, Velocity, Radius or
@@ -705,6 +715,7 @@ fn domain_change(old: &SmokeDomain, new: &SmokeDomain) -> Option<DomainEdit> {
         (old.flame_smoke != new.flame_smoke).then_some(DomainEdit::FlameSmoke(new.flame_smoke)),
         (old.expansion != new.expansion).then_some(DomainEdit::Expansion(new.expansion)),
         (old.burn_mode != new.burn_mode).then_some(DomainEdit::BurnMode(new.burn_mode)),
+        (old.rich_limit != new.rich_limit).then_some(DomainEdit::RichLimit(new.rich_limit)),
     ];
     edits.into_iter().flatten().next()
 }

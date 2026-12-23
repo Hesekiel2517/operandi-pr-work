@@ -170,6 +170,12 @@ pub(crate) static DOMAIN: &[Channel] = &[
         |v| pick(&BurnMode::ALL, v).map(DomainEdit::BurnMode)
     ),
     domain!(
+        "smokeRichLimit",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.rich_limit),
+        |v| float(v).map(DomainEdit::RichLimit)
+    ),
+    domain!(
         "smokeSubsteps",
         ChannelType::Int,
         |x| ChannelValue::Int(i64::from(x.substeps)),

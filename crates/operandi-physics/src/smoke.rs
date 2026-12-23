@@ -176,7 +176,9 @@ pub const MAX_EXPANSION: f32 = 50.0;
 /// (Nguyen, Fedkiw and Jensen's flame front): each unit of fuel burned a
 /// second makes `expansion` m³ of gas per m³ of the voxel a second, which
 /// the pressure projection pushes outward, so a fireball swells and its
-/// edge folds.
+/// edge folds. Burning takes air: with a `rich_limit`, fuel that thick
+/// has none left and burns only where the air mixes into it, so the flame
+/// is a thin sheet around the fuel, as in a real flame.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FireSettings {
     /// Kelvin above ambient.
@@ -194,6 +196,26 @@ pub struct FireSettings {
     /// What `burn_rate` means. Unset in setups from before it: fixed.
     #[serde(default, skip_serializing_if = "BurnMode::is_fixed")]
     pub burn: BurnMode,
+    /// Fuel this thick has no air left to burn with; the air left falls
+    /// in a straight line from all of it at no fuel. 0: fuel burns
+    /// wherever it is hot enough, as in setups from before it.
+    #[serde(default, skip_serializing_if = "no_rich_limit")]
+    pub rich_limit: f32,
+}
+
+fn no_rich_limit(v: &f32) -> bool {
+    *v == 0.0
+}
+
+impl FireSettings {
+    /// The share of a voxel's burning that its air allows, 0 to 1.
+    pub(crate) fn air(&self, fuel: f32) -> f32 {
+        if self.rich_limit > 0.0 {
+            (1.0 - fuel / self.rich_limit).max(0.0)
+        } else {
+            1.0
+        }
+    }
 }
 
 /// What a fire's `burn_rate` means.
@@ -235,6 +257,7 @@ impl Default for FireSettings {
             smoke: 0.5,
             expansion: 0.0,
             burn: BurnMode::Fixed,
+            rich_limit: 0.0,
         }
     }
 }
@@ -610,12 +633,14 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
             f.heat,
             f.smoke,
             f.expansion,
+            f.rich_limit,
         ];
         if !values.iter().all(|v| v.is_finite())
             || f.burn_rate <= 0.0
             || f.heat < 0.0
             || f.smoke < 0.0
             || !(0.0..=MAX_EXPANSION).contains(&f.expansion)
+            || f.rich_limit < 0.0
         {
             return bad(format!("smoke {id} has a fire setting out of range"));
         }

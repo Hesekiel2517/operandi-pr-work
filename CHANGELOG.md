@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A Smoke Domain's **Rich Limit** lets fire run out of air: fuel thicker
+  than the limit doesn't burn, so a rich fire burns only where the air
+  mixes in, as a thin, folded sheet around its fuel, like a real flame.
+  0 (the default) burns as before. Scenes using it save as native version
+  196.
+
 - A new Smoke Domain's fire burns a **share of its fuel** each second
   (**Burn Mode** in the Fire section), so its flame rises off the source and
   fades towards its tip. Before, a fire source with the default settings

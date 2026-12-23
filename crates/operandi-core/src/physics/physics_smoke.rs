@@ -81,6 +81,11 @@ pub struct SmokeDomain {
     /// files from before native version 196 burn a fixed amount.
     #[serde(default = "fixed_burn", skip_serializing_if = "BurnMode::is_fixed")]
     pub burn_mode: BurnMode,
+    /// Fuel this thick has no air left to burn with, so a rich fire burns
+    /// only where air mixes in: a thin sheet around its fuel. 0 burns fuel
+    /// wherever it is hot enough, as before native version 196.
+    #[serde(skip_serializing_if = "is_no_rich_limit")]
+    pub rich_limit: f64,
     /// The fewest steps per frame.
     pub substeps: u32,
     /// Faster air takes more steps: none moves it further than this many
@@ -100,6 +105,13 @@ pub struct SmokeDomain {
 fn is_no_expansion(v: &f64) -> bool {
     *v == 0.0
 }
+
+fn is_no_rich_limit(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// The thickest fuel a Rich Limit may name.
+pub const MAX_RICH_LIMIT: f64 = 1.0e4;
 
 /// The most gas a unit of fuel may make: the solver's own limit
 /// (`operandi_physics::MAX_SMOKE_EXPANSION`, checked where the adapter
@@ -214,6 +226,7 @@ impl Default for SmokeDomain {
             flame_smoke: 0.5,
             expansion: 0.0,
             burn_mode: BurnMode::Proportional,
+            rich_limit: 0.0,
             substeps: 1,
             cfl: DEFAULT_CFL,
             max_substeps: DEFAULT_MAX_SUBSTEPS,
@@ -373,6 +386,7 @@ pub enum DomainEdit {
     FlameSmoke(f64),
     Expansion(f64),
     BurnMode(BurnMode),
+    RichLimit(f64),
     Substeps(u32),
     Cfl(f64),
     MaxSubsteps(u32),
@@ -407,6 +421,7 @@ impl DomainEdit {
             DomainEdit::FlameSmoke(_) => "Flame Smoke",
             DomainEdit::Expansion(_) => "Expansion",
             DomainEdit::BurnMode(_) => "Burn Mode",
+            DomainEdit::RichLimit(_) => "Rich Limit",
             DomainEdit::Substeps(_) => "Smoke Substeps",
             DomainEdit::Cfl(_) => "Smoke CFL Number",
             DomainEdit::MaxSubsteps(_) => "Smoke Max Substeps",
@@ -433,6 +448,7 @@ impl DomainEdit {
             DomainEdit::FlameHeat(v) => between("Flame Heat", *v, 0.0, 1.0e5)?,
             DomainEdit::FlameSmoke(v) => between("Flame Smoke", *v, 0.0, 1.0e3)?,
             DomainEdit::Expansion(v) => between("Expansion", *v, 0.0, MAX_EXPANSION)?,
+            DomainEdit::RichLimit(v) => between("Rich Limit", *v, 0.0, MAX_RICH_LIMIT)?,
             DomainEdit::Substeps(v) if !(1..=MAX_SUBSTEPS).contains(v) => {
                 return Err("Substeps must be between 1 and 64".into());
             }
@@ -473,6 +489,7 @@ impl DomainEdit {
             DomainEdit::FlameSmoke(v) => d.flame_smoke = *v,
             DomainEdit::Expansion(v) => d.expansion = *v,
             DomainEdit::BurnMode(v) => d.burn_mode = *v,
+            DomainEdit::RichLimit(v) => d.rich_limit = *v,
             // The fewest steps are never more than the most.
             DomainEdit::Substeps(v) => {
                 d.substeps = *v;

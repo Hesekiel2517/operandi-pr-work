@@ -164,6 +164,8 @@ mod constraint_tests;
 #[cfg(test)]
 mod expr_tests;
 #[cfg(test)]
+mod fire_air_tests;
+#[cfg(test)]
 mod fire_burn_tests;
 #[cfg(test)]
 mod fire_expansion_tests;

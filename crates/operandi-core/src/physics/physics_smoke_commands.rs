@@ -259,6 +259,7 @@ fn domain_edit(a: &Args) -> Result<DomainEdit> {
                     .ok_or_else(|| format!("Unknown burn mode '{word}': fixed or proportional"))?,
             )
         }
+        "richLimit" => DomainEdit::RichLimit(number(a)?),
         "substeps" => {
             let v = number(a)?;
             if v.fract() != 0.0 || !(1.0..=64.0).contains(&v) {
@@ -396,6 +397,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "flameSmoke": d.flame_smoke,
                 "expansion": d.expansion,
                 "burnMode": d.burn_mode.word(),
+                "richLimit": d.rich_limit,
                 "substeps": d.substeps,
                 "cfl": d.cfl,
                 "maxSubsteps": d.max_substeps,

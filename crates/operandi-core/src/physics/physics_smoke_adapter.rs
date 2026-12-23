@@ -67,6 +67,7 @@ pub(crate) fn add_smokes(
                     BurnMode::Fixed => op::BurnMode::Fixed,
                     BurnMode::Proportional => op::BurnMode::Proportional,
                 },
+                rich_limit: d.rich_limit as f32,
             });
         }
         out.setup.smokes.push(desc);

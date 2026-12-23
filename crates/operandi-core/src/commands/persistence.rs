@@ -211,17 +211,19 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
 
-/// Version 196: a Smoke Domain whose fire swells (Expansion, PHYS-Q53) or
-/// burns a share of its fuel (Burn Mode, PHYS-Q55). An older build would
-/// burn it without swelling, a fixed amount a second.
+/// Version 196: a Smoke Domain whose fire swells (Expansion, PHYS-Q53),
+/// burns a share of its fuel (Burn Mode, PHYS-Q55) or runs out of air
+/// (Rich Limit, PHYS-Q56). An older build would burn it without swelling,
+/// a fixed amount a second, wherever it is hot.
 const FIRE_EXPANSION_VERSION: u32 = 196;
 
 fn has_new_fire(scene: &Scene) -> bool {
     // Without fuel nothing burns, so smoke alone opens in older builds.
     let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
     (scene.items.iter()).any(|item| {
-        (item.smoke_domain())
-            .is_some_and(|d| d.expansion != 0.0 || (fuel && !d.burn_mode.is_fixed()))
+        (item.smoke_domain()).is_some_and(|d| {
+            d.expansion != 0.0 || d.rich_limit != 0.0 || (fuel && !d.burn_mode.is_fixed())
+        })
     })
 }
 
@@ -3165,7 +3167,7 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 fn check_features_from_120(doc: &Document) -> Result<()> {
     if doc.version < FIRE_EXPANSION_VERSION && has_new_fire(&doc.scene) {
         return Err(format!(
-            "A fire with Expansion or a Share of Fuel burn requires native version \
+            "A fire with Expansion, a Rich Limit or a Share of Fuel burn requires native version \
              {FIRE_EXPANSION_VERSION}"
         ));
     }

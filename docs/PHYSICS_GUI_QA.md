@@ -201,3 +201,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     again: only the cube's own box glows. Undo puts Share of Fuel back.
     Raise Burn Rate to 6: the flame gets shorter. Save, reopen: the mode
     is kept.
+51. Fire that burns where the air is. Add a cube 0.2 m wide and make it a
+    Smoke Source of type fire with **Fuel** 20. Simulate 30 frames: the
+    flame glows as a filled cloud. In the Smoke Domain's Fire section set
+    **Rich Limit** to 3 (its hover text explains it) and simulate again:
+    the flame's core goes dark and it burns as a thin glowing sheet around
+    it, rising higher. Undo puts 0 back. Save, reopen: Rich Limit is 3.
