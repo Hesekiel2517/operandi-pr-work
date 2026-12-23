@@ -1068,8 +1068,8 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
 }
 
 /// What LXO export leaves out of `scene`, one line per kind: items that
-/// aren't in the written `model` (Locators have their own line), and
-/// Material Groups, of which LXO gets only the polygons' material names.
+/// aren't in the written `model`. Locators have their own line, and so
+/// does what the Shader Tree loses (`lxo/materials_own.rs`).
 fn lxo_left_out(scene: &Scene, model: &Scene) -> Vec<String> {
     let kept: std::collections::BTreeSet<u64> = model.items.iter().map(|i| i.id).collect();
     let mut kinds = std::collections::BTreeMap::<&str, usize>::new();
@@ -1092,33 +1092,10 @@ fn lxo_left_out(scene: &Scene, model: &Scene) -> Vec<String> {
         };
         *kinds.entry(kind).or_default() += 1;
     }
-    let mut notes: Vec<String> = kinds
+    kinds
         .into_iter()
         .map(|(kind, n)| format!("{n} {kind} not exported"))
-        .collect();
-    let materials: Vec<&str> = scene
-        .shader_tree
-        .nodes
-        .iter()
-        .filter_map(|n| match &n.kind {
-            crate::shader_tree::NodeKind::Group(g)
-                if g.tag_type == crate::shader_tree::TagType::Material =>
-            {
-                match &g.tag {
-                    crate::shader_tree::TagMask::Name(tag) => Some(tag.as_str()),
-                    _ => None,
-                }
-            }
-            _ => None,
-        })
-        .collect();
-    if !materials.is_empty() {
-        notes.push(format!(
-            "Material settings not exported, only the material names on polygons: {}",
-            materials.join(", ")
-        ));
-    }
-    notes
+        .collect()
 }
 
 /// Same-folder create-new temporary, sync, rename: the destination is either
