@@ -683,6 +683,7 @@ pub fn hovered_view_action(action: &str) -> bool {
                 | "Turn"
                 | "Turn Upright"
                 | crate::input::WORK_PLANE_ACTION
+                | "Toggle Smooth Shade"
                 | "Align Selected"
                 | "Fit and Align Selected"
                 | "Wireframe Overlay None"

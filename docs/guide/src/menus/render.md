@@ -5,6 +5,7 @@
 The entries of the **Render** menu, in order. A **▸** opens a submenu. Keys in brackets run the entry; the `code` is the command it runs.
 
 - **Render** (**F9**) · `render`
+- **Render Selected** (**Shift+F9**) · `Render Selected`
 - **Preview** (**F8**) · `Preview`
 - **Open Render Window** (**Alt+Shift+F9**) · `Open Render Window`
 - **Render Passes** · `operandi.panel.show kind:{Render Passes}`

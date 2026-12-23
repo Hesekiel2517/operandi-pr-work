@@ -128,6 +128,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Solid View", ViewportOptions, "Solid drawing style: flat, unlit fill.")
         .operandi().ui(),
+    action("Lux View", ViewportOptions, "Lux drawing style: materials, lights, shadows and effects.")
+        .operandi().ui(),
+    action("Toggle Smooth Shade", ViewportOptions, "Draws this view's active meshes flat, or smooth again as their materials say (the Smooth Shade row). Renders don't change.")
+        .operandi().ui(),
     action("Vertex Map View", ViewportOptions, "Vertex Map drawing style.")
         .operandi().ui(),
     action("Toggle Work Plane Display", ViewportOptions, "Shows the work plane's grid in this view, or hides it.")

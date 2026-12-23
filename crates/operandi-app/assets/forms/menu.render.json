@@ -5,6 +5,7 @@
   "style": "menu",
   "controls": [
     { "command": "render", "label": "Render", "shortcut": "Render" },
+    { "command": "Render Selected", "label": "Render Selected", "shortcut": "Render Selected" },
     { "command": "Preview", "label": "Preview", "shortcut": "Preview" },
     { "command": "Open Render Window", "label": "Open Render Window", "shortcut": "Open Render Window" },
     { "divider": "" },

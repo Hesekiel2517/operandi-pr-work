@@ -39,6 +39,8 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Texture View | **Numpad 5** |
 | Matcap View | **Numpad 6** |
 | Solid View | **Numpad 8** |
+| Lux View | **Ctrl+Numpad 0** |
+| Toggle Smooth Shade | **Numpad =** |
 | Vertex Map View | **Numpad 9** |
 | Toggle Work Plane Display | **Numpad \*** |
 | Wireframe Overlay None | **Numpad /** |
@@ -123,7 +125,10 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Snapping Toggle | **X** |
 | Snapping Options | **F11** |
 | Element Snap | **Control+Shift+T** |
+| Load Image | **Ctrl+I** |
 | Render | **F9** |
+| Render Selected | **Shift+F9** |
+| Render Visible | **Ctrl+F9** |
 | Preview | **F8** |
 | Open Render Window | **Alt+Shift+F9** |
 | Image Viewer: History Strip | **T** |
