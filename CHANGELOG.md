@@ -111,6 +111,9 @@ Notable changes, newest first. The day-to-day build log is
   light off like a spot. The light's web shape in the viewport now
   points the file's horizontal angles the same way Cycles does.
 
+- Liquids take simulation values and rules: values follow each
+  particle, `remove` takes particles out, and a rule's `vx`, `vy`, `vz`
+  push the flow.
 - Rules can run on dynamic bodies, one body or all of the solver's:
   `active` 0 holds a body in place until a rule lets it go, `goal`
   pulls it towards `goalX/Y/Z`, and `vx`, `vy`, `vz` set its speed.

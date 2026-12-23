@@ -107,12 +107,12 @@ pub fn check(rules: &[SimRule]) -> Result<()> {
 }
 
 /// Whether item `id` is something a rule can change: a Particles item, a
-/// Material Body of sand, snow, soil or slurry, a cloth, a dynamic body,
+/// Material Body (liquids too, PHYS-Q41), a cloth, a dynamic body,
 /// or a Dynamics Solver (all its dynamic bodies, PHYS-Q40).
 pub fn can_target(scene: &Scene, id: u64) -> bool {
     scene.item(id).is_some_and(|i| {
         i.is_particles()
-            || i.continuum().is_some_and(|c| !c.kind.is_flip())
+            || i.continuum().is_some()
             || i.is_cloth()
             || i.is_dynamics_solver()
             || (i.physics_body()).is_some_and(|b| b.role == BodyRole::Dynamic)
@@ -140,7 +140,7 @@ fn target_arg(scene: &Scene, a: &Args) -> Result<Option<u64>> {
     .ok_or("target is an item id")?;
     if !can_target(scene, id) {
         return Err(
-            "A rule's target is a Particles item, a sand, snow, soil or slurry Material Body, a cloth, a dynamic body or the Dynamics Solver"
+            "A rule's target is a Particles item, a Material Body, a cloth, a dynamic body or the Dynamics Solver"
                 .into(),
         );
     }

@@ -235,6 +235,10 @@ pub struct FlipDesc {
     /// looks two voxels in.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub narrow_band: u32,
+    /// Simulation values every particle starts with (values.rs); the rest
+    /// start at their defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<(String, f32)>,
 }
 
 /// Pa·s: the thickest liquid (pitch-like; past it the solve needs too
@@ -298,6 +302,7 @@ impl FlipDesc {
             surface_tension: 0.0,
             viscosity: 0.0,
             narrow_band: 0,
+            values: Vec::new(),
         }
     }
 
@@ -425,6 +430,10 @@ pub struct FlipFrame {
     /// steers [`FlipFrame::volume`] towards it.
     #[serde(default)]
     pub band_volume: f64,
+    /// Each particle's simulation values (values.rs, flip_values.rs).
+    /// Format 5 of the cache file's liquid chunk.
+    #[serde(default)]
+    pub values: crate::values::Values,
 }
 
 impl FlipFrame {
@@ -482,6 +491,7 @@ impl FlipFrame {
             && (self.affine.is_empty() || self.affine.len() == self.ids.len())
             && self.rest.len() == self.rest_distortion.len()
             && (self.ids.is_empty() || self.rest.len().is_multiple_of(self.ids.len()))
+            && self.values.is_consistent(self.ids.len())
     }
 
     /// Keeps the particles `keep` says yes to, in order.
@@ -512,6 +522,9 @@ impl FlipFrame {
         } else {
             self.rest.clear();
             self.rest_distortion.clear();
+        }
+        if self.values.is_consistent(keep.len()) {
+            self.values.retain(keep);
         }
     }
 
@@ -555,6 +568,8 @@ impl FlipFrame {
             grid_origin: self.grid_origin,
             grid_size: self.grid_size,
             band_volume: self.band_volume,
+            // Taken off for the step (flip_values.rs).
+            values: Default::default(),
         }
     }
 
@@ -581,6 +596,7 @@ fn bad<T>(message: String) -> Result<T> {
 /// Checks a FLIP domain.
 pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Result<()> {
     let id = f.id.0;
+    crate::values::validate_given(&f.values, &format!("liquid {id}"))?;
     if !(f.voxel_size > 0.0 && f.voxel_size.is_finite()) {
         return bad(format!("liquid {id}: the voxel size must be above 0"));
     }

@@ -60,7 +60,8 @@ const TAG_PARTICLES: [u8; 4] = *b"PRTC";
 /// (`FlipFrame::interior` and the grid it lies on); older files still
 /// read.
 const TAG_FLIPS: [u8; 4] = *b"FLIP";
-pub(crate) const FLIPS_FORMAT: u8 = 4;
+pub(crate) const FLIPS_FORMAT: u8 = 5;
+pub(crate) const FLIPS_FORMAT_NO_VALUES: u8 = 4;
 pub(crate) const FLIPS_FORMAT_NO_INTERIOR: u8 = 3;
 pub(crate) const FLIPS_FORMAT_NO_AFFINE: u8 = 1;
 pub(crate) const FLIPS_FORMAT_NO_REST: u8 = 2;

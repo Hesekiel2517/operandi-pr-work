@@ -195,6 +195,12 @@ impl Stepper {
             .flips
             .as_ref()
             .map_or_else(Vec::new, |w| w.start(&solved.state));
+        if let Some(world) = &self.flips {
+            for (f, run) in self.flip_state.iter_mut().zip(&world.runs) {
+                crate::flip_values::follow(f, &[], Default::default(), &run.desc.values);
+            }
+        }
+        self.rules_on_liquids(&solved.state, start);
         solved.state.flips = self.flip_state.clone();
         self.whitewater_state = self.fresh_whitewater();
         solved.state.whitewaters = self.whitewater_state.clone();
@@ -563,6 +569,9 @@ impl Stepper {
         } else {
             Vec::new()
         };
+        let taken: Vec<_> = (self.flip_state.iter_mut())
+            .map(crate::flip_values::take)
+            .collect();
         let pushes = world.step(
             &mut self.flip_state,
             (before, &solved.state),
@@ -573,11 +582,32 @@ impl Stepper {
         if abort.gave_up() {
             return;
         }
+        for ((f, (ids, values)), run) in (self.flip_state.iter_mut()).zip(taken).zip(&world.runs) {
+            crate::flip_values::follow(f, &ids, values, &run.desc.values);
+        }
         if !pushes.is_empty() {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
+        self.rules_on_liquids(&solved.state, frame);
         solved.state.flips = self.flip_state.clone();
+    }
+
+    /// Contacts, then the rules, on the liquids just stepped into `frame`.
+    fn rules_on_liquids(&mut self, state: &FrameState, frame: i32) {
+        if let Some(h) = &self.hits {
+            h.mark_liquids(&mut self.flip_state, state);
+        }
+        self.rules.apply_liquids(&mut self.flip_state, frame);
+        for f in &mut self.flip_state {
+            let Some(remove) = f.values.get(crate::values::REMOVE) else {
+                continue;
+            };
+            let keep: Vec<bool> = remove.iter().map(|r| *r <= 0.5).collect();
+            if keep.contains(&false) {
+                f.retain(&keep);
+            }
+        }
     }
 
     /// Steps the whitewater into `frame` over the liquid and around the

@@ -166,6 +166,7 @@ pub(crate) struct HitRun {
     particles: Vec<(ParticleSystemId, f32)>,
     cloths: Vec<(ClothId, f32)>,
     mpms: Vec<(MpmId, f32)>,
+    flips: Vec<(crate::flip::FlipId, f32)>,
 }
 
 impl HitRun {
@@ -183,7 +184,11 @@ impl HitRun {
             .filter(|m| rules.reads_hits(RuleTarget::Material(m.id)))
             .map(|m| (m.id, 0.5 * m.spacing))
             .collect();
-        if particles.is_empty() && cloths.is_empty() && mpms.is_empty() {
+        let flips: Vec<_> = (setup.flips.iter())
+            .filter(|f| rules.reads_hits(RuleTarget::Liquid(f.id)))
+            .map(|f| (f.id, 0.5 * f.voxel_size))
+            .collect();
+        if particles.is_empty() && cloths.is_empty() && mpms.is_empty() && flips.is_empty() {
             return None;
         }
         Some(HitRun {
@@ -191,6 +196,7 @@ impl HitRun {
             particles,
             cloths,
             mpms,
+            flips,
         })
     }
 
@@ -215,6 +221,17 @@ impl HitRun {
             };
             self.hits
                 .mark(state, &c.positions, &c.velocities, |_| size, &mut c.values);
+        }
+    }
+
+    /// Marks the particles of the liquids that want contacts.
+    pub fn mark_liquids(&self, frames: &mut [crate::flip::FlipFrame], state: &FrameState) {
+        for f in frames {
+            let Some(&(_, size)) = self.flips.iter().find(|(id, _)| *id == f.flip) else {
+                continue;
+            };
+            self.hits
+                .mark(state, &f.positions, &f.velocities, |_| size, &mut f.values);
         }
     }
 

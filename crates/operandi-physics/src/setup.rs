@@ -503,6 +503,7 @@ impl SimSetup {
         crate::rules::validate(&self.rules, |t| match t {
             crate::rules::RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
             crate::rules::RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
+            crate::rules::RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
             crate::rules::RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
             crate::rules::RuleTarget::Bodies => true,
             crate::rules::RuleTarget::Body(id) => {

@@ -18,6 +18,7 @@ use crate::clock::Clock;
 use crate::cloth::{ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
 use crate::expr::{self, Global, OWN, Parsed, Scope, WRITABLE_OWN};
+use crate::flip::{FlipFrame, FlipId};
 use crate::mpm::{MpmFrame, MpmId};
 use crate::particles::{ParticleFrame, ParticleSystemId};
 use crate::setup::Vec3;
@@ -30,6 +31,8 @@ pub enum RuleTarget {
     Material(MpmId),
     /// The points of a cloth.
     Cloth(ClothId),
+    /// The particles of a liquid (flip_values.rs).
+    Liquid(FlipId),
     /// Every dynamic body of the setup (body_rules.rs).
     Bodies,
     /// One dynamic body.
@@ -333,6 +336,22 @@ impl Rules {
                 ages: None,
                 ids,
                 values: &mut m.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    /// Runs the rules on the liquids' particles, at the start frame and
+    /// after each frame's step.
+    pub fn apply_liquids(&self, frames: &mut [FlipFrame], frame: i32) {
+        for f in frames {
+            let target = RuleTarget::Liquid(f.flip);
+            let mut list = List {
+                positions: &f.positions,
+                velocities: &mut f.velocities,
+                ages: None,
+                ids: f.ids.clone(),
+                values: &mut f.values,
             };
             self.apply(target, &mut list, frame);
         }
