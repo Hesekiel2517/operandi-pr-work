@@ -396,6 +396,7 @@ impl ClothWorld {
                     rest: &rest_points,
                     piece: &piece,
                     gap: 2.0 * d.thickness,
+                    friction: d.friction,
                 };
                 let before = x.clone();
                 let mut still = vec![Vector::ZERO; x.len()];

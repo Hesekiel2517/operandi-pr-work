@@ -53,6 +53,36 @@ fn a_fast_sheet_lands_on_a_sheet_too() {
     assert!(low > 0.3, "the upper sheet went through, lowest y {low}");
 }
 
+/// How far down the slope the loose sheet of [`two_layers`] slid in a
+/// second, with both tilted 20° about X and the cloth's `friction`.
+fn slid_down_a_tilted_sheet(solver: ClothSolver, friction: f32) -> f32 {
+    let (mut desc, lower) = two_layers(8, 0.012);
+    desc.solver = solver;
+    let (sin, cos) = 20.0f32.to_radians().sin_cos();
+    for p in &mut desc.points {
+        let (y, z) = (p[1] - 0.3, p[2]);
+        *p = [p[0], 0.3 + y * cos - z * sin, y * sin + z * cos];
+    }
+    desc.friction = friction;
+    let start: f32 = desc.points[lower..].iter().map(|p| p[2]).sum();
+    let sim = run(scene(desc, SECOND), SECOND);
+    let c = cloth(&sim, SECOND);
+    let end: f32 = c.positions[lower..].iter().map(|p| p[2]).sum();
+    // Down the slope is +Z: y falls by z sin 20°.
+    (end - start) / (c.positions.len() - lower) as f32
+}
+
+#[test]
+fn a_sheet_on_a_tilted_sheet_is_held_by_friction() {
+    // tan 20° ≈ 0.36: friction 0.6 holds the sheet, none lets it slide.
+    for solver in [ClothSolver::Xpbd, ClothSolver::VBD] {
+        let held = slid_down_a_tilted_sheet(solver, 0.6);
+        let free = slid_down_a_tilted_sheet(solver, 0.0);
+        assert!(free > 0.2, "{solver:?}: without friction it should slide, slid {free}");
+        assert!(held < 0.02, "{solver:?}: friction 0.6 should hold it, slid {held}");
+    }
+}
+
 #[test]
 fn a_rope_falls_across_a_rope_and_hangs_on_it() {
     // A pinned rope along X, and a loose one along Z dropped onto it with

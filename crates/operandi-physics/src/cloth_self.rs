@@ -52,6 +52,8 @@ pub(crate) struct SelfContact<'a> {
     pub piece: &'a [u32],
     /// Twice the thickness: how far apart surfaces stay.
     pub gap: f32,
+    /// Coulomb friction between touching layers, the cloth's own.
+    pub friction: f32,
 }
 
 type Aabb = (Vector, Vector);
@@ -322,6 +324,34 @@ fn hold_still(
     }
 }
 
+/// Friction between the layers: how far the pair slid past each other
+/// this substep (across `n`) shrinks by friction × how far they were
+/// pushed apart, as against the ground. Without it a layer lying on
+/// another slid off it as if oiled.
+fn rub(
+    x: &mut [Vector],
+    prev: &[Vector],
+    c: &SelfContact,
+    (ids, k): (&[u32], &[f32]),
+    n: Vector,
+    depth: f32,
+) {
+    if c.friction <= 0.0 {
+        return;
+    }
+    let mut slid = Vector::ZERO;
+    for (&i, &ki) in ids.iter().zip(k) {
+        slid += (x[i as usize] - prev[i as usize]) * ki;
+    }
+    let slide = slid - n * n.dot(slid);
+    let len = slide.length();
+    if len <= TINY {
+        return;
+    }
+    let stop = (c.friction * depth).min(len);
+    separate(x, c.inv_mass, ids, k, -slide / len, stop);
+}
+
 /// Moves the points `ids` with weights `k` (the constraint's gradient
 /// per point, along `n`) so that `n · (sum k p)` grows by `depth`, each
 /// by its inverse mass.
@@ -435,6 +465,7 @@ fn point_triangle(
     let depth = c.gap - along;
     separate(x, c.inv_mass, &ids, &k, n, depth);
     hold_still(still, c, (&ids, &k), n, n.dot(start), depth);
+    rub(x, prev, c, (&ids, &k), n, depth);
 }
 
 fn edges_against_edges(
@@ -520,6 +551,7 @@ fn edge_edge(
     let depth = c.gap - along;
     separate(x, c.inv_mass, &ids, &k, n, depth);
     hold_still(still, c, (&ids, &k), n, n.dot(start), depth);
+    rub(x, prev, c, (&ids, &k), n, depth);
 }
 
 #[cfg(test)]
@@ -565,6 +597,7 @@ mod tests {
             rest: &rest,
             piece: &[0; 4],
             gap: 0.01,
+            friction: 0.0,
         };
         let prev = vec![rest[0], rest[1], rest[2], Vector::new(0.2, 0.05, 0.2)];
         let mut x = prev.clone();
