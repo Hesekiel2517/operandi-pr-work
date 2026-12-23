@@ -19,14 +19,6 @@ const OUT_WORDS: u32 = 21u;
 // sample sits (`flip_apic.rs`).
 const EDGE: f32 = 1.0e-4;
 const MAX_HOPS: u32 = 32u;
-// The level set (`flip_level.rs`): how far a particle counts, how far
-// past the surface it is worked out, in voxels, and the voxel flags.
-const KERNEL_REACH: f32 = 2.0;
-const SPAN: i32 = 2;
-const FAR: f32 = 3.0;
-const LEVEL_BAND: u32 = 1u;
-const LEVEL_LIQUID: u32 = 2u;
-const LEVEL_FILLED: u32 = 4u;
 
 struct Params {
     n: vec3<u32>,
@@ -37,10 +29,8 @@ struct Params {
     ratio: f32,
     cfl: f32,
     apic: u32,
-    // The level set's closed walls (bit per wall, -X first) and radius
-    // in voxels.
-    closed: u32,
-    radius: f32,
+    pad3: u32,
+    pad4: u32,
     // Where the y and z faces start.
     faces_y: u32,
     faces_z: u32,
@@ -357,109 +347,5 @@ fn to_particles(@builtin(global_invocation_id) id: vec3<u32>) {
     );
     for (var k = 0u; k < OUT_WORDS; k++) {
         moved[b + k] = out[k];
-    }
-}
-
-// ---- The level set.
-
-// The particles' weighted sum and weight around one voxel centre.
-struct Average {
-    weight: f32,
-    mean: vec3<f32>,
-}
-
-fn add_point(acc: ptr<function, Average>, p: vec3<f32>, centre: vec3<f32>, reach: f32) {
-    let e = p - centre;
-    let s2 = (e.x * e.x + e.y * e.y + e.z * e.z) / (reach * reach);
-    if (s2 < 1.0) {
-        let o = 1.0 - s2;
-        let w = o * o * o;
-        (*acc).weight = (*acc).weight + w;
-        (*acc).mean = (*acc).mean + w * p;
-    }
-}
-
-// The point and its mirror images in the closed walls near the centre
-// (each non-empty set of them, one wall per axis at most).
-fn add_mirrored(acc: ptr<function, Average>, p: vec3<f32>, centre: vec3<f32>, reach: f32,
-                walls: vec3<f32>, has: vec3<bool>) {
-    add_point(acc, p, centre, reach);
-    for (var f = 1u; f < 8u; f++) {
-        var ok = true;
-        var q = p;
-        for (var a = 0u; a < 3u; a++) {
-            if (((f >> a) & 1u) == 1u) {
-                if (!has[a]) {
-                    ok = false;
-                } else {
-                    q[a] = 2.0 * walls[a] - p[a];
-                }
-            }
-        }
-        if (ok) {
-            add_point(acc, q, centre, reach);
-        }
-    }
-}
-
-// The averaged-position surface at each band voxel's centre, as
-// `flip_level::raw_phi` (`known` holds the flags, `vel` gets the values).
-@compute @workgroup_size(64)
-fn level(@builtin(global_invocation_id) id: vec3<u32>) {
-    let c = thread(id);
-    if (c >= params.faces_total) {
-        return;
-    }
-    let dx = params.dx;
-    let far = FAR * dx;
-    let flags = known[c];
-    if ((flags & LEVEL_BAND) == 0u) {
-        vel[c] = select(far, -far, (flags & LEVEL_LIQUID) != 0u);
-        return;
-    }
-    let n = params.n;
-    let ijk = vec3<u32>(c % n.x, (c / n.x) % n.y, c / (n.x * n.y));
-    let centre = params.origin + (vec3<f32>(ijk) + vec3<f32>(0.5)) * dx;
-    let reach = KERNEL_REACH * dx;
-    var walls = vec3<f32>(0.0);
-    var has = vec3<bool>(false);
-    for (var a = 0u; a < 3u; a++) {
-        let lo = params.origin[a];
-        let hi = lo + f32(n[a]) * dx;
-        if (((params.closed >> (2u * a)) & 1u) == 1u && centre[a] - lo < reach) {
-            walls[a] = lo;
-            has[a] = true;
-        } else if (((params.closed >> (2u * a + 1u)) & 1u) == 1u && hi - centre[a] < reach) {
-            walls[a] = hi;
-            has[a] = true;
-        }
-    }
-    let lo = max(vec3<i32>(ijk) - vec3<i32>(SPAN), vec3<i32>(0));
-    let hi = min(vec3<i32>(ijk) + vec3<i32>(SPAN), vec3<i32>(n) - vec3<i32>(1));
-    var acc = Average(0.0, vec3<f32>(0.0));
-    for (var k = lo.z; k <= hi.z; k++) {
-        for (var j = lo.y; j <= hi.y; j++) {
-            for (var i = lo.x; i <= hi.x; i++) {
-                let m = u32(i) + n.x * (u32(j) + n.y * u32(k));
-                for (var e = cells[m]; e < cells[m + 1u]; e++) {
-                    add_mirrored(&acc, position(cells[e]), centre, reach, walls, has);
-                }
-                // A filled voxel stands in with eight points laid out 2x2x2.
-                if ((known[m] & LEVEL_FILLED) != 0u) {
-                    for (var sub = 0u; sub < 8u; sub++) {
-                        let s = vec3<f32>(f32(sub & 1u), f32((sub >> 1u) & 1u), f32((sub >> 2u) & 1u));
-                        let at = vec3<f32>(f32(i), f32(j), f32(k)) + vec3<f32>(0.25) + 0.5 * s;
-                        add_mirrored(&acc, params.origin + at * dx, centre, reach, walls, has);
-                    }
-                }
-            }
-        }
-    }
-    if (acc.weight > 0.0) {
-        let e = acc.mean / acc.weight - centre;
-        let dist = sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
-        vel[c] = clamp(dist - params.radius * dx, -far, far);
-    } else {
-        vel[c] = far;
     }
 }

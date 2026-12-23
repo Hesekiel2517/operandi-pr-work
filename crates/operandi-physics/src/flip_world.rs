@@ -50,7 +50,7 @@ use crate::flip_grid::{
     liquid_faces, to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, liquid_level_on, solid_faces};
+use crate::flip_level::{SolidFaces, liquid_level, solid_faces};
 use crate::flip_pressure::{
     LiquidBoundary, enforce_shut, liquid_outflow, project_liquid, volume_targets,
     with_solid_neighbours,
@@ -219,14 +219,6 @@ impl FlipWorld {
     fn card(&self) -> crate::smoke_pressure::Card<'_> {
         #[cfg(feature = "gpu")]
         return self.gpu.as_deref().and_then(|g| g.pressure());
-        #[cfg(not(feature = "gpu"))]
-        return None;
-    }
-
-    /// The card that works out the level set, if any.
-    fn level_card(&self) -> crate::flip_level::LevelCard<'_> {
-        #[cfg(feature = "gpu")]
-        return self.gpu.as_deref();
         #[cfg(not(feature = "gpu"))]
         return None;
     }
@@ -649,8 +641,7 @@ impl FlipWorld {
     ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
         let d = &run.d;
         let desc = &run.desc;
-        let points = (particles.positions.as_slice(), deep);
-        let level = liquid_level_on(d, points, liquid, desc.closed_walls, self.level_card());
+        let level = liquid_level(d, &particles.positions, deep, liquid, desc.closed_walls);
         let unknown = with_solid_neighbours(d, &level.liquid, &solids.solid);
         let mut phi = level.phi;
         let inside = -1.0e-3 * d.dx;
