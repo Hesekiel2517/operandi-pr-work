@@ -15,7 +15,7 @@ use operandi_core::paint::PaintEdit;
 use operandi_core::paint::pixels::{Depth, Format, Layout, PaintImage};
 use operandi_core::render_outputs::{OutputColorspace, OutputSettings, RenderOutput};
 use operandi_core::shader_tree::{NodeId, OutputEffect};
-use operandi_cycles::bake::displacement::displacement;
+use operandi_cycles::bake::displacement::{displacement, with_own_layers};
 use operandi_cycles::bake::tangents::{FLAT, tangent_normals, world_normals};
 use operandi_cycles::bake::{BakeMeshes, BakeSetup, Baked};
 use operandi_cycles::{RenderControl, Settings};
@@ -112,11 +112,14 @@ pub(crate) fn bake_texture(
     control: &RenderControl,
 ) -> Finished {
     let baked = match job.bake.map {
-        TextureMap::Displacement => displacement(meshes, setup, settings, control)?,
+        TextureMap::Displacement if setup.sources.is_some() => {
+            heights(baker, meshes, setup, settings, &finish, control)?
+        }
         _ => baker(meshes, setup, settings, control)?,
     };
     let mut rgba = match job.bake.map {
         TextureMap::Value(_) => value_picture(&finish, &baked)?,
+        TextureMap::Displacement if setup.sources.is_none() => value_picture(&finish, &baked)?,
         _ => texture_picture(&job.bake, meshes, setup, &baked),
     };
     let Baked { image, covered } = baked;
@@ -142,6 +145,32 @@ pub(crate) fn bake_texture(
     let _ = job.done.send(pixels);
     finish.outputs = vec![shown_output(&job.bake)];
     finish.keep(image, vec![(job.bake.name, rgba)])
+}
+
+/// How far the sources lie from the surface. Those with Displacement layers
+/// of their own show those instead, which takes a render (TBE-10).
+fn heights(
+    baker: Baker,
+    meshes: &BakeMeshes,
+    setup: &BakeSetup,
+    settings: &Settings,
+    finish: &Finish,
+    control: &RenderControl,
+) -> Result<Baked, String> {
+    let mut baked = displacement(meshes, setup, settings, control)?;
+    let own = with_own_layers(meshes, setup, settings.width, settings.height);
+    if !own.contains(&true) {
+        return Ok(baked);
+    }
+    let values = value_picture(finish, &baker(meshes, setup, settings, control)?)?;
+    let pixels = baked.image.rgba.as_chunks_mut::<4>().0.iter_mut();
+    let values = values.as_chunks::<4>().0.iter();
+    for ((pixel, value), own) in pixels.zip(values).zip(own) {
+        if own {
+            *pixel = *value;
+        }
+    }
+    Ok(baked)
 }
 
 /// The texture's map before its border.
@@ -173,7 +202,8 @@ fn value_picture(finish: &Finish, baked: &Baked) -> Result<Vec<f32>, String> {
     Ok(rgba)
 }
 
-fn is_normal(bake: &TextureBake) -> bool {
+/// Whether `bake` makes a normal map, which needs no shading.
+pub(crate) fn is_normal(bake: &TextureBake) -> bool {
     matches!(
         bake.map,
         TextureMap::TangentNormal | TextureMap::WorldNormal

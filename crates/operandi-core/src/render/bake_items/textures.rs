@@ -6,7 +6,7 @@ use super::{BakeItem, BakePlan, tangent_normal_output};
 use crate::backdrop::ImageColorspace;
 use crate::material_values::MaterialValue;
 use crate::render_outputs::RenderOutput;
-use crate::shader_eval::{BakedLayer, BakedValue};
+use crate::shader_eval::{BakedLayer, BakedValue, Ch};
 use crate::shader_tree::{
     MaterialChannels, NodeId, NodeKind, OutputEffect, Projection, ShaderTree, ShadingModel,
     TextureEffect, TextureLayer, TextureSource,
@@ -21,6 +21,8 @@ pub enum TextureMap {
     /// Normals in the scene's directions.
     WorldNormal,
     /// How far the sources lie from the surface; `distance` is the reach.
+    /// A surface with Displacement layers of its own gives their value
+    /// instead, and so does a bake without sources (TBE-10).
     Displacement,
     /// The material's own value for the layer's effect, without any light
     /// (TBE-01).
@@ -86,9 +88,8 @@ impl TextureBake {
         })
     }
 
-    /// What this bakes in `scene` (the evaluated one). A displacement needs
-    /// no render, so it has no outputs. The texture itself is switched off,
-    /// and the layers above it don't count (`ShaderTree::over_baked`).
+    /// What this bakes in `scene` (the evaluated one). The texture
+    /// itself is switched off, and the layers above it don't count (`ShaderTree::over_baked`).
     pub fn plan(&self, scene: &Scene) -> BakePlan {
         let mut plan = BakePlan::new(scene, &self.item);
         let layers = plan.scene.shader_tree.nodes.iter_mut();
@@ -96,11 +97,12 @@ impl TextureBake {
             layer.layer.enable = false;
             layer.extras.baked = Some(match self.map {
                 TextureMap::Value(value) => BakedLayer::Value(value),
-                _ => BakedLayer::Relief,
+                TextureMap::Displacement => BakedLayer::Relief(Some(DISPLACEMENT)),
+                TextureMap::TangentNormal | TextureMap::WorldNormal => BakedLayer::Relief(None),
             });
         }
         plan.outputs = match self.map {
-            TextureMap::Displacement => Vec::new(),
+            TextureMap::Displacement => vec![value_output(DISPLACEMENT)],
             TextureMap::TangentNormal | TextureMap::WorldNormal => vec![tangent_normal_output()],
             TextureMap::Value(value) => {
                 fix_unused_settings(&mut plan.scene.shader_tree);
@@ -169,6 +171,9 @@ fn fix_unused_settings(tree: &mut ShaderTree) {
         }
     }
 }
+
+/// What Displacement layers add up to.
+const DISPLACEMENT: BakedValue = BakedValue(Ch::Displacement);
 
 const NO_IMAGE_MAP: &str = "Only Image Map layers can be baked into";
 

@@ -110,10 +110,10 @@ pub fn texture_problems(scene: &Scene, item: &BakeItem, layer: NodeId) -> Vec<Ba
         Err(why) => return vec![stop(why)],
     };
     let mut found = target_problems(scene, &bake.item);
-    let by_distance = item.from_source && item.distance > 0.0 && item.cage.is_empty();
-    if bake.map == TextureMap::Displacement && !by_distance {
+    let by_distance = item.distance > 0.0 && item.cage.is_empty();
+    if bake.map == TextureMap::Displacement && item.from_source && !by_distance {
         found.push(stop(
-            "A displacement bake needs Bake from Source with a Distance and no Cage",
+            "A displacement bake from a source needs a Distance and no Cage",
         ));
     } else {
         found.extend(source_problems(scene, &bake.item));

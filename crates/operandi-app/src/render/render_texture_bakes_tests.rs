@@ -320,3 +320,47 @@ fn cycles_bakes_a_normal_into_a_texture() {
     bakes(&mut a, [191, 128, 238, 255]);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// TBE-10 with Cycles itself: a surface's own Displacement layers bake as
+/// their value, 0 without any, with or without a source.
+#[cfg(feature = "cycles")]
+#[test]
+fn cycles_bakes_displacement_layers_as_their_value() {
+    use operandi_core::shader_tree::NewLayer;
+    let (mut a, ctx, folder) = app("cycles-height");
+    a.render.baker = operandi_cycles::render_card::bake_final;
+    a.editor.scene.render.samples = 4;
+    let mesh = a.editor.scene.active_mut().unwrap().id;
+    let id = texture(&mut a, "Height", TextureEffect::Displacement, Format::Gray);
+    let baked = |a: &mut Operandi| {
+        bake(a, &ctx);
+        assert_eq!(a.status, "Finished 1 bake");
+        stored(a, id, SIDE / 2)[0]
+    };
+    assert_eq!(baked(&mut a), 0);
+    let tree = &mut a.editor.scene.shader_tree;
+    let parent = tree.get(id).unwrap().parent;
+    let under = tree.add(NewLayer::Constant, parent).unwrap();
+    let nodes = &mut tree.nodes;
+    let from = nodes.iter().position(|n| n.id == under).unwrap();
+    let node = nodes.remove(from);
+    let at = nodes.iter().position(|n| n.id == id).unwrap();
+    nodes.insert(at + 1, node);
+    let texture = layer(&mut a, under);
+    texture.effect = TextureEffect::Displacement;
+    texture.source = TextureSource::Constant {
+        color: [1.0; 3],
+        value: 0.3,
+    };
+    let near = |got: u8| assert!(got.abs_diff(77) <= 1, "{got}");
+    near(baked(&mut a));
+    // The box as its own source: its layer's value, not the height 0.5.
+    let source = "operandi.bake.item.set fromSource:true distance:0.5";
+    run(&mut a, source);
+    run(
+        &mut a,
+        &format!("operandi.bake.item.link list:sources ids:{mesh}"),
+    );
+    near(baked(&mut a));
+    let _ = std::fs::remove_dir_all(&folder);
+}
