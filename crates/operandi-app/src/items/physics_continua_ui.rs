@@ -13,7 +13,7 @@ use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_continua::{
     CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
     ContinuumSettings, MAX_ITERATIONS, MAX_LIQUID_DENSITY, MAX_LIQUID_VISCOSITY, MAX_NARROW_BAND,
-    MAX_POISSON_RATIO, MAX_SURFACE_TENSION, MIN_LIQUID_DENSITY,
+    MAX_POISSON_RATIO, MAX_SURFACE_TENSION, MIN_LIQUID_DENSITY, RESOLUTION_RANGE,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
 use operandi_core::physics_smoke::{MAX_CFL, MAX_SUBSTEPS, MIN_CFL};
@@ -241,7 +241,7 @@ fn material_rows(
         ui,
         "Resolution",
         &mut next.resolution,
-        (0.001, 10.0),
+        RESOLUTION_RANGE,
         "Distance between grains (Liquid: voxel size). Half the size is eight times the points and much slower",
     );
     light(

@@ -44,19 +44,22 @@ Several agents (Claude and Codex) share the same machines and repository.
   Opening a branch and a PR needs no OK. After "merge it" and a merge check
   with zero failures, the merging agent pushes `main` itself; if the push
   is blocked, hand over one tested paste.
-- **Owner merge lanes (exception to "merge it"):** two contributors merge
-  their own PRs in their own area without the maintainer's OK, once cloud
-  CI is green: Leo (`@Hesekiel2517`) for physics and kits, Sylvain
-  (`@SylvainBergeon`) for the Schematic view only. Their folders are in
-  `.github/CODEOWNERS`. Small hooks into shared code (a command, an item
-  row, a menu entry) are part of the lane. Not part of it: changes to how
-  other tools behave, the scene file format version, rendering outside
-  their area, dependencies/licences, or the Modo rules; those still need
-  "merge it". Lane merges skip the train but not the Mac check: the owner
-  runs `scripts/merge-check.sh` (its tier rules apply) on their own Mac
-  and merges only with zero failures, noting the result on the PR. Our own
-  agents never merge a lane PR for them unless the maintainer says
-  "merge it".
+- **Owner lanes (exception to "merge it"):** Leo (`@Hesekiel2517`: physics
+  and kits) and Sylvain (`@SylvainBergeon`: the Schematic view) submit; the
+  maintainer's own agents bring the PR up to date with `main`, fix clashes,
+  check it and merge it, with no "merge it" needed. Only for PRs by those
+  two accounts that aren't drafts and where every code file is in their
+  `.github/CODEOWNERS` folders. Lines that only add their feature to a
+  shared list are fine, up to 50 in total; so are their feature's docs,
+  guide pages and tests. Still needs "merge it": the scene file version,
+  how another tool behaves or looks, rendering, layouts, dependencies or
+  licences, the Modo rules, anything else outside the folders.
+  - Fix clashes on a `merge-train/*` branch, never on theirs. If a fix means
+    choosing how their code behaves, ask on the PR and leave it out.
+  - Cloud CI green and the full Mac check at zero failures, both on the
+    exact version that lands. Then note on the PR what we changed. If it
+    breaks something, back it out first and talk after.
+  - "Stop merging" from the maintainer stops this too.
 - **Merges go in trains, one at a time** (`scripts/merge-train.sh`), one
   Mac merge check at a time. Tag `main` first (`pre-train-<mon><dd>-<letter>`)
   and report the tag plus one undo line per PR. A PR goes alone only if it

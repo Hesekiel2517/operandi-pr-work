@@ -20,6 +20,7 @@ use crate::rapier_bonds::{BondSlot, BondState, break_bonds, compounds, is_compou
 use crate::rapier_joints::{
     JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints, rehang_joints,
 };
+use crate::rapier_sleep::start_asleep;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, KinematicTrack, MassSpec, Pose,
@@ -69,6 +70,9 @@ pub struct RapierSolver {
     /// Whether each body is dynamic in the setup, in `bodies` order: only
     /// those can be held (`Solver::set_active`).
     dynamic: Vec<bool>,
+    /// The run's first frame: the step into the frame after it works its
+    /// contacts out afresh (`step_frame`).
+    frame_start: i32,
 }
 
 impl RapierSolver {
@@ -156,6 +160,13 @@ impl RapierSolver {
                 .ok()
                 .map(|i| (handles[i].1, handles[i].2))
         });
+        // A compound sleeps as its lowest piece says, as it is built.
+        let sleepers: Vec<RigidBodyHandle> = (setup.bodies.iter().zip(&bodies).enumerate())
+            .filter(|(i, (desc, _))| roots[*i] == *i && desc.start_asleep)
+            .filter(|(_, (desc, _))| desc.kind == BodyKind::Dynamic)
+            .map(|(_, (_, slot))| slot.handle)
+            .collect();
+        start_asleep(&mut world, &sleepers);
         let alive = vec![true; bonds.len()];
         Ok(RapierSolver {
             world,
@@ -176,6 +187,7 @@ impl RapierSolver {
                 .map(|b| b.id)
                 .collect(),
             clock: Clock::new(s),
+            frame_start: s.frame_start,
         })
     }
 
@@ -457,6 +469,13 @@ impl Solver for RapierSolver {
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
         self.world.integration_parameters.dt =
             (self.clock.step_seconds(frame) / f64::from(self.substeps)) as f32;
+        // Rapier keeps a pair's contacts while the pair has moved less than
+        // its recycle distance (5 cm at its default scale). A pair whose
+        // first contacts came out empty (a vertex exactly on a face, as a
+        // round body placed exactly on the floor starts) so kept none for
+        // that whole way: the body sank in, or fell through a thin floor.
+        // The first frame works its contacts out afresh every substep.
+        self.world.integration_parameters.contact_recycling = frame > self.frame_start + 1;
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);
@@ -679,8 +698,7 @@ fn body_builder(desc: &BodyDesc) -> RigidBodyBuilder {
     let builder = builder
         .pose(rapier_pose(desc.start_pose))
         .user_data(u128::from(desc.id.0))
-        .can_sleep(desc.may_sleep)
-        .sleeping(desc.start_asleep && desc.kind == BodyKind::Dynamic);
+        .can_sleep(desc.may_sleep);
     if desc.kind == BodyKind::Dynamic {
         builder
             .linvel(vector(desc.start_velocity.linear))

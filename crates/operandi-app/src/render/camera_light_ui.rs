@@ -1882,6 +1882,25 @@ impl Operandi {
         }
     }
 
+    /// Frames the document that was just opened, imported or recovered. In
+    /// Camera or Light view the view shows the document's own camera or
+    /// light instead: framing there moves the item (`write_framed_camera`),
+    /// which changed the scene, and its saved framing, on opening it.
+    pub(crate) fn frame_opened_document(&mut self) {
+        // What the view last matched belongs to the document it replaced.
+        self.camera.settling = None;
+        if self.camera.looks_through() {
+            self.camera.synced = None;
+            if self.through_light().is_some()
+                || (self.camera.through && self.through_camera().is_some())
+            {
+                return;
+            }
+            self.leave_camera_view();
+        }
+        self.frame(false);
+    }
+
     /// Back to an ordinary Perspective view from Camera or Light view.
     pub(crate) fn leave_camera_view(&mut self) {
         self.flush_camera_view();

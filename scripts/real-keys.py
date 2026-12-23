@@ -118,10 +118,12 @@ class Tester:
         out = self.scratch / "tester.json"
         if out.exists():
             out.unlink()
-        subprocess.run(["open", "-n", "-W", str(self.app), "--args", *args, "--out", str(out)],
-                       check=True, timeout=60)
-        # `open -W` can return before the helper has written its answer
-        # ("Unable to block on application"), so wait for the file.
+        # No `open -W`: the helper often quits before `open` can start
+        # waiting on it, and `open` then fails ("Unable to block on
+        # applications") although the answer was written (first nightly,
+        # 2026-12-23). The answer file is what counts, so wait for it.
+        subprocess.run(["open", "-n", str(self.app), "--args", *args, "--out", str(out)],
+                       check=False, timeout=60)
         deadline = time.time() + ANSWER_TIMEOUT
         while time.time() < deadline:
             try:
