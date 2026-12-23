@@ -376,6 +376,17 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(call, m)?)?;
     m.add_function(wrap_pyfunction!(write, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_get, m)?)?;
+    m.add_function(wrap_pyfunction!(mesh_extra, m)?)?;
+    m.add_function(wrap_pyfunction!(anim_get, m)?)?;
+    m.add_function(wrap_pyfunction!(anim_set, m)?)?;
+    m.add_function(wrap_pyfunction!(export, m)?)?;
+    m.add_function(wrap_pyfunction!(file_axes, m)?)?;
+    m.add_function(wrap_pyfunction!(file_items, m)?)?;
+    m.add_function(wrap_pyfunction!(file_materials, m)?)?;
+    m.add_function(wrap_pyfunction!(history, m)?)?;
+    m.add_function(wrap_pyfunction!(file_meshes, m)?)?;
+    m.add_function(wrap_pyfunction!(material_get, m)?)?;
+    m.add_function(wrap_pyfunction!(material_set, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(put_items, m)?)?;
     m.add_function(wrap_pyfunction!(kit_post, m)?)?;
@@ -477,6 +488,99 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
             none(),
         )),
     }
+}
+
+/// The mesh's maps and per-polygon data as JSON text, or the refusal.
+#[pyfunction]
+#[pyo3(signature = (item=None))]
+fn mesh_extra(py: Python<'_>, item: Option<u64>) -> PyResult<(bool, String)> {
+    Ok(match call_host(py, Request::MeshExtra(item))? {
+        Reply::Text(Some(json)) => (true, json),
+        Reply::Failed(e) => (false, e),
+        _ => (false, "No mesh".into()),
+    })
+}
+
+/// A file's meshes as JSON text (read, not imported), or the refusal.
+#[pyfunction]
+fn file_meshes(py: Python<'_>, path: String) -> PyResult<(bool, String)> {
+    Ok(match call_host(py, Request::FileMeshes(path))? {
+        Reply::Text(Some(json)) => (true, json),
+        Reply::Failed(e) => (false, e),
+        _ => (false, "Couldn't read the file".into()),
+    })
+}
+
+/// JSON text from the host, or its refusal.
+fn json_reply(py: Python<'_>, request: Request, none: &str) -> PyResult<(bool, String)> {
+    Ok(match call_host(py, request)? {
+        Reply::Text(Some(json)) => (true, json),
+        Reply::Text(None) => (true, String::new()),
+        Reply::Failed(e) => (false, e),
+        _ => (false, none.into()),
+    })
+}
+
+/// Exports with scene.saveAs's arguments (JSON text); the notes as JSON.
+#[pyfunction]
+fn export(py: Python<'_>, args: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::Export(args), "Couldn't export")
+}
+
+/// One item's animation as JSON text, or the refusal.
+#[pyfunction]
+fn anim_get(py: Python<'_>, item: u64) -> PyResult<(bool, String)> {
+    json_reply(py, Request::AnimGet(item), "No such item")
+}
+
+/// Writes an item's animation (JSON text); "" or the refusal.
+#[pyfunction]
+fn anim_set(py: Python<'_>, item: u64, data: String) -> PyResult<(bool, String)> {
+    json_reply(
+        py,
+        Request::AnimSet(item, data),
+        "Couldn't set the animation",
+    )
+}
+
+/// A file's items and their animation as JSON text, read unimported.
+#[pyfunction]
+fn file_items(py: Python<'_>, path: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::FileItems(path), "Couldn't read the file")
+}
+
+/// Import's turn from a Y-up file to the scene, as JSON columns.
+#[pyfunction]
+fn file_axes(py: Python<'_>) -> PyResult<(bool, String)> {
+    json_reply(py, Request::FileAxes, "No file axes")
+}
+
+/// The undo history as JSON text.
+#[pyfunction]
+fn history(py: Python<'_>) -> PyResult<(bool, String)> {
+    json_reply(py, Request::History, "No history")
+}
+
+/// A file's materials as JSON text (read, not imported), or the refusal.
+#[pyfunction]
+fn file_materials(py: Python<'_>, path: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::FileMaterials(path), "Couldn't read the file")
+}
+
+/// One material's layers as JSON text, or the refusal.
+#[pyfunction]
+fn material_get(py: Python<'_>, tag: String) -> PyResult<(bool, String)> {
+    json_reply(py, Request::MaterialGet(tag), "No material")
+}
+
+/// Writes a material's layers (JSON text); "" or the refusal.
+#[pyfunction]
+fn material_set(py: Python<'_>, tag: String, data: String) -> PyResult<(bool, String)> {
+    json_reply(
+        py,
+        Request::MaterialSet(tag, data),
+        "Couldn't set the material",
+    )
 }
 
 /// Points from a list of (x, y, z) or a flat buffer of doubles.
