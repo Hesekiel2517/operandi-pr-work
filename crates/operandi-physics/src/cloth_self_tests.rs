@@ -78,8 +78,14 @@ fn a_sheet_on_a_tilted_sheet_is_held_by_friction() {
     for solver in [ClothSolver::Xpbd, ClothSolver::VBD] {
         let held = slid_down_a_tilted_sheet(solver, 0.6);
         let free = slid_down_a_tilted_sheet(solver, 0.0);
-        assert!(free > 0.2, "{solver:?}: without friction it should slide, slid {free}");
-        assert!(held < 0.02, "{solver:?}: friction 0.6 should hold it, slid {held}");
+        assert!(
+            free > 0.2,
+            "{solver:?}: without friction it should slide, slid {free}"
+        );
+        assert!(
+            held < 0.02,
+            "{solver:?}: friction 0.6 should hold it, slid {held}"
+        );
     }
 }
 

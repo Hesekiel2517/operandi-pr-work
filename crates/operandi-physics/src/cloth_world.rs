@@ -54,6 +54,10 @@ const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
 /// substep's, so a few suffice).
 const ROTATION_PASSES: usize = 8;
+/// The same at a frame's first substep, which starts from no turn so a
+/// resumed frame gives the same result; the iteration stops early once
+/// it has converged.
+const FIRST_ROTATION_PASSES: usize = 64;
 
 /// Where the points were at a substep's start, and where they would be
 /// now with nothing holding them.
@@ -389,7 +393,15 @@ impl ClothWorld {
                 project_volume(run, factor, &mut x);
             }
             if !run.rest.is_empty() {
-                keep_shape(run, shape_share, &mut turn, &mut x);
+                // The frame's first substep starts from no turn: give it the
+                // passes to find a large one (a tumbled body), or the goal
+                // shape jumps and throws the body.
+                let passes = if k == 0 {
+                    FIRST_ROTATION_PASSES
+                } else {
+                    ROTATION_PASSES
+                };
+                keep_shape(run, (shape_share, passes), &mut turn, &mut x);
             }
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
@@ -1015,14 +1027,19 @@ fn centre_of(x: &[Vector], mass: &[f32]) -> Vector {
 /// Shape matching: moves each free point `share` of the way to its rest
 /// place, turned by the rest shape's best-fitting rotation (`turn`, kept
 /// from substep to substep) about the cloth's centre of mass now.
-fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector]) {
+fn keep_shape(
+    run: &ClothRun,
+    (share, passes): (f32, usize),
+    turn: &mut Rotation,
+    x: &mut [Vector],
+) {
     let centre = centre_of(x, &run.mass);
     let mut a = Matrix::ZERO;
     for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
         let d = (*p - centre) * *m;
         a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
     }
-    *turn = rotation_of(a, *turn);
+    *turn = rotation_of(a, *turn, passes);
     for (i, r) in run.rest.iter().enumerate() {
         if run.inv_mass[i] > 0.0 {
             let goal = centre + *turn * *r;
@@ -1032,8 +1049,8 @@ fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector])
 }
 
 /// The rotation part of `a`, by Müller et al.'s iteration from `q`.
-fn rotation_of(a: Matrix, mut q: Rotation) -> Rotation {
-    for _ in 0..ROTATION_PASSES {
+fn rotation_of(a: Matrix, mut q: Rotation, passes: usize) -> Rotation {
+    for _ in 0..passes {
         let r = Matrix::from_quat(q);
         let omega = (r.x_axis.cross(a.x_axis)
             + r.y_axis.cross(a.y_axis)
@@ -1190,4 +1207,31 @@ fn held_share(moved: Vector, still: Vector) -> Vector {
         return Vector::ZERO;
     }
     moved * (still.dot(moved) / len2).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_turn_is_found_from_no_turn() {
+        // A soft body that tumbled 150° and is squashed as it lands: the
+        // frame's first substep searches for its turn from no turn.
+        let axis = Vector::new(1.0, 1.0, 0.3).normalize();
+        let turned = Rotation::from_axis_angle(axis, 150f32.to_radians());
+        let squashed = Matrix::from_diagonal(Vector::new(2.5, 0.3, 1.0));
+        let a = Matrix::from_quat(turned) * squashed;
+        let exact = rotation_of(a, turned, 200);
+        let found = rotation_of(a, Rotation::IDENTITY, FIRST_ROTATION_PASSES);
+        assert!(
+            found.angle_between(exact) < 1.0e-3,
+            "off by {}",
+            found.angle_between(exact)
+        );
+        // The few passes that do from the last substep's turn are off by
+        // most of a radian from here: the goal shape jumped and threw
+        // the body (a soft cube tumbling off a box hopped 0.4 m).
+        let few = rotation_of(a, Rotation::IDENTITY, ROTATION_PASSES);
+        assert!(few.angle_between(exact) > 0.5);
+    }
 }
