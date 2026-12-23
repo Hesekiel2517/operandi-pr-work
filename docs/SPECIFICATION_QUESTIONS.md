@@ -12764,6 +12764,11 @@ Not built; each waits for research (no guessed behaviour):
   grips places the centre (MR-30 kept it put) and the centre grip follows
   the pointer on the work plane (MR-31 slid it along the plane's facing).
   Built to MS-01/02; the old tests now check the new rules.
+- **MIC-01..06 (measured 2026-12-23) narrow MS-01:** only the first press
+  places the centre, wherever it is, and no handle shows before it. Later
+  clicks change nothing. Open: pressing and dragging in empty space once
+  the centre is placed; it still brings the centre along.
+- **MS-04 is unmeasured:** its test never had Snap to World Axis on.
 - **MS-Q2 (open, unchanged):** what Snap to World Axis does for Mirror.
   MR-33 is kept as it was, and only applies when no target snapped.
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free

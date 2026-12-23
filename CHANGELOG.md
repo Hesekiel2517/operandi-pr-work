@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Mirror's first click works anywhere, also on the plane's own centre. The
+  handles show up once the copy is there, and a later click in empty space
+  no longer moves it.
+
+- An item dropped on a parent in the Items list becomes its first child,
+  not its last.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 
