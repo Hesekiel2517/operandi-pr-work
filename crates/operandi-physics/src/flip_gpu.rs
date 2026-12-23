@@ -14,7 +14,8 @@
 //!   (`FlipWorld::move_particles`): each particle's new velocity (FLIP or
 //!   APIC), its gradient, where its hops end and the box they stayed in.
 //!
-//! The rest of the step (level set, bodies, walls, viscosity, reseeding,
+//! The liquid's level set near its surface (`flip_level.rs`) runs there
+//! too. The rest of the step (bodies, walls, viscosity, reseeding,
 //! the narrow band) stays on the CPU. A particle whose hops came near a
 //! body is moved again on the CPU, exactly as there; the others only meet
 //! the walls there. Each part falls back to the CPU when the card can't.
@@ -29,6 +30,10 @@ use crate::particle_gpu::{Gpu, bind, gpu};
 use crate::smoke_advect::Dims;
 use crate::smoke_gpu::SmokeGpu;
 
+/// The level set's per-voxel flags; match `LEVEL_*` in the shader.
+pub(crate) const LEVEL_BAND: u32 = 1;
+pub(crate) const LEVEL_LIQUID: u32 = 2;
+pub(crate) const LEVEL_FILLED: u32 = 4;
 /// Threads per workgroup; matches `WORKGROUP` in the shader.
 const WORKGROUP: u32 = 64;
 /// Workgroups along x per row; matches `ROW_GROUPS`.
@@ -46,6 +51,7 @@ pub(crate) struct FlipGpu {
     layout: wgpu::BindGroupLayout,
     to_grid: wgpu::ComputePipeline,
     to_particles: wgpu::ComputePipeline,
+    level: wgpu::ComputePipeline,
     /// The buffers kept between calls (parameters, particles, voxels'
     /// particles, three face arrays, moved particles, two read-backs);
     /// locked for a whole call, so one transfer at a time uses the card.
@@ -144,6 +150,7 @@ impl FlipGpu {
         FlipGpu {
             to_grid: pipeline("to_grid"),
             to_particles: pipeline("to_particles"),
+            level: pipeline("level"),
             layout,
             smoke: crate::smoke_gpu::smoke_gpu(),
             gpu: gpu.clone(),
@@ -167,7 +174,7 @@ impl FlipGpu {
         let count = particles.len();
         let faces: Vec<usize> = (0..3).map(|a| d.face_size(a).iter().product()).collect();
         let total: usize = faces.iter().sum();
-        let cells = by_voxel(d, particles)?;
+        let cells = by_voxel(d, &particles.positions)?;
         let words = Words {
             cells: cells.len(),
             faces: total,
@@ -183,6 +190,7 @@ impl FlipGpu {
                 h: 0.0,
                 cfl: 0.0,
             },
+            level: (0, 0.0),
         };
         let mut pool = self.pool.lock().ok()?;
         let up = upload(particles, apic);
@@ -229,6 +237,7 @@ impl FlipGpu {
             count,
             faces: &faces,
             advance,
+            level: (0, 0.0),
         };
         let mut pool = self.pool.lock().ok()?;
         let up = upload(particles, false);
@@ -263,6 +272,53 @@ impl FlipGpu {
             })
             .collect();
         Some(moved)
+    }
+
+    /// The averaged-position surface at the voxel centres on the card, as
+    /// `flip_level::raw_phi`: per voxel `flags` says whether it is in the
+    /// band ([`LEVEL_BAND`]), liquid ([`LEVEL_LIQUID`]) and filled under a
+    /// narrow band ([`LEVEL_FILLED`]). `None` when the card can't.
+    pub fn raw_phi(
+        &self,
+        d: &Dims,
+        positions: &[[f32; 3]],
+        flags: &[u32],
+        closed: [bool; 6],
+        radius: f32,
+    ) -> Option<Vec<f32>> {
+        let voxels = d.cells();
+        let cells = by_voxel(d, positions)?;
+        let faces = [voxels, 0, 0];
+        let words = Words {
+            cells: cells.len(),
+            faces: voxels,
+            moved: 1,
+        };
+        let bits = (0..6).fold(0u32, |b, w| b | (u32::from(closed[w]) << w));
+        let params = Params {
+            d,
+            count: positions.len(),
+            faces: &faces,
+            advance: Advance {
+                ratio: 0.0,
+                apic: false,
+                h: 0.0,
+                cfl: 0.0,
+            },
+            level: (bits, radius),
+        };
+        let mut pool = self.pool.lock().ok()?;
+        let up = upload_positions(positions);
+        let card = self.buffers(&mut pool, &params, &up, words)?;
+        let queue = self.gpu.queue();
+        queue.write_buffer(&card.cells, 0, &words_bytes(&cells));
+        queue.write_buffer(&card.known, 0, &words_bytes(flags));
+        let mut encoder = (self.gpu.device()).create_command_encoder(&Default::default());
+        self.run(&mut encoder, &card.group, &self.level, voxels);
+        copy(&mut encoder, &card.vel, &card.back[0], voxels);
+        queue.submit([encoder.finish()]);
+        let phi = self.gpu.read_back(&card.back[0], bytes_of(voxels))?;
+        Some(phi.into_iter().take(voxels).map(f32::from_bits).collect())
     }
 
     /// The buffers of one call from `pool`, with the particles and
@@ -388,6 +444,9 @@ struct Params<'a> {
     count: usize,
     faces: &'a [usize],
     advance: Advance,
+    /// For the level set: the closed walls as bits (−X first) and the
+    /// surface's radius in voxels.
+    level: (u32, f32),
 }
 
 impl Params<'_> {
@@ -400,7 +459,7 @@ impl Params<'_> {
         words.push(d.dx.to_bits());
         words.extend([a.h, a.ratio, a.cfl].map(f32::to_bits));
         words.push(u32::from(a.apic));
-        words.extend([0, 0]);
+        words.extend([self.level.0, self.level.1.to_bits()]);
         let y = self.faces[0];
         let z = y + self.faces[1];
         words.extend([y, z, z + self.faces[2]].map(|v| v as u32));
@@ -414,14 +473,12 @@ impl Params<'_> {
 /// particles start (counted past this table of starts), the end, then the
 /// particles, in voxel order and by index within a voxel. `None` when it
 /// doesn't fit in 32 bits.
-fn by_voxel(d: &Dims, particles: &FlipFrame) -> Option<Vec<u32>> {
+fn by_voxel(d: &Dims, positions: &[[f32; 3]]) -> Option<Vec<u32>> {
     let voxels = d.cells();
     let table = voxels + 1;
-    u32::try_from(table + particles.len()).ok()?;
-    let cell: Vec<usize> = (particles.positions.iter())
-        .map(|p| cell_of(d, *p))
-        .collect();
-    let mut out = vec![0u32; table + particles.len()];
+    u32::try_from(table + positions.len()).ok()?;
+    let cell: Vec<usize> = positions.iter().map(|p| cell_of(d, *p)).collect();
+    let mut out = vec![0u32; table + positions.len()];
     for &c in &cell {
         out[c + 1] += 1;
     }
@@ -435,6 +492,20 @@ fn by_voxel(d: &Dims, particles: &FlipFrame) -> Option<Vec<u32>> {
         next[c] += 1;
     }
     Some(out)
+}
+
+/// Positions only, in the particles' layout (the rest zero).
+fn upload_positions(positions: &[[f32; 3]]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(positions.len() * IN_WORDS * 4);
+    for p in positions {
+        for v in p.iter().chain(&[0.0f32; IN_WORDS - 3]) {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    if out.is_empty() {
+        out.resize(16, 0);
+    }
+    out
 }
 
 /// The particles as the card reads them: position, velocity, gradient.
