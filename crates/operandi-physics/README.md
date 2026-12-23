@@ -116,7 +116,9 @@ the particles. Optional surface tension, reseeding and thin-sheet support
 shape the free surface. Optional viscosity (`flip_viscosity.rs`) is one
 implicit step on the whole viscous stress with a traction-free surface
 (Batty and Bridson 2008), so thick liquid buckles, coils and keeps a
-rigid spin; with `no_slip` it sticks to bodies and closed walls. A narrow band can store only the surface particles
+rigid spin; with `no_slip` it sticks to bodies and closed walls. Its
+solve runs over the liquid's own faces and samples
+(`flip_viscosity_compact.rs`), not the whole box. A narrow band can store only the surface particles
 and carry the deeper liquid on the grid. Each step works only in a box
 around the liquid, so an empty part of the domain costs nothing (a dam
 break in a tank 16 times as tall: 48 ms a frame, 109 ms on the whole

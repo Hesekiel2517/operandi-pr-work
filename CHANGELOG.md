@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Thick liquids (honey, syrup) simulate many times faster: the viscosity
+  solve now works only where the liquid is, not over its whole box. A
+  honey pour went from about 4 s a frame to half a second.
+
 - Switching between Vertices, Edges, Polygons, Items and the other modes is
   an undo step now, so Undo and Redo bring the mode back too. Switching
   after an Undo clears Redo, like any other step.
