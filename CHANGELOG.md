@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Buttons that are on now let a little of the button color through the
+  accent, so their icons stand out, and have a thin solid rim. **Lit Button
+  Transparency** in Preferences > Display > Colors sets how much, from 0%
+  (solid, as before) to 90%; it starts at 25%.
+
 - Double-click an Instancer copy in the view to pick it on its own
   (Shift+double-click adds more). Move, Rotate and Scale then move only
   the picked copies, and **Item > Detach Picked Copies** (also in the

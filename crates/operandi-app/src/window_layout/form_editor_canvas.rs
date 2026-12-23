@@ -268,7 +268,7 @@ impl Operandi {
             if form.style != Style::Pie {
                 let trying = self.form_editor.preview;
                 if ui
-                    .add(Button::new("Try It").selected(trying))
+                    .add(crate::theme::lit::button(Button::new("Try It"), trying))
                     .on_hover_text("Shows the form working under the drawing: its buttons run")
                     .clicked()
                 {

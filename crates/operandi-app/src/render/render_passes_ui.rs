@@ -674,7 +674,7 @@ impl Operandi {
         let active = g.active == Some(pid);
         let mut text = RichText::new(&p.name).strong();
         if active {
-            text = text.color(ui.visuals().selection.stroke.color);
+            text = text.color(crate::theme::on_orange());
         }
         let r = ui
             .add(egui::Label::new(text).sense(egui::Sense::click()))
@@ -812,7 +812,7 @@ impl Operandi {
         let mut label = egui::Button::new(text).frame(false);
         if self.passes_ui.highlight && differs {
             label = label
-                .fill(ui.visuals().selection.bg_fill.gamma_multiply(0.5))
+                .fill(crate::theme::orange().gamma_multiply(0.5))
                 .frame(true);
         }
         let tip = if held {

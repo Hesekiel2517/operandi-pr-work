@@ -431,9 +431,8 @@ fn navigation_bar(ui: &mut Ui, c: &Catalog, s: &mut State) {
             egui::Button::new("+"),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let f = ui
-                .selectable_label(s.filter, "⏷")
-                .on_hover_text("Show the search row");
+            let f =
+                crate::theme::lit::label(ui, s.filter, "⏷").on_hover_text("Show the search row");
             if f.clicked() {
                 s.filter ^= true;
                 s.focus_search = s.filter;
@@ -584,8 +583,7 @@ fn bottom_bar(ui: &mut Ui, c: &Catalog, s: &mut State) {
     // AB-11.4 bottom bar.
     ui.horizontal(|ui| {
         if !c.plain
-            && ui
-                .selectable_label(s.dirs, "▥")
+            && crate::theme::lit::label(ui, s.dirs, "▥")
                 .on_hover_text("Show or hide Directories")
                 .clicked()
         {
@@ -595,8 +593,7 @@ fn bottom_bar(ui: &mut Ui, c: &Catalog, s: &mut State) {
             .on_hover_text("Icon and row size");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             for (mode, glyph, tip) in ViewMode::ALL.iter().rev() {
-                if ui
-                    .selectable_label(s.view == *mode, *glyph)
+                if crate::theme::lit::label(ui, s.view == *mode, *glyph)
                     .on_hover_text(*tip)
                     .clicked()
                 {
