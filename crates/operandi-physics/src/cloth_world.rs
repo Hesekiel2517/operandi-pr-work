@@ -54,6 +54,10 @@ const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
 /// substep's, so a few suffice).
 const ROTATION_PASSES: usize = 8;
+/// The same at a frame's first substep, which starts from no turn so a
+/// resumed frame gives the same result; the iteration stops early once
+/// it has converged.
+const FIRST_ROTATION_PASSES: usize = 64;
 
 /// Where the points were at a substep's start, and where they would be
 /// now with nothing holding them.
@@ -397,7 +401,15 @@ impl ClothWorld {
                 project_volume(run, factor, &mut x);
             }
             if !run.rest.is_empty() {
-                keep_shape(run, shape_share, &mut turn, &mut x);
+                // The frame's first substep starts from no turn: give it the
+                // passes to find a large one (a tumbled body), or the goal
+                // shape jumps and throws the body.
+                let passes = if k == 0 {
+                    FIRST_ROTATION_PASSES
+                } else {
+                    ROTATION_PASSES
+                };
+                keep_shape(run, (shape_share, passes), &mut turn, &mut x);
             }
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
@@ -921,27 +933,56 @@ fn solve_springs(
             crate::cloth_vbd::descend(springs, &step, x);
         }
         _ => {
+            // The stretch pairs go forward and then back, around the bend
+            // pairs. Gauss-Seidel in one order only is not symmetric: on a
+            // stiff sheet some motions grew a little every substep, so a
+            // sheet in free fall shook itself up to 20 m/s within a second
+            // from float rounding alone, and worse at more substeps.
             let (edges, bends) = (&run.edges, &run.bends);
             let w = &run.inv_mass;
-            project_pairs(edges, d.stretch_compliance, &run.edge_scale, h, w, x);
-            project_pairs(bends, d.bend_compliance, &run.bend_scale, h, w, x);
+            let stretch = |order, x: &mut [Vector]| {
+                let c = d.stretch_compliance;
+                project_pairs(edges, c, &run.edge_scale, (h, order), w, x);
+            };
+            stretch(Sweep::Forward, x);
+            let bend = (h, Sweep::Once);
+            project_pairs(bends, d.bend_compliance, &run.bend_scale, bend, w, x);
+            stretch(Sweep::Back, x);
         }
     }
 }
 
+/// How [`project_pairs`] goes through its pairs.
+#[derive(Clone, Copy, PartialEq)]
+enum Sweep {
+    /// In order, the whole correction.
+    Once,
+    /// In order, then (`Back`) in reverse: each pass takes the share of
+    /// the correction that leaves, after both, what one pass would.
+    Forward,
+    Back,
+}
+
 /// One XPBD projection of distance constraints of `compliance` over a
-/// substep of `h` seconds, in order. A pair's `scale` (1 when the list
-/// is empty) changes its compliance (`cloth_drive::scaled_compliance`);
-/// at 0 the pair is left out.
+/// substep of `h` seconds, in `sweep`'s order. A pair's `scale` (1 when
+/// the list is empty) changes its compliance
+/// (`cloth_drive::scaled_compliance`); at 0 the pair is left out.
 fn project_pairs(
     pairs: &[(u32, u32, f32)],
     compliance: f32,
     scale: &[f32],
-    h: f32,
+    (h, sweep): (f32, Sweep),
     w: &[f32],
     x: &mut [Vector],
 ) {
-    for (k, &(i, j, rest)) in pairs.iter().enumerate() {
+    let n = pairs.len();
+    for step in 0..n {
+        let k = if sweep == Sweep::Back {
+            n - 1 - step
+        } else {
+            step
+        };
+        let (i, j, rest) = pairs[k];
         let (i, j) = (i as usize, j as usize);
         let c = match scale.get(k) {
             None => compliance,
@@ -950,8 +991,15 @@ fn project_pairs(
                 None => continue,
             },
         };
-        let alpha = c / (h * h);
-        let ws = w[i] + w[j] + alpha;
+        let mut alpha = c / (h * h);
+        let wij = w[i] + w[j];
+        if sweep != Sweep::Once && alpha > 0.0 && wij > TINY {
+            // One pass leaves alpha / (w + alpha) of the error; two leave
+            // that if each leaves its square root.
+            let left = (alpha / (wij + alpha)).sqrt();
+            alpha = wij * left / (1.0 - left);
+        }
+        let ws = wij + alpha;
         if ws <= TINY {
             continue;
         }
@@ -1042,14 +1090,19 @@ fn centre_of(x: &[Vector], mass: &[f32]) -> Vector {
 /// Shape matching: moves each free point `share` of the way to its rest
 /// place, turned by the rest shape's best-fitting rotation (`turn`, kept
 /// from substep to substep) about the cloth's centre of mass now.
-fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector]) {
+fn keep_shape(
+    run: &ClothRun,
+    (share, passes): (f32, usize),
+    turn: &mut Rotation,
+    x: &mut [Vector],
+) {
     let centre = centre_of(x, &run.mass);
     let mut a = Matrix::ZERO;
     for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
         let d = (*p - centre) * *m;
         a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
     }
-    *turn = rotation_of(a, *turn);
+    *turn = rotation_of(a, *turn, passes);
     for (i, r) in run.rest.iter().enumerate() {
         if run.inv_mass[i] > 0.0 {
             let goal = centre + *turn * *r;
@@ -1059,8 +1112,8 @@ fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector])
 }
 
 /// The rotation part of `a`, by Müller et al.'s iteration from `q`.
-fn rotation_of(a: Matrix, mut q: Rotation) -> Rotation {
-    for _ in 0..ROTATION_PASSES {
+fn rotation_of(a: Matrix, mut q: Rotation, passes: usize) -> Rotation {
+    for _ in 0..passes {
         let r = Matrix::from_quat(q);
         let omega = (r.x_axis.cross(a.x_axis)
             + r.y_axis.cross(a.y_axis)
@@ -1238,5 +1291,32 @@ mod span_tests {
         let found = span_contact(&tri, &pose, &ground, 0.01);
         let depth = found.map_or(0.0, |(_, _, depth)| depth);
         assert!(depth < 1.0e-3, "taken for {depth} m deep");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_turn_is_found_from_no_turn() {
+        // A soft body that tumbled 150° and is squashed as it lands: the
+        // frame's first substep searches for its turn from no turn.
+        let axis = Vector::new(1.0, 1.0, 0.3).normalize();
+        let turned = Rotation::from_axis_angle(axis, 150f32.to_radians());
+        let squashed = Matrix::from_diagonal(Vector::new(2.5, 0.3, 1.0));
+        let a = Matrix::from_quat(turned) * squashed;
+        let exact = rotation_of(a, turned, 200);
+        let found = rotation_of(a, Rotation::IDENTITY, FIRST_ROTATION_PASSES);
+        assert!(
+            found.angle_between(exact) < 1.0e-3,
+            "off by {}",
+            found.angle_between(exact)
+        );
+        // The few passes that do from the last substep's turn are off by
+        // most of a radian from here: the goal shape jumped and threw
+        // the body (a soft cube tumbling off a box hopped 0.4 m).
+        let few = rotation_of(a, Rotation::IDENTITY, ROTATION_PASSES);
+        assert!(few.angle_between(exact) > 0.5);
     }
 }
