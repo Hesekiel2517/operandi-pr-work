@@ -473,10 +473,11 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
   The Mesh Stack's Smooth step follows the same rule, to 100 % Strength
   (SMO-01..08), and gives the same result every time.
 - Smooth's Preserve Volume follows SPV-01..10 (`smooth_preserve.rs`,
-  2026-12-23), but corrects every point above 11 iterations, where the
-  reference leaves a few (SPV-10). Being measured, ours until then: how
-  triangles, polygons with more than four corners and concave quads count,
-  and the option together with Lock Boundary or Lock Sharp Edges.
+  2026-12-23), but corrects every point, where the reference now and then
+  misses a few (SPV-10). Not measured, our choice: polygons with more than
+  six corners are cut by the same rule, a corner that only touches a cut
+  blocks it, and an outline that can't be cut
+  counts as it is drawn.
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff

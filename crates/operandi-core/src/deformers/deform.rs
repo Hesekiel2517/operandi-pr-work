@@ -7,7 +7,10 @@
 //! falloff fitted to the selection, and turns that falloff off again when
 //! the tool is dropped, giving back whatever falloff the user had before
 //! (DEFORM §2, DF-Q2). Topology never changes.
-use crate::deformers::{smooth_preserve::StartSurface, smooth_step};
+use crate::deformers::{
+    smooth_preserve::{StartSurface, first_corner_normal},
+    smooth_step,
+};
 use crate::{Falloff, Mesh, Result, Scene, Tool};
 use glam::DVec3;
 use std::collections::BTreeSet;
@@ -267,11 +270,9 @@ pub fn smooth_geometry(
     if options.method == SmoothMethod::CurvatureFlow {
         return crate::laplacian_smooth::curvature_flow(mesh, &free, options, &weight);
     }
-    let start = if options.preserve_volume {
-        Some(StartSurface::new(mesh, &free)?)
-    } else {
-        None
-    };
+    let start = options
+        .preserve_volume
+        .then(|| StartSurface::new(mesh, &free));
     let (strength, iterations) = (options.strength, options.iterations);
     let mut out = smooth_step::smooth(mesh, &free, strength, iterations, |i, points| {
         if let Some(start) = &start
@@ -322,7 +323,9 @@ fn unlocked_points(mesh: &Mesh, points: &BTreeSet<u32>, options: &SmoothOptions)
             }
         }
         if options.lock_sharp && faces.len() == 2 {
-            let (n0, n1) = (mesh.normal(faces[0]), mesh.normal(faces[1]));
+            // The normals at the first corners, as measured (SPV-11).
+            let [n0, n1] =
+                [faces[0], faces[1]].map(|f| first_corner_normal(mesh, &mesh.faces[f].vertices));
             // The angle between the normals is how far the faces bend away
             // from flat.
             if n0 != DVec3::ZERO && n1 != DVec3::ZERO && n0.dot(n1) < sharp_cos {

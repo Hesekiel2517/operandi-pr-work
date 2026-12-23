@@ -201,7 +201,7 @@ fn a_bump_goes_back_onto_the_start_surface() {
 #[test]
 fn a_line_that_misses_leaves_the_point_smoothed() {
     let mesh = sheet(|_, _| 0.);
-    let surface = StartSurface::new(&mesh, &[0]).unwrap();
+    let surface = StartSurface::new(&mesh, &[0]);
     let mut points = mesh.vertices.clone();
     let off = DVec3::new(-0.01, 0.03, -0.01);
     points[0] = off;
@@ -234,5 +234,113 @@ fn a_falloff_blends_the_corrected_result() {
     for v in 0..mesh.vertices.len() {
         let middle = mesh.vertices[v].lerp(full.vertices[v], 0.5);
         assert!(half.vertices[v].distance(middle) < 1e-12);
+    }
+}
+
+/// The triangles of a polygon given by its outline seen from above, as
+/// corner numbers from 1.
+fn cuts(outline: &[(f64, f64)]) -> Vec<[u32; 3]> {
+    let points: Vec<_> = outline.iter().map(|&(x, y)| DVec3::new(x, y, 0.)).collect();
+    let mesh = mesh_of(points, vec![(0..outline.len() as u32).collect()]);
+    let v = &mesh.faces[0].vertices;
+    let mut out = Vec::new();
+    assert!(cut(
+        &mesh.vertices,
+        v,
+        first_corner_normal(&mesh, v),
+        &mut out
+    ));
+    out.iter()
+        .map(|t| {
+            let mut t = t.map(|k| k + 1);
+            t.sort_unstable();
+            t
+        })
+        .collect()
+}
+
+/// SPV-12's quick checks: which corners a quad is split between, and that
+/// a convex polygon's triangles all include its last corner.
+#[test]
+fn polygons_are_cut_as_measured() {
+    assert_eq!(
+        cuts(&[(0., 0.), (1., 0.), (1., 1.), (0., 1.)]),
+        [[1, 2, 4], [2, 3, 4]]
+    );
+    // An arrowhead, its inward corner 1st, 2nd, 3rd and 4th.
+    let mut arrow = vec![(0., 0.5), (-1., -1.), (0., 2.), (1., -1.)];
+    arrow.reverse();
+    arrow.rotate_right(1);
+    for inward in 1..=4 {
+        let split = if inward % 2 == 1 { [1, 3] } else { [2, 4] };
+        for t in cuts(&arrow) {
+            assert!(split.iter().all(|k| t.contains(k)), "{inward}: {t:?}");
+        }
+        arrow.rotate_right(1);
+    }
+    let hexagon: Vec<_> = (0..6)
+        .map(|k| (f64::from(k) * std::f64::consts::TAU / 6.).sin_cos())
+        .collect();
+    assert!(cuts(&hexagon).iter().all(|t| t.contains(&6)));
+    // An L. Its inward corner touches the first corner's cut, so that one
+    // waits.
+    let l = [(0., 0.), (2., 0.), (2., 1.), (1., 1.), (1., 2.), (0., 2.)];
+    assert_eq!(cuts(&l), [[1, 2, 3], [1, 3, 4], [1, 4, 6], [4, 5, 6]]);
+}
+
+/// A crossing or flat outline must not crash or give invalid points.
+#[test]
+fn a_broken_outline_is_harmless() {
+    for shape in [
+        vec![(0., 0.), (1., 1.), (1., 0.), (0., 1.)],
+        vec![(0., 0.), (1., 0.), (2., 0.), (3., 0.)],
+        vec![(0., 0.), (2., 2.), (2., 0.), (0., 2.), (1., -1.)],
+    ] {
+        let points: Vec<_> = shape.iter().map(|&(x, y)| DVec3::new(x, y, 0.)).collect();
+        let mesh = mesh_of(points, vec![(0..shape.len() as u32).collect()]);
+        let out = preserved(&mesh, &all(&mesh), 12, None);
+        assert!(out.vertices.iter().all(|p| p.is_finite()));
+    }
+}
+
+/// Triangles follow the same rule: a cube of them stays a cube.
+#[test]
+fn a_cube_of_triangles_keeps_its_shape() {
+    let quads = cube();
+    let halves = quads.faces.iter().flat_map(|f| {
+        let v = &f.vertices;
+        [vec![v[0], v[1], v[2]], vec![v[0], v[2], v[3]]]
+    });
+    let mesh = mesh_of(quads.vertices.clone(), halves.collect());
+    let out = preserved(&mesh, &all(&mesh), 5, None);
+    for p in &out.vertices {
+        assert!((p.abs().max_element() - 0.5).abs() < 1e-9, "{p} left");
+    }
+}
+
+/// SPV-11: locked points stay exactly put; the rest still ends on the
+/// start surface.
+#[test]
+fn locked_points_stay_and_the_others_slide() {
+    let mesh = cube();
+    let options = SmoothOptions {
+        iterations: 12,
+        preserve_volume: true,
+        lock_sharp: true,
+        ..Default::default()
+    };
+    let mut uneven = mesh.clone();
+    let inside = |p: DVec3| p.abs().to_array().iter().filter(|x| **x < 0.49).count() == 2;
+    for (v, p) in uneven.vertices.iter_mut().enumerate() {
+        if inside(*p) {
+            let along = DVec3::splat((v % 3) as f64 * 0.01);
+            *p += along * (1. - (p.abs() * 2.).floor());
+        }
+    }
+    let out = smooth_geometry(&uneven, &all(&uneven), &options, None).unwrap();
+    assert_ne!(out.vertices, uneven.vertices);
+    for (a, b) in uneven.vertices.iter().zip(&out.vertices) {
+        assert!(inside(*a) || a == b, "{a} is locked and went to {b}");
+        assert!((b.abs().max_element() - 0.5).abs() < 1e-9, "{b} left");
     }
 }
