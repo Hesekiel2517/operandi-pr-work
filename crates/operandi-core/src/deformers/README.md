@@ -20,7 +20,8 @@ interactive-tool side.
 - `tweak.rs`: Tweak (key T), grab an element under the pointer without
   selecting it.
 - `poly_haul.rs`, `poly_haul_modes.rs`: Poly Haul and its modes.
-- `smooth_step.rs`: what one iteration of Smooth does to each point.
+- `smooth_step.rs`: what one iteration of Smooth does to each point;
+  `smooth_preserve.rs`: its Preserve Volume.
 - `laplacian_smooth.rs`, `heat_weight.rs`: Curvature Flow smoothing and
   Heat Weight maps (both Operandi's own additions).
 
