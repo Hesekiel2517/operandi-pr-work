@@ -12,8 +12,7 @@ use crate::solver::ComputePath;
 use crate::*;
 
 fn on_gpu() -> bool {
-    if std::env::var_os("OPERANDI_TEST_GPU").is_some_and(|value| value == "off") {
-        println!("GPU tests disabled by OPERANDI_TEST_GPU");
+    if crate::test_scenes::gpu_tests_off() {
         return false;
     }
     let gpu = crate::mpm_gpu::mpm_gpu().is_some();
