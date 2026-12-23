@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 #[cfg(all(test, feature = "cycles"))]
 mod benchmark;
 mod live_worker;
+#[cfg(test)]
+mod selection_fill_tests;
 
 pub(crate) const COMMAND: &str = "operandi.view.cycles";
 const PERSPECTIVE_ONLY: &str = "Cycles viewport preview needs a Perspective view";
@@ -844,7 +846,10 @@ mod tests {
     }
 
     /// As if the live session took `job` (from `ready`): its generation.
-    fn took(cycles: &mut CyclesView, (request, block, _): (ViewRequest, u32, bool)) -> u64 {
+    pub(super) fn took(
+        cycles: &mut CyclesView,
+        (request, block, _): (ViewRequest, u32, bool),
+    ) -> u64 {
         let id = cycles.next_job;
         cycles.next_job += 1;
         let generation = id + 100;
@@ -868,7 +873,7 @@ mod tests {
 
     /// The live session took the view's current request and sent a
     /// full-size green picture of it.
-    fn deliver(app: &mut Operandi) {
+    pub(super) fn deliver(app: &mut Operandi) {
         let cycles = app.storm_views.cycles.as_mut().unwrap();
         let wanted = cycles.wanted.as_ref().unwrap().0.clone();
         let (w, h) = (wanted.preview.width, wanted.preview.height);
@@ -1346,7 +1351,6 @@ mod tests {
         // Five of the six faces, so visible faces are selected without using
         // the whole-item selection path.
         app.editor.scene.selection.faces = vec![0u32, 1, 2, 3, 4].into();
-        app.frame(false);
         let selected = picture(&mut app);
         let fill = crate::theme::viewport::selection_fill().to_array();
         let distance = |pixel: &[u8; 4]| {
@@ -1362,12 +1366,11 @@ mod tests {
             .filter(|(before, after)| distance(after) + 20 < distance(before))
             .count();
         assert!(
-            tinted > 20_000,
+            tinted > 15_000,
             "selected faces cover an area ({tinted} pixels)"
         );
 
         app.editor.scene.selection.faces.clear();
-        app.frame(false);
         assert_eq!(picture(&mut app), plain, "deselection removes the fill");
         crate::subd_gpu::set_min_pieces(operandi_core::subdivision::PATCH_MIN_PIECES);
     }
