@@ -222,6 +222,13 @@ pub struct FlipDesc {
     /// N/m: the surface tension (water is 0.073); 0 is none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub surface_tension: f32,
+    /// Pa·s: the dynamic viscosity (water is 0.001, maple syrup about 0.2,
+    /// honey 2 to 10); 0 is none. Solved implicitly on the whole stress
+    /// (`flip_viscosity.rs`), so thick liquid folds, coils and holds its
+    /// shape at any step length. With `no_slip` it also sticks to bodies
+    /// and closed walls.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub viscosity: f32,
     /// Narrow-band FLIP (`flip_band.rs`): particles only this many voxels
     /// deep under the surface, the rest of the liquid kept on the grid;
     /// 0 is off (particles everywhere). At least 2: the surface's level set
@@ -229,6 +236,10 @@ pub struct FlipDesc {
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub narrow_band: u32,
 }
+
+/// Pa·s: the thickest liquid (pitch-like; past it the solve needs too
+/// many iterations to be useful).
+pub const MAX_FLIP_VISCOSITY: f32 = 1.0e4;
 
 /// The most voxels deep a narrow band may be.
 pub const MAX_NARROW_BAND: u32 = 16;
@@ -285,6 +296,7 @@ impl FlipDesc {
             reseed: false,
             keep_sheets: false,
             surface_tension: 0.0,
+            viscosity: 0.0,
             narrow_band: 0,
         }
     }
@@ -597,7 +609,8 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
         && f.pressure_tolerance.is_finite()
         && f.pressure_tolerance > 0.0;
     let tension_ok = f.surface_tension.is_finite() && f.surface_tension >= 0.0;
-    if !ratio_ok || !numbers_ok || !tension_ok {
+    let viscosity_ok = (0.0..=MAX_FLIP_VISCOSITY).contains(&f.viscosity);
+    if !ratio_ok || !numbers_ok || !tension_ok || !viscosity_ok {
         return bad(format!("liquid {id} has a setting out of range"));
     }
     if f.substeps == 0 || f.substeps > MAX_FLIP_SUBSTEPS {
