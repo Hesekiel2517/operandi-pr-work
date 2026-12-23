@@ -12,47 +12,30 @@
 //! #   bend: channel = "Arm:rot.Z"  an item channel, item:channel
 //! ```
 //!
-//! The scene is posed at every frame of the window through the shared
-//! pose memo (pose_window.rs, which the Muscle jiggle uses too) and
-//! measured in [`OpDef::scene_reads`](crate::meshop_types::OpDef), so the
-//! op re-runs whenever a watched value changes at any time in the
-//! window. The reads reach the run as numbers and go to the script as
-//! JSON (`extra["history"]`).
-//!
-//! `state` is kept by the Python engine, per op, as a snapshot after each
-//! frame (meshop_runtime.py). Core only tells it which op and frame this
-//! is, the frame before, and a fingerprint of everything the state was
-//! built from ([`state_extra`]); a changed fingerprint starts it over.
+//! The seam to other languages: nothing below the header grammar and the
+//! JSON for the script is Python's. The window is sampled by
+//! history_window.rs (through the shared pose memo, pose_window.rs, which
+//! the Muscle jiggle uses too) in
+//! [`OpDef::scene_reads`](crate::meshop_types::OpDef), so the op re-runs
+//! whenever a watched value changes at any time in the window. The
+//! snapshots of `state` follow frame_state.rs: this file only works out
+//! the op's [`FrameSlot`] and fingerprint ([`state_extra`]), and the
+//! engine keeps its own objects in a `FrameStore` (operandi-python
+//! meshop.rs), so nothing is converted between frames.
+use crate::frame_state::{FrameSlot, OpKey};
+use crate::history_window as window;
+pub use crate::history_window::{ItemRef, Watched};
 use crate::meshop_python::Issue;
 use crate::meshop_types::OpContext;
 use crate::{Mesh, Result, Scene};
-use glam::DMat4;
 use serde_json::{Value, json};
 
 /// History length when a script watches something but gives none.
 pub const DEFAULT_SECONDS: f64 = 0.5;
 /// Longest history.
 pub const MAX_SECONDS: f64 = 4.0;
-/// Most frames in a window (4 s at 120 fps).
-const MAX_FRAMES: f64 = 480.;
 /// Most watched values.
 const MAX_WATCH: usize = 32;
-
-/// Where a watched value lives: an item by id or by name.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ItemRef {
-    Id(u64),
-    Name(String),
-}
-
-/// What a watch line watches.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Watched {
-    /// An item's world matrix.
-    Item(ItemRef),
-    /// One of an item's channels (`pos.X`, `rot.Z`, a user channel ...).
-    Channel(ItemRef, String),
-}
 
 /// One `name: item = ...` or `name: channel = ...` line.
 #[derive(Clone, Debug, PartialEq)]
@@ -232,124 +215,23 @@ pub fn uses_state(code: &str) -> bool {
     code.contains("state")
 }
 
-// ---- the reads ----
-//
-// [item, frame ticks, fps, n, times (n), self matrices (16 n), then per
-// watch line: a status and, when found, 16 n (item) or n (channel)
-// numbers]. Empty when the script uses neither history nor state.
-
-const HEAD: usize = 4;
-const FOUND_ITEM: f64 = 1.;
-const FOUND_CHANNEL: f64 = 2.;
-const NO_ITEM: f64 = 0.;
-const TWO_ITEMS: f64 = 3.;
-const NO_CHANNEL: f64 = 4.;
-
-/// The item `r` names in `scene`, or the status saying why there is none.
-fn find(scene: &Scene, r: &ItemRef) -> std::result::Result<u64, f64> {
-    match r {
-        ItemRef::Id(id) => scene.item(*id).map(|i| i.id).ok_or(NO_ITEM),
-        ItemRef::Name(name) => {
-            let mut named = scene.items.iter().filter(|i| i.name == *name);
-            match (named.next(), named.next()) {
-                (Some(i), None) => Ok(i.id),
-                (Some(_), Some(_)) => Err(TWO_ITEMS),
-                _ => Err(NO_ITEM),
-            }
-        }
-    }
-}
-
-fn world(scene: &Scene, item: u64) -> DMat4 {
-    scene
-        .world_matrix(item)
-        .ok()
-        .filter(|m| m.is_finite())
-        .unwrap_or(DMat4::IDENTITY)
-}
-
-/// What the op measures for its history and state (`OpDef::scene_reads`).
+/// What the op measures for its history and state (`OpDef::scene_reads`):
+/// the shared window sampling (history_window.rs). Empty when the script
+/// uses neither.
 pub fn scene_reads(code: &str, scene: &Scene, item: u64) -> Vec<f64> {
     let spec = spec(code).0;
     if spec.is_none() && !uses_state(code) {
         return Vec::new();
     }
-    let rate = scene.time.rate;
-    let fps = rate.as_f64();
-    let valid = rate.is_valid() && fps.is_finite() && fps > 0.;
-    let frame = if valid { rate.frame_duration().0 } else { 0 };
-    let mut out = vec![item as f64, frame as f64, if valid { fps } else { 0. }, 0.];
-    let Some(spec) = spec else {
-        return out;
-    };
-    // The window: `steps` frames back, then now.
-    let current = scene.time.current;
-    let steps = if valid {
-        (spec.seconds * fps - 1e-9).ceil().clamp(0., MAX_FRAMES) as i64
-    } else {
-        0
-    };
-    let earlier =
-        crate::anim::pose_window::times_before(current, crate::time_tick::Tick(frame), steps);
-    let (doc, shared) = crate::anim::pose_window::document(scene);
-    let posed: Vec<std::sync::Arc<Scene>> = if crate::anim::pose_window::animated(doc) {
-        let generation = crate::anim::pose_window::generation(doc, shared);
-        crate::anim::pose_window::poses(doc, &earlier, generation)
-    } else {
-        Vec::new()
-    };
-    // Every time's scene, oldest first: the poses, or (nothing animated)
-    // the scene itself; now is always the scene being evaluated.
-    let scenes: Vec<&Scene> = if posed.len() == earlier.len() {
-        posed
-            .iter()
-            .map(|s| &**s)
-            .chain(std::iter::once(scene))
-            .collect()
-    } else {
-        vec![scene; earlier.len() + 1]
-    };
-    out[3] = scenes.len() as f64;
-    out.extend(
-        earlier
-            .iter()
-            .chain(std::iter::once(&current))
-            .map(|t| t.seconds()),
-    );
-    for s in &scenes {
-        out.extend(world(s, item).to_cols_array());
-    }
-    for w in &spec.watch {
-        match &w.what {
-            Watched::Item(r) => match find(scene, r) {
-                Ok(id) => {
-                    out.push(FOUND_ITEM);
-                    for s in &scenes {
-                        out.extend(world(s, id).to_cols_array());
-                    }
-                }
-                Err(status) => out.push(status),
-            },
-            Watched::Channel(r, channel) => match find(scene, r) {
-                Ok(id) => {
-                    let key = crate::animation::ChannelKey::new(id, channel);
-                    let values: Option<Vec<f64>> = scenes
-                        .iter()
-                        .map(|s| crate::animation::read(s, &key).filter(|v| v.is_finite()))
-                        .collect();
-                    match values {
-                        Some(v) => {
-                            out.push(FOUND_CHANNEL);
-                            out.extend(v);
-                        }
-                        None => out.push(NO_CHANNEL),
-                    }
-                }
-                Err(status) => out.push(status),
-            },
-        }
-    }
-    out
+    let watched: Vec<Watched> = spec
+        .iter()
+        .flat_map(|s| s.watch.iter().map(|w| w.what.clone()))
+        .collect();
+    let request = spec.as_ref().map(|s| window::Request {
+        seconds: s.seconds,
+        watch: &watched,
+    });
+    window::reads(scene, item, request.as_ref())
 }
 
 /// The `history` the script gets, from the reads, as JSON; `Null` without
@@ -359,24 +241,10 @@ pub fn history_json(code: &str, reads: &[f64]) -> Result<Value> {
     let Some(spec) = spec(code).0 else {
         return Ok(Value::Null);
     };
-    let bad = || "the scene reads for history are incomplete".to_string();
-    if reads.len() < HEAD {
-        return Err(bad());
-    }
-    let fps = reads[2];
-    let n = reads[3] as usize;
-    let mut at = HEAD;
-    let mut take = |count: usize| -> Result<&[f64]> {
-        let s = reads.get(at..at + count).ok_or_else(bad)?;
-        at += count;
-        Ok(s)
-    };
-    let times = take(n)?.to_vec();
-    let matrices = |flat: &[f64]| -> Vec<Value> { flat.chunks(16).map(|m| json!(m)).collect() };
-    let own = matrices(take(16 * n)?);
+    let sampled = window::decode(reads, spec.watch.len())?;
+    let matrices = |ms: &[[f64; 16]]| -> Vec<Value> { ms.iter().map(|m| json!(m)).collect() };
     let mut watched = serde_json::Map::new();
-    for w in &spec.watch {
-        let status = take(1)?[0];
+    for (w, got) in spec.watch.iter().zip(&sampled.watched) {
         let what = || match &w.what {
             Watched::Item(ItemRef::Id(id)) | Watched::Channel(ItemRef::Id(id), _) => {
                 format!("item {id}")
@@ -386,54 +254,55 @@ pub fn history_json(code: &str, reads: &[f64]) -> Result<Value> {
             }
         };
         let fail = |why: String| format!("line {}: watch “{}”: {why}", w.line, w.name);
-        let entry = if status == FOUND_ITEM {
-            json!({"kind": "item", "matrices": matrices(take(16 * n)?)})
-        } else if status == FOUND_CHANNEL {
-            json!({"kind": "channel", "values": take(n)?})
-        } else if status == TWO_ITEMS {
-            return Err(fail(format!(
-                "there is more than one item named that; watch it by its id ({})",
-                what()
-            )));
-        } else if status == NO_CHANNEL {
-            let channel = match &w.what {
-                Watched::Channel(_, c) => c.as_str(),
-                Watched::Item(_) => "",
-            };
-            return Err(fail(format!("{} has no channel “{channel}”", what())));
-        } else {
-            return Err(fail(format!("the scene has no {}", what())));
+        let entry = match got {
+            Ok(window::Sample::Item(ms)) => json!({"kind": "item", "matrices": matrices(ms)}),
+            Ok(window::Sample::Channel(v)) => json!({"kind": "channel", "values": v}),
+            Err(window::Missing::TwoItems) => {
+                return Err(fail(format!(
+                    "there is more than one item named that; watch it by its id ({})",
+                    what()
+                )));
+            }
+            Err(window::Missing::NoChannel) => {
+                let channel = match &w.what {
+                    Watched::Channel(_, c) => c.as_str(),
+                    Watched::Item(_) => "",
+                };
+                return Err(fail(format!("{} has no channel “{channel}”", what())));
+            }
+            Err(window::Missing::NoItem) => {
+                return Err(fail(format!("the scene has no {}", what())));
+            }
         };
         watched.insert(w.name.clone(), entry);
     }
     Ok(json!({
         "seconds": spec.seconds,
-        "fps": fps,
-        "times": times,
-        "self": own,
+        "fps": sampled.fps,
+        "times": sampled.times,
+        "self": matrices(&sampled.own),
         "watch": watched,
     }))
 }
 
-/// What the engine needs to keep `state` for this run, as JSON; `Null`
-/// when the script doesn't use it. `key` names the op (item and op id),
-/// `frame` and `prev` are this frame's tick and the one before, and
-/// `fingerprint` changes whenever the state would be built differently:
-/// the code, the channel values, the history header and the input's
-/// topology (counts and polygons, not point positions).
+/// Where this run's `state` comes from and goes (frame_state.rs), as JSON
+/// for the engine; `Null` when the script doesn't use it. The fingerprint
+/// changes whenever the state would be built differently: the code (and
+/// so the history header), the channel values and the input's topology
+/// (counts and polygons, not point positions).
 pub fn state_extra(ctx: &OpContext, code: &str, channels: &Value) -> Value {
     if !uses_state(code) {
         return Value::Null;
     }
-    let item = ctx.reads.first().copied().unwrap_or(0.) as u64;
-    let frame_ticks = ctx.reads.get(1).copied().unwrap_or(0.) as i64;
+    let (item, frame_ticks) = window::op_frame(ctx.reads);
     let now = ctx.time.0;
-    json!({
-        "key": format!("{item}:{}", ctx.op),
-        "frame": now,
-        "prev": now.saturating_sub(frame_ticks.max(1)),
-        "fingerprint": format!("{:016x}", fingerprint(code, channels, ctx.input)),
-    })
+    FrameSlot {
+        key: OpKey { item, op: ctx.op },
+        frame: now,
+        prev: now.saturating_sub(frame_ticks.max(1)),
+        fingerprint: fingerprint(code, channels, ctx.input),
+    }
+    .to_json()
 }
 
 fn fingerprint(code: &str, channels: &Value, input: &Mesh) -> u64 {

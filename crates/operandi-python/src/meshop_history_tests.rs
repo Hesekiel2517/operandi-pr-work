@@ -131,8 +131,10 @@ fn state_carries_from_the_frame_before_and_starts_over_after_a_jump() {
     // A jump past what was played starts over.
     assert_eq!(count(&at(&mut e, r, 20)), (1.0, true));
     assert_eq!(count(&at(&mut e, r, 21)), (2.0, false));
-    // And the earlier frames are still there.
+    // And the earlier frames are still there, kept by the engine.
     assert_eq!(count(&at(&mut e, r, 5)), (6.0, false));
+    let (kept, bytes) = crate::meshop::state_stats();
+    assert!(kept >= 8 && bytes > 0, "{kept} snapshots, {bytes} bytes");
 }
 
 #[test]

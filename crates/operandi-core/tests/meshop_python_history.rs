@@ -202,3 +202,37 @@ fn an_unknown_or_doubled_name_is_an_error_naming_its_line() {
         "{why}"
     );
 }
+
+#[test]
+fn the_shared_window_samples_and_decodes_without_a_script() {
+    use operandi_core::history_window::{self as w, Missing, Request, Sample};
+    let (mut e, arm, mesh) = keyed_arm();
+    ok(&mut e, "operandi.time.set frame:6");
+    let watch = [
+        Watched::Item(ItemRef::Id(arm)),
+        Watched::Channel(ItemRef::Name("Arm".into()), "pos.X".into()),
+        Watched::Item(ItemRef::Name("Nobody".into())),
+    ];
+    let request = Request {
+        seconds: 0.1,
+        watch: &watch,
+    };
+    let reads = w::reads(&e.scene, mesh, Some(&request));
+    let s = w::decode(&reads, watch.len()).unwrap();
+    assert_eq!(s.item, mesh);
+    assert_eq!(s.frame_ticks, e.scene.time.rate.frame_duration().0);
+    assert!(s.times.len() >= 2);
+    assert_eq!(s.own.len(), s.times.len());
+    let (Ok(Sample::Item(ms)), Ok(Sample::Channel(xs))) = (&s.watched[0], &s.watched[1]) else {
+        panic!("{:?}", s.watched)
+    };
+    for (m, x) in ms.iter().zip(xs) {
+        near(m[12], *x);
+    }
+    assert_eq!(s.watched[2], Err(Missing::NoItem));
+    // Without a request only the head: enough to keep state.
+    let head = w::reads(&e.scene, mesh, None);
+    assert_eq!(head.len(), 4);
+    assert_eq!(w::op_frame(&head), (mesh, s.frame_ticks));
+    assert!(w::decode(&head[..2], 0).is_err());
+}

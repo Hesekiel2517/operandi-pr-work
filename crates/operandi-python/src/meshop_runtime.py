@@ -45,7 +45,6 @@ import builtins as _builtins
 import json as _json
 import math as _math
 import traceback as _traceback
-from collections import OrderedDict
 
 SCRIPT_FILE = "<python mesh op>"
 
@@ -437,16 +436,10 @@ class History(object):
 # --------------------------------------------------------------------------
 #  State between frames
 # --------------------------------------------------------------------------
-# A snapshot of each op's state after each frame it ran, kept in memory
-# only (never saved with the scene): (op key, frame tick) -> (state,
-# estimated bytes), least recently used first. Past the budget the
-# oldest snapshots go; the newest one always stays.
-STATE_BUDGET = 256 * 1024 * 1024
-_SNAPSHOTS = OrderedDict()
-_FINGERPRINTS = {}
-_STATE_BYTES = [0]
-
-
+# The snapshots themselves are kept by the engine (meshop.rs, a
+# FrameStore from operandi-core frame_state.rs): it hands run() the
+# snapshot the frame before left, or None, and keeps the state run()
+# hands back with its estimated size. Here: copying and measuring.
 class StateError(TypeError):
     """state holds something it can't keep."""
 
@@ -501,47 +494,6 @@ def _state_bytes(v, where):
     raise StateError(
         "%s holds a %s; state keeps numbers, text, True/False, None, lists, tuples, "
         "dicts and numpy arrays" % (where, t.__name__))
-
-
-def _state_start(info):
-    """(state, reset) for this frame: a copy of the snapshot the frame
-    before left, or {} and True."""
-    key = info["key"]
-    if _FINGERPRINTS.get(key) != info["fingerprint"]:
-        _state_drop(key)
-        _FINGERPRINTS[key] = info["fingerprint"]
-        return {}, True
-    snap = _SNAPSHOTS.get((key, info["prev"]))
-    if snap is None:
-        return {}, True
-    _SNAPSHOTS.move_to_end((key, info["prev"]))
-    return _copy_state(snap[0]), False
-
-
-def _state_keep(info, state):
-    """Keeps state as this frame's snapshot (after checking it)."""
-    if not isinstance(state, dict):
-        raise StateError("state must stay a dict, not %s" % type(state).__name__)
-    size = _state_bytes(state, "state")
-    slot = (info["key"], info["frame"])
-    old = _SNAPSHOTS.pop(slot, None)
-    if old is not None:
-        _STATE_BYTES[0] -= old[1]
-    _SNAPSHOTS[slot] = (state, size)
-    _STATE_BYTES[0] += size
-    while _STATE_BYTES[0] > STATE_BUDGET and len(_SNAPSHOTS) > 1:
-        _slot, (_s, freed) = _SNAPSHOTS.popitem(last=False)
-        _STATE_BYTES[0] -= freed
-
-
-def _state_drop(key):
-    for slot in [s for s in _SNAPSHOTS if s[0] == key]:
-        _STATE_BYTES[0] -= _SNAPSHOTS.pop(slot)[1]
-
-
-def state_stats():
-    """(snapshots, estimated bytes) kept now, for tests."""
-    return (len(_SNAPSHOTS), _STATE_BYTES[0])
 
 
 # --------------------------------------------------------------------------
@@ -683,9 +635,12 @@ def _result_mesh(result, given):
     return points, polygons, materials[:len(polygons)], _extra_of(result, len(polygons))
 
 
-def run(code, points, polygons, materials, channels_json, scene_time, extra_json):
-    """Runs code's run(mesh, channels). Returns (ok, points, polygons,
-    materials, extra_json, printed, error)."""
+def run(code, points, polygons, materials, channels_json, scene_time, extra_json,
+        state_start=None):
+    """Runs code's run(mesh, channels). state_start is the snapshot the
+    frame before left (None: start over). Returns (ok, points, polygons,
+    materials, extra_json, printed, error, state, state_bytes); state is
+    None unless the op keeps state."""
     printed = []
     size = [0]
 
@@ -702,7 +657,7 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
             text = "".join(
                 ("line %d: %s\n" % (line, msg)) if line else (msg + "\n")
                 for _s, line, msg in errors)
-            return (False, None, None, None, None, "", text)
+            return (False, None, None, None, None, "", text, None, 0)
         extra = _json.loads(extra_json) or {}
         inputs = []
         for i in extra.get("inputs") or []:
@@ -713,8 +668,8 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
             inputs.append(m)
         history = extra.get("history")
         state_info = extra.get("state")
-        if state_info:
-            state, state_reset = _state_start(state_info)
+        if state_info and state_start is not None:
+            state, state_reset = _copy_state(state_start), False
         else:
             state, state_reset = {}, True
         namespace = {
@@ -737,12 +692,17 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
                 channels[k] = tuple(v)
         result = namespace["run"](mesh, channels)
         pts, polys, mats, extra_out = _result_mesh(result, mesh)
+        kept, kept_bytes = None, 0
         if state_info:
             # The global, so a script may also rebind it (state = {...}).
-            _state_keep(state_info, namespace.get("state"))
-        return (True, pts, polys, mats, extra_out, "".join(printed), None)
+            kept = namespace.get("state")
+            if not isinstance(kept, dict):
+                raise StateError("state must stay a dict, not %s" % type(kept).__name__)
+            kept_bytes = _state_bytes(kept, "state")
+        return (True, pts, polys, mats, extra_out, "".join(printed), None, kept, kept_bytes)
     except KeyboardInterrupt:
         return (False, None, None, None, None, "".join(printed),
-                "the script ran too long and was stopped")
+                "the script ran too long and was stopped", None, 0)
     except BaseException as e:  # noqa: B902 - a script's SystemExit is its error too
-        return (False, None, None, None, None, "".join(printed), _script_traceback(e, code))
+        return (False, None, None, None, None, "".join(printed), _script_traceback(e, code),
+                None, 0)
