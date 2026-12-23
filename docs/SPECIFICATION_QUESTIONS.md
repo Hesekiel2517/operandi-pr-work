@@ -12793,10 +12793,10 @@ Not built; each waits for research (no guessed behaviour):
 - **MIC-11/12 (measured 2026-12-23) replace MS-04 and MR-33:** World Axis
   in the snapping options decides, and the centre handle jumps to either
   world axis seen in the view. A point target in range still wins.
-- **MS-Q2 (open, being measured):** what Mirror's own Snap to World Axis does
-  for the other handles; whether the first press snaps to an axis (built: no);
-  where both axes cross (built: the nearer line); a moved work plane (built:
-  the world's own axes, the depth kept).
+- **MS-Q2 (answered, MIC-14..20):** the first press doesn't snap to an axis;
+  near the crossing both axes catch; the axes are the work plane's own;
+  Mirror's own Snap to World Axis does nothing, so it's out of the panel and
+  only kept in files. Not built: Mode Three Points (MIC-18).
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
   Rotation and Three Points handles, Left/Up handle snapping.
 

@@ -415,7 +415,14 @@ impl Operandi {
     /// centre does. `press` starts a fresh search; a drag keeps it.
     fn mirror_centre_point(&mut self, pos: Pos2, r: Rect, press: bool) -> Option<(DVec3, bool)> {
         let plane = self.actual_plane();
-        let Some(at) = self.work_point(pos, r, plane, self.workplane_center()) else {
+        let work = &self.editor.scene.workplane;
+        // A turned work plane has a normal of its own.
+        let at = if work.fixed && work.rotation.is_some() {
+            self.camera.normal_point(pos, r, work.normal(), work.center)
+        } else {
+            self.work_point(pos, r, plane, self.workplane_center())
+        };
+        let Some(at) = at else {
             self.status = "Mirror: the view is edge-on to the work plane".into();
             return None;
         };
@@ -427,31 +434,46 @@ impl Operandi {
         Some(snapped.map_or((at, false), |t| (t, true)))
     }
 
-    /// MIC-11/12: with World Axis ticked in the snapping options, Mirror's
-    /// dragged centre jumps onto the nearest world axis line within Inner
-    /// Range and stays free along it. Its depth off the axes is kept.
-    /// Mirror's own Snap to World Axis doesn't decide this.
+    /// MIC-11, 12, 15, 16: with World Axis ticked in the snapping options,
+    /// Mirror's dragged centre jumps onto each of the work plane's two axis
+    /// lines within Inner Range, so near their crossing onto both, and
+    /// stays free along a line. Its depth off the plane is kept. With the
+    /// automatic work plane the lines are the world's. Mirror's own Snap to
+    /// World Axis plays no part (MIC-19).
     fn mirror_axis_snap(&self, centre: DVec3, r: Rect) -> DVec3 {
+        if !self.snap_targets().world_axis {
+            return centre;
+        }
+        let project = |p| self.camera.project(p, r).map(|q| q.0);
+        let Some(at) = project(centre) else {
+            return centre;
+        };
+        let scene = &self.editor.scene;
+        let frame = scene.workplane_origin_frame();
+        // A fixed plane's own frame has its normal on Y.
         let normal = match self.actual_plane() {
+            _ if scene.workplane.fixed => 1,
             1 => 0,
             2 => 2,
             _ => 1,
         };
-        let mut from = DVec3::ZERO;
-        from[normal] = centre[normal];
-        crate::snap_kinds::lock_segment(
-            self.snap_targets().world_axis,
-            false,
-            false,
-            &crate::snap_kinds::Path {
-                from: Some(from),
-                before: None,
-                normal: axis_unit(normal),
-            },
-            centre,
-            |p| self.camera.project(p, r).map(|q| q.0),
-            self.snapping.inner_range,
-        )
+        let (a, b) = ((normal + 1) % 3, (normal + 2) % 3);
+        let local = frame.inverse().transform_point3(centre);
+        let mut snapped = local;
+        for (along, across) in [(a, b), (b, a)] {
+            let mut on = local;
+            on[across] = 0.;
+            let near = crate::snap_kinds::line_distance(
+                frame.transform_point3(on),
+                frame.transform_vector3(axis_unit(along)),
+                at,
+                project,
+            );
+            if near.is_some_and(|d| d <= self.snapping.inner_range) {
+                snapped[across] = 0.;
+            }
+        }
+        frame.transform_point3(snapped)
     }
 
     /// The point under `pos` on the view-facing plane through `through`,
