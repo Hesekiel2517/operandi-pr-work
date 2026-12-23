@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Hold Option (Alt) and a stacked button changes to its other version:
+  Array reads Instance Array, and changes back when you let go. A click runs
+  what the button showed when you pressed it, so letting go of Option a
+  moment early no longer makes plain copies. Work Plane reads Options the
+  same way.
+
 - Switching between Vertices, Edges, Polygons, Items and the other modes is
   an undo step now, so Undo and Redo bring the mode back too. Switching
   after an Undo clears Redo, like any other step.
