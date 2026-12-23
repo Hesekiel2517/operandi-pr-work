@@ -140,7 +140,7 @@ fn a_stack_without_its_own_alternate_does_not_swap() {
 fn single_buttons_swap_on_their_own_keys() {
     use crate::toolbox::Category;
     for (category, line, mods, want) in [
-        (Category::Create, "Ellipsoid", Modifiers::SHIFT, "Teapot"),
+        (Category::Create, "Ellipsoid", Modifiers::SHIFT, "Item"),
         (
             Category::Topology,
             "operandi.topology.tool \"Smooth\"",

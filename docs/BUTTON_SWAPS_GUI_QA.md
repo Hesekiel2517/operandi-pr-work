@@ -1,7 +1,8 @@
 # Button swaps on Ctrl, Shift and Option: GUI check
 
 1. Create tab, hold Shift: every primitive shows its Item version, and
-   Ellipsoid's corner reads Teapot. Click it: a teapot appears as a new item.
+   Ellipsoid turns into a teapot picture. Click it: a teapot appears as a
+   new item.
 2. Hold Control: the primitives show Unit. Let go: they change back.
 3. Edge tab, one edge selected. Hold Option: Edge Subdivide reads
    Options... Click it, set Percent 25, OK: one new point a quarter along.
