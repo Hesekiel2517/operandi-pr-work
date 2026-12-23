@@ -170,53 +170,14 @@ impl FlipGpu {
     /// Particle to grid on the card: each face's weighted mean velocity,
     /// with each particle's gradient when `apic`. `None` when the card
     /// can't (the CPU then spreads).
+    #[cfg(test)]
     pub fn to_grid(&self, d: &Dims, particles: &FlipFrame, apic: bool) -> Option<Transfer> {
-        let count = particles.len();
-        let faces: Vec<usize> = (0..3).map(|a| d.face_size(a).iter().product()).collect();
-        let total: usize = faces.iter().sum();
-        let cells = by_voxel(d, &particles.positions)?;
-        let words = Words {
-            cells: cells.len(),
-            faces: total,
-            moved: 1,
-        };
-        let params = Params {
-            d,
-            count,
-            faces: &faces,
-            advance: Advance {
-                ratio: 0.0,
-                apic,
-                h: 0.0,
-                cfl: 0.0,
-            },
-            level: (0, 0.0),
-        };
-        let mut pool = self.pool.lock().ok()?;
-        let up = upload(particles, apic);
-        let card = self.buffers(&mut pool, &params, &up, words)?;
-        let queue = self.gpu.queue();
-        queue.write_buffer(&card.cells, 0, &words_bytes(&cells));
-        let mut encoder = self
-            .gpu
-            .device()
-            .create_command_encoder(&Default::default());
-        self.run(&mut encoder, &card.group, &self.to_grid, total);
-        copy(&mut encoder, &card.vel, &card.back[0], total);
-        copy(&mut encoder, &card.known, &card.back[1], total);
-        queue.submit([encoder.finish()]);
-        let vel = self.gpu.read_back(&card.back[0], bytes_of(total))?;
-        let known = self.gpu.read_back(&card.back[1], bytes_of(total))?;
-        let mut vel = vel.into_iter().map(f32::from_bits);
-        let mut known = known.into_iter().map(|k| k != 0);
-        let vel: Faces = [0, 1, 2].map(|a| vel.by_ref().take(faces[a]).collect());
-        let known = [0, 1, 2].map(|a| known.by_ref().take(faces[a]).collect());
-        Some(Transfer { vel, known })
+        self.begin(d, particles, apic).map(|(_, transfer)| transfer)
     }
 
     /// Grid to particle and the particles' hops on the card, through the
-    /// projected velocity `vel` (and the one before, `old`, for FLIP).
-    /// `None` when the card can't (the CPU then moves them).
+    /// projected velocity `vel` and the one before, `old`.
+    #[cfg(test)]
     pub fn advance(
         &self,
         d: &Dims,
@@ -224,115 +185,75 @@ impl FlipGpu {
         particles: &FlipFrame,
         advance: Advance,
     ) -> Option<Vec<Moved>> {
-        let count = particles.len();
-        let faces: Vec<usize> = (0..3).map(|a| d.face_size(a).iter().product()).collect();
-        let total: usize = faces.iter().sum();
-        let words = Words {
-            cells: 1,
-            faces: total,
-            moved: OUT_WORDS * count,
-        };
-        let params = Params {
-            d,
-            count,
-            faces: &faces,
-            advance,
-            level: (0, 0.0),
-        };
-        let mut pool = self.pool.lock().ok()?;
-        let up = upload(particles, false);
-        let card = self.buffers(&mut pool, &params, &up, words)?;
-        let queue = self.gpu.queue();
-        queue.write_buffer(&card.vel, 0, &faces_bytes(vel));
-        queue.write_buffer(&card.old, 0, &faces_bytes(old));
-        let mut encoder = self
-            .gpu
-            .device()
-            .create_command_encoder(&Default::default());
-        self.run(&mut encoder, &card.group, &self.to_particles, count);
-        copy(&mut encoder, &card.moved, &card.back[0], OUT_WORDS * count);
-        queue.submit([encoder.finish()]);
-        let words = self
-            .gpu
-            .read_back(&card.back[0], bytes_of(OUT_WORDS * count))?;
-        let moved = words
-            .as_chunks::<OUT_WORDS>()
-            .0
-            .iter()
-            .take(count)
-            .map(|w| {
-                let f = |k: usize| f32::from_bits(w[k]);
-                Moved {
-                    position: [f(0), f(1), f(2)],
-                    velocity: [f(3), f(4), f(5)],
-                    affine: std::array::from_fn(|k| f(6 + k)),
-                    lo: [f(15), f(16), f(17)],
-                    hi: [f(18), f(19), f(20)],
-                }
-            })
-            .collect();
-        Some(moved)
+        let (step, _) = self.begin(d, particles, advance.apic)?;
+        step.advance(vel, Some(old), advance)
     }
 
-    /// The averaged-position surface at the voxel centres on the card, as
-    /// `flip_level::raw_phi`: per voxel `flags` says whether it is in the
-    /// band ([`LEVEL_BAND`]), liquid ([`LEVEL_LIQUID`]) and filled under a
-    /// narrow band ([`LEVEL_FILLED`]). `None` when the card can't.
-    pub fn raw_phi(
-        &self,
+    /// Starts a step on the card: the particles go up once, sorted by
+    /// voxel, and spread onto the grid (particle to grid, FLIP or APIC),
+    /// which comes back. The particles, their voxels and that first grid
+    /// velocity stay on the card for the step's level set and its
+    /// particle moves ([`CardStep`]). `None` when the card can't (the CPU
+    /// then does it all).
+    pub fn begin<'a>(
+        &'a self,
         d: &Dims,
-        positions: &[[f32; 3]],
-        flags: &[u32],
-        closed: [bool; 6],
-        radius: f32,
-    ) -> Option<Vec<f32>> {
-        let voxels = d.cells();
-        let cells = by_voxel(d, positions)?;
-        let faces = [voxels, 0, 0];
+        particles: &FlipFrame,
+        apic: bool,
+    ) -> Option<(CardStep<'a>, Transfer)> {
+        let count = particles.len();
+        let faces: [usize; 3] = [0, 1, 2].map(|a| d.face_size(a).iter().product());
+        let total: usize = faces.iter().sum();
+        let cells = by_voxel(d, &particles.positions)?;
         let words = Words {
             cells: cells.len(),
-            faces: voxels,
-            moved: 1,
-        };
-        let bits = (0..6).fold(0u32, |b, w| b | (u32::from(closed[w]) << w));
-        let params = Params {
-            d,
-            count: positions.len(),
-            faces: &faces,
-            advance: Advance {
-                ratio: 0.0,
-                apic: false,
-                h: 0.0,
-                cfl: 0.0,
-            },
-            level: (bits, radius),
+            faces: total.max(d.cells()),
+            moved: OUT_WORDS * count,
         };
         let mut pool = self.pool.lock().ok()?;
-        let up = upload_positions(positions);
-        let card = self.buffers(&mut pool, &params, &up, words)?;
+        let up = upload(particles, apic);
+        let card = self.buffers(&mut pool, count, &up, words)?;
+        let step = CardStep {
+            gpu: self,
+            _pool: pool,
+            card,
+            d: *d,
+            count,
+            faces,
+            apic,
+        };
         let queue = self.gpu.queue();
-        queue.write_buffer(&card.cells, 0, &words_bytes(&cells));
-        queue.write_buffer(&card.known, 0, &words_bytes(flags));
+        queue.write_buffer(&step.card.cells, 0, &words_bytes(&cells));
+        step.set_params(&faces, step.advance_none(), (0, 0.0));
         let mut encoder = (self.gpu.device()).create_command_encoder(&Default::default());
-        self.run(&mut encoder, &card.group, &self.level, voxels);
-        copy(&mut encoder, &card.vel, &card.back[0], voxels);
+        let c = &step.card;
+        self.run(&mut encoder, &c.group, &self.to_grid, total);
+        // The first velocity, kept for FLIP's change in the moves.
+        copy(&mut encoder, &c.vel, &c.old, total);
+        copy(&mut encoder, &c.vel, &c.back[0], total);
+        copy(&mut encoder, &c.known, &c.back[1], total);
         queue.submit([encoder.finish()]);
-        let phi = self.gpu.read_back(&card.back[0], bytes_of(voxels))?;
-        Some(phi.into_iter().take(voxels).map(f32::from_bits).collect())
+        let vel = self.gpu.read_back(&c.back[0], bytes_of(total))?;
+        let known = self.gpu.read_back(&c.back[1], bytes_of(total))?;
+        let mut vel = vel.into_iter().map(f32::from_bits);
+        let mut known = known.into_iter().map(|k| k != 0);
+        let vel: Faces = [0, 1, 2].map(|a| vel.by_ref().take(faces[a]).collect());
+        let known = [0, 1, 2].map(|a| known.by_ref().take(faces[a]).collect());
+        Some((step, Transfer { vel, known }))
     }
 
     /// The buffers of one call from `pool`, with the particles and
-    /// `params` up.
+    /// particles up.
     fn buffers(
         &self,
         pool: &mut Vec<wgpu::Buffer>,
-        params: &Params,
+        count: usize,
         up: &[u8],
         words: Words,
     ) -> Option<OnCard> {
         let device = self.gpu.device();
         let queue = self.gpu.queue();
-        let threads = params.count.max(params.faces.iter().sum());
+        let threads = count.max(words.faces);
         if groups(threads).1 > ROW_GROUPS {
             return None;
         }
@@ -352,7 +273,6 @@ impl FlipGpu {
             (back, read),
         ];
         let b = take(device, pool, &sizes);
-        queue.write_buffer(&b[0], 0, &params.bytes());
         queue.write_buffer(&b[1], 0, up);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("flip"),
@@ -360,6 +280,7 @@ impl FlipGpu {
             entries: &(0..7).map(|k| bind(k as u32, &b[k])).collect::<Vec<_>>(),
         });
         Some(OnCard {
+            params: b[0].clone(),
             cells: b[2].clone(),
             vel: b[3].clone(),
             known: b[4].clone(),
@@ -382,6 +303,107 @@ impl FlipGpu {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group.as_ref(), &[]);
         pass.dispatch_workgroups(x, y, 1);
+    }
+}
+
+/// A step's particles, their voxels and first grid velocity on the card,
+/// between [`FlipGpu::begin`] and the step's moves. It holds the card's
+/// buffers: one step at a time.
+pub(crate) struct CardStep<'a> {
+    gpu: &'a FlipGpu,
+    _pool: std::sync::MutexGuard<'a, Vec<wgpu::Buffer>>,
+    card: OnCard,
+    d: Dims,
+    count: usize,
+    faces: [usize; 3],
+    apic: bool,
+}
+
+impl CardStep<'_> {
+    /// How many particles are on the card.
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    fn advance_none(&self) -> Advance {
+        Advance {
+            ratio: 0.0,
+            apic: self.apic,
+            h: 0.0,
+            cfl: 0.0,
+        }
+    }
+
+    fn set_params(&self, faces: &[usize; 3], advance: Advance, level: (u32, f32)) {
+        let params = Params {
+            d: &self.d,
+            count: self.count,
+            faces,
+            advance,
+            level,
+        };
+        (self.gpu.gpu.queue()).write_buffer(&self.card.params, 0, &params.bytes());
+    }
+
+    /// The averaged-position surface at the voxel centres from the step's
+    /// particles, as `flip_level::raw_phi`: per voxel `flags` says
+    /// whether it is in the band ([`LEVEL_BAND`]), liquid
+    /// ([`LEVEL_LIQUID`]) and filled under a narrow band
+    /// ([`LEVEL_FILLED`]). `None` when the card can't.
+    pub fn raw_phi(&self, flags: &[u32], closed: [bool; 6], radius: f32) -> Option<Vec<f32>> {
+        let voxels = self.d.cells();
+        let bits = (0..6).fold(0u32, |b, w| b | (u32::from(closed[w]) << w));
+        self.set_params(&[voxels, 0, 0], self.advance_none(), (bits, radius));
+        let gpu = &self.gpu.gpu;
+        let c = &self.card;
+        gpu.queue().write_buffer(&c.known, 0, &words_bytes(flags));
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        self.gpu
+            .run(&mut encoder, &c.group, &self.gpu.level, voxels);
+        copy(&mut encoder, &c.vel, &c.back[0], voxels);
+        gpu.queue().submit([encoder.finish()]);
+        let phi = gpu.read_back(&c.back[0], bytes_of(voxels))?;
+        Some(phi.into_iter().take(voxels).map(f32::from_bits).collect())
+    }
+
+    /// Grid to particle and the particles' hops, through the projected
+    /// velocity `vel`; FLIP's change is against the step's first grid
+    /// velocity, or `old` when the CPU changed it (the narrow band's deep
+    /// liquid). `None` when the card can't (the CPU then moves them).
+    pub fn advance(
+        &self,
+        vel: &Faces,
+        old: Option<&Faces>,
+        advance: Advance,
+    ) -> Option<Vec<Moved>> {
+        let count = self.count;
+        self.set_params(&self.faces, advance, (0, 0.0));
+        let gpu = &self.gpu.gpu;
+        let c = &self.card;
+        gpu.queue().write_buffer(&c.vel, 0, &faces_bytes(vel));
+        if let Some(old) = old {
+            gpu.queue().write_buffer(&c.old, 0, &faces_bytes(old));
+        }
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        self.gpu
+            .run(&mut encoder, &c.group, &self.gpu.to_particles, count);
+        copy(&mut encoder, &c.moved, &c.back[0], OUT_WORDS * count);
+        gpu.queue().submit([encoder.finish()]);
+        let words = gpu.read_back(&c.back[0], bytes_of(OUT_WORDS * count))?;
+        let moved = (words.as_chunks::<OUT_WORDS>().0.iter())
+            .take(count)
+            .map(|w| {
+                let f = |k: usize| f32::from_bits(w[k]);
+                Moved {
+                    position: [f(0), f(1), f(2)],
+                    velocity: [f(3), f(4), f(5)],
+                    affine: std::array::from_fn(|k| f(6 + k)),
+                    lo: [f(15), f(16), f(17)],
+                    hi: [f(18), f(19), f(20)],
+                }
+            })
+            .collect();
+        Some(moved)
     }
 }
 
@@ -428,6 +450,7 @@ struct Words {
 
 /// One call's buffers on the card.
 struct OnCard {
+    params: wgpu::Buffer,
     cells: wgpu::Buffer,
     vel: wgpu::Buffer,
     known: wgpu::Buffer,
@@ -442,7 +465,7 @@ struct OnCard {
 struct Params<'a> {
     d: &'a Dims,
     count: usize,
-    faces: &'a [usize],
+    faces: &'a [usize; 3],
     advance: Advance,
     /// For the level set: the closed walls as bits (−X first) and the
     /// surface's radius in voxels.
@@ -492,20 +515,6 @@ fn by_voxel(d: &Dims, positions: &[[f32; 3]]) -> Option<Vec<u32>> {
         next[c] += 1;
     }
     Some(out)
-}
-
-/// Positions only, in the particles' layout (the rest zero).
-fn upload_positions(positions: &[[f32; 3]]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(positions.len() * IN_WORDS * 4);
-    for p in positions {
-        for v in p.iter().chain(&[0.0f32; IN_WORDS - 3]) {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-    }
-    if out.is_empty() {
-        out.resize(16, 0);
-    }
-    out
 }
 
 /// The particles as the card reads them: position, velocity, gradient.

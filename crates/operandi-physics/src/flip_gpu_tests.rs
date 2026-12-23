@@ -151,7 +151,8 @@ fn the_level_set_on_the_card_matches_the_cpu() {
     for (closed, deep) in [([true; 6], None), ([false; 6], Some(filled.as_slice()))] {
         let points = (f.positions.as_slice(), deep);
         let cpu = crate::flip_level::liquid_level_on(&d, points, &occupied, closed, None);
-        let gpu = crate::flip_level::liquid_level_on(&d, points, &occupied, closed, Some(&card));
+        let (step, _) = card.begin(&d, &f, false).unwrap();
+        let gpu = crate::flip_level::liquid_level_on(&d, points, &occupied, closed, Some(&step));
         assert_eq!(cpu.liquid, gpu.liquid, "the same liquid voxels");
         let gap = (cpu.phi.iter().zip(&gpu.phi)).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
         assert!(gap < 1.0e-4 * d.dx, "{gap}");

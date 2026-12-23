@@ -99,13 +99,21 @@ pub(crate) fn liquid_level(
     liquid_level_on(d, (positions, filled), occupied, closed, None)
 }
 
-/// The graphics card that works out the level set, when Compute is GPU
-/// (`flip_gpu.rs`).
+/// The step on the graphics card whose particles give the level set, when
+/// Compute is GPU (`flip_gpu.rs`).
 #[cfg(feature = "gpu")]
-pub(crate) type LevelCard<'a> = Option<&'a crate::flip_gpu::FlipGpu>;
+pub(crate) type LevelCard<'a, 'b> = Option<&'a crate::flip_gpu::CardStep<'b>>;
 /// Without the `gpu` feature there is never a card.
 #[cfg(not(feature = "gpu"))]
-pub(crate) type LevelCard<'a> = Option<&'a std::convert::Infallible>;
+pub(crate) type LevelCard<'a, 'b> = Option<&'a NoCard<'b>>;
+
+/// What stands for a step on the card without the `gpu` feature: there
+/// never is one.
+#[cfg(not(feature = "gpu"))]
+pub(crate) enum NoCard<'b> {
+    #[allow(dead_code)]
+    Never(std::convert::Infallible, std::marker::PhantomData<&'b ()>),
+}
 
 /// [`liquid_level`], with the surface's values worked out on `card` when
 /// there is one (the CPU when it can't).
@@ -154,7 +162,7 @@ fn phi_on_card(
     card: LevelCard,
 ) -> Option<Vec<f32>> {
     use crate::flip_gpu::{LEVEL_BAND, LEVEL_FILLED, LEVEL_LIQUID};
-    let card = card?;
+    let card = card.filter(|c| c.len() == positions.len())?;
     let flags: Vec<u32> = (0..d.cells())
         .map(|c| {
             let full = filled.is_some_and(|f| f[c]);
@@ -167,7 +175,7 @@ fn phi_on_card(
             .fold(0, |bits, (on, bit)| if on { bits | bit } else { bits })
         })
         .collect();
-    card.raw_phi(d, positions, &flags, closed, AVERAGED_RADIUS)
+    card.raw_phi(&flags, closed, AVERAGED_RADIUS)
 }
 
 /// Without the `gpu` feature the CPU always works it out.
