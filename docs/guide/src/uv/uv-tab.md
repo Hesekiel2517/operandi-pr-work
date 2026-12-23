@@ -47,6 +47,10 @@ cross at the end of the spine to change its length and direction (**Ctrl**
 keeps it on U or V), or press anywhere else to move the bend's center
 there.
 
+## Option windows
+
+Split, Sew, Move and Sew, Set UV Value, Paste, Quick Align, Orient Pieces, Symmetrize, To Origin, Select UVs in Tile and Real World Size open their option windows with the values you last clicked **OK** on. **Cancel** changes nothing. In **Set UV Value**, the numbers start at 0 each time.
+
 ## Move and Sew
 
 Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.

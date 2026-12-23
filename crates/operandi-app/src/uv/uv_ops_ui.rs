@@ -71,6 +71,25 @@ impl OpDialog {
             Self::RealWorldSize => "Real World Size",
         }
     }
+    /// Whether the window opens with what was last OK'd (UIC-95). The rest
+    /// keep their choices elsewhere, or list one mesh's maps.
+    fn remembers(&self) -> bool {
+        match self {
+            Self::Split
+            | Self::Sew
+            | Self::MoveSew
+            | Self::Errors(_)
+            | Self::SetValue
+            | Self::Paste
+            | Self::QuickAlign
+            | Self::Orient
+            | Self::Symmetrize
+            | Self::ToOrigin
+            | Self::SelectTile
+            | Self::RealWorldSize => true,
+            Self::Texel | Self::SeamMap | Self::MergeMaps(_) => false,
+        }
+    }
 }
 
 const CONNECT: [&str; 3] = ["Average", "Center of Selected", "Center of Unselected"];
@@ -205,9 +224,14 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
         OpDialog::Errors(maps) => error_rows(maps),
         OpDialog::SetValue => vec![
             Row::check("set_u", "Set U", true),
-            Row::number("u", "U", Unit::Scalar, 0.).when(When::Checked("set_u")),
+            // Measured: the numbers start at 0 every time.
+            Row::number("u", "U", Unit::Scalar, 0.)
+                .fresh()
+                .when(When::Checked("set_u")),
             Row::check("set_v", "Set V", false),
-            Row::number("v", "V", Unit::Scalar, 0.).when(When::Checked("set_v")),
+            Row::number("v", "V", Unit::Scalar, 0.)
+                .fresh()
+                .when(When::Checked("set_v")),
         ],
         OpDialog::Paste => vec![
             Row::choice("mode", "Mode", &["Connectivity", "Selection"], 0).tip(
@@ -375,10 +399,15 @@ impl Operandi {
         self.uv_dialog = Some(uv_dialogs::UvDialog::Op(dialog, kind));
     }
 
-    /// Keeps what Select Error UVs checked for the next time it opens
-    /// (SEU-01). Called after OK only, so Cancel keeps nothing.
-    pub(crate) fn remember_error_checks(&mut self, dialog: &form::Dialog, maps: &[String]) {
-        if let Some(name) = maps.get(dialog.values.choice("map")) {
+    /// Keeps a window's values for the next time it opens. Called after OK
+    /// only, so Cancel leaves what was last OK'd.
+    pub(crate) fn remember_uv_op(&mut self, dialog: &form::Dialog, kind: &OpDialog) {
+        if !kind.remembers() {
+            return;
+        }
+        if let OpDialog::Errors(maps) = kind
+            && let Some(name) = maps.get(dialog.values.choice("map"))
+        {
             let row = last_checked_map_row();
             let mut values = form::Values::defaults(std::slice::from_ref(&row));
             values.set(&row.key, form::Value::Text(name.clone()));

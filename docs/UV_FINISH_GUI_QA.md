@@ -58,6 +58,8 @@ layout bar).
     opened again it offers the same map and ticks, but not after Cancel;
     Delete then Unmapped selects that polygon; Copy, select another polygon, Paste puts the UVs there;
     Rotate turns a quad's texture 90°.
+    Ctrl-click Sew, change Connect To, OK, Ctrl-click again: it's still
+    there. Change it and Cancel: the last OK'd choice comes back.
 13. **Sub-D speed.** A Sub-D sphere (Level 3) in the UV layout with the
     3D view's Checker on: Move in the UV view stays smooth.
 14. **Cut Map.** Select the box's top ring of edges, Cut Map > Add Seam:
