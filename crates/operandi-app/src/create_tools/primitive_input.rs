@@ -31,6 +31,9 @@ pub enum SegmentsDrag {
 /// 300 -> +4).
 pub(crate) const SLOW_SEGMENT_STEP_PX: f64 = 200. / 3.;
 
+/// The smallest shape an even draw makes, in metres.
+const MIN_EVEN_RADIUS: f64 = 1e-6;
+
 /// Slack for counting whole steps, so a drag of exactly n steps counts n
 /// although `SLOW_SEGMENT_STEP_PX` isn't exact in floating point.
 const STEP_SLACK: f64 = 1e-9;
@@ -109,6 +112,10 @@ impl Operandi {
         let Gesture::RadialDraw(base, plane, center) = gesture else {
             return;
         };
+        if g.modifiers.ctrl {
+            self.radial_draw_even(base, *plane, *center, pos, r);
+            return;
+        }
         // The press point (snapped at the press, SN2-41) starts the
         // drag; the opposite corner snaps after Coordinate Rounding.
         let (Some(a), Some(b)) = (Some(*center), self.placement_point(pos, r, *plane, *center))
@@ -117,41 +124,18 @@ impl Operandi {
                 "View is parallel to the construction plane; align the view before drawing".into();
             return;
         };
-        let normal = match plane {
-            1 => 0,
-            2 => 2,
-            _ => 1,
-        };
+        let normal = plane_normal(*plane);
         let mut p = base.clone();
-        // #42: a Cylinder drawn on a plane stands on it. The flat
-        // base faces the plane's normal, so its axis is that normal;
-        // otherwise the depth drag turned the shape onto the Axis
-        // setting's axis (drawn in a Front view, it flipped from
-        // facing Z to standing along Y).
-        if self
-            .editor
-            .session
-            .live
-            .as_ref()
-            .is_some_and(|l| l.tool == Tool::Cylinder)
-        {
-            p.radial_axis = normal;
-        }
+        self.stand_cylinder_on_plane(&mut p, normal);
         let Some(radial) = p.radial.as_mut() else {
             return;
         };
         // Sphere and Cylinder centre on the drag start; the drag's
         // extent in each axis is that radius (drag-creation D3/D4).
-        if g.modifiers.ctrl {
-            let (position, size) = initial_draw_bounds(a, b, normal, true);
-            p.position = position;
-            radial.radius = size * 0.5;
-        } else {
-            let mut extent = (b - a).abs();
-            extent[normal] = 0.;
-            p.position = a;
-            radial.radius = extent;
-        }
+        let mut extent = (b - a).abs();
+        extent[normal] = 0.;
+        p.position = a;
+        radial.radius = extent;
         // #42: the footprint shows while the radii are dragged out.
         self.note_radius_drag(crate::radius_feedback::RadiusFeedback {
             anchor: *center,
@@ -165,6 +149,45 @@ impl Operandi {
             self.run(Command::Preview(p));
             self.clear_fields();
         }
+    }
+
+    /// #42: a Cylinder drawn on a plane stands on it. The flat base faces
+    /// the plane's normal, so its axis is that normal; otherwise the depth
+    /// drag turned the shape onto the Axis setting's axis (drawn in a Front
+    /// view, it flipped from facing Z to standing along Y).
+    fn stand_cylinder_on_plane(&self, p: &mut Parameters, normal: usize) {
+        let live = self.editor.session.live.as_ref();
+        if live.is_some_and(|live| live.tool == Tool::Cylinder) {
+            p.radial_axis = normal;
+        }
+    }
+
+    /// Drawing a Sphere or Cylinder with Ctrl or Ctrl+Shift held.
+    fn radial_draw_even(
+        &mut self,
+        base: &Parameters,
+        plane: u8,
+        center: DVec3,
+        pos: Pos2,
+        r: Rect,
+    ) {
+        let Some(radius) = self.even_radius(center, pos, plane, r) else {
+            return;
+        };
+        let mut p = base.clone();
+        self.stand_cylinder_on_plane(&mut p, plane_normal(plane));
+        p.position = center;
+        if let Some(radial) = p.radial.as_mut() {
+            radial.radius = DVec3::splat(radius);
+        }
+        // #42: the footprint shows while the radii are dragged out.
+        self.note_radius_drag(crate::radius_feedback::RadiusFeedback {
+            anchor: center,
+            center,
+            radius: DVec3::splat(radius),
+        });
+        self.run(Command::Preview(p));
+        self.clear_fields();
     }
 
     /// A Cube side handle drag (one side along its axis).
@@ -239,22 +262,29 @@ impl Operandi {
         let Gesture::Draw(params, plane, center) = gesture else {
             return;
         };
+        if g.modifiers.ctrl {
+            if let Some(half) = self.even_radius(*center, pos, *plane, r) {
+                let mut p = params.clone();
+                p.position = *center;
+                p.size = DVec3::splat(2. * half);
+                if self.editor.dispatch(Command::Preview(p)).is_ok() {
+                    self.clear_fields();
+                }
+            }
+            return;
+        }
         // As for RadialDraw: the snapped press point and a snapped
         // opposite corner (SN2-41).
         if let (Some(a), Some(b)) = (Some(*center), self.placement_point(pos, r, *plane, *center)) {
             let mut p = params.clone();
-            let normal = match plane {
-                1 => 0,
-                2 => 2,
-                _ => 1,
-            };
-            let (position, size) = initial_draw_bounds(a, b, normal, g.modifiers.ctrl);
-            p.size = size;
+            let normal = plane_normal(*plane);
+            p.size = (b - a).abs();
+            p.size[normal] = 0.;
             if (0..3)
                 .filter(|&axis| axis != normal)
                 .all(|axis| p.size[axis] > 1e-6)
             {
-                p.position = position;
+                p.position = (a + b) * 0.5;
                 if self.editor.dispatch(Command::Preview(p)).is_ok() {
                     self.clear_fields();
                 }
@@ -273,6 +303,43 @@ impl Operandi {
     fn placement_point(&mut self, pos: Pos2, r: Rect, plane: u8, center: DVec3) -> Option<DVec3> {
         let p = self.work_point(pos, r, plane, center)?;
         Some(self.snap_placement(p, &[], r))
+    }
+    /// Half the size of a shape drawn with Ctrl or Ctrl+Shift held, equal
+    /// on all three axes about the press point (#2120, PRD-02).
+    /// `None` until the pointer has moved sideways.
+    fn even_radius(&mut self, press: DVec3, pos: Pos2, plane: u8, r: Rect) -> Option<f64> {
+        let level = self.level_with(press, pos, r)?;
+        let side = self.placement_point(level, r, plane, press)?;
+        self.distance_across(press, side)
+    }
+    /// The pointer brought level with the press point on screen, because up
+    /// and down don't count.
+    pub(crate) fn level_with(&self, press: DVec3, pos: Pos2, r: Rect) -> Option<Pos2> {
+        let (at, _) = self.camera.project(press, r)?;
+        Some(pos2(pos.x, at.y))
+    }
+    /// The construction plane and the snapped point on it a first drag of a
+    /// Cube, Sphere or Cylinder starts from.
+    fn primitive_press(&mut self, pos: Pos2, r: Rect) -> Option<(u8, DVec3)> {
+        let plane = self.actual_plane();
+        self.snap_session = Default::default();
+        let anchor = self.placement_point(pos, r, plane, self.workplane_center());
+        if anchor.is_none() {
+            self.status =
+                "View is parallel to the construction plane; align the view before drawing".into();
+        }
+        Some((plane, anchor?))
+    }
+    /// How far `side` is from the press point across the screen, in metres
+    /// at the press point's own distance from the eye.
+    pub(crate) fn distance_across(&self, press: DVec3, side: DVec3) -> Option<f64> {
+        let (eye, right, _, forward) = self.camera.basis();
+        let mut across = (side - eye).dot(right);
+        if self.camera.view == View::Perspective {
+            across *= (press - eye).dot(forward) / (side - eye).dot(forward);
+        }
+        let radius = (across - (press - eye).dot(right)).abs();
+        (radius > MIN_EVEN_RADIUS).then_some(radius)
     }
     /// Start drawing the armed numeric Cone or Ellipsoid on the construction
     /// plane (Jason, 2026-11-02; EA-Q01 is open for the reference's own
@@ -299,9 +366,10 @@ impl Operandi {
             }
         }
     }
-    /// Dragging sets the size: the distance on the plane is the radius; the
-    /// Ellipsoid is round, the Cone stands on the plane 1.5 radii tall (the
-    /// default proportions), both along the plane's normal.
+    /// Dragging sets the size: each in-plane size follows the drag, or with
+    /// `uniform` (Ctrl) all three are equal about the press point, the
+    /// Cone's height as long as its base is wide (PRD-04). Both stand along
+    /// the plane's normal.
     pub(crate) fn solid_draw(
         &mut self,
         cone: bool,
@@ -311,80 +379,69 @@ impl Operandi {
         r: Rect,
         uniform: bool,
     ) {
+        let normal = plane_normal(plane);
+        if uniform {
+            self.solid_draw_even(cone, normal, plane, anchor, pos, r);
+            return;
+        }
         let Some(q) = self.placement_point(pos, r, plane, self.workplane_center()) else {
             return;
         };
-        let radius = q.distance(anchor);
-        if radius < 1e-6 {
+        if q.distance(anchor) < 1e-6 {
             return;
         }
-        let normal = match plane {
-            0 => 1,
-            1 => 0,
-            _ => 2,
-        };
-        // #42: the footprint shows while the radii are dragged out: each
-        // in-plane size without Ctrl, the round radius with it.
-        self.note_radius_drag(if uniform {
-            crate::radius_feedback::RadiusFeedback::round(anchor, radius, normal)
-        } else {
-            crate::radius_feedback::RadiusFeedback {
-                anchor,
-                center: anchor,
-                radius: crate::session_draw::flat_extent(anchor, q, normal),
-            }
-        });
         // Without Ctrl: a flat base on the plane centred on the press, each
         // in-plane size following the drag (drag-creation-2026-11-06; height
         // comes from the centre handle, `session_draw`).
-        if !uniform {
-            let extent = crate::session_draw::flat_extent(anchor, q, normal);
-            if (0..3).filter(|&i| i != normal).any(|i| extent[i] < 1e-6) {
-                return;
-            }
-            if cone {
-                let Some(session) = &self.editor.session.cone else {
-                    return;
-                };
-                let mut p = session.requested.clone();
-                p.position = anchor;
-                p.size = extent;
-                p.axis = normal;
-                self.run(Command::ConfigureCone(p));
-            } else {
-                let Some(session) = &self.editor.session.ellipsoid else {
-                    return;
-                };
-                let mut p = session.requested.clone();
-                p.position = anchor;
-                p.radius = extent;
-                p.axis = normal;
-                self.run(Command::ConfigureEllipsoid(p));
-            }
-            self.clear_fields();
+        let extent = crate::session_draw::flat_extent(anchor, q, normal);
+        // #42: the footprint shows while the radii are dragged out.
+        self.note_radius_drag(crate::radius_feedback::RadiusFeedback {
+            anchor,
+            center: anchor,
+            radius: extent,
+        });
+        if (0..3).filter(|&i| i != normal).any(|i| extent[i] < 1e-6) {
             return;
         }
+        self.configure_solid(cone, normal, anchor, extent);
+    }
+    /// `solid_draw` with Ctrl or Ctrl+Shift held.
+    fn solid_draw_even(
+        &mut self,
+        cone: bool,
+        normal: usize,
+        plane: u8,
+        anchor: DVec3,
+        pos: Pos2,
+        r: Rect,
+    ) {
+        let Some(radius) = self.even_radius(anchor, pos, plane, r) else {
+            return;
+        };
+        self.note_radius_drag(crate::radius_feedback::RadiusFeedback::round(
+            anchor, radius, normal,
+        ));
+        self.configure_solid(cone, normal, anchor, DVec3::splat(radius));
+    }
+    /// Gives the open Cone or Ellipsoid its place and half sizes.
+    fn configure_solid(&mut self, cone: bool, axis: usize, position: DVec3, half: DVec3) {
         if cone {
             let Some(session) = &self.editor.session.cone else {
                 return;
             };
             let mut p = session.requested.clone();
-            let mut size = DVec3::splat(radius);
-            size[normal] = radius * 1.5;
-            let mut position = anchor;
-            position[normal] += size[normal];
             p.position = position;
-            p.size = size;
-            p.axis = normal;
+            p.size = half;
+            p.axis = axis;
             self.run(Command::ConfigureCone(p));
         } else {
             let Some(session) = &self.editor.session.ellipsoid else {
                 return;
             };
             let mut p = session.requested.clone();
-            p.position = anchor;
-            p.radius = DVec3::splat(radius);
-            p.axis = normal;
+            p.position = position;
+            p.radius = half;
+            p.axis = axis;
             self.run(Command::ConfigureEllipsoid(p));
         }
         self.clear_fields();
@@ -557,6 +614,12 @@ impl Operandi {
             };
             return self.begin_primitive(next, pos, r, modifiers);
         }
+        // PRD-01, PRD-06: while a shape is first drawn, and on a handle with
+        // Ctrl too, Shift changes nothing.
+        let modifiers = Modifiers {
+            shift: modifiers.shift && self.editor.scene != live.base && !modifiers.ctrl,
+            ..modifiers
+        };
         if matches!(live.tool, Tool::Sphere | Tool::Cylinder) {
             if modifiers.shift || modifiers.mac_cmd {
                 // Spec: PM-Q02
@@ -618,12 +681,7 @@ impl Operandi {
                 self.status = "Orbit the view to see a side handle to drag".into();
                 return input::GestureKind::Blocked;
             }
-            let plane = self.actual_plane();
-            self.snap_session = Default::default();
-            let Some(anchor) = self.placement_point(pos, r, plane, self.workplane_center()) else {
-                self.status =
-                    "View is parallel to the construction plane; align the view before drawing"
-                        .into();
+            let Some((plane, anchor)) = self.primitive_press(pos, r) else {
                 return input::GestureKind::Blocked;
             };
             return input::GestureKind::Primitive(Gesture::RadialDraw(live.params, plane, anchor));
@@ -650,12 +708,7 @@ impl Operandi {
             };
         }
         if !live.applied {
-            let plane = self.actual_plane();
-            self.snap_session = Default::default();
-            let Some(anchor) = self.placement_point(pos, r, plane, self.workplane_center()) else {
-                self.status =
-                    "View is parallel to the construction plane; align the view before drawing"
-                        .into();
+            let Some((plane, anchor)) = self.primitive_press(pos, r) else {
                 return input::GestureKind::Blocked;
             };
             return input::GestureKind::draw(live.params, plane, anchor);
@@ -729,15 +782,11 @@ impl Operandi {
     }
 }
 
-/// Shared Cube/Sphere/Cylinder construction policy (IC-P01..04). Returned size
-/// is full extent; radial tools convert it to half-extents at their boundary.
-/// Normal displacement never drives a major-plane gesture.
-fn initial_draw_bounds(a: DVec3, b: DVec3, normal: usize, constrained: bool) -> (DVec3, DVec3) {
-    let mut extent = (b - a).abs();
-    extent[normal] = 0.;
-    if constrained {
-        (a, DVec3::splat(2. * extent.max_element()))
-    } else {
-        ((a + b) * 0.5, extent)
+/// The world axis square to a construction plane.
+pub(crate) fn plane_normal(plane: u8) -> usize {
+    match plane {
+        1 => 0,
+        2 => 2,
+        _ => 1,
     }
 }

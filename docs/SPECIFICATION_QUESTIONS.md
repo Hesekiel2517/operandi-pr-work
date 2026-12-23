@@ -67,7 +67,7 @@ claim reference behavior. Items marked "Research:" still need a spec.
 
 | ID | Decision | Code today |
 |---|---|---|
-| PM-Q01 / BOX-Q07 | Ctrl before drawing: Cube is a perfect cube; Cylinder has equal X/Y/Z proportions (diameter = height) along the tool's Axis; Sphere unchanged. | Already implemented (`initial_draw_bounds`). |
+| PM-Q01 / BOX-Q07 | Ctrl or Ctrl+Shift before drawing: all three sizes equal, twice the sideways screen distance, centred on the press (measured 2026-12-22, PRD-01..06, #2120). A Torus is a third as deep as wide. | Done 2026-12-23 (`even_radius`). Open: a Ctrl drag beside a shape in Perspective. |
 | PM-Q02 | Ctrl (or other modifiers) pressed or released mid-drag is ignored; only the state at press counts. | Done 2026-11-01. |
 | BOX-Q04 | No Cube corner handles for now; Show Corner stays unavailable. | Matches. |
 | BOX-Q09 / SP-Q08 / CYL-Q11 | Revised by Jason the same day: primitives keep their last settings like Modo (the Cone spec CA-CON-003 records retention), with Reset Tool Attributes to restore the starting values. | Done 2026-11-01 for Cube/Sphere/Cylinder segment settings; Cone and Ellipsoid already kept theirs. |
@@ -488,9 +488,9 @@ a rule the spec states; Topology's matching walk is Operandi's own.
 
 Jason-specified, provisional until measured (questions for research):
 - Cone and Ellipsoid draw in the viewport: press sets the centre on the
-  construction plane, the drag sets the radius; the Ellipsoid is round and
-  the Cone stands on the plane 1.5 radii tall (EA-Q01 and the Cone's own
-  handles remain open). PRIM-Q04: how does the reference draw these, and
+  construction plane, the drag sets the size; with Ctrl or Ctrl+Shift all
+  three sizes are equal, the Cone included (measured, PRD-04; EA-Q01 and the
+  Cone's own handles remain open). PRIM-Q04: how does the reference draw these, and
   with which handles afterwards?
 - ITEM-Q01: drag an item row onto another to parent it (keeping its world
   position), onto empty list space to unparent. Does the reference keep the
