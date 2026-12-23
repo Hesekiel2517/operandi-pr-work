@@ -3701,12 +3701,15 @@ void volume_fire(ShaderGraph *graph, PrincipledVolumeNode *pv, const OcVolume &s
   graph->connect(heat->output("Result"), kelvin->input("Value"));
   BlackbodyNode *blackbody = graph->create_node<BlackbodyNode>();
   graph->connect(kelvin->output("Result"), blackbody->input("Temperature"));
-  MixNode *mix = graph->create_node<MixNode>();
-  mix->set_mix_type(NODE_MIX_BLEND);
+  /* MixColorNode, not the legacy MixNode: Cycles' volume optimiser asks
+   * the legacy node for a "Factor" input it doesn't have and crashes
+   * whenever the blend isn't folded away (0 < fire_blackbody < 1). */
+  MixColorNode *mix = graph->create_node<MixColorNode>();
+  mix->set_blend_type(NODE_MIX_BLEND);
   mix->set_fac(std::clamp(src.fire_blackbody, 0.0f, 1.0f));
-  mix->set_color1(f3(src.fire_color));
-  graph->connect(blackbody->output("Color"), mix->input("Color2"));
-  graph->connect(mix->output("Color"), pv->input("Emission Color"));
+  mix->set_a(f3(src.fire_color));
+  graph->connect(blackbody->output("Color"), mix->input("B"));
+  graph->connect(mix->output("Result"), pv->input("Emission Color"));
 }
 
 /* The Principled Volume an OcVolume renders with. */

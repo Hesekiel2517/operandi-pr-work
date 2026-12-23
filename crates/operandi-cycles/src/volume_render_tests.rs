@@ -186,6 +186,21 @@ fn heat_and_flame_glow() {
         luminance(cold) < luminance(dark) + 0.01,
         "below the range {cold:?}"
     );
+    // Half flat colour, half blackbody: Cycles keeps the blend node, which
+    // once crashed its volume optimiser.
+    let half = VolumeLook {
+        fire: super::volumes::Fire {
+            blackbody: 0.5,
+            ..fire.fire
+        },
+        ..fire
+    };
+    s.volumes = vec![volume(dense(1.0, 800.0, 0.0), half)];
+    let blend = middle(&render(&[], &s).unwrap());
+    assert!(
+        luminance(blend) > luminance(dark) + 0.05,
+        "half blackbody {blend:?}"
+    );
 }
 
 #[cfg(feature = "cycles")]
