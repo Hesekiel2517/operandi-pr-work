@@ -5,6 +5,26 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Buttons that are on now let a little of the button color through the
+  accent, so their icons stand out, and have a thin solid rim. **Lit Button
+  Transparency** in Preferences > Display > Colors sets how much, from 0%
+  (solid, as before) to 90%; it starts at 25%.
+
+- **Move and Sew** can keep one UV island where it is: click the seam edge
+  on it in the UV view, then Shift+click the button. Alt+click keeps the
+  other island instead (#2127).
+
+- The Texel Density dialog has a **Sample** action that reads the density
+  of the selected UV islands, ready to apply to others (#2128).
+
+- Selected polygons fill with the selection colour over a live Cycles
+  picture, not only their outline (#2105).
+
+- Hold Ctrl or Ctrl+Shift while you draw a new Cube, Sphere, Cylinder,
+  Cone, Ellipsoid, Capsule or Torus and it keeps equal sizes, set by how
+  far you drag sideways. Ctrl+Shift used to be refused, and Ctrl was
+  refused for Capsule and Torus (#2120).
+
 - Double-click an Instancer copy in the view to pick it on its own
   (Shift+double-click adds more). Move, Rotate and Scale then move only
   the picked copies, and **Item > Detach Picked Copies** (also in the
@@ -44,6 +64,8 @@ Notable changes, newest first. The day-to-day build log is
   walls and a floor. They work on open meshes too, and in the Mesh Stack.
   Primitive Slice's **Exponent** makes rounded corners squarer.
 
+- The UV tools' option windows (Split, Sew, Move and Sew, Paste and others)
+  open with the values you last clicked OK on.
 - Select Error UVs checks every selected mesh, adds what it finds to the
   selection and says how many polygons that is. You can pick which UV map
   to check. Cross Intersection finds every overlap and no longer mistakes

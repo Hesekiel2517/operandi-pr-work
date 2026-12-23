@@ -322,7 +322,8 @@ fn pm_t01_t11_uniform_sphere_geometry_seams_history_and_persistence() {
         let start = a.camera.project(DVec3::ZERO, r).unwrap().0;
         let end = a.camera.project(end, r).unwrap().0;
         let p0 = a.camera.plane_point(start, r, plane, DVec3::ZERO).unwrap();
-        let p1 = a.camera.plane_point(end, r, plane, DVec3::ZERO).unwrap();
+        // Only the sideways distance counts (PRD-02).
+        let expected = f64::from((end.x - start.x).abs()) * metres_per_point(&a, p0);
         drag(&mut a, &ctx, start, end, Modifiers::CTRL);
         let params = a.editor.session.live.as_ref().unwrap().params.clone();
         let radius = params.radial.unwrap().radius;
@@ -333,7 +334,7 @@ fn pm_t01_t11_uniform_sphere_geometry_seams_history_and_persistence() {
         );
         assert_eq!(radius.x, radius.y);
         assert_eq!(radius.y, radius.z);
-        assert!((radius.x - (p1 - p0).abs().max_element()).abs() < 1e-8);
+        assert!((radius.x - expected).abs() < 1e-4, "{radius} {expected}");
         assert!(params.position.abs_diff_eq(p0, 1e-8));
         let mesh = &a.editor.scene.active().unwrap().mesh;
         let original = &before.active().unwrap().mesh;
@@ -651,7 +652,7 @@ fn pm_drag_uniform_primitives_geometry_history_and_roundtrip() {
             (View::Perspective, 0, DVec3::new(3., 0., -1.)),
             (View::Top, 0, DVec3::new(3., 0., 0.)),
             (View::Front, 2, DVec3::new(3., 0., 0.)),
-            (View::Right, 1, DVec3::new(0., 3., 0.)),
+            (View::Right, 1, DVec3::new(0., 0., 3.)),
         ] {
             let mut a = fixture();
             a.camera.view = view;
@@ -672,12 +673,18 @@ fn pm_drag_uniform_primitives_geometry_history_and_roundtrip() {
             let start = a.camera.project(center, r).unwrap().0;
             let end = a.camera.project(center + extent, r).unwrap().0;
             let p0 = a.camera.plane_point(start, r, plane, center).unwrap();
-            let p1 = a.camera.plane_point(end, r, plane, center).unwrap();
+            // Only the sideways distance counts (PRD-02).
+            let expected = 2. * f64::from((end.x - start.x).abs()) * metres_per_point(&a, p0);
             drag(&mut a, &ctx, start, end, Modifiers::CTRL);
             let live = a.editor.session.live.as_ref().unwrap();
             assert!(live.applied, "{tool:?}/{view:?}: {}", a.status);
             let position = p0;
-            let size = 2. * (p1 - p0).abs().max_element();
+            let size = live
+                .params
+                .radial
+                .map_or(live.params.size, |shape| shape.radius * 2.)
+                .x;
+            assert!((size - expected).abs() < 1e-4, "{size} is not {expected}");
             assert!(live.params.position.abs_diff_eq(position, 1e-8));
             if tool == Tool::Box {
                 assert!(live.params.size.abs_diff_eq(DVec3::splat(size), 1e-8));
@@ -773,22 +780,14 @@ fn pm_drag_click_without_motion_cancel_and_combinations_preserve_base() {
         let initial = a.editor.clone();
         drag(&mut a, &ctx, start, start, Modifiers::CTRL);
         assert_unchanged(&a, &initial);
-        for mods in [
-            Modifiers {
-                ctrl: true,
-                shift: true,
-                ..Modifiers::NONE
-            },
-            Modifiers {
-                ctrl: true,
-                mac_cmd: true,
-                command: true,
-                ..Modifiers::NONE
-            },
-        ] {
-            drag(&mut a, &ctx, start, start + vec2(80., 30.), mods);
-            assert_unchanged(&a, &initial);
-        }
+        let ctrl_cmd = Modifiers {
+            ctrl: true,
+            mac_cmd: true,
+            command: true,
+            ..Modifiers::NONE
+        };
+        drag(&mut a, &ctx, start, start + vec2(80., 30.), ctrl_cmd);
+        assert_unchanged(&a, &initial);
         drag(&mut a, &ctx, start, start + vec2(100., 0.), Modifiers::CTRL);
         assert!(
             a.editor.session.live.as_ref().unwrap().applied,
@@ -859,7 +858,7 @@ fn ic_t07_08_09_centered_oracles_quadrants_crossing_and_captured_anchor() {
         for (plane, view, u, v) in [
             (0, View::Top, DVec3::X, DVec3::Z),
             (2, View::Front, DVec3::X, DVec3::Y),
-            (1, View::Right, DVec3::Y, DVec3::Z),
+            (1, View::Right, DVec3::Z, DVec3::Y),
             (0, View::Perspective, DVec3::X, DVec3::Z),
         ] {
             for (sx, sy) in [
@@ -868,7 +867,7 @@ fn ic_t07_08_09_centered_oracles_quadrants_crossing_and_captured_anchor() {
                 (-1., -1.),
                 (1., -1.),
                 (1., 0.),
-                (0., -1.),
+                (-1., 0.),
             ] {
                 let mut a = fixture();
                 a.camera.view = view;
@@ -900,8 +899,10 @@ fn ic_t07_08_09_centered_oracles_quadrants_crossing_and_captured_anchor() {
                     ],
                 );
                 let check = |a: &Operandi, end: Pos2| {
-                    let q = a.camera.plane_point(end, rect, plane, center).unwrap();
-                    let half = (q - anchor).abs().max_element();
+                    // Only the sideways distance counts (PRD-02).
+                    let press = a.camera.project(anchor, rect).unwrap().0;
+                    let across = f64::from((end.x - press.x).abs());
+                    let half = across * metres_per_point(a, anchor);
                     let p = &a.editor.session.live.as_ref().unwrap().params;
                     assert!(
                         p.position.abs_diff_eq(anchor, 1e-9),
@@ -909,7 +910,11 @@ fn ic_t07_08_09_centered_oracles_quadrants_crossing_and_captured_anchor() {
                         p.position
                     );
                     let size = p.radial.map_or(p.size, |r| r.radius * 2.);
-                    assert!(size.abs_diff_eq(DVec3::splat(2. * half), 1e-8));
+                    assert!(
+                        size.abs_diff_eq(DVec3::splat(2. * half), 1e-4),
+                        "{size} {half}"
+                    );
+                    assert_eq!(size, DVec3::splat(size.x));
                 };
                 check(&a, end);
                 // Crossing shrinks/regrows around the same captured point.
@@ -1035,18 +1040,15 @@ fn shift_drag_off_handles_keeps_the_primitive_and_draws_the_next() {
 }
 
 #[test]
-fn shift_drag_before_drawing_starts_nothing_new() {
-    let mut a = fixture();
-    a.camera.view = View::Top;
-    a.activate(Tool::Box);
-    let ctx = Context::default();
-    theme::install(&ctx);
-    frame(&mut a, &ctx, Modifiers::NONE, true, vec![]);
-    let before = a.editor.clone();
-    let c = a.viewport_rect.center();
-    drag(&mut a, &ctx, c, c + vec2(60., 40.), Modifiers::SHIFT);
-    assert_eq!(a.editor.history.undo.len(), before.history.undo.len());
-    assert_eq!(a.editor.scene, before.scene);
+fn shift_drag_before_drawing_is_a_plain_drag() {
+    let [plain, shifted] = [Modifiers::NONE, Modifiers::SHIFT].map(|modifiers| {
+        let (mut a, ctx, _) = ready("Cube", View::Top);
+        let c = a.viewport_rect.center();
+        drag(&mut a, &ctx, c, c + vec2(60., 40.), modifiers);
+        assert!(a.editor.session.live.as_ref().unwrap().applied);
+        a.editor.scene.clone()
+    });
+    assert!(plain == shifted);
 }
 
 #[test]
@@ -1084,5 +1086,131 @@ fn ellipsoid_cone_torus_capsule_cells_make_units() {
             a.run(Command::Undo);
             assert_eq!(a.editor.scene, before.scene, "{label}");
         }
+    }
+}
+
+/// How many metres one screen point covers at `at`.
+fn metres_per_point(a: &Operandi, at: DVec3) -> f64 {
+    let (_, right, _, _) = a.camera.basis();
+    let across = |p: DVec3| a.camera.project(p, a.viewport_rect).unwrap().0.x;
+    1. / f64::from(across(at + right) - across(at))
+}
+
+/// Every shape that can be drawn evenly: the size of what is drawn, and its
+/// middle.
+fn drawn_size(a: &Operandi, before: usize) -> Option<(DVec3, DVec3)> {
+    let mesh = &a.editor.scene.active().unwrap().mesh;
+    let points = mesh.vertices[before..].iter().copied();
+    let low = points.clone().reduce(DVec3::min)?;
+    let high = points.reduce(DVec3::max)?;
+    Some((high - low, (high + low) * 0.5))
+}
+
+const EVEN_SHAPES: [&str; 7] = [
+    "Cube",
+    "Sphere",
+    "Cylinder",
+    "Cone",
+    "Ellipsoid",
+    "Capsule",
+    "Torus",
+];
+const CTRL_SHIFT: Modifiers = Modifiers {
+    ctrl: true,
+    shift: true,
+    ..Modifiers::NONE
+};
+
+/// `shape` turned on in `view`, ready to draw, and the metres per point.
+fn ready(shape: &str, view: View) -> (Operandi, Context, f64) {
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    a.camera.view = view;
+    a.run(match shape {
+        "Cube" => Command::Activate(Tool::Box),
+        "Sphere" => Command::Activate(Tool::Sphere),
+        "Cylinder" => Command::Activate(Tool::Cylinder),
+        "Cone" => Command::ArmCone,
+        "Ellipsoid" => Command::ArmEllipsoid,
+        "Capsule" => Command::ArmShape(ShapeKind::Capsule),
+        _ => Command::ArmShape(ShapeKind::Torus),
+    });
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for _ in 0..2 {
+        frame(&mut a, &ctx, Modifiers::NONE, true, vec![]);
+    }
+    let metres = metres_per_point(&a, a.workplane_center());
+    (a, ctx, metres)
+}
+
+// #2120, PRD-01..04: Ctrl+Shift draws what Ctrl draws. All sizes are twice
+// the sideways distance, centred on the press; up and down don't count.
+#[test]
+fn ctrl_and_ctrl_shift_draw_every_shape_evenly_by_the_sideways_distance() {
+    for view in [View::Front, View::Top, View::Right] {
+        for shape in EVEN_SHAPES {
+            for (dx, dy) in [(120., 0.), (-120., 0.), (120., 40.), (40., 120.)] {
+                let sizes = [Modifiers::CTRL, CTRL_SHIFT].map(|mods| {
+                    let (mut a, ctx, metres) = ready(shape, view);
+                    let start = a.viewport_rect.center();
+                    drag(&mut a, &ctx, start, start + vec2(dx, dy), mods);
+                    a.run(Command::Drop);
+                    let case = format!("{shape} {view:?} {dx},{dy}: {}", a.status);
+                    let (size, middle) = drawn_size(&a, 0).expect(&case);
+                    let wide = 2. * f64::from(dx.abs()) * metres;
+                    let mut expected = DVec3::splat(wide);
+                    if shape == "Torus" {
+                        let normal = match view {
+                            View::Front => 2,
+                            View::Right => 0,
+                            _ => 1,
+                        };
+                        expected[normal] = wide / 3.;
+                    }
+                    assert!(
+                        (size - expected).abs().max_element() < wide * 0.02,
+                        "{case}: {size} is not {expected}"
+                    );
+                    assert!(middle.length() < wide * 0.02, "{case}: middle {middle}");
+                    size
+                });
+                assert_eq!(sizes[0], sizes[1], "{shape}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_even_drag_straight_up_draws_nothing() {
+    for shape in EVEN_SHAPES {
+        let (mut a, ctx, _) = ready(shape, View::Front);
+        let start = a.viewport_rect.center();
+        drag(&mut a, &ctx, start, start + vec2(0., 120.), CTRL_SHIFT);
+        a.run(Command::Drop);
+        assert!(drawn_size(&a, 0).is_none(), "{shape}");
+    }
+}
+
+// PRD-06: away from the handles, Ctrl+Shift keeps the shape and draws another.
+#[test]
+fn ctrl_shift_beside_a_drawn_shape_starts_a_second_even_one() {
+    for shape in ["Cube", "Sphere", "Cylinder"] {
+        let (mut a, ctx, metres) = ready(shape, View::Front);
+        let middle = a.viewport_rect.center();
+        let first = middle - vec2(150., 0.);
+        drag(&mut a, &ctx, first, first + vec2(30., 0.), CTRL_SHIFT);
+        frame(&mut a, &ctx, Modifiers::NONE, true, vec![]);
+        let kept = a.editor.scene.active().unwrap().mesh.vertices.clone();
+        let second = middle + vec2(100., 60.);
+        drag(&mut a, &ctx, second, second + vec2(50., 20.), CTRL_SHIFT);
+        let points = &a.editor.scene.active().unwrap().mesh.vertices;
+        assert_eq!(&points[..kept.len()], &kept[..], "{shape}");
+        let (size, _) = drawn_size(&a, kept.len()).expect(shape);
+        let expected = DVec3::splat(100. * metres);
+        assert!(
+            (size - expected).abs().max_element() < expected.x * 0.02,
+            "{shape}: {size} is not {expected}"
+        );
     }
 }

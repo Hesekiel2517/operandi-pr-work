@@ -1,3 +1,4 @@
+pub(crate) mod lit;
 pub(crate) mod presets;
 
 use eframe::egui::*;
@@ -126,8 +127,8 @@ pub fn install(ctx: &Context) {
 /// Re-applies the window colours after a Preferences change. Cheap when
 /// nothing changed, so the app calls it every frame.
 pub fn refresh(ctx: &Context) {
-    let applied = POPUP_APPLIED.with(std::cell::Cell::get);
-    let wanted = POPUP_TRANSPARENCY.with(std::cell::Cell::get);
+    let applied = TRANSPARENCY_APPLIED.with(std::cell::Cell::get);
+    let wanted = transparencies();
     // Our colour scheme, whatever the OS appearance: egui otherwise follows
     // the system's light or dark setting and draws an unthemed light style
     // in Light appearance (contributor report, 2026-11-19).
@@ -143,7 +144,15 @@ pub fn refresh(ctx: &Context) {
 thread_local! {
     /// Popup Transparency (Preferences > Defaults > UI), percent.
     static POPUP_TRANSPARENCY: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-    static POPUP_APPLIED: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    /// The [`transparencies`] the window colours were last built with.
+    static TRANSPARENCY_APPLIED: std::cell::Cell<[u8; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+/// Popup Transparency and Lit Button Transparency.
+fn transparencies() -> [u8; 2] {
+    [
+        POPUP_TRANSPARENCY.with(std::cell::Cell::get),
+        lit::transparency(),
+    ]
 }
 pub fn set_popup_transparency(percent: u8) {
     POPUP_TRANSPARENCY.with(|c| c.set(percent.min(90)));
@@ -176,10 +185,11 @@ fn apply_visuals(visuals: &mut Visuals) {
     visuals.panel_fill = panel();
     // Menus and popups fill with window_fill; dialogs set their own.
     visuals.window_fill = popup_fill();
-    POPUP_APPLIED.with(|c| c.set(POPUP_TRANSPARENCY.with(std::cell::Cell::get)));
+    TRANSPARENCY_APPLIED.with(|c| c.set(transparencies()));
     visuals.extreme_bg_color = field();
-    visuals.selection.bg_fill = orange();
-    visuals.selection.stroke = Stroke::new(1.0f32, on_orange());
+    // UIC-23: egui draws every lit button and chosen row with these.
+    visuals.selection.bg_fill = lit::fill();
+    visuals.selection.stroke = Stroke::new(1.0f32, lit::ink());
     for widget in [&mut visuals.widgets.inactive, &mut visuals.widgets.open] {
         widget.bg_fill = control();
         widget.weak_bg_fill = control();
@@ -252,9 +262,6 @@ pub mod chrome {
             active(),
         );
     }
-    pub fn active_text() -> Color32 {
-        color(ColorId::ToolboxActiveText)
-    }
     pub fn background() -> Color32 {
         color(ColorId::ToolboxBackground)
     }
@@ -293,18 +300,40 @@ pub mod chrome {
         visuals.widgets.hovered.bg_fill = hover();
         visuals.widgets.hovered.weak_bg_fill = hover();
         visuals.widgets.active.bg_fill = pressed();
-        visuals.selection.bg_fill = active();
-        visuals.selection.stroke = Stroke::new(1.0f32, active_text());
+        visuals.selection.bg_fill = lit::toolbox_fill();
+        visuals.selection.stroke = Stroke::new(1.0f32, lit::toolbox_ink());
     }
     pub fn button_fill(response: &Response, active: bool) -> Color32 {
         if response.is_pointer_button_down_on() {
             pressed()
         } else if active {
-            self::active()
+            lit::toolbox_fill()
         } else if response.hovered() {
             hover()
         } else {
             control()
+        }
+    }
+    /// Text on [`button_fill`].
+    pub fn button_ink(response: &Response, active: bool) -> Color32 {
+        if active && !response.is_pointer_button_down_on() {
+            lit::toolbox_ink()
+        } else {
+            text()
+        }
+    }
+    /// The solid accent rim of a lit button (UIC-23); none while it is
+    /// pressed, when it takes the pressed fill.
+    pub fn button_rim(
+        ui: &Ui,
+        rect: Rect,
+        corners: impl Into<CornerRadius>,
+        response: &Response,
+        active: bool,
+    ) {
+        if active && !response.is_pointer_button_down_on() {
+            ui.painter()
+                .rect_stroke(rect, corners, lit::toolbox_rim(), StrokeKind::Inside);
         }
     }
     /// egui marks focused Space/Enter as clicks without consuming the key.

@@ -191,7 +191,7 @@ pub(super) fn add_instances(
         if hovered == Some(p.id)
             && let Some(b) = built.model.boxes.iter_mut().find(|b| b.id.0 == p.node)
         {
-            b.look.outline = ui.visuals().selection.bg_fill;
+            b.look.outline = crate::theme::orange();
         }
         // NG-127d: the receiving instance's link to each giving one here.
         let receiving = p
@@ -341,7 +341,7 @@ pub(super) fn paint_ring(f: &BoxFrame, ring: RingLook, vertical: bool) {
     let dashes = (std::f32::consts::TAU * radius / step).floor().max(4.) as usize;
     let slice = std::f32::consts::TAU / dashes as f32;
     let dash = slice * RING_DASH / (RING_DASH + RING_GAP);
-    let accent = f.painter.ctx().style().visuals.selection.bg_fill;
+    let accent = crate::theme::orange();
     let text = if lit { accent } else { f.canvas_box.look.text };
     let colour = if lit {
         accent

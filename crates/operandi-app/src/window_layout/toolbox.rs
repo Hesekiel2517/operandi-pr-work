@@ -479,7 +479,7 @@ pub(crate) fn paint_corner_tag(ui: &Ui, rect: Rect, tag: &str, active: bool) {
         tag,
         FontId::proportional(9.),
         if active {
-            chrome::active_text()
+            theme::lit::toolbox_ink()
         } else {
             chrome::text()
         },
@@ -605,13 +605,14 @@ impl Operandi {
         let (fill, text) = if enabled {
             (
                 chrome::button_fill(&response, button.active),
-                chrome::text(),
+                chrome::button_ink(&response, button.active),
             )
         } else {
             (chrome::control(), chrome::disabled_text())
         };
         let painter = ui.painter();
         painter.rect_filled(rect, 2., fill);
+        chrome::button_rim(ui, rect, 2., &response, enabled && button.active);
         let font = FontId::proportional(crate::typography::STANDARD_SIZE);
         let row_label = |x: f32| {
             // A longer variant label is cut, never widening the row (MB).
@@ -836,6 +837,7 @@ impl Operandi {
             Stroke::new(1.0f32, chrome::border()),
             StrokeKind::Inside,
         );
+        chrome::button_rim(ui, rect, 2., &response, active);
         // Text only (the maintainer, 2026-11-30): Compact's or the
         // Collapsed pop-out's buttons with their names alone.
         let text_only =
@@ -851,11 +853,7 @@ impl Operandi {
         if let Some(tag) = face.tag {
             paint_corner_tag(ui, rect, tag, active);
         }
-        let text = if active && !response.is_pointer_button_down_on() {
-            chrome::active_text()
-        } else {
-            chrome::text()
-        };
+        let text = chrome::button_ink(&response, active);
         if !icon_only {
             let x = if text_only { 8. } else { row_text() };
             // A long name is cut with "…" and shows in full in the

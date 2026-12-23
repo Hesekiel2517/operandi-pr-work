@@ -71,6 +71,25 @@ impl OpDialog {
             Self::RealWorldSize => "Real World Size",
         }
     }
+    /// Whether the window opens with what was last OK'd (UIC-95). The rest
+    /// keep their choices elsewhere, or list one mesh's maps.
+    fn remembers(&self) -> bool {
+        match self {
+            Self::Split
+            | Self::Sew
+            | Self::MoveSew
+            | Self::Errors(_)
+            | Self::SetValue
+            | Self::Paste
+            | Self::QuickAlign
+            | Self::Orient
+            | Self::Symmetrize
+            | Self::ToOrigin
+            | Self::SelectTile
+            | Self::RealWorldSize => true,
+            Self::Texel | Self::SeamMap | Self::MergeMaps(_) => false,
+        }
+    }
 }
 
 const CONNECT: [&str; 3] = ["Average", "Center of Selected", "Center of Unselected"];
@@ -88,6 +107,8 @@ const AXIS_VALUES: [AxisChoice; 3] = [
 
 /// The existing Real World Size command defaults to one metre per UV unit.
 const DEFAULT_METRES_PER_UV: f64 = 1.;
+
+const TEXEL_SAMPLE_CHOICE: usize = 3;
 
 // UIC-96: gather the destination and sources before running one command.
 // Show the map names in the chooser and let the user pick the
@@ -166,11 +187,11 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
         OpDialog::Texel => vec![
             Row::choice(
                 "action",
-                "Apply",
-                &["Individually", "Overall", "Normalize UVs"],
+                "Action",
+                &["Individually", "Overall", "Normalize UVs", "Sample"],
                 0,
             )
-            .tip("Each island on its own, all together, or all to their combined average"),
+            .tip("Apply to each island, all together, normalize to their combined average, or remember their density"),
             Row::number("image", "Image Size", Unit::Suffix(" px"), texel.image_size)
                 .range(1., 65536.)
                 .tip("The texture resolution the density is measured for"),
@@ -180,7 +201,9 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
                 .tip("Target pixels per metre"),
             Row::check("world", "World Space", texel.world_space)
                 .tip("Item scale counts when measuring 3D size"),
+            // UIC-92: sampling only reads the selected islands.
             Row::check("upright", "Turn Upright", false)
+                .when(When::ChoiceIn("action", vec![0, 1, 2]))
                 .tip("Turn each island upright first (Alt+click on the buttons)"),
         ],
         OpDialog::Split => vec![
@@ -199,15 +222,20 @@ fn rows(kind: &OpDialog, texel: &TexelOptions, seam: &str, seams: Vec<String>) -
         ],
         OpDialog::MoveSew => vec![
             Row::choice("connect", "Connect To", &["Average", "Selected", "Unselected"], 0)
-                .tip("Which island moves: both halfway, the other one to the selected, or the selected one"),
+                .tip("The island that stays: the one you picked the edge on, the other one, or neither (they meet halfway)"),
             Row::check("scale", "Scale", true).tip("Scale the moving island so the seam fits"),
         ],
         OpDialog::Errors(maps) => error_rows(maps),
         OpDialog::SetValue => vec![
             Row::check("set_u", "Set U", true),
-            Row::number("u", "U", Unit::Scalar, 0.).when(When::Checked("set_u")),
+            // Measured: the numbers start at 0 every time.
+            Row::number("u", "U", Unit::Scalar, 0.)
+                .fresh()
+                .when(When::Checked("set_u")),
             Row::check("set_v", "Set V", false),
-            Row::number("v", "V", Unit::Scalar, 0.).when(When::Checked("set_v")),
+            Row::number("v", "V", Unit::Scalar, 0.)
+                .fresh()
+                .when(When::Checked("set_v")),
         ],
         OpDialog::Paste => vec![
             Row::choice("mode", "Mode", &["Connectivity", "Selection"], 0).tip(
@@ -375,10 +403,15 @@ impl Operandi {
         self.uv_dialog = Some(uv_dialogs::UvDialog::Op(dialog, kind));
     }
 
-    /// Keeps what Select Error UVs checked for the next time it opens
-    /// (SEU-01). Called after OK only, so Cancel keeps nothing.
-    pub(crate) fn remember_error_checks(&mut self, dialog: &form::Dialog, maps: &[String]) {
-        if let Some(name) = maps.get(dialog.values.choice("map")) {
+    /// Keeps a window's values for the next time it opens. Called after OK
+    /// only, so Cancel leaves what was last OK'd.
+    pub(crate) fn remember_uv_op(&mut self, dialog: &form::Dialog, kind: &OpDialog) {
+        if !kind.remembers() {
+            return;
+        }
+        if let OpDialog::Errors(maps) = kind
+            && let Some(name) = maps.get(dialog.values.choice("map"))
+        {
             let row = last_checked_map_row();
             let mut values = form::Values::defaults(std::slice::from_ref(&row));
             values.set(&row.key, form::Value::Text(name.clone()));
@@ -435,6 +468,22 @@ impl Operandi {
                     name.clone(),
                 )))?;
             self.status = format!("Seam map: {name}");
+            return Ok(());
+        }
+        if *kind == OpDialog::Texel && values.choice("action") == TEXEL_SAMPLE_CHOICE {
+            // UIC-160: the dialog and script command use the same sampling operation.
+            let command = operandi_core::uv_ops::sample_texel_command(
+                &self.editor,
+                values.number("image"),
+                values.bool("world"),
+            )?;
+            if !self.run_ok(command) {
+                return Err(self.status.clone());
+            }
+            self.status = format!(
+                "Sampled Texel Density: {:.3} px/m",
+                self.editor.uv_texel.density
+            );
             return Ok(());
         }
         let op = match kind {

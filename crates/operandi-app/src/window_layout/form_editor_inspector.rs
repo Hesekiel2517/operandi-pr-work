@@ -481,7 +481,7 @@ impl Operandi {
             ui.add_sized([96., 18.], egui::Label::new("In Mode"));
             let any = modes.as_ref().is_some_and(Vec::is_empty);
             if ui
-                .add(Button::new("Any").selected(any))
+                .add(crate::theme::lit::button(Button::new("Any"), any))
                 .on_hover_text("Shows in every selection mode")
                 .clicked()
             {
@@ -490,7 +490,7 @@ impl Operandi {
             for (label, word) in MODES {
                 let on = modes.as_ref().is_some_and(|m| m.contains(&word));
                 if ui
-                    .add(Button::new(label).selected(on))
+                    .add(crate::theme::lit::button(Button::new(label), on))
                     .on_hover_text(format!(
                         "Shows while the selection mode is {label}; light several to show in each"
                     ))
@@ -612,7 +612,10 @@ impl Operandi {
             ui.add_sized([96., 18.], egui::Label::new(label));
             let mut picked = None;
             for c in choices {
-                if ui.add(Button::new(*c).selected(*c == current)).clicked() {
+                if ui
+                    .add(crate::theme::lit::button(Button::new(*c), *c == current))
+                    .clicked()
+                {
                     picked = Some(*c);
                 }
             }

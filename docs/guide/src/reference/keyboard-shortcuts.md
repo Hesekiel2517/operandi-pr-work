@@ -40,6 +40,7 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Matcap View | **Numpad 6** |
 | Solid View | **Numpad 8** |
 | Lux View | **Ctrl+Numpad 0** |
+| Ray-Traced View | **Ctrl+Numpad 1** |
 | Toggle Smooth Shade | **Numpad =** |
 | Vertex Map View | **Numpad 9** |
 | Toggle Work Plane Display | **Numpad \*** |

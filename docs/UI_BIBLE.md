@@ -37,8 +37,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 ## 1. General look and feedback
 
 - **UIC-01** One accent colour means "on / active / selected" everywhere:
-  active tab label, active tool or mode button, selected list row's label,
-  ticked checkbox. Nothing else uses it for emphasis. [ref]
+  active tab label, active tool or mode button (thinned and rimmed,
+  UIC-23), selected list row's label, ticked checkbox. Nothing else uses it
+  for emphasis. [ref]
 - **UIC-02** Inactive tabs: the front tab of a group uses a light neutral
   label; tabs behind it use a darker neutral. [ref]
 - **UIC-03** A menu entry or button that opens a dialog (asks something
@@ -148,7 +149,15 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   changes which tab is visible. [ref]
 - **UIC-22** A button is an icon, an icon with a label, or a label only.
   Its shortcut, if any, is shown at its right end where it fits. [ref]
-- **UIC-23** An active button is drawn in the accent colour (UIC-01). [ref]
+- **UIC-23** An active button is drawn in the accent colour (UIC-01) [ref],
+  thinned over the normal button colour so its icon stands out, with a
+  1-point rim inside its edge in the solid accent [OP, Jason 2026-12-22].
+  A preference sets how see-through the fill is, as a percentage for every
+  colour scheme (0 to 90, default 25); the rim stays solid at any setting.
+  Text on the button stays readable: it takes the scheme's Text on Accent,
+  or black or white where that contrasts under 4.5:1. The current row of
+  a list or menu takes the fill without the rim. Accent text, lines, tab
+  markers and ticked boxes are never thinned.
 - **UIC-24** Two kinds of button:
   - **Tool / action toggles**: click again to turn the tool off. Q or Esc
     also drops the active tool. [ref]
@@ -889,7 +898,7 @@ type icons and names; the selected rows darker with names in accent.
   shown as a small label and a dropdown on the same row ("View [Shader
   Tree ▾]", "Filter [(none) ▾]"). [ref]
 - **UIC-134** Icon toggles in the tool row are lit in accent when on
-  (UIC-01) and have tooltips (UIC-04). [ref]
+  (UIC-01; a filled one as UIC-23) and have tooltips (UIC-04). [ref]
 
 ### Columns
 - **UIC-135** The header row names each column. **State columns** come

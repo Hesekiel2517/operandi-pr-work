@@ -52,9 +52,9 @@ impl crate::Operandi {
             ui,
             crate::icons::Icon::DropAction,
             format!("Drop Action: {} ⏷", current.label()),
-        )
+        );
         // UIC-01 / UIC-23: lit while an action is chosen (Jason, 2026-12-21).
-        .selected(current != DropAction::None);
+        let button = crate::theme::lit::rimmed(button, current != DropAction::None);
         egui::containers::menu::MenuButton::from_button(button)
             .ui(ui, |ui| {
                 self.menu_owned_input = true;

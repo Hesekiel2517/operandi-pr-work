@@ -193,6 +193,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .query()
         .ui()
         .example("view3d.showweights true"),
+    script("operandi.view3d.lockFlatView", ViewportOptions, "Locks the active flat view (Top, Bottom, Front, Back, Left or Right) to the other locked ones, so they zoom and pan together; jump:false locks it from where it is instead of matching them first; bare toggles; ? reads it.")
+        .operandi()
+        .args(&[opt("value", BOOL, N, None), opt("jump", BOOL, N, Some("true"))])
+        .query()
+        .ui()
+        .example("operandi.view3d.lockFlatView true jump:false"),
     script("operandi.view3d.showEdgeWeights", ViewportOptions, "Show Edge Weights in the active view: edges with a subdivision weight in the Edge Weight colour, brighter and wider with more weight (the Edge Weight tool shows them while it runs either way); ? reads it.")
         .operandi()
         .args(&[arg("value", BOOL, N), opt("bgmesh", INT, N, Some("0"))])

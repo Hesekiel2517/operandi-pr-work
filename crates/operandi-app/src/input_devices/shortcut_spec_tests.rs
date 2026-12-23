@@ -233,6 +233,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-AUDIT-4 | Cmd+F9 | VEPI | Render Visible",
     "SC-AUDIT-4 | Cmd+I | VEPI | Load Image",
     "SC-AUDIT-4 | Cmd+Numpad0 | VEPI | Lux View",
+    "SC-AUDIT-4 | Cmd+Numpad1 | VEPI | Ray-Traced View",
     "SC-AUDIT-4 | Ctrl+Shift+End | VEPI | Last Panel Tab",
     "SC-AUDIT-4 | Ctrl+Shift+Home | VEPI | First Panel Tab",
     "SC-AUDIT-4 | Ctrl+Shift+PageDown | VEPI | Previous Panel Tab",
