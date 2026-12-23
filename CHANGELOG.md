@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- An imported **FBX** file's materials show in the **Shader Tree** right
+  away. The list stayed empty until you changed any layer, and importing
+  into a scene whose Shader Tree you had already edited left them out. The
+  same goes for 3MF, LightWave GEO and kit imports.
+
 - **Storm** and the other live renderers show "Starting…" and "stopped" at
   the bottom centre of the view, as Cycles does, not in the lower-left
   corner.
