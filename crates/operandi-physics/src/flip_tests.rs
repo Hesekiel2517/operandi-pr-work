@@ -254,6 +254,7 @@ fn projected_velocity_is_divergence_free() {
         smokes: Vec::new(),
         whitewaters: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
     };
     let mut particles = world.start(&state);
     for frame in 2..=8 {

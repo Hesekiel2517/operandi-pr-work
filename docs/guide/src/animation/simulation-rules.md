@@ -1,17 +1,17 @@
-<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30. -->
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40. -->
 <!-- requires-feature: physics -->
 # Simulation rules
 
-A **rule** changes particles, the points of a Material Body or the points of a cloth while the simulation runs. Once a frame, on every particle or point where its condition holds, it sets one value. With rules and [values](particles.md#values), one setup can wake grains where a glowing tip passes, push hot particles up, count how long something has burned, or take particles out when they fall too far.
+A **rule** changes particles, the points of a Material Body, the points of a cloth or dynamic bodies while the simulation runs. Once a frame, on every particle or point where its condition holds, it sets one value. With rules and [values](particles.md#values), one setup can wake grains where a glowing tip passes, push hot particles up, count how long something has burned, or take particles out when they fall too far.
 
 Rules belong to a Dynamics Solver. Select the solver; its **Rules** section lists them. Click **Add Rule** to add one.
 
 | Row | What it does |
 |---|---|
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
-| **Target** | The Particles item, the sand, snow, soil or slurry Material Body, or the cloth it changes. |
+| **Target** | The Particles item, the sand, snow, soil or slurry Material Body, the cloth or the dynamic body it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
 | **When** | The condition. Empty means everywhere. |
-| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
 
 Type in **When** or **To** and press Enter. Rules run in their order, so a later rule sees what an earlier one set. A rule the solver can't run (no target, a name `near()` can't find) is listed on the solver's tab and left out.
@@ -40,7 +40,24 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - Some particles stick, at random: **When** `rand() < 0.3 && @age < dt`, **Set** `stick`, **To** `1`.
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
-Particles a rule changes are simulated on the processor, not the graphics card. Liquids and rigid bodies don't take rules yet. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+Particles a rule changes are simulated on the processor, not the graphics card. Liquids don't take rules yet. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+
+## Rules on bodies
+
+A rule whose target is a dynamic body, or the Dynamics Solver for all of them, runs once a frame on each body, after the bodies move and before particles, cloth and sand meet them. `@x`, `@y`, `@z` are where the body is, `@vx`, `@vy`, `@vz` how fast it moves; setting `vx`, `vy` or `vz` gives the body that speed. `@id` is the body's item number, `@age` is 0. Two names move bodies:
+
+| Value | What the body does |
+|---|---|
+| `active` | Below 0.5 the body is held where it is, as if keyed, until a rule sets it back to 1 (it starts at 1). Held bodies still push others. |
+| `goal` | From 0 to 1, how much of the way the body moves each frame to `goalX`, `goalY`, `goalZ`; an axis without one keeps the body's start place. 1 holds it there. |
+
+Examples:
+
+- A crate hangs until frame 50: target the crate, **Set** `active`, **To** `if(frame < 50, 0, 1)`. (With **When** `frame < 50` and **To** `0` it would never be let go: a value keeps what a rule last set.)
+- Balloons on strings: target the solver, **Set** `goal`, **To** `0.1`, then **Set** `goalY`, **To** `3`. Each body drifts up to 3 m above the ground and stays near its start on the ground plan.
+- A body jumps when a marker passes: **When** `near(Marker) < 0.5`, **Set** `vy`, **To** `5`.
+
+A body's values are cached with the simulation, so a resumed simulation carries on with them. Bodies have no Values section yet: every name starts at 0 (`active` at 1).
 
 ## Scripts
 

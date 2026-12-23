@@ -66,6 +66,9 @@ pub struct RapierSolver {
     reshaping: Vec<BodyId>,
     /// Simulated time: each frame's step length (slow motion).
     clock: Clock,
+    /// Whether each body is dynamic in the setup, in `bodies` order: only
+    /// those can be held (`Solver::set_active`).
+    dynamic: Vec<bool>,
 }
 
 impl RapierSolver {
@@ -165,6 +168,9 @@ impl RapierSolver {
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
             substeps: s.substeps,
             masses: setup.bodies.iter().map(|b| b.mass).collect(),
+            dynamic: (setup.bodies.iter())
+                .map(|b| b.kind == BodyKind::Dynamic)
+                .collect(),
             reshaping: (setup.bodies.iter())
                 .filter(|b| b.reshape.is_some())
                 .map(|b| b.id)
@@ -348,6 +354,7 @@ impl RapierSolver {
             smokes: Vec::new(),
             whitewaters: Vec::new(),
             shapes: Vec::new(),
+            body_values: Default::default(),
         }
     }
 
@@ -552,6 +559,32 @@ impl Solver for RapierSolver {
 
     fn reshape(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
         self.reshape_body(body, points)
+    }
+
+    fn set_active(&mut self, body: BodyId, active: bool) {
+        let Ok(i) = self.bodies.binary_search_by_key(&body, |s| s.id) else {
+            return;
+        };
+        let handle = self.bodies[i].handle;
+        let Some(b) = self.world.bodies.get_mut(handle) else {
+            return;
+        };
+        let held = !b.is_dynamic();
+        if !self.dynamic[i] || held != active {
+            return;
+        }
+        if active {
+            b.set_body_type(rapier3d::prelude::RigidBodyType::Dynamic, true);
+        } else {
+            let at = *b.position();
+            b.set_body_type(
+                rapier3d::prelude::RigidBodyType::KinematicPositionBased,
+                true,
+            );
+            b.set_linvel(Vector::ZERO, false);
+            b.set_angvel(Vector::ZERO, false);
+            b.set_next_kinematic_position(at);
+        }
     }
 
     fn restore(&mut self, snapshot: &[u8]) -> Result<()> {

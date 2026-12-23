@@ -62,6 +62,11 @@ pub trait Solver: Send {
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.
     fn restore(&mut self, snapshot: &[u8]) -> Result<()>;
+    /// Holds a dynamic body where it is (`active` false: it moves no more,
+    /// others still meet it) or lets it simulate again (values.rs
+    /// `active`). Not kept in a snapshot: the stepper sets it again before
+    /// every frame.
+    fn set_active(&mut self, body: crate::setup::BodyId, active: bool);
     /// Gives a body (one with `BodyDesc::reshape`) the convex hull of
     /// `points`, in its own frame, as its collider, with its mass spread
     /// as the setup says. Only Rapier can.

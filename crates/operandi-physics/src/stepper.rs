@@ -89,6 +89,12 @@ pub(crate) struct Stepper {
     /// Contacts as values (hits.rs), for the targets whose rules read
     /// them; `None` when none does.
     hits: Option<crate::hits::HitRun>,
+    /// The dynamic bodies rules run on (body_rules.rs); `None` when no
+    /// rule does.
+    bodies: Option<crate::body_rules::BodyRun>,
+    /// Their values where the solver is now (`at`); a cached frame holds
+    /// them.
+    pub body_values: crate::values::Values,
     /// The shape hook (reshape.rs) that gives reshaping bodies their next
     /// shape; without it they keep theirs.
     pub shape_hook: Option<Arc<dyn ShapeHook>>,
@@ -104,6 +110,7 @@ impl Stepper {
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Stepper> {
         let rules = Rules::new(&setup.rules, &Clock::new(&setup.settings))?;
         let hits = crate::hits::HitRun::new(setup, shapes, &rules);
+        let bodies = crate::body_rules::BodyRun::new(setup, &rules);
         Ok(Stepper {
             solver: new_solver_reusing(setup, shapes)?,
             at: None,
@@ -121,6 +128,8 @@ impl Stepper {
             whitewater_state: Vec::new(),
             rules,
             hits,
+            bodies,
+            body_values: crate::values::Values::default(),
             shape_hook: None,
             start_shapes: (setup.bodies.iter())
                 .filter_map(|b| {
@@ -154,6 +163,11 @@ impl Stepper {
     /// `start`.
     pub fn start_frame(&mut self, start: i32) -> SolvedFrame {
         let mut solved = self.solver.current(start);
+        if let Some(run) = &self.bodies {
+            self.body_values = run.start(&self.rules, &solved.state, start);
+            run.hold(&self.body_values, self.solver.as_mut());
+            solved.state.body_values = self.body_values.clone();
+        }
         self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
         if let Some(h) = &self.hits {
             h.mark_particles(&mut self.particle_state, &solved.state);
@@ -188,6 +202,16 @@ impl Stepper {
         solved.state.shapes = self.shape_state.clone();
         self.at = Some(start);
         solved
+    }
+
+    /// The body values a cached frame's `state` holds, when they fit this
+    /// setup's bodies; else none (the rules give them again).
+    pub fn body_values_in(&self, state: Option<&FrameState>) -> crate::values::Values {
+        let len = self.bodies.as_ref().map_or(0, |run| run.len());
+        match state {
+            Some(state) if state.body_values.is_consistent(len) => state.body_values.clone(),
+            _ => crate::values::Values::default(),
+        }
     }
 
     /// The reshaping bodies a cached frame's `state` holds, when they are
@@ -316,8 +340,12 @@ impl Stepper {
         #[cfg(test)]
         crate::simulation::STEPPED.with(|n| n.set(n.get() + 1));
         self.pace(frame);
+        if let Some(run) = &self.bodies {
+            run.hold(&self.body_values, self.solver.as_mut());
+        }
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
+        self.step_body_rules(&mut solved, frame);
         // First: it may push the bodies, and the others meet them where
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
@@ -348,6 +376,20 @@ impl Stepper {
         if let Some(w) = &mut self.flips {
             w.pace(frame);
         }
+    }
+
+    /// Runs goals and rules on the bodies just stepped into `frame`; a
+    /// body they move is taken from the solver again.
+    fn step_body_rules(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(run) = &self.bodies else {
+            return;
+        };
+        let solver = self.solver.as_mut();
+        let values = &mut self.body_values;
+        if run.after_step(&self.rules, &solved.state, values, solver, frame) {
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        solved.state.body_values = self.body_values.clone();
     }
 
     /// Steps the particles into `frame` against the bodies of the frame
@@ -569,6 +611,7 @@ pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
             smokes: Vec::new(),
             whitewaters: Vec::new(),
             shapes: Vec::new(),
+            body_values: Default::default(),
         },
         contacts: frame.contacts.clone(),
     }

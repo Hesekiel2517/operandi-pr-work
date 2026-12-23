@@ -30,6 +30,10 @@ pub enum RuleTarget {
     Material(MpmId),
     /// The points of a cloth.
     Cloth(ClothId),
+    /// Every dynamic body of the setup (body_rules.rs).
+    Bodies,
+    /// One dynamic body.
+    Body(crate::setup::BodyId),
 }
 
 /// A point `near()` measures to: where it is at `first_frame` and every
@@ -334,13 +338,47 @@ impl Rules {
         }
     }
 
+    /// Runs the rules on the dynamic bodies (`ids` their body ids, in
+    /// order), at the start frame and after each frame's step: a rule on
+    /// one body runs on that one only.
+    pub fn apply_bodies(
+        &self,
+        positions: &[Vec3],
+        velocities: &mut [Vec3],
+        ids: Vec<u64>,
+        values: &mut Values,
+        frame: i32,
+    ) {
+        let mut list = List {
+            positions,
+            velocities,
+            ages: None,
+            ids,
+            values,
+        };
+        self.apply(RuleTarget::Bodies, &mut list, frame);
+    }
+
+    /// Whether a rule runs on the bodies.
+    pub fn touch_bodies(&self) -> bool {
+        (self.rules.iter()).any(|r| matches!(r.target, RuleTarget::Bodies | RuleTarget::Body(_)))
+    }
+
     fn apply(&self, target: RuleTarget, list: &mut List, frame: i32) {
         let (time, dt) = (
             self.clock.time(frame),
             self.clock.step_seconds(frame) as f32,
         );
         let len = list.positions.len();
-        for rule in self.rules.iter().filter(|r| r.target == target) {
+        let runs = |r: &&Rule| {
+            r.target == target
+                || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_)))
+        };
+        for rule in self.rules.iter().filter(runs) {
+            let only = match rule.target {
+                RuleTarget::Body(b) => Some(b.0),
+                _ => None,
+            };
             let near = |at: &[usize]| -> Vec<Vec3> {
                 at.iter()
                     .map(|&k| point_at(&rule.points[k], frame))
@@ -356,6 +394,10 @@ impl Rules {
             let (when_around, to_around) = (arounds(rule.when.as_ref()), arounds(Some(&rule.to)));
             let mut out: Vec<Option<f32>> = Vec::with_capacity(len);
             for i in 0..len {
+                if only.is_some_and(|b| list.ids[i] != b) {
+                    out.push(None);
+                    continue;
+                }
                 let scope = |names, near, arounds| Element {
                     position: list.positions[i],
                     velocity: list.velocities[i],

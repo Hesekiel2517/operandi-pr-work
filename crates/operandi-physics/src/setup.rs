@@ -504,6 +504,10 @@ impl SimSetup {
             crate::rules::RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
             crate::rules::RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
             crate::rules::RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
+            crate::rules::RuleTarget::Bodies => true,
+            crate::rules::RuleTarget::Body(id) => {
+                (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
+            }
         })
     }
 
