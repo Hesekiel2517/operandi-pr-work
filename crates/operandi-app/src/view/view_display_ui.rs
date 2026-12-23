@@ -85,13 +85,12 @@ impl Operandi {
     pub(crate) fn display_menu(&mut self, ui: &mut Ui) -> Rect {
         let presets = self.view_presets.all();
         // The button names this view's active-mesh style and is as wide as
-        // the longest style name, so it doesn't jump when the style changes.
+        // the longest name it can show, so it doesn't jump when the style changes.
         let font = egui::TextStyle::Button.resolve(ui.style());
-        let widest = Style::ALL
-            .iter()
-            .map(|s| {
+        let widest = crate::menus::pie_lux::button_labels()
+            .map(|label| {
                 ui.fonts_mut(|f| {
-                    f.layout_no_wrap(s.short_label().into(), font.clone(), Color32::WHITE)
+                    f.layout_no_wrap(label.into(), font.clone(), Color32::WHITE)
                         .size()
                         .x
                 })

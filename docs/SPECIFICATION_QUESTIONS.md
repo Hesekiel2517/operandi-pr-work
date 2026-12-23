@@ -12839,8 +12839,11 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   built):** new mirrored points get the source's relative offset mirrored
   and its absolute value reflected (clean rule: the reference sometimes
   copies an absolute value unreflected). Topology mode moves points only,
-  so values stay as they were (MRF-49). Still refused with morphs: the
-  legacy `cap_edit` Extrude path (no tool reaches it).
+  so values stay as they were (MRF-49). The legacy `cap_edit` Extrude
+  path now copies values too (MRF-40); no tool refuses morphs any more.
+- **MRF-14 typed edits (built):** Set Position, Absolute Scale, Center,
+  Align and Relax Mesh run on the morphed points with a morph picked and
+  write the morph; the undo step goes from base to folded result.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -13102,11 +13105,11 @@ purpose:
 
 ## Stitch Mesh (STM, 2026-12-22)
 
-- **STM-Q1 (answered by STM-14, not built yet):** how Stitch Holes render.
+- **STM-Q1 (answered by STM-14 and STM-18, built):** how Stitch Holes render.
   Seam Texture stays out (STM-16: it can't be measured).
-- **STM-Q2 (partly answered by STM-17, not built yet):** the setup window's
-  fields are known; its start values, what greys out when, the panel's limits
-  and which tool Curve Source New Mesh starts are not.
+- **STM-Q2 (answered by STM-17, 19, 20, built):** the setup window. Open:
+  what is greyed there for the two edge sources (ours greys Curve Type and
+  Existing Curve Mesh), and Surface Offset's limits (ours has none).
 - **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
   of refused pairs; ours refuses it, as each stitch takes one pattern.
 - **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right

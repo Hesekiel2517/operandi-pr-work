@@ -16,9 +16,10 @@
 //! Every Render to Pictures is on (Jason, 2026-11-07), or for an MCP call.
 use crate::camera::View;
 use crate::image_viewer::{self, History, Slot, SlotKind, Stats, ViewerPreferences};
-use crate::{Camera, Operandi};
+use crate::{Camera, Operandi, render_selected};
 use eframe::egui::{self, Pos2, Rect, TextureHandle, Vec2};
 use operandi_cycles::{Image, Region, RenderControl, RenderMesh, Settings};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -166,6 +167,9 @@ pub(crate) struct RenderState {
     pub(crate) job: Option<Job>,
     /// Applied to the next render, then cleared.
     pub(crate) overrides: Option<RenderOverrides>,
+    /// Render Selected: the next render shows these items and no others
+    /// (render_selected.rs). Applied to the next render, then cleared.
+    pub(crate) only: Option<BTreeSet<u64>>,
     /// Renders finished (or failed) so far, so a waiting MCP call can tell
     /// its render from an earlier one.
     pub(crate) finished: u64,
@@ -220,6 +224,7 @@ impl Default for RenderState {
         Self {
             job: None,
             overrides: None,
+            only: None,
             finished: 0,
             last: None,
             rendering_to: None,
@@ -598,13 +603,10 @@ impl Operandi {
         // An MCP call always gets a file it can read back.
         let from_mcp = self.render.overrides.is_some();
         let overrides = self.render.overrides.take().unwrap_or_default();
+        let only = self.render.only.take();
         // Render fix F6: a scene with no polygons still renders its
         // environment (handy for checking an HDRI and its rotation).
-        let mut meshes = operandi_cycles::scene_meshes(
-            &self
-                .editor
-                .evaluated(operandi_core::evaluate::Purpose::Final),
-        )?;
+        let mut meshes = render_selected::meshes_now(&self.editor, only.as_ref())?;
         // Render outputs v1 §1: every enabled output; none, nothing to do.
         let outputs = self.editor.scene.shading_tree().render_outputs();
         if outputs.is_empty() {
@@ -645,7 +647,7 @@ impl Operandi {
             settings.samples = samples;
         }
         // CP-21..CP-28: the render camera's motion blur.
-        self.add_motion_blur(&mut meshes, &mut settings, overrides.camera)?;
+        self.add_motion_blur(&mut meshes, &mut settings, overrides.camera, only.as_ref())?;
         // Group D: Light Path Expressions' light groups, Shaded AA
         // Samples' pass, and the notes they leave for the status line.
         let output_context = operandi_cycles::OutputContext::of(&self.editor.scene, &settings);

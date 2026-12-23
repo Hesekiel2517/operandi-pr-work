@@ -1,4 +1,4 @@
-//! Stitch Mesh (spec STM-01..STM-13): a Stitch Generator lays copies of a
+//! Stitch Mesh (spec STM-01..STM-14): a Stitch Generator lays copies of a
 //! small mesh along curves or edges, resting on an alignment mesh.
 //! Acceptance criteria:
 //!
@@ -16,6 +16,8 @@
 //! 6. Edits to the curves, edges, surface and stitch mesh show at once
 //!    (STM-07, STM-12).
 //! 7. Save, reopen, undo, redo and duplicating keep the stitches.
+//! 8. Stitch Holes dent the measured depth at both ends of every stitch, in
+//!    any surface they reach, and follow the stitches (STM-14).
 use glam::{DMat4, DQuat, DVec3};
 use operandi_core::curves::CurveKind;
 use operandi_core::duplication::generator::{self, Generator};
@@ -892,6 +894,44 @@ fn unlinked_edges_become_a_curve_of_their_own() {
     near(&places(&e, &ids), &before);
 }
 
+/// Curve Source New Mesh: an empty mesh, selected, whose curves are
+/// stitched as soon as there are some.
+#[test]
+fn a_new_curve_mesh_is_made_to_draw_in() {
+    let (mut e, [_, surface, shape]) = picked(meter(), floor());
+    e.dispatch(Command::SelectItems(vec![shape, surface]))
+        .unwrap();
+    line(&mut e, "stitchPtGen.addNew along:new").unwrap();
+    assert_eq!(e.history.undo.len(), 1);
+    let curve = e.scene.selection.item.unwrap();
+    let drawn = e.scene.item(curve).unwrap();
+    assert_eq!(drawn.name, "Sofa_CurveSource");
+    assert!(drawn.mesh.faces.is_empty());
+    let stitches = (e.scene.items.iter())
+        .find(|i| i.name == "Sofa_StitchItem")
+        .map(|i| i.id)
+        .unwrap();
+    let g = settings(&e, stitches);
+    let s = g.stitch.as_ref().unwrap();
+    assert_eq!((g.source, s.surface, s.mesh), (curve, surface, shape));
+    let ids = Ids {
+        curve,
+        surface,
+        shape,
+        stitches,
+        instancer: instancer(&e, stitches),
+    };
+    assert_eq!(count(&e, &ids), 0);
+    e.scene.item_mut(curve).unwrap().mesh = meter().into();
+    assert!(count(&e, &ids) > 0);
+    // Nothing to rest on: refused, and nothing is added.
+    e.dispatch(Command::SelectItems(vec![])).unwrap();
+    let before = e.scene.clone();
+    let why = line(&mut e, "stitchPtGen.addNew along:new").unwrap_err();
+    assert!(why.contains("rest on"), "{why}");
+    assert_eq!(e.scene, before);
+}
+
 #[test]
 fn edits_show_at_once() {
     let (mut e, ids) = meter_with(|_| {});
@@ -973,4 +1013,183 @@ fn stitches_save_reopen_undo_and_duplicate() {
     assert_eq!(count(&e, &second), live.len());
     change(&mut e, &second, |s| s.pattern = Pattern::Straight);
     assert_ne!(count(&e, &second), live.len());
+}
+
+// ---------------------------------------------------------- holes (STM-14)
+
+/// The generator's holes layer.
+fn holes(e: &Editor, ids: &Ids) -> shader_tree::Node {
+    let layer = duplication::stitch_holes::layer_of(&e.scene, ids.stitches);
+    layer.expect("a holes layer").clone()
+}
+
+/// The surface of the floor's material as the renderer folds it, for the
+/// scene as it is evaluated.
+fn floor_surface(e: &Editor, ids: &Ids) -> shader_eval::Surface {
+    let shown = e.before_replicators(Purpose::Final);
+    let frames = shown.locator_frames(ids.surface);
+    shown.shader_tree.evaluate(&shader_eval::Context {
+        item: ids.surface,
+        ancestors: &[],
+        material: "",
+        part: None,
+        sets: &[],
+        locators: &frames,
+    })
+}
+
+/// How far the floor is dented, or its Diffuse Amount, at (x, y, z).
+fn value_at(value: &shader_eval::Expr, x: f64, y: f64, z: f64) -> f64 {
+    let point = shader_eval::ShadingPoint {
+        position: [x, y, z],
+        ..Default::default()
+    };
+    value.eval_at(&point, &|_, _| [0.; 4])[0]
+}
+
+fn dent(e: &Editor, ids: &Ids, x: f64, y: f64, z: f64) -> f64 {
+    match floor_surface(e, ids).principled().bump {
+        Some(bump) => value_at(&bump, x, y, z),
+        None => 0.,
+    }
+}
+
+fn with_effect(e: &mut Editor, ids: &Ids, effect: shader_tree::TextureEffect, opacity: f64) {
+    let mut node = holes(e, ids);
+    node.layer.opacity = opacity;
+    if let shader_tree::NodeKind::Texture(t) = &mut node.kind {
+        t.effect = effect;
+    }
+    e.dispatch(Command::ShaderTree(shader_tree::ShaderTreeEdit::Replace {
+        node,
+        continuing: false,
+    }))
+    .unwrap();
+}
+
+/// The measured dents: 0.1 mm at 2 % and 5 mm at 100 % of the default
+/// Bump Amplitude, at both ends of the stitch at 0.5 m, half as deep at
+/// half the hole's radius, in any surface the ball in space reaches.
+#[test]
+fn holes_dent_the_surface_at_both_ends_of_every_stitch() {
+    use shader_tree::{BlendMode, TextureEffect};
+    let (mut e, ids) = meter_with(|_| {});
+    line(&mut e, "stitchPtGen.addEyes").unwrap();
+    let layer = holes(&e, &ids);
+    assert_eq!(layer.layer.blend, BlendMode::Subtract);
+    assert_eq!(layer.layer.opacity, 0.02);
+    // The stitches run end to end: holes at 0.45, 0.55...
+    let ends: Vec<f64> = shown(&e, &ids)
+        .iter()
+        .flat_map(|m| [-0.05, 0.05].map(|y| m.transform_point3(at(0., y, 0.)).x))
+        .collect();
+    for (opacity, deep) in [(0.02, -1e-4), (1., -5e-3)] {
+        with_effect(&mut e, &ids, TextureEffect::Bump, opacity);
+        for &x in &ends {
+            assert!((dent(&e, &ids, x, 0., 0.) - deep).abs() < 1e-9, "{x}");
+        }
+        assert!((dent(&e, &ids, ends[0], 0., 0.00025) - deep / 2.).abs() < 1e-9);
+        assert!((dent(&e, &ids, ends[0], 0.00025, 0.) - deep / 2.).abs() < 1e-9);
+        assert_eq!(dent(&e, &ids, ends[0], 0., 0.0006), 0.);
+        assert_eq!(dent(&e, &ids, ends[0] + 0.05, 0., 0.), 0.);
+    }
+    for (opacity, deep) in [(0.02, -4e-4), (1., -0.02)] {
+        with_effect(&mut e, &ids, TextureEffect::Displacement, opacity);
+        let moved = floor_surface(&e, &ids).principled().displacement.unwrap();
+        assert!((value_at(&moved, ends[0], 0., 0.) - deep).abs() < 1e-9);
+    }
+    // Diffuse Amount loses opacity times strength, never below nothing
+    // (STM-18).
+    let amount = |e: &Editor, z: f64| {
+        let surface = floor_surface(e, &ids);
+        value_at(surface.get(shader_eval::Ch::DiffuseAmount), ends[0], 0., z)
+    };
+    let plain = amount(&e, 0.1);
+    assert!(plain > 0.5 && plain < 1., "{plain}");
+    for (opacity, at_centre) in [(0.02, plain - 0.02), (1., 0.)] {
+        with_effect(&mut e, &ids, TextureEffect::DiffuseAmount, opacity);
+        assert!((amount(&e, 0.) - at_centre).abs() < 1e-9);
+        assert!((amount(&e, 0.00025) - (plain - opacity / 2.)).abs() < 1e-9);
+        assert_eq!(amount(&e, 0.1), plain);
+    }
+}
+
+/// Every set of every variant has its holes, and they follow the curve,
+/// the settings and the item live.
+#[test]
+fn holes_follow_the_stitches() {
+    let (mut e, ids) = meter_with(|_| {});
+    line(&mut e, "stitchPtGen.addEyes").unwrap();
+    with_effect(&mut e, &ids, shader_tree::TextureEffect::Bump, 1.);
+    let all_dented = |e: &Editor| {
+        let stitches = shown(e, &ids);
+        assert!(!stitches.is_empty());
+        for m in stitches {
+            for y in [-0.05, 0.05] {
+                let p = m.transform_point3(at(0., y, 0.));
+                assert!(dent(e, &ids, p.x, p.y, p.z) < -4.9e-3, "{p}");
+            }
+        }
+    };
+    for pattern in Pattern::ALL {
+        change(&mut e, &ids, |s| s.pattern = pattern);
+        all_dented(&e);
+    }
+    change(&mut e, &ids, |s| {
+        s.pattern = Pattern::Straight;
+        s.double = Some(Double {
+            radius: 0.1,
+            ..Default::default()
+        });
+        s.vary_scale = 30.;
+        s.vary_rotation = 20.;
+    });
+    all_dented(&e);
+    e.scene.item_mut(ids.curve).unwrap().transform.translation.z = 0.7;
+    all_dented(&e);
+    e.scene
+        .item_mut(ids.stitches)
+        .unwrap()
+        .transform
+        .translation
+        .x = 0.33;
+    all_dented(&e);
+    // Undo and redo, save and reopen.
+    let layer = holes(&e, &ids);
+    line(&mut e, "stitchPtGen.remEyes").unwrap();
+    assert!(floor_surface(&e, &ids).principled().bump.is_none());
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(holes(&e, &ids), layer);
+    all_dented(&e);
+    let saved = persistence::encode(&e.scene).unwrap();
+    let doc: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(doc["version"], 189);
+    let opened = persistence::decode(&saved).unwrap();
+    assert_eq!(opened.shader_tree, e.scene.shader_tree);
+    // The layer needs no Texture Locator, now or on opening.
+    assert!(opened.items.iter().all(|i| i.texture.is_none()));
+}
+
+/// Holes are added once, taken off once, and say so.
+#[test]
+fn holes_are_added_and_removed_once() {
+    let (mut e, ids) = meter_with(|_| {});
+    let before = e.scene.clone();
+    assert!(line(&mut e, "stitchPtGen.remEyes").is_err());
+    let steps = e.history.undo.len();
+    line(&mut e, "stitchPtGen.addEyes").unwrap();
+    assert_eq!(e.history.undo.len(), steps + 1);
+    let once = e.scene.clone();
+    assert!(line(&mut e, "stitchPtGen.addEyes").is_err());
+    assert_eq!(e.scene, once);
+    // Just above the Base Material.
+    let nodes = &e.scene.shader_tree.nodes;
+    let i = nodes.iter().position(|n| n.name == "Stitch Holes").unwrap();
+    assert_eq!(nodes[i + 1].name, "Base Material");
+    line(
+        &mut e,
+        &format!("stitchPtGen.remEyes item:{}", ids.instancer),
+    )
+    .unwrap();
+    assert_eq!(e.scene.shader_tree.nodes, before.shader_tree.nodes);
 }

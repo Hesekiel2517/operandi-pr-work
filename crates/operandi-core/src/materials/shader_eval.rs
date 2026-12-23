@@ -731,6 +731,12 @@ pub enum Expr {
         stops: std::sync::Arc<Vec<[f64; 4]>>,
         alpha: bool,
     },
+    /// How strong the nearest of some soft dots in space is (0..1) at a
+    /// world position (Stitch Holes, STM-14).
+    Dots {
+        of: Box<Expr>,
+        field: std::sync::Arc<crate::materials::dot_field::DotField>,
+    },
     /// A Cycles node sum the tree itself never makes (a graph layer's Math,
     /// Noise texture...: `shader_func`, MaterialX stage 5).
     Func(Box<FuncCall>),

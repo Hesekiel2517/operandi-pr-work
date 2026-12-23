@@ -40,6 +40,9 @@ module at the end of `src/lib.rs`):
 - The keypad's `*` (2026-12-22): egui has no key for it and dropped it, so
   it is reported as `Key::F35`, which the app names "NumpadMultiply"
   (`input::KEYPAD_MULTIPLY`). Not in `operandi.patch`; re-apply by hand.
+- The keypad's `=` (2026-12-22) types the main row's "=", so it is reported
+  as `Key::F34`, which the app names "NumpadEquals" (`input::KEYPAD_EQUALS`).
+  Not in `operandi.patch`; re-apply by hand.
 - The keypad's + and - (2026-12-22) are recorded like the slash, numbered
   13 and 12 with the main row's = and -. Not in `operandi.patch`; re-apply
   by hand.

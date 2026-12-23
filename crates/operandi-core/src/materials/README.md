@@ -29,6 +29,8 @@ view), [`openpbr/`](../openpbr/README.md) (the material model).
 - `texture_locator.rs`, `gradient.rs`, `process_occlusion.rs`,
   `shader_instances.rs`, `shader_library.rs`, `shader_layer_menu.rs`:
   named after their feature.
+- `dot_field.rs`: many soft dots in space as one lookup table (Stitch
+  Holes), read by every renderer.
 - `shading.rs`: smooth shading. `colour_math.rs`: the colour picker's
   maths. `editor_color.rs`: organisational colour tags.
 

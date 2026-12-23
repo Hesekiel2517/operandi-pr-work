@@ -29,9 +29,9 @@
       "tooltip": "Detach Picked Copies · turns the Instancer copies picked in the view (double-click a copy) into real items"
     },
     {
-      "command": "stitchPtGen.addNew",
-      "label": "Stitch Mesh",
-      "tooltip": "Stitch Mesh · lays stitches along the selected curves or edges, resting on another mesh"
+      "command": "operandi.stitch.setup",
+      "label": "Stitch Mesh…",
+      "tooltip": "Stitch Mesh… · lays stitches along the selected curves or edges, resting on another mesh"
     },
     {
       "form": "menu.item.transform"

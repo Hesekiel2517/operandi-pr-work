@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1685 of them: 1220 script commands (dotted names such as `poly.flip`) and 465 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1694 of them: 1223 script commands (dotted names such as `poly.flip`) and 471 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -852,7 +852,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.mode.is modes:text` | Available only while the selection mode is one of these (item, vertex, edge, polygon); a form's showWhen names it. Running it says which mode is on. | `operandi.mode.is vertex edge` |
 | `operandi.notBuilt name:text` | A placeholder for a command Operandi doesn't have yet (name:, e.g. "Shortest Path"); does nothing but say so. | `operandi.notBuilt "Shortest Path"` |
 | `operandi.panel.kind kind:text [panel:int]` | Makes view-area panel: (the active one without it) show kind: (3D View, UV View or Empty), in the same place (the content arrow, LAY-73). Needs the window. | `operandi.panel.kind {UV View}` |
-| `operandi.panel.popover panel:text` | Opens panel: (items, properties, toolbox, timeline, graphEditor, shaderTree, groups, meshStack, …, a kit's kit.&lt;kit>.&lt;panel>, or any form as form.&lt;id>) on its own as a popover near the pointer (a form just right of it), beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens. Needs the window. | `operandi.panel.popover panel:items` |
+| `operandi.panel.popover panel:text` | Opens panel: (items, properties, toolbox, modelingTools, brushTools, setupTools, timeline, graphEditor, shaderTree, groups, meshStack, …, a kit's kit.&lt;kit>.&lt;panel>, or any form as form.&lt;id>) on its own as a popover near the pointer (a form just right of it), beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens. Needs the window. | `operandi.panel.popover panel:items` |
 | `operandi.panel.show kind:text` | Brings the registered panel kind: to the front, or restores it on the right when missing. Needs the window. | `operandi.panel.show kind:{Shader Tree}` |
 | `operandi.pie.assignKey id:text [key:text]` | Opens the Input Map on pie id:'s line, waiting for its key; key: puts that key there straight away (with the usual clash warning; nothing is saved until Save Input Map). Needs the window. | `operandi.pie.assignKey pie.view key:Ctrl+Space` |
 | `operandi.pie.export id:text [filename:path]` | Export Pie: writes pie id: and every sub-pie it opens to one file, filename: (else the data folder's Saved Pies folder). | `operandi.pie.export pie.view` |
@@ -969,7 +969,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.view3d.advancedLighting value:text` | Choose the Advanced view lighting source. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedLighting ?` |
 | `operandi.view3d.advancedMultisampleCount value:text` | Set the sample count for surface MSAA in the active Advanced view. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedMultisampleCount 4x` |
 | `operandi.view3d.advancedNormalMaps state:bool` | Show normal maps in the active Advanced view. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedNormalMaps ?` |
-| `operandi.view3d.advancedPreset name:text` | Apply an Advanced viewport preset to the active view. Needs the window. | `operandi.view3d.advancedPreset Quality` |
+| `operandi.view3d.advancedPreset name:text` | Apply an Advanced viewport preset to the active view. Needs the window. | `operandi.view3d.advancedPreset {Quality (AVP)}` |
 | `operandi.view3d.advancedProgressiveAa value:number` | Set the number of still frames used for progressive anti-aliasing. One disables it. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedProgressiveAa 16` |
 | `operandi.view3d.advancedProgressiveDof state:bool` | Refine depth of field while the active Advanced view is still. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedProgressiveDof true` |
 | `operandi.view3d.advancedScreenSpaceReflections value:text` | Set screen-space reflections to Off, Fast or Blurry in the active Advanced view. Query: use `operandi.query`. Needs the window. | `operandi.view3d.advancedScreenSpaceReflections ?` |
@@ -1047,6 +1047,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Inactive Transparency X-Ray` | This view's inactive meshes in X-Ray. Needs the window. | `Inactive Transparency X-Ray` |
 | `Instancers` | Steps the view's Instancers option: None (every copy a box), Selected (the selected Instancer's copies shaded), All (missing-tools-g8 RP-3). Needs the window. Also: `Replicators`. | `Instancers` |
 | `Lux Preset preset:quality\|simple` | Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly). Needs the window. | `lux preset simple` |
+| `Lux View` | Lux drawing style: materials, lights, shadows and effects. Needs the window. | `Lux View` |
 | `Matcap View` | Matcap drawing style. Needs the window. | `Matcap View` |
 | `Pie: Inactive Meshes` | Opens the Inactive Meshes pie: how this view draws the meshes that aren't active, Invisible, Same as Active, Wireframe, Flat Shaded or Show Weightmaps (Ctrl+6). Needs the window. | `Pie: Inactive Meshes` |
 | `Pie: Shading Style` | Opens the Shading Style pie. Needs the window. | `Pie: Shading Style` |
@@ -1058,12 +1059,13 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Texture View` | Texture drawing style: material colours and image maps. Needs the window. | `Texture View` |
 | `Toggle option:lights\|cameras\|wireframe overlay\|show verts\|grid\|background gradient\|texture locators\|locators\|inactive invisible\|inactive same as active\|show weightmaps\|materials` | Toggles a viewport display option. Needs the window. | `toggle grid` |
 | `Toggle Orbit Selected` | Flips Orbit Selected in the active view. No default key. Needs the window. | `Toggle Orbit Selected` |
+| `Toggle Smooth Shade` | Draws this view's active meshes flat, or smooth again as their materials say (the Smooth Shade row). Renders don't change. Needs the window. | `Toggle Smooth Shade` |
 | `Toggle Work Plane Display` | Shows the work plane's grid in this view, or hides it. Needs the window. | `Toggle Work Plane Display` |
 | `Transparency Ghost` | This view's active meshes in Ghost: polygons facing you see-through and tinted. Needs the window. | `Transparency Ghost` |
 | `Transparency Normal` | This view's active meshes drawn solid (Transparency Overrides off). Needs the window. | `Transparency Normal` |
 | `Transparency X-Ray` | This view's active meshes in X-Ray: polygons facing you clear. Needs the window. | `Transparency X-Ray` |
 | `Vertex Map View` | Vertex Map drawing style. Needs the window. | `Vertex Map View` |
-| `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved. Needs the window. | `viewport preset Lux` |
+| `Viewport Preset name:text` | Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Quality, Performance) or one you saved. Needs the window. | `viewport preset Quality` |
 | `Viewport Properties` | Opens the view's Properties popover. Needs the window. | `Viewport Properties` |
 | `Wireframe Overlay Colored` | Coloured wireframe over active meshes. Needs the window. | `Wireframe Overlay Colored` |
 | `Wireframe Overlay None` | No wireframe over active meshes. Needs the window. | `Wireframe Overlay None` |
@@ -1466,6 +1468,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.skin.removeInfluence [item:integer] [influences:string] [keepMaps:boolean]` | Remove Influence: influences leave a bound mesh's skin and their share goes back to the others; needs Setup mode. Undoable.<br>`item` (integer): The bound mesh (default the last selected bound mesh).<br>`influences` (string): Influence item ids, comma separated (default the selected items that are in the skin).<br>`keepMaps` (boolean): Keep their weight maps on the mesh (default false). | `operandi.skin.removeInfluence item:3 influences:9` |
 | `operandi.skin.set [item:integer] [interpolation:string] [limitSources:boolean] [maxSources:integer] [threshold:number] [sharpness:number] [world:boolean] [joint:integer] [enable:boolean] [influence:string]` | Sets the skin's channels or one joint influence's Enable and Interpolation. Undoable.<br>`item` (integer): The bound mesh (default the selected one).<br>`interpolation` (string): local (default), linear or dualQuaternion.<br>`limitSources` (boolean): Keep only the strongest maxSources joints a point.<br>`maxSources` (integer): 1 to 8 (default 3).<br>`threshold` (number): Ignore weights below this (0-1).<br>`sharpness` (number): Positive binds harder to the strongest joint, negative spreads.<br>`world` (boolean): Joints act in world space (default true).<br>`joint` (integer): One influence's joint, for enable and influence.<br>`enable` (boolean): That influence on or off.<br>`influence` (string): That influence's weights: linear or smooth. | `operandi.skin.set interpolation:dualQuaternion` |
 | `operandi.skin.unbind [items:string] [keepMaps:boolean]` | Unbind: removes the skin piece; keeps the weight maps unless keepMaps is false; needs Setup mode. Undoable.<br>`items` (string): Mesh item ids (default the selected meshes).<br>`keepMaps` (boolean): Keep the weight maps (default true). | `operandi.skin.unbind` |
+| `operandi.stitch.setup` | Stitch Mesh Setup: asks for the stitch and where its curves come from, then runs stitchPtGen.addNew. Needs the window. | `operandi.stitch.setup` |
 | `operandi.stitch.shape [item:integer] shape:string` | Gives a Stitch Generator one of the built-in stitch shapes. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).<br>`shape` (string, required): thread, twisted or flat. | `operandi.stitch.shape shape:twisted` |
 | `operandi.time.fit [all:boolean]` | Fits the current range to the selected items' or channels' keys, or every key (A / Shift+A). Undoable.<br>`all` (boolean): Every key in the scene. | `operandi.time.fit all:true` |
 | `operandi.time.go [to:string]` | Goes to the current range's first or last frame, or the previous, next, first or last key of the selected items or channels. Needs the window.<br>`to` (string): first, last, prevKey, nextKey, firstKey or lastKey (default first). | `operandi.time.go to:last` |
@@ -1497,12 +1500,14 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `stitchPtGen.addBBall [item:integer]` | Baseball stitches: a line on each side of the curve, leaning towards each other. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.addBBall` |
 | `stitchPtGen.addCross [item:integer]` | Cross stitches: two sets on the same places, turned either way. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.addCross` |
 | `stitchPtGen.addDouble [item:integer]` | Double stitches: a line on each side of the curve. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.addDouble` |
-| `stitchPtGen.addNew [along:string] [source:integer] [surface:integer] [stitch:integer] [shape:string] [name:string]` | Stitch Mesh: lays copies of a small stitch along curves or selected edges, resting on another mesh. Undoable.<br>`along` (string): curves; edges (the selected edges, followed live); or unlinked (one smooth curve made from them).<br>`source` (integer): The mesh with the curves.<br>`surface` (integer): The alignment mesh the stitches rest on.<br>`stitch` (integer): The stitch mesh.<br>`shape` (string): A built-in stitch instead: thread, twisted or flat.<br>`name` (string): The new item's name (default the alignment mesh's name with _StitchItem). | `stitchPtGen.addNew shape:thread` |
+| `stitchPtGen.addEyes [item:integer]` | Stitch Holes: a small soft dot pressed into the surface at both ends of every stitch. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.addEyes` |
+| `stitchPtGen.addNew [along:string] [source:integer] [surface:integer] [stitch:integer] [shape:string] [name:string]` | Stitch Mesh: lays copies of a small stitch along curves or selected edges, resting on another mesh. Undoable.<br>`along` (string): curves; edges (the selected edges, followed live); unlinked (one smooth curve made from them); or new (an empty mesh, selected, to draw curves in).<br>`source` (integer): The mesh with the curves.<br>`surface` (integer): The alignment mesh the stitches rest on.<br>`stitch` (integer): The stitch mesh.<br>`shape` (string): A built-in stitch instead: thread, twisted or flat.<br>`name` (string): The new item's name (default the alignment mesh's name with _StitchItem). | `stitchPtGen.addNew shape:thread` |
 | `stitchPtGen.addV [item:integer]` | V stitches: two sets turned either way, the second half a step on. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.addV` |
 | `stitchPtGen.freeze [item:integer] [name:string]` | Freeze Stitches: makes one mesh of the stitches and hides the live ones. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).<br>`name` (string): The mesh's name (default Stitches_ and the alignment mesh's name). | `stitchPtGen.freeze` |
 | `stitchPtGen.remBBall [item:integer]` | Turns Baseball stitches off. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.remBBall` |
 | `stitchPtGen.remCross [item:integer]` | Turns Cross stitches off. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.remCross` |
 | `stitchPtGen.remDouble [item:integer]` | Turns Double stitches off. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.remDouble` |
+| `stitchPtGen.remEyes [item:integer]` | Takes the Stitch Holes off again. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.remEyes` |
 | `stitchPtGen.remV [item:integer]` | Turns V stitches off. Undoable.<br>`item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item). | `stitchPtGen.remV` |
 | `transform.channel name:string value:any [mode:integer] [item:integer] [filter:string] [replace:string]` | Sets (or with ? reads) one transform channel: pos.X/Y/Z, rot.X/Y/Z, scl.X/Y/Z, shearXY/XZ/YZ; one undo step. Undoable. Query: use `operandi.query`.<br>`name` (string, required): pos.X/Y/Z (metres), rot.X/Y/Z (radians, or with deg), scl.X/Y/Z (a Texture Locator's Size, at least 0.001) or shearXY/XZ/YZ (the lean: XY is how far the item's Y axis leans toward X per unit of Y; 0 is none).<br>`value` (any, required): The new value; "?" reads it.<br>`mode` (integer): Not supported yet (the map's mode); leave it out.<br>`item` (integer): Item id; default the active item.<br>`filter` (string): Not supported yet (the map's filter); leave it out.<br>`replace` (string): Not supported yet (the map's replace); leave it out. | `transform.channel name:scl.X value:2` |
 | `transform.freeze [type:string]` | Bakes the selected mesh items' translation, rotation, scale, shear or whole transform into their geometry; nothing moves. Undoable.<br>`type` (string): translation, rotation, scale, shear or all; default all. | `transform.freeze scale` |
@@ -1512,6 +1517,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 
 | Command | What it does | Example |
 |---|---|---|
+| `Add Item` | Opens a searchable list of everything you can add, at the pointer: items, forces, particles and mesh operations. Again closes it. Needs the window. | `Add Item` |
 | `Add Locator` | Adds a Locator after the selected item (L). Undoable. | `Add Locator` |
 | `Assign Instance Ids` | Gives each point of the selected Instancer's point cloud a stable instance id (the Replica Id map), so copies keep their random values and density when points are added, deleted or reordered. Undoable. Also: `Assign Replica Ids`. | `Assign Instance Ids` |
 | `Back One Frame` | Steps back one frame (TK-63, Shift+Left). Needs the window. | `Back One Frame` |
@@ -1622,6 +1628,12 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `texture.setIMap image:string [name:string] layer:integer` | Sets an Image Map layer's Image (scene image name or path, or none). Undoable.<br>`image` (string, required): Scene image name or file path, or "none".<br>`name` (string): Not supported yet (the map's name); leave it out.<br>`layer` (integer, required): The Image Map layer's id. | `texture.setIMap` |
 | `texture.setLocator locator:string layer:integer` | Sets a texture layer's Texture Locator item (or none). Undoable.<br>`locator` (string, required): Locator item id, or "none".<br>`layer` (integer, required): The texture layer's id. | `texture.setLocator` |
 | `texture.setVMap name:string layer:integer` | Sets a Vertex Map texture layer's map (or none). Undoable.<br>`name` (string, required): Vertex map name, or "none".<br>`layer` (integer, required): The Vertex Map layer's id. | `texture.setVMap` |
+
+### Action phrases
+
+| Command | What it does | Example |
+|---|---|---|
+| `Load Image` | Opens the file panel and adds the picture you pick to the scene's images, without putting it on a layer. Needs the window. | `Load Image` |
 
 ## Presets
 
@@ -1792,6 +1804,8 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 |---|---|---|
 | `Open Render Window` | Opens the Render window. Needs the window. | `Open Render Window` |
 | `Preview` | Opens Preview. Needs the window. | `Preview` |
+| `Render Selected` | Renders only the selected meshes and Instancers' copies, hidden ones too. The lights and the environment stay. Needs the window. | `Render Selected` |
+| `Render Visible` | Renders the visible meshes whatever is selected, as Render does. Needs the window. | `Render Visible` |
 
 ## Preferences
 

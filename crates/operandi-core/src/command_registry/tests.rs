@@ -123,12 +123,14 @@ const RECORDED: &[&str] = &[
     "stitchPtGen.addBBall",
     "stitchPtGen.addCross",
     "stitchPtGen.addDouble",
+    "stitchPtGen.addEyes",
     "stitchPtGen.addNew",
     "stitchPtGen.addV",
     "stitchPtGen.freeze",
     "stitchPtGen.remBBall",
     "stitchPtGen.remCross",
     "stitchPtGen.remDouble",
+    "stitchPtGen.remEyes",
     "stitchPtGen.remV",
 ];
 
@@ -308,11 +310,11 @@ fn headless_entries_carry_their_arguments() {
     // operandi.render.addOutput (scripts and kits add Render Outputs).
     // operandi.transform.zero (Zero, ITS-41).
     // operandi.weightMap.* (7, weight map values and Math).
-    // stitchPtGen.* (10) and operandi.stitch.shape (Stitch Mesh).
+    // stitchPtGen.* (12) and operandi.stitch.shape (Stitch Mesh).
     // Fifteen operandi.shot.* commands (the shot list).
     // Six operandi.bake.item.* commands (bake items).
     // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
-    assert_eq!(crate::command_exec::specs().count(), 713);
+    assert_eq!(crate::command_exec::specs().count(), 715);
 }
 
 #[test]

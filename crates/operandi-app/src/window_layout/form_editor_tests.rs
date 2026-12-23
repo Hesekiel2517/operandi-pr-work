@@ -73,6 +73,12 @@ fn uic210_converted_menus_paint_as_the_old_ones() {
                 false,
             ),
             (
+                format!("Render Selected{}", key(a, "Render Selected")),
+                cycles,
+                no_cycles.clone(),
+                false,
+            ),
+            (
                 format!("Preview{}", key(a, "Preview")),
                 cycles,
                 no_cycles.clone(),

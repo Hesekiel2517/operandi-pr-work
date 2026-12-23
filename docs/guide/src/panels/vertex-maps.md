@@ -175,7 +175,9 @@ point where it is now.
    stored points. A relative morph always starts empty.
 2. Move, rotate, scale, sculpt or deform points as usual. The 3D views
    show the mesh in its morphed shape, and every change goes into the
-   morph. The mesh's own shape doesn't move.
+   morph. The mesh's own shape doesn't move. Typed edits work the same
+   way: **Set Position**, **Absolute Scale**, **Center**, **Align** and
+   **Relax Mesh** start from the morphed points and write the morph.
 3. To edit the mesh's own shape again, **Control**-click the morph (or
    right-click it and choose **Unpick**).
 

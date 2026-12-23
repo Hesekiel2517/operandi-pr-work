@@ -237,7 +237,8 @@ use render::{
     camera_motion_ui, camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer,
     light_preview, light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, pass_list_ui,
     post_effects_ui, preview, preview_ui, render_bake_items, render_finish, render_item_ui,
-    render_motion, render_passes_ui, render_texture_bakes, render_ui, shots_ui, storm_view,
+    render_motion, render_passes_ui, render_selected, render_texture_bakes, render_ui, shots_ui,
+    storm_view,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -492,6 +493,8 @@ struct PanelPopovers {
     active: Option<panel_popover::PanelPopover>,
     /// Pinned popovers placed beside the active one.
     pinned: Vec<panel_popover::PanelPopover>,
+    /// The tab each toolbox popover showed last (tool_set_popover.rs).
+    tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
     mesh_constraint: Option<Pos2>,
     mesh_constraint_pinned: bool,

@@ -2551,8 +2551,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.addDouble`** — Turns Double on; refused with Baseball.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.addEyes`** — Adds a Stitch Holes texture layer above the Base Material; its Opacity, Effect and Hole Size are the layer's. Refused when the stitches have holes already.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.addNew`** — Makes a Stitch Generator with an Instancer under it, selected, in one undo step. What isn't given comes from the selection: in Edge mode the selected edges on the active mesh, otherwise a mesh of curves, then the alignment mesh, then the stitch mesh in the order picked. With no stitch mesh, a built-in shape is added. Says what is missing.
-  - `along` (string): curves; edges (the selected edges, followed live); or unlinked (one smooth curve made from them).
+  - `along` (string): curves; edges (the selected edges, followed live); unlinked (one smooth curve made from them); or new (an empty mesh, selected, to draw curves in).
   - `source` (integer): The mesh with the curves.
   - `surface` (integer): The alignment mesh the stitches rest on.
   - `stitch` (integer): The stitch mesh.
@@ -2568,6 +2570,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`stitchPtGen.remCross`** — The stitches turn back to straight.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.remDouble`** — The stitches go back onto the curve.
+  - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
+- **`stitchPtGen.remEyes`** — Removes the stitches' Stitch Holes layers.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).
 - **`stitchPtGen.remV`** — The stitches turn back to straight.
   - `item` (integer): The Stitch Generator's item id, or its Instancer's (default the active item).

@@ -288,6 +288,11 @@ fn path_text(f: &[String]) -> String {
     f.join("/")
 }
 
+/// The egui area browser `id` draws in.
+pub(crate) fn area_id(id: &str) -> Id {
+    Id::new(("add-browser", id))
+}
+
 /// Draws the browser for `catalog` next to `anchor` while `state.open`.
 /// `title` is the window title (AB-01).
 pub(crate) fn show(
@@ -317,7 +322,7 @@ pub(crate) fn show(
     pos.y = pos.y.min(screen.bottom() - size.y).max(screen.top());
     let pos = state.place.unwrap_or(pos);
     let mut title_action = crate::popup_title::TitleAction::None;
-    let area = egui::Area::new(Id::new(("add-browser", id)))
+    let area = egui::Area::new(area_id(id))
         .order(egui::Order::Foreground)
         .constrain(true)
         .fixed_pos(pos)

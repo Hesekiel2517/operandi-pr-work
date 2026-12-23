@@ -478,7 +478,7 @@ mod tests {
         let item = scene.active_mut().unwrap();
         for preset in crate::view_display::built_in()
             .iter()
-            .filter(|p| matches!(p.name.as_str(), "Quick" | "Lux"))
+            .filter(|p| matches!(p.name.as_str(), "Performance" | "Quality"))
         {
             let mut display = crate::view_display::ViewDisplay::default();
             display.apply(preset);

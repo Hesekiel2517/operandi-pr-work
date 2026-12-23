@@ -1,5 +1,6 @@
 ## empty: Render
 Render	F9 (greyed: This build has no Cycles renderer)
+Render Selected	Shift+F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
 Open Render Window	Alt+Shift+F9
 ---
@@ -12,6 +13,7 @@ Render Marked Shots
 Add Per-Light Render Outputs
 ## mesh: Render
 Render	F9 (greyed: This build has no Cycles renderer)
+Render Selected	Shift+F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
 Open Render Window	Alt+Shift+F9
 ---
@@ -24,6 +26,7 @@ Render Marked Shots
 Add Per-Light Render Outputs
 ## scenes: Render
 Render	F9 (greyed: This build has no Cycles renderer)
+Render Selected	Shift+F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
 Open Render Window	Alt+Shift+F9
 ---
@@ -36,6 +39,7 @@ Render Marked Shots
 Add Per-Light Render Outputs
 ## tool: Render
 Render	F9 (greyed: This build has no Cycles renderer)
+Render Selected	Shift+F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
 Open Render Window	Alt+Shift+F9
 ---
@@ -48,6 +52,7 @@ Render Marked Shots
 Add Per-Light Render Outputs
 ## item: Render
 Render	F9 (greyed: This build has no Cycles renderer)
+Render Selected	Shift+F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
 Open Render Window	Alt+Shift+F9
 ---
@@ -60,6 +65,7 @@ Render Marked Shots
 Add Per-Light Render Outputs
 ## session: Render
 Render	F9 (greyed: This build has no Cycles renderer)
+Render Selected	Shift+F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
 Open Render Window	Alt+Shift+F9
 ---
@@ -72,6 +78,7 @@ Render Marked Shots
 Add Per-Light Render Outputs
 ## modal: Render
 Render	F9 (greyed: Finish the open dialog, menu or drag first)
+Render Selected	Shift+F9 (greyed: Finish the open dialog, menu or drag first)
 Preview	F8 (greyed: Finish the open dialog, menu or drag first)
 Open Render Window	Alt+Shift+F9 (greyed: Finish the open dialog, menu or drag first)
 ---
@@ -84,6 +91,7 @@ Render Marked Shots (greyed: Finish the open dialog, menu or drag first)
 Add Per-Light Render Outputs (greyed: Finish the open dialog, menu or drag first)
 ## bound: Render
 Render	F9 (greyed: This build has no Cycles renderer)
+Render Selected	Shift+F9 (greyed: This build has no Cycles renderer)
 Preview	F8 (greyed: This build has no Cycles renderer)
 Open Render Window	Alt+Shift+F9
 ---

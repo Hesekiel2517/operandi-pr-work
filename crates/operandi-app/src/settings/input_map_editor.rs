@@ -128,6 +128,7 @@ pub enum Captured {
 pub fn key_text(key: Key) -> String {
     match key {
         input::KEYPAD_MULTIPLY => "NumpadMultiply".into(),
+        input::KEYPAD_EQUALS => "NumpadEquals".into(),
         Key::ArrowUp => "ArrowUp".into(),
         Key::ArrowDown => "ArrowDown".into(),
         Key::ArrowLeft => "ArrowLeft".into(),
