@@ -45,6 +45,7 @@ import builtins as _builtins
 import json as _json
 import math as _math
 import traceback as _traceback
+from collections import OrderedDict
 
 SCRIPT_FILE = "<python mesh op>"
 
@@ -303,6 +304,247 @@ class Channels(dict):
 
 
 # --------------------------------------------------------------------------
+#  History: the scene at earlier times (meshop_python_history.rs)
+# --------------------------------------------------------------------------
+def _rows(cols):
+    """A 4x4 matrix as 4 rows from 16 numbers in column order."""
+    return tuple(tuple(float(cols[c * 4 + r]) for c in range(4)) for r in range(4))
+
+
+def _matmul(a, b):
+    return tuple(tuple(sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4))
+                 for r in range(4))
+
+
+def _inverse(m):
+    """The inverse of an affine 4x4 matrix (rows); identity when it has none."""
+    a, b, c = m[0][:3], m[1][:3], m[2][:3]
+    det = (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+           + a[2] * (b[0] * c[1] - b[1] * c[0]))
+    if det == 0.0 or det != det:
+        return _rows([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+    inv = [[(b[1] * c[2] - b[2] * c[1]) / det, (a[2] * c[1] - a[1] * c[2]) / det,
+            (a[1] * b[2] - a[2] * b[1]) / det],
+           [(b[2] * c[0] - b[0] * c[2]) / det, (a[0] * c[2] - a[2] * c[0]) / det,
+            (a[2] * b[0] - a[0] * b[2]) / det],
+           [(b[0] * c[1] - b[1] * c[0]) / det, (a[1] * c[0] - a[0] * c[1]) / det,
+            (a[0] * b[1] - a[1] * b[0]) / det]]
+    t = (m[0][3], m[1][3], m[2][3])
+    out = []
+    for r in range(3):
+        out.append((inv[r][0], inv[r][1], inv[r][2],
+                    -(inv[r][0] * t[0] + inv[r][1] * t[1] + inv[r][2] * t[2])))
+    out.append((0.0, 0.0, 0.0, 1.0))
+    return tuple(out)
+
+
+class Pose(object):
+    """Where an item was at one time.
+
+    matrix: its world matrix, 4 rows of 4 numbers (column vectors: the
+        position is the last column).
+    position: its world position (x, y, z).
+    """
+
+    __slots__ = ("matrix",)
+
+    def __init__(self, matrix):
+        self.matrix = matrix
+
+    @property
+    def position(self):
+        m = self.matrix
+        return (m[0][3], m[1][3], m[2][3])
+
+    def transform(self, p):
+        """Point p from the item's space into world space."""
+        m = self.matrix
+        x, y, z = p
+        return tuple(m[r][0] * x + m[r][1] * y + m[r][2] * z + m[r][3] for r in range(3))
+
+    def inverse_transform(self, p):
+        """World point p in the item's space."""
+        return Pose(_inverse(self.matrix)).transform(p)
+
+    def local(self, other):
+        """This pose seen from other (a Pose or a 4x4 matrix): other's
+        inverse times this matrix."""
+        m = other.matrix if isinstance(other, Pose) else tuple(tuple(r) for r in other)
+        return Pose(_matmul(_inverse(m), self.matrix))
+
+    def __repr__(self):
+        return "Pose(position=(%.4g, %.4g, %.4g))" % self.position
+
+
+class History(object):
+    """The scene at every frame of the window before now, oldest first.
+
+    times: the times in seconds, one frame apart; the last is scene_time.
+    fps: frames a second. seconds: how far back the header asked for.
+    self: this item's Pose at each time.
+    history["name"]: a watched item's Poses, or a watched channel's
+        values, one per time.
+    """
+
+    __slots__ = ("times", "fps", "seconds", "self", "_watch")
+
+    def __init__(self, data):
+        self.times = [float(t) for t in data.get("times") or []]
+        self.fps = float(data.get("fps") or 0.0)
+        self.seconds = float(data.get("seconds") or 0.0)
+        self.self = [Pose(_rows(m)) for m in data.get("self") or []]
+        self._watch = {}
+        for name, w in (data.get("watch") or {}).items():
+            if w.get("kind") == "item":
+                self._watch[name] = [Pose(_rows(m)) for m in w.get("matrices") or []]
+            else:
+                self._watch[name] = [float(v) for v in w.get("values") or []]
+
+    def __getitem__(self, name):
+        if name == "self":
+            return self.self
+        try:
+            return self._watch[name]
+        except KeyError:
+            raise KeyError("nothing watched as %r: add it under '# watch:' (have: %s)"
+                           % (name, ", ".join(sorted(self._watch)) or "none"))
+
+    def __contains__(self, name):
+        return name == "self" or name in self._watch
+
+    def names(self):
+        """The watched names (self is always there too)."""
+        return sorted(self._watch)
+
+    def velocity(self, name="self"):
+        """How fast a watched item moves now (world (x, y, z) a second),
+        or a watched channel changes (units a second), from the last two
+        frames; zero with one frame."""
+        values = self[name]
+        if len(values) < 2 or self.fps <= 0.0:
+            return 0.0 if values and not isinstance(values[0], Pose) else (0.0, 0.0, 0.0)
+        a, b = values[-2], values[-1]
+        if isinstance(a, Pose):
+            pa, pb = a.position, b.position
+            return tuple((pb[i] - pa[i]) * self.fps for i in range(3))
+        return (b - a) * self.fps
+
+    def __repr__(self):
+        return "History(%d frames, watching %s)" % (
+            len(self.times), ", ".join(self.names()) or "nothing")
+
+
+# --------------------------------------------------------------------------
+#  State between frames
+# --------------------------------------------------------------------------
+# A snapshot of each op's state after each frame it ran, kept in memory
+# only (never saved with the scene): (op key, frame tick) -> (state,
+# estimated bytes), least recently used first. Past the budget the
+# oldest snapshots go; the newest one always stays.
+STATE_BUDGET = 256 * 1024 * 1024
+_SNAPSHOTS = OrderedDict()
+_FINGERPRINTS = {}
+_STATE_BYTES = [0]
+
+
+class StateError(TypeError):
+    """state holds something it can't keep."""
+
+
+def _is_array(v):
+    t = type(v)
+    return t.__module__ == "numpy" and t.__name__ == "ndarray"
+
+
+def _copy_state(v):
+    """A copy of state value v deep enough that the script editing it
+    leaves the snapshot alone: dicts and lists are copied, immutable
+    values shared, numpy arrays copied."""
+    t = type(v)
+    if t is float or t is int or t is bool or t is str or v is None:
+        return v
+    if t is list:
+        return [x if type(x) in (float, int) else _copy_state(x) for x in v]
+    if t is dict:
+        return {k: _copy_state(x) for k, x in v.items()}
+    if t is tuple:
+        return tuple(_copy_state(x) for x in v)
+    if _is_array(v):
+        return v.copy()
+    return v
+
+
+def _state_bytes(v, where):
+    """Roughly how much memory v takes, refusing what state can't keep."""
+    t = type(v)
+    if t is float or t is int or t is bool or v is None:
+        return 32
+    if t is str:
+        return 56 + len(v)
+    if t is list or t is tuple:
+        size = 64 + 8 * len(v)
+        for i, x in enumerate(v):
+            tx = type(x)
+            size += 32 if tx is float or tx is int else _state_bytes(x, "%s[%d]" % (where, i))
+        return size
+    if t is dict:
+        size = 64
+        for k, x in v.items():
+            if type(k) not in (str, int, float, bool, tuple):
+                raise StateError("%s: a key of %s can't be kept in state" % (where, type(k).__name__))
+            size += 100 + _state_bytes(x, "%s[%r]" % (where, k))
+        return size
+    if _is_array(v):
+        if v.dtype.kind == "O":
+            raise StateError("%s: a numpy array of objects can't be kept in state" % where)
+        return 112 + int(v.nbytes)
+    raise StateError(
+        "%s holds a %s; state keeps numbers, text, True/False, None, lists, tuples, "
+        "dicts and numpy arrays" % (where, t.__name__))
+
+
+def _state_start(info):
+    """(state, reset) for this frame: a copy of the snapshot the frame
+    before left, or {} and True."""
+    key = info["key"]
+    if _FINGERPRINTS.get(key) != info["fingerprint"]:
+        _state_drop(key)
+        _FINGERPRINTS[key] = info["fingerprint"]
+        return {}, True
+    snap = _SNAPSHOTS.get((key, info["prev"]))
+    if snap is None:
+        return {}, True
+    _SNAPSHOTS.move_to_end((key, info["prev"]))
+    return _copy_state(snap[0]), False
+
+
+def _state_keep(info, state):
+    """Keeps state as this frame's snapshot (after checking it)."""
+    if not isinstance(state, dict):
+        raise StateError("state must stay a dict, not %s" % type(state).__name__)
+    size = _state_bytes(state, "state")
+    slot = (info["key"], info["frame"])
+    old = _SNAPSHOTS.pop(slot, None)
+    if old is not None:
+        _STATE_BYTES[0] -= old[1]
+    _SNAPSHOTS[slot] = (state, size)
+    _STATE_BYTES[0] += size
+    while _STATE_BYTES[0] > STATE_BUDGET and len(_SNAPSHOTS) > 1:
+        _slot, (_s, freed) = _SNAPSHOTS.popitem(last=False)
+        _STATE_BYTES[0] -= freed
+
+
+def _state_drop(key):
+    for slot in [s for s in _SNAPSHOTS if s[0] == key]:
+        _STATE_BYTES[0] -= _SNAPSHOTS.pop(slot)[1]
+
+
+def state_stats():
+    """(snapshots, estimated bytes) kept now, for tests."""
+    return (len(_SNAPSHOTS), _STATE_BYTES[0])
+
+
+# --------------------------------------------------------------------------
 #  Checking without running
 # --------------------------------------------------------------------------
 def _issue(severity, line, message):
@@ -469,13 +711,23 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
             m.name = i.get("name", "")
             m.item = i.get("item", 0)
             inputs.append(m)
+        history = extra.get("history")
+        state_info = extra.get("state")
+        if state_info:
+            state, state_reset = _state_start(state_info)
+        else:
+            state, state_reset = {}, True
         namespace = {
             "__builtins__": _safe_builtins(printer),
             "__name__": "operandi_meshop",
             "Mesh": Mesh,
+            "Pose": Pose,
             "math": _math,
             "scene_time": float(scene_time),
             "inputs": inputs,
+            "history": History(history) if history else None,
+            "state": state,
+            "state_reset": state_reset,
         }
         exec(compile(code, SCRIPT_FILE, "exec"), namespace)
         mesh = _mesh_from(points, polygons, materials, extra)
@@ -485,6 +737,9 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
                 channels[k] = tuple(v)
         result = namespace["run"](mesh, channels)
         pts, polys, mats, extra_out = _result_mesh(result, mesh)
+        if state_info:
+            # The global, so a script may also rebind it (state = {...}).
+            _state_keep(state_info, namespace.get("state"))
         return (True, pts, polys, mats, extra_out, "".join(printed), None)
     except KeyboardInterrupt:
         return (False, None, None, None, None, "".join(printed),

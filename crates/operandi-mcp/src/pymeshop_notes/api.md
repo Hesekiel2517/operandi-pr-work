@@ -47,6 +47,10 @@ point).
   so `inputs[0].copy()` is a whole copy.
 - `scene_time`: the scene time in seconds (an op that reads it re-runs when
   the time changes).
+- `history`: the scene at earlier frames (this item and watched items or
+  channels), from a `# history:` / `# watch:` header; `None` without one.
+- `state`, `state_reset`: a dict kept from the frame before, and whether
+  it starts empty this frame. See the `motion` note.
 - `print()`: shows on the op's row (`pymeshop_get` → `printed`).
 - `math` is there without importing it.
 

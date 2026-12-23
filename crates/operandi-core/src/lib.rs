@@ -118,6 +118,7 @@ pub use meshops::meshop_mdd;
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
+pub use meshops::meshop_python_history;
 // Its own line: the app and tests name WeightMapFalloff (#1376).
 pub use meshops::meshop_weight_map_falloff;
 #[allow(unused_imports)]
