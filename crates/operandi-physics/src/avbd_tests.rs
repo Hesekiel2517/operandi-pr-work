@@ -191,9 +191,66 @@ fn a_heavy_box_rests_on_a_light_one() {
     assert!((heavy - 1.5).abs() < 0.06, "the heavy box is at {heavy}");
 }
 
+/// AVBD only: Newton's cradle. Five steel balls hang 0.1 mm apart and
+/// the first swings in from 30°: the swing must pass through the still
+/// middle balls to the last one. (Rapier's simultaneous contact solve
+/// moves the middle balls off with it at any substep count.)
+#[test]
+fn newtons_cradle_passes_the_swing_through() {
+    let (radius, length, pivot_y) = (0.02_f32, 0.2_f32, 0.3_f32);
+    let rest_x = |i: u64| (i as f32 - 2.0) * (2.0 * radius + 1.0e-4);
+    let mut setup = falling_cubes(0, 13);
+    setup.settings.method = SolverMethod::Avbd;
+    setup.bodies.clear();
+    setup.colliders.clear();
+    // sin and cos of 30°, written out so no machine's sin() is used.
+    let (sin30, cos30) = (0.5_f32, 0.866_025_4_f32);
+    for i in 0..5 {
+        let (dx, dy) = if i == 0 {
+            (-length * sin30, length * (1.0 - cos30))
+        } else {
+            (0.0, 0.0)
+        };
+        let at = [rest_x(i) + dx, pivot_y - length + dy, 0.0];
+        let mut ball = body(10 + i, BodyKind::Dynamic, at);
+        ball.mass = MassSpec::Density(7800.0);
+        ball.may_sleep = false;
+        setup.bodies.push(ball);
+        let mut c = collider(BodyId(10 + i), ColliderShape::Sphere { radius });
+        c.friction = 0.0;
+        c.restitution = 0.98;
+        setup.colliders.push(c);
+        setup.constraints.push(ConstraintDesc {
+            id: ConstraintId(10 + i),
+            body_a: BodyId(10 + i),
+            body_b: None,
+            frame: Pose::at([rest_x(i), pivot_y, 0.0]),
+            kind: ConstraintKind::Ball,
+            break_force: None,
+            break_torque: None,
+            collide_connected: false,
+        });
+    }
+    let start = length * (1.0 - cos30);
+    let sim = run(setup, 13);
+    let (mut rise, mut middle) = (0.0_f32, 0.0_f32);
+    for frame in 1..=13 {
+        rise = rise.max(pose_of(&sim, frame, 14).position[1] - (pivot_y - length));
+        for i in 1..4 {
+            let x = pose_of(&sim, frame, 10 + i).position[0];
+            middle = middle.max((x - rest_x(i)).abs());
+        }
+    }
+    assert!(middle < 0.003, "the middle balls swung {middle} m");
+    assert!(
+        rise > 0.55 * start,
+        "the last ball rose {rise} m of {start} m"
+    );
+}
+
 /// The fingerprints of `mixed_shapes(48)` on each solver.
 const PINNED_RAPIER: u64 = 0x1c43_a351_2bd7_311b;
-const PINNED_AVBD: u64 = 0xcb76_592d_7d1f_ea53;
+const PINNED_AVBD: u64 = 0x89e6_c6db_17e0_d5c1;
 
 /// A static ramp tilted 20° about z and a unit cube resting on it.
 fn on_a_slope(friction: f32) -> SimSetup {
