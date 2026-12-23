@@ -115,13 +115,14 @@ both_solvers! {
     }
 
     fn pushing_frames_are_exact_again_and_resumed() {
-        for solver in SOLVERS {
+        for (n, solver) in SOLVERS.into_iter().enumerate() {
             let setup = || scene(vec![cube([0.1, 0.3, 0.05], 0.3, 700.0)], bed(solver), 24);
             let straight = run(setup(), 24);
             let mut parts = run(setup(), 13);
             let go = std::sync::atomic::AtomicBool::new(false);
             parts.advance_to(24, &go, |_| {}).unwrap();
-            let path = scratch("mpm-couple").join(format!("{solver:?}.opsim"));
+            // Numbered: a solver's own name has a colon, which Windows refuses.
+            let path = scratch("mpm-couple").join(format!("{n}.opsim"));
             run(setup(), 17).save(&path, 1).unwrap();
             let mut read = Simulation::load(&path, 1, setup()).unwrap();
             read.advance_to(24, &go, |_| {}).unwrap();
