@@ -220,3 +220,60 @@ fn pushing_is_the_same_on_one_thread() {
         );
     }
 }
+
+/// A light box dropped into a tank. Bobbing, it used to stack the
+/// water it swept up against its faces, hundreds of particles to a voxel,
+/// until the tank drained away under it and it sank to the floor. (The
+/// liquid's id seeds its particles; this one showed it.)
+#[test]
+fn a_dropped_box_floats_and_the_water_keeps_its_volume() {
+    const DROP_DX: f32 = 0.015;
+    const DEPTH: f32 = 0.2;
+    const HALF_SIDE: f32 = 0.05;
+    const CROWD: usize = 500;
+    let (lo, hi) = ([-0.3, 0.0, -0.2], [0.3, 0.45, 0.2]);
+    let mut d = FlipDesc::new(FlipId(50), lo, hi, DROP_DX);
+    d.fills.push(block_fill(lo, [0.3, DEPTH, 0.2]));
+    d.transfer = FlipTransfer::Apic;
+    d.push_bodies = true;
+    let density = 300.0;
+    // Its bottom 5 cm above the water: it hits at about 1 m/s.
+    let mut b = body(BOX.0, BodyKind::Dynamic, [-0.21, DEPTH + 0.1, 0.0]);
+    b.mass = MassSpec::Density(density);
+    let shape = ColliderShape::Box {
+        half_extents: [HALF_SIDE; 3],
+    };
+    let frames = 48;
+    let sim = run(scene(vec![(b, collider(BOX, shape))], d, frames), frames);
+    let start = liquid(&sim, 1).positions.len();
+    let draft = 2.0 * HALF_SIDE * density / 1000.0;
+    for frame in [24, 36, 48] {
+        let water = liquid(&sim, frame);
+        let lost = 1.0 - water.positions.len() as f32 / start as f32;
+        let crowd = most_in_a_voxel(&water.positions, lo, DROP_DX);
+        let bottom = the_box(&sim, frame).pose.position[1] - HALF_SIDE;
+        println!("frame {frame}: lost {lost:.3}, crowd {crowd}, bottom {bottom:.3}");
+        assert!(lost < 0.01, "frame {frame}: {lost}");
+        // A voxel holds about 8; while the box bobs a few hundred may
+        // crowd against its face for a moment (the bug: thousands, for
+        // good).
+        assert!(crowd < CROWD, "frame {frame}: {crowd} particles in a voxel");
+        // Afloat as deep as its density says, give or take a voxel and
+        // the water it raised.
+        let deep = DEPTH - bottom;
+        assert!(
+            (deep - draft).abs() < 1.5 * DROP_DX,
+            "frame {frame}: {deep}"
+        );
+    }
+}
+
+/// The most particles any voxel of a grid of `dx` from `lo` holds.
+fn most_in_a_voxel(points: &[Vec3], lo: Vec3, dx: f32) -> usize {
+    let mut count = std::collections::HashMap::new();
+    for p in points {
+        let cell = [0, 1, 2].map(|a| ((p[a] - lo[a]) / dx).floor() as i32);
+        *count.entry(cell).or_insert(0usize) += 1;
+    }
+    count.into_values().max().unwrap_or(0)
+}
