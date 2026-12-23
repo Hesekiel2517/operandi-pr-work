@@ -37,6 +37,13 @@ def _line(command, args):
             # so JSON holding an object needs one more pair around it.
             if "{" in value:
                 value = "{" + value + "}"
+        elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
+            # Text that itself starts with a brace or holds a double quote
+            # (JSON written by the caller) is wrapped, or the command line
+            # would strip its braces or read its quotes. One pair also
+            # covers any spaces in it.
+            parts.append(f"{key}:{{{value}}}")
+            continue
         value = str(value)
         if any(c.isspace() for c in value) or value == "":
             value = "{" + value + "}"
@@ -86,16 +93,83 @@ def undo_group(name="Script"):
         _operandi.call("group_end", "")
 
 
-def mesh_get(item=None, flat=False):
+def mesh_get(item=None, flat=False, data=False):
     """A mesh item's points and polygons (item space, metres) as
     {"item", "points", "polygons"}. points is a list of (x, y, z), or with
-    flat=True one memoryview of doubles x0, y0, z0, x1, ..."""
+    flat=True one memoryview of doubles x0, y0, z0, x1, ...
+
+    data=True adds the rest of the mesh in the shapes mesh_set takes:
+    materials (a tag per polygon), parts, kinds, uvs ({map name: per
+    polygon a list of (u, v) per corner, or None}), weights / colors /
+    morphs ({map name: {point index: value}}) and creases. So a script can
+    read a mesh, change part of it and write it back."""
     ok, found, points, polygons = _operandi.mesh_get(item, flat)
     if not ok:
         raise CommandError(found)
     if flat:
         points = memoryview(points).cast("d")
-    return {"item": found, "points": points, "polygons": polygons}
+    out = {"item": found, "points": points, "polygons": polygons}
+    if data:
+        ok, text = _operandi.mesh_extra(found)
+        if not ok:
+            raise CommandError(text)
+        extra = _json.loads(text)
+        for key in ("weights", "colors", "morphs"):
+            # JSON object keys are text; give point indices back as numbers.
+            extra[key] = {m: {int(p): v for p, v in d.items()}
+                          for m, d in extra.get(key, {}).items()}
+        out.update(extra)
+    return out
+
+
+def file_meshes(path):
+    """Reads the meshes of an interchange file without importing it: the
+    scene, its materials and the undo history stay as they are. Returns
+    {"meshes": [...], "notes": [...]}: per mesh, in the order File > Import
+    would add them, its name, position (the item's world position; an LWO
+    layer's pivot), points, polygons and the data mesh_get(data=True)
+    gives. notes are what an import would report."""
+    ok, text = _operandi.file_meshes(str(path))
+    if not ok:
+        raise CommandError(text)
+    out = _json.loads(text)
+    for mesh in out["meshes"]:
+        for key in ("weights", "colors", "morphs"):
+            mesh[key] = {m: {int(p): v for p, v in d.items()}
+                         for m, d in mesh.get(key, {}).items()}
+    return out
+
+
+def material_group(tag):
+    """The material tag's Material Group and every layer in it, as the
+    scene file saves them: {"group", "layers", "images", "locators"}.
+    images gives the path of each image its texture layers use (by image
+    id); locators each Texture Locator's settings and transform (by item
+    id). Change values and give them back to set_material_group."""
+    ok, text = _operandi.material_get(str(tag))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def set_material_group(tag, data):
+    """Writes layers back into the material tag's group as one undo step:
+    data holds "group" and/or "layers" in the shape material_group gives.
+    Each layer must already be in that material and keeps its place, kind,
+    image and locator; only its settings change."""
+    ok, text = _operandi.material_set(str(tag), _json.dumps(data))
+    if not ok:
+        raise CommandError(text)
+
+
+def file_materials(path):
+    """Reads the materials of an interchange file without importing it:
+    {"materials": {tag: as material_group gives it}, "notes": [...]}. The
+    scene stays as it is."""
+    ok, text = _operandi.file_materials(str(path))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
 
 
 def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None):
@@ -186,19 +260,29 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, selected=False):
+def export_file(path, format=None, items=None, local=False, selected=False):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
-    file's extension). selected=True writes only the selected items, what
-    is under them and the items above them. The document keeps its own
-    file name and saved state."""
+    file's extension). The document keeps its own file name and saved
+    state. With items (a list of item ids) only those items are written,
+    in that order; local=True writes each in its own coordinates (no
+    parent, no placement). selected=True instead writes only the selected
+    items, what is under them and the items above them. Returns the
+    export's notes: a list of what it left out or approximated (empty
+    when nothing was)."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
+    if items is not None:
+        args["items"] = ",".join(str(int(i)) for i in items)
+    if local:
+        args["local"] = True
     if selected:
         args["selected"] = True
-    run("scene.saveAs", **args)
-
+    ok, text = _operandi.export(_json.dumps(args))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
 
 def select_items(ids, mode="set"):
     """Selects items by id for Merge Meshes, Parent to Group Locator or
@@ -404,6 +488,78 @@ def create_item(type, name=None, parent=None, position=None, rotation=None, scal
     return item
 
 
+def anim_get(item):
+    """An item's animation, as the scene file saves it:
+    {"item", "joint", "transform", "pivot", "channels", "rig", "time"}.
+    channels maps a channel name (pos.X ... scl.Z, or another animated
+    channel) to {"curve": {"keys": [...]}, "rest"}; each key has a "time"
+    in whole ticks and a "value" (angles in radians), plus its slopes when
+    they aren't the default. rig lists the constraint pieces that drive
+    the item. time gives the scene's "rate" ([num, den] frames per
+    second), "start", "end", "current" and "ticks_per_second"."""
+    ok, text = _operandi.anim_get(int(item))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def anim_set(item, channels=None, remove_rig=None, transform=None, pivot=None):
+    """Replaces whole channels of an item as one undo step and poses the
+    scene at the current time: channels maps a channel name to
+    {"curve", "rest"} in the shape anim_get gives, or None to remove that
+    channel's keys. remove_rig lists ids of rig pieces (from anim_get's
+    "rig") that drive this item, to remove with their settings. Keys must be in time order,
+    one per time. transform and pivot replace the item's own values, in
+    the shapes anim_get gives; animated channels still pose it."""
+    data = {}
+    if transform is not None:
+        data["transform"] = transform
+    if pivot is not None:
+        data["pivot"] = pivot
+    if channels is not None:
+        data["channels"] = channels
+    if remove_rig is not None:
+        data["remove_rig"] = [int(i) for i in remove_rig]
+    ok, text = _operandi.anim_set(int(item), _json.dumps(data))
+    if not ok:
+        raise CommandError(text)
+
+
+def file_axes():
+    """How Import turns a Y-up file into the scene (File Import's up axis
+    preference): the three columns of the turn, each [x, y, z]."""
+    ok, text = _operandi.file_axes()
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def file_items(path):
+    """Every item a file would import, read without importing anything:
+    {"items": [...], "notes": [...]}. Each item has the id, name, kind,
+    parent and tags items() gives and the fields anim_get gives. The ids
+    are the file's own and name no item in the scene."""
+    ok, text = _operandi.file_items(str(path))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def history():
+    """The undo history: {"mark", "undo", "redo"}. undo lists the steps
+    Edit > Undo would take back, oldest first, and redo the steps Edit >
+    Redo would bring back, next first; each is {"label", "mark"}. mark
+    goes up by one every time a step is recorded (undo and redo leave it
+    alone), and a step's mark is the history's mark when it was recorded,
+    so comparing marks tells whether anything was recorded since.
+    A script's or kit command's steps become one when it ends; that step
+    keeps the mark of the first of them."""
+    ok, text = _operandi.history()
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
 def undo(steps=1):
     """Undoes the last step (or `steps` steps), as Edit > Undo does.
     Returns True; raises CommandError when there is nothing to undo."""
@@ -450,9 +606,13 @@ def items(tag=None, value=None):
 
 
 def tag(item, kind):
-    """The item's tag of type kind ("" when it has none)."""
-    answer = query("item.channel", item=item, name="tag:" + kind, value="?")
-    return "" if answer is None else str(answer)
+    """The item's tag of type kind ("" when it has none), as the text
+    stored: a JSON value comes back as its text, not decoded."""
+    ok, text = _operandi.call(
+        "query", _line("item.channel", {"item": item, "name": "tag:" + kind, "value": "?"}))
+    if not ok:
+        raise CommandError(text)
+    return "" if text in (None, "null") else str(text)
 
 
 def tags(item):

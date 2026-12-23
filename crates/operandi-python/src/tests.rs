@@ -197,6 +197,32 @@ except operandi.CommandError as err:
 }
 
 #[test]
+fn mesh_get_data_reads_back_what_mesh_set_wrote() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+m = operandi.mesh_get()
+operandi.mesh_set(m['points'], m['polygons'], materials=['Red'],
+    uvs={'UVMap': [[(0, 0), (1, 0), (0, 1)]]}, weights={'W': {1: 0.5}},
+    morphs={'Up': {2: (0, 0, 1)}})
+d = operandi.mesh_get(data=True)
+print(d['materials'], d['uvs']['UVMap'][0], d['weights'], d['morphs'])
+# Written back unchanged, it stays the same.
+operandi.mesh_set(d['points'], d['polygons'], materials=d['materials'],
+    uvs=d['uvs'], weights=d['weights'], morphs=d['morphs'])
+print(operandi.mesh_get(data=True) == d)
+",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0],
+        "['Red'] [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]] {'W': {1: 0.5}} {'Up': {2: [0.0, 0.0, 1.0]}}"
+    );
+    assert_eq!(lines[1], "True");
+}
+
+#[test]
 fn stop_interrupts_a_long_script() {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     let mut e = Editor::default();
@@ -546,4 +572,149 @@ default = 2.0
     e.mesh_stack.forget_results();
     assert_eq!(y(&e), 3.0, "lifted by the default 2 m");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn export_file_writes_only_the_chosen_items() {
+    let (mut e, first) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-chosen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("chosen.obj");
+    let code = format!(
+        "import operandi
+second = operandi.create_item('mesh', name='Second', position=(5, 0, 0))
+operandi.mesh_set([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [[0, 1, 2, 3]], item=second)
+print(type(operandi.export_file(r'{}', items=[second], local=True)).__name__)",
+        path.display()
+    );
+    assert_eq!(ok(&mut e, &code).trim(), "list");
+    let obj = std::fs::read_to_string(&path).unwrap();
+    // Only the quad, at its own origin: the triangle and the move are left out.
+    assert_eq!(
+        obj.lines().filter(|l| l.starts_with("v ")).count(),
+        4,
+        "{obj}"
+    );
+    assert!(!obj.lines().any(|l| l.starts_with("v 5")), "{obj}");
+    assert!(e.scene.item(first).is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn file_meshes_reads_without_touching_the_scene() {
+    let (mut e, _) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-file-meshes-py-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("quad.obj");
+    std::fs::write(
+        &path,
+        "o Quad\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n",
+    )
+    .unwrap();
+    let before = e.scene.clone();
+    let out = ok(
+        &mut e,
+        &format!(
+            "import operandi
+r = operandi.file_meshes(r'{}')
+m = r['meshes'][0]
+print(len(r['meshes']), len(m['points']), m['polygons'])",
+            path.display()
+        ),
+    );
+    assert_eq!(out.trim(), "1 4 [[0, 1, 2, 3]]");
+    assert_eq!(e.scene, before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_json_tag_value_reads_back_whole() {
+    let (mut e, id) = triangle();
+    let out = ok(
+        &mut e,
+        &format!(
+            r#"import operandi, json
+value = json.dumps({{"a": [1, 2], "b": "x y"}}, separators=(",", ":"))
+operandi.set_tag({id}, "KIT.JSON", value)
+print(operandi.tag({id}, "KIT.JSON") == value, operandi.tags({id})["KIT.JSON"] == value)"#
+        ),
+    );
+    assert_eq!(out.trim(), "True True");
+}
+
+#[test]
+fn material_group_round_trip() {
+    let (mut e, _) = triangle();
+    e.scene
+        .shader_tree
+        .ensure_material("Red", &operandi_core::Material::default())
+        .unwrap();
+    let out = ok(
+        &mut e,
+        r#"import operandi
+m = operandi.material_group("Red")
+m["group"]["name"] = "Red Paint"
+operandi.set_material_group("Red", {"group": m["group"]})
+print(operandi.material_group("Red")["group"]["name"])
+try:
+    operandi.set_material_group("Red", {"group": dict(m["group"], parent=12345)})
+except operandi.CommandError as e:
+    print("refused")"#,
+    );
+    assert_eq!(out.trim(), "Red Paint\nrefused");
+}
+
+#[test]
+fn history_lists_the_steps_and_their_marks() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        r#"import operandi
+before = operandi.history()
+operandi.create_item('locator', name='A')
+after = operandi.history()
+print(after['mark'] > before['mark'], after['undo'][-1]['mark'] == before['mark'] + 1)
+operandi.undo()
+print(operandi.history()['redo'][0]['mark'] == before['mark'] + 1)"#,
+    );
+    assert_eq!(out.trim(), "True True\nTrue");
+}
+
+#[test]
+fn anim_get_and_set_round_trip() {
+    let (mut e, first) = triangle();
+    let out = ok(
+        &mut e,
+        &format!(
+            r#"import operandi
+a = operandi.anim_get({first})
+t = a['time']['ticks_per_second']
+operandi.anim_set({first}, {{'pos.X': {{'rest': 0.0, 'curve': {{'keys': [
+    {{'time': 0, 'value': 0.0}}, {{'time': t, 'value': 3.0}}]}}}}}})
+b = operandi.anim_get({first})
+print(b['channels']['pos.X']['curve']['keys'][1]['value'], operandi.file_axes()[1])
+operandi.anim_set({first}, {{'pos.X': None}})
+t = a['transform']; t['translation'] = [0.0, 2.0, 0.0]
+operandi.anim_set({first}, transform=t, pivot={{'position': [0.0, 1.0, 0.0]}})
+b = operandi.anim_get({first})
+print(len(b['channels']), b['transform']['translation'][1], b['pivot']['position'][1])"#
+        ),
+    );
+    assert_eq!(out.trim(), "3.0 [0.0, 1.0, 0.0]\n0 2.0 1.0");
+}
+
+#[test]
+fn file_items_reads_a_file_without_importing_it() {
+    let path = std::env::temp_dir().join(format!("file-items-{}.obj", std::process::id()));
+    std::fs::write(&path, "o Tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        &format!(
+            "import operandi\nf = operandi.file_items(r'{}')\nprint([(i['name'], i['kind'], sorted(i['channels'])) for i in f['items']], len(operandi.items()))",
+            path.display()
+        ),
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(out.trim(), "[('Tri', 'mesh', [])] 0");
 }

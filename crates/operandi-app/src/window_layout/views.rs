@@ -781,6 +781,7 @@ impl Operandi {
         self.note_root_window(ctx);
         self.rescue_offscreen_windows(ctx);
         self.corner_groups();
+        self.note_open_zones();
         CentralPanel::default()
             .frame(Frame::NONE.fill(ctx.style().visuals.panel_fill))
             .show(ctx, |ui| {
@@ -793,8 +794,7 @@ impl Operandi {
                     self.view_pane(ui, view);
                     return;
                 }
-                requests.closed_zone_at_divider =
-                    maximized.is_none() && self.collapse_zone_at_divider(ui);
+                requests.closed_zone_at_divider = self.collapse_zone_at_divider(ui);
                 let mut tree = std::mem::replace(
                     &mut self.views.main,
                     egui_tiles::Tree::empty("operandi-views-drawing"),
@@ -1050,20 +1050,26 @@ impl Operandi {
                     // and tab groups stay where they are.
                     // Empty view-area panels (Missing) hide too, or one
                     // stays as a blank cell beside the maximised view
-                    // (Jason, 2026-11-19).
-                    _ => {
-                        pane.key().is_some() && maximized.is_some_and(|key| Some(key) != pane.key())
-                    }
+                    // (Jason, 2026-11-19). A zone's 3D or UV view stays
+                    // too: it stands beside the view area.
+                    _ => pane.key().is_some_and(|key| {
+                        maximized.is_some_and(|shown| shown != key)
+                            && !self.views.zone_views.contains_key(&key)
+                    }),
                 };
                 (hide && tree.tiles.is_visible(id)).then_some(id)
             })
             .collect();
         // A collapsed column hides whole, panels docked beside its own
-        // ones included.
+        // ones included. The viewport zones have their own toggles, so
+        // they stay.
         for (collapsed, side) in [(left, "left"), (right, "right")] {
             if collapsed {
                 for id in side_column_tiles(tree, side) {
-                    if tree.tiles.is_visible(id) && !hidden.contains(&id) {
+                    if tree.tiles.is_visible(id)
+                        && !hidden.contains(&id)
+                        && !self.holds_zone(tree, id)
+                    {
                         hidden.push(id);
                     }
                 }
@@ -1072,7 +1078,8 @@ impl Operandi {
         // The bottom panel row collapses whole too (#1063).
         if self.layouts.bottom_collapsed {
             for id in bottom_row_tiles(tree) {
-                if tree.tiles.is_visible(id) && !hidden.contains(&id) {
+                if tree.tiles.is_visible(id) && !hidden.contains(&id) && !self.holds_zone(tree, id)
+                {
                     hidden.push(id);
                 }
             }
