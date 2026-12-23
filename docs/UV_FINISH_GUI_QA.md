@@ -45,9 +45,15 @@ layout bar).
 10. **Align and Pack.** With two islands: U Min lines up their left sides;
     Orient Pieces squares a turned island; To Origin moves it to 0,0;
     Texel Density... Apply Individually 512 resizes each island.
+    Select one island, choose Texel Density... > Sample, then select the
+    other island and reopen the dialog. Individually uses the sampled
+    density, and Undo restores the resized island.
+    Try the same using `operandi.uv.sampleTexel` then `operandi.uv.texel`.
 11. **Split and Sew.** Select a shared UV edge, Shift+Split: the islands
-    come apart. Select it again, Sew: they join halfway. Move and Sew on a
-    far island brings it to the seam.
+    come apart. Select it again, Sew: they join halfway. On a far
+    island, click its seam edge and Shift+Move and Sew: it stays and the
+    other island comes to it. Alt keeps the other one instead, and a plain
+    click brings both halfway.
     For UVT-343, click each side of a split edge in turn, then repeat on
     one of its endpoints in Vertex mode. The clicked copy takes the
     selection colour and its partner brightens. Join the seam and check

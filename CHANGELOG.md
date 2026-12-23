@@ -10,6 +10,16 @@ Notable changes, newest first. The day-to-day build log is
   Transparency** in Preferences > Display > Colors sets how much, from 0%
   (solid, as before) to 90%; it starts at 25%.
 
+- **Move and Sew** can keep one UV island where it is: click the seam edge
+  on it in the UV view, then Shift+click the button. Alt+click keeps the
+  other island instead (#2127).
+
+- The Texel Density dialog has a **Sample** action that reads the density
+  of the selected UV islands, ready to apply to others (#2128).
+
+- Selected polygons fill with the selection colour over a live Cycles
+  picture, not only their outline (#2105).
+
 - Double-click an Instancer copy in the view to pick it on its own
   (Shift+double-click adds more). Move, Rotate and Scale then move only
   the picked copies, and **Item > Detach Picked Copies** (also in the

@@ -891,6 +891,8 @@ mod morph_maps;
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]
 mod motion_blur;
+#[path = "move_and_sew.rs"]
+mod move_and_sew;
 #[path = "multi_active_meshes.rs"]
 mod multi_active_meshes;
 #[path = "multi_active_tools.rs"]

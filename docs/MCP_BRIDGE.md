@@ -418,6 +418,9 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `density` (number): Target pixels per metre (the panel's value).
   - `worldSpace` (boolean): Item scale counts (the panel's value).
   - `upright` (boolean): Turn islands upright first (Alt).
+- **`operandi.uv.sampleTexel`** — Sample selected UV islands at their combined texel density, saving the target density for subsequent applications.
+  - `imageSize` (number): Texture size in pixels (the panel's value).
+  - `worldSpace` (boolean): Item scale counts (the panel's value).
 - **`operandi.uv.realWorldSize`** — Real World Size: scale the selected islands together so one UV unit covers size metres, one undo step.
   - `size` (number): Metres one UV unit stands for (default 1).
   - `worldSpace` (boolean): Item scale counts (default true).
@@ -427,8 +430,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.uv.sew`** — Sew UVs (UVT-61): join each selected seam's two sides into one UV position, one undo step.
   - `connect` (string): average (default), selected or unselected.
   - `selectedOnly` (boolean): Keep the unselected side still (Move Selected Only).
-- **`operandi.uv.moveSew`** — Move and Sew (UVT-62): move (turn, and scale) the island across each selected seam so the seam lines up, then join it, one undo step.
-  - `connect` (string): average (default), selected or unselected.
+- **`operandi.uv.moveSew`** — Move and Sew (UVT-62): move (turn, and scale) whole islands so the selected seam edges line up, then join those edges, one undo step. Edges only; none stay selected.
+  - `connect` (string): The island that stays: average (default, both meet halfway), selected (the one the edge was picked on) or unselected.
   - `scale` (boolean): Scale the island to fit (default true).
 - **`operandi.uv.selectBorder`** — Select UV Border (UVT-80): select the edges on every island's outline. No arguments.
 - **`operandi.uv.selectErrors`** — Select Error UVs (UVT-81): add the polygons that fail any ticked check to the polygon selection, on every selected mesh.

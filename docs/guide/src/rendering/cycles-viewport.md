@@ -29,6 +29,7 @@ wire uses the **Active Meshes** and **Inactive Meshes** settings in
 also follows **Show Wireframe in Item Mode** and **Fade Wireframe on Small
 Polygons**. The grid and depth-tested overlays use the shaded viewport's
 occlusion. Selection outlines and tool handles appear over the settled picture.
+Selected polygons have a translucent selection fill over the rendered surface.
 
 Cycles keeps rendering the view while you work. When you
 orbit, pan or zoom, or change a setting, it starts the picture again from

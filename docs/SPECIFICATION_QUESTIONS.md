@@ -8374,9 +8374,19 @@ and `specifications/uv-2026-11-16`. All *provisional*.
 - **UVO-P02** Split sizes (UVT-Q07): plain 0.00001 (invisible, but two UV
   positions), Ctrl 0.01, Shift 0.03 UV units; each side moves half the
   distance square away from the cut.
-- **UVO-P03** Sew / Move and Sew's "selected side": the side whose island
-  holds more selected polygons, else the larger island. Shift moves the
-  selected side onto the other, Alt the other onto the selected.
+- **UVO-P03** Sew's "selected side": the side whose island holds more
+  selected polygons, else the larger island. Shift moves the selected side
+  onto the other, Alt the other onto the selected. Move and Sew no longer
+  uses this: its rules are measured (MAS-01..05, 2026-12-22, #2127). The
+  side is the one the edge was picked on in the UV view; Connect To names
+  the island that stays (Shift Selected, Alt Unselected). Our own choices:
+  - Average brings both islands halfway, as documented; the reference
+    moves nothing.
+  - A third island follows when the island it is joined to moves; the
+    reference leaves it behind.
+  - *Provisional:* with several edges, their common middle lands exactly;
+    edges between the same two islands picked on both sides count as no
+    side; islands joined in a ring keep the first one still.
 - **UVO-P04** Rotate Polygons (UVT-Q10): each corner takes the next
   corner's UV.
 - **UVO-P05** Island Align's toolbox shows U Min / Center / Max and V Min /

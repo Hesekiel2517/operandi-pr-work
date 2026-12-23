@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 mod benchmark;
 mod live_worker;
 mod plain;
+#[cfg(test)]
+mod selection_fill_tests;
 
 pub(crate) const COMMAND: &str = "operandi.view.cycles";
 /// The key's command: off, full, plain materials, off (SC-AUDIT-4).
@@ -618,6 +620,8 @@ fn storm_raster_look(look: &mut crate::gpu::Look) {
 fn cycles_raster_look(look: &mut crate::gpu::Look) {
     // Cycles adds a surface even in a wire-only view. Shaded looks already
     // describe the normal occluders, including displacement and transparency.
+    // #2105: the Cycles colour replaces the raster fill, so draw marks over it.
+    look.marks_only = true;
     use crate::view_display::Style;
     if look.style == Style::Wireframe {
         look.fade_small_wire = false;
@@ -904,7 +908,10 @@ mod tests {
     }
 
     /// As if the live session took `job` (from `ready`): its generation.
-    fn took(cycles: &mut CyclesView, (request, block, _): (ViewRequest, u32, bool)) -> u64 {
+    pub(super) fn took(
+        cycles: &mut CyclesView,
+        (request, block, _): (ViewRequest, u32, bool),
+    ) -> u64 {
         let id = cycles.next_job;
         cycles.next_job += 1;
         let generation = id + 100;
@@ -928,7 +935,7 @@ mod tests {
 
     /// The live session took the view's current request and sent a
     /// full-size green picture of it.
-    fn deliver(app: &mut Operandi) {
+    pub(super) fn deliver(app: &mut Operandi) {
         let cycles = app.storm_views.cycles.as_mut().unwrap();
         let wanted = cycles.wanted.as_ref().unwrap().0.clone();
         let (w, h) = (wanted.preview.width, wanted.preview.height);
@@ -1371,6 +1378,90 @@ mod tests {
                 assert_eq!(cycles.transparency, normal.transparency);
             }
         }
+    }
+
+    #[test]
+    fn cycles_view_tints_selected_polygons() {
+        use crate::view_display::Style;
+        let mut app = app();
+        for style in [Style::Wireframe, Style::Solid, Style::Advanced] {
+            app.display.settings.active.style = style;
+            let [mut active, _] =
+                crate::gpu::Look::pair(&app.display, operandi_core::Mode::Polygon);
+            assert!(!active.marks_only);
+            cycles_raster_look(&mut active);
+            assert!(active.marks_only, "selected faces tint the Cycles picture");
+            assert_ne!(active.style, Style::Wireframe, "raster supplies depth");
+        }
+    }
+
+    #[test]
+    fn cycles_view_tints_selected_polygons_over_picture() {
+        selected_polygons_over_picture(false);
+    }
+
+    #[test]
+    fn cycles_view_tints_selected_polygons_on_subdivision() {
+        selected_polygons_over_picture(true);
+    }
+
+    fn selected_polygons_over_picture(smooth: bool) {
+        let Some(gpu) = crate::performance_tests::headless_gpu() else {
+            return;
+        };
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let size = vec2(800., 600.);
+        app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
+        app.camera.yaw += 0.5;
+        app.camera.pitch -= 0.35;
+        app.camera.distance = 6.;
+        app.run(operandi_core::Command::Mode(operandi_core::Mode::Polygon));
+        let id = app.editor.scene.items[0].id;
+        app.editor.scene.select_item(Some(id));
+        if smooth {
+            crate::subd_gpu::set_min_pieces(0);
+            app.run(operandi_core::Command::ToggleSubdivision(
+                operandi_core::subdivision::Toggle::Subdivision,
+            ));
+        }
+        app.frame(false);
+        app.display.settings.drawing.grid = false;
+        enable_test_view(&mut app);
+        let picture = |app: &mut Operandi| {
+            draw(app, &ctx, size, vec![]);
+            app.viewport_gpu.as_ref().unwrap().read_views().remove(0).2
+        };
+        draw(&mut app, &ctx, size, vec![]);
+        deliver(&mut app);
+        let plain = picture(&mut app);
+        assert!(plain.as_chunks::<4>().0.contains(&[0, 255, 0, 255]));
+
+        // Five of the six faces, so visible faces are selected without using
+        // the whole-item selection path.
+        app.editor.scene.selection.faces = vec![0u32, 1, 2, 3, 4].into();
+        let selected = picture(&mut app);
+        let fill = crate::theme::viewport::selection_fill().to_array();
+        let distance = |pixel: &[u8; 4]| {
+            (0..3)
+                .map(|c| i32::from(pixel[c].abs_diff(fill[c])))
+                .sum::<i32>()
+        };
+        let tinted = plain
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(selected.as_chunks::<4>().0)
+            .filter(|(before, after)| distance(after) + 20 < distance(before))
+            .count();
+        assert!(
+            tinted > 15_000,
+            "selected faces cover an area ({tinted} pixels)"
+        );
+
+        app.editor.scene.selection.faces.clear();
+        assert_eq!(picture(&mut app), plain, "deselection removes the fill");
+        crate::subd_gpu::set_min_pieces(operandi_core::subdivision::PATCH_MIN_PIECES);
     }
 
     #[test]
