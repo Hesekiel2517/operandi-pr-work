@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- The Left, Lower and Right Viewports open in single view again when they
+  show a **3D View** or **UV View**: their button lit up but nothing
+  appeared until you went back to quad view. They also stay visible when a
+  side column or the bottom panel row is collapsed, and double-clicking
+  their divider in single view closes them.
+
 - Drawing or resizing a Capsule leaves **End Size** as you set it, so one
   longer than two End Sizes has a straight middle. Drawn with Control it
   always came out as a sphere. If yours still does, click **Reset** in the
