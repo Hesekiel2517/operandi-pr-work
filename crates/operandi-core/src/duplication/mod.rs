@@ -5,6 +5,7 @@
 pub mod array_generator;
 pub mod best_fit;
 pub mod cloud_set;
+pub mod copy_pick;
 pub mod curve_generator;
 pub mod duplicate;
 pub mod duplicate_copier;
@@ -18,6 +19,7 @@ pub mod instance_override;
 pub mod instance_set;
 pub mod instance_source;
 pub mod instance_time;
+pub(crate) mod instance_time_mesh;
 pub mod instance_to_mesh;
 pub(crate) mod instancer_commands;
 pub mod merge_instance;

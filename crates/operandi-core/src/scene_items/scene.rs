@@ -475,6 +475,11 @@ pub struct Selection {
     /// The picked polygon side of UV edges, for the current selection and map.
     #[serde(skip)]
     pub uv_edge_picks: Option<std::sync::Arc<crate::selections::uv_copy_selection::UvEdgePicks>>,
+    /// Instancer copies picked on their own (copy_pick.rs, RP2-Q13): the
+    /// transform tools move them instead of the Instancer. Not saved
+    /// (provisional).
+    #[serde(skip)]
+    pub instance_copies: Option<Box<crate::duplication::copy_pick::CopyPick>>,
 }
 /// How many world units one unit of an item's own space is, for turning
 /// world distances into the item's units. Uniform scale is assumed (the X
@@ -850,6 +855,9 @@ impl Scene {
         Ok(())
     }
     pub fn select_item(&mut self, id: Option<u64>) {
+        // Any item pick ends a copy pick (copy_pick.rs); picking copies
+        // sets it again after this.
+        self.selection.instance_copies = None;
         if id != self.selection.item || !self.selection.also.is_empty() {
             // VP-04: the mesh being let go stays active while nothing is.
             self.note_last_mesh();

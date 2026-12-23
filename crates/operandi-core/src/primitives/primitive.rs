@@ -120,6 +120,17 @@ impl BoxBounds {
         Self::new(next.position(), next.size())?;
         Ok(next)
     }
+    /// A Ctrl drag of one side (#1451): the box becomes a cube round its
+    /// centre, every side as long as Resize from Center would make the
+    /// dragged one, whatever the Handle Mode.
+    pub fn haul_evenly(self, axis: usize, coordinate: f64) -> Result<Self> {
+        if axis > 2 || !coordinate.is_finite() {
+            return Err("Invalid Cube side coordinate".into());
+        }
+        let center = self.position();
+        let size = (coordinate - center[axis]).abs() * 2.;
+        Self::new(center, DVec3::splat(size))
+    }
 }
 
 /// Approved BOX-Q01 product topology: one quad at zero depth, empty for two

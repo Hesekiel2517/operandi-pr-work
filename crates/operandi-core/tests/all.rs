@@ -236,6 +236,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "copy_pick.rs"]
+mod copy_pick;
 #[path = "curve_boolean.rs"]
 mod curve_boolean;
 #[path = "curve_commands.rs"]
@@ -542,6 +544,8 @@ mod instance_select;
 mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
+#[path = "instance_time_mesh.rs"]
+mod instance_time_mesh;
 #[path = "instance_to_mesh.rs"]
 mod instance_to_mesh;
 #[path = "item_gimbal_rings.rs"]

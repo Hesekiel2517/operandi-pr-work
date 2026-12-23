@@ -118,6 +118,7 @@ pub(crate) mod stitch_ui;
 pub(crate) mod transform_target;
 #[cfg(test)]
 pub(crate) mod transform_target_tests;
+pub(crate) mod utility_draw;
 pub(crate) mod vertex_map_forms;
 pub(crate) mod vertex_maps_ui;
 #[cfg(test)]
