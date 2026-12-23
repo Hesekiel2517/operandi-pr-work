@@ -8638,8 +8638,11 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   to Path. EC-33 (EC-Q1) the first click in empty space with no path yet
   takes a curve selected with the polygons, else a curve in a visible,
   unselected mesh other than the edited one; the click adds no point and
-  activation loads nothing. Provisional: with several background curves,
-  the first in Items order. Open: EC-30b for polygons joined to the mesh
+  activation loads nothing. With several background curves, the item made
+  first wins and in it the curve made first, whatever the Items order
+  (CPC-01, measured). A save keeps that order, there as here (ours by item
+  id, which is saved and never reused). CPC-Q1 (open): that the reference's
+  tools still go by it after a reopen is likely, not seen. Open: EC-30b for polygons joined to the mesh
   (keep CX-Q5's rule).
 - **EC-Q901 (provisional).** Follow Curve and EC-33 use evaluated Mesh
   Stack curves on other meshes. The active mesh stays at the level being
@@ -13052,8 +13055,10 @@ purpose:
   flat onto a neighbour it shares a point with, which Stacked never finds.
 - **SEU-D03:** hidden and locked polygons are checked and counted in the
   message but not selected (LCK-22, HID-04). The reference selects them.
-- **SEU-Q01 (open):** which map the window offers first, and whether it
-  remembers the choices. Built: the selected map, and yes.
+- **SEU-Q01 (answered, measured):** the window first offers the selected
+  map; after OK it remembers the ticks and the map, after Cancel nothing.
+  Built so. When no selected mesh has the remembered map (not measured),
+  it offers the selected one.
 
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 
@@ -13145,3 +13150,13 @@ wait for the actors and actions measurements. Choices are *provisional*.
 - **PHC-Q3, deliberate difference.** The reference counts a Ctrl drag from where the shape was first drawn, so it can jump after a typed size. Ours starts from the present size.
 - **PHC-Q4 (not built).** The reference's corner handles with Ctrl add one amount to two axes. Operandi's primitives have no corner handles.
 - Away from the handles, a Ctrl drag acts on the nearest side handle, as a plain drag does (BOX-Q02).
+
+## Dimensions beside other tools (2026-12-22, branch dimensions-stays-on)
+
+- **DMN-Q1 (open):** which corner of the box the three lines meet at. Not
+  measured; ours keeps the edges its numbers were already on.
+- **DMN-Q2 (gap):** the reference draws the lines and numbers fainter where
+  the mesh is in front. Ours draws them at full strength everywhere.
+- **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
+  Ours shows them in the view, and in Tool Properties while no other tool
+  is on.
