@@ -312,7 +312,11 @@ mod tests {
     #[test]
     fn a_body_without_fine_settings_keeps_its_material() {
         for kind in ContinuumKind::ALL {
-            let c = ContinuumSettings::of(kind);
+            // Saved before new snow started softer (`NEW_SNOW_HARDENING`).
+            let c = ContinuumSettings {
+                hardening: None,
+                ..ContinuumSettings::of(kind)
+            };
             let before = match kind {
                 ContinuumKind::Sand => op::MpmMaterial::Sand {
                     friction_angle: c.friction_angle as f32,
@@ -329,5 +333,25 @@ mod tests {
             };
             assert_eq!(mpm_material(&c), before, "{kind:?}");
         }
+    }
+
+    /// New snow hardens less than snow saved without a hardening, which
+    /// keeps the reference value.
+    #[test]
+    fn new_snow_hardens_less_than_saved_snow() {
+        let new = mpm_material(&ContinuumSettings::of(ContinuumKind::Snow));
+        let saved = mpm_material(&ContinuumSettings {
+            kind: ContinuumKind::Snow,
+            ..ContinuumSettings::default()
+        });
+        let hardening = |m: op::MpmMaterial| match m {
+            op::MpmMaterial::Snow { hardening, .. } => hardening,
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            hardening(new),
+            crate::physics_continua::NEW_SNOW_HARDENING as f32
+        );
+        assert_eq!(saved, op::MpmMaterial::snow());
     }
 }

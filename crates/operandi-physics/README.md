@@ -285,7 +285,9 @@ every pose (`avbd_tests.rs`), which CI checks on other machines.
 
 Stage 8: material bodies are MLS-MPM with APIC transfers (Hu et al.
 2018) on a dense grid over each body's domain box, or with
-`MpmDesc::open_sides` over the planes its points reach (at most
+`MpmDesc::open_sides` over the planes its points reach. MLS bodies on
+the same cell size whose boxes overlap step on one grid over the union
+of their boxes, so they push on each other (`src/mpm_group.rs`) (at most
 `MAX_MPM_GRID_NODES`, 128 MB, allocated while a frame steps; at most
 `MAX_MPM_POINTS` points). Snow is Stomakhin et al. 2013, sand Klár et al.
 2016's Drucker-Prager, soil the same with a cohesion, liquids weakly
