@@ -3601,9 +3601,10 @@ openvdb::FloatGrid::Ptr dense_grid(const OcVolume &src, const float *values, con
   openvdb::FloatGrid::Ptr grid = openvdb::FloatGrid::create(0.0f);
   const int nx = int(src.dims[0]), ny = int(src.dims[1]), nz = int(src.dims[2]);
   if (nx > 0 && ny > 0 && nz > 0) {
-    /* OpenVDB's LayoutZYX keeps x fastest, as OcVolume does. */
+    /* OcVolume keeps x fastest: OpenVDB's LayoutXYZ (its LayoutZYX, the
+     * default, keeps z fastest). */
     const openvdb::CoordBBox box(0, 0, 0, nx - 1, ny - 1, nz - 1);
-    const openvdb::tools::Dense<const float, openvdb::tools::LayoutZYX> dense(box, values);
+    const openvdb::tools::Dense<const float, openvdb::tools::LayoutXYZ> dense(box, values);
     openvdb::tools::copyFromDense(dense, *grid, std::max(src.cutoff, 0.0f));
   }
   const double dx = src.voxel_size > 0.0f ? double(src.voxel_size) : 1.0;

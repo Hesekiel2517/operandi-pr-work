@@ -203,6 +203,69 @@ fn heat_and_flame_glow() {
     );
 }
 
+/// Mean RGB of a 6 x 8 patch of the picture's middle rows, from column `x`.
+fn patch(image: &Image, x: usize) -> [f32; 3] {
+    let w = image.width as usize;
+    let mut sum = [0.0; 3];
+    for y in 12..20 {
+        for x in x..x + 6 {
+            let i = (y * w + x) * 4;
+            for (c, s) in sum.iter_mut().enumerate() {
+                *s += image.rgba[i + c];
+            }
+        }
+    }
+    sum.map(|v| v / 48.0)
+}
+
+/// 1 in the voxels left of the middle (x < 0), 0 elsewhere: x is the
+/// fastest index in memory, so a mix-up of axes moves it.
+fn left_half() -> Vec<f32> {
+    let n = N as usize;
+    let mut v = vec![0.0; n * n * n];
+    for z in 0..n {
+        for y in 0..n {
+            for x in 0..n / 2 {
+                v[x + n * (y + n * z)] = 1.0;
+            }
+        }
+    }
+    v
+}
+
+/// The N³ box around the origin with `density` and no heat or flame.
+fn smoke_only(density: Vec<f32>) -> VolumeGrids {
+    VolumeGrids::Dense {
+        dims: [N; 3],
+        origin: [-0.5; 3],
+        voxel_size: 1.0 / N as f32,
+        density: Arc::new(density),
+        temperature: Arc::new(Vec::new()),
+        flame: Arc::new(Vec::new()),
+    }
+}
+
+#[cfg(feature = "cycles")]
+#[test]
+fn smoke_stays_where_its_voxels_are() {
+    if no_volumes() {
+        return;
+    }
+    // Seen from the front, the left of the wall is darker than the right.
+    let grids = smoke_only(left_half());
+    let look = VolumeLook {
+        density: 4.0,
+        ..VolumeLook::default()
+    };
+    let s = settings(vec![volume(grids, look)]);
+    let image = render(&wall(), &s).unwrap();
+    let (dark, light) = (patch(&image, 8), patch(&image, 18));
+    assert!(
+        luminance(dark) + 0.05 < luminance(light),
+        "left {dark:?} vs right {light:?}"
+    );
+}
+
 #[cfg(feature = "cycles")]
 #[test]
 fn a_vdb_file_renders_like_the_same_voxels_in_memory() {
@@ -210,7 +273,8 @@ fn a_vdb_file_renders_like_the_same_voxels_in_memory() {
         return;
     }
     use operandi_core::vdb_write::{DenseGrid, write_vdb};
-    let density = ball(1.0);
+    // Lopsided on purpose: both paths must agree on which axis is which.
+    let density = left_half();
     let dir = std::env::temp_dir().join(format!("operandi-volume-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("ball.vdb");
@@ -234,7 +298,11 @@ fn a_vdb_file_renders_like_the_same_voxels_in_memory() {
         ..VolumeLook::default()
     };
     let meshes = wall();
-    let memory = render(&meshes, &settings(vec![volume(dense(1.0, 0.0, 0.0), look)])).unwrap();
+    let memory = render(
+        &meshes,
+        &settings(vec![volume(smoke_only(density.clone()), look)]),
+    )
+    .unwrap();
     let file = VolumeGrids::File {
         path: path.to_string_lossy().into_owned(),
         density: "density".into(),
@@ -243,11 +311,13 @@ fn a_vdb_file_renders_like_the_same_voxels_in_memory() {
     };
     let read = render(&meshes, &settings(vec![volume(file, look)])).unwrap();
     std::fs::remove_dir_all(&dir).ok();
-    let (a, b) = (middle(&memory), middle(&read));
-    assert!(
-        (luminance(a) - luminance(b)).abs() < 0.02,
-        "memory {a:?} vs file {b:?}"
-    );
+    for x in [8, 18] {
+        let (a, b) = (patch(&memory, x), patch(&read, x));
+        assert!(
+            (luminance(a) - luminance(b)).abs() < 0.02,
+            "column {x}: memory {a:?} vs file {b:?}"
+        );
+    }
 }
 
 fn fixture(name: &str) -> String {
