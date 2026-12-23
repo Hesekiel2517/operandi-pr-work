@@ -5801,6 +5801,14 @@ EEVEE maths). Built readings, all *provisional*:
   Advanced uses Diffuse Color alone (the render's base colour); the other
   styles keep Diffuse × Amount. A textured Amount stays multiplied in
   Advanced too. **Decided (Jason, 2026-11-11): keep as built.**
+  **Changed for Principled (Jason, 2026-12-23, "match Modo"; measured,
+  DFA-01):** every style draws Diffuse Color alone, layers on Diffuse
+  Amount don't count, and Properties hides the row (a departure from
+  UIC-92). The other Shading Models keep the rule above.
+- **DFA-Q01 Diffuse on Traditional.** The reference's Traditional render
+  multiplies Diffuse Color by Diffuse Amount; ours doesn't yet (ST-Q28),
+  so its viewport is darker than its render below 100 %. Renders were to
+  stay as they are, so this waits for a decision.
 - **VM-Q02 Highlight of smooth surfaces.** The key light is a point, so a
   mirror would show no highlight; the highlight uses Roughness of at least
   10 %. Should the view light have a size?

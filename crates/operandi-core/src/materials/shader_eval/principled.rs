@@ -240,6 +240,21 @@ impl Principled {
 }
 
 impl Surface {
+    /// The colour the viewport draws: Diffuse Color × Diffuse Amount, but
+    /// Diffuse Color alone on a Principled material, as in renders
+    /// (DFA-01; Jason, 2026-12-23). Layers on Diffuse Amount don't count
+    /// there either.
+    pub fn viewport_base(&self) -> Expr {
+        let colour = self.get(Ch::DiffuseColor).clone();
+        match self.shading_model {
+            ShadingModel::Principled => colour,
+            ShadingModel::PhysicallyBased
+            | ShadingModel::Traditional
+            | ShadingModel::EnergyConserving => {
+                Expr::times(colour, self.get(Ch::DiffuseAmount).clone())
+            }
+        }
+    }
     /// Maps the folded channels onto Cycles (research hand-off "shader
     /// settings -> Cycles translation map v0.1", 2026-11-06, fixes 1-4):
     /// - Base Color = Diffuse Color; Diffuse Amount is ignored, except by

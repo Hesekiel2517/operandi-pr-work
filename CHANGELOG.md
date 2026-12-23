@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Principled materials look the same brightness in the viewport as in a
+  render: the viewport no longer darkens them by Diffuse Amount, which
+  renders ignore on that Shading Model. The setting is hidden there.
+  Physically Based, Traditional and Energy Conserving still show it.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 

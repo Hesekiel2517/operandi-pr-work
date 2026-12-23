@@ -79,6 +79,10 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Transparency** tab of **Properties** and on **Material Ref**, beside
   **Use Refractive Index**; both are the same setting. The arrow next to
   it picks a common value.
+- **Darken a material's colour by a percentage**: set **Shading Model** to
+  **Physically Based**, then lower **Diffuse Amount**. A **Principled**
+  material has no Diffuse Amount: the row is hidden, and layers with that
+  Effect don't change it. Lower **Diffuse Color** instead.
 - **Place a texture**: on its **Texture Locator** tab (in the strip down
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
