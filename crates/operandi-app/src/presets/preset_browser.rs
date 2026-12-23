@@ -436,6 +436,9 @@ pub(crate) struct PresetBrowser {
     /// Where the browser was drawn last (main window or its own), for
     /// folders dropped from the Finder.
     pub body_rect: Option<(Rect, bool)>,
+    /// The body was drawn since the last `tick_preset_browser`, wherever it
+    /// lives (side column, viewport zone, dock pane, floating group).
+    pub drawn: bool,
     /// A drop out of the browser, run in the main window's frame.
     pub deferred_drop: Option<(Entry, Pos2)>,
     /// The keys held when the last drop out of the browser was released
@@ -529,6 +532,7 @@ impl PresetBrowser {
             folder_drop: None,
             copy_job: None,
             body_rect: None,
+            drawn: false,
             in_zone: false,
             last_in_zone: false,
             deferred_drop: None,
@@ -1289,11 +1293,6 @@ impl Operandi {
             .data_root()
             .join("Cache")
             .join("Thumbnails")
-    }
-
-    /// The browser is the front tab of a side panel group.
-    pub(crate) fn panel_shown(&self, kind: crate::panel_registry::PanelKind) -> bool {
-        self.upper_frame.front() == Some(kind) || self.lower_frame.front() == Some(kind)
     }
 
     /// A preview render is running.
@@ -2444,8 +2443,10 @@ impl Operandi {
             ctx.request_repaint();
         }
         self.note_missing_matcap();
-        let shown = self.preset_browser.window_open
-            || self.panel_shown(crate::panel_registry::PanelKind::PresetBrowser);
+        // Panels draw before this runs, so `drawn` covers every place that
+        // can hold the browser; its own window draws after it.
+        let drawn = std::mem::take(&mut self.preset_browser.drawn);
+        let shown = self.preset_browser.window_open || drawn;
         // A34: online libraries' roots, downloads and thumbnails.
         self.tick_online_library(ctx, shown);
         if !shown {
