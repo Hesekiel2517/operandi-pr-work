@@ -965,6 +965,7 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             members: vec![0; n],
             prototypes: 1,
             velocities: velocities.iter().map(v3).collect(),
+            values: Vec::new(),
         }
     };
     for id in &state.order {
@@ -981,7 +982,9 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
         };
         for m in &view.state.mpms {
             let ids = m.ids.iter().map(|&i| u64::from(i)).collect();
-            out.insert(m.mpm.0, Arc::new(data(ids, &m.positions, &m.velocities)));
+            let mut points = data(ids, &m.positions, &m.velocities);
+            crate::physics_point_values::apply(&mut points, &m.values);
+            out.insert(m.mpm.0, Arc::new(points));
         }
         for f in &view.state.flips {
             let (ids, positions, velocities) = with_interior(f);
@@ -1097,7 +1100,7 @@ fn smoke_at(
 
 fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
-    PointData {
+    let mut data = PointData {
         ids: p.ids.clone(),
         positions: p.positions.iter().map(v3).collect(),
         orientations: p
@@ -1109,7 +1112,10 @@ fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
         members: p.prototypes.clone(),
         prototypes,
         velocities: p.velocities.iter().map(v3).collect(),
-    }
+        values: Vec::new(),
+    };
+    crate::physics_point_values::apply(&mut data, &p.values);
+    data
 }
 
 impl Editor {

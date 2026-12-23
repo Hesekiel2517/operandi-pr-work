@@ -167,3 +167,11 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     the ground and drop it: F9 mid-fall blurs it downwards. Add particles
     with a Particle Surface: F9 blurs the surface where it moves fast.
     Motion Blur off: everything sharp again.
+41. Particles shown by their values. Add Particles (Point Emitter), two
+    small meshes (a box and a sphere), Replicate on Particles with both.
+    On the emitter's Values, Add Value scale 0.5: the copies and the
+    viewport balls are half as big, and the particles fly the same way.
+    Add Value member 1: every copy is the second mesh. Remove both, add
+    scale 1 and a rule Set scale To max(0.1, 1 - @age): older copies are
+    smaller. The Add Value list shows scale and member with their hover
+    text.
