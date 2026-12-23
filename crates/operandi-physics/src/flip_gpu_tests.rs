@@ -135,6 +135,33 @@ fn grid_to_particle_on_the_card_matches_the_cpu() {
     }
 }
 
+#[test]
+fn the_level_set_on_the_card_matches_the_cpu() {
+    if !on_gpu() {
+        return;
+    }
+    let card = flip_gpu().unwrap();
+    let (d, f) = moving_liquid(FlipTransfer::Flip);
+    let mut occupied = vec![false; d.cells()];
+    for p in &f.positions {
+        occupied[crate::flip_grid::cell_of(&d, *p)] = true;
+    }
+    // Some voxels stand in as filled under a narrow band.
+    let filled: Vec<bool> = (0..d.cells()).map(|c| occupied[c] && c % 7 == 0).collect();
+    for (closed, deep) in [([true; 6], None), ([false; 6], Some(filled.as_slice()))] {
+        let points = (f.positions.as_slice(), deep);
+        let cpu = crate::flip_level::liquid_level_on(&d, points, &occupied, closed, None);
+        let gpu = crate::flip_level::liquid_level_on(&d, points, &occupied, closed, Some(&card));
+        assert_eq!(cpu.liquid, gpu.liquid, "the same liquid voxels");
+        let gap = (cpu.phi.iter().zip(&gpu.phi)).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+        assert!(gap < 1.0e-4 * d.dx, "{gap}");
+        assert!(
+            cpu.phi.iter().any(|&p| p.abs() < d.dx),
+            "a surface to compare"
+        );
+    }
+}
+
 /// Where the liquid is (mean position) and the fastest particle.
 fn centre_and_fastest(f: &FlipFrame) -> ([f32; 3], f32) {
     let n = f.len().max(1) as f32;
