@@ -236,19 +236,16 @@ fn arc_and_teapot_get_move_arrows() {
 /// square sets it from the centre and the shape stays put.
 #[test]
 fn teapot_squares_set_its_one_size() {
-    for kind in [ShapeKind::Teapot] {
-        let mut a = drawn_single_size(kind);
-        let ids: Vec<usize> = a.handles(rect()).iter().map(|h| h.0).collect();
-        // The +X square (3 + axis 0 * 2 + 1).
-        assert!(ids.contains(&4), "{kind:?} +X square: {ids:?}");
-        let size = single_size(&a);
-        let before = a.session_shape().unwrap();
-        drag(&mut a, 4, 60.);
-        let after = a.session_shape().unwrap();
-        assert!(single_size(&a) > size + 0.02, "{kind:?} grew: {}", a.status);
-        assert_eq!(after.position, before.position, "{kind:?} stayed put");
-        a.run(Command::Undo);
-    }
+    let mut a = drawn_single_size(ShapeKind::Teapot);
+    let ids: Vec<usize> = a.handles(rect()).iter().map(|h| h.0).collect();
+    // The +X square (3 + axis 0 * 2 + 1).
+    assert!(ids.contains(&4), "+X square: {ids:?}");
+    let size = single_size(&a);
+    let before = a.session_shape().unwrap();
+    drag(&mut a, 4, 60.);
+    let after = a.session_shape().unwrap();
+    assert!(single_size(&a) > size + 0.02, "grew: {}", a.status);
+    assert_eq!(after.position, before.position, "stayed put");
 }
 
 /// #42: the Teapot's squares sit across its up axis, never above the lid.
