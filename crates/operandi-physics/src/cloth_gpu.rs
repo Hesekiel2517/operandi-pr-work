@@ -24,7 +24,7 @@ const MAX_GROUPS: u32 = 65_535;
 /// Buckets a block of the grid's prefix sum takes (`BLOCK` in the shader).
 const BLOCK: u32 = 256;
 /// Regions of `n` vec4s in the state buffer (`X` ... `STILL`).
-const REGIONS: u64 = 8;
+const REGIONS: u64 = 9;
 /// Words of the sums per point.
 const ACC_WORDS: u64 = 8;
 /// Bytes of the shader's `Params`.
@@ -46,6 +46,7 @@ pub(crate) struct ClothGpu {
 
 struct Kernels {
     aero: wgpu::ComputePipeline,
+    solved: wgpu::ComputePipeline,
     integrate: wgpu::ComputePipeline,
     pins: wgpu::ComputePipeline,
     planes: wgpu::ComputePipeline,
@@ -288,6 +289,7 @@ impl ClothGpu {
         };
         let kernels = Kernels {
             aero: k("aero"),
+            solved: k("solved"),
             integrate: k("integrate"),
             pins: k("pins"),
             planes: k("planes"),
@@ -529,6 +531,9 @@ impl Run<'_> {
                     let color_slot = u64::from(self.substeps) + c as u64;
                     self.go(&mut pass, &self.k.vbd, self.colors[c].1, color_slot)?;
                 }
+            }
+            if p.bodies {
+                self.go(&mut pass, &self.k.solved, n, slot)?;
             }
         }
         if p.self_collide {

@@ -324,7 +324,13 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
-            self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+            #[cfg(feature = "gpu")]
+            let on_card = self.step_on_gpu(run, drive.as_ref(), cloth, (before, now), frame);
+            #[cfg(not(feature = "gpu"))]
+            let on_card = false;
+            if !on_card {
+                self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+            }
             if !abort.asked() {
                 cloth_tear::tear(&run.edges, cloth);
             }
@@ -340,10 +346,6 @@ impl ClothWorld {
         frame: i32,
         abort: &Abort,
     ) {
-        #[cfg(feature = "gpu")]
-        if self.step_on_gpu(run, drive, cloth, (before, now), frame) {
-            return;
-        }
         let d = &run.desc;
         let substeps = d.substeps.max(1);
         let h = self.frame_seconds / substeps as f32;

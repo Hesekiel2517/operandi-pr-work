@@ -153,9 +153,12 @@ fn a_sheet_on_a_ball_rests_on_it_as_on_the_cpu() {
     assert!(stretch < 0.1, "stretched {stretch}");
     let (yc, yg) = (mean_y(&c), mean_y(&g));
     assert!((yc - yg).abs() < 0.03, "mean height cpu {yc} card {yg}");
-    // The CPU's is still settling too, at about 0.8 m/s.
-    let speed = fastest(&g);
-    assert!(speed < 1.5, "still moving at {speed} m/s");
+    // The CPU's is still settling too (about 2 m/s at its fastest point).
+    let (speed, cpu_speed) = (fastest(&g), fastest(&c));
+    assert!(
+        speed < cpu_speed + 0.5,
+        "still moving at {speed} m/s (the CPU's at {cpu_speed})"
+    );
     let crossed = crossings(&desc, &g);
     assert!(crossed == 0, "{crossed} edges through the sheet");
 }

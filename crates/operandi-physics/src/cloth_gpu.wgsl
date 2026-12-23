@@ -76,7 +76,7 @@ struct Dispatch {
 @group(0) @binding(1) var<uniform> job: Dispatch;
 // Everything fixed through the frame, as words (floats by bitcast).
 @group(0) @binding(2) var<storage, read> data: array<u32>;
-// Per point, regions of `n` (`X` ... `STILL`).
+// Per point, regions of `n` (`X` ... `SOLVED`).
 @group(0) @binding(3) var<storage, read_write> state: array<vec4<f32>>;
 // Per point, fixed-point sums: push x, y, z and how many pushes; then the
 // share of it that only undoes an old overlap, x, y, z.
@@ -88,8 +88,9 @@ struct Dispatch {
 // Regions of `state`: position (w: inverse mass), velocity (w: mass),
 // at the substep's start, where nothing holding the points takes them,
 // the contact plane (normal, offset; a zero normal is none), before the
-// surface passes, a scratch velocity change or push, and the gathered
-// "still" share of the surface pushes.
+// surface passes, a scratch velocity change or push, the gathered
+// "still" share of the surface pushes, and where the springs' solve left
+// the points (before self-collision).
 const X: u32 = 0u;
 const V: u32 = 1u;
 const PREV: u32 = 2u;
@@ -98,12 +99,18 @@ const PLANE: u32 = 4u;
 const BEFORE: u32 = 5u;
 const SCRATCH: u32 = 6u;
 const STILL: u32 = 7u;
+const SOLVED: u32 = 8u;
 
 const TINY: f32 = 1.0e-9;
 const SINGULAR: f32 = 1.0e-12;
 const BACKTRACKS: u32 = 6u;
 const CONTACT: f32 = 1.0e3;
 const CONTACT_REACH: f32 = 2.0;
+// The share of a contact plane's load friction counts here. At the CPU's
+// full share a heap with self-collision keeps trembling on the card (about
+// 1.3 m/s where the CPU's rests; the cause is not found); at a half it
+// rests, and an upright sheet stands as on the CPU. Provisional.
+const CARRIED: f32 = 0.5;
 const TOUCH_SLACK: f32 = 0.01;
 const EPSILON: f32 = 1.1920929e-7;
 // Fixed-point steps per metre of the sums (about 60 nm; sums to 128 m).
@@ -558,7 +565,15 @@ fn bodies(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         x += normal * depth;
         let into = max(-dot(normal, predicted - prev), 0.0);
-        let held = max(into, depth);
+        // Under a loaded spot the contact plane carried the cloth above
+        // too: its penalty force as a distance a substep (`collide`), in
+        // part (`CARRIED`).
+        let plane = at(PLANE, i);
+        var carried = 0.0;
+        if (any(plane.xyz != vec3<f32>(0.0))) {
+            carried = CARRIED * CONTACT * max(plane.w - dot(plane.xyz, at(SOLVED, i).xyz), 0.0);
+        }
+        let held = max(max(into, depth), carried);
         let surface = (col.lin + cross(col.ang, proj.point - col.pos)) * params.h;
         let moved = x - prev - surface;
         let slide = moved - normal * dot(moved, normal);
@@ -1416,6 +1431,16 @@ fn tri(t: u32) -> vec3<u32> {
 fn edge(e: u32) -> vec2<u32> {
     let base = params.o_edges + 4u * e;
     return vec2<u32>(data[base], data[base + 1u]);
+}
+
+// Where the springs' solve left the points, for friction under load.
+@compute @workgroup_size(64)
+fn solved(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = index(id);
+    if (i >= params.n) {
+        return;
+    }
+    put(SOLVED, i, at(X, i));
 }
 
 // Marks the surface passes' start (for the "still" share) and clears it.
