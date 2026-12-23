@@ -2,6 +2,7 @@
 //! Popup Transparency, Popover Dismissal Behavior and Default Form Icon
 //! Size, plus Interface Scale. Saved per user in `ui-preferences.json`.
 use crate::prefs_file::PrefsFile;
+use crate::theme::lit;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 
@@ -98,6 +99,9 @@ pub struct UiPreferences {
     version: u8,
     /// Popup Transparency, percent (0–90). Provisional: 0, opaque as before.
     pub popup_transparency: u8,
+    /// Lit Button Transparency, percent (0–90; UIC-23): how far the accent
+    /// thins on lit buttons, for every color scheme. On the Colors page.
+    pub lit_button_transparency: u8,
     pub dismissal: Dismissal,
     pub icon_size: IconSize,
     /// Behave like the original application where Operandi deliberately
@@ -174,6 +178,7 @@ impl Default for UiPreferences {
         Self {
             version: 1,
             popup_transparency: 0,
+            lit_button_transparency: lit::DEFAULT_TRANSPARENCY,
             dismissal: Dismissal::Default,
             icon_size: IconSize::Normal,
             original_compatible: false,
@@ -201,6 +206,7 @@ impl UiPreferences {
     /// Make the look follow these (at launch and on change).
     pub fn apply(&self) {
         crate::theme::set_popup_transparency(self.popup_transparency);
+        lit::set_transparency(self.lit_button_transparency);
         crate::toolbox::set_icon_scale(self.icon_size.scale());
         crate::original_compatible::set_on(self.original_compatible);
         crate::form::range_labels::set_on(self.slider_min_max_labels);
@@ -228,6 +234,7 @@ impl crate::prefs_file::PrefsFile for UiPreferences {
     fn valid(&self) -> bool {
         self.version == 1
             && self.popup_transparency <= 90
+            && self.lit_button_transparency <= lit::MAX_TRANSPARENCY
             && INTERFACE_SCALES.contains(&self.interface_scale)
             && (TAB_HIDE_CHOICES.contains(&self.tool_tab_hide_ms) || self.tool_tab_hide_ms == NEVER)
             && self.compact_tooltip_ms <= 2000
@@ -339,6 +346,30 @@ impl crate::Operandi {
             "Left out: Tidy Layouts (no doubled borders to tidy) and Tool Properties \
              layout (Operandi has one). Base Form Proficiency Level comes later.",
         );
+        self.apply_ui_changes(ui, before);
+    }
+
+    /// Lit Button Transparency on Preferences > Display > Colors, live
+    /// while it is dragged (UIC-51).
+    pub(crate) fn lit_button_row(&mut self, ui: &mut egui::Ui) {
+        use crate::form::{Unit, rows};
+        let before = self.ui_preferences;
+        rows::number_d(
+            ui,
+            "Lit Button Transparency",
+            &mut self.ui_preferences.lit_button_transparency,
+            lit::DEFAULT_TRANSPARENCY,
+            Unit::Percent,
+            0..=lit::MAX_TRANSPARENCY,
+            "How see-through the accent color is on buttons that are on, so their icons \
+             stand out. The rim stays solid. 0% fills the button with the solid accent. \
+             Applies to every color scheme",
+        );
+        self.apply_ui_changes(ui, before);
+    }
+
+    /// Apply and save the UI preferences if they differ from `before`.
+    fn apply_ui_changes(&mut self, ui: &egui::Ui, before: UiPreferences) {
         if self.ui_preferences == before {
             return;
         }

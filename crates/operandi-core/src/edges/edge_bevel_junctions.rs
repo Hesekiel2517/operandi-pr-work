@@ -449,11 +449,15 @@ struct RowShape<'a> {
     /// both side points: the round turns about the old point so it stays
     /// in that polygon ([`end_in_cap`]).
     in_cap: bool,
-    /// Square or Sharp where two or more strips meet: how far the middle
+    /// Square or Sharp where [`CORNER_STRIPS`] or more meet: how far the middle
     /// row ends along the strip's own edge (EBQ-02, research 2026-12-14),
     /// the Inset every edge at the kept point slides.
     square_slide: Option<f64>,
 }
+
+/// From this many strips on, a point is a corner whose Square middle rows
+/// stop short of it (EBQ-01..05); two strips just pass through.
+const CORNER_STRIPS: usize = 3;
 
 /// The one other selected edge at `v`'s point when exactly two selected
 /// edges meet there (a strip turning a corner), its far point; `None` at a
@@ -1364,7 +1368,7 @@ fn general_with(
     strip_faces(&facts, &mut build);
     close_openings(&facts, &mut build)?;
     let mut welds = closed;
-    welds.extend(square_corner_welds(&facts, &build));
+    welds.extend(rows_on_point_welds(&facts, &build));
     let outline = outline(&facts, &build);
     let (result, now) = finish(&facts, build, welds)?;
     Ok((result, outline.renumbered(&now)))
@@ -1407,8 +1411,13 @@ fn outline(facts: &Strips, build: &Build) -> Outline {
 /// opening between them had no area ("Degenerate face", Jason's cylinder
 /// with boxes pushed out of its side, 2026-12-14). Those rows and the point
 /// are one point: weld them, and the polygons squashed by it go.
-fn square_corner_welds(facts: &Strips, build: &Build) -> Vec<(Vec<u32>, DVec3)> {
-    if !facts.shape.square || facts.shape.chamfer {
+/// Edge Chamfer ending inside a flat surface is the same: with an even
+/// number of Segments the end's middle row lands on the kept point. The
+/// reference leaves both points there, with a polygon of no size
+/// (EBC-Q-MIT3).
+fn rows_on_point_welds(facts: &Strips, build: &Build) -> Vec<(Vec<u32>, DVec3)> {
+    let (square, chamfer) = (facts.shape.square, facts.shape.chamfer);
+    if square == chamfer {
         return Vec::new();
     }
     let owners = new_point_owners(build);
@@ -1433,6 +1442,8 @@ fn square_corner_welds(facts: &Strips, build: &Build) -> Vec<(Vec<u32>, DVec3)> 
         .filter_map(|(v, mut ids)| {
             if used.contains(&v) {
                 ids.push(v);
+            } else if chamfer {
+                return None;
             }
             (ids.len() >= 2).then(|| (ids, facts.p(v)))
         })
@@ -2593,7 +2604,11 @@ fn strip_ends(facts: &Strips, build: &mut Build) -> Result<()> {
                     // rows are mitred first (EB-FOLD-01).
                     at_point: !chamfer,
                     in_cap: false,
-                    square_slide: (square && !chamfer && facts.strips_at(v) >= 2)
+                    // Two strips running on through a point aren't such a
+                    // corner: their shared middle row is the old point
+                    // itself (EBQ-09), also where they run dead straight
+                    // on and have no mitre to find it (#1672).
+                    square_slide: (square && !chamfer && facts.strips_at(v) >= CORNER_STRIPS)
                         .then(|| facts.width * facts.weight(v) * facts.mean_factor(v)),
                 };
                 let turn = turn_partner(&corners[&v], other, |s| is_sel(v, s)).map(p);
@@ -3108,6 +3123,7 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
         ref mut out,
         ref mut defs,
         ref mut new_faces,
+        ref mut from_corner,
         ref beyond,
         ..
     } = *build;
@@ -3199,10 +3215,27 @@ fn fill_opening(facts: &Strips, build: &mut Build, v: u32, mut ring: Vec<u32>) -
         }
         return Ok(());
     }
-    if ring.len() >= 3 && !flat_opening(out, &ring, new_faces) {
-        new_faces.push((ring, homes));
+    let at_point = (chamfer && !square).then(|| parted_at_point(out, &ring, v, facts.p(v)));
+    for ring in at_point.flatten().unwrap_or_else(|| vec![ring]) {
+        if ring.len() >= 3 && !flat_opening(out, &ring, new_faces, from_corner) {
+            new_faces.push((ring, homes.clone()));
+        }
     }
     Ok(())
+}
+
+/// The opening at an end whose middle row lies on the kept point `v`, as one
+/// ring on each side of the point (`rows_on_point_welds` makes the two
+/// points one). `None` when no row lies there.
+fn parted_at_point(out: &Mesh, ring: &[u32], v: u32, at: DVec3) -> Option<Vec<Vec<u32>>> {
+    let start = ring.iter().position(|&id| id == v)?;
+    let mut ring = ring.to_vec();
+    ring.rotate_left(start);
+    let row = row_through_point(out, &ring, at)?;
+    let middle = ring.iter().position(|&id| id == row)?;
+    let mut after = ring.split_off(middle);
+    after[0] = v;
+    Some(vec![ring, after])
 }
 
 /// Close what is left open around each touched point: half-edges between
@@ -3212,18 +3245,24 @@ fn close_openings(facts: &Strips, build: &mut Build) -> Result<()> {
     let on_border = |v: u32| facts.on_border(v);
     let local = new_point_owners(build);
     let used = half_edge_uses(&build.out, &build.new_faces, &local);
+    // Sorted by source point once: looking through every half-edge again at
+    // each point took minutes with every edge of a dense mesh selected.
+    let mut open_at: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+    for (&(a, b), &count) in &used {
+        if count == 1
+            && !used.contains_key(&(b, a))
+            && let Some(&v) = local.get(&a)
+            && local.get(&b) == Some(&v)
+        {
+            open_at.entry(v).or_default().push((a, b));
+        }
+    }
     for &v in &facts.touched {
         let mut next: BTreeMap<u32, u32> = BTreeMap::new();
-        for (&(a, b), &count) in &used {
-            if local.get(&a) == Some(&v)
-                && local.get(&b) == Some(&v)
-                && count == 1
-                && !used.contains_key(&(b, a))
-            {
-                // The opening runs against the existing polygons.
-                if next.insert(b, a).is_some() {
-                    return Err(format!("{what} can't close the opening at a point here"));
-                }
+        for &(a, b) in open_at.get(&v).into_iter().flatten() {
+            // The opening runs against the existing polygons.
+            if next.insert(b, a).is_some() {
+                return Err(format!("{what} can't close the opening at a point here"));
             }
         }
         let border = on_border(v);
@@ -3363,8 +3402,8 @@ fn append_new_faces(
             ..mesh.faces[template].clone()
         };
         if options.use_material {
-            face.material = options.material.clone();
-            face.material_label = Some(options.material.clone());
+            face.material = options.material.as_str().into();
+            face.material_label = Some(options.material.as_str().into());
         }
         out.faces.push(face);
         if !mesh.attributes.smoothing_labels.is_empty() {
@@ -3857,7 +3896,12 @@ fn edges_between_new(mesh_out: &Mesh, survivors: &[usize], first_new: usize) -> 
 /// and B3-07) can't be a polygon: its points join the new polygon across its
 /// longest side instead. The reference keeps zero-area polygons there; this
 /// is a deliberate departure, since Operandi refuses degenerate polygons.
-fn flat_opening(out: &Mesh, ring: &[u32], new_faces: &mut [(Vec<u32>, Vec<usize>)]) -> bool {
+fn flat_opening(
+    out: &mut Mesh,
+    ring: &[u32],
+    new_faces: &mut [(Vec<u32>, Vec<usize>)],
+    from_corner: &mut BTreeMap<usize, Vec<usize>>,
+) -> bool {
     let n = ring.len();
     let q = |i: usize| out.vertices[ring[i % n] as usize];
     let mut normal = DVec3::ZERO;
@@ -3873,14 +3917,25 @@ fn flat_opening(out: &Mesh, ring: &[u32], new_faces: &mut [(Vec<u32>, Vec<usize>
         .max_by(|&i, &j| q(i).distance(q(i + 1)).total_cmp(&q(j).distance(q(j + 1))))
         .unwrap_or(0);
     let (x, y) = (ring[long], ring[(long + 1) % n]);
-    for (face, _) in new_faces.iter_mut() {
+    let corner = |face: &[u32]| {
         let m = face.len();
-        if let Some(i) = (0..m).find(|&i| face[i] == y && face[(i + 1) % m] == x) {
-            // y → (the rest of the ring) → x.
-            let rest: Vec<u32> = (2..n).map(|k| ring[(long + k) % n]).collect();
-            for (k, id) in rest.into_iter().enumerate() {
-                face.insert(i + 1 + k, id);
-            }
+        (0..m).find(|&i| face[i] == y && face[(i + 1) % m] == x)
+    };
+    // y → (the rest of the ring) → x.
+    let rest = (2..n).map(|k| ring[(long + k) % n]);
+    for (face, _) in new_faces.iter_mut() {
+        if let Some(i) = corner(face) {
+            face.splice(i + 1..i + 1, rest);
+            return true;
+        }
+    }
+    // Else a rebuilt polygon beside the end; the added corners come from the
+    // same source corner.
+    for (&fi, sources) in from_corner.iter_mut() {
+        let face = &mut out.faces[fi].vertices;
+        if let Some(i) = corner(face) {
+            face.splice(i + 1..i + 1, rest);
+            sources.splice(i + 1..i + 1, vec![sources[i]; n - 2]);
             return true;
         }
     }

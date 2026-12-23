@@ -6,7 +6,7 @@ fn pair() -> Mesh {
         vertices: vec![DVec3::new(-1., 0., 0.), DVec3::new(1., 0., 0.), DVec3::ZERO],
         ..Mesh::default()
     };
-    morph_maps::new_morph(&mut m, "M", MorphKind::Relative).unwrap();
+    morph_maps::new_morph(&mut m, "M", MorphKind::Relative, true).unwrap();
     m
 }
 

@@ -398,7 +398,7 @@ impl Operandi {
     }
 
     /// Storm draws the scene's environment as its sky. It shows only when
-    /// the view's Background is Environment (Lux sets it, Quick doesn't);
+    /// the view's Background is Environment (Quality sets it, Performance doesn't);
     /// otherwise the view's own background shows behind Storm's surfaces,
     /// as in every other style (Jason 2026-12-21).
     fn storm_shows_own_sky(&self, view: u32) -> bool {

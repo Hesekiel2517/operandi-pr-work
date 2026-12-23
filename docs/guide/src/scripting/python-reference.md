@@ -56,9 +56,21 @@ Writes the scene to an interchange file as File > Export does (the format from f
 
 Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "set" makes them the item selection (the first one primary), "add" adds them, "remove" takes them out, "toggle" flips each. One step for the whole list.
 
-### `operandi.item_get(item)`
+### `operandi.item_get(item, copies=False)`
 
-One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. Changes nothing.
+One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
+
+### `operandi.instancer_copies(item)`
+
+An Instancer's copies as the view shows them: a list of dicts with the instance id, source (item copied), world position (m), rotation (radians XYZ), scale and override (None without one); hidden copies come last with hidden True. Changes nothing.
+
+### `operandi.pick_copies(item, ids, add=False)`
+
+Picks an Instancer's copies by instance id, as a double-click in the view does: tool_run("TransformMove", ...) then moves them and not the Instancer. add=True toggles the ids in the current pick. One undo step.
+
+### `operandi.copy_set(item, id, offset=None, rotation=None, scale=None, hidden=None, variant=None)`
+
+Changes one copy's override (offset m and rotation degrees in its point's frame, scale factors, hidden, variant item id); what isn't given keeps its value. One undo step.
 
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
@@ -210,6 +222,7 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.acs.bindMap` | Reads a mesh's bind map as JSON: each joint of the rig and the weight map Bind from Maps would give it. | `operandi.acs.bindMap` |
 | `operandi.acs.query` | Reads the scene's character rigs as JSON: context, options, modules, guides, joints, controllers, the spline spine's items, controller spaces, bound meshes and retargeting. | `operandi.acs.query` |
 | `operandi.anim.query` | Reads the scene's time settings, playback, pending edits, markers and animated channels with their keys and values, as JSON. | `operandi.anim.query frames:0,12,24` |
+| `operandi.bake.item.query` | Reads the bake items with their settings, lists and what is wrong with them, as JSON. | `operandi.bake.item.query` |
 | `operandi.cage.query` | Reads every Cage Deformer step as JSON: its cage, strength and binding. | `operandi.cage.query` |
 | `operandi.channel.state` | Reads keyable channels' values and states (static, animated, key, edited, driven, driver), as JSON: an item's, a shader layer's or the listed ones. | `operandi.channel.state item:3` |
 | `operandi.curveDeformer.query` | Reads every curve deformer step and where its curve comes from, as JSON. | `operandi.curveDeformer.query` |

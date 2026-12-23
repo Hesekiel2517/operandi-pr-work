@@ -1,4 +1,4 @@
-<!-- help-ids: SDS Subdivide, SDS Subdivide 2X, Faceted Subdivide, Smooth Subdivide, Subdivide Options, UnSubdivide, poly.subdivide, poly.unsubdiv ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: SDS Subdivide, SDS Subdivide 2X, Faceted Subdivide, Smooth Subdivide, Subdivide Options, UnSubdivide, Subdivision Level Up, Subdivision Level Down, Catmull-Clark Level Up, Catmull-Clark Level Down, poly.subdivide, poly.unsubdiv ; template: tool ; since: 0.1.0 -->
 # Subdivide
 
 **Subdivide** splits the selected polygons into smaller ones, either keeping the shape or smoothing it.
@@ -29,6 +29,22 @@ With polygons selected, the shortcut changes those polygons. With nothing
 selected, it changes all polygons on the active mesh in one undo step.
 The shortcut needs a visible, editable active mesh. For a mesh with a
 Mesh Stack, enter **Edit Base Mesh** to toggle its cage.
+
+### Finer or coarser on screen
+
+With one mesh selected, the **+** and **-** keys of the number pad change how finely its smooth surface is drawn:
+
+| Key | What it changes |
+|---|---|
+| **Numpad +**, **Numpad -** | **Subdivision Level**, one step up or down |
+| **Alt+Numpad +**, **Alt+Numpad -** | **Catmull-Clark Level**, one step up or down, up to 8 |
+
+- Level 0 is off, for both at once: when one level reaches 0, so does the other. Stepping up from there sets that level to 1 and brings the other one back to where it was.
+- The render levels stay as they are.
+- With several meshes selected, nothing changes and the status bar says so.
+- The other level is only remembered while the scene is open. After you save and reopen a mesh that is off, step each level up on its own.
+
+The same levels are in the mesh's **Subdivision** properties. The **-** and **=** keys of the main row still resize the tool handles.
 
 ### UVs on the smooth surface
 

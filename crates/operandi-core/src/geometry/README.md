@@ -17,6 +17,9 @@ possible.
 - `normal_rows.rs`: compact vertex normal maps (`NormalRow`, 12 bytes a
   corner, no heap block for a triangle or quad) and `CornerRow`, the trait
   the corner-map helpers share.
+- `tag.rs`: `Tag`, a name (material, part, material label) as a four-byte
+  number into one program-wide table. It reads, sorts, hashes and saves as
+  its text, so the number never reaches a file or a sort order.
 - `topology_cache.rs`: the per-topology memo of `edges`, `edge_counts` and
   `validate`. Drag frames depend on it.
 - `shared.rs`: copy-on-write sharing of big payloads between undo steps,

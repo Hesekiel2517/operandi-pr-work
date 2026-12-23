@@ -9,9 +9,137 @@ Notable changes, newest first. The day-to-day build log is
   (pascals that hold grains together), so rules can grow particles or
   make sand wet.
 - A rule on particles can run every substep instead of once a frame,
-  so fast particles react at once (native version 182).
+  so fast particles react at once (native version 191).
 - A force can push only some particles, cloth points or grains: its
-  **Scale by Value** names a value that a rule sets (native version 181).
+  **Scale by Value** names a value that a rule sets (native version 190).
+
+- Bevel's **Content Browse** shows the folders your saved profiles are in,
+  as a list or as thumbnails, with Back, Forward and Parent to move around
+  (#2156).
+
+- Double-clicking an edge in a UV view selects its edge loop, stopping at
+  the island's edge; on a seam or border it selects that island's outline.
+  It used to select the whole island (#2129).
+
+- Tube shows a square on each of its points while you draw it (#2145).
+
+- Patch works on a network of curves: where curves share a point, each part
+  has its own square to click, and the patch appears on the last pick
+  without clicking the first curve again (#2171).
+
+- A drawn Arc has a handle at each end: the start one turns it and
+  sets its radius, the end one sets its angle. Both numbers show in the
+  view (#2170).
+
+- Deleting one of a live Patch's curves leaves that side straight; the
+  patch used to disappear (#2171).
+
+- Buttons that are on now let a little of the button color through the
+  accent, so their icons stand out, and have a thin solid rim. **Lit Button
+  Transparency** in Preferences > Display > Colors sets how much, from 0%
+  (solid, as before) to 90%; it starts at 25%.
+
+- **Move and Sew** can keep one UV island where it is: click the seam edge
+  on it in the UV view, then Shift+click the button. Alt+click keeps the
+  other island instead (#2127).
+
+- The Texel Density dialog has a **Sample** action that reads the density
+  of the selected UV islands, ready to apply to others (#2128).
+
+- Selected polygons fill with the selection colour over a live Cycles
+  picture, not only their outline (#2105).
+
+- Hold Ctrl or Ctrl+Shift while you draw a new Cube, Sphere, Cylinder,
+  Cone, Ellipsoid, Capsule or Torus and it keeps equal sizes, set by how
+  far you drag sideways. Ctrl+Shift used to be refused, and Ctrl was
+  refused for Capsule and Torus (#2120).
+
+- Double-click an Instancer copy in the view to pick it on its own
+  (Shift+double-click adds more). Move, Rotate and Scale then move only
+  the picked copies, and **Item > Detach Picked Copies** (also in the
+  view's right-click menu) turns them into real items. A single click
+  still selects the whole Instancer. Scripts list, pick and change single
+  copies too.
+
+- An Instancer's Time Offset and Speed now reach deformed prototypes
+  too: a walking character, a bending plant or an MDD cache plays at
+  each copy's own time instead of in lockstep.
+
+- Dimensions stays on while you use other tools, and its sizes follow as
+  you move, scale or bevel. Click it again, or press Esc, to turn it off.
+
+- Curve Extrude and Curve Clone take the curve you made first as their
+  path, even after you reorder the Items list.
+
+- Curve Extrude and Curve Clone light up the background curve your next
+  click will use as the path (#2095).
+
+- The Duplicate tab has an Instances group at the bottom: Select Source of
+  Instance, Select Instances, Change Source of Instance and Convert to
+  Mesh, each with its own icon. They were only in the right-click menu.
+
+- The Vertex Maps list shows the maps of all selected meshes together, and
+  a new map, a rename or a delete reaches every one of them. Each group
+  has a "(new map)" row, a name that is taken gets a number instead of
+  being refused, and picking a map no longer drops the picks of other
+  kinds. New Map… also makes UV maps, and starts a weight map at 1.
+- Vertex Color tool: puts one color on the selected points, edges or
+  polygons of the picked color map, with alpha and hard color edges
+  between polygons (Discontinuous).
+
+- Curve Slice, Pen Slice and Primitive Slice can use their outline as a
+  solid: **Union**, **Intersect**, **Subtract** and **Add**, from
+  **Negative Depth** to **Positive Depth**. Subtract cuts a pocket with
+  walls and a floor. They work on open meshes too, and in the Mesh Stack.
+  Primitive Slice's **Exponent** makes rounded corners squarer.
+
+- The UV tools' option windows (Split, Sew, Move and Sew, Paste and others)
+  open with the values you last clicked OK on.
+- Select Error UVs checks every selected mesh, adds what it finds to the
+  selection and says how many polygons that is. You can pick which UV map
+  to check. Cross Intersection finds every overlap and no longer mistakes
+  touching or odd-shaped polygons for one, and Stacked starts unticked.
+
+- Typed distances on a scaled item: Edge Bevel, Edge Chamfer and Vertex
+  Bevel now use the mesh's own units, like Polygon Bevel, Thicken and
+  their Mesh Stack steps. 0.2 on an item scaled by 2 looks like 0.4 in the
+  scene. Dragging a bevel's handle follows the pointer on scaled items.
+
+- Wireframe views fill the selected polygons with a fine dot pattern, so
+  you can see which ones are picked (#2096).
+
+- Top, Front and the other straight-on views stay straight-on: the orbit
+  drag slides them instead of turning them into a free view (#2097).
+
+- Poly Haul's Split mode works on a polygon: click to cut it in half, or
+  drag sideways to place the cut (#1932).
+
+- Holding Ctrl while dragging a side handle of a Cube, Sphere or Cylinder
+  makes all three sizes equal, around its middle, instead of moving it
+  (#1451).
+
+- Curve Extrude and Curve Clone light up the background curve your next
+  click will use as the path (#2095).
+
+- Triple cuts four-sided polygons along their shorter diagonal, so long,
+  leaning quads no longer turn into thin slivers.
+
+- Edge Chamfer works on open edges: with Boundary Extend on (the default)
+  each one grows a strip in line with its polygon. It used to refuse them.
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
+
+- Color maps: make an RGB or RGBA map with New Map… in the Vertex Maps
+  list, pick it, type values with Set Value… and see it in the Vertex Map
+  display.
+
+- The Advanced viewport shapes a Photometric light by its IES file, as
+  Cycles does: the floor under a downlight falls off toward the sides
+  instead of being lit evenly, and a Cone Angle under 180° cuts the
+  light off like a spot. The light's web shape in the viewport now
+  points the file's horizontal angles the same way Cycles does.
+
 - Liquids take simulation values and rules: values follow each
   particle, `remove` takes particles out, and a rule's `vx`, `vy`, `vz`
   push the flow.
@@ -24,14 +152,6 @@ Notable changes, newest first. The day-to-day build log is
 - Cloth tears: a point's **breakStretch** says how far the cloth may
   stretch there before it rips. The polygons on the tear are gone, and
   the torn points get **torn** 1 for rules to react to.
-- Triple cuts four-sided polygons along their shorter diagonal, so long,
-  leaning quads no longer turn into thin slivers.
-- The Advanced viewport shapes a Photometric light by its IES file, as
-  Cycles does: the floor under a downlight falls off toward the sides
-  instead of being lit evenly, and a Cone Angle under 180° cuts the
-  light off like a spot. The light's web shape in the viewport now
-  points the file's horizontal angles the same way Cycles does.
-
 - A cloth reads four new values on each point: **inflate** blows it up
   or sucks it in, **stiffness** makes it softer or stiffer there,
   **pin** holds a point (and moves it where `pinX/Y/Z` say), **goal**
@@ -42,6 +162,7 @@ Notable changes, newest first. The day-to-day build log is
 - Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
   each side, to hold its shape when smoothed. In the tool and as a Mesh
   Stack step.
+
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,

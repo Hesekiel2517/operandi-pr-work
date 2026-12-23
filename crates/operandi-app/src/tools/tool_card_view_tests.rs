@@ -61,6 +61,8 @@ fn old_no_handles(tool: Tool) -> bool {
             | Tool::LinearAlign
             | Tool::Bend
             | Tool::SymmetryTool
+            // Vertex Color: its panel only.
+            | Tool::VertexColor
             // No handle drawn (ACS-Q-HANDLE1). Vertex Bevel has its Inset
             // arrow now (2026-11-23), so every Bevel shows a gizmo.
             | Tool::EdgeRelax

@@ -163,7 +163,9 @@ impl Editor {
             return Ok(());
         }
         // VW-02: Edge Weight in Vertex mode weights the points themselves.
-        if t == Tool::EdgeCrease && from == Mode::Vertex {
+        // WX-02: on a weight map it weights the points of whatever is
+        // selected, so there is nothing to convert either.
+        if t == Tool::EdgeCrease && (from == Mode::Vertex || self.weight_tool_map().is_some()) {
             return Ok(());
         }
         let target = match card.takes {
@@ -353,7 +355,8 @@ impl Editor {
                 | VertexCommand::Align { .. }
                 | VertexCommand::Merge { .. },
             ) => Some(Mode::Vertex),
-            Command::EdgeCommand(EdgeCommand::Split | EdgeCommand::SplitNormals) => {
+            Command::SplitEdges(_)
+            | Command::EdgeCommand(EdgeCommand::Split | EdgeCommand::SplitNormals) => {
                 Some(Mode::Edge)
             }
             _ => None,
@@ -372,6 +375,7 @@ impl Editor {
         let from = self.scene.selection.mode;
         let saved = self.scene.selection.clone();
         let mark = self.history_mark();
+        let before = (self.scene.clone(), self.history.clone());
         self.convert_selection(from, target);
         self.scene.selection.mode = target;
         if let Err(e) = self.dispatch_inner(cmd, report) {
@@ -379,6 +383,12 @@ impl Editor {
             return Err(e);
         }
         self.restore_source(from, &saved);
+        // Only the borrowed selection changed (Split that opens nothing):
+        // it is back as it was, so there is no step to keep.
+        if self.scene == before.0 {
+            self.history = before.1;
+            return Ok(());
+        }
         // By mark (Astra P9-006): at Max Undo Level the length doesn't grow.
         if self.steps_since(mark) > 0
             && let Some(step) = self.history.undo.last_mut().map(std::sync::Arc::make_mut)
@@ -430,7 +440,7 @@ mod tests {
             m.faces.push(crate::Face {
                 vertices: f,
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

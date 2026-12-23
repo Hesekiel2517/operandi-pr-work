@@ -57,3 +57,4 @@ pub mod vertex_commands;
 pub(crate) mod vertex_curve_points;
 pub mod vertex_map_texture;
 pub mod vertex_normals;
+pub(crate) mod vertex_slide_duplicate;

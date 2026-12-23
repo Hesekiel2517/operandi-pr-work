@@ -257,6 +257,7 @@ fn reference_frames(frames: &[LocatorFrame]) -> Option<Vec<LocatorFrame>> {
                 normal_to_locator: mat3(f.id, 2),
                 normal_to_space: mat3(f.id, 3),
                 front: f.front.map(|_| mat4(f.id, 4)),
+                dots: f.dots.clone(),
             })
         })
         .collect()

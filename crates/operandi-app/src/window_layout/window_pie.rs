@@ -700,7 +700,7 @@ impl Operandi {
             }
             Content::View3d | Content::Uv => {
                 let key = next.new_viewport_key();
-                self.cameras.insert(key, self.camera.clone());
+                self.cameras.insert(key, self.camera.unlocked());
                 self.displays.insert(key, self.display.clone());
                 self.window_pie.views.insert(key, zone);
                 if content == Content::Uv {
@@ -903,6 +903,7 @@ impl Operandi {
             if lit {
                 ui.painter()
                     .rect_filled(button, 3., ui.visuals().selection.bg_fill);
+                theme::lit::paint_rim(ui, button, 3.);
             } else if response.hovered() && why.is_none() {
                 ui.painter().rect_filled(button, 3., theme::hover());
             }

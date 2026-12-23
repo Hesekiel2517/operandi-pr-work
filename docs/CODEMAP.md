@@ -63,6 +63,7 @@ at the top of `src/`.
 | `scene_items/` | The scene, its items, identities, projects, presets and statistics. |
 | `sculpting/` | Sculpting, multires, remeshing and the shared brush engine. |
 | `selections/` | Selection, selection sets, inference, locks and hides. |
+| `shots/` | The shot list: one row per shot picking a camera, frames and render passes; CSV and render names. |
 | `slicing/` | Slices, booleans, Dicer, Drill and profiles. |
 | `tools/` | The tool lifecycle: tasks, click to start, drop actions, hauls, numeric entry, tool presets. |
 | `transforms/` | Transforms, the action center, pivots, alignment, symmetry and units. |
@@ -155,9 +156,12 @@ at the top of `src/`.
 | Final renders (Cycles) | `operandi-cycles/src/lib.rs`, `operandi-cycles/cycles/operandi_cycles.{h,cpp}` |
 | 3D painting: images, image commands, PSD | `operandi-paint/src/` (pixels, blend, io, psd), `operandi-core/src/painting/paint.rs`, `operandi-app/src/painting_ui/painting.rs`; vendored `vendor/craft-psd` |
 | Physics (stage 0, not linked by the app yet): interface types, Rapier solver, stepper and checkpoints, `.opsim` cache, debug drawing, headless runner `operandi-physics-run` | `operandi-physics/src/` (`setup.rs`, `results.rs`, `simulation.rs`, `rapier_solver.rs`, `opsim.rs`, `debug_draw.rs`, `usd_samples.rs`, `runner.rs`), `operandi-physics/README.md` |
+| Simulated points shown by their values (`scale` sizes, `member` picks the Replicator mesh, every value a weight map) | `operandi-core/src/physics/physics_point_values.rs`, filled in `physics_runtime.rs` (`point_data`, `continua_at`), maps in `physics_particles.rs` (`points_mesh`) |
+| Particle Surface carrying its particles' values as weight maps (blended per surface point, listed for Vertex Map textures) | `operandi-core/src/physics/physics_surface_values.rs`, built in `physics_surface_cache.rs` (`SurfaceJob::run`), listed in `polygons/vertex_map_texture.rs` (`Scene::vertex_maps`); the blend itself in `physics_surface_near.rs` (shared with motion blur) |
 | MCP bridge | `operandi-mcp/src/bridge.rs`, `operandi-app/src/commands/mcp.rs` |
 | Cable Geometry (curves to cable meshes) | `operandi-core/src/meshops/meshop_cable_geometry.rs`, core in `operandi-core/src/cable/cable_*.rs`; guide `docs/guide/src/curve/cable-geometry.md` |
 | Cable Grow (curves grow as lines along a tree) | `operandi-core/src/meshops/meshop_cable_grow.rs`, core in `operandi-core/src/cable/cable_grow_tree.rs`; guide `docs/guide/src/curve/cable-grow.md` |
+| Motion blur of simulations (bodies, cloth, points, Particle Surfaces across the shutter) | `operandi-core/src/physics/physics_motion.rs` (moves the shown simulation, read by `Editor::evaluated_at`), `physics_surface_motion.rs`, built in `physics_runtime.rs` (`motion_at`); render side `operandi-app/src/render/render_motion.rs` |
 | Cable Sim (cable physics, baked into the step) | `operandi-core/src/meshops/meshop_cable_sim.rs` (op, Simulate, `cable.simulate`), core in `operandi-core/src/cable/cable_sim_*.rs`, bake rows `operandi-app/src/items/cable_sim_ui.rs`; guide `docs/guide/src/curve/cable-sim.md` |
 | Python scripting (interpreter, `operandi` module, Script Console) | `operandi-python/src/` (`lib.rs`, `embed.rs`, `operandi.py`), `operandi-app/src/commands/python_ui.rs`, `operandi-core/src/meshops/script_mesh.rs` |
 | Python Mesh Op (script op, sandbox, trust gate, `pymeshop_*` bridge tools, Properties) | `operandi-core/src/meshops/meshop_python.rs`, `python_presets/`, `operandi-python/src/meshop.rs`, `meshop_runtime.py`, `operandi-mcp/src/pymeshop.rs`, `operandi-app/src/items/python_meshop_ui.rs` |

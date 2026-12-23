@@ -16,6 +16,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::hooks::{HookBody, HookStep, StepHook};
 use rapier3d::parry::shape::TriMesh;
@@ -233,17 +234,12 @@ pub(crate) struct ForceField {
     /// The user's step hook (hooks.rs), when one is attached.
     hook: Option<std::sync::Arc<dyn StepHook>>,
     goals: Vec<GoalDesc>,
-    frame_seconds: f32,
-    frame_start: i32,
+    /// Simulated time, for the forces that change with it (noise).
+    clock: Clock,
 }
 
 impl ForceField {
-    pub fn new(
-        forces: &[ForceDesc],
-        goals: &[GoalDesc],
-        frame_seconds: f64,
-        frame_start: i32,
-    ) -> ForceField {
+    pub fn new(forces: &[ForceDesc], goals: &[GoalDesc], clock: &Clock) -> ForceField {
         let mut forces = forces.to_vec();
         forces.sort_by_key(|f| f.id);
         let mut goals = goals.to_vec();
@@ -254,8 +250,7 @@ impl ForceField {
             surfaces,
             hook: None,
             goals,
-            frame_seconds: frame_seconds as f32,
-            frame_start,
+            clock: clock.clone(),
         }
     }
 
@@ -315,8 +310,7 @@ impl ForceField {
         h: f32,
         goals: bool,
     ) -> Vec<Push> {
-        let time =
-            (frame - 1 - self.frame_start) as f32 * self.frame_seconds + t * self.frame_seconds;
+        let time = self.clock.elapsed(frame, t);
         let forces: Vec<(&ForceDesc, Pose, f32, Option<&TriMesh>)> = (self.forces.iter())
             .zip(&self.surfaces)
             .map(|(f, mesh)| {

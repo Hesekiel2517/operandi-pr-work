@@ -23,9 +23,10 @@ Use **(none)** or **Automatic** in the **Action Center** menu.
 6. Press **Q** (or **Esc**), or click **Torus** again, to drop the tool
    and keep the torus.
 
-To draw it the same size in every direction instead, hold **Control** before
-you start the drag: the press is the centre and the pointer sets the
-size.
+To draw it the same size in every direction instead, hold **Control**
+(or **Control+Shift**) before you start the drag. The press is the centre,
+and dragging left or right sets the size. Up and down do nothing. A new
+torus comes out a third as deep as it is wide.
 
 ## Handles
 

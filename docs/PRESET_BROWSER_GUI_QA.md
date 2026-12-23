@@ -196,3 +196,5 @@ Use a fresh data folder (`OPERANDI_DEV_DATA`) and add
    again: it shows the layout you left it in.
 5. **Other zones.** Show it in the Left or Right Viewport: same, it starts
    on Folder Tiles (all zones share the one zone layout).
+6. **Folders load.** In the zone, go into a folder with presets: its tiles
+   appear and the small spinner beside the path drop-down stops.

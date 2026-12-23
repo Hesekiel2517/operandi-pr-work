@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Particle Surface (physics stage 11). Help ids: operandi.physics.surface.add, operandi.physics.surface.set, operandi.physics.surface.freeze. Provisional names and defaults: PHYS-Q22. -->
+<!-- Operandi User Guide: Particle Surface (physics stage 11). Help ids: operandi.physics.surface.add, operandi.physics.surface.set, operandi.physics.surface.freeze. Provisional names and defaults: PHYS-Q22; values as weight maps: PHYS-Q46. -->
 <!-- requires-feature: physics -->
 # Particle Surface
 
@@ -41,6 +41,14 @@ Hide the source if you only want to see the surface. The source keeps simulating
 - A hidden surface (its eye off, or hidden in the 3D views) isn't built for the viewport at all. Renders and exports still build it.
 - If playback still skips frames on a heavy surface, turn off **Play Real Time** in the timeline's options: then every frame is shown, only more slowly.
 
+## Colour the surface by the particles' values
+
+Every [value](particles.md#values) the particles carry becomes a weight map of the same name on the surface. Each point of the surface takes the values of the particles around it, blended the same way as the surface itself. Material points' values ([sand, snow and soil](sand-snow-liquids.md)) work the same way.
+
+To use one in a material, add a **Vertex Map** texture layer to the surface's material and pick the map: it is listed as soon as the value is given, before you simulate. A Vertex Map texture reads weights from 0 to 1, so scale a value with a rule first. For example, with a value **temp**, a second value **heat** set by the rule `clamp((@temp - 300) / 900, 0, 1)` goes from 0 at 300 to 1 at 1200, and a gradient on **heat** colours the hot parts.
+
+The maps also show in the [Vertex Maps](../panels/vertex-maps.md) list and stay on the mesh when you freeze the surface.
+
 ## Animate and wire the settings
 
 **Enable**, **Radius**, **Voxel Size**, **Reach**, **Smoothing** and **Use Particle Size** are channels (`surfaceRadius`, `surfaceReach`…): key them, set them with `item.channel`, or map them on the surface's node in the **Schematic**. The surface is built for each frame you see, so a keyed Radius grows or shrinks it as the animation plays.
@@ -51,7 +59,9 @@ Hide the source if you only want to see the surface. The source keeps simulating
 
 ## Good to know
 
-- The surface has no UVs and no velocity for motion blur yet.
+- The surface has no UVs yet.
+- A value blended between particles is a mean, so a value that only counts (like **member**) shows in-between numbers where two kinds of particles meet.
+- In a render with motion blur the surface moves with its particles, each part at the speed of the particles around it. It keeps the shape of the frame shown, so a splash that changes shape fast within one frame blurs as it moves, not as it changes.
 - Very large splashes far from the main body cost only the grid around them, but a very small **Voxel Size** over a wide spread is refused with a message.
 - Names, defaults and ranges are Operandi's own and may still change.
 

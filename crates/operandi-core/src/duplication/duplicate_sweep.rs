@@ -619,7 +619,7 @@ pub(crate) fn mesh_lathe(scene: &mut Scene, lathe: &Lathe) -> Result<()> {
         None => Face {
             vertices: Vec::new(),
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

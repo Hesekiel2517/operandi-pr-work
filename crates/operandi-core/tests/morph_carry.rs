@@ -61,7 +61,7 @@ fn mesh(e: &Editor) -> &Mesh {
 fn morph(e: &mut Editor, name: &str, kind: MorphKind, values: &[(u32, [f64; 3])]) {
     let id = e.scene.active().unwrap().id;
     let mut m = mesh(e).clone();
-    morph_maps::new_morph(&mut m, name, kind).unwrap();
+    morph_maps::new_morph(&mut m, name, kind, true).unwrap();
     let map = m.attributes.relative_morphs.get_mut(name).unwrap();
     for &(v, p) in values {
         map.insert(v, DVec3::from_array(p));
@@ -407,8 +407,8 @@ fn mrf_48_reduction_survivors_keep_their_values() {
             .into(),
         ..Default::default()
     };
-    morph_maps::new_morph(&mut mesh, "M", MorphKind::Relative).unwrap();
-    morph_maps::new_morph(&mut mesh, "A", MorphKind::Absolute).unwrap();
+    morph_maps::new_morph(&mut mesh, "M", MorphKind::Relative, true).unwrap();
+    morph_maps::new_morph(&mut mesh, "A", MorphKind::Absolute, true).unwrap();
     let a = &mut mesh.attributes;
     for v in [2u32, 4] {
         a.relative_morphs
@@ -435,4 +435,58 @@ fn mrf_48_reduction_survivors_keep_their_values() {
             );
         }
     }
+}
+
+#[test]
+fn mrf_51_52_symmetrize_copies_mirror_morph_values() {
+    // A quad on the +X side with two points on the plane.
+    let mut m = Mesh {
+        vertices: [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]]
+            .map(DVec3::from_array)
+            .to_vec(),
+        faces: vec![Face {
+            vertices: vec![0, 1, 2, 3],
+            uv: None,
+            material: "Default".into(),
+            smooth: true,
+            part: None,
+            material_label: None,
+        }]
+        .into(),
+        ..Default::default()
+    };
+    morph_maps::new_morph(&mut m, "M", MorphKind::Relative, true).unwrap();
+    morph_maps::new_morph(&mut m, "A", MorphKind::Absolute, true).unwrap();
+    let a = &mut m.attributes.relative_morphs;
+    a.get_mut("M").unwrap().insert(1, DVec3::new(0.1, 0.2, 0.3));
+    a.get_mut("M").unwrap().insert(0, DVec3::new(0.5, 0., 0.));
+    a.get_mut("A").unwrap().insert(1, DVec3::new(1.2, 0., 0.));
+    let (out, _) = Symmetry::x().mirror_append(m, true).unwrap();
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    e.scene.active_mut().unwrap().mesh = out.into();
+    expect(
+        &e,
+        "M",
+        &[
+            ([0., 0., 0.], Some([0.5, 0., 0.])),
+            ([1., 0., 0.], Some([0.1, 0.2, 0.3])),
+            ([1., 1., 0.], None),
+            ([0., 1., 0.], None),
+            ([-1., 0., 0.], Some([-0.1, 0.2, 0.3])),
+            ([-1., 1., 0.], None),
+        ],
+    );
+    expect(
+        &e,
+        "A",
+        &[
+            ([0., 0., 0.], Some([0., 0., 0.])),
+            ([1., 0., 0.], Some([1.2, 0., 0.])),
+            ([1., 1., 0.], Some([1., 1., 0.])),
+            ([0., 1., 0.], Some([0., 1., 0.])),
+            ([-1., 0., 0.], Some([-1.2, 0., 0.])),
+            ([-1., 1., 0.], Some([-1., 1., 0.])),
+        ],
+    );
 }
