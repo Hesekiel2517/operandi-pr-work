@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- LXO export writes each material's settings: Shading Model, the diffuse,
+  specular, transparent, luminous and subsurface colors and amounts,
+  Roughness, Metallic, Smoothing and Double Sided, plus the Base Material.
+  Opening such a file in Operandi brings them back. Textures and other
+  settings are still left out, and the export notes name them.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 
