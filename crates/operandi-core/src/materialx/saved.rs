@@ -177,7 +177,10 @@ pub fn saves_graphs(scene: &Scene) -> bool {
 fn each_context(scene: &Scene, mut f: impl FnMut(&Context, &ShaderTree)) {
     let tree = scene.shading_tree();
     for item in &scene.items {
-        if !item.is_mesh() || item.mesh.faces.is_empty() {
+        // Read in whichever form the mesh rests, so saving doesn't open a
+        // packed mesh (huge-scene E3b).
+        let mesh = item.mesh.read().as_read();
+        if !item.is_mesh() || mesh.polygon_count() == 0 {
             continue;
         }
         // Copies shade as their prototype, which is saved for itself.
@@ -186,8 +189,8 @@ fn each_context(scene: &Scene, mut f: impl FnMut(&Context, &ShaderTree)) {
         }
         let ancestors = scene.item_ancestors(item.id);
         let locators = scene.locator_frames(item.id);
-        let mut sets: Vec<Vec<&str>> = vec![Vec::new(); item.mesh.faces.len()];
-        for (name, faces) in &item.mesh.attributes.polygon_sets {
+        let mut sets: Vec<Vec<&str>> = vec![Vec::new(); mesh.polygon_count()];
+        for (name, faces) in &mesh.attributes().polygon_sets {
             for &face in faces {
                 if let Some(list) = sets.get_mut(face as usize) {
                     list.push(name.as_str());
@@ -195,12 +198,8 @@ fn each_context(scene: &Scene, mut f: impl FnMut(&Context, &ShaderTree)) {
             }
         }
         let mut seen: std::collections::HashSet<(&str, Option<&str>, &[&str])> = Default::default();
-        for (index, face) in item.mesh.faces.iter().enumerate() {
-            let key = (
-                face.material.as_str(),
-                face.part.as_deref(),
-                sets[index].as_slice(),
-            );
+        for (index, set) in sets.iter().enumerate() {
+            let key = (mesh.material(index), mesh.part(index), set.as_slice());
             if !seen.insert(key) {
                 continue;
             }
