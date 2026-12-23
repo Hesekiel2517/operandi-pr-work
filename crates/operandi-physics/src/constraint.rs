@@ -1,5 +1,5 @@
 //! Constraints between bodies (stage 2): fixed (glue), ball, hinge,
-//! slider and spring joints, with limits, motors and a break force.
+//! slider, spring and custom (six-axis) joints, with limits, motors and a break force.
 //!
 //! Plain data like the rest of the setup. Each solver builds them its own
 //! way (Rapier's impulse joints, AVBD's joint rows in `avbd_joints.rs`),
@@ -16,6 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
+use crate::joint_axes::JointAxes;
 use crate::setup::{BodyId, Pose, Vec3};
 
 /// A constraint's identity: core derives it from the constraint item and
@@ -77,6 +78,9 @@ pub enum ConstraintKind {
         stiffness: f32,
         damping: f32,
     },
+    /// Each of the six axes set on its own (joint_axes.rs): free, locked
+    /// or limited, with an optional motor or spring.
+    Custom { axes: JointAxes },
 }
 
 impl ConstraintKind {
@@ -190,6 +194,12 @@ pub(crate) fn validate_constraint(
         if !finite(&anchor_b) || !finite(&numbers) || numbers.iter().any(|&n| n < 0.0) {
             return invalid(format!("constraint {id} has a bad spring"));
         }
+    }
+    if let ConstraintKind::Custom { axes } = &c.kind
+        && let Some((k, problem)) =
+            (axes.iter().enumerate()).find_map(|(k, a)| a.problem().map(|p| (k, p)))
+    {
+        return invalid(format!("constraint {id}: axis {k} {problem}"));
     }
     Ok(())
 }

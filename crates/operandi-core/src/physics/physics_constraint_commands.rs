@@ -10,6 +10,7 @@ use glam::{DMat4, DVec3};
 use serde_json::{Map, Value};
 
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
+use crate::physics_constraint_axes::{AXIS_WORDS, AxisEdit, axis_index};
 use crate::physics_constraints::{
     CONSTRAINT_NAME, ConstraintEdit, ConstraintType, DEFAULT_GLUE_DISTANCE, PhysicsConstraint,
 };
@@ -291,17 +292,29 @@ fn optional_number(a: &Args, zero_is_none: bool) -> Result<Option<f64>> {
     Ok((!(zero_is_none && v == 0.0)).then_some(v))
 }
 
-/// `operandi.physics.constraint.set attr:<name> value:<v>`'s edit.
+/// What a bad constraint type is told.
+const TYPE_WORDS_HINT: &str = "type is fixed, ball, hinge, slider, spring, bond or custom";
+
+/// `operandi.physics.constraint.set attr:<name> value:<v>`'s edit; an
+/// axis of a Custom constraint is `attr:<axis>.<field>`, such as
+/// `attr:turnX.mode value:limited`.
 fn constraint_edit(a: &Args) -> Result<ConstraintEdit> {
     let attr = a
         .get("attr")
         .and_then(Value::as_str)
         .ok_or("attr names the setting")?;
+    if let Some((axis, field)) = attr.split_once('.') {
+        let k = axis_index(axis)
+            .ok_or_else(|| format!("Unknown axis {axis}: use one of {}", AXIS_WORDS.join(", ")))?;
+        return Ok(ConstraintEdit::Axis(
+            k,
+            AxisEdit::parse(field, || text(a), || number(a))?,
+        ));
+    }
     Ok(match attr {
-        "type" => ConstraintEdit::Kind(
-            ConstraintType::from_word(&text(a)?)
-                .ok_or("type is fixed, ball, hinge, slider or spring")?,
-        ),
+        "type" => {
+            ConstraintEdit::Kind(ConstraintType::from_word(&text(a)?).ok_or(TYPE_WORDS_HINT)?)
+        }
         "bodyA" => ConstraintEdit::BodyA(optional_id(a)?),
         "bodyB" => ConstraintEdit::BodyB(optional_id(a)?),
         "limits" => ConstraintEdit::Limited(boolean(a)?),
@@ -328,7 +341,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             let kind = match a.get("type") {
                 None | Some(Value::Null) => ConstraintType::Fixed,
                 Some(v) => ConstraintType::from_word(v.as_str().unwrap_or_default())
-                    .ok_or("type is fixed, ball, hinge, slider or spring")?,
+                    .ok_or(TYPE_WORDS_HINT)?,
             };
             let picked: Vec<u64> = e
                 .scene
@@ -413,8 +426,26 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "breakForce": c.break_force,
                 "breakTorque": c.break_torque,
                 "collide": c.collide,
+                "axes": axes_query(c),
                 "broken": broken.contains(&item.id),
             })
         })
         .collect()
+}
+
+/// A Custom constraint's axes for `operandi.physics.query`, by axis word;
+/// `null` for the other types.
+fn axes_query(c: &PhysicsConstraint) -> Value {
+    if c.kind != ConstraintType::Custom {
+        return Value::Null;
+    }
+    let axes: Map<String, Value> = (AXIS_WORDS.iter().zip(&c.axes))
+        .map(|(word, a)| {
+            (
+                (*word).to_string(),
+                serde_json::to_value(a).unwrap_or(Value::Null),
+            )
+        })
+        .collect();
+    Value::Object(axes)
 }

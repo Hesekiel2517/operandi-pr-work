@@ -17,7 +17,9 @@ use crate::physics_items::PhysicsData;
 use crate::{Command, Scene};
 
 /// The type words, in the order of `ConstraintType::ALL` (checked by a test).
-pub(crate) const TYPE_WORDS: &[&str] = &["fixed", "ball", "hinge", "slider", "spring", "bond"];
+pub(crate) const TYPE_WORDS: &[&str] = &[
+    "fixed", "ball", "hinge", "slider", "spring", "bond", "custom",
+];
 
 /// A constraint channel: how it reads the constraint (`|x| ...`) and the
 /// edit a value makes (`|v| ...`, the same edit as the Properties row).

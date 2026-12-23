@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Result;
 use crate::locator::LocatorKind;
+use crate::physics_constraint_axes::{AXIS_COUNT, Axes, AxisEdit, default_axes, is_default_axes};
 use crate::physics_items::PhysicsData;
 use crate::scene::{Item, Scene, Transform};
 
@@ -53,16 +54,26 @@ pub enum ConstraintType {
     /// 8b): bonded bodies move as one until a hit's force at a bond
     /// passes its break force; to the world or a static body it glues.
     Bond,
+    /// Each of the item's six axes set on its own (move and turn about X,
+    /// Y and Z: physics_constraint_axes.rs), free, locked or limited,
+    /// with a motor or a spring.
+    Custom,
+}
+
+/// The default axes, boxed: they are large next to the other settings.
+fn boxed_axes() -> Box<Axes> {
+    Box::new(default_axes())
 }
 
 impl ConstraintType {
-    pub const ALL: [ConstraintType; 6] = [
+    pub const ALL: [ConstraintType; 7] = [
         ConstraintType::Fixed,
         ConstraintType::Ball,
         ConstraintType::Hinge,
         ConstraintType::Slider,
         ConstraintType::Spring,
         ConstraintType::Bond,
+        ConstraintType::Custom,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -72,6 +83,7 @@ impl ConstraintType {
             ConstraintType::Slider => "slider",
             ConstraintType::Spring => "spring",
             ConstraintType::Bond => "bond",
+            ConstraintType::Custom => "custom",
         }
     }
     pub fn label(self) -> &'static str {
@@ -82,6 +94,7 @@ impl ConstraintType {
             ConstraintType::Slider => "Slider",
             ConstraintType::Spring => "Spring",
             ConstraintType::Bond => "Bond (Breaks on Impact)",
+            ConstraintType::Custom => "Custom (Six Axes)",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -134,6 +147,10 @@ pub struct PhysicsConstraint {
     pub break_torque: Option<f64>,
     /// Whether A and B still collide with each other.
     pub collide: bool,
+    /// The six axes of a Custom constraint; left out of the file while
+    /// they are as new.
+    #[serde(default = "boxed_axes", skip_serializing_if = "is_default_axes")]
+    pub axes: Box<Axes>,
 }
 
 impl Default for PhysicsConstraint {
@@ -155,6 +172,7 @@ impl Default for PhysicsConstraint {
             break_force: None,
             break_torque: None,
             collide: false,
+            axes: boxed_axes(),
         }
     }
 }
@@ -178,6 +196,8 @@ pub enum ConstraintEdit {
     BreakForce(Option<f64>),
     BreakTorque(Option<f64>),
     Collide(bool),
+    /// One axis of a Custom constraint.
+    Axis(usize, AxisEdit),
 }
 
 impl ConstraintEdit {
@@ -199,6 +219,7 @@ impl ConstraintEdit {
             ConstraintEdit::BreakForce(_) => "Break Force",
             ConstraintEdit::BreakTorque(_) => "Break Torque",
             ConstraintEdit::Collide(_) => "Collide Connected",
+            ConstraintEdit::Axis(_, e) => e.label(),
         }
     }
 
@@ -247,6 +268,10 @@ impl ConstraintEdit {
                     "A break force or torque must be above 0 and at most {FORCE_LIMIT}"
                 ))
             }
+            ConstraintEdit::Axis(k, _) if *k >= AXIS_COUNT => {
+                Err(format!("A constraint has {AXIS_COUNT} axes"))
+            }
+            ConstraintEdit::Axis(_, e) => e.check(),
             _ => Ok(()),
         }
     }
@@ -269,6 +294,11 @@ impl ConstraintEdit {
             ConstraintEdit::BreakForce(v) => c.break_force = v,
             ConstraintEdit::BreakTorque(v) => c.break_torque = v,
             ConstraintEdit::Collide(v) => c.collide = v,
+            ConstraintEdit::Axis(k, e) => {
+                if let Some(axis) = c.axes.get_mut(k) {
+                    e.apply(axis);
+                }
+            }
         }
     }
 }

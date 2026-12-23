@@ -86,9 +86,13 @@ impl Operandi {
         crate::form::rows::section(ui, "Constraint", false, |ui| {
             joint_rows(ui, item.id, &mut next, &bodies, &light);
         });
-        crate::form::rows::section(ui, "Limits and Motor", false, |ui| {
-            free_axis_rows(ui, &mut next, &light);
-        });
+        if next.kind == ConstraintType::Custom {
+            super::physics_constraint_axes_ui::axes_sections(ui, item.id, &mut next, &light);
+        } else {
+            crate::form::rows::section(ui, "Limits and Motor", false, |ui| {
+                free_axis_rows(ui, &mut next, &light);
+            });
+        }
         let at = self
             .editor
             .scene
@@ -145,7 +149,7 @@ impl Operandi {
         let (_, turn, _) = world.to_scale_rotation_translation();
         let frame = glam::DMat4::from_rotation_translation(turn, at);
         let mut marks = crate::render::locator_shape_ui::axis_cross_marks(frame, half);
-        if c.kind.has_free_axis() {
+        if c.kind.has_free_axis() || c.kind == ConstraintType::Custom {
             let axis = turn * DVec3::X * half * FREE_AXIS_REACH;
             marks.push(Mark::Axis([at - axis, at + axis], 0));
         }
@@ -189,7 +193,7 @@ fn joint_rows(
         &kinds,
     )
     .response
-    .on_hover_text("Fixed glues; Ball turns freely about a point; Hinge turns about the X axis; Slider slides along it; Spring pulls the bodies together; Bond holds shattered pieces as one until a hit breaks it");
+    .on_hover_text("Fixed glues; Ball turns freely about a point; Hinge turns about the X axis; Slider slides along it; Spring pulls the bodies together; Bond holds shattered pieces as one until a hit breaks it; Custom sets each of the six axes on its own");
     let a_choices: Vec<(Option<u64>, &str)> =
         bodies.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(
@@ -428,7 +432,8 @@ fn constraint_change(old: &PhysicsConstraint, new: &PhysicsConstraint) -> Option
         (old.break_torque != new.break_torque)
             .then_some(ConstraintEdit::BreakTorque(new.break_torque)),
     ];
-    edits.into_iter().flatten().next()
+    (edits.into_iter().flatten().next())
+        .or_else(|| super::physics_constraint_axes_ui::axes_change(old, new))
 }
 
 /// The bond view (physics stage 8c): bonds with a break limit are drawn

@@ -275,7 +275,7 @@ const CONSTRAINT_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "type",
         "string",
-        "fixed (glue), ball, hinge, slider or spring; default fixed.",
+        "fixed (glue), ball, hinge, slider, spring, bond or custom (each of the six axes set on its own); default fixed.",
     ),
     jopt(
         "bodyA",
@@ -292,7 +292,7 @@ const CONSTRAINT_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque or collide.",
+        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque or collide; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
     ),
     jreq(
         "value",
@@ -492,7 +492,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.rule.remove index:1"),
     script("operandi.physics.constraint.add", Items, "Adds a Dynamics Constraint between the two selected bodies, or one body and the world.")
         .on_editor(
-            "Add a Dynamics Constraint (fixed, ball, hinge, slider or spring) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.",
+            "Add a Dynamics Constraint (fixed, ball, hinge, slider, spring, bond or custom) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.",
             CONSTRAINT_ADD_ARGS,
             crate::physics_commands::run,
         )

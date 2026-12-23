@@ -188,3 +188,14 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     frame: the sphere splashes into the layer, the crown's wall rises and
     its top edge rolls into a round rim; no flat, ragged collar spreads
     outward from the top.
+45. Custom constraints. A ground collider and a 1 m box at 2 m, Make
+    Dynamic. Select the box, Animate > Dynamics > Add Custom Constraint:
+    the tab shows six sections, Axis: Move X ... Turn Z, every Mode
+    Locked; simulate: the box hangs still. In Move Y set Mode Limited,
+    Lower -0.5 m, Drive Spring, Stiffness 20000, Damping 2000; simulate:
+    the box sinks a little and settles like a car on its springs. In
+    Turn X set Mode Free, Drive Motor, Motor Speed 90°/s, Motor Strength
+    10000: the box spins about X while it bobs. Each row shows its key
+    light, Undo takes back one row at a time, save and reopen keeps the
+    axes. Change Type to Hinge: the axis sections go and Limits and
+    Motor comes back.

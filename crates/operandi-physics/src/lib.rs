@@ -47,6 +47,7 @@ mod flip_world;
 mod forces;
 mod hits;
 pub mod hooks;
+pub mod joint_axes;
 mod mpm;
 mod mpm_axes;
 mod mpm_fill;
@@ -108,6 +109,7 @@ pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
     ForceTrack, GoalDesc,
 };
+pub use joint_axes::{AxisDrive, AxisMode, JointAxes, JointAxis};
 pub use mpm::{
     DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
     MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
@@ -186,6 +188,8 @@ mod forces_tests;
 mod frame_step_tests;
 #[cfg(test)]
 mod hits_tests;
+#[cfg(test)]
+mod joint_axes_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]

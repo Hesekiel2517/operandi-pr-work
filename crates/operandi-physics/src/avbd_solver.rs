@@ -783,6 +783,11 @@ impl Solver for AvbdSolver {
         if !self.joints.is_empty() {
             bytes.extend(postcard::to_stdvec(&self.joint_states).map_err(error)?);
         }
+        // A custom joint's further rows follow only when there is one.
+        if crate::avbd_joints::any_custom(&self.joints) {
+            let rows = crate::avbd_joints::custom_rows(&self.joints, &self.joint_states);
+            bytes.extend(postcard::to_stdvec(&rows).map_err(error)?);
+        }
         Ok(bytes)
     }
 
@@ -792,6 +797,20 @@ impl Solver for AvbdSolver {
             postcard::take_from_bytes(snapshot).map_err(error)?;
         let joint_states = if self.joints.is_empty() {
             Vec::new()
+        } else if crate::avbd_joints::any_custom(&self.joints) {
+            let (states, rest): (Vec<JointState>, &[u8]) =
+                postcard::take_from_bytes(rest).map_err(error)?;
+            let rows: Vec<crate::avbd_joints::CustomRows> =
+                postcard::from_bytes(rest).map_err(error)?;
+            let mut states = states;
+            if states.len() == self.joints.len()
+                && !crate::avbd_joints::put_custom_rows(&self.joints, &mut states, &rows)
+            {
+                return Err(PhysicsError::Solver(
+                    "restore: the snapshot is of other constraints".into(),
+                ));
+            }
+            states
         } else {
             postcard::from_bytes::<Vec<JointState>>(rest).map_err(error)?
         };
