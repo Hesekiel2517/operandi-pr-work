@@ -46,8 +46,10 @@ pub(crate) struct FlipGpu {
     layout: wgpu::BindGroupLayout,
     to_grid: wgpu::ComputePipeline,
     to_particles: wgpu::ComputePipeline,
-    /// One transfer at a time on the card.
-    turn: Mutex<()>,
+    /// The buffers kept between calls (parameters, particles, voxels'
+    /// particles, three face arrays, moved particles, two read-backs);
+    /// locked for a whole call, so one transfer at a time uses the card.
+    pool: Mutex<Vec<wgpu::Buffer>>,
 }
 
 static FLIP_GPU: OnceLock<Option<Arc<FlipGpu>>> = OnceLock::new();
@@ -145,7 +147,7 @@ impl FlipGpu {
             layout,
             smoke: crate::smoke_gpu::smoke_gpu(),
             gpu: gpu.clone(),
-            turn: Mutex::new(()),
+            pool: Mutex::new(Vec::new()),
         }
     }
 
@@ -182,9 +184,9 @@ impl FlipGpu {
                 cfl: 0.0,
             },
         };
-        let _turn = self.turn.lock().ok()?;
+        let mut pool = self.pool.lock().ok()?;
         let up = upload(particles, apic);
-        let card = self.buffers(&params, &up, words)?;
+        let card = self.buffers(&mut pool, &params, &up, words)?;
         let queue = self.gpu.queue();
         queue.write_buffer(&card.cells, 0, &words_bytes(&cells));
         let mut encoder = self
@@ -192,10 +194,11 @@ impl FlipGpu {
             .device()
             .create_command_encoder(&Default::default());
         self.run(&mut encoder, &card.group, &self.to_grid, total);
-        let back = self.copy_back(&mut encoder, &[(&card.vel, total), (&card.known, total)]);
+        copy(&mut encoder, &card.vel, &card.back[0], total);
+        copy(&mut encoder, &card.known, &card.back[1], total);
         queue.submit([encoder.finish()]);
-        let vel = self.gpu.read_back(&back[0], bytes_of(total))?;
-        let known = self.gpu.read_back(&back[1], bytes_of(total))?;
+        let vel = self.gpu.read_back(&card.back[0], bytes_of(total))?;
+        let known = self.gpu.read_back(&card.back[1], bytes_of(total))?;
         let mut vel = vel.into_iter().map(f32::from_bits);
         let mut known = known.into_iter().map(|k| k != 0);
         let vel: Faces = [0, 1, 2].map(|a| vel.by_ref().take(faces[a]).collect());
@@ -227,9 +230,9 @@ impl FlipGpu {
             faces: &faces,
             advance,
         };
-        let _turn = self.turn.lock().ok()?;
+        let mut pool = self.pool.lock().ok()?;
         let up = upload(particles, false);
-        let card = self.buffers(&params, &up, words)?;
+        let card = self.buffers(&mut pool, &params, &up, words)?;
         let queue = self.gpu.queue();
         queue.write_buffer(&card.vel, 0, &faces_bytes(vel));
         queue.write_buffer(&card.old, 0, &faces_bytes(old));
@@ -238,9 +241,11 @@ impl FlipGpu {
             .device()
             .create_command_encoder(&Default::default());
         self.run(&mut encoder, &card.group, &self.to_particles, count);
-        let back = self.copy_back(&mut encoder, &[(&card.moved, OUT_WORDS * count)]);
+        copy(&mut encoder, &card.moved, &card.back[0], OUT_WORDS * count);
         queue.submit([encoder.finish()]);
-        let words = self.gpu.read_back(&back[0], bytes_of(OUT_WORDS * count))?;
+        let words = self
+            .gpu
+            .read_back(&card.back[0], bytes_of(OUT_WORDS * count))?;
         let moved = words
             .as_chunks::<OUT_WORDS>()
             .0
@@ -260,8 +265,15 @@ impl FlipGpu {
         Some(moved)
     }
 
-    /// The buffers of one call, with the particles and `params` up.
-    fn buffers(&self, params: &Params, up: &[u8], words: Words) -> Option<OnCard> {
+    /// The buffers of one call from `pool`, with the particles and
+    /// `params` up.
+    fn buffers(
+        &self,
+        pool: &mut Vec<wgpu::Buffer>,
+        params: &Params,
+        up: &[u8],
+        words: Words,
+    ) -> Option<OnCard> {
         let device = self.gpu.device();
         let queue = self.gpu.queue();
         let threads = params.count.max(params.faces.iter().sum());
@@ -270,42 +282,35 @@ impl FlipGpu {
         }
         use wgpu::BufferUsages as U;
         let storage = U::STORAGE | U::COPY_DST | U::COPY_SRC;
-        let buffer = |label, size: u64, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size.max(16),
-                usage,
-                mapped_at_creation: false,
-            })
-        };
-        let uniform = buffer("flip params", PARAMS_BYTES as u64, U::UNIFORM | U::COPY_DST);
-        queue.write_buffer(&uniform, 0, &params.bytes());
-        let particles = buffer("flip particles", up.len() as u64, storage);
-        queue.write_buffer(&particles, 0, up);
-        let card = OnCard {
-            cells: buffer("flip cells", bytes_of(words.cells), storage),
-            vel: buffer("flip vel", bytes_of(words.faces), storage),
-            known: buffer("flip known", bytes_of(words.faces), storage),
-            old: buffer("flip old", bytes_of(words.faces), storage),
-            moved: buffer("flip moved", bytes_of(words.moved), storage),
-            group: None,
-        };
+        let read = U::MAP_READ | U::COPY_DST;
+        let back = bytes_of(words.faces.max(words.moved));
+        let sizes = [
+            (PARAMS_BYTES as u64, U::UNIFORM | U::COPY_DST),
+            (up.len() as u64, storage),
+            (bytes_of(words.cells), storage),
+            (bytes_of(words.faces), storage),
+            (bytes_of(words.faces), storage),
+            (bytes_of(words.faces), storage),
+            (bytes_of(words.moved), storage),
+            (back, read),
+            (back, read),
+        ];
+        let b = take(device, pool, &sizes);
+        queue.write_buffer(&b[0], 0, &params.bytes());
+        queue.write_buffer(&b[1], 0, up);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("flip"),
             layout: &self.layout,
-            entries: &[
-                bind(0, &uniform),
-                bind(1, &particles),
-                bind(2, &card.cells),
-                bind(3, &card.vel),
-                bind(4, &card.known),
-                bind(5, &card.old),
-                bind(6, &card.moved),
-            ],
+            entries: &(0..7).map(|k| bind(k as u32, &b[k])).collect::<Vec<_>>(),
         });
         Some(OnCard {
+            cells: b[2].clone(),
+            vel: b[3].clone(),
+            known: b[4].clone(),
+            old: b[5].clone(),
+            moved: b[6].clone(),
+            back: [b[7].clone(), b[8].clone()],
             group: Some(group),
-            ..card
         })
     }
 
@@ -322,28 +327,39 @@ impl FlipGpu {
         pass.set_bind_group(0, group.as_ref(), &[]);
         pass.dispatch_workgroups(x, y, 1);
     }
+}
 
-    /// Read-back buffers for `from` (each with its length in words), with
-    /// the copies encoded.
-    fn copy_back(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        from: &[(&wgpu::Buffer, usize)],
-    ) -> Vec<wgpu::Buffer> {
-        from.iter()
-            .map(|(src, words)| {
-                let size = bytes_of(*words);
-                let back = self.gpu.device().create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("flip back"),
-                    size,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                encoder.copy_buffer_to_buffer(src, 0, &back, 0, size);
-                back
-            })
-            .collect()
+/// Encodes a copy of `words` words from `from` into `to`.
+fn copy(encoder: &mut wgpu::CommandEncoder, from: &wgpu::Buffer, to: &wgpu::Buffer, words: usize) {
+    encoder.copy_buffer_to_buffer(from, 0, to, 0, bytes_of(words));
+}
+
+/// The pool's buffers for one call: each kept one reused when it is big
+/// enough and of the same use, otherwise replaced by one of the next power
+/// of two (as the smoke's, `smoke_gpu.rs`).
+fn take(
+    device: &wgpu::Device,
+    pool: &mut Vec<wgpu::Buffer>,
+    sizes: &[(u64, wgpu::BufferUsages)],
+) -> Vec<wgpu::Buffer> {
+    for (k, &(size, usage)) in sizes.iter().enumerate() {
+        let fits = (pool.get(k)).is_some_and(|b| b.size() >= size && b.usage() == usage);
+        if fits {
+            continue;
+        }
+        let b = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("flip"),
+            size: size.max(16).next_power_of_two(),
+            usage,
+            mapped_at_creation: false,
+        });
+        if k < pool.len() {
+            pool[k] = b;
+        } else {
+            pool.push(b);
+        }
     }
+    pool[..sizes.len()].to_vec()
 }
 
 /// Words each buffer of a call holds.
@@ -361,6 +377,8 @@ struct OnCard {
     known: wgpu::Buffer,
     old: wgpu::Buffer,
     moved: wgpu::Buffer,
+    /// Read-back buffers.
+    back: [wgpu::Buffer; 2],
     group: Option<wgpu::BindGroup>,
 }
 

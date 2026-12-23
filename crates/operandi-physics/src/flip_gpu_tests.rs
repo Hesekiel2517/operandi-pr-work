@@ -236,3 +236,50 @@ fn a_floating_body_still_runs_with_the_card() {
     let (c, g) = (height(&cpu), height(&gpu));
     assert!(g.is_finite() && (c - g).abs() < 0.05, "{g} against {c}");
 }
+
+/// Seconds a frame on the card against the CPU: a dam break in a closed
+/// 2 × 1 × 0.5 m tank, FLIP and APIC. Voxels of 2 cm by default
+/// (`OPERANDI_FLIP_PROBE_DX` in metres changes it), 24 frames
+/// (`OPERANDI_FLIP_PROBE_FRAMES`). Opt-in, on a real card:
+/// `cargo test --release -p operandi-physics --features gpu flip_gpu_speed_probe -- --ignored --nocapture`
+#[test]
+#[ignore = "opt-in timing probe on the real graphics card"]
+fn flip_gpu_speed_probe() {
+    if !on_gpu() {
+        return;
+    }
+    let number = |name: &str, default: f32| {
+        std::env::var(name)
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    };
+    let dx = number("OPERANDI_FLIP_PROBE_DX", 0.02);
+    let frames = number("OPERANDI_FLIP_PROBE_FRAMES", 24.0) as i32;
+    for transfer in [FlipTransfer::Flip, FlipTransfer::Apic] {
+        let mut seconds = Vec::new();
+        for compute in [Compute::Cpu, Compute::Gpu] {
+            let mut desc = FlipDesc::new(FlipId(700), [0.0; 3], [2.0, 1.0, 0.5], dx);
+            desc.fills
+                .push(crate::flip_tests::block_fill([0.0; 3], [0.5, 0.75, 0.5]));
+            desc.transfer = transfer;
+            let setup = on(scene(desc, frames), compute);
+            let t = std::time::Instant::now();
+            let sim = run(setup, frames);
+            let s = t.elapsed().as_secs_f64() / f64::from(frames - 1);
+            let f = liquid(&sim, frames);
+            println!(
+                "{transfer:?} {compute:?}: {:.3} s a frame, {} particles, centre {:?}, path {:?}",
+                s,
+                f.len(),
+                centre_and_fastest(&f).0,
+                sim.compute_path()
+            );
+            seconds.push(s);
+        }
+        println!(
+            "{transfer:?}: the card takes {:.2} of the CPU's time",
+            seconds[1] / seconds[0]
+        );
+    }
+}

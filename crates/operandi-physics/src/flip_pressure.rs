@@ -560,7 +560,9 @@ fn solve_packed(d: &Dims, sys: &System, iterations: u32, tolerance: f32) -> (Vec
 }
 
 /// The same on the graphics card (`flip_gpu_pressure.rs`), when there is
-/// one and no floater adds its term to the matrix; `None` otherwise.
+/// one; floaters that give way go in as a low-rank correction. `None`
+/// without a card, with too many such floaters, or when one touches a
+/// piece of liquid with no air (the matrix alone can't be solved there).
 #[cfg(feature = "gpu")]
 fn solve_on_card(
     d: &Dims,
@@ -569,13 +571,46 @@ fn solve_on_card(
     iterations: u32,
     tolerance: f32,
 ) -> Option<(Vec<f64>, u32)> {
+    use crate::flip_gpu_pressure::{LowRank, MAX_CARD_FLOATERS};
     let card = b.card?;
-    if !b.floaters.is_empty() {
+    let gives_way = |f: &&Floater| f.light.iter().flatten().any(|l| *l != 0.0);
+    let floaters: Vec<&Floater> = b.floaters.iter().filter(gives_way).collect();
+    if floaters.len() > MAX_CARD_FLOATERS {
         return None;
     }
+    if !floaters.is_empty() {
+        let (piece, count) = sys.pieces();
+        let mut open = vec![false; count];
+        for (c, &p) in piece.iter().enumerate() {
+            if p != NO_PIECE {
+                open[p] |= sys.pins[c];
+            }
+        }
+        let shut = |c: u32| {
+            let p = piece[c as usize];
+            p != NO_PIECE && !open[p]
+        };
+        if floaters
+            .iter()
+            .any(|f| f.rows.iter().any(|(c, _)| shut(*c)))
+        {
+            return None;
+        }
+    }
+    let low: Vec<LowRank> = floaters
+        .iter()
+        .map(|f| LowRank {
+            rows: (f.rows.iter())
+                .filter(|(c, _)| sys.unknown[*c as usize])
+                .copied()
+                .collect(),
+            light: f.light.map(|row| row.map(|l| l * sys.voxel_mass)),
+        })
+        .collect();
     let rows = crate::flip_gpu_pressure::box_rows(&sys.diag, &sys.link);
     let tolerance = f64::from(tolerance);
-    crate::flip_gpu_pressure::solve_on_card(card, d.n, rows, &sys.rhs, iterations, tolerance)
+    let solve = crate::flip_gpu_pressure::solve_on_card;
+    solve(card, d.n, rows, (&sys.rhs, &low), iterations, tolerance)
 }
 
 /// Without the `gpu` feature the CPU always solves.
