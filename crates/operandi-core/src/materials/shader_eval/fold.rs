@@ -874,7 +874,7 @@ impl ShaderTree {
 
     /// Whether layer `id` and everything around it is on and reaches a
     /// polygon.
-    fn layer_reaches(&self, id: NodeId, ctx: &Context) -> bool {
+    pub(super) fn layer_reaches(&self, id: NodeId, ctx: &Context) -> bool {
         let mut at = Some(id);
         for _ in 0..=self.nodes.len() {
             let Some(node) = at.and_then(|id| self.get(id)) else {
@@ -918,7 +918,7 @@ impl ShaderTree {
     /// applicable Shader (in panel order) don't surface the polygon; only
     /// layers below it count. Masks keep working wherever they sit, and
     /// Groups/Folders still blend what they hold below the shader.
-    fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
+    pub(super) fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
         let rows = self.rows(&|_| false);
         // A shader applies when it and every layer around it are enabled
         // and every Material Group around it matches.

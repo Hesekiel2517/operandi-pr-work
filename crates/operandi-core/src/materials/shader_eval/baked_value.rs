@@ -6,10 +6,19 @@
 //! the bake asks for that output and gets this instead.
 use super::{Ch, Context};
 use crate::material_values::MaterialValue;
-use crate::shader_tree::{NodeId, NodeKind, ShaderTree, TextureEffect};
+use crate::shader_tree::{Node, NodeId, NodeKind, ShaderTree, TextureEffect};
 
-/// The channel a bake takes. Set on the texture baked into
-/// (`LayerExtras::baked`), in the bake's own copy of the scene.
+/// What a texture is baked for. Set on it (`LayerExtras::baked`), in the
+/// bake's own copy of the scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BakedLayer {
+    /// The plain value of its effect.
+    Value(BakedValue),
+    /// The shape of the surface: normals or displacement (TBE-10).
+    Relief,
+}
+
+/// The channel a value bake takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BakedValue(pub Ch);
 
@@ -29,31 +38,74 @@ impl BakedValue {
 }
 
 impl ShaderTree {
-    /// What this copy of the tree is baked for.
+    /// The value this copy of the tree is baked for, if it is for one.
     pub fn baked_value(&self) -> Option<BakedValue> {
-        self.nodes.iter().find_map(|n| n.extras.baked)
+        self.nodes.iter().find_map(|n| match n.extras.baked? {
+            BakedLayer::Value(value) => Some(value),
+            BakedLayer::Relief => None,
+        })
     }
 
     /// The layers a bake leaves out in `ctx`: where the baked texture
     /// reaches the surface, it and what lies above it in the tree
-    /// (TBE-04, TBE-07). The groups around it stay, and Shaders and Render
-    /// Outputs, which have no value of their own.
+    /// (TBE-04, TBE-07, TBE-10). The groups around it stay, and Shaders and
+    /// Render Outputs, which have no value of their own.
     pub(super) fn over_baked(&self, ctx: &Context) -> Vec<NodeId> {
         // More than one when it sits in a Library group used twice.
         let reaches = |id: &NodeId| self.layer_applies(*id, ctx);
-        let baked = self.nodes.iter().filter(|n| n.extras.baked.is_some());
-        let baked: Vec<NodeId> = baked.map(|n| n.id).filter(reaches).collect();
-        if baked.is_empty() {
+        let marked = self.nodes.iter().filter(|n| n.extras.baked.is_some());
+        let baked: Vec<_> = marked.filter(|n| reaches(&n.id)).collect();
+        let Some(first) = baked.first() else {
             return Vec::new();
-        }
-        let has_value =
-            |kind: &NodeKind| !matches!(kind, NodeKind::Shader(_) | NodeKind::RenderOutput(_));
-        let around = |id: NodeId| baked.iter().any(|&b| b != id && self.is_within(b, id));
+        };
+        let relief = first.extras.baked == Some(BakedLayer::Relief);
+        // A Material has no relief, but its smoothing counts anywhere.
+        let has_value = |kind: &NodeKind| match kind {
+            NodeKind::Shader(_) | NodeKind::RenderOutput(_) => false,
+            NodeKind::Material(_) => !relief,
+            _ => true,
+        };
+        let around = |id: NodeId| {
+            let holds = |b: NodeId| b != id && self.is_within(b, id);
+            baked.iter().any(|b| holds(b.id))
+        };
         let rows = self.rows(&|_| false);
-        let lowest = rows.iter().rposition(|(n, _)| baked.contains(&n.id));
+        let is_baked = |id: NodeId| baked.iter().any(|b| b.id == id);
+        let lowest = rows.iter().rposition(|(n, _)| is_baked(n.id));
         let above = rows.iter().take(lowest.map_or(0, |at| at + 1));
-        above
+        let mut left_out: Vec<NodeId> = above
             .filter(|(n, _)| has_value(&n.kind) && !around(n.id))
+            .map(|(n, _)| n.id)
+            .collect();
+        if relief {
+            left_out.extend(self.relief_under_material(ctx));
+        }
+        left_out
+    }
+
+    /// The bump, normal and displacement layers below the Material that
+    /// shows in `ctx`: a bake doesn't see those (TBE-10).
+    fn relief_under_material(&self, ctx: &Context) -> Vec<NodeId> {
+        let hidden = self.above_winning_shader(ctx);
+        let rows = self.rows(&|_| false);
+        let shows = |n: &Node| {
+            matches!(n.kind, NodeKind::Material(_))
+                && !hidden.contains(&n.id)
+                && self.layer_reaches(n.id, ctx)
+        };
+        let is_relief = |kind: &NodeKind| match kind {
+            NodeKind::Texture(t) => matches!(
+                t.effect,
+                TextureEffect::Bump
+                    | TextureEffect::Normal
+                    | TextureEffect::ObjectNormal
+                    | TextureEffect::Displacement
+            ),
+            _ => false,
+        };
+        let below = rows.iter().skip_while(|(n, _)| !shows(n));
+        below
+            .filter(|(n, _)| is_relief(&n.kind))
             .map(|(n, _)| n.id)
             .collect()
     }

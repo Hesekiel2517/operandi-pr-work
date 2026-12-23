@@ -6,7 +6,7 @@ use super::{BakeItem, BakePlan, tangent_normal_output};
 use crate::backdrop::ImageColorspace;
 use crate::material_values::MaterialValue;
 use crate::render_outputs::RenderOutput;
-use crate::shader_eval::BakedValue;
+use crate::shader_eval::{BakedLayer, BakedValue};
 use crate::shader_tree::{
     MaterialChannels, NodeId, NodeKind, OutputEffect, Projection, ShaderTree, ShadingModel,
     TextureEffect, TextureLayer, TextureSource,
@@ -87,16 +87,17 @@ impl TextureBake {
     }
 
     /// What this bakes in `scene` (the evaluated one). A displacement needs
-    /// no render, so it has no outputs. The texture itself is switched off:
-    /// what its image held before would bend the normals baked into it.
+    /// no render, so it has no outputs. The texture itself is switched off,
+    /// and the layers above it don't count (`ShaderTree::over_baked`).
     pub fn plan(&self, scene: &Scene) -> BakePlan {
         let mut plan = BakePlan::new(scene, &self.item);
         let layers = plan.scene.shader_tree.nodes.iter_mut();
         for layer in layers.filter(|n| n.id == self.layer) {
             layer.layer.enable = false;
-            if let TextureMap::Value(value) = self.map {
-                layer.extras.baked = Some(value);
-            }
+            layer.extras.baked = Some(match self.map {
+                TextureMap::Value(value) => BakedLayer::Value(value),
+                _ => BakedLayer::Relief,
+            });
         }
         plan.outputs = match self.map {
             TextureMap::Displacement => Vec::new(),

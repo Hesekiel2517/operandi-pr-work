@@ -278,19 +278,45 @@ fn cycles_bakes_the_materials_values_into_textures() {
 }
 
 /// The whole way with Cycles itself: a flat side baked onto itself has the
-/// flat normal.
+/// flat normal, also with a leaning normal layer over the texture. Under
+/// the texture that layer bakes (TBE-10).
 #[cfg(feature = "cycles")]
 #[test]
 fn cycles_bakes_a_normal_into_a_texture() {
+    use operandi_core::shader_tree::NewLayer;
     let (mut a, ctx, folder) = app("cycles");
     a.render.baker = operandi_cycles::render_card::bake_final;
     a.editor.scene.render.samples = 4;
     let id = texture(&mut a, "Bumps", TextureEffect::Normal, Format::Rgba);
-    bake(&mut a, &ctx);
-    assert_eq!(a.status, "Finished 1 bake");
-    let middle = stored(&mut a, id, SIDE / 2);
-    let flat = [128, 128, 255, 255_u8];
-    let near = (0..4).all(|k| middle[k].abs_diff(flat[k]) <= 1);
-    assert!(near, "{middle:?}");
+    let bakes = |a: &mut Operandi, want: [u8; 4]| {
+        bake(a, &ctx);
+        assert_eq!(a.status, "Finished 1 bake");
+        let middle = stored(a, id, SIDE / 2);
+        let near = (0..4).all(|k| middle[k].abs_diff(want[k]) <= 1);
+        assert!(near, "{middle:?}, not {want:?}");
+    };
+    let flat = [128, 128, 255, 255];
+    bakes(&mut a, flat);
+    // Leans 30 degrees along U.
+    let tree = &mut a.editor.scene.shader_tree;
+    let parent = tree.get(id).unwrap().parent;
+    let leaning = tree.add(NewLayer::Constant, parent).unwrap();
+    let texture = layer(&mut a, leaning);
+    texture.effect = TextureEffect::Normal;
+    texture.source = TextureSource::Constant {
+        color: [0.75, 0.5, 0.933],
+        value: 1.0,
+    };
+    let place = |a: &mut Operandi, under: usize| {
+        let nodes = &mut a.editor.scene.shader_tree.nodes;
+        let from = nodes.iter().position(|n| n.id == leaning).unwrap();
+        let node = nodes.remove(from);
+        let at = nodes.iter().position(|n| n.id == id).unwrap();
+        nodes.insert(at + under, node);
+    };
+    place(&mut a, 0);
+    bakes(&mut a, flat);
+    place(&mut a, 1);
+    bakes(&mut a, [191, 128, 238, 255]);
     let _ = std::fs::remove_dir_all(&folder);
 }

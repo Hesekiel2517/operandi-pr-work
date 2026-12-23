@@ -69,6 +69,7 @@ A **texture bake item** fills the images of textures that are already in the Sha
 ### What counts in a colour or value bake
 
 - **The layers under the texture count, the ones above it don't.** Masks, opacity and blend modes work as they do in a render. The texture itself is left out. To bake several layers into one image, put the texture above them.
+- **For normal maps, bump and normal layers must also sit above the Material.** Below it they don't show in the bake. The **Shading Normal** render output does count the layers above the texture.
 - **On a mesh with several materials**, each surface bakes its own material. The rule above holds for the material the texture is in; the others bake with all their layers.
 - **Settings the Principled shading model doesn't use** bake as 100 % whatever is typed there: **Diffuse Amount**, **Specular Fresnel**, and **Reflection Fresnel** while **Match Specular** is on.
 - **Colours are stored as sRGB and values as plain numbers**, which is how renders read them back and what most other programs expect. The image's **Colorspace** changes that. A floating point image holds plain numbers and keeps values above 1, such as a strong **Luminous Amount**.

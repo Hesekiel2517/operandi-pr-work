@@ -419,6 +419,47 @@ fn only_layers_under_the_texture_count() {
     let _ = above;
 }
 
+/// TBE-10: a normal bake counts the relief between the texture and the
+/// Material, and nothing above the one or below the other.
+#[test]
+fn a_normal_bake_counts_the_layers_from_the_texture_to_the_material() {
+    use operandi_core::shader_eval::Ch;
+    const LEAN: [f64; 3] = [0.75, 0.5, 0.933];
+    let (mut e, _, [texture, _]) = scene();
+    let relief = |e: &Editor| {
+        let plan = bake(e, texture).plan(&e.scene);
+        let context = Context {
+            item: plan.targets[0],
+            ancestors: &[],
+            material: "Default",
+            part: None,
+            sets: &[],
+            locators: &[],
+        };
+        let surface = plan.scene.shader_tree.evaluate(&context);
+        [Ch::NormalMap, Ch::Bump].map(|ch| surface.channels[ch as usize].constant())
+    };
+    let flat = relief(&e);
+    let material = |n: &operandi_core::shader_tree::Node| matches!(n.kind, NodeKind::Material(_));
+    let nodes = &e.scene.shader_tree.nodes;
+    let material = nodes.iter().find(|n| material(n)).unwrap().id;
+    for effect in [TextureEffect::Normal, TextureEffect::Bump] {
+        let other = constant(&mut e, texture, true, LEAN, 0.7);
+        layer(&mut e, other).effect = effect;
+        assert_eq!(relief(&e), flat, "{effect:?} above");
+        let mut place = |after: NodeId| {
+            let nodes = &mut e.scene.shader_tree.nodes;
+            let from = nodes.iter().position(|n| n.id == other).unwrap();
+            let node = nodes.remove(from);
+            let at = nodes.iter().position(|n| n.id == after).unwrap();
+            nodes.insert(at + 1, node);
+            relief(&e)
+        };
+        assert_ne!(place(texture), flat, "{effect:?} under");
+        assert_eq!(place(material), flat, "{effect:?} below the Material");
+    }
+}
+
 /// TBE-07: a material the texture isn't in bakes with all its layers, also
 /// those above the texture.
 #[test]
