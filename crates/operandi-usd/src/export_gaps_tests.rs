@@ -177,7 +177,7 @@ fn maps_morphs_parts_and_sets_round_trip() {
     assert_eq!(a.vertex_sets, b.vertex_sets);
     assert_eq!(a.edge_sets, b.edge_sets);
     let parts = |m: &operandi_core::Mesh| -> Vec<Option<String>> {
-        m.faces.iter().map(|f| f.part.clone()).collect()
+        m.faces.iter().map(|f| f.part.map(String::from)).collect()
     };
     assert_eq!(parts(was), parts(now));
 }

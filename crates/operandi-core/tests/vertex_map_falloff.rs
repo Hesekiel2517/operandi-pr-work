@@ -92,7 +92,7 @@ fn measured_cases_match() {
                     .map(|v| v.as_u64().unwrap() as u32)
                     .collect(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
