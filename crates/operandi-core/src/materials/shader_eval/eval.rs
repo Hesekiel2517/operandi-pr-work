@@ -148,6 +148,90 @@ impl Expr {
                 let v = ev(&l.vector);
                 [sample(l, [v[0], v[1]])[3]; 3]
             }
+            Expr::Locator(_)
+            | Expr::Planar { .. }
+            | Expr::Wrap { .. }
+            | Expr::Probe { .. }
+            | Expr::Normal(_)
+            | Expr::FaceWeight { .. }
+            | Expr::Facing(..)
+            | Expr::Falloff { .. }
+            | Expr::MeshUv { .. }
+            | Expr::Tile(..)
+            | Expr::Inside(..) => self.eval_placement(at, &ev),
+            Expr::Luma(a) => [luma(ev(a)); 3],
+            Expr::Channel(a, k) => [ev(a)[usize::from(*k)]; 3],
+            Expr::Gamma(a, p) => ev(a).map(|v| gamma(v, *p)),
+            Expr::Mix { mode, fac, a, b } => {
+                let t = ev(fac)[0];
+                let (a, b) = (ev(a), ev(b));
+                [0, 1, 2].map(|i| mode.apply(a[i], b[i], t))
+            }
+            // A CPU point has no view or normal: facing the camera, at it;
+            // nor mesh attributes.
+            Expr::Geometry(_) | Expr::Attribute { .. } => [0.; 3],
+            // A CPU point sees nothing around it.
+            Expr::Occlusion { .. } => [1.; 3],
+            Expr::Hsv {
+                of,
+                hue_scale,
+                hue_shift,
+                saturation_scale,
+            } => {
+                use crate::process_occlusion::{hsv_to_rgb, rgb_to_hsv};
+                let [h, s, v] = rgb_to_hsv(ev(of));
+                hsv_to_rgb([
+                    (h * hue_scale + hue_shift / 360.).rem_euclid(1.),
+                    (s * saturation_scale).clamp(0., 1.),
+                    v,
+                ])
+            }
+            Expr::LocatorIncidence(p) => {
+                let d: [f64; 3] = std::array::from_fn(|k| p[k] - at.position[k]);
+                let (ld, ln) = (
+                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),
+                    at.normal.iter().map(|v| v * v).sum::<f64>().sqrt(),
+                );
+                if ld <= 0. || ln <= 0. {
+                    return [0.; 3];
+                }
+                let c = (0..3).map(|k| d[k] * at.normal[k]).sum::<f64>() / (ld * ln);
+                [c.clamp(-1., 1.).acos().to_degrees(); 3]
+            }
+            Expr::DistanceTo(p) => {
+                let d = (0..3)
+                    .map(|k| (at.position[k] - p[k]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                [d; 3]
+            }
+            Expr::Ramp {
+                input,
+                lo,
+                hi,
+                stops,
+                alpha,
+            } => {
+                let v = ramp_at(stops, *lo, *hi, ev(input)[0]);
+                if *alpha {
+                    [v[3]; 3]
+                } else {
+                    [v[0], v[1], v[2]]
+                }
+            }
+            // A procedural texture's average, like a pattern's: mid grey.
+            Expr::Func(c) if average && c.func.procedural() => [0.5; 3],
+            Expr::Func(c) => {
+                let args: Vec<[f64; 3]> = c.args.iter().map(ev).collect();
+                c.func.eval(&args)
+            }
+            Expr::Nodes(n) => ev(&n.lowered),
+        }
+    }
+    /// Where a texture is looked up: positions, projections, tiling and
+    /// what a face or falloff lets through. `ev` gives an input's value.
+    fn eval_placement(&self, at: &ShadingPoint, ev: &dyn Fn(&Expr) -> [f64; 3]) -> [f64; 3] {
+        match self {
             Expr::Locator(m) => {
                 let p = at.position;
                 [0, 1, 2].map(|r| {
@@ -220,73 +304,7 @@ impl Expr {
                 let inside = (0..2).all(|k| !clip[k] || (0.0..=1.0).contains(&v[k]));
                 [if inside { 1. } else { 0. }; 3]
             }
-            Expr::Luma(a) => [luma(ev(a)); 3],
-            Expr::Channel(a, k) => [ev(a)[usize::from(*k)]; 3],
-            Expr::Gamma(a, p) => ev(a).map(|v| gamma(v, *p)),
-            Expr::Mix { mode, fac, a, b } => {
-                let t = ev(fac)[0];
-                let (a, b) = (ev(a), ev(b));
-                [0, 1, 2].map(|i| mode.apply(a[i], b[i], t))
-            }
-            // A CPU point has no view or normal: facing the camera, at it;
-            // nor mesh attributes.
-            Expr::Geometry(_) | Expr::Attribute { .. } => [0.; 3],
-            // A CPU point sees nothing around it.
-            Expr::Occlusion { .. } => [1.; 3],
-            Expr::Hsv {
-                of,
-                hue_scale,
-                hue_shift,
-                saturation_scale,
-            } => {
-                use crate::process_occlusion::{hsv_to_rgb, rgb_to_hsv};
-                let [h, s, v] = rgb_to_hsv(ev(of));
-                hsv_to_rgb([
-                    (h * hue_scale + hue_shift / 360.).rem_euclid(1.),
-                    (s * saturation_scale).clamp(0., 1.),
-                    v,
-                ])
-            }
-            Expr::LocatorIncidence(p) => {
-                let d: [f64; 3] = std::array::from_fn(|k| p[k] - at.position[k]);
-                let (ld, ln) = (
-                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt(),
-                    at.normal.iter().map(|v| v * v).sum::<f64>().sqrt(),
-                );
-                if ld <= 0. || ln <= 0. {
-                    return [0.; 3];
-                }
-                let c = (0..3).map(|k| d[k] * at.normal[k]).sum::<f64>() / (ld * ln);
-                [c.clamp(-1., 1.).acos().to_degrees(); 3]
-            }
-            Expr::DistanceTo(p) => {
-                let d = (0..3)
-                    .map(|k| (at.position[k] - p[k]).powi(2))
-                    .sum::<f64>()
-                    .sqrt();
-                [d; 3]
-            }
-            Expr::Ramp {
-                input,
-                lo,
-                hi,
-                stops,
-                alpha,
-            } => {
-                let v = ramp_at(stops, *lo, *hi, ev(input)[0]);
-                if *alpha {
-                    [v[3]; 3]
-                } else {
-                    [v[0], v[1], v[2]]
-                }
-            }
-            // A procedural texture's average, like a pattern's: mid grey.
-            Expr::Func(c) if average && c.func.procedural() => [0.5; 3],
-            Expr::Func(c) => {
-                let args: Vec<[f64; 3]> = c.args.iter().map(ev).collect();
-                c.func.eval(&args)
-            }
-            Expr::Nodes(n) => ev(&n.lowered),
+            _ => unreachable!("eval_inner sends placements only"),
         }
     }
     /// Whether the value changes from point to point by a procedural
