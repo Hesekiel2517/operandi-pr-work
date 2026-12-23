@@ -621,6 +621,7 @@ impl Operandi {
         }
         self.draw_symmetry_guides(painter, r);
         self.draw_pen_draft(painter, r);
+        self.draw_tube_points(painter, r, response);
         self.draw_sketch_feedback(painter, r);
         self.draw_gesture_outlines(painter);
         self.set_navigation_cursor(ui, response, r);

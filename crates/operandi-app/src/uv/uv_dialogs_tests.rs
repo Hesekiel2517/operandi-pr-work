@@ -213,12 +213,12 @@ fn double_click_expands_selection_uv_islands() {
     assert_eq!(a.editor.scene.selection.faces, vec![0, 1, 2, 3]);
 }
 
-/// #754: in a UV view a double-click on a point, edge or polygon selects
+/// #754: in a UV view a double-click on a point or polygon selects
 /// its UV island (one more "Select Connected" undo step), not the 3D piece
 /// and not just the component under the pointer.
 #[test]
 fn uv_view_double_click_selects_the_island() {
-    for (mode, island) in [(Mode::Polygon, 2), (Mode::Vertex, 6), (Mode::Edge, 7)] {
+    for (mode, island) in [(Mode::Polygon, 2), (Mode::Vertex, 6)] {
         let (ctx, mut a, at) = two_island_uv_view(mode);
         let history = a.editor.history.undo.len();
         quick_click(&mut a, &ctx, UV_SIZE, at, Modifiers::NONE);
@@ -237,6 +237,29 @@ fn uv_view_double_click_selects_the_island() {
     }
 }
 
+/// A boundary edge's loop follows the outline of its UV island, while
+/// Select Connected still selects the interior edges as well (#754).
+#[test]
+fn uv_view_double_click_selects_the_boundary_loop() {
+    let (ctx, mut a, at) = two_island_uv_view(Mode::Edge);
+    let history = a.editor.history.undo.len();
+    quick_click(&mut a, &ctx, UV_SIZE, at, Modifiers::NONE);
+    assert_eq!(a.editor.scene.selection.edges.as_slice(), &[(0, 3)]);
+    quick_click(&mut a, &ctx, UV_SIZE, at, Modifiers::NONE);
+    let mut edges = a.editor.scene.selection.edges.to_vec();
+    edges.sort_unstable();
+    assert_eq!(edges, vec![(0, 1), (0, 3), (1, 4), (3, 6), (4, 7), (6, 7)]);
+    let picks = a.editor.scene.selection.uv_edge_picks("Texture").unwrap();
+    assert_eq!(picks.face((1, 4)), Some(0));
+    assert_eq!(picks.face((4, 7)), Some(2));
+    assert_eq!(a.status, "Select Loop: 6 selected Edge");
+    assert_eq!(a.editor.history.undo.len(), history + 2);
+    a.run(Command::Undo);
+    assert_eq!(a.editor.scene.selection.edges.as_slice(), &[(0, 3)]);
+    a.run(Command::Selection(SelectionOperation::Connected));
+    assert_eq!(a.editor.scene.selection.component_count(), 7);
+}
+
 /// #754: Shift+double-click adds the island to a selection elsewhere.
 #[test]
 fn uv_view_shift_double_click_adds_the_island() {
@@ -252,6 +275,47 @@ fn uv_view_shift_double_click_adds_the_island() {
         "{faces:?}: {}",
         a.status
     );
+}
+
+/// #2129: a double-click walks the UV edge loop only. A UV seam stops
+/// the walk even when the underlying 3D mesh continues across it.
+#[test]
+fn uv_edge_double_click_selects_loop_to_boundary() {
+    for (cut, mods) in [
+        (false, Modifiers::NONE),
+        (true, Modifiers::NONE),
+        (false, Modifiers::SHIFT),
+    ] {
+        let (ctx, mut a, _) = two_island_uv_view(Mode::Edge);
+        if !cut {
+            a.run(Command::UvUnwrap(
+                operandi_core::uv_tools::UnwrapOptions::default(),
+            ));
+            draw(&mut a, &ctx, UV_SIZE, vec![]);
+        }
+        let v = &a.uv_views[&a.active_view];
+        let row = &a.editor.scene.active().unwrap().mesh.uv_maps["Texture"][0];
+        let at = v.to_screen(v.rect, (row[1].unwrap() + row[2].unwrap()) / 2.);
+        if mods.shift {
+            a.editor.scene.selection.edges = vec![(0, 1)].into();
+        }
+        for _ in 0..2 {
+            quick_click(&mut a, &ctx, UV_SIZE, at, mods);
+        }
+        let expected = if cut {
+            vec![(3, 4)]
+        } else if mods.shift {
+            vec![(0, 1), (3, 4), (4, 5)]
+        } else {
+            vec![(3, 4), (4, 5)]
+        };
+        assert_eq!(
+            a.editor.scene.selection.edges.as_slice(),
+            expected,
+            "{}",
+            a.status
+        );
+    }
 }
 
 /// A UV panel (`Pane::Uv`) draws UV space, can't switch to 3D, and its
