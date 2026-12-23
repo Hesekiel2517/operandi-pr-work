@@ -7,6 +7,7 @@
 //! the same operations `operandi.physics.surface.*` run (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q22).
 use crate::physics_force_ui::RowLights;
+use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_surface::{
@@ -17,6 +18,8 @@ use operandi_core::physics_surface_commands::SurfaceCommand;
 
 /// The Properties tab of a Particle Surface.
 pub(crate) const SURFACE_TAB: &str = "Particle Surface";
+/// Why Stretch is grey (UIC-92).
+const ROUND_HAS_NO_STRETCH: &str = "Only Stretched blobs stretch";
 
 impl Operandi {
     /// The Particle Surface tab (UIC-100..124 rows).
@@ -264,8 +267,8 @@ fn blob_rows(ui: &mut Ui, id: u64, next: &mut ParticleSurface, light: RowLights)
     .response
     .on_hover_text("Stretched shapes each particle's blob like its neighbours spread: thin sheets and threads stay smooth instead of beading");
     light(&["surfaceStretch"], next.stretch != new.stretch);
-    let stretched = next.blob_shape == BlobShape::Stretched;
-    ui.add_enabled_ui(stretched, |ui| {
+    let round = next.blob_shape == BlobShape::Round;
+    ui.gated_ui(round.then_some(ROUND_HAS_NO_STRETCH), |ui| {
         crate::option_row::field_row(ui, "Stretch", |ui| {
             ui.add(
                 crate::numeric_tab::DragValue::new(&mut next.stretch)
