@@ -2189,6 +2189,9 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     on(r, &["freeze instancer"], |a, _| {
         a.run(Command::FreezeReplicator)
     });
+    on(r, &["detach picked copies"], |a, _| {
+        a.detach_view_picked_copies()
+    });
     on(r, &["convert to instancer"], |a, _| {
         a.run(Command::ConvertToReplicator)
     });

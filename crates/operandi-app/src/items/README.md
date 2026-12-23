@@ -24,7 +24,7 @@ groups.
   `rich_text_editor_ui.rs`, `cable_sim_ui.rs`, `cage_ui.rs`, `effector_ui.rs`, `splat_ui.rs`,
   `volume_ui.rs`: per-kind Properties.
 - `statistics_ui.rs`, `vertex_maps_ui.rs`, `vertex_normal_ui.rs`,
-  `groups_ui.rs`, `create_utility.rs`.
+  `groups_ui.rs`, `create_utility.rs` (drawn by `utility_draw.rs`).
 
 ## Testing
 
