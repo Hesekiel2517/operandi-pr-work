@@ -45,7 +45,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Solver**: the Dynamics Solver it belongs to.
 - **Type**: Sand, Snow, Soil, Slurry or Liquid. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
 - **Preset**: fills in the type and every material value for a common material, as a starting point. It shows the preset's name while the values match it, and **Custom** once you change one.
-- **Resolution**: the distance between grains, or the voxel size for Liquid. Smaller is finer and much slower: half the distance makes eight times the points.
+- **Resolution**: the distance between grains, or the voxel size for Liquid, from 0.1 mm to 10 m. Smaller is finer and much slower: half the distance makes eight times the points. Close-ups need very fine values: a 4 mm milk drop wants about 0.16 mm, and then the domain has to stay small (a few centimetres).
 - **Start Velocity**: how fast the material moves at the start, in m/s.
 - **Gravity Scale**.
 - **Method** (all but Liquid): how the material is solved. **MLS** (the default) works from the material's stiffness and takes many short steps per frame, more the stiffer the material. **Position Based** nudges the material back into shape a few times per step instead, so it can take far longer steps: sand and soil simulate about twice as fast or more, snow a little faster. It ignores Stiffness, Poisson's Ratio, Hardening and Bulk Modulus, and the material comes out a little softer: sand slumps more slowly and spreads a little less.
