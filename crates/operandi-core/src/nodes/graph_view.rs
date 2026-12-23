@@ -17,7 +17,7 @@
 //! surface closure itself isn't one of the five handled here.
 use crate::cycles_noise::{GradientKind, NoiseKind, WaveKind};
 use crate::node_graph::{FlatGraph, FlatValue};
-use crate::shader_eval::{Ch, Expr, GeometryInput, ImageLookup, Mix};
+use crate::shader_eval::{Ch, Expr, GeometryInput, ImageLookup, Mix, PRINCIPLED_F0};
 use crate::shader_func::{Func, MappingKind, MathOp, MixMore, RangeKind, VectorOp};
 use crate::shader_tree::Filtering;
 use crate::texture_locator::Tiling;
@@ -78,7 +78,16 @@ pub fn apply(
     for (ch, value) in &view.channels {
         let i = *ch as usize;
         let below = std::mem::replace(&mut surface.channels[i], Expr::scalar(0.));
-        surface.channels[i] = Expr::mix(Mix::Blend, coverage.clone(), below, value.clone());
+        // A graph's Specular IOR Level counts as Principled's; the layers'
+        // shading model may read the amount as more (SPA-01).
+        let value = match ch {
+            Ch::SpecularAmount if surface.specular_scale() != PRINCIPLED_F0 => Expr::times(
+                value.clone(),
+                Expr::scalar(PRINCIPLED_F0 / surface.specular_scale()),
+            ),
+            _ => value.clone(),
+        };
+        surface.channels[i] = Expr::mix(Mix::Blend, coverage.clone(), below, value);
     }
     surface
 }
