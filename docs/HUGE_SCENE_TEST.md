@@ -76,7 +76,9 @@ Each prints a `HUGE <scene> <action>` line with:
 - `frame_ms` and `frame_p95_ms`: typical (median) and worst-5% frame time;
 - `peak_mb`: the most memory the process held during the action (commit
   on Windows, physical footprint on macOS, resident on Linux;
-  `graphics/process_memory.rs`); for `whole_run`, the system's own peak;
+  `graphics/process_memory.rs`); for `whole_run`, the system's own peak
+  (its `seconds` leave out the idle packer's own steps, `idle_pack` and
+  `orbit_packed`, which have their own lines);
 - `card_mb`: the card's memory after it, where the driver says;
 - `uploaded_mb`: bytes sent to the card; `written_mb`: bytes on disk;
 - `draws`: mesh draw calls per drawn frame (`graphics/draw_calls.rs`;
