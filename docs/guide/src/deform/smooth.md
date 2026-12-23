@@ -15,6 +15,9 @@
 Smoothing shrinks a closed shape a little each pass; **Preserve Volume**
 holds it at its size.
 
+With a **Falloff** on, each point goes its weight's share of the way: at 50 %
+half of a bump goes, however many **Iterations** you set.
+
 ## Average or Curvature Flow
 
 **Method** chooses how a point moves:

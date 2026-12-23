@@ -9,6 +9,11 @@ Notable changes, newest first. The day-to-day build log is
   away in the middle of the brush, and every stroke takes its share of what
   is left. It used to flatten them almost at once.
 
+- **Smooth** with a falloff moves each point its weight's share of the way:
+  at 50 % half of a bump goes, however many **Iterations** you set. Before,
+  more iterations made the falloff's soft part nearly as smooth as its
+  middle.
+
 - The **Airbrush** falloff fades in a straight line from its middle to its
   edge, with every tool, and a single click no longer paints twice.
 

@@ -249,7 +249,9 @@ pub fn push_along(
 }
 
 /// Smooth `points`: each pass pulls every free point toward the average of
-/// the points it shares an edge with, by Strength × its weight.
+/// the points it shares an edge with, by Strength. The weights are one blend
+/// at the end, between where a point was and where the passes took it
+/// (SMF-01); points without weight stay put, as if not chosen (SMF-02).
 pub fn smooth_geometry(
     mesh: &Mesh,
     points: &BTreeSet<u32>,
@@ -300,12 +302,12 @@ pub fn smooth_geometry(
             locked[b as usize] = true;
         }
     }
+    let weight = |v: usize| weights.map_or(1., |w| w.get(v).copied().unwrap_or(0.).clamp(0., 1.));
     let free: Vec<usize> = points
         .iter()
         .map(|&v| v as usize)
-        .filter(|&v| v < n && !locked[v] && !neighbours[v].is_empty())
+        .filter(|&v| v < n && !locked[v] && !neighbours[v].is_empty() && weight(v) > 0.)
         .collect();
-    let weight = |v: usize| weights.map_or(1., |w| w.get(v).copied().unwrap_or(0.));
     if options.method == SmoothMethod::CurvatureFlow {
         return crate::laplacian_smooth::curvature_flow(mesh, &free, options, &weight);
     }
@@ -319,7 +321,7 @@ pub fn smooth_geometry(
             let ring = &neighbours[v];
             let average =
                 ring.iter().map(|&u| before[u as usize]).sum::<DVec3>() / ring.len() as f64;
-            out.vertices[v] = before[v] + (average - before[v]) * amount * weight(v);
+            out.vertices[v] = before[v] + (average - before[v]) * amount;
         }
     };
     for _ in 0..passes {
@@ -329,32 +331,10 @@ pub fn smooth_geometry(
             step(&mut out, -factor / (1. - 0.1 * factor));
         }
     }
-    Ok(out)
-}
-
-/// Smooth Brush (SBR-10, SBR-11): `points` smoothed in full, then each
-/// taken its weight's share of the way there. [`smooth_geometry`] weighs
-/// every pass instead, so 80 passes at 10 % would move a point most of the
-/// way.
-pub fn smooth_share(
-    mesh: &Mesh,
-    points: &BTreeSet<u32>,
-    options: &SmoothOptions,
-    weights: &[f64],
-) -> Result<Mesh> {
-    if points
-        .iter()
-        .all(|&v| weights.get(v as usize).is_none_or(|&w| w <= 0.))
-    {
-        options.validate()?;
-        return Ok(mesh.clone());
-    }
-    let mut out = smooth_geometry(mesh, points, options, None)?;
-    for &v in points {
-        let i = v as usize;
-        if let (Some(p), Some(&from)) = (out.vertices.get_mut(i), mesh.vertices.get(i)) {
-            let w = weights.get(i).map_or(0., |w| w.clamp(0., 1.));
-            *p = from + (*p - from) * w;
+    if weights.is_some() {
+        for &v in &free {
+            let from = mesh.vertices[v];
+            out.vertices[v] = from + (out.vertices[v] - from) * weight(v);
         }
     }
     Ok(out)
@@ -460,6 +440,54 @@ mod tests {
         let weights = vec![0.; 9];
         let held = smooth_geometry(&mesh, &all, &SmoothOptions::default(), Some(&weights)).unwrap();
         assert_eq!(held.vertices, mesh.vertices);
+    }
+
+    /// SMF-01, SMF-04: at half weight a point goes half the way, whatever
+    /// the passes and Strength.
+    #[test]
+    fn the_weight_blends_once_after_all_passes() {
+        let mut mesh = grid(8);
+        for (v, p) in mesh.vertices.iter_mut().enumerate() {
+            p.y = ((v * 7) % 5) as f64 * 0.1;
+        }
+        let all: BTreeSet<u32> = (0..81).collect();
+        for (iterations, strength) in [(1, 1.), (5, 1.), (20, 0.5), (80, 1.)] {
+            let options = SmoothOptions {
+                iterations,
+                strength,
+                ..Default::default()
+            };
+            let whole = smooth_geometry(&mesh, &all, &options, None).unwrap();
+            let half = smooth_geometry(&mesh, &all, &options, Some(&[0.5; 81])).unwrap();
+            for ((from, to), at) in mesh
+                .vertices
+                .iter()
+                .zip(&whole.vertices)
+                .zip(&half.vertices)
+            {
+                assert!(((*from + *to) / 2. - *at).length() < 1e-12);
+            }
+        }
+    }
+
+    /// SMF-02: points without weight act as if they weren't chosen.
+    #[test]
+    fn points_without_weight_are_left_out() {
+        let mut mesh = grid(8);
+        for (v, p) in mesh.vertices.iter_mut().enumerate() {
+            p.y = ((v * 7) % 5) as f64 * 0.1;
+        }
+        let all: BTreeSet<u32> = (0..81).collect();
+        let some: BTreeSet<u32> = (0..40).collect();
+        let weights: Vec<f64> = (0..81).map(|v| f64::from(v < 40)).collect();
+        let options = SmoothOptions {
+            iterations: 5,
+            ..Default::default()
+        };
+        assert_eq!(
+            smooth_geometry(&mesh, &all, &options, Some(&weights)).unwrap(),
+            smooth_geometry(&mesh, &some, &options, None).unwrap()
+        );
     }
 
     #[test]

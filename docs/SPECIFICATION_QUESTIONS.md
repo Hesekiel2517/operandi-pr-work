@@ -465,11 +465,11 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
   our dialog opens with the values last used (UIC-95); the reference goes
   back to 50 % and 2 (ESD-12). Our Percent field corrects itself to the
   limits; the reference's doesn't (ESD-13).
-- Smooth Brush (SBR-09..13, 2026-12-23) blends each point toward the fully
-  smoothed mesh by its painted weight. Plain Smooth with a falloff still
-  weighs every pass, which differs; not measured with other falloffs. Not
-  measured either: how the dabs in one stroke are spaced, and what
-  middle-drag changes.
+- Smooth's falloff is one blend after all iterations (SMF-01..04,
+  2026-12-23), for Smooth Brush too. Open: the smoothing step itself, which
+  keeps wide shapes better than our average of the neighbours; points at a
+  selection's border (SMF-07); how the dabs in one Smooth Brush stroke are
+  spaced, and what middle-drag changes there.
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff
