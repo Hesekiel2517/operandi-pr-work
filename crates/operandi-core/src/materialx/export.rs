@@ -115,6 +115,8 @@ struct Out<'a> {
     base: String,
     folder: &'a Path,
     count: usize,
+    /// The specular_weight per unit of a Specular Amount texture.
+    specular_weight: f64,
 }
 
 impl Out<'_> {
@@ -328,7 +330,10 @@ impl Out<'_> {
             {
                 continue;
             }
-            let factor = param_of(t.effect).map_or(1., |x| x.1);
+            let factor = match p {
+                Param::SpecularWeight => self.specular_weight,
+                _ => param_of(t.effect).map_or(1., |x| x.1),
+            };
             let Some(chain) = self.chain(n, p, factor) else {
                 continue;
             };
@@ -433,7 +438,7 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
             _ => None,
         })
         .ok_or("The group has no Material")?;
-    let (values, mut losses) = openpbr::from_material(&material);
+    let (mut values, mut losses) = openpbr::from_material(&material);
     // Free nodes (node editing) need the standard form (NE-10).
     if tree.free_node_count(group) > 0 {
         losses.push("the material's free nodes".into());
@@ -445,6 +450,7 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
         base: name.clone(),
         folder,
         count: 0,
+        specular_weight: 2.,
     };
     // Each channel's Image Maps, bottom first.
     let mut wired: Vec<(Param, String)> = Vec::new();
@@ -470,6 +476,9 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
             NodeKind::Material(_) | NodeKind::Texture(_) => {}
             _ => out.losses.push(format!("{}: left out", n.name)),
         }
+    }
+    if params.contains(&Param::SpecularWeight) {
+        out.specular_weight = openpbr::textured_specular_weight(&material, &mut values);
     }
     for p in params {
         let current = out.stack(&children, p, values.get(p));
