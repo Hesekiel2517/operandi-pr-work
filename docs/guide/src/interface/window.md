@@ -187,7 +187,11 @@ report a problem.
     its last axis, **X** the first time). Hold **Option**: they read
     **Options**, and a click opens their options (right-click does too).
 23. **Render and Preview**: make a finished picture of your scene
-    (**F9**), or open a live preview of it (**F8**).
+    (**F9**), or open a live preview of it (**F8**). **Shift+F9** renders
+    only the selected meshes and Instancers, hidden ones too: the other
+    meshes are left out, with their shadows and reflections, while the
+    lights and the environment stay. **Cmd+F9** renders everything visible,
+    as **F9** does.
 
 ## Place a locator on the work plane
 

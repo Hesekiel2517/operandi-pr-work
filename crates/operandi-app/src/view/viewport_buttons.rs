@@ -40,6 +40,10 @@ const LIST_ENTRY: Vec2 = vec2(116., 20.);
 /// A header narrower than this drops the Transparency button and the view
 /// toggles (the navigation buttons and the gear always stay).
 const TRANSPARENCY_MIN_HEADER: f32 = 200.;
+/// The view-name menu's least width. With the Display button as wide as
+/// "Performance", two views side by side still have room for the view
+/// toggles (Jason 2026-12-22).
+const VIEW_MENU_WIDTH: f32 = 93.;
 /// The Pan button moves the view this many times the pointer's travel
 /// (v1.1: "about 3x", tuned by feel).
 pub const PAN_BUTTON_RATE: f32 = 3.;
@@ -392,7 +396,7 @@ impl Operandi {
                 let fits = |ui: &Ui, width: f32| ui.available_width() >= width;
                 if fits(ui, 110.) {
                     let combo = ComboBox::from_id_salt("viewport-view")
-                        .width(100.)
+                        .width(VIEW_MENU_WIDTH)
                         .selected_text(self.view_title())
                         .show_ui(ui, |ui| {
                             for view in [
@@ -679,6 +683,7 @@ pub fn hovered_view_action(action: &str) -> bool {
                 | "Turn"
                 | "Turn Upright"
                 | crate::input::WORK_PLANE_ACTION
+                | "Toggle Smooth Shade"
                 | "Align Selected"
                 | "Fit and Align Selected"
                 | "Wireframe Overlay None"

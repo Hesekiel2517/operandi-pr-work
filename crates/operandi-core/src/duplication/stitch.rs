@@ -560,15 +560,30 @@ fn surface(scene: &Scene, id: u64) -> Option<Arc<Background>> {
 /// alone, without its item's scale). Clean rule for a reference quirk:
 /// there one of its two smooth kinds measures the cage instead.
 fn stitch_size(scene: &Scene, id: u64) -> Option<DVec3> {
-    let item = scene.item(id).filter(|i| i.is_mesh())?;
-    let (lo, hi) = if crate::subdivision::has_smooth(&item.mesh) {
-        let settings = item.subdivision.clone().unwrap_or_default();
-        let (shown, _) = crate::subdivision::display_surface(&item.mesh, &settings).ok()?;
-        crate::MeshSlot::from(shown).bounds()?
-    } else {
-        item.mesh.bounds()?
-    };
+    let (lo, hi) = stitch_box(scene, id)?;
     Some(hi - lo)
+}
+
+/// The two corners of that box, remembered with the mesh.
+fn stitch_box(scene: &Scene, id: u64) -> Option<(DVec3, DVec3)> {
+    #[derive(Default)]
+    struct Boxes(Mutex<Option<(crate::subdivision::SubdivisionSettings, (DVec3, DVec3))>>);
+    let item = scene.item(id).filter(|i| i.is_mesh())?;
+    if !crate::subdivision::has_smooth(&item.mesh) {
+        return item.mesh.bounds();
+    }
+    let settings = item.subdivision.clone().unwrap_or_default();
+    let memo = item.mesh.shared().derived(|_| Boxes::default());
+    let mut kept = memo.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, corners)) = kept.as_ref()
+        && *at == settings
+    {
+        return Some(*corners);
+    }
+    let (shown, _) = crate::subdivision::display_surface(&item.mesh, &settings).ok()?;
+    let corners = crate::MeshSlot::from(shown).bounds()?;
+    *kept = Some((settings, corners));
+    Some(corners)
 }
 
 /// The lines generator `g` stitches along: each with its share of the turn
@@ -684,6 +699,63 @@ fn seat(hit: Hit, along: DVec3, offset: f64, turn: f64) -> (DVec3, DQuat) {
     (hit.point - hit.normal * offset, turned.normalize())
 }
 
+/// What the ends of a generator's stitches depend on, to tell when they
+/// have moved; its curve mesh aside, which they are remembered with.
+pub(crate) struct EndsKey {
+    generator: Generator,
+    source: DMat4,
+    surface: Arc<Background>,
+    stitch: (DVec3, DVec3),
+}
+
+impl PartialEq for EndsKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.stitch == other.stitch
+            && Arc::ptr_eq(&self.surface, &other.surface)
+            && self.generator == other.generator
+    }
+}
+
+pub(crate) fn ends_key(scene: &Scene, g: &Generator) -> Option<EndsKey> {
+    let stitch = g.stitch.as_deref()?;
+    Some(EndsKey {
+        generator: g.clone(),
+        source: scene.world_matrix(g.source).ok()?,
+        surface: surface(scene, stitch.surface)?,
+        stitch: stitch_box(scene, stitch.mesh)?,
+    })
+}
+
+/// Both ends of every stitch of `g`, in the world: where the stitch
+/// mesh's longest side starts and stops, on the line through its middle
+/// point (STM-14).
+pub(crate) fn ends(scene: &Scene, g: &Generator) -> Vec<DVec3> {
+    let corners = (g.stitch.as_deref()).and_then(|s| stitch_box(scene, s.mesh));
+    let (Some((lo, hi)), Some(set)) = (corners, points(scene, g, super::replicator::MAX_COPIES))
+    else {
+        return Vec::new();
+    };
+    let size = hi - lo;
+    // Y, the stitch's own length, when another side ties with it.
+    let axis = [DVec3::Y, DVec3::X, DVec3::Z]
+        .into_iter()
+        .reduce(|best, a| {
+            if size.dot(a) > size.dot(best) {
+                a
+            } else {
+                best
+            }
+        })
+        .unwrap_or(DVec3::Y);
+    (0..set.len())
+        .flat_map(|i| {
+            let place = set.world * set.local(i);
+            [lo, hi].map(|end| place.transform_point3(axis * end.dot(axis)))
+        })
+        .collect()
+}
+
 /// How many stitches `g` makes.
 pub(super) fn count(scene: &Scene, g: &Generator) -> u64 {
     let Some(p) = prepare(scene, g) else {
@@ -719,9 +791,13 @@ fn signed(seed: u32, id: u64, channel: u64) -> f64 {
 /// What generator `g` still needs before it can make a stitch, for its
 /// panel and commands (STM-08: the reference says nothing).
 pub fn missing(scene: &Scene, g: &Generator) -> Option<String> {
+    missing_source(scene, g).or_else(|| missing_mesh(scene, g))
+}
+
+/// What [`missing`] says about the curves or edges to stitch along.
+fn missing_source(scene: &Scene, g: &Generator) -> Option<String> {
     let stitch = g.stitch.as_deref()?;
-    let mesh = |id: u64| scene.item(id).filter(|i| i.is_mesh());
-    let Some(source) = mesh(g.source) else {
+    let Some(source) = scene.item(g.source).filter(|i| i.is_mesh()) else {
         return Some(
             "Pick a Curve Source: a mesh with curves in it, or one with edges to follow".into(),
         );
@@ -747,6 +823,13 @@ pub fn missing(scene: &Scene, g: &Generator) -> Option<String> {
             }
         }
     }
+    None
+}
+
+/// What [`missing`] says about the mesh to rest on and the stitch itself.
+pub(super) fn missing_mesh(scene: &Scene, g: &Generator) -> Option<String> {
+    let stitch = g.stitch.as_deref()?;
+    let mesh = |id: u64| scene.item(id).filter(|i| i.is_mesh());
     let Some(surface) = mesh(stitch.surface) else {
         return Some("Pick an Alignment Mesh for the stitches to rest on".into());
     };

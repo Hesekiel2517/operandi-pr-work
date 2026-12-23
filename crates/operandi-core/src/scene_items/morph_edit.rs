@@ -311,6 +311,75 @@ impl Editor {
     }
 }
 
+impl Editor {
+    /// MRF-14 for the one-step point commands (Set Position, Absolute
+    /// Scale, Center, Align, Relax Mesh): with a morph picked they run on
+    /// the morphed points and the result is folded into the morph, as a
+    /// live tool's is. `None` runs the command as usual: no morph picked,
+    /// another command, no mesh with the map, or the command changed
+    /// topology (MRF-17). The undo step goes from the base to the folded
+    /// result, so undo never sees the morphed points.
+    pub(crate) fn point_command_through_morph(&mut self, cmd: &Command) -> Option<Result<()>> {
+        if !moves_points_only(cmd) {
+            return None;
+        }
+        let name = self.edit_morph()?.to_owned();
+        let canonical = self.scene.clone();
+        let lensed = self.lensed_scene(&canonical, &name)?;
+        let mut cmd = cmd.clone();
+        // The dialog's target is a snapshot of the base scene: check it
+        // there, since the run below sees the morphed one.
+        if let Command::SetPosition(a) = &mut cmd
+            && let Some(expected) = a.expected.take()
+        {
+            match self.set_position_target() {
+                Ok(target) if target == expected => {}
+                Ok(_) => {
+                    return Some(Err(
+                        "Set Position target changed since the dialog opened".into()
+                    ));
+                }
+                Err(e) => return Some(Err(e)),
+            }
+        }
+        let mut staged = self.clone();
+        staged.scene = lensed.clone();
+        // Cleared so the run doesn't morph the morphed scene again.
+        staged.picked_morphs.clear();
+        let steps = staged.history.undo.len();
+        if let Err(e) = staged.dispatch_transaction_yielding(cmd, &mut None) {
+            return Some(Err(e));
+        }
+        let mut result = std::mem::take(&mut staged.scene);
+        if !fold_scene(&self.morph_lens, &canonical, &lensed, &mut result, &name) {
+            return None;
+        }
+        staged.scene = result;
+        staged.picked_morphs = std::mem::take(&mut self.picked_morphs);
+        if staged.history.undo.len() > steps
+            && let Some(last) = staged.history.undo.last_mut()
+        {
+            let last = std::sync::Arc::make_mut(last);
+            last.before = canonical;
+            last.after = staged.scene.clone();
+        }
+        *self = staged;
+        Some(Ok(()))
+    }
+}
+
+/// The idle commands that only move existing points.
+fn moves_points_only(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::SetPosition(_)
+            | Command::AbsoluteScale(_)
+            | Command::CenterSelection(_)
+            | Command::RelaxMesh(_)
+            | Command::VertexCommand(crate::VertexCommand::Align { .. })
+    )
+}
+
 /// Folds `result`, a tool's output on `lensed` (the morphed copy of
 /// `canonical`), back to base points plus morph `name` (MRF-14) for every
 /// mesh that was drawn morphed. `false` when one of them changed topology;

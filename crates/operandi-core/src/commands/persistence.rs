@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = SHOTS_VERSION;
+const CURRENT_VERSION: u32 = STITCH_HOLES_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -181,6 +181,14 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// Version 182: Stitch Generators (`Generator::stitch`, STM-01). Older
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
+
+/// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
+/// know the texture.
+const STITCH_HOLES_VERSION: u32 = 189;
+
+fn has_stitch_holes(scene: &Scene) -> bool {
+    !crate::duplication::stitch_holes::layers(&scene.shader_tree).is_empty()
+}
 
 fn has_stitches(scene: &Scene) -> bool {
     (scene.items.iter())
@@ -2075,7 +2083,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 85] = [
+    let checks: [(VersionCheck, u32); 86] = [
+        (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_shots, SHOTS_VERSION),
         (has_stitches, STITCH_VERSION),
         (has_rgba_colors, RGBA_COLORS_VERSION),
@@ -3105,6 +3114,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < STITCH_HOLES_VERSION && has_stitch_holes(&doc.scene) {
+        return Err(format!(
+            "Stitch Holes require native version {STITCH_HOLES_VERSION}"
+        ));
+    }
     if doc.version < STITCH_VERSION && has_stitches(&doc.scene) {
         return Err(format!(
             "Stitch Generators require native version {STITCH_VERSION}"

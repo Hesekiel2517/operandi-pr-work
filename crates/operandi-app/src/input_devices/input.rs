@@ -365,6 +365,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Texture View", "Numpad5"),
     ("Matcap View", "Numpad6"),
     ("Solid View", "Numpad8"),
+    ("Lux View", "Cmd+Numpad0"),
+    // The keypad's =, which Mac keyboards have.
+    ("Toggle Smooth Shade", "NumpadEquals"),
     ("Vertex Map View", "Numpad9"),
     (WORK_PLANE_ACTION, "NumpadMultiply"),
     // VP-30..34: the active meshes' Wireframe Overlay in the view under the
@@ -612,6 +615,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Parent", "Ctrl+P"),
     ("Unparent", "Ctrl+Shift+P"),
     ("Add Locator", "L"),
+    (crate::items::add_item_key::ACTION, "Shift+N"),
+    // The toolboxes at the pointer (tool_set_popover.rs).
+    (crate::window_layout::tool_set_popover::MODELING_LINE, "F2"),
+    (crate::window_layout::tool_set_popover::BRUSH_LINE, "F3"),
+    (crate::window_layout::tool_set_popover::SETUP_LINE, "F4"),
     ("Select Item Channels", "Z"),
     ("Select Animated Items", "Shift+Z"),
     // SN-01/SN-04 (snapping-2026-11-05).
@@ -624,7 +632,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::background_ui::ACTION, ""),
     (crate::background_ui::POPOVER_ACTION, ""),
     // RP-Q1: final render and the Preview window.
+    ("Load Image", "Cmd+I"),
     ("Render", "F9"),
+    ("Render Selected", "Shift+F9"),
+    ("Render Visible", "Cmd+F9"),
     ("Preview", "F8"),
     // IV-02: the Render window without rendering, from anywhere.
     (crate::image_viewer_ui::OPEN, "Alt+Shift+F9"),
@@ -1219,6 +1230,8 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
                     eframe::egui::Key::Plus
                 } else if suffix == "Multiply" {
                     KEYPAD_MULTIPLY
+                } else if suffix == "Equals" {
+                    KEYPAD_EQUALS
                 } else if suffix.len() == 1 && suffix.as_bytes()[0].is_ascii_digit() {
                     eframe::egui::Key::from_name(suffix)?
                 } else {
@@ -1251,6 +1264,9 @@ fn chord_on(text: &str, cmd_is_ctrl: bool) -> Option<(Modifiers, eframe::egui::K
 /// The keypad's * ("NumpadMultiply"). egui has no key for it, so our
 /// patched egui-winit reports it as F35, which no keyboard we know has.
 pub const KEYPAD_MULTIPLY: eframe::egui::Key = eframe::egui::Key::F35;
+/// The keypad's = ("NumpadEquals"), reported as F34 the same way, so it is
+/// never mistaken for the main row's = (Larger Handles).
+pub const KEYPAD_EQUALS: eframe::egui::Key = eframe::egui::Key::F34;
 /// `NumberKey::digit` for the keypad's / and the main row's (FK-4): like
 /// the digits and the decimal point, the native layer says which it was.
 pub const SLASH_DIGIT: u8 = 11;
