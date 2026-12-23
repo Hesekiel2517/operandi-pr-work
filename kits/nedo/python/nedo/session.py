@@ -34,6 +34,7 @@ from .core import (
     build_tet_model,
     load_weights,
 )
+from .core.geometry import append_body_surface
 from .tetra import build_cage, skin_points
 
 PIN_MAP = "nedo_pin"
@@ -52,14 +53,25 @@ class Material:
     friction: float = 0.6       # against colliders
     self_friction: float = 0.6  # cloth against cloth
     stitch: float = 10.0        # sewing lines (2-point polygons)
+    # A closed cloth holds air: a bulk modulus in Pa (0: none), the air's
+    # volume as a multiple of the cloth's rest volume, and a group: closed
+    # cloths of one group in one solve share their air.
+    pressure: float = 0.0
+    pressure_scale: float = 1.0
+    pressure_group: str = ""
 
     @classmethod
     def from_dict(cls, d):
-        known = {k: float(v) for k, v in (d or {}).items() if k in cls.__dataclass_fields__}
+        known = {}
+        for k, v in (d or {}).items():
+            if k in cls.__dataclass_fields__:
+                known[k] = str(v) if k == "pressure_group" else float(v)
         return cls(**known)
 
     def key(self):
-        return tuple(sorted(self.__dict__.items()))
+        """What has to match for two cloths to share a solver (the
+        pressure group doesn't: one solver holds several)."""
+        return tuple(sorted((k, v) for k, v in self.__dict__.items() if k != "pressure_group"))
 
 
 @dataclass
@@ -115,6 +127,7 @@ class Body:
     # other, 0 not near yet).
     sides: np.ndarray | None = None
     before: np.ndarray | None = None   # positions at the start of the substep
+    deformable: list = field(default_factory=list)   # collider items solved in it
 
     @property
     def surface(self):
@@ -127,6 +140,7 @@ class Collider:
     tris: np.ndarray            # (T, 3) int32
     thickness: float
     closed: bool                # closed: its winding says where outside is
+    deformable: bool = False    # simulated in each cloth's solve: it gives a little
 
 
 def triangulate(polygons):
@@ -159,7 +173,10 @@ class Session:
 
     def __init__(self, host, network, cloths, colliders, settings=None, use_native=True, softs=()):
         """cloths: [(item, Material)]; softs: [(item, SoftMaterial)];
-        colliders: [(item, thickness m)]."""
+        colliders: [(item, thickness m)] or [(item, thickness m, deformable)].
+        A deformable collider's surface is solved with each cloth (pulled to
+        its animated shape, pushed by the cloth); to soft bodies it is an
+        ordinary collider."""
         self.host = host
         self.network = network
         self.settings = settings or Settings()
@@ -199,7 +216,8 @@ class Session:
         w = self.host.weights(item, PIN_MAP)
         return np.zeros(n, bool) if w is None else np.asarray(w)[:n] > 0.5
 
-    def _cloth_body(self, group, t):
+    def _cloth_body(self, group, t, deformable=()):
+        """deformable: [(collider, world points at t)] solved in this body."""
         rest, faces, sew, pinned, ranges, items = [], [], [], [], [], []
         pin_item, pin_local, offset = [], [], 0
         for item, _material in group:
@@ -227,18 +245,69 @@ class Session:
         if len(sew):
             # [v_i, v_j, v_k] with ratio 0: v_i pulled onto v_j
             stitches = (np.stack([sew[:, 0], sew[:, 1], sew[:, 1]], 1), np.zeros(len(sew), np.float32))
+        n_cloth = offset
+        cloth_faces = np.concatenate(faces)
+        n_cloth_faces = len(cloth_faces)
+        body_faces = []
+        for c, pts in deformable:
+            rest.append(pts)
+            pinned.append(np.zeros(len(pts), bool))
+            body_faces.append(c.tris + offset)
+            offset += len(pts)
         pinned = np.concatenate(pinned)
-        model = build_cloth_model(np.concatenate(rest), np.concatenate(faces), pinned, stitches)
+        all_faces = np.concatenate([cloth_faces] + body_faces) if body_faces else cloth_faces
+        model = build_cloth_model(np.concatenate(rest), all_faces, pinned, stitches)
+        extra = {}
+        if deformable:
+            model = append_body_surface(model, n_cloth, n_cloth_faces)
+            # the body meets the cloth through the contact pass, so it has
+            # to run; without self collision it keeps only cloth-body pairs
+            extra = dict(cloth_self_contact=bool(self.settings.self_collision))
         cfg = self._config(density=m.density, tri_ke=m.stretch, tri_ka=m.area, edge_ke=m.bend,
-                           friction=m.friction, cloth_friction=m.self_friction, stitch_stiffness=m.stitch)
+                           friction=m.friction, cloth_friction=m.self_friction, stitch_stiffness=m.stitch,
+                           **extra)
+        if deformable:
+            cfg.enable_self_collision = True
         solver = NedoSolver(model, self.network, cfg)
+        self._set_pressure(solver, group, ranges)
         body = Body("cloth", items, solver, solver.create_state(), ranges=ranges,
+                    deformable=[c.item for c, _p in deformable],
                     pin_index=np.nonzero(pinned)[0].astype(np.int32),
                     pin_item=np.concatenate(pin_item), pin_local=np.concatenate(pin_local).astype(np.float32))
         for item in items:
             local, _p = self.host.base_mesh(item)
             body.frames[item] = [np.asarray(local, np.float32).reshape(-1, 3).copy()]
         return body
+
+    def _set_pressure(self, solver, group, ranges):
+        """Closed cloths with pressure: their triangles, wound outward, one
+        air volume per pressure group."""
+        rest = solver.model.rest
+        tris, gids, keys, k, target = [], [], {}, [], []
+        for (item, m), (lo, hi) in zip(group, ranges):
+            if m.pressure <= 0.0:
+                continue
+            f = solver.model.faces
+            f = f[(f >= lo).all(axis=1) & (f < hi).all(axis=1)].astype(np.int64)
+            if not is_closed(f):
+                raise ValueError(f"Cloth {item} has pressure but isn't closed")
+            a, b, c = (rest[f[:, i]].astype(np.float64) for i in range(3))
+            vol = float(np.sum(np.einsum("ij,ij->i", a, np.cross(b, c))) / 6.0)
+            if vol < 0.0:
+                f = f[:, [0, 2, 1]]          # wound inward: turn it
+                vol = -vol
+            key = m.pressure_group or ("item", item)
+            if key not in keys:
+                keys[key] = len(k)
+                k.append(m.pressure)
+                target.append(0.0)
+            g = keys[key]
+            target[g] += vol * m.pressure_scale
+            tris.append(f)
+            gids.append(np.full(len(f), g, np.int64))
+        if tris:
+            solver.set_pressure(np.concatenate(tris), np.concatenate(gids),
+                                np.asarray(target), np.asarray(k, np.float64))
 
     def _soft_body(self, item, m, t):
         local, polygons = self.host.base_mesh(item)
@@ -266,25 +335,32 @@ class Session:
         t = frame / self.fps
         self.frame = frame
         self.bodies = []
+        self.colliders = []
+        self._prev_collider = None
+        deformable = []
+        if self.collider_specs:
+            ids = [spec[0] for spec in self.collider_specs]
+            ev = self.host.evaluated(ids, t)
+            for spec in self.collider_specs:
+                item, thickness = spec[0], spec[1]
+                gives = bool(spec[2]) if len(spec) > 2 else False
+                _pts, polygons, _m = ev[item]
+                tris = triangulate(polygons)
+                self.colliders.append(Collider(item, tris, float(thickness), is_closed(tris), gives))
+            self._collider_counts = [len(np.asarray(ev[i][0]).reshape(-1, 3)) for i in ids]
+            self._prev_collider = self._collider_world(ev)
+            offset = 0
+            for c, count in zip(self.colliders, self._collider_counts):
+                if c.deformable:
+                    deformable.append((c, self._prev_collider[offset:offset + count].copy()))
+                offset += count
         groups = {}
         for item, material in self.cloth_specs:
             groups.setdefault(material.key(), []).append((item, material))
         for group in groups.values():
-            self.bodies.append(self._cloth_body(group, t))
+            self.bodies.append(self._cloth_body(group, t, deformable))
         for item, material in self.soft_specs:
             self.bodies.append(self._soft_body(item, material, t))
-
-        self.colliders = []
-        self._prev_collider = None
-        if self.collider_specs:
-            ids = [c for c, _ in self.collider_specs]
-            ev = self.host.evaluated(ids, t)
-            for item, thickness in self.collider_specs:
-                _pts, polygons, _m = ev[item]
-                tris = triangulate(polygons)
-                self.colliders.append(Collider(item, tris, float(thickness), is_closed(tris)))
-            self._collider_counts = [len(np.asarray(ev[i][0]).reshape(-1, 3)) for i in ids]
-            self._prev_collider = self._collider_world(ev)
 
     def _collider_world(self, ev):
         parts = []
@@ -318,14 +394,17 @@ class Session:
         n_sub = max(1, int(s.substeps))
         for k in range(n_sub):
             a0, a1 = k / n_sub, (k + 1) / n_sub
-            surfaces = []
+            surfaces = []      # (collider item, surface)
+            targets_of = {}    # deformable collider item -> its points now
             if nxt is not None:
                 v0 = prev + (nxt - prev) * np.float32(a0)
                 v1 = prev + (nxt - prev) * np.float32(a1)
                 offset = 0
                 for c, count in zip(self.colliders, self._collider_counts):
-                    surfaces.append((v0[offset:offset + count], v1[offset:offset + count],
-                                     c.tris, c.thickness, c.closed))
+                    a, z = v0[offset:offset + count], v1[offset:offset + count]
+                    surfaces.append((c.item, (a, z, c.tris, c.thickness, c.closed)))
+                    if c.deformable:
+                        targets_of[c.item] = z
                     offset += count
             for b in self.bodies:
                 b.before = b.state.positions.copy()
@@ -342,8 +421,11 @@ class Session:
                 # where they are now: moving surfaces
                 others = [(o.before, o.state.positions, o.surface, 0.0, o.kind == "soft")
                           for o in self.bodies if o is not b and len(o.surface)]
-                if surfaces or others:
-                    self._contacts(b, control, surfaces + others)
+                if b.deformable:
+                    control.body_targets = np.concatenate([targets_of[i] for i in b.deformable])
+                mine = [sf for item, sf in surfaces if item not in b.deformable]
+                if mine or others:
+                    self._contacts(b, control, mine + others)
                 b.solver.step(b.state, control)
         if nxt is not None:
             self._prev_collider = nxt

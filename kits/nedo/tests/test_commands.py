@@ -165,7 +165,9 @@ class Commands(unittest.TestCase):
                                "bend": 0.001, "friction": 0.6, "thickness": 0.0, "substeps": 2,
                                "iterations": 4, "gravity": 9.81, "selfCollision": True,
                                "sceneRange": True, "preset": 0, "stitch": 10.0,
-                               "softDensity": 1000.0, "young": 1.0e5, "poisson": 0.4, "resolution": 8})
+                               "softDensity": 1000.0, "young": 1.0e5, "poisson": 0.4, "resolution": 8,
+                               "pressure": 0.0, "pressureScale": 1.0, "pressureGroup": "",
+                               "deformable": False})
 
     def test_roles_go_on_the_selected_meshes_as_tags(self):
         self.doc.selected = [1]
@@ -175,6 +177,10 @@ class Commands(unittest.TestCase):
         self.nedo.collider()
         self.assertEqual(json.loads(self.doc.items[1]["tags"]["NEDO"])["role"], "cloth")
         self.assertEqual(json.loads(self.doc.items[2]["tags"]["NEDO"])["thickness"], 0.01)
+        self.assertFalse(json.loads(self.doc.items[2]["tags"]["NEDO"])["deformable"])
+        self.doc.panel["deformable"] = True
+        self.nedo.collider()
+        self.assertTrue(json.loads(self.doc.items[2]["tags"]["NEDO"])["deformable"])
         self.nedo.clearRole()
         self.assertNotIn("NEDO", self.doc.items[2]["tags"])
 
@@ -242,6 +248,9 @@ class Commands(unittest.TestCase):
             self.doc.selected = ids
             cmd()
         self.doc.panel["resolution"] = 6
+        self.doc.panel["deformable"] = True
+        self.doc.selected = [2]
+        self.nedo.collider()              # the floor gives a little too
         self.nedo.bake()
         self.assertIn("Baked 12 frames of 2 mesh(es)", self.doc.status)
         path = self.doc.items[3]["stack"][0]["values"]["cache"]

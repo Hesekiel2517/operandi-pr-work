@@ -79,6 +79,9 @@ def _material(p):
         "friction": float(p.get("friction", 0.6)),
         "self_friction": float(p.get("friction", 0.6)),
         "stitch": float(p.get("stitch", 10.0)),
+        "pressure": float(p.get("pressure", 0.0)),
+        "pressure_scale": float(p.get("pressureScale", 1.0)),
+        "pressure_group": str(p.get("pressureGroup", "") or ""),
     }
 
 
@@ -163,9 +166,11 @@ def collider():
     meshes = host.selected_meshes()
     if not meshes:
         raise RuntimeError("Select the meshes to make colliders")
-    thickness = float(_panel().get("thickness", 0.0))
+    p = _panel()
+    thickness = float(p.get("thickness", 0.0))
+    deformable = bool(p.get("deformable", False))
     for it in meshes:
-        host.set_role(it["id"], {"role": "collider", "thickness": thickness})
+        host.set_role(it["id"], {"role": "collider", "thickness": thickness, "deformable": deformable})
     _status("%d collider(s)" % len(meshes))
 
 
@@ -229,7 +234,7 @@ def bake():
     tagged = host.tagged()
     cloths = [(it["id"], Material.from_dict(d)) for it, r, d in tagged if r == "cloth"]
     softs = [(it["id"], SoftMaterial.from_dict(d)) for it, r, d in tagged if r == "soft"]
-    colliders = [(it["id"], float(d.get("thickness", 0.0))) for it, r, d in tagged
+    colliders = [(it["id"], float(d.get("thickness", 0.0)), bool(d.get("deformable", False))) for it, r, d in tagged
                  if r == "collider" and it.get("visible", True)]
     if not cloths and not softs:
         raise RuntimeError("No NeDO cloth or soft body in the scene: select meshes and click Cloth or Soft Body")

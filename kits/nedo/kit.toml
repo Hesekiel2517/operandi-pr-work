@@ -40,7 +40,7 @@ description = "Makes the selected closed meshes NeDO soft bodies, with the panel
 [[python.command]]
 name = "collider"
 label = "Collider"
-description = "Makes the selected meshes NeDO colliders, with the panel's thickness."
+description = "Makes the selected meshes NeDO colliders, with the panel's thickness and Deformable Body."
 
 [[python.command]]
 name = "clearRole"
@@ -169,6 +169,13 @@ default = 0.0
 section = "Setup"
 
 [[panel.field]]
+key = "deformable"
+label = "Deformable Body"
+kind = "check"
+default = false
+section = "Setup"
+
+[[panel.field]]
 key = "preset"
 label = "Preset"
 kind = "choice"
@@ -221,6 +228,27 @@ key = "stitch"
 label = "Sewing Stiffness"
 kind = "number"
 default = 10.0
+section = "Material"
+
+[[panel.field]]
+key = "pressure"
+label = "Pressure (Pa)"
+kind = "number"
+default = 0.0
+section = "Material"
+
+[[panel.field]]
+key = "pressureScale"
+label = "Pressure Volume Scale"
+kind = "number"
+default = 1.0
+section = "Material"
+
+[[panel.field]]
+key = "pressureGroup"
+label = "Pressure Group"
+kind = "text"
+default = ""
 section = "Material"
 
 [[panel.field]]

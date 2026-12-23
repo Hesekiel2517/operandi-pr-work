@@ -277,6 +277,53 @@ class Simulation(unittest.TestCase):
         self.assertGreater(height, 0.15, "still a ball, not a puddle")
         print("\n  soft ball: %d cage nodes, %.1f fps" % (len(s.bodies[0].state.positions), 36 / s.seconds))
 
+    def _volume(self, pts, polys):
+        t = triangulate(polys)
+        a, b, c = (pts[t[:, i]].astype(np.float64) for i in range(3))
+        return abs(float(np.sum(np.einsum("ij,ij->i", a, np.cross(b, c))) / 6.0))
+
+    def test_pressure_keeps_a_closed_cloth_ball_round(self):
+        ball, polys = sphere(0.2, seg=16, rings=8, center=(0.0, 0.25, 0.0))
+        floor, floor_polys = grid(1, 3.0, 0.0)
+        vols = {}
+        for p in (0.0, 2000.0):
+            host = FakeHost({1: (ball, polys), 2: (floor, floor_polys)})
+            s, out = self._run(host, [(1, Material(pressure=p))], [(2, 0.0)], 36)
+            self.assertTrue(finite(out))
+            vols[p] = self._volume(out[1][-1], polys)
+        rest = self._volume(ball, polys)
+        self.assertGreater(vols[2000.0], 0.85 * rest)
+        self.assertGreater(vols[2000.0], vols[0.0] * 1.1)
+
+    def test_cloths_of_one_pressure_group_share_one_volume(self):
+        a, polys = sphere(0.1, seg=12, rings=6, center=(-0.3, 0.0, 0.0))
+        b, _ = sphere(0.1, seg=12, rings=6, center=(0.3, 0.0, 0.0))
+        host = FakeHost({1: (a, polys), 2: (b, polys)})
+        m = Material(pressure=1000.0, pressure_group="air")
+        s = Session(host, self.net, [(1, m), (2, m)], [], Settings(), use_native=NATIVE)
+        s.start(0)
+        tris, group, target, k = s.bodies[0].solver.pressure
+        self.assertEqual(len(target), 1)
+        self.assertAlmostEqual(float(target[0]), 2 * self._volume(a, polys), places=5)
+        self.assertGreater(float(s.bodies[0].solver.volumes(s.bodies[0].state.positions)[0]), 0.0)
+
+    def test_a_deformable_collider_is_solved_with_the_cloth_and_keeps_its_shape(self):
+        cloth_pts, cloth_polys = grid(16, 0.8, 0.3)
+        ball, ball_polys = sphere(0.2, seg=16, rings=8)
+        floor, floor_polys = grid(1, 3.0, -0.2)
+        host = FakeHost({1: (cloth_pts, cloth_polys), 2: (ball, ball_polys), 3: (floor, floor_polys)})
+        s, out = self._run(host, [(1, Material())], [(2, 0.0, True), (3, 0.0)], 30)
+        self.assertTrue(finite(out))
+        b = s.bodies[0]
+        self.assertEqual(b.deformable, [2])
+        n = len(cloth_pts)
+        body = b.state.positions[n:]
+        self.assertEqual(len(body), len(ball))
+        self.assertLess(float(np.abs(body - ball).max()), 0.02, "the body gives a little, not a lot")
+        last = out[1][-1]
+        self.assertGreater(float(np.linalg.norm(last, axis=1).min()), 0.2 - 0.02, "the cloth stays outside")
+        self.assertGreater(float(last[np.argmin(np.linalg.norm(cloth_pts[:, [0, 2]], axis=1)), 1]), 0.15)
+
     def test_a_moving_collider_pushes_the_cloth(self):
         cloth_pts, cloth_polys = grid(16, 1.0, 0.0)
         floor, floor_polys = grid(1, 3.0, -0.05)
