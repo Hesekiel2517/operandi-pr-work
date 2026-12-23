@@ -345,9 +345,10 @@ fn routing_changed_noop_refusal_cone_metadata_and_other_owner() {
             "mode-changed" => Some("Selection Mode: Vertices"),
             _ => None,
         };
+        let added = usize::from(step.is_some());
         assert_eq!(
             e.history.undo.len(),
-            row["document_cursor"].as_u64().unwrap() as usize + usize::from(step.is_some())
+            row["document_cursor"].as_u64().unwrap() as usize + added
         );
         if let Some(label) = step {
             assert_eq!(e.history.undo.last().unwrap().label, label);
