@@ -2223,12 +2223,9 @@ fn slide_options(tool: Tool, p: &mut operandi_core::Parameters, v: &Value) -> Re
         Some("percent") => false,
         Some("distance") => true,
         Some(_) => return Err("slide interpolation is percent or distance".into()),
-        // BF-05: the reset Interpolation is Percent; a Distance given
-        // without Distance interpolation changes nothing
-        // (ES-O-ES-grid-loop-dist). Vertex Slide keeps reading a lone
-        // distance as Distance interpolation.
-        None if tool == Tool::VertexSlide => get("distance").is_some() && get("percent").is_none(),
-        None => false,
+        // A lone distance selects Distance interpolation for either slide,
+        // as documented in the tool_run schema (#2222).
+        None => get("distance").is_some() && get("percent").is_none(),
     };
     p.edge_slide_distance = by_distance;
     let amount = if by_distance { "distance" } else { "percent" };

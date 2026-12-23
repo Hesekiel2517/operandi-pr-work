@@ -117,6 +117,12 @@ A tool stays active until you drop it, as it does when you click it.
 Drop each tool (`tool.drop`) before you run a command that needs no tool,
 such as a selection command.
 
+For Edge Slide and Vertex Slide, giving only `distance` in the `slide`
+options selects Distance interpolation. For example,
+`operandi.tool_run("edge.slide", {"slide": {"distance": 0.2}})` moves
+the selected edges by 0.2 metres along their rails. If you give an explicit
+`interpolation`, it selects which amount applies.
+
 To find the line for something you do by hand, do it once and look in the
 **Command History** panel: its **History** tab lists the command line of
 each step (see [Find the command for something](README.md#find-the-command-for-something)).

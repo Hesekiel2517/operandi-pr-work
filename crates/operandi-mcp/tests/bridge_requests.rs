@@ -627,10 +627,15 @@ fn edge_slide_takes_percent_and_distance() {
     let xs = loop_xs(&mut b, &before);
     assert!(xs.iter().all(|x| (x.abs() - 0.1).abs() < 1e-9), "{xs:?}");
     call(&mut b, "undo", json!({})).unwrap();
-    // BF-05: a Distance with the reset (Percent) Interpolation changes
-    // nothing.
+    // BF-05: a Distance with explicitly selected Percent interpolation
+    // changes nothing.
     let steps = undo_len(&mut b);
-    tool(&mut b, "edge.slide", json!({"slide": {"distance": 0.1}})).unwrap();
+    tool(
+        &mut b,
+        "edge.slide",
+        json!({"slide": {"interpolation": "percent", "distance": 0.1}}),
+    )
+    .unwrap();
     assert_eq!(mesh(&mut b), before);
     if undo_len(&mut b) > steps {
         call(&mut b, "undo", json!({})).unwrap();
@@ -695,6 +700,29 @@ fn edge_slide_takes_percent_and_distance() {
         tool(&mut b, "TransformMove", json!({"slide": {"percent": 0.5}})),
         "no slide options",
     );
+}
+
+/// Issue #2222: a lone distance selects Distance interpolation.
+#[test]
+fn edge_slide_distance_only_moves_loop() {
+    let mut b = Bridge::new();
+    cube_with_loop(&mut b);
+    let before = mesh(&mut b);
+    tool(&mut b, "edge.slide", json!({"slide": {"distance": 0.2}})).unwrap();
+    let xs = loop_xs(&mut b, &before);
+    assert_eq!(xs.len(), 4);
+    assert!(xs.iter().all(|x| (x.abs() - 0.2).abs() < 1e-9), "{xs:?}");
+    let implicit = mesh(&mut b);
+
+    let mut explicit = Bridge::new();
+    cube_with_loop(&mut explicit);
+    tool(
+        &mut explicit,
+        "edge.slide",
+        json!({"slide": {"interpolation": "distance", "distance": 0.2}}),
+    )
+    .unwrap();
+    assert_eq!(implicit, mesh(&mut explicit));
 }
 
 /// BRQ-60: Mesh Cleanup with each switch its own option.
