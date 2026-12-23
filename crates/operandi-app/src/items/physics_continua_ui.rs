@@ -75,6 +75,12 @@ impl Operandi {
         crate::form::rows::section(ui, "Behaviour", false, |ui| {
             behaviour_rows(ui, &mut next, &light);
         });
+        if old.kind.is_flip() {
+            let sources = super::physics_liquid_take_ui::take_sources(&self.editor.scene, item.id);
+            crate::form::rows::section(ui, "Take In", false, |ui| {
+                super::physics_liquid_take_ui::take_rows(ui, item.id, &mut next, &sources);
+            });
+        }
         let mut value = None;
         crate::form::rows::section(ui, "Values", false, |ui| {
             let known: &super::physics_values_ui::Known = if old.kind.is_flip() {
@@ -741,6 +747,9 @@ pub(crate) fn continuum_change(
         (old.cfl != new.cfl).then_some(ContinuumEdit::Cfl(new.cfl)),
         (old.method != new.method).then_some(ContinuumEdit::Method(new.method)),
         (old.iterations != new.iterations).then_some(ContinuumEdit::Iterations(new.iterations)),
+        (old.fill_mesh != new.fill_mesh).then_some(ContinuumEdit::FillMesh(new.fill_mesh)),
+        (old.take_from != new.take_from).then_some(ContinuumEdit::TakeFrom(new.take_from)),
+        (old.take_by != new.take_by).then_some(ContinuumEdit::TakeBy(new.take_by.clone())),
     ];
     edits.into_iter().flatten().next()
 }

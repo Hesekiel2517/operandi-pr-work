@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = FLOW_FORCE_VERSION;
+const CURRENT_VERSION: u32 = LIQUID_TAKE_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -116,6 +116,18 @@ const GI_ROWS_VERSION: u32 = 175;
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
+
+/// Version 185: a liquid that starts empty (Fill Mesh off) or takes in
+/// other elements (Take In From, physics_continua.rs, PHYS-Q51). An older
+/// build doesn't know the fields.
+const LIQUID_TAKE_VERSION: u32 = 185;
+
+fn has_liquid_takes(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.continuum()
+            .is_some_and(|c| !c.fill_mesh || c.take_from.is_some() || !c.take_by.is_empty())
+    })
+}
 
 /// Version 184: a Smoke Flow force, which moves things with a Smoke
 /// Domain's air (physics_forces.rs, PHYS-Q50). An older build doesn't
@@ -2086,7 +2098,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 86] = [
+    let checks: [(VersionCheck, u32); 87] = [
+        (has_liquid_takes, LIQUID_TAKE_VERSION),
         (has_flow_forces, FLOW_FORCE_VERSION),
         (has_element_emitters, ELEMENT_EMIT_VERSION),
         (has_rule_substeps, RULE_SUBSTEPS_VERSION),
@@ -3004,6 +3017,11 @@ fn check_newer_render_rows(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for simulation rules and values, Emit From, Whitewater items, growing domains and the
 /// cloth and Material Body methods.
 fn check_simulation_methods(doc: &Document) -> Result<()> {
+    if doc.version < LIQUID_TAKE_VERSION && has_liquid_takes(&doc.scene) {
+        return Err(format!(
+            "A liquid that starts empty or takes in elements requires native version {LIQUID_TAKE_VERSION}"
+        ));
+    }
     if doc.version < FLOW_FORCE_VERSION && has_flow_forces(&doc.scene) {
         return Err(format!(
             "A Smoke Flow force requires native version {FLOW_FORCE_VERSION}"

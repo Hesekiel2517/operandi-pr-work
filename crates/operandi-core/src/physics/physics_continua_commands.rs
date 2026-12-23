@@ -104,6 +104,9 @@ impl Editor {
                 {
                     return Err("That item isn't a Dynamics Solver".into());
                 }
+                if let ContinuumEdit::TakeFrom(Some(id)) = edit {
+                    self.check_take_source(id)?;
+                }
                 let items = self.continua_among(items)?;
                 let before = self.scene.clone();
                 for id in items {
@@ -114,6 +117,23 @@ impl Editor {
                 self.record(edit.label().into(), before);
                 Ok(())
             }
+        }
+    }
+
+    /// A liquid takes in a Particles item, a cloth or a Material Body that
+    /// isn't liquid.
+    fn check_take_source(&self, id: u64) -> Result<()> {
+        let fits = |i: &crate::Item| {
+            i.is_particles()
+                || i.cloth().is_some()
+                || i.continuum().is_some_and(|c| !c.kind.is_flip())
+        };
+        if self.scene.item(id).is_some_and(fits) {
+            Ok(())
+        } else {
+            Err(format!(
+                "Item {id} isn't a Particles item, cloth or Material Body that isn't liquid"
+            ))
         }
     }
 
@@ -217,8 +237,21 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "criticalStretch" => ContinuumEdit::CriticalStretch(own_or_number(a)?),
         "hardening" => ContinuumEdit::Hardening(own_or_number(a)?),
         "bulkModulus" => ContinuumEdit::BulkModulus(own_or_number(a)?),
+        "fillMesh" => ContinuumEdit::FillMesh(boolean(a)?),
+        "takeFrom" => ContinuumEdit::TakeFrom(optional_id(a)?),
+        "takeBy" => ContinuumEdit::TakeBy(take_by(a)?),
         "preset" => ContinuumEdit::Preset(preset_of(&text(a)?)?),
         other => return Err(format!("Unknown material setting {other}")),
+    })
+}
+
+/// `value:none` (no value) or a value's name.
+fn take_by(a: &Args) -> Result<String> {
+    let name = text(a)?;
+    Ok(if name.eq_ignore_ascii_case("none") {
+        String::new()
+    } else {
+        name
     })
 }
 
@@ -318,6 +351,9 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "method": c.method.word(),
                 "iterations": c.iterations,
                 "values": c.values,
+                "fillMesh": c.fill_mesh,
+                "takeFrom": c.take_from,
+                "takeBy": c.take_by,
                 "material": {
                     "youngsModulus": v.youngs_modulus,
                     "poissonRatio": v.poisson_ratio,

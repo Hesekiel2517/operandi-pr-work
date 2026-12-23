@@ -1012,6 +1012,8 @@ mod physics_gpu;
 mod physics_grinder;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_take.rs"]
+mod physics_liquid_take;
 #[path = "physics_pace.rs"]
 mod physics_pace;
 #[path = "physics_particle_display.rs"]

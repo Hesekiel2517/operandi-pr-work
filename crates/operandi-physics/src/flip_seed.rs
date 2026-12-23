@@ -22,7 +22,7 @@ use rapier3d::parry::bounding_volume::Aabb;
 use crate::flip::{FlipDesc, FlipEmitter, FlipEmitterShape, FlipFrame, FlipShape};
 use crate::particle_world::blend_poses;
 use crate::rapier_solver::rapier_pose;
-use crate::setup::Pose;
+use crate::setup::{Pose, Vec3};
 use crate::smoke_advect::Dims;
 use crate::smoke_world::{SmokeCollider, array, vector};
 
@@ -245,9 +245,42 @@ pub(crate) fn fill(desc: &FlipDesc, d: &Dims, seed: u64, bodies: &[PlacedCollide
         .iter()
         .filter_map(|f| inside_of(&f.shape, f.frame, d).map(|(i, lo, hi)| (i, lo, hi, f.velocity)))
         .collect();
-    if shapes.is_empty() {
-        return out;
+    seed_shapes(desc, d, [seed, desc.id.0], &shapes, &blocked, &mut out);
+    out
+}
+
+/// Liquid filling the inside of the closed `triangles` (world space),
+/// moving at `velocity`, seeded as a fill is but with `keys`, past the
+/// voxels `skip` turns down.
+pub(crate) fn fill_inside(
+    desc: &FlipDesc,
+    d: &Dims,
+    keys: [u64; 2],
+    (triangles, velocity): (Vec<[Vec3; 3]>, Vec3),
+    skip: &dyn Fn([f32; 3]) -> bool,
+    out: &mut FlipFrame,
+) {
+    let shape = FlipShape::Mesh { triangles };
+    if let Some((inside, lo, hi)) = inside_of(&shape, Pose::IDENTITY, d) {
+        seed_shapes(desc, d, keys, &[(inside, lo, hi, velocity)], skip, out);
     }
+}
+
+/// Seeds `desc.particles_per_cell` jittered particles in every voxel
+/// that overlaps `shapes`, where a shape holds them and `skip` doesn't
+/// turn them down, up to the cap.
+fn seed_shapes(
+    desc: &FlipDesc,
+    d: &Dims,
+    keys: [u64; 2],
+    shapes: &[FillShape],
+    skip: &dyn Fn([f32; 3]) -> bool,
+    out: &mut FlipFrame,
+) {
+    if shapes.is_empty() {
+        return;
+    }
+    let cap = desc.max_particles as usize;
     let range = |a: usize| {
         let lo = shapes.iter().map(|s| s.1[a]).fold(f32::INFINITY, f32::min);
         let hi = shapes
@@ -264,14 +297,13 @@ pub(crate) fn fill(desc: &FlipDesc, d: &Dims, seed: u64, bodies: &[PlacedCollide
     let ppc = desc.particles_per_cell as usize;
     let side = (ppc as f32).cbrt().round() as usize;
     let stratified = side * side * side == ppc;
-    let keys = [seed, desc.id.0];
     for k in range(2) {
         for j in range(1) {
             for i in range(0) {
                 let cell = d.cell(i, j, k) as u64;
                 for s in 0..ppc {
                     if out.len() >= cap {
-                        return out;
+                        return;
                     }
                     let r = |a: u64| unit(&[keys[0], keys[1], cell, s as u64, a]);
                     let jitter: [f32; 3] = if stratified {
@@ -285,14 +317,13 @@ pub(crate) fn fill(desc: &FlipDesc, d: &Dims, seed: u64, bodies: &[PlacedCollide
                     let Some(shape) = shapes.iter().find(|s| s.0.contains(p)) else {
                         continue;
                     };
-                    if !blocked(p) {
-                        push(&mut out, p, shape.3);
+                    if !skip(p) {
+                        out.push(p, shape.3, desc.rest.as_ref());
                     }
                 }
             }
         }
     }
-    out
 }
 
 /// An emitter's frame `t` through the step into `frame`.

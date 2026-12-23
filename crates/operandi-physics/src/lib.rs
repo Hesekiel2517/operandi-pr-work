@@ -38,6 +38,7 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_take;
 mod flip_values;
 mod flip_world;
 mod forces;
@@ -96,8 +97,9 @@ pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touchi
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
-    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
-    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS, MAX_NARROW_BAND,
+    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTake,
+    FlipTransfer, InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS,
+    MAX_NARROW_BAND,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
@@ -167,6 +169,8 @@ mod flip_island_tests;
 mod flip_quality_tests;
 #[cfg(test)]
 mod flip_rest_tests;
+#[cfg(test)]
+mod flip_take_tests;
 #[cfg(test)]
 mod flip_tank_tests;
 #[cfg(test)]

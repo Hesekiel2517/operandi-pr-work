@@ -232,6 +232,18 @@ pub struct FlipDesc {
     /// start at their defaults.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<(String, f32)>,
+    /// Elements the liquid takes in (flip_take.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<FlipTake>,
+}
+
+/// Elements a liquid takes in (flip_take.rs, PHYS-Q51): those of `from`
+/// (a particle system, a material body or a closed cloth) whose value
+/// `value` is above 0 at the end of the frame before become liquid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlipTake {
+    pub from: crate::rules::RuleTarget,
+    pub value: String,
 }
 
 /// The most voxels deep a narrow band may be.
@@ -291,6 +303,7 @@ impl FlipDesc {
             surface_tension: 0.0,
             narrow_band: 0,
             values: Vec::new(),
+            takes: Vec::new(),
         }
     }
 
@@ -691,7 +704,7 @@ fn validate_fill(
 
 /// Every edge (between exactly equal corners) is used by an even number of
 /// triangles.
-fn is_closed(triangles: &[[Vec3; 3]]) -> bool {
+pub(crate) fn is_closed(triangles: &[[Vec3; 3]]) -> bool {
     let key = |p: Vec3| p.map(f32::to_bits);
     let mut edges: BTreeMap<([u32; 3], [u32; 3]), u32> = BTreeMap::new();
     for tri in triangles {
