@@ -17,8 +17,8 @@ open. About three minutes.
    meant to). Undo.
 8. Switch to **Center** and move the center: the cube stays and the pivot
    goes along by the same amount. Undo. Then turn the center with
-   **Rotate**: the pivot stays, and the cube slides over without turning
-   (PIV-D01). It slides while you drag, not only at the end. Undo.
+   **Rotate**: the center marker turns in place, and the cube slides over
+   without turning (PIV-D01). It slides while you drag, not only at the end. Undo.
 9. **Item > Transform > Reset All**: the cube is back at the origin and the
    pivot rows are still listed, all 0.
 10. Undo, save, reopen: the cube, its pivot and the values are as saved.
