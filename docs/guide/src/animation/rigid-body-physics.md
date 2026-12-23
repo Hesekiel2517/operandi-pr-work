@@ -122,6 +122,7 @@ The constraint's tab in **Properties** has its settings:
 | **Motor**, **Motor Speed**, **Motor Strength** | Drives a hinge or slider at a speed, pushing with at most this much torque or force. A weak motor can't lift a heavy load. |
 | **Spring End**, **Rest Length**, **Stiffness**, **Damping** | A spring's far end, the length it rests at (the start distance unless you set one), how hard it pulls and how quickly it settles. |
 | **Break Force**, **Break Torque** | Switch one on and the constraint breaks for good when it is pulled or twisted harder than this. The tab says when it is broken at the current frame. |
+| **Enabled** | Whether the constraint holds. Off, the bodies move as if it weren't there; key it, or set it with a rule, to switch it during the simulation. |
 
 A constraint rides along with Body A while the simulation plays. Like bodies, its own position is where it starts. Both solver methods run every constraint type.
 
@@ -183,7 +184,8 @@ The Dynamics Solver's, a force's, a body's and a constraint's settings are chann
 - A keyed force **Strength** changes during the simulation: key it at 0 and later at 20, and the force switches on part way through.
 - Every other force setting, every solver setting and every body setting (Mass, Friction, Bounce, Start Velocity…) is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
 - Each body has its own channels, so two boxes can have different keyed or wired masses.
-- A constraint's Type, Limits, Motor, Spring, Collide and axis rows are channels too (`constraintMotorSpeed`, `constraintStiffness`, `constraintTurnXVelocity`…), read at the **Start Frame**. Its bodies, pivot, Rest Length and Break Force aren't.
+- A constraint's **Enabled**, Limits, Motor, Spring and axis rows change during the simulation when they are keyed (`constraintEnabled`, `constraintMotorSpeed`, `constraintStiffness`, `constraintTurnXTarget`…): key Motor Speed at 0 and later at 5 and a wheel speeds up, key a Spring's Target and a servo arm follows, key Enabled off and the joint lets go. A key that would turn the limits upside down is skipped. Its Type and Collide Connected are channels read at the **Start Frame**; its bodies, pivot, Spring End and Break Force aren't channels.
+- [Simulation rules](simulation-rules.md#rules-on-constraints) can change the same settings while the simulation runs, for example switch a motor off when a load comes near.
 
 ## Pull a body towards a goal
 

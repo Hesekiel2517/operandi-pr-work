@@ -1622,7 +1622,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `value` (any, required): The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).
   - `item` (integer): The solver; default the selected one, else the scene's first.
 - **`operandi.physics.rule.add`** — Add a rule to a Dynamics Solver: once a frame, on every particle of a Particles item, point of a Material Body or point of a cloth where its condition holds, it sets a value or a velocity component. One undo step.
-  - `target` (integer): The Particles item, sand, snow, soil or slurry Material Body, or cloth it changes.
+  - `target` (integer): The Particles item, Material Body, cloth, dynamic body or constraint (not a bond) it changes, or the Dynamics Solver for all its dynamic bodies.
   - `when` (string): The condition, an expression; empty applies everywhere. Reads @name values, @x @y @z @vx @vy @vz @speed @age @id, frame, time, dt, pi, rand(), near(Item), around(@name, radius) (the largest @name among the other elements within radius m); compares with < <= > >= == !=, joins with && || !.
   - `set` (string): The value it sets (letters, digits and _), or vx, vy, vz for the velocity; default heat.
   - `to` (string): The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep, if(condition, then, else)); default 1.
@@ -1640,7 +1640,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `bodyA` (integer): The body that moves; default the first selected body.
   - `bodyB` (integer): The body it is held to; default the second selected body, else the world.
 - **`operandi.physics.constraint.set`** — Set one setting of the selected (or given) Dynamics Constraints. One undo step.
-  - `attr` (string, required): type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque or collide; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.
+  - `attr` (string, required): type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide or enabled; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.
   - `value` (any, required): The new value: a word, a number, on/off, an item id (bodyB 0 or world: the world) or [x, y, z] for springEnd. SI units (rad or m, rad/s or m/s, N·m or N, N/m); breakForce and breakTorque none or 0 never break, restLength auto keeps the start distance.
   - `item` (integer): The constraint; default the selected ones.
 - **`operandi.physics.constraint.strength`** — Multiply the Break Force and Break Torque of the selected bonds (or of every bond under or joined to the selected pieces or shattered group) by factor, as much as the active falloff weighs each bond's position: weight 1 takes the whole factor, weight 0 keeps the bond as it is. With no falloff every bond gets the whole factor. Reads Linear, Radial, Cylinder and Noise falloffs. One undo step.

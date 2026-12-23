@@ -23,6 +23,10 @@ pub mod physics_constraint_axes;
 pub mod physics_constraint_axis_channels;
 pub mod physics_constraint_channels;
 pub mod physics_constraint_commands;
+#[cfg(feature = "physics")]
+pub mod physics_constraint_tracks;
+#[cfg(all(test, feature = "physics"))]
+mod physics_constraint_tracks_tests;
 pub mod physics_constraints;
 pub mod physics_continua;
 #[cfg(feature = "physics")]

@@ -133,6 +133,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let mut particles = world.start(&state);
     let omega = 4.0;

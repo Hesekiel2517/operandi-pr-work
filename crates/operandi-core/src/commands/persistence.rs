@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = JOINT_AXES_VERSION;
+const CURRENT_VERSION: u32 = CONSTRAINT_SWITCH_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -220,6 +220,17 @@ const STITCH_HOLES_VERSION: u32 = 189;
 /// field. (195 belongs to Cloth Push Bodies in other open work; whichever
 /// lands second renumbers.)
 const JOINT_AXES_VERSION: u32 = 196;
+
+/// Version 197: a constraint can be off (`enabled`), keyed or set by
+/// rules while it simulates. Older builds would read an off constraint
+/// as on.
+const CONSTRAINT_SWITCH_VERSION: u32 = 197;
+
+fn has_constraint_switch(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_constraint())
+        .any(|c| !c.enabled)
+}
 
 fn has_joint_axes(scene: &Scene) -> bool {
     use crate::physics_constraint_axes::is_default_axes;
@@ -2126,7 +2137,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 90] = [
+    let checks: [(VersionCheck, u32); 91] = [
+        (has_constraint_switch, CONSTRAINT_SWITCH_VERSION),
         (has_joint_axes, JOINT_AXES_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
@@ -3161,13 +3173,24 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// [`check_newer_features`] for versions 120 and later.
-fn check_features_from_120(doc: &Document) -> Result<()> {
+/// [`check_newer_features`] for versions 196 and later.
+fn check_features_from_196(doc: &Document) -> Result<()> {
+    if doc.version < CONSTRAINT_SWITCH_VERSION && has_constraint_switch(&doc.scene) {
+        return Err(format!(
+            "Constraints that are off require native version {CONSTRAINT_SWITCH_VERSION}"
+        ));
+    }
     if doc.version < JOINT_AXES_VERSION && has_joint_axes(&doc.scene) {
         return Err(format!(
             "Custom constraints require native version {JOINT_AXES_VERSION}"
         ));
     }
+    Ok(())
+}
+
+/// [`check_newer_features`] for versions 120 and later.
+fn check_features_from_120(doc: &Document) -> Result<()> {
+    check_features_from_196(doc)?;
     if doc.version < STITCH_HOLES_VERSION && has_stitch_holes(&doc.scene) {
         return Err(format!(
             "Stitch Holes require native version {STITCH_HOLES_VERSION}"

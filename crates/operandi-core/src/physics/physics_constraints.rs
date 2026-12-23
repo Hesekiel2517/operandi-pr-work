@@ -60,6 +60,14 @@ pub enum ConstraintType {
     Custom,
 }
 
+fn on() -> bool {
+    true
+}
+
+fn is_on(v: &bool) -> bool {
+    *v
+}
+
 /// The default axes, boxed: they are large next to the other settings.
 fn boxed_axes() -> Box<Axes> {
     Box::new(default_axes())
@@ -147,6 +155,10 @@ pub struct PhysicsConstraint {
     pub break_torque: Option<f64>,
     /// Whether A and B still collide with each other.
     pub collide: bool,
+    /// Whether the constraint acts; off, it holds nothing until a key or
+    /// a rule turns it on again. Left out of the file while on.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub enabled: bool,
     /// The six axes of a Custom constraint; left out of the file while
     /// they are as new.
     #[serde(default = "boxed_axes", skip_serializing_if = "is_default_axes")]
@@ -172,6 +184,7 @@ impl Default for PhysicsConstraint {
             break_force: None,
             break_torque: None,
             collide: false,
+            enabled: true,
             axes: boxed_axes(),
         }
     }
@@ -196,6 +209,7 @@ pub enum ConstraintEdit {
     BreakForce(Option<f64>),
     BreakTorque(Option<f64>),
     Collide(bool),
+    Enabled(bool),
     /// One axis of a Custom constraint.
     Axis(usize, AxisEdit),
 }
@@ -219,6 +233,7 @@ impl ConstraintEdit {
             ConstraintEdit::BreakForce(_) => "Break Force",
             ConstraintEdit::BreakTorque(_) => "Break Torque",
             ConstraintEdit::Collide(_) => "Collide Connected",
+            ConstraintEdit::Enabled(_) => "Constraint Enabled",
             ConstraintEdit::Axis(_, e) => e.label(),
         }
     }
@@ -294,6 +309,7 @@ impl ConstraintEdit {
             ConstraintEdit::BreakForce(v) => c.break_force = v,
             ConstraintEdit::BreakTorque(v) => c.break_torque = v,
             ConstraintEdit::Collide(v) => c.collide = v,
+            ConstraintEdit::Enabled(v) => c.enabled = v,
             ConstraintEdit::Axis(k, e) => {
                 if let Some(axis) = c.axes.get_mut(k) {
                     e.apply(axis);

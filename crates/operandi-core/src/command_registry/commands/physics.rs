@@ -223,7 +223,7 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "target",
         "integer",
-        "The Particles item, sand, snow, soil or slurry Material Body, or cloth it changes.",
+        "The Particles item, Material Body, cloth, dynamic body or constraint (not a bond) it changes, or the Dynamics Solver for all its dynamic bodies.",
     ),
     jopt(
         "when",
@@ -292,7 +292,7 @@ const CONSTRAINT_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque or collide; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
+        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide or enabled; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
     ),
     jreq(
         "value",

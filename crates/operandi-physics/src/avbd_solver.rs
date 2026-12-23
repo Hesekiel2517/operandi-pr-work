@@ -615,6 +615,7 @@ impl AvbdSolver {
             whitewaters: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
+            constraint_values: Default::default(),
         }
     }
 
@@ -732,6 +733,25 @@ impl Solver for AvbdSolver {
                     }
                 }
             }
+        }
+    }
+
+    fn set_constraint(
+        &mut self,
+        desc: &crate::constraint::ConstraintDesc,
+        enabled: bool,
+        wake: bool,
+    ) {
+        let Ok(i) = self.joints.binary_search_by_key(&desc.id, |j| j.id) else {
+            return;
+        };
+        if !self.joints[i].reset(desc, enabled) || !wake {
+            return;
+        }
+        for body in self.joints[i].bodies.into_iter().flatten() {
+            let m = &mut self.motions[body as usize];
+            m.asleep = false;
+            m.still = 0.0;
         }
     }
 

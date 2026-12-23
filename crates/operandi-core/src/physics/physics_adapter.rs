@@ -80,6 +80,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             bodies: Vec::new(),
             colliders: Vec::new(),
             kinematic_tracks: Vec::new(),
+            constraint_tracks: Vec::new(),
             constraints: Vec::new(),
             flips: Vec::new(),
             forces: Vec::new(),
@@ -139,7 +140,12 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
     if let Some(keyed) = start.item(solver_id).and_then(Item::dynamics_solver) {
         crate::physics::physics_rules_adapter::add_rules(scene, solver_id, &keyed.rules, &mut out)?;
     }
-    out.setup.kinematic_tracks = kinematic_tracks(scene, &out.setup.settings, &kinematic)?;
+    let constraints =
+        crate::physics::physics_constraint_tracks::TrackBuilder::new(&start, &out.setup);
+    let (kinematic_tracks, constraint_tracks) =
+        animated_tracks(scene, &out.setup.settings, &kinematic, constraints, &start)?;
+    out.setup.kinematic_tracks = kinematic_tracks;
+    out.setup.constraint_tracks = constraint_tracks;
     if !out.reshapes.is_empty() {
         out.setup.shape_hook_key = Some(out.reshapes.key());
     }
@@ -186,6 +192,26 @@ fn add_constraint(
     } else {
         DQuat::IDENTITY
     };
+    let kind = solver_kind(c, position);
+    out.setup.constraints.push(op::ConstraintDesc {
+        id: op::ConstraintId(item.id),
+        body_a: op::BodyId(a),
+        body_b: c.body_b.map(op::BodyId),
+        frame: pose(position, rotation),
+        kind,
+        break_force: c.break_force.map(|v| v as f32),
+        break_torque: c.break_torque.map(|v| v as f32),
+        collide_connected: c.collide,
+    });
+    let (_, a_rotation, a_position) = world_parts(scene, a)?;
+    let a_start = DMat4::from_rotation_translation(a_rotation, a_position);
+    out.followers.push((item.id, a, a_start.inverse() * world));
+    Ok(())
+}
+
+/// The solver kind of `c`, whose frame is at `position` (a spring's
+/// rest length, when it has none of its own, is how far it reaches).
+pub(crate) fn solver_kind(c: &PhysicsConstraint, position: DVec3) -> op::ConstraintKind {
     let limits = |c: &PhysicsConstraint| c.limited.then_some([c.lower as f32, c.upper as f32]);
     let motor = |c: &PhysicsConstraint| {
         c.motor.then_some(op::Motor {
@@ -193,7 +219,7 @@ fn add_constraint(
             max_force: c.motor_force as f32,
         })
     };
-    let kind = match c.kind {
+    match c.kind {
         ConstraintType::Fixed => op::ConstraintKind::Fixed,
         ConstraintType::Bond => op::ConstraintKind::Bond,
         ConstraintType::Custom => op::ConstraintKind::Custom {
@@ -216,21 +242,7 @@ fn add_constraint(
             stiffness: c.stiffness as f32,
             damping: c.damping as f32,
         },
-    };
-    out.setup.constraints.push(op::ConstraintDesc {
-        id: op::ConstraintId(item.id),
-        body_a: op::BodyId(a),
-        body_b: c.body_b.map(op::BodyId),
-        frame: pose(position, rotation),
-        kind,
-        break_force: c.break_force.map(|v| v as f32),
-        break_torque: c.break_torque.map(|v| v as f32),
-        collide_connected: c.collide,
-    });
-    let (_, a_rotation, a_position) = world_parts(scene, a)?;
-    let a_start = DMat4::from_rotation_translation(a_rotation, a_position);
-    out.followers.push((item.id, a, a_start.inverse() * world));
-    Ok(())
+    }
 }
 
 fn solver_settings(scene: &Scene, solver: &DynamicsSolver) -> Result<op::SolverSettings> {
@@ -498,15 +510,19 @@ fn bounds(points: &[op::Vec3]) -> (DVec3, DVec3) {
 }
 
 /// Each animated kinematic body's world pose at every frame of the range
-/// (KinematicTrack); a body that doesn't move gets none and stays at its
-/// start pose.
-fn kinematic_tracks(
+/// (KinematicTrack), and the settings of the constraints that change
+/// (physics_constraint_tracks.rs); a body that doesn't move gets none and
+/// stays at its start pose. `start` is the scene at the start frame.
+fn animated_tracks(
     scene: &Scene,
     settings: &op::SolverSettings,
     bodies: &[u64],
-) -> Result<Vec<op::KinematicTrack>> {
-    if bodies.is_empty() || scene.animation.channels.is_empty() {
-        return Ok(Vec::new());
+    mut constraints: crate::physics::physics_constraint_tracks::TrackBuilder,
+    start: &Scene,
+) -> Result<(Vec<op::KinematicTrack>, Vec<op::ConstraintTrack>)> {
+    if scene.animation.channels.is_empty() || (bodies.is_empty() && constraints.is_empty()) {
+        constraints.add_frame(start);
+        return Ok((Vec::new(), constraints.finish(settings.frame_start)));
     }
     let rate = scene.time.rate;
     let mut poses: BTreeMap<u64, Vec<op::Pose>> = BTreeMap::new();
@@ -516,8 +532,9 @@ fn kinematic_tracks(
             let (_, rotation, position) = world_parts(&posed, id)?;
             poses.entry(id).or_default().push(pose(position, rotation));
         }
+        constraints.add_frame(&posed);
     }
-    Ok(poses
+    let kinematic = poses
         .into_iter()
         .filter(|(_, track)| track.windows(2).any(|w| w[0] != w[1]))
         .map(|(id, track)| op::KinematicTrack {
@@ -525,12 +542,24 @@ fn kinematic_tracks(
             first_frame: settings.frame_start,
             poses: track,
         })
-        .collect())
+        .collect();
+    Ok((kinematic, constraints.finish(settings.frame_start)))
 }
 
-/// The first frame whose kinematic poses differ between two setups of one
-/// solver, or `None` when every track is the same.
+/// The first frame whose kinematic poses or constraint settings differ
+/// between two setups of one solver, or `None` when every track is the
+/// same.
 pub fn first_track_change(old: &op::SimSetup, new: &op::SimSetup) -> Option<i32> {
+    let constraints = crate::physics::physics_constraint_tracks::first_constraint_change(old, new);
+    let poses = first_pose_change(old, new);
+    match (poses, constraints) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// The first frame whose kinematic poses differ between two setups.
+fn first_pose_change(old: &op::SimSetup, new: &op::SimSetup) -> Option<i32> {
     let start = new.settings.frame_start;
     let end = new.settings.frame_end;
     let pose_of = |setup: &op::SimSetup, body: op::BodyId, frame: i32| {

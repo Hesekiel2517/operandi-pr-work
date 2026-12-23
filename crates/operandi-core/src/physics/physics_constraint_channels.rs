@@ -138,6 +138,12 @@ pub(crate) static CONSTRAINT: &[Channel] = &[
         |x| ChannelValue::Bool(x.collide),
         |v| boolean(v).map(ConstraintEdit::Collide)
     ),
+    constraint!(
+        "constraintEnabled",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.enabled),
+        |v| boolean(v).map(ConstraintEdit::Enabled)
+    ),
 ];
 
 /// Applies a constraint edit straight to `items` with no undo step

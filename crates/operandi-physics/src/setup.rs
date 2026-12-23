@@ -14,7 +14,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{MAX_TIME_SCALE, MIN_TIME_SCALE};
-use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
+use crate::constraint::{
+    ConstraintDesc, ConstraintId, ConstraintKind, ConstraintTrack, validate_constraint,
+    validate_constraint_tracks,
+};
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceDesc, ForceId, GoalDesc, validate_force, validate_goal};
 use crate::particles::{ParticleSystemDesc, ParticleSystemId, validate_system};
@@ -350,6 +353,10 @@ pub struct SimSetup {
     /// before constraints existed keep their hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<ConstraintDesc>,
+    /// The constraints whose settings are animated (constraint_drive.rs).
+    /// Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraint_tracks: Vec<ConstraintTrack>,
     /// FLIP liquid domains (stage 10), stepped after the smoke each frame.
     /// Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -405,6 +412,7 @@ impl SimSetup {
         self.colliders.sort_by_key(|c| c.body);
         self.kinematic_tracks.sort_by_key(|t| t.body);
         self.constraints.sort_by_key(|c| c.id);
+        self.constraint_tracks.sort_by_key(|t| t.constraint);
         self.flips.sort_by_key(|f| f.id);
         self.forces.sort_by_key(|f| f.id);
         self.goals.sort_by_key(|g| g.body);
@@ -433,6 +441,7 @@ impl SimSetup {
     pub fn static_hash(&self) -> u64 {
         let mut setup = self.clone().normalized();
         setup.kinematic_tracks.clear();
+        setup.constraint_tracks.clear();
         setup.settings.frame_end = setup.settings.frame_start;
         hash_json(&setup)
     }
@@ -492,6 +501,7 @@ impl SimSetup {
         for constraint in &self.constraints {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
+        validate_constraint_tracks(&self.constraint_tracks, &self.constraints)?;
         self.validate_reshapes()?;
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;
@@ -506,6 +516,10 @@ impl SimSetup {
             crate::rules::RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
             crate::rules::RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
             crate::rules::RuleTarget::Bodies => true,
+            crate::rules::RuleTarget::Constraints => true,
+            crate::rules::RuleTarget::Constraint(id) => {
+                (self.constraints.iter()).any(|c| c.id == id && c.kind != ConstraintKind::Bond)
+            }
             crate::rules::RuleTarget::Body(id) => {
                 (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
             }

@@ -83,14 +83,54 @@ pub(crate) fn insert_joints(
             anchor: anchor.translation,
             break_force,
             break_torque,
-            locked: match &c.kind {
-                ConstraintKind::Fixed | ConstraintKind::Bond => true,
-                ConstraintKind::Custom { axes } => all_locked(axes),
-                _ => false,
-            },
+            locked: holds_all(&c.kind),
         });
     }
     (slots, anchor)
+}
+
+/// Whether a joint of `kind` holds all six axes.
+fn holds_all(kind: &ConstraintKind) -> bool {
+    match kind {
+        ConstraintKind::Fixed | ConstraintKind::Bond => true,
+        ConstraintKind::Custom { axes } => all_locked(axes),
+        _ => false,
+    }
+}
+
+/// Gives the joint of `slot` the settings of `desc` (its frames stay)
+/// and turns it on or off; `wake` wakes its bodies when anything changed.
+/// A broken joint stays broken.
+pub(crate) fn reset_joint(
+    world: &mut PhysicsWorld,
+    slot: &mut JointSlot,
+    desc: &ConstraintDesc,
+    enabled: bool,
+    wake: bool,
+) {
+    let Some(joint) = world.impulse_joints.get_mut(slot.handle, false) else {
+        return;
+    };
+    let old = joint.data;
+    let mut new = generic_joint(desc, Pose::IDENTITY, Pose::IDENTITY);
+    new.local_frame1 = old.local_frame1;
+    new.local_frame2 = old.local_frame2;
+    new.contacts_enabled = old.contacts_enabled;
+    new.user_data = old.user_data;
+    new.set_enabled(enabled);
+    if new == old {
+        return;
+    }
+    joint.data = new;
+    let bodies = [joint.body1(), joint.body2()];
+    slot.locked = holds_all(&desc.kind);
+    if wake {
+        for handle in bodies {
+            if let Some(body) = world.bodies.get_mut(handle) {
+                body.wake_up(true);
+            }
+        }
+    }
 }
 
 /// The Rapier joint for `c` between bodies that start at `pose_a` and

@@ -171,7 +171,7 @@ impl Operandi {
     }
 }
 
-/// Type, Body A, Body B, Collide Connected.
+/// Type, Body A, Body B, Collide Connected, Enabled.
 fn joint_rows(
     ui: &mut Ui,
     id: u64,
@@ -220,6 +220,9 @@ fn joint_rows(
     light(&["constraintCollide"], next.collide != new.collide);
     crate::option_row::check(ui, "Collide Connected", &mut next.collide)
         .on_hover_text("Whether the two joined bodies still collide with each other");
+    light(&["constraintEnabled"], next.enabled != new.enabled);
+    crate::option_row::check(ui, "Enabled", &mut next.enabled)
+        .on_hover_text("Whether the constraint holds; key it or set it with a rule to switch it during the simulation");
 }
 
 /// Limits, Lower, Upper, Motor, Motor Speed, Motor Strength.
@@ -418,6 +421,7 @@ fn constraint_change(old: &PhysicsConstraint, new: &PhysicsConstraint) -> Option
         (old.body_a != new.body_a).then_some(ConstraintEdit::BodyA(new.body_a)),
         (old.body_b != new.body_b).then_some(ConstraintEdit::BodyB(new.body_b)),
         (old.collide != new.collide).then_some(ConstraintEdit::Collide(new.collide)),
+        (old.enabled != new.enabled).then_some(ConstraintEdit::Enabled(new.enabled)),
         (old.limited != new.limited).then_some(ConstraintEdit::Limited(new.limited)),
         (old.lower != new.lower).then_some(ConstraintEdit::Lower(new.lower)),
         (old.upper != new.upper).then_some(ConstraintEdit::Upper(new.upper)),

@@ -66,6 +66,7 @@ fn cube_on(position: Vec3, frames: i32, axes: JointAxes, frame: Pose) -> SimSetu
         bodies: vec![b],
         colliders: vec![c],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: vec![ConstraintDesc {
             id: ConstraintId(1),
             body_a: BodyId(CUBE),
