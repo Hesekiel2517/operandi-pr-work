@@ -5,6 +5,15 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Opening, importing or recovering a scene while a view looks through a
+  camera or light no longer moves that camera or light.
+
+- LXO export lists what it leaves out by name: cameras and lights were
+  counted as Backdrops, and material settings weren't mentioned.
+
+- Bridge shows up while you drag even when the press alone couldn't make
+  it, such as between two polygons on one flat side.
+
 - Bevel's **Content Browse** shows the folders your saved profiles are in,
   as a list or as thumbnails, with Back, Forward and Parent to move around
   (#2156).

@@ -105,6 +105,7 @@ impl Operandi {
                     let mut p = *base;
                     p.segments = segments;
                     self.run(Command::ConfigureBridge(p));
+                    self.apply_bridge_while_dragging();
                 }
             }
             NumericDrag::Reduction(base, count) => {

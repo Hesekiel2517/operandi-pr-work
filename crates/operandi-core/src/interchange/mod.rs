@@ -1052,10 +1052,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
     {
         model.select_item(None);
     }
-    let skipped = scene.items.len() - locators.len() - model.items.len();
-    if skipped > 0 {
-        notes.push(format!("{skipped} Backdrop(s) not exported"));
-    }
+    notes.extend(lxo_left_out(scene, &model));
     let scene = &model;
     let data = crate::lxo::center_pivot::write(scene, &mut notes)?;
     write_atomic(path, &data)?;
@@ -1068,6 +1065,60 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
         polygons: scene.items.iter().map(|i| i.mesh.faces.len()).sum(),
         notes,
     })
+}
+
+/// What LXO export leaves out of `scene`, one line per kind: items that
+/// aren't in the written `model` (Locators have their own line), and
+/// Material Groups, of which LXO gets only the polygons' material names.
+fn lxo_left_out(scene: &Scene, model: &Scene) -> Vec<String> {
+    let kept: std::collections::BTreeSet<u64> = model.items.iter().map(|i| i.id).collect();
+    let mut kinds = std::collections::BTreeMap::<&str, usize>::new();
+    for item in &scene.items {
+        if kept.contains(&item.id) || item.is_transform_locator() {
+            continue;
+        }
+        let kind = if item.backdrop.is_some() {
+            "Backdrop(s)"
+        } else if item.camera.is_some() {
+            "Camera(s)"
+        } else if item.light.is_some() {
+            "Light(s)"
+        } else if item.environment.is_some() {
+            "Environment(s)"
+        } else if item.is_texture_item() {
+            "Texture Locator(s) and Texture Group(s)"
+        } else {
+            "other item(s)"
+        };
+        *kinds.entry(kind).or_default() += 1;
+    }
+    let mut notes: Vec<String> = kinds
+        .into_iter()
+        .map(|(kind, n)| format!("{n} {kind} not exported"))
+        .collect();
+    let materials: Vec<&str> = scene
+        .shader_tree
+        .nodes
+        .iter()
+        .filter_map(|n| match &n.kind {
+            crate::shader_tree::NodeKind::Group(g)
+                if g.tag_type == crate::shader_tree::TagType::Material =>
+            {
+                match &g.tag {
+                    crate::shader_tree::TagMask::Name(tag) => Some(tag.as_str()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    if !materials.is_empty() {
+        notes.push(format!(
+            "Material settings not exported, only the material names on polygons: {}",
+            materials.join(", ")
+        ));
+    }
+    notes
 }
 
 /// Same-folder create-new temporary, sync, rename: the destination is either
