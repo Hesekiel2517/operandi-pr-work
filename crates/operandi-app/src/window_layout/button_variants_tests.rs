@@ -564,9 +564,8 @@ fn mb_q8_primitive_keys_are_read_at_press_and_labels_swap_while_typing() {
     // texts are there either way).
     let plain = texts(&frame(&mut a, &ctx, Modifiers::NONE, vec![]), "Item");
     let out = frame(&mut a, &ctx, Modifiers::SHIFT, vec![]);
-    // Six primitives and Text's Plane Item; Ellipsoid's tag is "Teapot".
-    assert_eq!(texts(&out, "Item") - plain, 7);
-    assert_eq!(texts(&out, "Teapot"), 1);
+    // Seven primitives (Ellipsoid's is the teapot) and Text's Plane Item.
+    assert_eq!(texts(&out, "Item") - plain, 8);
     let (label, tip) = a.form_button_for_test(toolbox_form::CREATE_FORM, "Cone");
     assert_eq!(label, "Cone Item");
     assert!(tip.starts_with("Cone Item"), "{tip}");
