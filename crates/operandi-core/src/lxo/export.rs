@@ -5,12 +5,13 @@
 //! spec doesn't cover (empty meshes, polylines, degenerate polygons, map
 //! kinds LXO has no row for) is left out and listed in the notes, never
 //! improvised. Vertex maps other than UVs: `vmap_write.rs` (LXV-xx).
+use super::materials_own::Shading;
 use super::transform_rows_write::{self, Row};
 use crate::scene::Item;
 use crate::scene_items::transform_stack::StackKind;
 use crate::{Mesh, Result, Scene};
 use glam::{DQuat, DVec2, EulerRot};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PRODUCER: &str = "Operandi";
 /// LXE-04: the fixed tail Modo 17.1v1 writes after the item id. Any other
@@ -271,6 +272,7 @@ pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
     if hidden {
         channels.push("visible");
     }
+    channels.extend(super::materials_own::channel_names());
     let (tags, tag_index) = tag_table(&layers)?;
 
     let mut body = Bytes::default();
@@ -295,14 +297,47 @@ pub fn write(scene: &Scene, notes: &mut Vec<String>) -> Result<Vec<u8>> {
         .map(|i| transform_rows_write::rows(i))
         .collect();
     transform_rows_write::write_items(&mut body, &stacks, n + 1)?;
-    // LXE-16 (v3): one bare render item; Modo fills in its settings.
+    // LXE-16 (v3): one bare render item; Modo fills in its settings. The
+    // Shader Tree hangs below it.
+    let render = n + 1 + stacks.iter().map(Vec::len).sum::<usize>() as u32;
     let mut p = Bytes::default();
     p.s0("polyRender");
     p.s0("");
-    p.u32(n + 1 + stacks.iter().map(Vec::len).sum::<usize>() as u32);
+    p.u32(render);
     body.chunk(b"ITEM", &p)?;
-    write_setup(&mut body, &items, &stacks, &channels)?;
+    let tree = scene.render_shader_tree();
+    let shading = Shading::plan(&tree, &relabelled(&layers), render, notes);
+    shading.write_items(&mut body)?;
+    write_setup(&mut body, &items, &stacks, &shading, &channels)?;
     form(&body)
+}
+
+/// The file's tags of each material whose polygons aren't written under its
+/// own name (LXM-10: a mask's tag must match the polygons' exactly).
+fn relabelled(layers: &[Layer<'_>]) -> BTreeMap<String, BTreeSet<String>> {
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut plain = BTreeSet::new();
+    for l in layers {
+        for (&f, (label, _)) in l.kept.iter().zip(&l.labels) {
+            let material = l.mesh.faces[f].material.as_str();
+            let Some(label) = label else { continue };
+            if label == material {
+                if !plain.contains(material) {
+                    plain.insert(material.to_owned());
+                }
+            } else if !out.get(material).is_some_and(|set| set.contains(label)) {
+                out.entry(material.into())
+                    .or_default()
+                    .insert(label.clone());
+            }
+        }
+    }
+    for (material, labels) in &mut out {
+        if plain.contains(material) {
+            labels.insert(material.clone());
+        }
+    }
+    out
 }
 
 /// The meshes to write with their encoded layers, and notes for those left
@@ -450,6 +485,7 @@ fn write_setup(
     body: &mut Bytes,
     items: &[&Item],
     stacks: &[Vec<Row>],
+    shading: &Shading,
     channels: &[&str],
 ) -> Result<()> {
     let mut p = Bytes::default();
@@ -503,6 +539,7 @@ fn write_setup(
             string(&mut p, "visible", "off")?;
         }
     }
+    shading.write_values(&mut p, &|name| channel(channels, name))?;
     body.chunk(b"ACTN", &p)
 }
 
@@ -670,6 +707,8 @@ fn write_picks(body: &mut Bytes, l: &Layer<'_>, tags: &BTreeMap<String, u16>) ->
     body.chunk(b"PTAG", &p)
 }
 
+#[cfg(test)]
+mod materials_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
