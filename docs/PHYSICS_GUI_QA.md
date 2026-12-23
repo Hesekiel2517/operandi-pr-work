@@ -158,3 +158,11 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     empty folder: one .vdb per simulated frame; load one into a new VDB
     Volume item: the same smoke. Save, reopen: domain and source settings
     come back.
+40. Rules that read fields (plan section 8). Sleeping particles at
+    y = 1 (an emitter with the value sleep 1) and a 0.3 m Fire Source box
+    at y = 0.3 below them; rename its Smoke Domain to Steam. Add a rule on
+    the particles: When `temperature(Steam) > 1`, Set `sleep`, To `0`.
+    Play: the particles hang until the flame's heat reaches them, then
+    fall. Change When to `dist(Ball) < 0.3` with a collider sphere Ball
+    off to the side: nothing wakes; move Ball next to them: they fall.
+    Type `dist(Steam)`: the solver's tab lists the rule as not a body.

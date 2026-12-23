@@ -27,6 +27,7 @@ use crate::particle_world::{Impact, ParticleWorld, crack};
 use crate::particles::ParticleFrame;
 use crate::reshape::{ShapeFrame, ShapeHook, ShapeStep};
 use crate::results::{FrameState, FrameStatus};
+use crate::rule_fields::{FieldShapes, Fields};
 use crate::rules::Rules;
 use crate::setup::SimSetup;
 use crate::shape_cache::ShapeCache;
@@ -91,6 +92,9 @@ pub(crate) struct Stepper {
     /// The dynamic bodies rules run on (body_rules.rs); `None` when no
     /// rule does.
     bodies: Option<crate::body_rules::BodyRun>,
+    /// The colliders of the bodies rules measure to (rule_fields.rs);
+    /// `None` when no rule does.
+    field_shapes: Option<FieldShapes>,
     /// Their values where the solver is now (`at`); a cached frame holds
     /// them.
     pub body_values: crate::values::Values,
@@ -113,6 +117,7 @@ impl Stepper {
         )?;
         let hits = crate::hits::HitRun::new(setup, shapes, &rules);
         let bodies = crate::body_rules::BodyRun::new(setup, &rules);
+        let field_shapes = FieldShapes::new(setup, shapes);
         Ok(Stepper {
             solver: new_solver_reusing(setup, shapes)?,
             at: None,
@@ -131,6 +136,7 @@ impl Stepper {
             rules,
             hits,
             bodies,
+            field_shapes,
             body_values: crate::values::Values::default(),
             shape_hook: None,
             start_shapes: (setup.bodies.iter())
@@ -165,8 +171,16 @@ impl Stepper {
     /// `start`.
     pub fn start_frame(&mut self, start: i32) -> SolvedFrame {
         let mut solved = self.solver.current(start);
+        // First: the rules below read the smoke, empty at the start.
+        self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
         if let Some(run) = &self.bodies {
-            self.body_values = run.start(&self.rules, &solved.state, start);
+            let fields = Fields::new(
+                self.smokes.as_ref(),
+                &self.smoke_state,
+                self.field_shapes.as_ref(),
+                &solved.state,
+            );
+            self.body_values = run.start(&self.rules, &solved.state, (start, &fields));
             run.hold(&self.body_values, self.solver.as_mut());
             solved.state.body_values = self.body_values.clone();
         }
@@ -174,21 +188,41 @@ impl Stepper {
         if let Some(h) = &self.hits {
             h.mark_particles(&mut self.particle_state, &solved.state);
         }
-        self.rules.apply_particles(&mut self.particle_state, start);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
+        self.rules
+            .apply_particles(&mut self.particle_state, start, &fields);
         solved.state.particles = self.particle_state.clone();
         self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
         if let Some(h) = &self.hits {
             h.mark_cloths(&mut self.cloth_state, &solved.state);
         }
-        self.rules.apply_cloths(&mut self.cloth_state, start);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
+        self.rules
+            .apply_cloths(&mut self.cloth_state, start, &fields);
         solved.state.cloths = self.cloth_state.clone();
         self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
         if let Some(h) = &self.hits {
             h.mark_material(&mut self.mpm_state, &solved.state);
         }
-        self.rules.apply_material(&mut self.mpm_state, start);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
+        self.rules
+            .apply_material(&mut self.mpm_state, start, &fields);
         solved.state.mpms = self.mpm_state.clone();
-        self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
         solved.state.smokes = self
             .smokes
             .as_ref()
@@ -372,7 +406,13 @@ impl Stepper {
         };
         let solver = self.solver.as_mut();
         let values = &mut self.body_values;
-        if run.after_step(&self.rules, &solved.state, values, solver, frame) {
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
+        if run.after_step(&self.rules, &solved.state, values, solver, (frame, &fields)) {
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
         solved.state.body_values = self.body_values.clone();
@@ -417,11 +457,17 @@ impl Stepper {
             })
             .collect();
         let before_state = before.map_or(&solved.state, |b| b.state);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
         world.step(
             &mut self.particle_state,
             (before_state, &solved.state),
             &impacts,
-            (frame, &self.rules),
+            (frame, &self.rules, &fields),
             abort,
         );
         if abort.gave_up() {
@@ -430,7 +476,8 @@ impl Stepper {
         if let Some(h) = &self.hits {
             h.mark_particles(&mut self.particle_state, &solved.state);
         }
-        self.rules.apply_particles(&mut self.particle_state, frame);
+        self.rules
+            .apply_particles(&mut self.particle_state, frame, &fields);
         solved.state.particles = self.particle_state.clone();
     }
 
@@ -457,7 +504,14 @@ impl Stepper {
         if let Some(h) = &self.hits {
             h.mark_cloths(&mut self.cloth_state, &solved.state);
         }
-        self.rules.apply_cloths(&mut self.cloth_state, frame);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
+        self.rules
+            .apply_cloths(&mut self.cloth_state, frame, &fields);
         solved.state.cloths = self.cloth_state.clone();
     }
 
@@ -500,7 +554,14 @@ impl Stepper {
         if let Some(h) = &self.hits {
             h.mark_material(&mut self.mpm_state, &solved.state);
         }
-        self.rules.apply_material(&mut self.mpm_state, frame);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
+        self.rules
+            .apply_material(&mut self.mpm_state, frame, &fields);
         solved.state.mpms = self.mpm_state.clone();
     }
 
@@ -578,7 +639,14 @@ impl Stepper {
         if let Some(h) = &self.hits {
             h.mark_liquids(&mut self.flip_state, state);
         }
-        self.rules.apply_liquids(&mut self.flip_state, frame);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            state,
+        );
+        self.rules
+            .apply_liquids(&mut self.flip_state, frame, &fields);
         for f in &mut self.flip_state {
             let Some(remove) = f.values.get(crate::values::REMOVE) else {
                 continue;

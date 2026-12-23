@@ -19,6 +19,7 @@ fn rule(target: RuleTarget, set: &str, to: &str, every_substep: bool) -> RuleDes
         set: set.into(),
         to: to.into(),
         points: Vec::new(),
+        fields: Vec::new(),
         every_substep,
     }
 }

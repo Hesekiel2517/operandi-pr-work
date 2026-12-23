@@ -194,7 +194,7 @@ impl ParticleWorld {
         state: &mut [ParticleFrame],
         (before, now): (&FrameState, &FrameState),
         impacts: &[Impact],
-        (frame, rules): (i32, &crate::rules::Rules),
+        (frame, rules, fields): (i32, &crate::rules::Rules, &crate::rule_fields::Fields),
         abort: &Abort,
     ) {
         // Event emitters read the hits and deaths of the step before.
@@ -243,7 +243,7 @@ impl ParticleWorld {
                 }
                 age(p, h);
                 if every_substep {
-                    rules.apply_particles_substep(p, frame, (k, t1, h));
+                    rules.apply_particles_substep(p, (frame, fields), (k, t1, h));
                 }
                 remove_marked(p);
             }

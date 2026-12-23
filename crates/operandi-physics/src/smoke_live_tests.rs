@@ -381,6 +381,7 @@ fn a_source_by_a_value_emits_only_where_the_value_is() {
         set: name.into(),
         to: "1".into(),
         points: Vec::new(),
+        fields: Vec::new(),
     };
     // Fire on the -x half; the far -x strip is burnt away.
     setup.rules = vec![on("fire", "@x < 0"), on(REMOVE, "@x < -0.15")];

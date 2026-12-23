@@ -21,6 +21,7 @@ fn rule(when: &str, set: &str, to: &str) -> RuleDesc {
         set: set.into(),
         to: to.into(),
         points: Vec::new(),
+        fields: Vec::new(),
     }
 }
 

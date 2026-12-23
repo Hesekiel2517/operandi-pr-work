@@ -31,6 +31,7 @@ fn a_particle_takes_its_radius_as_its_size_and_rests_on_it() {
         set: RADIUS.into(),
         to: "0.2".into(),
         points: Vec::new(),
+        fields: Vec::new(),
         every_substep: false,
     }];
     let mut sim = Simulation::new(setup).unwrap();

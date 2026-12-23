@@ -63,6 +63,7 @@ mod rapier_solver;
 pub mod reshape;
 mod rest;
 mod results;
+pub mod rule_fields;
 pub mod rules;
 pub mod runner;
 mod setup;
@@ -206,6 +207,8 @@ mod radius_cohesion_tests;
 mod reshape_tests;
 #[cfg(test)]
 mod rope_tests;
+#[cfg(test)]
+mod rule_fields_tests;
 #[cfg(test)]
 mod rule_substep_tests;
 #[cfg(test)]

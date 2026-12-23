@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q42, PHYS-Q43, PHYS-Q44. -->
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q42, PHYS-Q43, PHYS-Q44, PHYS-Q48. -->
 <!-- requires-feature: physics -->
 # Simulation rules
 
@@ -15,7 +15,7 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | **To** | The new value. |
 | **Every Substep** | Runs the rule after every small step of the solver instead of once a frame. Only for rules on particles. |
 
-Type in **When** or **To** and press Enter. Rules run in their order, so a later rule sees what an earlier one set. A rule the solver can't run (no target, a name `near()` can't find) is listed on the solver's tab and left out.
+Type in **When** or **To** and press Enter. Rules run in their order, so a later rule sees what an earlier one set. A rule the solver can't run (no target, a name `near()` or `dist()` can't find) is listed on the solver's tab and left out.
 
 ## Writing conditions and values
 
@@ -28,6 +28,8 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - `near(Ember)` is the distance to the item named Ember, which may be animated. Put names with spaces in quotes: `near("Big Ember")`.
 - `posx(Ember)`, `posy(Ember)`, `posz(Ember)` are where that item is, for a target such as a cloth's `pinX` (see [Cloth](cloth.md#values-the-cloth-reads)).
 - `rand()` is a random number from 0 to 1, different for each particle and each frame, the same every time you simulate.
+- `density(Steam)`, `temperature(Steam)` and `fuel(Steam)` are what the [Smoke Domain](smoke-and-fire.md) named Steam holds where the particle or point is; `flowx(Steam)`, `flowy(Steam)`, `flowz(Steam)` are how fast its air moves there, in m/s. Outside the domain they are 0. See [Reading smoke and bodies](#reading-smoke-and-bodies).
+- `dist(Pan)` is how far the particle or point is from the surface of the body named Pan, in metres, below 0 inside it.
 - `around(@burn, 0.05)` is the largest `burn` among the other particles or points of the same target within 0.05 m (0 when there are none). This is how something spreads from neighbour to neighbour: fire along a cloth, a glow through a heap of grains. The distance is a plain number.
 - `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`, `if(condition, then, otherwise)`.
 - Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 or 0; join them with `&&` (and), `||` (or), `!` (not).
@@ -42,6 +44,20 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
 Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+
+## Reading smoke and bodies
+
+A rule can read what is around its particles, points or bodies:
+
+- **Smoke**: `density()`, `temperature()`, `fuel()` and `flowx()`, `flowy()`, `flowz()` name a Smoke Domain of the same Dynamics Solver. The smoke moves after everything else in a frame, so a rule reads the smoke of the frame before; at the first frame there is none yet. A body in a domain whose **Collide** is on keeps the smoke out of itself, so it reads no smoke at its own centre.
+- **Bodies**: `dist()` names a rigid body of the same solver (static, keyed or dynamic). It is measured to where the body is in this frame, to the nearest of its collision shapes.
+
+Examples:
+
+- A match head lights where the flame is hot: **When** `temperature(Flame) > 400`, **Set** `burning`, **To** `1`.
+- Embers drift with the smoke: **Set** `vx`, **To** `@vx + flowx(Smoke) * dt * 4`, and the same for `vy` and `vz`.
+- Kernels heat up on a hot pan: target the solver, **Set** `heat`, **To** `@heat + dt * (dist(Pan) < 0.004)`.
+- Grains near a wall glow: **Set** `glow`, **To** `1 - smoothstep(0, 0.05, dist(Wall))`.
 
 ## Every substep
 
