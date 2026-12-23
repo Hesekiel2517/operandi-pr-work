@@ -752,6 +752,12 @@ pub enum Command {
         b: u32,
         add: bool,
     },
+    /// Extend a UV edge click along its loop, following the picked side.
+    SelectUvEdgeLoop {
+        map: String,
+        edge: (u32, u32),
+        face: u32,
+    },
     /// Polygon-mode double-click: select polygon `face` of `item` and every
     /// polygon connected to it; `add` (Shift) adds that piece to the
     /// existing polygon selection.

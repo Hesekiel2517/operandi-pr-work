@@ -540,6 +540,9 @@ impl Editor {
                 replace,
                 remove,
             } => self.select_with_symmetry(item, hit, replace, remove)?,
+            Command::SelectUvEdgeLoop { map, edge, face } => {
+                self.select_uv_edge_loop(map, edge, face)?;
+            }
             Command::SelectPolygonSet(name) => self.handle_select_polygon_set(name)?,
             Command::AssignSelectionSet(name) => self.assign_selection_set(name)?,
             Command::UseSelectionSet { name, mode } => self.use_selection_set(name, mode)?,

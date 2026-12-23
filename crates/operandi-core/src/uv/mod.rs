@@ -10,6 +10,7 @@ pub mod tangent_basis;
 pub mod uv_atlas;
 pub mod uv_box;
 pub mod uv_charts;
+pub(crate) mod uv_edge_loop;
 pub mod uv_edit;
 pub mod uv_errors;
 pub mod uv_export;

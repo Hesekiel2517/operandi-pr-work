@@ -1583,7 +1583,7 @@ impl Operandi {
 
     /// A click in a UV view selects the component under it (Shift adds,
     /// Ctrl removes), shared with the 3D views. The second click of a
-    /// double-click on a component then selects its UV island (#754).
+    /// double-click selects an edge loop (#2129) or its UV island (#754).
     fn uv_view_click(&mut self, r: Rect, uv: &UvView, p: Pos2, mods: egui::Modifiers) {
         let Some(item) = self.editor.scene.active() else {
             return;
@@ -1635,18 +1635,39 @@ impl Operandi {
             over_skipped_mesh: false,
         });
         if let Some(before) = before {
-            self.remember_uv_edge_picks(map, before, how, hit);
+            self.remember_uv_edge_picks(map.clone(), before, how, hit);
         }
         self.run(Command::EndSelection { cancel: false });
         if !uv.double_click {
             self.finish_polygon_click();
         }
-        if uv.double_click && hit.is_some() && !remove {
-            self.uv_island_double_click(Command::Selection(SelectionOperation::Connected));
+        if uv.double_click && !remove {
+            match hit {
+                Some((Component::Edge(a, b), face)) => {
+                    self.uv_edge_loop_double_click(map, (a, b), face);
+                }
+                Some(_) => {
+                    self.uv_island_double_click(Command::Selection(SelectionOperation::Connected));
+                }
+                None => {}
+            }
         }
     }
 
-    /// #754: a double-click on a point, edge or polygon selects every
+    /// UIC-243: the selection command follows the clicked UV edge's loop.
+    fn uv_edge_loop_double_click(&mut self, map: String, edge: (u32, u32), face: u32) {
+        let before = self.editor.scene.selection.component_count();
+        if self.run_ok(Command::SelectUvEdgeLoop { map, edge, face }) {
+            let after = self.editor.scene.selection.component_count();
+            self.status = if after > before {
+                format!("Select Loop: {after} selected Edge")
+            } else {
+                format!("Edge loop stops here; {after} selected Edge")
+            };
+        }
+    }
+
+    /// #754: a double-click on a point or polygon selects every
     /// component of its UV island, as Select Connected does in a UV view
     /// (UVV-04). The first click was an ordinary click and its own undo
     /// step; the island is one more "Select Connected" step. With Shift
