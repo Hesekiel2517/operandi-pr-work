@@ -6,8 +6,9 @@ Notable changes, newest first. The day-to-day build log is
 ## Unreleased
 
 - Smoke no longer grows by itself after its source stops: a puff that
-  rolled into a ring gained about a fifth of its smoke in two seconds.
-  Smoke and fire simulate a little differently than before.
+  rolled into a ring gained about a fifth of its smoke in two seconds, and
+  with Vorticity on it still grew. Smoke and fire simulate a little
+  differently than before.
 
 - Switching between Vertices, Edges, Polygons, Items and the other modes is
   an undo step now, so Undo and Redo bring the mode back too. Switching

@@ -277,6 +277,26 @@ pub(crate) fn corrected(value: f32, old: f32, round_trip: f32, (lo, hi): (f32, f
     }
 }
 
+/// A channel's values after a move, kept from adding to its amount.
+/// MacCormack's correction isn't conservative: in swirling air (vorticity
+/// confinement) it adds a little each step, and a smoke ring grew by a
+/// sixth in two seconds. Where the moved total is bigger than `before`'s,
+/// every value is scaled by the same factor (a fraction of a percent a
+/// step), so nothing moves and the shapes stay sharp. A total that shrinks
+/// (smoke out through an open side, or the semi-Lagrangian blur) is left
+/// alone. For amounts that can't be negative: smoke, heat and fuel.
+pub(crate) fn keep_amount(before: &[f32], after: &mut [f32]) {
+    let total = |values: &[f32]| values.iter().map(|&v| f64::from(v)).sum::<f64>();
+    let (was, now) = (total(before), total(after));
+    if was <= 0.0 || now <= was {
+        return;
+    }
+    let scale = (was / now) as f32;
+    for v in after.iter_mut() {
+        *v *= scale;
+    }
+}
+
 /// Moves fields that share their nodes (all cell-centred, or all on the
 /// faces of one axis) with the air for `dt` seconds, MacCormack-corrected
 /// where the correction stays in range. `size` and `offset` say where the
