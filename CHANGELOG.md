@@ -15,6 +15,13 @@ Notable changes, newest first. The day-to-day build log is
 
 - Tube shows a square on each of its points while you draw it (#2145).
 
+- A drawn Arc has a handle at each end: the start one turns it and
+  sets its radius, the end one sets its angle. Both numbers show in the
+  view (#2170).
+
+- Deleting one of a live Patch's curves leaves that side straight; the
+  patch used to disappear (#2171).
+
 - Buttons that are on now let a little of the button color through the
   accent, so their icons stand out, and have a thin solid rim. **Lit Button
   Transparency** in Preferences > Display > Colors sets how much, from 0%

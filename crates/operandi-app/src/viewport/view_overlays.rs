@@ -586,6 +586,7 @@ impl Operandi {
             );
         }
         self.draw_tool_handles(ui, painter, response, r);
+        self.draw_arc_readout(painter, r);
         // SW-10: Edge Weight's Show Weight labels.
         self.draw_edge_weight_labels(painter, r);
         // TP-19: the falloff's Size boxes sit on top of the tool's

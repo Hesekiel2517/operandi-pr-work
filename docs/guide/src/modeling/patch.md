@@ -27,6 +27,12 @@ Draw the curves first, with [Curve](curve.md), [Bezier](bezier.md) or
 | **Flip** | Turns the patch to face the other way. | Off |
 | **Make UVs** | Gives a frozen patch a grid of UVs. | Off |
 
+## Tips
+
+- A live patch (**Freeze** off) keeps following its curves after you drop
+  the tool. It is drawn as a grid too, but it is one polygon.
+- If you delete one of its curves, that side becomes a straight line.
+
 ## Related
 
 - [Interface](../interface/window.md): the **Toolbox** and **Tool Properties**
