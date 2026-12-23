@@ -18,7 +18,7 @@ In **Wireframe**, **Ghost** and **X-Ray** views, you can snap to mesh points, ed
 | **Intersection** | Where an edge passes through a polygon. |
 | **Box** | The corners of each item's box, and of one box around them all. |
 | **Pivot** | An item's pivot. |
-| **World Axis**, **Straight Line**, **Right Angle** | Pen: a new segment locks to a world axis, to the line of the one before, or at a right angle to it. They don't affect Move, Rotate or Scale. With **World Axis** ticked, the **Center** handle of [Mirror](../duplicate/mirror.md) also snaps to the world axes. |
+| **World Axis**, **Straight Line**, **Right Angle** | Pen: a new segment locks to a world axis, to the line of the one before, or at a right angle to it. They don't affect Move, Rotate or Scale. With **World Axis** ticked, the **Center** handle of [Mirror](../duplicate/mirror.md) also snaps to the work plane's axes. |
 
 ## How grid snapping works
 
