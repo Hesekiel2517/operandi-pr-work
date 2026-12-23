@@ -66,6 +66,11 @@ pub struct ClothSettings {
     pub friction: f64,
     /// The cloth keeps Thickness apart from itself.
     pub self_collide: bool,
+    /// The cloth pushes the dynamic bodies it touches back (native
+    /// version 195); a cloth from an older file doesn't. Left out of the
+    /// file while on.
+    #[serde(skip_serializing_if = "is_true")]
+    pub push_bodies: bool,
     /// Small steps per frame.
     pub substeps: u32,
     /// How strongly it pulls back toward its start shape each frame, 0 to
@@ -140,6 +145,10 @@ fn is_default_passes(v: &u32) -> bool {
 /// A rope's mass per metre unless set.
 pub const MASS_PER_LENGTH: f64 = 0.05;
 
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
@@ -181,6 +190,7 @@ impl Default for ClothSettings {
             thickness: 0.01,
             friction: 0.3,
             self_collide: false,
+            push_bodies: true,
             substeps: 20,
             shape: 0.0,
             mass_per_length: MASS_PER_LENGTH,
@@ -210,6 +220,7 @@ pub enum ClothEdit {
     Thickness(f64),
     Friction(f64),
     SelfCollide(bool),
+    PushBodies(bool),
     Substeps(u32),
     Shape(f64),
     MassPerLength(f64),
@@ -249,6 +260,7 @@ impl ClothEdit {
             ClothEdit::Thickness(_) => "Cloth Thickness",
             ClothEdit::Friction(_) => "Cloth Friction",
             ClothEdit::SelfCollide(_) => "Self Collision",
+            ClothEdit::PushBodies(_) => "Cloth Push Bodies",
             ClothEdit::Substeps(_) => "Cloth Substeps",
             ClothEdit::Shape(_) => "Keep Shape",
             ClothEdit::MassPerLength(_) => "Mass per Length",
@@ -303,6 +315,7 @@ impl ClothEdit {
             ClothEdit::Thickness(v) => c.thickness = *v,
             ClothEdit::Friction(v) => c.friction = *v,
             ClothEdit::SelfCollide(v) => c.self_collide = *v,
+            ClothEdit::PushBodies(v) => c.push_bodies = *v,
             ClothEdit::Substeps(v) => c.substeps = *v,
             ClothEdit::Shape(v) => c.shape = *v,
             ClothEdit::MassPerLength(v) => c.mass_per_length = *v,

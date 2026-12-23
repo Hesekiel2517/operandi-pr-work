@@ -98,6 +98,7 @@ fn cloth_desc(
     d.thickness = c.thickness as f32;
     d.friction = c.friction as f32;
     d.self_collide = c.self_collide;
+    d.push_bodies = c.push_bodies;
     d.substeps = c.substeps;
     d.lines = lines.into_iter().collect();
     d.mass_per_length = c.mass_per_length as f32;

@@ -16,6 +16,7 @@ mod avbd_solver;
 pub mod bake;
 mod body_rules;
 mod cache;
+mod carry;
 pub mod clock;
 mod cloth;
 mod cloth_drive;
@@ -153,6 +154,8 @@ mod clock_tests;
 mod cloth_burn_tests;
 #[cfg(test)]
 mod cloth_contact_tests;
+#[cfg(test)]
+mod cloth_couple_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
 #[cfg(test)]

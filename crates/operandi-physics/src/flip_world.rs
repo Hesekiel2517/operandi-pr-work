@@ -72,9 +72,9 @@ use crate::smoke_world::{SmokeCollider, Solids, array, body_colliders, mark_soli
 
 #[path = "flip_couple.rs"]
 mod couple;
+use crate::carry::Afloat;
 use crate::mpm_world::couple as carry;
 use crate::mpm_world::{Mover, Pushed};
-use couple::Afloat;
 
 /// kg/m³: a force in newtons acts on a voxel's worth of water.
 const WATER_DENSITY: f32 = 1000.0;

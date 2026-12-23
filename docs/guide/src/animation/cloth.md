@@ -2,7 +2,7 @@
 <!-- requires-feature: physics -->
 # Cloth
 
-**Cloth** turns a mesh into fabric the physics solver moves: a tablecloth that falls over a table, a curtain hanging from a rail, a flag that trails behind its pole, a cushion that keeps its puff. The mesh's polygons stretch a little, bend freely, fall with gravity, rest on rigid bodies and are pushed by forces.
+**Cloth** turns a mesh into fabric the physics solver moves: a tablecloth that falls over a table, a curtain hanging from a rail, a flag that trails behind its pole, a cushion that keeps its puff. The mesh's polygons stretch a little, bend freely, fall with gravity, rest on rigid bodies, push them back and are pushed by forces.
 
 The same solver also does **ropes** (the mesh's lines) and **soft bodies** (closed meshes that keep their shape, like jelly or a rubber ball).
 
@@ -61,6 +61,7 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 | **Mass per Length** | kg per metre of the mesh's lines (ropes). |
 | **Drag**, **Drag Along** | Air pushing against the cloth's face (it flutters and floats) and along it. |
 | **Collide**, **Friction** | Rest on the physics bodies, and how much it slides on them and, with **Self Collision**, on itself. |
+| **Push Bodies** | The cloth pushes the Dynamic bodies it touches: a sheet that lands on a light box nudges it, a soft ball knocks a stack over, a heavy blanket presses on what it lies on. A body much lighter than the cloth is carried along at the cloth's speed. On for a new cloth; a cloth from a file saved before it was there leaves the bodies alone, as it did then. |
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
 | **Self Collision** | Folds of the cloth don't pass through each other: each point keeps out of the cloth's other polygons and each edge out of its other edges, by twice the **Thickness**. It costs time on large cloth that piles up. |
 
@@ -109,7 +110,8 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 
 ## Good to know
 
-- Cloth pushes nothing: bodies move it, it doesn't move bodies.
+- With **Push Bodies** off, cloth pushes nothing: bodies move it, it doesn't move bodies.
+- A pinned point doesn't push: only the cloth that moves freely does. Cloth pushes bodies but not liquid, sand or smoke yet.
 - In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
