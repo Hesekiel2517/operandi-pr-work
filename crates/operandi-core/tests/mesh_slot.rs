@@ -170,7 +170,7 @@ fn dressed(n: u32) -> Mesh {
             face.smooth = false;
         }
         if i % 5 == 0 {
-            face.part = Some(format!("part{}", i % 3));
+            face.part = Some(format!("part{}", i % 3).into());
         }
         if i % 3 == 0 {
             face.uv = Some(vec![glam::DVec2::new(i as f64, 0.5); 4]);
@@ -287,10 +287,10 @@ fn open_speed_probe() {
                 uv: packed
                     .has_face_uv(f)
                     .then(|| (0..4).filter_map(|c| packed.face_uv(f, c)).collect()),
-                material: packed.material(f).to_owned(),
+                material: packed.material(f).into(),
                 smooth: packed.smooth(f),
-                part: packed.part(f).map(str::to_owned),
-                material_label: packed.material_label(f).map(str::to_owned),
+                part: packed.part(f).map(Into::into),
+                material_label: packed.material_label(f).map(Into::into),
             })
             .collect();
         let map = packed.uv_map("Texture").unwrap();

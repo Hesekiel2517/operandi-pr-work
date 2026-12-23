@@ -68,7 +68,7 @@ fn run(o: &Value) -> std::result::Result<Mesh, String> {
             .map(|p| Face {
                 vertices: list(p),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

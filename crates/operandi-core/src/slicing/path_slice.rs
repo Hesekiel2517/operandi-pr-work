@@ -908,8 +908,8 @@ fn finish(
         SliceOperation::Stencil => {
             for &f in &inside {
                 let face = &mut r.mesh.faces[f as usize];
-                face.material = o.material.clone();
-                face.material_label = Some(o.material.clone());
+                face.material = o.material.as_str().into();
+                face.material_label = Some(o.material.as_str().into());
             }
             r.inside = inside;
         }

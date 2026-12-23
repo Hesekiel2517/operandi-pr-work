@@ -12,7 +12,7 @@ fn mesh(points: Vec<DVec3>, faces: Vec<Vec<u32>>) -> Mesh {
         m.faces.push(Face {
             vertices,
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

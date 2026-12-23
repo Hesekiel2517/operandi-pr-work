@@ -294,7 +294,7 @@ fn output_modes() {
         .mesh
         .faces
         .iter()
-        .map(|f| f.part.clone().expect("every polygon has a part"))
+        .map(|f| f.part.expect("every polygon has a part"))
         .collect();
     assert_eq!(
         parts.into_iter().collect::<Vec<_>>(),
@@ -302,12 +302,8 @@ fn output_modes() {
     );
     // Parts per patch: the two sides of the strip are two patches.
     let per_patch = with(3);
-    let patches: std::collections::BTreeSet<_> = per_patch
-        .mesh
-        .faces
-        .iter()
-        .filter_map(|f| f.part.clone())
-        .collect();
+    let patches: std::collections::BTreeSet<_> =
+        per_patch.mesh.faces.iter().filter_map(|f| f.part).collect();
     assert!(
         patches.contains("Strips") && patches.contains("Patch 1") && patches.contains("Patch 2")
     );

@@ -333,7 +333,7 @@ impl CableGeometryOp {
         Template {
             points,
             polys,
-            material: input.faces[faces[0]].material.clone(),
+            material: input.faces[faces[0]].material.to_string(),
             wrap: None,
         }
     }
@@ -486,8 +486,8 @@ fn say(ctx: &OpContext, seen: &mut BTreeSet<String>, text: String) {
 /// The tags a drawn path hands to its cable.
 fn tags_of(face: &Face) -> PathTags {
     PathTags {
-        material: face.material.clone(),
-        part: face.part.clone(),
+        material: face.material.to_string(),
+        part: face.part.map(Into::into),
     }
 }
 
@@ -498,12 +498,12 @@ fn cable_face(points: &[u32], tags: PathTags) -> Face {
         vertices: points.to_vec(),
         uv: None,
         material: if tags.material.is_empty() {
-            crate::material::DEFAULT_MATERIAL.to_owned()
+            crate::material::DEFAULT_MATERIAL.into()
         } else {
-            tags.material
+            tags.material.into()
         },
         smooth: true,
-        part: tags.part,
+        part: tags.part.map(Into::into),
         material_label: None,
     }
 }

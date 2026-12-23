@@ -17,5 +17,6 @@ pub mod polygon_kind;
 pub mod polygon_maths;
 pub mod shared;
 pub(crate) mod slice_cut;
+pub mod tag;
 pub mod topology;
 pub mod topology_cache;

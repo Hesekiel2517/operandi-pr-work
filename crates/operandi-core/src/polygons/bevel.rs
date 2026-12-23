@@ -1747,8 +1747,8 @@ fn add_walls(
         };
         wall.uv = None;
         if p.use_material {
-            wall.material = p.material.clone();
-            wall.material_label = Some(p.material.clone());
+            wall.material = p.material.as_str().into();
+            wall.material_label = Some(p.material.as_str().into());
         }
         bands.push((
             out.faces.len(),
@@ -1814,8 +1814,8 @@ fn add_square_faces(
         f.vertices = vec![v, b, current[&v], a];
         f.uv = None;
         if p.use_material {
-            f.material = p.material.clone();
-            f.material_label = Some(p.material.clone());
+            f.material = p.material.as_str().into();
+            f.material_label = Some(p.material.as_str().into());
         }
         out.faces.push(f);
         donors.push(vec![(e.face, e.corner); 4]);
@@ -2737,7 +2737,7 @@ mod tests {
                 mesh.faces.push(crate::Face {
                     vertices: vec![a, a + n + 1, a + n + 2, a + 1],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

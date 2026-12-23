@@ -11494,7 +11494,7 @@ pub fn unknown_tags(studio: &Scene, icon: &Scene) -> Vec<String> {
     let mut unknown: Vec<String> = icon
         .items
         .iter()
-        .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.clone()))
+        .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.to_string()))
         .filter(|t| !t.is_empty() && t != CLAY && studio.shader_tree.material_for_tag(t).is_none())
         .collect();
     unknown.sort();

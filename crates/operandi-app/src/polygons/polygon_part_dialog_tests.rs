@@ -52,7 +52,7 @@ fn fixture() -> Editor {
                 material: ["Asphalt", "Verge"][i].into(),
                 smooth: i == 0,
                 part: Some(part.into()),
-                material_label: Some(format!("label-{i}")),
+                material_label: Some(format!("label-{i}").into()),
             })
             .collect(),
         ..Default::default()
