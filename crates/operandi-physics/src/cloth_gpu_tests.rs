@@ -308,3 +308,127 @@ fn cloth_gpu_speed() {
         );
     }
 }
+
+fn force(id: u64, kind: ForceKind, strength: f32) -> ForceDesc {
+    ForceDesc {
+        id: ForceId(id),
+        kind,
+        // Its axis along +x, half a metre to the side.
+        frame: Pose {
+            position: [-0.5, 1.0, 0.3],
+            rotation: [
+                0.0,
+                0.0,
+                -std::f32::consts::FRAC_1_SQRT_2,
+                std::f32::consts::FRAC_1_SQRT_2,
+            ],
+        },
+        strength,
+        per_mass: true,
+        falloff: None,
+        bodies: None,
+        track: None,
+        surface: None,
+    }
+}
+
+#[test]
+fn forces_push_the_cloth_on_the_card_as_on_the_cpu() {
+    if !have_gpu() {
+        return;
+    }
+    let turbulence = ForceKind::Turbulence {
+        frequency: 2.0,
+        octaves: 3,
+        seed: 0x1234_5678_9abc,
+        speed: 1.5,
+    };
+    let mut boxed = force(7, turbulence, 6.0);
+    boxed.falloff = Some(ForceFalloff {
+        region: FalloffRegion::Box {
+            half_extents: [0.6, 0.6, 0.6],
+        },
+        curve: FalloffCurve::Smooth,
+        invert: false,
+    });
+    let mut ball = force(3, ForceKind::Radial, 3.0);
+    ball.falloff = Some(ForceFalloff {
+        region: FalloffRegion::Sphere { radius: 1.5 },
+        curve: FalloffCurve::EaseOut,
+        invert: true,
+    });
+    let mut heavy = force(2, ForceKind::Wind { speed: 8.0 }, 0.5);
+    heavy.per_mass = false;
+    // Along +z, out of the sheet.
+    let across = [
+        std::f32::consts::FRAC_1_SQRT_2,
+        0.0,
+        0.0,
+        std::f32::consts::FRAC_1_SQRT_2,
+    ];
+    heavy.frame.rotation = across;
+    let mut out = force(11, ForceKind::Directional, 2.0);
+    out.frame.rotation = across;
+    let cases = [
+        vec![out],
+        vec![heavy, force(9, ForceKind::Drag { angular: 0.0 }, 0.3)],
+        vec![ball.clone()],
+        vec![force(4, ForceKind::Newton { softening: 0.2 }, 2.0)],
+        vec![ball, force(4, ForceKind::Newton { softening: 0.2 }, 2.0)],
+        vec![force(5, ForceKind::Vortex { inward: 0.3 }, 3.0)],
+        vec![boxed],
+    ];
+    for forces in cases {
+        // Pinned along its top edge, no self-collision.
+        let (points, triangles) = grid(15, 1.0, [0.0, 1.5, 0.0], true);
+        let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+        // Converged: at the default passes the card's colour order and
+        // the CPU's point order leave a swinging sheet a few centimetres
+        // apart (both as far from the converged answer).
+        desc.solver = ClothSolver::Vbd {
+            passes: 4 * crate::cloth::DEFAULT_VBD_PASSES,
+        };
+        desc.substeps *= 4;
+        desc.pinned = (0..15).collect();
+        let frames = 12;
+        let mut setup = scene(desc, frames);
+        setup.forces = forces.clone();
+        let cpu = run(setup.clone(), frames);
+        let card = run(on(setup, Compute::Gpu), frames);
+        let kinds: Vec<_> = forces.iter().map(|f| f.kind).collect();
+        assert!(on_card(&card), "{kinds:?} stepped on the CPU");
+        let (c, g) = (cloth(&cpu, frames), cloth(&card, frames));
+        let moved = (c.positions.iter().zip(&setup_points()))
+            .map(|(a, b)| length(*a, *b))
+            .fold(0.0, f32::max);
+        let far = (c.positions.iter().zip(&g.positions))
+            .map(|(a, b)| length(*a, *b))
+            .fold(0.0, f32::max);
+        println!("{kinds:?}: {far} m apart, moved {moved} m");
+        assert!(moved > 0.02, "{kinds:?} hardly moved the cloth");
+        assert!(
+            far < 0.01,
+            "{kinds:?}: a point ended {far} m from the CPU's"
+        );
+    }
+}
+
+fn setup_points() -> Vec<[f32; 3]> {
+    grid(15, 1.0, [0.0, 1.5, 0.0], true).0
+}
+
+#[test]
+fn a_surface_force_keeps_the_cloth_on_the_cpu() {
+    if !have_gpu() {
+        return;
+    }
+    let mut setup = on_a_ball(6);
+    let mut pull = force(1, ForceKind::Surface { softening: 0.1 }, 2.0);
+    pull.surface = Some(ForceSurface {
+        points: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        triangles: vec![[0, 1, 2]],
+    });
+    setup.forces = vec![pull];
+    let card = run(on(setup, Compute::Gpu), 6);
+    assert_eq!(card.compute_path(), ComputePath::Cpu);
+}

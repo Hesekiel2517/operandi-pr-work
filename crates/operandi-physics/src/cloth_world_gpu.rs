@@ -1,5 +1,5 @@
 //! One cloth's frame on the graphics card (`cloth_gpu.rs`): VBD cloth
-//! that no force or drive reaches, without ropes, pressure, keep shape,
+//! that no drive or Surface force reaches, without ropes, pressure, keep shape,
 //! tethers or a strain limit, touching only spheres, boxes and capsules.
 //! Everything else steps on the CPU, and so does a frame the card gives
 //! up on (a point flung further in a substep than its grid allows).
@@ -47,7 +47,6 @@ impl ClothWorld {
         matches!(d.solver, ClothSolver::Vbd { .. })
             && run.springs.is_some()
             && drive.is_none()
-            && self.forces.is_empty()
             && d.pressure.is_none()
             && d.strain_limit.is_none()
             && run.rest.is_empty()
@@ -84,7 +83,14 @@ impl ClothWorld {
         if n != run.mass.len() {
             return false;
         }
-        let lists = self.card_lists(run, cloth, (before, now), frame);
+        let Some(forces) = self.forces.card_words(crate::setup::BodyId(d.id.0), frame) else {
+            return false;
+        };
+        let mut lists = self.card_lists(run, cloth, (before, now), frame);
+        lists.forces = forces;
+        lists.times = (0..substeps)
+            .map(|k| self.forces.elapsed(frame, (k + 1) as f32 / substeps as f32))
+            .collect();
         let ClothSolver::Vbd { passes } = d.solver else {
             return false;
         };

@@ -198,5 +198,6 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     the Dynamics Solver's Compute to Graphics Card: the cache turns out of
     date; Simulate again: faster, and the cloth drapes over the sphere
     and folds on the floor without going through itself (side by side it
-    looks close to the CPU run, not the same). Switch the solver to XPBD
-    or add a Wind force: it still works (that cloth runs on the CPU).
+    looks close to the CPU run, not the same). Add a Wind force across
+    the cloth: it blows on the card as on the CPU. Switch the solver to
+    XPBD: it still works (that cloth runs on the CPU).

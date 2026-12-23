@@ -28,7 +28,7 @@ const REGIONS: u64 = 8;
 /// Words of the sums per point.
 const ACC_WORDS: u64 = 8;
 /// Bytes of the shader's `Params`.
-const PARAMS_BYTES: u64 = 144;
+const PARAMS_BYTES: u64 = 160;
 /// Words a collider takes on the card.
 pub(crate) const COLLIDER_WORDS: usize = 20;
 /// Bit of the flags that says an element covered too many cells or the
@@ -128,6 +128,11 @@ pub(crate) struct ClothLists {
     pub pins: Vec<(u32, [f32; 3])>,
     /// The pin frame per substep: translation and rotation (x, y, z, w).
     pub poses: Vec<([f32; 3], [f32; 4])>,
+    /// The forces reaching the cloth, `FORCE_WORDS` words each.
+    pub forces: Vec<u32>,
+    /// Simulated seconds at each substep's end (the noise's time, as the
+    /// CPU takes it).
+    pub times: Vec<f32>,
 }
 
 /// One cloth's frame.
@@ -144,11 +149,11 @@ pub(crate) struct ClothJob<'a> {
 pub(crate) type ClothOut = (Vec<[f32; 3]>, Vec<[f32; 3]>);
 
 /// Where each list starts in `data`, in words.
-struct Offsets([u32; 12]);
+struct Offsets([u32; 14]);
 
 fn pack(l: &ClothLists) -> Option<(Vec<u32>, Offsets)> {
     let mut data: Vec<u32> = Vec::new();
-    let mut at = [0u32; 12];
+    let mut at = [0u32; 14];
     let mut mark = |data: &Vec<u32>, k: usize| -> Option<()> {
         at[k] = u32::try_from(data.len()).ok()?;
         Some(())
@@ -197,6 +202,10 @@ fn pack(l: &ClothLists) -> Option<(Vec<u32>, Offsets)> {
             f(q[3]),
         ]);
     }
+    mark(&data, 12)?;
+    data.extend(&l.forces);
+    mark(&data, 13)?;
+    data.extend(l.times.iter().map(|t| f(*t)));
     // A binding can't be empty.
     data.push(0);
     Some((data, Offsets(at)))
@@ -368,6 +377,7 @@ impl ClothGpu {
             table,
             capacity,
             colors,
+            forces: u32::try_from(l.forces.len() / crate::forces::FORCE_WORDS).ok()?,
         };
         queue.write_buffer(&params, 0, &params_bytes(&job.params, &numbers, &offsets));
         queue.write_buffer(&dispatch, 0, &dispatch_bytes(job.substeps, l, align));
@@ -439,6 +449,7 @@ struct Numbers {
     table: u32,
     capacity: u32,
     colors: u32,
+    forces: u32,
 }
 
 /// What a substep's dispatches need.
@@ -595,6 +606,7 @@ fn params_bytes(p: &ClothParams, c: &Numbers, o: &Offsets) -> Vec<u8> {
         f(p.surf_cell),
     ];
     words.extend(o.0);
+    words.extend([c.forces, 0]);
     u32_bytes(&words)
 }
 

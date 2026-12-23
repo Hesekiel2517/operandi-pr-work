@@ -58,6 +58,10 @@ struct Params {
     o_colliders: u32,
     o_pins: u32,
     o_poses: u32,
+    o_forces: u32,
+    o_times: u32,
+    forces: u32,
+    _pad1: u32,
 }
 
 // Per dispatch: the substep, and for VBD the colour's points in `order`.
@@ -148,8 +152,159 @@ fn rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
 
 // ---------------------------------------------------------------- forces
 
-// The air on each point from the triangles around it, in triangle order
-// as the CPU adds it, into SCRATCH; gravity is added in `integrate`.
+// The forces as `forces.rs` works them out for a point of the cloth
+// (`force_on`; Surface forces stay on the CPU), 20 words each.
+fn corner_noise(x: i32, y: i32, z: i32, lo: u32, hi: u32) -> f32 {
+    var n = bitcast<u32>(x) * 0x8da6b343u + bitcast<u32>(y) * 0xd8163841u
+        + bitcast<u32>(z) * 0xcb1ab31fu + lo + hi;
+    n ^= n >> 15u;
+    n *= 0x2c1b3c6du;
+    n ^= n >> 12u;
+    n *= 0x297a2d39u;
+    n ^= n >> 15u;
+    return f32(n >> 8u) / 16777216.0 * 2.0 - 1.0;
+}
+
+fn value_noise(p: vec3<f32>, lo: u32, hi: u32) -> f32 {
+    let cell = floor(p);
+    let f = p - cell;
+    let s = f * f * (3.0 - 2.0 * f);
+    let c = vec3<i32>(cell);
+    let c00 = mix(corner_noise(c.x, c.y, c.z, lo, hi), corner_noise(c.x + 1, c.y, c.z, lo, hi), s.x);
+    let c10 = mix(corner_noise(c.x, c.y + 1, c.z, lo, hi), corner_noise(c.x + 1, c.y + 1, c.z, lo, hi), s.x);
+    let c01 = mix(corner_noise(c.x, c.y, c.z + 1, lo, hi), corner_noise(c.x + 1, c.y, c.z + 1, lo, hi), s.x);
+    let c11 = mix(corner_noise(c.x, c.y + 1, c.z + 1, lo, hi), corner_noise(c.x + 1, c.y + 1, c.z + 1, lo, hi), s.x);
+    return mix(mix(c00, c10, s.y), mix(c01, c11, s.y), s.z);
+}
+
+// A 64-bit seed (lo, hi) plus `k`, wrapping.
+fn seed_plus(lo: u32, hi: u32, k: u32) -> vec2<u32> {
+    let l = lo + k;
+    return vec2<u32>(l, hi + select(0u, 1u, l < lo));
+}
+
+fn fbm(p: vec3<f32>, octaves: u32, lo: u32, hi: u32) -> f32 {
+    var total = 0.0;
+    var amp = 1.0;
+    var freq = 1.0;
+    var norm = 0.0;
+    let count = clamp(octaves, 1u, 8u);
+    for (var o = 0u; o < count; o++) {
+        let s = seed_plus(lo, hi, o * 977u);
+        total += amp * value_noise(p * freq, s.x, s.y);
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+    }
+    return total / norm;
+}
+
+fn falloff_weight(region: u32, curve: u32, shape: vec3<f32>, p: vec3<f32>) -> f32 {
+    let small = 1.17549435e-38;
+    var t = 0.0;
+    if (region == 1u) {
+        t = length(p) / max(shape.x, small);
+    } else if (region == 2u) {
+        let r = abs(p) / max(shape, vec3<f32>(small));
+        t = max(max(r.x, r.y), r.z);
+    } else if (region == 3u) {
+        t = max(length(p.xz) / max(shape.x, small), abs(p.y) / max(shape.y, small));
+    } else {
+        t = max(p.y, 0.0) / max(shape.x, small);
+    }
+    var w = 0.0;
+    if (t < 1.0) {
+        let c = clamp(t, 0.0, 1.0);
+        let s = 1.0 - c;
+        let kind = curve & 255u;
+        if (kind == 0u) {
+            w = s;
+        } else if (kind == 1u) {
+            w = 1.0 - c * c;
+        } else if (kind == 2u) {
+            w = s * s;
+        } else {
+            w = 1.0 - (3.0 * c * c - 2.0 * c * c * c);
+        }
+    }
+    if ((curve >> 8u) != 0u) {
+        return 1.0 - w;
+    }
+    return w;
+}
+
+fn safe_normal(v: vec3<f32>) -> vec3<f32> {
+    let l = length(v);
+    if (l > 1.0e-9) {
+        return v / l;
+    }
+    return vec3<f32>(0.0);
+}
+
+// The velocity change of the forces on a point at `x` moving at `v` with
+// `mass`, over a substep, at simulated time `time`.
+fn force_push(x: vec3<f32>, v: vec3<f32>, mass: f32, time: f32) -> vec3<f32> {
+    var push = vec3<f32>(0.0);
+    for (var k = 0u; k < params.forces; k++) {
+        let base = params.o_forces + 20u * k;
+        let kind = data[base];
+        let per_mass = data[base + 1u] != 0u;
+        let region = data[base + 2u];
+        let pos = word_v3(base + 4u);
+        let strength = word_f(base + 7u);
+        let q = vec4<f32>(word_f(base + 8u), word_f(base + 9u), word_f(base + 10u), word_f(base + 11u));
+        let local = rotate(vec4<f32>(-q.xyz, q.w), x - pos);
+        var weight = 1.0;
+        if (region != 0u) {
+            weight = falloff_weight(region, data[base + 3u], word_v3(base + 17u), local);
+        }
+        if (weight <= 0.0 || strength == 0.0) {
+            continue;
+        }
+        let s = strength * weight;
+        let axis = rotate(q, vec3<f32>(0.0, 1.0, 0.0));
+        let offset = x - pos;
+        var lin = vec3<f32>(0.0);
+        if (kind == 0u) {
+            lin = axis * s;
+        } else if (kind == 1u) {
+            let relative = axis * word_f(base + 12u) - v;
+            lin = relative * select(s * mass, s, per_mass);
+        } else if (kind == 2u) {
+            lin = safe_normal(offset) * s;
+        } else if (kind == 3u) {
+            let soft = word_f(base + 12u);
+            let r2 = dot(offset, offset) + soft * soft;
+            if (r2 <= 0.0) {
+                continue;
+            }
+            lin = safe_normal(offset) * (-s / r2);
+        } else if (kind == 4u) {
+            lin = v * -s;
+        } else if (kind == 5u) {
+            let radial = offset - axis * dot(offset, axis);
+            let around = safe_normal(cross(axis, radial));
+            let inward = clamp(word_f(base + 12u), 0.0, 1.0);
+            lin = (around * (1.0 - inward) + safe_normal(radial) * -inward) * s;
+        } else {
+            let frequency = word_f(base + 12u);
+            let octaves = data[base + 13u];
+            let lo = data[base + 14u];
+            let hi = data[base + 15u];
+            let drift = axis * (word_f(base + 16u) * time);
+            let at = (x - drift) * frequency;
+            let s1 = seed_plus(lo, hi, 1u);
+            let s2 = seed_plus(lo, hi, 2u);
+            lin = vec3<f32>(fbm(at, octaves, lo, hi), fbm(at, octaves, s1.x, s1.y), fbm(at, octaves, s2.x, s2.y)) * s;
+        }
+        push += lin * select(params.h / mass, params.h, per_mass);
+    }
+    return push;
+}
+
+// The forces and the air on each point (the air from the triangles
+// around it, in triangle order as the CPU adds it), into SCRATCH; gravity
+// is added in `integrate`.
 @compute @workgroup_size(64)
 fn aero(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = index(id);
@@ -157,6 +312,10 @@ fn aero(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     var dv = vec3<f32>(0.0);
+    if (params.forces > 0u) {
+        let mass = max(at(V, i).w, TINY);
+        dv += force_push(pos(i), at(V, i).xyz, mass, word_f(params.o_times + job.k));
+    }
     if ((params.flags & 4u) != 0u) {
         let lo_s = data[params.o_tri_start + i];
         let hi_s = data[params.o_tri_start + i + 1u];
