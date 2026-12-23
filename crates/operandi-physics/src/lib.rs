@@ -32,9 +32,11 @@ pub mod fit;
 mod flip;
 mod flip_apic;
 mod flip_band;
+mod flip_curvature;
 mod flip_grid;
 mod flip_islands;
 mod flip_level;
+mod flip_packed;
 mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
@@ -62,6 +64,7 @@ mod particle_world;
 mod particles;
 mod rapier_bonds;
 mod rapier_joints;
+mod rapier_sleep;
 mod rapier_solver;
 pub mod reshape;
 mod rest;
@@ -101,8 +104,7 @@ pub use events::{SimEvent, events_between};
 pub use flip::{
     FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTake,
     FlipTransfer, InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VISCOSITY,
-    MAX_FLIP_VOXELS,
-    MAX_NARROW_BAND,
+    MAX_FLIP_VOXELS, MAX_NARROW_BAND,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
@@ -250,6 +252,8 @@ mod spacing_tests;
 mod speed_probe;
 #[cfg(test)]
 mod stage1_tests;
+#[cfg(test)]
+mod start_contact_tests;
 #[cfg(test)]
 mod step_cap_tests;
 #[cfg(test)]

@@ -182,6 +182,12 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     offers "phase (Weight)" before anything is simulated. Pick it,
     simulate, F9 in Cycles: the texture shows on the right blob only. The Vertex Maps list shows phase on
     the surface. Freeze Surface: the frozen mesh keeps the map.
+44. Thin liquid sheets and surface tension. A flat box 0.16 × 0.004 ×
+    0.16 m on a collider floor and a 16 mm sphere 0.32 m above it, both
+    Make Liquid, Surface Tension 0.17, Resolution 1 mm. Play frame by
+    frame: the sphere splashes into the layer, the crown's wall rises and
+    its top edge rolls into a round rim; no flat, ragged collar spreads
+    outward from the top.
 43. Rules that read fields (plan section 8). Sleeping particles at
     y = 1 (an emitter with the value sleep 1) and a 0.3 m Fire Source box
     at y = 0.3 below them; rename its Smoke Domain to Steam. Add a rule on
@@ -210,7 +216,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     hang still. Put a pinned cloth and a small dynamic box in the plume:
     both are blown up. Set Flow Domain to None: the solver's tab names the
     force. Save, reopen: Type and Flow Domain stay.
-43. A water balloon (plan section 10). Make a 1 m box a Liquid Material
+46. A water balloon (plan section 10). Make a 1 m box a Liquid Material
     Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
     playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's
     Take In rows, set Take In From to the cube and Take In by Value to

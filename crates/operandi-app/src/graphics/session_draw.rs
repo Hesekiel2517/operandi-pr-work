@@ -84,12 +84,11 @@ impl Operandi {
                     t.position = center;
                 }
                 ShapeParameters::Capsule(c) => {
-                    // Rounded ends first, then straight sides. This used to
-                    // clamp End Size to the previous frame's value, so the
-                    // first small drag step shrank the ends to almost
-                    // nothing and left a cylinder.
+                    // End Size stays as set (CES-01): the shape limits its
+                    // ends to half the height, so a short capsule is round
+                    // and a tall one has straight sides.
                     c.axis = axis;
-                    c.set_drawn_height(half);
+                    c.radius[axis] = half;
                     c.position = center;
                 }
                 _ => return,
