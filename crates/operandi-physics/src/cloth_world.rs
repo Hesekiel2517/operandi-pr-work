@@ -30,6 +30,7 @@ use rapier3d::prelude::SharedShape;
 use std::sync::{Arc, Mutex};
 
 use crate::abort::Abort;
+use crate::clock::Clock;
 use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
 use crate::cloth_drive::{self, Drive};
 use crate::cloth_tear;
@@ -185,10 +186,19 @@ pub(crate) struct ClothWorld {
     colliders: Vec<ClothCollider>,
     forces: ForceField,
     gravity: Vector,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
+    clock: Clock,
 }
 
 impl ClothWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+    }
+
     /// `None` when the setup has no cloth.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<ClothWorld>> {
         if setup.cloths.is_empty() {
@@ -212,14 +222,10 @@ impl ClothWorld {
         Ok(Some(ClothWorld {
             cloths: descs.into_iter().map(prepare).collect(),
             colliders,
-            forces: ForceField::new(
-                &setup.forces,
-                &[],
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(s),
         }))
     }
 

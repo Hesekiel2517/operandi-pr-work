@@ -4,6 +4,35 @@
 use super::*;
 
 impl Editor {
+    /// Edge Relax on the selected bevel rows, runs or loops of edges.
+    pub(super) fn preview_edge_relax(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
+        let edges = scene.selection.edges.clone();
+        let item = scene.active().ok_or("Select a mesh for Edge Relax")?;
+        let relax =
+            |offset| crate::edge_relax::edge_relax_with(&item.mesh, &edges, offset, &p.edge_relax);
+        let mut mesh = relax(p.shift)?;
+        let welded = mesh.vertices.len() != item.mesh.vertices.len();
+        // FOM-09: a falloff weighs only Offset, point by point: the relax
+        // without Offset, plus each point's weighted share of what Offset
+        // adds. Convergence welds the run and ignores Offset (ESR-02), so
+        // there's nothing to weigh, and the points no longer match `w`.
+        if !welded && let Some(w) = self.falloff_weights(scene, item.id)? {
+            let relaxed = relax(0.)?;
+            for (v, q) in mesh.vertices.iter_mut().enumerate() {
+                *q = relaxed.vertices[v] + (*q - relaxed.vertices[v]) * w[v];
+            }
+        }
+        scene.active_mut().unwrap().mesh = mesh.into();
+        // Welded points renumber the mesh, so nothing stays selected (as
+        // measured, ERX-relax-convergence).
+        if welded {
+            scene.selection.vertices.clear();
+            scene.selection.edges.clear();
+            scene.selection.faces.clear();
+        }
+        Ok(())
+    }
+
     /// Edge Extend with Symmetry and a rotation or scale: each half turns about its own centre.
     pub(super) fn preview_edge_extend_mirrored(
         &self,
@@ -144,9 +173,23 @@ impl Editor {
         Ok(())
     }
 
-    /// Edge Crease: the subdivision weight of the selected edges.
+    /// Edge Crease: the subdivision weight of the selected edges, or the
+    /// selected weight map's values (WX-90).
     pub(super) fn preview_edge_crease(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let item = scene.active().ok_or("Select a mesh for Edge Weight")?;
+        if let Some(name) = self.weight_tool_map() {
+            let chosen = scene.selection.points(&item.mesh);
+            let mut mesh = (*item.mesh).clone();
+            crate::weight_map_values::set_weights(
+                &mut mesh,
+                name,
+                &chosen,
+                p.shift,
+                p.edge_weight_additive,
+            )?;
+            scene.active_mut().unwrap().mesh = mesh.into();
+            return Ok(());
+        }
         // VW-02: Vertex mode weights the selected points (none: every
         // point) and never touches edge weights.
         if scene.selection.mode == Mode::Vertex {
@@ -265,23 +308,15 @@ impl Editor {
         } else {
             scene.selection.edges.to_vec()
         };
-        // Widths are world distances; the mesh is local (uniform
-        // scale assumed for the basic profile).
-        let scale = crate::scene::uniform_scale(scene.world_matrix(item.id)?);
+        // Offset and Mitering are mesh distances, whatever the item's scale
+        // (`Tool::types_mesh_distances`).
         let weights = self.falloff_weights(scene, item.id)?;
-        let chamfer = live.tool == Tool::EdgeChamfer;
-        let mut options = p.edge_bevel.clone();
-        if chamfer {
-            // A world distance, as the Offset is. Edge Bevel's Mitering
-            // Offset isn't scaled yet (EBC-Q-MIT2).
-            options.support /= scale;
-        }
         let settings = crate::EdgeBevelSettings {
-            width: p.chamfer.offset / scale,
+            width: p.chamfer.offset,
             rows: p.chamfer.segments,
             depth: p.chamfer.depth,
-            chamfer,
-            options,
+            chamfer: live.tool == Tool::EdgeChamfer,
+            options: p.edge_bevel.clone(),
         };
         let result = crate::edge_bevel_with(&item.mesh, &edges, &settings, weights.as_deref())?;
         scene.active_mut().unwrap().mesh = result.mesh.into();

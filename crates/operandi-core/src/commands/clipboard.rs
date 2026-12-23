@@ -130,7 +130,7 @@ fn copied(mesh: &Mesh, mode: Mode, sel: &crate::scene::Selection) -> Result<Mesh
                 out.faces.push(Face {
                     vertices: vec![a, b],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

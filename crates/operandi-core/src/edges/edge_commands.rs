@@ -13,7 +13,7 @@
 //! * **Spin** — each selected interior edge turns one step inside the two
 //!   polygons it separates; they keep their sizes.
 //! * **Split** — polygons are separated along the selected edges (points are
-//!   duplicated so each side has its own).
+//!   duplicated so each side has its own); `edge_split.rs`.
 //! * **Join** / **Join Averaged** — two selected edges weld: the first moves
 //!   onto the second, or both meet at their average.
 //! * **Grow Quads** — a row of quads grows from a selected border, matching
@@ -134,7 +134,10 @@ pub fn edge_command_geometry(
         EdgeCommand::Collapse => collapse(mesh, &ordered),
         EdgeCommand::Remove => remove(mesh, &ordered, false),
         EdgeCommand::Spin => spin(mesh, &ordered),
-        EdgeCommand::Split => split(mesh, &ordered),
+        EdgeCommand::Split => Ok((
+            crate::edges::edge_split::split(mesh, &ordered, Default::default())?,
+            Vec::new(),
+        )),
         EdgeCommand::Join => join(mesh, &ordered, false),
         EdgeCommand::JoinAveraged => join(mesh, &ordered, true),
         EdgeCommand::GrowQuads => grow_quads(mesh, &ordered, GrowQuadsOptions::AUTO),
@@ -250,7 +253,11 @@ fn cut_line_spans(mesh: &Mesh, spans: &[(u32, u32)]) -> Result<Mesh> {
 }
 
 /// The selected edges, validated and de-duplicated in selection order.
-fn checked_edges(mesh: &Mesh, edges: &[(u32, u32)], what: &str) -> Result<Vec<(u32, u32)>> {
+pub(crate) fn checked_edges(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    what: &str,
+) -> Result<Vec<(u32, u32)>> {
     mesh.validate()?;
     if !mesh.attributes.extrude_edge_uses.is_empty() {
         return Err(format!("{what} needs consistent winding; use Align first"));
@@ -1007,90 +1014,6 @@ fn out_faces_with_no_area(out: &Mesh, faces: &[u32]) -> Vec<u32> {
         .collect()
 }
 
-fn split(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    let chosen: BTreeSet<(u32, u32)> = edges.iter().map(|&(a, b)| edge_key(a, b)).collect();
-    let points: BTreeSet<u32> = chosen.iter().flat_map(|&(a, b)| [a, b]).collect();
-    let mut vertices = mesh.vertices.clone();
-    let mut faces: Vec<Vec<u32>> = mesh.faces.iter().map(|f| f.vertices.clone()).collect();
-    let mut copies = Vec::new();
-    let point_faces = mesh.point_faces();
-    for &v in &points {
-        // Polygons around v stay together across unselected edges.
-        // (From the mesh's point lookup: scanning every polygon for every
-        // point made a whole-mesh selection quadratic.)
-        let mut around: Vec<usize> = point_faces
-            .of(v)
-            .iter()
-            .map(|&f| f as usize)
-            .filter(|&f| !mesh.is_polyline(f))
-            .collect();
-        around.dedup();
-        let mut group: Vec<usize> = (0..around.len()).collect();
-        fn root(g: &mut [usize], mut i: usize) -> usize {
-            while g[i] != i {
-                i = g[i];
-            }
-            i
-        }
-        let neighbours = |f: usize| -> [u32; 2] {
-            let vs = &mesh.faces[f].vertices;
-            let i = vs.iter().position(|&x| x == v).unwrap_or(0);
-            [vs[(i + vs.len() - 1) % vs.len()], vs[(i + 1) % vs.len()]]
-        };
-        for i in 0..around.len() {
-            for j in i + 1..around.len() {
-                let shared = neighbours(around[i])
-                    .into_iter()
-                    .find(|w| neighbours(around[j]).contains(w));
-                if let Some(w) = shared
-                    && !chosen.contains(&edge_key(v, w))
-                {
-                    let (ri, rj) = (root(&mut group, i), root(&mut group, j));
-                    group[ri] = rj;
-                }
-            }
-        }
-        let roots: BTreeSet<usize> = (0..around.len()).map(|i| root(&mut group, i)).collect();
-        for r in roots.into_iter().skip(1) {
-            let new = u32::try_from(vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
-            vertices.push(mesh.vertices[v as usize]);
-            copies.push((new, v));
-            for (i, &f) in around.iter().enumerate() {
-                if root(&mut group, i) == r {
-                    for x in &mut faces[f] {
-                        if *x == v {
-                            *x = new;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let out_faces = faces
-        .into_iter()
-        .enumerate()
-        .map(|(f, vs)| OutFace::copy(mesh, f, vs))
-        .collect();
-    let out = rebuild(mesh, vertices, out_faces, &copies, "Split")?;
-    let out = finish(out, "Split")?;
-    // PF-10: split all round a closed loop, the cut is two loops and
-    // nothing stays selected. Open runs keep what still exists.
-    let mut chosen_at: BTreeMap<u32, usize> = BTreeMap::new();
-    for &(a, b) in &chosen {
-        *chosen_at.entry(a).or_default() += 1;
-        if b != a {
-            *chosen_at.entry(b).or_default() += 1;
-        }
-    }
-    let closed = points.iter().all(|v| chosen_at.get(v) == Some(&2));
-    if closed {
-        return Ok((out, Vec::new()));
-    }
-    let now: BTreeSet<(u32, u32)> = out.edges().into_iter().collect();
-    let kept = chosen.into_iter().filter(|e| now.contains(e)).collect();
-    Ok((out, kept))
-}
-
 /// Ordered boundary chains of the selected edges, each oriented along its
 /// neighbouring polygon's traversal. Returns (points, closed, faces per edge).
 type Chain = (Vec<u32>, bool, Vec<usize>);
@@ -1712,11 +1635,7 @@ fn to_curves(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>
         out.faces.push(Face {
             vertices: ids,
             uv: None,
-            material: mesh
-                .faces
-                .first()
-                .map(|f| f.material.clone())
-                .unwrap_or_default(),
+            material: mesh.faces.first().map(|f| f.material).unwrap_or_default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -1897,6 +1816,9 @@ fn split_normals(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u
 impl crate::Editor {
     /// Run an Edge command row on the selected edges as one undoable edit.
     pub(crate) fn edge_command(&mut self, command: EdgeCommand) -> Result<()> {
+        if command == EdgeCommand::Split {
+            return self.split_edges(Default::default());
+        }
         let item = self.edge_insert_target(command.label())?;
         if self.scene.selection.mode != crate::Mode::Edge {
             return Err(format!("{} works in Edge mode", command.label()));

@@ -191,12 +191,13 @@ impl crate::prefs_file::PrefsFile for ViewportPreferences {
 impl crate::Operandi {
     /// A view that has no display settings yet starts from these: Grid
     /// Visibility decides its ground grid.
-    /// It draws with the built-in Quick preset (viewport-modes trial,
-    /// Jason 2026-12-19: new views start on Quick (was Simple), not Default). A saved
+    /// It draws with the built-in Performance preset (viewport-modes trial,
+    /// Jason 2026-12-19: new views start on it, not Default). A saved
     /// "Default for 3D Viewport" (Viewport Properties > All Tabs) wins over
     /// all of it.
     pub(crate) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
         let mut display = crate::view_display::ViewDisplay::default();
+        crate::view::advanced_view::start_lighting(&mut display.settings.drawing);
         if let Some(simple) = crate::view_display::built_in()
             .into_iter()
             .find(|p| p.name == crate::view_display::STARTING_PRESET)
@@ -210,7 +211,7 @@ impl crate::Operandi {
         display
     }
     /// At launch, after the layout opened: every 3D view starts on the
-    /// new-view look (Quick, or the user's own "Default for 3D Viewport"),
+    /// new-view look (Performance, or the user's own "Default for 3D Viewport"),
     /// whatever look its layout was saved with (Jason 2026-12-20: a heavy
     /// scene must never open straight into Lux). Switching layouts later
     /// in the session still brings their saved looks.

@@ -65,7 +65,7 @@ pub fn kind_of(mesh: &Mesh, name: &str) -> Option<MorphKind> {
 /// MRF-10/11: adds an empty relative morph, or an absolute morph holding
 /// every point's base position. Refuses a name the mesh already uses for
 /// a morph.
-pub fn new_morph(mesh: &mut Mesh, name: &str, kind: MorphKind) -> Result<()> {
+pub fn new_morph(mesh: &mut Mesh, name: &str, kind: MorphKind, init: bool) -> Result<()> {
     if name.trim().is_empty() {
         return Err("A morph map needs a name".into());
     }
@@ -75,8 +75,8 @@ pub fn new_morph(mesh: &mut Mesh, name: &str, kind: MorphKind) -> Result<()> {
         ));
     }
     let values: BTreeMap<u32, DVec3> = match kind {
-        MorphKind::Relative => BTreeMap::new(),
-        MorphKind::Absolute => (0u32..).zip(mesh.vertices.iter().copied()).collect(),
+        MorphKind::Absolute if init => (0u32..).zip(mesh.vertices.iter().copied()).collect(),
+        MorphKind::Relative | MorphKind::Absolute => BTreeMap::new(),
     };
     let a = &mut *mesh.attributes;
     a.relative_morphs.insert(name.to_owned(), values);

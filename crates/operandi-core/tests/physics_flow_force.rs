@@ -1,6 +1,6 @@
 //! Smoke Flow forces, core side: a Dynamics Force that moves particles
 //! with a Smoke Domain's air, the domain it must name, its row as one
-//! undo step, and save and reopen as version 184. Names are Operandi's
+//! undo step, and save and reopen as version 193. Names are Operandi's
 //! own provisional ones (PHYS-Q50).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
@@ -153,21 +153,21 @@ fn a_flow_force_names_a_smoke_domain_of_its_solver() {
 }
 
 #[test]
-fn flow_forces_save_as_version_184_and_older_files_refuse_them() {
+fn flow_forces_save_as_version_193_and_older_files_refuse_them() {
     let (mut e, d, _, force) = jet();
     let f = |scene: &Scene| scene.item(force).unwrap().physics_force().cloned();
     assert_eq!(f(&e.scene).unwrap().domain, Some(d));
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 184);
+    assert_eq!(doc["version"], 193);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(f(&back), f(&e.scene));
     assert_eq!(f(&back).unwrap().kind, physics_forces::ForceType::Flow);
-    doc["version"] = 183.into();
+    doc["version"] = 192.into();
     let older = serde_json::to_vec(&doc).unwrap();
     let refused = persistence::decode(&older).unwrap_err();
     assert!(
-        refused.contains("Smoke Flow force requires native version 184"),
+        refused.contains("Smoke Flow force requires native version 193"),
         "{refused}"
     );
     ok(

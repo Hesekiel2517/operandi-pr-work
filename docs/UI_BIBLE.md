@@ -37,8 +37,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
 ## 1. General look and feedback
 
 - **UIC-01** One accent colour means "on / active / selected" everywhere:
-  active tab label, active tool or mode button, selected list row's label,
-  ticked checkbox. Nothing else uses it for emphasis. [ref]
+  active tab label, active tool or mode button (thinned and rimmed,
+  UIC-23), selected list row's label, ticked checkbox. Nothing else uses it
+  for emphasis. [ref]
 - **UIC-02** Inactive tabs: the front tab of a group uses a light neutral
   label; tabs behind it use a darker neutral. [ref]
 - **UIC-03** A menu entry or button that opens a dialog (asks something
@@ -148,7 +149,15 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   changes which tab is visible. [ref]
 - **UIC-22** A button is an icon, an icon with a label, or a label only.
   Its shortcut, if any, is shown at its right end where it fits. [ref]
-- **UIC-23** An active button is drawn in the accent colour (UIC-01). [ref]
+- **UIC-23** An active button is drawn in the accent colour (UIC-01) [ref],
+  thinned over the normal button colour so its icon stands out, with a
+  1-point rim inside its edge in the solid accent [OP, Jason 2026-12-22].
+  A preference sets how see-through the fill is, as a percentage for every
+  colour scheme (0 to 90, default 25); the rim stays solid at any setting.
+  Text on the button stays readable: it takes the scheme's Text on Accent,
+  or black or white where that contrasts under 4.5:1. The current row of
+  a list or menu takes the fill without the rim. Accent text, lines, tab
+  markers and ticked boxes are never thinned.
 - **UIC-24** Two kinds of button:
   - **Tool / action toggles**: click again to turn the tool off. Q or Esc
     also drops the active tool. [ref]
@@ -463,6 +472,12 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   or panel button acts on release, so press-and-drag on a button still
   works. (Built first for Bridge and Spike's applying click, UIC-78.)
   [OP] (Jason 2026-12-15.)
+- **UIC-331** Kit item drawings act like locators. Lines, rings, points
+  and labels a kit draws for its items show and hide wherever locators do
+  (locator display, playblasts, screenshots) and never in renders or
+  exports. A kit may give each primitive its own colour; without one it
+  uses the theme role's colour. A selected item always draws in the
+  selection colour. [OP] (Jason 2026-12-22.)
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -711,6 +726,11 @@ small header row at the top holds the preset pop-ups.
   How the tabs
   are shown (one at a time or merged into one scrolling page) is a view
   option on the O key (ui-architecture 03), not this header. [ref]
+  Exception to "same font size" (UIC-120; the maintainer, 2026-12-22):
+  these three words, and only these, are **one size smaller** than the rest
+  of the UI (9 on the Mac, 10 elsewhere), with a gap of 12 between them so
+  they don't run together. The same row in Viewport Properties matches. The
+  menus they open use the normal size.
 - **UIC-104** Item properties start with a **Name** row (text field)
   above all sections. It is shared by every tab, and is shown once
   when tabs are merged. [ref]
@@ -878,7 +898,7 @@ type icons and names; the selected rows darker with names in accent.
   shown as a small label and a dropdown on the same row ("View [Shader
   Tree ▾]", "Filter [(none) ▾]"). [ref]
 - **UIC-134** Icon toggles in the tool row are lit in accent when on
-  (UIC-01) and have tooltips (UIC-04). [ref]
+  (UIC-01; a filled one as UIC-23) and have tooltips (UIC-04). [ref]
 
 ### Columns
 - **UIC-135** The header row names each column. **State columns** come
@@ -1609,3 +1629,4 @@ UIC-325 · 7 Viewports · Items Over Card Memory.
 UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
 UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
+UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.

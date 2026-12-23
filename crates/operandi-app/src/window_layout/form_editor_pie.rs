@@ -379,7 +379,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             ui.add_space(100.);
             if ui
-                .add(Button::new("Pick").selected(picking))
+                .add(crate::theme::lit::button(Button::new("Pick"), picking))
                 .on_hover_text(
                     "Click, then click any toolbox, toolbar or menu button: its line and icon go here instead of it running. Esc or a right-click stops.",
                 )
@@ -490,7 +490,10 @@ impl Operandi {
                                     let r = ui
                                         .add_sized(
                                             [BROWSE_CELL, BROWSE_CELL],
-                                            Button::new("").selected(builtin == Some(*icon)),
+                                            crate::theme::lit::button(
+                                                Button::new(""),
+                                                builtin == Some(*icon),
+                                            ),
                                         )
                                         .on_hover_text(slug.replace(['-', '_'], " "));
                                     icons::paint(ui, r.rect.shrink(BROWSE_INSET), *icon);

@@ -250,6 +250,7 @@ fn solver_settings(scene: &Scene, solver: &DynamicsSolver) -> Result<op::SolverS
             crate::physics_items::SolverCompute::Cpu => op::Compute::Cpu,
             crate::physics_items::SolverCompute::Gpu => op::Compute::Gpu,
         },
+        time_scale: Vec::new(),
     })
 }
 

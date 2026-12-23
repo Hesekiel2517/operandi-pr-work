@@ -337,7 +337,7 @@ pub fn pen_geometry(points: &[DVec3], o: &PenOptions) -> Result<Mesh> {
     let face = |vertices: Vec<u32>| Face {
         vertices,
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,

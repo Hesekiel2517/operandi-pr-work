@@ -11,7 +11,11 @@ Chamfer Edit and the one-shot edge commands.
   meet; most bevel bugs end up there.
 - `edge_chamfer_mitering.rs`: Edge Chamfer's Mitering (support lines beside
   the finished chamfer; Edge Bevel's own ring is in `edge_bevel.rs`).
+- `edge_chamfer_rim.rs`: Edge Chamfer on open rim edges (Boundary Extend's
+  flaps).
 - `edge_commands.rs`: the one-shot edge commands (ME-C01..C13).
+- `edge_split.rs`: Split with Gap and Cap Sections (also the Mesh Stack
+  step).
 - `fill_grid.rs`: Fill Quads' Grid Pattern (FQ-01, FQ-03, FQ-04, FQ-06).
 - `edge_insert.rs`: Add Loop and Add Point.
 - `edge_extend.rs`, `edge_extrude.rs`, `edge_slide.rs`, `edge_relax.rs`,

@@ -126,7 +126,7 @@ impl crate::Editor {
             .items
             .iter()
             .filter(|i| new_ids.contains(&i.id))
-            .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.clone()))
+            .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.to_string()))
             .collect();
         let missing_material = tags.iter().any(|t| {
             self.scene

@@ -42,6 +42,17 @@ macro_rules! both_solvers {
 }
 pub(crate) use both_solvers;
 
+/// Whether `OPERANDI_TEST_GPU=off` keeps tests off the graphics card, as on
+/// a build machine that only has Windows' slow software one.
+#[cfg(feature = "gpu")]
+pub fn gpu_tests_off() -> bool {
+    let off = std::env::var_os("OPERANDI_TEST_GPU").is_some_and(|value| value == "off");
+    if off {
+        println!("GPU tests disabled by OPERANDI_TEST_GPU");
+    }
+    off
+}
+
 pub const GROUND_ID: BodyId = BodyId(1);
 /// Earth gravity along -y, m/s².
 pub const EARTH_GRAVITY: Vec3 = [0.0, -9.81, 0.0];
@@ -58,6 +69,7 @@ pub fn settings(frame_end: i32) -> SolverSettings {
         checkpoint_interval: 10,
         method: METHOD.with(Cell::get),
         compute: crate::setup::Compute::Cpu,
+        time_scale: Vec::new(),
     }
 }
 

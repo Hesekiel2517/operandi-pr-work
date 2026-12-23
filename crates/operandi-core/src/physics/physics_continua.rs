@@ -264,11 +264,11 @@ pub struct ContinuumSettings {
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
     /// Liquid: starts with its mesh full of liquid. Off, it starts empty
-    /// and the mesh only sets the domain (native version 185).
+    /// and the mesh only sets the domain (native version 194).
     #[serde(skip_serializing_if = "is_true")]
     pub fill_mesh: bool,
     /// Liquid: the Particles item, Material Body or cloth whose elements
-    /// it takes in (PHYS-Q51, native version 185).
+    /// it takes in (PHYS-Q51, native version 194).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_from: Option<u64>,
     /// Liquid: the value that turns an element of Take In From into

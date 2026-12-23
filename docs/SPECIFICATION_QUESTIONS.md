@@ -1,5 +1,16 @@
 # Specification questions and deferred combinations
 
+- **Colour maps, SPEC-COLOUR-MAPS v1.8 (CLR-xx).** Set Value in Item mode
+  isn't measured and is refused with a reason.
+- **Vertex Maps list, SPEC-VMAP-LIST (VML-xx).** VML-Q02: does a map renamed
+  in the list stay picked? It leaves the pick, as measured for the rename
+  command (VML-13).
+
+- **Colour map values, SPEC-WEIGHT-EXTRAS v1.8 (WX-140..161).** Two edits
+  that change nothing in the reference are refused with a reason instead:
+  Smooth on an RGBA map (WX-161) and Unify with points or edges selected
+  (WX-153). Cull and Normalize aren't offered on colour maps, where they
+  change nothing either (WX-05). WX-Q15 (open): Mirror on colour maps.
 - **Node graph 4.9 (#1764), NG-465.** A mesh node whose stack has a step gets a ▸ beside its go-in mark; ▸ runs `operandi.graph.unfold` (one undo step, saved as `Placement::unfolded`, native version 160, 158 on its branch) and the stack shows in a frame hanging under the node, not in its place: the node keeps its rig wires, and the frame follows it when it moves. ▾ on the node or on the frame's title band folds it. Frames show on saved rig pages only. Arrange and Fit don't know about frames yet, so a frame can sit over other nodes. One stack is edited at a time per panel (a second stack state, kept apart from the panel's own stack level): clicking in a frame makes it that stack, clicking outside the frames lets it go. The rig's box select and Cut leave the frames alone; boxes in a frame move one at a time. A wire between a frame and the rig, or between two frames, is refused. A mesh a stack reads is wired from its rig node (when that node is on the page) into its box in the frame, display only; it doesn't start from the other stack's frame. *Provisional.*
 - **Node graph 4.8 (#1763), NG-452, NG-452a, NG-466.** One toolbar above the tabs on every domain. Sides and Dots don't exist in the app yet, so they aren't on it. Flow and Nodes stay one user preference for the rig (the spec has them per graph). On a Mesh Stack level, Arrange forgets the places of the selected nodes (all when none is selected) so they go back to the automatic layout; a loose selection or falloff node keeps its place, since forgetting it would take it off the level; Pin, Flow, Nodes, Lasso/Cut and Show are greyed there, with the reason. Material graphs get Undo/Redo, New Window and Follow selection; the rest is greyed. The domain's own buttons (rig: Add ▾, Add Selected, Add Rig, Delete) fold last, after Flow. The rig's page list and New Workspace… are gone from the bar: the tabs and their + cover them. Text labels stand in for icons until the icon studio has them. *Provisional.*
 - **Node graph 4.7 (#1762), NG-450, NG-451, NG-453.** Tabs are session state per Schematic panel, nothing saved. Only a pick on an Items list row moves the unpinned stack tab; the list has no "click empty space to pick nothing", so that case isn't reachable from the list yet, and a pick in the 3D view changes no tab. A rig or material tab added by navigating (the trail, a script) opens pinned; a stack shown by navigating goes in the unpinned stack tab. Follow selection now shows only on material panels, which keep following the Shader Tree as before (5A). The pin and close drawings are placeholders until the icon studio has those icons. The strip doesn't scroll yet when its tabs are wider than the panel. *Provisional.*
@@ -56,7 +67,7 @@ claim reference behavior. Items marked "Research:" still need a spec.
 
 | ID | Decision | Code today |
 |---|---|---|
-| PM-Q01 / BOX-Q07 | Ctrl before drawing: Cube is a perfect cube; Cylinder has equal X/Y/Z proportions (diameter = height) along the tool's Axis; Sphere unchanged. | Already implemented (`initial_draw_bounds`). |
+| PM-Q01 / BOX-Q07 | Ctrl or Ctrl+Shift before drawing: all three sizes equal, twice the sideways screen distance, centred on the press (measured 2026-12-22, PRD-01..06, #2120). A Torus is a third as deep as wide. | Done 2026-12-23 (`even_radius`). Open: a Ctrl drag beside a shape in Perspective. |
 | PM-Q02 | Ctrl (or other modifiers) pressed or released mid-drag is ignored; only the state at press counts. | Done 2026-11-01. |
 | BOX-Q04 | No Cube corner handles for now; Show Corner stays unavailable. | Matches. |
 | BOX-Q09 / SP-Q08 / CYL-Q11 | Revised by Jason the same day: primitives keep their last settings like Modo (the Cone spec CA-CON-003 records retention), with Reset Tool Attributes to restore the starting values. | Done 2026-11-01 for Cube/Sphere/Cylinder segment settings; Cone and Ellipsoid already kept theirs. |
@@ -199,8 +210,9 @@ Readings and open points:
   were; Operandi makes none.
 - Edge Relax: only bevel strips are relaxed (as before), so the zig-zag
   cases can't run; Offset's weighted share is tested on a bevel strip.
-- Merge's weighted distance rule isn't derived (FOM-08), so Merge still
-  refuses a falloff, with Smart Inset, Chamfer Edit, Poly Haul and Tear.
+- Merge has no weighted distance: a falloff only leaves out the points of
+  weight 0 (SSF-06, 2026-12-22, which answers FOM-08). Smart Inset,
+  Poly Haul and Tear still refuse a falloff.
 
 - **PF-01, falloff tints only where the tool acts (provisional for edges).** With components selected, View > Show Falloffs tints only the points the tool moves: the selection's points plus those a reaching layer (Soft Selection, Coplanar, Element) gives weight. No selection, or Item mode: every point, as before. Edge tints follow the same rule (an edge shows only when both its points are tinted). Is that the reference's edge rule too?
 
@@ -458,7 +470,8 @@ geometry, all of CMD-B3-01/02/03 and the gap-0 closed-loop Split.
 Not built yet:
 - CMD-B3-04 Align repairing a flipped polygon in a strip: Operandi refuses a
   mesh whose windings disagree, so the input can't be loaded.
-- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop.
+- CMD-B3-05 Edge Split with a Gap or Caps on a closed loop. (Built
+  2026-12-22; see "Edge Split" below.)
 - EBC-B3-01 Width mode, EBC-B3-04 corner patches past two rows, EBC-B3-05
   centre UVs, EBC-B3-06 edges ending on a border, EBC-B3-07 Edge End, and
   EBC-B3-08 Square/Sharp.
@@ -475,9 +488,9 @@ a rule the spec states; Topology's matching walk is Operandi's own.
 
 Jason-specified, provisional until measured (questions for research):
 - Cone and Ellipsoid draw in the viewport: press sets the centre on the
-  construction plane, the drag sets the radius; the Ellipsoid is round and
-  the Cone stands on the plane 1.5 radii tall (EA-Q01 and the Cone's own
-  handles remain open). PRIM-Q04: how does the reference draw these, and
+  construction plane, the drag sets the size; with Ctrl or Ctrl+Shift all
+  three sizes are equal, the Cone included (measured, PRD-04; EA-Q01 and the
+  Cone's own handles remain open). PRIM-Q04: how does the reference draw these, and
   with which handles afterwards?
 - ITEM-Q01: drag an item row onto another to parent it (keeping its world
   position), onto empty list space to unparent. Does the reference keep the
@@ -808,7 +821,10 @@ hands-on checks are in.
 - No tool.set ID is in the spec; Operandi uses `tweak`. No toolbox button yet
   (T, Tools > Tweak and the command line start it): the toolbox layout and a
   Tweak icon are Jason's call.
-- Not built: Always Raycast, Mix Mode, Slip UVs, the handle, Position X/Y/Z,
+- Slip UVs is the transform tools' shared one (TX-01), as measured for one
+  point with Range 0 (2026-12-22, E3.5). With a Range or on a UV seam it
+  follows TX-Q3; neither is measured on this tool.
+- Not built: Always Raycast, Mix Mode, the handle, Position X/Y/Z,
   snapping (TWK-3). Right-drag Range is built (Tweak part 3). The panel shows the options greyed.
 
 ## Tweak part 2 — 2026-11-04 (TWK-2, spec v1)
@@ -921,8 +937,9 @@ Provisional, for Jason to take back:
   EBS-05, Square vs Sharp on a non-90° edge (identical at 90°).
 - EBC-Q03 still open (Mitering is built: Edge Bevel's in EBC-Q-MO1, Edge
   Chamfer's in EBC-Q-MIT1): Coplanar, Flatness, Sharp, Sharp Corner,
-  Boundary Extend, Boundary Coplanar and Reverse X/Y are shown greyed out at
-  their Reset values. Each needs at least one measured case where it
+  Boundary Extend (Edge Bevel's; Edge Chamfer's is built, EBC-Q-BEX1),
+  Boundary Coplanar and Reverse X/Y are shown greyed out at their Reset
+  values. Each needs at least one measured case where it
   changes the result.
 - EBC-Q13 (new, forum report 2026-11-22): Edge Bevel / Edge Chamfer on a
   mesh with a vertex normal map (any mesh with hard edges has one) used to
@@ -938,6 +955,7 @@ Provisional, for Jason to take back:
   edges between two polygons"); EBC-B3-06 covers edges that *end* on a
   border, not border edges themselves. What does the reference make when a
   selected edge is a border edge (strip on one side only? refused?)?
+  Edge Chamfer: answered, it grows a flap (EBC-Q-BEX1 on).
 
 ## Undo and Auto-Save preferences — 2026-11-04 (provisional readings)
 
@@ -1212,6 +1230,26 @@ numbers BD-Q12..15; they are listed here as BD-Q12o..15o.
   dots) draw over an overlaid picture; cached wireframes go under it.
 - **BD-Q16o** The reference's command for the switch isn't in the name
   map, so it is `operandi.view3d.backdropOverlay` for now.
+
+## Tube with a profile (#1457) — 2026-12-22
+
+Built from measured rules TP-01..32. Two deliberate differences: a closed
+tube with Repeat off makes no ring on top of its first one (TP-19), and an
+end closed by Scale 100 % is one point with no cap (TP-28). Refused until
+measured: TPQ-1 a curved profile with more than one piece; TPQ-2 a profile
+that runs past its own first or last point (T Slot). With fewer Segments
+than profile points, Reverse Direction mirrors the same rings (TP-07's
+rule; that mix wasn't measured on its own).
+
+## Arc handles (#2170, ARC-TOOL ARC-01..05) — 2026-12-22
+
+- Built as measured by hand: Start turns the whole arc and sets the radius,
+  End sets the angle the short way round, the angle and radius are written
+  beside the arc.
+- ARC-Q1: a big single jump of the Start handle was once seen to change
+  sides in the reference. Not copied (research recommendation).
+- The old squares on the arc's circle (#42, our own) are gone: the Start
+  handle sets the radius.
 
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 
@@ -2429,15 +2467,26 @@ only; these readings are Operandi's own until measured.
   goes all the way round, Gap half each way). Both Sides confirmed by
   hands-on (v1.2); Offset from End still unmeasured (ALQ-2).
 
-- **ER-Q01 Edge Relax on plain edges** (2026-12-02, spec add-loop-options
-  v1.1 AL2-04). Built: a selection with no bevel strip relaxes each open
-  chain p0..pn-1 (3+ edges): p0, p1, pn-2, pn-1 stay; p2..pn-3 go onto a
-  cubic Hermite from p1 to pn-2 with unit end directions × chord length,
-  each at its projection fraction along p1→pn-2; Offset slides p1/pn-2
-  out along the end edges. Matches the spec's straight-end cases exactly
-  and its symmetric zig-zag closely; the asymmetric cases (ERX2-A, B2)
-  differ slightly: known differences until the rule is pinned down. Not built
-  yet: Tension, Depth, Propagate, Add Point. Closed loops: see ER-Q02.
+- **ER-Q01 Edge Relax on plain edges — answered 2026-12-22 (ESR-02).** The
+  points sit at even parameter steps of one cubic curve; each end's tangent
+  is chord × cos(the OTHER end's angle to the chord) × 2 / (c (1 + c)), c the
+  cosine of half the angle between the end directions. That gives ESR-02's
+  table and every ERX, ERX2 and ERX3 open-chain case, ERX2-A and B2
+  included, which used to be known differences. Add Point isn't built.
+- **ER-Q03 Edge Relax, backward ends and twisted runs — answered
+  2026-12-22 (ESR-11), built.** An end edge pointing back along the chord is
+  turned round first; on a twisted run (the end lines pass each other) the
+  first end aims at the last end's line. *Not settled:* which end is the
+  last (built: the one with the higher point number, as in every measured
+  case), and Arc Approximation on twisted runs and backward ends (built: no
+  effect, greyed when no selected run can use it).
+- **ER-Q04 A bevel's long rows (ESR-10, 2026-12-22).** Convergence is built
+  as measured: each row welds along its own length (rows of three or more
+  edges; shorter ones aren't measured and it's greyed). Arc Approximation
+  does nothing there, as measured. *Known difference, for the maintainer:*
+  without Convergence the reference relaxes each row along its length too
+  and never reshapes across the bevel; Operandi keeps its older rebuild,
+  which rounds and widens the bevel (ME-T06).
 - **ER-Q02 Edge Relax on closed loops — approved deviation** (Jason,
   2026-12-02: "design a proper close loop tool"). The reference treats a
   loop as a chain with an arbitrary start and throws points across it;
@@ -4045,7 +4094,7 @@ Built readings, each in its own function in `path_slice.rs`:
   lying flattest in the face (X, then Z, then Y). Heading turns about the
   face normal, Pitch about the shape's X, Bank about its Y.
 - **W2-PS-Q12 (not built).** Right-drag resize from the centre, Show Rotate
-  Handles, Exponent, Preset profiles and Extend Open Edge are greyed. The
+  Handles, Preset profiles and Extend Open Edge are greyed. The
   Pen's points are placed on the work plane, not on the surface.
 - **W2-PS-Q13 (clones).** Clone X/Y repeat the shape at its full size plus
   Clone Gap; Center off puts the first copy on the place, the rest to +X/+Y.
@@ -7509,8 +7558,8 @@ Start for each: Bend live on an upright target (capsule or strip).
 Specs: `specifications/uv-editing-2026-11-16` (UVE-1, UVT, UVS-1). Every
 reading below is built and marked *provisional* in code.
 
-- **UVE-1 Q1** New Map's default name when "Texture" exists: "Texture 2",
-  "Texture 3", ... *Provisional.*
+- **UVE-1 Q1** (answered 2026-12-22, VML-21) New Map's default name when
+  "Texture" exists: "Texture (2)", "Texture (3)", ...
 - **UVE-1 Q2** Deleting a map leaves Image Map layers and Texture
   Locators naming it as they are (they show the renderer's missing-map
   fallback). Renaming doesn't follow into them either, since locators name
@@ -8335,17 +8384,26 @@ and `specifications/uv-2026-11-16`. All *provisional*.
 - **UVO-P02** Split sizes (UVT-Q07): plain 0.00001 (invisible, but two UV
   positions), Ctrl 0.01, Shift 0.03 UV units; each side moves half the
   distance square away from the cut.
-- **UVO-P03** Sew / Move and Sew's "selected side": the side whose island
-  holds more selected polygons, else the larger island. Shift moves the
-  selected side onto the other, Alt the other onto the selected.
+- **UVO-P03** Sew's "selected side": the side whose island holds more
+  selected polygons, else the larger island. Shift moves the selected side
+  onto the other, Alt the other onto the selected. Move and Sew no longer
+  uses this: its rules are measured (MAS-01..05, 2026-12-22, #2127). The
+  side is the one the edge was picked on in the UV view; Connect To names
+  the island that stays (Shift Selected, Alt Unselected). Our own choices:
+  - Average brings both islands halfway, as documented; the reference
+    moves nothing.
+  - A third island follows when the island it is joined to moves; the
+    reference leaves it behind.
+  - *Provisional:* with several edges, their common middle lands exactly;
+    edges between the same two islands picked on both sides count as no
+    side; islands joined in a ring keep the first one still.
 - **UVO-P04** Rotate Polygons (UVT-Q10): each corner takes the next
   corner's UV.
 - **UVO-P05** Island Align's toolbox shows U Min / Center / Max and V Min /
   Center / Max (the other axis unchanged) instead of the 4 x 4 grid; the
   command takes any pair.
 - **UVO-P06** Paste Connectivity walks both selections from their first
-  polygons across shared edges; Select Error UVs' overlap test compares
-  the triangles of different polygons.
+  polygons across shared edges.
 
 - **UVS-P01** Seam maps (UVT-101) live in `MeshAttributes::edge_sets`
   under the key prefix `#uvseam:`, so every edit that renumbers edges
@@ -8600,14 +8658,29 @@ CURVE-COMMANDS-2D-SHAPES v1 (CC-xx). Built provisionally as below.
   to Path. EC-33 (EC-Q1) the first click in empty space with no path yet
   takes a curve selected with the polygons, else a curve in a visible,
   unselected mesh other than the edited one; the click adds no point and
-  activation loads nothing. Provisional: with several background curves,
-  the first in Items order. Open: EC-30b for polygons joined to the mesh
+  activation loads nothing. With several background curves, the item made
+  first wins and in it the curve made first, whatever the Items order
+  (CPC-01, measured). A save keeps that order, there as here (ours by item
+  id, which is saved and never reused). CPC-Q1 (open): that the reference's
+  tools still go by it after a reopen is likely, not seen. Open: EC-30b for polygons joined to the mesh
   (keep CX-Q5's rule).
 - **EC-Q901 (provisional).** Follow Curve and EC-33 use evaluated Mesh
   Stack curves on other meshes. The active mesh stays at the level being
   edited. A whole closed sweep from attached polygons builds a separate
   ring and keeps the source polygons, so the ring's seam has two walls.
   Research to confirm the procedural picker and attached closed sweeps.
+- **ESR-04, ESR-07..09 (2026-12-22, measured), built:** Bank Angle per path
+  point on Curve Extrude and Curve Clone, Weight on B-Spline paths, Curve
+  Cage and curves as Curve Extrude's swept shape. Open: Bank Angle on a
+  Bezier path (greyed; the whole path's Bank stays there). Deliberate
+  differences on swept curves: caps have every point and face the way the
+  walls do (the reference drops an open curve's last point and turns the
+  caps against the walls); a closed B-Spline has 18 points per control
+  point at every count (the reference has one fewer or two fewer at 4 and
+  6); plain curves and Beziers use Radial Sweep's cut, so their point counts
+  differ (the reference's rule is unknown). Not measured: UVs on swept
+  curves (none written) and which centre a swept curve turns about (its
+  points' box, as for polygons).
 - **CC-Q3 (Curve Clone)** — the source counts as the first copy: Steps 3
   makes the source plus 2 copies; with Start at Source off the copies
   still skip the first position. Scale Pivot Bottom is the bounding box's
@@ -9341,8 +9414,10 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   and Primitive Slice (Operandi ids `curve.slice.item`, `pen.slice.item`,
   `prim.slice.item`; the reference saves generator + `effector.cutter.item`
   pairs) cut in mesh space with the tools' engine. Operation lists the
-  built cuts by position (Core, Tunnel, Stencil, Slice); Axis by position
-  X, Y, Z, Custom, Action Axis; depth0/depth1/preview kept, not shown.
+  cuts by position (Core, Tunnel, Stencil, Slice, Union, Intersect,
+  Subtract, Add); Axis by position
+  X, Y, Z, Custom, Action Axis; depth0/depth1 are
+  Negative/Positive Depth; preview kept, not shown.
   Select Sliced Edges adds the new edges to the named edge set. Slice
   Effector alone (needs a generator) not built; Lace Geometry built
   2026-11-27 (MOQ-69).
@@ -9355,7 +9430,7 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
 - **MOQ-65 Primitive Slice shape, provisional.** Type = Rectangle,
   Circle, Ellipse (Preset not built, Content Preset channels not kept);
   the shape's axis is always the Axis X/Y/Z vector (default Z); Action
-  Axis = that vector. Handles, Lazy Apply, Exponent, Extend Open Edge not
+  Axis = that vector. Handles, Lazy Apply, Extend Open Edge not
   kept.
 - **MOQ-66 Tool pipe steps, provisional.** Symmetry (`symmetry.tool.item`)
   and Set Work Plane (`pmodel.workplane.item`) pass the mesh through and
@@ -10168,6 +10243,11 @@ node definitions (no behaviour spec; the plan is Jason's A31 approval).
   (Inset moves both borders by Offset); a tapered strip uses the one factor,
   within 0.007 of the measured points on a 1 m strip; part of a ring is still
   refused.
+- **Q-CE-09 Chamfer Edit under a falloff (SSF-06, 2026-12-22).** Built as
+  measured: Offset only, each border point by its own weight. *Not
+  measured:* a falloff strong enough at one end to close the chamfer there
+  while the other end stays open. Refused, like any Offset that narrows a
+  chamfer to nothing.
 - **Q-SS-03 Sharp with split smoothing groups.** Operandi: a face split off
   by the smoothing angle moves exactly Offset (SS11b moved 0.3; not copied).
 - **Q-SS-05 Both Sides on a closed corner.** Operandi moves original points
@@ -10310,11 +10390,12 @@ Built from BEHAVIOR-TOPOLOGY-PEN (2026-11-20) on branch topology-pen. These are 
 - MT8 Topology Offset dropped (Jason, 2026-11-21): no effect while foreground draws on top.
 
 ## Missing tools group 7: Patch Curves (G7-PATCH-CURVES v1) — 2026-11-21 (branch patch-curves, provisional)
-- PC-Q1 (provisional): with three curves, the corner opposite the first picked curve collapses (the second and third curves' shared end); the row of cells touching it is triangles and the corner is one shared point.
+- PC-Q1 settled (PAT-04, measured by hand 2026-12-22): the triangles of a three-curve patch meet between the first two curves picked; Parallel runs along those two, Perpendicular along the third. A live patch uses the same corner (derived; only the frozen one was measured).
+- PAT-01 (measured by hand 2026-12-22, #2171): the first click shows the squares, the patch appears on the last pick, a curve shows a square for each part between shared points, and a pick that doesn't go on from the last replaces the picks. PAT-Q1 (derived): a curve is also parted where two curves share a point along both. PAT-Q2 (derived): a fourth pick that goes on but doesn't close starts again from it too. Closed curves can't be picked, as before (not measured).
 - PC-Q2 (provisional): Knot spacing = divisions evenly spaced in sample index of the frozen curve sampling (the same steps per span), so each span between control points gets an equal share. Read from the option name, not measured.
 - PC-Q3 (Jason, 2026-11-21: build live patches; branch patch-curves-2): Freeze is off by default. Closing the loop leaves one `Patch` polygon on the corners (each corner's two curve ends are joined into one point). The evaluated scene shows it tessellated at the mesh's Patch Subdivisions (Subdivision section of the item properties, default 16), so the viewport, Cycles and exports read the cells; saves keep the patch (native version 57); Freeze makes the cells real. With Freeze on, the frozen grid is built as before. Either way the closing click is one undo step and an option change rebuilds the last patch while it's still the last step.
 - PC-7 provisional readings: a live patch always spaces by Length and has no UVs of its own (cells blend the patch's corner UVs); Perpendicular, Parallel, Type 1/2 and Make UVs are greyed while Freeze is off. The first cell takes the patch polygon's number, the others follow the mesh's polygons; picking and component editing see the one patch polygon (as for Mesh Stack results), while the viewport draws the cells, so in Vertex mode the cells' points show too. Flip on a three-corner patch changes which corner collapses.
-- PC-Q5 (provisional): a patch whose boundary curve was deleted (no open curve joins two neighbouring corners, by point or by position) is broken: it draws, renders and exports nothing, stays in the scene, and Freeze leaves it as it is.
+- PC-Q5 settled (PAT-04, measured 2026-12-22): a deleted boundary curve leaves that side of the patch as a straight line; the patch still draws and Freeze still works.
 - Kept from main: ends within 0.1 mm count as shared, so drawn curves (which have their own end points) still patch; the spec's "ends that only touch build nothing" is not applied. Each corner reuses the start point of the curve that begins there. Save Boundaries isn't an option: the curves always stay.
 
 ## Missing tools group 8: Replica family (G8-REPLICA-FAMILY v1) — 2026-11-21 (branch replicas, provisional)
@@ -11066,6 +11147,10 @@ Leo's Replicators 2.0 spec draft (beyond Modo where marked; built to show Jason 
 - RP2-Q07 **Push Apart (Beyond Modo, Leo 2026-12-06: "nur eine zusätzliche node").** A point-operator item (Add Item › Particles › Push Apart; key `operator.pushApart`, provisional; `Item::push_apart`, native version 99) between a point source and an Instancer. Input: a generator, a mesh or another Push Apart (loops refused). Shapes come from the first Instancer in the Items list that reads it, per point as it places the copy (variant pick, randoms, Base Scale; Density ignored): Sphere (bounding-box sphere), Footprint (box centre, radius from X and Z extent), Detailed (spheres on the occupied cells of a 3 x 3 x 3 grid over the box). Push Apart mode: Iterations rounds (default 20, 1..200), each overlapping pair moves half its depth each way (Jacobi, pairs in instance-id order); Surface Generator points slide in their polygon's plane, Curve Generator points along their direction (no re-projection onto curved surfaces or curves yet). Remove Leftovers (default on) and Remove Overlaps mode drop greedily in id order. Padding in the points' space (a scaled source scales it). Solved on the source's own points, so an animated item transform moves the result rigidly; solves are memoised by input content. Unclear: whether drops should prefer keeping bigger copies, re-projection on curved surfaces, a minimum distance without an Instancer, and per-variant shapes from several Instancers. *Provisional.*
 - RP2-Q08 **Extended Instancer Options, Weighted Variants and Any Item Type (Beyond Modo, Jason's OK via Leo 2026-12-06).** One preference, Preferences › Defaults › Mesh Items › **Extended Instancer Options** (off by default), shows the Instancer tab's options beyond the reference: **Use Weighted Variants** (parked 2026-11-30, back behind it) and **Any Item Type**. A scene already using one always shows its rows. Any Item Type (per Instancer, saved only when on, native version 99): the Prototype, a group's members and variants may be lights, cameras and plain locators, not only meshes; a plain locator Prototype is copied itself (with Hierarchy, with its children), a Group Locator still means "pick one of its children". Instancers, generators, Push Aparts and environments are never copied. Light and camera copies are real items in the evaluated scene; past 256 the tab warns. Unclear: whether cameras should be copyable at all, and a hard limit for light copies. *Provisional.*
 - RP2-Q09 **Per-instance time (Beyond Modo, Jason's OK).** Instancer settings `time` (saved only when not default, native version 99): Time Offset (s), Random Time Offset (s, 0..), Speed (%, default 100), Random Speed (± %), Time Loop (Hold / Loop / Ping-Pong within the scene's start..end). A copy's time = start + (now − start)·speed − offset, randoms from the Seed and instance id (channels 11, 12), rounded to the nearest frame; the scene is posed once per distinct frame, at most 64 poses per Instancer per evaluation (coarser groups past that). Follows: the copied item's and (Hierarchy) its children's animated channels. Not yet: mesh deformation (deformers, rigs, caches) per copy time, a loop range other than the scene's. Shown under Extended Instancer Options. *Provisional.*
+- RP2-Q10 **Single-instance overrides and Detach Selected (Beyond Modo, Jason's OK).** Instancer setting `overrides` (instance id → hidden, offset m, rotation °, scale, variant; saved only when not empty, native version 99). Applied in the point's frame before the Instancer's random values (copy = point · override · random · own); a variant override applies only when the Instancer can pick that item. A viewport click on a copy picks it (Shift adds copies of the same Instancer); the Instancer tab's Picked Copies rows edit one copy, Hide / Reset the picked ones, Clear Overrides all. Detach Selected (`DetachInstances`, one undo step) makes items beside the Instancer (meshes become Mesh Instances of the source), named after the source, selected, and hides the copies. Unclear: whether an override should follow a point whose id changes (without stable ids it follows the point index); the view's gizmo came with RP2-Q13. *Provisional.*
+- RP2-Q13 **Moving and detaching single copies in the view (Beyond Modo, Jason's OK; Leo, 2026-12-22).** A double-click on an Instancer copy in Item mode picks it alone (`PickInstanceCopies`, `operandi.replicator.pickCopies`, one selection step; Shift+double-click toggles more copies of the same Instancer); a single click still selects the whole Instancer, so moving it in the view is unchanged. The pick lives in `Selection::instance_copies` (not saved) and holds only while its Instancer is the one selected item in Item mode; any other item pick or mode change drops it. While it holds, Item-mode Move, Rotate, Scale and Transform put the handle at the picked copies' box centre (world axes; the first copy's axes under Local) and write the drag into each copy's override (point · new = edit · point · old), one undo step; a shear the override can't hold is dropped. Item > Detach Picked Copies (also the view's right-click menu) runs Detach Selected on the pick. `item_get` answers `picked_copies` and with `copies:true` the copies the view shows (id, source, world position, rotation in radians, scale, override; at most 10,000). Unclear: a highlight of the picked copies other than the handle (none yet); per-copy Action Centers (Local centre moves each copy about the shared centre). *Provisional.*
+
+- RP2-Q09 **Per-instance time (Beyond Modo, Jason's OK).** Instancer settings `time` (saved only when not default, native version 99): Time Offset (s), Random Time Offset (s, 0..), Speed (%, default 100), Random Speed (± %), Time Loop (Hold / Loop / Ping-Pong within the scene's start..end). A copy's time = start + (now − start)·speed − offset, randoms from the Seed and instance id (channels 11, 12), rounded to the nearest frame; the scene is posed once per distinct frame, at most 64 poses per Instancer per evaluation (coarser groups past that). Follows: the copied item's and (Hierarchy) its children's animated channels. Mesh deformation follows since 2026-12-22 (Leo): a copy whose time isn't the scene's shows its prototype's (and with Hierarchy its children's) Mesh Stack result at that time, the document posed there by keys and rig and the stack run through a runtime kept per time, so deformers, skins, MDD caches and keyed op values play offset; copies at one time share one mesh (no longer a Mesh Instance of the source). Not yet: simulated cloth, smoke and particle shapes per copy time, a live patch's tessellation on a timed mesh, a detached copy keeping its time's shape, a loop range other than the scene's. Shown under Extended Instancer Options. *Provisional.*
 - RP2-Q10 **Single-instance overrides and Detach Selected (Beyond Modo, Jason's OK).** Instancer setting `overrides` (instance id → hidden, offset m, rotation °, scale, variant; saved only when not empty, native version 99). Applied in the point's frame before the Instancer's random values (copy = point · override · random · own); a variant override applies only when the Instancer can pick that item. A viewport click on a copy picks it (Shift adds copies of the same Instancer); the Instancer tab's Picked Copies rows edit one copy, Hide / Reset the picked ones, Clear Overrides all. Detach Selected (`DetachInstances`, one undo step) makes items beside the Instancer (meshes become Mesh Instances of the source), named after the source, selected, and hides the copies. Unclear: whether an override should follow a point whose id changes (without stable ids it follows the point index); no override gizmo in the view yet (fields only). *Provisional.*
 - RP2-Q11 **Viewport level of detail (Beyond Modo, Jason's OK).** Instancer setting `lod` (saved only when not default, native version 99): Viewport Detail Full / Proxy / Bounding Box / Point, Detail Distance (m, 0: every copy), Proxy (a plain mesh item). Copies whose centre is nearer the view's eye than the distance draw in full; the rest take the style, in the viewport only (renders, exports and Freeze are unchanged). Proxy draws the proxy item's mesh with the copy's placement (model it at the prototype's origin and size); every variant gets the same proxy; no proxy picked draws full. Point draws a small wire box (2% of the copy's size). Unclear: per-variant proxies, a screen-size rule instead of a distance, a hard cap on drawn copies. *Provisional.*
 - RP2-Q12 **Shading per copy (Beyond Modo's Instance Info, Jason's OK).** The Variation Texture's Particle source (until now r = 0) reads Cycles' Object Info Random. Each Instancer copy's object gets random id = SplitMix(copy id, Instancer Seed) (`replicator::shading_random`, Cycles C ABI 32: `OcMesh.random_id`, `OC_GEOMETRY_OBJECT_RANDOM`); any other mesh 0, so Particle on an ordinary mesh still renders 0. Copies keep their number while points elsewhere change when ids are stable; a Seed change reshuffles. Not yet: the viewport preview (shows 0), Texture Particle, render snapshots and kit renderers (Hydra, 3Delight, Arnold) and USD/MaterialX export of the number; with Hierarchy each child copy gets its own number rather than its parent copy's. *Provisional.*
@@ -11277,6 +11362,12 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **DT-Q16** (slow step answered by v0.3 DT-24, built 2026-12-05: 66.7 px) DT-13: "on the shape" is the box's screen outline (the bounding rectangle of its eight corners), and the slow X step is 100 px from one case (DT-Q4). The Input Map's Advanced "Cube segment detent" (session only, starts at 12) now scales both steps, 12 = as measured; the row should go or be renamed when `input_map_window` and `with_environment` are next split. *Provisional.*
 - **DT-Q17** (answered by v0.3 DT-25, built 2026-12-05: reach 25 px, between the measured 20 reused and 30 not; the reference's pull with Merge off, which may be a snapping setting, isn't built) DT-15: the 5 px reach is measured; a click reuses the nearest visible point of the Pen's mesh, and Drop welds new points that land on old ones. Typed points weld only when exactly on an old point. *Provisional.*
 
+- **Q-PH-1932A.** Poly Haul Offset on one polygon keeps the older stretch in two cases nobody has measured: a polygon on an open rim, and pushing in one that has both square and flat neighbours.
+- **Q-PH-1932B.** The reference slid an edge only one way in every drag tried; the cause isn't known, so Slide goes both ways. A sliding point still keeps to one edge (Q-PH-06).
+- **Q-PH-1932C, deliberate difference.** Bevel on an edge puts the new points where measured, but leaves out the four polygons of no size the reference makes at the ends (59 polygons there, 55 here).
+- **Q-PH-1932D (Split answered, PH5; built, branch poly-haul-split-polygon).** The corner order decides Split's cut on a polygon: first to third side, counted from the second side to the fourth. Provisional: how far the cut moves for a drag (two drags measured), that dragging right always counts up, and that polygons without four corners are refused (not measured). With Symmetry the mirror polygon gets the mirrored cut, not its own corner order's. Push Angle Limit isn't built; its effect is unknown.
+- **Q-PH-1932E, deliberate difference.** A drag from empty space hauls the selected polygons (Jason, 2026-11-04, DRAG-Q01); the reference does nothing.
+- **Q-PH-1932F.** Remove on a point beside an open border also takes the border points left with only two edges, as Edge Delete does; only a point away from any border was measured (one point goes, its polygons join).
 - **Q-PH-836, provisional.** After a changed haul, Shift+click keeps that edit and readies the same mode at its default drag amounts. The next drag supplies a fresh target in element modes. The Poly Haul specs mention Shift as a temporary mode modifier in Offset but give no rule for a Shift-click after a haul. How should the two gestures be distinguished if that modifier is wired?
 
 ## Drag-tool parity v0.3 Ctrl+Shift drags (spec drag-tools-2026-12-05 DT-20, DT-23, branch edge-vertex-ctrl-shift)
@@ -11347,10 +11438,20 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 ## Edge Chamfer Mitering (research ECO-03, 03a..03m, 2026-12-22, branch edge-chamfer-mitering)
 
 - Built: a support line in each polygon beside a chamfered edge, Mitering further along its side edges (ECO-03a); two chamfered edges in a polygon meet at one inset point, Mitering square from both borders (03b, 03c, 03j, 03k); at a point with three edges, all chamfered, the lines cross and cut the strips (03d); one straight line outside a turn on a surface and one point ahead of an end that stops partway, none where two edges lie ahead (03e, 03m); Offset 0 keeps the edges and adds only the lines (03h, 03l). Edge Bevel's own ring is unchanged.
-- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied: Edge Chamfer still refuses a rim edge.
-- **EBC-Q-MIT2 (open).** Mitering is a world distance on a scaled item, like the Offset. Edge Bevel's Mitering Offset is not divided by the item's scale, so on an item scaled by 2 it comes out twice as wide as typed. Left alone here (Edge Bevel's behaviour was not to change); needs its own fix.
-- **EBC-Q-MIT3 (found, not changed).** The plain Edge Chamfer differs from the reference on a flat surface: an end inside it is refused at even Segments ("Degenerate face"; reference: 32 points, 23 polygons), the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
+- **EBC-Q-MIT1 (deliberate difference).** A line that reaches or passes its side edge's far end, and lines that would pass each other, are left out, each polygon on its own; the reference has no limit and runs them off the mesh or over each other (03g, 03i). Lines that meet exactly become one, as measured. The open rim edge's lopsided result isn't copied (EBC-Q-BEX2).
+- **EBC-Q-MIT2 (closed 2026-12-22, DISTANCE-UNITS).** Typed distances on a scaled item follow the reference tool by tool (the maintainer's choice): Polygon, Edge and Vertex Bevel, Edge Chamfer (Mitering too), Smooth Shift and Thicken type mesh distances, as their Mesh Stack steps do; Polygon Extrude, Edge Extend and Move type world distances. `Tool::types_mesh_distances` holds the list. Tools not measured (Inset, Shift, Smart Inset, Twist Bevel, Edge and Vertex Extrude, Vertex Merge and Slide, Push and others) keep what they did.
+- **DU-Q1 (open).** Handle drags on a scaled item aren't measured in the reference. Provisional: the arrow stays under the pointer and types the value that gives that shape; a drag off the handles uses the item's mean scale.
+- **EBC-Q-MIT3 (partly fixed).** An Edge Chamfer end inside a flat surface was refused at every even Segments; it works now. The reference (Segments 2, from the border: 32 points, 23 polygons) keeps the end's middle row and the old point as two points in one place, with polygons of no size and doubled ones; Operandi makes one point and leaves those out (31, 20), a deliberate difference. Still different: the outside of a turn isn't rounded, and a Triangle Fan end on half a cut cube's edge has 27 polygons (reference: 28).
 - **EBC-Q-MIT4 (open).** Four or more edges at a solid corner (a pyramid's tip), all chamfered: built like the flat plus, no crossing. Falloff weights: Mitering isn't scaled by them.
+
+## Edge Chamfer Boundary Extend (research ECO-06, 06a..06d, 2026-12-22, branch edge-chamfer-boundary-extend)
+
+- Built: on (the default), a selected open rim edge grows a flap in its polygon's plane, Offset high in Segments even rows, one row for Square and Sharp, Offset times 0.7071 in Width mode; flaps meeting at a rim point share it on the mitre (06b); beside another chamfer the flap runs along what is left of the rim; Use Material covers it; Depth and Parallel don't change it (06c); a rim edge that only got a flap stays selected (06d). Edge Chamfer used to refuse any selection with a rim edge in it.
+- **EBC-Q-BEX1 (deliberate difference).** Off, a rim edge selected together with other edges is skipped and the others are chamfered. The reference also cuts the rim's free corners back, which leaves small open triangles.
+- **EBC-Q-BEX2 (deliberate difference).** Mitering does nothing for a rim edge itself; the reference adds three lopsided points. Where a neighbouring chamfer's Mitering line ends on the rim, it runs on through the flap. *Provisional.*
+- **EBC-Q-BEX3 (open).** UV, weight and Morph values of the flap's new points: left unassigned, as Edge Extend does. Couldn't be measured (2026-12-22).
+- **EBC-Q-BEX4 (answered, ECO-06e).** Rim edges meeting at 60 and at 120 degrees follow the same mitre as at 90.
+- **EBC-Q-BEX5 (open).** With a Profile picked the flap has Segments rows; a falloff scales its height as it does a chamfer's width. Neither measured. *Provisional.*
 
 ## Setup toolset gaps (MISSING-TOOLS 2026-11-23, branch setup-toolset-gaps)
 
@@ -11371,6 +11472,7 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **VS-Q9** Several points with the normal arrow: each moves along its own normal (the reference was seen with one point). *Provisional.*
 - **VS-Q4** Nothing ahead (every edge points backward): the core keeps taking the least-backward edge, not the reference's fixed edge (clean-rule principle).
 - **VS-17a** A press off the arrows is an ordinary selection drag in the reference; here it does nothing and the status line asks for a handle (the tool-live press route has no selection drag). *Provisional.*
+- **VS-Q12** Duplicate along the normal: a deliberate difference (2026-12-22). The reference makes the copy but leaves it on the original (observed by hand); here the copy moves along the normal and the original stays, as along an edge. The copies are points of no polygon, and Segments spaces more of them in between (Operandi's rule). Duplicate past the neighbour (over 100 %) isn't measured either: refused, as Edge Slide's is.
 - **VS-Q7** Exact arrow length and drag scale: arrows are 72 points (Handle Scale) capped at 3/4 of the edge; the drag follows the pointer along the edge's line as the other arrows do. *Provisional.*
 
 ## Rigid-body physics, core side (physics handoff spec, stages 0 and 1, branch physics-core)
@@ -11389,17 +11491,19 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **PHYS-Q11** Stage 2 constraints: a Dynamics Constraint locator item (native version 97) whose place and turn are the joint frame; hinge and slider use its X axis; angles, limits and motors measure Body A against Body B (first pick A, second B; one pick holds A to the world). Types Fixed (Glue), Ball, Hinge, Slider, Spring; Glue joins selected bodies whose boxes are 1 mm apart or closer. New constraints sit between the bodies' box centres with world axes; Collide Connected off; break force/torque off; spring 1000 N/m, 10 N·s/m, rest at the start distance; motor 1 rad/s, 1000 N·m. Commands `operandi.physics.constraint.add/set`, `operandi.physics.glue`. Rapier reads a joint's force from its last solver pass, so a short knock may not break it where AVBD would. All names and defaults *provisional*.
 - **PHYS-Q12** Stage 3 forces, goals and events: a Dynamics Force locator item (native version 98); its Y axis is the direction (vortex axis), its place the centre, its scale stretches the falloff. Types Directional, Wind, Radial, Newton, Drag, Vortex, Turbulence; strength in m/s² with Ignore Mass on (default), N off; wind and drag in 1/s. Falloff None, Sphere, Box, Cylinder, Linear with Linear, Ease In, Ease Out, Smooth curves and Invert. A force is applied as a velocity change before each substep at the body's centre of mass (no torque except drag's spin). Goals are implicit damped springs on the body's origin (100 1/s², 20 1/s), position only unless Goal Turns. Events are impacts of at least 1 N·s (summed per body pair and frame) and broken constraints, read from the cache. A step hook API exists in the physics crate; the Python bridge for it is not built. All names and defaults *provisional*.
 - **PHYS-Q27** Whitewater (beyond the handoff spec; asked for by Leo, 2026-12-19): a mesh item with `PhysicsData::Whitewater` (native version 160) names a liquid (a material body of type Liquid) and shows spray, foam and bubbles as points at every simulated frame. Its solver makes them from the liquid's own frames, after Ihmsen et al. 2012 on the liquid's voxels: a voxel makes particles by how hard liquid runs into itself there (trapped air), by whether it is a crest moving outward, and by its speed; a particle is spray, foam or a bubble by how deep in the liquid it is and changes as it moves; bodies keep it out. It never acts back on the liquid, so a change to a Whitewater leaves the liquid's frames and only the whitewater is made again. Each point's member says its kind (0 spray, 1 foam, 2 bubble) for an Instancer. Tab **Whitewater**, sections Whitewater (Enable, Liquid), Where It Forms (Wave Crest Rate, Crest Sharpness From / To, Trapped Air Rate, Trapped Air From / To, Speed From / To), Behaviour (Foam Lifetime From / To, Buoyancy, Bubble Drag, Spray Drag), Amount (Most Particles, Seed); **Add Whitewater** on a liquid's Material Body tab and in Animate > Dynamics; commands `operandi.physics.whitewater.add` / `set`; cache chunk `WHWT`. The item, the tab, every label, default, range and command name are our own, *provisional*.
-- **PHYS-Q51** Liquid that takes other elements in (beyond the handoff spec; asked for by Leo, 2026-12-22, plan section 10, for a water balloon that bursts and ice or snow that melts): a liquid (FLIP Material Body) gets **Fill Mesh** (`fill_mesh`, default on; off starts it empty, the mesh only setting the domain), **Take In From** (`take_from`: a Particles item, a cloth or a Material Body that isn't liquid) and **Take In by Value** (`take_by`), native version 185; `FlipDesc::takes` (`FlipTake { from, value }`). At the start of each frame the stepper reads the elements of Take In From as the frame before left them. Each particle or material point whose value is above 0 becomes one liquid particle at its place with its velocity. A closed cloth (its untorn triangles, without removed points, close up; no torn springs) with the value above 0 on any point fills its inside with liquid, seeded as a mesh fill is (Resolution's particles per voxel, jittered by the frame) in the voxels that hold no liquid yet (no particle and no narrow-band cell), moving at the cloth's mean velocity. The elements stay: a rule that sets `remove` takes them away, and a cloth that keeps the value fills again only where liquid left. Code in `operandi-physics/src/flip_take.rs`. Every name and the timing are our own, *provisional*. Not covered: liquid that pushes the cloth around it or is held by it (no two-way coupling yet), taking in bodies or smoke, a share of the value (a point is wholly liquid or not), keeping the element's values on the new liquid.
-- **PHYS-Q50** Smoke that pushes elements (beyond the handoff spec; asked for by Leo, 2026-12-22, plan section 10, for sparks and ash riding a flame, steam over popcorn, a jet blowing cloth and sand): a Dynamics Force of type **Smoke Flow** (`ForceType::Flow`, `attr:type value:flow`, `attr:domain value:<Smoke Domain>`, native version 184; `ForceKind::Flow { domain }`) pulls each element's velocity towards the velocity of the domain's air where the element is, as Wind pulls towards a fixed speed, taken exactly over each substep (`Δv = (1 − e^(−strength·h)) (air − v)`) so it never overshoots. It reads the smoke of the frame before (every solver steps before the smoke). Outside the domain's grid it does nothing; inside it, where no smoke box is, the air is still. Particles, cloth points, material points and liquid voxels read it where they are each substep; a dynamic body reads it once a frame, as the mean of the air one voxel beyond its reach on either side along each axis when the domain's air goes round bodies (`collide`, the default: the voxels inside a body move with it), at its centre of mass otherwise. The smoke isn't pushed by its own air, and isn't pushed back by what it moves (one way). Elements with a Flow force step on the processor. Falloff, body lists and Scale by Value work as for every force. Code in `operandi-physics/src/forces.rs` (`ForceKind::Flow`), `smoke_world.rs` (`flow`, `air_around`). Every name and the timing are our own, *provisional*. Not covered: the smoke feeling what moves in it (two-way), cloth aerodynamics against the moving air (the pull is per point), drag that depends on a body's shape or a particle's size.
-- **PHYS-Q49** Particles born from elements (beyond the handoff spec; asked for by Leo, 2026-12-22, plan section 9, for fireworks, ash from a burning flag, steam and hull pieces from a popping kernel): a Particle Emitter of type **Element Values** (`EmitterShape::Elements`, `attr:type value:elements`, native version 183; `EmitterSource::Elements`) makes particles where the elements of its **Elements From** item (`events_from`: a Particles item, its own by default, a cloth, a Material Body (material or liquid), a dynamic body, or a Dynamics Solver for all its dynamic bodies) have the value **Emit by Value** names (`by_value`) above 0, as they were at the end of the frame before (read at the first substep, before particles marked `remove` are taken out, so a rule can make a particle burst and go in the same frame). Each element emits Rate × value particles a frame; the fraction emits one with that chance, seeded by the frame and the element so every run is the same. New particles start at the element's place with the emitter's speed and spread around its Y axis plus the element's velocity times Inherit Motion. With **Inherit Values** (`inherit_values`, default on) they take every value of the element except the emitting one, `remove`, `generation` and the names the solvers write; the emitter's own values come after. Every new particle gets `generation` = its element's + 1 (`values::GENERATION`). Such systems step on the processor. Code in `operandi-physics/src/element_emit.rs`. Every name, the timing and what is inherited are our own, *provisional*. Not covered: emitting into a cloth, material or liquid (only particles are born), particles taking an element's size or turn, a liquid particle handing itself over in the same frame (liquids take marked particles out at the end of the frame, so `remove` must follow a frame later), bonds made during a simulation.
+- **PHYS-Q51** Liquid that takes other elements in (beyond the handoff spec; asked for by Leo, 2026-12-22, plan section 10, for a water balloon that bursts and ice or snow that melts): a liquid (FLIP Material Body) gets **Fill Mesh** (`fill_mesh`, default on; off starts it empty, the mesh only setting the domain), **Take In From** (`take_from`: a Particles item, a cloth or a Material Body that isn't liquid) and **Take In by Value** (`take_by`), native version 194; `FlipDesc::takes` (`FlipTake { from, value }`). At the start of each frame the stepper reads the elements of Take In From as the frame before left them. Each particle or material point whose value is above 0 becomes one liquid particle at its place with its velocity. A closed cloth (its untorn triangles, without removed points, close up; no torn springs) with the value above 0 on any point fills its inside with liquid, seeded as a mesh fill is (Resolution's particles per voxel, jittered by the frame) in the voxels that hold no liquid yet (no particle and no narrow-band cell), moving at the cloth's mean velocity. The elements stay: a rule that sets `remove` takes them away, and a cloth that keeps the value fills again only where liquid left. Code in `operandi-physics/src/flip_take.rs`. Every name and the timing are our own, *provisional*. Not covered: liquid that pushes the cloth around it or is held by it (no two-way coupling yet), taking in bodies or smoke, a share of the value (a point is wholly liquid or not), keeping the element's values on the new liquid.
+- **PHYS-Q50** Smoke that pushes elements (beyond the handoff spec; asked for by Leo, 2026-12-22, plan section 10, for sparks and ash riding a flame, steam over popcorn, a jet blowing cloth and sand): a Dynamics Force of type **Smoke Flow** (`ForceType::Flow`, `attr:type value:flow`, `attr:domain value:<Smoke Domain>`, native version 193; `ForceKind::Flow { domain }`) pulls each element's velocity towards the velocity of the domain's air where the element is, as Wind pulls towards a fixed speed, taken exactly over each substep (`Δv = (1 − e^(−strength·h)) (air − v)`) so it never overshoots. It reads the smoke of the frame before (every solver steps before the smoke). Outside the domain's grid it does nothing; inside it, where no smoke box is, the air is still. Particles, cloth points, material points and liquid voxels read it where they are each substep; a dynamic body reads it once a frame, as the mean of the air one voxel beyond its reach on either side along each axis when the domain's air goes round bodies (`collide`, the default: the voxels inside a body move with it), at its centre of mass otherwise. The smoke isn't pushed by its own air, and isn't pushed back by what it moves (one way). Elements with a Flow force step on the processor. Falloff, body lists and Scale by Value work as for every force. Code in `operandi-physics/src/forces.rs` (`ForceKind::Flow`), `smoke_world.rs` (`flow`, `air_around`). Every name and the timing are our own, *provisional*. Not covered: the smoke feeling what moves in it (two-way), cloth aerodynamics against the moving air (the pull is per point), drag that depends on a body's shape or a particle's size.
+- **PHYS-Q49** Particles born from elements (beyond the handoff spec; asked for by Leo, 2026-12-22, plan section 9, for fireworks, ash from a burning flag, steam and hull pieces from a popping kernel): a Particle Emitter of type **Element Values** (`EmitterShape::Elements`, `attr:type value:elements`, native version 192; `EmitterSource::Elements`) makes particles where the elements of its **Elements From** item (`events_from`: a Particles item, its own by default, a cloth, a Material Body (material or liquid), a dynamic body, or a Dynamics Solver for all its dynamic bodies) have the value **Emit by Value** names (`by_value`) above 0, as they were at the end of the frame before (read at the first substep, before particles marked `remove` are taken out, so a rule can make a particle burst and go in the same frame). Each element emits Rate × value particles a frame; the fraction emits one with that chance, seeded by the frame and the element so every run is the same. New particles start at the element's place with the emitter's speed and spread around its Y axis plus the element's velocity times Inherit Motion. With **Inherit Values** (`inherit_values`, default on) they take every value of the element except the emitting one, `remove`, `generation` and the names the solvers write; the emitter's own values come after. Every new particle gets `generation` = its element's + 1 (`values::GENERATION`). Such systems step on the processor. Code in `operandi-physics/src/element_emit.rs`. Every name, the timing and what is inherited are our own, *provisional*. Not covered: emitting into a cloth, material or liquid (only particles are born), particles taking an element's size or turn, a liquid particle handing itself over in the same frame (liquids take marked particles out at the end of the frame, so `remove` must follow a frame later), bonds made during a simulation.
 - **PHYS-Q48** Rules read fields (beyond the handoff spec; asked for by Leo, 2026-12-22, plan section 8, for a match head lit by the flame's heat and kernels that pop on a hot pan): rule expressions gain `density(Item)`, `temperature(Item)`, `fuel(Item)`, `flowx(Item)`, `flowy(Item)`, `flowz(Item)` (a Smoke Domain's density, kelvin above ambient, fuel and air velocity in m/s, trilinear at the element's position inside the box that holds its voxel, 0 outside every box) and `dist(Item)` (signed distance to the nearest collider of a body of the same solver, below 0 inside; a body missing from the frame reads 10⁶ m). Core turns the named item into `RuleDesc::fields` (`RuleField`, `FieldSource::Smoke` or `Body`; no file format change, the rule's text is all that is saved); a name that isn't a Smoke Domain or body of the solver, or a function reading the other kind, leaves the rule out and reports it. Every solver steps before the smoke, so every rule reads the smoke of the frame before (none at the start frame); `dist()` reads the bodies of the current frame. A body inside a domain that blocks smoke (Collide) reads no smoke at its own centre. Code in `operandi-physics/src/rule_fields.rs`. Every name and the timing are our own, *provisional*. Not covered: fields of liquids and material (level set, density), noise and shape masks as fields, sampling an element's own surface instead of its centre, elements writing into fields other than through smoke sources.
+- **PHYS-Q45** Motion blur of simulations (beyond the handoff spec; asked for by Leo, 2026-12-22, for the slow-motion clips): a render's samples across the shutter (`Editor::evaluated_at`) move the shown simulation off its frame. A body takes its places one frame before and after (the frame after only when simulated; otherwise the step before goes on) and between them turns about its mesh's bounding-box centre while that centre moves in a straight line, so it lands exactly on each simulated frame; places, not velocities, because a solver's velocity is its centre of mass's, which the scene doesn't know. Cloth, particles, material bodies and whitewater go on in a straight line at their simulated velocity for the frame's real-time seconds (the time scale of #2035 multiplies in once both are in). A Particle Surface keeps the shown frame's polygons and moves each point at the velocity of the particles within its reach, weighted (1 − d²/r²)³, else its nearest particle's, so samples match and Cycles blurs it. Nothing moves before a solver's start or after its end; particle spin, smoke and fire volumes and bodies with Reshape Each Frame don't blur their change of shape. All rules *provisional*.
 - **PHYS-Q44** `radius` and `cohesion` (beyond the handoff spec; asked for by Leo, 2026-12-22, for growing particles and wet sand): a particle's **radius** above 0 sets its scale to radius / the system's radius at the start of each frame's step, so its size, mass (scale³) and collisions follow; material points of sand and soil read **cohesion** in pascals, added to the material's own and turned into the Drucker-Prager cone's shift like soil's (`Law::with_cohesion`), each substep. Both are in the Add Value lists. Every name and unit is our own, *provisional*. Not covered: cohesion with the position-based material method and on the graphics card (values keep material on the processor already), radius on cloth and liquids, cohesion between different targets (wet sand on cloth).
-- **PHYS-Q43** Rules every substep (beyond the handoff spec; asked for by Leo, 2026-12-22): a rule's **Every Substep** (`SimRule::every_substep`, `attr:everySubstep` on `operandi.physics.rule.set` and `rule.add`, native version 182; `RuleDesc::every_substep`) runs it on its particles after each particle substep (after the move, keep apart, collisions and ageing, before removal) instead of once a frame; once-a-frame rules don't run then, and every-substep rules don't run at the end of the frame or at the start frame. `dt` is the substep's length, `time` the moment within the frame, `rand()` differs per substep. Such a system steps on the processor. Hit names are those of the end of the frame before. Only rules on particles: other targets are refused (reported on the solver's tab). Every name and the timing are our own, *provisional*. Not covered: every-substep rules on cloth, material, liquid and bodies, contacts per substep.
-- **PHYS-Q42** Forces with a condition (beyond the handoff spec; asked for by Leo, 2026-12-22): a Dynamics Force's **Scale by Value** (`PhysicsForce::by_value`, `attr:byValue` on `operandi.physics.force.set`, native version 181; `ForceDesc::by_value`) names a simulation value; the force's strength on each particle, cloth point or material point is multiplied by that value held to 0 to 1 (0 where it is missing or not a number), read each substep. Rules set the value, so a condition is written as a rule. Bodies, liquids and smoke have no values where forces are worked out, so a force with a name pushes them not at all. Material bodies under such a force step on the processor. Every name is our own, *provisional*. Not covered: an expression typed into the force itself, body values (PHYS-Q40) scaling forces on bodies, liquid values scaling forces inside a step.
+- **PHYS-Q43** Rules every substep (beyond the handoff spec; asked for by Leo, 2026-12-22): a rule's **Every Substep** (`SimRule::every_substep`, `attr:everySubstep` on `operandi.physics.rule.set` and `rule.add`, native version 191; `RuleDesc::every_substep`) runs it on its particles after each particle substep (after the move, keep apart, collisions and ageing, before removal) instead of once a frame; once-a-frame rules don't run then, and every-substep rules don't run at the end of the frame or at the start frame. `dt` is the substep's length, `time` the moment within the frame, `rand()` differs per substep. Such a system steps on the processor. Hit names are those of the end of the frame before. Only rules on particles: other targets are refused (reported on the solver's tab). Every name and the timing are our own, *provisional*. Not covered: every-substep rules on cloth, material, liquid and bodies, contacts per substep.
+- **PHYS-Q42** Forces with a condition (beyond the handoff spec; asked for by Leo, 2026-12-22): a Dynamics Force's **Scale by Value** (`PhysicsForce::by_value`, `attr:byValue` on `operandi.physics.force.set`, native version 190; `ForceDesc::by_value`) names a simulation value; the force's strength on each particle, cloth point or material point is multiplied by that value held to 0 to 1 (0 where it is missing or not a number), read each substep. Rules set the value, so a condition is written as a rule. Bodies, liquids and smoke have no values where forces are worked out, so a force with a name pushes them not at all. Material bodies under such a force step on the processor. Every name is our own, *provisional*. Not covered: an expression typed into the force itself, body values (PHYS-Q40) scaling forces on bodies, liquid values scaling forces inside a step.
 - **PHYS-Q41** Values and rules on liquids (beyond the handoff spec; asked for by Leo, 2026-12-22): a liquid (FLIP) Material Body takes given values like other Material Bodies (`FlipDesc::values`), and a rule may target it (`RuleTarget::Liquid`). Each particle's values live in `FlipFrame::values` (cache liquid chunk format 5; format 4 and older still read, without values). Particles come and go inside a step (reseeding, thinning, open walls, emitters), so values are taken off before the step and put back by particle id after it; a new particle gets the liquid's given values, other names their defaults (`operandi-physics/src/flip_values.rs`). After each frame's step and at the start frame: contacts (`hit` names, reach half a voxel), then the rules, then particles whose **remove** is above 0.5 are taken out. A rule's velocity goes into the next step's transfer to the grid. `@id` is the particle id, `@age` 0. Every name and the timing are our own, *provisional*. Not covered: values on the narrow band's deep liquid (it has no particles), a new particle taking its neighbours' values, sleep and stick on liquids, values on whitewater.
 - **PHYS-Q40** Values and rules on rigid bodies (beyond the handoff spec; asked for by Leo, 2026-12-22, for crates that hang until a moment and balloons pulled up on strings): a rule may target a dynamic body (`RuleTarget::Body`) or the Dynamics Solver itself for all its dynamic bodies (`RuleTarget::Bodies`). Rules run once a frame right after the solver steps the bodies and before particles, cloth, material and liquid step, and at the start frame (`operandi-physics/src/body_rules.rs`). `@x/@y/@z` are the body's position, `@vx/@vy/@vz` its linear velocity; setting them changes the velocity (angular velocity isn't reachable). `@id` is the body id, `@age` 0. The solvers read **active** (default 1; below 0.5 the body is switched to kinematic where it is with zero velocity before the next frame, `Solver::set_active` on Rapier and AVBD) and **goal** (0 to 1: after the frame's step the body is moved that share of the way to `goalX/Y/Z`, each axis without a channel to its start place, and loses that share of its velocity; ignored while not active). Values live in `FrameState::body_values` in body id order, cached in the opsim chunk `BVAL` (format 1) and restored on resume. Bodies have no given values yet; every name starts at its default. Every name and the timing are our own, *provisional*. Not covered: given values per body (a Values section), angular velocity and rotation goals, bodies on a Dynamic Replicator, `hit` on bodies, values and rules on constraints (stiffness, breakStretch, torn on bonds).
 - **PHYS-Q39** Contact as a value (beyond the handoff spec; asked for by Leo, 2026-12-22, for sparks where a disc grinds metal and rules that react to a landing): particles, material points and cloth points get **hit** (1 while touching a body, else 0), **hitX/Y/Z** (the nearest place on that body), **hitNX/NY/NZ** (the way out of it there) and **hitSpeed** (how fast the element moves against the body's surface there) from `operandi-physics/src/hits.rs`. The check runs at the end of each frame after the solver steps and before the rules, against every body collider where the frame left it; an element touches within 1.5 times its size (a particle's radius times its scale, a cloth's thickness, half a material body's spacing), and the nearest body wins. Where nothing touches, hit and hitSpeed are 0 and the place and way out keep the last touch. Only targets whose rules read one of these names get them, so other setups step and cache as before. They are written names: values and rules can't set them. Every name, the reach and the timing are our own, *provisional*. Not covered: touches that begin and end within a frame (a fast bounce), touching each other (particle on particle, cloth on sand), which body was touched, liquids and rigid bodies, an event for a new element or one that dies.
 - **PHYS-Q38** Cloth that tears (beyond the handoff spec; asked for by Leo, 2026-12-22, for an air mattress that bursts and layers that peel off): a cloth point's **breakStretch** above 0 is how far a spring on it may stretch past its rest length before it tears (0.5: half as long again; a spring takes the smaller of its two points' positive values; 0 or less never tears). The check runs on the stretch springs (triangle edges and rope spans) at the end of each frame; a torn spring is kept in `ClothFrame::torn` (cache cloth chunk format 3, format 2 and 1 still read) and the cloth steps on without every triangle and line on it, so a tear opens a gap one triangle wide; points left with no triangle fall loose. The solver writes **torn** 1 on both points (a name a value or rule can't set). The shown mesh and Freeze Simulation drop every polygon holding both points of a torn spring (`physics_cloth::ClothCut`). Every name and the end-of-frame check are our own, *provisional*. Not covered: splitting points so a tear is a clean cut, tearing within a frame's substeps, bonds between bodies (`breakStretch` on constraints), tearing by speed or by a contact.
+- **PHYS-Q46** Particles and material points shown by their values (beyond the handoff spec; asked for by Leo, 2026-12-22, as section 13 of the physics build plan, derived output in the Houdini and tyFlow manner): a value **scale** multiplies a shown point's size (the viewport's ball and a Replicator's copy; below 0 is 0, a non-number leaves the size), a value **member** picks the Replicator prototype (rounded, held to 0 … prototypes − 1, a non-number 0), and every value is a weight map of its own name on the shown points (built only when the points carry values or a Replicator reads them; core `physics_point_values.rs`). The solver never reads these names, so the cache stays as it is. Both join the Add Value list of particles and material bodies. A Particle Surface carries the same values as weight maps (`point_weights`, so a Vertex Map texture reads them in Cycles, 0 … 1): each surface point takes the weighted mean of the particles within the surface's reach, (1 − d²/r²)³ as for motion blur (PHYS-Q45), else its nearest particle's; the maps are cached with the surface and the maps list offers the values given to a surface's sources before any simulation (core `physics_surface_values.rs`). Every name is our own, *provisional*. Not covered: values on liquid points (FLIP has none yet), an orientation from a value or the velocity, per-copy shading from a value in Cycles, and a value read beyond 0 … 1 by a texture.
 - **PHYS-Q37** Cloth values the solver reads (beyond the handoff spec; asked for by Leo, 2026-12-22, for a vacuum-packed foil and balloons pulled in on strings): a cloth point's **inflate** is a pressure in pascals along the cloth's normal there (a third of each triangle's area vector to each corner; negative sucks in), **stiffness** (default 1) scales the stretch and bend springs (a spring takes the mean of its two points; compliance divided by it, plus 0.01 m/N × (1/stiffness − 1) below 1 so that even a cloth that doesn't stretch softens; 0 leaves the spring out), **pin** above 0.5 holds the point with no inverse mass and moves it over the frame in a straight line to `pinX/Y/Z` on each axis that has a channel (it keeps its place on the others), **goal** 0 to 1 pulls it that share of the way per frame (spread over the substeps) to `goalX/Y/Z`, each axis without a channel to its start place (`operandi-physics/src/cloth_drive.rs`). Values are read at the start of each frame, so a rule's change takes hold in the next frame. Expressions gain `posx(Item)`, `posy(Item)`, `posz(Item)`, the item's world position sampled per frame like `near()`. The cloth tab's Add Value lists goal, inflate, pin, remove and stiffness (stiffness starts at 1). Every name, unit and the soft compliance are our own, *provisional*. Not covered: these names on particles, material points and bonds (goal, stiffness), pin and goal targets that rotate with an item, reading them per substep.
 - **PHYS-Q34** A Particles item's Display Size (beyond the handoff spec; asked for by Leo, 2026-12-21, to see small particles in the viewport): `ParticleSystem::display_size` (`attr:displaySize` on `operandi.physics.particles.set`, Display row on the Particles tab, native version 171) scales how big the viewport draws the particles, 0.01 to 100 times their own radius and size, and grows the largest ball on screen (24 points) with it; the smallest (1.5 points) stays. The simulation never reads it, so changing it keeps the cache. The name, default 1 and range are our own, *provisional*. Not covered: a display size for material bodies (sand, snow) and whitewater, and for the copies a Replicator puts on the particles.
 - **PHYS-Q33** Bodies that change their shape during the run (beyond the handoff spec; asked for by Leo, 2026-12-20, for the scene of a ball that extrudes where it touches the floor; Leo chose that the ball's own polygons extrude): a body's **Reshape Each Frame** (`PhysicsBody::reshape`, `attr:reshape` on `operandi.physics.set`, native version 167) runs the item's Mesh Stack after every simulated frame on the shape the body had in it, and the body takes the result as its next shape (`operandi-physics/src/reshape.rs`, core `physics_reshape.rs`). The stack gets a weight map `hit`: 1 on every point of a polygon that touches something, where a polygon touches when its outward normal is within 60 degrees of a contact's normal toward the other body and its nearest point lies within a quarter of the mean edge length (at least 1 cm) of the contact's plane, no farther from the contact than the shape is wide. The stack sees the shape turned the way the body lies in the world (scale taken out after turning, exact for a uniform scale), so Extent Y below 0 grows downward. The body collides as the convex hull of its shape (whatever its Collision Shape says); its mass and centre follow the new hull. A frame's shapes are cached (`FrameState::shapes`, the opsim chunk `SHPS`) and shown as the item's mesh, in its first polygon's material, without UVs. The setup records the stacks' key, so a changed stack turns the frames stale. Every name and default is our own, *provisional*. Not covered: a non-convex collider for a reshaped body, keeping UVs, materials and part tags through the stack, contacts beyond the deepest one per pair, non-uniform scale, reshaping on the graphics card, and a Collider (static) body that reshapes.
@@ -11489,7 +11593,8 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   normal Item action-center behavior pending a measurement of whether the
   default rotates the centers individually or as a group.
 - **CP-51 (provisional).** Operandi round-trips edited pivots through LXO via
-  optional metadata. The reference file representation still needs confirmation.
+  optional metadata only when the mesh or an item above it has shear. Every
+  other pivot is written as transform rows, as measured (LXO-STACK-Q1).
 
 ## Cycles viewport quality
 
@@ -11688,7 +11793,7 @@ The menu provisionally runs Flip U, Rotate Polygons and Mirror about U = 0.5.
   old turn axis and Both Sides are dropped.
 - DI-Q2: Weight Map weights are clamped to 0..1.
 
-- LXO-STACK-Q1: answered (research note lxo-transform-types-2026-12-11): `none` = user-added entry, `21` = Zero, `piv`/`sys`/`inv` = pivots. Built: `none` entries kept as stack entries. Open: an added Rotation entry uses the item's rotation order; the format 2-4 reader and export still use the fixed stack.
+- LXO-STACK-Q1: answered (research note lxo-transform-types-2026-12-11): `none` = user-added entry, `21` = Zero, `piv`/`sys`/`inv` = pivots. Built: `none`, `21` and the pivot entries (with their compensation, `pivc` and `7`) kept in the stack. Open: an added Rotation entry uses the item's rotation order; the format 2-4 reader still uses the fixed stack. Export writes the same rows (`lxo/transform_rows_write.rs`).
 
 ## Channels list panel (CHL-xx, 2026-12-11, provisional)
 
@@ -12151,7 +12256,7 @@ One shared layer, `operandi_core::haul::Feel` (Jason: "fix the feel globally for
 
 ### Edge Bevel Square corners (EBQ-01..09, 2026-12-14, provisional)
 
-- **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where two or more strips meet, the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*
+- **EBQ-Q2.** Only Inset mode, Square, Round Level 0, Mitering Offset 0 was measured (Jason's cylinder with boxes, matched exactly). Sharp, Width mode, Mitering Offset above 0 and falloff weights use the same rule: where three or more strips meet (two just pass through on the old point, EBQ-09, #1672), the old point stays and each strip's middle row ends the Inset (times the point's weight) along its edge. *Provisional.*
 
 ### Curve display and Edge picking (curve-display-1442, CDE-xx, #1442, provisional)
 
@@ -12717,6 +12822,13 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   crosses counts as a crossed polygon; with Split, Gap or Keep Quads the
   loop uses the same code as other rings. None of these was measured.
 
+## Shortcut audit, second batch (2026-12-22, branch parity-shortcut-commands)
+
+- **BE-Q1 (open):** Shift+1 to 0 over the Items list when a mesh sits under
+  a folded row. Ours: it counts like any other.
+- **BE-Q2 (open):** Swap Active and Background with lights or locators
+  selected. Ours: they stay selected, as a camera was seen to do.
+
 ## Vertex SubD weights (VW-01..06, Shift+W in Vertices mode, 2026-12-22)
 
 - **VW-Q1 (open, rule left out):** points on an open boundary, and points
@@ -12742,16 +12854,29 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **MRF-Q06 (open):** Mirror for points on the symmetry plane or without a
   partner: they write nothing, *provisional*. Mirroring into a morph of
   the other kind (relative into absolute) is refused until measured.
-- **MRF-Q03 (open, not built):** the Cage drawing style and its colours;
-  PR 1 draws the morphed mesh (the measured Default style) only.
+- **Morph Influence (SPEC-MORPH-INFLUENCE MIF-01..31, built):** Enable,
+  Morph Map, Strength, Use Local Transforms; a missing map or Enable off
+  has no effect (replaces MOQ-68's error); LXO `morphDeform` items import
+  with keys. **MIF-Q01 (open):** the starting map with no morph picked
+  stays "Morph", *provisional*. **MIF-Q02 (open):** Use Local Transforms
+  is stored but evaluates as off. An absolute map blends from the point
+  it receives (MRF-51), so after another deformer it doesn't just add.
+- **MRF-Q03 (answered 12-22, MRF-14a):** no base-shape cage is drawn;
+  only the morphed shape shows, as built.
 - **MRF-40..48 (built, part 2):** Bevel, Subdivide, Delete, Join, Merge,
   Spike and Reduction keep morphs. Spike's tip now gets no value
   (MRF-47 replaces SA-007's stored zero).
 - **MRF-Q11 (open):** Reduction's unwelded duplicate points. Operandi's
   Reduction leaves none; survivors keep their values (MRF-48).
-- **Not measured, still refused with morphs:** Symmetrize/Mirror geometry
-  (`check_mirrorable`) and the legacy `cap_edit` Extrude path (no tool
-  reaches it).
+- **Symmetrize / mirrored copies (MRF-49..52 of the Symmetrize section,
+  built):** new mirrored points get the source's relative offset mirrored
+  and its absolute value reflected (clean rule: the reference sometimes
+  copies an absolute value unreflected). Topology mode moves points only,
+  so values stay as they were (MRF-49). The legacy `cap_edit` Extrude
+  path now copies values too (MRF-40); no tool refuses morphs any more.
+- **MRF-14 typed edits (built):** Set Position, Absolute Scale, Center,
+  Align and Relax Mesh run on the morphed points with a morph picked and
+  write the morph; the undo step goes from base to folded result.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -12771,6 +12896,26 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - LXV-00: research opens the exported test files in the reference app
   before this is done.
 
+## Edge Split with Gap and Cap Sections (MTS-03, MTS-04, 2026-12-22)
+
+- **ESP-D01 (deliberate difference, D2):** with a Gap, both caps of a closed
+  loop use their own side's moved corners. The reference builds one cap on
+  left-over original corners. With or without caps it also leaves loose
+  points at those corners; Operandi does neither.
+- **ESP-Q1 (closed, checked by hand 2026-12-22):** the button is "Split…"
+  and opens a dialog: Cap Sections (off), Gap (0), OK, Cancel. It remembers
+  the accepted values.
+- **ESP-Q2 (open, rule left out):** Cap Sections when a closed loop also has
+  a branch or a border edge. Not measured; Operandi adds no caps there.
+- **ESP-Q3 (open):** a side whose first edge, going anticlockwise, is a
+  border edge with more unselected edges after it. MTS-04's rule read to the
+  letter picks the border edge; not measured on its own.
+- **ESP-Q4 (open):** whether Split that opens nothing is an undo step in the
+  reference. Here clearing the selection is a selection step, like any other.
+- **ESP-Q5 (open):** the viewport's Modeling Operations menu lists "Split"
+  without "…", so it still splits at once with both settings off (UIC-80).
+  Not checked by hand.
+
 ## Triple: a quad's diagonal (MTS-06, 2026-12-22)
 
 - **MTS-Q01 (known difference):** Triple cuts a quad along its shorter
@@ -12781,24 +12926,108 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 - **MTS-Q02 (open):** the Mesh Stack's Triangulate step and Static Mesh
   still cut quads in corner order (1-3). MTS-06 covers only the command.
 
+## Weight map values and Math (SPEC-WEIGHT-EXTRAS v1.4, 2026-12-22)
+
+- **WX-64 (deliberate difference):** in Math, a source with no value on a
+  point counts as 0 there. The reference reuses the value it read on the
+  point before, which depends on point order.
+- **WX-Q13 (open, refused):** weight maps with per-polygon corner values.
+  The value commands and Math say they can't edit them.
+- **Unify (WX-50/51, not built):** it only acts on corner values, so on
+  weight maps it waits for WX-Q13; it comes with colour maps.
+- **WX-Q16 (open):** Math's Divide by zero. The point keeps its value.
+- **WX-67 / WX-120 difference:** Math is a form with OK, not a live tool,
+  so its Amount starts at 100 % instead of 0 %. Normalize and Smooth are
+  forms too.
+- **Math sources:** weight maps and relative morphs only; absolute morphs
+  and UV maps weren't measured.
+- **Names:** `operandi.weightMap.*` are Operandi's own (NAMES-NEEDED.md).
+- **Several meshes:** each active mesh with the map is worked out on its
+  own (Normalize takes its own range); with a selection on any of them,
+  meshes with nothing selected stay as they are.
+- **WX-Q11 (open, not built):** the Weight tool's Normalize, which evens out
+  maps assigned to joints. On plain weight maps it does nothing (measured).
+- **Weight tool, Show Weight on a weight map:** not measured; no readout.
+- **Falloff Weight (WX-130, WX-131):** a form with OK for now, not a live
+  tool, so dragging for Radius, Show Vertex and Show Edge aren't there.
+  WX-Q17 (open): only the Linear shape; the other presets and In/Out
+  aren't measured.
+- **Mirror into the same map (WX-101, deliberate difference):** the + side
+  wins, as for morphs. The reference goes by point number.
+- **Set Vertex Value (WX-110):** weight maps only, on the active mesh. The
+  other kinds of map can follow.
+
+## Lasso Partial on 8 (2026-12-22, branch lasso-tap-pivot-keys)
+
+- **LP-Q1 (open):** how long a press of 8 can last and still be a tap. Only
+  a quick tap and a two second hold were measured. Ours: under half a
+  second with no pointer press meanwhile.
+- **LP-Q2 (open):** letting go after a hold while a tap had switched it on.
+  Ours: it stays on.
+
 ## Morphs in FBX and glTF (FXM-01..12, GLM-01..03, spec v1.1, 2026-12-22)
 
-- **Morph Influence Strength (FXM-04/05/11, GLM-01/02):** not built yet; it
-  waits for the Morph Influence build (morph_influence::influences_of /
-  add). Until then, FBX channels and glTF weights are written as 0 (the
-  measured rule for a map with no influence), and the export notes name
-  every mesh whose Mesh Stack has a Morph Influence. On import, non-zero
-  glTF weights are named in the notes; FBX DeformPercent isn't read.
-- **FXM-Q02 (open):** two influences on one map. Waits with the above.
+- **Morph Influence Strength (FXM-04/05/05a/05b/11, GLM-01/02):** built.
+  FBX DeformPercent and glTF weights = the map's last Morph Influence (stack
+  order) × 100 / × 1 at the current frame, 0 when it is off or missing;
+  keyed strengths are written at the current frame and named in the notes.
+  Import adds one influence per channel / target, with keys.
+- **FXM-Q02 (answered, FXM-05a/05b):** last influence wins; Enable off → 0.
+- **FXM-Q04 (answered, FXM-05c):** several influences on one map, last
+  one disabled: DeformPercent 0 (the last one decides). Built that way.
+- **Imported key shapes:** linear keys stay linear and stepped (FBX
+  constant, glTF STEP) stay stepped. Curved keys (FBX cubic, glTF
+  CUBICSPLINE) come in as Smooth Flat keys at the same times and values,
+  and the notes say so; their handles aren't read.
+- **glTF copies:** copies of one mesh share its Mesh Stack, so the first
+  node showing the mesh gives the weights; copies with other weights or
+  their own animation are named in the notes.
 - **FXM-Q03 (answered for now):** in-between shapes: the full shape is
   imported and the channel named in the notes, as the spec says.
-- **GLM-Q01 (open):** the reference's glTF exporter crashed; GLM rules
-  follow the public format.
+- **GLM-Q01 (closed, GLM-01a):** not measurable (the reference's glTF
+  exporter crashes with a Morph Influence and otherwise drops targets).
+  Operandi's own clean rule: weights = influence strength (0 with none);
+  import makes one influence per target, named after its map.
 - **Welded glTF points:** points at the same position are welded on
   import, as before. A target that moves two welded vertices differently
   keeps the first vertex's offset.
 - **Morph-kind typed maps** (from other formats, not made in Operandi)
   are not written to FBX or glTF and are named in the export notes.
+
+## Solids from the path slices (SSF-01..03, SB-Q1..Q8, 2026-12-22)
+
+Measured and built in `slicing/slice_solid.rs`. Where Operandi differs on
+purpose:
+
+- **Open curves (SSF-02):** the whole curve is used, closed with a straight
+  line; the reference leaves the last step out. A curve that encloses
+  nothing is refused with a message instead of making a flat sheet.
+- **No thickness (SB-Q5):** with both depths 0 the outline is cut only into
+  polygons it lies on. The reference leaves a flat double sheet elsewhere.
+- **Holes inside one polygon** are bridged with two pieces (no keyholes), so
+  such results have one polygon more.
+- **Select Sliced Edges (SB-Q8)** works in all three Mesh Stack steps, not
+  only Primitive Slice; the direct tools grey it for these operations.
+- **Pen Slice** shares the cutter, so it has the operations too (measured
+  with Curve Slice and the shapes only).
+- **Points on a shared edge:** an unselected polygon next to a cut one takes
+  the new points on their edge, as plain Slice does.
+- **SB-Q7 (open):** what Preview Geometry draws. Not shown.
+- **SSF-04 (open):** Extend Open Edge stays greyed.
+
+## Tangent basis maps (SPEC-RARE-VMAPS v0.2, RVM-01..04, 2026-12-22)
+
+- **RVM-Q01 (open, not built):** the two methods other than MikkTSpace.
+- **RVM-Q06 (open):** the reference uses smooth normals, but which ones isn't
+  measured. Ours are the shading normals, vertex normal maps included;
+  `tangent_basis` in `uv/tangent_basis.rs` is the one place that chooses.
+- **RVM-Q07 (open, not built):** whether glTF, FBX and LXO files carry the
+  map. glTF's own Save Tangent Basis option is unchanged.
+- **RVM-03b, no UVs:** measured on one upright quad only. The tangent is
+  MikkTSpace's fallback (1, 0, 0) and the bitangent the normal's cross
+  product with it; a corner facing straight along X gets no value.
+- **Tools that refuse typed maps** (Bevel, Symmetry's copies, planar
+  Reduction) refuse a mesh with a tangent basis map too.
 
 ## Make Polygon's options (MTS-01, MTS-05, 2026-12-22)
 
@@ -12831,9 +13060,16 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
 
 ## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
 
-- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
-  measured behaviour makes the geometry jump; ours keeps the geometry and
-  the pivot still, as before, until it is decided.
+- **PIV-D01 (decided by the maintainer, 2026-12-22: as measured):** turning
+  a Center whose pivot is offset slides the geometry without turning it.
+  Set by command, the pivot stays, and the center and the children go along
+  with the geometry. With the Rotate tool, the center goes where the tool
+  puts it, the children stay and the pivot moves. Built so.
+- **PIV-Q7 (answered, measured):** the Rotate tool follows the same rule
+  about any axis, with a tilted pivot and on a scaled item. Deliberate
+  difference: in the measured app a scaled mesh loses its scale when its
+  Center turns; ours keeps its size. Derived, not measured: an item in a
+  scaled or turned parent, two turns in a row, scale with a tilted pivot.
 - **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
   edits are measured (they key only the pivot channels that have keys); a
   drag still follows the Auto Key setting, as before.
@@ -12849,3 +13085,133 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   light still just moves to the pivot (not measured).
 - **PIV-Q6 (answered, measured):** Freeze keeps the pivot's values, so
   Freeze Position moves the pivot by the old Position. Built so.
+- **ZER-Q1..Q3 (answered, measured):** a second Zero adds to the first
+  one's entry; a value at its default adds none; a keyed part loses its
+  keys and the entry holds the current value. Ours: also with Auto Key off,
+  where the measured app loses the value and the item jumps.
+
+## Select Error UVs (SEU-01..08, 2026-12-22, branch select-error-uvs)
+
+- **SEU-D01 (decided by the maintainer):** Cross Intersection finds every
+  overlap and always selects both polygons. The measured rule misses some.
+- **SEU-D02:** exact copies are left to Stacked, except a polygon folded
+  flat onto a neighbour it shares a point with, which Stacked never finds.
+- **SEU-D03:** hidden and locked polygons are checked and counted in the
+  message but not selected (LCK-22, HID-04). The reference selects them.
+- **SEU-Q01 (answered, measured):** the window first offers the selected
+  map; after OK it remembers the ticks and the map, after Cancel nothing.
+  Built so. When no selected mesh has the remembered map (not measured),
+  it offers the selected one.
+
+## UV option windows remember (2026-12-23, branch uv-windows-remember)
+
+- Built as measured: the windows keep their values after OK; Set UV
+  Value's numbers start at 0 again. Texel Density already kept its own.
+- **UVW-D01 (deliberate difference):** in the reference, Cancel puts a
+  window back to its factory values. Ours keeps the values last OK'd, as
+  all our dialogs do (UIC-95, UIC-96).
+- **UVW-D02:** Quick Align, Select UVs in Tile and Real World Size have no
+  OK in the reference but keep their values there; ours do so after OK.
+  Real World Size doesn't share its length with Texel Density, as it does
+  there.
+
+## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
+
+- **GE-21a (open):** fits with one key time to go by. The reference shows a
+  wider range whose rule is unknown; ours keeps one frame on each side.
+- **GE-21b (open):** F or Ctrl+F with no key in the time range showing now.
+  Not measured. Values stay as they are; time goes to the scene range with
+  a tenth on each side, as Shift+F was seen to do.
+- **GE-21c (open):** F, Shift+F and Ctrl+F while keys are selected. Not
+  measured; the selection is ignored.
+
+## Export Selected Layers (2026-12-22, spec export-selected-layers v1.1)
+
+- **ESL-D1 (departures, the maintainer's call pending).** The spec's section
+  9 results lose data and are built the other way: an item written without
+  its parent keeps its place (`export_selected.rs::KEEP_PLACE`), an instance
+  without its source becomes a mesh, a hidden mesh keeps its geometry.
+- **ESL-Q1 (XQ1, XQ2, open):** starting values, the proposed name and the
+  overwrite question are Operandi's own: OBJ with every box off, then the
+  last values used; the normal export name; a question before separate
+  files replace existing ones.
+- **ESL-Q2 (XQ3, open):** nothing selected is refused with a message, as
+  other exports refuse an empty scene; the spec measured an empty file.
+  Separate files skip and list items a format can't hold (N5: an empty
+  file each).
+- **ESL-Q3 (XQ4, open):** an Instancer's copies count as part of it. Mesh
+  Stacks and deformers export their results, as in every export.
+- **ESL-Q4 (XQ5, open):** the File I/O preferences apply, except glTF's
+  Export Type, which would filter the selection twice.
+- **Format limits:** LXO export writes no cameras, lights, materials or
+  empty groups yet, so D1 and M1's shader tree group don't apply to it and
+  a group's contents move to the top level in place. FBX export writes
+  meshes only.
+
+## Selected polygons in Wireframe (#2096, VIEW-AND-HIGHLIGHT E1, branch wireframe-selected-fill)
+
+- Built as measured: one screen pixel in four in the full Selection Fill colour, only in Polygons mode on the active meshes, the same from behind, not adding up where polygons overlap.
+- **WFS-Q1 (open).** Which setting, if any, controls the weaker fill seen through a solid inactive mesh. About 7 % on average was measured, so ours is fixed at 30 % of the dots. Two selected polygons that are both hidden there add up a little (not measured).
+- **WFS-Q2 (not changed).** The reference uses the same dots in its shaded styles. Operandi's shaded views keep their own full fill.
+- Kept from Operandi's own settings: Selection Style Wires Only turns the dots off, and a lower Selection Fill Opacity mixes their colour with the material's. Symmetry's selection fills in its own colour. Locked polygons don't fill.
+
+## Stitch Mesh (STM, 2026-12-22)
+
+- **STM-Q1 (answered by STM-14 and STM-18, built):** how Stitch Holes render.
+  Seam Texture stays out (STM-16: it can't be measured).
+- **STM-Q2 (answered by STM-17, 19, 20, built):** the setup window. Open:
+  what is greyed there for the two edge sources (ours greys Curve Type and
+  Existing Curve Mesh), and Surface Offset's limits (ours has none).
+- **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
+  of refused pairs; ours refuses it, as each stitch takes one pattern.
+- **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right
+  angle was measured; ours reaches at most 4 times Stitch Radius.
+- **STM-Q5 (open):** stitches on an alignment mesh with deformers. Ours
+  follow the mesh as it shows.
+
+## Shot list (SHOT-Q1..Q6, 2026-12-22)
+
+Original Operandi design (no Modo spec), trimmed to the maintainer's
+first version: one row per shot on top of Render Passes; a shot only
+picks and never stores scene changes. Clips, takes and an edit timeline
+wait for the actors and actions measurements. Choices are *provisional*.
+
+- **SHOT-Q1 (open):** a pass group a shot picks nothing in keeps whatever
+  pass is active when the shot is entered; an alternative is to switch
+  the group to its base. *Provisional:* keep.
+- **SHOT-Q2 (open):** leaving a shot puts back the frame range and render
+  camera, but not the passes (they stay as after any pass switch).
+- **SHOT-Q3 (open):** a shot with no frames renders one picture at the
+  current frame.
+- **SHOT-Q4 (open):** the default render name is `{code}_{passes}`; empty
+  tokens leave no doubled separators; two renders with the same name stop
+  the render before it starts.
+- **SHOT-Q5 (open):** CSV import matches rows by `code`; a column named
+  like a pass group picks passes; `group:Name` makes a missing group with
+  `create`; any other column is kept for templates. Several passes in a
+  cell are split with `|` in both `,` and `;` files.
+- **SHOT-Q6 (open):** shot renders reuse the pass batch runner; each shot
+  run enters the shot (with its pass combination) and renders its frames
+  to `<name>_<frame>.<format>`.
+
+## Fixed views don't turn (#2097, spec VH-01, branch fixed-views-dont-turn)
+
+- Built as measured: the orbit drag pans, the look around drag does nothing. Measured in Top, Front and Left; Bottom, Back and Right follow the same rule.
+- **VH-Q1** The roll drag (Alt+middle) still turns a fixed view into a tilted Orthographic one, as before. What the reference does there isn't measured. The 3D mouse isn't either: it keeps panning and never turning these views (Jason, 2026-11-10), which matches the drags.
+
+## Ctrl on primitive side handles (#1451, MOUSE-RESULTS PR4, branch ctrl-side-handles-even)
+
+- Built as measured on uneven Cubes, Cylinders and Spheres: Ctrl held at the press gives all three axes the size the dragged side would reach in Resize from Center; the centre stays, also in Resize. Move All still moves. Replaces HM-52 and PM-C04, which were read from documentation. PHC-Q1 (amount or proportion: neither) and PHC-Q2 (the Sphere does the same) are answered.
+- **PHC-Q3, deliberate difference.** The reference counts a Ctrl drag from where the shape was first drawn, so it can jump after a typed size. Ours starts from the present size.
+- **PHC-Q4 (not built).** The reference's corner handles with Ctrl add one amount to two axes. Operandi's primitives have no corner handles.
+- Away from the handles, a Ctrl drag acts on the nearest side handle, as a plain drag does (BOX-Q02).
+
+## Dimensions beside other tools (2026-12-22, branch dimensions-stays-on)
+
+- **DMN-Q1 (open):** which corner of the box the three lines meet at. Not
+  measured; ours keeps the edges its numbers were already on.
+- **DMN-Q2 (gap):** the reference draws the lines and numbers fainter where
+  the mesh is in front. Ours draws them at full strength everywhere.
+- **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
+  Ours shows them in the view, and in Tool Properties while no other tool
+  is on.

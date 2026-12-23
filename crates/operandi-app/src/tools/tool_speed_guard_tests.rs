@@ -94,6 +94,8 @@ fn drag_step(tool: Tool) -> Option<(Mode, Step)> {
         // The Symmetry Tool rebuilds partners over the whole mesh: it is a
         // one-off repair, not a per-element drag (provisional).
         Tool::SymmetryTool => return None,
+        // Vertex Color has no drag, and it needs a picked colour map.
+        Tool::VertexColor => return None,
         // The UV tab's tools solve or project whole UV maps by design
         // (Unwrap and Relax re-solve every island; Project rewrites the
         // selection); they never move points, so the surface isn't
@@ -242,7 +244,7 @@ fn grid(n: u32) -> operandi_core::Mesh {
             mesh.faces.push(Face {
                 vertices: vec![a, a + 1, a + n + 2, a + n + 1],
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -1351,7 +1353,7 @@ fn live_patch_redraw_stays_on_the_fast_path() {
     let face = |vertices: Vec<u32>| Face {
         vertices,
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,

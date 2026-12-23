@@ -108,6 +108,7 @@ center-mode CenterMode
 center-x CenterX
 center-y CenterY
 center-z CenterZ
+change-instance-source ChangeInstanceSource
 channel-links ChannelLinks
 channels-animated-only ChannelsAnimatedOnly
 channels-group-members ChannelsGroupMembers
@@ -286,10 +287,13 @@ instance-clone InstanceClone
 instance-mirror InstanceMirror
 instance-radial-array InstanceRadialArray
 instance-scatter InstanceScatter
+instance-to-mesh InstanceToMesh
 isolate-curve IsolateCurve
 isolate-weights IsolateWeights
 item-list-area-light ListAreaLight
 item-list-backdrop ListBackdrop
+item-list-bake ListBake
+item-list-bake-textures ListBakeTextures
 item-list-camera ListCamera
 item-list-curve-generator ListCurveGenerator
 item-list-cylinder-light ListCylinderLight
@@ -311,6 +315,7 @@ item-list-point-light ListPointLight
 item-list-portal ListPortal
 item-list-push-apart ListPushApart
 item-list-spot-light ListSpotLight
+item-list-stitch-generator ListStitchGenerator
 item-list-surface-generator ListSurfaceGenerator
 item-list-vdb-volume ListVdbVolume
 item-merge Merge
@@ -523,6 +528,8 @@ select-edge Edge
 select-grow SelectGrow
 select-hard-edges SelectHardEdges
 select-ik-solvers SelectIkSolvers
+select-instance-source SelectInstanceSource
+select-instances SelectInstances
 select-invert SelectInvert
 select-invert-connected SelectInvertConnected
 select-item SelectItem
@@ -735,9 +742,12 @@ vertex-split-polygon VertexSplitPolygon
 vertex-sync-index VertexSyncIndex
 vertex-tear VertexTear
 vertex-weld VertexWeld
+view-lock-closed ViewLockClosed
+view-lock-open ViewLockOpen
 vmap-erase VmapErase
 vmap-paint VmapPaint
 vmap-scale-down VmapScaleDown
+vmap-set-color VmapSetColor
 vmap-set-value VmapSetValue
 vmap-smooth VmapSmooth
 vmap-transfer VmapTransfer

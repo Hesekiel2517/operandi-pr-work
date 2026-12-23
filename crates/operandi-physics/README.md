@@ -25,7 +25,7 @@ Setup, sent by core (`src/setup.rs`):
 
 | Type | What |
 |---|---|
-| `SolverSettings` | frame range, frame rate, substeps, iterations, gravity, seed, checkpoint interval, method (Rapier or AVBD), compute (CPU, or particles on the graphics card with the `gpu` feature: `src/particle_gpu.rs`, `src/particle_world_gpu.rs`) |
+| `SolverSettings` | frame range, frame rate, substeps, iterations, gravity, seed, checkpoint interval, method (Rapier or AVBD), compute (CPU, or particles on the graphics card with the `gpu` feature: `src/particle_gpu.rs`, `src/particle_world_gpu.rs`), time scale (slow motion: the simulated seconds of each frame's step as a share of the frame, one value or one per frame; every solver, force and rule reads its step length from `src/clock.rs`) |
 | `BodyDesc` | id, kind (dynamic / kinematic / static), mass or density, start pose and velocity, may sleep |
 | `ColliderDesc` | shape (box, sphere, capsule; from stage 1 convex hull, triangle mesh for unmoved bodies, convex decomposition), offset from its body, friction, restitution, margin, collision group |
 | `KinematicTrack` | a kinematic body's pose per frame, evaluated by core; physics fills the substeps |
@@ -113,7 +113,10 @@ projects the velocity to preserve volume. The projection uses a ghost-fluid
 free surface, cut-cell wall fractions and volume correction
 (`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
 the particles. Optional surface tension, reseeding and thin-sheet support
-shape the free surface. A narrow band can store only the surface particles
+shape the free surface. Optional viscosity (`flip_viscosity.rs`) is one
+implicit step on the whole viscous stress with a traction-free surface
+(Batty and Bridson 2008), so thick liquid buckles, coils and keeps a
+rigid spin; with `no_slip` it sticks to bodies and closed walls. A narrow band can store only the surface particles
 and carry the deeper liquid on the grid. Each step works only in a box
 around the liquid, so an empty part of the domain costs nothing (a dam
 break in a tank 16 times as tall: 48 ms a frame, 109 ms on the whole

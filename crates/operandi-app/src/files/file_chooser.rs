@@ -166,6 +166,8 @@ pub(crate) enum Purpose {
     AddReference,
     Mdd(crate::files::mdd_ui::Request),
     Export(operandi_core::interchange::ExportFormat),
+    /// Export Selected Layers (export_selected_ui.rs).
+    ExportSelected(crate::files::export_selected_ui::Asked),
     /// File > Export USD Overrides: `full` writes changed meshes whole.
     ExportOverrides {
         full: bool,
@@ -273,10 +275,17 @@ pub(crate) enum Purpose {
     ExportForms,
     ImportForms,
 
+    /// The folder bake item `0` saves in (bake_items_panel.rs).
+    BakeFolder(u64),
     /// Render Passes › ⋯ › Export CSV… or Import CSV… for pass group
     /// `group`; `semicolon` exports for a German spreadsheet (#2009).
     PassCsv {
         group: u64,
+        export: bool,
+        semicolon: bool,
+    },
+    /// Shots › CSV › Export or Import (shots_ui.rs).
+    ShotCsv {
         export: bool,
         semicolon: bool,
     },
@@ -968,6 +977,7 @@ impl crate::Operandi {
             Purpose::Export(format) => {
                 self.export_to(path, format);
             }
+            Purpose::ExportSelected(asked) => self.export_selected_chosen(asked, path),
             Purpose::ExportOverrides { full } => self.export_overrides_to(&path, full),
             Purpose::SetProject => match operandi_core::Project::open(&path) {
                 Ok(project) => self.set_project(project),
@@ -1046,12 +1056,16 @@ impl crate::Operandi {
             }
             Purpose::WorkbenchIcon => self.workbench_icon_chosen(&path),
             Purpose::BakeTo => self.bake_to(&path),
+            Purpose::BakeFolder(item) => self.bake_folder_chosen(item, &path),
             Purpose::RigFile(line) => self.rig_file_chosen(line, &path),
             Purpose::PassCsv {
                 group,
                 export,
                 semicolon,
             } => self.pass_csv_chosen(group, export, semicolon, &path),
+            Purpose::ShotCsv { export, semicolon } => {
+                self.shot_csv_chosen(export, semicolon, &path)
+            }
             Purpose::PadTexture => self.pad_texture(&path),
             Purpose::PaintImage(tab, image) => self.paint_image_chosen(tab, image, path),
             Purpose::UvLayout(eps) => self.export_uv_layout(&path, eps),

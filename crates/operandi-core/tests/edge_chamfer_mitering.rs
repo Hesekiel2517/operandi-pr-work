@@ -19,7 +19,7 @@ fn mesh(points: &[[f64; 3]], polygons: &[&[u32]]) -> Mesh {
             .map(|p| Face {
                 vertices: p.to_vec(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -486,7 +486,7 @@ fn mitering_runs_along_a_slanted_side() {
 /// uses 1 and 3.
 #[test]
 fn runs_on_a_flat_grid() {
-    for segments in [1, 3] {
+    for segments in 1..=4 {
         flat_grid_runs(segments);
     }
 }
@@ -664,10 +664,10 @@ fn the_tool_previews_drops_undoes_and_saves() {
     assert_eq!(e.scene, before);
 }
 
-/// Mitering is a world distance like the Offset: on an item scaled by two
-/// both are half as long in the mesh's own units.
+/// Mitering is a mesh distance like the Offset: on an item scaled by two
+/// both are as typed in the mesh, twice that in the scene (DISTANCE-UNITS).
 #[test]
-fn mitering_follows_the_item_scale() {
+fn mitering_ignores_the_item_scale() {
     let mut e = Editor::default();
     e.dispatch(Command::NewMesh).unwrap();
     let item = e.scene.active_mut().unwrap();
@@ -677,8 +677,8 @@ fn mitering_follows_the_item_scale() {
     e.scene.selection.edges = vec![TOP_FRONT].into();
     e.dispatch(Command::Activate(Tool::EdgeChamfer)).unwrap();
     let mut p = e.session.live.as_ref().unwrap().params.clone();
-    p.chamfer.offset = 0.2;
-    p.edge_bevel.support = 0.1;
+    p.chamfer.offset = 0.1;
+    p.edge_bevel.support = 0.05;
     e.dispatch(Command::Preview(p)).unwrap();
     point(&e.scene.active().unwrap().mesh, [H, H, 0.35]);
 }

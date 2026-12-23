@@ -110,6 +110,16 @@ fn every_node() -> Vec<Expr> {
             name: "Weight \"map\" <1> & co".into(),
             alpha: true,
         },
+        Expr::Dots {
+            of: boxed(uv_first.clone()),
+            field: Arc::new(
+                crate::materials::dot_field::DotField::new(
+                    [[0.1, 0.2, 1. / 3.], [-4., 5e-7, 6.]].map(glam::DVec3::from),
+                    0.0005,
+                )
+                .unwrap(),
+            ),
+        },
         Expr::Ramp {
             input: boxed(Expr::Geometry(GeometryInput::Slope)),
             lo: 0.,

@@ -237,13 +237,10 @@ fn made_mesh(mesh: &Mesh, corners: [MakeCorner; 4], source: Option<usize>) -> Me
             .as_ref()
             .and_then(|f| f.uv.as_ref())
             .map(|_| vec![glam::DVec2::ZERO; 4]),
-        material: template
-            .as_ref()
-            .map(|f| f.material.clone())
-            .unwrap_or_default(),
+        material: template.as_ref().map(|f| f.material).unwrap_or_default(),
         smooth: template.as_ref().is_some_and(|f| f.smooth),
-        part: template.as_ref().and_then(|f| f.part.clone()),
-        material_label: template.as_ref().and_then(|f| f.material_label.clone()),
+        part: template.as_ref().and_then(|f| f.part),
+        material_label: template.as_ref().and_then(|f| f.material_label),
     });
     for map in out.uv_maps.values_mut() {
         map.push(vec![None; 4]);

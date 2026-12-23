@@ -151,15 +151,24 @@ jobs:
           fi
 
       # Function size (CONTRIBUTING.md, "Code style"): no function over 150
-      # code lines, and the allowlisted giants may only shrink. Main's copy
-      # of the allowlist is fetched so the check also fails when a branch
-      # adds or raises an allowlist line. Everyone's pull request runs it.
+      # code lines, and the allowlisted giants may only shrink. The check
+      # also fails when a branch adds or raises an allowlist line, compared
+      # with the main it was merged onto. On a pull request that is the
+      # merge commit's first parent (HEAD^1), not today's main: when a train
+      # lands and drops allowlist lines, an older merge would otherwise look
+      # like it adds them back. Pushes compare with main's tip.
+      # Everyone's pull request runs it.
       - name: Function size
         if: runner.os == 'Linux'
         run: |
-          git fetch --no-tags --depth=1 origin main || echo "note: couldn't fetch main"
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            BASE=HEAD^1
+          else
+            git fetch --no-tags --depth=1 origin main || echo "note: couldn't fetch main"
+            BASE=FETCH_HEAD
+          fi
           python3 scripts/function-size.py --self-test
-          python3 scripts/function-size.py --check --base FETCH_HEAD
+          python3 scripts/function-size.py --check --base "$BASE"
 
       - name: Clippy
         run: cargo clippy --locked $SCOPE --all-targets -- -D warnings

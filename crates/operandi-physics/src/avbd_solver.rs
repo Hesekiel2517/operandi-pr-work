@@ -27,6 +27,7 @@ use crate::avbd_contacts::{
 use crate::avbd_joints::{Joint, JointBody, JointState, broken, fresh_states};
 use crate::avbd_math::{System6, rotation_between, turned};
 use crate::avbd_restitution::{Moving, bounce, normal_speeds};
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
 use crate::mpm_world::{Meeting, Mover, Pushed, find_supports};
@@ -109,6 +110,9 @@ pub struct AvbdSolver {
     gravity: Vector,
     /// Forces and goals (forces.rs).
     field: ForceField,
+    /// Simulated time: each frame's step length (slow motion). Joints
+    /// keep the stiffness scale of the first step's length.
+    clock: Clock,
 }
 
 impl AvbdSolver {
@@ -156,12 +160,8 @@ impl AvbdSolver {
             iterations: s.iterations,
             h,
             gravity: Vector::from_array(s.gravity),
-            field: ForceField::new(
-                &setup.forces,
-                &setup.goals,
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
+            clock: Clock::new(s),
         })
     }
 
@@ -648,6 +648,7 @@ impl Solver for AvbdSolver {
     }
 
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
+        self.h = (self.clock.step_seconds(frame) / f64::from(self.substeps)) as f32;
         for substep in 0..self.substeps {
             let t = (substep + 1) as f32 / self.substeps as f32;
             self.substep(frame, t);

@@ -19,6 +19,7 @@
 use rapier3d::math::{Pose as RPose, Vector};
 use rapier3d::parry::bounding_volume::Aabb;
 
+use crate::clock::Clock;
 use crate::flip::{FlipDesc, FlipEmitter, FlipEmitterShape, FlipFrame, FlipShape};
 use crate::particle_world::blend_poses;
 use crate::rapier_solver::rapier_pose;
@@ -348,15 +349,9 @@ fn window(e: &FlipEmitter, frame_start: i32) -> (f64, f64) {
 
 /// How many particles an emitter has made by `time` (frames since the
 /// start frame).
-fn made_by(
-    e: &FlipEmitter,
-    frame_start: i32,
-    frame_seconds: f64,
-    particle_volume: f64,
-    time: f64,
-) -> u64 {
-    let (from, to) = window(e, frame_start);
-    let seconds = (time.clamp(from, to) - from) * frame_seconds;
+fn made_by(e: &FlipEmitter, clock: &Clock, particle_volume: f64, time: f64) -> u64 {
+    let (from, to) = window(e, clock.frame_start());
+    let seconds = clock.seconds_between(from, time.clamp(from, to));
     let count = f64::from(e.rate) * seconds / particle_volume;
     if count.is_finite() && count > 0.0 {
         count.floor() as u64
@@ -366,10 +361,10 @@ fn made_by(
 }
 
 /// When a step runs: into `frame`, from `t0` to `t1` of the way through it.
-pub(crate) struct StepTime {
+pub(crate) struct StepTime<'a> {
     pub frame: i32,
-    pub frame_start: i32,
-    pub frame_seconds: f64,
+    /// Simulated time (slow motion).
+    pub clock: &'a Clock,
     pub t0: f32,
     pub t1: f32,
 }
@@ -377,18 +372,10 @@ pub(crate) struct StepTime {
 /// Adds what each emitter makes during one step, up to the cap.
 pub(crate) fn emit(desc: &FlipDesc, seed: u64, time: &StepTime, out: &mut FlipFrame) {
     let pv = f64::from(desc.particle_volume());
-    let base = f64::from(time.frame - 1 - time.frame_start);
+    let base = f64::from(time.frame - 1 - time.clock.frame_start());
     let cap = desc.max_particles as usize;
     for (n, e) in desc.emitters.iter().enumerate() {
-        let made = |t: f32| {
-            made_by(
-                e,
-                time.frame_start,
-                time.frame_seconds,
-                pv,
-                base + f64::from(t),
-            )
-        };
+        let made = |t: f32| made_by(e, time.clock, pv, base + f64::from(t));
         let (first, last) = (made(time.t0), made(time.t1));
         if first == last {
             continue;

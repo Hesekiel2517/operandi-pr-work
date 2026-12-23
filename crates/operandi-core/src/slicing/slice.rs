@@ -11,6 +11,7 @@
 //! Provisional readings are marked in the code and logged in
 //! docs/SPECIFICATION_QUESTIONS.md as SL-Q01...
 use crate::slice_cut::{Chord, EdgeCut, InnerPoint, Node, cut, faces_of_edge};
+use crate::slice_solid::Sweep;
 use crate::topology::edge_key;
 use crate::{Mesh, Mode, Result, Scene, Tool};
 use glam::DVec3;
@@ -2345,13 +2346,13 @@ fn preview_path_slice(
         .direction(action)
         .ok_or("The Custom axis needs a direction")?;
     let world = scene.world_matrix(item.id)?;
-    let mut r =
-        crate::path_slice::path_cut(&item.mesh, world, &paths, direction, cutter, selected_faces)?;
     // SYM3-10 / class D: the mirrored path cuts the other side, in
     // the mirrored direction, unless it lands on the drawn path.
-    if let Some(m) = crate::symmetry_sides::WorldMirror::new(symmetry, world) {
+    let mirror = crate::symmetry_sides::WorldMirror::new(symmetry, world);
+    let mut mirrored = None;
+    if let Some(m) = mirror {
         let tolerance = crate::symmetry_sides::world_tolerance(&item.mesh, world);
-        let mirrored: Vec<crate::path_slice::CutPath> = paths
+        let copies: Vec<crate::path_slice::CutPath> = paths
             .iter()
             .map(|c| crate::path_slice::CutPath {
                 points: c.points.iter().map(|&q| m.point(q)).collect(),
@@ -2361,22 +2362,29 @@ fn preview_path_slice(
         let flat = |v: &[crate::path_slice::CutPath]| -> Vec<DVec3> {
             v.iter().flat_map(|c| c.points.iter().copied()).collect()
         };
-        if !crate::symmetry_sides::same_points(&flat(&paths), &flat(&mirrored), tolerance) {
-            let faces = if selected_faces.is_empty() {
-                Vec::new()
-            } else {
-                r.selected.clone()
-            };
-            r = crate::path_slice::path_cut(
-                &r.mesh,
-                world,
-                &mirrored,
-                m.vector(direction),
-                cutter,
-                &faces,
-            )?;
+        if !crate::symmetry_sides::same_points(&flat(&paths), &flat(&copies), tolerance) {
+            mirrored = Some((copies, m.vector(direction)));
         }
     }
+    let r = if cutter.operation.is_boolean() {
+        // One solid from both sides: a second Intersect would keep nothing
+        // of the first.
+        let mut sweeps = vec![Sweep { paths, direction }];
+        sweeps.extend(mirrored.map(|(paths, direction)| Sweep { paths, direction }));
+        crate::slice_solid::slice_solid(&item.mesh, world, &sweeps, cutter, selected_faces)?.result
+    } else {
+        let cut = |mesh: &Mesh, paths: &[_], direction, faces: &[u32]| {
+            crate::path_slice::path_cut(mesh, world, paths, direction, cutter, faces)
+        };
+        let r = cut(&item.mesh, &paths, direction, selected_faces)?;
+        match mirrored {
+            Some((paths, direction)) if selected_faces.is_empty() => {
+                cut(&r.mesh, &paths, direction, &[])?
+            }
+            Some((paths, direction)) => cut(&r.mesh, &paths, direction, &r.selected)?,
+            None => r,
+        }
+    };
     scene.active_mut().ok_or("Select a mesh")?.mesh = r.mesh.into();
     if mode == Mode::Polygon {
         scene.selection.faces = r.selected.into();
@@ -2605,7 +2613,7 @@ mod tests {
         Face {
             vertices,
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
