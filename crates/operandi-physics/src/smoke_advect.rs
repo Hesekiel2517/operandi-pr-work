@@ -7,8 +7,11 @@
 //! tracing back with a midpoint (second-order Runge-Kutta) step, and are
 //! sharpened with the MacCormack correction of Selle, Fedkiw, Kim, Liu and
 //! Osher 2008 ("An Unconditionally Stable MacCormack Method"): advect
-//! forward, advect the result back, add half the round trip's error, and
-//! clamp to the values the forward step read so nothing overshoots.
+//! forward, advect the result back and add half the round trip's error.
+//! Where that leaves the range of the values the forward step read, the
+//! node keeps the plain semi-Lagrangian value instead, as Selle et al.
+//! do: clamping there instead lifted every undershoot at a puff's edge to
+//! the edge's value, and a puff of smoke grew by a fifth in two seconds.
 //!
 //! Each node's new value depends only on the old fields, so the nodes are
 //! shared out over threads ([`par_map`]) and the result is the same bit
@@ -261,10 +264,23 @@ impl Ambient {
     }
 }
 
+/// A node's MacCormack value: the forward step's `value` plus half the
+/// round trip's error, or `value` itself where that leaves the range the
+/// forward step read (Selle et al. 2008; reverting rather than clamping
+/// keeps the amount of smoke).
+pub(crate) fn corrected(value: f32, old: f32, round_trip: f32, (lo, hi): (f32, f32)) -> f32 {
+    let sharpened = value + 0.5 * (old - round_trip);
+    if (lo..=hi).contains(&sharpened) {
+        sharpened
+    } else {
+        value
+    }
+}
+
 /// Moves fields that share their nodes (all cell-centred, or all on the
 /// faces of one axis) with the air for `dt` seconds, MacCormack-corrected
-/// and clamped. `size` and `offset` say where the nodes are; `ambient`
-/// which sides clean, still air comes in through. The velocity needs it
+/// where the correction stays in range. `size` and `offset` say where the
+/// nodes are; `ambient` which sides clean, still air comes in through. The velocity needs it
 /// too: air drawn in with the edge's own speed feeds the flow that draws
 /// it in, and a small domain blows up.
 pub(crate) fn advect(
@@ -317,7 +333,7 @@ pub(crate) fn advect(
             par_map(count, |n| {
                 let round_trip = sample(&there, traces[n].1);
                 let (value, lo, hi) = forward[n];
-                (value + 0.5 * (data[n] - round_trip)).clamp(lo, hi)
+                corrected(value, data[n], round_trip, (lo, hi))
             })
         })
         .collect()

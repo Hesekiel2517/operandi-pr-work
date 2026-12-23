@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Smoke no longer grows by itself after its source stops: a puff that
+  rolled into a ring gained about a fifth of its smoke in two seconds.
+  Smoke and fire simulate a little differently than before.
+
 - Drawing or resizing a Capsule leaves **End Size** as you set it, so one
   longer than two End Sizes has a straight middle. Drawn with Control it
   always came out as a sphere. If yours still does, click **Reset** in the
