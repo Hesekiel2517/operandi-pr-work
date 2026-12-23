@@ -786,7 +786,7 @@ impl OpDef for PythonMeshOp {
             &ScriptInput {
                 points: input.vertices.iter().map(|p| p.to_array()).collect(),
                 polygons: input.faces.iter().map(|f| f.vertices.clone()).collect(),
-                materials: input.faces.iter().map(|f| f.material.clone()).collect(),
+                materials: input.faces.iter().map(|f| f.material.to_string()).collect(),
                 channels: v.channel_map(),
                 time: ctx.time.seconds(),
                 extra: crate::meshop_python_data::input_extra(ctx),
@@ -851,7 +851,7 @@ pub fn to_mesh(input: &Mesh, out: ScriptMesh) -> Result<Mesh> {
         .faces
         .first()
         .map_or(crate::material::DEFAULT_MATERIAL.to_owned(), |f| {
-            f.material.clone()
+            f.material.to_string()
         });
     let faces: Vec<Face> = polygons
         .into_iter()
@@ -862,8 +862,8 @@ pub fn to_mesh(input: &Mesh, out: ScriptMesh) -> Result<Mesh> {
             material: materials
                 .get(n)
                 .filter(|m| !m.is_empty())
-                .cloned()
-                .unwrap_or_else(|| fallback.clone()),
+                .unwrap_or(&fallback)
+                .into(),
             smooth: true,
             part: None,
             material_label: None,

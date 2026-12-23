@@ -1713,7 +1713,7 @@ impl Operandi {
         mesh.faces.push(operandi_core::Face {
             vertices: (0..n as u32).collect(),
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

@@ -14,7 +14,7 @@ fn mesh(points: &[[f64; 2]], faces: &[&[u32]], uv: impl Fn(usize) -> bool) -> Me
     let face = |ring: &&[u32]| Face {
         vertices: ring.to_vec(),
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,

@@ -15,7 +15,7 @@ The polygons that fail any ticked check are added to the polygon selection; what
 
 | Name | What it does | Default |
 |---|---|---|
-| **UV Map** | The map to check, on every selected mesh that has it. | The selected map |
+| **UV Map** | The map to check, on every selected mesh that has it. | The selected map the first time |
 | **Cross Intersection** | Polygons that overlap another one. | On |
 | **Self Intersection** | Polygons whose own edges cross, like a bow tie. | On |
 | **Flipped** | Mirrored polygons, whose corners run clockwise. | On |
@@ -23,7 +23,7 @@ The polygons that fail any ticked check are added to the polygon selection; what
 | **Crossing UDIM Borders** | Polygons that lie across a tile border. Resting on the border is fine. | Off |
 | **Zero Area** | Polygons squashed to a line or a point. | On |
 
-The window remembers your ticks. **UV Map** starts at the selected map each time.
+After **OK**, the window remembers your ticks and the map, and offers them the next time, even if another map is selected. If the selected meshes don't have that map, it offers the selected one. **Cancel** remembers nothing.
 
 ## Tips
 

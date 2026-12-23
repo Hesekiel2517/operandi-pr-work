@@ -190,10 +190,10 @@ fn carried_face(
     Face {
         vertices: f.vertices,
         uv,
-        material: material.clone(),
+        material: *material,
         smooth: *smooth,
-        part: part.clone(),
-        material_label: material_label.clone(),
+        part: *part,
+        material_label: *material_label,
     }
 }
 

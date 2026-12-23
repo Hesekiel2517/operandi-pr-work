@@ -461,7 +461,7 @@ fn rename_on_mesh(mesh: &mut crate::MeshSlot, row: &Row, from: &str, to: &str) -
             }
             for f in mesh.faces.iter_mut() {
                 if f.part.as_deref() == Some(from) {
-                    f.part = Some(to.to_owned());
+                    f.part = Some(to.into());
                 }
             }
         }
@@ -479,7 +479,7 @@ fn rename_on_mesh(mesh: &mut crate::MeshSlot, row: &Row, from: &str, to: &str) -
             }
             for f in mesh.faces.iter_mut() {
                 if crate::statistics::material_name(&f.material) == from {
-                    f.material = to.to_owned();
+                    f.material = to.into();
                 }
             }
         }

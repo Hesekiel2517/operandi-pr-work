@@ -538,7 +538,9 @@ fn create_answers(r: &mut Commands) {
     for (name, state) in lit {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
-    for name in ["Ruler", "Protractor", "Dimensions", "Retopo Sketch"] {
+    r.answer("Dimensions", |a, _| CommandState::lit(a.dimensions.on))
+        .unwrap_or_else(|e| panic!("{e}"));
+    for name in ["Ruler", "Protractor", "Retopo Sketch"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })
@@ -2188,6 +2190,9 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     on(r, &["merge instance"], |a, _| a.run(Command::MergeInstance));
     on(r, &["freeze instancer"], |a, _| {
         a.run(Command::FreezeReplicator)
+    });
+    on(r, &["detach picked copies"], |a, _| {
+        a.detach_view_picked_copies()
     });
     on(r, &["convert to instancer"], |a, _| {
         a.run(Command::ConvertToReplicator)

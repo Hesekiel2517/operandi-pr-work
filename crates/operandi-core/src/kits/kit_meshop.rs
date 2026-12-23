@@ -235,7 +235,7 @@ fn mesh_of(data: MeshData, input: &Mesh) -> Result<Mesh> {
         .faces
         .first()
         .map_or(crate::material::DEFAULT_MATERIAL.to_owned(), |f| {
-            f.material.clone()
+            f.material.to_string()
         });
     let faces: Vec<Face> = data
         .polygons
@@ -243,7 +243,7 @@ fn mesh_of(data: MeshData, input: &Mesh) -> Result<Mesh> {
         .map(|vertices| Face {
             vertices,
             uv: None,
-            material: material.clone(),
+            material: material.as_str().into(),
             smooth: true,
             part: None,
             material_label: None,

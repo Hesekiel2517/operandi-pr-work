@@ -472,10 +472,10 @@ impl Packable for Vec<Face> {
             faces.push(Face {
                 vertices: indices[at..at + c].to_vec(),
                 uv: face_uv,
-                material: string(material[i])?,
+                material: string(material[i])?.into(),
                 smooth: flag & SMOOTH != 0,
-                part: face_part,
-                material_label: face_label,
+                part: face_part.map(Into::into),
+                material_label: face_label.map(Into::into),
             });
             at += c;
         }
@@ -766,7 +766,7 @@ mod tests {
             .map(|i| Face {
                 vertices: vec![i as u32, i as u32 + 1, i as u32 + 2],
                 uv: (i % 2 == 0).then(|| vec![DVec2::new(0.1, 0.2); 3]),
-                material: format!("M{}", i % 3),
+                material: format!("M{}", i % 3).into(),
                 smooth: i % 5 == 0,
                 part: (i % 4 == 0).then(|| "Part".into()),
                 material_label: (i % 6 == 0).then(|| "Label \"quoted\"".into()),

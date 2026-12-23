@@ -287,8 +287,8 @@ fn add_polygon(mesh: &mut Mesh, vertices: Vec<u32>, like: usize, settings: &Edge
         ..mesh.faces[like].clone()
     };
     if settings.options.use_material {
-        face.material = settings.options.material.clone();
-        face.material_label = Some(settings.options.material.clone());
+        face.material = settings.options.material.as_str().into();
+        face.material_label = Some(settings.options.material.as_str().into());
     }
     mesh.faces.push(face);
     for map in mesh.uv_maps.values_mut() {

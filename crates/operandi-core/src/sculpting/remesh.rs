@@ -619,7 +619,7 @@ fn build_mesh(
             .map(|vertices| Face {
                 vertices,
                 uv: None,
-                material: material.clone(),
+                material: material.as_str().into(),
                 smooth,
                 part: None,
                 material_label: None,
@@ -1240,7 +1240,7 @@ mod speed {
                     m.faces.push(Face {
                         vertices: v,
                         uv: None,
-                        material: String::new(),
+                        material: Default::default(),
                         smooth: true,
                         part: None,
                         material_label: None,

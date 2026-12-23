@@ -806,7 +806,7 @@ fn write_faces(
         let mut face = of.owner.map(|o| source.faces[o].clone()).unwrap_or(Face {
             vertices: vec![],
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

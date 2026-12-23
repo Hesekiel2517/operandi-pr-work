@@ -3402,8 +3402,8 @@ fn append_new_faces(
             ..mesh.faces[template].clone()
         };
         if options.use_material {
-            face.material = options.material.clone();
-            face.material_label = Some(options.material.clone());
+            face.material = options.material.as_str().into();
+            face.material_label = Some(options.material.as_str().into());
         }
         out.faces.push(face);
         if !mesh.attributes.smoothing_labels.is_empty() {

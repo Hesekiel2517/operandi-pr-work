@@ -69,7 +69,7 @@ struct Shared {
 }
 
 /// A polygon's surface context: (tag, part, selection sets).
-type FaceContext<'k> = (String, Option<String>, Vec<&'k str>);
+type FaceContext<'k> = (crate::Tag, Option<crate::Tag>, Vec<&'k str>);
 
 /// A glTF vertex: (point, normal, every UV, colour), as bits.
 type Key = (u32, [u64; 3], Vec<[u64; 2]>, Option<[u64; 4]>);
@@ -152,11 +152,7 @@ impl Writer<'_> {
         };
         for f in wm.surface_faces() {
             let face = &mesh.faces[f];
-            let key = (
-                face.material.clone(),
-                face.part.clone(),
-                set_names[f].clone(),
-            );
+            let key = (face.material, face.part, set_names[f].clone());
             let material = match seen.get(&key) {
                 Some(m) => *m,
                 None => {

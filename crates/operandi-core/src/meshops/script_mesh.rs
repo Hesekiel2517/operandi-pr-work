@@ -84,7 +84,7 @@ fn apply_materials(mesh: &mut Mesh, data: &Map<String, Value>) -> Result<()> {
     for (f, (face, tag)) in mesh.faces.iter_mut().zip(list).enumerate() {
         match tag {
             Value::Null => {}
-            Value::String(t) if !t.trim().is_empty() => face.material = t.clone(),
+            Value::String(t) if !t.trim().is_empty() => face.material = t.as_str().into(),
             _ => {
                 return Err(format!(
                     "materials[{f}] is a material tag (a non-empty string) or null"
@@ -167,14 +167,14 @@ impl Editor {
                     .faces
                     .first()
                     .map_or(crate::material::DEFAULT_MATERIAL.to_owned(), |f| {
-                        f.material.clone()
+                        f.material.to_string()
                     });
                 let faces = polygons
                     .into_iter()
                     .map(|vertices| Face {
                         vertices,
                         uv: None,
-                        material: material.clone(),
+                        material: material.as_str().into(),
                         smooth: true,
                         part: None,
                         material_label: None,
@@ -197,7 +197,7 @@ impl Editor {
         // Each material tag given gets its Material in the Shader Tree, in
         // the same step, as put_items and poly.setMaterial make them (#1960).
         let tags: std::collections::BTreeSet<String> = if data.contains_key("materials") {
-            mesh.faces.iter().map(|f| f.material.clone()).collect()
+            mesh.faces.iter().map(|f| f.material.to_string()).collect()
         } else {
             Default::default()
         };

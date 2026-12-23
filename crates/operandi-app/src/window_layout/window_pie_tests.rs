@@ -622,3 +622,28 @@ fn the_preset_browser_opens_in_a_zone_on_folder_tiles_and_keeps_its_own_layout()
     assert_eq!(b.preset_browser.zone_layout, BrowserLayout::Folders);
     assert_eq!(b.preset_browser.layout, BrowserLayout::Tree);
 }
+
+#[test]
+fn the_preset_browser_reads_its_folder_in_a_zone() {
+    // Only the side columns and the browser's own window took finished
+    // folder readings, so in a zone it stayed on "Reading the folder…".
+    let (mut a, ctx) = app();
+    let folder = a.environment.paths().data_root().join("Bar");
+    std::fs::create_dir_all(folder.join("Inside")).unwrap();
+    std::fs::write(folder.join("note.txt"), "x").unwrap();
+    let line = format!("{ZONE} zone:lower show:{{Preset Browser}}");
+    run(&mut a, &ctx, &line);
+    a.preset_browser.show_folder(folder.clone());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while a.preset_browser.listing_busy() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "still reading the folder"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        frames(&mut a, &ctx, 1);
+    }
+    let (read, listing) = a.preset_browser.listing.as_ref().expect("a listing");
+    assert_eq!(read, &folder);
+    assert_eq!(listing.folders, [folder.join("Inside")]);
+}

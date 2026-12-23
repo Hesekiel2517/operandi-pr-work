@@ -311,7 +311,8 @@ fn headless_entries_carry_their_arguments() {
     // stitchPtGen.* (10) and operandi.stitch.shape (Stitch Mesh).
     // Fifteen operandi.shot.* commands (the shot list).
     // Six operandi.bake.item.* commands (bake items).
-    assert_eq!(crate::command_exec::specs().count(), 712);
+    // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
+    assert_eq!(crate::command_exec::specs().count(), 713);
 }
 
 #[test]

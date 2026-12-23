@@ -60,7 +60,7 @@ impl StackHook {
             Reshaper {
                 stack,
                 scale,
-                material: first.map_or_else(|| "Default".into(), |f| f.material.clone()),
+                material: first.map_or_else(|| "Default".into(), |f| f.material.to_string()),
                 smooth: first.is_some_and(|f| f.smooth),
             },
         );
@@ -140,7 +140,7 @@ fn item_mesh(shape: &op::reshape::BodyShape, hit: &[f32], r: &Reshaper, turn: gl
                 .map(|f| Face {
                     vertices: f.clone(),
                     uv: None,
-                    material: r.material.clone(),
+                    material: r.material.as_str().into(),
                     smooth: r.smooth,
                     part: None,
                     material_label: None,
@@ -179,7 +179,7 @@ pub fn shown_mesh(shape: &op::reshape::BodyShape, scale: DVec3, item: &crate::sc
     let r = Reshaper {
         stack: Default::default(),
         scale,
-        material: first.map_or_else(|| "Default".into(), |f| f.material.clone()),
+        material: first.map_or_else(|| "Default".into(), |f| f.material.to_string()),
         smooth: first.is_some_and(|f| f.smooth),
     };
     item_mesh(shape, &[], &r, glam::DQuat::IDENTITY)

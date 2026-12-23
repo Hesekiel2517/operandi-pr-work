@@ -276,8 +276,8 @@ fn mapped_fixture() -> Editor {
     let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::splat(2.), 0).unwrap();
     mesh.attributes.representations = vec![PolygonRepresentation::Subdivs; 6];
     for (i, f) in mesh.faces.iter_mut().enumerate() {
-        f.material = format!("material{i}");
-        f.part = Some(format!("part{i}"));
+        f.material = format!("material{i}").into();
+        f.part = Some(format!("part{i}").into());
         f.smooth = i % 2 == 0;
     }
     mesh.uv_maps.insert(

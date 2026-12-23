@@ -439,7 +439,7 @@ impl Cut {
         let tags: BTreeSet<String> = self
             .items
             .iter()
-            .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.clone()))
+            .flat_map(|i| i.mesh.faces.iter().map(|f| f.material.to_string()))
             .filter(|t| !crate::material::is_default_name(t))
             .collect();
         for tag in tags {
@@ -1532,7 +1532,7 @@ impl Editor {
         let mut mesh = (*target.mesh).clone();
         for (k, face) in mesh.faces.iter_mut().enumerate() {
             if faces.is_empty() || faces.contains(&k) {
-                face.material = tag.clone();
+                face.material = tag.as_str().into();
             }
         }
         target.mesh = mesh.into();
@@ -1593,7 +1593,7 @@ fn shared_tag(scene: &Scene, item: u64, faces: &[usize]) -> Option<String> {
     faces
         .iter()
         .all(|&f| mesh.faces.get(f).is_some_and(|p| &p.material == first))
-        .then(|| first.clone())
+        .then(|| first.to_string())
 }
 
 /// The top-level material group masking `tag`.
