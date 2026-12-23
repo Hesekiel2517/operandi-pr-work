@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- In a **Storm** view the wireframe, grid and handles turn with the model
+  when you rotate, pan or zoom. They used to run ahead of Storm's picture
+  and sink into it.
+
+- Selected polygons on a subdivided mesh no longer show square holes in
+  their blue fill in a **Storm** view.
+
 - Drawing or resizing a Capsule leaves **End Size** as you set it, so one
   longer than two End Sizes has a straight middle. Drawn with Control it
   always came out as a sphere. If yours still does, click **Reset** in the

@@ -774,11 +774,7 @@ impl Operandi {
         rect: Rect,
     ) -> Option<ViewportPicture> {
         let view = self.drawing_view;
-        let scale = ctx.pixels_per_point();
-        let pixels = [
-            (rect.width() * scale).round() as u32,
-            (rect.height() * scale).round() as u32,
-        ];
+        let pixels = crate::storm_view::live_view_pixels(ctx, rect);
         if self.cycles_on(view) {
             self.cycles_frame(ctx, view, pixels)
         } else {
