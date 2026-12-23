@@ -101,7 +101,7 @@ fn sparse<T>(maps: &BTreeMap<String, BTreeMap<u32, T>>, value: impl Fn(&T) -> Va
 }
 
 /// The maps of `m` as the script sees them.
-fn maps_json(m: &Mesh) -> Map<String, Value> {
+pub(crate) fn maps_json(m: &Mesh) -> Map<String, Value> {
     let a = &m.attributes;
     let mut out = Map::new();
     out.insert("weights".into(), sparse(&a.point_weights, |w| json!(w)));
