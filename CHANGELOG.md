@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Bevel's **Content Browse** shows the folders your saved profiles are in,
+  as a list or as thumbnails, with Back, Forward and Parent to move around
+  (#2156).
+
 - Double-click an Instancer copy in the view to pick it on its own
   (Shift+double-click adds more). Move, Rotate and Scale then move only
   the picked copies, and **Item > Detach Picked Copies** (also in the
