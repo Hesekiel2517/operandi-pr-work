@@ -9,6 +9,13 @@ Notable changes, newest first. The day-to-day build log is
   the bottom centre of the view, as Cycles does, not in the lower-left
   corner.
 
+- In a **Storm** view the wireframe, grid and handles turn with the model
+  when you rotate, pan or zoom. They used to run ahead of Storm's picture
+  and sink into it.
+
+- Selected polygons on a subdivided mesh no longer show square holes in
+  their blue fill in a **Storm** view.
+
 - The Left, Lower and Right Viewports open in single view again when they
   show a **3D View** or **UV View**: their button lit up but nothing
   appeared until you went back to quad view. They also stay visible when a

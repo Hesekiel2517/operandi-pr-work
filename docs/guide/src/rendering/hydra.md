@@ -289,6 +289,10 @@ Operandi's geometry, not Storm's picture.
   moment behind the scene. The selection wire, points and selected
   polygons then stay with the picture, so they don't slide off the mesh,
   and catch up with it when it catches up.
+- **While you rotate, pan or zoom**, the wire, grid and handles are drawn
+  from the same camera as Storm's picture, so they turn with the model.
+  In a scene that Storm draws slowly, the whole view follows the mouse at
+  Storm's pace.
 
 - **Tumbling** sends Storm only the camera, so it stays smooth.
   **Editing** sends only what changed: a moved item sends its place, an

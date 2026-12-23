@@ -717,3 +717,153 @@ fn another_live_kit_renderer_draws_the_view_in_place_of_storm() {
     kit_render::set_kit_renderers(Vec::new());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Announces the pictures the test puts in `frames.bin`, in order: picture
+/// N once the file `goN` is there.
+#[cfg(unix)]
+const SHOWN_ON_CUE: &str = "#!/bin/sh
+echo \"frames: $PWD/frames.bin\"
+for n in 1 2 3; do
+  while [ ! -f go$n ]; do sleep 0.01; done
+  echo \"frame: 0 $((n * 2))\"
+done
+while read line; do :; done
+";
+
+/// The frames file with picture `n`: the box `lo`..`hi` seen by `camera`,
+/// grey, with its distances, as the Hydra helper lays a picture out.
+#[cfg(unix)]
+fn write_box_picture(
+    dir: &Path,
+    n: u64,
+    view_seq: u64,
+    camera: &crate::Camera,
+    [w, h]: [u32; 2],
+    [lo, hi]: [glam::DVec3; 2],
+) {
+    use operandi_core::kit_live::{FRAMES_HEADER, FRAMES_MAGIC};
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(w as f32, h as f32));
+    let (eye, _, _, forward) = camera.basis();
+    let (mut rgba, mut depth) = (Vec::new(), Vec::new());
+    for y in 0..h {
+        for x in 0..w {
+            let at = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
+            let (from, along) = camera.ray(at, rect);
+            let (a, b) = ((lo - from) / along, (hi - from) / along);
+            let (enter, leave) = (a.min(b).max_element(), a.max(b).min_element());
+            let hit = enter <= leave && enter > 0.;
+            let z = (from + along * enter - eye).dot(forward) as f32;
+            rgba.extend(if hit { [128, 128, 128, 255] } else { [0; 4] });
+            depth.extend(if hit { z } else { f32::MAX }.to_le_bytes());
+        }
+    }
+    let mut file = vec![0u8; FRAMES_HEADER as usize];
+    let mut put = |at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+    put(0, FRAMES_MAGIC);
+    put(8, &1u32.to_le_bytes());
+    put(12, &1u32.to_le_bytes());
+    put(16, &(rgba.len() as u64 * 2).to_le_bytes());
+    // Slot 0's header.
+    put(32, &(n * 2).to_le_bytes());
+    put(40, &w.to_le_bytes());
+    put(44, &h.to_le_bytes());
+    put(48, &view_seq.to_le_bytes());
+    put(56, &1u64.to_le_bytes());
+    put(64, &FRAMES_HEADER.to_le_bytes());
+    put(72, &1u32.to_le_bytes());
+    file.extend(rgba);
+    file.extend(depth);
+    std::fs::write(dir.join("frames.bin"), file).unwrap();
+    std::fs::write(dir.join(format!("go{n}")), "").unwrap();
+}
+
+/// A rotation the picture hasn't caught up with yet: the view goes on
+/// showing the picture with every wire on it (drawn through the camera of
+/// the picture), then turns, wire and model together, when the next one
+/// comes. Through the view's new camera the wire ran ahead and sank into
+/// the picture's depth (maintainer's recording, 2026-12-23).
+#[cfg(unix)]
+#[test]
+fn a_rotation_keeps_the_wire_on_storms_picture() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("rotation");
+    // There before the helper names it: it is opened then.
+    std::fs::write(dir.join("frames.bin"), "").unwrap();
+    let table = vec![storm(&dir, SHOWN_ON_CUE)];
+    let (mut a, ctx) = app();
+    a.camera.yaw += 0.5;
+    a.camera.pitch -= 0.35;
+    a.run(operandi_core::Command::Mode(operandi_core::Mode::Item));
+    let id = a.editor.scene.items[0].id;
+    a.editor.scene.select_item(Some(id));
+    a.frame(false);
+    let gpu = crate::performance_tests::headless_gpu();
+    if gpu.is_none() {
+        eprintln!("no graphics device: only the cameras are checked");
+    }
+    a.viewport_gpu = gpu.map(crate::gpu::ViewportGpu::new);
+    let item = &a.editor.scene.items[0];
+    let world = a.editor.scene.world_matrix(id).unwrap();
+    let corners = item
+        .mesh
+        .vertices
+        .iter()
+        .map(|&v| world.transform_point3(v));
+    let bounds = corners.fold(
+        [glam::DVec3::INFINITY, glam::DVec3::NEG_INFINITY],
+        |[lo, hi], p| [lo.min(p), hi.max(p)],
+    );
+    let view = a.active_view;
+    let frame = |a: &mut Operandi| {
+        kit_render::set_kit_renderers(table.clone());
+        draw(a, &ctx, Vec2::new(800., 600.), vec![]);
+        let gpu = a.viewport_gpu.as_ref()?;
+        Some(gpu.read_views().remove(0).2)
+    };
+    kit_render::set_kit_renderers(table.clone());
+    a.execute("operandi.view.hydra on:true");
+    frame(&mut a);
+    let rect = a.viewport_rect;
+    let pixels = crate::storm_view::live_view_pixels(&ctx, rect);
+    let picture = |a: &mut Operandi, n: u64| {
+        write_box_picture(&dir, n, n, &a.camera, pixels, bounds);
+        frames_until(a, &ctx, &table, "the picture", |a| {
+            a.storm_views.picture_key(view) == Some(n * 2)
+        });
+    };
+    picture(&mut a, 1);
+    a.drawing_view = view;
+    assert!(a.storm_camera(rect, pixels).is_none(), "caught up");
+    let still = frame(&mut a);
+    let first = a.camera.clone();
+
+    // The rotation begins; Storm's picture of it isn't in yet.
+    a.camera.yaw += 0.15;
+    let turned = a.camera.clone();
+    let behind = frame(&mut a);
+    let shown = a.storm_camera(rect, pixels).expect("a view behind");
+    assert_eq!(shown.yaw, first.yaw, "drawn as the picture was");
+    assert_eq!(a.camera.yaw, turned.yaw, "the view's own camera stays");
+    if let (Some(still), Some(behind)) = (&still, &behind) {
+        let moved = still
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(behind.as_chunks::<4>().0)
+            .filter(|(x, y)| x != y)
+            .count();
+        eprintln!("pixels changed before the picture turned: {moved}");
+        assert_eq!(moved, 0, "the wire left the picture");
+    }
+
+    // The picture turns, and the wire with it.
+    picture(&mut a, 2);
+    assert!(a.storm_camera(rect, pixels).is_none(), "caught up again");
+    let turned = frame(&mut a);
+    if still.is_some() {
+        assert!(still != turned, "the view turned");
+    }
+    kit_render::set_kit_renderers(Vec::new());
+    drop(a);
+    let _ = std::fs::remove_dir_all(&dir);
+}
