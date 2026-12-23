@@ -41,6 +41,7 @@ mod flip_sheet;
 mod flip_viscosity;
 mod flip_world;
 mod forces;
+mod hits;
 pub mod hooks;
 mod mpm;
 mod mpm_axes;
@@ -174,6 +175,8 @@ mod flip_viscosity_tests;
 mod forces_tests;
 #[cfg(test)]
 mod frame_step_tests;
+#[cfg(test)]
+mod hits_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]

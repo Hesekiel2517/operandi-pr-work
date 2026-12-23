@@ -2,12 +2,13 @@
 //! (particles, material points, ...). Solvers read a short list of fixed
 //! names ([`STICK`], [`SLEEP`], [`REMOVE`], and on cloth points
 //! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets,
-//! [`BREAK_STRETCH`]); any
+//! [`BREAK_STRETCH`]), and write [`STUCK`], [`TORN`] and the [`HIT`]
+//! names; any
 //! other name is the user's own and travels with its element untouched.
 //! An element without a channel has the name's default ([`default_of`]).
 //!
 //! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37,
-//! PHYS-Q38).
+//! PHYS-Q38, PHYS-Q39).
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +54,20 @@ pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
 /// Cloth: 1 on a point once a spring on it has torn, else 0.
 pub const TORN: &str = "torn";
+/// Particles, material points, cloth points (hits.rs): 1 while the
+/// element touches a body at the end of a frame, else 0; where on the
+/// body (`hitX/Y/Z`), the way out of it there (`hitNX/NY/NZ`) and how fast
+/// it moves against the body's surface (`hitSpeed`). Written only for
+/// targets whose rules read one of them.
+pub const HIT: &str = "hit";
+pub const HIT_SPEED: &str = "hitSpeed";
+pub const HIT_AT: [&str; 3] = ["hitX", "hitY", "hitZ"];
+pub const HIT_NORMAL: [&str; 3] = ["hitNX", "hitNY", "hitNZ"];
+
+/// Whether `name` is one hits.rs writes.
+pub fn is_hit(name: &str) -> bool {
+    name == HIT || name == HIT_SPEED || HIT_AT.contains(&name) || HIT_NORMAL.contains(&name)
+}
 
 /// The value an element without the channel has.
 pub fn default_of(name: &str) -> f32 {
@@ -160,7 +175,7 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
     });
     match bad {
         Some((_, (name, _))) => Err(crate::error::PhysicsError::InvalidSetup(format!(
-            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z or torn) and a finite number"
+            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z, torn or a hit name) and a finite number"
         ))),
         None => Ok(()),
     }
@@ -172,6 +187,7 @@ pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name != STUCK
         && name != TORN
+        && !is_hit(name)
         && !STUCK_AT.contains(&name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

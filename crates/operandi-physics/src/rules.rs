@@ -271,6 +271,14 @@ impl Rules {
         self.rules.is_empty()
     }
 
+    /// Whether a rule on `target` reads one of the names hits.rs writes.
+    pub fn reads_hits(&self, target: RuleTarget) -> bool {
+        (self.rules.iter().filter(|r| r.target == target)).any(|r| {
+            let read = |p: &Parsed| p.values.iter().any(|n| crate::values::is_hit(n));
+            read(&r.to) || r.when.as_ref().is_some_and(read)
+        })
+    }
+
     /// Whether a rule changes particle system `id`.
     pub fn touch_particles(&self, id: ParticleSystemId) -> bool {
         (self.rules.iter()).any(|r| r.target == RuleTarget::Particles(id))

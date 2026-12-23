@@ -86,6 +86,9 @@ pub(crate) struct Stepper {
     /// The setup's rules, run on the particles and material points at the
     /// start frame and after each frame's step.
     pub rules: Rules,
+    /// Contacts as values (hits.rs), for the targets whose rules read
+    /// them; `None` when none does.
+    hits: Option<crate::hits::HitRun>,
     /// The shape hook (reshape.rs) that gives reshaping bodies their next
     /// shape; without it they keep theirs.
     pub shape_hook: Option<Arc<dyn ShapeHook>>,
@@ -99,6 +102,8 @@ impl Stepper {
     /// A stepper for `setup` that has to be brought to a frame first
     /// (`start_frame`, or a checkpoint's `restore`).
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Stepper> {
+        let rules = Rules::new(&setup.rules, &Clock::new(&setup.settings))?;
+        let hits = crate::hits::HitRun::new(setup, shapes, &rules);
         Ok(Stepper {
             solver: new_solver_reusing(setup, shapes)?,
             at: None,
@@ -114,7 +119,8 @@ impl Stepper {
             flip_state: Vec::new(),
             whitewaters: WhitewaterRuns::new(setup, shapes),
             whitewater_state: Vec::new(),
-            rules: Rules::new(&setup.rules, &Clock::new(&setup.settings))?,
+            rules,
+            hits,
             shape_hook: None,
             start_shapes: (setup.bodies.iter())
                 .filter_map(|b| {
@@ -149,12 +155,21 @@ impl Stepper {
     pub fn start_frame(&mut self, start: i32) -> SolvedFrame {
         let mut solved = self.solver.current(start);
         self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
+        if let Some(h) = &self.hits {
+            h.mark_particles(&mut self.particle_state, &solved.state);
+        }
         self.rules.apply_particles(&mut self.particle_state, start);
         solved.state.particles = self.particle_state.clone();
         self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
+        if let Some(h) = &self.hits {
+            h.mark_cloths(&mut self.cloth_state, &solved.state);
+        }
         self.rules.apply_cloths(&mut self.cloth_state, start);
         solved.state.cloths = self.cloth_state.clone();
         self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
+        if let Some(h) = &self.hits {
+            h.mark_material(&mut self.mpm_state, &solved.state);
+        }
         self.rules.apply_material(&mut self.mpm_state, start);
         solved.state.mpms = self.mpm_state.clone();
         self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
@@ -384,6 +399,9 @@ impl Stepper {
         if abort.gave_up() {
             return;
         }
+        if let Some(h) = &self.hits {
+            h.mark_particles(&mut self.particle_state, &solved.state);
+        }
         self.rules.apply_particles(&mut self.particle_state, frame);
         solved.state.particles = self.particle_state.clone();
     }
@@ -407,6 +425,9 @@ impl Stepper {
         world.step(&mut self.cloth_state, before, &solved.state, frame, abort);
         if abort.gave_up() {
             return;
+        }
+        if let Some(h) = &self.hits {
+            h.mark_cloths(&mut self.cloth_state, &solved.state);
         }
         self.rules.apply_cloths(&mut self.cloth_state, frame);
         solved.state.cloths = self.cloth_state.clone();
@@ -447,6 +468,9 @@ impl Stepper {
         if !pushes.is_empty() {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        if let Some(h) = &self.hits {
+            h.mark_material(&mut self.mpm_state, &solved.state);
         }
         self.rules.apply_material(&mut self.mpm_state, frame);
         solved.state.mpms = self.mpm_state.clone();

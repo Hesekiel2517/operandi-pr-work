@@ -65,7 +65,10 @@ pub fn start_of(name: &str) -> f64 {
 }
 
 /// Names the solver writes itself.
-const WRITTEN: [&str; 5] = ["stuck", "stuckX", "stuckY", "stuckZ", "torn"];
+const WRITTEN: [&str; 13] = [
+    "hit", "hitNX", "hitNY", "hitNZ", "hitSpeed", "hitX", "hitY", "hitZ", "stuck", "stuckX",
+    "stuckY", "stuckZ", "torn",
+];
 
 /// Refuses a name the solver can't take or a value that isn't finite.
 pub fn check(name: &str, value: Option<f64>) -> Result<()> {
@@ -74,7 +77,7 @@ pub fn check(name: &str, value: Option<f64>) -> Result<()> {
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
         return Err(format!(
-            "A value's name is letters, digits and _ (not stuck, stuckX/Y/Z or torn): {name:?}"
+            "A value's name is letters, digits and _ (not one the solver writes: stuck, torn, hit and the like): {name:?}"
         ));
     }
     match value {
