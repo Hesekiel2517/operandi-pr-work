@@ -94,6 +94,9 @@ A mesh carries its maps into the script and back out:
 - `mesh.rotations` and `mesh.scales` are `{point: (x, y, z)}`: how a
   **Replicator** turns (angles in radians) and sizes the copy on each
   point.
+- `mesh.members` is `{point: index}`: which of a **Replicator**'s
+  variants the copy on each point shows (0 = the first), when its **Pick**
+  is **Point Map**.
 
 A map you leave alone stays exactly as it was. Change it and your
 version replaces it; delete it (`del mesh.weights["Map"]`) and it's gone.
@@ -117,6 +120,12 @@ def run(mesh, channels):
 Then pick this item as the Replicator's **Point Source**. The copies
 follow whenever the script or its channels change. A point with no entry
 keeps no turn and a size of 1.
+
+To choose what each copy shows, give the Replicator several variants
+(**Use Weighted Variants**), set **Pick** to **Point Map** and fill
+`out.members`: `out.members[p] = 1` puts the second variant on point
+`p`. Points without an entry pick at random. Shingles of a few widths,
+each width its own prototype, work this way.
 
 ## Channels
 
