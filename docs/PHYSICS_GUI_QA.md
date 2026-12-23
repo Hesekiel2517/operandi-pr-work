@@ -192,3 +192,11 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     frame: the sphere splashes into the layer, the crown's wall rises and
     its top edge rolls into a round rim; no flat, ragged collar spreads
     outward from the top.
+45. VBD cloth on the graphics card. A 100 × 100 plane (Cloth, Solver
+    VBD, Self Collision on, Thickness 4 mm) 1 m over a collider sphere on
+    a collider floor. Simulate on the CPU and note how long it takes. Set
+    the Dynamics Solver's Compute to Graphics Card: the cache turns out of
+    date; Simulate again: faster, and the cloth drapes over the sphere
+    and folds on the floor without going through itself (side by side it
+    looks close to the CPU run, not the same). Switch the solver to XPBD
+    or add a Wind force: it still works (that cloth runs on the CPU).

@@ -1,0 +1,310 @@
+//! VBD cloth on the graphics card (`cloth_gpu.rs`) against the CPU path.
+//! The card colours VBD's points and runs self-collision as Jacobi, so it
+//! isn't the CPU's result to the bit: the checks are what the cloth must
+//! do (rest on a ball, keep its layers apart, heap up and lie still) and
+//! how near the CPU it ends. Each does nothing on a machine without a
+//! card that computes (or with `OPERANDI_TEST_GPU=off`).
+
+use rapier3d::math::Vector;
+
+use crate::cloth_tests::{CLOTH, cloth, grid, length, run, scene};
+use crate::solver::ComputePath;
+use crate::test_scenes::*;
+use crate::*;
+
+fn on(mut setup: SimSetup, compute: Compute) -> SimSetup {
+    setup.settings.compute = compute;
+    setup
+}
+
+fn have_gpu() -> bool {
+    if std::env::var_os("OPERANDI_TEST_GPU").is_some_and(|value| value == "off") {
+        println!("GPU tests disabled by OPERANDI_TEST_GPU");
+        return false;
+    }
+    let ok = crate::cloth_gpu::cloth_gpu().is_some();
+    if !ok {
+        println!("no graphics card that can compute; nothing to compare");
+    }
+    ok
+}
+
+fn on_card(sim: &Simulation) -> bool {
+    matches!(sim.compute_path(), ComputePath::Gpu { .. })
+}
+
+const BALL: u64 = 50;
+const BALL_RADIUS: f32 = 0.35;
+const BALL_Y: f32 = 0.35;
+
+/// A 25 × 25 VBD sheet 1.4 m wide falling from 1 m onto a ball on the
+/// ground, with self-collision.
+fn on_a_ball(frames: i32) -> SimSetup {
+    let (points, triangles) = grid(25, 1.4, [0.0, 1.0, 0.0], false);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.solver = ClothSolver::VBD;
+    desc.self_collide = true;
+    let mut setup = scene(desc, frames);
+    (setup.bodies).push(body(BALL, BodyKind::Static, [0.0, BALL_Y, 0.0]));
+    let ball = ColliderShape::Sphere {
+        radius: BALL_RADIUS,
+    };
+    setup.colliders.push(collider(BodyId(BALL), ball));
+    setup
+}
+
+/// A 25 × 25 VBD sheet 1 m tall standing 10 cm over the ground, leaning
+/// 5° (an upright one stands on its edge on the card: nothing in it leans
+/// it either way, where the CPU's triangle contacts with the ground do),
+/// falling over into a heap.
+fn toppling(frames: i32) -> SimSetup {
+    let (mut points, triangles) = grid(25, 1.0, [0.0, 0.6, 0.0], true);
+    let lean = 5.0f32.to_radians().tan();
+    for p in &mut points {
+        p[2] = lean * (p[1] - 0.1);
+    }
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.solver = ClothSolver::VBD;
+    desc.self_collide = true;
+    scene(desc, frames)
+}
+
+/// The most any triangle edge is stretched past its rest length, as a
+/// share.
+fn most_stretch(desc: &ClothDesc, c: &ClothFrame) -> f32 {
+    let mut most = 0.0f32;
+    for t in &desc.triangles {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (a as usize, b as usize);
+            let rest = length(desc.points[a], desc.points[b]);
+            let now = length(c.positions[a], c.positions[b]);
+            most = most.max(now / rest - 1.0);
+        }
+    }
+    most
+}
+
+/// Edges that pass through a triangle they don't belong to.
+fn crossings(desc: &ClothDesc, c: &ClothFrame) -> usize {
+    let p = |i: u32| Vector::from(c.positions[i as usize]);
+    let mut edges = std::collections::BTreeSet::new();
+    for t in &desc.triangles {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            edges.insert((a.min(b), a.max(b)));
+        }
+    }
+    let mut count = 0;
+    for &(a, b) in &edges {
+        let (o, d) = (p(a), p(b) - p(a));
+        for t in &desc.triangles {
+            if t.contains(&a) || t.contains(&b) {
+                continue;
+            }
+            // Möller and Trumbore.
+            let (v0, v1, v2) = (p(t[0]), p(t[1]), p(t[2]));
+            let (e1, e2) = (v1 - v0, v2 - v0);
+            let h = d.cross(e2);
+            let det = e1.dot(h);
+            if det.abs() < 1e-12 {
+                continue;
+            }
+            let s = o - v0;
+            let u = s.dot(h) / det;
+            let q = s.cross(e1);
+            let v = d.dot(q) / det;
+            let w = e2.dot(q) / det;
+            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..=1.0).contains(&w) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+fn mean_y(c: &ClothFrame) -> f32 {
+    c.positions.iter().map(|p| p[1]).sum::<f32>() / c.positions.len() as f32
+}
+
+fn fastest(c: &ClothFrame) -> f32 {
+    (c.velocities.iter())
+        .map(|v| length(*v, [0.0; 3]))
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn a_sheet_on_a_ball_rests_on_it_as_on_the_cpu() {
+    if !have_gpu() {
+        return;
+    }
+    let frames = 48;
+    let setup = on_a_ball(frames);
+    let desc = setup.cloths[0].clone();
+    let cpu = run(setup.clone(), frames);
+    let card = run(on(setup, Compute::Gpu), frames);
+    assert!(on_card(&card), "stepped on the CPU");
+    let (c, g) = (cloth(&cpu, frames), cloth(&card, frames));
+    let centre = [0.0, BALL_Y, 0.0];
+    for (i, p) in g.positions.iter().enumerate() {
+        let d = length(*p, centre);
+        assert!(d > BALL_RADIUS + 0.005, "point {i} {d} m from the centre");
+        assert!(p[1] > 0.005, "point {i} under the ground: {p:?}");
+    }
+    let stretch = most_stretch(&desc, &g);
+    assert!(stretch < 0.1, "stretched {stretch}");
+    let (yc, yg) = (mean_y(&c), mean_y(&g));
+    assert!((yc - yg).abs() < 0.03, "mean height cpu {yc} card {yg}");
+    // The CPU's is still settling too, at about 0.8 m/s.
+    let speed = fastest(&g);
+    assert!(speed < 1.5, "still moving at {speed} m/s");
+    let crossed = crossings(&desc, &g);
+    assert!(crossed == 0, "{crossed} edges through the sheet");
+}
+
+#[test]
+fn a_toppled_sheet_heaps_up_without_going_through_itself() {
+    if !have_gpu() {
+        return;
+    }
+    let frames = 72;
+    let setup = on(toppling(frames), Compute::Gpu);
+    let desc = setup.cloths[0].clone();
+    let card = run(setup, frames);
+    assert!(on_card(&card), "stepped on the CPU");
+    for f in 30..=frames {
+        let y = mean_y(&cloth(&card, f));
+        assert!(y < 0.15, "frame {f}: mean height {y}");
+    }
+    let end = cloth(&card, frames);
+    let crossed = crossings(&desc, &end);
+    assert!(crossed <= 2, "{crossed} edges through the sheet");
+    for (i, p) in end.positions.iter().enumerate() {
+        assert!(p[1] > 0.005, "point {i} under the ground: {p:?}");
+    }
+    let stretch = most_stretch(&desc, &end);
+    assert!(stretch < 0.15, "stretched {stretch}");
+    let speed = fastest(&end);
+    assert!(speed < 0.5, "still moving at {speed} m/s");
+}
+
+#[test]
+fn a_sheet_lands_on_a_pinned_sheet_and_stays_over_it() {
+    if !have_gpu() {
+        return;
+    }
+    // A pinned sheet at y = 0.3 and a loose one dropped on it from 0.3 m,
+    // shifted so no point lies over a point.
+    let (mut points, mut triangles) = grid(12, 0.6, [0.0, 0.3, 0.0], false);
+    let lower = points.len() as u32;
+    let (upper, upper_triangles) = grid(10, 0.5, [0.027, 0.6, 0.027], false);
+    points.extend(upper);
+    triangles.extend(upper_triangles.iter().map(|t| t.map(|i| i + lower)));
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.pinned = (0..lower).collect();
+    desc.solver = ClothSolver::VBD;
+    desc.self_collide = true;
+    desc.thickness = 0.005;
+    desc.collide = false;
+    let frames = 25;
+    let card = run(on(scene(desc, frames), Compute::Gpu), frames);
+    assert!(on_card(&card), "stepped on the CPU");
+    let c = cloth(&card, frames);
+    let low = (c.positions[lower as usize..].iter())
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min);
+    assert!(low > 0.3, "the upper sheet went through, lowest y {low}");
+    for i in 0..lower as usize {
+        let p = c.positions[i];
+        assert!((p[1] - 0.3).abs() < 1e-6, "pinned point {i} moved to {p:?}");
+    }
+}
+
+#[test]
+fn the_card_gives_the_same_result_twice() {
+    if !have_gpu() {
+        return;
+    }
+    let frames = 24;
+    let a = run(on(toppling(frames), Compute::Gpu), frames);
+    let b = run(on(toppling(frames), Compute::Gpu), frames);
+    let (ca, cb) = (cloth(&a, frames), cloth(&b, frames));
+    assert_eq!(ca.positions, cb.positions);
+    assert_eq!(ca.velocities, cb.velocities);
+}
+
+#[test]
+fn a_cloth_the_card_cant_take_steps_on_the_cpu() {
+    if !have_gpu() {
+        return;
+    }
+    // XPBD, and VBD over a hull, stay on the CPU and match it to the bit.
+    let frames = 12;
+    let mut xpbd = toppling(frames);
+    xpbd.cloths[0].solver = ClothSolver::Xpbd;
+    let mut hull = on_a_ball(frames);
+    hull.colliders[1].shape = ColliderShape::ConvexHull {
+        points: vec![
+            [0.0, 0.3, 0.0],
+            [0.3, -0.3, 0.0],
+            [-0.3, -0.3, 0.3],
+            [-0.3, -0.3, -0.3],
+        ],
+    };
+    for setup in [xpbd, hull] {
+        let cpu = run(setup.clone(), frames);
+        let card = run(on(setup, Compute::Gpu), frames);
+        assert_eq!(card.compute_path(), ComputePath::Cpu);
+        let (c, g) = (cloth(&cpu, frames), cloth(&card, frames));
+        assert_eq!(c.positions, g.positions);
+    }
+}
+
+#[test]
+fn a_hanging_sheet_matches_the_cpu() {
+    if !have_gpu() {
+        return;
+    }
+    // Pinned along its top edge, no self-collision: only the colour order
+    // and the card's rounding differ from the CPU, so they end close.
+    let (points, triangles) = grid(15, 1.0, [0.0, 1.5, 0.0], true);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.solver = ClothSolver::VBD;
+    desc.pinned = (0..15).collect();
+    let frames = 25;
+    let setup = scene(desc, frames);
+    let cpu = run(setup.clone(), frames);
+    let card = run(on(setup, Compute::Gpu), frames);
+    assert!(on_card(&card), "stepped on the CPU");
+    let (c, g) = (cloth(&cpu, frames), cloth(&card, frames));
+    let far = (c.positions.iter().zip(&g.positions))
+        .map(|(a, b)| length(*a, *b))
+        .fold(0.0, f32::max);
+    assert!(far < 0.01, "a point ended {far} m from the CPU's");
+}
+
+/// Not a check: frames per second of a 100 × 100 VBD sheet (10 000
+/// points) falling onto a ball with self-collision, on the card and on
+/// the CPU (`cargo test --release --features gpu cloth_gpu_speed --
+/// --ignored --nocapture`). Only a real card's numbers mean anything.
+#[test]
+#[ignore]
+fn cloth_gpu_speed() {
+    if !have_gpu() {
+        return;
+    }
+    let frames = 24;
+    let mut setup = on_a_ball(frames);
+    let (points, triangles) = grid(100, 1.4, [0.0, 1.0, 0.0], false);
+    setup.cloths[0].points = points;
+    setup.cloths[0].triangles = triangles;
+    setup.cloths[0].thickness = 0.004;
+    for compute in [Compute::Gpu, Compute::Cpu] {
+        let started = std::time::Instant::now();
+        let sim = run(on(setup.clone(), compute), frames);
+        let seconds = started.elapsed().as_secs_f64();
+        let path = sim.compute_path();
+        println!(
+            "{compute:?} ({path:?}): {:.1} fps",
+            f64::from(frames) / seconds
+        );
+    }
+}

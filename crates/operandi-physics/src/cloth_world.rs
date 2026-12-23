@@ -42,6 +42,10 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 
+#[cfg(feature = "gpu")]
+#[path = "cloth_world_gpu.rs"]
+mod gpu;
+
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
 /// A point this share of the thickness further from a body than the
@@ -208,6 +212,14 @@ pub(crate) struct ClothWorld {
     /// each step, from `clock`.
     frame_seconds: f32,
     clock: Clock,
+    /// The graphics card, when the solver's Compute setting asks for it
+    /// and there is one; each cloth the card can take steps there
+    /// (`cloth_world_gpu.rs`).
+    #[cfg(feature = "gpu")]
+    gpu: Option<std::sync::Arc<crate::cloth_gpu::ClothGpu>>,
+    /// Whether the card stepped any frame.
+    #[cfg(feature = "gpu")]
+    used_gpu: std::sync::atomic::AtomicBool,
 }
 
 impl ClothWorld {
@@ -244,6 +256,12 @@ impl ClothWorld {
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             clock: Clock::new(s),
+            #[cfg(feature = "gpu")]
+            gpu: (s.compute == crate::setup::Compute::Gpu)
+                .then(crate::cloth_gpu::cloth_gpu)
+                .flatten(),
+            #[cfg(feature = "gpu")]
+            used_gpu: Default::default(),
         }))
     }
 
@@ -306,6 +324,10 @@ impl ClothWorld {
         frame: i32,
         abort: &Abort,
     ) {
+        #[cfg(feature = "gpu")]
+        if self.step_on_gpu(run, drive, cloth, (before, now), frame) {
+            return;
+        }
         let d = &run.desc;
         let substeps = d.substeps.max(1);
         let h = self.frame_seconds / substeps as f32;

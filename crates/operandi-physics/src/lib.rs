@@ -19,6 +19,8 @@ mod cache;
 pub mod clock;
 mod cloth;
 mod cloth_drive;
+#[cfg(feature = "gpu")]
+mod cloth_gpu;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
@@ -155,6 +157,8 @@ mod cloth_burn_tests;
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod cloth_gpu_tests;
 #[cfg(test)]
 mod cloth_rest_tests;
 #[cfg(test)]

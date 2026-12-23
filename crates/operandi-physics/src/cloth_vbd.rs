@@ -108,6 +108,20 @@ impl Springs {
     }
 }
 
+impl Springs {
+    /// Point `i`'s springs: the other point, rest length and stiffness.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn of(&self, i: usize) -> &[(u32, f32, f32)] {
+        &self.around[i]
+    }
+
+    /// How far point `i` may move in one Newton step.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn reach(&self, i: usize) -> f32 {
+        self.reach[i]
+    }
+}
+
 /// One substep's inputs to [`descend`].
 pub(crate) struct Step<'a> {
     pub mass: &'a [f32],
