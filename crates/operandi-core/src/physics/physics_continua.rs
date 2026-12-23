@@ -265,10 +265,7 @@ pub struct ContinuumSettings {
     pub values: GivenValues,
     /// Liquid: starts with its mesh full of liquid. Off, it starts empty
     /// and the mesh only sets the domain (native version 185).
-    #[serde(
-        default = "crate::physics_smoke::held",
-        skip_serializing_if = "crate::physics_smoke::is_held"
-    )]
+    #[serde(skip_serializing_if = "is_true")]
     pub fill_mesh: bool,
     /// Liquid: the Particles item, Material Body or cloth whose elements
     /// it takes in (PHYS-Q51, native version 185).

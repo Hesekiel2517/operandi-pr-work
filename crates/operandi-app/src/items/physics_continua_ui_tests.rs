@@ -228,7 +228,7 @@ fn a_liquid_takes_in_particles_cloth_and_material_but_no_liquid() {
     a.run_command_line("operandi.physics.continuum.set attr:type value:liquid");
     a.run_command_line("operandi.physics.particles.add position:[0,1,0]");
     let particles = a.editor.scene.particle_systems().next().unwrap().id;
-    let sources = physics_liquid_take_ui::take_sources(&a.editor.scene, block);
+    let sources = super::physics_liquid_take_ui::take_sources(&a.editor.scene, block);
     let ids: Vec<Option<u64>> = sources.iter().map(|s| s.0).collect();
     assert_eq!(sources[0], (None, "Nothing".to_string()));
     assert!(ids.contains(&Some(particles)));

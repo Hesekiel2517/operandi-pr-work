@@ -319,7 +319,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
             let c = item.continuum().expect("filtered");
             // The values the solver uses, the type's own filled in.
             let v = c.material_values();
-            json!({
+            let mut row = json!({
                 "item": item.id,
                 "name": item.name,
                 "enable": c.enabled,
@@ -351,9 +351,6 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "method": c.method.word(),
                 "iterations": c.iterations,
                 "values": c.values,
-                "fillMesh": c.fill_mesh,
-                "takeFrom": c.take_from,
-                "takeBy": c.take_by,
                 "material": {
                     "youngsModulus": v.youngs_modulus,
                     "poissonRatio": v.poisson_ratio,
@@ -364,7 +361,12 @@ pub fn query(e: &Editor) -> Vec<Value> {
                     "bulkModulus": v.bulk_modulus,
                 },
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
-            })
+            });
+            // Apart: one json! this long passes the macro's recursion limit.
+            row["fillMesh"] = json!(c.fill_mesh);
+            row["takeFrom"] = json!(c.take_from);
+            row["takeBy"] = json!(c.take_by);
+            row
         })
         .collect()
 }
