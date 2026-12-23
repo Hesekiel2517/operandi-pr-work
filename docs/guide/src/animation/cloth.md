@@ -62,7 +62,7 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 | **Drag**, **Drag Along** | Air pushing against the cloth's face (it flutters and floats) and along it. |
 | **Collide**, **Friction** | Rest on the physics bodies, and how much it slides on them. |
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
-| **Self Collision** | Folds of the cloth don't pass through each other. |
+| **Self Collision** | Folds of the cloth don't pass through each other: each point keeps out of the cloth's other polygons and each edge out of its other edges, by twice the **Thickness**. It costs time on large cloth that piles up. |
 
 Every row in this section is a channel (`clothStretch`, `clothDamping`, `clothKeepShape`…): key it, set it with `item.channel`, or map it on the cloth's node in the **Schematic** to drive it from another item. Keyed values are read at the solver's **Start Frame**.
 
@@ -115,6 +115,7 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
 - Cloth only tears where points burn (**remove**); it doesn't tear by stretching yet.
 - Cloth and ropes collide along their triangles and segments too, so a thin rod or a sharp edge can't slip between two points. Thickness and Friction work there as at the points.
+- With **Self Collision**, layers don't yet rub: there is no friction between them.
 - A soft body's inside isn't filled: it is its surface keeping its shape. Very fast hits can still dent it for a moment.
 
 ## Related
