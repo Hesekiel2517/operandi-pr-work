@@ -51,6 +51,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Method** (all but Liquid): how the material is solved. **MLS** (the default) works from the material's stiffness and takes many short steps per frame, more the stiffer the material. **Position Based** nudges the material back into shape a few times per step instead, so it can take far longer steps: sand and soil simulate about twice as fast or more, snow a little faster. It ignores Stiffness, Poisson's Ratio, Hardening and Bulk Modulus, and the material comes out a little softer: sand slumps more slowly and spreads a little less.
 - **Iterations** (Position Based): how often each step nudges the material back into shape, from 1 to 64 (4 by default). More is stiffer and slower.
 - With **Compute** set to **Graphics Card** on the Dynamics Solver, Position Based material runs on the graphics card. The result lands very close to the CPU's and is the same every time on the same machine. Material that a force pushes, or that has rest layers for textures, stays on the CPU.
+- With **Compute** set to **Graphics Card**, a liquid's particles hand their motion to the grid and take it back on the graphics card, and the card solves the liquid's pressure. The rest of each step (the surface, bodies, walls, thickness, refilling) stays on the CPU. The result lands very close to the CPU's and is the same every time on the same machine. A liquid that pushes bodies has its pressure solved on the CPU.
 
 **Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
 - **Density** (all but Liquid): mass per cubic metre, in kg/m³.
@@ -108,7 +109,7 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 
 ## Good to know
 
-- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU, except Position Based material with Compute set to Graphics Card, and give the same result every time.
+- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time, except Position Based material and liquid with Compute set to Graphics Card.
 - No material mixes with cloth or with other material bodies yet.
 - Liquid sees a body as finely as its voxels: a floating body sits within about a voxel of where its density puts it, and a body smaller than two or three voxels is not held. Around a body that keeps moving, the liquid slowly loses volume: a few percent over some seconds in a small tank with one body, and more with several (four boxes in a 1 m tank took a sixth to a fifth of the water in 4 seconds).
 - The sides of a liquid's domain hold the liquid, not the bodies: put a Collider there (a floor, a tank) for bodies to rest on or bump into.

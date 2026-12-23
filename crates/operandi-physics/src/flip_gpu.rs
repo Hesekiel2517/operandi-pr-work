@@ -1,0 +1,463 @@
+//! The FLIP liquid on the graphics card (stage 10), behind the crate's
+//! `gpu` feature and the solver's Compute setting, on the device the
+//! particles use (`particle_gpu.rs`).
+//!
+//! Three parts of a step run on the card, the ones that cost the most:
+//!
+//! * particle to grid (`flip_grid.rs`, `flip_apic.rs`): the particles go
+//!   up sorted by voxel, and each face gathers from the particles in the
+//!   voxels around it in a fixed order, so the sum is the same every time
+//!   on the same machine and driver;
+//! * the pressure solve (`flip_gpu_pressure.rs`), with the smoke's
+//!   multigrid kernels;
+//! * grid to particle and the particles' midpoint hops
+//!   (`FlipWorld::move_particles`): each particle's new velocity (FLIP or
+//!   APIC), its gradient, where its hops end and the box they stayed in.
+//!
+//! The rest of the step (level set, bodies, walls, viscosity, reseeding,
+//! the narrow band) stays on the CPU. A particle whose hops came near a
+//! body is moved again on the CPU, exactly as there; the others only meet
+//! the walls there. Each part falls back to the CPU when the card can't.
+//! The result is within rounding of the CPU path; the cache records which
+//! made it.
+
+use std::sync::{Arc, Mutex, OnceLock};
+
+use crate::flip::FlipFrame;
+use crate::flip_grid::{Faces, Transfer, cell_of};
+use crate::particle_gpu::{Gpu, bind, gpu};
+use crate::smoke_advect::Dims;
+use crate::smoke_gpu::SmokeGpu;
+
+/// Threads per workgroup; matches `WORKGROUP` in the shader.
+const WORKGROUP: u32 = 64;
+/// Workgroups along x per row; matches `ROW_GROUPS`.
+const ROW_GROUPS: u32 = 65_535;
+/// Floats per particle going up and coming back; match the shader.
+const IN_WORDS: usize = 15;
+const OUT_WORDS: usize = 21;
+/// Bytes of the shader's `Params`.
+const PARAMS_BYTES: usize = 80;
+
+/// The compiled kernels.
+pub(crate) struct FlipGpu {
+    gpu: Arc<Gpu>,
+    smoke: Option<Arc<SmokeGpu>>,
+    layout: wgpu::BindGroupLayout,
+    to_grid: wgpu::ComputePipeline,
+    to_particles: wgpu::ComputePipeline,
+    /// One transfer at a time on the card.
+    turn: Mutex<()>,
+}
+
+static FLIP_GPU: OnceLock<Option<Arc<FlipGpu>>> = OnceLock::new();
+
+/// The liquid's kernels on the graphics card, or `None` without one.
+pub(crate) fn flip_gpu() -> Option<Arc<FlipGpu>> {
+    FLIP_GPU
+        .get_or_init(|| gpu().and_then(|g| FlipGpu::new(g).map(Arc::new)))
+        .clone()
+}
+
+/// How a step moves its particles.
+#[derive(Clone, Copy)]
+pub(crate) struct Advance {
+    pub ratio: f32,
+    pub apic: bool,
+    pub h: f32,
+    pub cfl: f32,
+}
+
+/// One particle as the card moved it, before bodies and walls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Moved {
+    pub position: [f32; 3],
+    pub velocity: [f32; 3],
+    pub affine: [f32; 9],
+    /// The box its hops stayed in.
+    pub lo: [f32; 3],
+    pub hi: [f32; 3],
+}
+
+impl FlipGpu {
+    fn new(gpu: Arc<Gpu>) -> Option<FlipGpu> {
+        let device = gpu.device();
+        // A kernel a driver refuses means the CPU computes; it mustn't
+        // panic.
+        device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = Self::make(&gpu);
+        let refused = pollster::block_on(device.pop_error_scope()).is_some();
+        if refused { None } else { Some(made) }
+    }
+
+    fn make(gpu: &Arc<Gpu>) -> FlipGpu {
+        let device = gpu.device();
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("flip"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("flip_gpu.wgsl").into()),
+        });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty,
+            count: None,
+        };
+        let storage = |read_only| wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("flip"),
+            entries: &[
+                entry(0, uniform),
+                entry(1, storage(true)),
+                entry(2, storage(true)),
+                entry(3, storage(false)),
+                entry(4, storage(false)),
+                entry(5, storage(true)),
+                entry(6, storage(false)),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("flip"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = |entry: &str| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        };
+        FlipGpu {
+            to_grid: pipeline("to_grid"),
+            to_particles: pipeline("to_particles"),
+            layout,
+            smoke: crate::smoke_gpu::smoke_gpu(),
+            gpu: gpu.clone(),
+            turn: Mutex::new(()),
+        }
+    }
+
+    pub fn path(&self) -> crate::solver::ComputePath {
+        self.gpu.path()
+    }
+
+    /// The kernels that solve the pressure (the smoke's).
+    pub fn pressure(&self) -> Option<&SmokeGpu> {
+        self.smoke.as_deref()
+    }
+
+    /// Particle to grid on the card: each face's weighted mean velocity,
+    /// with each particle's gradient when `apic`. `None` when the card
+    /// can't (the CPU then spreads).
+    pub fn to_grid(&self, d: &Dims, particles: &FlipFrame, apic: bool) -> Option<Transfer> {
+        let count = particles.len();
+        let faces: Vec<usize> = (0..3).map(|a| d.face_size(a).iter().product()).collect();
+        let total: usize = faces.iter().sum();
+        let cells = by_voxel(d, particles)?;
+        let words = Words {
+            cells: cells.len(),
+            faces: total,
+            moved: 1,
+        };
+        let params = Params {
+            d,
+            count,
+            faces: &faces,
+            advance: Advance {
+                ratio: 0.0,
+                apic,
+                h: 0.0,
+                cfl: 0.0,
+            },
+        };
+        let _turn = self.turn.lock().ok()?;
+        let up = upload(particles, apic);
+        let card = self.buffers(&params, &up, words)?;
+        let queue = self.gpu.queue();
+        queue.write_buffer(&card.cells, 0, &words_bytes(&cells));
+        let mut encoder = self
+            .gpu
+            .device()
+            .create_command_encoder(&Default::default());
+        self.run(&mut encoder, &card.group, &self.to_grid, total);
+        let back = self.copy_back(&mut encoder, &[(&card.vel, total), (&card.known, total)]);
+        queue.submit([encoder.finish()]);
+        let vel = self.gpu.read_back(&back[0], bytes_of(total))?;
+        let known = self.gpu.read_back(&back[1], bytes_of(total))?;
+        let mut vel = vel.into_iter().map(f32::from_bits);
+        let mut known = known.into_iter().map(|k| k != 0);
+        let vel: Faces = [0, 1, 2].map(|a| vel.by_ref().take(faces[a]).collect());
+        let known = [0, 1, 2].map(|a| known.by_ref().take(faces[a]).collect());
+        Some(Transfer { vel, known })
+    }
+
+    /// Grid to particle and the particles' hops on the card, through the
+    /// projected velocity `vel` (and the one before, `old`, for FLIP).
+    /// `None` when the card can't (the CPU then moves them).
+    pub fn advance(
+        &self,
+        d: &Dims,
+        (vel, old): (&Faces, &Faces),
+        particles: &FlipFrame,
+        advance: Advance,
+    ) -> Option<Vec<Moved>> {
+        let count = particles.len();
+        let faces: Vec<usize> = (0..3).map(|a| d.face_size(a).iter().product()).collect();
+        let total: usize = faces.iter().sum();
+        let words = Words {
+            cells: 1,
+            faces: total,
+            moved: OUT_WORDS * count,
+        };
+        let params = Params {
+            d,
+            count,
+            faces: &faces,
+            advance,
+        };
+        let _turn = self.turn.lock().ok()?;
+        let up = upload(particles, false);
+        let card = self.buffers(&params, &up, words)?;
+        let queue = self.gpu.queue();
+        queue.write_buffer(&card.vel, 0, &faces_bytes(vel));
+        queue.write_buffer(&card.old, 0, &faces_bytes(old));
+        let mut encoder = self
+            .gpu
+            .device()
+            .create_command_encoder(&Default::default());
+        self.run(&mut encoder, &card.group, &self.to_particles, count);
+        let back = self.copy_back(&mut encoder, &[(&card.moved, OUT_WORDS * count)]);
+        queue.submit([encoder.finish()]);
+        let words = self.gpu.read_back(&back[0], bytes_of(OUT_WORDS * count))?;
+        let moved = words
+            .as_chunks::<OUT_WORDS>()
+            .0
+            .iter()
+            .take(count)
+            .map(|w| {
+                let f = |k: usize| f32::from_bits(w[k]);
+                Moved {
+                    position: [f(0), f(1), f(2)],
+                    velocity: [f(3), f(4), f(5)],
+                    affine: std::array::from_fn(|k| f(6 + k)),
+                    lo: [f(15), f(16), f(17)],
+                    hi: [f(18), f(19), f(20)],
+                }
+            })
+            .collect();
+        Some(moved)
+    }
+
+    /// The buffers of one call, with the particles and `params` up.
+    fn buffers(&self, params: &Params, up: &[u8], words: Words) -> Option<OnCard> {
+        let device = self.gpu.device();
+        let queue = self.gpu.queue();
+        let threads = params.count.max(params.faces.iter().sum());
+        if groups(threads).1 > ROW_GROUPS {
+            return None;
+        }
+        use wgpu::BufferUsages as U;
+        let storage = U::STORAGE | U::COPY_DST | U::COPY_SRC;
+        let buffer = |label, size: u64, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size.max(16),
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let uniform = buffer("flip params", PARAMS_BYTES as u64, U::UNIFORM | U::COPY_DST);
+        queue.write_buffer(&uniform, 0, &params.bytes());
+        let particles = buffer("flip particles", up.len() as u64, storage);
+        queue.write_buffer(&particles, 0, up);
+        let card = OnCard {
+            cells: buffer("flip cells", bytes_of(words.cells), storage),
+            vel: buffer("flip vel", bytes_of(words.faces), storage),
+            known: buffer("flip known", bytes_of(words.faces), storage),
+            old: buffer("flip old", bytes_of(words.faces), storage),
+            moved: buffer("flip moved", bytes_of(words.moved), storage),
+            group: None,
+        };
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("flip"),
+            layout: &self.layout,
+            entries: &[
+                bind(0, &uniform),
+                bind(1, &particles),
+                bind(2, &card.cells),
+                bind(3, &card.vel),
+                bind(4, &card.known),
+                bind(5, &card.old),
+                bind(6, &card.moved),
+            ],
+        });
+        Some(OnCard {
+            group: Some(group),
+            ..card
+        })
+    }
+
+    fn run(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        group: &Option<wgpu::BindGroup>,
+        pipeline: &wgpu::ComputePipeline,
+        threads: usize,
+    ) {
+        let (x, y) = groups(threads);
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, group.as_ref(), &[]);
+        pass.dispatch_workgroups(x, y, 1);
+    }
+
+    /// Read-back buffers for `from` (each with its length in words), with
+    /// the copies encoded.
+    fn copy_back(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        from: &[(&wgpu::Buffer, usize)],
+    ) -> Vec<wgpu::Buffer> {
+        from.iter()
+            .map(|(src, words)| {
+                let size = bytes_of(*words);
+                let back = self.gpu.device().create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("flip back"),
+                    size,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                encoder.copy_buffer_to_buffer(src, 0, &back, 0, size);
+                back
+            })
+            .collect()
+    }
+}
+
+/// Words each buffer of a call holds.
+#[derive(Clone, Copy)]
+struct Words {
+    cells: usize,
+    faces: usize,
+    moved: usize,
+}
+
+/// One call's buffers on the card.
+struct OnCard {
+    cells: wgpu::Buffer,
+    vel: wgpu::Buffer,
+    known: wgpu::Buffer,
+    old: wgpu::Buffer,
+    moved: wgpu::Buffer,
+    group: Option<wgpu::BindGroup>,
+}
+
+/// What the shader's `Params` is made from.
+struct Params<'a> {
+    d: &'a Dims,
+    count: usize,
+    faces: &'a [usize],
+    advance: Advance,
+}
+
+impl Params<'_> {
+    fn bytes(&self) -> Vec<u8> {
+        let d = self.d;
+        let a = &self.advance;
+        let mut words: Vec<u32> = d.n.map(|v| v as u32).to_vec();
+        words.push(self.count as u32);
+        words.extend(d.origin.map(f32::to_bits));
+        words.push(d.dx.to_bits());
+        words.extend([a.h, a.ratio, a.cfl].map(f32::to_bits));
+        words.push(u32::from(a.apic));
+        words.extend([0, 0]);
+        let y = self.faces[0];
+        let z = y + self.faces[1];
+        words.extend([y, z, z + self.faces[2]].map(|v| v as u32));
+        words.extend([0, 0, 0]);
+        debug_assert_eq!(words.len() * 4, PARAMS_BYTES);
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+}
+
+/// The particles by voxel for the card's gather: where each voxel's
+/// particles start (counted past this table of starts), the end, then the
+/// particles, in voxel order and by index within a voxel. `None` when it
+/// doesn't fit in 32 bits.
+fn by_voxel(d: &Dims, particles: &FlipFrame) -> Option<Vec<u32>> {
+    let voxels = d.cells();
+    let table = voxels + 1;
+    u32::try_from(table + particles.len()).ok()?;
+    let cell: Vec<usize> = (particles.positions.iter())
+        .map(|p| cell_of(d, *p))
+        .collect();
+    let mut out = vec![0u32; table + particles.len()];
+    for &c in &cell {
+        out[c + 1] += 1;
+    }
+    out[0] = table as u32;
+    for c in 0..voxels {
+        out[c + 1] += out[c];
+    }
+    let mut next: Vec<u32> = out[..voxels].to_vec();
+    for (i, &c) in cell.iter().enumerate() {
+        out[next[c] as usize] = i as u32;
+        next[c] += 1;
+    }
+    Some(out)
+}
+
+/// The particles as the card reads them: position, velocity, gradient.
+fn upload(particles: &FlipFrame, apic: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(particles.len() * IN_WORDS * 4);
+    for i in 0..particles.len() {
+        let c = if apic {
+            particles.affine.get(i).copied().unwrap_or([0.0; 9])
+        } else {
+            [0.0; 9]
+        };
+        let row = particles.positions[i]
+            .iter()
+            .chain(&particles.velocities[i])
+            .chain(&c);
+        for v in row {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    if out.is_empty() {
+        out.resize(16, 0);
+    }
+    out
+}
+
+fn words_bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+fn faces_bytes(f: &Faces) -> Vec<u8> {
+    f.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn bytes_of(words: usize) -> u64 {
+    (words.max(4) * 4) as u64
+}
+
+/// Workgroups for `threads`, spread over rows.
+fn groups(threads: usize) -> (u32, u32) {
+    let g = u32::try_from(threads.div_ceil(WORKGROUP as usize))
+        .unwrap_or(u32::MAX)
+        .max(1);
+    (g.min(ROW_GROUPS), g.div_ceil(ROW_GROUPS))
+}
