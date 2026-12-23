@@ -78,6 +78,13 @@ use couple::Afloat;
 
 /// kg/m³: a force in newtons acts on a voxel's worth of water.
 const WATER_DENSITY: f32 = 1000.0;
+/// The fewest steps a frame while the liquid carries bodies. Within a
+/// step a carried body's faces move by its path while the liquid is told
+/// the velocity it ends the step with, and the two part by up to half the
+/// step's change of it (mostly the spin a tipping box picks up). In longer
+/// steps the liquid flows past faces that go elsewhere, crowds against
+/// them and loses its volume: two boxes dropped into a tank drained it.
+const CARRY_SUBSTEPS: u32 = 4;
 /// How far out of a body, in voxels, a pushed-out particle lands.
 const SURFACE_MARGIN: f32 = 0.01;
 /// How far inside a closed wall, in voxels, particles are held.
@@ -300,7 +307,10 @@ impl FlipWorld {
         (frame, abort): (i32, &Abort),
         afloat: &mut Afloat,
     ) {
-        let steps = self.steps_for(run, particles);
+        let mut steps = self.steps_for(run, particles);
+        if !afloat.is_empty() {
+            steps = steps.max(CARRY_SUBSTEPS);
+        }
         let h = self.frame_seconds / steps as f32;
         for k in 0..steps {
             if abort.asked() {

@@ -221,51 +221,86 @@ fn pushing_is_the_same_on_one_thread() {
     }
 }
 
-/// A light box dropped into a tank. Bobbing, it used to stack the
-/// water it swept up against its faces, hundreds of particles to a voxel,
-/// until the tank drained away under it and it sank to the floor. (The
-/// liquid's id seeds its particles; this one showed it.)
-#[test]
-fn a_dropped_box_floats_and_the_water_keeps_its_volume() {
-    const DROP_DX: f32 = 0.015;
-    const DEPTH: f32 = 0.2;
-    const HALF_SIDE: f32 = 0.05;
-    const CROWD: usize = 500;
-    let (lo, hi) = ([-0.3, 0.0, -0.2], [0.3, 0.45, 0.2]);
-    let mut d = FlipDesc::new(FlipId(50), lo, hi, DROP_DX);
-    d.fills.push(block_fill(lo, [0.3, DEPTH, 0.2]));
+/// The tank of the wave-basin probe: 0.6 × 0.4 m, water 0.2 m deep,
+/// voxels of 15 mm. (The liquid's id seeds its particles; this one
+/// showed the bugs below.)
+const BASIN_DX: f32 = 0.015;
+const BASIN_DEPTH: f32 = 0.2;
+const BASIN_LO: Vec3 = [-0.3, 0.0, -0.2];
+
+/// The basin with boxes of 10 cm and these densities dropped into it,
+/// 14 cm apart, their bottoms 5 cm above the water (they hit at about
+/// 1 m/s); run for `frames`.
+fn basin(densities: &[f32], frames: i32) -> Simulation {
+    let hi = [0.3, 0.45, 0.2];
+    let mut d = FlipDesc::new(FlipId(50), BASIN_LO, hi, BASIN_DX);
+    d.fills.push(block_fill(BASIN_LO, [0.3, BASIN_DEPTH, 0.2]));
     d.transfer = FlipTransfer::Apic;
     d.push_bodies = true;
-    let density = 300.0;
-    // Its bottom 5 cm above the water: it hits at about 1 m/s.
-    let mut b = body(BOX.0, BodyKind::Dynamic, [-0.21, DEPTH + 0.1, 0.0]);
-    b.mass = MassSpec::Density(density);
-    let shape = ColliderShape::Box {
-        half_extents: [HALF_SIDE; 3],
-    };
-    let frames = 48;
-    let sim = run(scene(vec![(b, collider(BOX, shape))], d, frames), frames);
-    let start = liquid(&sim, 1).positions.len();
-    let draft = 2.0 * HALF_SIDE * density / 1000.0;
-    for frame in [24, 36, 48] {
-        let water = liquid(&sim, frame);
+    let boxes = (densities.iter().enumerate())
+        .map(|(n, &density)| {
+            let id = BodyId(BOX.0 + n as u64);
+            let at = [-0.21 + 0.14 * n as f32, BASIN_DEPTH + 0.1, 0.0];
+            let mut b = body(id.0, BodyKind::Dynamic, at);
+            b.mass = MassSpec::Density(density);
+            let shape = ColliderShape::Box {
+                half_extents: [BASIN_HALF; 3],
+            };
+            (b, collider(id, shape))
+        })
+        .collect();
+    run(scene(boxes, d, frames), frames)
+}
+
+/// Half a basin box's side, metres.
+const BASIN_HALF: f32 = 0.05;
+/// A voxel holds about 8 particles; while a box bobs a few hundred may
+/// crowd against its face for a moment (the bugs: thousands, for good).
+const CROWD: usize = 500;
+
+/// The water keeps its particles and doesn't crowd, and every box floats
+/// as deep as its density says, give or take a voxel and the water the
+/// boxes raised.
+fn assert_afloat(sim: &Simulation, densities: &[f32], frames: &[i32]) {
+    let start = liquid(sim, 1).positions.len();
+    for &frame in frames {
+        let water = liquid(sim, frame);
         let lost = 1.0 - water.positions.len() as f32 / start as f32;
-        let crowd = most_in_a_voxel(&water.positions, lo, DROP_DX);
-        let bottom = the_box(&sim, frame).pose.position[1] - HALF_SIDE;
-        println!("frame {frame}: lost {lost:.3}, crowd {crowd}, bottom {bottom:.3}");
+        let crowd = most_in_a_voxel(&water.positions, BASIN_LO, BASIN_DX);
+        println!("frame {frame}: lost {lost:.3}, crowd {crowd}");
         assert!(lost < 0.01, "frame {frame}: {lost}");
-        // A voxel holds about 8; while the box bobs a few hundred may
-        // crowd against its face for a moment (the bug: thousands, for
-        // good).
         assert!(crowd < CROWD, "frame {frame}: {crowd} particles in a voxel");
-        // Afloat as deep as its density says, give or take a voxel and
-        // the water it raised.
-        let deep = DEPTH - bottom;
-        assert!(
-            (deep - draft).abs() < 1.5 * DROP_DX,
-            "frame {frame}: {deep}"
-        );
+        for (n, density) in densities.iter().enumerate() {
+            let state = sim.frame(frame).unwrap().state;
+            let b = state.body(BodyId(BOX.0 + n as u64)).unwrap();
+            let deep = BASIN_DEPTH - (b.pose.position[1] - BASIN_HALF);
+            let draft = 2.0 * BASIN_HALF * density / 1000.0;
+            println!("  {density}: {deep:.3} deep, Archimedes {draft:.3}");
+            assert!(
+                (deep - draft).abs() < 2.0 * BASIN_DX,
+                "frame {frame}, {density}: {deep}"
+            );
+        }
     }
+}
+
+/// A light box dropped into a tank. Bobbing, it used to stack the water
+/// it swept up against its faces, hundreds of particles to a voxel, until
+/// the tank drained away under it and it sank to the floor.
+#[test]
+fn a_dropped_box_floats_and_the_water_keeps_its_volume() {
+    let densities = [300.0];
+    let sim = basin(&densities, 48);
+    assert_afloat(&sim, &densities, &[24, 36, 48]);
+}
+
+/// Two boxes, one of them tipping onto an edge: the water was told a spin
+/// the box didn't have, crowded against its faces and drained away.
+#[test]
+fn two_dropped_boxes_float_and_the_water_keeps_its_volume() {
+    let densities = [300.0, 600.0];
+    let sim = basin(&densities, 72);
+    assert_afloat(&sim, &densities, &[36, 54, 72]);
 }
 
 /// The most particles any voxel of a grid of `dx` from `lo` holds.
