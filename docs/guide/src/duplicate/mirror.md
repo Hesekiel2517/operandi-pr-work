@@ -11,10 +11,10 @@ With a fixed work plane, **Axis**, **Center** and **Free Rotation** use the work
 
 1. Select what you want to copy: polygons, or nothing for the whole mesh.
 2. Click **Mirror** on the **Duplicate** tool tab.
-3. Click in the view to start the tool. The plane's centre goes where you
-   click (with snapping on, onto the nearest target). Then set the copies
-   in **Tool Properties** or drag the handles.
-   Drag the plane's handles to move or turn it.
+3. Click anywhere in the view. The plane's centre goes where you click
+   (with snapping on, onto the nearest target) and the copy appears.
+   The plane's handles show up with it.
+   Drag them to move or turn the plane, or set it in **Tool Properties**.
 4. Press **Q**, or click **Drop Tool**, to keep the copies. **Cancel** takes
    them back.
 
