@@ -10,6 +10,13 @@ Notable changes, newest first. The day-to-day build log is
   the tool's own Snap to World Axis. Once the centre is placed, dragging in
   empty space no longer moves it.
 
+- **Smooth Brush** works gently now: one click takes a tenth of the bumps
+  away in the middle of the brush, and every stroke takes its share of what
+  is left. It used to flatten them almost at once.
+
+- The **Airbrush** falloff fades in a straight line from its middle to its
+  edge, with every tool, and a single click no longer paints twice.
+
 - **Storm** and the other live renderers show "Starting…" and "stopped" at
   the bottom centre of the view, as Cycles does, not in the lower-left
   corner.
