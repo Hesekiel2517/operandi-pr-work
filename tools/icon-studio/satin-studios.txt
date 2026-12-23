@@ -271,6 +271,7 @@ item-list-point-light satin-silver
 item-list-portal satin-silver
 item-list-push-apart satin-silver
 item-list-spot-light satin-silver
+item-list-stitch-generator satin-silver
 item-list-surface-generator satin-silver
 item-list-vdb-volume satin-silver
 item-merge satin-silver
