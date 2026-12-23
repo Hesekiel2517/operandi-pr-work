@@ -330,9 +330,9 @@ fn scale_by_value_is_set_saved_and_leaves_bodies_alone() {
         back.item(id).unwrap().physics_force(),
         e.scene.item(id).unwrap().physics_force()
     );
-    doc["version"] = 176.into();
+    doc["version"] = 189.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("181"));
+    assert!(persistence::decode(&older).unwrap_err().contains("190"));
     let start = position(&e, b);
     ok(&mut e, "operandi.physics.simulate frame:12");
     go_to(&mut e, 12);
