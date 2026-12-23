@@ -32,7 +32,7 @@ impl StartSurface {
             match v[..] {
                 [a, b, c] => triangles.push([a, b, c]),
                 [a, b, c, d] => triangles.extend([[a, b, d], [b, c, d]]),
-                // Not measured: our own split.
+                // *Provisional*, not measured: our own split.
                 _ => triangles.extend(mesh.triangles(f)?.iter().map(|t| t.map(|k| v[k]))),
             }
         }
