@@ -510,8 +510,9 @@ fn component_tools_refuse_a_backdrop_and_transform_tools_work_in_any_mode() {
     assert_eq!(t.translation, DVec3::new(1., 3., 0.));
     assert_eq!(
         e.history.undo.len(),
-        6,
-        "one step per drop after create and image"
+        9,
+        "one step per drop and per switch to Vertices after create and image; \
+         a tool's own switch to Items adds none"
     );
 }
 

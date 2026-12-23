@@ -362,6 +362,17 @@ fn dropping_on_the_middle_of_a_row_parents_and_into_an_open_parent_goes_first() 
     assert_eq!(tree_order(&a), [ids[0], ids[3], ids[2], ids[1]]);
 }
 
+/// ILD-04: dropped on a parent's row, an item becomes its first child.
+#[test]
+fn dropping_on_a_parent_makes_the_first_child() {
+    let (mut a, ctx, ids) = four_items();
+    for moved in [ids[2], ids[3]] {
+        let (from, to) = (row_at(&a, moved, 0.5), row_at(&a, ids[0], 0.5));
+        drag(&mut a, &ctx, from, to);
+    }
+    assert_eq!(tree_order(&a), [ids[0], ids[3], ids[2], ids[1]]);
+}
+
 #[test]
 fn a_multi_selection_drags_together_in_list_order_to_the_end() {
     let (mut a, ctx, ids) = four_items();
