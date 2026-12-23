@@ -151,7 +151,7 @@ fn the_texture_says_the_map_the_uv_map_and_the_green() {
     assert_eq!(plan.outputs.len(), 1);
     let displacement = bake(&e, height);
     assert_eq!(displacement.map, TextureMap::Displacement);
-    assert!(displacement.plan(&e.scene).outputs.is_empty());
+    assert_eq!(displacement.plan(&e.scene).outputs.len(), 1);
 
     locator(&mut e, normal, |l| {
         l.uv_map = Some("Other".into());
@@ -228,11 +228,16 @@ fn a_texture_that_cannot_bake_is_left_out_by_name() {
         false,
         "Its Texture Locator doesn't show the image straight on the UV map, so the bake won't line up",
     );
-    let distance = "A displacement bake needs Bake from Source with a Distance and no Cage";
+    let distance = "A displacement bake from a source needs a Distance and no Cage";
     ok(&mut e, "operandi.bake.item.set cage:Shell");
     says(&e, true, distance);
     ok(&mut e, "operandi.bake.item.set cage:{} distance:0");
     says(&e, true, distance);
+    // The surface's own Displacement layers need no reach.
+    ok(&mut e, "operandi.bake.item.set fromSource:false");
+    let found = bake_problems(&e.scene, item(&e));
+    assert!(!found.iter().any(|p| p.stops), "{found:?}");
+    ok(&mut e, "operandi.bake.item.set fromSource:true");
     ok(
         &mut e,
         "operandi.bake.item.link list:textures mode:remove ids:Height",
@@ -458,6 +463,29 @@ fn a_normal_bake_counts_the_layers_from_the_texture_to_the_material() {
         assert_ne!(place(texture), flat, "{effect:?} under");
         assert_eq!(place(material), flat, "{effect:?} below the Material");
     }
+}
+
+/// TBE-10: a displacement bake gives what the Displacement layers between
+/// the texture and the Material add up to, 0 without any.
+#[test]
+fn a_displacement_bake_gives_the_layers_own_value() {
+    let (mut e, _, [normal, height]) = scene();
+    let none = [0.0; 3];
+    near(value(&e, height, "Default"), none);
+    layer(&mut e, normal).effect = TextureEffect::Bump;
+    near(value(&e, height, "Default"), none);
+    constant(&mut e, height, true, [1.0; 3], 0.9);
+    near(value(&e, height, "Default"), none);
+    let under = constant(&mut e, height, false, [1.0; 3], 0.3);
+    near(value(&e, height, "Default"), [0.3; 3]);
+    // Below the Material it does nothing.
+    let nodes = &mut e.scene.shader_tree.nodes;
+    let from = nodes.iter().position(|n| n.id == under).unwrap();
+    let node = nodes.remove(from);
+    let material = |n: &operandi_core::shader_tree::Node| matches!(n.kind, NodeKind::Material(_));
+    let at = nodes.iter().position(material).unwrap();
+    nodes.insert(at + 1, node);
+    near(value(&e, height, "Default"), none);
 }
 
 /// TBE-07: a material the texture isn't in bakes with all its layers, also

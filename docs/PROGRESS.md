@@ -5898,6 +5898,12 @@ Provisional material, lighting and overlay choices are recorded under
   texture bake item fills any texture whose Effect gives a surface a value,
   from the layers under it, without light. `shader_eval/baked_value.rs`.
   Tests: core `tests/bake_textures.rs`, app `render_texture_bakes_tests.rs`.
+- 2026-12-23 Displacement bakes from layers (TBE-10; branch
+  bake-displacement-values): without Bake from Source a Displacement bake
+  gives the value of the Displacement layers under the texture, and a
+  source with such layers gives theirs instead of its height. Not yet: a
+  Displacement layer on the target moving the surface the height is
+  measured from.
 - 2026-12-22 Texture bakes (bake items spec v2, sections 10 to 12; branch
   bake-textures, on bake-normals and #2043): bake items of a second kind
   (`kind:textures`, native v186) bake into the images of Image Map layers

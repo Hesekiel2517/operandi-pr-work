@@ -6,14 +6,14 @@ use crate::Operandi;
 use crate::exr_multilayer::{self, OutputLayer};
 use crate::image_viewer::{self, OutputMeta, SaveFormat, Slot, ViewTransform};
 use crate::render_finish::Finish;
-use crate::render_texture_bakes::{WaitingTexture, bake_texture};
+use crate::render_texture_bakes::{WaitingTexture, bake_texture, is_normal};
 use crate::render_ui::{Finished, Job, JobInfo};
 use glam::DVec3;
 use operandi_core::Scene;
 use operandi_core::bake::padding::DilationMap;
 use operandi_core::bake_items::checks::{bake_problems, texture_problems};
 use operandi_core::bake_items::files::bake_files;
-use operandi_core::bake_items::textures::{TextureBake, TextureMap};
+use operandi_core::bake_items::textures::TextureBake;
 use operandi_core::bake_items::{
     BakeFormat, BakeItem, BakeKind, BakePlan, BakeRequest, DEFAULT_BORDER, FIRST_TILE,
 };
@@ -241,8 +241,7 @@ impl Operandi {
                 distance: item.distance,
                 cage: Some(item.cage.clone()).filter(|c| !c.is_empty()),
             }),
-            geometry_only: (texture.as_ref())
-                .is_some_and(|(job, _)| !matches!(job.bake.map, TextureMap::Value(_))),
+            geometry_only: (texture.as_ref()).is_some_and(|(job, _)| is_normal(&job.bake)),
         };
         let mut meshes = bake_meshes(&plan.scene, &setup)?;
         // Only shading that looks at the camera reads the view.

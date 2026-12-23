@@ -14,8 +14,9 @@ use crate::shader_tree::{Node, NodeId, NodeKind, ShaderTree, TextureEffect};
 pub enum BakedLayer {
     /// The plain value of its effect.
     Value(BakedValue),
-    /// The shape of the surface: normals or displacement (TBE-10).
-    Relief,
+    /// The shape of the surface (TBE-10): its normals, or with a value its
+    /// Displacement layers.
+    Relief(Option<BakedValue>),
 }
 
 /// The channel a value bake takes.
@@ -42,7 +43,7 @@ impl ShaderTree {
     pub fn baked_value(&self) -> Option<BakedValue> {
         self.nodes.iter().find_map(|n| match n.extras.baked? {
             BakedLayer::Value(value) => Some(value),
-            BakedLayer::Relief => None,
+            BakedLayer::Relief(value) => value,
         })
     }
 
@@ -58,7 +59,7 @@ impl ShaderTree {
         let Some(first) = baked.first() else {
             return Vec::new();
         };
-        let relief = first.extras.baked == Some(BakedLayer::Relief);
+        let relief = matches!(first.extras.baked, Some(BakedLayer::Relief(_)));
         // A Material has no relief, but its smoothing counts anywhere.
         let has_value = |kind: &NodeKind| match kind {
             NodeKind::Shader(_) | NodeKind::RenderOutput(_) => false,

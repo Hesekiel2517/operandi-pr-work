@@ -1,8 +1,9 @@
 //! A bake's displacement map (bake items spec v2, section 12): how far the
 //! source surface lies from the target. 0.5 is the target's own surface, 1
 //! the reach above it and 0 the reach below. The points say it all, so
-//! nothing is rendered.
-use super::points::{Placed, bake_points, target_meshes, target_points};
+//! nothing is rendered, except for sources with Displacement layers: those
+//! bake their layers' value (TBE-10).
+use super::points::{Placed, Point, bake_points, target_meshes, target_points};
 use super::{BakeMeshes, BakeSetup, Baked, empty_image};
 use crate::{RenderControl, Settings};
 use operandi_core::Result;
@@ -47,6 +48,25 @@ pub fn displacement(
     }
     let covered = to.iter().map(Option::is_some).collect();
     Ok(Baked { image, covered })
+}
+
+/// The pixels of a `width` x `height` bake that show a surface with
+/// Displacement layers of its own; empty when none does.
+pub fn with_own_layers(
+    meshes: &BakeMeshes,
+    setup: &BakeSetup,
+    width: u32,
+    height: u32,
+) -> Vec<bool> {
+    let own: Vec<bool> = (meshes.rendered.iter())
+        .map(|m| m.shader.as_ref().is_some_and(|s| s.displacement >= 0))
+        .collect();
+    if !own.contains(&true) {
+        return Vec::new();
+    }
+    let points = bake_points(meshes, setup, width, height);
+    let shows_own = |p: &Option<_>| p.as_ref().is_some_and(|p: &Point| own[p.mesh as usize]);
+    points.iter().map(shows_own).collect()
 }
 
 #[cfg(test)]
