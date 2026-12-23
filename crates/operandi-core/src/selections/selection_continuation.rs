@@ -87,7 +87,16 @@ impl Topology {
 
     /// Straight continuation of an edge loop at `vertex`: follow a two-edge
     /// interior chain or take the unique edge that shares no polygon with `edge`.
-    fn continue_loop(&self, edge: usize, vertex: u32) -> Option<usize> {
+    fn continue_loop(
+        &self,
+        edge: usize,
+        vertex: u32,
+        follow_ngons: bool,
+        perimeter: &mut Option<usize>,
+    ) -> Option<usize> {
+        if perimeter.is_some() {
+            return self.continue_perimeter(edge, vertex, perimeter);
+        }
         let incident = &self.vertex_edges[vertex as usize];
         let faces = &self.edge_faces[edge];
         // An inside Edge Slice point has two edges with the same polygon on
@@ -107,9 +116,50 @@ impl Topology {
         let first = candidates.next().copied();
         if candidates.next().is_some() {
             None
+        } else if first.is_none() && follow_ngons {
+            self.continue_perimeter(edge, vertex, perimeter)
         } else {
             first
         }
+    }
+
+    /// Like Edge Loop (LOOP-NGON-01), when the straight walk ends, follow
+    /// the unique n-gon perimeter and keep to that polygon for this walk.
+    fn continue_perimeter(
+        &self,
+        edge: usize,
+        vertex: u32,
+        perimeter: &mut Option<usize>,
+    ) -> Option<usize> {
+        let faces = &self.edge_faces[edge];
+        if faces.len() > 2 {
+            return None;
+        }
+        let face = match *perimeter {
+            Some(face) if faces.contains(&face) => face,
+            Some(_) => return None,
+            None => {
+                let mut ngons = faces
+                    .iter()
+                    .copied()
+                    .filter(|&f| self.face_edges[f].len() > 4);
+                let face = ngons.next()?;
+                if ngons.next().is_some() {
+                    return None;
+                }
+                face
+            }
+        };
+        let mut candidates = self.vertex_edges[vertex as usize]
+            .iter()
+            .copied()
+            .filter(|&e| e != edge && self.edge_faces[e].contains(&face));
+        let next = candidates.next()?;
+        if candidates.next().is_some() {
+            return None;
+        }
+        *perimeter = Some(face);
+        Some(next)
     }
 
     fn directions(&self, mode: Mode, element: usize) -> Vec<Direction> {
@@ -138,9 +188,17 @@ impl Topology {
 
     /// Elements reached walking from `start` in `direction`, excluding `start`,
     /// stopping at an open end, a non-quad/pole, a revisit or `limit` steps.
-    fn walk(&self, mode: Mode, start: usize, direction: Direction, limit: usize) -> Vec<usize> {
+    fn walk(
+        &self,
+        mode: Mode,
+        start: usize,
+        direction: Direction,
+        limit: usize,
+        follow_ngons: bool,
+    ) -> Vec<usize> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::from([start]);
+        let mut perimeter = None;
         match (mode, direction) {
             (Mode::Polygon, Direction::Across(mut exit)) => {
                 let mut face = start;
@@ -162,7 +220,8 @@ impl Topology {
             (Mode::Edge, Direction::LoopAt(mut vertex)) => {
                 let mut edge = start;
                 while out.len() < limit {
-                    let Some(next) = self.continue_loop(edge, vertex) else {
+                    let Some(next) = self.continue_loop(edge, vertex, follow_ngons, &mut perimeter)
+                    else {
                         break;
                     };
                     if !seen.insert(next) {
@@ -198,7 +257,9 @@ impl Topology {
                         break;
                     }
                     out.push(next as usize);
-                    let Some(following) = self.continue_loop(edge, next) else {
+                    let Some(following) =
+                        self.continue_loop(edge, next, follow_ngons, &mut perimeter)
+                    else {
                         break;
                     };
                     vertex = next;
@@ -214,7 +275,7 @@ impl Topology {
     fn neighbors(&self, mode: Mode, element: usize) -> Vec<usize> {
         self.directions(mode, element)
             .into_iter()
-            .filter_map(|d| self.walk(mode, element, d, 1).first().copied())
+            .filter_map(|d| self.walk(mode, element, d, 1, false).first().copied())
             .collect()
     }
 
@@ -278,7 +339,7 @@ pub(crate) fn more(mesh: &Mesh, mode: Mode, ordered: &[usize]) -> Result<Vec<usi
     let mut found: Option<(usize, Direction)> = None;
     let mut tied = false;
     for direction in topology.directions(mode, *previous) {
-        let path = topology.walk(mode, *previous, direction, limit);
+        let path = topology.walk(mode, *previous, direction, limit, true);
         if let Some(index) = path.iter().position(|e| e == last) {
             let stride = index + 1;
             match found {
@@ -297,7 +358,7 @@ pub(crate) fn more(mesh: &Mesh, mode: Mode, ordered: &[usize]) -> Result<Vec<usi
     if tied {
         return Err("Select More: the last two picks are equally far apart both ways around; pick a nearer pair".into());
     }
-    let path = topology.walk(mode, *previous, direction, 2 * stride);
+    let path = topology.walk(mode, *previous, direction, 2 * stride, true);
     let next = *path
         .get(2 * stride - 1)
         .ok_or("Select More: the loop ends before the next element")?;
@@ -332,10 +393,11 @@ pub(crate) fn between(mesh: &Mesh, mode: Mode, ordered: &[usize]) -> Result<Vec<
     };
     let topology = Topology::new(mesh);
     let count = component_count(mesh, &topology, mode);
-    let shared_loop = topology
-        .directions(mode, first)
-        .into_iter()
-        .any(|d| topology.walk(mode, first, d, count).contains(&second));
+    let shared_loop = topology.directions(mode, first).into_iter().any(|d| {
+        topology
+            .walk(mode, first, d, count, false)
+            .contains(&second)
+    });
     let mut result = ordered[..ordered.len() - 2].to_vec();
     let mut added: std::collections::HashSet<usize> = result.iter().copied().collect();
     let mut add = |result: &mut Vec<usize>, e: usize| {
@@ -409,7 +471,13 @@ fn rectangle_in_lines(
     };
     // The first pick's row along each side, while it stays inside.
     let chain = |exit: usize| -> Vec<usize> {
-        let walked = topology.walk(Mode::Polygon, first, Direction::Across(exit), inside.len());
+        let walked = topology.walk(
+            Mode::Polygon,
+            first,
+            Direction::Across(exit),
+            inside.len(),
+            false,
+        );
         std::iter::once(first)
             .chain(walked.into_iter().take_while(|f| inside.contains(f)))
             .collect()
