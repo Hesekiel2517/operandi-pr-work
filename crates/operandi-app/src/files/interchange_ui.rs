@@ -88,7 +88,7 @@ impl Operandi {
                     self.import_message =
                         Some(format!("{}\n\n{}", self.status, imported.notes.join("\n")));
                 }
-                self.frame(false);
+                self.frame_opened_document();
             }
             Err(e) => {
                 self.status = format!("Import {}: {e}", path.display());
