@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Double-clicking an edge in a UV view selects its edge loop, stopping at
+  the island's edge; on a seam or border it selects that island's outline.
+  It used to select the whole island (#2129).
+
+- Tube shows a square on each of its points while you draw it (#2145).
+
 - Buttons that are on now let a little of the button color through the
   accent, so their icons stand out, and have a thin solid rim. **Lit Button
   Transparency** in Preferences > Display > Colors sets how much, from 0%
