@@ -5,7 +5,7 @@
 //! stretching, the pairs of points across each inner edge resist bending,
 //! pinned points follow their frame (the item's animation), and the rest
 //! fall, flutter in forces and the air, collide with the rigid bodies
-//! (one way: cloth doesn't push bodies yet) and, when asked, with itself.
+//! (and, with `push_bodies`, push them back) and, when asked, with itself.
 //! A closed cloth can hold a pressure (a balloon or a soft cushion).
 //!
 //! The same model makes ropes and soft bodies: a rope is a chain of
@@ -100,6 +100,11 @@ pub struct ClothDesc {
     /// edge with.
     #[serde(default)]
     pub self_collide: bool,
+    /// The cloth pushes the dynamic bodies it touches back
+    /// (`cloth_couple.rs`): a sheet that falls on a box nudges it, a soft
+    /// body knocks others over. Off: the bodies don't feel the cloth.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub push_bodies: bool,
     /// Small steps per frame (each one projection).
     pub substeps: u32,
     /// How the springs are solved each substep: XPBD projections (the
@@ -173,6 +178,7 @@ impl ClothDesc {
             thickness: 0.01,
             friction: 0.3,
             self_collide: false,
+            push_bodies: false,
             substeps: 20,
             solver: ClothSolver::Xpbd,
             values: Vec::new(),

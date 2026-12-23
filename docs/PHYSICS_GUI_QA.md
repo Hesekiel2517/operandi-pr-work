@@ -192,3 +192,14 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     frame: the sphere splashes into the layer, the crown's wall rises and
     its top edge rolls into a round rim; no flat, ragged collar spreads
     outward from the top.
+45. Cloth pushes bodies. A collider floor, a Dynamic box 0.3 m with
+    Density 50 on it, and 1 m above it a 1 m subdivided plane (16 × 16)
+    made cloth with Mass 2. The Cloth tab shows Push Bodies on (hover
+    text names Dynamic bodies). Play: the sheet drapes over the box and
+    the box stays where it is, not sunk into the floor. Move the sheet
+    0.4 m to one side and play again: the falling sheet catches one edge
+    of the box and tips or slides it. Turn Push Bodies off: the box stays
+    put whatever lands on it. Undo brings it back on. Make a closed
+    subdivided cube a soft body (Keep Shape 0.5) and drop it onto a stack
+    of three light boxes: the stack falls over. Save, reopen: Push Bodies
+    keeps its state.
