@@ -1044,7 +1044,8 @@ impl crate::Operandi {
         let Some(live) = self.editor.session.live.as_ref() else {
             return;
         };
-        let base = if placing_center {
+        // Mirror's copy moves with its centre, so it is no target.
+        let base = if placing_center && live.tool != operandi_core::Tool::Mirror {
             &self.editor.scene
         } else {
             &live.base
