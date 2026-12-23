@@ -73,6 +73,9 @@ fn centre_and_total(f: &SmokeFrame) -> ([f32; 3], f32) {
 }
 
 fn on_gpu() -> bool {
+    if crate::test_scenes::gpu_tests_off() {
+        return false;
+    }
     let gpu = crate::smoke_gpu::smoke_gpu().is_some();
     if !gpu {
         println!("no graphics card that can compute here; smoke stays on the CPU");
@@ -156,6 +159,9 @@ fn smoke_on_the_card_is_the_same_twice() {
 fn the_pressure_solve_on_the_card_matches_the_cpu() {
     use crate::smoke_advect::Dims;
     use crate::smoke_pressure::{Boundary, outflow, project};
+    if crate::test_scenes::gpu_tests_off() {
+        return;
+    }
     let Some(gpu) = crate::smoke_gpu::smoke_gpu() else {
         println!("no graphics card that can compute here");
         return;
@@ -206,6 +212,9 @@ fn the_pressure_solve_on_the_card_matches_the_cpu() {
 
 #[test]
 fn the_card_solves_a_poisson_system_itself() {
+    if crate::test_scenes::gpu_tests_off() {
+        return;
+    }
     let Some(gpu) = crate::smoke_gpu::smoke_gpu() else {
         println!("no graphics card that can compute here");
         return;
