@@ -55,6 +55,7 @@ mod particle_world;
 mod particles;
 mod rapier_bonds;
 mod rapier_joints;
+mod rapier_sleep;
 mod rapier_solver;
 pub mod reshape;
 mod rest;
@@ -196,6 +197,8 @@ mod rules_tests;
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
+#[cfg(test)]
+mod sleep_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod smoke_gpu_tests;
 #[cfg(test)]

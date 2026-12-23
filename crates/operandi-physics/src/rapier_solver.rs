@@ -19,6 +19,7 @@ use crate::rapier_bonds::{BondSlot, BondState, break_bonds, compounds, is_compou
 use crate::rapier_joints::{
     JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints, rehang_joints,
 };
+use crate::rapier_sleep::start_asleep;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, KinematicTrack, MassSpec, Pose,
@@ -150,6 +151,11 @@ impl RapierSolver {
                 .ok()
                 .map(|i| (handles[i].1, handles[i].2))
         });
+        let sleepers: Vec<RigidBodyHandle> = (setup.bodies.iter().zip(&bodies))
+            .filter(|(desc, _)| desc.start_asleep && desc.kind == BodyKind::Dynamic)
+            .map(|(_, slot)| slot.handle)
+            .collect();
+        start_asleep(&mut world, &sleepers);
         let alive = vec![true; bonds.len()];
         Ok(RapierSolver {
             world,
@@ -645,8 +651,7 @@ fn body_builder(desc: &BodyDesc) -> RigidBodyBuilder {
     let builder = builder
         .pose(rapier_pose(desc.start_pose))
         .user_data(u128::from(desc.id.0))
-        .can_sleep(desc.may_sleep)
-        .sleeping(desc.start_asleep && desc.kind == BodyKind::Dynamic);
+        .can_sleep(desc.may_sleep);
     if desc.kind == BodyKind::Dynamic {
         builder
             .linvel(vector(desc.start_velocity.linear))
