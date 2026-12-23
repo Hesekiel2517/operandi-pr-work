@@ -270,6 +270,7 @@ fn blob_spin(mu: f32) -> f64 {
         smokes: Vec::new(),
         whitewaters: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
     };
     let mut particles = world.start(&state);
     let rate = 2.0;
