@@ -2106,6 +2106,11 @@ impl Operandi {
             _ => false,
         } && self.is_uv_view(self.active_view);
         let ok = self.run_ok_inner(c);
+        // The item a command made active is about to be edited: its mesh
+        // opens now, once, not in the first frame of the edit.
+        if crate::items::idle_packer::enabled() {
+            self.idle_packer.open_active(&mut self.editor);
+        }
         // Bend can preview its remembered angle as soon as it opens. Refit
         // that starting preview here, before the view starts handling drags.
         if ok

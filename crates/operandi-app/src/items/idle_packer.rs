@@ -71,6 +71,7 @@ impl IdlePacker {
         now: Instant,
         busy: bool,
     ) -> Option<Duration> {
+        self.open_active(editor);
         self.note_reopened(editor);
         if let Some(done) = self.finished() {
             // The next frame's shed frees the open form.
@@ -130,6 +131,31 @@ impl IdlePacker {
             }
         }
         Some(packed.contains(&true))
+    }
+
+    /// Opens the active item's mesh for good when the packer had packed it:
+    /// the active mesh is the one about to be edited, and is never packed.
+    /// Left packed, the first edit opened it once for the tool, once more
+    /// for each copy of the item the view and the packer held, all in that
+    /// one frame (scene b on WinDev: first edit's longest frame 48 ->
+    /// 68 ms). Opened here, right after the command that made it active
+    /// (and at each frame end), later copies share the one open form. It
+    /// may be packed again once another item is active.
+    pub(crate) fn open_active(&mut self, editor: &mut Editor) {
+        let Some(active) = editor.scene.selection.item else {
+            return;
+        };
+        // Found by reading first, as in `note_reopened`.
+        let found = editor.scene.items.iter().position(|item| {
+            item.id == active
+                && !item.is_static_mesh()
+                && item.mesh.has_packed()
+                && self.packed.contains_key(&item.mesh.stamp())
+        });
+        if let Some(k) = found {
+            self.packed.remove(&editor.scene.items[k].mesh.stamp());
+            editor.scene.items[k].mesh.keep_open();
+        }
     }
 
     /// Counts the contents packed here that something has opened again
@@ -267,6 +293,38 @@ mod tests {
         e.dispatch(Command::Undo).unwrap();
         e.dispatch(Command::Redo).unwrap();
         assert!(e.scene == packed);
+    }
+
+    #[test]
+    fn a_packed_mesh_opens_for_good_when_it_becomes_active() {
+        let (mut e, id) = scene();
+        let other = e.scene.active().unwrap().id;
+        let mut packer = IdlePacker::default();
+        let start = Instant::now();
+        run(&mut packer, &mut e, start, 1);
+        run(&mut packer, &mut e, start + PACK_QUIET, 200);
+        assert!(e.scene.item(id).unwrap().mesh.is_packed());
+        let before = e.scene.item(id).unwrap().mesh.clone();
+        // Picking the item makes it the one about to be edited.
+        e.scene.selection.item = Some(id);
+        let later = start + PACK_QUIET * 3;
+        packer.frame(&mut e, later, false);
+        e.shed_open_copies();
+        let mesh = &e.scene.item(id).unwrap().mesh;
+        assert!(
+            !mesh.has_packed(),
+            "open, with no packed form to shed back to"
+        );
+        assert!(*mesh == before, "the same mesh");
+        // It stays open while active, however long the scene is quiet,
+        run(&mut packer, &mut e, later + PACK_QUIET, 200);
+        assert!(!e.scene.item(id).unwrap().mesh.has_packed());
+        // and packs again once another item is active.
+        e.scene.selection.item = Some(other);
+        let last = later + PACK_QUIET * 3;
+        run(&mut packer, &mut e, last, 1);
+        run(&mut packer, &mut e, last + PACK_QUIET, 200);
+        assert!(e.scene.item(id).unwrap().mesh.is_packed());
     }
 
     #[test]
