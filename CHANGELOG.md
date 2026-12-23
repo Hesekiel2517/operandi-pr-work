@@ -24,6 +24,11 @@ Notable changes, newest first. The day-to-day build log is
   side column or the bottom panel row is collapsed, and double-clicking
   their divider in single view closes them.
 
+- More buttons change while a key is held. In Create, Shift turns Ellipsoid
+  into Teapot Item. In Topology, Control turns Smooth into the new Smooth
+  Brush: paint over the mesh to smooth it there. In Edge, Option (Alt) turns
+  Edge Subdivide into Options..., with Percent and Segments.
+
 - Hold Option (Alt) and a stacked button changes to its other version:
   Array reads Instance Array, and changes back when you let go. A click runs
   what the button showed when you pressed it, so letting go of Option a
@@ -36,6 +41,12 @@ Notable changes, newest first. The day-to-day build log is
 
 - Selected polygons on a subdivided mesh no longer show square holes in
   their blue fill in a **Storm** view.
+
+- The Left, Lower and Right Viewports open in single view again when they
+  show a **3D View** or **UV View**: their button lit up but nothing
+  appeared until you went back to quad view. They also stay visible when a
+  side column or the bottom panel row is collapsed, and double-clicking
+  their divider in single view closes them.
 
 - Switching between Vertices, Edges, Polygons, Items and the other modes is
   an undo step now, so Undo and Redo bring the mode back too. Switching

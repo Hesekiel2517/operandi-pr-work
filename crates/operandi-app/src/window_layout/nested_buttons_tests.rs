@@ -134,6 +134,38 @@ fn a_stack_without_its_own_alternate_does_not_swap() {
     assert_eq!(reads(&mut a, &ctx, "Bulge", Modifiers::ALT), "Bulge");
 }
 
+/// OPS table: the swaps that aren't stacked buttons, on Shift, Ctrl and
+/// Option.
+#[test]
+fn single_buttons_swap_on_their_own_keys() {
+    use crate::toolbox::Category;
+    for (category, line, mods, want) in [
+        (Category::Create, "Ellipsoid", Modifiers::SHIFT, "Teapot"),
+        (
+            Category::Topology,
+            "operandi.topology.tool \"Smooth\"",
+            Modifiers::CTRL,
+            "Smooth Brush",
+        ),
+        (
+            Category::Edge,
+            "Edge Subdivide",
+            Modifiers::ALT,
+            "Options...",
+        ),
+    ] {
+        let (mut a, ctx) = duplicate_tab();
+        a.category = category;
+        draw(&mut a, &ctx, SIZE, vec![]);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let rect = a.form_rects[line];
+        let held = draw_held(&mut a, &ctx, SIZE, vec![], mods);
+        assert_eq!(label_in(&held, rect), want);
+        let free = draw(&mut a, &ctx, SIZE, vec![]);
+        assert_ne!(label_in(&free, rect), want);
+    }
+}
+
 /// The mode bar's Work Plane does the same, without changing width.
 #[test]
 fn work_plane_reads_options_while_option_is_held() {

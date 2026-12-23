@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1697 of them: 1225 script commands (dotted names such as `poly.flip`) and 472 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all 1699 of them: 1225 script commands (dotted names such as `poly.flip`) and 474 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -255,6 +255,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Edge Spin` | Spins the selected edges. Undoable. | `Edge Spin` |
 | `Edge Split` | Opens Split: Cap Sections and Gap, for the selected edges. Undoable. | `Edge Split` |
 | `Edge Subdivide [count:int] [percent:number]` | Subdivides the selected edges (count and percent when given). Undoable. | `Edge Subdivide` |
+| `Edge Subdivide Options` | Opens Edge Subdivide's options: Percent and Segments, for the selected edges. Undoable. | `Edge Subdivide Options` |
 | `Edges To Curves` | Makes curves of a chosen Curve Type from the selected edges (opens its dialog). Undoable. | `Edges To Curves` |
 | `Ellipsoid New Unit` | Adds a unit ellipsoid as a new mesh. Undoable. | `Ellipsoid New Unit` |
 | `Ellipsoid Unit` | Adds a unit ellipsoid to the active mesh. Undoable. | `Ellipsoid Unit` |
@@ -666,6 +667,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Smaller Handles` | Makes the tool handles one step smaller (-). Needs the window. | `Smaller Handles` |
 | `Smart Inset` | Starts Smart Inset: an inset that never crosses itself (Safe) or splits into islands (Padding). From Taz' Smart Inset kit. Starts a tool. | `Smart Inset` |
 | `Smooth` | Starts Smooth. Starts a tool. | `Smooth` |
+| `Smooth Brush` | Starts Smooth Brush: Smooth with an Airbrush falloff; paint over the mesh to smooth it there. Starts a tool. | `Smooth Brush` |
 | `Smooth Shift [attr:offset\|scale\|angle\|thicken\|sharp\|angle_weight\|both_sides] [value:text]` | Starts Smooth Shift; with an attribute and value, sets it on the live tool. Starts a tool. Also: `poly.smshift`. | `Smooth Shift` |
 | `Smooth Shift Clone` | Clones the Smooth Shift result. Undoable. Also: `Thicken Clone`. | `Smooth Shift Clone` |
 | `Smooth Shift Reset` | Resets Smooth Shift or Thicken. Undoable. Also: `Thicken Reset`. | `Smooth Shift Reset` |

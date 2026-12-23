@@ -456,9 +456,12 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
 - EBC-B3-02: Round Level L gives 2·L segments (0 → 1, 1–4 → 2, 4, 6, 8),
   not 2^L. Levels above 4 follow the same rule (provisional), up to 32.
 - CMD-B3-01: Edge Subdivide Count n makes n intervals (n − 1 points), at
-  least two; Count 1 with a Percent puts one point that far along. The panel
-  row is Count 2; other counts are on the command line
-  (`edge subdivide <count> [percent]`) until the panel gets a field.
+  least two; Count 1 or 2 with a Percent puts one point that far along
+  (ESD-03, 2026-12-23). The button is Count 2; Option on it opens Percent
+  and Segments. Differences still open: with nothing selected, and in
+  Vertices, Polygons and Items mode, the reference works on other edges
+  (ESD limits table) while ours needs Edges mode; Percent counts from the
+  lower-numbered point, not the end picked first (ESD-04).
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff
