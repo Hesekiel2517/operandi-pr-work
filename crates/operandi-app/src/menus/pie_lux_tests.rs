@@ -167,6 +167,65 @@ fn display_button_names_simple() {
     assert_eq!(a.shading_button_label(), "Lux");
 }
 
+/// The Display menu lists Quick and ticks the look the button names. It had
+/// only Lux, ticked while the button read Quick (Jason 2026-12-22).
+#[test]
+fn display_menu_ticks_the_look_the_button_names() {
+    let mut a = box_app();
+    a.display = a.new_view_display();
+    let labels: Vec<_> = a.shading_looks().iter().map(|(l, _)| l.label()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Wireframe",
+            "Vertex Map",
+            "Matcap",
+            "Random",
+            "Lux",
+            "Quick"
+        ]
+    );
+    let ticked = |a: &crate::Operandi| -> Vec<&'static str> {
+        a.shading_looks()
+            .into_iter()
+            .filter(|(_, on)| *on)
+            .map(|(look, _)| look.label())
+            .collect()
+    };
+    assert_eq!(a.shading_button_label(), "Quick");
+    assert_eq!(ticked(&a), ["Quick"]);
+    // Lux comes straight after Quick: it used to leave the view on Quick.
+    for name in ["Lux", "Quick", "Wireframe", "Lux", "Matcap", "Quick"] {
+        let (look, _) = a
+            .shading_looks()
+            .into_iter()
+            .find(|(look, _)| look.label() == name)
+            .unwrap();
+        a.pick_shading_look(look);
+        assert_eq!(a.shading_button_label(), name);
+        assert_eq!(ticked(&a), [name]);
+    }
+    // A retired style a saved view still uses shows, ticked.
+    a.display.settings.active.style = Style::Gooch;
+    assert_eq!(ticked(&a), ["Gooch Tone Shading"]);
+}
+
+/// Leaving Lux and coming back from the menu keeps the view's Lux Options.
+#[test]
+fn display_menu_lux_keeps_edited_options() {
+    use crate::menus::pie_lux::ShadingLook;
+    use crate::view::advanced_view::ShadowCascades;
+    let mut a = box_app();
+    a.execute("Viewport Preset Lux");
+    a.display.settings.drawing.advanced.shadow_cascades = ShadowCascades::Off;
+    a.pick_shading_look(ShadingLook::Style(Style::Wireframe));
+    a.pick_shading_look(ShadingLook::Style(Style::Advanced));
+    assert_eq!(
+        a.display.settings.drawing.advanced.shadow_cascades,
+        ShadowCascades::Off
+    );
+}
+
 /// Hidden Line: one flat fill whatever the item's colour, wire on top.
 #[test]
 fn hidden_line_fills_flat_with_the_wire_on() {

@@ -123,7 +123,7 @@ impl Operandi {
         let tip = renderer.map_or_else(
             || format!(
                 "Shading style for this view's active meshes: {} (inactive meshes: Viewport Properties)",
-                self.display.settings.active.style.label()
+                self.shading_button_label()
             ),
             |name| format!("This view renders live with {name}. Pick a shading style to return."),
         );
@@ -248,31 +248,15 @@ impl Operandi {
         // VP-30..34: only the display styles, no active/inactive split;
         // a pick sets Active Meshes > Shading Style for this view (the
         // inactive look is set only in Viewport Properties).
-        let active = self.display.settings.active.style;
-        // The trial's short list (Style::MENU); a view already in a
-        // retired style still sees it ticked.
-        let shown = Style::MENU
-            .into_iter()
-            .chain((!Style::MENU.contains(&active)).then_some(active));
-        for style in shown {
-            let text = format!(
-                "{} {}",
-                if style == active && !storm_on && cycles != Some(true) {
-                    "✔"
-                } else {
-                    "   "
-                },
-                style.label()
-            );
+        for (look, ticked) in self.shading_looks() {
+            let ticked = ticked && !storm_on && cycles != Some(true);
+            let text = format!("{} {}", if ticked { "✔" } else { "   " }, look.label());
             if ui
                 .add(Button::new(text).frame(false))
                 .on_hover_text("This view's active meshes")
                 .clicked()
             {
-                self.set_storm(false);
-                self.stop_cycles_view(self.active_view);
-                self.display.set_style(style, false);
-                self.status = format!("Shading style: {}", style.label());
+                self.pick_shading_look(look);
                 ui.close();
             }
         }

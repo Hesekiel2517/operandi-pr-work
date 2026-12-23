@@ -54,8 +54,9 @@ layout bar).
     that a click shows only the selection colour.
 12. **Utilities.** Border selects every island outline; Select Error
     UVs... with only Flipped ticked adds a mirrored island to the selection
-    and says how many it found; UV Map lists every selected mesh's maps; Delete then Unmapped selects that
-    polygon; Copy, select another polygon, Paste puts the UVs there;
+    and says how many it found; UV Map lists every selected mesh's maps;
+    opened again it offers the same map and ticks, but not after Cancel;
+    Delete then Unmapped selects that polygon; Copy, select another polygon, Paste puts the UVs there;
     Rotate turns a quad's texture 90°.
 13. **Sub-D speed.** A Sub-D sphere (Level 3) in the UV layout with the
     3D view's Checker on: Move in the UV view stays smooth.
