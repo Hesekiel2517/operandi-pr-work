@@ -289,7 +289,7 @@ fn is_zero_band(value: &u32) -> bool {
 /// (Stomakhin et al.'s reference, 10) made a snowball thrown at a wall
 /// bounce off whole, like rubber, at 6 and 15 m/s; at 7 it splats at
 /// 15 m/s, part of it sticks and the rest breaks into clumps, and at 6 m/s
-/// it stays whole (`showcase_probes.rs`'s `snowball_probe`). Bodies saved
+/// it stays whole (measured with a 10 cm ball, 4 mm points). Bodies saved
 /// without a hardening keep the type's own, so they simulate as before;
 /// *provisional*.
 pub const NEW_SNOW_HARDENING: f64 = 7.0;
