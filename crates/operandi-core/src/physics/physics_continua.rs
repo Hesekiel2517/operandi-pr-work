@@ -285,6 +285,15 @@ fn is_zero_band(value: &u32) -> bool {
     *value == 0
 }
 
+/// The hardening a new snow body starts with. The type's own value
+/// (Stomakhin et al.'s reference, 10) made a snowball thrown at a wall
+/// bounce off whole, like rubber, at 6 and 15 m/s; at 7 it splats at
+/// 15 m/s, part of it sticks and the rest breaks into clumps, and at 6 m/s
+/// it stays whole (`showcase_probes.rs`'s `snowball_probe`). Bodies saved
+/// without a hardening keep the type's own, so they simulate as before;
+/// *provisional*.
+pub const NEW_SNOW_HARDENING: f64 = 7.0;
+
 impl Default for ContinuumSettings {
     fn default() -> Self {
         Self {
@@ -328,10 +337,13 @@ impl Default for ContinuumSettings {
 }
 
 impl ContinuumSettings {
-    /// A new body of `kind` with that kind's defaults.
+    /// A new body of `kind` with that kind's defaults. New snow hardens
+    /// less than the type's own value (`NEW_SNOW_HARDENING`), which bodies
+    /// saved before keep.
     pub fn of(kind: ContinuumKind) -> Self {
         Self {
             kind,
+            hardening: (kind == ContinuumKind::Snow).then_some(NEW_SNOW_HARDENING),
             friction_angle: kind.default_friction_angle(),
             friction: if matches!(kind, ContinuumKind::Slurry | ContinuumKind::Liquid) {
                 0.0

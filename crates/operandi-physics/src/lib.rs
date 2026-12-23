@@ -187,6 +187,8 @@ mod frame_step_tests;
 #[cfg(test)]
 mod hits_tests;
 #[cfg(test)]
+mod mpm_contact_tests;
+#[cfg(test)]
 mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod mpm_gpu_tests;

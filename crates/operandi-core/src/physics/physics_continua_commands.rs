@@ -72,6 +72,11 @@ impl Editor {
                             Some(c) => ContinuumSettings {
                                 kind,
                                 friction_angle: kind.default_friction_angle(),
+                                // Turned into snow it starts as new snow.
+                                hardening: match c.kind == kind {
+                                    true => c.hardening,
+                                    false => c.hardening.or(ContinuumSettings::of(kind).hardening),
+                                },
                                 ..c.clone()
                             },
                             None => ContinuumSettings::of(kind),

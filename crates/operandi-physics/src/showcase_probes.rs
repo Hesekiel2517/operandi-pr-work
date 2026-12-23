@@ -80,7 +80,7 @@ fn run(sim: &mut Simulation, mut each: impl FnMut(i32, &FrameState)) -> f32 {
     for frame in first + 1..=last {
         sim.advance_to(frame, &AtomicBool::new(false), |_| {})
             .unwrap();
-        each(frame, &sim.frame(frame).unwrap().state);
+        each(frame, sim.frame(frame).unwrap().state);
     }
     started.elapsed().as_secs_f32()
 }
@@ -632,6 +632,7 @@ fn hourglass_setup() -> (SimSetup, f32) {
         high,
     );
     desc.youngs_modulus = env("OPERANDI_HOURGLASS_STIFFNESS", desc.youngs_modulus);
+    desc.friction = env("OPERANDI_HOURGLASS_FRICTION", desc.friction);
     let grain_mass = desc.density * spacing.powi(3);
     setup.mpms.push(desc);
     (setup, grain_mass)
@@ -1274,7 +1275,7 @@ fn snowball_probe() {
     let material = MpmMaterial::Snow {
         critical_compression: env("OPERANDI_SNOW_COMPRESSION", 0.025),
         critical_stretch: env("OPERANDI_SNOW_STRETCH", 0.0075),
-        hardening: 10.0,
+        hardening: env("OPERANDI_SNOW_HARDENING", 7.0),
     };
     let mut desc = MpmDesc::new(
         MpmId(50),
@@ -1282,9 +1283,12 @@ fn snowball_probe() {
         MpmSource::Points { points },
         spacing,
         [-0.1, 0.0, -0.3],
-        [0.3, 0.7, 0.3],
+        [env("OPERANDI_SNOW_DOMAIN_X", 0.45), 0.7, 0.3],
     );
     desc.initial_velocity = [env("OPERANDI_SNOW_SPEED", 6.0), 0.0, 0.0];
+    desc.adhesion = env("OPERANDI_SNOW_ADHESION", desc.adhesion);
+    desc.friction = env("OPERANDI_SNOW_FRICTION", desc.friction);
+    desc.youngs_modulus = env("OPERANDI_SNOW_STIFFNESS", desc.youngs_modulus);
     let count = match &desc.source {
         MpmSource::Points { points } => points.len(),
         _ => 0,
@@ -1302,6 +1306,27 @@ fn snowball_probe() {
             .count();
         let on_ground = snow.iter().filter(|p| p[1] < 0.03).count();
         let clumps = clumps(snow, 1.5 * spacing, 20);
+        let vel = &state.mpms[0].velocities;
+        let mean_vx = vel.iter().map(|v| v[0]).sum::<f32>() / count as f32;
+        let ext = |a: usize| {
+            let lo = snow.iter().map(|p| p[a]).fold(f32::MAX, f32::min);
+            let hi = snow.iter().map(|p| p[a]).fold(f32::MIN, f32::max);
+            (hi - lo) * 1000.0
+        };
+        let jp = &state.mpms[0].plastic;
+        let jp_min = jp.iter().copied().fold(f32::MAX, f32::min);
+        let jp_max = jp.iter().copied().fold(f32::MIN, f32::max);
+        let xmax = snow.iter().map(|p| p[0]).fold(f32::MIN, f32::max);
+        println!(
+            "   extent {:4.0} x {:4.0} x {:4.0} mm, front x {:.3}, mean vx {:5.2}, Jp {:.2}..{:.2}",
+            ext(0),
+            ext(1),
+            ext(2),
+            xmax,
+            mean_vx,
+            jp_min,
+            jp_max
+        );
         println!(
             "frame {frame:3}: {:3.0} % on the wall, {:3.0} % on the ground, {} clumps of 20+ \
              points (biggest {:3.0} %), {:.1} s",
