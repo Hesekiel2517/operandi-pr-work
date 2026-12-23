@@ -30,7 +30,9 @@
 //! Item mode always has (IT-07, MAM-Q10; ACR-Q31).
 use crate::Mode;
 use crate::pivot_service::PivotRequest;
-use crate::scene_items::center_pivot::{frame, parent_world, rotation, set_center, set_pivot};
+use crate::scene_items::center_pivot::{
+    CenterEdit, frame, parent_world, rotation, set_center, set_pivot,
+};
 use crate::{ActionContext, ActionFrame, AxisOrientation, CenterMode, Parameters, Result};
 use crate::{Scene, Tool, Transform};
 use glam::{DMat3, DMat4, DQuat, DVec3};
@@ -548,7 +550,7 @@ pub(crate) fn transform_frames(
             about + turn * (start - about) + delta,
         );
         if mode == Mode::Center {
-            set_center(scene, id, desired)?;
+            set_center(scene, id, desired, CenterEdit::Tool)?;
         } else {
             set_pivot(scene, id, desired)?;
         }
