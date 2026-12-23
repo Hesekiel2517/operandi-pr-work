@@ -278,7 +278,10 @@ pub enum Icon {
     ListPortal,
     ListPushApart,
     ListSpotLight,
-    /// Placeholder art until the icon studio renders it.
+    /// A bake item that bakes a mesh to picture files by its UV map.
+    ListBake,
+    /// A bake item that bakes into a material's textures.
+    ListBakeTextures,
     ListStitchGenerator,
     ListSurfaceGenerator,
     ListVdbVolume,
@@ -566,6 +569,10 @@ pub enum Icon {
     DeleteHigher,
     ApplyMultires,
     MirrorOperation,
+    /// A flat view locked to the others: light art, tinted with the accent.
+    ViewLockClosed,
+    /// A flat view that moves on its own.
+    ViewLockOpen,
     VmapTransfer,
     VmapSetColor,
     SelectSoftEdges,
@@ -760,6 +767,8 @@ pub enum Icon {
     CageDeformer,
     /// Plane Item: the Text button's Shift face (MT5).
     PrimPlane,
+    /// Teapot Item: the Ellipsoid button's Shift face.
+    PrimTeapot,
     /// UV tab: Export UVs (to SVG / EPS).
     UvExport,
     /// UV tab: Peeler.
@@ -1222,6 +1231,8 @@ icon_files! {
     ListPortal => "item-list-portal",
     ListPushApart => "item-list-push-apart",
     ListSpotLight => "item-list-spot-light",
+    ListBake => "item-list-bake",
+    ListBakeTextures => "item-list-bake-textures",
     ListStitchGenerator => "item-list-stitch-generator",
     ListSurfaceGenerator => "item-list-surface-generator",
     ListVdbVolume => "item-list-vdb-volume",
@@ -1429,6 +1440,8 @@ icon_files! {
     DeleteHigher => "multires-delete-higher",
     ApplyMultires => "multires-apply",
     MirrorOperation => "mirror-operation",
+    ViewLockClosed => "view-lock-closed",
+    ViewLockOpen => "view-lock-open",
     VmapTransfer => "vmap-transfer",
     VmapSetColor => "vmap-set-color",
     SelectSoftEdges => "select-soft-edges",
@@ -1620,6 +1633,7 @@ icon_files! {
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
     PrimPlane => "prim-plane",
+    PrimTeapot => "prim-teapot",
     UvExport => "uv-export",
     UvPeeler => "uv-peeler",
     ChannelsAnimatedOnly => "channels-animated-only",

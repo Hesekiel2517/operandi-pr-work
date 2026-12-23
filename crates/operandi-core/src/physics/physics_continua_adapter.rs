@@ -46,12 +46,6 @@ pub(crate) fn add_continua(start: &Scene, solver_id: u64, out: &mut SolverSetup)
         }
         let corners = (lo.as_vec3().to_array(), hi.as_vec3().to_array());
         if c.kind.is_flip() {
-            if !c.values.is_empty() {
-                out.problems.push(format!(
-                    "{}: liquids don't take simulation values yet; they are left out",
-                    item.name
-                ));
-            }
             out.setup.flips.push(flip_desc(item.id, c, &shape, corners));
         } else {
             out.setup.mpms.push(mpm_desc(item.id, c, shape, corners));
@@ -237,6 +231,7 @@ fn flip_desc(
     (dmin, dmax): (op::Vec3, op::Vec3),
 ) -> op::FlipDesc {
     let mut d = op::FlipDesc::new(op::FlipId(id), dmin, dmax, c.resolution as f32);
+    d.values = crate::physics_values::to_physics(&c.values);
     let triangles = shape
         .triangles
         .iter()

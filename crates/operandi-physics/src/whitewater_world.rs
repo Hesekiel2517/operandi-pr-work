@@ -5,6 +5,7 @@
 use rapier3d::math::Pose as RPose;
 use rapier3d::prelude::SharedShape;
 
+use crate::clock::Clock;
 use crate::flip::{FlipDesc, FlipFrame};
 use crate::rapier_solver::rapier_pose;
 use crate::results::FrameState;
@@ -33,7 +34,8 @@ struct Run {
 pub(crate) struct WhitewaterRuns {
     runs: Vec<Run>,
     colliders: Vec<SmokeCollider>,
-    frame_seconds: f32,
+    /// Simulated time: each frame's step length (slow motion).
+    clock: Clock,
 }
 
 /// One body collider where it is at a frame, with the box around it.
@@ -80,7 +82,7 @@ impl WhitewaterRuns {
         Some(WhitewaterRuns {
             runs,
             colliders: body_colliders(setup, shapes),
-            frame_seconds: setup.settings.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(&setup.settings),
         })
     }
 
@@ -110,6 +112,7 @@ impl WhitewaterRuns {
         bodies: &FrameState,
         frame: i32,
     ) {
+        let seconds = self.clock.step_seconds(frame) as f32;
         let solids = self.solids(bodies);
         let inside = |p: Vec3| solids.iter().any(|s| s.holds(p));
         let inside: &WhitewaterBodies<'_> = &inside;
@@ -122,7 +125,7 @@ impl WhitewaterRuns {
                 gravity: run.gravity,
                 bodies: (run.collide && !solids.is_empty()).then_some(inside),
             };
-            whitewater_step(&run.desc, liquid, &world, self.frame_seconds, frame, state);
+            whitewater_step(&run.desc, liquid, &world, seconds, frame, state);
         }
     }
 

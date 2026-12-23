@@ -1363,9 +1363,22 @@ pub(crate) fn text_d(
     default: &str,
     tip: &str,
 ) -> Response {
+    text_pick_d(ui, label, value, default, Vec::new(), tip)
+}
+
+/// A text row like [`text_d`] with a list of existing `names` to pick
+/// from beside the field (UIC-91).
+pub(crate) fn text_pick_d(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut String,
+    default: &str,
+    names: Vec<String>,
+    tip: &str,
+) -> Response {
     status(value != default);
     let (rects, _) = frame(ui, Some(label), tip);
-    let row = Row::text(label, label, default).tip(tip);
+    let row = Row::text(label, label, default).suggestions(names).tip(tip);
     let mut v = Value::Text(value.clone());
     let mut response = field(ui, rects.field, &row, &mut v, false);
     if let Value::Text(t) = v

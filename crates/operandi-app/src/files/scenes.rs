@@ -434,7 +434,7 @@ impl Operandi {
         // A new scene's views start where the current ones are.
         for view in self.views.viewports() {
             if !self.cameras.contains_key(&view) {
-                self.cameras.insert(view, self.camera.clone());
+                self.cameras.insert(view, self.camera.unlocked());
             }
         }
         if let Some(camera) = self.cameras.get(&self.active_view) {

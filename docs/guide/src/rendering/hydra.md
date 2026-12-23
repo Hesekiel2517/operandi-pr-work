@@ -189,7 +189,7 @@ them from a script.
 | Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
-| The Environment | Its colours and gradients light the scene and show behind it; a lat-long picture is used as it is. In the 3D view it shows behind Storm's surfaces only when the view's **Background** is **Environment** (the **Lux** preset sets it); otherwise the view's own background shows there. |
+| The Environment | Its colours and gradients light the scene and show behind it; a lat-long picture is used as it is. In the 3D view it shows behind Storm's surfaces only when the view's **Background** is **Environment**; otherwise the view's own background shows there. |
 | Cameras | Perspective and orthographic, with film shift and clipping. |
 
 When something can't be carried over, the Render window lists it in the
@@ -289,22 +289,26 @@ Operandi's geometry, not Storm's picture.
   moment behind the scene. The selection wire, points and selected
   polygons then stay with the picture, so they don't slide off the mesh,
   and catch up with it when it catches up.
+- **While you rotate, pan or zoom**, the wire, grid and handles are drawn
+  from the same camera as Storm's picture, so they turn with the model.
+  In a scene that Storm draws slowly, the whole view follows the mouse at
+  Storm's pace.
 
 - **Tumbling** sends Storm only the camera, so it stays smooth.
   **Editing** sends only what changed: a moved item sends its place, an
   edited mesh sends that mesh, a changed light or Environment sends the
   lights or the world. Adding or deleting items or changing materials
   sends the whole scene again.
-- **While it starts**, the view's lower-left corner says "Storm:
+- **While it starts**, the bottom centre of the view says "Storm:
   Starting Storm…" with the seconds waited, until the first picture.
-  After that it just says **Storm**; hover it to see what Storm can't
+  After that the lower-left corner says **Storm**; hover it to see what Storm can't
   draw of this scene (for example "Storm can't draw shadows on macOS
   yet … use Cycles for shadows").
 - **A scene with no lights** is lit from the camera in this view so you
   can see it (the note says so). A render (F9) with Storm stays black,
   as the scene asks.
 - **If Storm stops** (it runs as its own program, so a crash never takes
-  Operandi down), the corner says **Storm stopped** with the reason on
+  Operandi down), the bottom centre says **Storm stopped** with the reason on
   hover, and a **Restart** button starts it again.
 - **To go back**, pick any shading style in the Display menu.
 
@@ -320,8 +324,8 @@ A renderer kit whose renderer runs live (it says `live = true` in its
 listed in the Display menu right under Storm, by its own name, as soon
 as the kit is installed and on and its helper runs on this computer. It
 draws the view the same way Storm does: Operandi's grid, selection and
-handles on top, its status in the lower-left corner, a Restart button if
-it stops. Picking it in a view that shows Storm swaps the renderer;
+handles on top, its status at the bottom centre while it starts, a Restart
+button if it stops. Picking it in a view that shows Storm swaps the renderer;
 turning its kit off puts the view back to its shading style.
 `operandi.view.hydra on:true renderer:<kit id>.<name>` picks it from a
 script.

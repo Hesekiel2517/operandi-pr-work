@@ -58,11 +58,32 @@ you start moving before the list opens, you scroll the tool list instead.
 Their list closes as soon as the pointer leaves both the button and the
 list.
 
+Some buttons have a second version on a key. Hold **Alt** (**Option** on a
+Mac) and the button changes to it: **Array** becomes **Instance Array**.
+Let go and it changes back. A click runs the version the button showed when
+you pressed the mouse button. Rest the pointer on a button to see its keys.
+If you picked another tool from a stacked button's list, the button keeps
+that tool while the key is held.
+
 The thin, darker bar down the tool bar's right edge, beside the tabs and
 **Tool Properties**, is the tool bar's grip: it lightens under the
 pointer. Drag it to resize the tool bar in **Open**, or to switch between
 **Open**, **Compact** and **Collapsed**. In **Collapsed** it runs down the
 right edge of the tabs.
+
+## Tools at the pointer
+
+Press a key to open a set of tools beside the pointer, with their tabs and
+the active tool's settings under them. Press it again, click outside or
+press **Esc** to close it. The circle in its title pins it open. Each one
+opens on the tab you used last, and the tool bar on the left doesn't
+change.
+
+| Key | Tools |
+|---|---|
+| **F2** | Modeling |
+| **F3** | Brushes |
+| **F4** | Setup |
 
 ## Recognizing Paint Tools
 

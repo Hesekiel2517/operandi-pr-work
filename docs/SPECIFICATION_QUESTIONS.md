@@ -67,7 +67,7 @@ claim reference behavior. Items marked "Research:" still need a spec.
 
 | ID | Decision | Code today |
 |---|---|---|
-| PM-Q01 / BOX-Q07 | Ctrl before drawing: Cube is a perfect cube; Cylinder has equal X/Y/Z proportions (diameter = height) along the tool's Axis; Sphere unchanged. | Already implemented (`initial_draw_bounds`). |
+| PM-Q01 / BOX-Q07 | Ctrl or Ctrl+Shift before drawing: all three sizes equal, twice the sideways screen distance, centred on the press (measured 2026-12-22, PRD-01..06, #2120). A Torus is a third as deep as wide. | Done 2026-12-23 (`even_radius`). Open: a Ctrl drag beside a shape in Perspective. |
 | PM-Q02 | Ctrl (or other modifiers) pressed or released mid-drag is ignored; only the state at press counts. | Done 2026-11-01. |
 | BOX-Q04 | No Cube corner handles for now; Show Corner stays unavailable. | Matches. |
 | BOX-Q09 / SP-Q08 / CYL-Q11 | Revised by Jason the same day: primitives keep their last settings like Modo (the Cone spec CA-CON-003 records retention), with Reset Tool Attributes to restore the starting values. | Done 2026-11-01 for Cube/Sphere/Cylinder segment settings; Cone and Ellipsoid already kept theirs. |
@@ -456,9 +456,12 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
 - EBC-B3-02: Round Level L gives 2·L segments (0 → 1, 1–4 → 2, 4, 6, 8),
   not 2^L. Levels above 4 follow the same rule (provisional), up to 32.
 - CMD-B3-01: Edge Subdivide Count n makes n intervals (n − 1 points), at
-  least two; Count 1 with a Percent puts one point that far along. The panel
-  row is Count 2; other counts are on the command line
-  (`edge subdivide <count> [percent]`) until the panel gets a field.
+  least two; Count 1 or 2 with a Percent puts one point that far along
+  (ESD-03, 2026-12-23). The button is Count 2; Option on it opens Percent
+  and Segments. Differences still open: with nothing selected, and in
+  Vertices, Polygons and Items mode, the reference works on other edges
+  (ESD limits table) while ours needs Edges mode; Percent counts from the
+  lower-numbered point, not the end picked first (ESD-04).
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff
@@ -488,9 +491,9 @@ a rule the spec states; Topology's matching walk is Operandi's own.
 
 Jason-specified, provisional until measured (questions for research):
 - Cone and Ellipsoid draw in the viewport: press sets the centre on the
-  construction plane, the drag sets the radius; the Ellipsoid is round and
-  the Cone stands on the plane 1.5 radii tall (EA-Q01 and the Cone's own
-  handles remain open). PRIM-Q04: how does the reference draw these, and
+  construction plane, the drag sets the size; with Ctrl or Ctrl+Shift all
+  three sizes are equal, the Cone included (measured, PRD-04; EA-Q01 and the
+  Cone's own handles remain open). PRIM-Q04: how does the reference draw these, and
   with which handles afterwards?
 - ITEM-Q01: drag an item row onto another to parent it (keeping its world
   position), onto empty list space to unparent. Does the reference keep the
@@ -1240,6 +1243,16 @@ measured: TPQ-1 a curved profile with more than one piece; TPQ-2 a profile
 that runs past its own first or last point (T Slot). With fewer Segments
 than profile points, Reverse Direction mirrors the same rings (TP-07's
 rule; that mix wasn't measured on its own).
+
+## Arc handles (#2170, ARC-TOOL ARC-01..05) — 2026-12-22
+
+- Built as measured by hand: Start turns the whole arc and sets the radius,
+  End sets the angle the short way round, the angle and radius are written
+  beside the arc.
+- ARC-Q1: a big single jump of the Start handle was once seen to change
+  sides in the reference. Not copied (research recommendation).
+- The old squares on the arc's circle (#42, our own) are gone: the Start
+  handle sets the radius.
 
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 
@@ -2004,8 +2017,12 @@ first version, all *provisional* ("close enough and sane"):
 - ST-Q27 Match Specular off: Reflection Amount still splits by Reflection
   Fresnel into Metallic and the Coat (the earlier G-02 mapping; Reflection
   Color unused). What does the reference do with Match Specular off?
-- ST-Q28 Shading Model Traditional and Energy Conserving render exactly as
-  Principled. How do they differ in the reference?
+- ST-Q28 (partly answered 2026-12-23, SPA-01..06) Traditional, Energy
+  Conserving and Physically Based reflect Specular Amount itself straight
+  on, Principled 0.08 of it: built. Still different from the reference:
+  Traditional doesn't dim its diffuse part by the reflection (ours does,
+  as Cycles' principled surface), and Principled ignores Specular Color
+  (ours tints by it).
 - ST-Q29 Not covered by the translation map, kept as they were: glTF export
   and reading pre-version-15 files still use the old Specular curve
   (`material::specular_reflectance`); a Material layer's Shading Model and
@@ -5791,6 +5808,14 @@ EEVEE maths). Built readings, all *provisional*:
   Advanced uses Diffuse Color alone (the render's base colour); the other
   styles keep Diffuse × Amount. A textured Amount stays multiplied in
   Advanced too. **Decided (Jason, 2026-11-11): keep as built.**
+  **Changed for Principled (Jason, 2026-12-23, "match Modo"; measured,
+  DFA-01):** every style draws Diffuse Color alone, layers on Diffuse
+  Amount don't count, and Properties hides the row (a departure from
+  UIC-92). The other Shading Models keep the rule above.
+- **DFA-Q01 Diffuse on Traditional.** The reference's Traditional render
+  multiplies Diffuse Color by Diffuse Amount; ours doesn't yet (ST-Q28),
+  so its viewport is darker than its render below 100 %. Renders were to
+  stay as they are, so this waits for a decision.
 - **VM-Q02 Highlight of smooth surfaces.** The key light is a point, so a
   mirror would show no highlight; the highlight uses Roughness of at least
   10 %. Should the view light have a size?
@@ -8374,9 +8399,19 @@ and `specifications/uv-2026-11-16`. All *provisional*.
 - **UVO-P02** Split sizes (UVT-Q07): plain 0.00001 (invisible, but two UV
   positions), Ctrl 0.01, Shift 0.03 UV units; each side moves half the
   distance square away from the cut.
-- **UVO-P03** Sew / Move and Sew's "selected side": the side whose island
-  holds more selected polygons, else the larger island. Shift moves the
-  selected side onto the other, Alt the other onto the selected.
+- **UVO-P03** Sew's "selected side": the side whose island holds more
+  selected polygons, else the larger island. Shift moves the selected side
+  onto the other, Alt the other onto the selected. Move and Sew no longer
+  uses this: its rules are measured (MAS-01..05, 2026-12-22, #2127). The
+  side is the one the edge was picked on in the UV view; Connect To names
+  the island that stays (Shift Selected, Alt Unselected). Our own choices:
+  - Average brings both islands halfway, as documented; the reference
+    moves nothing.
+  - A third island follows when the island it is joined to moves; the
+    reference leaves it behind.
+  - *Provisional:* with several edges, their common middle lands exactly;
+    edges between the same two islands picked on both sides count as no
+    side; islands joined in a ring keep the first one still.
 - **UVO-P04** Rotate Polygons (UVT-Q10): each corner takes the next
   corner's UV.
 - **UVO-P05** Island Align's toolbox shows U Min / Center / Max and V Min /
@@ -10370,11 +10405,12 @@ Built from BEHAVIOR-TOPOLOGY-PEN (2026-11-20) on branch topology-pen. These are 
 - MT8 Topology Offset dropped (Jason, 2026-11-21): no effect while foreground draws on top.
 
 ## Missing tools group 7: Patch Curves (G7-PATCH-CURVES v1) — 2026-11-21 (branch patch-curves, provisional)
-- PC-Q1 (provisional): with three curves, the corner opposite the first picked curve collapses (the second and third curves' shared end); the row of cells touching it is triangles and the corner is one shared point.
+- PC-Q1 settled (PAT-04, measured by hand 2026-12-22): the triangles of a three-curve patch meet between the first two curves picked; Parallel runs along those two, Perpendicular along the third. A live patch uses the same corner (derived; only the frozen one was measured).
+- PAT-01 (measured by hand 2026-12-22, #2171): the first click shows the squares, the patch appears on the last pick, a curve shows a square for each part between shared points, and a pick that doesn't go on from the last replaces the picks. PAT-Q1 (derived): a curve is also parted where two curves share a point along both. PAT-Q2 (derived): a fourth pick that goes on but doesn't close starts again from it too. Closed curves can't be picked, as before (not measured).
 - PC-Q2 (provisional): Knot spacing = divisions evenly spaced in sample index of the frozen curve sampling (the same steps per span), so each span between control points gets an equal share. Read from the option name, not measured.
 - PC-Q3 (Jason, 2026-11-21: build live patches; branch patch-curves-2): Freeze is off by default. Closing the loop leaves one `Patch` polygon on the corners (each corner's two curve ends are joined into one point). The evaluated scene shows it tessellated at the mesh's Patch Subdivisions (Subdivision section of the item properties, default 16), so the viewport, Cycles and exports read the cells; saves keep the patch (native version 57); Freeze makes the cells real. With Freeze on, the frozen grid is built as before. Either way the closing click is one undo step and an option change rebuilds the last patch while it's still the last step.
 - PC-7 provisional readings: a live patch always spaces by Length and has no UVs of its own (cells blend the patch's corner UVs); Perpendicular, Parallel, Type 1/2 and Make UVs are greyed while Freeze is off. The first cell takes the patch polygon's number, the others follow the mesh's polygons; picking and component editing see the one patch polygon (as for Mesh Stack results), while the viewport draws the cells, so in Vertex mode the cells' points show too. Flip on a three-corner patch changes which corner collapses.
-- PC-Q5 (provisional): a patch whose boundary curve was deleted (no open curve joins two neighbouring corners, by point or by position) is broken: it draws, renders and exports nothing, stays in the scene, and Freeze leaves it as it is.
+- PC-Q5 settled (PAT-04, measured 2026-12-22): a deleted boundary curve leaves that side of the patch as a straight line; the patch still draws and Freeze still works.
 - Kept from main: ends within 0.1 mm count as shared, so drawn curves (which have their own end points) still patch; the spec's "ends that only touch build nothing" is not applied. Each corner reuses the start point of the curve that begins there. Save Boundaries isn't an option: the curves always stay.
 
 ## Missing tools group 8: Replica family (G8-REPLICA-FAMILY v1) — 2026-11-21 (branch replicas, provisional)
@@ -11471,6 +11507,11 @@ Emboss press (SF-25). 75 of the 146 reference cases match
 - **PHYS-Q12** Stage 3 forces, goals and events: a Dynamics Force locator item (native version 98); its Y axis is the direction (vortex axis), its place the centre, its scale stretches the falloff. Types Directional, Wind, Radial, Newton, Drag, Vortex, Turbulence; strength in m/s² with Ignore Mass on (default), N off; wind and drag in 1/s. Falloff None, Sphere, Box, Cylinder, Linear with Linear, Ease In, Ease Out, Smooth curves and Invert. A force is applied as a velocity change before each substep at the body's centre of mass (no torque except drag's spin). Goals are implicit damped springs on the body's origin (100 1/s², 20 1/s), position only unless Goal Turns. Events are impacts of at least 1 N·s (summed per body pair and frame) and broken constraints, read from the cache. A step hook API exists in the physics crate; the Python bridge for it is not built. All names and defaults *provisional*.
 - **PHYS-Q27** Whitewater (beyond the handoff spec; asked for by Leo, 2026-12-19): a mesh item with `PhysicsData::Whitewater` (native version 160) names a liquid (a material body of type Liquid) and shows spray, foam and bubbles as points at every simulated frame. Its solver makes them from the liquid's own frames, after Ihmsen et al. 2012 on the liquid's voxels: a voxel makes particles by how hard liquid runs into itself there (trapped air), by whether it is a crest moving outward, and by its speed; a particle is spray, foam or a bubble by how deep in the liquid it is and changes as it moves; bodies keep it out. It never acts back on the liquid, so a change to a Whitewater leaves the liquid's frames and only the whitewater is made again. Each point's member says its kind (0 spray, 1 foam, 2 bubble) for an Instancer. Tab **Whitewater**, sections Whitewater (Enable, Liquid), Where It Forms (Wave Crest Rate, Crest Sharpness From / To, Trapped Air Rate, Trapped Air From / To, Speed From / To), Behaviour (Foam Lifetime From / To, Buoyancy, Bubble Drag, Spray Drag), Amount (Most Particles, Seed); **Add Whitewater** on a liquid's Material Body tab and in Animate > Dynamics; commands `operandi.physics.whitewater.add` / `set`; cache chunk `WHWT`. The item, the tab, every label, default, range and command name are our own, *provisional*.
 - **PHYS-Q45** Motion blur of simulations (beyond the handoff spec; asked for by Leo, 2026-12-22, for the slow-motion clips): a render's samples across the shutter (`Editor::evaluated_at`) move the shown simulation off its frame. A body takes its places one frame before and after (the frame after only when simulated; otherwise the step before goes on) and between them turns about its mesh's bounding-box centre while that centre moves in a straight line, so it lands exactly on each simulated frame; places, not velocities, because a solver's velocity is its centre of mass's, which the scene doesn't know. Cloth, particles, material bodies and whitewater go on in a straight line at their simulated velocity for the frame's real-time seconds (the time scale of #2035 multiplies in once both are in). A Particle Surface keeps the shown frame's polygons and moves each point at the velocity of the particles within its reach, weighted (1 − d²/r²)³, else its nearest particle's, so samples match and Cycles blurs it. Nothing moves before a solver's start or after its end; particle spin, smoke and fire volumes and bodies with Reshape Each Frame don't blur their change of shape. All rules *provisional*.
+- **PHYS-Q41** Values and rules on liquids (beyond the handoff spec; asked for by Leo, 2026-12-22): a liquid (FLIP) Material Body takes given values like other Material Bodies (`FlipDesc::values`), and a rule may target it (`RuleTarget::Liquid`). Each particle's values live in `FlipFrame::values` (cache liquid chunk format 5; format 4 and older still read, without values). Particles come and go inside a step (reseeding, thinning, open walls, emitters), so values are taken off before the step and put back by particle id after it; a new particle gets the liquid's given values, other names their defaults (`operandi-physics/src/flip_values.rs`). After each frame's step and at the start frame: contacts (`hit` names, reach half a voxel), then the rules, then particles whose **remove** is above 0.5 are taken out. A rule's velocity goes into the next step's transfer to the grid. `@id` is the particle id, `@age` 0. Every name and the timing are our own, *provisional*. Not covered: values on the narrow band's deep liquid (it has no particles), a new particle taking its neighbours' values, sleep and stick on liquids, values on whitewater.
+- **PHYS-Q40** Values and rules on rigid bodies (beyond the handoff spec; asked for by Leo, 2026-12-22, for crates that hang until a moment and balloons pulled up on strings): a rule may target a dynamic body (`RuleTarget::Body`) or the Dynamics Solver itself for all its dynamic bodies (`RuleTarget::Bodies`). Rules run once a frame right after the solver steps the bodies and before particles, cloth, material and liquid step, and at the start frame (`operandi-physics/src/body_rules.rs`). `@x/@y/@z` are the body's position, `@vx/@vy/@vz` its linear velocity; setting them changes the velocity (angular velocity isn't reachable). `@id` is the body id, `@age` 0. The solvers read **active** (default 1; below 0.5 the body is switched to kinematic where it is with zero velocity before the next frame, `Solver::set_active` on Rapier and AVBD) and **goal** (0 to 1: after the frame's step the body is moved that share of the way to `goalX/Y/Z`, each axis without a channel to its start place, and loses that share of its velocity; ignored while not active). Values live in `FrameState::body_values` in body id order, cached in the opsim chunk `BVAL` (format 1) and restored on resume. Bodies have no given values yet; every name starts at its default. Every name and the timing are our own, *provisional*. Not covered: given values per body (a Values section), angular velocity and rotation goals, bodies on a Dynamic Replicator, `hit` on bodies, values and rules on constraints (stiffness, breakStretch, torn on bonds).
+- **PHYS-Q39** Contact as a value (beyond the handoff spec; asked for by Leo, 2026-12-22, for sparks where a disc grinds metal and rules that react to a landing): particles, material points and cloth points get **hit** (1 while touching a body, else 0), **hitX/Y/Z** (the nearest place on that body), **hitNX/NY/NZ** (the way out of it there) and **hitSpeed** (how fast the element moves against the body's surface there) from `operandi-physics/src/hits.rs`. The check runs at the end of each frame after the solver steps and before the rules, against every body collider where the frame left it; an element touches within 1.5 times its size (a particle's radius times its scale, a cloth's thickness, half a material body's spacing), and the nearest body wins. Where nothing touches, hit and hitSpeed are 0 and the place and way out keep the last touch. Only targets whose rules read one of these names get them, so other setups step and cache as before. They are written names: values and rules can't set them. Every name, the reach and the timing are our own, *provisional*. Not covered: touches that begin and end within a frame (a fast bounce), touching each other (particle on particle, cloth on sand), which body was touched, liquids and rigid bodies, an event for a new element or one that dies.
+- **PHYS-Q38** Cloth that tears (beyond the handoff spec; asked for by Leo, 2026-12-22, for an air mattress that bursts and layers that peel off): a cloth point's **breakStretch** above 0 is how far a spring on it may stretch past its rest length before it tears (0.5: half as long again; a spring takes the smaller of its two points' positive values; 0 or less never tears). The check runs on the stretch springs (triangle edges and rope spans) at the end of each frame; a torn spring is kept in `ClothFrame::torn` (cache cloth chunk format 3, format 2 and 1 still read) and the cloth steps on without every triangle and line on it, so a tear opens a gap one triangle wide; points left with no triangle fall loose. The solver writes **torn** 1 on both points (a name a value or rule can't set). The shown mesh and Freeze Simulation drop every polygon holding both points of a torn spring (`physics_cloth::ClothCut`). Every name and the end-of-frame check are our own, *provisional*. Not covered: splitting points so a tear is a clean cut, tearing within a frame's substeps, bonds between bodies (`breakStretch` on constraints), tearing by speed or by a contact.
+- **PHYS-Q46** Particles and material points shown by their values (beyond the handoff spec; asked for by Leo, 2026-12-22, as section 13 of the physics build plan, derived output in the Houdini and tyFlow manner): a value **scale** multiplies a shown point's size (the viewport's ball and a Replicator's copy; below 0 is 0, a non-number leaves the size), a value **member** picks the Replicator prototype (rounded, held to 0 … prototypes − 1, a non-number 0), and every value is a weight map of its own name on the shown points (built only when the points carry values or a Replicator reads them; core `physics_point_values.rs`). The solver never reads these names, so the cache stays as it is. Both join the Add Value list of particles and material bodies. A Particle Surface carries the same values as weight maps (`point_weights`, so a Vertex Map texture reads them in Cycles, 0 … 1): each surface point takes the weighted mean of the particles within the surface's reach, (1 − d²/r²)³ as for motion blur (PHYS-Q45), else its nearest particle's; the maps are cached with the surface and the maps list offers the values given to a surface's sources before any simulation (core `physics_surface_values.rs`). Every name is our own, *provisional*. Not covered: values on liquid points (FLIP has none yet), an orientation from a value or the velocity, per-copy shading from a value in Cycles, and a value read beyond 0 … 1 by a texture.
 - **PHYS-Q37** Cloth values the solver reads (beyond the handoff spec; asked for by Leo, 2026-12-22, for a vacuum-packed foil and balloons pulled in on strings): a cloth point's **inflate** is a pressure in pascals along the cloth's normal there (a third of each triangle's area vector to each corner; negative sucks in), **stiffness** (default 1) scales the stretch and bend springs (a spring takes the mean of its two points; compliance divided by it, plus 0.01 m/N × (1/stiffness − 1) below 1 so that even a cloth that doesn't stretch softens; 0 leaves the spring out), **pin** above 0.5 holds the point with no inverse mass and moves it over the frame in a straight line to `pinX/Y/Z` on each axis that has a channel (it keeps its place on the others), **goal** 0 to 1 pulls it that share of the way per frame (spread over the substeps) to `goalX/Y/Z`, each axis without a channel to its start place (`operandi-physics/src/cloth_drive.rs`). Values are read at the start of each frame, so a rule's change takes hold in the next frame. Expressions gain `posx(Item)`, `posy(Item)`, `posz(Item)`, the item's world position sampled per frame like `near()`. The cloth tab's Add Value lists goal, inflate, pin, remove and stiffness (stiffness starts at 1). Every name, unit and the soft compliance are our own, *provisional*. Not covered: these names on particles, material points and bonds (goal, stiffness), pin and goal targets that rotate with an item, reading them per substep.
 - **PHYS-Q34** A Particles item's Display Size (beyond the handoff spec; asked for by Leo, 2026-12-21, to see small particles in the viewport): `ParticleSystem::display_size` (`attr:displaySize` on `operandi.physics.particles.set`, Display row on the Particles tab, native version 171) scales how big the viewport draws the particles, 0.01 to 100 times their own radius and size, and grows the largest ball on screen (24 points) with it; the smallest (1.5 points) stays. The simulation never reads it, so changing it keeps the cache. The name, default 1 and range are our own, *provisional*. Not covered: a display size for material bodies (sand, snow) and whitewater, and for the copies a Replicator puts on the particles.
 - **PHYS-Q33** Bodies that change their shape during the run (beyond the handoff spec; asked for by Leo, 2026-12-20, for the scene of a ball that extrudes where it touches the floor; Leo chose that the ball's own polygons extrude): a body's **Reshape Each Frame** (`PhysicsBody::reshape`, `attr:reshape` on `operandi.physics.set`, native version 167) runs the item's Mesh Stack after every simulated frame on the shape the body had in it, and the body takes the result as its next shape (`operandi-physics/src/reshape.rs`, core `physics_reshape.rs`). The stack gets a weight map `hit`: 1 on every point of a polygon that touches something, where a polygon touches when its outward normal is within 60 degrees of a contact's normal toward the other body and its nearest point lies within a quarter of the mean edge length (at least 1 cm) of the contact's plane, no farther from the contact than the shape is wide. The stack sees the shape turned the way the body lies in the world (scale taken out after turning, exact for a uniform scale), so Extent Y below 0 grows downward. The body collides as the convex hull of its shape (whatever its Collision Shape says); its mass and centre follow the new hull. A frame's shapes are cached (`FrameState::shapes`, the opsim chunk `SHPS`) and shown as the item's mesh, in its first polygon's material, without UVs. The setup records the stacks' key, so a changed stack turns the frames stale. Every name and default is our own, *provisional*. Not covered: a non-convex collider for a reshaped body, keeping UVs, materials and part tags through the stack, contacts beyond the deepest one per pair, non-uniform scale, reshaping on the graphics card, and a Collider (static) body that reshapes.
@@ -12738,6 +12779,11 @@ Not built; each waits for research (no guessed behaviour):
   grips places the centre (MR-30 kept it put) and the centre grip follows
   the pointer on the work plane (MR-31 slid it along the plane's facing).
   Built to MS-01/02; the old tests now check the new rules.
+- **MIC-01..06 (measured 2026-12-23) narrow MS-01:** only the first press
+  places the centre, wherever it is, and no handle shows before it. Later
+  clicks change nothing. Open: pressing and dragging in empty space once
+  the centre is placed; it still brings the centre along.
+- **MS-04 is unmeasured:** its test never had Snap to World Axis on.
 - **MS-Q2 (open, unchanged):** what Snap to World Axis does for Mirror.
   MR-33 is kept as it was, and only applies when no target snapped.
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
@@ -12839,8 +12885,11 @@ a triangle or n-gon becomes a loop round the picked edge's busier end
   built):** new mirrored points get the source's relative offset mirrored
   and its absolute value reflected (clean rule: the reference sometimes
   copies an absolute value unreflected). Topology mode moves points only,
-  so values stay as they were (MRF-49). Still refused with morphs: the
-  legacy `cap_edit` Extrude path (no tool reaches it).
+  so values stay as they were (MRF-49). The legacy `cap_edit` Extrude
+  path now copies values too (MRF-40); no tool refuses morphs any more.
+- **MRF-14 typed edits (built):** Set Position, Absolute Scale, Center,
+  Align and Relax Mesh run on the morphed points with a morph picked and
+  write the morph; the undo step goes from base to folded result.
 
 ## LXO vertex maps (LXV-00..30, spec lxo-vmaps-2026-12-22)
 
@@ -13024,9 +13073,16 @@ purpose:
 
 ## Item pivots in the transform stack (#1074, ITS-10..25; branch item-pivots-in-stack)
 
-- **PIV-D01 (with Jason):** turning a Center whose pivot is offset. The
-  measured behaviour makes the geometry jump; ours keeps the geometry and
-  the pivot still, as before, until it is decided.
+- **PIV-D01 (decided by the maintainer, 2026-12-22: as measured):** turning
+  a Center whose pivot is offset slides the geometry without turning it.
+  Set by command, the pivot stays, and the center and the children go along
+  with the geometry. With the Rotate tool, the center goes where the tool
+  puts it, the children stay and the pivot moves. Built so.
+- **PIV-Q7 (answered, measured):** the Rotate tool follows the same rule
+  about any axis, with a tilted pivot and on a scaled item. Deliberate
+  difference: in the measured app a scaled mesh loses its scale when its
+  Center turns; ours keeps its size. Derived, not measured: an item in a
+  scaled or turned parent, two turns in a row, scale with a tilted pivot.
 - **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
   edits are measured (they key only the pivot channels that have keys); a
   drag still follows the Auto Key setting, as before.
@@ -13059,6 +13115,18 @@ purpose:
   map; after OK it remembers the ticks and the map, after Cancel nothing.
   Built so. When no selected mesh has the remembered map (not measured),
   it offers the selected one.
+
+## UV option windows remember (2026-12-23, branch uv-windows-remember)
+
+- Built as measured: the windows keep their values after OK; Set UV
+  Value's numbers start at 0 again. Texel Density already kept its own.
+- **UVW-D01 (deliberate difference):** in the reference, Cancel puts a
+  window back to its factory values. Ours keeps the values last OK'd, as
+  all our dialogs do (UIC-95, UIC-96).
+- **UVW-D02:** Quick Align, Select UVs in Tile and Real World Size have no
+  OK in the reference but keep their values there; ours do so after OK.
+  Real World Size doesn't share its length with Texel Density, as it does
+  there.
 
 ## Graph Editor fits (2026-12-22, branch graph-editor-fit-keys)
 
@@ -13102,11 +13170,11 @@ purpose:
 
 ## Stitch Mesh (STM, 2026-12-22)
 
-- **STM-Q1 (answered by STM-14, not built yet):** how Stitch Holes render.
+- **STM-Q1 (answered by STM-14 and STM-18, built):** how Stitch Holes render.
   Seam Texture stays out (STM-16: it can't be measured).
-- **STM-Q2 (partly answered by STM-17, not built yet):** the setup window's
-  fields are known; its start values, what greys out when, the panel's limits
-  and which tool Curve Source New Mesh starts are not.
+- **STM-Q2 (answered by STM-17, 19, 20, built):** the setup window. Open:
+  what is greyed there for the two edge sources (ours greys Curve Type and
+  Existing Curve Mesh), and Surface Offset's limits (ours has none).
 - **STM-Q3 (open):** Cross and Baseball together. Not in the measured list
   of refused pairs; ours refuses it, as each stitch takes one pattern.
 - **STM-Q4 (open):** a side line's mitre at a very sharp corner. One right

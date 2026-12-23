@@ -86,7 +86,10 @@ def _guarded_import(name, globals_=None, locals_=None, fromlist=(), level=0):
 
 
 def _safe_builtins(printer):
-    src = _builtins.__dict__
+    # A copy: the builtins dict is shared by every interpreter thread, and
+    # another script adding a name mid-loop raised "dictionary changed
+    # size during iteration" (flaky meshop preset test under load).
+    src = dict(_builtins.__dict__)
     out = {k: v for k, v in src.items()
            if k not in REMOVED_BUILTINS and not k.startswith("_")}
     out["__import__"] = _guarded_import

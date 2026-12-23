@@ -1,11 +1,15 @@
 //! Simulation values: named numbers on every element a solver steps
 //! (particles, material points, ...). Solvers read a short list of fixed
 //! names ([`STICK`], [`SLEEP`], [`REMOVE`], and on cloth points
-//! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets); any
+//! [`INFLATE`], [`STIFFNESS`], [`PIN`], [`GOAL`] with their targets,
+//! [`BREAK_STRETCH`], on rigid bodies [`ACTIVE`] and [`GOAL`]), and
+//! write [`STUCK`], [`TORN`] and the [`HIT`]
+//! names; any
 //! other name is the user's own and travels with its element untouched.
 //! An element without a channel has the name's default ([`default_of`]).
 //!
-//! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37).
+//! The names are Operandi's own and *provisional* (PHYS-Q29, PHYS-Q37,
+//! PHYS-Q38, PHYS-Q39, PHYS-Q40).
 
 use serde::{Deserialize, Serialize};
 
@@ -31,11 +35,21 @@ pub const STIFFNESS: &str = "stiffness";
 /// the cloth around it hangs from it.
 pub const PIN: &str = "pin";
 pub const PIN_AT: [&str; 3] = ["pinX", "pinY", "pinZ"];
-/// Cloth: 0 to 1, the share of the way to `goalX/Y/Z` (each axis without
-/// one: the point's start place) the point is pulled each frame, spread
-/// over the substeps.
+/// Cloth and rigid bodies: 0 to 1, the share of the way to `goalX/Y/Z`
+/// (each axis without one: the start place) the point or body is pulled
+/// each frame (for cloth spread over the substeps).
 pub const GOAL: &str = "goal";
 pub const GOAL_AT: [&str; 3] = ["goalX", "goalY", "goalZ"];
+
+/// Rigid bodies (body_rules.rs): below 0.5 the body is held where it is
+/// (others still meet it); 1 by default.
+pub const ACTIVE: &str = "active";
+
+/// Cloth: above 0, how far a spring on the point may stretch past its
+/// rest length (0.5: half as long again) before it tears; a spring takes
+/// the smaller of its two points' (where both have one). The triangles on
+/// a torn spring leave the cloth. 0 or less never tears.
+pub const BREAK_STRETCH: &str = "breakStretch";
 
 /// Names the solvers write; set from outside they are overwritten.
 /// `stuck`: 1 + the index of the collider a stuck particle rides, 0 when
@@ -43,11 +57,27 @@ pub const GOAL_AT: [&str; 3] = ["goalX", "goalY", "goalZ"];
 /// frame.
 pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
+/// Cloth: 1 on a point once a spring on it has torn, else 0.
+pub const TORN: &str = "torn";
+/// Particles, material points, cloth points (hits.rs): 1 while the
+/// element touches a body at the end of a frame, else 0; where on the
+/// body (`hitX/Y/Z`), the way out of it there (`hitNX/NY/NZ`) and how fast
+/// it moves against the body's surface (`hitSpeed`). Written only for
+/// targets whose rules read one of them.
+pub const HIT: &str = "hit";
+pub const HIT_SPEED: &str = "hitSpeed";
+pub const HIT_AT: [&str; 3] = ["hitX", "hitY", "hitZ"];
+pub const HIT_NORMAL: [&str; 3] = ["hitNX", "hitNY", "hitNZ"];
+
+/// Whether `name` is one hits.rs writes.
+pub fn is_hit(name: &str) -> bool {
+    name == HIT || name == HIT_SPEED || HIT_AT.contains(&name) || HIT_NORMAL.contains(&name)
+}
 
 /// The value an element without the channel has.
 pub fn default_of(name: &str) -> f32 {
     match name {
-        STIFFNESS => 1.0,
+        STIFFNESS | ACTIVE => 1.0,
         _ => 0.0,
     }
 }
@@ -150,7 +180,7 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
     });
     match bad {
         Some((_, (name, _))) => Err(crate::error::PhysicsError::InvalidSetup(format!(
-            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck or stuckX/Y/Z) and a finite number"
+            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z, torn or a hit name) and a finite number"
         ))),
         None => Ok(()),
     }
@@ -161,6 +191,8 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
 pub fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name != STUCK
+        && name != TORN
+        && !is_hit(name)
         && !STUCK_AT.contains(&name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

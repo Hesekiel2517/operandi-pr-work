@@ -31,6 +31,9 @@ use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Kit Python's read and write of one item's animation.
+pub mod script_anim;
+
 /// One animated scalar channel: an item and a channel name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ChannelKey {
@@ -1332,6 +1335,8 @@ pub struct AnimSession {
     pub requests: Vec<AnimRequest>,
     /// Pass batch renders asked for (render_passes.rs); the app runs them.
     pub pass_requests: Vec<crate::render_passes::PassRequest>,
+    /// Bakes asked for (render/bake_items); the app runs them.
+    pub bake_requests: Vec<crate::bake_items::BakeRequest>,
     /// Rec (render_passes.rs): the pass group every changed channel joins.
     /// Not saved and not undone: a recorder left on by accident would be
     /// worse than one that has to be started again.

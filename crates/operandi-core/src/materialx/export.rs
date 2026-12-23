@@ -115,6 +115,8 @@ struct Out<'a> {
     base: String,
     folder: &'a Path,
     count: usize,
+    /// The specular_weight per unit of a Specular Amount texture.
+    specular_weight: f64,
 }
 
 impl Out<'_> {
@@ -312,6 +314,114 @@ fn group_of(scene: &Scene, node: NodeId) -> Result<NodeId> {
     }
 }
 
+impl Out<'_> {
+    /// Chains the Image Maps in `children` (top first) that drive `p`,
+    /// bottom first over the material's own `value`: the last node's name,
+    /// `None` when nothing drives it.
+    fn stack(&mut self, children: &[&Node], p: Param, value: Value) -> Option<String> {
+        let mut current: Option<String> = None;
+        for n in children.iter().rev() {
+            let NodeKind::Texture(t) = &n.kind else {
+                continue;
+            };
+            if !n.layer.enable
+                || !matches!(t.source, TextureSource::ImageMap { image: Some(_), .. })
+                || param_of(t.effect).map(|x| x.0) != Some(p)
+            {
+                continue;
+            }
+            let factor = match p {
+                Param::SpecularWeight => self.specular_weight,
+                _ => param_of(t.effect).map_or(1., |x| x.1),
+            };
+            let Some(chain) = self.chain(n, p, factor) else {
+                continue;
+            };
+            let ty = if p == Param::GeometryNormal {
+                "vector3"
+            } else {
+                ty_of(p)
+            };
+            let op = n.layer.opacity;
+            let blend = n.layer.blend;
+            current = Some(match (current.take(), blend) {
+                (None, BlendMode::Normal) if op >= 1. => chain,
+                (None, BlendMode::Normal) => {
+                    let (vty, v) = value_text(value, p.is_length());
+                    let m = self.fresh("mix");
+                    let _ = write!(
+                        self.nodes,
+                        "  <mix name=\"{m}\" type=\"{ty}\">\n    <input name=\"fg\" type=\"{ty}\" nodename=\"{chain}\" />\n    <input name=\"bg\" type=\"{vty}\" value=\"{v}\" />\n    <input name=\"mix\" type=\"float\" value=\"{}\" />\n  </mix>\n",
+                        num(op)
+                    );
+                    m
+                }
+                (Some(below), BlendMode::Normal) => {
+                    let m = self.fresh("mix");
+                    let _ = write!(
+                        self.nodes,
+                        "  <mix name=\"{m}\" type=\"{ty}\">\n    <input name=\"fg\" type=\"{ty}\" nodename=\"{chain}\" />\n    <input name=\"bg\" type=\"{ty}\" nodename=\"{below}\" />\n    <input name=\"mix\" type=\"float\" value=\"{}\" />\n  </mix>\n",
+                        num(op)
+                    );
+                    m
+                }
+                (Some(below), BlendMode::Multiply) if op >= 1. => {
+                    let m = self.fresh("multiply");
+                    let _ = write!(
+                        self.nodes,
+                        "  <multiply name=\"{m}\" type=\"{ty}\">\n    <input name=\"in1\" type=\"{ty}\" nodename=\"{below}\" />\n    <input name=\"in2\" type=\"{ty}\" nodename=\"{chain}\" />\n  </multiply>\n"
+                    );
+                    m
+                }
+                (below, _) => {
+                    self.losses.push(format!(
+                        "{}: {} blend at {:.0} % left out",
+                        n.name,
+                        blend.label(),
+                        op * 100.
+                    ));
+                    match below {
+                        Some(b) => b,
+                        None => continue,
+                    }
+                }
+            });
+        }
+        current
+    }
+}
+
+/// The surface's inputs: a node where one is wired, else the values that
+/// aren't OpenPBR's defaults.
+fn write_inputs(xml: &mut String, values: &openpbr::Values, wired: &[(Param, String)]) {
+    for p in Param::ALL {
+        if let Some((_, node)) = wired.iter().find(|(q, _)| q == p) {
+            let _ = writeln!(
+                xml,
+                "    <input name=\"{}\" type=\"{}\" nodename=\"{node}\" />",
+                p.name(),
+                ty_of(*p)
+            );
+            continue;
+        }
+        let v = values.get(*p);
+        let same = match (v, p.default()) {
+            (Value::Float(a), Value::Float(b)) => (a - b).abs() < 1e-9,
+            (Value::Color(a), Value::Color(b)) => (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9),
+            (a, b) => a == b,
+        };
+        if same || matches!(v, Value::Geometry) {
+            continue;
+        }
+        let (ty, text) = value_text(v, p.is_length());
+        let _ = writeln!(
+            xml,
+            "    <input name=\"{}\" type=\"{ty}\" value=\"{text}\" />",
+            p.name()
+        );
+    }
+}
+
 /// The group's material as MaterialX text, and what was left out.
 pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String, Vec<String>)> {
     let group = group_of(scene, node)?;
@@ -328,7 +438,7 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
             _ => None,
         })
         .ok_or("The group has no Material")?;
-    let (values, mut losses) = openpbr::from_material(&material);
+    let (mut values, mut losses) = openpbr::from_material(&material);
     // Free nodes (node editing) need the standard form (NE-10).
     if tree.free_node_count(group) > 0 {
         losses.push("the material's free nodes".into());
@@ -340,6 +450,7 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
         base: name.clone(),
         folder,
         count: 0,
+        specular_weight: 2.,
     };
     // Each channel's Image Maps, bottom first.
     let mut wired: Vec<(Param, String)> = Vec::new();
@@ -366,72 +477,11 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
             _ => out.losses.push(format!("{}: left out", n.name)),
         }
     }
+    if params.contains(&Param::SpecularWeight) {
+        out.specular_weight = openpbr::textured_specular_weight(&material, &mut values);
+    }
     for p in params {
-        let mut current: Option<String> = None;
-        for n in children.iter().rev() {
-            let NodeKind::Texture(t) = &n.kind else {
-                continue;
-            };
-            if !n.layer.enable
-                || !matches!(t.source, TextureSource::ImageMap { image: Some(_), .. })
-                || param_of(t.effect).map(|x| x.0) != Some(p)
-            {
-                continue;
-            }
-            let factor = param_of(t.effect).map_or(1., |x| x.1);
-            let Some(chain) = out.chain(n, p, factor) else {
-                continue;
-            };
-            let ty = if p == Param::GeometryNormal {
-                "vector3"
-            } else {
-                ty_of(p)
-            };
-            let op = n.layer.opacity;
-            let blend = n.layer.blend;
-            current = Some(match (current.take(), blend) {
-                (None, BlendMode::Normal) if op >= 1. => chain,
-                (None, BlendMode::Normal) => {
-                    let (vty, v) = value_text(values.get(p), p.is_length());
-                    let m = out.fresh("mix");
-                    let _ = write!(
-                        out.nodes,
-                        "  <mix name=\"{m}\" type=\"{ty}\">\n    <input name=\"fg\" type=\"{ty}\" nodename=\"{chain}\" />\n    <input name=\"bg\" type=\"{vty}\" value=\"{v}\" />\n    <input name=\"mix\" type=\"float\" value=\"{}\" />\n  </mix>\n",
-                        num(op)
-                    );
-                    m
-                }
-                (Some(below), BlendMode::Normal) => {
-                    let m = out.fresh("mix");
-                    let _ = write!(
-                        out.nodes,
-                        "  <mix name=\"{m}\" type=\"{ty}\">\n    <input name=\"fg\" type=\"{ty}\" nodename=\"{chain}\" />\n    <input name=\"bg\" type=\"{ty}\" nodename=\"{below}\" />\n    <input name=\"mix\" type=\"float\" value=\"{}\" />\n  </mix>\n",
-                        num(op)
-                    );
-                    m
-                }
-                (Some(below), BlendMode::Multiply) if op >= 1. => {
-                    let m = out.fresh("multiply");
-                    let _ = write!(
-                        out.nodes,
-                        "  <multiply name=\"{m}\" type=\"{ty}\">\n    <input name=\"in1\" type=\"{ty}\" nodename=\"{below}\" />\n    <input name=\"in2\" type=\"{ty}\" nodename=\"{chain}\" />\n  </multiply>\n"
-                    );
-                    m
-                }
-                (below, _) => {
-                    out.losses.push(format!(
-                        "{}: {} blend at {:.0} % left out",
-                        n.name,
-                        blend.label(),
-                        op * 100.
-                    ));
-                    match below {
-                        Some(b) => b,
-                        None => continue,
-                    }
-                }
-            });
-        }
+        let current = out.stack(&children, p, values.get(p));
         if let Some(c) = current {
             wired.push((p, c));
         }
@@ -462,32 +512,7 @@ pub fn material_x(scene: &Scene, node: NodeId, folder: &Path) -> Result<(String,
         xml,
         "  <open_pbr_surface name=\"{shader}\" type=\"surfaceshader\">"
     );
-    for p in Param::ALL {
-        if let Some((_, node)) = wired.iter().find(|(q, _)| q == p) {
-            let _ = writeln!(
-                xml,
-                "    <input name=\"{}\" type=\"{}\" nodename=\"{node}\" />",
-                p.name(),
-                ty_of(*p)
-            );
-            continue;
-        }
-        let v = values.get(*p);
-        let same = match (v, p.default()) {
-            (Value::Float(a), Value::Float(b)) => (a - b).abs() < 1e-9,
-            (Value::Color(a), Value::Color(b)) => (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9),
-            (a, b) => a == b,
-        };
-        if same || matches!(v, Value::Geometry) {
-            continue;
-        }
-        let (ty, text) = value_text(v, p.is_length());
-        let _ = writeln!(
-            xml,
-            "    <input name=\"{}\" type=\"{ty}\" value=\"{text}\" />",
-            p.name()
-        );
-    }
+    write_inputs(&mut xml, &values, &wired);
     xml.push_str("  </open_pbr_surface>\n");
     let _ = writeln!(xml, "  <surfacematerial name=\"{name}\" type=\"material\">");
     let _ = writeln!(

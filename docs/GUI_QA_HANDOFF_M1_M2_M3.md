@@ -425,7 +425,7 @@ panel; drawing in the viewport isn't built yet (NPR-Q01).
 | NPR-G02 Capsule | Click Capsule, set Sides 8, Segments 2, End Segments 2, then Ends Quad Grid: each end is 4 quads round a centre point. Axis X turns it. Apply adds it and keeps the tool; Cancel removes the unapplied preview only. |
 | NPR-G03 Arc | Create tab, Draw section (below Primitives): click Arc: a quarter-disc wedge in the XY plane. Angle 270 shows 180. Reverse on: the rest of the disc, facing the other way. End 0, 0, -1 (type each field): the wedge lies flat toward -Z. |
 | NPR-G04 Tube | Draw section: click Tube: no preview until two points exist. Add Point twice: a straight tube up Y. Add a third point and set it to 2, 0, 0: the tube bends smoothly through it. Closed on: the ends join and Caps greys out. Twist 90: the ring corners turn along the tube. |
-| NPR-G04b Tube clicks | Click Tube, then click three spots in the viewport: each click adds a point (status counts them) and the tube runs through all three, not restarting at the last click. Drag from a fourth spot: a new point follows the pointer. Cmd+Z removes the last point; the tool stays. |
+| NPR-G04b Tube clicks | Click Tube, then click three spots in the viewport: each click adds a visible square edit point (including the first click) and the tube runs through all three, not restarting at the last click. Drag an existing point: its handle and the tube follow. Drag from a fourth spot: a new point follows the pointer. Cmd+Z removes the last point; the tool stays. Drop: the handles disappear. |
 | NPR-G05 Menus and switching | Item > Primitive lists Torus, Capsule, Arc, Tube, checked while active. With Torus showing, click Capsule: the torus is added and Capsule starts. Click Capsule again: it drops. |
 | NPR-G06 Save and reopen | Make one of each, save, reopen: all four come back the same. |
 
@@ -602,7 +602,7 @@ Material... in the Polygon panel).
 | CP2-G12 B-Spline | Same clicks: the curve starts and ends on the end points and stays inside the cage. Drop with three points: it disappears (too few). |
 | CP2-G13 Bezier | Click: sharp corner. Press and drag: handles pull out both ways; one Cmd+Z removes that anchor. Drag a handle end: the other side stays in line (Keep Tangent). |
 | CP2-G14 Sketch | Drag a wiggle: a curve. Change Type to Quads: the same stroke becomes a standing strip; Face: a filled outline. |
-| CP2-G15 Draw Patch | Draw four Curves whose ends meet (snap the ends onto each other), then Draw Patch and click the four middle handles in order: a 10 x 10 quad surface fills them, facing you. |
+| CP2-G15 Draw Patch | Draw four Curves whose ends meet (snap the ends onto each other), then Draw Patch, click once in the view (a square shows on each curve) and click the four squares in order: a surface fills them on the fourth, facing you. Join a fifth curve to the middle of two of them: those two show a square for each half. |
 | CP2-G16 Pen | Pen (Create > Draw), click three points, Shift-click: that triangle is made and a new polygon starts. Two points then Space: two loose points. |
 | CP2-G17 Pen walls | Pen, Wall Mode Both Sides (Offset becomes 0.1 m), click three points: an orange strip previews along them. Right-drag right: wider. Space: quads lie in the grid plane, one Cmd+Z removes them. Inner/Outer: the strip sits on one side. |
 | CP2-G18 Drag-out shapes | Click Torus, Capsule or Arc: nothing appears. Drag in the viewport: the shape draws out. Ctrl-click the cell: the unit shape lands at once. |

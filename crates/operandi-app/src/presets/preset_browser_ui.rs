@@ -1050,7 +1050,7 @@ impl Operandi {
             ui.painter().rect_filled(
                 rect.shrink(1.),
                 3.,
-                ui.visuals().selection.bg_fill.gamma_multiply(0.5),
+                crate::theme::orange().gamma_multiply(0.5),
             );
         }
         // MC-12: greyed tiles keep Modo's own picture (MC-31), dimmed

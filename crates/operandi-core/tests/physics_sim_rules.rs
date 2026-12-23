@@ -245,3 +245,38 @@ fn a_rule_reads_where_an_item_is() {
     let woke = lowest(&mut e, s, 20);
     assert!(woke < 0.5, "Ember at x = 0: they fall: {woke}");
 }
+
+/// A rule on a dynamic body, or on the solver for all of them, reads and
+/// writes the body's values: `active` 0 holds it in the air (PHYS-Q40).
+#[test]
+fn a_rule_holds_a_dynamic_body_in_the_air() {
+    for on_solver in [false, true] {
+        let mut e = Editor::default();
+        let ground = add_box(&mut e, "Ground", dvec3(0., -0.5, 0.), 1.0);
+        ok(
+            &mut e,
+            &format!("operandi.physics.makeCollider item:{ground}"),
+        );
+        let body = add_box(&mut e, "Box", dvec3(0., 3., 0.), 1.0);
+        ok(&mut e, &format!("operandi.physics.makeDynamic item:{body}"));
+        let solver = e.scene.dynamics_solvers().next().unwrap().id;
+        let target = if on_solver { solver } else { body };
+        ok(
+            &mut e,
+            &format!(
+                "operandi.physics.rule.add target:{target} set:active to:\"if(frame < 20, 0, 1)\""
+            ),
+        );
+        ok(&mut e, "operandi.physics.simulate frame:30");
+        let height = |e: &mut Editor, frame: i64| {
+            let t = e.scene.time.rate.tick_of(frame);
+            e.set_current_time(t, false).unwrap();
+            e.scene.world_matrix(body).unwrap().w_axis.y
+        };
+        assert!(
+            (height(&mut e, 15) - 3.0).abs() < 1e-3,
+            "held ({on_solver})"
+        );
+        assert!(height(&mut e, 30) < 2.9, "falls once let go ({on_solver})");
+    }
+}

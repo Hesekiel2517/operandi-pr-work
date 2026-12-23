@@ -178,23 +178,19 @@ impl Editor {
             if points.len() != item.mesh.vertices.len() {
                 continue;
             }
-            let burnt = simulated.cloth_points.burnt(id).cloned();
-            frozen.push((
-                id,
-                local_points(points, self.scene.world_matrix(id)?),
-                burnt,
-            ));
+            let cut = simulated.cloth_points.cut(id).cloned();
+            frozen.push((id, local_points(points, self.scene.world_matrix(id)?), cut));
         }
         drop(simulated);
         if frozen.is_empty() {
             return Err("Simulate the cloth first: nothing is simulated at this frame".into());
         }
         let before = self.scene.clone();
-        for (id, points, burnt) in &frozen {
+        for (id, points, cut) in &frozen {
             if let Some(item) = self.scene.item_mut(*id) {
                 item.mesh.vertices = points.clone();
-                if let Some(burnt) = burnt {
-                    crate::physics_cloth::drop_burnt(&mut item.mesh, burnt)?;
+                if let Some(cut) = cut {
+                    crate::physics_cloth::drop_cut(&mut item.mesh, cut)?;
                 }
                 item.common.physics = None;
             }

@@ -20,15 +20,26 @@ impl Operandi {
             Component::Polygon(_) => Mode::Polygon,
             _ => return false,
         };
-        if self.editor.scene.selection.mode != mode {
-            self.run(Command::Mode(mode));
-        }
-        self.click_select(Click {
-            hit: Some((item, hit)),
-            how: ClickHow::Replace,
-            over_skipped_mesh: false,
+        self.as_one_step(|app| {
+            if app.editor.scene.selection.mode != mode {
+                app.run(Command::Mode(mode));
+            }
+            app.click_select(Click {
+                hit: Some((item, hit)),
+                how: ClickHow::Replace,
+                over_skipped_mesh: false,
+            });
         });
         true
+    }
+
+    /// Runs `work`, whose commands make one undo step: a single click that
+    /// switches the mode and selects is taken back by a single Undo.
+    pub(crate) fn as_one_step(&mut self, work: impl FnOnce(&mut Self)) {
+        let gesture = crate::colour_field::next_gesture();
+        let previous = self.editor.history.undo_fold.replace(gesture);
+        work(self);
+        self.editor.history.undo_fold = previous;
     }
     /// Polygon Selection Fill: Shift+Cmd click (Shift+Ctrl off macOS) on a
     /// polygon inside a selected perimeter (Jason decision 2026-11-01,

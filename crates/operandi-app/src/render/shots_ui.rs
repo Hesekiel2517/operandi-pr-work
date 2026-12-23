@@ -297,8 +297,7 @@ impl Operandi {
         } else {
             ("▶", "Enter this shot: its passes, camera and frames")
         };
-        if ui
-            .selectable_label(active, glyph)
+        if crate::theme::lit::label(ui, active, glyph)
             .on_hover_text(tip)
             .clicked()
         {

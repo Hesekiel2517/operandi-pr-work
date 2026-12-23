@@ -1896,6 +1896,13 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
 /// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
 /// the document's own file name and saved state are the caller's and stay.
 /// A plain .opscene save, or no filename (the save panel), is refused.
+/// `scene.saveAs`'s export (filename, format, items, local, animation)
+/// without touching the document, giving the export's notes: what it
+/// left out or approximated. Kit Python's `export_file` uses it.
+pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
+    export_scene(e, a).map(|report| report.notes)
+}
+
 fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange::ExportReport> {
     use crate::interchange;
     let path = opt_str(a, "filename")?
@@ -1938,15 +1945,34 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
             ..before.clone()
         });
     }
-    let scene = e.evaluated(crate::evaluate::Purpose::Final);
     let result = if selected {
+        if opt_str(a, "items")?.is_some() {
+            return Err("give items: or selected:true, not both".into());
+        }
+        let scene = e.evaluated(crate::evaluate::Purpose::Final);
         interchange::export_selected::export_only(path, &scene, &e.scene.selected_items(), format)
     } else {
-        interchange::export(path, &scene, format)
+        export_chosen(e, a).and_then(|scene| interchange::export(path, &scene, format))
     }
     .map_err(|err| format!("Export {}: {err}", path.display()));
     interchange::set_io_options(before);
     result
+}
+
+/// The evaluated scene, cut down to `items:` (with `local:`) when given.
+fn export_chosen<'e>(
+    e: &'e Editor,
+    a: &Map<String, Value>,
+) -> Result<std::borrow::Cow<'e, crate::Scene>> {
+    use crate::interchange::export_items;
+    let scene = e.evaluated(crate::evaluate::Purpose::Final);
+    let local = opt_bool(a, "local")?.unwrap_or(false);
+    match opt_str(a, "items")? {
+        Some(text) => export_items::only_items(&scene, &export_items::parse_ids(text)?, local)
+            .map(std::borrow::Cow::Owned),
+        None if local => Err("local:true needs items:".into()),
+        None => Ok(scene),
+    }
 }
 
 /// operandi.nodeMaterial.setDefault's graph, exposed input and value text,
@@ -2014,6 +2040,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
             let s = e.absolute_fields_after(scale.fields)?.size;
             Ok(format!("Grab Size: {} × {} × {} m", s.x, s.y, s.z))
         }));
+    }
+    if let Some(answer) = crate::bake_items::commands::answer(e, &name) {
+        return Some(answer);
     }
     // Animation state and curves (anim_commands.rs), read any time.
     if let Some(answer) = crate::anim_commands::answer(e, &name, &a) {

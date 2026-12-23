@@ -30,7 +30,8 @@ use crate::values::Values;
 pub(crate) struct Live {
     cloths: Vec<(ClothId, Vec<[u32; 3]>)>,
     bodies: Vec<(BodyId, RPose)>,
-    frame_seconds: f32,
+    /// The simulated seconds of the step being taken (`SmokeWorld::pace`).
+    pub(crate) frame_seconds: f32,
 }
 
 impl Live {

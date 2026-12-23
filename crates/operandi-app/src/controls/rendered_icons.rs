@@ -45,7 +45,7 @@ impl IconSet {
 }
 
 /// WCAG relative luminance of an sRGB colour, 0 (black) to 1 (white).
-fn luminance(c: Color32) -> f64 {
+pub(crate) fn luminance(c: Color32) -> f64 {
     let lin = |v: u8| {
         let v = f64::from(v) / 255.;
         if v <= 0.04045 {
@@ -349,6 +349,7 @@ mod tests {
             Icon::Capsule,
             Icon::Text,
             Icon::PrimPlane,
+            Icon::PrimTeapot,
             Icon::Transform,
             Icon::Move,
             Icon::Rotate,

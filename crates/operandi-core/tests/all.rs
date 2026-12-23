@@ -147,6 +147,10 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bake_items.rs"]
+mod bake_items;
+#[path = "bake_textures.rs"]
+mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
 #[path = "bend_spine_fit.rs"]
@@ -891,6 +895,8 @@ mod morph_maps;
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]
 mod motion_blur;
+#[path = "move_and_sew.rs"]
+mod move_and_sew;
 #[path = "multi_active_meshes.rs"]
 mod multi_active_meshes;
 #[path = "multi_active_tools.rs"]
@@ -1036,6 +1042,8 @@ mod physics_pace;
 mod physics_particle_display;
 #[path = "physics_particles.rs"]
 mod physics_particles;
+#[path = "physics_point_values.rs"]
+mod physics_point_values;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
@@ -1074,6 +1082,8 @@ mod physics_solver_uses;
 mod physics_surface;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_surface_values.rs"]
+mod physics_surface_values;
 #[path = "physics_test_scenes.rs"]
 mod physics_test_scenes;
 #[path = "physics_whitewater.rs"]

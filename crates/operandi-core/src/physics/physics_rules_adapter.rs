@@ -1,6 +1,7 @@
 //! A Dynamics Solver's rules into the physics setup (physics_rules.rs to
-//! operandi-physics' rules.rs): each rule on a Particles item or Material
-//! Body of this solver becomes a `RuleDesc`, and every item a `near()`
+//! operandi-physics' rules.rs): each rule on a Particles item, Material
+//! Body, cloth or dynamic body of this solver (or the solver itself, for
+//! all its dynamic bodies) becomes a `RuleDesc`, and every item a `near()`
 //! names gets a track of its world position for every frame. A rule the
 //! solver can't run is left out and reported.
 use operandi_physics as op;
@@ -11,11 +12,16 @@ use crate::{Result, Scene};
 
 /// Adds the enabled rules of `solver` (taken from `scene` at its start
 /// frame) to `out`. `scene` is the scene without shown simulation.
-pub(crate) fn add_rules(scene: &Scene, rules: &[SimRule], out: &mut SolverSetup) -> Result<()> {
+pub(crate) fn add_rules(
+    scene: &Scene,
+    solver: u64,
+    rules: &[SimRule],
+    out: &mut SolverSetup,
+) -> Result<()> {
     let mut descs = Vec::new();
     for (n, r) in rules.iter().enumerate().filter(|(_, r)| r.enabled) {
         let label = format!("Rule {}", n + 1);
-        match desc(scene, r, &label, out) {
+        match desc(scene, solver, r, &label, out) {
             Ok(d) => descs.push(d),
             Err(e) => out.problems.push(format!("{label}: {e}")),
         }
@@ -25,15 +31,28 @@ pub(crate) fn add_rules(scene: &Scene, rules: &[SimRule], out: &mut SolverSetup)
     Ok(())
 }
 
-fn desc(scene: &Scene, r: &SimRule, label: &str, out: &SolverSetup) -> Result<op::rules::RuleDesc> {
+fn desc(
+    scene: &Scene,
+    solver: u64,
+    r: &SimRule,
+    label: &str,
+    out: &SolverSetup,
+) -> Result<op::rules::RuleDesc> {
     let id = r.target.ok_or("pick a Target")?;
     let setup = &out.setup;
-    let target = if setup.particles.iter().any(|p| p.id.0 == id) {
+    let dynamic = |b: &&op::BodyDesc| b.id.0 == id && b.kind == op::BodyKind::Dynamic;
+    let target = if id == solver {
+        op::rules::RuleTarget::Bodies
+    } else if setup.bodies.iter().any(|b| dynamic(&b)) {
+        op::rules::RuleTarget::Body(op::BodyId(id))
+    } else if setup.particles.iter().any(|p| p.id.0 == id) {
         op::rules::RuleTarget::Particles(op::ParticleSystemId(id))
     } else if setup.mpms.iter().any(|m| m.id.0 == id) {
         op::rules::RuleTarget::Material(op::MpmId(id))
     } else if setup.cloths.iter().any(|c| c.id.0 == id) {
         op::rules::RuleTarget::Cloth(op::ClothId(id))
+    } else if setup.flips.iter().any(|f| f.id.0 == id) {
+        op::rules::RuleTarget::Liquid(op::FlipId(id))
     } else {
         let name = scene
             .item(id)

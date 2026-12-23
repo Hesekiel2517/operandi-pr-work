@@ -49,10 +49,10 @@ pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
     physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
     physics_force_commands, physics_forces, physics_items, physics_motion,
-    physics_particle_commands, physics_particles, physics_replicas, physics_rules, physics_runtime,
-    physics_shatter, physics_shatter_presets, physics_smoke, physics_smoke_commands,
-    physics_surface, physics_surface_cache, physics_surface_commands, physics_surface_mesh,
-    physics_values, physics_whitewater, physics_whitewater_commands,
+    physics_particle_commands, physics_particles, physics_point_values, physics_replicas,
+    physics_rules, physics_runtime, physics_shatter, physics_shatter_presets, physics_smoke,
+    physics_smoke_commands, physics_surface, physics_surface_cache, physics_surface_commands,
+    physics_surface_mesh, physics_values, physics_whitewater, physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -83,8 +83,8 @@ pub use align_tools::{
 #[allow(unused_imports)]
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
-    curve_fit, curve_ops, curves, edges_to_curves, patch, patch_live, path_tools, pen,
-    pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
+    curve_fit, curve_ops, curve_pieces, curves, edges_to_curves, patch, patch_live, path_tools,
+    pen, pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
     solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
@@ -188,7 +188,7 @@ pub(crate) use render::environment_channels;
 pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
-    backdrop, camera_light, camera_light_defaults, camera_props, environment,
+    backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
     light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
     physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
@@ -257,8 +257,8 @@ mod materials;
 pub use materials::shader_osl;
 #[allow(unused_imports)]
 pub use materials::{
-    blender_principled, colour_math, cycles_noise, cycles_voronoi, dispersion, editor_color,
-    gradient, material, material_values, process_occlusion, shader_eval, shader_func,
+    blender_principled, colour_math, cycles_noise, cycles_voronoi, dispersion, dot_field,
+    editor_color, gradient, material, material_values, process_occlusion, shader_eval, shader_func,
     shader_instances, shader_layer_menu, shader_library, shader_tree, shader_wgsl, shading,
     texture_locator,
 };
@@ -330,8 +330,8 @@ pub use edge_bevel::{
     edge_bevel_geometry, edge_bevel_with,
 };
 pub use edge_commands::{
-    EdgeCommand, edge_bridge, edge_bridge_geometry, edge_command_geometry, edge_delete_geometry,
-    edge_join_symmetric_geometry, edge_subdivide_geometry,
+    EdgeCommand, SUBDIVIDE_PERCENT, edge_bridge, edge_bridge_geometry, edge_command_geometry,
+    edge_delete_geometry, edge_join_symmetric_geometry, edge_subdivide_geometry,
 };
 pub use edge_crease::{edge_crease_geometry, vertex_weight_geometry};
 pub use edge_extend::{

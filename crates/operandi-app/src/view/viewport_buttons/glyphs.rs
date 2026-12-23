@@ -41,22 +41,7 @@ pub(super) fn paint_button(
     lit: bool,
     enabled: bool,
 ) {
-    let painter = ui.painter();
-    let backing = rect.expand(1.);
-    let fill = if enabled && response.is_pointer_button_down_on() {
-        theme::pressed()
-    } else if enabled && response.hovered() {
-        theme::hover()
-    } else {
-        theme::viewport::header_button()
-    };
-    painter.rect(
-        backing,
-        3.,
-        fill,
-        Stroke::new(1_f32, theme::viewport::header_border()),
-        StrokeKind::Inside,
-    );
+    paint_backing(ui, rect, response, enabled);
     let color = if !enabled {
         theme::disabled_text()
     } else if lit {
@@ -66,7 +51,26 @@ pub(super) fn paint_button(
     } else {
         theme::viewport::header_text()
     };
-    paint_glyph(painter, rect.center(), glyph, color);
+    paint_glyph(ui.painter(), rect.center(), glyph, color);
+}
+
+/// A corner button's fill and thin border, under its glyph or icon.
+pub(super) fn paint_backing(ui: &Ui, rect: Rect, response: &Response, enabled: bool) {
+    let backing = rect.expand(1.);
+    let fill = if enabled && response.is_pointer_button_down_on() {
+        theme::pressed()
+    } else if enabled && response.hovered() {
+        theme::hover()
+    } else {
+        theme::viewport::header_button()
+    };
+    ui.painter().rect(
+        backing,
+        3.,
+        fill,
+        Stroke::new(1_f32, theme::viewport::header_border()),
+        StrokeKind::Inside,
+    );
 }
 
 /// A header glyph centred on `c` in `color` (also the Transparency list's

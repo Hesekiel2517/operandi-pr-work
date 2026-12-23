@@ -83,14 +83,12 @@ fn ijk_of(d: &Dims, c: usize) -> [usize; 3] {
 /// The voxels within `r` of `c` along each axis (itself included) inside
 /// the grid.
 fn around(d: &Dims, c: usize, r: usize) -> impl Iterator<Item = usize> + '_ {
+    // x fastest, then y, then z: the order the sheet bridging relies on.
     let ijk = ijk_of(d, c);
-    let w = 2 * r + 1;
-    (0..w * w * w).filter_map(move |k| {
-        let off = [k % w, (k / w) % w, k / (w * w)];
-        let m: Option<Vec<usize>> = (0..3)
-            .map(|a| (ijk[a] + off[a]).checked_sub(r).filter(|&v| v < d.n[a]))
-            .collect();
-        m.map(|m| d.cell(m[0], m[1], m[2]))
+    let lo = ijk.map(|v| v.saturating_sub(r));
+    let hi = [0, 1, 2].map(|a| (ijk[a] + r).min(d.n[a] - 1));
+    (lo[2]..=hi[2]).flat_map(move |k| {
+        (lo[1]..=hi[1]).flat_map(move |j| (lo[0]..=hi[0]).map(move |i| d.cell(i, j, k)))
     })
 }
 

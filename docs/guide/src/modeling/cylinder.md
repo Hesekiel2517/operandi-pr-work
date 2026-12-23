@@ -23,9 +23,9 @@
 6. Press **Q** (or **Esc**), or click **Cylinder** again, to drop the tool
    and keep the cylinder.
 
-To draw it the same size in every direction instead, hold **Control** before
-you start the drag: the press is the centre and the pointer sets the
-size.
+To draw it the same size in every direction instead, hold **Control**
+(or **Control+Shift**) before you start the drag. The press is the centre,
+and dragging left or right sets the size. Up and down do nothing.
 
 ## Without a drag
 

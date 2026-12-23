@@ -98,7 +98,8 @@ use create_tools::{
 #[allow(unused_imports)]
 use create_tools::{
     cone_panel, contour_ui, curve_hands_on, curve_tab, draw_tools, ellipsoid_panel, guides_ui,
-    pen_interactive_ui, primitive_input, primitive_panel, shape_panel, solid_sketch_ui,
+    patch_curves, pen_interactive_ui, primitive_input, primitive_panel, shape_panel,
+    solid_sketch_ui,
 };
 mod items;
 #[allow(unused_imports)]
@@ -215,17 +216,18 @@ mod graphics;
 use graphics::volume_deform_cache;
 #[allow(unused_imports)]
 use graphics::{
-    backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena, gpu_backend,
-    gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
+    arc_handles, backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena,
+    gpu_backend, gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
     matcap_render, material_gpu, outline, particle_gpu, session_draw, session_handles, splat_cache,
     splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use graphics::{
-    drag_patch_tests, draw_depth_tests, drawing_equivalence_tests, gl_count_tests,
-    grid_depth_tests, heavy_mesh_frames_tests, list_release_tests, material_gpu_tests,
-    session_draw_tests, session_handles_tests, splat_draw_tests, subd_gpu_tests, volume_draw_tests,
+    arc_handles_tests, drag_patch_tests, draw_depth_tests, drawing_equivalence_tests,
+    gl_count_tests, grid_depth_tests, heavy_mesh_frames_tests, list_release_tests,
+    material_gpu_tests, session_draw_tests, session_handles_tests, splat_draw_tests,
+    subd_gpu_tests, volume_draw_tests,
 };
 mod render;
 #[cfg(all(test, feature = "cycles", feature = "usd"))]
@@ -236,8 +238,9 @@ use render::{
     backdrop_ui, background_ui, bake_dialogs, camera_light_handles, camera_light_ui,
     camera_motion_ui, camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer,
     light_preview, light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, pass_list_ui,
-    post_effects_ui, preview, preview_ui, render_finish, render_item_ui, render_motion,
-    render_passes_ui, render_ui, shots_ui, storm_view,
+    post_effects_ui, preview, preview_ui, render_bake_items, render_finish, render_item_ui,
+    render_motion, render_passes_ui, render_selected, render_texture_bakes, render_ui, shots_ui,
+    storm_view,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -245,8 +248,8 @@ use render::{
     background_ui_tests, camera_props_tests, environment_image_tests, environment_preset_tests,
     environment_ui_tests, light_properties_tests, light_view_tests, pass_group_tree_ui_tests,
     pass_list_ui_tests, perspective_camera_key_tests, picture_capture_tests, post_effects_ui_tests,
-    render_item_ui_tests, render_kit_tests, render_outputs_save_tests, render_passes_ui_tests,
-    storm_view_tests, viewport_transparency_capture_tests,
+    render_bake_items_tests, render_item_ui_tests, render_kit_tests, render_outputs_save_tests,
+    render_passes_ui_tests, storm_view_tests, viewport_transparency_capture_tests,
 };
 mod polygons;
 #[allow(unused_imports)]
@@ -492,6 +495,8 @@ struct PanelPopovers {
     active: Option<panel_popover::PanelPopover>,
     /// Pinned popovers placed beside the active one.
     pinned: Vec<panel_popover::PanelPopover>,
+    /// The tab each toolbox popover showed last (tool_set_popover.rs).
+    tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
     mesh_constraint: Option<Pos2>,
     mesh_constraint_pinned: bool,
@@ -1101,6 +1106,8 @@ operandi_state! {
     images_panel: materials::images_panel::ImagesPanel,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
+    /// The Bake Items panel (bake_items_panel.rs).
+    bake_items: Box<render::bake_items_panel::BakeItemsPanel>,
     /// The Shots panel (shots_ui.rs).
     shots_ui: shots_ui::ShotsUi,
     panel_popovers: PanelPopovers,
@@ -1946,7 +1953,7 @@ impl Operandi {
         self.saved = Scene::default();
         self.clear_fields();
         self.status = "Recovered unsaved scene; Save As to preserve it".into();
-        self.frame(false);
+        self.frame_opened_document();
         if !kept {
             self.journal();
         }
@@ -2098,6 +2105,9 @@ impl Operandi {
         // item (items/effector_ui.rs).
         if let Some(ok) = self.effector_step_tool(&c) {
             return ok;
+        }
+        if matches!(c, Command::Undo) && self.undo_patch_picks() {
+            return true;
         }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
@@ -2773,7 +2783,7 @@ impl Operandi {
             .map(|i| i.name.clone())
             .unwrap_or_default();
         self.status = "Scene opened".into();
-        self.frame(false);
+        self.frame_opened_document();
     }
     /// Shows a failed Save or Open as a dialog, as well as in the status line.
     fn report_file_error(&mut self, title: &str, message: String) {
@@ -4159,6 +4169,7 @@ impl eframe::App for Operandi {
         self.sync_tool_presets();
         self.remember_component_mode();
         self.settle_topology_pen();
+        self.settle_smooth_brush();
         self.apply_render_preferences();
         self.document_opens.extend(open_documents::take());
         self.open_next_document();

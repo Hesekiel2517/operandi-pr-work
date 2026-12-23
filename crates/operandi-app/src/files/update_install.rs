@@ -739,15 +739,14 @@ mod tests {
             None,
         );
         assert_eq!(cargo, Err(DEV_BUILD.into()));
+        // A full path on the machine the test runs on: Windows' has a drive.
+        let appimage = std::env::temp_dir().join("Operandi.AppImage");
         let linux = place_for(
             Platform::Linux,
             Path::new("/tmp/.mount_Opx/usr/bin/operandi"),
-            Some("/home/a/Apps/Operandi.AppImage".into()),
+            Some(appimage.clone()),
         );
-        assert_eq!(
-            linux.unwrap().path,
-            PathBuf::from("/home/a/Apps/Operandi.AppImage")
-        );
+        assert_eq!(linux.unwrap().path, appimage);
         let plain = place_for(Platform::Linux, Path::new("/usr/bin/operandi"), None);
         assert_eq!(plain, Err(NOT_APPIMAGE.into()));
     }
@@ -802,7 +801,10 @@ mod tests {
             sh.contains(r"target='/Users/o'\''neil/Apps/Operandi.app'"),
             "{sh}"
         );
-        assert!(sh.contains(r"backup='/Users/o'\''neil/Apps/Operandi.app.previous'"));
+        // The slash before the name is the test machine's own.
+        let slash = std::path::MAIN_SEPARATOR;
+        let backup = format!(r"backup='/Users/o'\''neil/Apps{slash}Operandi.app.previous'");
+        assert!(sh.contains(&backup), "{sh}");
         assert!(sh.contains("pid=4242\n"));
         assert!(sh.contains("relaunch=1\n"));
         assert!(sh.contains("open \"$1\""));

@@ -13,7 +13,8 @@
    without drawing and that empty mesh goes away again.
 2. Click **Tube** in the **Draw** section of the **Create** tool tab.
 3. Click in the **3D view** to add points on the **Work Plane**. The tube
-   appears once there are two.
+   appears once there are two. Square handles mark the points while you
+   draw, with the current point filled in.
 4. Drag a point to move it, or click it and type its place in
    **Tool Properties**. Middle-click a point to delete it
    (**Shift**+middle-click deletes it and every later one).

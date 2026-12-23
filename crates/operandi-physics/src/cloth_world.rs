@@ -30,8 +30,10 @@ use rapier3d::prelude::SharedShape;
 use std::sync::{Arc, Mutex};
 
 use crate::abort::Abort;
+use crate::clock::Clock;
 use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
 use crate::cloth_drive::{self, Drive};
+use crate::cloth_tear;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
@@ -84,42 +86,49 @@ struct ClothRun {
     bend_scale: Vec<f32>,
     /// The springs as VBD sees them; `None` with XPBD.
     springs: Option<crate::cloth_vbd::Springs>,
-    /// The cloth with its burnt points' triangles and lines gone, for the
-    /// points last burnt (`ClothFrame::removed`): made again only when
-    /// more burn, and the same from any frame with those points burnt.
-    torn: Mutex<Option<(Vec<bool>, Arc<ClothRun>)>>,
+    /// The cloth with its burnt points' and torn springs' triangles and
+    /// lines gone, for the points last burnt (`ClothFrame::removed`) and
+    /// the springs last torn: made again only when more burn or tear, and
+    /// the same from any frame with those gone.
+    cut: Mutex<Option<CutKey>>,
 }
+
+/// What a cut cloth was cut by, and the cut cloth.
+type CutKey = (Vec<bool>, Vec<[u32; 2]>, Arc<ClothRun>);
 
 impl ClothRun {
     /// This cloth without the triangles, lines and pins on a `removed`
-    /// point; burnt points stay where they are. Its rest lengths and masses come from the rest shape, so it
-    /// is the same however the burn got there.
-    fn torn(&self, removed: &[bool]) -> Arc<ClothRun> {
-        let mut cached = self.torn.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((mask, run)) = cached.as_ref()
+    /// point, and without the triangles and lines on a `torn` spring;
+    /// burnt points stay where they are. Its rest lengths and masses come
+    /// from the rest shape, so it is the same however the cut got there.
+    fn cut(&self, removed: &[bool], torn: &[[u32; 2]]) -> Arc<ClothRun> {
+        let mut cached = self.cut.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((mask, springs, run)) = cached.as_ref()
             && mask == removed
+            && springs == torn
         {
             return run.clone();
         }
         let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
+        let keep = |p: &[u32]| !p.iter().any(|&i| gone(i)) && !cloth_tear::on_torn(p, torn);
         let mut desc = self.desc.clone();
-        desc.triangles.retain(|t| !t.iter().any(|&i| gone(i)));
-        desc.lines.retain(|l| !l.iter().any(|&i| gone(i)));
+        desc.triangles.retain(|t| keep(t));
+        desc.lines.retain(|l| keep(l));
         desc.pinned.retain(|&i| !gone(i));
-        let mut torn = prepare(desc);
+        let mut left = prepare(desc);
         // A point left with no triangle or line keeps its own mass and
         // falls loose; only burnt points stay put.
-        for i in 0..torn.mass.len() {
+        for i in 0..left.mass.len() {
             if !removed.get(i).copied().unwrap_or(false)
-                && torn.inv_mass[i] == 0.0
+                && left.inv_mass[i] == 0.0
                 && self.inv_mass[i] > 0.0
             {
-                torn.mass[i] = self.mass[i];
-                torn.inv_mass[i] = self.inv_mass[i];
+                left.mass[i] = self.mass[i];
+                left.inv_mass[i] = self.inv_mass[i];
             }
         }
-        let run = Arc::new(torn);
-        *cached = Some((removed.to_vec(), run.clone()));
+        let run = Arc::new(left);
+        *cached = Some((removed.to_vec(), torn.to_vec(), run.clone()));
         run
     }
 
@@ -166,7 +175,7 @@ impl ClothRun {
             edge_scale,
             bend_scale,
             springs,
-            torn: Mutex::new(None),
+            cut: Mutex::new(None),
         }
     }
 }
@@ -176,10 +185,19 @@ pub(crate) struct ClothWorld {
     colliders: Vec<ClothCollider>,
     forces: ForceField,
     gravity: Vector,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
+    clock: Clock,
 }
 
 impl ClothWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+    }
+
     /// `None` when the setup has no cloth.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<ClothWorld>> {
         if setup.cloths.is_empty() {
@@ -203,14 +221,10 @@ impl ClothWorld {
         Ok(Some(ClothWorld {
             cloths: descs.into_iter().map(prepare).collect(),
             colliders,
-            forces: ForceField::new(
-                &setup.forces,
-                &[],
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(s),
         }))
     }
 
@@ -229,6 +243,7 @@ impl ClothWorld {
                     positions: c.desc.points.clone(),
                     velocities: vec![[0.0; 3]; n],
                     values,
+                    torn: Vec::new(),
                 }
             })
             .collect()
@@ -247,8 +262,9 @@ impl ClothWorld {
     ) {
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
             let removed = cloth.removed();
-            let torn = (!removed.is_empty()).then(|| run.torn(&removed));
-            let run = torn.as_deref().unwrap_or(run);
+            let whole = removed.is_empty() && cloth.torn.is_empty();
+            let cut = (!whole).then(|| run.cut(&removed, &cloth.torn));
+            let run = cut.as_deref().unwrap_or(run);
             let x: Vec<Vector> = cloth.positions.iter().map(|p| vector(*p)).collect();
             let drive = Drive::of(&cloth.values, &x, &run.desc.points);
             let own = (drive.as_ref())
@@ -256,6 +272,9 @@ impl ClothWorld {
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
             self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+            if !abort.asked() {
+                cloth_tear::tear(&run.edges, cloth);
+            }
         }
     }
 
@@ -783,7 +802,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         volume,
         neighbours,
         rest,
-        torn: Mutex::new(None),
+        cut: Mutex::new(None),
     }
 }
 

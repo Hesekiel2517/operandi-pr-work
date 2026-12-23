@@ -1,4 +1,4 @@
-<!-- help-ids: toolbox.uv, operandi.uv.brush, operandi.uv.moveSew ; template: panel ; since: 0.1.2 -->
+<!-- help-ids: toolbox.uv, operandi.uv.brush, operandi.uv.moveSew, operandi.uv.texel, operandi.uv.sampleTexel ; template: panel ; since: 0.1.2 -->
 # UV Tools
 
 Use the **UV** tab to create and edit the UV coordinates that place textures on your mesh. Choose the map to work on in the **Map** field.
@@ -47,9 +47,37 @@ cross at the end of the spine to change its length and direction (**Ctrl**
 keeps it on U or V), or press anywhere else to move the bend's center
 there.
 
+## Option windows
+
+Split, Sew, Move and Sew, Set UV Value, Paste, Quick Align, Orient Pieces, Symmetrize, To Origin, Select UVs in Tile and Real World Size open their option windows with the values you last clicked **OK** on. **Cancel** changes nothing. In **Set UV Value**, the numbers start at 0 each time.
+
 ## Move and Sew
 
-Click a seam edge in the UV view to choose its side. **Move and Sew** brings both islands together halfway. Hold **Shift** while clicking **Move and Sew** to move the island on the side you picked, or hold **Alt** to bring the other island to it. In the options dialog, **Connect To** names the destination. Choose **Selected** to join the islands on the side you picked, or **Unselected** to join them on the opposite side.
+**Move and Sew** brings two islands together along a seam and joins the edges you picked. Work in **Edges** mode: points and polygons won't do.
+
+1. In the UV view, click the seam edge on one of the two islands.
+2. Hold **Shift** and click **Move and Sew**. The island you picked stays where it is, and the other one turns, scales and moves to meet it.
+
+- **Shift** keeps the island you picked.
+- **Alt** keeps the other island and moves the one you picked.
+- A plain click brings both islands together halfway.
+- **Ctrl** opens the options. **Connect To** names the island that stays: **Selected**, **Unselected**, or **Average** for halfway. Turn **Scale** off to keep the moving island's size. One end of the edge then lands exactly, and the other end is pulled over to meet it.
+
+With several edges picked, the island gets the average turn and scale. Only the edges you picked are joined, and nothing stays selected afterwards.
+
+If you picked the edge in the 3D view, there is no side to go by. **Shift** then only pulls that edge's points together, and **Alt** asks you to click the edge in the UV view.
+
+## Match texel density
+
+Copy the texture resolution per metre from one or more UV islands.
+
+1. Select the source UV islands.
+2. In **Utilities**, open **Edit UVs** > **Texel Density…**.
+3. Choose **Sample** under **Action**, set **Image Size** and **World Space**, and click **OK**.
+4. Select the islands you want to resize and reopen **Texel Density…**.
+5. Choose **Individually** and click **OK** to apply the remembered density to each island.
+
+Sampling uses the total UV area and 3D area of the selected islands. It leaves their UVs in place. **World Space** includes the item's scale in the measurement.
 
 ## Rectangle
 

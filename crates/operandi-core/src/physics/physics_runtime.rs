@@ -870,11 +870,11 @@ fn points_at(state: &State, frame: i64) -> BTreeMap<u64, Arc<PointData>> {
 }
 
 /// Every simulated cloth's points (world) at `frame`, by cloth item, and
-/// which of them are burnt. Nothing before a solver's first stepped
-/// frame: the mesh shows itself.
+/// where it is cut (burnt points, torn springs). Nothing before a
+/// solver's first stepped frame: the mesh shows itself.
 type ClothAt = (
     BTreeMap<u64, Arc<Vec<DVec3>>>,
-    BTreeMap<u64, Arc<Vec<bool>>>,
+    BTreeMap<u64, Arc<crate::physics_cloth::ClothCut>>,
 );
 /// Every reshaped body's simulated shape at `frame` from the caches, with
 /// the body's scale.
@@ -937,8 +937,12 @@ fn cloth_at(state: &State, frame: i64) -> ClothAt {
                 .collect();
             out.0.insert(c.cloth.0, Arc::new(points));
             let burnt = c.removed();
-            if !burnt.is_empty() {
-                out.1.insert(c.cloth.0, Arc::new(burnt));
+            if !burnt.is_empty() || !c.torn.is_empty() {
+                let cut = crate::physics_cloth::ClothCut {
+                    burnt,
+                    torn: c.torn.clone(),
+                };
+                out.1.insert(c.cloth.0, Arc::new(cut));
             }
         }
     }
@@ -961,6 +965,7 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             members: vec![0; n],
             prototypes: 1,
             velocities: velocities.iter().map(v3).collect(),
+            values: Vec::new(),
         }
     };
     for id in &state.order {
@@ -977,7 +982,9 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
         };
         for m in &view.state.mpms {
             let ids = m.ids.iter().map(|&i| u64::from(i)).collect();
-            out.insert(m.mpm.0, Arc::new(data(ids, &m.positions, &m.velocities)));
+            let mut points = data(ids, &m.positions, &m.velocities);
+            crate::physics_point_values::apply(&mut points, &m.values);
+            out.insert(m.mpm.0, Arc::new(points));
         }
         for f in &view.state.flips {
             let (ids, positions, velocities) = with_interior(f);
@@ -1093,7 +1100,7 @@ fn smoke_at(
 
 fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
-    PointData {
+    let mut data = PointData {
         ids: p.ids.clone(),
         positions: p.positions.iter().map(v3).collect(),
         orientations: p
@@ -1105,7 +1112,10 @@ fn point_data(p: &op::ParticleFrame, prototypes: u32) -> PointData {
         members: p.prototypes.clone(),
         prototypes,
         velocities: p.velocities.iter().map(v3).collect(),
-    }
+        values: Vec::new(),
+    };
+    crate::physics_point_values::apply(&mut data, &p.values);
+    data
 }
 
 impl Editor {
@@ -1227,7 +1237,7 @@ impl Editor {
             .filter_map(|(id, data)| Some((id, (data, self.scene.world_matrix(id).ok()?))))
             .collect();
         self.scene.particle_points = ParticlePoints::new(points);
-        self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_burnt(cloth.0, cloth.1);
+        self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_cuts(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.scene.body_shapes = shown_shapes(&self.scene, shapes);
         // The items' places with the bodies where they were just put.

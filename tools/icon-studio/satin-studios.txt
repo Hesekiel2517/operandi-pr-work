@@ -250,6 +250,8 @@ isolate-curve satin-charcoal
 isolate-weights satin-charcoal
 item-list-area-light satin-silver
 item-list-backdrop satin-silver
+item-list-bake satin-silver
+item-list-bake-textures satin-silver
 item-list-camera satin-silver
 item-list-curve-generator satin-silver
 item-list-cylinder-light satin-silver
@@ -369,6 +371,7 @@ prim-cylinder satin-silver
 prim-ellipsoid satin-silver
 prim-plane satin-silver
 prim-sphere satin-silver
+prim-teapot satin-silver
 prim-torus satin-silver
 prim-tube satin-silver
 primitive-slice satin-silver
@@ -551,6 +554,8 @@ uv-pelt satin-charcoal
 vector-displacement satin-charcoal
 velocity satin-charcoal
 vertex-slide satin-silver
+view-lock-closed satin-silver
+view-lock-open satin-silver
 vmap-erase satin-charcoal
 vmap-paint satin-charcoal
 vmap-scale-down satin-charcoal

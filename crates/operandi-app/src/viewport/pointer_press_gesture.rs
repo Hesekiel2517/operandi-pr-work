@@ -101,7 +101,7 @@ impl Operandi {
             // A drag anywhere drives these numeric sessions too
             // (Jason, 2026-11-04; DRAG-Q01; was RED-002, BRI-Q05,
             // SA-Q01, NPR-Q01).
-            if modifiers.is_none() {
+            if modifiers.is_none() || self.draws_shape_evenly(modifiers) {
                 self.begin_numeric_drag(pos, r)
             } else {
                 input::GestureKind::Blocked
@@ -161,6 +161,17 @@ impl Operandi {
             self.note_empty_shift_press(hit, modifiers, press_time, pos);
             input::GestureKind::Select
         }
+    }
+
+    /// Whether these keys draw the open Torus, Capsule or other shape with
+    /// equal sizes (#2120). Ctrl+Shift does what Ctrl does until there is a
+    /// shape it would draw over.
+    fn draws_shape_evenly(&self, modifiers: Modifiers) -> bool {
+        let Some(shape) = &self.editor.session.shape else {
+            return false;
+        };
+        let other_keys = modifiers.alt || modifiers.mac_cmd;
+        modifiers.ctrl && !other_keys && !(modifiers.shift && shape.preview.is_some())
     }
 
     /// A press while a tool is live: the tools with their own press, else

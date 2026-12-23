@@ -660,13 +660,19 @@ impl crate::Operandi {
             });
         let s = &mut self.snapping;
         let (fill, text) = if s.enabled {
-            (crate::theme::orange(), crate::theme::on_orange())
+            (crate::theme::lit::fill(), crate::theme::lit::ink())
         } else {
             (crate::theme::control(), crate::theme::text())
         };
         let bar = egui::Button::new(egui::RichText::new("Snapping").color(text).strong())
             .fill(fill)
             .min_size(egui::vec2(ui.available_width(), 24.));
+        // UIC-23: the solid rim of a lit button.
+        let bar = if s.enabled {
+            bar.stroke(crate::theme::lit::rim())
+        } else {
+            bar
+        };
         if ui.add(bar).on_hover_text(key).clicked() {
             s.enabled = !s.enabled;
         }
@@ -1038,7 +1044,8 @@ impl crate::Operandi {
         let Some(live) = self.editor.session.live.as_ref() else {
             return;
         };
-        let base = if placing_center {
+        // Mirror's copy moves with its centre, so it is no target.
+        let base = if placing_center && live.tool != operandi_core::Tool::Mirror {
             &self.editor.scene
         } else {
             &live.base

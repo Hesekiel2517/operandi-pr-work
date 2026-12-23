@@ -17,12 +17,12 @@
 //! Scene data only, like `physics_continua.rs`. Every name, default and
 //! range here is Operandi's own and *provisional* (PHYS-Q22 in
 //! docs/SPECIFICATION_QUESTIONS.md).
-use glam::{DMat4, DVec3};
+use glam::DMat4;
 use serde::{Deserialize, Serialize};
 
 use crate::MeshSlot;
 use crate::fxhash::FxHashMap;
-use crate::physics::physics_surface_cache::SurfaceJob;
+use crate::physics::physics_surface_cache::{SurfaceJob, SurfaceSource};
 use crate::physics::physics_surface_mesh::{SurfaceMesh, SurfaceParams};
 use crate::physics_items::PhysicsData;
 use crate::physics_particles::ParticlePoints;
@@ -237,14 +237,9 @@ impl Scene {
         Ok(item.id)
     }
 
-    /// The source's particles in world space and their sizes (empty when
-    /// they don't scale): the simulated ones in `shown` when there are
-    /// any, else its points.
-    fn surface_points(
-        &self,
-        s: &ParticleSurface,
-        shown: &ParticlePoints,
-    ) -> Option<(Vec<DVec3>, Vec<f64>)> {
+    /// The source's particles: the simulated ones in `shown` when there
+    /// are any, with their values, else its points.
+    fn surface_points(&self, s: &ParticleSurface, shown: &ParticlePoints) -> Option<SurfaceSource> {
         let id = s.source?;
         if let Some(shown) = shown.get(id) {
             let sizes = if s.use_sizes {
@@ -252,13 +247,17 @@ impl Scene {
             } else {
                 Vec::new()
             };
-            return Some((shown.data.positions.clone(), sizes));
+            return Some(SurfaceSource {
+                points: shown.data.positions.clone(),
+                sizes,
+                values: shown.data.values.clone(),
+            });
         }
         let item = self.item(id)?;
         // A simulated item away from its simulated frames has no particles
         // (its own mesh is only where they start).
         if item.shows_simulated_points() {
-            return Some((Vec::new(), Vec::new()));
+            return Some(SurfaceSource::default());
         }
         let world = self.world_matrix(id).ok()?;
         let points = item
@@ -266,7 +265,10 @@ impl Scene {
             .vertices
             .iter()
             .map(|p| world.transform_point3(*p));
-        Some((points.collect(), Vec::new()))
+        Some(SurfaceSource {
+            points: points.collect(),
+            ..SurfaceSource::default()
+        })
     }
 
     /// Surface `id`'s job for the particles in `shown`; `None` when it
@@ -278,10 +280,10 @@ impl Scene {
     ) -> Option<Result<SurfaceJob>> {
         let item = self.item(id)?;
         let s = item.particle_surface().filter(|s| s.enabled)?;
-        let (points, sizes) = self.surface_points(s, shown)?;
+        let source = self.surface_points(s, shown)?;
         Some(
             self.world_matrix(id)
-                .map(|world| SurfaceJob::new(points, sizes, s, world)),
+                .map(|world| SurfaceJob::new(source, s, world)),
         )
     }
 

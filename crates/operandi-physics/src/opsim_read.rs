@@ -21,12 +21,12 @@ use crate::error::{PhysicsError, Result};
 use crate::flip::FlipFrame;
 use crate::mpm::MpmFrame;
 use crate::opsim::{
-    CLOTHS_FORMAT, CLOTHS_FORMAT_NO_VALUES, CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP,
-    FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT, FLIPS_FORMAT_NO_AFFINE,
-    FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST,
-    MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT, PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU,
-    SHAPES_FORMAT, SMOKES_FORMAT, TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES,
-    VERSION, WHITEWATERS_FORMAT,
+    BODY_VALUES_FORMAT, CLOTHS_FORMAT, CLOTHS_FORMAT_NO_TEARS, CLOTHS_FORMAT_NO_VALUES,
+    CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT,
+    FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, FLIPS_FORMAT_NO_VALUES,
+    MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST, MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT,
+    PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU, SHAPES_FORMAT, SMOKES_FORMAT, TAG_BODY_VALUES,
+    TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -149,6 +149,7 @@ impl CacheFile {
             match chunk.tag {
                 TAG_MADE_BY => made_by = decode_made_by(&self.raw(chunk)?.rest()?)?,
                 TAG_SHAPES => decode_shapes(&self.raw(chunk)?.rest()?, cache)?,
+                TAG_BODY_VALUES => decode_body_values(&self.raw(chunk)?.rest()?, cache)?,
                 TAG_CHECKPOINT if keep.checkpoints => {
                     let mut raw = self.raw(chunk)?;
                     let frame = raw.i32()?;
@@ -403,6 +404,7 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 smokes: Vec::new(),
                 whitewaters: Vec::new(),
                 shapes: Vec::new(),
+                body_values: Default::default(),
             },
             contacts,
         };
@@ -448,6 +450,27 @@ fn decode_shapes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
     for (frame, shapes) in frames {
         if let Some(cached) = cache.frames.get_mut(&frame) {
             cached.solved_mut().state.shapes = shapes;
+        }
+    }
+    Ok(())
+}
+
+/// The body values onto their frames. A format this build doesn't know
+/// leaves the frames without them (the rules give them again).
+fn decode_body_values(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+    let Some((&format, rest)) = raw.split_first() else {
+        return format_error("an empty chunk (body values)");
+    };
+    if format != BODY_VALUES_FORMAT {
+        return Ok(());
+    }
+    let frames: Vec<(i32, crate::values::Values)> = match postcard::from_bytes(rest) {
+        Ok(frames) => frames,
+        Err(e) => return format_error(&format!("the body values don't read: {e}")),
+    };
+    for (frame, values) in frames {
+        if let Some(cached) = cache.frames.get_mut(&frame) {
+            cached.solved_mut().state.body_values = values;
         }
     }
     Ok(())
@@ -511,6 +534,16 @@ fn read_kind<R: Read>(
                 put(cache, keep, frame, |state| state.cloths = list)
             })
         }
+        Kind::Cloths if format == CLOTHS_FORMAT_NO_TEARS => each_pair::<ClothFrameNoTears, _, _>(
+            &mut pairs,
+            what,
+            |frame, list: Vec<ClothFrame>| {
+                if list.iter().any(|c| !c.is_consistent()) {
+                    return format_error("a cloth frame's lists differ in length");
+                }
+                put(cache, keep, frame, |state| state.cloths = list)
+            },
+        ),
         Kind::Cloths if format == CLOTHS_FORMAT_NO_VALUES => each_pair::<ClothFrameNoValues, _, _>(
             &mut pairs,
             what,
@@ -587,6 +620,7 @@ fn each_flip_pair<R: Read>(
         FLIPS_FORMAT_NO_AFFINE => each_pair::<FlipFrameNoAffine, _, _>(pairs, what, each)?,
         FLIPS_FORMAT_NO_REST => each_pair::<FlipFrameNoRest, _, _>(pairs, what, each)?,
         FLIPS_FORMAT_NO_INTERIOR => each_pair::<FlipFrameNoInterior, _, _>(pairs, what, each)?,
+        FLIPS_FORMAT_NO_VALUES => each_pair::<FlipFrameNoValues, _, _>(pairs, what, each)?,
         _ => return Ok(false),
     }
     Ok(true)
@@ -627,6 +661,28 @@ impl From<ClothFrameNoValues> for ClothFrame {
             positions: f.positions,
             velocities: f.velocities,
             values: crate::values::Values::default(),
+            torn: Vec::new(),
+        }
+    }
+}
+
+/// A cloth frame as format 2 wrote it, before torn springs.
+#[derive(serde::Deserialize)]
+struct ClothFrameNoTears {
+    cloth: crate::cloth::ClothId,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    values: crate::values::Values,
+}
+
+impl From<ClothFrameNoTears> for ClothFrame {
+    fn from(f: ClothFrameNoTears) -> ClothFrame {
+        ClothFrame {
+            cloth: f.cloth,
+            positions: f.positions,
+            velocities: f.velocities,
+            values: f.values,
+            torn: Vec::new(),
         }
     }
 }
@@ -667,6 +723,47 @@ impl From<ParticleFrameNoValues> for ParticleFrame {
             carry: f.carry,
             hits: f.hits,
             deaths: f.deaths,
+            values: Default::default(),
+        }
+    }
+}
+
+/// A liquid frame as format 4 wrote it, before simulation values.
+#[derive(serde::Deserialize)]
+struct FlipFrameNoValues {
+    flip: crate::flip::FlipId,
+    ids: Vec<u64>,
+    positions: Vec<[f32; 3]>,
+    velocities: Vec<[f32; 3]>,
+    affine: Vec<[f32; 9]>,
+    rest: Vec<[f32; 3]>,
+    rest_distortion: Vec<f32>,
+    next_id: u64,
+    particle_volume: f32,
+    voxel_size: f32,
+    interior: Vec<crate::flip::InteriorCell>,
+    grid_origin: [f32; 3],
+    grid_size: [u32; 3],
+    band_volume: f64,
+}
+
+impl From<FlipFrameNoValues> for FlipFrame {
+    fn from(f: FlipFrameNoValues) -> FlipFrame {
+        FlipFrame {
+            flip: f.flip,
+            ids: f.ids,
+            positions: f.positions,
+            velocities: f.velocities,
+            affine: f.affine,
+            rest: f.rest,
+            rest_distortion: f.rest_distortion,
+            next_id: f.next_id,
+            particle_volume: f.particle_volume,
+            voxel_size: f.voxel_size,
+            interior: f.interior,
+            grid_origin: f.grid_origin,
+            grid_size: f.grid_size,
+            band_volume: f.band_volume,
             values: Default::default(),
         }
     }

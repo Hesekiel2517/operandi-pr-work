@@ -595,6 +595,10 @@ pub struct Scene {
         skip_serializing_if = "crate::render_passes::RenderPasses::is_default"
     )]
     pub render_passes: crate::render_passes::RenderPasses,
+    /// Bakes of render outputs into textures (render/bake_items), in the order
+    /// added. Saved only when there are any; native version 185.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bake_items: Vec<crate::bake_items::BakeItem>,
     /// The shot list: sequences, shots, takes, Looks and clips
     /// (shots/shot_list.rs). Saved only when there is one; native version
     /// 180.
@@ -730,6 +734,7 @@ impl Default for Scene {
             shader_tree: Default::default(),
             groups: Vec::new(),
             render_passes: Default::default(),
+            bake_items: Vec::new(),
             shots: Default::default(),
             item_draw_size: 1.,
             time: Default::default(),

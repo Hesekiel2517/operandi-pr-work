@@ -43,7 +43,7 @@ pub fn stitch_of(scene: &Scene, id: u64) -> Option<&Stitch> {
 }
 
 /// The Instancers that copy onto generator `id`'s points.
-fn instancers(scene: &Scene, id: u64) -> Vec<u64> {
+pub(super) fn instancers(scene: &Scene, id: u64) -> Vec<u64> {
     let reads = |i: &crate::Item| i.replicator.as_ref().is_some_and(|r| r.point_source == id);
     scene
         .items
@@ -163,18 +163,21 @@ enum Along {
     Edges,
     /// One smooth curve made from the selected edges, on its own.
     Unlinked,
+    /// An empty mesh for curves still to be drawn.
+    New,
 }
 
 /// What new stitches are made from.
 struct Parts {
     along: Along,
+    /// The mesh with the curves or edges; nothing yet for [`Along::New`].
     source: u64,
     surface: u64,
     mesh: Option<u64>,
 }
 
 /// Whether mesh `id` holds curves and no polygons.
-fn only_curves(scene: &Scene, id: u64) -> bool {
+pub fn only_curves(scene: &Scene, id: u64) -> bool {
     scene.item(id).is_some_and(|i| {
         !i.mesh.faces.is_empty()
             && (0..i.mesh.faces.len()).all(|f| crate::curve_convert::curve_of(&i.mesh, f).is_some())
@@ -206,13 +209,28 @@ fn parts(scene: &Scene, a: &Args) -> Result<Parts> {
         Some("curves") => Along::Curves,
         Some("edges") => Along::Edges,
         Some("unlinked") => Along::Unlinked,
-        Some(other) => return Err(format!("along is curves, edges or unlinked, not {other}")),
+        Some("new") => Along::New,
+        Some(other) => {
+            return Err(format!(
+                "along is curves, edges, unlinked or new, not {other}"
+            ));
+        }
         None if source.is_none() && edges_picked => Along::Edges,
         None => Along::Curves,
     };
     let named = [source, surface, mesh];
     let mut picked: Vec<u64> = scene.picked_items();
     picked.retain(|&id| scene.item(id).is_some_and(|i| i.is_mesh()) && !named.contains(&Some(id)));
+    if along == Along::New {
+        let mut rest = picked.into_iter();
+        let surface = surface.or_else(|| rest.next());
+        return Ok(Parts {
+            along,
+            source: 0,
+            surface: surface.ok_or("Select the mesh the stitches rest on")?,
+            mesh: mesh.or_else(|| rest.next()),
+        });
+    }
     if along != Along::Curves {
         let active = scene.active().filter(|i| i.is_mesh()).map(|i| i.id);
         let source = active
@@ -281,7 +299,13 @@ fn unlinked_curves(scene: &mut Scene, id: u64) -> Result<u64> {
     let mut mesh = Mesh::default();
     chains::add_curves(&mut mesh, &curves);
     mesh.validate()?;
-    let name = scene.free_name(&format!("{}_CurveSource", item.name));
+    let name = item.name.clone();
+    add_curve_source(scene, &name, mesh)
+}
+
+/// Adds `mesh` as the item "<name>_CurveSource" and returns its id.
+fn add_curve_source(scene: &mut Scene, name: &str, mesh: Mesh) -> Result<u64> {
+    let name = scene.free_name(&format!("{name}_CurveSource"));
     let curve = new_id(scene)?;
     let mut item = blank_item(curve, name);
     item.mesh = mesh.into();
@@ -302,6 +326,12 @@ fn add_new(e: &mut Editor, a: &Args) -> Result<()> {
             parts.source = unlinked_curves(&mut scene, parts.source)?;
             None
         }
+        Along::New => {
+            let surface = scene.item(parts.surface).ok_or("Missing mesh")?;
+            let name = surface.name.clone();
+            parts.source = add_curve_source(&mut scene, &name, Mesh::default())?;
+            None
+        }
     };
     let id = scene.add_stitches()?;
     let surface = scene.item(parts.surface).ok_or("Missing mesh")?;
@@ -320,10 +350,20 @@ fn add_new(e: &mut Editor, a: &Args) -> Result<()> {
         (_, shape) => give_shape(&mut scene, id, shape.unwrap_or_default())?,
     }
     let made = scene.item(id).and_then(|i| i.generator.as_deref());
-    if let Some(missing) = made.and_then(|g| super::stitch::missing(&scene, g)) {
+    // The new mesh has no curves until some are drawn in it.
+    let missing = made.and_then(|g| match parts.along {
+        Along::New => super::stitch::missing_mesh(&scene, g),
+        _ => super::stitch::missing(&scene, g),
+    });
+    if let Some(missing) = missing {
         return Err(missing);
     }
-    scene.select_item(Some(id));
+    // A new curve mesh is what comes next: it is selected, to draw in.
+    let next = match parts.along {
+        Along::New => parts.source,
+        _ => id,
+    };
+    scene.select_item(Some(next));
     e.commit_replicator_edit(scene, before, "Add Stitch Mesh")
 }
 
@@ -446,6 +486,21 @@ pub(crate) fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command
             scene.next_id = scene.next_id.max(e.next_item_id);
             give_shape(&mut scene, id, shape)?;
             e.commit_replicator_edit(scene, before, "Add Stitch Shape")?;
+        }
+        "addEyes" | "remEyes" => {
+            let id = target(&e.scene, a)?;
+            let before = e.scene.clone();
+            let mut scene = e.scene.clone();
+            // An older file's materials join the tree on its first edit.
+            scene.shader_tree = e.scene.render_shader_tree().into_owned();
+            let label = if word == "addEyes" {
+                super::stitch_holes::add(&mut scene, id)?;
+                "Add Stitch Holes"
+            } else {
+                super::stitch_holes::remove(&mut scene, id)?;
+                "Remove Stitch Holes"
+            };
+            e.commit_replicator_edit(scene, before, label)?;
         }
         _ => {
             let (variant, on) = match (word.strip_prefix("add"), word.strip_prefix("rem")) {
