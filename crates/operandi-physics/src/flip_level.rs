@@ -202,19 +202,15 @@ fn raw_phi(
                             .is_some_and(|f| f[m])
                             .then(|| {
                                 (0..8).map(move |s| {
-                                    [i, j, k]
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(a, &v)| {
-                                            let sub = ((s >> a) & 1) as f32;
-                                            d.origin[a] + (v as f32 + 0.25 + 0.5 * sub) * d.dx
-                                        })
-                                        .collect::<Vec<f32>>()
+                                    let ijk = [i, j, k];
+                                    std::array::from_fn::<f32, 3, _>(|a| {
+                                        let sub = ((s >> a) & 1) as f32;
+                                        d.origin[a] + (ijk[a] as f32 + 0.25 + 0.5 * sub) * d.dx
+                                    })
                                 })
                             })
                             .into_iter()
-                            .flatten()
-                            .map(|v| [v[0], v[1], v[2]]);
+                            .flatten();
                         for p in own.chain(stand_in) {
                             add(p);
                             for &flips in &flip_sets {
