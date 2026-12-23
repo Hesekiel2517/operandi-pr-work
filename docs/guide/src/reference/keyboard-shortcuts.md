@@ -120,6 +120,10 @@ These are the keys Operandi starts with. You can change any of them in the **Inp
 | Parent | **Control+P** |
 | Unparent | **Control+Shift+P** |
 | Add Locator | **L** |
+| Add Item | **Shift+N** |
+| operandi.panel.popover panel:modelingTools | **F2** |
+| operandi.panel.popover panel:brushTools | **F3** |
+| operandi.panel.popover panel:setupTools | **F4** |
 | Select Item Channels | **Z** |
 | Select Animated Items | **Shift+Z** |
 | Snapping Toggle | **X** |

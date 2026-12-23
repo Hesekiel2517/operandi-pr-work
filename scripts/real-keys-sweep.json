@@ -3281,6 +3281,42 @@
     },
     {
       "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
         "unhide"
       ],
       "keys": "shift+u",

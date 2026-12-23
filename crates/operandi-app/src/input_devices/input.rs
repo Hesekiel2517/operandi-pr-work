@@ -615,6 +615,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Parent", "Ctrl+P"),
     ("Unparent", "Ctrl+Shift+P"),
     ("Add Locator", "L"),
+    (crate::items::add_item_key::ACTION, "Shift+N"),
+    // The toolboxes at the pointer (tool_set_popover.rs).
+    (crate::window_layout::tool_set_popover::MODELING_LINE, "F2"),
+    (crate::window_layout::tool_set_popover::BRUSH_LINE, "F3"),
+    (crate::window_layout::tool_set_popover::SETUP_LINE, "F4"),
     ("Select Item Channels", "Z"),
     ("Select Animated Items", "Shift+Z"),
     // SN-01/SN-04 (snapping-2026-11-05).
