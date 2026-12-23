@@ -323,10 +323,14 @@ fn a_turned_center_with_only_a_tilted_pivot_keeps_the_geometry() {
 }
 
 fn drag_turn(e: &mut Editor, degrees: f64, about: DVec3) {
+    drag_turn_by(e, DVec3::Y * degrees, about);
+}
+
+fn drag_turn_by(e: &mut Editor, degrees: DVec3, about: DVec3) {
     e.dispatch(Command::Activate(Tool::Rotate)).unwrap();
     e.dispatch(Command::SetActionCenter(about)).unwrap();
     let mut params = e.session.live.as_ref().unwrap().params.clone();
-    params.delta = DVec3::Y * degrees;
+    params.delta = degrees;
     e.dispatch(Command::Preview(params)).unwrap();
 }
 
@@ -410,6 +414,94 @@ fn the_rotate_tool_slides_the_geometry_of_a_center_with_an_offset_pivot() {
             .zip(world_corners(&e.scene, id))
         {
             near(a, b, EXACT);
+        }
+    }
+}
+
+/// Measured (PIVOT-ANSWERS 26): the same rule about any axis, with a tilted
+/// pivot and on a scaled item, whose Scale and size stay (the measured app
+/// drops the scale from the mesh; ours doesn't, on purpose).
+#[test]
+fn the_rotate_tool_slides_tilted_and_scaled_items_by_the_same_rule() {
+    let still = DVec3::new(0., 40., 0.);
+    let about_y = (DVec3::new(0.13397, 0., 0.5), DVec3::new(0.86603, 2., 2.5));
+    let [x, y, z] = DVec3::AXES.map(|axis| axis * 30.);
+    let whole = DVec3::ONE;
+    let cases = [
+        (
+            still,
+            0.,
+            whole,
+            x,
+            (DVec3::new(0., 0.13397, -0.5), DVec3::new(1., 1.86603, 3.5)),
+            DVec3::new(22.521, 44.0953, 20.3606),
+        ),
+        (
+            still,
+            0.,
+            whole,
+            z,
+            (
+                DVec3::new(0.63397, -0.36603, 0.),
+                DVec3::new(0.36603, 2.36603, 3.),
+            ),
+            DVec3::new(-18.7472, 36.0052, 23.8587),
+        ),
+        (
+            DVec3::new(10., 40., 20.),
+            0.,
+            whole,
+            y,
+            about_y,
+            DVec3::new(10., 70., 20.),
+        ),
+        (
+            still,
+            30.,
+            whole,
+            y,
+            about_y,
+            DVec3::new(3.3258, 65.7053, -14.5025),
+        ),
+        (
+            still,
+            0.,
+            DVec3::splat(2.),
+            y,
+            about_y,
+            DVec3::new(0., 70., 0.),
+        ),
+        (
+            still,
+            0.,
+            DVec3::new(1., 2., 1.),
+            y,
+            about_y,
+            DVec3::new(0., 70., 0.),
+        ),
+    ];
+    for (rotation, tilt, scale, turn, (slide, position), after) in cases {
+        let (mut e, id) = pivot_mode();
+        let t = &mut e.scene.item_mut(id).unwrap().transform;
+        t.translation = DVec3::new(1., 2., 3.);
+        t.scale = scale;
+        rotate_item(&mut e, id, rotation.x, rotation.y, rotation.z);
+        move_pivot(&mut e, 2., 3., 3.);
+        turn_pivot(&mut e, tilt, 0., 0.);
+        e.dispatch(Command::Mode(Mode::Center)).unwrap();
+        let (corners, before) = (world_corners(&e.scene, id), pivot(&e, id));
+        drag_turn_by(&mut e, turn, DVec3::new(1., 2., 3.));
+        let shown = e.evaluated_display().unwrap();
+        e.dispatch(Command::Drop).unwrap();
+        let t = &e.scene.item(id).unwrap().transform;
+        near(t.translation, position, 1e-4);
+        near(t.rotation.map(f64::to_degrees), after, 1e-3);
+        near(t.scale, scale, EXACT);
+        assert_eq!(pivot(&e, id), before);
+        for scene in [&shown, &e.scene] {
+            for (a, b) in corners.iter().zip(world_corners(scene, id)) {
+                near(b, *a + slide, 1e-4);
+            }
         }
     }
 }

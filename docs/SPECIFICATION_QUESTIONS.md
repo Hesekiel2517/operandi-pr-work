@@ -13029,9 +13029,11 @@ purpose:
   Set by command, the pivot stays, and the center and the children go along
   with the geometry. With the Rotate tool, the center goes where the tool
   puts it, the children stay and the pivot moves. Built so.
-- **PIV-Q7 (open):** the Rotate tool in Center mode with an offset pivot on
-  a scaled item, about axes other than Y, or with a tilted pivot. The same
-  formula is used for all of them.
+- **PIV-Q7 (answered, measured):** the Rotate tool follows the same rule
+  about any axis, with a tilted pivot and on a scaled item. Deliberate
+  difference: in the measured app a scaled mesh loses its scale when its
+  Center turns; ours keeps its size. Derived, not measured: an item in a
+  scaled or turned parent, two turns in a row, scale with a tilted pivot.
 - **PIV-Q1 (open):** a hand drag of a pivot with Auto Key on. Scripted
   edits are measured (they key only the pivot channels that have keys); a
   drag still follows the Auto Key setting, as before.
