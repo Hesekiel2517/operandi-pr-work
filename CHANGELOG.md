@@ -26,6 +26,13 @@ Notable changes, newest first. The day-to-day build log is
   moment early no longer makes plain copies. Work Plane reads Options the
   same way.
 
+- In a **Storm** view the wireframe, grid and handles turn with the model
+  when you rotate, pan or zoom. They used to run ahead of Storm's picture
+  and sink into it.
+
+- Selected polygons on a subdivided mesh no longer show square holes in
+  their blue fill in a **Storm** view.
+
 - Switching between Vertices, Edges, Polygons, Items and the other modes is
   an undo step now, so Undo and Redo bring the mode back too. Switching
   after an Undo clears Redo, like any other step.
