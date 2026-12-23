@@ -348,8 +348,9 @@ impl Operandi {
 
     /// A Torus or Capsule drawn with Ctrl or Ctrl+Shift held (#2120): as
     /// wide as twice the pointer's sideways distance from the press, its
-    /// middle. The Capsule is as long as it is wide; the Torus keeps its
-    /// proportions, a third as deep as it is wide to start with (PRD-04).
+    /// middle. The Capsule is as long as it is wide and keeps its End Size
+    /// (CES-01); the Torus keeps its proportions, a third as deep as it is
+    /// wide to start with (PRD-04).
     fn shape_draw_even(&mut self, plane: u8, anchor: DVec3, pos: Pos2, r: Rect) {
         let radius = self
             .level_with(anchor, pos, r)
@@ -381,7 +382,6 @@ impl Operandi {
                 c.position = anchor;
                 c.axis = normal;
                 c.radius = DVec3::splat(radius);
-                c.set_drawn_height(radius);
             }
             _ => return,
         }
