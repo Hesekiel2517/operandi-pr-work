@@ -1192,6 +1192,46 @@ fn an_even_drag_straight_up_draws_nothing() {
     }
 }
 
+/// How far apart, along `axis`, the two innermost rings of a drawn Capsule
+/// are: 0 for a sphere, which has one ring in the middle.
+fn straight_middle(a: &Operandi, axis: usize) -> f64 {
+    let points = &a.editor.scene.active().unwrap().mesh.vertices;
+    let nearest = |sign: f64| {
+        points
+            .iter()
+            .map(|p| p[axis] * sign)
+            .filter(|h| *h > -1e-6)
+            .fold(f64::MAX, f64::min)
+    };
+    nearest(1.) + nearest(-1.)
+}
+
+// CES-01..02: an even drag used to set End Size to the radius, so every
+// Capsule came out as a sphere. It stays 0.25 m; past that the middle is
+// straight.
+#[test]
+fn an_even_capsule_keeps_end_size_and_gets_a_straight_middle() {
+    for (view, axis) in [(View::Front, 2), (View::Right, 0), (View::Top, 1)] {
+        for keys in [Modifiers::CTRL, CTRL_SHIFT] {
+            for dx in [20., 60.] {
+                let (mut a, ctx, metres) = ready("Capsule", view);
+                let start = a.viewport_rect.center();
+                drag(&mut a, &ctx, start, start + vec2(dx, 0.), keys);
+                let shape = &a.editor.session.shape.as_ref().unwrap().requested;
+                let ShapeParameters::Capsule(c) = shape else {
+                    panic!("a Capsule");
+                };
+                assert_eq!((c.end_size, c.axis), (0.25, axis));
+                a.run(Command::Drop);
+                let half = f64::from(dx) * metres;
+                let expected = 2. * (half - 0.25).max(0.);
+                let middle = straight_middle(&a, axis);
+                assert!((middle - expected).abs() < 1e-3, "{dx}: {middle}");
+            }
+        }
+    }
+}
+
 // PRD-06: away from the handles, Ctrl+Shift keeps the shape and draws another.
 #[test]
 fn ctrl_shift_beside_a_drawn_shape_starts_a_second_even_one() {

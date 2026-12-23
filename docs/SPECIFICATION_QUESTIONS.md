@@ -2014,8 +2014,12 @@ first version, all *provisional* ("close enough and sane"):
 - ST-Q27 Match Specular off: Reflection Amount still splits by Reflection
   Fresnel into Metallic and the Coat (the earlier G-02 mapping; Reflection
   Color unused). What does the reference do with Match Specular off?
-- ST-Q28 Shading Model Traditional and Energy Conserving render exactly as
-  Principled. How do they differ in the reference?
+- ST-Q28 (partly answered 2026-12-23, SPA-01..06) Traditional, Energy
+  Conserving and Physically Based reflect Specular Amount itself straight
+  on, Principled 0.08 of it: built. Still different from the reference:
+  Traditional doesn't dim its diffuse part by the reflection (ours does,
+  as Cycles' principled surface), and Principled ignores Specular Color
+  (ours tints by it).
 - ST-Q29 Not covered by the translation map, kept as they were: glTF export
   and reading pre-version-15 files still use the old Specular curve
   (`material::specular_reflectance`); a Material layer's Shading Model and
@@ -5801,6 +5805,14 @@ EEVEE maths). Built readings, all *provisional*:
   Advanced uses Diffuse Color alone (the render's base colour); the other
   styles keep Diffuse × Amount. A textured Amount stays multiplied in
   Advanced too. **Decided (Jason, 2026-11-11): keep as built.**
+  **Changed for Principled (Jason, 2026-12-23, "match Modo"; measured,
+  DFA-01):** every style draws Diffuse Color alone, layers on Diffuse
+  Amount don't count, and Properties hides the row (a departure from
+  UIC-92). The other Shading Models keep the rule above.
+- **DFA-Q01 Diffuse on Traditional.** The reference's Traditional render
+  multiplies Diffuse Color by Diffuse Amount; ours doesn't yet (ST-Q28),
+  so its viewport is darker than its render below 100 %. Renders were to
+  stay as they are, so this waits for a decision.
 - **VM-Q02 Highlight of smooth surfaces.** The key light is a point, so a
   mirror would show no highlight; the highlight uses Roughness of at least
   10 %. Should the view light have a size?

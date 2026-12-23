@@ -551,6 +551,33 @@ fn material_rows_sit_in_tabs_and_sections() {
     assert!(has(&texts(&mut a), "Reflection Rays"));
 }
 
+/// DFA-01 (Jason, 2026-12-23): a Principled material has no Diffuse Amount
+/// row; the other Shading Models show it.
+#[test]
+fn diffuse_amount_hides_on_a_principled_material() {
+    use operandi_core::shader_tree::ShadingModel;
+    let (mut a, ctx) = shading_app();
+    a.shading.selected = vec![4];
+    a.properties_tab = crate::material_layout::MATERIAL_REF_TAB.into();
+    for &model in ShadingModel::ALL {
+        let tree = &mut a.editor.scene.shader_tree;
+        let mut node = tree.get(4).unwrap().clone();
+        let NodeKind::Material(m) = &mut node.kind else {
+            panic!("expected the Base Material");
+        };
+        m.shading_model = model;
+        tree.replace(node).unwrap();
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let shown = drawn_texts(&draw(&mut a, &ctx, SIZE, vec![]));
+        assert!(shown.iter().any(|t| t == "Diffuse Color"));
+        assert_eq!(
+            shown.iter().any(|t| t == "Diffuse Amount"),
+            model != ShadingModel::Principled,
+            "{model:?}"
+        );
+    }
+}
+
 /// #56 (UIC-116): an Image Map's Image field has a Browse… button on the
 /// row under it, which opens the file panel for a picture straight away
 /// (before, the only way was the last entry of the Image list).

@@ -19,6 +19,7 @@ mod import_extras;
 pub mod kept;
 mod lxe;
 mod lxe_stack;
+mod materials_own;
 mod metadata;
 mod morph_influence_import;
 mod phase1;
