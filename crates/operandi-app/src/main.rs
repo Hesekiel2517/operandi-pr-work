@@ -3966,6 +3966,10 @@ impl Operandi {
             // The picking surface keeps the items it was built from: the
             // same open copies (huge-scene E3e).
             self.surface_cache.shed_open_copies(&self.editor.scene);
+            // So does the view's copy of the item list (orbit_items.rs).
+            self.resident_cache
+                .orbit_items
+                .shed_open_copies(&self.editor.scene);
         }
         self.editor.scene.pack_static();
         // Big meshes' picking parts, built ahead while nothing changes.
