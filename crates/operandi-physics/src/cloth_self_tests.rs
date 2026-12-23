@@ -3,6 +3,7 @@
 //! rest.
 
 use crate::cloth_tests::{CLOTH, SECOND, cloth, grid, run, scene};
+use crate::test_scenes::{body, collider};
 use crate::*;
 
 /// A pinned sheet at y = 0.3, and a loose one of `n` × `n` points 0.5 m
@@ -172,5 +173,40 @@ fn a_toppled_sheet_with_self_collision_stays_down() {
         let c = cloth(&sim, f);
         let height = c.positions.iter().map(|p| p[1]).sum::<f32>() / c.positions.len() as f32;
         assert!(height < 0.15, "frame {f}: mean height {height}");
+    }
+}
+
+#[test]
+fn a_sheet_whose_gap_is_its_edge_drapes_without_tearing_apart() {
+    // 4 cm between points, 2 cm thick: the gap (4 cm) is the edge, so a
+    // point beside a neighbouring triangle sits right at the gap. It was
+    // pushed across the cloth a whole gap from that triangle's face, every
+    // substep: edges stretched to 3 times (40 times on a finer sheet).
+    let (points, triangles) = grid(26, 1.0, [0.0, 1.0, 0.0], false);
+    let rest = points.clone();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles.clone());
+    desc.self_collide = true;
+    desc.thickness = 0.02;
+    let mut setup = scene(desc, SECOND);
+    setup
+        .bodies
+        .push(body(10, BodyKind::Static, [0.0, 0.3, 0.0]));
+    let ball = ColliderShape::Sphere { radius: 0.3 };
+    setup.colliders.push(collider(BodyId(10), ball));
+    let sim = run(setup, SECOND);
+    let length = crate::cloth_tests::length;
+    for frame in 1..=SECOND {
+        let c = cloth(&sim, frame);
+        for t in &triangles {
+            for k in 0..3 {
+                let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                let ratio = length(c.positions[a], c.positions[b]) / length(rest[a], rest[b]);
+                // Without self-collision this drape stretches to 1.56.
+                assert!(
+                    ratio < 1.8,
+                    "frame {frame}: an edge stretched {ratio} times"
+                );
+            }
+        }
     }
 }
