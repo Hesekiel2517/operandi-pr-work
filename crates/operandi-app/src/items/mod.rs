@@ -115,6 +115,7 @@ pub(crate) mod static_mesh_ui;
 pub(crate) mod statistics_ui;
 #[cfg(test)]
 pub(crate) mod statistics_ui_tests;
+pub(crate) mod stitch_setup;
 pub(crate) mod stitch_ui;
 pub(crate) mod transform_target;
 #[cfg(test)]

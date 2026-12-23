@@ -700,6 +700,7 @@ fn texture_value(
             }
             (weighted_sum(values), weighted_sum(alphas))
         }
+        TextureSource::StitchHoles(h) => (Expr::scalar(1.), h.strength(ctx.locators)?),
         TextureSource::ImageMap { image: None, .. } => return None,
         TextureSource::Procedural(p) => procedural_value(p, color, &placement, &below),
     };
@@ -862,6 +863,29 @@ fn fold_process(
         adjusted,
         coverage(Expr::scalar(1.)),
     );
+}
+
+/// Blends texture `t`'s value over `below` in `ch`. A stitch hole takes its
+/// opacity times its strength off (STM-18), where Subtract otherwise fades
+/// towards the full difference. That stops at 0, but as a dent it goes on
+/// down from a flat surface (STM-14).
+fn blend_texture(
+    t: &TextureLayer,
+    mode: BlendMode,
+    ch: Ch,
+    below: Expr,
+    value: Expr,
+    coverage: Expr,
+) -> Expr {
+    if !matches!(t.source, TextureSource::StitchHoles(_)) || mode != BlendMode::Subtract {
+        return blend(mode, below, value, coverage);
+    }
+    let taken = Expr::mix(Mix::Subtract, coverage, below, value);
+    if matches!(ch, Ch::Bump | Ch::Displacement) {
+        taken
+    } else {
+        Expr::mix(Mix::Lighten, Expr::scalar(1.), taken, Expr::scalar(0.))
+    }
 }
 
 /// Folds an RGBA texture layer: its colour as Diffuse Color, and a hard cut
@@ -1123,7 +1147,7 @@ impl ShaderTree {
                             coverage: cov.clone(),
                             blend: layer.blend,
                         });
-                        state.channels[i] = blend(layer.blend, below, v, cov);
+                        state.channels[i] = blend_texture(t, layer.blend, ch, below, v, cov);
                     }
                 },
                 NodeKind::Material(m) => {

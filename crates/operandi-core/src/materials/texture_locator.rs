@@ -374,8 +374,10 @@ pub struct LocatorFrame {
     pub normal_to_space: DMat3,
     /// Front: world position -> (u·w, v·w, w), where (u, v) runs 0..1
     /// across the Projection Camera's picture (`front_matrix`). `None`
-    /// for other types or without a usable camera.
     pub front: Option<DMat4>,
+    /// Stitch Holes: where the dots are, with `id` the Stitch Generator's
+    /// and `world_to_locator` leading to the world (stitch_holes.rs).
+    pub dots: Option<std::sync::Arc<crate::materials::dot_field::DotField>>,
 }
 impl LocatorFrame {
     /// A frame with every matrix the identity (the viewport's averages,
@@ -389,6 +391,7 @@ impl LocatorFrame {
             normal_to_locator: DMat3::IDENTITY,
             normal_to_space: DMat3::IDENTITY,
             front: None,
+            dots: None,
         }
     }
 }
@@ -475,6 +478,7 @@ impl Scene {
                 front: (settings.projection == Projection::Front)
                     .then(|| self.front_matrix(settings.projection_camera))
                     .flatten(),
+                dots: None,
             };
             if !(m.is_finite()
                 && world_to_box.is_finite()
@@ -485,6 +489,7 @@ impl Scene {
             }
             out.push(frame);
         }
+        out.extend(crate::duplication::stitch_holes::frames(self));
         out
     }
     /// Front projection (TL-Q30, provisional): the matrix taking a world
@@ -617,7 +622,8 @@ impl Scene {
             | TextureSource::VertexMap { .. }
             | TextureSource::Variation(_)
             | TextureSource::Process(_)
-            | TextureSource::Occlusion(_) => Projection::Solid,
+            | TextureSource::Occlusion(_)
+            | TextureSource::StitchHoles(_) => Projection::Solid,
         };
         TextureLocator::new(projection)
     }
@@ -630,6 +636,8 @@ impl Scene {
             .nodes
             .iter()
             .filter_map(|n| match &n.kind {
+                // Stitch Holes lie where the stitches are.
+                NodeKind::Texture(t) if matches!(t.source, TextureSource::StitchHoles(_)) => None,
                 NodeKind::Texture(t) if t.locator.is_none() => {
                     Some((n.id, n.name.clone(), t.legacy_axis.unwrap_or(0).min(2)))
                 }

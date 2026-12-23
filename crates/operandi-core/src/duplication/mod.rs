@@ -28,6 +28,7 @@ pub mod radial;
 pub mod replica_carry;
 pub mod replicator;
 pub mod stitch;
+pub mod stitch_holes;
 pub mod stitch_item;
 pub mod stitch_shapes;
 pub mod surface_generator;

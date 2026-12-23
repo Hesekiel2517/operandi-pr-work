@@ -94,7 +94,7 @@ fn random(seed: u32, face: u32, i: u64, c: u64) -> f64 {
     (mix(seed, face, i, c) >> 11) as f64 / (1u64 << 53) as f64
 }
 
-pub(super) fn mix(seed: u32, face: u32, i: u64, c: u64) -> u64 {
+pub(crate) fn mix(seed: u32, face: u32, i: u64, c: u64) -> u64 {
     let mut z = (seed as u64)
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
         .wrapping_add((face as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93))

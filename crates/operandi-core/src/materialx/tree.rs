@@ -18,12 +18,14 @@ use super::doc::{self, Element, Port};
 use crate::Result;
 use crate::Scene;
 use crate::material_values::MaterialValue;
+use crate::materials::dot_field::DotField;
 use crate::shader_eval::{
     AoToward, Expr, FaceKind, GeometryInput, ImageLookup, Input, Mix, NodeUse, PatternLookup,
     Principled, SeeThrough, SeeThroughKind,
 };
 use crate::shader_tree::Filtering;
 use crate::texture_locator::{FalloffType, Tiling};
+use glam::DVec3;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -390,6 +392,19 @@ impl Writer<'_> {
             .collect()
     }
 
+    /// The category and inputs of Stitch Holes' dots.
+    fn dots(&mut self, of: &Expr, field: &DotField) -> (String, Vec<In>) {
+        let flat: Vec<f64> = field.points().iter().flatten().copied().collect();
+        (
+            "operandi_dots".into(),
+            vec![
+                self.expr("in", of),
+                self.floats("points", &flat),
+                self.float("radius", field.radius()),
+            ],
+        )
+    }
+
     /// The category and inputs of a node that says where a texture is
     /// looked up.
     fn placement(&mut self, e: &Expr) -> (String, Vec<In>) {
@@ -680,6 +695,7 @@ impl Writer<'_> {
                 .into(),
                 vec![self.string("attribute", name)],
             ),
+            Expr::Dots { of, field } => self.dots(of, field),
             Expr::Ramp {
                 input,
                 lo,
@@ -922,6 +938,17 @@ impl Reader<'_> {
         Ok(Box::new(self.expr(needed(el, k)?)?))
     }
 
+    /// The dots [`Writer::dots`] wrote.
+    fn build_dots(&mut self, el: &Element) -> Result<Expr> {
+        let flat = numbers(needed(el, "points")?)?;
+        let points = flat.as_chunks::<3>().0.iter().map(|p| DVec3::from(*p));
+        let field = DotField::new(points, float(needed(el, "radius")?)?);
+        Ok(Expr::Dots {
+            of: self.input(el, "in")?,
+            field: Arc::new(field.ok_or("dots without a point or a size")?),
+        })
+    }
+
     /// The nodes whose category carries a choice after its name, such as
     /// `operandi_mix_<mode>`; `None` for any other.
     fn build_named(&mut self, el: &Element) -> Result<Option<Expr>> {
@@ -1152,6 +1179,7 @@ impl Reader<'_> {
                 name: text_of(get("attribute")?)?,
                 alpha: cat == "operandi_attribute_alpha",
             },
+            "operandi_dots" => self.build_dots(el)?,
             "operandi_ramp" => {
                 let flat = numbers(get("stops")?)?;
                 if flat.len() % 4 != 0 {

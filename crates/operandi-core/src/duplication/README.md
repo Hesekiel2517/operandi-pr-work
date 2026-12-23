@@ -26,7 +26,8 @@ drag), mesh instances and Replicators.
   removal before placement.
 - `stitch.rs`, `stitch_item.rs`, `stitch_shapes.rs`: Stitch Mesh: a
   generator that rests stitches on a second mesh along curves or edges, its
-  commands, and the built-in stitches.
+  commands, and the built-in stitches. `stitch_holes.rs`: the texture layer
+  that presses a dot in at both ends of every stitch.
 - `instance_override.rs`, `instancer_commands.rs`: per-copy edits, Detach
   Selected and the headless command arguments.
 - `best_fit.rs`, `merge_instance.rs`: Convert to Instancer support and
