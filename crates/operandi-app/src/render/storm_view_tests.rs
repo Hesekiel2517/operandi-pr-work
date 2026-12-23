@@ -84,6 +84,64 @@ fn frames_until(
     }
 }
 
+/// Where the text containing `needle` was drawn this frame.
+fn text_rect(out: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
+    fn find(shape: &egui::Shape, needle: &str) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text().contains(needle) => {
+                Some(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            egui::Shape::Vec(v) => v.iter().find_map(|s| find(s, needle)),
+            _ => None,
+        }
+    }
+    out.shapes.iter().find_map(|c| find(&c.shape, needle))
+}
+
+/// The maintainer, 2026-12-23: "Starting Storm" sits at the bottom centre
+/// of the view, and "Storm stopped" with its Restart button does too.
+#[cfg(unix)]
+#[test]
+fn starting_and_stopped_messages_sit_at_the_bottom_centre() {
+    let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = folder("message-place");
+    let size = Vec2::new(800., 600.);
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    let starting = vec![storm(&dir, QUIET)];
+    kit_render::set_kit_renderers(starting.clone());
+    a.execute("operandi.view.hydra on:true");
+    frames_until(&mut a, &ctx, &starting, "the helper", |a| {
+        a.storm_views.running(view)
+    });
+    kit_render::set_kit_renderers(starting);
+    let out = draw(&mut a, &ctx, size, vec![]);
+    let r = a.viewport_rect;
+    let shown = text_rect(&out, "Storm: ").expect("the starting message");
+    assert!(
+        (shown.center().x - r.center().x).abs() < 1.,
+        "{shown:?} in {r:?}"
+    );
+    assert!(shown.bottom() < r.bottom() && shown.bottom() > r.bottom() - 20.);
+
+    let stopping = vec![storm(&dir, "#!/bin/sh\nread line\nkill -SEGV $$\n")];
+    kit_render::set_kit_renderers(stopping.clone());
+    a.restart_storm(view);
+    frames_until(&mut a, &ctx, &stopping, "the crash", |a| {
+        a.storm_views.stopped(view).is_some()
+    });
+    kit_render::set_kit_renderers(stopping);
+    let out = draw(&mut a, &ctx, size, vec![]);
+    let shown = text_rect(&out, "Storm stopped").expect("the stopped message");
+    let button = text_rect(&out, "Restart").expect("its button");
+    assert!(shown.left() < r.center().x && button.right() > r.center().x);
+    assert!(shown.right() < button.left(), "{shown:?} {button:?}");
+    assert!(shown.left() > r.center().x - 100. && button.right() < r.center().x + 100.);
+    assert!((shown.center().y - button.center().y).abs() < 3.);
+    kit_render::set_kit_renderers(Vec::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn storm_is_left_out_without_the_hydra_kit() {
     let _turn = TABLE.lock().unwrap_or_else(|e| e.into_inner());

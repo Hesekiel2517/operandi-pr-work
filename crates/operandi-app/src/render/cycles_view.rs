@@ -31,9 +31,9 @@ pub(crate) const COMMAND: &str = "operandi.view.cycles";
 /// The key's command: off, full, plain materials, off (SC-AUDIT-4).
 pub(crate) const STEP_ACTION: &str = "Ray-Traced View";
 const PERSPECTIVE_ONLY: &str = "Cycles viewport preview needs a Perspective view";
-// Match the existing live renderer status in the lower-left corner.
+/// Status text in a Cycles, Storm or other live view.
 const STATUS_INSET: f32 = 10.;
-const STATUS_FONT_SIZE: f32 = 12.;
+pub(crate) const STATUS_FONT_SIZE: f32 = 12.;
 // Match the largest viewport texture the graphics path allocates.
 const MAX_RENDER_SIZE: u32 = 8192;
 // Only restart for a scene edit while dragging when the last mesh export
@@ -843,13 +843,13 @@ impl Operandi {
 /// The view's status text sits at the bottom centre, clear of the
 /// lower-left overlays it used to cover (maintainer's request,
 /// 2026-12-22), wrapped to the view so small and split views can read it.
-fn status_wrap_width(rect: Rect) -> f32 {
+pub(crate) fn status_wrap_width(rect: Rect) -> f32 {
     (rect.width() - 2.0 * STATUS_INSET).max(1.0)
 }
 
 /// Top-left corner of a status text block of `size`, centred above the
 /// bottom edge of `rect`.
-fn status_origin(rect: Rect, size: Vec2) -> Pos2 {
+pub(crate) fn status_origin(rect: Rect, size: Vec2) -> Pos2 {
     pos2(
         rect.center().x - size.x / 2.0,
         rect.bottom() - STATUS_INSET - size.y,

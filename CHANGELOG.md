@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- **Storm** and the other live renderers show "Starting…" and "stopped" at
+  the bottom centre of the view, as Cycles does, not in the lower-left
+  corner.
+
 - Scenes saved by an earlier build render with the full Specular Amount too,
   on Traditional, Energy Conserving and Physically Based materials. The
   viewport already showed it, but renders and exports kept the old, weaker

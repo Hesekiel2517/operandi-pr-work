@@ -22,9 +22,10 @@
 //! view with a Restart button; Operandi itself carries on.
 use super::storm_pose::{SentView, SentViews};
 use crate::camera::View as ViewKind;
+use crate::render::cycles_view::{STATUS_FONT_SIZE, status_origin, status_wrap_width};
 use crate::storm_gpu::ViewportPicture;
 use crate::{Camera, Operandi};
-use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, Vec2, pos2, vec2};
 use operandi_core::kit_live::{LiveFrame, LiveSession, LiveState, LiveView};
 use operandi_core::kit_render::{self, KitRenderer};
 use std::collections::BTreeMap;
@@ -40,6 +41,11 @@ const SCENE_CHECK: Duration = Duration::from_millis(30);
 /// How long a view keeps looking for pictures after it last sent or got
 /// something.
 const LOOK_FOR: Duration = Duration::from_secs(5);
+
+/// "Storm stopped" and the Restart button beside it.
+const STOPPED_COLOR: Color32 = Color32::from_rgb(230, 120, 100);
+const RESTART_SIZE: Vec2 = vec2(64., 20.);
+const RESTART_GAP: f32 = 8.;
 
 /// The kit renderer `id` when it can draw a view here: its kit is on, its
 /// helper runs on this computer and runs live sessions (`live = true`).
@@ -615,29 +621,25 @@ impl Operandi {
         v.picture.clone()
     }
 
-    /// The view's corner label: Storm's status while it starts, its notes
-    /// on hover once it draws, or why it stopped and a Restart button.
+    /// The view's label: at the bottom centre Storm's status while it
+    /// starts, or that it stopped (why on hover) and a Restart button; in
+    /// the lower-left corner its name once it draws (notes on hover).
     pub(crate) fn draw_storm_status(&self, ui: &mut Ui, view: u32, r: Rect) {
         let Some(v) = self.storm_views.views.get(&view) else {
             return;
         };
         let label = short_label(&v.renderer);
-        let at = r.left_bottom() + vec2(10., -10.);
-        let font = FontId::proportional(12.);
         if let Some(why) = v.stopped.clone() {
-            let text = format!("{label} stopped");
-            let painter = ui.painter_at(r);
-            let shown = painter.text(
-                at,
-                Align2::LEFT_BOTTOM,
-                &text,
-                font,
-                Color32::from_rgb(230, 120, 100),
-            );
+            let beside = RESTART_GAP + RESTART_SIZE.x;
+            let shown = status_message(ui, r, format!("{label} stopped"), STOPPED_COLOR, beside);
             let id = ui.id().with(("storm-stopped", view));
             ui.interact(shown, id, egui::Sense::hover())
                 .on_hover_text(why);
-            let button = Rect::from_min_size(shown.right_top() + vec2(8., -3.), vec2(64., 20.));
+            let corner = pos2(
+                shown.right() + RESTART_GAP,
+                shown.center().y - RESTART_SIZE.y / 2.,
+            );
+            let button = Rect::from_min_size(corner, RESTART_SIZE);
             if ui
                 .put(button, egui::Button::new("Restart").small())
                 .on_hover_text(format!("Start {label} again for this view"))
@@ -650,18 +652,23 @@ impl Operandi {
             return;
         }
         let (status, notes) = v.status();
-        let text = if v.picture.is_none() {
+        let shown = if v.picture.is_none() {
             let waited = v.started.elapsed().as_secs();
-            if status.is_empty() {
+            let text = if status.is_empty() {
                 format!("{label}: drawing the first picture… {waited} s")
             } else {
                 format!("{label}: {status}… {waited} s")
-            }
+            };
+            status_message(ui, r, text, crate::theme::text(), 0.)
         } else {
-            label.clone()
+            ui.painter_at(r).text(
+                r.left_bottom() + vec2(10., -10.),
+                Align2::LEFT_BOTTOM,
+                &label,
+                FontId::proportional(STATUS_FONT_SIZE),
+                crate::theme::text(),
+            )
         };
-        let painter = ui.painter_at(r);
-        let shown = painter.text(at, Align2::LEFT_BOTTOM, &text, font, crate::theme::text());
         let tip = if notes.is_empty() {
             format!(
                 "Drawn by {}. Selection and handles are Operandi's own.",
@@ -678,4 +685,17 @@ impl Operandi {
         ui.interact(shown, id, egui::Sense::hover())
             .on_hover_text(tip);
     }
+}
+
+/// Draws a message at the bottom centre of view `r`, where a Cycles view's
+/// status sits too, with `beside` free to its right for a button that
+/// belongs to it. Returns the text's place.
+fn status_message(ui: &Ui, r: Rect, text: String, color: Color32, beside: f32) -> Rect {
+    let painter = ui.painter_at(r);
+    let wrap = (status_wrap_width(r) - beside).max(1.);
+    let galley = painter.layout(text, FontId::proportional(STATUS_FONT_SIZE), color, wrap);
+    let at = status_origin(r, galley.size() + vec2(beside, 0.));
+    let shown = Rect::from_min_size(at, galley.size());
+    painter.galley(at, galley, color);
+    shown
 }
