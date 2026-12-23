@@ -541,6 +541,7 @@ core/primitives -> core/transforms
 core/primitives -> core/uv
 core/render -> core/anim
 core/render -> core/commands
+core/render -> core/duplication
 core/render -> core/editor
 core/render -> core/geometry
 core/render -> core/materials

@@ -147,6 +147,10 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bake_items.rs"]
+mod bake_items;
+#[path = "bake_textures.rs"]
+mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
 #[path = "bend_spine_fit.rs"]

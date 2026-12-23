@@ -313,8 +313,9 @@ fn headless_entries_carry_their_arguments() {
     // operandi.uv.sampleTexel (texel density sampling, #2128).
     // stitchPtGen.* (12) and operandi.stitch.shape (Stitch Mesh).
     // Fifteen operandi.shot.* commands (the shot list).
+    // Six operandi.bake.item.* commands (bake items).
     // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
-    assert_eq!(crate::command_exec::specs().count(), 710);
+    assert_eq!(crate::command_exec::specs().count(), 716);
 }
 
 #[test]

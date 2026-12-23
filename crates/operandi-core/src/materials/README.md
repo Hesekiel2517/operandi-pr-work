@@ -14,7 +14,7 @@ view), [`openpbr/`](../openpbr/README.md) (the material model).
 - `shader_tree.rs` with `shader_tree/` (`layers.rs`, `channels.rs`,
   `edits.rs`): the tree's data and its edits.
 - `shader_eval.rs` with `shader_eval/` (`fold.rs`, `eval.rs`,
-  `placement.rs`, `principled.rs`): folds the tree bottom to top into one
+  `placement.rs`, `principled.rs`, `baked_value.rs`): folds the tree bottom to top into one
   value per channel, then maps it onto principled surface inputs.
 - `shader_wgsl.rs`: that folded value as WGSL for the realtime viewport.
   `shader_osl.rs` does the same as OSL for renderer kits.

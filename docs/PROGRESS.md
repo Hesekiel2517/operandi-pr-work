@@ -53,6 +53,7 @@
 - **Stitch Mesh (spec STM-01..13; 2026-12-22, branch stitch-mesh).** A Stitch Generator (`duplication/stitch.rs`, native version 182) feeds an Instancer: four Placement Modes, Double, Cross, V, Baseball, variation, live edges through an Edge Selection Set, Freeze Stitches, three built-in stitches. `stitchPtGen.*`, Item > Stitch Mesh, Properties tab. Follows the spec's clean rules instead of six faults it measured (docs/STITCH_MESH_GUI_QA.md lists them). Not built yet: Stitch Holes, the setup window, New Mesh as a curve source. Tests: `tests/stitch.rs`, `items/stitch_ui.rs`.
 - **Edge Split's Gap and Cap Sections (MTS-03, MTS-04, 2026-12-22, branch claude/split-edge-gap-caps).** Core `edges/edge_split.rs` (split moved out of `edge_commands.rs`), used by Split… (its dialog is in `slicing/cut_dialogs.rs`), `edge.split [caps] [gap]` (`Command::SplitEdges`) and the Mesh Stack's Edge Split step, which ignored both values. Split now always leaves nothing selected. One deliberate difference, ESP-D01. Tests: `tests/edge_split.rs`, `mesh_stack_tools.rs`, app `edge_split_takes_caps_and_gap_by_name_or_position`.
 - **Poly Haul works on what's under the pointer (#1932, 2026-12-22, branch poly-haul-modes-1932).** `deformers/poly_haul_pick.rs` + `tools/poly_haul_drag.rs`: every mode takes the point, edge or polygon the drag starts on, whatever is selected; Offset adds walls, Bevel, Scale, Remove, Tear and Slide take more kinds of element. From MOUSE-RESULTS PH to PH4. Not built: Split over a polygon, Push Angle Limit (Q-PH-1932D). Tests: `poly_haul_picked_1932`, `poly_haul_acts_on_what_is_under_the_pointer`.
+- **Driver A to D render outputs (#1192, 2026-12-22, branch driver-render-outputs-1192).** Add Layer ▸ Special ▸ Render Output ▸ Material Values offers the four Drivers: the folded Driver channel as a soft mask, through the same value AOVs as the other material values. Native version 184, Cycles ABI 49 (rerun `scripts/build-cycles.sh`). Tests: `material_values`, `cycles_outputs`, `outputs_render_tests::a_driver_layer_reaches_its_output`.
 - **Grow Quads and Fill Quads settings (specs GQ-01, GQ-02, FQ-01..06; 2026-12-22, branch fill-grow-quads).** Grow Quads goes along each point's own side edge, with Auto Offset (on) or a set Offset (`edge.growQuads auto: offset:`), and leaves nothing selected. Fill Quads has Fill with Grid Pattern (`edge.fillQuads grid:`): four-cornered holes with uneven or lifted sides, holes open on one side, and round holes with an even edge count. Both buttons open their options first; Shift+Q still grows at once. Not built: Max. Smoothing Angle and Background Constraint (greyed, unmeasured), L-shaped and odd-edged holes. Tests: `fill_grow_quads.rs`, app `quads_ui.rs`.
 - **Make Polygon types (specs MTS-01, MTS-05; 2026-12-22, branch make-polygon-types).** `poly.make type: close:` makes Face, Subdivs, Catmull-Clark, Curve, Bezier (open) and Polyline from picked points; bare `poly.make`, Alt+click on Make and Geometry > Polygon > Make Polygon... open its options. Close Curve now closes a Polyline too. Edges ignore both. P stays Auto. Not built: closed Bezier (drops points in the reference), Spline Patch on loose points (Operandi's patches need border curves), Text. Tests: `make_polygon_types.rs`, `vertex_panel_tests.rs`.
 - **Triple cuts quads along the shorter diagonal (MTS-06, 2026-12-22, branch claude/triple-shorter-diagonal).** `polygon_triple.rs::QuadCut::ShorterDiagonal`, used only by the Triple command; 1-3 on a tie or when the shorter one can't be used. `triangulate_polygon` (Boolean, Drill and others), the Mesh Stack step and Static Mesh are unchanged. Known difference: MTS-Q01. Tests: `polygon_triple::mts_06_*`.
@@ -5818,6 +5819,20 @@ Provisional material, lighting and overlay choices are recorded under
   no morph 40 ms before / 35-44 ms after; relative morph picked 71 ms,
   absolute 123 ms (whole-mesh compare + copy per frame, to cut later);
   drawing the picked morph 0.04 ms.
+- 2026-12-22 Texture bakes through Cycles, the engine (bake items spec v2,
+  sections 3 to 5; branch bake-cycles-plumbing): `operandi-cycles`
+  `bake.rs` lays the render outputs of one or more meshes out in a UV map,
+  with their own look or that of source meshes within a distance or a cage
+  morph map. One UDIM tile per call. Cycles ABI 50. No command or panel
+  yet: Bake Items come next. Tests: `bake_tests.rs`.
+- 2026-12-22 Bake items (bake items spec v2, sections 2 to 9; branch
+  bake-items, on bake-cycles-plumbing): bakes of render outputs a scene
+  keeps, with target, source and output lists, UDIM tiles and file names
+  (native v185). Commands `operandi.bake.item.*`; the app bakes them one
+  after another in the Render window (`render/render_bake_items.rs`).
+  `render/bake_items/checks.rs` says what is wrong before a bake. No panel yet;
+  the border is fixed at 32, the only size measured (spec 16.1).
+  Tests: core `tests/bake_items.rs`, app `render_bake_items_tests.rs`.
 - **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
   parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
   matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S
@@ -5864,6 +5879,36 @@ Provisional material, lighting and overlay choices are recorded under
   turned pivot; Reset All zeroes the pivot. Freeze now keeps the geometry
   of an item with a pivot or added entries. LXO still writes the evaluated
   placement. GUI check: `docs/ITEM_PIVOTS_GUI_QA.md`.
+- 2026-12-22 Bake Items panel (bake items spec v2, sections 3, 8 and 9;
+  branch bake-panel, on bake-items): Render > Bake Items. App
+  `render/bake_items_panel.rs` (list, bake buttons, the question before a
+  bake) and `render/bake_items_form.rs` (settings, lists, drops).
+  `operandi.bake.item.bake` gains `createFolder:`. No preference for the
+  border size yet: only 32 was measured (spec 16.1). Guide:
+  rendering/bake-items.md.
+- 2026-12-22 Baked normals and occlusion (bake items spec v2, sections 11
+  and 12; branch bake-normals, on bake-panel): a bake item can bake a
+  tangent space normal map, `tangentNormal:` (`operandi-cycles`
+  `bake/tangents.rs`; our own addition to the outputs list, by the measured
+  rules, default tangent type only). Normal outputs gain Remap Pixel
+  Values. A double-sided source seen from behind bakes its normal as if it
+  faced the target. Tests: `tangents_tests.rs`, occlusion included.
+- 2026-12-22 Texture bakes of colours and values (texture bake effects
+  spec TBE-01..09; branch bake-texture-effects, on bake-textures): a
+  texture bake item fills any texture whose Effect gives a surface a value,
+  from the layers under it, without light. `shader_eval/baked_value.rs`.
+  Tests: core `tests/bake_textures.rs`, app `render_texture_bakes_tests.rs`.
+- 2026-12-22 Texture bakes (bake items spec v2, sections 10 to 12; branch
+  bake-textures, on bake-normals and #2043): bake items of a second kind
+  (`kind:textures`, native v186) bake into the images of Image Map layers
+  with the Effect Normal, Object Normal or Displacement, one undo step per
+  image; its file changes when the image is saved. Core
+  `render/bake_items/textures.rs`, `operandi-cycles`
+  `bake/displacement.rs`, app `render/render_texture_bakes.rs`. The Texture
+  Locator's Tangent Type now does something. Not built, because not
+  measured: Vector Displacement (spec 16.6), Use Normal Map
+  Preset (N15), Mikk tangent maps (N14, needs #2102). Tests: core
+  `tests/bake_textures.rs`, app `render_texture_bakes_tests.rs`.
 - **Missing default keys, batch 1 (shortcut audit, 2026-12-22, branch
   parity-shortcut-keys):** new factory keys: Numpad 5/6/8/9 (texture,
   matcap, solid, vertex map style), Numpad * (work plane on/off), Shift+S

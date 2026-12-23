@@ -29,6 +29,8 @@ pub struct Surface {
     pub scale: [f64; 6],
     /// The Node Material reaching this context (NM-11), if any.
     pub node: Option<NodeUse>,
+    /// The value a texture bake takes from here (baked_value.rs).
+    pub baked: Option<BakedValue>,
 }
 
 /// A Node Material over the folded surface (NM-11..13, NM-31): the
@@ -85,6 +87,7 @@ impl Surface {
             subsurface_uses_diffuse: m.openpbr.subsurface_uses_diffuse,
             scale: [1.; 6],
             node: None,
+            baked: None,
         }
     }
 }
@@ -922,8 +925,11 @@ fn fold_rgba(
 impl ShaderTree {
     /// Folds the whole tree for one polygon context (§8).
     pub fn evaluate(&self, ctx: &Context) -> Surface {
-        let above = self.above_winning_shader(ctx);
-        self.fold(None, Surface::start(), ctx, &above)
+        let mut left_out = self.above_winning_shader(ctx);
+        left_out.extend(self.over_baked(ctx));
+        let mut surface = self.fold(None, Surface::start(), ctx, &left_out);
+        surface.baked = self.baked_value();
+        surface
     }
 
     /// Fold viewport material values and resolve the Curvature layer opt-in.
@@ -936,12 +942,31 @@ impl ShaderTree {
                 NodeKind::Texture(TextureLayer { source: TextureSource::Occlusion(o), .. })
                     if o.kind == crate::process_occlusion::OcclusionType::Curvature
             ) && !above.contains(&node.id)
-                && self.curvature_layer_applies(node.id, ctx)
+                && self.layer_reaches(node.id, ctx)
         });
         surface
     }
 
-    fn curvature_layer_applies(&self, id: NodeId, ctx: &Context) -> bool {
+    /// Whether the topmost Material that reaches a polygon is Double Sided.
+    /// Only texture bakes from other meshes ask: renders show both sides.
+    pub fn double_sided(&self, ctx: &Context) -> bool {
+        let above = self.above_winning_shader(ctx);
+        self.rows(&|_| false)
+            .into_iter()
+            .find_map(|(node, _)| match &node.kind {
+                NodeKind::Material(m)
+                    if !above.contains(&node.id) && self.layer_reaches(node.id, ctx) =>
+                {
+                    Some(m.double_sided)
+                }
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether layer `id` and everything around it is on and reaches a
+    /// polygon.
+    pub(super) fn layer_reaches(&self, id: NodeId, ctx: &Context) -> bool {
         let mut at = Some(id);
         for _ in 0..=self.nodes.len() {
             let Some(node) = at.and_then(|id| self.get(id)) else {
@@ -985,7 +1010,7 @@ impl ShaderTree {
     /// applicable Shader (in panel order) don't surface the polygon; only
     /// layers below it count. Masks keep working wherever they sit, and
     /// Groups/Folders still blend what they hold below the shader.
-    fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
+    pub(super) fn above_winning_shader(&self, ctx: &Context) -> std::collections::HashSet<NodeId> {
         let rows = self.rows(&|_| false);
         // A shader applies when it and every layer around it are enabled
         // and every Material Group around it matches.

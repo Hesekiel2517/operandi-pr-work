@@ -66,8 +66,14 @@ impl Finish {
         }
         // Each output's picture, processed; the first Final
         // Color output's processing is the picture's own.
-        let mut pictures =
+        let pictures =
             operandi_cycles::output_pictures_in(&self.outputs, &image, &self.output_context);
+        self.keep(image, pictures)
+    }
+
+    /// Caches `image` and its outputs' `pictures` for the Render window,
+    /// and saves them when there is a path.
+    pub(crate) fn keep(&self, mut image: Image, mut pictures: Vec<(String, Vec<f32>)>) -> Finished {
         // Light Path Expressions' hidden light groups are
         // neither shown nor saved (RO-Q25).
         image

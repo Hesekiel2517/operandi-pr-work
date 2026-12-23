@@ -78,7 +78,47 @@ pub(crate) struct Job {
     pass: Option<String>,
 }
 
+/// What a render says about itself while it runs and in its slot.
+pub(crate) struct JobInfo {
+    pub slot: u64,
+    pub samples_total: u32,
+    pub triangles: u64,
+    pub camera: String,
+    pub scene: String,
+}
+
 impl Job {
+    /// Runs `work` on its own thread.
+    pub(crate) fn start(
+        info: JobInfo,
+        work: impl FnOnce(&RenderControl) -> Finished + Send + 'static,
+    ) -> Result<Self, String> {
+        let control = Arc::new(RenderControl::default());
+        let thread_control = Arc::clone(&control);
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("cycles-render".into())
+            .spawn(move || {
+                let _ = tx.send(work(&thread_control));
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            rx,
+            control,
+            region: None,
+            seen: 0,
+            started: Instant::now(),
+            paused_since: None,
+            paused_for: Duration::ZERO,
+            slot: info.slot,
+            samples_total: info.samples_total,
+            triangles: info.triangles,
+            camera: info.camera,
+            scene: info.scene,
+            pass: None,
+        })
+    }
+
     /// Render time so far, leaving out time spent paused.
     pub(crate) fn elapsed(&self) -> Duration {
         let paused = self.paused_for + self.paused_since.map_or(Duration::ZERO, |t| t.elapsed());
@@ -151,6 +191,9 @@ pub(crate) struct RenderState {
     pub(crate) card_requests: Option<mpsc::Receiver<operandi_cycles::render_card::DeviceRequest>>,
     pub(crate) shared_card_peak: Option<u64>,
     renderer: Renderer,
+    pub(crate) baker: crate::render_bake_items::Baker,
+    /// Bake items being baked, one after another (render_bake_items.rs).
+    pub(crate) bakes: Option<crate::render_bake_items::BakeRun>,
     /// Where pictures are saved; ~/Pictures/Operandi Renders when `None`.
     folder: Option<PathBuf>,
     /// The Image Viewer's slots (IV-08..13b), app-wide.
@@ -195,6 +238,8 @@ impl Default for RenderState {
             card_requests: None,
             shared_card_peak: None,
             renderer: operandi_cycles::render_card::render_final,
+            baker: operandi_cycles::render_card::bake_final,
+            bakes: None,
             folder: None,
             // The app points this at Recent Frames when it starts.
             history: History::empty(
@@ -501,18 +546,10 @@ impl Operandi {
         self.hold_preview_for_final();
         match self.prepare_render(pixels_per_point, region) {
             Ok(note) => {
-                let id = &self.editor.scene.render.renderer;
-                let cycles = operandi_core::kit_render::is_built_in(id);
-                let (tx, rx) = mpsc::channel();
-                self.render.shared_card_peak = None;
-                self.render.card_requests = cycles.then_some(rx);
-                if let Some(control) = self.render.control() {
-                    control.set_card_watch((cycles && self.viewport_gpu.is_some()).then_some(tx));
-                }
-                self.render.may_use_card = !cycles
-                    || self.render_preferences.render_device
-                        != crate::render_preferences::RenderDevice::Cpu;
-                let label = operandi_core::kit_render::label_of(id);
+                let id = self.editor.scene.render.renderer.clone();
+                let cycles = operandi_core::kit_render::is_built_in(&id);
+                self.watch_render_card(cycles);
+                let label = operandi_core::kit_render::label_of(&id);
                 if !cycles && self.viewport_gpu.is_some() {
                     crate::log_ring::log_line!(
                         "Render card start: {label} device unknown, no reservation, released 0 items"
@@ -520,7 +557,7 @@ impl Operandi {
                 }
                 self.status = if self.render.job.as_ref().is_some_and(|j| j.region.is_some()) {
                     format!("Rendering the region with {label}…")
-                } else if operandi_core::kit_render::is_built_in(id) {
+                } else if operandi_core::kit_render::is_built_in(&id) {
                     "Rendering with Cycles… (the first GPU render takes longer)".into()
                 } else {
                     format!("Rendering with {label}…")
@@ -540,6 +577,20 @@ impl Operandi {
                 self.release_preview_after_final();
             }
         }
+    }
+
+    /// Lets the viewport make room on the graphics card before the job that
+    /// just started allocates there.
+    pub(crate) fn watch_render_card(&mut self, cycles: bool) {
+        let (tx, rx) = mpsc::channel();
+        self.render.shared_card_peak = None;
+        self.render.card_requests = cycles.then_some(rx);
+        if let Some(control) = self.render.control() {
+            control.set_card_watch((cycles && self.viewport_gpu.is_some()).then_some(tx));
+        }
+        self.render.may_use_card = !cycles
+            || self.render_preferences.render_device
+                != crate::render_preferences::RenderDevice::Cpu;
     }
 
     /// Sets up the job; returns a note when a region render became a full
@@ -636,12 +687,8 @@ impl Operandi {
         if background.is_some() {
             settings.transparent = true;
         }
-        let run = self.run_render(kit_job, &meshes, &settings);
-        let control = Arc::new(RenderControl::default());
-        let (tx, rx) = mpsc::channel();
-        let renderer = run;
+        let renderer = self.run_render(kit_job, &meshes, &settings);
         let job_region = settings.region;
-        let thread_control = Arc::clone(&control);
         let finish = crate::render_finish::Finish {
             outputs,
             output_context,
@@ -653,29 +700,22 @@ impl Operandi {
             post,
             image_options,
         };
-        std::thread::Builder::new()
-            .name("cycles-render".into())
-            .spawn(move || {
-                let result = finish
-                    .render(&renderer, &meshes, &settings, base, &thread_control)
-                    .and_then(|image| finish.done(image));
-                let _ = tx.send(result);
-            })
-            .map_err(|e| e.to_string())?;
-        self.render.job = Some(Job {
-            rx,
-            control,
-            region: job_region,
-            seen: 0,
-            started: Instant::now(),
-            paused_since: None,
-            paused_for: Duration::ZERO,
+        let info = JobInfo {
             slot: slot_id,
             samples_total,
             triangles,
             camera,
             scene: self.scene_label(),
+        };
+        let job = Job::start(info, move |control| {
+            finish
+                .render(&renderer, &meshes, &settings, base, control)
+                .and_then(|image| finish.done(image))
+        })?;
+        self.render.job = Some(Job {
+            region: job_region,
             pass: overrides.pass.clone(),
+            ..job
         });
         let notes: Vec<String> = note.into_iter().chain(output_notes).collect();
         Ok((!notes.is_empty()).then(|| notes.join(" · ")))
@@ -726,7 +766,7 @@ impl Operandi {
     /// (`settings.region` set; the old pixels returned as the base);
     /// otherwise a fresh picture fills in as it renders. Returns a note when
     /// a region render became a full one.
-    fn start_picture(
+    pub(crate) fn start_picture(
         &mut self,
         region: bool,
         w: u32,

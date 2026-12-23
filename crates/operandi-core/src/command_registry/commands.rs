@@ -4,6 +4,7 @@ use super::*;
 
 mod animation;
 mod app_history;
+mod bake_items;
 mod center_pivot;
 mod cloud_set;
 mod curves;
@@ -149,6 +150,7 @@ const SECTIONS: &[&[Entry]] = &[
     view::COMMANDS,
     render_app::COMMANDS,
     render_passes::COMMANDS,
+    bake_items::COMMANDS,
     shots::COMMANDS,
 ];
 

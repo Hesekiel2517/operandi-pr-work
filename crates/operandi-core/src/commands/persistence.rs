@@ -122,6 +122,25 @@ const PERFORMANCE_ROWS_VERSION: u32 = 176;
 /// with no folded rows keeps its older number.
 const FOLDED_ITEMS_VERSION: u32 = 179;
 
+/// Version 185: bake items (`Scene::bake_items`, render/bake_items). Older
+/// builds refuse the unknown field.
+const BAKE_ITEMS_VERSION: u32 = 185;
+
+/// Version 186: bake items that bake into textures (`BakeItem::kind`,
+/// `BakeItem::textures`). Older builds refuse the unknown fields.
+const TEXTURE_BAKES_VERSION: u32 = 186;
+
+fn has_texture_bakes(scene: &Scene) -> bool {
+    let bakes_textures = |b: &crate::bake_items::BakeItem| {
+        b.kind == crate::bake_items::BakeKind::Textures || !b.textures.is_empty()
+    };
+    scene.bake_items.iter().any(bakes_textures)
+}
+
+fn has_bake_items(scene: &Scene) -> bool {
+    !scene.bake_items.is_empty()
+}
+
 /// Version 183: the shot list (`Scene::shots`,
 /// shots/shot_list.rs). Older builds refuse the unknown field; a scene
 /// with no shot list keeps its older number.
@@ -155,6 +174,16 @@ fn has_vertex_weights(scene: &Scene) -> bool {
 /// MRF-01). Older builds refuse the unknown field. (177 belongs to
 /// other open work; whichever lands second renumbers.)
 const ABSOLUTE_MORPHS_VERSION: u32 = 178;
+
+/// Version 184: the Driver A to D outputs (#1192). Older builds refuse the
+/// unknown effect.
+const DRIVER_OUTPUTS_VERSION: u32 = 184;
+
+fn has_driver_outputs(scene: &Scene) -> bool {
+    use crate::shader_tree::NodeKind;
+    let tree = &scene.shader_tree;
+    (tree.nodes.iter()).any(|n| matches!(n.kind, NodeKind::RenderOutput(e) if e.needs_v184()))
+}
 
 fn has_absolute_morphs(scene: &Scene) -> bool {
     scene.items.iter().any(|i| {
@@ -2083,8 +2112,11 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 86] = [
+    let checks: [(VersionCheck, u32); 89] = [
         (has_stitch_holes, STITCH_HOLES_VERSION),
+        (has_texture_bakes, TEXTURE_BAKES_VERSION),
+        (has_bake_items, BAKE_ITEMS_VERSION),
+        (has_driver_outputs, DRIVER_OUTPUTS_VERSION),
         (has_shots, SHOTS_VERSION),
         (has_stitches, STITCH_VERSION),
         (has_rgba_colors, RGBA_COLORS_VERSION),
@@ -2953,9 +2985,11 @@ fn settle_document(
 /// `check_newer_features` for the Render item's rows (versions 122 to 125,
 /// 167, 168 and 172), the motion blur rows (166) and the placement
 /// spec's outputs (173) an Environment's Mist rows (174) and the Fast
-/// GI and Light Paths rows (175) and the Performance rows (176).
+/// GI and Light Paths rows (175), the Performance rows (176) and the
+/// Driver outputs (182).
 fn check_newer_render_rows(doc: &Document) -> Result<()> {
-    let rows: [(VersionCheck, u32, &str); 12] = [
+    let rows: [(VersionCheck, u32, &str); 13] = [
+        (has_driver_outputs, DRIVER_OUTPUTS_VERSION, "Driver outputs"),
         (
             has_performance_rows,
             PERFORMANCE_ROWS_VERSION,
@@ -3258,6 +3292,16 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for versions 178 and later, kept apart so
 /// `check_newer_features` stays under the function size limit.
 fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < TEXTURE_BAKES_VERSION && has_texture_bakes(&doc.scene) {
+        return Err(format!(
+            "Texture bakes require native version {TEXTURE_BAKES_VERSION}"
+        ));
+    }
+    if doc.version < BAKE_ITEMS_VERSION && has_bake_items(&doc.scene) {
+        return Err(format!(
+            "Bake items require native version {BAKE_ITEMS_VERSION}"
+        ));
+    }
     if doc.version < SHOTS_VERSION && has_shots(&doc.scene) {
         return Err(format!(
             "A shot list requires native version {SHOTS_VERSION}"

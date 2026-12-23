@@ -2843,6 +2843,60 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `path` (string, required): The .csv file.
   - `create` (boolean): Make passes the file names but the group lacks.
   - `dryRun` (boolean): Only report the changes.
+- **`operandi.bake.item.add`** — Add a bake item, one undo step. Its lists start empty: every mesh with the UV map is a target and every enabled render output is baked (none of them with tangentNormal:true).
+  - `kind` (string): outputs (default: render outputs into pictures) or textures (into the images of Image Map textures; it has no uvMap, outputs, size, file or UDIM settings).
+  - `name` (string): Its name (default Bake Item).
+  - `uvMap` (string): The UV map baked into.
+  - `cage` (string): A morph map of the targets that says how far to look for sources, instead of distance.
+  - `distance` (number): How far to look for sources on both sides, in metres (default 0).
+  - `fromSource` (boolean): Bake the sources' look instead of the targets' own (default false).
+  - `hiddenTargets` (boolean): Bake hidden targets too (default false).
+  - `hiddenSources` (boolean): Bake from hidden sources too (default false).
+  - `hiddenOutputs` (boolean): Bake listed render outputs that are switched off too (default false).
+  - `tangentNormal` (boolean): Bake a tangent space normal map too, green up (default false). With an empty outputs list it is the only picture.
+  - `save` (boolean): Write files (default false: the pictures only go to the Render window).
+  - `width` (integer): Picture width, 1-16384 (default 1024).
+  - `height` (integer): Picture height, 1-16384 (default 1024).
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `folder` (string): The folder files go to.
+  - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
+  - `udim` (boolean): One set of pictures per UDIM tile (default false).
+  - `udimStart` (integer): First UDIM tile (default 1001).
+  - `udimEnd` (integer): Last UDIM tile (default 1001).
+- **`operandi.bake.item.delete`** — Delete bake items, one undo step.
+  - `items` (string, required): Bake item ids or names, comma separated.
+- **`operandi.bake.item.set`** — Change the given settings of a bake item, one undo step; the others stay.
+  - `item` (string): Bake item id or name (default the only one).
+  - `name` (string): Its name (default Bake Item).
+  - `uvMap` (string): The UV map baked into.
+  - `cage` (string): A morph map of the targets that says how far to look for sources, instead of distance.
+  - `distance` (number): How far to look for sources on both sides, in metres (default 0).
+  - `fromSource` (boolean): Bake the sources' look instead of the targets' own (default false).
+  - `hiddenTargets` (boolean): Bake hidden targets too (default false).
+  - `hiddenSources` (boolean): Bake from hidden sources too (default false).
+  - `hiddenOutputs` (boolean): Bake listed render outputs that are switched off too (default false).
+  - `tangentNormal` (boolean): Bake a tangent space normal map too, green up (default false). With an empty outputs list it is the only picture.
+  - `save` (boolean): Write files (default false: the pictures only go to the Render window).
+  - `width` (integer): Picture width, 1-16384 (default 1024).
+  - `height` (integer): Picture height, 1-16384 (default 1024).
+  - `pattern` (string): File name without its extension; <output>, <FFFF> (frame), <pass> and [parts left out when they don't apply].
+  - `folder` (string): The folder files go to.
+  - `format` (string): PNG (8-bit), PNG (16-bit), JPEG, TIFF (8-bit), TIFF (16-bit), OpenEXR (float), OpenEXR Multilayer, Radiance HDR, Targa or BMP (default PNG (8-bit)).
+  - `udim` (boolean): One set of pictures per UDIM tile (default false).
+  - `udimStart` (integer): First UDIM tile (default 1001).
+  - `udimEnd` (integer): Last UDIM tile (default 1001).
+- **`operandi.bake.item.link`** — Change one of a bake item's lists, one undo step.
+  - `item` (string): Bake item id or name (default the only one).
+  - `list` (string, required): targets (meshes baked into), sources (meshes whose look is baked), outputs, or for a texture bake item textures (Image Map layers with the Effect Normal, Object Normal or Displacement).
+  - `mode` (string): add (default), set or remove.
+  - `from` (string): Which meshes: selected (default), active or inactive.
+  - `ids` (string): These meshes, render outputs or textures instead, ids or names, comma separated.
+- **`operandi.bake.item.query`** — Read every bake item as JSON: id, name, kind, settings, targets, sources, outputs, textures, and problems (stops: the bake wouldn't start). No arguments.
+- **`operandi.bake.item.bake`** — Bake with Cycles, one bake item after another. The app runs it; an item with a problem that stops it is skipped and reported. cancel:true stops.
+  - `items` (string): Bake item ids or names, comma separated, baked in this order (default all).
+  - `index` (integer): The bake item at this place instead, counted from 0.
+  - `createFolder` (boolean): Make the folders the items save in when they aren't there (default false: such an item is skipped).
+  - `cancel` (boolean): Stop the running bake.
 - **`operandi.shot.add`** — Add a shot below the selected row, one undo step; it becomes the selected row. Takes the same fields as operandi.shot.set.
   - `code` (string): Its code (default the next free SH010, SH020 ...).
   - `name` (string): Its name.

@@ -10,6 +10,7 @@
 use glam::{DMat4, DVec3};
 use operandi_core::Result;
 
+pub mod bake;
 pub mod dicing;
 pub mod gi_rows;
 pub mod kit_outputs;
@@ -92,6 +93,9 @@ pub struct RenderMesh {
     /// Motion blur samples across the shutter (motion_samples.rs); empty
     /// without motion blur.
     pub motion: MeshMotion,
+    /// What a texture bake knows of the triangles (bake.rs); empty in any
+    /// other render. Cycles doesn't read it.
+    pub bake: bake::BakeFaces,
 }
 
 /// A mesh's places (and shapes) across an open shutter, for Cycles'
@@ -2280,6 +2284,9 @@ pub struct Settings {
     /// CP-21..CP-25: motion blur through the render camera; `None` renders
     /// one instant (motion_samples.rs).
     pub motion: Option<CameraMotion>,
+    /// The pixels are points on one mesh instead of the camera's view: a
+    /// texture bake (bake.rs). `None` for every other render.
+    pub bake: Option<std::sync::Arc<bake::BakePoints>>,
 }
 
 /// Cycles' denoise settings: `DenoiserQuality`, `DenoiserPassMask` bits and
@@ -2762,6 +2769,7 @@ impl Settings {
             world_lightgroup: None,
             lamps_only: false,
             motion: None,
+            bake: None,
             denoise_options: DenoiseOptions::default(),
         }
     }
@@ -3312,6 +3320,7 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     light_set: 0,
                     light_membership: None,
                     attributes: Vec::new(),
+                    bake: Default::default(),
                     normals: Vec::new(),
                     transform: None,
                     name: item.name.clone(),
@@ -3347,7 +3356,7 @@ pub fn light_meshes(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>
                     }
                     Some(scene.world_matrix(item.id)? * proto_world.inverse())
                 };
-                for mut mesh in scene_meshes_of(&only, render_level, false, None)? {
+                for mut mesh in scene_meshes_of(&only, render_level, false, None, None)? {
                     if let Some(m) = move_to {
                         let placed = mesh.transform.map_or(DMat4::IDENTITY, rows_matrix);
                         mesh.transform = Some(transform_rows(m * placed));
@@ -3461,7 +3470,7 @@ pub fn scene_meshes(scene: &Scene) -> Result<Vec<RenderMesh>> {
 /// (`render_level`) or their viewport level (the Preview below Final Render
 /// Quality).
 pub fn scene_meshes_at(scene: &Scene, render_level: bool) -> Result<Vec<RenderMesh>> {
-    scene_meshes_of(scene, render_level, true, None)
+    scene_meshes_of(scene, render_level, true, None, None)
 }
 
 /// [`scene_meshes`] with only the items in `only`: the meshes, hidden ones
@@ -3469,7 +3478,7 @@ pub fn scene_meshes_at(scene: &Scene, render_level: bool) -> Result<Vec<RenderMe
 /// The lights stay: their glowing surfaces and volumes come from the scene
 /// as in any render.
 pub fn scene_meshes_only(scene: &Scene, only: &BTreeSet<u64>) -> Result<Vec<RenderMesh>> {
-    scene_meshes_of(scene, true, true, Some(only))
+    scene_meshes_of(scene, true, true, Some(only), None)
 }
 
 /// Whether a render shows `item`: by its eye, or with `only` when that
@@ -3486,18 +3495,22 @@ fn renders(scene: &Scene, item: &operandi_core::Item, only: Option<&BTreeSet<u64
 
 /// `scene_meshes_at`; `with_lights` adds the glowing cylinder and mesh
 /// lights and leaves out the mesh lights' prototypes. `only`: see
-/// [`renders`].
+/// [`renders`]. `bake` names the meshes and UV map a texture bake goes into
+/// (`RenderMesh::bake`).
 fn scene_meshes_of(
     scene: &Scene,
     render_level: bool,
     with_lights: bool,
     only: Option<&BTreeSet<u64>>,
+    bake: Option<&bake::BakeSetup>,
 ) -> Result<Vec<RenderMesh>> {
     let mut out = Vec::new();
     let tree = scene.shading_tree();
     // Material-value outputs (material_values.rs), read once: the material
     // values go into every surface; dPdu/dPdv need the mesh's UVs.
-    let wanted_values = outputs::output_values(&tree.render_outputs());
+    let mut wanted_values = outputs::output_values(&tree.render_outputs());
+    // A texture bake's value takes the place of one of them.
+    wanted_values.extend(tree.baked_value().map(|b| b.place()));
     let material_values: Vec<MaterialValue> = wanted_values
         .iter()
         .copied()
@@ -3520,6 +3533,7 @@ fn scene_meshes_of(
         uv_tangents,
         uv_output,
         render_level,
+        bake,
     };
     let prototypes = if with_lights {
         mesh_light_prototypes(scene)
@@ -4293,7 +4307,9 @@ mod abi {
     /// v46: OcSettings mist_start, mist_depth, mist_falloff (CP-37a..c).
     /// v47: OcGi and OcSettings.gi (Fast GI, Light Paths; CP-11..CP-15).
     /// v48: OcSettings bvh_spatial_splits, bvh_compact (CP-19, CP-20).
-    pub const OC_ABI_VERSION: u32 = 48;
+    /// v49: OC_VALUE_DRIVER_A .. OC_VALUE_DRIVER_D (#1192).
+    /// v50: OcBake and OcSettings.bake (texture bakes).
+    pub const OC_ABI_VERSION: u32 = 50;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4728,6 +4744,7 @@ mod ffi {
         /// Performance ▸ Acceleration (ABI 48): spatial splits, compact.
         bvh_spatial_splits: u32,
         bvh_compact: u32,
+        bake: crate::bake::ffi::OcBake,
     }
 
     /// The last seven OcSettings fields, flat in C (seven `uint32_t`, so
@@ -5727,6 +5744,7 @@ mod ffi {
             gi: crate::gi_rows::ffi::OcGi::new(&s.rays.gi),
             bvh_spatial_splits: u32::from(s.bvh_spatial_splits),
             bvh_compact: u32::from(s.bvh_compact),
+            bake: crate::bake::ffi::OcBake::new(s.bake.as_deref()),
         }
     }
 
@@ -5802,6 +5820,12 @@ mod ffi {
         call: impl FnOnce(&[OcMesh], &mut OcSettings) -> R,
     ) -> Result<R> {
         check_abi()?;
+        if s.bake
+            .as_ref()
+            .is_some_and(|b| !b.fits(meshes, s.width, s.height))
+        {
+            return Err("The bake's points don't match its mesh or picture".into());
+        }
         let owned: Vec<Option<OwnedSurface>> = meshes
             .iter()
             .map(|m| m.shader.as_ref().map(OwnedSurface::of))

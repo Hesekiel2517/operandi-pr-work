@@ -925,6 +925,9 @@ pub use placement::*;
 mod fold;
 pub use fold::*;
 
+mod baked_value;
+pub use baked_value::*;
+
 #[path = "shader_eval/principled.rs"]
 mod principled;
 pub use principled::*;

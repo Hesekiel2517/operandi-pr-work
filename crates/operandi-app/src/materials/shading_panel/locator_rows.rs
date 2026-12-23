@@ -535,7 +535,10 @@ fn locator_falloff_rows(ui: &mut Ui, s: &mut TextureLocator) -> bool {
         );
     })
     .response
-    .on_hover_text(STORED);
+    .on_hover_text(
+        "How a texture bake measures a normal map's green: along V as the UVs run, or at right \
+         angles to U. They differ on skewed UVs. Renders don't read it",
+    );
     mark(|s| &mut s.real_world_size);
     crate::option_row::check(ui, "Real World Size", &mut s.real_world_size).on_hover_text(STORED);
     crate::option_row::vector(ui, "Real World Size", &["X", "Y"], STORED, |ui, k| {
