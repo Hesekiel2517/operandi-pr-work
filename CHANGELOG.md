@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Press **Esc** twice to deselect everything: the first press drops the
+  selected points, edges or polygons, the second every selected item and
+  Shader Tree row. With no points, edges or polygons selected, one press does
+  it. It works with the pointer over the view, the Items list, the Shader
+  Tree or Properties, and **Undo** brings the selection back.
+
 - **Storm** and the other live renderers show "Starting…" and "stopped" at
   the bottom centre of the view, as Cycles does, not in the lower-left
   corner.

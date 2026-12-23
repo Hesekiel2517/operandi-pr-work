@@ -809,6 +809,7 @@ impl Editor {
                     self.record("Work Plane".into(), before);
                 }
             }
+            Command::DropItems { rows } => self.drop_items(rows)?,
             Command::SelectItem(id) => self.handle_select_item(id)?,
             Command::SelectGroup(group) => {
                 self.require_idle()?;

@@ -304,9 +304,47 @@ pub(crate) struct ShadingPanel {
     pub(crate) graph: Option<u64>,
     /// The graph whose shared default is being dragged (one undo step).
     pub(crate) graph_drag: Option<u64>,
+    /// Rows Esc dropped, for Undo and Redo (ESC-10).
+    pub(crate) dropped_rows: Vec<DroppedRows>,
+}
+
+/// The Shader Tree's selected rows of every kind.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ShaderRows {
+    layers: Vec<NodeId>,
+    render: bool,
+    environment: Option<crate::environment_ui::EnvironmentRow>,
+    graph: Option<u64>,
+}
+
+impl ShaderRows {
+    pub(crate) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The rows one undo step dropped: the step's mark in that scene tab.
+pub(crate) struct DroppedRows {
+    pub(crate) scene: u64,
+    pub(crate) mark: u64,
+    pub(crate) rows: ShaderRows,
 }
 
 impl ShadingPanel {
+    pub(crate) fn selected_rows(&self) -> ShaderRows {
+        ShaderRows {
+            layers: self.selected.clone(),
+            render: self.render_selected,
+            environment: self.environment,
+            graph: self.graph,
+        }
+    }
+    pub(crate) fn select_rows(&mut self, rows: ShaderRows) {
+        self.selected = rows.layers;
+        self.render_selected = rows.render;
+        self.environment = rows.environment;
+        self.graph = rows.graph;
+    }
     pub(crate) fn environments_closed_contains(&self, id: u64) -> bool {
         self.environments_closed.contains(&id)
     }

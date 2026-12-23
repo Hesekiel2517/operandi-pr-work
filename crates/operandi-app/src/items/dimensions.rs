@@ -49,12 +49,8 @@ impl Operandi {
     /// DMN-01: the first Escape over a view drops the other tool, the next
     /// one turns Dimensions off. Q only ever drops the other tool.
     pub(crate) fn dimensions_escape(&mut self, ctx: &Context) -> bool {
-        let over_view = |s: &Self| {
-            ctx.pointer_hover_pos()
-                .is_some_and(|p| s.viewport_rect.contains(p))
-        };
         if !(self.dimensions_alone()
-            && over_view(self)
+            && self.escape_acts_here(ctx)
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)))
         {
             return false;

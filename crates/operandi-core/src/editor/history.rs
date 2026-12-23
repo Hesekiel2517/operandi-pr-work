@@ -319,6 +319,14 @@ impl Editor {
     pub fn recorded_since(&self, mark: u64) -> bool {
         self.history.recorded_since(mark)
     }
+    /// The marks of the steps Undo and Redo would run next, to tie state
+    /// the app keeps outside the scene to one step.
+    pub fn undo_step_mark(&self) -> Option<u64> {
+        self.history.undo.last().map(|step| step.mark)
+    }
+    pub fn redo_step_mark(&self) -> Option<u64> {
+        self.history.redo.last().map(|step| step.mark)
+    }
     /// How many undo steps are newer than `mark` (`History::steps_since`).
     pub fn steps_since(&self, mark: u64) -> usize {
         self.history.steps_since(mark)

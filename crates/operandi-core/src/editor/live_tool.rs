@@ -481,6 +481,16 @@ impl Editor {
         Ok(())
     }
 
+    pub(super) fn drop_items(&mut self, rows: bool) -> Result<()> {
+        self.require_idle()?;
+        let before = self.scene.clone();
+        self.scene.select_item(None);
+        if rows || self.scene != before {
+            self.record("Drop Items".into(), before);
+        }
+        Ok(())
+    }
+
     /// Sketch Extrude along an explicit world path in one step.
     pub(super) fn handle_sketch_extrude_once(&mut self, path: Vec<DVec3>) -> Result<()> {
         if self.session.live.is_some() {

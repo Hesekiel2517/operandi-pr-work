@@ -17,11 +17,13 @@
 //!   view, Esc drops the active tool like Q (UIC-24, UIC-66; Create's
 //!   scratch points are cancelled instead); with no tool on, it drops
 //!   the selection of the selection mode ("Drop Selection", which the
-//!   input map holds, so it can be rebound). The tool drop follows SS-U03's
+//!   input map holds, so it can be rebound), or, when that is empty,
+//!   every selected item and material row (ESC-01/02). The tool drop follows SS-U03's
 //!   factory-map rule: moving or unbinding Drop Cube, or putting another
 //!   action on Esc, turns it off.
-//! - Esc acts over a 3D view only (UIC-70: keys act on the panel under the
-//!   pointer), so panels keep their own Esc.
+//! - ESC-07: Esc acts over a 3D view, the Items list, the Shader Tree and
+//!   Properties (`escape_acts_here`); other panels keep their own Esc.
+use crate::shading_panel::{DroppedRows, ShaderRows};
 use crate::*;
 
 impl Operandi {
@@ -38,10 +40,7 @@ impl Operandi {
             return false;
         }
         let drop_chord = self.bindings.get("Drop").cloned().unwrap_or_default();
-        let escape_drops = self.escape_is_factory_drop()
-            && ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| self.viewport_rect.contains(p));
+        let escape_drops = self.escape_is_factory_drop() && self.escape_acts_here(ctx);
         let hit = ctx.input(|i| {
             i.events.iter().find_map(|event| match event {
                 Event::Key {
@@ -134,6 +133,65 @@ impl Operandi {
                         .chain(&self.text_editors)
                         .any(|&id| m.had_focus_last_frame(id))
             })
+    }
+
+    /// "Drop Selection" (`select.drop`, Esc with no tool on): clears one
+    /// layer per press (ESC-01/02). The selection of the selection mode goes
+    /// first; when it is empty, every selected item and Shader Tree row goes
+    /// at once, as one undo step (ESC-10). The mode stays, and VP-04 keeps
+    /// the last mesh active.
+    pub(crate) fn drop_selection_layer(&mut self) {
+        let before = self.editor.scene.selection.clone();
+        if !before.mode.is_item_selection()
+            && (!self.run_ok(Command::ClearSelection) || self.editor.scene.selection != before)
+        {
+            return;
+        }
+        let rows = self.shading.selected_rows();
+        if before.item.is_none() && before.also.is_empty() && rows.is_empty() {
+            return;
+        }
+        let has_rows = !rows.is_empty();
+        if !self.run_ok(Command::DropItems { rows: has_rows }) || !has_rows {
+            return;
+        }
+        self.shading.select_rows(ShaderRows::default());
+        if let Some(mark) = self.editor.undo_step_mark() {
+            let scene = self.scenes.active_tab().id;
+            // A new step replaces any undone one with the same mark.
+            self.shading
+                .dropped_rows
+                .retain(|d| (d.scene, d.mark) != (scene, mark));
+            self.shading
+                .dropped_rows
+                .push(DroppedRows { scene, mark, rows });
+        }
+    }
+
+    /// After Undo or Redo: the Shader Tree's selection isn't in the scene,
+    /// so the rows a Drop Items step took come back, or go again, with it.
+    pub(crate) fn follow_dropped_rows(&mut self, undone: bool) {
+        // The step that just ran is the next one the other way.
+        let mark = if undone {
+            self.editor.redo_step_mark()
+        } else {
+            self.editor.undo_step_mark()
+        };
+        let scene = self.scenes.active_tab().id;
+        let Some(dropped) = self
+            .shading
+            .dropped_rows
+            .iter()
+            .find(|d| d.scene == scene && Some(d.mark) == mark)
+        else {
+            return;
+        };
+        let rows = if undone {
+            dropped.rows.clone()
+        } else {
+            ShaderRows::default()
+        };
+        self.shading.select_rows(rows);
     }
 
     /// A tool is on that Q and Esc drop (the input map's `live` context).
