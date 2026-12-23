@@ -124,8 +124,9 @@ pub use setup::{
 };
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
-    FireSettings, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS, MAX_VOXELS, SmokeAdvection, SmokeChannel,
-    SmokeDesc, SmokeFrame, SmokeFrom, SmokeId, SmokeShape, SmokeSource,
+    FireSettings, MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS,
+    MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId,
+    SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
@@ -159,6 +160,8 @@ mod cloth_vbd_tests;
 mod constraint_tests;
 #[cfg(test)]
 mod expr_tests;
+#[cfg(test)]
+mod fire_expansion_tests;
 #[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]

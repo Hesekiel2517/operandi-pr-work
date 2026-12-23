@@ -164,10 +164,18 @@ impl SmokeSource {
     }
 }
 
+/// The most gas a unit of fuel may make: past it a step's swelling
+/// outruns the pressure solve on any grid.
+pub const MAX_EXPANSION: f32 = 50.0;
+
 /// How fuel burns (Nguyen, Fedkiw and Jensen 2002, simplified): in a voxel
 /// at or above the ignition temperature, fuel burns at `burn_rate`; each
 /// unit burned heats the voxel by `heat` and leaves `smoke` density. The
-/// flame channel is the fuel burning per second.
+/// flame channel is the fuel burning per second. Burning gas expands
+/// (Nguyen, Fedkiw and Jensen's flame front): each unit of fuel burned a
+/// second makes `expansion` m³ of gas per m³ of the voxel a second, which
+/// the pressure projection pushes outward, so a fireball swells and its
+/// edge folds.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FireSettings {
     /// Kelvin above ambient.
@@ -178,6 +186,10 @@ pub struct FireSettings {
     pub heat: f32,
     /// Density made per unit of fuel burned.
     pub smoke: f32,
+    /// Gas made per unit of fuel burned (1/s of divergence per unit of
+    /// fuel burning a second); 0 burns without swelling.
+    #[serde(default)]
+    pub expansion: f32,
 }
 
 impl Default for FireSettings {
@@ -187,6 +199,7 @@ impl Default for FireSettings {
             burn_rate: 2.0,
             heat: 400.0,
             smoke: 0.5,
+            expansion: 0.0,
         }
     }
 }
@@ -556,11 +569,18 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
         ));
     }
     if let Some(f) = s.fire {
-        let values = [f.ignition_temperature, f.burn_rate, f.heat, f.smoke];
+        let values = [
+            f.ignition_temperature,
+            f.burn_rate,
+            f.heat,
+            f.smoke,
+            f.expansion,
+        ];
         if !values.iter().all(|v| v.is_finite())
             || f.burn_rate <= 0.0
             || f.heat < 0.0
             || f.smoke < 0.0
+            || !(0.0..=MAX_EXPANSION).contains(&f.expansion)
         {
             return bad(format!("smoke {id} has a fire setting out of range"));
         }

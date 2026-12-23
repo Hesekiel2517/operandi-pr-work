@@ -182,3 +182,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     offers "phase (Weight)" before anything is simulated. Pick it,
     simulate, F9 in Cycles: the texture shows on the right blob only. The Vertex Maps list shows phase on
     the surface. Freeze Surface: the frozen mesh keeps the map.
+43. Fire that swells. Add a cube 0.2 m wide, Smoke Source type fire on
+    it, and in the Smoke Domain set Voxel Size 0.03 m. Simulate 30 frames
+    and look at the flame from the side. Set **Expansion** to 4 in the Fire
+    section (its hover text explains it) and simulate again: the flame is
+    wider, rounder at the top and its edge folds into curls. Undo puts 0
+    back. Save, reopen: Expansion is still 4.

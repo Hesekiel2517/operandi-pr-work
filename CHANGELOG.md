@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A Smoke Domain's **Expansion** makes fire swell as it burns: the flame
+  balloons out, pushes the air around it away and folds at its edge. 0 (the
+  default) burns as before. Scenes using it save as native version 196.
+
 - Bevel's **Content Browse** shows the folders your saved profiles are in,
   as a list or as thumbnails, with Back, Forward and Parent to move around
   (#2156).

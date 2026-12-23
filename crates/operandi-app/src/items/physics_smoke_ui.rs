@@ -454,6 +454,16 @@ fn fire_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
         "",
         "Smoke left by each unit of fuel burned",
     );
+    light(&["smokeExpansion"], next.expansion != new.expansion);
+    number(
+        ui,
+        "Expansion",
+        &mut next.expansion,
+        0.01,
+        (0.0, operandi_core::physics_smoke::MAX_EXPANSION),
+        "",
+        "Gas made by each unit of fuel burned: the fire swells, pushes the air around it away and folds at its edge. 0 burns without swelling",
+    );
 }
 
 /// Enable, Domain, Density, Temperature, Fuel, Velocity, Radius or
@@ -672,6 +682,7 @@ fn domain_change(old: &SmokeDomain, new: &SmokeDomain) -> Option<DomainEdit> {
         (old.burn_rate != new.burn_rate).then_some(DomainEdit::BurnRate(new.burn_rate)),
         (old.flame_heat != new.flame_heat).then_some(DomainEdit::FlameHeat(new.flame_heat)),
         (old.flame_smoke != new.flame_smoke).then_some(DomainEdit::FlameSmoke(new.flame_smoke)),
+        (old.expansion != new.expansion).then_some(DomainEdit::Expansion(new.expansion)),
     ];
     edits.into_iter().flatten().next()
 }

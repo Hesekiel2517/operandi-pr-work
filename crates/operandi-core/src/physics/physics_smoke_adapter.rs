@@ -9,6 +9,11 @@ use crate::physics_force_adapter::frame_parts;
 use crate::physics_smoke::{SmokeDomain, SmokeSource};
 use crate::{Item, Result, Scene};
 
+const _: () = assert!(
+    crate::physics_smoke::MAX_EXPANSION as f32 == op::MAX_SMOKE_EXPANSION,
+    "the setting's expansion limit is the solver's"
+);
+
 /// Adds every enabled Smoke Domain of solver `solver_id`, with the sources
 /// that feed it. `start` is the scene at the start frame; `scene` the
 /// scene to animate sources from.
@@ -57,6 +62,7 @@ pub(crate) fn add_smokes(
                 burn_rate: d.burn_rate as f32,
                 heat: d.flame_heat as f32,
                 smoke: d.flame_smoke as f32,
+                expansion: d.expansion as f32,
             });
         }
         out.setup.smokes.push(desc);

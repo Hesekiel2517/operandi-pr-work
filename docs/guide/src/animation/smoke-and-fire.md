@@ -37,6 +37,7 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 **Fire**
 - **Ignition**: fuel this much hotter than the air catches fire.
 - **Burn Rate**, **Flame Heat** and **Flame Smoke**: how fast fuel burns, how much heat it makes, and how much smoke it leaves.
+- **Expansion** (0 by default, up to 50): how much gas each unit of burnt fuel makes. Burning gas then swells: the flame balloons out, pushes the air around it away and folds at its edge, the way a real fire puffs up. 0 burns without swelling, as fires did before this setting. Values from 1 to 5 suit most flames; very high values need more substeps.
 
 ## Smoke sources
 
