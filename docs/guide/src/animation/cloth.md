@@ -50,6 +50,8 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 | **Gravity Scale** | How much of the solver's gravity pulls. |
 | **Damping** | How fast motion dies down. |
 | **Substeps** | Small steps per frame: more makes stiffer, steadier cloth and a slower simulation. |
+| **Method** | How each step works out the cloth. **XPBD**, the default, is fast; stiff cloth needs many substeps. **VBD** takes a few passes per step and keeps stiff cloth stiff with fewer substeps. Switching makes the cache out of date. |
+| **Passes** | With VBD: how many times each step goes over the cloth. More is stiffer and slower; 1 can let a folding cloth jitter. Greyed with XPBD. |
 | **Stretch** | How far the cloth gives when pulled; 0 doesn't stretch. |
 | **Bend** | How easily it folds; 0 is stiff like card, higher is soft like silk. |
 | **Strain Limit** | No edge grows past this share of its length (0.1: 10 % longer); 0 is no limit. |
@@ -62,6 +64,43 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 | **Thickness** | How far the cloth keeps from bodies and, with **Self Collision**, from itself. |
 | **Self Collision** | Folds of the cloth don't pass through each other. |
 
+Every row in this section is a channel (`clothStretch`, `clothDamping`, `clothKeepShape`…): key it, set it with `item.channel`, or map it on the cloth's node in the **Schematic** to drive it from another item. Keyed values are read at the solver's **Start Frame**.
+
+## Values and burning
+
+The **Values** section of the Cloth tab gives every point of the cloth named numbers to start with, like a Particle Emitter's [values](particles.md#values): add **remove**, or type a name of your own under **New Value** and press Enter. [Simulation rules](simulation-rules.md) can then change them on each point while the simulation runs.
+
+A point whose **remove** is above 0.5 burns away: the polygons on it are gone, both in the viewport and in **Freeze Simulation**, and the cloth comes apart there. What hangs from a burnt part falls; the burnt point itself stays where it was. A point left with no polygon at all falls loose.
+
+A flag that burns from below needs three rules on the flag and a fire source:
+
+1. **Set** `burn`, **To** `if(@burn > 0, @burn + dt, if(around(@burn, 0.07) > 0.3 || (frame >= 6 && @y < 1.25), 0.001, 0))`: points at the lower edge catch fire at frame 6, the rest once a neighbour has burnt for 0.3 seconds, and every burning point counts its seconds.
+2. **Set** `fire`, **To** `@burn > 0 && @burn < 1`: the points burning now.
+3. **When** `@burn >= 1`, **Set** `remove`, **To** `1`: a point is gone after a second of burning.
+
+Then add a Fire Source with **Emit From** the flag and **Emit by Value** `fire` (see [Smoke and fire](smoke-and-fire.md)), so flames come only from where it burns.
+
+## Values the cloth reads
+
+Besides **remove**, the cloth solver reads five values on each point. Add them under **Values** for the whole cloth, or set them on single points with [rules](simulation-rules.md). A change made by a rule takes hold in the next frame.
+
+| Value | What it does |
+|---|---|
+| **inflate** | Pushes the point along the cloth's normal with this pressure in pascals; below 0 it sucks in. On a closed mesh whose normals face out, a positive value blows it up. Try 1 to 20 for light cloth. |
+| **stiffness** | How stiff the cloth is at the point, times its **Stretch** and **Bend** settings: 1 is as set, 2 stiffer, 0.1 much softer, 0 lets go there. Below 1 even a cloth that doesn't stretch gives. |
+| **pin** | Above 0.5 the point is held and the cloth hangs from it. On its own it stays where it is. With **pinX**, **pinY** or **pinZ** it moves there over the frame, on each axis that has one. |
+| **goal** | 0 to 1: how much of the way the point is pulled each frame to **goalX**, **goalY**, **goalZ**, or to its start place on an axis without one. At 1 it holds its start shape. |
+| **breakStretch** | Above 0 the cloth tears at the point once it stretches that much past its own length: 0.5 tears where it gets half as long again. The polygons on the tear are gone, and both points get **torn** 1, which rules can read. 0 never tears. |
+
+A few things you can build with them:
+
+- A vacuum-packed foil: a sheet over some objects with **goal** 1 on the rim (rule **When** at the rim, **Set** `goal`, **To** `1`), then **inflate** going negative over time (`-time * 5`), and **stiffness** rising once it has wrapped, so it keeps its shape.
+- A balloon pulled in on a string: the end of the string gets **pin** 1, and its **pinX**, **pinY**, **pinZ** follow a locator each frame with `posx(Holder)`, `posy(Holder)`, `posz(Holder)`.
+- A cloth that traces a shape and falls: **goalY** on a height, **goal** going from 1 to 0 over a second.
+- An air mattress that bursts: **inflate** rising with `time * 10` and **breakStretch** 0.3. Once a point reads `@torn`, a rule can let the pressure out: **When** `around(@torn, 0.5) > 0`, **Set** `inflate`, **To** `@inflate * 0.97`.
+
+A tear checks the cloth at the end of each frame and opens a gap one polygon wide, not a clean cut.
+
 ## Keep the shape
 
 **Freeze Simulation** on the Cloth tab (or **Animate > Dynamics > Freeze Cloth**) writes the simulated shape at the current frame into the mesh and stops it being cloth: drape a tablecloth, freeze it, and keep modelling. Undo brings the cloth back.
@@ -71,9 +110,10 @@ The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you ca
 ## Good to know
 
 - Cloth pushes nothing: bodies move it, it doesn't move bodies.
+- In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
-- Cloth doesn't tear yet.
+- Cloth only tears where points burn (**remove**); it doesn't tear by stretching yet.
 - Cloth and ropes collide along their triangles and segments too, so a thin rod or a sharp edge can't slip between two points. Thickness and Friction work there as at the points.
 - A soft body's inside isn't filled: it is its surface keeping its shape. Very fast hits can still dent it for a moment.
 

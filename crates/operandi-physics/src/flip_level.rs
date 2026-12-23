@@ -10,7 +10,6 @@
 //!   (the face weights of Batty, Bertails and Bridson 2007, "A Fast
 //!   Variational Framework for Accurate Solid-Fluid Coupling"), and the
 //!   bodies' velocity there. Closed walls are shut faces.
-//! * **The surface's curvature**, for surface tension.
 //!
 //! Only the grid points near a body get an exact distance (a body's
 //! distance query is the expensive part); the rest only need to know
@@ -29,7 +28,7 @@ const KERNEL_REACH: f32 = 2.0;
 const AVERAGED_RADIUS: f32 = 0.54;
 /// How far past the surface the level set is worked out, in voxels:
 /// further is just "outside".
-const FAR: f32 = 3.0;
+pub(crate) const FAR: f32 = 3.0;
 /// The level set of a liquid voxel is at most this far inside, and of an
 /// air voxel at least this far outside, in voxels, so the surface between
 /// them never lands on either centre.
@@ -37,9 +36,6 @@ const SIDE_MARGIN: f32 = 1.0e-3;
 /// Faces less open than this share are shut: a sliver of a face would
 /// only add a near-zero weight to the solve.
 const MIN_OPEN: f32 = 0.01;
-/// Curvature is clamped to this many times the voxel's inverse: a sharper
-/// bend than the grid can show is noise.
-const MAX_CURVATURE: f32 = 1.0;
 
 /// Particle indices per voxel, voxel by voxel.
 struct Bins {
@@ -206,19 +202,15 @@ fn raw_phi(
                             .is_some_and(|f| f[m])
                             .then(|| {
                                 (0..8).map(move |s| {
-                                    [i, j, k]
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(a, &v)| {
-                                            let sub = ((s >> a) & 1) as f32;
-                                            d.origin[a] + (v as f32 + 0.25 + 0.5 * sub) * d.dx
-                                        })
-                                        .collect::<Vec<f32>>()
+                                    let ijk = [i, j, k];
+                                    std::array::from_fn::<f32, 3, _>(|a| {
+                                        let sub = ((s >> a) & 1) as f32;
+                                        d.origin[a] + (ijk[a] as f32 + 0.25 + 0.5 * sub) * d.dx
+                                    })
                                 })
                             })
                             .into_iter()
-                            .flatten()
-                            .map(|v| [v[0], v[1], v[2]]);
+                            .flatten();
                         for p in own.chain(stand_in) {
                             add(p);
                             for &flips in &flip_sets {
@@ -264,7 +256,13 @@ pub(crate) struct SolidFaces {
     pub open: Faces,
     /// m/s of whatever covers the face (zero for a wall).
     pub velocity: Faces,
+    /// Which of the placed colliders covers the face ([`NO_BODY`] for
+    /// none, a wall or a face deep inside a body).
+    pub owner: [Vec<u32>; 3],
 }
+
+/// [`SolidFaces::owner`] of a face no placed collider covers.
+pub(crate) const NO_BODY: u32 = u32::MAX;
 
 /// A grid point's signed distance to the nearest body (negative inside)
 /// and which body that is.
@@ -385,7 +383,7 @@ fn triangle_inside(v: [f32; 3]) -> f32 {
 
 /// The share of a square face below zero, from its corners in order
 /// around it: four triangles to the centre, which gets the mean.
-fn square_inside(corners: [f32; 4]) -> f32 {
+pub(crate) fn square_inside(corners: [f32; 4]) -> f32 {
     let centre = corners.iter().sum::<f32>() / 4.0;
     (0..4)
         .map(|n| triangle_inside([corners[n], corners[(n + 1) % 4], centre]))
@@ -394,12 +392,13 @@ fn square_inside(corners: [f32; 4]) -> f32 {
 }
 
 /// Every face's open share and the velocity of what covers it.
-/// `cell_velocity` is the solid voxels' velocity, for faces deep inside a
-/// body.
+/// `unknown` is the voxels that get a pressure (the liquid and the solid
+/// voxels beside it); `cell_velocity` is the solid voxels' velocity, for
+/// faces deep inside a body.
 pub(crate) fn solid_faces(
     d: &Dims,
     closed: [bool; 6],
-    solid: &[bool],
+    (solid, unknown): (&[bool], &[bool]),
     cell_velocity: &[[f32; 3]],
     bodies: &[PlacedCollider],
 ) -> SolidFaces {
@@ -408,6 +407,7 @@ pub(crate) fn solid_faces(
     let node = |ijk: [usize; 3]| nodes[ijk[0] + nn[0] * (ijk[1] + nn[1] * ijk[2])];
     let mut open: Faces = [0, 1, 2].map(|a| vec![1.0f32; d.face_size(a).iter().product()]);
     let mut velocity: Faces = [0, 1, 2].map(|a| vec![0.0f32; d.face_size(a).iter().product()]);
+    let mut owner = [0, 1, 2].map(|a| vec![NO_BODY; d.face_size(a).iter().product()]);
     for axis in 0..3 {
         let size = d.face_size(axis);
         let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
@@ -420,7 +420,7 @@ pub(crate) fn solid_faces(
             let wall = (ijk[axis] == 0 && closed[2 * axis])
                 || (ijk[axis] == d.n[axis] && closed[2 * axis + 1]);
             if wall {
-                return (0.0, 0.0);
+                return (0.0, 0.0, NO_BODY);
             }
             let at = |du: usize, dv: usize| {
                 let mut c = ijk;
@@ -430,13 +430,13 @@ pub(crate) fn solid_faces(
             };
             let corners = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)];
             let share = 1.0 - square_inside(corners.map(|n| n.phi));
-            let share = if share < MIN_OPEN {
+            let share = if share < MIN_OPEN || beside_buried(d, solid, unknown, ijk, axis) {
                 0.0
             } else {
                 share.min(1.0)
             };
             if share >= 1.0 {
-                return (1.0, 0.0);
+                return (1.0, 0.0, NO_BODY);
             }
             let nearest = corners
                 .iter()
@@ -446,18 +446,42 @@ pub(crate) fn solid_faces(
                 Some(b) => body_velocity(&bodies[b as usize], d, ijk, axis),
                 None => cell_side_velocity(d, solid, cell_velocity, ijk, axis),
             };
-            (share, speed)
+            (share, speed, nearest.unwrap_or(NO_BODY))
         });
-        for (face, (share, speed)) in faces.into_iter().enumerate() {
+        for (face, (share, speed, body)) in faces.into_iter().enumerate() {
             open[axis][face] = share;
             velocity[axis][face] = speed;
+            owner[axis][face] = body;
         }
     }
-    SolidFaces { open, velocity }
+    SolidFaces {
+        open,
+        velocity,
+        owner,
+    }
+}
+
+/// Whether the face at `ijk` across `axis` leads into a solid voxel that
+/// gets no pressure (none of its neighbours is liquid). An opening its
+/// corners see there (a body's side lying on a grid plane, or the seam
+/// where two bodies meet) runs on inside the bodies, and the projection
+/// would take the voxel at its end for air: a channel the liquid drains
+/// through, under a wall standing on the floor say.
+fn beside_buried(d: &Dims, solid: &[bool], unknown: &[bool], ijk: [usize; 3], axis: usize) -> bool {
+    let buried = |c: [usize; 3]| {
+        let c = d.cell(c[0], c[1], c[2]);
+        solid[c] && !unknown[c]
+    };
+    let mut below = ijk;
+    let lower = ijk[axis] > 0 && {
+        below[axis] -= 1;
+        buried(below)
+    };
+    lower || (ijk[axis] < d.n[axis] && buried(ijk))
 }
 
 /// Body `b`'s velocity along `axis` at the centre of a face.
-fn body_velocity(b: &PlacedCollider, d: &Dims, ijk: [usize; 3], axis: usize) -> f32 {
+pub(crate) fn body_velocity(b: &PlacedCollider, d: &Dims, ijk: [usize; 3], axis: usize) -> f32 {
     let p = d.world(Dims::node_offset(Some(axis)), ijk[0], ijk[1], ijk[2]);
     let x = vector(p);
     array(b.linear + b.angular.cross(x - b.centre))[axis]
@@ -493,50 +517,6 @@ fn cell_side_velocity(
     if count > 0.0 { sum / count } else { 0.0 }
 }
 
-/// The surface's mean curvature (the sum of the two principal ones, 1/m,
-/// positive where the liquid bulges out) at each voxel centre, from the
-/// level set; zero where the level set is flat or cut off.
-pub(crate) fn curvature(d: &Dims, phi: &[f32]) -> Vec<f32> {
-    let n = d.n;
-    let stride = [1, n[0], n[0] * n[1]];
-    let far = FAR * d.dx;
-    let normal = par_map(d.cells(), |c| {
-        let ijk = ijk_of(d, c);
-        let mut g = [0f32; 3];
-        for a in 0..3 {
-            let lo = if ijk[a] > 0 { c - stride[a] } else { c };
-            let hi = if ijk[a] + 1 < n[a] { c + stride[a] } else { c };
-            let span = (hi - lo) / stride[a];
-            if span > 0 {
-                g[a] = (phi[hi] - phi[lo]) / (span as f32 * d.dx);
-            }
-        }
-        let len = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
-        if len > 0.0 {
-            g.map(|v| v / len)
-        } else {
-            [0.0; 3]
-        }
-    });
-    let limit = MAX_CURVATURE / d.dx;
-    par_map(d.cells(), |c| {
-        if phi[c].abs() >= far {
-            return 0.0;
-        }
-        let ijk = ijk_of(d, c);
-        let mut div = 0.0;
-        for a in 0..3 {
-            let lo = if ijk[a] > 0 { c - stride[a] } else { c };
-            let hi = if ijk[a] + 1 < n[a] { c + stride[a] } else { c };
-            let span = (hi - lo) / stride[a];
-            if span > 0 {
-                div += (normal[hi][a] - normal[lo][a]) / (span as f32 * d.dx);
-            }
-        }
-        div.clamp(-limit, limit)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +531,34 @@ mod tests {
         // A quarter-ish corner.
         let corner = square_inside([-1.0, 1.0, 3.0, 1.0]);
         assert!(corner > 0.0 && corner < 0.25, "{corner}");
+    }
+
+    /// A floor filling the bottom layer of voxels, its top on a grid
+    /// plane, with liquid over its first two columns only. The side faces
+    /// between its voxels have their lower corners inside and their upper
+    /// ones on the surface, which reads as half open. Under the liquid
+    /// that is harmless (those voxels get a pressure); a face into a floor
+    /// voxel with no liquid over it is shut, or the liquid would drain
+    /// along the floor's top row into "air" there.
+    #[test]
+    fn faces_into_buried_solid_voxels_are_shut() {
+        let d = Dims {
+            n: [4, 3, 4],
+            dx: 1.0,
+            origin: [0.0; 3],
+        };
+        let solid: Vec<bool> = (0..d.cells()).map(|c| ijk_of(&d, c)[1] == 0).collect();
+        let unknown: Vec<bool> = (0..d.cells()).map(|c| ijk_of(&d, c)[0] < 2).collect();
+        let at_rest = vec![[0.0; 3]; d.cells()];
+        let faces = solid_faces(&d, [false; 6], (&solid, &unknown), &at_rest, &[]);
+        let size = d.face_size(0);
+        let open = |i: usize, j: usize, k: usize| faces.open[0][i + size[0] * (j + size[1] * k)];
+        for k in 0..4 {
+            assert_eq!(open(1, 0, k), 0.5, "{k}");
+            assert_eq!(open(2, 0, k), 0.0, "{k}");
+            assert_eq!(open(3, 0, k), 0.0, "{k}");
+            assert_eq!(open(2, 1, k), 1.0, "{k}");
+        }
     }
 
     #[test]

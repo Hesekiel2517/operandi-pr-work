@@ -47,6 +47,8 @@ pub(super) fn draw_held(
         .native_pixels_per_point = Some(scale);
     // The real app's raw-input hook steps: help mode's clicks,
     a.help_mode_take_input(&mut raw);
+    // the drop-downs' press-drag pick,
+    crate::controls::dropdown::take_input(ctx, &mut raw);
     // and the one that keeps bound Tab chords.
     crate::numeric_tab::take_tab(ctx, &mut raw);
     a.take_tool_tab_keys(ctx, &mut raw);
@@ -111,7 +113,7 @@ pub(super) fn face(vertices: Vec<u32>) -> Face {
     Face {
         vertices,
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,

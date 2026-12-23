@@ -18,6 +18,28 @@ locators, groups) as a tree, with children under their parents. It is the
 | Target column | Next to the eye. In **Vertices**, **Edges** and **Polygons** mode it shows four squares on each mesh: the orange one is the active mesh, the one component tools work on. In **Items** mode it shows a cross on every item: the orange one is the transform target, the item the tools put their handle on and turn about. Click another to change it. |
 | Name column | The items, as a tree. The scene itself is the top row. |
 
+## Reading the icons
+
+An ice blue cube marks a mesh. Two offset cubes and an italic name mark
+a mesh instance. A gear on the cube means the mesh has operations.
+
+Look for the green four-handle icon to find an effector you can move.
+An ordinary locator has three colored axes. Violet marks an **Instancer**,
+**Curve Generator**, **Stitch Generator**, **Surface Generator** or
+**Push Apart**. A muscle
+is coral. Lights have warm details and a different shape for each type.
+
+Selecting an item highlights its name and row. Its icon keeps its color.
+
+The render camera's name is **bold**. When the scene has two or more
+cameras, its name and the dot after it are also light green, and in the
+3D view the render camera is drawn light green with a green dot above
+it. When you select it, the camera turns the selection color but the dot
+stays green. Right-click another camera and choose
+**Set as Render Camera** to move the highlight. The greens are
+**Render Camera** and **Items Render Camera Text** under
+**Preferences > Display > Colors**.
+
 ## Common tasks
 
 - **Select an item**: click its name. **Shift**-click selects a range;
@@ -58,6 +80,10 @@ locators, groups) as a tree, with children under their parents. It is the
   the right edge of the search field. Your folder and search scope
   (**Search All** or **Search View**) stay the same. You can start typing
   a new search right away.
+- **Add from anywhere**: press **Shift+N** for the same list beside the
+  pointer, with forces, particles and every mesh operation too. Type to
+  search, then press **Enter** or double-click. A mesh operation goes on
+  the selected mesh, the first one you picked if there are several.
 - **Keep Add Item open**: click the circle at the right of the **Add
   Item** browser's title strip (or drag it by the strip) to pin it. A
   pinned browser stays open while you work: with the pointer over the 3D
@@ -85,6 +111,9 @@ locators, groups) as a tree, with children under their parents. It is the
   name you type and the other selected items numbered copies of it
   ("Bolt (2)", "Bolt (3)", ...). Right-click a row that isn't selected
   to work on just that item.
+- **Export part of a scene**: right-click a selected item and choose
+  **Export Selected Layers…**. See
+  [Export selected layers](../reference/export-selected.md).
 - **Mesh steps**: a mesh with [Mesh Stack](mesh-stack-tool-steps.md)
   steps has a small gear on its row. The steps themselves are listed in
   the **Mesh Stack** panel, not here. A deformer's

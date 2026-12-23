@@ -243,7 +243,12 @@ fn selop_command(e: &Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         }
         "selop.create" => Command::MeshOpSelOp {
             op: op_or_selected("item")?,
-            edit: in_group(SelOpEdit::Add(SelOp::new(selop_kind(a)?)))?,
+            // `existing:<id>` links a selection item already in the scene
+            // (MSS-20/21), as the Add browser's Existing list does.
+            edit: in_group(match opt_u64(a, "existing")? {
+                Some(id) => SelOpEdit::Link(id),
+                None => SelOpEdit::Add(SelOp::new(selop_kind(a)?)),
+            })?,
         },
         "selop.edit" => {
             let op = op_or_selected("item")?;

@@ -118,7 +118,10 @@ ray depths and so on).
    on the Mac, `/opt/3delight-*` on Linux, `C:\Program Files\3Delight`
    on Windows). If 3Delight is somewhere else, click **Choose...** and
    pick the folder that has `lib` in it (`bin` on Windows); **Automatic**
-   goes back to searching.
+   goes back to searching. The folder panel shows folders only, not the
+   library file, so it can look empty inside `lib` or `bin`: that's
+   normal. Picking `lib` or `bin` itself works too; Operandi uses the
+   3Delight folder above it.
 
 The note under **3Delight Folder** reads like Arnold's: "wasn't found",
 "has no lib/lib3delight.dylib" (`lib3delight.so` on Linux,
@@ -186,7 +189,7 @@ them from a script.
 | Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
-| The Environment | Its colours and gradients light the scene and show behind it; a lat-long picture is used as it is. |
+| The Environment | Its colours and gradients light the scene and show behind it; a lat-long picture is used as it is. In the 3D view it shows behind Storm's surfaces only when the view's **Background** is **Environment**; otherwise the view's own background shows there. |
 | Cameras | Perspective and orthographic, with film shift and clipping. |
 
 When something can't be carried over, the Render window lists it in the
@@ -309,6 +312,23 @@ Each view has its own choice: one view can show Storm while another
 shows Wireframe. The choice isn't saved with the scene or the layout.
 `operandi.view.hydra on:true` (or `on:false`; bare toggles) does the
 same from a script for the active view.
+
+### Other kits' live renderers
+
+A renderer kit whose renderer runs live (it says `live = true` in its
+`kit.toml`, see [Renderers](../kits/renderers.md#live-sessions)) is
+listed in the Display menu right under Storm, by its own name, as soon
+as the kit is installed and on and its helper runs on this computer. It
+draws the view the same way Storm does: Operandi's grid, selection and
+handles on top, its status in the lower-left corner, a Restart button if
+it stops. Picking it in a view that shows Storm swaps the renderer;
+turning its kit off puts the view back to its shading style.
+`operandi.view.hydra on:true renderer:<kit id>.<name>` picks it from a
+script.
+
+Arnold and 3Delight, which draw through the Hydra kit, are listed the
+same way once their own kits are installed (Get Arnold Kit…, Get
+3Delight Kit…), and not before.
 
 Storm in the viewport works on the Mac and on Linux, and on Windows where
 the kit is installed; with the Hydra kit turned off, or where Storm can't

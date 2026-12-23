@@ -337,7 +337,7 @@ pub fn pen_geometry(points: &[DVec3], o: &PenOptions) -> Result<Mesh> {
     let face = |vertices: Vec<u32>| Face {
         vertices,
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,
@@ -883,6 +883,12 @@ impl Editor {
         let mut options = draft.build_options();
         options.validate()?;
         let count = draft.points.len();
+        // Nothing captured: Drop just ends the tool (#1626: Q, Drop and Esc
+        // left an empty Pen stuck until Cancel was clicked).
+        if count == 0 {
+            self.session.pen_draft = None;
+            return Ok(());
+        }
         // Drop with too few points (draw-tools Pen, seen): a polygon of two
         // points leaves its two points; anything shorter is discarded.
         if count < options.minimum_points() && count > 0 {

@@ -10,6 +10,7 @@ impl Editor {
     pub(super) fn run_item_command(&mut self, cmd: Command) -> Result<()> {
         self.require_idle()?;
         let before = self.scene.clone();
+        let edits_pivots = self.edits_pivots(&cmd);
         let label = self.item_command_meshes_and_backdrops(cmd)?;
         // Deleted items leave every group.
         self.scene.prune_groups();
@@ -18,7 +19,11 @@ impl Editor {
             return Err(e);
         }
         if before != self.scene {
-            self.record(label.into(), before);
+            if edits_pivots {
+                self.record_pivot_edit(label.into(), before);
+            } else {
+                self.record(label.into(), before);
+            }
         }
         self.revision = self.revision.wrapping_add(1);
         Ok(())
@@ -209,6 +214,9 @@ impl Editor {
             AddItemKind::PushApart => {
                 self.scene.add_push_apart()?;
             }
+            AddItemKind::StitchGenerator => {
+                self.scene.add_stitches()?;
+            }
         }
         let id = self.scene.items.last().map(|i| i.id);
         // A muscle stays at the end, after the locators it
@@ -234,6 +242,7 @@ impl Editor {
             AddItemKind::SurfaceGenerator => "New Surface Generator",
             AddItemKind::CurveGenerator => "New Curve Generator",
             AddItemKind::PushApart => "New Push Apart",
+            AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }
 
@@ -677,8 +686,13 @@ impl Editor {
                 self.scene.drop_environment_locators(&locators);
                 "Delete Item"
             }
-            Command::InstanceItems => {
-                crate::duplicate_items::instance_selected(&mut self.scene, self.next_item_id)?;
+            Command::InstanceItems | Command::InstanceItemsAlone => {
+                let children = matches!(cmd, Command::InstanceItems);
+                crate::duplicate_items::instance_selected(
+                    &mut self.scene,
+                    self.next_item_id,
+                    children,
+                )?;
                 self.next_item_id = self.scene.next_id;
                 "Instance"
             }

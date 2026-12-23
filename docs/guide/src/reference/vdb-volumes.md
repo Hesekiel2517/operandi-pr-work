@@ -55,8 +55,8 @@ Meshes in front of the volume hide it, and a mesh inside the smoke shows through
 | **Opacity** | How much of what is behind the volume it can hide. | 100 % |
 | **Smoke Color** | The smoke's colour in full light. | Light grey |
 | **Self Shadow** | How strongly the smoke shadows itself; 0 turns the shadows off and is fastest. | 1 |
-| **Shadow Steps** | Samples along each shadow ray. | 6 |
-| **Shadow Reach** | How far a shadow reaches, in voxels. Larger is softer. | 24 vox |
+| **Shadow Steps** | How finely shadows are sampled: more catches thinner wisps, fewer is faster. | 6 |
+| **Shadow Reach** | How far a shadow reaches through the smoke, in voxels. Shorter gives lighter, softer smoke. | 256 vox |
 | **Light Direction** | Where the light comes from, in the item's own space. | 0.4, 0.8, 0.3 |
 | **Light Color** | The light's colour. | Warm white |
 | **Ambient** | Light every part of the smoke gets, shadowed or not. | 25 % |

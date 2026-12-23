@@ -4,6 +4,7 @@
 
 pub mod kit_commands;
 pub mod kit_contract;
+pub mod kit_draw_check;
 pub mod kit_driver_package;
 pub mod kit_fields;
 pub mod kit_folder;
@@ -27,3 +28,4 @@ pub mod live_delta;
 pub mod no_console;
 pub mod render_renderer;
 pub mod render_snapshot;
+pub mod render_snapshot_lights;

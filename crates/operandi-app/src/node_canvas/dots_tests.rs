@@ -115,14 +115,14 @@ fn ng130_wires_leave_and_arrive_straight_out_of_their_dots_edges() {
     let model = compact_trio();
     let style = CanvasStyle::default();
     let geo = ScreenGeometry::new(&model, &style, &at(1.));
-    let down = geo.wire_curve("b").unwrap();
+    let down = geo.wire_curve("b").unwrap()[0];
     assert_eq!(down[0], pos2(50., 30.));
     assert_eq!(down[3], pos2(50., 300.));
     assert_eq!(down[1].x, 50., "leaves downward from the bottom edge");
     assert!(down[1].y > 30.);
     assert_eq!(down[2].x, 50., "arrives downward into the top edge");
     assert!(down[2].y < 300.);
-    let across = geo.wire_curve("r").unwrap();
+    let across = geo.wire_curve("r").unwrap()[0];
     assert_eq!(across[0], pos2(100., 15.));
     assert_eq!(across[1].y, 15.);
 }
@@ -332,4 +332,21 @@ fn a_compact_nodes_dots_follow_where_their_wires_go() {
         dots_of(&geo, "src", "b")[0].0,
     );
     assert!(b.y < a.y, "a {a:?} b {b:?}");
+}
+
+#[test]
+fn ng77_a_box_with_fixed_sides_keeps_its_dots_on_the_flows_edges() {
+    // A stack's nodes in a frame keep the flow's sides (the mockup's
+    // Fixed sides): flowing right, the input on the left edge even when
+    // its source is below, and the output on the right.
+    let mut model = compact_trio();
+    let style = CanvasStyle::default();
+    let geo = ScreenGeometry::new(&model, &style, &at(1.));
+    assert_eq!(dots_of(&geo, "below", "in")[0].1, Edge::Top, "free");
+    model.fixed_sides.insert(BoxId::new("below"));
+    model.fixed_sides.insert(BoxId::new("src"));
+    let geo = ScreenGeometry::new(&model, &style, &at(1.));
+    let edges = |n, p| -> Vec<Edge> { dots_of(&geo, n, p).iter().map(|d| d.1).collect() };
+    assert_eq!(edges("below", "in"), [Edge::Left]);
+    assert_eq!(edges("src", "out"), [Edge::Right]);
 }

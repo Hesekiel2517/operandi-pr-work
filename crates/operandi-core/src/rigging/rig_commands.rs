@@ -7,6 +7,7 @@
 //!
 //! `compensate` defaults to the editor's Compensation (RG-11/RG-30).
 use crate::animation::{self, AnimChannel, ChannelKey};
+use crate::nodes::value_nodes::MATH_OPS;
 use crate::rig::{self, Piece};
 use crate::{Command, Editor, Scene};
 use glam::{DMat4, DQuat};
@@ -659,34 +660,16 @@ fn rig_pivot(e: &mut Editor, a: &Args) -> Out {
         return Err("Give position and/or rotation (x,y,z)".into());
     }
     e.anim_step("Set Pivot", |e| {
-        let before = e.scene.world_matrix(item)?;
-        let old = e
-            .scene
-            .animation
-            .rig
-            .pivots
-            .get(&item)
-            .copied()
-            .unwrap_or_default();
-        let new = rig::Pivot {
-            position: position.unwrap_or(old.position),
-            rotation: rotation.unwrap_or(old.rotation),
-        };
-        if new == rig::Pivot::default() {
-            e.scene.animation.rig.pivots.remove(&item);
-        } else {
-            e.scene.animation.rig.pivots.insert(item, new);
+        let before = e.scene.clone();
+        let old = e.scene.pivot_of(item).unwrap_or_default();
+        let turn = rotation.map_or(old.turn(), |angles| old.order.quat(angles));
+        // RG-14, ITS-20: the geometry stays.
+        e.scene
+            .move_pivot_of(item, position.unwrap_or(old.position), turn)?;
+        let at = e.key_time();
+        if !e.scene.animation.setup {
+            e.scene.key_pivot_edits(&before, at);
         }
-        // RG-14: the geometry stays; the position compensates.
-        let after = e.scene.world_matrix(item)?;
-        let shift = before.w_axis.truncate() - after.w_axis.truncate();
-        let parent = match e.scene.item(item).and_then(|i| i.parent) {
-            Some(p) => e.scene.world_matrix(p)?,
-            None => DMat4::IDENTITY,
-        };
-        let local_shift = parent.inverse().transform_vector3(shift);
-        let it = e.scene.item_mut(item).expect("checked");
-        it.transform.translation += local_shift;
         Ok(true)
     })?;
     Ok(None)
@@ -1169,18 +1152,21 @@ fn rig_modifier_add(e: &mut Editor, name: &str, a: &Args) -> Out {
     }
     let op = text_arg(a, "op")?.map(str::to_owned);
     if let Some(o) = &op
-        && !rig::MATH_OPS.contains(&o.as_str())
+        && !MATH_OPS.iter().any(|m| m.name == o)
     {
-        return Err(format!("op is one of {}", rig::MATH_OPS.join(", ")));
+        let names: Vec<&str> = MATH_OPS.iter().map(|m| m.name).collect();
+        return Err(format!("op is one of {}", names.join(", ")));
     }
     let owner = match (&output, piece) {
         (Some(k), _) => k.item,
         (None, Some(p)) => e.scene.animation.rig.piece(p).expect("checked").item,
         (None, None) => id(a, "item")?
             .or(e.scene.selection.item)
-            .ok_or("Give output or item")?,
+            .unwrap_or(rig::UNBOUND_MODIFIER_ITEM),
     };
-    check_item(&e.scene, owner)?;
+    if output.is_some() || owner != rig::UNBOUND_MODIFIER_ITEM {
+        check_item(&e.scene, owner)?;
+    }
     let label = if adding {
         format!("Add {}", rig::label(&kind))
     } else {
@@ -1763,9 +1749,13 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                 })
                 .collect();
             out["user"] = json!(user);
-            if let Some(pv) = rig.pivots.get(&i) {
-                out["pivot"] =
-                    json!({"position": pv.position.to_array(), "rotation": pv.rotation.to_array()});
+            if let Some(pv) = e.scene.pivot_of(i) {
+                out["pivot"] = json!({
+                    "position": pv.position.to_array(),
+                    "rotation": pv.rotation.to_array(),
+                    "position_compensation": pv.position_compensation.to_array(),
+                    "rotation_compensation": pv.rotation_compensation.to_array(),
+                });
             }
         }
         Ok(out.to_string())

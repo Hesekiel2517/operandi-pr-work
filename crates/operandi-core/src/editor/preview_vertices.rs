@@ -50,6 +50,7 @@ impl Editor {
         p: &Parameters,
     ) -> Result<()> {
         let mut points = scene.selection.vertices.clone();
+        let picked = !points.is_empty();
         let item = scene.active().ok_or("Select a mesh")?;
         // Vertex Extrude with nothing selected processes every point
         // (extrude-2026-11-05, VE08); so does Vertex Bevel (GitHub #93).
@@ -57,16 +58,18 @@ impl Editor {
             points = (0..item.mesh.vertices.len() as u32).collect();
         }
         let world = scene.world_matrix(item.id)?;
-        // Distances are world lengths; the mesh is local (uniform
-        // scale assumed for the basic profile).
+        // Vertex Bevel's Inset is a mesh distance
+        // (`Tool::types_mesh_distances`). The others' distances are world
+        // lengths; the mesh is local (uniform scale assumed).
         let scale = crate::scene::uniform_scale(world);
         let (mesh, selected) = match live.tool {
-            Tool::VertexBevel => crate::vertex_commands::vertex_bevel_round(
+            Tool::VertexBevel => crate::vertex_commands::vertex_bevel_selecting(
                 &item.mesh,
                 &points,
-                p.inset / scale,
+                p.inset,
                 p.vertex_round_level,
                 self.falloff_weights(scene, item.id)?.as_deref(),
+                picked,
             )?,
             Tool::VertexExtrude => crate::vertex_commands::vertex_extrude_weighted(
                 &item.mesh,
@@ -75,16 +78,29 @@ impl Editor {
                 p.inset / scale,
                 self.falloff_weights(scene, item.id)?.as_deref(),
             )?,
-            Tool::VertexMerge => crate::vertex_merge_with(
-                &item.mesh,
-                &points,
-                p.shift / scale,
-                crate::MergeOptions {
-                    keep_small: p.vertex_merge_keep_small,
-                    test_morphs: p.vertex_merge_test_morphs,
-                    ..Default::default()
-                },
-            )?,
+            Tool::VertexMerge => {
+                // SSF-06: a falloff only leaves out the points it doesn't
+                // reach; the rest merge at the full Distance.
+                if let Some(weights) = self.falloff_weights(scene, item.id)? {
+                    let reached =
+                        |&v: &u32| !crate::polygons::falloff_topology::is_zero_weight(&weights, v);
+                    points = points.iter().copied().filter(reached).collect();
+                    // No points would mean every point to the command.
+                    if points.is_empty() {
+                        return Ok(());
+                    }
+                }
+                crate::vertex_merge_with(
+                    &item.mesh,
+                    &points,
+                    p.shift / scale,
+                    crate::MergeOptions {
+                        keep_small: p.vertex_merge_keep_small,
+                        test_morphs: p.vertex_merge_test_morphs,
+                        ..Default::default()
+                    },
+                )?
+            }
             _ => crate::vertex_tear_geometry(
                 &item.mesh,
                 &points,
@@ -136,6 +152,45 @@ impl Editor {
             p.shift
         };
         let weights = self.falloff_weights(scene, item.id)?;
+        let options = crate::vertex_commands::SlideOptions {
+            by_distance: p.edge_slide_distance,
+            merge: p.vertex_slide_merge,
+        };
+        // VS-Q12: along the normal the copies move and the points stay.
+        if p.slide_extras.duplicate && p.vertex_slide_along_normal {
+            let (mesh, selected) =
+                crate::polygons::vertex_slide_duplicate::vertex_duplicate_along_normals(
+                    &item.mesh,
+                    &points,
+                    amount,
+                    p.slide_extras.segments,
+                    weights.as_deref(),
+                )?;
+            scene.active_mut().unwrap().mesh = mesh.into();
+            scene.selection.vertices = selected.into();
+            return Ok(());
+        }
+        // SSF-05.
+        if p.slide_extras.duplicate {
+            // SYM3-12: the rail is mirrored for the partner side.
+            let symmetry = self.active_symmetry();
+            let primary = self.symmetry_primary(scene);
+            let tolerance = crate::symmetry::match_tolerance(&item.mesh);
+            let (mesh, selected) = crate::polygons::vertex_slide_duplicate::vertex_slide_duplicate(
+                &item.mesh,
+                &points,
+                |v| symmetry.offset_at(item.mesh.vertices[v as usize], rail, primary, tolerance),
+                amount,
+                options,
+                &p.slide_extras,
+                weights.as_deref(),
+            )?;
+            scene.active_mut().unwrap().mesh = mesh.into();
+            // The edges slid along are cut in two; polygons keep theirs.
+            scene.selection.edges.clear();
+            scene.selection.vertices = selected.into();
+            return Ok(());
+        }
         // VS-EDGE-16: the normal arrow moves each point along its normal.
         let (mut mesh, selected) = if p.vertex_slide_along_normal {
             crate::vertex_commands::vertex_slide_along_normals(
@@ -153,10 +208,7 @@ impl Editor {
                 &points,
                 rail,
                 amount,
-                crate::vertex_commands::SlideOptions {
-                    by_distance: p.edge_slide_distance,
-                    merge: p.vertex_slide_merge,
-                },
+                options,
                 &p.slide_extras,
                 weights.as_deref(),
             )?

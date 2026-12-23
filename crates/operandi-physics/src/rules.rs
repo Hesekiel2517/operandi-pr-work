@@ -1,0 +1,508 @@
+//! Simulation rules: once a frame, after the particles, material
+//! points and cloth have stepped, each rule sets one value (or a velocity
+//! component) on every element of its target where its condition holds.
+//! A rule's expressions ([`crate::expr`]) read the element's values and
+//! state, the frame and time, a random number per element and frame, and
+//! the distance to points that move along a track (`near(Item)`), and
+//! the largest value among an element's neighbours (`around`).
+//!
+//! Rules run in their order; a later rule sees what an earlier one set.
+//! Particles with rules step on the processor. The design is Operandi's
+//! own and *provisional* (PHYS-Q30).
+
+use serde::{Deserialize, Serialize};
+
+use std::collections::HashMap;
+
+use crate::clock::Clock;
+use crate::cloth::{ClothFrame, ClothId};
+use crate::error::{PhysicsError, Result};
+use crate::expr::{self, Global, OWN, Parsed, Scope, WRITABLE_OWN};
+use crate::flip::{FlipFrame, FlipId};
+use crate::mpm::{MpmFrame, MpmId};
+use crate::particles::{ParticleFrame, ParticleSystemId};
+use crate::setup::Vec3;
+use crate::values::{Values, valid_name};
+
+/// What a rule changes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RuleTarget {
+    Particles(ParticleSystemId),
+    Material(MpmId),
+    /// The points of a cloth.
+    Cloth(ClothId),
+    /// The particles of a liquid (flip_values.rs).
+    Liquid(FlipId),
+    /// Every dynamic body of the setup (body_rules.rs).
+    Bodies,
+    /// One dynamic body.
+    Body(crate::setup::BodyId),
+}
+
+/// A point `near()` measures to: where it is at `first_frame` and every
+/// frame after (the last one holds).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RulePoint {
+    pub name: String,
+    pub first_frame: i32,
+    pub positions: Vec<Vec3>,
+}
+
+/// One rule as core gives it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RuleDesc {
+    /// For messages ("rule 2", or the user's name for it).
+    pub name: String,
+    pub target: RuleTarget,
+    /// Where it applies; empty for every element.
+    pub when: String,
+    /// The value it writes, or `vx`, `vy`, `vz`.
+    pub set: String,
+    /// The new value.
+    pub to: String,
+    /// The points its expressions' `near()` names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<RulePoint>,
+}
+
+/// What a rule writes.
+#[derive(Clone, Debug, PartialEq)]
+enum Write {
+    Value(String),
+    Velocity(usize),
+}
+
+/// A rule ready to run.
+#[derive(Clone, Debug)]
+struct Rule {
+    target: RuleTarget,
+    when: Option<Parsed>,
+    to: Parsed,
+    write: Write,
+    /// Indices into `points` for `when`'s and `to`'s `near()` names.
+    when_points: Vec<usize>,
+    to_points: Vec<usize>,
+    points: Vec<RulePoint>,
+    salt: u64,
+}
+
+/// The rules of a setup.
+#[derive(Clone, Debug, Default)]
+pub struct Rules {
+    rules: Vec<Rule>,
+    /// Simulated time, for `time` and `dt` (slow motion, clock.rs).
+    clock: Clock,
+}
+
+fn refuse<T>(rule: &RuleDesc, what: String) -> Result<T> {
+    Err(PhysicsError::InvalidSetup(format!(
+        "rule {}: {what}",
+        rule.name
+    )))
+}
+
+fn parsed(rule: &RuleDesc, text: &str, which: &str) -> Result<(Parsed, Vec<usize>)> {
+    let p = match expr::parse(text) {
+        Ok(p) => p,
+        Err(e) => return refuse(rule, format!("{which}: {e}")),
+    };
+    let mut at = Vec::new();
+    for name in &p.points {
+        match rule.points.iter().position(|q| q.name == *name) {
+            Some(k) if !rule.points[k].positions.is_empty() => at.push(k),
+            _ => return refuse(rule, format!("{which}: near({name}) has no track")),
+        }
+    }
+    Ok((p, at))
+}
+
+/// Checks a rule and readies it.
+fn compile(rule: &RuleDesc, index: usize) -> Result<Rule> {
+    let write = match WRITABLE_OWN.iter().position(|w| *w == rule.set) {
+        Some(k) => Write::Velocity(k),
+        None if valid_name(&rule.set) && !OWN.contains(&rule.set.as_str()) => {
+            Write::Value(rule.set.clone())
+        }
+        None => {
+            return refuse(
+                rule,
+                format!(
+                    "it can set a value (not stuck, stuckX/Y/Z, x, y, z, speed, age or id) or vx, vy, vz, not {:?}",
+                    rule.set
+                ),
+            );
+        }
+    };
+    let when = match rule.when.trim() {
+        "" => None,
+        text => Some(parsed(rule, text, "when")?),
+    };
+    let (to, to_points) = parsed(rule, &rule.to, "to")?;
+    let bad_point =
+        (rule.points.iter()).find(|p| p.positions.iter().flatten().any(|v| !v.is_finite()));
+    if let Some(p) = bad_point {
+        return refuse(
+            rule,
+            format!("point {} has a position that isn't finite", p.name),
+        );
+    }
+    let (when, when_points) = match when {
+        Some((p, at)) => (Some(p), at),
+        None => (None, Vec::new()),
+    };
+    Ok(Rule {
+        target: rule.target,
+        when,
+        to,
+        write,
+        when_points,
+        to_points,
+        points: rule.points.clone(),
+        salt: (index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+    })
+}
+
+/// Refuses rules whose target isn't in the setup, or whose text doesn't
+/// parse.
+pub(crate) fn validate(rules: &[RuleDesc], has: impl Fn(RuleTarget) -> bool) -> Result<()> {
+    for (n, rule) in rules.iter().enumerate() {
+        if !has(rule.target) {
+            return refuse(rule, "its target isn't simulated".into());
+        }
+        compile(rule, n)?;
+    }
+    Ok(())
+}
+
+/// One element as a rule's expressions see it.
+struct Element<'a> {
+    position: Vec3,
+    velocity: Vec3,
+    age: f32,
+    id: u64,
+    values: &'a Values,
+    index: usize,
+    names: &'a [String],
+    frame: i32,
+    /// Simulated seconds at the end of the frame's step, and its length.
+    time: f32,
+    dt: f32,
+    near: &'a [Vec3],
+    /// Per `around()` of the expression, its result for every element.
+    arounds: &'a [Vec<f32>],
+    salt: u64,
+}
+
+impl Scope for Element<'_> {
+    fn own(&self, k: usize) -> f32 {
+        let [x, y, z] = self.position;
+        let [vx, vy, vz] = self.velocity;
+        match OWN[k] {
+            "x" => x,
+            "y" => y,
+            "z" => z,
+            "vx" => vx,
+            "vy" => vy,
+            "vz" => vz,
+            "speed" => (vx * vx + vy * vy + vz * vz).sqrt(),
+            "age" => self.age,
+            _ => self.id as f32,
+        }
+    }
+
+    fn value(&self, k: usize) -> f32 {
+        self.values.value(&self.names[k], self.index)
+    }
+
+    fn global(&self, g: Global) -> f32 {
+        match g {
+            Global::Frame => self.frame as f32,
+            Global::Time => self.time,
+            Global::Dt => self.dt,
+            Global::Pi => std::f32::consts::PI,
+        }
+    }
+
+    fn near(&self, k: usize) -> f32 {
+        let p = self.near[k];
+        let d = [0, 1, 2].map(|a| self.position[a] - p[a]);
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+    }
+
+    fn pos(&self, k: usize, axis: usize) -> f32 {
+        self.near[k][axis]
+    }
+
+    fn around(&self, k: usize) -> f32 {
+        self.arounds[k][self.index]
+    }
+
+    fn rand(&self) -> f32 {
+        let mut h = self.id ^ self.salt ^ (self.frame as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
+        h ^= h >> 33;
+        (h >> 40) as f32 / (1u64 << 24) as f32
+    }
+}
+
+/// The track's point at `frame`.
+fn point_at(p: &RulePoint, frame: i32) -> Vec3 {
+    let k = (frame - p.first_frame).clamp(0, p.positions.len() as i32 - 1);
+    p.positions[k as usize]
+}
+
+/// The parts of one list of elements a rule reads and writes.
+struct List<'a> {
+    positions: &'a [Vec3],
+    velocities: &'a mut [Vec3],
+    ages: Option<&'a [f32]>,
+    ids: Vec<u64>,
+    values: &'a mut Values,
+}
+
+impl Rules {
+    pub(crate) fn new(rules: &[RuleDesc], clock: &Clock) -> Result<Rules> {
+        let compiled = (rules.iter().enumerate())
+            .map(|(n, r)| compile(r, n))
+            .collect::<Result<_>>()?;
+        Ok(Rules {
+            rules: compiled,
+            clock: clock.clone(),
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    /// Whether a rule on `target` reads one of the names hits.rs writes.
+    pub fn reads_hits(&self, target: RuleTarget) -> bool {
+        (self.rules.iter().filter(|r| r.target == target)).any(|r| {
+            let read = |p: &Parsed| p.values.iter().any(|n| crate::values::is_hit(n));
+            read(&r.to) || r.when.as_ref().is_some_and(read)
+        })
+    }
+
+    /// Whether a rule changes particle system `id`.
+    pub fn touch_particles(&self, id: ParticleSystemId) -> bool {
+        (self.rules.iter()).any(|r| r.target == RuleTarget::Particles(id))
+    }
+
+    /// Runs the rules on the particles, at the end of stepping into `frame`.
+    pub fn apply_particles(&self, frames: &mut [ParticleFrame], frame: i32) {
+        for p in frames {
+            let target = RuleTarget::Particles(p.system);
+            let ids = p.ids.clone();
+            let mut list = List {
+                positions: &p.positions,
+                velocities: &mut p.velocities,
+                ages: Some(&p.ages),
+                ids,
+                values: &mut p.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    /// Runs the rules on the cloth points, at the end of stepping into
+    /// `frame`.
+    pub fn apply_cloths(&self, frames: &mut [ClothFrame], frame: i32) {
+        for c in frames {
+            let target = RuleTarget::Cloth(c.cloth);
+            let ids = (0..c.positions.len() as u64).collect();
+            let mut list = List {
+                positions: &c.positions,
+                velocities: &mut c.velocities,
+                ages: None,
+                ids,
+                values: &mut c.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    /// Runs the rules on the material points, at the end of stepping into
+    /// `frame`.
+    pub fn apply_material(&self, frames: &mut [MpmFrame], frame: i32) {
+        for m in frames {
+            let target = RuleTarget::Material(m.mpm);
+            let ids = m.ids.iter().map(|&i| u64::from(i)).collect();
+            let mut list = List {
+                positions: &m.positions,
+                velocities: &mut m.velocities,
+                ages: None,
+                ids,
+                values: &mut m.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    /// Runs the rules on the liquids' particles, at the start frame and
+    /// after each frame's step.
+    pub fn apply_liquids(&self, frames: &mut [FlipFrame], frame: i32) {
+        for f in frames {
+            let target = RuleTarget::Liquid(f.flip);
+            let mut list = List {
+                positions: &f.positions,
+                velocities: &mut f.velocities,
+                ages: None,
+                ids: f.ids.clone(),
+                values: &mut f.values,
+            };
+            self.apply(target, &mut list, frame);
+        }
+    }
+
+    /// Runs the rules on the dynamic bodies (`ids` their body ids, in
+    /// order), at the start frame and after each frame's step: a rule on
+    /// one body runs on that one only.
+    pub fn apply_bodies(
+        &self,
+        positions: &[Vec3],
+        velocities: &mut [Vec3],
+        ids: Vec<u64>,
+        values: &mut Values,
+        frame: i32,
+    ) {
+        let mut list = List {
+            positions,
+            velocities,
+            ages: None,
+            ids,
+            values,
+        };
+        self.apply(RuleTarget::Bodies, &mut list, frame);
+    }
+
+    /// Whether a rule runs on the bodies.
+    pub fn touch_bodies(&self) -> bool {
+        (self.rules.iter()).any(|r| matches!(r.target, RuleTarget::Bodies | RuleTarget::Body(_)))
+    }
+
+    fn apply(&self, target: RuleTarget, list: &mut List, frame: i32) {
+        let (time, dt) = (
+            self.clock.time(frame),
+            self.clock.step_seconds(frame) as f32,
+        );
+        let len = list.positions.len();
+        let runs = |r: &&Rule| {
+            r.target == target
+                || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_)))
+        };
+        for rule in self.rules.iter().filter(runs) {
+            let only = match rule.target {
+                RuleTarget::Body(b) => Some(b.0),
+                _ => None,
+            };
+            let near = |at: &[usize]| -> Vec<Vec3> {
+                at.iter()
+                    .map(|&k| point_at(&rule.points[k], frame))
+                    .collect()
+            };
+            let (when_near, to_near) = (near(&rule.when_points), near(&rule.to_points));
+            let arounds = |p: Option<&Parsed>| -> Vec<Vec<f32>> {
+                let wanted = p.map_or(&[][..], |p| &p.arounds[..]);
+                (wanted.iter())
+                    .map(|(name, radius)| around(list.positions, list.values, name, *radius))
+                    .collect()
+            };
+            let (when_around, to_around) = (arounds(rule.when.as_ref()), arounds(Some(&rule.to)));
+            let mut out: Vec<Option<f32>> = Vec::with_capacity(len);
+            for i in 0..len {
+                if only.is_some_and(|b| list.ids[i] != b) {
+                    out.push(None);
+                    continue;
+                }
+                let scope = |names, near, arounds| Element {
+                    position: list.positions[i],
+                    velocity: list.velocities[i],
+                    age: list.ages.map_or(0.0, |a| a[i]),
+                    id: list.ids[i],
+                    values: list.values,
+                    index: i,
+                    names,
+                    frame,
+                    time,
+                    dt,
+                    near,
+                    arounds,
+                    salt: rule.salt,
+                };
+                let holds = rule.when.as_ref().is_none_or(|w| {
+                    expr::eval(&w.expr, &scope(&w.values, &when_near, &when_around)) != 0.0
+                });
+                out.push(holds.then(|| {
+                    expr::eval(&rule.to.expr, &scope(&rule.to.values, &to_near, &to_around))
+                }));
+            }
+            write(&rule.write, list, &out);
+        }
+    }
+}
+
+/// For every element, the largest `name` among the other elements within
+/// `radius` (0 when none is): neighbours are found through a grid of
+/// `radius` cells, so each element looks at the 27 cells around it.
+fn around(positions: &[Vec3], values: &Values, name: &str, radius: f32) -> Vec<f32> {
+    let Some(data) = values.get(name) else {
+        return vec![0.0; positions.len()];
+    };
+    let cell = |p: Vec3| p.map(|v| (v / radius).floor() as i64);
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for (i, p) in positions.iter().enumerate() {
+        grid.entry(cell(*p)).or_default().push(i);
+    }
+    let r2 = radius * radius;
+    (positions.iter().enumerate())
+        .map(|(i, p)| {
+            let [cx, cy, cz] = cell(*p);
+            let mut best: f32 = 0.0;
+            let mut found = false;
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let Some(list) = grid.get(&[cx + dx, cy + dy, cz + dz]) else {
+                            continue;
+                        };
+                        for &j in list {
+                            let q = positions[j];
+                            let d2 = (0..3).map(|a| (q[a] - p[a]).powi(2)).sum::<f32>();
+                            if j != i && d2 <= r2 && (!found || data[j] > best) {
+                                best = data[j];
+                                found = true;
+                            }
+                        }
+                    }
+                }
+            }
+            best
+        })
+        .collect()
+}
+
+/// Writes a rule's results: `None` leaves the element as it is.
+/// A value it writes gets its channel even where nothing holds yet, so
+/// the elements step the same way (on the processor) from the start.
+fn write(to: &Write, list: &mut List, out: &[Option<f32>]) {
+    match to {
+        Write::Velocity(k) => {
+            for (v, o) in list.velocities.iter_mut().zip(out) {
+                if let Some(o) = o {
+                    v[*k] = *o;
+                }
+            }
+        }
+        Write::Value(name) => {
+            let data = list.values.channel_mut(name, out.len());
+            for (d, o) in data.iter_mut().zip(out) {
+                if let Some(o) = o {
+                    *d = *o;
+                }
+            }
+        }
+    }
+}

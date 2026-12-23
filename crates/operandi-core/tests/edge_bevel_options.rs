@@ -33,7 +33,7 @@ fn cube() -> Mesh {
             .map(|r| Face {
                 vertices: r.to_vec(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -99,7 +99,7 @@ fn input_mesh(o: &Value) -> Mesh {
                     .map(|x| x.as_u64().unwrap() as u32)
                     .collect(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -572,7 +572,7 @@ fn an_end_at_a_bend_keeps_its_point() {
     let face = |v: [u32; 4]| Face {
         vertices: v.to_vec(),
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,
@@ -672,7 +672,7 @@ fn a_strip_between_two_sharp_folds_bevels() {
             mesh.faces.push(Face {
                 vertices: vec![i, i + 1, i + 5, i + 4],
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

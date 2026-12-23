@@ -5,12 +5,14 @@ use super::events::{CanvasEvent, MoveEnd};
 use super::geometry::{Hits, ScreenGeometry};
 use super::gesture::{CanvasState, PointerFrame, Preview, StepInput};
 use super::marking::CanvasTool;
-use super::model::{CanvasBox, CanvasModel, PortRef};
+use super::model::{BoxId, CanvasBox, CanvasModel, PortRef};
 use super::nav::CanvasNav;
 use super::paint::{Overlay, paint};
 use super::style::{CanvasStyle, KeyFocus};
 use super::view::{CanvasView, Transform};
-use eframe::egui::{Key, Painter, PointerButton, Pos2, Rect, Response, Sense, Ui};
+use eframe::egui::{
+    self, Event, Key, MouseWheelUnit, Painter, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2,
+};
 
 /// What a level hands the canvas each frame.
 pub(crate) struct CanvasInput<'a> {
@@ -27,6 +29,10 @@ pub(crate) struct CanvasInput<'a> {
     /// the ports that can take it, and `hover` follows the pointer over
     /// the canvas although the drag isn't the canvas's own.
     pub outside_wire: Option<PortRef>,
+    /// A box held to this screen rectangle whatever the view: the port
+    /// bars inside a group (NG-126). Placed from this frame's final view,
+    /// so they never trail the nodes while the page scrolls or zooms.
+    pub pinned: Option<(BoxId, Rect)>,
 }
 
 /// What the canvas reports back.
@@ -106,8 +112,14 @@ pub(crate) fn show_with_box_extras(
     } else {
         frame.pos.filter(|_| frame.hovered)
     };
-    let initial_transform = view.transform(panel, input.style.anchor);
-    let base = ScreenGeometry::new(input.model, input.style, &initial_transform);
+    // Drawn with a whole-point offset, so a scroll moves every shape in
+    // whole pixels together (`Transform::snapped`).
+    let initial_transform = view.transform(panel, input.style.anchor).snapped();
+    let base = pin(
+        ScreenGeometry::new(input.model, input.style, &initial_transform),
+        input,
+        &initial_transform,
+    );
     let fan = fan_now(state, &base, fan_pointer, input);
     let cx = StepInput {
         model: input.model,
@@ -129,13 +141,17 @@ pub(crate) fn show_with_box_extras(
             }
         }
     }
-    let transform = view.transform(panel, input.style.anchor);
+    let transform = view.transform(panel, input.style.anchor).snapped();
     // A gesture that started this frame takes the fan down (a move) or
     // swaps it for the boxes that can take its wire.
     let base = if transform == initial_transform {
         base
     } else {
-        ScreenGeometry::new(input.model, input.style, &transform)
+        pin(
+            ScreenGeometry::new(input.model, input.style, &transform),
+            input,
+            &transform,
+        )
     };
     let fan = fan_now(state, &base, fan_pointer, input);
     // NG-127b: a Cmd (Ctrl) drag moves a node in or out of a group, so
@@ -148,8 +164,23 @@ pub(crate) fn show_with_box_extras(
         let moves = std::iter::once((id, *to)).chain(followers.iter().map(|(id, to)| (id, *to)));
         geo = geo.with_moves(moves);
     }
+    if let Preview::Resize { id, size } = &preview {
+        geo = geo.with_size(id, *size);
+    }
+    if let Preview::Elbow { wire, index, at } = &preview {
+        geo = geo.with_elbow(wire, *index, *at);
+    }
     if input.style.preview_move {
         geo = with_dropped(geo, &events);
+    }
+    // The size just let go stays drawn until the level saves it.
+    for e in &events {
+        if let CanvasEvent::Resized { id, size } = e {
+            geo = geo.with_size(id, *size);
+        }
+        if let CanvasEvent::ElbowMoved { wire, index, to } = e {
+            geo = geo.with_elbow(wire, *index, *to);
+        }
     }
     let over = |p: &Pos2| frame.hovered || (input.outside_wire.is_some() && panel.contains(*p));
     let hover = frame
@@ -157,6 +188,20 @@ pub(crate) fn show_with_box_extras(
         .filter(over)
         .map(|p| geo.hits(p))
         .unwrap_or_default();
+    // A note's resize grip shows the resize pointer (NG-184c).
+    let on_grip = |p: Pos2| {
+        geo.boxes().any(|(b, r)| {
+            !b.hidden && b.resize_min.is_some() && super::paint_note::grip_rect(r).contains(p)
+        })
+    };
+    if matches!(preview, Preview::Resize { .. }) || frame.pos.filter(over).is_some_and(on_grip) {
+        ui.ctx()
+            .set_cursor_icon(eframe::egui::CursorIcon::ResizeNwSe);
+    }
+    // The wire under the pointer is drawn highlighted, unless a node or
+    // port is there or a gesture is under way.
+    let free = hover.node.is_none() && hover.port.is_none() && matches!(preview, Preview::None);
+    let geo = geo.with_hovered_wire(hover.wire.clone().filter(|_| free));
     let overlay = overlay(&geo, input, &preview, &hover);
     let painter = ui.painter_at(panel);
     state.marks = paint(&painter, &geo, input.style, &overlay, &mut |b, r| {
@@ -172,12 +217,22 @@ pub(crate) fn show_with_box_extras(
     if let Some(port) = &hover.port {
         super::paint_fan::paint_port_hover(&painter, &geo, &input.style.paint, port);
     }
+    super::paint::paint_elbows(&painter, &geo, &input.style.paint);
     CanvasOutput {
         response,
         events,
         hover,
         transform,
     }
+}
+
+/// `geo` with the input's pinned box on its screen rectangle at `t`.
+fn pin<'g>(geo: ScreenGeometry<'g>, input: &CanvasInput, t: &Transform) -> ScreenGeometry<'g> {
+    let Some((id, screen)) = &input.pinned else {
+        return geo;
+    };
+    let page = Rect::from_min_max(t.to_page(screen.min), t.to_page(screen.max));
+    geo.with_rect(id, page)
 }
 
 /// The fans up this frame: the boxes that can take a wire drawn from
@@ -229,12 +284,54 @@ fn pointer_frame(ui: &Ui, response: &Response) -> PointerFrame {
         press_origin: i.pointer.press_origin(),
         mods: i.modifiers,
         scroll_y: i.smooth_scroll_delta.y,
+        wheel_y: wheel_y(i),
+        swipe: swipe(i),
         pinch: i.zoom_delta(),
         delete: i.key_pressed(Key::Delete),
         backspace: i.key_pressed(Key::Backspace),
         escape: i.key_pressed(Key::Escape),
         ..frame
     })
+}
+
+/// Points per wheel line: egui's own line scroll speed on the desktop.
+const LINE_POINTS: f32 = 40.;
+
+/// This frame's mouse-wheel scroll, up/down, in points.
+fn wheel_y(i: &egui::InputState) -> f32 {
+    i.raw
+        .events
+        .iter()
+        .map(|e| match e {
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Line,
+                delta,
+                ..
+            } => delta.y * LINE_POINTS,
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Page,
+                delta,
+                ..
+            } => delta.y * i.content_rect().height(),
+            _ => 0.,
+        })
+        .sum()
+}
+
+/// This frame's trackpad swipe, in points: which way the content moves.
+fn swipe(i: &egui::InputState) -> Vec2 {
+    i.raw
+        .events
+        .iter()
+        .map(|e| match e {
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta,
+                ..
+            } => *delta,
+            _ => Vec2::ZERO,
+        })
+        .fold(Vec2::ZERO, |a, b| a + b)
 }
 
 /// What the gesture in progress draws on top, in screen terms.
@@ -267,7 +364,9 @@ fn overlay(geo: &ScreenGeometry, input: &CanvasInput, preview: &Preview, hover: 
             from: *from,
             to: *at,
         },
-        Preview::Move { .. } | Preview::None => Overlay::None,
+        Preview::Move { .. } | Preview::Resize { .. } | Preview::Elbow { .. } | Preview::None => {
+            Overlay::None
+        }
     }
 }
 

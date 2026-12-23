@@ -681,7 +681,7 @@ impl Operandi {
             .scene
             .item(item)
             .and_then(|i| faces.first().and_then(|&f| i.mesh.faces.get(f)))
-            .map(|f| f.material.clone())
+            .map(|f| f.material)
         else {
             return;
         };
@@ -690,7 +690,7 @@ impl Operandi {
         };
         if self.run_ok(Command::ShaderTree(
             operandi_core::ShaderTreeEdit::AddImageForTag {
-                tag: tag.clone(),
+                tag: tag.to_string(),
                 image: (path, width, height),
             },
         )) {
@@ -809,7 +809,7 @@ impl Operandi {
                     crate::option_row::label(ui, "Projection Type");
                     crate::option_row::fill(ui, |ui| {
                         let mut p = b.projection;
-                        egui::ComboBox::from_id_salt(("backdrop-projection", id))
+                        ComboBox::from_id_salt(("backdrop-projection", id))
                             .selected_text(p.label())
                             .show_ui(ui, |ui| {
                                 for option in Projection::ALL {

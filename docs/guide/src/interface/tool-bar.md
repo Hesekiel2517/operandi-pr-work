@@ -18,7 +18,8 @@ name. You can change how the buttons look in **Compact** and in
    its icon and name, with a label above each group. In **Compact** they
    show as one column of icons in the same order, the groups split by a
    small gap. Rest the pointer on an icon to see its name. There is no
-   scroll bar in either mode: scroll the tools with the mouse wheel, or
+   scroll bar in either mode (unless you turn on **Tool Bar Scroll
+   Bars**, below): scroll the tools with the mouse wheel, or
    drag them up and down. Flick them (drag quickly and let go while still
    moving) and they keep scrolling, slowing to a stop or stopping at the
    end of the list; press anywhere on the tools to stop them. A small
@@ -50,14 +51,40 @@ name. You can change how the buttons look in **Compact** and in
 
 Stacked buttons (the ones with a small corner mark) work the same in every
 mode: click to use the tool shown, hold the button or right-click it to
-pick another one, which then shows on the button. Their list closes as
-soon as the pointer leaves both the button and the list.
+pick another one, which then shows on the button. You can also do it in
+one go: hold the button until its list opens, keep holding, slide onto
+the tool you want and let go. Letting go anywhere else picks nothing. If
+you start moving before the list opens, you scroll the tool list instead.
+Their list closes as soon as the pointer leaves both the button and the
+list.
 
 The thin, darker bar down the tool bar's right edge, beside the tabs and
 **Tool Properties**, is the tool bar's grip: it lightens under the
 pointer. Drag it to resize the tool bar in **Open**, or to switch between
 **Open**, **Compact** and **Collapsed**. In **Collapsed** it runs down the
 right edge of the tabs.
+
+## Tools at the pointer
+
+Press a key to open a set of tools beside the pointer, with their tabs and
+the active tool's settings under them. Press it again, click outside or
+press **Esc** to close it. The circle in its title pins it open. Each one
+opens on the tab you used last, and the tool bar on the left doesn't
+change.
+
+| Key | Tools |
+|---|---|
+| **F2** | Modeling |
+| **F3** | Brushes |
+| **F4** | Setup |
+
+## Recognizing Paint Tools
+
+In **Brush** → **Paint Tools**, look for the checked picture to choose the
+**Current Image**. **Clone** shows a gold source with a crosshair beside
+the copy. **Lasso** shows the area inside the loop in gold. For gradients,
+the two handles run across the rectangle for **Linear Gradient** and from
+the center to the rim for **Radial Gradient**.
 
 ## Common tasks
 
@@ -81,7 +108,8 @@ holds in **Compact** for a moment, so it's easy to stop there. **Layout
 
 Dragging outward stops once every button shows whole, with its full
 name and key and each row on one line: any wider would only add empty
-space. Resizing the window doesn't change the tool bar's width: the
+space. The limit is the same in every tool set (the one with the longest
+names sets it), so **UV** opens as wide as **Model**. Resizing the window doesn't change the tool bar's width: the
 views take the difference.
 
 Switching keeps the tool you are using and the tab you are on. Each layout
@@ -89,6 +117,10 @@ remembers its own mode, and layouts saved before the modes existed open in
 **Open**. To switch with a key, give **operandi.toolbox.mode** with
 **open**, **compact** or **collapsed** a shortcut in the input map; the
 command on its own steps to the next mode.
+
+The mode belongs to the docked tool bar only. A Toolbox you pop out from
+the **Panels** pie, or open as an extra copy from **Layout > Windows/Palettes**,
+always shows the full **Open** view, whatever mode the docked one is in.
 
 ### Use a tool from the Collapsed tool bar
 
@@ -121,10 +153,10 @@ At first **Compact** uses **Icons only** and **Collapsed** uses **Icons +
 Text**. To change them:
 
 1. Open **System > Form Editor**.
-2. Select one of the toolbox's forms (any tab, for example
-   **toolbox.create**), or nothing at all.
-3. Under **Tool Bar Buttons**, pick a style for **Compact** and one for
-   **Collapsed**.
+2. Open one of the toolbox's forms in the Library (any tab, for example
+   **Create**), or open nothing at all.
+3. In the Inspector's **Look** section, under **Tool Bar Buttons**, pick a
+   style for **Compact** and one for **Collapsed**.
 
 With names, **Compact** widens to fit the longest name in your tabs; with
 **Icons only** it is one icon wide again. In **Collapsed**, **Icons
@@ -172,14 +204,15 @@ the tools and closes when you pick one. Picking a tool never switches
 tabs to bring the panel forward. Close the panel to get the tool bar's
 own Tool Properties back.
 
-### Change the timings
+### Change the timings and scroll bars
 
-**Preferences > Defaults > UI** has two settings for the tool bar:
+**Preferences > Defaults > UI** has three settings for the tool bar:
 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | **Compact Tool Name Delay** | How soon a tool in the **Compact** tool bar shows its name. | 250 ms |
 | **Button Stack Hold Time** | How long to hold a stacked button before its list opens. | 350 ms |
+| **Tool Bar Scroll Bars** | Shows a thin scroll bar beside the tools (and in the **Collapsed** pop-out) when they don't all fit. Drag it to scroll. The wheel, dragging, flicking and the arrows still work. The bar gets its own room, so **Compact** and the pop-out get a little wider. | Off |
 
 ## Related
 

@@ -109,6 +109,15 @@ fn every_key() -> Vec<String> {
         .map(String::from),
     );
     keys.extend((0..=9).map(|n| format!("Numpad{n}")));
+    keys.extend(
+        [
+            "NumpadMultiply",
+            "NumpadMinus",
+            "NumpadPlus",
+            "NumpadEquals",
+        ]
+        .map(String::from),
+    );
     keys
 }
 
@@ -236,8 +245,7 @@ impl Operandi {
                     "Shift" => &mut state.chips.shift,
                     _ => &mut state.chips.cmd,
                 };
-                if ui
-                    .selectable_label(*chip, *name)
+                if crate::theme::lit::label(ui, *chip, *name)
                     .on_hover_text(format!(
                         "Only keys with exactly the modifiers turned on here ({name} and any others you turn on)"
                     ))

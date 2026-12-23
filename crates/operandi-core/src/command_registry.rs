@@ -24,6 +24,7 @@ mod commands;
 mod lookup;
 pub mod scene_sample;
 pub mod scene_snapshot;
+mod scene_snapshot_lights;
 #[cfg(test)]
 mod tests;
 mod tool_ids;
@@ -247,6 +248,14 @@ const STATS_HIDE_ARGS: &[JsonArg] = &[
     jopt("action", "string", "\"hide\" (default) or \"unhide\"."),
 ];
 const STATS_RENAME_ARGS: &[JsonArg] = &[STATS_ROW, jreq("name", "string", "The new name.")];
+const STATS_MOVE_ARGS: &[JsonArg] = &[
+    STATS_ROW,
+    jreq(
+        "index",
+        "integer",
+        "The vertex map's new place among its kind's maps, 0 = first.",
+    ),
+];
 const STATS_PASTE_ARGS: &[JsonArg] = &[STATS_ROW, jreq("from", "string", "The copied row.")];
 
 /// Item id argument that defaults to the active item.

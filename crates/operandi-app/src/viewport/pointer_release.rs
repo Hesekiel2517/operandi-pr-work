@@ -8,7 +8,7 @@ impl Operandi {
             self.modeling_menu_requested = true;
         }
         if button == PointerButton::Primary && self.drop_drag.is_some() {
-            self.drop_release(ui.ctx(), pos, r);
+            self.drop_release(pos, r);
             ui.ctx().request_repaint();
             return;
         }
@@ -168,7 +168,7 @@ impl Operandi {
             self.utility_release(drag, pos, r);
         }
         if let input::GestureKind::Slice(drag) = &g.kind {
-            self.slice_release(drag);
+            self.slice_release(drag, pos, r);
         }
         if let input::GestureKind::Duplicate(drag) = &g.kind {
             self.path_tool_release(drag, r);
@@ -189,6 +189,8 @@ impl Operandi {
             } else {
                 self.polygon_click_seeds = None;
             }
+            // Select Through's paint drag: the tool comes back on.
+            self.resume_select_through();
             // #55: an item press let go over the Items list
             // drops the selected items there. #82: only a
             // press that landed on an item; one on empty

@@ -103,8 +103,12 @@ fn map_names() -> BTreeSet<String> {
 /// transform.reset and transform.freeze are named by the admitted spec
 /// freeze-transforms-2026-11-14 (section 8); layout.restore by
 /// layouts-2026-11-16 (LAY-30); the history commands by
-/// ui-architecture-2026-11-16 (CMD-40, HIS-11, HIS-22, HIS-50).
+/// ui-architecture-2026-11-16 (CMD-40, HIS-11, HIS-22, HIS-50);
+/// componentMode.autoSelect by selection-mode-buttons-2026-12-20 (SMB-40);
+/// the three select.item* instance commands by instance-select-2026-12-21
+/// (IS-02); the stitchPtGen.* commands by STITCH-MESH 2026-12-22 (STM-13).
 const RECORDED: &[&str] = &[
+    "componentMode.autoSelect",
     "transform.reset",
     "transform.freeze",
     "layout.restore",
@@ -113,6 +117,21 @@ const RECORDED: &[&str] = &[
     "history.clear",
     "history.max",
     "history.resultsMax",
+    "select.itemInstances",
+    "select.itemSource",
+    "select.itemSourceSelected",
+    "stitchPtGen.addBBall",
+    "stitchPtGen.addCross",
+    "stitchPtGen.addDouble",
+    "stitchPtGen.addEyes",
+    "stitchPtGen.addNew",
+    "stitchPtGen.addV",
+    "stitchPtGen.freeze",
+    "stitchPtGen.remBBall",
+    "stitchPtGen.remCross",
+    "stitchPtGen.remDouble",
+    "stitchPtGen.remEyes",
+    "stitchPtGen.remV",
 ];
 
 /// UIC-165: every command is a Modo name (or a phrase whose Modo
@@ -268,7 +287,35 @@ fn headless_entries_carry_their_arguments() {
     // Ten operandi.graph.ngPort* commands (node graph 1.4, nodegraph ports).
     // operandi.effector.mode / setRest (effector items).
     // Nine operandi.graph.group* commands (node graph 1.3, groups).
-    assert_eq!(crate::command_exec::specs().count(), 611);
+    // MDD playback adds operandi.mdd.attach, .relink and .export.
+    // operandi.graph.pin (node graph 1.7, pinned nodes).
+    // operandi.graph.noteAdd / noteSet / noteRemove (node graph 1.8, notes).
+    // operandi.graph.wireElbows (node graph 1.8, wire elbows).
+    // operandi.graph.levels / query / kinds / types / canConnect (node graph 1.9a).
+    // Twelve operandi.graph.* edits: add, delete, connect... (node graph 1.9b).
+    // operandi.statistics.move (vertex map order).
+    // operandi.uv.straighten (Straighten UV edges).
+    // operandi.nodes.addToPage / removeFromPage (material board pages, #1398).
+    // deformer.stash (node graph 4.5, the Stash step).
+    // operandi.meshStack.place / unplug (node graph 4.6, stack graph layout).
+    // operandi.graph.unfold (node graph 4.9, stacks unfolded on the rig).
+    // operandi.rig.schematicFlow / schematicDisplay (NG-156, NG-157).
+    // operandi.physics.whitewater.add / set (whitewater).
+    // operandi.physics.rule.add / set / remove (simulation rules).
+    // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource,
+    // item.instanceToMesh.
+    // operandi.morph.apply / setValue / mirror (morph maps).
+    // operandi.key.addMany (keys in bulk, #1965).
+    // operandi.colorMap.setValue (colour maps), and clamp / quantize / jitter / smooth / unify.
+    // operandi.render.addOutput (scripts and kits add Render Outputs).
+    // operandi.transform.zero (Zero, ITS-41).
+    // operandi.weightMap.* (7, weight map values and Math).
+    // operandi.uv.sampleTexel (texel density sampling, #2128).
+    // stitchPtGen.* (12) and operandi.stitch.shape (Stitch Mesh).
+    // Fifteen operandi.shot.* commands (the shot list).
+    // Six operandi.bake.item.* commands (bake items).
+    // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
+    assert_eq!(crate::command_exec::specs().count(), 716);
 }
 
 #[test]

@@ -142,7 +142,7 @@ fn apply_materials(mesh: &mut Mesh, data: &Map<String, Value>) -> Result<()> {
     for (f, (face, tag)) in mesh.faces.iter_mut().zip(list).enumerate() {
         match tag {
             Value::Null => {}
-            Value::String(t) if !t.trim().is_empty() => face.material = t.clone(),
+            Value::String(t) if !t.trim().is_empty() => face.material = t.as_str().into(),
             _ => {
                 return Err(format!(
                     "materials[{f}] is a material tag (a non-empty string) or null"
@@ -225,14 +225,14 @@ impl Editor {
                     .faces
                     .first()
                     .map_or(crate::material::DEFAULT_MATERIAL.to_owned(), |f| {
-                        f.material.clone()
+                        f.material.to_string()
                     });
                 let faces = polygons
                     .into_iter()
                     .map(|vertices| Face {
                         vertices,
                         uv: None,
-                        material: material.clone(),
+                        material: material.as_str().into(),
                         smooth: true,
                         part: None,
                         material_label: None,
@@ -252,7 +252,21 @@ impl Editor {
             crate::meshop_python_data::apply_extra(&old, &mut mesh, &extra, !topology)?;
         }
         mesh.validate()?;
+        // Each material tag given gets its Material in the Shader Tree, in
+        // the same step, as put_items and poly.setMaterial make them (#1960).
+        let tags: std::collections::BTreeSet<String> = if data.contains_key("materials") {
+            mesh.faces.iter().map(|f| f.material.to_string()).collect()
+        } else {
+            Default::default()
+        };
         self.anim_step("Set Mesh Data", move |e| {
+            if !tags.is_empty() {
+                e.scene.map_materials_into_default_tree()?;
+                for tag in &tags {
+                    let shown = e.scene.material_or_default(tag);
+                    e.scene.shader_tree.ensure_material(tag, &shown)?;
+                }
+            }
             let i = e.scene.item_mut(id).expect("checked");
             i.mesh = MeshSlot::from(mesh);
             if topology {

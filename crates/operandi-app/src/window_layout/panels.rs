@@ -1,5 +1,6 @@
 use crate::link_mode::LinkMode;
 use crate::unavailable::Gate;
+use crate::window_layout::mode_bar_overflow::ModeBarPart;
 use crate::*;
 
 /// The kinds of Tool Properties panel, each a declared field list
@@ -32,6 +33,12 @@ fn links_radial_primitive_radii(tool: Option<Tool>, base: &str, mode: LinkMode) 
         && base == "radius"
         && matches!(mode, LinkMode::Relative | LinkMode::Proportional)
 }
+
+/// The least room between the last tool set button and the centred mode
+/// bar buttons (Jason, 2026-12-21: they must never be squeezed into the
+/// tool sets). It only matters when the toolbox column is narrow: the
+/// buttons may otherwise come left as far as the column's right edge.
+const TOOL_SET_GAP: f32 = 8.;
 
 impl Operandi {
     pub(crate) fn number(
@@ -508,6 +515,9 @@ impl Operandi {
         if let Some(tool) = self.edge_click {
             return tool.label();
         }
+        if self.dimensions.on {
+            return "Dimensions";
+        }
         "Tool Properties"
     }
 
@@ -549,6 +559,9 @@ impl Operandi {
             }
         } else if self.edge_click.is_some() {
             ToolPanel::EdgeInsert
+        } else if self.dimensions.on {
+            // Beside the other tools: its option shows when no tool's do.
+            ToolPanel::Utility
         } else {
             ToolPanel::None
         }
@@ -661,39 +674,14 @@ impl Operandi {
             #[cfg(not(test))]
             let _ = panel;
         }
-        // Collapsed with nothing else in it, the bar is just the thin line,
-        // as thin as the side columns' (Jason, 2026-11-19: the panel's own
-        // margins left a wider empty band).
-        let bare = self.layouts.top_collapsed && self.layouts.mode_bar_bottom;
-        let panel = TopBottomPanel::top("top");
-        let panel = if bare {
-            panel
-                .frame(Frame::NONE.fill(theme::chrome::background()))
-                .exact_height(collapse_line::TOP_AREA)
-        } else {
-            panel
-        };
-        panel.show(ctx, |ui| {
-            // UIC-16 (Jason 2026-11-18): clicking the logo collapses this
-            // row to a thin line; a double-click on the line, or a drag
-            // down, brings it back (collapse_line.rs).
-            if self.layouts.top_collapsed {
-                self.layouts.logo_rect = None;
-                #[cfg(test)]
-                self.layouts.tool_set_rects.clear();
-                let (response, reopen) = collapse_line::show(ui, collapse_line::Bar::Top);
-                self.layouts.strip_rect = Some(response.rect);
-                if reopen.is_some() {
-                    self.execute("operandi.bar.collapse bar:top on:false");
-                }
-            } else {
-                self.layouts.strip_rect = None;
-                self.top_bar_row(ui);
-            }
-            if !self.layouts.mode_bar_bottom {
-                self.mode_bar(ui);
-            }
-        });
+        // Jason, 2026-12-17 ("centred modes"): the row with the logo and
+        // the tool sets is gone; the tool sets sit at the mode bar's left
+        // end (tool_set_segment.rs) and the zone toggles at its right end.
+        // The logo's collapse (UIC-16) went with its row; the saved
+        // `top_collapsed` is still read and written but no longer used.
+        if !self.layouts.mode_bar_bottom {
+            TopBottomPanel::top("top").show(ctx, |ui| self.mode_bar_top(ui));
+        }
         // Jason, 2026-11-19: the mode bar docks at the top or the bottom
         // of the window only (it is too wide for a side); the shipped
         // Model layout puts it at the bottom, above the command line.
@@ -705,14 +693,103 @@ impl Operandi {
         }
     }
 
-    /// The mode bar: Selection modes, Action Center, Falloff, Symmetry,
-    /// constraints, snapping, Work Plane, Drop Action, Render and Preview.
-    /// Its grip moves it between the window's top and bottom.
+    /// The single-row mode bar (docked at the bottom): the tool sets, then
+    /// Selection modes, Action Center, Falloff, Symmetry, constraints,
+    /// snapping, Work Plane, Drop Action, Render and Preview, and the zone
+    /// toggles at its right end. Its grip moves it between the window's
+    /// top and bottom.
     pub(crate) fn mode_bar(&mut self, ui: &mut Ui) {
-        // #445: the parts that don't fit go into a "»" menu at the end
-        // (mode_bar_overflow.rs), so a narrow window clips nothing.
-        let row = ui.horizontal(|ui| self.mode_bar_parts(ui)).response.rect;
+        let row = ui
+            .horizontal(|ui| {
+                self.tool_set_segment(ui);
+                // #809: the zone toggles reserve the right edge first, so
+                // they always show; the mode bar's parts that don't fit
+                // go into its "»" menu (#445, mode_bar_overflow.rs).
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    self.zone_toggles(ui);
+                    ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                        ui.shrink_clip_rect(ui.max_rect());
+                        // UIC-323: leave room for the 20-point icons and 11-point
+                        // labels before moving whole groups to the overflow menu.
+                        ui.spacing_mut().button_padding.x = 2.;
+                        ui.spacing_mut().item_spacing.x = 2.;
+                        self.mode_bar_parts(ui);
+                    });
+                });
+            })
+            .response
+            .rect;
         self.mode_bar_grip(ui, row);
+    }
+
+    /// The mode bar docked at the top: one row (Jason, 2026-12-21; the
+    /// two-row bar of 2026-12-20 cost a strip of the views for seven
+    /// small buttons). The tool sets keep the row's left end, over the
+    /// toolbox column; the selection switches through the zone toggles
+    /// are centred in the window, but come no further left than the toolbox
+    /// column's right edge (nor within `TOOL_SET_GAP` of the last set), so
+    /// in a narrower window they sit right of centre. Docked at the bottom the bar keeps its plain
+    /// single row beside the message line.
+    pub(crate) fn mode_bar_top(&mut self, ui: &mut Ui) {
+        let window = ui.max_rect().x_range();
+        let row = ui
+            .horizontal(|ui| {
+                let buttons_end = self.tool_set_segment(ui);
+                // Jason, 2026-12-21: the centred buttons may come left as
+                // far as the toolbox column's edge, where the segment
+                // ends, but never closer than the gap to the last set.
+                let floor = buttons_end + TOOL_SET_GAP;
+                let here = ui.cursor().min.x;
+                if floor > here {
+                    ui.add_space(floor - here);
+                }
+                self.mode_bar_centred_row(ui, window.min);
+            })
+            .response
+            .rect;
+        // The whole width: the stretches beside the centred group are the
+        // bar's empty space too (its grip menu, UIC-71).
+        let row = Rect::from_x_y_ranges(window, row.y_range());
+        self.mode_bar_grip(ui, row);
+    }
+
+    /// The rest of the top bar after the tool sets. The timeline clock
+    /// and the zone toggles keep the window's right edge (Jason,
+    /// 2026-12-21: they show and hide parts of the window, so they stay
+    /// put and never go into "»"). The other parts are centred in the
+    /// window (whose left edge is `window_left`) while they all fit
+    /// between the tool sets and that corner; when they don't, they start
+    /// at the left and the ones that don't fit go into the "»" menu
+    /// (#445, UIC-323).
+    fn mode_bar_centred_row(&mut self, ui: &mut Ui, window_left: f32) {
+        let parts = &ModeBarPart::ALL[..ModeBarPart::ALL.len() - 1];
+        debug_assert_eq!(ModeBarPart::ALL.last(), Some(&ModeBarPart::Timeline));
+        let window_right = ui.max_rect().right();
+        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+            self.zone_toggles(ui);
+            let clock = ui.scope(|ui| self.mode_bar_part(ui, ModeBarPart::Timeline));
+            #[cfg(test)]
+            self.layouts.mode_bar_rects.insert(
+                format!("part:{}", ModeBarPart::Timeline.name()),
+                clock.response.rect,
+            );
+            #[cfg(not(test))]
+            let _ = clock;
+            ui.separator();
+            ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
+                ui.shrink_clip_rect(ui.max_rect());
+                let start = ui.cursor().min.x;
+                let available = ui.available_width().min(ui.clip_rect().right() - start);
+                let before = (start - window_left).max(0.);
+                let after = (window_right - (start + available)).max(0.);
+                if let Some(offset) =
+                    self.mode_bar_centre_offset(ui, parts, available, before, after)
+                {
+                    ui.add_space(offset);
+                }
+                self.mode_bar_parts_of(ui, parts);
+            });
+        });
     }
 
     /// UIC-71/72: the mode bar uses the hover grip and shortcut, with its
@@ -787,7 +864,7 @@ impl Operandi {
                 bottom,
             );
         }
-        panel_dot::grip_menu(ui, id.with("menu"), row, |ui| {
+        panel_dot::grip_menu_off_controls(ui, id.with("menu"), row, |ui| {
             self.menu_owned_input = true;
             for (bottom, label) in [(false, "Dock at Top"), (true, "Dock at Bottom")] {
                 let why = crate::unavailable::unless(
@@ -813,51 +890,6 @@ impl Operandi {
                 "Mode bar docked at the top".into()
             };
         }
-    }
-    /// D-08: the fixed tool set bar. The owner approved moving the set
-    /// controls here (UIC-197); layout switches still run layout.restore.
-    fn top_bar_row(&mut self, ui: &mut Ui) {
-        #[cfg(test)]
-        self.layouts.tool_set_rects.clear();
-        ui.horizontal(|ui| {
-            // #809: reserve the right edge before tool-set or history labels
-            // can use the row's width.
-            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                self.zone_toggles(ui);
-                ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
-                    ui.shrink_clip_rect(ui.max_rect());
-                    self.top_bar_controls(ui);
-                });
-            });
-        });
-    }
-
-    fn top_bar_controls(&mut self, ui: &mut Ui) {
-        let logo = branding::identity(ui);
-        self.layouts.logo_rect = Some(logo.rect);
-        if logo.clicked() {
-            self.execute("operandi.bar.collapse bar:top on:true");
-        }
-        ui.separator();
-        for &set in toolbox::ToolSet::ALL {
-            let line = format!("operandi.toolbox.set {}", set.label());
-            let response = ui.add(Button::selectable(
-                self.commands
-                    .state(self, &line)
-                    .is_some_and(|state| state.on),
-                set.label(),
-            ));
-            #[cfg(test)]
-            self.layouts.tool_set_rects.push((set, response.rect));
-            if response.clicked() {
-                self.execute(&line);
-            }
-        }
-        // Save, Undo and Redo live in the File and Edit menus (and on
-        // Ctrl+S / Ctrl+Z), the same as on a Mac: this row holds only the
-        // logo and the tool sets (UIC-11; Jason, 2026-12-15).
-        // The scene's name and its unsaved mark are in the window title
-        // (main.rs), so the bar doesn't repeat them (Jason, 2026-11-19).
     }
     pub(crate) fn sidebars(&mut self, ctx: &Context) {
         if self.layouts.mixed_dock {
@@ -1263,9 +1295,9 @@ mod history_widget_tests {
         a.editor.dispatch(Command::BeginExtrude).unwrap();
         a
     }
-    /// Jason, 2026-11-22 (UIC-11, UIC-16): on Windows and Linux the menu
-    /// bar is its own row above the tool set bar, and stays when that bar
-    /// is collapsed to its thin line.
+    /// Jason, 2026-11-22 (UIC-11): on Windows and Linux the menu bar is
+    /// its own row above the mode bar (which holds the tool sets since
+    /// 2026-12-17).
     #[test]
     fn in_window_menu_bar_has_its_own_row_above_the_tool_sets() {
         let mut a = app();
@@ -1279,12 +1311,7 @@ mod history_widget_tests {
             .expect("File menu")
             .1;
         assert!(menu.contains(file), "File sits in the menu row");
-        let logo = a.layouts.logo_rect.expect("logo shown");
         let (_, model) = a.layouts.tool_set_rects[0];
-        assert!(
-            menu.bottom() <= logo.top(),
-            "menu {menu:?} above logo {logo:?}"
-        );
         assert!(
             menu.bottom() <= model.top(),
             "menu {menu:?} above {model:?}"
@@ -1298,19 +1325,20 @@ mod history_widget_tests {
             "no Save/Undo/Redo buttons on the top bar: {texts:?}"
         );
 
-        // Collapsed by the logo (UIC-16): the menu row stays, the thin
-        // line sits under it.
-        for mode_bar_bottom in [false, true] {
-            a.layouts.top_collapsed = true;
-            a.layouts.mode_bar_bottom = mode_bar_bottom;
-            a.layouts.menu_bar_rect = None;
-            let texts = toolbar(&mut a, &ctx, 1., vec![]);
-            let menu = a.layouts.menu_bar_rect.expect("menu row while collapsed");
-            assert!(texts.iter().any(|(t, _)| t == "File"));
-            assert!(a.layouts.logo_rect.is_none());
-            let line = a.layouts.strip_rect.expect("collapsed line");
-            assert!(menu.bottom() <= line.top(), "menu {menu:?} above {line:?}");
-        }
+        // Jason, 2026-12-17: with the mode bar at the bottom no row is
+        // left under the menus; the tool sets go with the bar.
+        a.layouts.mode_bar_bottom = true;
+        a.layouts.menu_bar_rect = None;
+        let texts = toolbar(&mut a, &ctx, 1., vec![]);
+        assert!(a.layouts.menu_bar_rect.is_some());
+        assert!(texts.iter().any(|(t, _)| t == "File"));
+        let menu = a.layouts.menu_bar_rect.unwrap();
+        // The set buttons show pictures, not names (Jason, 2026-12-18).
+        let (_, model) = a.layouts.tool_set_rects[0];
+        assert!(
+            model.top() > menu.bottom() + 100.,
+            "the tool sets went down with the mode bar: {texts:?}"
+        );
 
         // macOS: the menus are in the system bar, so no in-window row.
         let mut mac = app();

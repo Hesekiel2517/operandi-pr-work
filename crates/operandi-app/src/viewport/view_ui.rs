@@ -23,11 +23,9 @@ struct ProjectedView {
 /// Item sets and their drawing attributes for one resident frame.
 struct ResidentView {
     whole: Option<(operandi_core::Item, glam::DMat4)>,
-    boxed: BTreeSet<u64>,
     instancers: view_item_sets::InstancerDraw,
-    instanced: super::instance_batches::Gathered,
-    held: BTreeSet<u64>,
-    box_wire: BTreeMap<u64, Color32>,
+    /// The boxed items' colour: inactive ones', active ones'.
+    box_wire: [Color32; 2],
     waiting_wire: Color32,
     muscle_wire: BTreeMap<u64, Color32>,
     radii: [f32; 2],
@@ -77,7 +75,7 @@ struct ViewBackground {
 /// A composed viewport image, with geometry kept alive through submission.
 struct ViewImage<'a> {
     resident_on: bool,
-    held: &'a BTreeSet<u64>,
+    held: &'a operandi_core::fxhash::FxHashSet<u64>,
     triangles: &'a [gpu::Vertex],
     edges: &'a [gpu::Vertex],
     grids: &'a [grid::PlaneGrid],
@@ -287,6 +285,7 @@ impl Operandi {
         // Children)) leave the view; empty in the common case.
         let mut orbit_items = std::mem::take(&mut self.resident_cache.orbit_items);
         orbit_items.prepare(self, display_scene, live_item, resident_on);
+        let mut sets = std::mem::take(&mut orbit_items.sets);
         let display_hidden = &orbit_items.hidden;
         let resident = &orbit_items.resident;
         let items = view_projected::ProjectedItems {
@@ -300,7 +299,8 @@ impl Operandi {
             live_item,
         };
         let projected = self.project_view_geometry(&items, response.hover_pos());
-        let mut resident_view = self.resident_view(ctx, &items, snapshots.lod_boxes(), resident_on);
+        let mut resident_view =
+            self.resident_view(ctx, &items, snapshots.lod_boxes(), resident_on, &mut sets);
         let world = resident_on.then(|| {
             view_world::WorldFrame {
                 editor: &self.editor,
@@ -310,7 +310,7 @@ impl Operandi {
                 splat_clouds: &mut self.splat_clouds,
                 resident_cache: &mut self.resident_cache,
                 replica_boxes: &mut resident_view.instancers.boxes,
-                instanced: &resident_view.instanced,
+                sets: &sets,
                 instance_refused: &mut resident_view.instancers.batches.refused,
                 gpu_memory: &mut self.gpu_memory,
                 viewport_gpu: &mut self.viewport_gpu,
@@ -324,15 +324,17 @@ impl Operandi {
                 show_locked: self.show_locked,
                 orbit_items: &orbit_items,
                 display_scene,
+                light_preview: crate::light_preview::active(
+                    &self.light_preview,
+                    self.locator_draft,
+                ),
                 r,
                 ctx,
                 view_started,
                 env_light: &background.env_light,
                 whole: &resident_view.whole,
                 resident,
-                held: &resident_view.held,
-                boxed: &resident_view.boxed,
-                box_wire: &resident_view.box_wire,
+                box_wire: resident_view.box_wire,
                 waiting_wire: resident_view.waiting_wire,
                 muscle_wire: &resident_view.muscle_wire,
                 hover: projected.hover,
@@ -346,6 +348,7 @@ impl Operandi {
                 selections_drawn: resident_view.selections_drawn,
                 wide_wire: projected.wide_wire,
                 radii: resident_view.radii,
+                kit_draws: &mut self.kit_pythons.item_draws,
             }
             .build()
         });
@@ -371,7 +374,7 @@ impl Operandi {
                 resident_view.instancers,
                 ViewImage {
                     resident_on,
-                    held: &resident_view.held,
+                    held: &sets.held,
                     triangles: &triangles,
                     edges: &projected.edges,
                     grids: &background.grids,
@@ -398,8 +401,10 @@ impl Operandi {
                 hover_pos: response.hover_pos(),
                 // TL-71: a playblast records the view without its overlays.
                 hud: !self.playblasting(),
+                points_drawn: resident_on && self.viewport_gpu.is_some(),
             },
         );
+        orbit_items.sets = sets;
         self.resident_cache.orbit_items = orbit_items;
     }
 
@@ -416,6 +421,9 @@ impl Operandi {
         let painter = components.painter;
         let display_scene = components.display_scene;
         let hud = components.hud;
+        if !components.points_drawn {
+            self.draw_view_particles(painter, r);
+        }
         if hud {
             self.draw_view_hud(ui, ctx, painter, r);
         }
@@ -508,8 +516,13 @@ impl Operandi {
         let r = items.r;
         let faces = self.projected_faces(items);
         let clay = self.view_clay_marks(items.display_scene, hover_pos, r);
-        let hover = if clay.is_some() {
-            None
+        // AS-09 (#1844): under Element with a transform tool live, the
+        // rollover is the polygon a click would pick.
+        let element_hover = self.element_hover_shows();
+        let (hover, instancer) = if clay.is_some() {
+            (None, None)
+        } else if element_hover {
+            (self.element_hover(hover_pos, items.r), None)
         } else {
             self.view_hover(hover_pos, items)
         };
@@ -530,14 +543,19 @@ impl Operandi {
         // Item mode pre-highlights the pointer's whole item, not the
         // polygon under it; a selected item keeps showing selected.
         let whole_rollover = hover
-            .and_then(|(i, _, _)| self.whole_item_rollover(i))
+            .map(|(i, _, _)| i)
+            .or(instancer)
+            .and_then(|i| self.whole_item_rollover(i))
             .filter(|i| !item_picked.contains(i));
         // UIC-316: with Item Highlight Outline a selected (or rolled
         // over) item shows only its silhouette (drawn by gpu.rs), no
         // tint; the Style choices keep the fill and selection wire.
         let item_style = self.selection_preferences.item_highlight.style();
         let item_outline = self.selection_preferences.item_highlight.outline();
-        let polygon_rollovers = polygon_rollovers && self.editor.scene.selection.mode != Mode::Item;
+        // A live tool hides the selection rollover; Element's own shows.
+        let polygon_rollovers = polygon_rollovers
+            && self.editor.scene.selection.mode != Mode::Item
+            && (self.editor.session.live.is_none() || element_hover);
         let strips =
             clay.unwrap_or_else(|| self.view_strip_marks(items.display_scene, hover_pos, r));
         let (triangles, outlines) = self.projected_geometry(
@@ -581,6 +599,7 @@ impl Operandi {
         items: &view_projected::ProjectedItems<'_>,
         lod_boxes: Option<&std::collections::BTreeSet<u64>>,
         resident_on: bool,
+        sets: &mut view_item_sets::ViewSets,
     ) -> ResidentView {
         // The cached items for this view, and the rollover overlay.
         // A component transform moving the whole mesh together draws the
@@ -596,40 +615,28 @@ impl Operandi {
         // HT-5/HT-6: the geometry carries the tints some view shows
         // (it is shared by every view); each view's look picks its own.
         crate::gpu_scene::set_tints(self.view_tints());
-        // Graphics memory stand-ins, Instancer copies this view
-        // doesn't shade and so on draw as boxes (view_item_sets.rs).
-        let boxed = self.boxed_items(items.display_scene, lod_boxes);
-        // Instancer copies drawn by instancing (instance_batches.rs).
-        let mode = self.editor.inferred_mode();
-        let mode = mode.unwrap_or(self.editor.scene.selection.mode);
+        // Which items draw as boxes, which Instancer copies draw by
+        // instancing, and what the card keeps (view_item_sets.rs).
         let mut instancers = view_item_sets::InstancerDraw::take(ctx);
-        let instanced = view_item_sets::instanced_copies(
+        sets.prepare(
+            self,
             &mut instancers.batches,
-            &self.display,
-            mode,
             items.display_scene,
-            (items.resident, &boxed),
+            items.orbit_items,
+            lod_boxes,
         );
-        let stand_ins = &self.gpu_memory.stand_ins;
-        let held = view_item_sets::held_items(items.resident, stand_ins, &instanced);
-        // Boxed items' wire colour (inactive ones in Inactive Wireframe).
-        let box_wire: std::collections::BTreeMap<u64, Color32> = boxed
-            .iter()
-            .map(|&id| (id, self.plain_wire_as(items.active_now.contains(&id))))
-            .collect();
+        // Boxed items' colour (inactive ones from Inactive Wireframe).
+        let box_wire = [false, true].map(|active| box_colour(self.plain_wire_as(active)));
         // The wire of an item waiting to be built (its box;
         // gpu_memory.rs `Fill`).
         let waiting_wire = self.plain_wire_as(false);
-        let muscle_wire = self.muscle_wires(items.display_scene, items.active_now);
+        let muscle_wire = self.muscle_wires(items.display_scene, items.orbit_items);
         let radii = self.point_radii();
         // Show Selections as drawn now (off while a brush hides it).
         let selections_drawn = self.shows_selections();
         ResidentView {
             whole,
-            boxed,
             instancers,
-            instanced,
-            held,
             box_wire,
             waiting_wire,
             muscle_wire,
@@ -734,10 +741,13 @@ impl Operandi {
                 .any(|d| d.weights)
                 .then(|| selected.clone())
                 .flatten(),
+            // CLR-10: the first-picked colour map shows; of it and the selected
+            // weight map, the one picked last.
             vertex_map: show_map.then(|| {
-                selected
-                    .clone()
-                    .map_or(VertexMapFill::First, VertexMapFill::Weight)
+                let color = (self.editor.edit_color_map()).filter(|_| self.editor.color_map_shown);
+                (color.map(|n| VertexMapFill::Color(n.to_owned())))
+                    .or_else(|| selected.clone().map(VertexMapFill::Weight))
+                    .unwrap_or(VertexMapFill::First)
             }),
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),

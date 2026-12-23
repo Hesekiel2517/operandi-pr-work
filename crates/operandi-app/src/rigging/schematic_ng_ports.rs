@@ -93,6 +93,8 @@ fn instance_box(
     CanvasBox {
         display: Display::Pin,
         raised: false,
+        banks: None,
+        resize_min: None,
         id: BoxId::new(graph_ports::instance_key(p.id, n)),
         rect: [i.x, i.y, w, h],
         ports: vec![Port {
@@ -108,9 +110,11 @@ fn instance_box(
             removable: false,
             declared: true,
             button: false,
+            value: None,
         }],
         hidden: false,
         title: p.name.clone(),
+        icon: None,
         header_h: h,
         look: BoxLook {
             strip: None,
@@ -124,6 +128,8 @@ fn instance_box(
                 visuals.weak_text_color()
             },
             locked: false,
+            pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: true,
@@ -142,7 +148,9 @@ fn pin_size(name: &str, vertical: bool) -> [f32; 2] {
     let text = CHAR_W * name.chars().count() as f32;
     let ring = RING_RADIUS + RING_GLOBAL;
     if vertical {
-        [text.max(2. * ring), ring + LABEL_GAP + LABEL_SIZE]
+        // The dashed link starts at the label end of the box. Leave room
+        // for the font's line height and a gap before that edge.
+        [text.max(2. * ring), ring + LABEL_SIZE + 2. * LABEL_GAP]
     } else {
         [ring + LABEL_GAP + text, BOX_H]
     }
@@ -177,13 +185,13 @@ pub(super) fn add_instances(
             .iter()
             .find(|n| bound && n.key == p.node);
         let colour = source.map_or(ui.visuals().weak_text_color(), |n| {
-            crate::node_canvas::port_looks::wire_colour(&look.port_type(n, &p.channel, true))
+            crate::node_canvas::port_icons::card_colour(&look.port_type(n, &p.channel, true))
         });
         // NG-127c: hovering an instance lights its source too.
         if hovered == Some(p.id)
             && let Some(b) = built.model.boxes.iter_mut().find(|b| b.id.0 == p.node)
         {
-            b.look.outline = ui.visuals().selection.bg_fill;
+            b.look.outline = crate::theme::orange();
         }
         // NG-127d: the receiving instance's link to each giving one here.
         let receiving = p
@@ -251,6 +259,8 @@ pub(super) fn add_instances(
                     colour,
                     selected: false,
                     ignores_pointer: true,
+                    elbows: vec![],
+                    selected_elbow: None,
                 });
             }
         }
@@ -331,7 +341,7 @@ pub(super) fn paint_ring(f: &BoxFrame, ring: RingLook, vertical: bool) {
     let dashes = (std::f32::consts::TAU * radius / step).floor().max(4.) as usize;
     let slice = std::f32::consts::TAU / dashes as f32;
     let dash = slice * RING_DASH / (RING_DASH + RING_GAP);
-    let accent = f.painter.ctx().style().visuals.selection.bg_fill;
+    let accent = crate::theme::orange();
     let text = if lit { accent } else { f.canvas_box.look.text };
     let colour = if lit {
         accent
@@ -705,8 +715,9 @@ impl Operandi {
                             compact: false,
                             expanded: None,
                             metrics: &Default::default(),
+                            vertical: false,
                         };
-                        crate::node_canvas::port_looks::wire_colour(
+                        crate::node_canvas::port_icons::card_colour(
                             &look.port_type(n, &p.channel, true),
                         )
                     });
@@ -954,6 +965,7 @@ fn port_facts(scene: &operandi_core::Scene, view: &PageView, p: &GraphPort) -> V
                 compact: false,
                 expanded: None,
                 metrics: &Default::default(),
+                vertical: false,
             };
             (
                 look.port_type(n, &p.channel, true).name().to_owned(),

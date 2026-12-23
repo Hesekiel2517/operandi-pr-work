@@ -21,7 +21,10 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 **Domain**
 - **Voxel Size**: smaller is finer and much slower. Half the size is eight times the voxels. The tab shows how many voxels the box has; a domain may have at most 256 × 256 × 256.
 - **Size**: the box is X and Z wide around the item, and Y high upward from it. Move the item to move the box. Scaling the item makes the box bigger too (Size times the scale) without stretching the smoke; turning the item doesn't turn the box.
+- **Grow**: on, the box is only where the air starts. It grows with the smoke past its open sides, and a source may stand outside it. The box around all the smoke can grow to 256 × 256 × 256 voxels; past that, smoke that reaches its edge is gone. Off, the box stays as it is and smoke that leaves it is gone. Domains from scenes saved before this setting have it off.
 - **Substeps**: the fewest steps per frame. The solver takes more on its own when the air moves fast.
+- **Max Substeps** (4 by default): the most steps per frame, however fast the air, from 1 to 64. Fewer is faster; more follows fast smoke more finely.
+- **CFL Number** (4 by default): fast air takes more steps, up to Max Substeps, so that no step moves it further than this many voxels (0.5 to 16). Higher is faster and coarser. Domains from scenes saved before these two settings keep 2 and 64, and with them their look and their speed; set 4 and 4 to make fast fire and smoke up to twice as fast.
 
 **Air**
 - **Buoyancy**: how fast hot air rises.
@@ -29,7 +32,7 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 - **Fade** and **Cooling**: how much smoke and heat are lost per second.
 - **Swirl**: how many small curls are kept.
 - **Collide**: rigid bodies block the smoke.
-- **Closed Floor**: the floor is a wall the smoke spreads along. The other sides are open, and smoke that leaves the box is gone.
+- **Closed Floor**: the floor is a wall the smoke spreads along. The other sides are open.
 
 **Fire**
 - **Ignition**: fuel this much hotter than the air catches fire.
@@ -45,13 +48,33 @@ The **Smoke Source** tab of a source sets:
 - **Thickness** (meshes) or **Radius** (locators).
 - **Start** and **End**: the frames it emits during, or Auto.
 
+## Smoke from a simulation
+
+A source can emit from something the same Dynamics Solver simulates, where it is in each frame. In the **Emit From** section of the Smoke Source tab, pick the item:
+
+- **Particles** or a **Material Body** (sand, snow, soil, slurry or liquid): smoke comes from a ball of **Radius** around every point. A particle's own size scales its ball, so big particles smoke more.
+- A **cloth**: smoke comes from a shell of **Thickness** around the cloth as it hangs or blows.
+- A **rigid body**: the source's own ball or mesh rides the body, from where it sits on the body at the start frame. Put a small source at the tip of a falling or tumbling object to trail smoke from it.
+
+**Itself** (the default) emits from the source's own ball or mesh, as before.
+
+**Inherit Motion** (0 to 1) lets the air take that share of the motion of what it emits from, on top of **Velocity**. At 0 the smoke is left where it was made; at 1 it starts off moving with the particles, cloth or body.
+
+**Emit by Value** names a [simulation value](particles.md#values) of the particles, Material Body points or cloth points: each one emits as much as that value says, from 0 (none) to 1 (fully). Set it with a [rule](simulation-rules.md), for example `fire` on the points of a cloth that burn right now, and the flames move with the burning edge. A cloth triangle emits as much as its three corners on average, and burnt cloth (**remove**) emits nothing. Leave the field empty to emit from all alike. Liquids carry no values, so a liquid with Emit by Value emits nothing.
+
+When the picked item isn't simulated by the source's solver, the Dynamics Solver tab says so and the source emits nothing. Between two frames the smoke follows points along their own speed, so fast particles leave an unbroken trail.
+
 ## VDB files
 
-While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown. The viewport keeps the last loaded frame visible while it reads a new one from the same simulation. Nothing is saved in the scene.
+While you play or scrub, each simulated frame is written into a temporary folder the first time it is shown. Operandi removes the folder when it quits; what a crash leaves there is removed two days later, the next time smoke is shown. The viewport keeps the last loaded frame visible while it reads a new one from the same simulation. Nothing is saved in the scene.
 
 With **Temperature Grid** set to **(automatic)**, the simulation uses its `flame` grid, so only burning fuel emits light. To make hot smoke glow too, select the domain and run `item.channel name:vdbTemperatureGrid value:temperature`.
 
 **Export VDB Sequence…** on the Smoke Domain tab writes every simulated frame into a folder you pick, as `<domain>/<domain>.0001.vdb` and so on. Each file has `density`, `temperature`, `flame` and `fuel` grids. You can open the files in other programs that support OpenVDB or in a VDB Volume item with **Sequence** on.
+
+## Animate and wire the settings
+
+A Smoke Domain's settings (`smokeBuoyancy`, `smokeSwirl`, `smokeBurnRate`…) and a source's (`smokeSourceDensity`, `smokeSourceFuel`, `smokeSourceTemperature`…) are channels: key them, set them with `item.channel`, or map them on the item's node in the **Schematic**. Keyed values are read at the solver's **Start Frame**. A source's frame range and **Emit From** aren't channels.
 
 ## Scripts
 
@@ -67,7 +90,7 @@ With **Temperature Grid** set to **(automatic)**, the simulation uses its `flame
 ## Good to know
 
 - Smoke runs on every core of the CPU and gives the same result every time. With **Compute** set to **Graphics Card** on the Dynamics Solver, the smoke's motion and the air's pressure are worked out on the graphics card; the result then lands very close to the CPU's, and is the same every time on the same machine.
-- The solver works only in a box around the smoke and the sources that are on, and the box grows as the smoke spreads. A big domain with a small fire costs about the time and memory the fire needs, so you can give the plume room. Outside that box the air stands still.
+- The solver works only in a box around the smoke and the sources that are on, and the box grows as the smoke spreads. A big domain with a small fire costs about the time and memory the fire needs, and with **Grow** on you don't have to size it for the plume. Outside that box the air stands still. Fires that stand well apart (about 16 voxels of clear air or more between them) each get a box of their own, so the empty space between them costs nothing; they join one box when their smoke comes close, and only then feel each other's air.
 - Smoke doesn't push rigid bodies, and particles and cloth don't feel the air yet.
 - Final renders in Cycles don't include the smoke yet. Export the VDB sequence and render it in another program for now.
 - Names, defaults and ranges are Operandi's own and may still change.

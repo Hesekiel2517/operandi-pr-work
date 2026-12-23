@@ -16,6 +16,7 @@ pub(crate) mod handle_preferences;
 pub(crate) mod history_limit_more_tests;
 #[cfg(test)]
 pub(crate) mod history_limit_tests;
+pub(crate) mod icon_pack_preference;
 pub(crate) mod input_map_editor;
 pub(crate) mod input_map_extra_keys;
 #[cfg(test)]
@@ -38,6 +39,7 @@ pub(crate) mod mouse_map;
 #[cfg(test)]
 pub(crate) mod mouse_map_tests;
 pub(crate) mod navigation_preferences;
+pub(crate) mod node_graph_preferences;
 pub(crate) mod preferences;
 #[cfg(test)]
 pub(crate) mod preferences_tier1_tests;
@@ -48,6 +50,7 @@ pub(crate) mod prefs_checkbox_tests;
 pub(crate) mod prefs_commands;
 pub(crate) mod prefs_file;
 pub(crate) mod render_preferences;
+pub(crate) mod scale_change;
 pub(crate) mod selection_preferences;
 pub(crate) mod ui_preferences;
 pub(crate) mod undo_autosave;

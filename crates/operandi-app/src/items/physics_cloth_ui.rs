@@ -5,9 +5,12 @@
 //! Every edit goes through `Command::Physics(PhysicsCommand::Cloth)`, the
 //! same operations `operandi.physics.cloth.*` run (UIC-225). Labels and
 //! defaults are provisional (PHYS-Q15).
+use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
-use operandi_core::physics_cloth::{ClothEdit, ClothSettings, MAX_SUBSTEPS, pinned_points};
+use operandi_core::physics_cloth::{
+    ClothEdit, ClothMethod, ClothSettings, MAX_PASSES, MAX_SUBSTEPS, pinned_points,
+};
 use operandi_core::physics_cloth_commands::ClothCommand;
 use operandi_core::physics_commands::PhysicsCommand;
 
@@ -15,6 +18,7 @@ use operandi_core::physics_commands::PhysicsCommand;
 pub(crate) const CLOTH_TAB: &str = "Cloth";
 
 const COLLIDE_OFF: &str = "Switch Collide on first";
+const XPBD_HAS_NO_PASSES: &str = "Only VBD sweeps more than once per substep";
 
 impl Operandi {
     /// The Cloth tab (UIC-100..124 rows).
@@ -34,17 +38,30 @@ impl Operandi {
             )
             .collect();
         let mut next = old.clone();
+        // UIC-112: each row that is a channel shows its key light
+        // (physics/*_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Cloth", false, |ui| {
-            cloth_rows(ui, item.id, &mut next, &solvers);
+            cloth_rows(ui, item.id, &mut next, &solvers, &light);
         });
         crate::form::rows::section(ui, "Shape", false, |ui| {
-            shape_rows(ui, &mut next);
+            shape_rows(ui, &mut next, &light);
         });
         crate::form::rows::section(ui, "Air", false, |ui| {
-            air_rows(ui, &mut next);
+            air_rows(ui, &mut next, &light);
         });
         crate::form::rows::section(ui, "Collisions", false, |ui| {
-            collision_rows(ui, &mut next);
+            collision_rows(ui, &mut next, &light);
+        });
+        let mut value = None;
+        crate::form::rows::section(ui, "Values", false, |ui| {
+            value = self.sim_value_rows(
+                ui,
+                item.id,
+                &old.values,
+                &operandi_core::physics_values::CLOTH_KNOWN,
+                None,
+            );
         });
         let pins = pinned_points(&item.mesh).len();
         ui.weak(format!("{pins} pinned points (weight map \"Pin\")"));
@@ -83,7 +100,10 @@ impl Operandi {
             )));
             return;
         }
-        if let Some(edit) = cloth_change(&old, &next) {
+        if let Some(edit) = value
+            .map(|(name, v)| ClothEdit::Value(name, v))
+            .or_else(|| cloth_change(&old, &next))
+        {
             self.run(Command::Physics(PhysicsCommand::Cloth(
                 ClothCommand::Edit {
                     items: self.editor.scene.picked_items(),
@@ -121,8 +141,17 @@ fn number(ui: &mut Ui, label: &str, value: &mut f64, speed: f64, range: (f64, f6
     });
 }
 
-/// Enable, Solver, Mass, Gravity Scale, Damping, Substeps.
-fn cloth_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, solvers: &[(Option<u64>, String)]) {
+/// Enable, Solver, Mass, Gravity Scale, Damping, Substeps, Method,
+/// Passes.
+fn cloth_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut ClothSettings,
+    solvers: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let new = ClothSettings::default();
+    light(&["clothEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the mesh as it is without simulating it");
     let choices: Vec<(Option<u64>, &str)> = solvers.iter().map(|(i, n)| (*i, n.as_str())).collect();
@@ -135,6 +164,10 @@ fn cloth_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, solvers: &[(Option
     )
     .response
     .on_hover_text("The Dynamics Solver that simulates this cloth");
+    light(
+        &["clothMassPerArea"],
+        next.mass_per_area != new.mass_per_area,
+    );
     number(
         ui,
         "Mass",
@@ -142,6 +175,10 @@ fn cloth_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, solvers: &[(Option
         0.01,
         (1.0e-6, 1.0e4),
         " kg/m²",
+    );
+    light(
+        &["clothGravityScale"],
+        next.gravity_scale != new.gravity_scale,
     );
     number(
         ui,
@@ -151,7 +188,9 @@ fn cloth_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, solvers: &[(Option
         (-1.0e3, 1.0e3),
         "",
     );
+    light(&["clothDamping"], next.damping != new.damping);
     number(ui, "Damping", &mut next.damping, 0.01, (0.0, 1.0e3), " 1/s");
+    light(&["clothSubsteps"], next.substeps != new.substeps);
     let mut steps = f64::from(next.substeps);
     number(
         ui,
@@ -162,11 +201,52 @@ fn cloth_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, solvers: &[(Option
         "",
     );
     next.substeps = steps.round() as u32;
+    method_rows(ui, id, next, light);
+}
+
+/// Method, and Passes (greyed with XPBD, UIC-92).
+fn method_rows(ui: &mut Ui, id: u64, next: &mut ClothSettings, light: RowLights) {
+    let new = ClothSettings::default();
+    let methods: Vec<(ClothMethod, &str)> = ClothMethod::ALL
+        .into_iter()
+        .map(|m| (m, m.label()))
+        .collect();
+    light(&["clothMethod"], next.method != new.method);
+    crate::option_row::choice(
+        ui,
+        &format!("cloth-method-{id}"),
+        "Method",
+        &mut next.method,
+        &methods,
+    )
+    .response
+    .on_hover_text(
+        "XPBD: fast; stiff cloth needs many substeps. VBD: a few sweeps per substep keep \
+         stiff cloth stiff at fewer substeps",
+    );
+    ui.gated_ui(
+        (next.method != ClothMethod::Vbd).then_some(XPBD_HAS_NO_PASSES),
+        |ui| {
+            light(&["clothPasses"], next.passes != new.passes);
+            let mut passes = f64::from(next.passes);
+            number(
+                ui,
+                "Passes",
+                &mut passes,
+                0.2,
+                (1.0, f64::from(MAX_PASSES)),
+                "",
+            );
+            next.passes = passes.round() as u32;
+        },
+    );
 }
 
 /// Stretch, Bend, Strain Limit, Tethers, Pressure, Keep Shape, Mass per
 /// Length.
-fn shape_rows(ui: &mut Ui, next: &mut ClothSettings) {
+fn shape_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
+    let new = ClothSettings::default();
+    light(&["clothStretch"], next.stretch != new.stretch);
     number(
         ui,
         "Stretch",
@@ -175,7 +255,9 @@ fn shape_rows(ui: &mut Ui, next: &mut ClothSettings) {
         (0.0, 1.0e3),
         " m/N",
     );
+    light(&["clothBend"], next.bend != new.bend);
     number(ui, "Bend", &mut next.bend, 0.001, (0.0, 1.0e3), " m/N");
+    light(&["clothStrainLimit"], next.strain_limit != new.strain_limit);
     number(
         ui,
         "Strain Limit",
@@ -184,9 +266,12 @@ fn shape_rows(ui: &mut Ui, next: &mut ClothSettings) {
         (0.0, 10.0),
         "",
     );
+    light(&["clothTethers"], next.tethers != new.tethers);
     crate::option_row::check(ui, "Tethers", &mut next.tethers)
         .on_hover_text("Points never get further from their nearest pin than along the cloth");
+    light(&["clothPressure"], next.pressure != new.pressure);
     number(ui, "Pressure", &mut next.pressure, 0.01, (0.0, 100.0), "");
+    light(&["clothKeepShape"], next.shape != new.shape);
     crate::option_row::field_row(ui, "Keep Shape", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.shape)
@@ -196,6 +281,10 @@ fn shape_rows(ui: &mut Ui, next: &mut ClothSettings) {
         )
         .on_hover_text("Above 0 it is a soft body: it pulls back toward its start shape");
     });
+    light(
+        &["clothMassPerLength"],
+        next.mass_per_length != new.mass_per_length,
+    );
     crate::option_row::field_row(ui, "Mass per Length", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.mass_per_length)
@@ -209,8 +298,11 @@ fn shape_rows(ui: &mut Ui, next: &mut ClothSettings) {
 }
 
 /// Drag, Drag Along.
-fn air_rows(ui: &mut Ui, next: &mut ClothSettings) {
+fn air_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
+    let new = ClothSettings::default();
+    light(&["clothDrag"], next.drag != new.drag);
     number(ui, "Drag", &mut next.drag, 0.01, (0.0, 1.0e4), " N·s/m³");
+    light(&["clothDragAlong"], next.drag_along != new.drag_along);
     number(
         ui,
         "Drag Along",
@@ -222,12 +314,16 @@ fn air_rows(ui: &mut Ui, next: &mut ClothSettings) {
 }
 
 /// Collide, Thickness, Friction, Self Collision.
-fn collision_rows(ui: &mut Ui, next: &mut ClothSettings) {
+fn collision_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
+    let new = ClothSettings::default();
+    light(&["clothCollide"], next.collide != new.collide);
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Rest on the physics bodies; off, the cloth passes through them");
     ui.gated_ui((!next.collide).then_some(COLLIDE_OFF), |ui| {
+        light(&["clothFriction"], next.friction != new.friction);
         number(ui, "Friction", &mut next.friction, 0.01, (0.0, 1.0e3), "");
     });
+    light(&["clothThickness"], next.thickness != new.thickness);
     crate::option_row::field_row(ui, "Thickness", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.thickness)
@@ -237,6 +333,7 @@ fn collision_rows(ui: &mut Ui, next: &mut ClothSettings) {
         )
         .on_hover_text("How far the cloth keeps from bodies and from itself");
     });
+    light(&["clothSelfCollide"], next.self_collide != new.self_collide);
     crate::option_row::check(ui, "Self Collision", &mut next.self_collide)
         .on_hover_text("The cloth keeps Thickness apart from itself");
 }
@@ -252,6 +349,8 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
             .then_some(ClothEdit::GravityScale(new.gravity_scale)),
         (old.damping != new.damping).then_some(ClothEdit::Damping(new.damping)),
         (old.substeps != new.substeps).then_some(ClothEdit::Substeps(new.substeps)),
+        (old.method != new.method).then_some(ClothEdit::Method(new.method)),
+        (old.passes != new.passes).then_some(ClothEdit::Passes(new.passes)),
         (old.stretch != new.stretch).then_some(ClothEdit::Stretch(new.stretch)),
         (old.bend != new.bend).then_some(ClothEdit::Bend(new.bend)),
         (old.strain_limit != new.strain_limit).then_some(ClothEdit::StrainLimit(new.strain_limit)),

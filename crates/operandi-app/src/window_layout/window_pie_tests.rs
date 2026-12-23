@@ -164,6 +164,36 @@ fn the_three_zones_take_their_places_around_the_views() {
 }
 
 #[test]
+fn left_viewport_and_quad_maximise_are_independent() {
+    let (mut a, ctx) = app();
+    let view = a.active_view;
+    a.make_quad(view);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.corner.areas.len(), 4);
+    a.toggle_maximized(view);
+    frames(&mut a, &ctx, 2);
+    assert_eq!(a.corner.areas.len(), 1);
+
+    run(&mut a, &ctx, &Zone::Left.line());
+    let left = zone_rect(&a, Zone::Left);
+    assert_eq!(a.views.maximized_in(None), Some(view));
+    assert_eq!(a.corner.areas.len(), 1);
+    assert!(left.right() <= a.corner.areas[&view].left() + 1.);
+
+    for count in [4, 1] {
+        a.toggle_maximized(view);
+        frames(&mut a, &ctx, 2);
+        assert_eq!(a.corner.areas.len(), count);
+        assert!(close(zone_rect(&a, Zone::Left), left));
+    }
+
+    run(&mut a, &ctx, &Zone::Left.line());
+    assert!(!a.zone_open(Zone::Left));
+    assert_eq!(a.views.maximized_in(None), Some(view));
+    assert_eq!(a.corner.areas.len(), 1);
+}
+
+#[test]
 fn closing_one_zone_gives_back_just_its_room() {
     for (first, second) in [
         (Zone::Left, Zone::Lower),
@@ -557,4 +587,63 @@ fn every_panel_of_the_zone_menu_opens_and_draws_in_each_zone() {
     }
     assert_eq!(a.upper_frame.tabs, groups.0.tabs);
     assert_eq!(a.lower_frame.tabs, groups.1.tabs);
+}
+
+#[test]
+fn the_preset_browser_opens_in_a_zone_on_folder_tiles_and_keeps_its_own_layout() {
+    use crate::preset_browser::BrowserLayout;
+    let (mut a, ctx) = app();
+    assert_eq!(a.preset_browser.layout, BrowserLayout::Tree, "side default");
+    assert_eq!(a.preset_browser.zone_layout, BrowserLayout::Folders);
+    let line = format!("{ZONE} zone:lower show:{{Preset Browser}}");
+    run(&mut a, &ctx, &line);
+    assert!(lit(&a, &line));
+    assert!(a.registry_panel_open(PanelKind::PresetBrowser));
+    assert!(a.preset_browser.last_in_zone, "it drew in the zone");
+    // Outside the zone's drawing the side layout is back in place.
+    assert_eq!(a.preset_browser.layout, BrowserLayout::Tree);
+    // The layout command switches the browser on screen: the zone's.
+    run(&mut a, &ctx, "operandi.pbview.layout layout:tree");
+    assert_eq!(a.preset_browser.zone_layout, BrowserLayout::Tree);
+    assert_eq!(a.preset_browser.layout, BrowserLayout::Tree);
+    run(&mut a, &ctx, "operandi.pbview.layout layout:?");
+    assert_eq!(a.status, "tree");
+    run(&mut a, &ctx, "operandi.pbview.layout");
+    assert_eq!(a.preset_browser.zone_layout, BrowserLayout::Folders);
+    assert_eq!(
+        a.preset_browser.layout,
+        BrowserLayout::Tree,
+        "side untouched"
+    );
+    // Saved and read back.
+    a.save_preset_browser();
+    let mut b = Operandi::with_environment(a.environment.clone());
+    b.load_preset_browser();
+    assert_eq!(b.preset_browser.zone_layout, BrowserLayout::Folders);
+    assert_eq!(b.preset_browser.layout, BrowserLayout::Tree);
+}
+
+#[test]
+fn the_preset_browser_reads_its_folder_in_a_zone() {
+    // Only the side columns and the browser's own window took finished
+    // folder readings, so in a zone it stayed on "Reading the folder…".
+    let (mut a, ctx) = app();
+    let folder = a.environment.paths().data_root().join("Bar");
+    std::fs::create_dir_all(folder.join("Inside")).unwrap();
+    std::fs::write(folder.join("note.txt"), "x").unwrap();
+    let line = format!("{ZONE} zone:lower show:{{Preset Browser}}");
+    run(&mut a, &ctx, &line);
+    a.preset_browser.show_folder(folder.clone());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while a.preset_browser.listing_busy() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "still reading the folder"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        frames(&mut a, &ctx, 1);
+    }
+    let (read, listing) = a.preset_browser.listing.as_ref().expect("a listing");
+    assert_eq!(read, &folder);
+    assert_eq!(listing.folders, [folder.join("Inside")]);
 }

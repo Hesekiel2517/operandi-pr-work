@@ -211,6 +211,7 @@ fn err(e: &mut Editor, text: &str) -> String {
         .expect_err("should be refused")
 }
 
+#[cfg(feature = "physics")]
 fn go_to(e: &mut Editor, frame: i64) {
     let t = e.scene.time.rate.tick_of(frame);
     e.set_current_time(t, false).unwrap();
@@ -334,7 +335,7 @@ fn a_plain_mesh_s_points_are_wrapped_where_it_is() {
         (lo.x - 2.7).abs() < 0.02 && (hi.x - 3.3).abs() < 0.02,
         "{lo} {hi}"
     );
-    let source = e.scene.item(block).unwrap().mesh.faces[0].material.clone();
+    let source = e.scene.item(block).unwrap().mesh.faces[0].material;
     assert!(
         mesh.faces.iter().all(|f| f.smooth && f.material == source),
         "the source's material"

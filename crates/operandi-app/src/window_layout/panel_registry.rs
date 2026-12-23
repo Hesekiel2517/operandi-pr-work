@@ -47,6 +47,10 @@ pub enum PanelKind {
     /// Render passes (render_passes_ui.rs): the pass table and
     /// combinations.
     RenderPasses,
+    /// Bakes of render outputs into textures (bake_items_panel.rs).
+    BakeItems,
+    /// The shot list (shots_ui.rs): shots, takes, Looks and clip stacks.
+    Shots,
     /// Tool Properties as a panel of its own (TMB-43): a tab in any panel
     /// group, torn off, docked or floated. While one is anywhere in the
     /// layout, the tool bar shows no Tool Properties (TMB-44).
@@ -67,6 +71,10 @@ pub enum PanelKind {
     Timeline,
     /// Every channel of the selected items (channels_list_ui.rs).
     Channels,
+    /// Tool presets and their recipes (tool_presets_panel.rs, #1409).
+    ToolPresets,
+    /// Every image in the scene (images_panel.rs, #1743).
+    Images,
     /// A tab whose kind a layout file names but this build doesn't have
     /// (LAY-49, UIC-209): an empty panel showing the name its group keeps
     /// at this index (`PanelGroup::missing`). Never offered by "+".
@@ -154,6 +162,12 @@ pub static REGISTRY: &[PanelType] = &[
         draw: |a, ui, rect| a.mesh_stack_section(ui, rect),
     },
     PanelType {
+        kind: PanelKind::Images,
+        name: "Images",
+        category: Category::DataLists,
+        draw: |a, ui, rect| a.images_panel(ui, rect),
+    },
+    PanelType {
         kind: PanelKind::UvMaps,
         name: "UV Maps",
         category: Category::DataLists,
@@ -201,6 +215,12 @@ pub static REGISTRY: &[PanelType] = &[
         draw: |a, ui, rect| a.statistics_panel(ui, rect),
     },
     PanelType {
+        kind: PanelKind::ToolPresets,
+        name: "Tool Presets",
+        category: Category::Editors,
+        draw: |a, ui, rect| a.tool_presets_panel(ui, rect),
+    },
+    PanelType {
         kind: PanelKind::ImportStructure,
         name: "Import Structure",
         category: Category::Utilities,
@@ -211,6 +231,18 @@ pub static REGISTRY: &[PanelType] = &[
         name: "Render Passes",
         category: Category::Editors,
         draw: |a, ui, rect| a.render_passes_panel(ui, rect),
+    },
+    PanelType {
+        kind: PanelKind::BakeItems,
+        name: "Bake Items",
+        category: Category::Editors,
+        draw: |a, ui, rect| a.bake_items_panel(ui, rect),
+    },
+    PanelType {
+        kind: PanelKind::Shots,
+        name: "Shots",
+        category: Category::Editors,
+        draw: |a, ui, rect| a.shots_panel(ui, rect),
     },
     PanelType {
         kind: PanelKind::ToolProperties,
@@ -646,8 +678,11 @@ mod tests {
             PanelKind::Statistics,
             PanelKind::ImportStructure,
             PanelKind::RenderPasses,
+            PanelKind::BakeItems,
+            PanelKind::Shots,
             PanelKind::ToolProperties,
             PanelKind::Channels,
+            PanelKind::ToolPresets,
         ] {
             assert_eq!(REGISTRY.iter().filter(|t| t.kind == kind).count(), 1);
         }
@@ -670,6 +705,7 @@ mod tests {
                 "Shader Tree",
                 "Groups",
                 "Mesh Stack",
+                "Images",
                 "UV Maps",
                 "Vertex Maps",
                 "Channels"

@@ -113,9 +113,11 @@ pub(crate) fn wires_between(model: &CanvasModel, boxes: &[BoxId]) -> Vec<String>
 pub(crate) fn crossed_wires(geo: &ScreenGeometry, a: Pos2, b: Pos2) -> Vec<String> {
     geo.wire_curves()
         .filter(|(w, _)| !w.ignores_pointer)
-        .filter(|(_, pts)| {
-            let at = |i: usize| bezier(*pts, i as f32 / CUT_SAMPLES as f32);
-            (0..CUT_SAMPLES).any(|i| segments_cross(a, b, at(i), at(i + 1)))
+        .filter(|(_, pieces)| {
+            pieces.iter().any(|pts| {
+                let at = |i: usize| bezier(*pts, i as f32 / CUT_SAMPLES as f32);
+                (0..CUT_SAMPLES).any(|i| segments_cross(a, b, at(i), at(i + 1)))
+            })
         })
         .map(|(w, _)| w.id.clone())
         .collect()

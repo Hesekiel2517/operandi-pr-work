@@ -33,6 +33,14 @@ Export writes the minimal "LXE" profile Operandi reads back.
   `schematic_import.rs`: the rest of the scene.
 - `export.rs` (+ `export/tests.rs`) and `lxe.rs`: export and its read-back
   profile.
+- `materials_own.rs` (+ `export/materials_tests.rs`): basic materials in
+  the files we write, out and in (spec LXO-MATERIAL-WRITE, LXM-xx). Other
+  programs' materials go through `shading_import.rs`.
+- `vmap_write.rs` / `vmap_read.rs` (+ `export/vmap_tests.rs`): every vertex
+  map kind other than UVs, selection sets and subdivision weights, out and
+  in (spec lxo-vmaps, LXV-xx). All three readers gather their map chunks
+  and polygon `PICK` tags and call `vmap_read::apply`. `vmap_storage.rs`
+  is where absolute morphs live on a mesh.
 - `shading_import.rs`: static surface layers under Render, built from the
   scene's item links. It shares channel conversion with material presets.
   Texture layers stay outside this step; `build` also returns which

@@ -8,13 +8,17 @@
 //!
 //! `operandi.panel.popover panel:<id>` opens it, so any pie slot, button
 //! or key can (the Form Editor's Panel popover slots write this line).
-//! A kit's panel opens the same way, as `panel:kit.<kit>.<panel>`.
+//! A kit's panel opens the same way, as `panel:kit.<kit>.<panel>`, and
+//! any form (a Dynamic Toolbox, Jason 2026-12-22) as `panel:form.<id>`,
+//! just right of the pointer.
 //! Opening another popover while one is pinned keeps the pinned one, so
 //! several pinned popovers can float together (UIC-185).
 //! Provisional: each panel's size, and that a pinned popover doesn't come
 //! back after a relaunch.
 use crate::command_handlers::Commands;
 use crate::panel_registry::{self, PanelKind};
+use crate::toolbox::ToolSet;
+use crate::window_layout::tool_set_popover;
 use crate::*;
 use operandi_core::command_registry::{self as table, Area};
 use std::sync::Arc;
@@ -26,6 +30,14 @@ const ROLL_OFF: f32 = 8.;
 /// The popover's top-left sits this far up and left of the pointer, so the
 /// pointer starts inside it.
 const NEAR_POINTER: Vec2 = vec2(14., 12.);
+/// A form popover opens just right of the pointer (Jason, 2026-12-22:
+/// "a dynamic toolbar just to the right of your mouse"): its top-left is
+/// this far right of and up from it.
+const RIGHT_OF_POINTER: Vec2 = vec2(16., -12.);
+/// A form popover's size (provisional): a toolbox column.
+const FORM_SIZE: Vec2 = vec2(260., 520.);
+/// What a form popover's panel id starts with.
+const FORM_PREFIX: &str = "form.";
 
 /// What a panel popover shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,16 +45,23 @@ pub(crate) enum PopPanel {
     /// A registered panel kind (UIC-157) on its own, without its group.
     Kind(PanelKind),
     Toolbox,
+    /// One toolbox set's tools with the tool properties below (F2, F3 and
+    /// F4; tool_set_popover.rs).
+    ToolSet(ToolSet),
     Timeline,
     GraphEditor,
     /// A kit's panel by its id (`<kit>.<panel>`).
     Kit(Arc<str>),
+    /// A form by its id (a Dynamic Toolbox), drawn as the toolbox draws
+    /// a tab.
+    Form(Arc<str>),
 }
 
 impl PopPanel {
     /// Every panel a popover can show, in the Form Editor's order.
     pub(crate) fn all() -> Vec<PopPanel> {
         let mut out = vec![PopPanel::Toolbox];
+        out.extend(tool_set_popover::SETS.map(|(set, _)| PopPanel::ToolSet(set)));
         out.extend(
             panel_registry::REGISTRY
                 .iter()
@@ -59,9 +78,10 @@ impl PopPanel {
         match self {
             PopPanel::Kind(kind) => panel_registry::panel_type(*kind).name,
             PopPanel::Toolbox => "Toolbox",
+            PopPanel::ToolSet(set) => tool_set_popover::name(*set),
             PopPanel::Timeline => "Timeline",
             PopPanel::GraphEditor => "Graph Editor",
-            PopPanel::Kit(id) => id,
+            PopPanel::Kit(id) | PopPanel::Form(id) => id,
         }
     }
 
@@ -78,8 +98,10 @@ impl PopPanel {
     /// The id its command line names: the name in camel case
     /// ("Shader Tree" is shaderTree).
     pub(crate) fn id(&self) -> String {
-        if let PopPanel::Kit(id) = self {
-            return format!("kit.{id}");
+        match self {
+            PopPanel::Kit(id) => return format!("kit.{id}"),
+            PopPanel::Form(id) => return format!("{FORM_PREFIX}{id}"),
+            _ => {}
         }
         let mut out = String::new();
         for (i, word) in self.name().split_whitespace().enumerate() {
@@ -103,6 +125,11 @@ impl PopPanel {
         if let Some(kit) = id.strip_prefix("kit.") {
             return operandi_core::kit_panel::panel(kit).map(|_| PopPanel::Kit(Arc::from(kit)));
         }
+        // Whether the form exists is the command's check: forms live in
+        // the app's store.
+        if let Some(form) = id.strip_prefix(FORM_PREFIX).filter(|f| !f.is_empty()) {
+            return Some(PopPanel::Form(Arc::from(form)));
+        }
         Self::all()
             .into_iter()
             .find(|p| p.id().eq_ignore_ascii_case(id))
@@ -121,9 +148,11 @@ impl PopPanel {
             self,
             PopPanel::Kind(PanelKind::Items | PanelKind::Properties)
                 | PopPanel::Toolbox
+                | PopPanel::ToolSet(_)
                 | PopPanel::Timeline
                 | PopPanel::GraphEditor
                 | PopPanel::Kit(_)
+                | PopPanel::Form(_)
         )
     }
 
@@ -139,11 +168,22 @@ impl PopPanel {
     fn size(&self) -> Vec2 {
         match self {
             PopPanel::Toolbox => vec2(260., 600.),
+            PopPanel::ToolSet(_) => vec2(300., 760.),
             PopPanel::Timeline => vec2(900., 200.),
             PopPanel::GraphEditor => vec2(900., 340.),
             PopPanel::Kind(PanelKind::Properties) => vec2(340., 560.),
             PopPanel::Kind(_) => vec2(320., 460.),
             PopPanel::Kit(_) => vec2(340., 520.),
+            PopPanel::Form(_) => FORM_SIZE,
+        }
+    }
+
+    /// Where it opens: a form just right of the pointer, the rest with
+    /// the pointer inside.
+    fn opening_offset(&self) -> Vec2 {
+        match self {
+            PopPanel::Form(_) => RIGHT_OF_POINTER,
+            _ => -NEAR_POINTER,
         }
     }
 }
@@ -186,7 +226,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             COMMAND,
             Area::View,
-            "Opens panel: (items, properties, toolbox, timeline, graphEditor, shaderTree, groups, meshStack, …, or a kit's kit.<kit>.<panel>) on its own as a popover near the pointer, beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens.",
+            "Opens panel: (items, properties, toolbox, modelingTools, brushTools, setupTools, timeline, graphEditor, shaderTree, groups, meshStack, …, a kit's kit.<kit>.<panel>, or any form as form.<id>) on its own as a popover near the pointer (a form just right of it), beside the docked one; again closes it (the Panels pie). A pinned popover stays when another opens.",
         )
         .args(PANEL_ARGS)
         .example("operandi.panel.popover panel:items")
@@ -199,6 +239,9 @@ pub(crate) fn register(r: &mut Commands) {
                 .filter(|h| h.eq_ignore_ascii_case("panel:"))
                 .map_or(rest, |_| &rest[6..]);
             match PopPanel::from_id(id) {
+                Some(PopPanel::Form(form)) if a.forms.get(&form).is_none() => {
+                    a.status = format!("{COMMAND}: there is no form {form}");
+                }
                 Some(panel) => a.toggle_panel_popover(panel),
                 None => {
                     a.status = format!(
@@ -295,6 +338,7 @@ impl Operandi {
         }
         let mut rects = self.pinned_popovers_frame(ctx);
         rects.extend(self.open_popover_frame(ctx));
+        rects.extend(self.add_item_browser_frame(ctx));
         rects
     }
 
@@ -347,9 +391,17 @@ impl Operandi {
         let at = open.at.unwrap_or_else(|| {
             ctx.input(|i| i.pointer.latest_pos())
                 .unwrap_or(screen.center())
-                - NEAR_POINTER
+                + open.panel.opening_offset()
         });
         let mut title = crate::popup_title::TitleAction::None;
+        // A form's strip shows its own name.
+        let name = match &open.panel {
+            PopPanel::Form(id) => self
+                .forms
+                .get(id)
+                .map_or_else(|| id.to_string(), |f| f.label.clone()),
+            panel => panel.title(),
+        };
         let area = Id::new(("panel-popover", open.panel.id()));
         let shown = egui::Area::new(area)
             .order(egui::Order::Foreground)
@@ -362,7 +414,7 @@ impl Operandi {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
                     ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                    title = crate::popup_title::title_bar(ui, &open.panel.title(), open.pinned);
+                    title = crate::popup_title::title_bar(ui, &name, open.pinned);
                     let body = ui.available_rect_before_wrap();
                     let salt = area;
                     let ctx = ui.ctx().clone();
@@ -375,13 +427,19 @@ impl Operandi {
                             PopPanel::Kind(kind) => {
                                 (panel_registry::panel_type(*kind).draw)(self, ui, body)
                             }
-                            PopPanel::Toolbox => self.toolbox(ui),
+                            PopPanel::Toolbox => self.toolbox_full(ui),
+                            PopPanel::ToolSet(set) => self.tool_set_popover_ui(ui, *set),
                             PopPanel::Timeline => self.timeline_ui(ui),
                             PopPanel::GraphEditor => self.graph_editor_ui(ui),
                             PopPanel::Kit(id) => {
                                 egui::ScrollArea::vertical()
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| self.kit_panel_ui(ui, id));
+                            }
+                            PopPanel::Form(id) => {
+                                egui::ScrollArea::vertical()
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| self.draw_form(ui, id));
                             }
                         })
                     });

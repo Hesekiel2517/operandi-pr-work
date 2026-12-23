@@ -18,6 +18,10 @@ use operandi_core::physics_particles::{
 };
 
 use crate::camera_light_ui::{Mark, ring};
+use crate::physics_force_ui::RowLights;
+
+/// An item the emitter can link to (or `None`), with its shown name.
+type ItemChoice = (Option<u64>, String);
 
 /// The Properties tab of a Particles item.
 pub(crate) const PARTICLES_TAB: &str = "Particles";
@@ -69,11 +73,17 @@ impl Operandi {
             )
             .collect();
         let mut next = old.clone();
+        // UIC-112: each row that is a channel shows its key light
+        // (physics/*_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Particles", false, |ui| {
-            system_rows(ui, item.id, &mut next, &solvers);
+            system_rows(ui, item.id, &mut next, &solvers, &light);
         });
         crate::form::rows::section(ui, "Collisions", false, |ui| {
-            collision_rows(ui, &mut next);
+            collision_rows(ui, &mut next, &light);
+        });
+        crate::form::rows::section(ui, "Display", false, |ui| {
+            display_rows(ui, &mut next);
         });
         let shown = self
             .editor
@@ -133,16 +143,31 @@ impl Operandi {
             .map(|s| solver_range(scene, s))
             .unwrap_or((0, 0));
         let mut next = old.clone();
+        // UIC-112: each row but the links and the frame range is a
+        // channel (physics_emitter_channels.rs).
+        let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
         crate::form::rows::section(ui, "Emitter", false, |ui| {
-            emitter_rows(ui, item.id, &mut next, &systems, &meshes);
+            emitter_rows(ui, item.id, &mut next, (&systems, &meshes), &light);
         });
         crate::form::rows::section(ui, "Emission", false, |ui| {
-            emission_rows(ui, &mut next, range);
+            emission_rows(ui, &mut next, range, &light);
         });
         crate::form::rows::section(ui, "New Particles", false, |ui| {
-            birth_rows(ui, &mut next);
+            birth_rows(ui, &mut next, &light);
         });
-        if let Some(edit) = emitter_change(&old, &next) {
+        let mut value = None;
+        crate::form::rows::section(ui, "Values", false, |ui| {
+            value = self.sim_value_rows(
+                ui,
+                item.id,
+                &old.values,
+                &operandi_core::physics_values::KNOWN,
+                None,
+            );
+        });
+        if let Some(edit) = (value.map(|(name, v)| EmitterEdit::Value(name, v)))
+            .or_else(|| emitter_change(&old, &next))
+        {
             self.run(Command::Physics(PhysicsCommand::Particles(
                 ParticleCommand::EditEmitter {
                     items: self.editor.scene.picked_items(),
@@ -194,62 +219,115 @@ impl Operandi {
         Some(marks)
     }
 
-    /// The simulated particles of every shown Particles item as dots,
-    /// unless a Replicator already shows copies on them.
+    /// The simulated particles as balls on top of the view, far ones first:
+    /// only where the graphics card doesn't draw them with the scene's
+    /// depth (particle_gpu.rs), as without one or in a tool's preview.
     pub(crate) fn draw_particles(&self, painter: &egui::Painter, r: Rect) {
-        let scene = &self.editor.scene;
-        if scene.particle_points.is_empty() {
-            return;
-        }
         let projector = self.camera.projector(r);
-        for (id, shown) in scene.particle_points.iter() {
-            let Some(item) = scene.item(id) else {
-                continue;
-            };
-            if !scene.shows(item) || shown.data.is_empty() {
-                continue;
-            }
-            let replicated = scene.items.iter().any(|i| {
-                scene.shows(i)
-                    && i.replicator
-                        .as_deref()
-                        .is_some_and(|rep| rep.point_source == id)
-            });
-            if replicated {
-                continue;
-            }
-            let color = if scene.selection.has_item(id) {
-                theme::viewport::selection()
-            } else {
-                crate::item_extras_ui::draw_options_color(item)
-                    .unwrap_or_else(theme::viewport::locator)
-            };
-            // A grain is about one cell across; a particle its radius at
-            // its size.
-            let radius = match (item.continuum(), item.particles()) {
-                (Some(c), _) => c.resolution * 0.5,
-                (_, Some(p)) => p.radius,
-                _ => 0.0,
-            };
-            let step = shown.data.len().div_ceil(MAX_DOTS).max(1);
+        for shown in shown_points(&self.editor.scene) {
+            let data = &shown.data;
             let mut balls: Vec<(Pos2, f64, f32)> = Vec::new();
-            for (i, p) in shown.data.positions.iter().enumerate().step_by(step) {
+            for (i, p) in data.positions.iter().enumerate().step_by(shown.step) {
                 if let Some((c, z)) = projector.project(*p)
                     && r.contains(c)
                 {
-                    let size = shown.data.sizes.get(i).copied().unwrap_or(1.0);
-                    let px = (radius * size * projector.pixels_per_metre(z)) as f32;
-                    balls.push((c, z, px.clamp(MIN_BALL, MAX_BALL)));
+                    let size = data.sizes.get(i).copied().unwrap_or(1.0);
+                    let px = (shown.radius * size * projector.pixels_per_metre(z)) as f32;
+                    let [lo, hi] = shown.screen;
+                    balls.push((c, z, px.clamp(lo, hi)));
                 }
             }
             // Far ones first, so near balls cover them.
             balls.sort_by(|a, b| b.1.total_cmp(&a.1));
-            let shade = Ball::new(color);
             for (c, _, px) in balls {
-                shade.draw(painter, c, px);
+                shown.ball.draw(painter, c, px);
             }
         }
     }
+}
+
+/// One item's simulated points and how they draw.
+struct ShownBalls {
+    item: u64,
+    data: std::sync::Arc<operandi_core::physics_particles::PointData>,
+    /// Every how manyth point draws.
+    step: usize,
+    /// Metres, at size 1, times the item's Display Size.
+    radius: f64,
+    /// The smallest and largest radius on screen, points.
+    screen: [f32; 2],
+    ball: Ball,
+}
+
+/// The simulated points of every shown item, unless a Replicator already
+/// shows copies on them.
+fn shown_points(scene: &operandi_core::Scene) -> Vec<ShownBalls> {
+    let mut out = Vec::new();
+    for (id, shown) in scene.particle_points.iter() {
+        let Some(item) = scene.item(id) else {
+            continue;
+        };
+        if !scene.shows(item) || shown.data.is_empty() {
+            continue;
+        }
+        let replicated = scene.items.iter().any(|i| {
+            scene.shows(i)
+                && i.replicator
+                    .as_deref()
+                    .is_some_and(|rep| rep.point_source == id)
+        });
+        if replicated {
+            continue;
+        }
+        let color = if scene.selection.has_item(id) {
+            theme::viewport::selection()
+        } else {
+            crate::item_extras_ui::draw_options_color(item).unwrap_or_else(theme::viewport::locator)
+        };
+        // A grain is about one cell across; a particle its radius at its
+        // size.
+        let radius = match (item.continuum(), item.particles()) {
+            (Some(c), _) => c.resolution * 0.5,
+            (_, Some(p)) => p.radius * p.display_size,
+            _ => 0.0,
+        };
+        // Display Size grows the largest ball on screen with it, so big
+        // particles up close still show the size asked for.
+        let display = item.particles().map_or(1.0, |p| p.display_size) as f32;
+        let screen = [MIN_BALL, (MAX_BALL * display).max(MIN_BALL)];
+        out.push(ShownBalls {
+            item: id,
+            data: shown.data.clone(),
+            step: shown.data.len().div_ceil(MAX_DOTS).max(1),
+            radius,
+            screen,
+            ball: Ball::new(color),
+        });
+    }
+    out
+}
+
+/// The simulated points for the graphics card (particle_gpu.rs), which
+/// draws them with the scene's depth.
+pub(crate) fn point_draws(
+    scene: &operandi_core::Scene,
+) -> impl Iterator<Item = crate::item_kinds_gpu::KindDraw> {
+    shown_points(scene)
+        .into_iter()
+        .map(|shown| crate::item_kinds_gpu::KindDraw {
+            kind: crate::particle_gpu::KIND,
+            item: shown.item,
+            // The points are in world space already.
+            world: glam::DMat4::IDENTITY,
+            selected: false,
+            payload: std::sync::Arc::new(crate::particle_gpu::Payload {
+                data: shown.data,
+                step: shown.step,
+                radius: shown.radius,
+                screen_radius: shown.screen,
+                colors: [shown.ball.rim, shown.ball.body, shown.ball.light],
+            }),
+        })
 }
 
 /// Smallest and largest on-screen ball radius, points: far grains stay
@@ -402,7 +480,15 @@ fn whole(ui: &mut Ui, label: &str, value: &mut u32, speed: f64, range: (u32, u32
 
 /// Enable, Solver, Radius, Mass, Drag, Gravity Scale, Max Particles,
 /// Prototypes, Seed.
-fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Option<u64>, String)]) {
+fn system_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut ParticleSystem,
+    solvers: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let new = ParticleSystem::default();
+    light(&["particlesEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the particles in the scene without simulating them");
     let choices: Vec<(Option<u64>, &str)> = solvers.iter().map(|(i, n)| (*i, n.as_str())).collect();
@@ -415,6 +501,7 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
     )
     .response
     .on_hover_text("The Dynamics Solver that simulates these particles");
+    light(&["particlesRadius"], next.radius != new.radius);
     crate::option_row::field_row(ui, "Radius", |ui| {
         ui.add(
             crate::numeric_tab::DragValue::new(&mut next.radius)
@@ -424,8 +511,14 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         )
         .on_hover_text("How big a particle of size 1 is when it collides");
     });
+    light(&["particlesMass"], next.mass != new.mass);
     number(ui, "Mass", &mut next.mass, 0.01, (1.0e-9, 1.0e9), " kg");
+    light(&["particlesDrag"], next.drag != new.drag);
     number(ui, "Drag", &mut next.drag, 0.01, (0.0, 1.0e4), " 1/s");
+    light(
+        &["particlesGravityScale"],
+        next.gravity_scale != new.gravity_scale,
+    );
     number(
         ui,
         "Gravity Scale",
@@ -434,6 +527,10 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         (-1.0e3, 1.0e3),
         "",
     );
+    light(
+        &["particlesMaxCount"],
+        next.max_particles != new.max_particles,
+    );
     whole(
         ui,
         "Max Particles",
@@ -441,6 +538,7 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         100.0,
         (1, MAX_ALIVE),
     );
+    light(&["particlesPrototypes"], next.prototypes != new.prototypes);
     whole(
         ui,
         "Prototypes",
@@ -448,20 +546,47 @@ fn system_rows(ui: &mut Ui, id: u64, next: &mut ParticleSystem, solvers: &[(Opti
         0.05,
         (1, MAX_PROTOTYPES),
     );
+    light(&["particlesSeed"], next.seed != new.seed);
     whole(ui, "Seed", &mut next.seed, 1.0, (0, u32::MAX));
 }
 
-/// Collide, Bounce, Friction, Roll, Die on Hit.
-fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem) {
+/// Collide, Bounce, Friction, Roll, Die on Hit, Keep Apart.
+fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem, light: RowLights) {
+    let new = ParticleSystem::default();
+    light(&["particlesCollide"], next.collide != new.collide);
     crate::option_row::check(ui, "Collide", &mut next.collide)
         .on_hover_text("Bounce off bodies; off, particles pass through them");
     ui.gated_ui((!next.collide).then_some(COLLIDE_OFF), |ui| {
+        light(&["particlesBounce"], next.bounce != new.bounce);
         number(ui, "Bounce", &mut next.bounce, 0.01, (0.0, 1.0), "");
+        light(&["particlesFriction"], next.friction != new.friction);
         number(ui, "Friction", &mut next.friction, 0.01, (0.0, 1.0e3), "");
+        light(&["particlesRoll"], next.roll != new.roll);
         crate::option_row::check(ui, "Roll", &mut next.roll)
             .on_hover_text("Friction turns particles so they roll instead of only sliding");
+        light(&["particlesDieOnHit"], next.die_on_hit != new.die_on_hit);
         crate::option_row::check(ui, "Die on Hit", &mut next.die_on_hit)
             .on_hover_text("A particle dies the moment it hits a body");
+    });
+    light(&["particlesKeepApart"], next.keep_apart != new.keep_apart);
+    crate::option_row::check(ui, "Keep Apart", &mut next.keep_apart)
+        .on_hover_text("Particles push each other apart to their size instead of passing through");
+}
+
+/// Display Size: how big the viewport draws the particles, only.
+fn display_rows(ui: &mut Ui, next: &mut ParticleSystem) {
+    let (lo, hi) = operandi_core::physics_particles::DISPLAY_SIZE_RANGE;
+    crate::option_row::field_row(ui, "Display Size", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.display_size)
+                .speed(0.01)
+                .range(lo..=hi)
+                .suffix("x"),
+        )
+        .on_hover_text(
+            "How big the viewport draws the particles, times their own size. \
+             Only the drawing: the simulation and its cache stay as they are",
+        );
     });
 }
 
@@ -470,9 +595,11 @@ fn emitter_rows(
     ui: &mut Ui,
     id: u64,
     next: &mut ParticleEmitter,
-    systems: &[(Option<u64>, String)],
-    meshes: &[(Option<u64>, String)],
+    (systems, meshes): (&[ItemChoice], &[ItemChoice]),
+    light: RowLights,
 ) {
+    let new = ParticleEmitter::default();
+    light(&["emitterEnable"], next.enabled != new.enabled);
     crate::option_row::check(ui, "Enable", &mut next.enabled)
         .on_hover_text("Off leaves the emitter in the scene without emitting");
     let choices: Vec<(Option<u64>, &str)> = systems.iter().map(|(i, n)| (*i, n.as_str())).collect();
@@ -489,6 +616,7 @@ fn emitter_rows(
         .into_iter()
         .map(|s| (s, s.label()))
         .collect();
+    light(&["emitterShape"], next.shape != new.shape);
     crate::option_row::choice(
         ui,
         &format!("emitter-type-{id}"),
@@ -507,6 +635,10 @@ fn emitter_rows(
     );
     ui.gated_ui((!sized).then_some(SIZE_OFF), |ui| {
         let mut size = next.extent;
+        light(
+            &["emitterSizeX", "emitterSizeY", "emitterSizeZ"],
+            next.extent != new.extent,
+        );
         crate::option_row::vector(
             ui,
             "Size",
@@ -562,6 +694,7 @@ fn emitter_rows(
     ui.gated_ui(
         (next.shape != EmitterShape::Impacts).then_some(IMPACTS_ONLY),
         |ui| {
+            light(&["emitterMinImpulse"], next.min_impulse != new.min_impulse);
             number(
                 ui,
                 "Min Impulse",
@@ -575,12 +708,19 @@ fn emitter_rows(
 }
 
 /// Rate, Burst, Start/End Frame (Auto follows the solver), Lifetime.
-fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i64)) {
+fn emission_rows(
+    ui: &mut Ui,
+    next: &mut ParticleEmitter,
+    (start, end): (i64, i64),
+    light: RowLights,
+) {
+    let new = ParticleEmitter::default();
     let unit = if next.shape.is_event() {
         " per event"
     } else {
         " /s"
     };
+    light(&["emitterRate"], next.rate != new.rate);
     number(
         ui,
         "Rate",
@@ -589,6 +729,7 @@ fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i6
         (0.0, operandi_core::physics_particles::RATE_LIMIT),
         unit,
     );
+    light(&["emitterBurst"], next.burst != new.burst);
     whole(ui, "Burst", &mut next.burst, 1.0, (0, MAX_ALIVE));
     for (label, value, shown) in [
         ("Start Frame", &mut next.start, start),
@@ -605,7 +746,12 @@ fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i6
         });
         *value = (!auto).then_some(frame);
     }
+    light(&["emitterLifetime"], next.lifetime != new.lifetime);
     number(ui, "Lifetime", &mut next.lifetime, 0.05, (0.0, 1.0e6), " s");
+    light(
+        &["emitterLifetimeRandom"],
+        next.lifetime_random != new.lifetime_random,
+    );
     number(
         ui,
         "Lifetime Random",
@@ -618,8 +764,10 @@ fn emission_rows(ui: &mut Ui, next: &mut ParticleEmitter, (start, end): (i64, i6
 
 /// Speed, Speed Random, Spread, Inherit, Size, Size Random, Spin, Random
 /// Rotation.
-fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
+fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter, light: RowLights) {
     use operandi_core::physics_particles::SPEED_LIMIT;
+    let new = ParticleEmitter::default();
+    light(&["emitterSpeed"], next.speed != new.speed);
     number(
         ui,
         "Speed",
@@ -627,6 +775,10 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         0.05,
         (-SPEED_LIMIT, SPEED_LIMIT),
         " m/s",
+    );
+    light(
+        &["emitterSpeedRandom"],
+        next.speed_random != new.speed_random,
     );
     number(
         ui,
@@ -636,7 +788,9 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         (0.0, 1.0),
         "",
     );
+    light(&["emitterSpread"], next.spread != new.spread);
     number(ui, "Spread", &mut next.spread, 0.5, (0.0, 180.0), "°");
+    light(&["emitterInherit"], next.inherit != new.inherit);
     number(
         ui,
         "Inherit Motion",
@@ -645,7 +799,9 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         (0.0, 1.0),
         "",
     );
+    light(&["emitterParticleSize"], next.size != new.size);
     number(ui, "Size", &mut next.size, 0.01, (1.0e-4, 1.0e4), "");
+    light(&["emitterSizeRandom"], next.size_random != new.size_random);
     number(
         ui,
         "Size Random",
@@ -654,7 +810,12 @@ fn birth_rows(ui: &mut Ui, next: &mut ParticleEmitter) {
         (0.0, 1.0),
         "",
     );
+    light(&["emitterSpin"], next.spin != new.spin);
     number(ui, "Spin", &mut next.spin, 0.1, (0.0, 1.0e4), " rad/s");
+    light(
+        &["emitterRandomRotation"],
+        next.random_rotation != new.random_rotation,
+    );
     crate::option_row::check(ui, "Random Rotation", &mut next.random_rotation)
         .on_hover_text("Start every particle turned at random, else as the emitter");
 }
@@ -674,6 +835,8 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.friction != new.friction).then_some(SystemEdit::Friction(new.friction)),
         (old.roll != new.roll).then_some(SystemEdit::Roll(new.roll)),
         (old.die_on_hit != new.die_on_hit).then_some(SystemEdit::DieOnHit(new.die_on_hit)),
+        (old.keep_apart != new.keep_apart).then_some(SystemEdit::KeepApart(new.keep_apart)),
+        (old.display_size != new.display_size).then_some(SystemEdit::DisplaySize(new.display_size)),
         (old.max_particles != new.max_particles)
             .then_some(SystemEdit::MaxParticles(new.max_particles)),
         (old.prototypes != new.prototypes).then_some(SystemEdit::Prototypes(new.prototypes)),

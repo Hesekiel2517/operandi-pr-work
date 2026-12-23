@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use crate::error::{PhysicsError, Result};
 use crate::rest::RestLayers;
 use crate::setup::{Pose, Vec3};
+use crate::smoke::{GROW_REACH, reaching};
+use crate::smoke_advect::Dims;
 
 /// A FLIP domain's identity: core derives it from the item, in the same
 /// number space as bodies, particle systems, cloth and smoke.
@@ -176,17 +178,33 @@ pub struct FlipDesc {
     pub gravity_scale: f32,
     /// Rigid bodies block the liquid (one way: it doesn't push them).
     pub collide: bool,
+    /// And it pushes the dynamic bodies back (`flip_couple.rs`): they
+    /// float, sink or are carried along. Only with `collide`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub push_bodies: bool,
     /// Liquid sticks to bodies (no-slip) instead of sliding along them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub no_slip: bool,
     /// Which domain walls are closed, in the order −X, +X, −Y, +Y, −Z, +Z;
-    /// liquid leaving through an open wall is gone.
+    /// liquid leaving through an open wall is gone, unless the domain grows.
     pub closed_walls: [bool; 6],
+    /// Past its open walls the liquid goes on and the boxes the solver
+    /// works in follow it (`flip_islands.rs`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub grow: bool,
     /// The fewest steps per frame.
     pub substeps: u32,
     /// More steps when the liquid moves fast: a step moves nothing further
     /// than this many voxels (the CFL number); 0 keeps `substeps`.
     pub cfl: f32,
+    /// The most steps `cfl` may ask for in a frame, so fast liquid costs at
+    /// most this many pressure solves; past it a step moves further than
+    /// `cfl` voxels. Surface tension's own shortest step is still kept.
+    #[serde(
+        default = "most_flip_substeps",
+        skip_serializing_if = "is_most_flip_substeps"
+    )]
+    pub max_substeps: u32,
     /// The pressure solve stops after this many iterations, or once its
     /// residual is below `pressure_tolerance` of where it started.
     pub pressure_iterations: u32,
@@ -204,16 +222,41 @@ pub struct FlipDesc {
     /// N/m: the surface tension (water is 0.073); 0 is none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub surface_tension: f32,
+    /// Pa·s: the dynamic viscosity (water is 0.001, maple syrup about 0.2,
+    /// honey 2 to 10); 0 is none. Solved implicitly on the whole stress
+    /// (`flip_viscosity.rs`), so thick liquid folds, coils and holds its
+    /// shape at any step length. With `no_slip` it also sticks to bodies
+    /// and closed walls.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub viscosity: f32,
     /// Narrow-band FLIP (`flip_band.rs`): particles only this many voxels
     /// deep under the surface, the rest of the liquid kept on the grid;
     /// 0 is off (particles everywhere). At least 2: the surface's level set
     /// looks two voxels in.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub narrow_band: u32,
+    /// Simulation values every particle starts with (values.rs); the rest
+    /// start at their defaults.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<(String, f32)>,
 }
+
+/// Pa·s: the thickest liquid (pitch-like; past it the solve needs too
+/// many iterations to be useful).
+pub const MAX_FLIP_VISCOSITY: f32 = 1.0e4;
 
 /// The most voxels deep a narrow band may be.
 pub const MAX_NARROW_BAND: u32 = 16;
+
+/// What a description that names no step cap means: any number of steps
+/// up to the solver's limit, as before the cap.
+fn most_flip_substeps() -> u32 {
+    MAX_FLIP_SUBSTEPS
+}
+
+fn is_most_flip_substeps(v: &u32) -> bool {
+    *v == MAX_FLIP_SUBSTEPS
+}
 
 /// One voxel of liquid deep under a narrow band (`flip_band.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -244,17 +287,49 @@ impl FlipDesc {
             rest: None,
             gravity_scale: 1.0,
             collide: true,
+            push_bodies: false,
             no_slip: false,
             closed_walls: [true; 6],
+            grow: false,
             substeps: 1,
             cfl: 2.0,
+            max_substeps: MAX_FLIP_SUBSTEPS,
             pressure_iterations: 300,
             pressure_tolerance: 1.0e-4,
             max_particles: MAX_FLIP_PARTICLES,
             reseed: false,
             keep_sheets: false,
             surface_tension: 0.0,
+            viscosity: 0.0,
             narrow_band: 0,
+            values: Vec::new(),
+        }
+    }
+
+    /// The domain's own grid.
+    pub(crate) fn grid(&self) -> Option<Dims> {
+        Some(Dims {
+            n: self.dims()?,
+            dx: self.voxel_size,
+            origin: self.domain_min,
+        })
+    }
+
+    /// The lattice the solver counts voxels on: [`FlipDesc::grid`], and for
+    /// a domain that grows more voxels past every open wall. A narrow band
+    /// reaches only as far as [`InteriorCell::cell`] can count.
+    pub(crate) fn lattice(&self) -> Option<Dims> {
+        let grid = self.grid()?;
+        if !self.grow {
+            return Some(grid);
+        }
+        let mut reach = GROW_REACH;
+        loop {
+            let d = reaching(grid, self.closed_walls, reach);
+            if reach == 0 || self.narrow_band == 0 || d.cells() <= u32::MAX as usize {
+                return Some(d);
+            }
+            reach /= 2;
         }
     }
 
@@ -355,6 +430,10 @@ pub struct FlipFrame {
     /// steers [`FlipFrame::volume`] towards it.
     #[serde(default)]
     pub band_volume: f64,
+    /// Each particle's simulation values (values.rs, flip_values.rs).
+    /// Format 5 of the cache file's liquid chunk.
+    #[serde(default)]
+    pub values: crate::values::Values,
 }
 
 impl FlipFrame {
@@ -412,6 +491,7 @@ impl FlipFrame {
             && (self.affine.is_empty() || self.affine.len() == self.ids.len())
             && self.rest.len() == self.rest_distortion.len()
             && (self.ids.is_empty() || self.rest.len().is_multiple_of(self.ids.len()))
+            && self.values.is_consistent(self.ids.len())
     }
 
     /// Keeps the particles `keep` says yes to, in order.
@@ -443,6 +523,64 @@ impl FlipFrame {
             self.rest.clear();
             self.rest_distortion.clear();
         }
+        if self.values.is_consistent(keep.len()) {
+            self.values.retain(keep);
+        }
+    }
+
+    /// Takes away the liquid outside `keep`, a part of this frame's grid
+    /// `grid`. Returns the m³ taken.
+    pub(crate) fn leave_outside(&mut self, keep: &Dims, grid: &Dims) -> f64 {
+        let before = self.volume();
+        let inside: Vec<bool> = (self.positions.iter())
+            .map(|p| crate::flip_seed::in_domain(keep, *p))
+            .collect();
+        self.retain(&inside);
+        self.interior.retain(|c| {
+            let [i, j, k] = grid.ijk(c.cell as usize);
+            crate::flip_seed::in_domain(keep, grid.cell_centre(i, j, k))
+        });
+        before - self.volume()
+    }
+
+    /// The particles at `picked`, as a liquid of their own: same settings,
+    /// next id and grid, without deep voxels.
+    pub(crate) fn part(&self, picked: &[usize]) -> FlipFrame {
+        let layers = self.rest_layers();
+        let wide = || picked.iter().flat_map(|&i| i * layers..(i + 1) * layers);
+        let affine = !self.affine.is_empty();
+        FlipFrame {
+            flip: self.flip,
+            ids: picked.iter().map(|&i| self.ids[i]).collect(),
+            positions: picked.iter().map(|&i| self.positions[i]).collect(),
+            velocities: picked.iter().map(|&i| self.velocities[i]).collect(),
+            affine: if affine {
+                picked.iter().map(|&i| self.affine[i]).collect()
+            } else {
+                Vec::new()
+            },
+            rest: wide().map(|i| self.rest[i]).collect(),
+            rest_distortion: wide().map(|i| self.rest_distortion[i]).collect(),
+            next_id: self.next_id,
+            particle_volume: self.particle_volume,
+            voxel_size: self.voxel_size,
+            interior: Vec::new(),
+            grid_origin: self.grid_origin,
+            grid_size: self.grid_size,
+            band_volume: self.band_volume,
+            // Taken off for the step (flip_values.rs).
+            values: Default::default(),
+        }
+    }
+
+    /// Adds the particles of `other`.
+    pub(crate) fn append(&mut self, mut other: FlipFrame) {
+        self.ids.append(&mut other.ids);
+        self.positions.append(&mut other.positions);
+        self.velocities.append(&mut other.velocities);
+        self.affine.append(&mut other.affine);
+        self.rest.append(&mut other.rest);
+        self.rest_distortion.append(&mut other.rest_distortion);
     }
 
     /// Rest layers per particle (0 without rest positions).
@@ -458,6 +596,7 @@ fn bad<T>(message: String) -> Result<T> {
 /// Checks a FLIP domain.
 pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Result<()> {
     let id = f.id.0;
+    crate::values::validate_given(&f.values, &format!("liquid {id}"))?;
     if !(f.voxel_size > 0.0 && f.voxel_size.is_finite()) {
         return bad(format!("liquid {id}: the voxel size must be above 0"));
     }
@@ -486,12 +625,18 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
         && f.pressure_tolerance.is_finite()
         && f.pressure_tolerance > 0.0;
     let tension_ok = f.surface_tension.is_finite() && f.surface_tension >= 0.0;
-    if !ratio_ok || !numbers_ok || !tension_ok {
+    let viscosity_ok = (0.0..=MAX_FLIP_VISCOSITY).contains(&f.viscosity);
+    if !ratio_ok || !numbers_ok || !tension_ok || !viscosity_ok {
         return bad(format!("liquid {id} has a setting out of range"));
     }
     if f.substeps == 0 || f.substeps > MAX_FLIP_SUBSTEPS {
         return bad(format!(
             "liquid {id}: substeps are 1 to {MAX_FLIP_SUBSTEPS}"
+        ));
+    }
+    if f.max_substeps < f.substeps || f.max_substeps > MAX_FLIP_SUBSTEPS {
+        return bad(format!(
+            "liquid {id}: max substeps are substeps to {MAX_FLIP_SUBSTEPS}"
         ));
     }
     if f.pressure_iterations == 0 || f.pressure_iterations > MAX_FLIP_PRESSURE_ITERATIONS {

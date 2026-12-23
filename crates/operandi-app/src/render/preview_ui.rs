@@ -394,23 +394,6 @@ impl PreviewState {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn test_picture_sender(&mut self) -> impl Fn(Image) -> bool + use<> {
-        let (tx, rx) = mpsc::channel();
-        self.job = Some(Job {
-            control: Arc::new(RenderControl::default()),
-            rx,
-            full: true,
-            seen: 0,
-        });
-        move |image| tx.send(Message::Done(Ok(image))).is_ok()
-    }
-
-    #[cfg(test)]
-    pub(super) fn test_control(&self) -> Arc<RenderControl> {
-        Arc::clone(&self.job.as_ref().unwrap().control)
-    }
-
     /// Stop the render thread (it finishes on its own) and forget it.
     pub(super) fn drop_job(&mut self) {
         if let Some(job) = self.job.take() {
@@ -445,6 +428,7 @@ fn orbit_from(view: &operandi_cycles::View, distance: f64) -> Camera {
         near_depth: f64::INFINITY,
         near_distance: f64::INFINITY,
         own_view: None,
+        lock: None,
     }
 }
 
@@ -1121,7 +1105,7 @@ impl Operandi {
             );
             ui.menu_button("Options", |ui| self.preview_options_menu(ui));
             let effect = self.preview.effect;
-            egui::ComboBox::from_id_salt("preview-effect")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-effect")
                 .selected_text(format!("Effect: {}", effect.label()))
                 .truncate()
                 .width(130.)
@@ -1157,7 +1141,7 @@ impl Operandi {
                 self.preview_lock(ctrl);
             }
             let lut = self.preview.lut;
-            egui::ComboBox::from_id_salt("preview-lut")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-lut")
                 .selected_text(format!("LUT: {}", lut.label()))
                 .width(90.)
                 .show_ui(ui, |ui| {
@@ -1182,7 +1166,7 @@ impl Operandi {
             let name = chosen
                 .and_then(|id| cameras.iter().find(|(c, _)| *c == id))
                 .map_or("(Render Camera)".to_string(), |(_, n)| n.clone());
-            egui::ComboBox::from_id_salt("preview-camera")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-camera")
                 .selected_text(name)
                 .truncate()
                 .width(150.)
@@ -1202,7 +1186,7 @@ impl Operandi {
                     }
                 });
             let shading = self.preview.shading;
-            egui::ComboBox::from_id_salt("preview-shading")
+            crate::controls::dropdown::ComboBox::from_id_salt("preview-shading")
                 .selected_text(match shading {
                     Shading::Full => "Shading: Full",
                     Shading::Fast => "Shading: Fast",
@@ -1777,7 +1761,7 @@ impl Operandi {
         // when the bar is short of room (Jason's QA).
         let render = ui
             .add(
-                crate::icons::button_with(ui, crate::icons::Icon::Render, job.into())
+                crate::icons::mode_bar_button(ui, crate::icons::Icon::Render, job)
                     .wrap_mode(egui::TextWrapMode::Extend),
             )
             .on_hover_text(format!("Render{}", self.shortcut_hint("Render")));
@@ -1785,10 +1769,13 @@ impl Operandi {
             self.render_key();
         }
         let preview = ui
-            .add(
-                crate::icons::button(ui, crate::icons::Icon::Sphere, "Preview")
+            .add(crate::theme::lit::button(
+                // UIC-01 / UIC-23: lit while the Preview window is open
+                // (Jason, 2026-12-21). A click still opens or raises it.
+                crate::icons::mode_bar_button(ui, crate::icons::Icon::RenderPreview, "Preview")
                     .wrap_mode(egui::TextWrapMode::Extend),
-            )
+                self.preview.open,
+            ))
             .on_hover_text(format!("Preview{}", self.shortcut_hint("Preview")));
         if preview.clicked() {
             self.open_preview();

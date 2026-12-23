@@ -202,8 +202,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[
             jopt(
                 "item",
-                "integer",
-                "Item id; omit to clear the item selection.",
+                "item reference",
+                "Item id; omit to clear the item selection. op:<item>:<op> selects a Mesh Stack row, op:<item>:base its Base Mesh row.",
             ),
             jopt(
                 "mode",
@@ -214,6 +214,67 @@ pub(super) const COMMANDS: &[Entry] = &[
         ],
         )
         .example("select.item item:2"),
+    // IS-01/IS-02 (instance-select spec): the Item menu's two entries and
+    // the named form.
+    script("select.itemInstances", Selection, "Select Instances: replaces the selection with every instance of the selected sources; an instance alone selects nothing (item names one source; mode add keeps the selection).")
+        .on_editor(
+            "Select all instances of the selected source items, sources in selection order and each one's instances in the order they were made. The sources themselves and other selected items are dropped. Works in any selection mode.",
+            &[
+            jopt("item", "item reference", "One source item; omit to use the selected items."),
+            jopt("mode", "string", "set (default: replace the selection) or add (keep the selection and add the instances)."),
+        ],
+            crate::instance_select::run,
+        )
+        .undo()
+        .example("select.itemInstances"),
+    script("select.itemSource", Selection, "Select Source of Instance for one named instance: selects its source (mode add keeps the selection).")
+        .on_editor(
+            "Select the source of the instance item. Works in any selection mode.",
+            &[
+            jreq("item", "item reference", "The instance."),
+            jopt("mode", "string", "set (default: replace the selection) or add (keep the selection and add the source)."),
+        ],
+            crate::instance_select::run,
+        )
+        .undo()
+        .example("select.itemSource item:5"),
+    script("select.itemSourceSelected", Selection, "Select Source of Instance: replaces each selected instance with its source and keeps the selected items that aren't instances.")
+        .on_editor(
+            "Replace each selected instance by its source (once, however many instances share it); selected items that are not instances stay, listed first. Needs an instance selected. Works in any selection mode.",
+            &[
+            jopt("mode", "string", "set (default) or add."),
+        ],
+            crate::instance_select::run,
+        )
+        .undo()
+        .example("select.itemSourceSelected"),
+    // Change Source of Instance: Operandi's own, no counterpart (agreed
+    // with the maintainer, 2026-12-21).
+    script("item.instanceSource", Items, "Change Source of Instance: points the selected instances at a new source mesh, the last-picked item (or item:); each keeps its transform, name and parent; one undo step.")
+        .on_editor(
+            "Make the selected instances (or items:) instances of another mesh. The new source is item: or the last-picked item; an instance given as the source stands for its own source, so there are no chains. Selected items that aren't instances are left alone. Refused when the source isn't a mesh or nothing would change.",
+            &[
+            jopt("item", "item reference", "The new source mesh (default the last-picked item)."),
+            jopt("items", "string", "Instance ids, comma-separated (default the other selected items)."),
+        ],
+            crate::instance_source::run,
+        )
+        .undo()
+        .operandi()
+        .example("item.instanceSource item:7"),
+    // Convert to Mesh (instance-to-mesh spec IM-01): the reference app runs a
+    // general Change Type; ours only converts instances (IM-14).
+    script("item.instanceToMesh", Items, "Convert to Mesh: turns the selected mesh instances into independent mesh items that look and sit as before; other selected items are left alone; one undo step.")
+        .on_editor(
+            "Make each selected instance (or items:) an independent mesh: it keeps its id, name, parent, place among its siblings, visibility, transform and polygon materials, and holds its own copy of the source's mesh. The source and its other instances are untouched. Items that aren't instances are ignored; refused when none is an instance. The converted items end up last in the selection.",
+            &[
+            jopt("items", "string", "Item ids, comma-separated (default the selected items)."),
+        ],
+            crate::instance_to_mesh::run,
+        )
+        .undo()
+        .operandi()
+        .example("item.instanceToMesh"),
     // N11 (Jason, 2026-11-16): Ctrl+G groups the selected items under a
     // new Group Locator (GL-04).
     action("Parent to Group Locator", Items, "Parents the selected items to a new Group Locator, in place.")
@@ -244,6 +305,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Select Output Items", Items, "Selects the items the selected channels drive (O over the Channels panel).")
         .ui()
         .operandi(),
+    action("Add Item", Items, "Opens a searchable list of everything you can add, at the pointer: items, forces, particles and mesh operations. Again closes it.")
+        .operandi().ui(),
+    action("Swap Active and Background", Items, "Selects the visible meshes that aren't selected and deselects the selected ones.")
+        .ui()
+        .operandi(),
+    action("Select Mesh Number", Items, "Selects the mesh with this number, counting only meshes in the order they were made, in place of the selected meshes.")
+        .ui()
+        .operandi()
+        .args(&[arg("number", ArgType::Int, N)])
+        .example("select mesh number 2"),
     // KD-03: L adds a locator (Group Locator, Operandi's only locator).
     action("Add Locator", Items, "Adds a Locator after the selected item (L).")
         .undo()
@@ -300,7 +371,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Parent an item to another (or to the scene root).",
             &[
-            JSON_ITEM,
+            jopt(
+                "item",
+                "item reference",
+                "Item id (default the active item), or a mesh operation op:<item>:<op> to move it in its Mesh Stack (with position).",
+            ),
             jopt(
                 "parent",
                 "integer",
@@ -483,6 +558,48 @@ pub(super) const COMMANDS: &[Entry] = &[
             )],
         )
         .example("deformer.rebind deformer:op:2:5"),
+    // A Stash step's buttons as a command (NG-288a, meshop_stash.rs);
+    // Operandi's own name.
+    script("deformer.stash", Modeling, "Stores the mesh coming into a Stash step now, so it passes that copy on; clear:true forgets it.")
+        .operandi()
+        .undo()
+        .headless(
+            "Store the mesh coming into a Stash step now (its Stash and Update Stash buttons): the step then passes that stored copy on, so the steps below can change without the steps above recomputing. With clear, forget it and pass the live mesh. Refuses when the op isn't a Stash step or a step below it failed. One undo step.",
+            &[
+            jopt(
+                "deformer",
+                "string",
+                "The Stash step, op:<item>:<op>; default the selected one.",
+            ),
+            jopt("clear", "boolean", "Forget the stored mesh; default false."),
+        ],
+        )
+        .example("deformer.stash deformer:op:2:5"),
+    // A Mesh Stack graph level's layout and unplugged steps (node graph
+    // plan 4.6, NG-459, NG-462; meshops/stack_layout.rs); Operandi's own names.
+    script("operandi.meshStack.place", Modeling, "Moves nodes on a Mesh Stack's graph level (key@x/y), or forgets their places.")
+        .operandi()
+        .undo()
+        .headless(
+            "Place nodes on a mesh item's Mesh Stack graph level (stack:<item>), saved with the stack: base, result, op:<id>, sel:<id>, falloff:<id> or item:<id>, each key@x/y as drawn. forget drops nodes' places (a selection or falloff node no step uses leaves the level). Layout only, never the result. One undo step.",
+            &[
+                jreq("item", "integer", "The mesh item whose stack it is."),
+                jopt("place", "string", "Places, key@x/y,... (op:3@120/40)."),
+                jopt("forget", "string", "Keys whose places to forget, key,..."),
+            ],
+        )
+        .example("operandi.meshStack.place item:2 place:{op:5@220/120,base@20/120}"),
+    script("operandi.meshStack.unplug", Modeling, "Takes a Mesh Stack step off the chain (kept, not evaluated), or puts it back.")
+        .operandi()
+        .undo()
+        .headless(
+            "Take a step off its Mesh Stack's chain: it keeps its settings but isn't evaluated, so the mesh passes through, and it moves to the top of the op list, shown under Unplugged. unplugged:false puts it back where it stands now (move it with item.parent first). One undo step.",
+            &[
+                jopt("deformer", "string", "The step, op:<item>:<op>; default the selected one."),
+                jopt("unplugged", "boolean", "Off the chain (default true) or back on it."),
+            ],
+        )
+        .example("operandi.meshStack.unplug deformer:op:2:5"),
     // Effector items (meshop_effector.rs, MFP-05), Operandi's own names.
     script("operandi.effector.mode", Modeling, "Sets an effector item's Deformation Mode: world, local, localYZ, localXZ or localXY.")
         .on_editor(
@@ -752,7 +869,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .headless(
             "Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.",
             &[
-                jreq("type", "string", "The selection operation's type."),
+                jopt("type", "string", "The selection operation's type; required unless existing is given."),
+                jopt("existing", "integer", "Link this selection item, already in the scene, instead of making a new one."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),
                 jopt("group", "integer", "A selection group's item id: work on that group's rows instead of the op's own."),
             ],

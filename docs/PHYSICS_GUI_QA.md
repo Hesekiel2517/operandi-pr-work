@@ -158,3 +158,33 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     empty folder: one .vdb per simulated frame; load one into a new VDB
     Volume item: the same smoke. Save, reopen: domain and source settings
     come back.
+40. Motion blur of simulations. A ground collider and a 0.5 m box above it
+    made Dynamic with Spin 0,15,0 and Velocity 4,3,0; a camera looking
+    at it with Motion Blur on (Shutter 0.5). Simulate, go to a frame
+    where the box flies, F9: the box is smeared along its path and its
+    corners along an arc, not frozen. Shutter Position Start and End move
+    the smear ahead of or behind the box. Make a 1 m sheet cloth above
+    the ground and drop it: F9 mid-fall blurs it downwards. Add particles
+    with a Particle Surface: F9 blurs the surface where it moves fast.
+    Motion Blur off: everything sharp again.
+41. Particles shown by their values. Add Particles (Point Emitter), two
+    small meshes (a box and a sphere), Replicate on Particles with both.
+    On the emitter's Values, Add Value scale 0.5: the copies and the
+    viewport balls are half as big, and the particles fly the same way.
+    Add Value member 1: every copy is the second mesh. Remove both, add
+    scale 1 and a rule Set scale To max(0.1, 1 - @age): older copies are
+    smaller. The Add Value list shows scale and member with their hover
+    text.
+42. A Particle Surface coloured by its particles' values. Two Point
+    Emitters 2 m apart on one Particles item; on the left one Add Value
+    phase 0, on the right one phase 1. Add Particle Surface. In the
+    surface's material add a Vertex Map texture layer: its Vertex Map list
+    offers "phase (Weight)" before anything is simulated. Pick it,
+    simulate, F9 in Cycles: the texture shows on the right blob only. The Vertex Maps list shows phase on
+    the surface. Freeze Surface: the frozen mesh keeps the map.
+44. Thin liquid sheets and surface tension. A flat box 0.16 × 0.004 ×
+    0.16 m on a collider floor and a 16 mm sphere 0.32 m above it, both
+    Make Liquid, Surface Tension 0.17, Resolution 1 mm. Play frame by
+    frame: the sphere splashes into the layer, the crown's wall rises and
+    its top edge rolls into a round rim; no flat, ragged collar spreads
+    outward from the top.

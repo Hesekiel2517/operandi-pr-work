@@ -67,6 +67,8 @@ pub enum PhysicsCommand {
     /// Adds, edits or freezes Particle Surfaces
     /// (physics_surface_commands.rs).
     Surface(crate::physics::physics_surface_commands::SurfaceCommand),
+    /// Adds or edits Whitewater items (physics_whitewater_commands.rs).
+    Whitewater(crate::physics::physics_whitewater_commands::WhitewaterCommand),
     /// Breaks a mesh into glued pieces (physics_shatter.rs).
     Shatter {
         item: u64,
@@ -153,6 +155,7 @@ impl Editor {
             PhysicsCommand::Continuum(c) => self.physics_continuum(c),
             PhysicsCommand::Smoke(c) => self.physics_smoke(c),
             PhysicsCommand::Surface(c) => self.physics_surface(c),
+            PhysicsCommand::Whitewater(c) => self.physics_whitewater(c),
             PhysicsCommand::Shatter { item, options } => self.physics_shatter(item, options),
         }
     }
@@ -277,7 +280,7 @@ pub(crate) fn id_arg(a: &Args, name: &str) -> Result<Option<u64>> {
 }
 
 /// The solver `item` names, or the selected one, or the scene's first.
-fn solver_arg(e: &Editor, a: &Args) -> Result<u64> {
+pub(crate) fn solver_arg(e: &Editor, a: &Args) -> Result<u64> {
     if let Some(id) = id_arg(a, "item")? {
         return Ok(id);
     }
@@ -377,6 +380,7 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
         "spin" => BodyEdit::Spin(vector(a)?),
         "sleep" => BodyEdit::MaySleep(boolean(a)?),
         "asleep" => BodyEdit::StartAsleep(boolean(a)?),
+        "reshape" => BodyEdit::Reshape(boolean(a)?),
         "group" => BodyEdit::Group(whole(a)?),
         "filter" => BodyEdit::Filter(whole(a)?),
         "size" => BodyEdit::Size(number(a)?),
@@ -455,6 +459,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             edit: body_edit(a)?,
         }))),
         "operandi.physics.solver.add" => Ok(Some(Command::Physics(PhysicsCommand::AddSolver))),
+        "operandi.physics.rule.add"
+        | "operandi.physics.rule.set"
+        | "operandi.physics.rule.remove" => crate::physics_rules::rule_command(e, name, a),
         "operandi.physics.solver.set" => Ok(Some(Command::Physics(PhysicsCommand::EditSolver {
             item: solver_arg(e, a)?,
             edit: solver_edit(a)?,
@@ -501,6 +508,9 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
         _ if name.starts_with("operandi.physics.surface.") => {
             crate::physics::physics_surface_commands::run(e, name, a)
         }
+        _ if name.starts_with("operandi.physics.whitewater.") => {
+            crate::physics::physics_whitewater_commands::run(e, name, a)
+        }
         _ if name.starts_with("operandi.physics.force.") => {
             crate::physics_force_commands::run(e, name, a)
         }
@@ -539,6 +549,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "gravity": [s.gravity.x, s.gravity.y, s.gravity.z],
                 "seed": s.seed,
                 "checkpoint": s.checkpoint_interval,
+                "rules": crate::physics_rules::query(&s.rules),
                 "method": s.method.word(),
                 "compute": s.compute.word(),
                 "output": s.output().word(),
@@ -567,6 +578,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "spin": [b.spin.x, b.spin.y, b.spin.z],
                 "sleep": b.may_sleep,
                 "asleep": b.start_asleep,
+                "reshape": b.reshape,
                 "group": b.group,
                 "filter": b.filter,
                 "size": b.size,
@@ -594,6 +606,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         "smokeDomains": smoke_domains,
         "smokeSources": smoke_sources,
         "particleSurfaces": crate::physics::physics_surface_commands::query(e),
+        "whitewaters": crate::physics::physics_whitewater_commands::query(e),
     })
     .to_string()))
 }

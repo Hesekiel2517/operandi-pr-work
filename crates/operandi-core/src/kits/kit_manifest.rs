@@ -169,6 +169,12 @@ pub struct MaterialKindDecl {
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+    /// Makes it a **node kind** (NG-21c, #1412): a Shader Tree item that
+    /// doesn't shade on its own (an Octane texture). Its output, of this
+    /// kit port type (`<kit id>.<name>`), wires into other kit layers'
+    /// ports on the material board.
+    #[serde(default)]
+    pub output: Option<String>,
 }
 
 fn default_material_color() -> [f64; 3] {
@@ -193,6 +199,15 @@ pub struct ItemKindDecl {
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+    /// The worker callback that draws the item in the viewport (API 4
+    /// only): lines, rings, points, polylines and labels in place of its
+    /// box (`kit_items`, "Item drawings").
+    #[serde(default)]
+    pub draw: Option<String>,
+    /// The drawing changes with the scene time, so the host asks again when
+    /// the frame changes. Without it, scrubbing never calls the kit.
+    #[serde(default)]
+    pub draw_time: bool,
 }
 
 fn default_item_version() -> u32 {
@@ -252,6 +267,23 @@ pub struct ViewDecl {
     /// buttons (Leo, 2026-12-10: the Octane view's top row was too long).
     #[serde(default)]
     pub settings_below: bool,
+    /// The picture shows what the active 3D view sees (a renderer that
+    /// follows the view, such as the Octane bridge): the 3D view's own
+    /// navigation drags (Alt+drag and the rest of the user's preset)
+    /// orbit, pan and zoom that view from the picture too, and the
+    /// renderer follows.
+    #[serde(default)]
+    pub navigate: bool,
+    /// A shared frame file (docs/KITS.md, "Shared frames"), as an `image`
+    /// path: a renderer writes each frame into it in place and the view
+    /// samples only what it shows, so even 8K frames stay smooth. The view
+    /// shows `image` while the file has no frame, or `shared_on` is false.
+    #[serde(default)]
+    pub shared: Option<String>,
+    /// A dotted key of `info`: the shared frame is shown only while it is
+    /// true (the kit says the frame belongs to the scene shown).
+    #[serde(default)]
+    pub shared_on: Option<String>,
 }
 
 /// The top-level menu kit entries go in. A `[[menu]]` path starting with
@@ -950,6 +982,11 @@ pub struct MeshOpField {
     /// A sentence of help, shown as the field's tooltip.
     #[serde(default)]
     pub hint: Option<String>,
+    /// `[[material.field]]` only: the kit port type (`<kit id>.<name>`,
+    /// NG-21b) a node kind's output wires into it with on the material
+    /// board (#1412). The value stays for when nothing is wired.
+    #[serde(default)]
+    pub port: Option<String>,
 }
 
 /// The kinds a field may be.
@@ -1091,41 +1128,13 @@ impl KitManifest {
         if !self.items.is_empty() && self.kit.api_version < 3 {
             return Err("[[item]] needs api_version = 3".into());
         }
-        let mut names = std::collections::BTreeSet::new();
-        for item in &self.items {
-            let shaped = !item.name.is_empty()
-                && item.name.len() <= MAX_ID_LEN
-                && item.name.starts_with(|ch: char| ch.is_ascii_lowercase())
-                && item.name.chars().all(|ch| ch.is_ascii_alphanumeric());
-            if !shaped {
-                return Err(format!(
-                    "Item kind \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
-                    item.name
-                ));
-            }
-            if !names.insert(item.name.as_str()) {
-                return Err(format!("Item kind {} is listed twice", item.name));
-            }
-            if item.label.trim().is_empty() {
-                return Err(format!("Item kind {} needs a label", item.name));
-            }
-            if !item
-                .size
-                .iter()
-                .all(|s| s.is_finite() && *s > 0.0 && *s <= MAX_ITEM_SIZE)
-            {
-                return Err(format!(
-                    "Item kind {}: size must be three lengths above 0 and up to {MAX_ITEM_SIZE} m",
-                    item.name
-                ));
-            }
-            check_fields(
-                &format!("Item kind {}", item.name),
-                &item.fields,
-                &FIELD_KINDS,
-            )?;
+        if let Some(item) = self.items.iter().find(|i| i.draw.is_some() || i.draw_time) {
+            return Err(format!(
+                "Item kind {}: draw needs an API 4 kit (api_version = 4) with a [runtime] worker",
+                item.name
+            ));
         }
-        Ok(())
+        check_item_decls(&self.items)
     }
 
     /// `[[material]]`: names shaped and unique, labels given, colours in
@@ -1163,6 +1172,36 @@ impl KitManifest {
                 &m.fields,
                 &MATERIAL_FIELD_KINDS,
             )?;
+            self.check_material_ports(m)?;
+        }
+        Ok(())
+    }
+
+    /// A `[[material]]`'s `output` and its fields' `port`s name kit port
+    /// types of this kit (`<kit id>.<name>`, NG-21b).
+    fn check_material_ports(&self, m: &MaterialKindDecl) -> Result<()> {
+        let own = |ty: &str| {
+            ty.strip_prefix(&self.kit.id)
+                .and_then(|rest| rest.strip_prefix('.'))
+                .is_some_and(|name| {
+                    !name.is_empty()
+                        && name.len() <= MAX_ID_LEN
+                        && name.starts_with(|ch: char| ch.is_ascii_lowercase())
+                        && name.chars().all(|ch| ch.is_ascii_alphanumeric())
+                })
+        };
+        let named = m.output.iter().map(|t| ("output", t)).chain(
+            m.fields
+                .iter()
+                .filter_map(|f| f.port.as_ref().map(|t| (f.key.as_str(), t))),
+        );
+        for (what, ty) in named {
+            if !own(ty) {
+                return Err(format!(
+                    "Material kind {}: {what} port \"{ty}\" must be {}.<name>, a lower-case name of letters and digits",
+                    m.name, self.kit.id
+                ));
+            }
         }
         Ok(())
     }
@@ -1265,12 +1304,18 @@ impl KitManifest {
                 .into_iter()
                 .chain(v.stack.iter().map(|p| ("stack", p)))
                 .chain(v.info.iter().map(|i| ("info", i)))
+                .chain(v.shared.iter().map(|p| ("shared", p)))
             {
                 if !self.in_declared_folder(path) {
                     return Err(format!(
                         "{owner}: {what} \"{path}\" must lie in a [permissions] folders entry, with / between folders and no .."
                     ));
                 }
+            }
+            if v.shared_on.is_some() && (v.shared.is_none() || v.info.is_none()) {
+                return Err(format!(
+                    "{owner}: shared_on needs a shared file and an info file"
+                ));
             }
             if !v.info_keys.is_empty() && v.info.is_none() {
                 return Err(format!("{owner}: info_keys needs an info file"));
@@ -1563,6 +1608,46 @@ impl KitManifest {
     }
 }
 
+/// `[[item]]` declarations, API 3 or 4: names shaped and unique, labels
+/// given, boxes sensible, fields checked.
+pub(crate) fn check_item_decls(items: &[ItemKindDecl]) -> Result<()> {
+    let mut names = std::collections::BTreeSet::new();
+    for item in items {
+        let shaped = !item.name.is_empty()
+            && item.name.len() <= MAX_ID_LEN
+            && item.name.starts_with(|ch: char| ch.is_ascii_lowercase())
+            && item.name.chars().all(|ch| ch.is_ascii_alphanumeric());
+        if !shaped {
+            return Err(format!(
+                "Item kind \"{}\" must be 1 to {MAX_ID_LEN} letters and digits, starting lower case",
+                item.name
+            ));
+        }
+        if !names.insert(item.name.as_str()) {
+            return Err(format!("Item kind {} is listed twice", item.name));
+        }
+        if item.label.trim().is_empty() {
+            return Err(format!("Item kind {} needs a label", item.name));
+        }
+        if !item
+            .size
+            .iter()
+            .all(|s| s.is_finite() && *s > 0.0 && *s <= MAX_ITEM_SIZE)
+        {
+            return Err(format!(
+                "Item kind {}: size must be three lengths above 0 and up to {MAX_ITEM_SIZE} m",
+                item.name
+            ));
+        }
+        check_fields(
+            &format!("Item kind {}", item.name),
+            &item.fields,
+            &FIELD_KINDS,
+        )?;
+    }
+    Ok(())
+}
+
 /// Checks `[[meshop.field]]` or `[[importer.option]]` tables: keys are
 /// letters, digits or `_` and unique, kinds are among `kinds`, a choice
 /// has choices, and each default fits its kind. Errors start with `owner`.
@@ -1593,6 +1678,12 @@ fn check_fields(owner: &str, fields: &[MeshOpField], kinds: &[&str]) -> Result<(
         }
         if field.kind == "choice" && field.choices.is_empty() {
             return Err(format!("{owner}: choice {} lists no choices", field.key));
+        }
+        if field.port.is_some() && kinds != MATERIAL_FIELD_KINDS {
+            return Err(format!(
+                "{owner}: {} has a port; only [[material.field]] values take wires",
+                field.key
+            ));
         }
         if let Err(reason) = crate::kit_fields::default_value(field) {
             return Err(format!(

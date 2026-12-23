@@ -16,8 +16,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::hooks::{HookBody, HookStep, StepHook};
+use rapier3d::parry::shape::TriMesh;
+
 use crate::setup::{BodyId, Pose, Vec3};
 
 /// A force's identity, stable across edits; forces apply in id order.
@@ -57,6 +60,11 @@ pub enum ForceKind {
         seed: u64,
         speed: f32,
     },
+    /// Towards the nearest point of `ForceDesc::surface` (inside it: out
+    /// to it), the same at every distance beyond `softening` (m), fading
+    /// to nothing at the surface; shape it with a falloff. Particles that
+    /// should cover a shape gather on it.
+    Surface { softening: f32 },
 }
 
 /// How a falloff's weight drops from 1 at its centre to 0 at its edge
@@ -144,6 +152,16 @@ pub struct ForceDesc {
     pub bodies: Option<Vec<BodyId>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<ForceTrack>,
+    /// The mesh a Surface force pulls to, in the force frame's space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<ForceSurface>,
+}
+
+/// A triangle mesh for [`ForceKind::Surface`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ForceSurface {
+    pub points: Vec<Vec3>,
+    pub triangles: Vec<[u32; 3]>,
 }
 
 /// A goal: pulls one dynamic body (its origin, and its rotation) towards
@@ -204,30 +222,28 @@ pub(crate) const WAKE_ACCELERATION: f32 = 0.5;
 #[derive(Clone, Default)]
 pub(crate) struct ForceField {
     forces: Vec<ForceDesc>,
+    /// Per force, its surface built for point queries (Surface forces).
+    surfaces: Vec<Option<std::sync::Arc<rapier3d::parry::shape::TriMesh>>>,
     /// The user's step hook (hooks.rs), when one is attached.
     hook: Option<std::sync::Arc<dyn StepHook>>,
     goals: Vec<GoalDesc>,
-    frame_seconds: f32,
-    frame_start: i32,
+    /// Simulated time, for the forces that change with it (noise).
+    clock: Clock,
 }
 
 impl ForceField {
-    pub fn new(
-        forces: &[ForceDesc],
-        goals: &[GoalDesc],
-        frame_seconds: f64,
-        frame_start: i32,
-    ) -> ForceField {
+    pub fn new(forces: &[ForceDesc], goals: &[GoalDesc], clock: &Clock) -> ForceField {
         let mut forces = forces.to_vec();
         forces.sort_by_key(|f| f.id);
         let mut goals = goals.to_vec();
         goals.sort_by_key(|g| g.body);
+        let surfaces = forces.iter().map(surface_mesh).collect();
         ForceField {
             forces,
+            surfaces,
             hook: None,
             goals,
-            frame_seconds: frame_seconds as f32,
-            frame_start,
+            clock: clock.clone(),
         }
     }
 
@@ -265,25 +281,23 @@ impl ForceField {
     }
 
     fn force_pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32, goals: bool) -> Vec<Push> {
-        let time =
-            (frame - 1 - self.frame_start) as f32 * self.frame_seconds + t * self.frame_seconds;
-        let forces: Vec<(&ForceDesc, Pose, f32)> = self
-            .forces
-            .iter()
-            .map(|f| {
+        let time = self.clock.elapsed(frame, t);
+        let forces: Vec<(&ForceDesc, Pose, f32, Option<&TriMesh>)> = (self.forces.iter())
+            .zip(&self.surfaces)
+            .map(|(f, mesh)| {
                 let (pose, strength) = at_frame(f, frame);
-                (f, pose, strength)
+                (f, pose, strength, mesh.as_deref())
             })
             .collect();
         probes
             .iter()
             .map(|p| {
                 let mut push = Push::default();
-                for (desc, pose, strength) in &forces {
+                for (desc, pose, strength, mesh) in &forces {
                     if desc.bodies.as_ref().is_some_and(|b| !b.contains(&p.id)) {
                         continue;
                     }
-                    let (lin, ang) = force_on(desc, *pose, *strength, p, time);
+                    let (lin, ang) = force_on(desc, (*pose, *mesh), *strength, p, time);
                     let scale = if desc.per_mass { h } else { h / p.mass };
                     add(&mut push.linear, scale_v(lin, scale));
                     // Angular drag is a rate, never a torque.
@@ -363,8 +377,50 @@ fn at_frame(f: &ForceDesc, frame: i32) -> (Pose, f32) {
     (pose, strength)
 }
 
+/// A Surface force's mesh, ready for point queries; `None` for other
+/// kinds or a mesh with no triangle.
+fn surface_mesh(f: &ForceDesc) -> Option<std::sync::Arc<TriMesh>> {
+    let (ForceKind::Surface { .. }, Some(s)) = (f.kind, &f.surface) else {
+        return None;
+    };
+    let points = s
+        .points
+        .iter()
+        .map(|p| rapier3d::math::Vector::from(*p))
+        .collect();
+    TriMesh::new(points, s.triangles.clone())
+        .ok()
+        .map(std::sync::Arc::new)
+}
+
+/// Towards the nearest point of `mesh` from `local` (the force frame's
+/// space), at full strength beyond `softening`, fading to 0 at the
+/// surface; in the force frame's space.
+fn surface_pull(mesh: &TriMesh, local: Vec3, softening: f32) -> Vec3 {
+    use rapier3d::parry::query::PointQuery;
+    let at = rapier3d::math::Vector::from(local);
+    let near = mesh.project_local_point(at, false);
+    let to = sub(near.point.into(), local);
+    let d = length(to);
+    if d <= f32::EPSILON {
+        return [0.0; 3];
+    }
+    let fade = if softening > 0.0 {
+        (d / softening).min(1.0)
+    } else {
+        1.0
+    };
+    scale_v(to, fade / d)
+}
+
 /// Force (before the mass) and angular rate change for one body.
-fn force_on(f: &ForceDesc, pose: Pose, strength: f32, p: &Probe, time: f32) -> (Vec3, Vec3) {
+fn force_on(
+    f: &ForceDesc,
+    (pose, mesh): (Pose, Option<&TriMesh>),
+    strength: f32,
+    p: &Probe,
+    time: f32,
+) -> (Vec3, Vec3) {
     let local = to_local(pose, p.com);
     let weight = f.falloff.map_or(1.0, |fo| falloff_weight(fo, local));
     if weight <= 0.0 || strength == 0.0 {
@@ -418,6 +474,13 @@ fn force_on(f: &ForceDesc, pose: Pose, strength: f32, p: &Probe, time: f32) -> (
             ];
             (scale_v(n, s), none)
         }
+        ForceKind::Surface { softening } => match mesh {
+            Some(mesh) => {
+                let pull = surface_pull(mesh, local, softening);
+                (scale_v(rotate(pose.rotation, pull), s), none)
+            }
+            None => (none, none),
+        },
     }
 }
 
@@ -521,6 +584,16 @@ pub(crate) fn validate_force(f: &ForceDesc, known: impl Fn(BodyId) -> bool) -> R
         ForceKind::Turbulence {
             frequency, speed, ..
         } => frequency.is_finite() && frequency > 0.0 && speed.is_finite(),
+        ForceKind::Surface { softening } => {
+            softening.is_finite()
+                && softening >= 0.0
+                && f.surface.as_ref().is_some_and(|s| {
+                    let n = s.points.len();
+                    !s.triangles.is_empty()
+                        && s.points.iter().flatten().all(|v| v.is_finite())
+                        && s.triangles.iter().flatten().all(|&i| (i as usize) < n)
+                })
+        }
     };
     if !numbers_ok {
         return bad("a setting is negative or not a number");

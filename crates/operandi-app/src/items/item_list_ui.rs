@@ -25,28 +25,7 @@ pub(crate) fn item_catalog() -> crate::add_browser::Catalog {
         id: kind.key().into(),
         label: label.into(),
         folder: folder.to_vec(),
-        icon: crate::icons::Icon::from_slug(match kind {
-            AddItemKind::Light(_) => "tree-light",
-            AddItemKind::GroupLocator => "tree-group",
-            // Placeholder icon: tree-group (Locator).
-            AddItemKind::Locator => "tree-group",
-            AddItemKind::Environment => "tree-environment",
-            AddItemKind::Backdrop => "tree-texture",
-            AddItemKind::Camera => "render",
-            AddItemKind::Muscle => "muscle",
-            AddItemKind::Mesh => "tree-mesh",
-            // Placeholder icon: tree-environment (VDB Volume).
-            AddItemKind::Volume => "tree-environment",
-            // Placeholder icon: tree-environment (Gaussian Splats).
-            AddItemKind::Splats => "tree-environment",
-            AddItemKind::Replicator => "replica-clone",
-            // Placeholder icon: replica-scatter (Surface Generator).
-            AddItemKind::SurfaceGenerator => "replica-scatter",
-            // Placeholder icon: curve-replica (Curve Generator).
-            AddItemKind::CurveGenerator => "curve-replica",
-            // Placeholder icon: replica-array (Push Apart).
-            AddItemKind::PushApart => "replica-array",
-        }),
+        icon: Some(crate::render::item_icons::add_icon(kind)),
     };
     let items = vec!["Items".to_string()];
     let mut entries: Vec<_> = TOP.iter().map(|e| entry(&items, e)).collect();
@@ -116,6 +95,7 @@ pub(crate) const CATEGORIES: [(&str, &[Entry]); 5] = [
             ("Curve Generator", AddItemKind::CurveGenerator),
             ("Instancer", AddItemKind::Replicator),
             ("Push Apart", AddItemKind::PushApart),
+            ("Stitch Generator", AddItemKind::StitchGenerator),
             ("Surface Generator", AddItemKind::SurfaceGenerator),
         ],
     ),

@@ -8,6 +8,7 @@ pub mod driver_projection;
 
 use crate::Scene;
 use crate::eval_state::driver_records::Catalog;
+use crate::nodes::value_nodes::MoreInputs;
 use crate::rig::{self, Piece};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -115,6 +116,17 @@ fn piece_output(p: &Piece) -> Option<(u64, String)> {
 /// relationship link keeps its node (it holds a curve), and so does a
 /// link missing an end or broken by a loop, so it can be found and fixed.
 fn plain_link(p: &Piece) -> Option<(u64, String, String)> {
+    plain_link_ends(p)
+}
+
+/// Whether the Schematic draws piece `p` as a wire, with no node of its
+/// own (a plain link not broken by a loop). `broken` is
+/// [`crate::rig_eval::broken_pieces`].
+pub fn drawn_as_wire(p: &Piece, broken: &std::collections::BTreeSet<u64>) -> bool {
+    plain_link_ends(p).is_some() && !broken.contains(&p.id)
+}
+
+fn plain_link_ends(p: &Piece) -> Option<(u64, String, String)> {
     if p.kind != "link" || p.names.get("mode").is_some_and(|m| m != "direct") || p.is_missing() {
         return None;
     }
@@ -205,13 +217,11 @@ fn build_rig(scene: &Scene) -> Schematic {
         if p.kind.starts_with("mod.") {
             // Unwired inputs a modifier names (A, B...) as ports too; an
             // expression's are its formula's variables (#1194).
-            let named: Vec<String> = match p.kind.as_str() {
-                "mod.blend" => vec!["A".into(), "B".into(), "Blend".into()],
-                "mod.math" => vec!["A".into(), "B".into()],
-                "mod.clamp" => vec!["A".into(), "Min".into(), "Max".into()],
-                "mod.switch" => vec!["Index".into(), "A".into(), "B".into()],
-                "mod.expression" => rig::expression_inputs(p),
-                _ => Vec::new(),
+            // The shared value node's own inputs (NG-253).
+            let named: Vec<String> = match rig::modifier(&p.kind) {
+                Some(node) if node.more == MoreInputs::Formula => rig::expression_inputs(p),
+                Some(node) => node.inputs.iter().map(|i| i.name.to_owned()).collect(),
+                None => Vec::new(),
             };
             for n in &named {
                 add_port(&mut node.inputs, n);
@@ -243,7 +253,7 @@ fn build_rig(scene: &Scene) -> Schematic {
                 piece: p.id,
                 locked: !crate::rig_eval::channel_piece(p),
             });
-        } else {
+        } else if p.item != rig::UNBOUND_MODIFIER_ITEM {
             item_ports.entry(p.item).or_default();
         }
         out.nodes.push(node);

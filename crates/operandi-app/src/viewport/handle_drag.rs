@@ -6,6 +6,34 @@ use super::*;
 /// PF-04: the smallest Radius a Radial Align drag leaves; 0 would mean
 /// "measured" (DP-11) and jump the ring back out.
 const RADIAL_DRAG_MIN_RADIUS: f64 = 1e-4;
+/// SW-07: Edge Weight's drag rate, as a fraction per screen point
+/// (1 % per point, measured on slow drags), and Fine Steps' share of it.
+const EDGE_WEIGHT_PER_POINT: f64 = 0.01;
+const EDGE_WEIGHT_FINE_SHARE: f64 = 1. / 32.;
+
+/// An item squashed flatter than this along a drag gets world lengths: a
+/// smaller scale would type huge distances.
+const MIN_TYPED_UNIT: f64 = 1e-9;
+
+/// How much a sideways drag of `dx` screen points changes Edge Weight's
+/// Weight (a fraction: 0.01 = 1 %).
+pub(crate) fn edge_weight_step(dx: f32, fine: bool) -> f64 {
+    let rate = if fine {
+        EDGE_WEIGHT_PER_POINT * EDGE_WEIGHT_FINE_SHARE
+    } else {
+        EDGE_WEIGHT_PER_POINT
+    };
+    dx as f64 * rate
+}
+
+/// Honor Negative Scale while keeping an item's scale invertible (IT-04).
+pub(super) fn clamp_drag_scale(value: f64, floor: f64, negative_scale: bool) -> f64 {
+    if negative_scale {
+        value.abs().max(floor).copysign(value)
+    } else {
+        value.max(floor)
+    }
+}
 
 impl Operandi {
     /// Where a Radial Align Radius drag starts: the typed Radius, or the
@@ -47,7 +75,7 @@ impl Operandi {
         Some(frame.center + self.move_axes(tool, frame.basis) * delta)
     }
 
-    /// The least a Scale handle goes: 0 % for components (GitHub #24),
+    /// The least magnitude a Scale handle allows: 0 % for components (GitHub #24),
     /// 0.1 % for items, whose scale can't be zero (IT-04).
     pub(crate) fn scale_floor(&self) -> f64 {
         if self.editor.scene.selection.mode == Mode::Item {
@@ -113,7 +141,7 @@ impl Operandi {
                 .map_or(1., |axes| axes.col(axis).length());
             amount / scale
         } else {
-            amount
+            amount / self.typed_unit(tool, Some(direction))
         };
         let mut params = base;
         let saved_delta = params.delta;
@@ -237,9 +265,9 @@ impl Operandi {
             // Off the handle: dragging right widens the Inset, left narrows it
             // (Jason's GUI test, 2026-10-31), at the axis handles' scale.
             let pixels = (p.x - start.x) as f64;
+            let scale = self.camera.distance / (r.height() as f64 * 0.9);
             let mut params = base;
-            params.inset =
-                (params.inset + pixels * self.camera.distance / (r.height() as f64 * 0.9)).max(0.);
+            params.inset = (params.inset + pixels * scale / self.typed_unit(tool, None)).max(0.);
             self.publish_handle_params(tool, params);
             return None;
         }
@@ -251,14 +279,23 @@ impl Operandi {
             // ratio to keep, so it grows all three from 0 together.
             let floor = self.scale_floor();
             if params.delta.abs().max_element() <= 1e-9 {
-                params.delta = DVec3::splat((pixels * FREE_SCALE_PER_PX).max(floor));
+                params.delta = DVec3::splat(clamp_drag_scale(
+                    pixels * FREE_SCALE_PER_PX,
+                    floor,
+                    params.negative_scale,
+                ));
             } else {
-                let least = params.delta.min_element();
-                let factor = (1. + pixels * FREE_SCALE_PER_PX).max(if least > 0. {
-                    floor / least
+                let least = if params.negative_scale {
+                    params.delta.abs().min_element()
                 } else {
-                    0.
-                });
+                    params.delta.min_element()
+                };
+                let factor_floor = if least > 0. { floor / least } else { 0. };
+                let factor = clamp_drag_scale(
+                    1. + pixels * FREE_SCALE_PER_PX,
+                    factor_floor,
+                    params.negative_scale,
+                );
                 params.delta *= factor;
             }
             self.run(Command::Preview(params));
@@ -266,6 +303,27 @@ impl Operandi {
             return None;
         }
         Some(base)
+    }
+
+    /// How long one unit of `tool`'s typed distances is in the world, so a
+    /// drag types the value that gives the shape it shows: 1 for a tool that
+    /// types world lengths, else the item's scale along the world direction
+    /// `along` (a mesh direction n moves W·n, whose share along `along` is
+    /// n·Wᵀ·along), or its mean scale for a drag off the handles.
+    fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
+        let scene = &self.editor.scene;
+        let world = scene
+            .active()
+            .filter(|_| tool.types_mesh_distances())
+            .and_then(|item| scene.world_matrix(item.id).ok());
+        let Some(world) = world.map(glam::DMat3::from_mat4) else {
+            return 1.;
+        };
+        let unit = match along {
+            Some(along) => (world.transpose() * along.normalize_or_zero()).length(),
+            None => world.determinant().abs().cbrt(),
+        };
+        if unit > MIN_TYPED_UNIT { unit } else { 1. }
     }
 
     /// Apply one axis-handle drag sample to `params`.
@@ -295,12 +353,6 @@ impl Operandi {
             // (rule 2: 0.5 - 0.1 = 0.4), so it goes below 0 to narrow it.
             Tool::Chamfer => params.chamfer.offset += amount,
             Tool::EdgeExtend => params.delta[axis] += amount,
-            Tool::EdgeCrease => {
-                // Dragging the handle by the camera's quarter-view raises
-                // the weight by 100 %; it runs from -100 % to 100 % (EW-01).
-                let span = (self.camera.distance * 0.25).max(1e-9);
-                params.shift = (params.shift + amount / span).clamp(-1., 1.);
-            }
             // Edge Bevel's second handle: Support Edges (2026-11-23).
             Tool::EdgeBevel if axis == 1 => {
                 params.edge_bevel.support = (params.edge_bevel.support + amount).max(0.);
@@ -388,7 +440,11 @@ impl Operandi {
     fn scale_axis_drag(&self, axis: usize, pixels: f64, params: &mut Parameters) {
         // #24: an axis handle reaches 0% (it stopped at 0.1%).
         let floor = self.scale_floor();
-        let scaled = (params.delta[axis] + pixels * 0.01).max(floor);
+        let scaled = clamp_drag_scale(
+            params.delta[axis] + pixels * 0.01,
+            floor,
+            params.negative_scale,
+        );
         if self.handle_constrain {
             // HM-30: Ctrl on one axis handle scales all three axes by
             // the same factor (equal when they start equal). From 0
@@ -397,7 +453,8 @@ impl Operandi {
                 params.delta = DVec3::splat(scaled);
             } else {
                 let factor = scaled / params.delta[axis];
-                params.delta = (params.delta * factor).max(DVec3::splat(floor));
+                params.delta = (params.delta * factor)
+                    .map(|v| clamp_drag_scale(v, floor, params.negative_scale));
             }
         } else {
             params.delta[axis] = scaled;
@@ -459,8 +516,8 @@ impl Operandi {
         }
     }
     /// C-ELEM's press with transform tool `tool` on: the polygon, edge or
-    /// point under the pointer becomes the Element pick (any shown mesh,
-    /// selected or not; the selection stays as it is), and the same press
+    /// point under the pointer becomes the Element pick (the active mesh
+    /// only, AS-10; selected or not; the selection stays as it is), and the same press
     /// drags the tool. A press on empty space changes nothing. What was
     /// done before the press is kept as its own step, as for a placed
     /// centre.
@@ -474,7 +531,7 @@ impl Operandi {
     /// (UIC-320, RB-02). False only when the pick was refused; a press on
     /// empty space changes nothing and is not a refusal.
     pub(super) fn pick_element_center(&mut self, tool: Tool, pos: Pos2, r: Rect) -> bool {
-        let picked = self.element_pick_any(pos, r).and_then(|pick| {
+        let picked = self.element_pick_active(pos, r).and_then(|pick| {
             operandi_core::element_frame(&self.editor.scene, pick.grab.item, pick.grab.element).ok()
         });
         let context = match picked {
@@ -482,7 +539,11 @@ impl Operandi {
             None => self.editor.action_context,
         };
         if context != self.editor.action_context {
-            if self.editor.session.live.as_ref().is_some_and(|l| l.applied) {
+            // Extend keeps editing its current extension when its frame
+            // changes, as when choosing an Action Center from the menu.
+            if tool != Tool::EdgeExtend
+                && self.editor.session.live.as_ref().is_some_and(|l| l.applied)
+            {
                 self.run(Command::Drop);
                 self.activate(tool);
             }
@@ -741,7 +802,7 @@ impl Operandi {
             .shaped_off_handle_travel(tool, p - start)
             .unwrap_or(Vec2::ZERO)
             * self.off_handle_speed(kind, tool);
-        let scale = self.camera.distance / (r.height() as f64 * 0.9);
+        let scale = self.camera.distance / (r.height() as f64 * 0.9) / self.typed_unit(tool, None);
         let vertical = -d.y as f64 * scale;
         let horizontal = d.x as f64 * scale;
         let mut params = base;
@@ -768,8 +829,10 @@ impl Operandi {
             // inward), left goes negative (outward), up does nothing; at
             // the bevel rate, like Polygon Bevel's sideways drag (DT-02).
             Tool::Inset => params.inset += horizontal * BEVEL_HAUL_RATE,
+            // As Inset; Smart Inset only works inward, so left stops at 0.
             Tool::SmartInset => {
-                params.smart_inset.offset = (params.smart_inset.offset - horizontal).max(0.)
+                let inset = params.smart_inset.offset + horizontal * BEVEL_HAUL_RATE;
+                params.smart_inset.offset = inset.max(0.);
             }
             Tool::Shift => params.shift += vertical,
             // TB-Q08 (provisional): a drag off the handles changes Shift,
@@ -830,10 +893,10 @@ impl Operandi {
                     (params.smooth.strength + d.x as f64 / 200.).clamp(0., 100.);
             }
             Tool::VertexMerge => params.shift = (params.shift + horizontal).max(0.),
-            Tool::EdgeCrease => {
-                let span = (self.camera.distance * 0.25).max(1e-9);
-                params.shift = (params.shift + horizontal / span).clamp(-1., 1.);
-            }
+            // SW-07: sideways only, 1 % per screen point (1/32 of that with
+            // Fine Steps), added to the field's value at the press; no
+            // limit (the surface clamps the effect, EW2-01).
+            Tool::EdgeCrease => params.shift += edge_weight_step(d.x, params.edge_weight_fine),
             Tool::EdgeSlide => {
                 self.update_handle(0, params, start, p, tool, r);
                 return;
@@ -910,7 +973,7 @@ fn has_no_axis_drag(tool: Tool, axis: usize) -> bool {
         // Tweak has no handles in TWK-1; it drags through its own gesture.
         Tool::TwistBevel | Tool::PolyHaul | Tool::SketchExtrude | Tool::Tweak => true,
         // No handles: they drag anywhere (`update_off_handle`).
-        Tool::Smooth | Tool::SymmetryTool => true,
+        Tool::Smooth | Tool::SymmetryTool | Tool::VertexColor => true,
         Tool::Jitter | Tool::Quantize | Tool::RadialAlign | Tool::LinearAlign => true,
         // The UV tab's tools have no handles: fields, a click (Project
         // from View) or a drag anywhere (Iterations).

@@ -300,7 +300,7 @@ impl Shadow {
 
 /// A closed driver surface in work space (the target's local space, moved
 /// so the run is centred on the origin).
-struct Cutter {
+pub(crate) struct Cutter {
     pos: Vec<DVec3>,
     tris: Vec<[u32; 3]>,
     grid: Grid,
@@ -312,6 +312,23 @@ struct Cutter {
 }
 
 impl Cutter {
+    /// A cutter from plain triangles, which needn't be closed.
+    pub(crate) fn of_triangles(pos: Vec<DVec3>, tris: Vec<[u32; 3]>, size: f64) -> Self {
+        Self::new(pos, tris, None, size)
+    }
+    /// The triangles whose box meets `lo..hi` (grown by `pad`).
+    pub(crate) fn near(&self, lo: DVec3, hi: DVec3, pad: f64) -> Vec<u32> {
+        self.grid.near(lo, hi, pad)
+    }
+    /// The triangle `p` lies on, when it is on the surface.
+    pub(crate) fn triangle_at(&self, p: DVec3) -> Option<u32> {
+        self.near(p, p, self.on)
+            .into_iter()
+            .map(|t| (point_triangle_distance(p, self.tri(t)), t))
+            .filter(|(d, _)| *d <= self.on)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, t)| t)
+    }
     fn new(pos: Vec<DVec3>, tris: Vec<[u32; 3]>, shadow: Option<Shadow>, size: f64) -> Self {
         let grid = Grid::new(&pos, &tris);
         Self {
@@ -323,12 +340,12 @@ impl Cutter {
             far: 16. * size,
         }
     }
-    fn tri(&self, t: u32) -> [DVec3; 3] {
+    pub(crate) fn tri(&self, t: u32) -> [DVec3; 3] {
         self.tris[t as usize].map(|i| self.pos[i as usize])
     }
 
     /// Q6: is `p` on the driver surface?
-    fn on_surface(&self, p: DVec3) -> bool {
+    pub(crate) fn on_surface(&self, p: DVec3) -> bool {
         self.grid
             .near(p, p, self.on)
             .into_iter()
@@ -448,7 +465,7 @@ fn cross2(a: DVec2, b: DVec2) -> f64 {
     a.x * b.y - a.y * b.x
 }
 
-fn area_2d(poly: &[DVec2]) -> f64 {
+pub(crate) fn area_2d(poly: &[DVec2]) -> f64 {
     (0..poly.len())
         .map(|i| cross2(poly[i], poly[(i + 1) % poly.len()]))
         .sum::<f64>()
@@ -803,6 +820,36 @@ fn cut_polygon(
         }
     }
     Err("a piece's holes couldn't be joined to its outline".into())
+}
+
+/// One piece of a split polygon: its corners as (mesh point, position); new
+/// points have no mesh point yet.
+pub(crate) type SplitRing = Vec<(Option<u32>, DVec3)>;
+
+/// Split a polygon given as its outline (mesh point, position), cuts on its
+/// edges included, along `segments` that end on the outline or inside it.
+/// `lift` moves a point of the polygon's plane onto the polygon itself.
+pub(crate) fn split_polygon(
+    outline: &[(u32, DVec3)],
+    segments: &[(DVec3, DVec3)],
+    lift: &dyn Fn(DVec3) -> DVec3,
+    eps: f64,
+) -> Result<Vec<SplitRing>> {
+    let points: Vec<DVec3> = outline.iter().map(|c| c.1).collect();
+    let frame = Frame::new(&points).ok_or("a polygon has no area")?;
+    let boundary = outline
+        .iter()
+        .map(|&(id, p3)| Node {
+            p: frame.flat(p3),
+            p3,
+            id: Some(id),
+        })
+        .collect();
+    let to_3d = |q: DVec2| lift(frame.o + frame.u * q.x + frame.v * q.y);
+    let cut = cut_polygon(boundary, segments, &|p| frame.flat(p), &to_3d, eps)?;
+    let node = |k: usize| (cut.nodes[k].id, cut.nodes[k].p3);
+    let ring = |piece: &Vec<usize>| piece.iter().map(|&k| node(k)).collect();
+    Ok(cut.pieces.iter().map(ring).collect())
 }
 
 fn key2(a: usize, b: usize) -> (usize, usize) {
@@ -1282,7 +1329,7 @@ fn drill_pieces(g: &Gathered, cutter: &Cutter, centre: DVec3, size: f64) -> Resu
 
 /// A point well inside a (3D or flat) polygon: the middle of its largest
 /// triangle.
-fn sample_point(points: &[DVec3]) -> DVec3 {
+pub(crate) fn sample_point(points: &[DVec3]) -> DVec3 {
     let triangles = if points.len() == 3 {
         vec![[0, 1, 2]]
     } else {
@@ -1301,7 +1348,13 @@ fn sample_point(points: &[DVec3]) -> DVec3 {
 
 /// One output polygon from source polygon `f` (corner data from the
 /// source's corners, blended for new points).
-fn out_face(mesh: &Mesh, f: usize, vertices: Vec<u32>, new_points: &[DVec3], base: u32) -> OutFace {
+pub(crate) fn out_face(
+    mesh: &Mesh,
+    f: usize,
+    vertices: Vec<u32>,
+    new_points: &[DVec3],
+    base: u32,
+) -> OutFace {
     let source = &mesh.faces[f].vertices;
     let mut donors = Vec::with_capacity(vertices.len());
     let mut blends = Vec::with_capacity(vertices.len());
@@ -1544,6 +1597,17 @@ impl Editor {
     }
 }
 
+/// Gives the Stencil pieces (`stencil`, one flag a polygon of `mesh`) the
+/// stencil material, as tag and as label.
+fn tag_stencil(mesh: &mut Mesh, stencil: &[bool], material: &str) {
+    for (face, s) in mesh.faces.iter_mut().zip(stencil) {
+        if *s {
+            face.material = material.into();
+            face.material_label = Some(material.into());
+        }
+    }
+}
+
 /// The run itself, behind the panic guard.
 pub(crate) fn drill_mesh(
     g: &Gathered,
@@ -1681,13 +1745,8 @@ pub(crate) fn drill_mesh(
     let mut vertices = mesh.vertices.clone();
     vertices.extend_from_slice(&pieces.new_points);
     let mut result = rebuild(mesh, vertices, out, &[], what)?;
-    let material = o.stencil_material().to_owned();
-    for (face, s) in result.faces.iter_mut().zip(&stencil) {
-        if *s {
-            face.material = material.clone();
-            face.material_label = Some(material.clone());
-        }
-    }
+    let material = o.stencil_material();
+    tag_stencil(&mut result, &stencil, material);
     let was_used: BTreeSet<u32> = mesh
         .used_points()
         .iter()

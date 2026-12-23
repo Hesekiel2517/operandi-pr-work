@@ -114,6 +114,10 @@ struct ViewCamera {
     /// in layouts from builds whose Maximise scaled the lens instead.
     #[serde(default)]
     own_lens: bool,
+    /// LV-35: locked to the other locked flat views (view_lock.rs).
+    /// Missing, so off, in older layouts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    locked: bool,
 }
 
 impl From<&Camera> for ViewCamera {
@@ -128,6 +132,7 @@ impl From<&Camera> for ViewCamera {
             lens: camera.lens,
             near_depth: Some(camera.near_surface_depth()).filter(|d| d.is_finite()),
             own_lens: true,
+            locked: camera.lock.is_some(),
         }
     }
 }
@@ -164,6 +169,7 @@ pub(super) fn camera_from_slot(slot: &Slot) -> Camera {
         } else {
             f64::INFINITY
         },
+        lock: saved.locked.then(Default::default),
         ..Camera::default()
     }
 }
@@ -315,19 +321,21 @@ pub(super) struct Layouts {
     pub message_line_rect: Option<Rect>,
     /// This frame's answer to `message_line_in_tool_properties`.
     pub(crate) message_line_here: bool,
-    /// The logo's rect last frame (tests): the top bar's collapse control;
-    /// `None` while the bar is collapsed.
-    pub logo_rect: Option<Rect>,
-    /// The collapsed top bar's line, last frame (tests); `None` while the
-    /// bar is open.
-    pub strip_rect: Option<Rect>,
+    /// The mode bar's tool set segment last frame (tests).
+    #[cfg(test)]
+    pub(crate) tool_set_segment_rect: Option<Rect>,
+    /// The tool set segment's "▾" button last frame, when some sets
+    /// didn't fit (tests).
+    #[cfg(test)]
+    pub(crate) tool_set_overflow_rect: Option<Rect>,
     // ---- stage 2 (layouts_edit.rs) ----
     /// Starred layouts (UIC-14), by name.
     pub stars: BTreeSet<String>,
     /// The Layouts pie filters to starred layouts and the current layout.
     pub starred_only: bool,
-    /// The top bar (logo, menus, file state, tool sets) is collapsed to a
-    /// thin line (UIC-16; the logo is the control, Jason 2026-11-18).
+    /// The old top bar (logo and tool sets) was collapsed to a thin line
+    /// (UIC-16). That row is gone (Jason, 2026-12-17); the flag is still
+    /// read and saved so older state files load, but nothing draws it.
     pub top_collapsed: bool,
     /// The docked side bars are collapsed to a line at their window edge
     /// (Jason 2026-11-18: a double-click on the resize line). Their width
@@ -348,6 +356,8 @@ pub(super) struct Layouts {
     /// set's name, its tabs' names in the order shown. App-wide, like the
     /// stars; sets left out keep their built-in order.
     pub(crate) tab_order: BTreeMap<String, Vec<String>>,
+    /// The user's own toolbox tabs (toolbox_user_tabs.rs), app-wide.
+    pub(crate) user_tabs: Vec<crate::window_layout::toolbox_user_tabs::UserTab>,
     /// The locks a layout without its own starts with: the old app-wide
     /// View > Layout locks (layout-locks.json).
     pub default_locks: LayoutLocks,
@@ -402,6 +412,8 @@ struct StateFile {
     locks: BTreeMap<String, LayoutLocks>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     tab_order: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    user_tabs: Vec<crate::window_layout::toolbox_user_tabs::UserTab>,
     /// Set once saved layouts with the mode bar at the bottom (the old
     /// Model and Animate default) were moved to the top, its default again
     /// since Jason, 2026-12-14. A file without it gets that move once.
@@ -560,8 +572,10 @@ impl Layouts {
             menu_bar_rect: None,
             message_line_rect: None,
             message_line_here: false,
-            logo_rect: None,
-            strip_rect: None,
+            #[cfg(test)]
+            tool_set_segment_rect: None,
+            #[cfg(test)]
+            tool_set_overflow_rect: None,
             stars,
             starred_only: false,
             top_collapsed: false,
@@ -572,6 +586,7 @@ impl Layouts {
             mru: Vec::new(),
             locks: BTreeMap::new(),
             tab_order: BTreeMap::new(),
+            user_tabs: Vec::new(),
             default_locks: LayoutLocks::default(),
             dialog: None,
             switcher: None,
@@ -739,6 +754,7 @@ impl Operandi {
                 .filter_map(|(n, l)| Some((self.layouts.find(n)?.name().to_owned(), *l)))
                 .collect();
             self.layouts.tab_order = state.tab_order.clone();
+            self.layouts.user_tabs = state.user_tabs.clone();
         }
         let Some(first) = self.layouts.list.first().map(|e| e.name().to_owned()) else {
             self.refresh_bindings();
@@ -826,6 +842,13 @@ impl Operandi {
         if std::mem::take(&mut self.layouts.migrating) {
             self.load_layout(ctx);
         }
+    }
+
+    /// At launch, once the view properties loaded: the old layout files'
+    /// migration, then every view on the new-view look (Performance).
+    pub(super) fn finish_layouts_at_launch(&mut self, ctx: &Context) {
+        self.finish_layout_migration(ctx);
+        self.start_views_on_new_look();
     }
 
     /// Before the side panels draw: widths from a layout just opened.
@@ -962,6 +985,7 @@ impl Operandi {
             mru: l.mru.clone(),
             locks: l.locks.clone(),
             tab_order: l.tab_order.clone(),
+            user_tabs: l.user_tabs.clone(),
             mode_bar_top_default: true,
         })
         .unwrap_or_default();
@@ -1056,7 +1080,7 @@ impl Operandi {
         let (set, tab, uv_tab) = self.toolbox_selection();
         let toolbox = ((set, tab, uv_tab) != self.layouts.toolbox_default).then(|| ToolboxState {
             set: set.label().into(),
-            tab: tab.label().into(),
+            tab: self.tab_key(tab),
             uv_tab,
         });
         let mut views = self.views.clone();
@@ -1532,7 +1556,18 @@ impl Operandi {
             self.status = format!("{target} layout");
             return Ok(());
         }
-        if self.editor.session.live.is_some() || self.pointer_held {
+        if self.pointer_held || self.editor.session.tweak_held {
+            return Err("Finish the drag before switching layouts".into());
+        }
+        // UIC-195/198: transform tools stay active between completed drags,
+        // so switching the window arrangement can keep their session intact.
+        if self
+            .editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| !live.tool.is_transform())
+        {
             return Err("Drop the tool before switching layouts".into());
         }
         // The layout being left keeps its file up to date, then its state.

@@ -36,12 +36,12 @@ pub fn mesh_too_big(points: usize, polygons: usize) -> Option<String> {
 pub struct Face {
     pub vertices: Vec<u32>,
     pub uv: Option<Vec<DVec2>>,
-    pub material: String,
+    pub material: crate::Tag,
     pub smooth: bool,
     #[serde(default)]
-    pub part: Option<String>,
+    pub part: Option<crate::Tag>,
     #[serde(default)]
-    pub material_label: Option<String>,
+    pub material_label: Option<crate::Tag>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -141,7 +141,7 @@ impl Mesh {
                 if let Some(part) = &f.part
                     && !parts.contains(part)
                 {
-                    parts.insert(part.clone());
+                    parts.insert(*part);
                 }
                 out.plain_triangles += f.vertices.len().saturating_sub(2) as u64;
                 if f.smooth {
@@ -149,11 +149,11 @@ impl Mesh {
                     out.smooth_corners += f.vertices.len() as u64;
                 }
                 if !materials.contains(&f.material) {
-                    materials.insert(f.material.clone());
+                    materials.insert(f.material);
                 }
             }
-            out.materials = materials.into_iter().collect();
-            out.parts = parts.into_iter().collect();
+            out.materials = materials.into_iter().map(String::from).collect();
+            out.parts = parts.into_iter().map(String::from).collect();
             out
         })
     }
@@ -301,7 +301,7 @@ impl Mesh {
         .map(|v| Face {
             vertices: v.to_vec(),
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -338,6 +338,44 @@ impl Mesh {
     pub fn require_surface_elements(&self) -> Result<()> {
         if self.has_polylines() {
             return Err("This tool can't edit polylines yet; nothing changed".into());
+        }
+        Ok(())
+    }
+    /// The polygons a polygon tool works on when nothing is selected:
+    /// every polygon but the curves (#1868, CM-02).
+    pub fn surface_faces(&self) -> Vec<u32> {
+        (0..self.faces.len())
+            .filter(|&f| !self.is_polyline(f))
+            .map(|f| f as u32)
+            .collect()
+    }
+    /// `faces` without the curves: Bevel, Thicken, Smooth Shift and Twist
+    /// Bevel skip a selected curve and leave it as it was (#1868, CM-02).
+    pub fn without_curves(&self, faces: &[u32]) -> Vec<u32> {
+        faces
+            .iter()
+            .copied()
+            .filter(|&f| !self.is_polyline(f as usize))
+            .collect()
+    }
+    /// The curves among `faces`, which a skipping tool keeps selected
+    /// (CM-02).
+    pub fn curves_in(&self, faces: &[u32]) -> Vec<u32> {
+        faces
+            .iter()
+            .copied()
+            .filter(|&f| self.is_polyline(f as usize))
+            .collect()
+    }
+    /// Polygon tools run with curves in the mesh (#1868, CM-01). Extrude,
+    /// Spike and Bridge act on a selected curve in the measured behaviour
+    /// (CM-05..07), which isn't built yet, so a curve in their selection is
+    /// still refused rather than skipped.
+    pub fn require_no_curves_in(&self, faces: &[u32]) -> Result<()> {
+        if faces.iter().any(|&f| self.is_polyline(f as usize)) {
+            return Err(
+                "This tool can't work on curves yet; select only polygons. Nothing changed".into(),
+            );
         }
         Ok(())
     }
@@ -997,7 +1035,7 @@ mod points_moved_tests {
                 mesh.faces.push(Face {
                     vertices: vec![a, a + 1, a + n + 2, a + n + 1],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,
@@ -1073,7 +1111,7 @@ mod points_moved_tests {
             let quad = |vertices: Vec<u32>| Face {
                 vertices,
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

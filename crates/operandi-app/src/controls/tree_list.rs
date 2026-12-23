@@ -235,6 +235,9 @@ pub(crate) struct NameStyle {
     pub empty: bool,
     /// Hidden or disabled: dimmed.
     pub dimmed: bool,
+    /// The render camera in a scene with two or more cameras: the name
+    /// (and its marker) in the Render Camera colour, selected or not.
+    pub render_camera: bool,
 }
 
 /// The type icon before a row's name.
@@ -242,7 +245,8 @@ pub(crate) struct NameStyle {
 pub(crate) enum RowIcon {
     None,
     Icon(icons::Icon),
-    /// Camera and light placeholder glyphs (CL-1).
+    Operation(icons::Icon),
+    /// Texture locator and texture group glyphs.
     Locator(camera_light_ui::LocatorGlyph),
     /// A one-letter type tag until the type has an icon.
     Letter(&'static str),
@@ -652,11 +656,13 @@ pub(crate) enum TreeEvent<K> {
         key: K,
         name: String,
     },
-    /// A click on a state cell; Alt+click shows only this one (UIC-138).
+    /// A click on a state cell; Alt+click isolates (UIC-138), Shift+click
+    /// adds to or takes from the isolate.
     Toggle {
         key: K,
         column: usize,
         solo: bool,
+        add: bool,
     },
     /// A drag down a state column: every row passed gets `on`.
     Sweep {
@@ -1675,7 +1681,11 @@ fn row_head<K: Copy + Eq + Hash + Debug + 'static>(
     let mut name_left = icon.right() + 3.;
     match row.icon {
         RowIcon::None => name_left = disclosure.right() + 2.,
+        RowIcon::Icon(i) if row.style.dimmed && i.slug().starts_with("item-list-") => {
+            icons::paint_faded(ui, icon, i)
+        }
         RowIcon::Icon(i) => icons::paint(ui, icon, i),
+        RowIcon::Operation(i) => crate::icons::paint_role(ui, icon, i, true),
         RowIcon::Locator(glyph) => camera_light_ui::paint_glyph(
             ui,
             icon,
@@ -1876,6 +1886,7 @@ fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
                         key: row.key,
                         column: c,
                         solo: mods.alt,
+                        add: mods.shift,
                     });
                 } else if hit.drag_started() {
                     state.sweep = Some((c, !on || *mixed, vec![row.key]));
@@ -1903,6 +1914,7 @@ fn row_cells<K: Copy + Eq + Hash + Debug + 'static>(
                         key: row.key,
                         column: c,
                         solo: mods.alt,
+                        add: mods.shift,
                     });
                 } else if hit.drag_started() {
                     state.sweep = Some((c, !on, vec![row.key]));
@@ -2302,6 +2314,15 @@ fn paint_cross(painter: &Painter, cell: Rect, color: Color32) {
 
 /// The colour a row's name is drawn in (UIC-141, UIC-33/34).
 pub(crate) fn name_color(row_selected: Selected, style: NameStyle) -> Color32 {
+    // The row fill still shows selection, so the green stays. Selected
+    // fills are dark in every scheme, so they take the viewport's colour;
+    // unselected rows the list's own (darker on light lists).
+    if style.render_camera {
+        return match row_selected {
+            Selected::No => palette::render_camera_text(),
+            Selected::Yes | Selected::Primary => theme::viewport::render_camera(),
+        };
+    }
     match row_selected {
         Selected::Primary => accent(true),
         Selected::Yes => accent(false),
@@ -2319,11 +2340,18 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     if row.style.unsaved {
         text.push_str(" *");
     }
+    // UIC-141 bold names use the font's real Bold face when it has one.
+    let bold_face = row
+        .style
+        .bold
+        .then(|| crate::typography::bold_font(painter.ctx()))
+        .flatten();
+    let fake_bold = row.style.bold && bold_face.is_none();
     // Names cut off with "…" (UIC-137).
     let mut job = egui::text::LayoutJob::single_section(
         text,
         TextFormat {
-            font_id: crate::typography::standard_font(),
+            font_id: bold_face.unwrap_or_else(crate::typography::standard_font),
             color,
             italics: row.style.italic,
             ..Default::default()
@@ -2352,9 +2380,10 @@ fn paint_name<K>(painter: &Painter, rect: Rect, row: &TreeRow<K>) -> (Rect, bool
     let cut = galley.elided;
     let at = pos2(rect.left(), rect.center().y - galley.size().y / 2.);
     let drawn = Rect::from_min_size(at, galley.size());
-    if row.style.bold {
-        // The UI font has no bold face: draw it twice, a hair apart.
-        painter.galley(at + vec2(0.6, 0.), galley.clone(), color);
+    if fake_bold {
+        // No Bold face installed: draw it twice, one screen pixel apart.
+        let pixel = 1. / painter.ctx().pixels_per_point();
+        painter.galley(at + vec2(pixel, 0.), galley.clone(), color);
     }
     painter.galley(at, galley, color);
     (drawn, cut)
@@ -2932,6 +2961,27 @@ mod tests {
             last_fills: false,
         };
         assert!(worded.check_shape().is_err());
+    }
+
+    /// The render camera's name stays green whether or not its row is
+    /// selected (the row fill shows the selection).
+    #[test]
+    fn render_camera_name_stays_green_when_selected() {
+        let style = NameStyle {
+            bold: true,
+            render_camera: true,
+            ..NameStyle::default()
+        };
+        assert_eq!(
+            name_color(Selected::No, style),
+            palette::render_camera_text()
+        );
+        for selected in [Selected::Yes, Selected::Primary] {
+            assert_eq!(
+                name_color(selected, style),
+                theme::viewport::render_camera()
+            );
+        }
     }
 
     #[test]

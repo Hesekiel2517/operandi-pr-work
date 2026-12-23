@@ -65,7 +65,7 @@ fn two_quads(vertex: u32, targets: Targets) -> (Operandi, Rect) {
                     .map(|v| v.as_u64().unwrap() as u32)
                     .collect(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -368,7 +368,7 @@ fn points_hidden_behind_a_surface_are_not_targets() {
         mesh.faces.push(Face {
             vertices: vec![base, base + 1, base + 2, base + 3],
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -463,7 +463,7 @@ fn slanted_edge(targets: Targets) -> (Operandi, Rect) {
     let quad = |v: [u32; 4]| Face {
         vertices: v.to_vec(),
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,

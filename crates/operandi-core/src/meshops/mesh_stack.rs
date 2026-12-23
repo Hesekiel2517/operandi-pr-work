@@ -49,12 +49,19 @@ pub struct MeshStack {
     /// reused within a stack. Ids start at 1: 0 means "no op" wherever an
     /// op is named, as Select by Previous Operation's Source Item "(none)".
     pub next_id: u64,
+    /// Where each node sits on the stack's node graph level, by node key
+    /// (`base`, `result`, `op:<id>`, `sel:<id>`...), as drawn (NG-459,
+    /// node graph plan 4.6). Layout only: evaluation never reads it.
+    /// Saved from native version 157; empty means "arrange it".
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub layout: std::collections::BTreeMap<String, [f32; 2]>,
 }
 impl Default for MeshStack {
     fn default() -> Self {
         Self {
             ops: Vec::new(),
             next_id: 1,
+            layout: Default::default(),
         }
     }
 }
@@ -69,12 +76,16 @@ impl Default for MeshStack {
 struct SavedStack {
     ops: Vec<MeshOp>,
     next_id: u64,
+    /// The node graph layout (native version 157).
+    #[serde(default)]
+    layout: std::collections::BTreeMap<String, [f32; 2]>,
 }
 impl From<SavedStack> for MeshStack {
     fn from(saved: SavedStack) -> Self {
         let SavedStack {
             mut ops,
             mut next_id,
+            layout,
         } = saved;
         if let Some(op) = ops.iter_mut().find(|o| o.id == 0) {
             next_id = next_id.max(1);
@@ -95,7 +106,11 @@ impl From<SavedStack> for MeshStack {
                 }
             }
         }
-        Self { ops, next_id }
+        Self {
+            ops,
+            next_id,
+            layout,
+        }
     }
 }
 
@@ -115,6 +130,23 @@ pub struct MeshOp {
     /// The Tool Chain input (MSF-02/05, meshop_tool_chain.rs): the
     /// falloff items linked into this op, in the order they apply.
     pub falloffs: Vec<crate::meshop_tool_chain::ChainLink>,
+    /// A Stash step's stored mesh (NG-288a, meshop_stash.rs): while set,
+    /// the step passes this copy on instead of the mesh coming in.
+    /// Saved with the scene. `None` on every other step.
+    pub stash: Option<Shared<Mesh>>,
+    /// Off the chain on the node graph (NG-462, node graph plan 4.6): the
+    /// step keeps its settings but isn't evaluated, so it passes the mesh
+    /// through wherever it sits, and the stack order skips it. Saved from
+    /// native version 157.
+    pub unplugged: bool,
+}
+impl MeshOp {
+    /// Whether the step runs: its eye is on and it's on the chain (MO-12,
+    /// NG-462). Every evaluation, cache and loop check reads this, not
+    /// `enabled` alone.
+    pub fn live(&self) -> bool {
+        self.enabled && !self.unplugged
+    }
 }
 
 /// MO-53 Select by Index numbers (polygons, edges or points, as the op's
@@ -388,6 +420,12 @@ struct RawOp {
     /// Tool Chain links (native version 69).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     falloffs: Vec<crate::meshop_tool_chain::ChainLink>,
+    /// A Stash step's stored mesh (native version 154).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stash: Option<Shared<Mesh>>,
+    /// Off the chain on the node graph (native version 157).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unplugged: bool,
 }
 /// Mirror and Array are saved as two items (registry rev 3, confirmed): a
 /// Clone Effector op carrying the copy channels (merge, dist) with a
@@ -498,6 +536,8 @@ impl Serialize for MeshOp {
             selops: Vec::new(),
             selection: self.selection.clone(),
             falloffs: self.falloffs.clone(),
+            stash: self.stash.clone(),
+            unplugged: self.unplugged,
         }
         .serialize(s)
     }
@@ -532,6 +572,8 @@ impl<'de> Deserialize<'de> for MeshOp {
             kind: read_saved(&raw.type_id, raw.version, raw.values),
             selection,
             falloffs: raw.falloffs,
+            stash: raw.stash,
+            unplugged: raw.unplugged,
         })
     }
 }
@@ -638,6 +680,7 @@ fn run_op(
     reads: &[f64],
     time: Tick,
     input: &Mesh,
+    shared_input: Option<&Shared<Mesh>>,
     pipe: &crate::meshop_tool_pipe::Pipe,
     chain: &crate::meshop_tool_chain::ToolChain,
     selection_world: DMat4,
@@ -723,7 +766,8 @@ fn run_op(
             problem: true,
         });
     }
-    let mut out = def.run(&ctx, values)?;
+    let shared_input = shared_input.filter(|_| matches!(clean, Cow::Borrowed(_)));
+    let mut out = def.run_on_shared(&ctx, values, shared_input)?;
     // A Set Work Plane step below places new primitives and shapes.
     pipe.place(def.id(), clean.vertices.len(), &mut out);
     // Its Tool Chain's falloffs shape how far the points move.
@@ -816,6 +860,7 @@ pub fn guarded_point_op(
 #[allow(clippy::too_many_arguments)]
 fn run_guarded(
     input: &Mesh,
+    shared_input: Option<&Shared<Mesh>>,
     op: &MeshOp,
     links: &[Linked],
     reads: &[f64],
@@ -833,6 +878,7 @@ fn run_guarded(
             reads,
             time,
             input,
+            shared_input,
             pipe,
             chain,
             selection_world,
@@ -872,6 +918,7 @@ pub fn guarded_op(
 ) -> std::result::Result<(Mesh, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = run_guarded(
         input,
+        None,
         op,
         links,
         reads,
@@ -910,6 +957,7 @@ fn guarded_shared_op(
 ) -> std::result::Result<(Shared<Mesh>, Vec<crate::meshop_types::OpNote>), String> {
     let (out, notes) = run_guarded(
         input,
+        Some(input),
         op,
         links,
         reads,
@@ -943,7 +991,7 @@ pub fn find_loop(scene: &crate::Scene) -> Option<(u64, u64)> {
     let mut edges: HashMap<u64, Vec<(u64, u64)>> = HashMap::new();
     for item in &scene.items {
         for op in item.mesh_stack.iter().flat_map(|s| &s.ops) {
-            if op.enabled {
+            if op.live() {
                 for to in op.kind.links(scene) {
                     edges.entry(item.id).or_default().push((op.id, to));
                 }
@@ -1086,6 +1134,9 @@ impl OpInputs {
 struct Entry {
     op: MeshOp,
     inputs: OpInputs,
+    /// What the tool pipe steps below had set when it ran (a stashed
+    /// step's results above are reused only if this still holds).
+    pipe: crate::meshop_tool_pipe::Pipe,
     output: Shared<Mesh>,
     status: OpStatus,
     /// `output` without its group sets, made the first time someone
@@ -1114,6 +1165,31 @@ impl Chain {
             .zip(ops.iter().zip(inputs))
             .take_while(|(e, (op, inputs))| &e.op == *op && e.inputs.same(inputs))
             .count()
+    }
+    /// NG-288a: after a Stash step that passes the same stored mesh as
+    /// last time, the cached results of the steps above it still hold when
+    /// they and their inputs are unchanged, whatever changed below.
+    fn above_stash(
+        &self,
+        done: &[Entry],
+        ops: &[MeshOp],
+        inputs: &[OpInputs],
+        pipe: &crate::meshop_tool_pipe::Pipe,
+    ) -> Option<&[Entry]> {
+        let n = done.len();
+        let last = done.last()?;
+        let old = self.entries.get(n - 1)?;
+        let stashed = crate::meshop_stash::stored(&last.op).is_some();
+        if !stashed || self.entries.len() != ops.len() || !Shared::same(&old.output, &last.output) {
+            return None;
+        }
+        let above = &self.entries[n..];
+        let same = above.first().is_none_or(|e| &e.pipe == pipe)
+            && above
+                .iter()
+                .zip(ops[n..].iter().zip(&inputs[n..]))
+                .all(|(e, (op, inputs))| &e.op == op && e.inputs.same(inputs));
+        same.then_some(above)
     }
     fn complete(&self, base: &Shared<Mesh>, ops: &[MeshOp], inputs: &[OpInputs]) -> bool {
         self.entries.len() == ops.len() && self.valid_prefix(base, ops, inputs) == ops.len()
@@ -1153,7 +1229,9 @@ fn run_chain(
         let input = entries
             .last()
             .map_or_else(|| base.clone(), |e| e.output.clone());
-        let (output, status) = if !op.enabled {
+        let (output, status) = if let Some(stashed) = crate::meshop_stash::stored(op) {
+            stashed
+        } else if !op.live() {
             (input, OpStatus::Off)
         } else {
             counter.fetch_add(1, Ordering::Relaxed);
@@ -1181,14 +1259,20 @@ fn run_chain(
                 Err(reason) => (input, OpStatus::Failed(reason)),
             }
         };
+        let before = pipe.clone();
         pipe.after(op);
         entries.push(Entry {
             op: op.clone(),
             inputs: op_inputs.clone(),
+            pipe: before,
             output,
             status,
             shown: Default::default(),
         });
+        if let Some(above) = reuse.and_then(|c| c.above_stash(&entries, ops, inputs, &pipe)) {
+            entries.extend_from_slice(above);
+            break;
+        }
     }
     let top = entries
         .last()
@@ -1455,7 +1539,7 @@ impl Runtime {
     ) -> Option<Vec<OpInputs>> {
         let mut out = Vec::with_capacity(ops.len());
         for op in ops {
-            if !op.enabled {
+            if !op.live() {
                 out.push(OpInputs::default());
                 continue;
             }
@@ -1842,11 +1926,14 @@ mod tests {
             kind,
             selection: Vec::new(),
             falloffs: Vec::new(),
+            stash: None,
+            unplugged: false,
         }
     }
     fn stack(kinds: Vec<OpKind>) -> MeshStack {
         let n = kinds.len() as u64;
         MeshStack {
+            layout: Default::default(),
             ops: kinds
                 .into_iter()
                 .enumerate()
@@ -1999,6 +2086,7 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(json).unwrap()
         );
         let s = MeshStack {
+            layout: Default::default(),
             ops: vec![op],
             next_id: 1,
         };
@@ -2212,6 +2300,8 @@ mod op_label_tests {
             kind: OpKind::new(t).unwrap(),
             selection: Vec::new(),
             falloffs: Vec::new(),
+            stash: None,
+            unplugged: false,
         };
         let ops = [
             op(1, "prim.cube.item"),

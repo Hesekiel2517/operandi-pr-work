@@ -5,6 +5,9 @@
 pub(crate) mod custom_modifiers;
 #[cfg(test)]
 pub(crate) mod custom_modifiers_tests;
+pub(crate) mod drop_hold;
+#[cfg(test)]
+pub(crate) mod drop_hold_tests;
 pub(crate) mod drop_keys;
 #[cfg(test)]
 pub(crate) mod drop_keys_tests;
@@ -29,6 +32,9 @@ pub(crate) mod keymap_file;
 pub(crate) mod keymap_file_tests;
 #[cfg(test)]
 pub(crate) mod keymap_tests;
+pub(crate) mod lasso_partial_key;
+#[cfg(test)]
+mod lasso_partial_key_tests;
 #[cfg(test)]
 pub(crate) mod look_around_tests;
 pub(crate) mod menu_chord_text;
@@ -38,16 +44,23 @@ pub(crate) mod native;
 #[cfg(test)]
 pub(crate) mod nav_lock_hide_tests;
 pub(crate) mod nav_pointer;
+pub(crate) mod new_defaults;
+#[cfg(test)]
+pub(crate) mod new_defaults_tests;
 pub(crate) mod parity_keys;
 #[cfg(any(test, not(target_os = "macos")))]
 pub(crate) mod pen_feed;
 #[cfg(target_os = "linux")]
 pub(crate) mod pen_x11;
+#[cfg(test)]
+mod real_key_sweep_tests;
 pub(crate) mod reference_keymap;
 #[cfg(test)]
 pub(crate) mod reference_keymap_tests;
 #[cfg(test)]
 pub(crate) mod shifted_key_tests;
+#[cfg(test)]
+mod shortcut_spec_tests;
 pub(crate) mod space_mode_keys;
 pub(crate) mod space_mouse;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

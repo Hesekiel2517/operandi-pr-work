@@ -11,8 +11,9 @@
 //! clamp to the values the forward step read so nothing overshoots.
 //!
 //! Each node's new value depends only on the old fields, so the nodes are
-//! shared out over threads in fixed blocks ([`par_map`]) and the result is
-//! the same bit for bit whatever the thread count.
+//! shared out over threads ([`par_map`]) and the result is the same bit
+//! for bit whatever the thread count.
+use rayon::prelude::*;
 
 /// The grid of one domain: voxels along x, y and z, their size and the
 /// world position of the near corner.
@@ -205,34 +206,25 @@ impl Velocity<'_> {
 /// Below this many nodes a field is moved on one thread.
 const PARALLEL_FROM: usize = 8192;
 
-/// `(0..count).map(f)`, worked out in blocks on the machine's threads and
-/// joined in order. Every element depends only on its index, so the
+/// The fewest elements one thread takes at a time in [`par_map`]: enough
+/// to pay for the hand-over, small enough to share a thin band out.
+const PAR_MAP_BLOCK: usize = 1024;
+
+/// `(0..count).map(f)`, worked out on rayon's threads and joined in
+/// order. Every element depends only on its index, so the
 /// result doesn't depend on how many threads there are.
 pub(crate) fn par_map<T: Send>(count: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    if count < PARALLEL_FROM || threads < 2 {
+    if count < PARALLEL_FROM {
         return (0..count).map(f).collect();
     }
-    let block = count.div_ceil(threads);
-    let f = &f;
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..count)
-            .step_by(block)
-            .map(|start| {
-                let end = (start + block).min(count);
-                scope.spawn(move || (start..end).map(f).collect::<Vec<T>>())
-            })
-            .collect();
-        let mut out = Vec::with_capacity(count);
-        for handle in handles {
-            // A panicking block is a bug; pass it on.
-            match handle.join() {
-                Ok(part) => out.extend(part),
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
-        }
-        out
-    })
+    // Rayon's shared pool steals work, so a field whose busy voxels sit
+    // in a few layers (a liquid's surface band) still keeps every thread
+    // busy; `collect` keeps the order.
+    (0..count)
+        .into_par_iter()
+        .with_min_len(PAR_MAP_BLOCK)
+        .map(&f)
+        .collect()
 }
 
 /// The grid's open sides (−x, +x, −y, +y, −z, +z), past which lies clean,
@@ -271,16 +263,17 @@ impl Ambient {
 
 /// Moves fields that share their nodes (all cell-centred, or all on the
 /// faces of one axis) with the air for `dt` seconds, MacCormack-corrected
-/// and clamped. `size` and `offset` say where the nodes are; `ambient`,
-/// for cell-centred amounts (smoke, heat, fuel), which sides clean air
-/// comes in through (velocity just carries on past every side).
+/// and clamped. `size` and `offset` say where the nodes are; `ambient`
+/// which sides clean, still air comes in through. The velocity needs it
+/// too: air drawn in with the edge's own speed feeds the flow that draws
+/// it in, and a small domain blows up.
 pub(crate) fn advect(
     fields: &[&[f32]],
     size: [usize; 3],
     offset: [f32; 3],
     vel: &Velocity,
     dt: f32,
-    ambient: Option<Ambient>,
+    ambient: Ambient,
 ) -> Vec<Vec<f32>> {
     let count = size[0] * size[1] * size[2];
     let node = |n: usize| {
@@ -308,9 +301,10 @@ pub(crate) fn advect(
             // Forward: the plain semi-Lagrangian step, with the range it read.
             let forward = par_map(count, |n| {
                 let back = traces[n].0;
-                match ambient {
-                    Some(a) if a.outside(vel.d.n, back) => (0.0, 0.0, 0.0),
-                    _ => sample_range(&field, back),
+                if ambient.outside(vel.d.n, back) {
+                    (0.0, 0.0, 0.0)
+                } else {
+                    sample_range(&field, back)
                 }
             });
             let values: Vec<f32> = forward.iter().map(|f| f.0).collect();

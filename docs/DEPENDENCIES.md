@@ -106,7 +106,10 @@ Cryptomatte manifests. No new crate.
 The Windows allocator (2026-12-05, branch windows-allocator) makes
 operandi-app depend on mimalloc 0.1.52 with libmimalloc-sys 0.1.49 (both
 MIT; Microsoft's mimalloc, built from the source the crate carries), on
-Windows only, default features off.
+Windows only, default features off. Since 2026-12-19 (branch windows-mimalloc-3-7)
+libmimalloc-sys is our copy in `vendor/libmimalloc-sys` (MIT), with
+mimalloc 3.7.2's source (MIT) in place of the 3.3.2 it ships, for a
+Windows thread start-up crash; see its OPERANDI-PATCH.md. No new crate.
 
 Mapped reads of big scene files (2026-12-06, branch read-mapped) make
 operandi-files depend directly on memmap2 0.9.12 (MIT OR Apache-2.0),
@@ -209,6 +212,7 @@ compatibility warning; the current build passes. Milestone 1 had no authored uns
 | atspi-connection | 0.9.0 | Apache-2.0 OR MIT | [source](https://github.com/odilia-app/atspi/) |
 | atspi-proxies | 0.9.0 | Apache-2.0 OR MIT | [source](https://github.com/odilia-app/atspi) |
 | autocfg | 1.5.1 | Apache-2.0 OR MIT | [source](https://github.com/cuviper/autocfg) |
+| bevy_mikktspace | 1.0.0 | Zlib AND (MIT OR Apache-2.0) | [source](https://github.com/bevyengine/bevy_mikktspace) |
 | bit-set | 0.8.0 | Apache-2.0 OR MIT | [source](https://github.com/contain-rs/bit-set) |
 | bit-vec | 0.8.0 | Apache-2.0 OR MIT | [source](https://github.com/contain-rs/bit-vec) |
 | bit_field | 0.10.3 | Apache-2.0 OR MIT | [source](https://github.com/phil-opp/rust-bit-field) |
@@ -641,6 +645,9 @@ Only bundled admitted SVG paths/gradients are rendered; no fonts, external
 images, runtime network loading or system-font scanning is needed. This keeps
 editable SVG artwork intact and avoids a bespoke, incomplete SVG interpreter.
 
+Icon Studio also uses tiny-skia 0.12.0 (BSD-3-Clause, listed below) directly
+to rasterize main edges over its Cycles renders.
+
 ## SVG import — 2026-12-01
 
 Core's SVG import (`interchange/svg_read.rs`, issue #267) reads files with
@@ -977,10 +984,13 @@ TOST-1.0 is compatible with Operandi's GPL-3.0-or-later as Apache-2.0 is
 (checked upstream at the v26.08 tag, 2026-11-11; text in
 `docs/licenses/native/openusd-26.08/`, which also lists the code OpenUSD
 bundles, with Pixar's `NOTICE.txt` beside it). Both travel in every app
-bundle's `Contents/Resources/licenses/native/openusd-26.08/`; Operandi uses
-no Pixar or OpenUSD branding. `crates/operandi-usd` links it only with
-`--features usd`, which macOS QA builds turn on by default since USD import
-(2026-11-18); plain `cargo` builds contain none of it.
+bundle's `Contents/Resources/licenses/native/openusd-26.08/` (the Linux
+AppImage's `usr/share/licenses/operandi/native/openusd-26.08/`, the Windows
+zip's `licenses/native/openusd-26.08/`); Operandi uses no Pixar or OpenUSD
+branding. `crates/operandi-usd` links it only with `--features usd`, which
+macOS QA builds turn on by default since USD import (2026-11-18) and Linux
+and Windows release builds since 2026-12-19; plain `cargo` builds contain
+none of it.
 
 The bridge also ships two resource-only OpenUSD plugins from the same
 pack, `usdShaders` (the UsdPreviewSurface shader definitions) and
@@ -1598,6 +1608,20 @@ from its `joint.cpp` and `spring.cpp`; hinge and slider rows, limits,
 motors, spring damping, joints to the world and break torque are
 Operandi's own.
 
+## Position-based MPM (2026-12-12, `crates/operandi-physics`, branch physics-pb-mpm)
+
+No new crate. **pbmpm** (github.com/electronicarts/pbmpm, commit
+`61749b6c2d2631ed243f86882752ba43196f2de7`; Copyright (c) 2024 Electronic
+Arts Inc.; BSD-3-Clause, GPL-compatible, text in
+`LICENSES/BSD-3-Clause-pbmpm.txt`, named in NOTICE and at the top of
+`mpm_pb.rs`): EA SEED's reference for Chris Lewin's "A Position-Based
+Material Point Method" (SIGGRAPH 2024 Talks). `mpm_pb.rs` adapts its 2D
+WGSL shader (`g2p2g.wgsl`: the liquid, elastic and sand constraints, the
+volume integration, the Drucker-Prager projection) to 3D and to this
+crate's materials; the substep loop in `mpm_world.rs` follows its
+iteration order and grid-volume correction. Snow's plasticity, soil's
+cohesion and the substep limits are Operandi's own.
+
 ## Physics stage 7, particles on the graphics card (2026-12-07, `crates/operandi-physics`, branch physics-gpu)
 
 No new crate. The physics crate's `gpu` feature (on with core's `physics`
@@ -1609,9 +1633,39 @@ inside-box and capsule projections follow parry3d's (Apache-2.0) behaviour,
 written fresh.
 
 
+## Physics cache spill file (2026-12-19, `crates/operandi-physics/src/spill.rs`)
+
+The physics crate uses the already locked tempfile 3.27.0 (MIT OR
+Apache-2.0) for the spill file of a simulation cache past its memory
+budget: a file without a name, which the system removes when it is closed
+or the app ends.
+
+
 ## API 4 kit workers
 
 The kit worker uses the already locked libloading 0.8.9 (ISC) to open the
 reviewed library inside its child process. Core uses tempfile 3.27.0
 (MIT OR Apache-2.0) for private staging and zip 9.9.0 (MIT) for
 bounded inspection and decompression of API 4 packages and wheels.
+
+## Built-in updater (2026-12-19, `crates/operandi-app/src/files/update_install.rs`)
+
+The app names **sha2 0.10.9** (MIT OR Apache-2.0, RustCrypto) to check a
+downloaded update against the SHA-256 GitHub publishes for it before it is
+installed. It brings **digest 0.10.7**, **block-buffer 0.10.4**,
+**crypto-common 0.1.7**, **generic-array 0.14.7** and **cpufeatures
+0.2.17**, all MIT OR Apache-2.0; typenum and version_check were already in
+the tree. Downloading, unzipping and the Mac signature check use the
+system's own tools (`curl`, `ditto`, `hdiutil`, `codesign`, Windows'
+`tar.exe` and PowerShell), as the update check already does with `curl`.
+
+The Windows program icon (2026-12-22, branch windows-exe-icon) makes
+operandi-app's build script depend on **embed-resource 3.0.12** (MIT) on
+Windows hosts only, to compile `crates/operandi-app/windows/operandi.rc`
+(the icon Explorer shows for Operandi.exe) with the Windows SDK's rc.exe.
+It brings **vswhom 0.1.0** and **vswhom-sys 0.1.3** (MIT), **winreg
+0.56.0** (MIT), and **toml 1.2.3**, **serde_spanned 1.1.3** and
+**toml_writer 1.2.0** (MIT OR Apache-2.0); toml_datetime and toml_parser,
+already in the tree, move up a patch version. Nothing from it ships in the
+app; the icon is `assets/branding/operandi-dock-icon.png` cropped to its
+tile.

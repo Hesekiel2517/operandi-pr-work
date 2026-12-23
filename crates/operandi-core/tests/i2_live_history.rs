@@ -167,6 +167,7 @@ fn completed_history_anchor_and_capacity() {
             };
             e.history.undo.push(std::sync::Arc::new(Checkpoint {
                 falloff: None,
+                tool_presets: None,
                 label: format!("H{}", n - index + 1),
                 before,
                 after,
@@ -1013,6 +1014,7 @@ mod frozen_traces {
                 let v = &a[n.as_str().unwrap()];
                 std::sync::Arc::new(Checkpoint {
                     falloff: None,
+                    tool_presets: None,
                     label: v["label"].as_str().unwrap().into(),
                     before: scene(v["before"]["graph"].as_str().unwrap()),
                     after: scene(v["after"]["graph"].as_str().unwrap()),
@@ -1275,6 +1277,7 @@ fn malformed_101_completed_entries_refuse_without_eviction_or_partial_begin() {
     arm(&mut e, 0.);
     let c = Checkpoint {
         falloff: None,
+        tool_presets: None,
         label: "Malformed completed input".into(),
         before: e.scene.clone(),
         after: e.scene.clone(),

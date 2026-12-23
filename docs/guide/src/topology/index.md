@@ -6,6 +6,7 @@ light mesh over a detailed model, the *background* mesh. Each tool button
 starts its tool with **Constrain to Background** on, so new points land
 on the background's surface; your settings come back when you drop the
 tool.
+The active tool's button is highlighted until the tool is dropped.
 
 ![Four clicks with the Pen on the Topology tab make a polygon on the surface of a background sphere](../images/topology-pen-retopo.png)
 

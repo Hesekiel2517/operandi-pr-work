@@ -23,7 +23,7 @@
 //!   LAY-Q48).
 use crate::form::Proficiency;
 use crate::form::command_form::{
-    self as cf, Control, Form, IconMode, Item, Look, PopupFace, ToggleStyle, Width,
+    self as cf, Control, Form, FormRef, IconMode, Item, Look, PopupFace, Style, ToggleStyle, Width,
 };
 use crate::toolbox::{ButtonStyle, CommandButton, row_height};
 use crate::unavailable::Gate;
@@ -219,11 +219,49 @@ pub(crate) fn control_name(c: &Control) -> String {
     if let Some(source) = &c.list {
         return format!("{} (live)", crate::menu_forms::list_title(source));
     }
-    match &c.divider {
-        Some(label) if !label.is_empty() => label.clone(),
-        Some(_) => "Divider".into(),
-        None => "Control".into(),
+    match (&c.divider, &c.form) {
+        (Some(label), _) if !label.is_empty() => label.clone(),
+        (Some(_), _) => "Divider".into(),
+        (None, Some(FormRef::Inline(inner))) => inline_name(inner),
+        (None, Some(FormRef::Id(id))) => id.clone(),
+        (None, None) => "Control".into(),
     }
+}
+
+/// What a form written inside another is, in words (the Form Editor
+/// names a toolbox tab's rows and button stacks by these).
+pub(crate) fn inline_kind(style: Style) -> &'static str {
+    match style {
+        Style::Horizontal => "Row",
+        Style::Hold => "Button Stack",
+        Style::Flyout => "Tool Flyout",
+        Style::Menu => "Pop-up Menu",
+        Style::Pie => "Pie",
+        Style::Vertical | Style::Sheet => "Group",
+    }
+}
+
+/// An inline form's name: its label, else its kind and the first few
+/// buttons in it ("Row: Cube, Sphere, Cylinder…").
+pub(crate) fn inline_name(form: &Form) -> String {
+    /// How many button names the summary lists.
+    const SHOWN: usize = 3;
+    if !form.label.trim().is_empty() {
+        return form.label.clone();
+    }
+    let kind = inline_kind(form.style);
+    let names: Vec<String> = form
+        .controls
+        .iter()
+        .filter(|c| c.divider.is_none() && c.space.is_none())
+        .map(control_name)
+        .collect();
+    if names.is_empty() {
+        return format!("{kind} (empty)");
+    }
+    let more = if names.len() > SHOWN { "…" } else { "" };
+    let first: Vec<&str> = names.iter().take(SHOWN).map(String::as_str).collect();
+    format!("{kind}: {}{more}", first.join(", "))
 }
 
 impl Operandi {
@@ -236,6 +274,7 @@ impl Operandi {
         self.workbench.rects.clear();
         // The Form Editor's Pick (UIC-212, UIC-314) stops the same way.
         self.form_pick_frame_begin(ctx);
+        self.form_copy_frame_begin(ctx);
         if self.workbench.picking && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.workbench.picking = false;
@@ -255,7 +294,7 @@ impl Operandi {
             self.workbench.draft = None;
             self.workbench_set_draft(draft);
         }
-        if !self.workbench.picking && !self.form_picking() {
+        if !self.workbench.picking && !self.form_picking() && !self.form_copying() {
             return;
         }
         // Picking shows the system's pointing hand (Jason, 2026-11-27).
@@ -288,6 +327,10 @@ impl Operandi {
         }
         // The Form Editor's Pick fills a control from it (UIC-314).
         if self.form_pick_take(line) {
+            return true;
+        }
+        // Copy from Screen copies the clicked button into a form.
+        if self.form_copy_take(line) {
             return true;
         }
         if !self.workbench.picking || !self.workbench.click_now {
@@ -445,13 +488,30 @@ impl Operandi {
         id: &str,
         change: impl FnOnce(&mut Form) -> std::result::Result<String, String>,
     ) -> std::result::Result<String, String> {
+        // An inline form (`toolbox.create#1`, inline_path.rs) changes
+        // inside its outer form, which is what is saved and undone.
+        let root = crate::form::inline_path::root(id);
+        let places = crate::form::inline_path::split(id)
+            .map(|(_, p)| p)
+            .ok_or_else(|| format!("No form called {id}"))?;
         let before = self
             .forms
-            .get(id)
+            .get(root)
             .cloned()
             .ok_or_else(|| format!("No form called {id}"))?;
         let mut form = before.clone();
-        let status = change(&mut form)?;
+        let target = crate::form::inline_path::walk_mut(&mut form, &places)
+            .ok_or_else(|| format!("No form called {id}"))?;
+        // The change sees the address as the form's id (its status lines
+        // name it); an inline form keeps no id of its own.
+        let status = if places.is_empty() {
+            change(target)
+        } else {
+            let own_id = std::mem::replace(&mut target.id, id.to_owned());
+            let status = change(target);
+            target.id = own_id;
+            status
+        }?;
         if form == before {
             return Ok(status);
         }
@@ -852,7 +912,7 @@ impl Operandi {
         let state = self.line_state(line).unwrap_or_default();
         let response = ui.gated(
             state.unavailable.as_deref(),
-            Button::new(label).selected(state.on),
+            crate::theme::lit::button(Button::new(label), state.on),
         );
         self.toolbox_rects.insert(label.to_owned(), response.rect);
         if response.clicked() {

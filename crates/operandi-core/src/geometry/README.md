@@ -17,6 +17,9 @@ possible.
 - `normal_rows.rs`: compact vertex normal maps (`NormalRow`, 12 bytes a
   corner, no heap block for a triangle or quad) and `CornerRow`, the trait
   the corner-map helpers share.
+- `tag.rs`: `Tag`, a name (material, part, material label) as a four-byte
+  number into one program-wide table. It reads, sorts, hashes and saves as
+  its text, so the number never reaches a file or a sort order.
 - `topology_cache.rs`: the per-topology memo of `edges`, `edge_counts` and
   `validate`. Drag frames depend on it.
 - `shared.rs`: copy-on-write sharing of big payloads between undo steps,
@@ -44,6 +47,8 @@ possible.
   `PointOrigin::Copy`/`Average` for new points); the edge commands'
   `rebuild` and Polygon Subdivide call it. Old-vs-new checks reuse the
   random valid meshes in `mesh_carry/test_meshes.rs`.
+  `mesh_carry/morph_carry.rs`: morph values of averaged and welded points
+  (MRF-41/44/45); `rebuilt` and the Join/Merge welds use it.
 - `slice_cut.rs`: the shared cutting engine of the Slice tools.
 - `polygon_maths.rs`: polygon normal sums (Newell and cross sum), signed
   area and the ray-triangle test. Use these instead of a local copy.

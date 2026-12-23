@@ -66,6 +66,8 @@ pub(super) struct GpuLayers {
     flipped: Memo<()>,
     wire: Memo<Color32>,
     seams: Memo<Color32>,
+    borders: Memo<Color32>,
+    islands: Memo<()>,
     points: Memo<[Color32; 2]>,
     selection: Memo<(SelectionKey, Option<PointPicks>)>,
 }
@@ -89,6 +91,12 @@ impl GpuLayers {
                 &mut fresh.seams,
                 &geometry.seams,
                 &changes.seams,
+            ),
+            (
+                &mut self.borders,
+                &mut fresh.borders,
+                &geometry.borders,
+                &changes.borders,
             ),
         ] {
             let Some((colour, mut layer)) = current.get_mut().take() else {
@@ -131,6 +139,16 @@ pub(super) fn layers(
             tinted(&mut data.distortion(mesh).iter().map(|&c| Some(c)))
         }));
     }
+    if uv.show_islands {
+        out.push(memo(&g.islands, (), || {
+            let islands = data.islands();
+            tinted(
+                &mut islands
+                    .iter()
+                    .map(|&n| Some(super::uv_islands::island_tint(n))),
+            )
+        }));
+    }
     let selection = selection_layers(data, sel);
     if sel.mode == Mode::Polygon {
         out.push(selection.clone());
@@ -150,6 +168,13 @@ pub(super) fn layers(
         let mut s = Segments::default();
         for &(a, b) in &data.geometry.wire {
             s.line(a, b, WIRE_WIDTH, wire);
+        }
+        s.finish()
+    }));
+    out.push(memo(&g.borders, wire, || {
+        let mut s = Segments::default();
+        for &(a, b) in &data.geometry.borders {
+            s.line(a, b, super::uv_islands::BORDER_WIDTH, wire);
         }
         s.finish()
     }));
@@ -199,7 +224,7 @@ fn selection_layers(data: &UvData, sel: &operandi_core::Selection) -> Arc<Layer>
             Mode::Item | Mode::Center | Mode::Pivot => SelectedComponents::Item,
         },
         colours: [
-            palette::selection_fill(),
+            palette::uv_selection_fill(),
             palette::selection(),
             palette::uv_seam_partner(),
         ],

@@ -420,7 +420,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 jopt("sourceSegs", "integer", "Default 1."),
                 jopt("depth", "number", "Factor, 1 = 100 % (default 1)."),
                 jopt("mode", "string", "inset (default) or width: what Offset changes."),
-                jopt("absSize", "boolean", "Absolute Size: Offset is the inset or width itself (default false)."),
+                jopt("absSize", "boolean", "Absolute Size: Offset is the inset itself, not a change to it (default false)."),
                 jopt("swapSide", "boolean", "Swap Side: the strip runs the other way; Offset moves its open ends (default false)."),
                 jopt("reverseX", "boolean", "Reverse Direction; no effect without a profile (default false)."),
                 jopt("reverseY", "boolean", "Reverse Depth; no effect without a profile (default false)."),
@@ -494,7 +494,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[],
         ).undo(),
     script("@ppi_vert_tear.py", Tools, "Starts the Tear tool.").tool(),
-    script("poly.split", Modeling, "Connects consecutive selected vertices with a cut, adding points where it crosses shared edges on a flat surface.")
+    script("poly.split", Modeling, "Connects consecutive selected vertices with a cut, adding points where it crosses shared edges on flat or curved surfaces.")
         .headless(
             "Split polygons between consecutive selected vertices in Vertex mode.",
             &[],
@@ -542,12 +542,18 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Collapse each selected polygon to a point.",
             &[],
         ).undo(),
-    script("poly.make", Modeling, "Builds one quad from two selected boundary edges.")
+    script("poly.make", Modeling, "Makes a polygon or curve through the selected vertices, or a polygon from the selected edges; bare, opens the options.")
         .headless(
-            "Make a polygon from the selected vertices, in selection order.",
-            &[],
+            "Make a polygon or curve from the selected vertices, in selection order. Selected edges always make what auto makes.",
+            &[
+                jopt("type", "string", "auto (default), face, subdiv, psubdiv (Catmull-Clark), curve, bezier or line (Polyline)."),
+                jopt("close", "boolean", "Close a curve or line (default false)."),
+            ],
         )
-        .args(&[arg("type", ArgType::Choice(&["auto"]), N)])
+        .args(&[
+            arg("type", ArgType::Choice(&crate::MakeType::WORDS), N),
+            opt("close", BOOL, N, Some("false")),
+        ])
         .undo()
         .example("poly.make auto"),
 ];

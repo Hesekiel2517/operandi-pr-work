@@ -393,7 +393,8 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-/// `call(kind, text)`: run, query, group_begin, group_end.
+/// `call(kind, text)`: run, query, group_begin, group_end, and bridge
+/// (`text` is the call's name, a space, then its arguments as JSON).
 #[pyfunction]
 fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(bool, Option<String>)> {
     let request = match kind {
@@ -401,6 +402,7 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(bool, Option<String
         "query" => Request::Query(text.into()),
         "group_begin" => Request::GroupBegin(text.into()),
         "group_end" => Request::GroupEnd,
+        "bridge" => bridge_request(text)?,
         other => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown call {other}"
@@ -408,6 +410,17 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(bool, Option<String
         }
     };
     Ok(text_reply(call_host(py, request)?))
+}
+
+/// A `bridge` call's text: the name, a space, its arguments as a JSON object.
+fn bridge_request(text: &str) -> PyResult<Request> {
+    let (name, json) = text.split_once(' ').unwrap_or((text, "{}"));
+    match serde_json::from_str(json) {
+        Ok(serde_json::Value::Object(args)) => Ok(Request::Bridge(name.into(), args)),
+        _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "{name}: arguments must be a JSON object"
+        ))),
+    }
 }
 
 /// print() output, sent to the host as it comes.

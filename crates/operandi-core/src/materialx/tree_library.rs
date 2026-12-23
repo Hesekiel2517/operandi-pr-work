@@ -4,7 +4,7 @@
 //! sums.
 //!
 //! Nodes without an implementation here (procedural patterns and their
-//! cell randoms, gradient ramps and geometry inputs, occlusion, the
+//! cell randoms, gradient ramps and geometry inputs, occlusion, dots, the
 //! general projection nodes for out-of-range numbers, the surface itself)
 //! are rendered by
 //! Operandi's Cycles bridge; other MaterialX readers see their definitions
@@ -59,6 +59,14 @@ const FIXED: &[(&str, &[(&str, &str)])] = &[
     ),
     ("operandi_constant", &[("value", "vector3")]),
     ("operandi_distance", &[("position", "vector3")]),
+    (
+        "operandi_dots",
+        &[
+            ("in", "color3"),
+            ("points", "floatarray"),
+            ("radius", "float"),
+        ],
+    ),
     (
         "operandi_face_weight",
         &[

@@ -146,6 +146,8 @@ impl Operandi {
             ready.candidate.scene.use_new_scene_render_settings();
         }
         item_mode_after_import(&mut ready.candidate.scene);
+        // Its textures are copied into the active project (project_files.rs).
+        self.adopt_scene_files(&mut ready.candidate.scene);
         self.import_message = Some(ready.candidate.report.summary());
         self.make_room_for_document();
         self.editor = Editor {
@@ -171,7 +173,7 @@ impl Operandi {
             .map(|i| i.name.clone())
             .unwrap_or_default();
         self.status = "LXO imported as an unsaved native document · review import results".into();
-        self.frame(false);
+        self.frame_opened_document();
     }
     /// Returns true while an import modal owns input.
     pub(crate) fn import_dialogs(&mut self, ctx: &Context) -> bool {

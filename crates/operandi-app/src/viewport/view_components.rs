@@ -8,12 +8,18 @@ use super::*;
 pub(super) const HIGHLIGHT_EDGE_WIDTH: f32 = 2.;
 /// EW-08: a weighted edge's brightness, as [at no weight, added at full
 /// weight].
-pub(super) const WEIGHTED_EDGE_BRIGHTNESS: [f32; 2] = [0.35, 0.65];
+const WEIGHTED_EDGE_BRIGHTNESS: [f32; 2] = [0.35, 0.65];
 /// EW-08: a weighted edge's width, as [at no weight, added at full weight].
 pub(super) const WEIGHTED_EDGE_WIDTH: [f32; 2] = [1.5, 2.];
 /// A highlighted cage edge is cut into this many pieces, each hidden or
 /// shown on its own, so an edge half behind the mesh draws half.
 const HIDDEN_LINE_STEPS: u32 = 32;
+
+/// EW-08: a weighted edge's colour, `w` its weight's size from 0 to 1.
+pub(crate) fn weighted_edge_color(w: f32) -> Color32 {
+    palette::edge_weight()
+        .gamma_multiply(WEIGHTED_EDGE_BRIGHTNESS[0] + WEIGHTED_EDGE_BRIGHTNESS[1] * w)
+}
 
 /// The frame's facts the component overlays read.
 pub(super) struct ComponentOverlay<'a> {
@@ -24,15 +30,33 @@ pub(super) struct ComponentOverlay<'a> {
     /// The picking surface, built on first use.
     pub surface: &'a dyn Fn() -> std::sync::Arc<picking::Surface>,
     /// Items the graphics card draws: it drew their points and edges too.
-    pub resident: &'a std::collections::BTreeSet<u64>,
+    pub resident: &'a operandi_core::fxhash::FxHashSet<u64>,
     /// The symmetry half of the selected points, drawn dimmer.
     pub mirror_vertices: &'a std::collections::BTreeSet<u32>,
     pub hover_pos: Option<Pos2>,
     /// Off during a playblast: nothing draws.
     pub hud: bool,
+    /// The graphics card drew the simulated points (particle_gpu.rs).
+    pub points_drawn: bool,
 }
 
 impl Operandi {
+    /// Whether this frame looks for the point or edge under the pointer.
+    /// Item and Polygon modes draw neither here (`view_hover` lights their
+    /// rollover), and nothing pre-highlights while the view orbits, pans or
+    /// zooms. The search ran on every frame anyway, so an orbit without a
+    /// tool dropped from 10 to 90 ms a frame wherever the pointer passed
+    /// over the copies of a scene with 88,667 of them.
+    pub(super) fn hovers_points_or_edges(&self) -> bool {
+        let mode = self.editor.scene.selection.mode;
+        (matches!(mode, Mode::Vertex | Mode::Edge) || self.closest_rollovers())
+            && self.editor.session.live.is_none()
+            && self.rollovers_on()
+            && !self
+                .navigation
+                .as_ref()
+                .is_some_and(|g| matches!(g.kind, input::GestureKind::Navigate(_)))
+    }
     /// Every shown active mesh's points and edges (multi_active.rs).
     pub(super) fn draw_component_overlays(&self, frame: &ComponentOverlay) {
         if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
@@ -46,7 +70,7 @@ impl Operandi {
             hud,
             ..
         } = *frame;
-        let hovered_component = if self.editor.session.live.is_none() && self.rollovers_on() {
+        let hovered_component = if self.hovers_points_or_edges() {
             hover_pos.and_then(|p| self.rollover_component_on(p, r, &surface()))
         } else {
             None
@@ -63,6 +87,8 @@ impl Operandi {
         if !hud {
             shown_active.clear();
         }
+        let shows_weights =
+            super::edge_weight_labels::edge_weights_shown(&self.editor, &self.display);
         // The drawn scene's meshes: a Mesh Stack's geometry at the
         // selected row while selecting on it (MSS-31). A Static Mesh has
         // no points or edges to show (HS-13), and reading them would open
@@ -72,7 +98,7 @@ impl Operandi {
         }) {
             self.draw_loose_points(frame, item, hovered_component);
             self.draw_hovered_edge(frame, item, hovered_component);
-            if display_scene.selection.mode == Mode::Edge {
+            if display_scene.selection.mode == Mode::Edge || shows_weights {
                 self.draw_edge_mode_edges(frame, item, hovered_component);
             }
         }
@@ -225,8 +251,8 @@ impl Operandi {
         }
     }
 
-    /// Edge mode's edges: the weighted ones, then the selected and
-    /// pre-highlighted ones.
+    /// The weighted edges (while the view shows edge weights, in any mode),
+    /// then Edge mode's selected and pre-highlighted ones.
     fn draw_edge_mode_edges(
         &self,
         frame: &ComponentOverlay,
@@ -242,6 +268,9 @@ impl Operandi {
             ..
         } = *frame;
         let s = &display_scene.selection;
+        let edge_mode = s.mode == Mode::Edge;
+        let shows_weights =
+            super::edge_weight_labels::edge_weights_shown(&self.editor, &self.display);
         let segment = |a, b, color: Color32, width: f32| {
             // Cut at the near clip, not dropped (as the GPU wire).
             if let Some((a, b)) = self.camera.project_segment(a, b, r) {
@@ -259,7 +288,7 @@ impl Operandi {
             .attributes
             .creases
             .iter()
-            .filter(|_| !on_gpu)
+            .filter(|_| shows_weights && !on_gpu)
             .map(|c| {
                 (
                     (c.a.min(c.b), c.a.max(c.b)),
@@ -269,13 +298,15 @@ impl Operandi {
             .filter(|&(_, w)| w > 0.)
             .collect();
         let pre = match hovered_component {
-            Some((id, Component::Edge(x, y))) if id == item.id => Some((x.min(y), x.max(y))),
+            Some((id, Component::Edge(x, y))) if edge_mode && id == item.id => {
+                Some((x.min(y), x.max(y)))
+            }
             _ => None,
         };
         let selected: std::collections::BTreeSet<(u32, u32)> = s
             .edges_of(item.id)
             .iter()
-            .filter(|_| !on_gpu)
+            .filter(|_| edge_mode && !on_gpu)
             .map(|&(a, b)| (a.min(b), a.max(b)))
             .collect();
         let wanted = weights
@@ -308,9 +339,7 @@ impl Operandi {
                     segment(
                         va,
                         vb,
-                        palette::edge_weight().gamma_multiply(
-                            WEIGHTED_EDGE_BRIGHTNESS[0] + WEIGHTED_EDGE_BRIGHTNESS[1] * w,
-                        ),
+                        weighted_edge_color(w),
                         WEIGHTED_EDGE_WIDTH[0] + WEIGHTED_EDGE_WIDTH[1] * w,
                     );
                 }

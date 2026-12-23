@@ -78,7 +78,8 @@ impl Operandi {
                 Some(icon) => crate::icons::button(ui, icon, name).selected(on),
                 None => Button::selectable(on, name),
             };
-            if ui.add(button).clicked() {
+            let (row, slid) = crate::controls::press_hold::slide_row(ui, |ui| ui.add(button));
+            if row.clicked() || slid {
                 chosen = Some(content);
             }
         }
@@ -131,15 +132,14 @@ impl Operandi {
             let galley = ui.painter().layout_no_wrap(
                 content.name().to_owned(),
                 crate::typography::standard_font(),
-                ui.visuals().selection.stroke.color,
+                crate::theme::on_orange(),
             );
             let at = pos2(
                 end - galley.size().x,
                 strip.center().y - galley.size().y / 2.,
             );
             end = at.x - NAME_GAP;
-            ui.painter()
-                .galley(at, galley, ui.visuals().selection.stroke.color);
+            ui.painter().galley(at, galley, crate::theme::on_orange());
         }
         let chosen = egui::Popup::menu(&response)
             .id(id.with("popup"))

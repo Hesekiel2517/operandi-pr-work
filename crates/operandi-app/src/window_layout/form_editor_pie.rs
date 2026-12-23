@@ -1,6 +1,7 @@
 //! The Form Editor's pie editing (UIC-308..313): a ring-shaped preview of
-//! the selected pie, its eight slots placed as the pie opens them. Click a
-//! slot to edit it below (command line typed or from the Command History,
+//! the selected pie, its eight slots placed as the pie opens them, drawn
+//! in the middle column. Click a slot to edit it in the Inspector on the
+//! right (command line typed or from the Command History,
 //! label, icon, sub-pie, a panel popover, or empty); drag a slot onto
 //! another to swap them.
 //! Assign Key opens the Input Map on the pie's line (UIC-311), Export Pie
@@ -8,6 +9,14 @@
 //! `operandi.form.*` or `operandi.pie.*` line (UIC-160, UIC-220).
 use super::*;
 use crate::pie_menu::{self, SLOTS};
+
+/// Browse Icons (Jason, 2026-12-22: "it should be larger"): its width,
+/// the grid's height before it scrolls (about eight rows), each icon
+/// cell and the icon's inset in it.
+const BROWSE_WIDTH: f32 = 520.;
+const BROWSE_HEIGHT: f32 = 460.;
+const BROWSE_CELL: f32 = 52.;
+const BROWSE_INSET: f32 = 4.;
 
 /// The ring preview's size at full scale; narrower panels scale it down.
 const RING: Vec2 = vec2(440., 250.);
@@ -51,15 +60,11 @@ fn kind_of(c: Option<&Control>) -> Kind {
 }
 
 impl Operandi {
-    /// The selected pie's ring preview and slot editor, in place of the
-    /// add-control rows other forms have.
-    pub(super) fn pie_form_editor(&mut self, ui: &mut Ui, form: &Form) {
+    /// A pie's own tools in the Form Editor's Inspector: its key and
+    /// Assign Key (UIC-311), Export Pie and Open Pie. The ring itself is
+    /// drawn in the middle column (form_editor_canvas.rs).
+    pub(super) fn pie_form_tools(&mut self, ui: &mut Ui, form: &Form) {
         let id = form.id.clone();
-        let selected = match &self.form_editor.selected {
-            Some((f, Some(i))) if *f == id && *i < SLOTS => Some(*i),
-            _ => None,
-        };
-        // UIC-311: the pie's key, and Assign Key.
         let line = pie_menu::line(&id);
         let key = self
             .bindings
@@ -78,16 +83,6 @@ impl Operandi {
                 self.execute(&format!("operandi.pie.assignKey {id}"));
             }
         });
-        ui.add_space(4.);
-        self.pie_ring(ui, form, selected);
-        ui.add_space(4.);
-        match selected {
-            Some(i) => self.pie_slot_editor(ui, form, i),
-            None => {
-                ui.weak("Click a slot to edit it; drag one onto another to swap them.");
-            }
-        }
-        ui.add_space(4.);
         ui.horizontal(|ui| {
             if ui
                 .button("Export Pie…")
@@ -117,7 +112,7 @@ impl Operandi {
 
     /// The ring preview: the pie's name in the centre and its slots around
     /// it (UIC-313); click selects, drag onto another swaps.
-    fn pie_ring(&mut self, ui: &mut Ui, form: &Form, selected: Option<usize>) {
+    pub(super) fn pie_ring(&mut self, ui: &mut Ui, form: &Form, selected: Option<usize>) {
         let id = form.id.clone();
         let width = ui.available_width().max(200.);
         let s = (width / RING.x).min(1.);
@@ -220,7 +215,7 @@ impl Operandi {
     }
 
     /// Slot `i`'s editor: what it holds and its label and icon.
-    fn pie_slot_editor(&mut self, ui: &mut Ui, form: &Form, i: usize) {
+    pub(super) fn pie_slot_editor(&mut self, ui: &mut Ui, form: &Form, i: usize) {
         let id = form.id.clone();
         let control = form.controls.get(i).cloned();
         let kind = kind_of(control.as_ref());
@@ -236,7 +231,7 @@ impl Operandi {
                 Kind::Popover => "Panel popover",
                 Kind::Empty => "Empty",
             };
-            egui::ComboBox::from_id_salt(("pie-slot-kind", &id, i))
+            crate::controls::dropdown::ComboBox::from_id_salt(("pie-slot-kind", &id, i))
                 .selected_text(label(showing))
                 .show_ui(ui, |ui| {
                     for k in [Kind::Command, Kind::SubPie, Kind::Popover, Kind::Empty] {
@@ -284,7 +279,7 @@ impl Operandi {
             ui.horizontal(|ui| {
                 ui.add_sized([96., 18.], egui::Label::new("Sub-pie"));
                 let mut picked = None;
-                egui::ComboBox::from_id_salt(("pie-slot-sub", &id, i))
+                crate::controls::dropdown::ComboBox::from_id_salt(("pie-slot-sub", &id, i))
                     .selected_text(if current.is_empty() {
                         "Choose a pie…"
                     } else {
@@ -340,7 +335,7 @@ impl Operandi {
         let mut picked = None;
         ui.horizontal(|ui| {
             ui.add_sized([96., 18.], egui::Label::new("Panel"));
-            egui::ComboBox::from_id_salt(("pie-slot-panel", id, i))
+            crate::controls::dropdown::ComboBox::from_id_salt(("pie-slot-panel", id, i))
                 .selected_text(current.as_ref().map_or("Choose a panel…", PopPanel::name))
                 .show_ui(ui, |ui| {
                     for panel in PopPanel::all() {
@@ -384,7 +379,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             ui.add_space(100.);
             if ui
-                .add(Button::new("Pick").selected(picking))
+                .add(crate::theme::lit::button(Button::new("Pick"), picking))
                 .on_hover_text(
                     "Click, then click any toolbox, toolbar or menu button: its line and icon go here instead of it running. Esc or a right-click stops.",
                 )
@@ -415,6 +410,12 @@ impl Operandi {
     /// picture, and Clear; the chosen name or file shows underneath.
     pub(super) fn icon_picker(&mut self, ui: &mut Ui, form: &str, i: usize, c: &Control) {
         let builtin = c.icon.as_deref().and_then(icons::Icon::from_slug);
+        // The tool's own icon, worn when none is chosen (the canvas shows
+        // it; Jason 2026-12-22 saw "No icon" beside it).
+        let tool_icon = c
+            .command
+            .as_deref()
+            .and_then(|line| crate::toolbox_form::control_icon(c, line));
         let picture = c
             .icon_file
             .clone()
@@ -425,8 +426,11 @@ impl Operandi {
             let swatch = ui
                 .add_sized([28., 28.], Button::new(""))
                 .on_hover_text("Browse Icons");
+            self.form_editor
+                .rects
+                .insert("Browse Icons".into(), swatch.rect);
             let inner = swatch.rect.shrink(4.);
-            match (&c.icon_file, picture, builtin) {
+            match (&c.icon_file, picture, builtin.or(tool_icon)) {
                 (Some(path), _, _) => pie_menu::paint_slot_icon(
                     ui,
                     inner,
@@ -445,53 +449,65 @@ impl Operandi {
                     );
                 }
             }
-            egui::Popup::menu(&swatch).show(|ui| {
-                ui.set_width(300.);
-                ui.label(RichText::new("Browse Icons").strong());
-                let edit = ui.add(
-                    crate::controls::field_edit::singleline(&mut self.form_editor.icon_search)
-                        .hint_text("Search icons")
-                        .desired_width(ui.available_width()),
-                );
-                crate::numeric_tab::register(ui, &edit, None);
-                let words: Vec<String> = self
-                    .form_editor
-                    .icon_search
-                    .to_lowercase()
-                    .split_whitespace()
-                    .map(str::to_owned)
-                    .collect();
-                // The studio's icons, stored by the name forms use.
-                let shown: Vec<(icons::Icon, &str)> = crate::rendered_icons::RENDERED
-                    .iter()
-                    .map(|(icon, _)| (*icon, icon.slug()))
-                    .filter(|(_, slug)| {
-                        let name = slug.replace(['-', '_'], " ");
-                        !slug.is_empty() && words.iter().all(|w| name.contains(w.as_str()))
-                    })
-                    .collect();
-                egui::ScrollArea::vertical()
-                    .max_height(260.)
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            for (icon, slug) in &shown {
-                                let r = ui
-                                    .add_sized(
-                                        [32., 32.],
-                                        Button::new("").selected(builtin == Some(*icon)),
-                                    )
-                                    .on_hover_text(slug.replace('-', " "));
-                                icons::paint(ui, r.rect.shrink(5.), *icon);
-                                if r.clicked() {
-                                    picked = Some((*slug).to_owned());
+            // Jason, 2026-12-22: it closed on a click in its search field
+            // (a menu closes on any click) and the icons were tiny. Only a
+            // click outside, a pick or Esc closes it now.
+            egui::Popup::menu(&swatch)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
+                    ui.set_width(BROWSE_WIDTH);
+                    ui.label(RichText::new("Browse Icons").strong());
+                    let edit = ui.add(
+                        crate::controls::field_edit::singleline(&mut self.form_editor.icon_search)
+                            .hint_text("Search icons")
+                            .desired_width(ui.available_width()),
+                    );
+                    crate::numeric_tab::register(ui, &edit, None);
+                    self.form_editor
+                        .rects
+                        .insert("Browse Icons search".into(), edit.rect);
+                    let words: Vec<String> = self
+                        .form_editor
+                        .icon_search
+                        .to_lowercase()
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect();
+                    // The studio's icons, stored by the name forms use.
+                    let shown: Vec<(icons::Icon, &str)> = crate::rendered_icons::RENDERED
+                        .iter()
+                        .map(|(icon, _)| (*icon, icon.slug()))
+                        .filter(|(_, slug)| {
+                            let name = slug.replace(['-', '_'], " ");
+                            !slug.is_empty() && words.iter().all(|w| name.contains(w.as_str()))
+                        })
+                        .collect();
+                    egui::ScrollArea::vertical()
+                        .max_height(BROWSE_HEIGHT)
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                for (icon, slug) in &shown {
+                                    let r = ui
+                                        .add_sized(
+                                            [BROWSE_CELL, BROWSE_CELL],
+                                            crate::theme::lit::button(
+                                                Button::new(""),
+                                                builtin == Some(*icon),
+                                            ),
+                                        )
+                                        .on_hover_text(slug.replace(['-', '_'], " "));
+                                    icons::paint(ui, r.rect.shrink(BROWSE_INSET), *icon);
+                                    if r.clicked() {
+                                        picked = Some((*slug).to_owned());
+                                        ui.close();
+                                    }
                                 }
+                            });
+                            if shown.is_empty() {
+                                ui.weak("No icon matches");
                             }
                         });
-                        if shown.is_empty() {
-                            ui.weak("No icon matches");
-                        }
-                    });
-            });
+                });
             if ui.button("Choose File…").clicked() {
                 self.execute(&format!("operandi.form.chooseIcon index:{i} form:{form}"));
             }
@@ -526,6 +542,9 @@ impl Operandi {
                 }
                 (None, Some(slug)) => {
                     ui.weak(slug.replace('-', " "));
+                }
+                (None, None) if tool_icon.is_some() => {
+                    ui.weak("The tool's own icon");
                 }
                 (None, None) => {
                     ui.weak("No icon");

@@ -10,7 +10,7 @@
    with no polygons work too (see below). Select them in the order
    you want them joined: Bridge joins the first to the second, the second
    to the third, and so on.
-2. Click **Bridge** on the **Duplicate** tool tab.
+2. Click **Bridge** on the **Duplicate** tool tab, or press **Ctrl+Shift+B**.
 3. Press the mouse button anywhere in the 3D view, or click **Apply** in
    **Tool Properties**. The bridge appears as soon as you press, and Bridge
    stays on.
@@ -20,9 +20,12 @@
 5. Press **Q** to keep the bridge and turn Bridge off.
 
 The bridge and all your changes to it are one undo step. **Cancel** removes
-the bridge. While Bridge is on, clicks in the view don't select anything, so
-select both sides first. To bridge another pair, press **Q**, select the next
-pair, and pick **Bridge** again.
+the live bridge. To bridge another pair with Bridge still on, turn on
+[Select Through](../selection/select-through.md). Click a face or edge on
+the working mesh, Shift-click to add the other side, then click in empty
+space or use **Apply**. The previous bridge is kept, and the same settings
+are ready for the next one. With Select Through off, press **Q**, select
+the next pair, and pick **Bridge** again.
 
 ## Bridging lines
 

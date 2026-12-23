@@ -31,7 +31,7 @@ const AXES: [&str; 3] = ["X", "Y", "Z"];
 const AXIS_VALUES: [Axis3; 3] = [Axis3::X, Axis3::Y, Axis3::Z];
 const UV_AXES: [&str; 2] = ["U", "V"];
 const METHODS: [&str; 2] = ["Conformal", "Angle Based"];
-const SEAM_TYPES: [&str; 3] = ["Selected Edges", "UV Seam Map", "Selection Set"];
+const SEAM_TYPES: [&str; 3] = ["Selected Edges", "Seam Map", "Selection Set"];
 const DIRECTIONS: [&str; 3] = ["Horizontal", "Vertical", "Auto"];
 const REGIONS: [&str; 7] = [
     "Normalized",
@@ -141,8 +141,7 @@ pub(crate) fn unwrap_rows(o: &UnwrapOptions, edge_sets: Vec<String>) -> Vec<form
         )
         .when(When::Checked("symmetrize"))
         .tip("UV axis the result mirrors across"),
-        Row::choice("seam_type", "UV Seam Type", &SEAM_TYPES, seam_type)
-            .tip("Where seams come from"),
+        Row::choice("seam_type", "Seams", &SEAM_TYPES, seam_type).tip("Where seams come from"),
         Row::text(
             "seam_map",
             "UV Seam",
@@ -303,7 +302,7 @@ pub(crate) fn pack_rows(o: &PackOptions) -> Vec<form::Row> {
             .tip("Write the result to a new map and keep the original"),
         Row::text("new_name", "New Texture", &o.new_name)
             .when(When::Checked("write_new"))
-            .tip("The new map's name; empty picks Texture 2, Texture 3... (By Item: the item's name)"),
+            .tip("The new map's name; empty picks Texture (2), Texture (3)... (By Item: the item's name)"),
         Row::check(
             "best_box_rotation",
             "Find Best Box Rotation",
@@ -442,6 +441,8 @@ impl Operandi {
                         self.status = e.clone();
                         form.error = Some(e);
                         self.uv_dialog = Some(dialog);
+                    } else {
+                        self.remember_uv_op(form, &kind);
                     }
                 }
                 _ => self.uv_dialog = Some(dialog),

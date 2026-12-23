@@ -11,6 +11,8 @@ use rapier3d::math::{Pose as RPose, Vector};
 use rapier3d::parry::bounding_volume::BoundingVolume;
 use rapier3d::prelude::SharedShape;
 
+use crate::abort::Abort;
+use crate::clock::Clock;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
 use crate::particles::{
@@ -20,6 +22,7 @@ use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::{BodyState, FrameState};
 use crate::setup::{BodyId, Pose, Quat, SimSetup, Vec3};
 use crate::shape_cache::ShapeCache;
+use crate::values::{REMOVE, SLEEP, STICK, STUCK, STUCK_AT};
 
 /// A particle counts as hitting a body (for events and Die on Hit) when it
 /// comes in at least this fast, m/s; slower touches are resting contact.
@@ -58,7 +61,10 @@ pub(crate) struct ParticleWorld {
     surfaces: Vec<SurfacePick>,
     forces: ForceField,
     gravity: Vec3,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
+    clock: Clock,
     substeps: u32,
     /// The graphics card, when the solver computes there (stage 7).
     #[cfg(feature = "gpu")]
@@ -81,6 +87,12 @@ pub(crate) struct Impact {
 }
 
 impl ParticleWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+    }
+
     /// `None` when the setup has no particle systems.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<ParticleWorld>> {
         if setup.particles.is_empty() {
@@ -126,12 +138,7 @@ impl ParticleWorld {
             }
         }
         let s = &setup.settings;
-        let forces = ForceField::new(
-            &setup.forces,
-            &[],
-            s.frame_rate.frame_seconds(),
-            s.frame_start,
-        );
+        let forces = ForceField::new(&setup.forces, &[], &Clock::new(s));
         #[cfg(feature = "gpu")]
         let (gpu, on_gpu) = {
             let gpu = (s.compute == crate::setup::Compute::Gpu)
@@ -142,6 +149,10 @@ impl ParticleWorld {
                 .map(|sys| {
                     gpu.is_some()
                         && !forces.reaches(BodyId(sys.id.0))
+                        && sys.emitters.iter().all(|e| e.values.is_empty())
+                        && !sys.keep_apart
+                        && !(setup.rules.iter())
+                            .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
                 })
                 .collect();
@@ -154,6 +165,7 @@ impl ParticleWorld {
             forces,
             gravity: s.gravity,
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(s),
             substeps: s.substeps.max(1),
             #[cfg(feature = "gpu")]
             gpu,
@@ -181,14 +193,15 @@ impl ParticleWorld {
 
     /// Steps every system from the frame before into `frame`. `before` and
     /// `now` are the bodies at those frames; `impacts` the rigid impacts
-    /// of this step.
+    /// of this step. Told to give up by `abort`, it leaves between two
+    /// substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ParticleFrame],
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         impacts: &[Impact],
         frame: i32,
+        abort: &Abort,
     ) {
         // Event emitters read the hits and deaths of the step before.
         let last_hits: Vec<(ParticleSystemId, Vec<Vec3>, Vec<Vec3>)> = state
@@ -215,6 +228,9 @@ impl ParticleWorld {
             }
             let cap = system.max_particles as usize;
             for k in 0..self.substeps {
+                if abort.asked() {
+                    return;
+                }
                 let t0 = k as f32 / self.substeps as f32;
                 let t1 = (k + 1) as f32 / self.substeps as f32;
                 if k == 0 {
@@ -222,10 +238,14 @@ impl ParticleWorld {
                 }
                 self.emit_timed(si, p, frame, t0, h, k == 0, cap);
                 self.move_particles(system, p, frame, t1, h);
+                if system.keep_apart {
+                    keep_apart(system, p, h);
+                }
                 if system.collide {
-                    self.collide(system, p, &colliders[k as usize]);
+                    self.collide(system, p, &colliders[k as usize], h);
                 }
                 age(p, h);
+                remove_marked(p);
             }
         }
     }
@@ -298,7 +318,7 @@ impl ParticleWorld {
             if first && frame == e.start {
                 count += e.burst;
             }
-            let carry = p.carry[slot].1 + e.rate * h;
+            let carry = p.carry[slot].1 + e.rate_at(frame) * h;
             let whole = carry.floor();
             p.carry[slot].1 = carry - whole;
             count = count.saturating_add(whole as u32);
@@ -361,7 +381,7 @@ impl ParticleWorld {
                 _ => continue,
             };
             let (pose, _) = self.emitter_at(e, frame, 0.0);
-            let per_event = e.rate.round() as u32;
+            let per_event = e.rate_at(frame).round() as u32;
             for (at, moving) in points {
                 for _ in 0..per_event {
                     let r = Rand::new(system.seed, p.next_id);
@@ -449,6 +469,14 @@ impl ParticleWorld {
         };
         let drag = 1.0 / (1.0 + s.drag * h);
         for i in 0..p.len() {
+            if p.values.value(SLEEP, i) > 0.5 {
+                p.velocities[i] = [0.0; 3];
+                continue;
+            }
+            if p.values.value(STUCK, i) > 0.0 {
+                // It rides its body: collide() puts it back on it.
+                continue;
+            }
             let mut v = add(p.velocities[i], g);
             if let Some(push) = pushes.get(i) {
                 v = add(v, push.linear);
@@ -471,6 +499,7 @@ impl ParticleWorld {
         s: &ParticleSystemDesc,
         p: &mut ParticleFrame,
         colliders: &[(usize, RPose, Vector, Vector)],
+        h: f32,
     ) {
         let boxes: Vec<_> = colliders
             .iter()
@@ -479,16 +508,26 @@ impl ParticleWorld {
         let mut keep = vec![true; p.len()];
         let mut any_dead = false;
         for i in 0..p.len() {
+            if p.values.value(SLEEP, i) > 0.5 || ride(p, i, colliders) {
+                continue;
+            }
             let radius = s.radius * p.scales[i];
             let mut x = vector(p.positions[i]);
             let mut v = vector(p.velocities[i]);
+            // Where it was before this substep's move.
+            let from = x - v * h;
             let mut hit = false;
+            let stick = p.values.value(STICK, i);
             for (k, (ci, pose, lin, ang)) in colliders.iter().enumerate() {
                 let reach = boxes[k].loosened(radius);
-                if !reach.contains_local_point(x) {
+                let c = &self.colliders[*ci];
+                // A fast particle can pass a thin body within one
+                // substep: it goes back to where it first met it.
+                if let Some(at) = first_touch(&c.shape, pose, &reach, from, x, radius) {
+                    x = at;
+                } else if !reach.contains_local_point(x) {
                     continue;
                 }
-                let c = &self.colliders[*ci];
                 let proj = c.shape.project_point(pose, x, false);
                 let offset = x - proj.point;
                 let distance = offset.length();
@@ -543,6 +582,20 @@ impl ParticleWorld {
                     }
                 };
                 v = body_v + tangent - normal * (vn * bounce);
+                if stick >= 1.0 {
+                    // Held where it touched: it rides the body from here.
+                    v = body_v;
+                    let local = pose.inverse() * x;
+                    let n = p.len();
+                    p.values.set(STUCK, i, n, (*ci + 1) as f32);
+                    for (a, name) in STUCK_AT.iter().enumerate() {
+                        p.values.set(name, i, n, local[a]);
+                    }
+                    break;
+                }
+                if stick > 0.0 {
+                    v = body_v + (v - body_v) * (1.0 - stick);
+                }
             }
             p.positions[i] = [x.x, x.y, x.z];
             p.velocities[i] = [v.x, v.y, v.z];
@@ -588,6 +641,7 @@ fn spawn(
     } else {
         rotation
     };
+    p.values.push(p.ids.len(), &e.values);
     p.ids.push(id);
     p.positions.push(at);
     p.velocities.push(add(scale(dir, speed), inherited));
@@ -598,6 +652,147 @@ fn spawn(
     p.lifetimes.push(lifetime);
     p.prototypes
         .push((r.bits(13) % u64::from(s.prototypes)) as u32);
+}
+
+/// Moves a stuck particle `i` along with its collider and gives it the
+/// body's speed there. False when it isn't stuck; one whose collider is
+/// gone, or that no longer sticks, comes free.
+fn ride(p: &mut ParticleFrame, i: usize, colliders: &[(usize, RPose, Vector, Vector)]) -> bool {
+    let stuck = p.values.value(STUCK, i);
+    if stuck <= 0.0 {
+        return false;
+    }
+    let ci = stuck as usize - 1;
+    let on = colliders.iter().find(|c| c.0 == ci);
+    let (Some((_, pose, lin, ang)), true) = (on, p.values.value(STICK, i) >= 1.0) else {
+        let n = p.len();
+        p.values.set(STUCK, i, n, 0.0);
+        return false;
+    };
+    let local = Vector::new(
+        p.values.value(STUCK_AT[0], i),
+        p.values.value(STUCK_AT[1], i),
+        p.values.value(STUCK_AT[2], i),
+    );
+    let x = *pose * local;
+    let v = *lin + ang.cross(x - pose.translation);
+    p.positions[i] = [x.x, x.y, x.z];
+    p.velocities[i] = [v.x, v.y, v.z];
+    true
+}
+
+/// Where a particle that moved from `from` to `to` in one substep first
+/// met `shape`, put back from the surface by just under its radius;
+/// `None` when it moved less than its radius (the overlap test catches
+/// that), started inside, or didn't reach the surface.
+fn first_touch(
+    shape: &SharedShape,
+    pose: &RPose,
+    reach: &rapier3d::parry::bounding_volume::Aabb,
+    from: Vector,
+    to: Vector,
+    radius: f32,
+) -> Option<Vector> {
+    let travel = to - from;
+    if travel.length() <= radius {
+        return None;
+    }
+    let (lo, hi) = (from.min(to), from.max(to));
+    if hi.cmplt(reach.mins).any() || lo.cmpgt(reach.maxs).any() {
+        return None;
+    }
+    let ray = rapier3d::parry::query::Ray::new(from, travel);
+    let hit = shape.cast_ray_and_get_normal(pose, &ray, 1.0, true)?;
+    if hit.time_of_impact <= 0.0 || hit.normal.length() <= f32::EPSILON {
+        return None;
+    }
+    Some(ray.point_at(hit.time_of_impact) + hit.normal.normalize() * (radius * 0.99))
+}
+
+/// Passes of [`keep_apart`] per substep.
+const APART_PASSES: usize = 4;
+/// Share of a keep-apart move that becomes velocity.
+const APART_SPEED: f32 = 0.2;
+
+/// Pushes every two particles closer than their radii apart, half each,
+/// or all of it onto one when the other is held (sleep, stuck). A
+/// particle's pushes are averaged (so a crowd on one spot doesn't fly
+/// apart), and the move joins its velocity up to `APART_SPEED` of it per
+/// substep, so a heap settles instead of springing back. Neighbours are
+/// found through a grid of the largest diameter.
+fn keep_apart(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
+    let n = p.len();
+    if n < 2 || s.radius <= 0.0 {
+        return;
+    }
+    let radius: Vec<f32> = p.scales.iter().map(|k| s.radius * k).collect();
+    let cell = 2.0 * radius.iter().fold(0.0f32, |a, &b| a.max(b));
+    if !(cell > 0.0 && cell.is_finite()) {
+        return;
+    }
+    let free: Vec<f32> = (0..n)
+        .map(|i| {
+            let held = p.values.value(SLEEP, i) > 0.5 || p.values.value(STUCK, i) > 0.0;
+            if held { 0.0 } else { 1.0 }
+        })
+        .collect();
+    for _ in 0..APART_PASSES {
+        let key = |q: Vec3| q.map(|v| (v / cell).floor() as i64);
+        let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
+        for (i, q) in p.positions.iter().enumerate() {
+            grid.entry(key(*q)).or_default().push(i);
+        }
+        let mut moves = vec![[0.0f32; 3]; n];
+        let mut count = vec![0u32; n];
+        for i in 0..n {
+            let [cx, cy, cz] = key(p.positions[i]);
+            for d in 0..27i64 {
+                let at = [cx + d % 3 - 1, cy + (d / 3) % 3 - 1, cz + d / 9 - 1];
+                for &j in grid.get(&at).map_or(&[][..], |v| v.as_slice()) {
+                    if j <= i || free[i] + free[j] == 0.0 {
+                        continue;
+                    }
+                    let gap = sub(p.positions[j], p.positions[i]);
+                    let d = length(gap);
+                    let want = radius[i] + radius[j];
+                    if d >= want {
+                        continue;
+                    }
+                    // Two on one spot part along a direction of their own.
+                    let dir = if d > f32::EPSILON {
+                        scale(gap, 1.0 / d)
+                    } else {
+                        let r = Rand::new(p.ids[i], p.ids[j]);
+                        uniform_direction(r.get(0), r.get(1))
+                    };
+                    let push = (want - d) / (free[i] + free[j]);
+                    moves[i] = sub(moves[i], scale(dir, push * free[i]));
+                    moves[j] = add(moves[j], scale(dir, push * free[j]));
+                    count[i] += 1;
+                    count[j] += 1;
+                }
+            }
+        }
+        for i in 0..n {
+            if count[i] == 0 {
+                continue;
+            }
+            let m = scale(moves[i], 1.0 / count[i] as f32);
+            p.positions[i] = add(p.positions[i], m);
+            p.velocities[i] = add(p.velocities[i], scale(m, APART_SPEED / h));
+        }
+    }
+}
+
+/// Takes out the particles whose `remove` is above 0.5.
+fn remove_marked(p: &mut ParticleFrame) {
+    let Some(marks) = p.values.get(REMOVE) else {
+        return;
+    };
+    let keep: Vec<bool> = marks.iter().map(|&m| m <= 0.5).collect();
+    if keep.contains(&false) {
+        p.retain(&keep);
+    }
 }
 
 /// Ages particles and removes the ones whose life is over.

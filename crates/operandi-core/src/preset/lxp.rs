@@ -446,16 +446,59 @@ pub fn engine_values(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> (Values
     (v, extras)
 }
 
+/// A Principled material's reflectance straight on at Specular Amount
+/// 100 % (SPA-01); the other shading models reflect the amount itself.
+const PRINCIPLED_F0: f64 = 0.08;
+
+/// A Principled `advancedMaterial` as [`advanced_values`] reads the other
+/// models: Specular Amount as reflectance (SPA-01), and without the two
+/// settings Principled ignores, Diffuse Amount (DFA) and Specular Color
+/// (SPA-03).
+fn principled_source(m: &PresetItem) -> PresetItem {
+    let mut m = m.clone();
+    use crate::lxo::Value;
+    let f0 = num(&m, "specAmt", 0.04).clamp(0., 1.) * PRINCIPLED_F0;
+    m.channels.insert("specAmt".into(), Value::Float(f0));
+    m.channels.insert("diffAmt".into(), Value::Float(1.));
+    for part in ["R", "G", "B"] {
+        m.channels
+            .insert(format!("specCol.{part}"), Value::Float(1.));
+    }
+    m
+}
+
+/// Keeps a Principled material Principled, with its amounts as saved: our
+/// Principled reflects the same share of Specular Amount, and layers over
+/// either amount then act as they did in the scene.
+fn keep_principled(m: &PresetItem, mc: &mut MaterialChannels) {
+    let amount = num(m, "specAmt", 0.04).clamp(0., 1.);
+    mc.shading_model = ShadingModel::Principled;
+    mc.diffuse_amount = num(m, "diffAmt", 0.8).clamp(0., 1.);
+    mc.specular_amount = amount;
+    mc.more.use_refractive_index = flag(m, "useRefIdx", false);
+    mc.refractive_index = if flag(m, "specRefIdx", false) {
+        1. + 0.8 * amount
+    } else {
+        num(m, "refIndex", 1.5).max(1.)
+    };
+}
+
 /// The Material a scene or preset material item makes.
 pub fn material_channels(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> MaterialChannels {
     let advanced = m.kind.eq_ignore_ascii_case("advancedMaterial");
-    let (values, extras) = if advanced {
+    let principled = advanced && brdf(m) == Brdf::Principled;
+    let (values, extras) = if principled {
+        advanced_values(&principled_source(m), notes)
+    } else if advanced {
         advanced_values(m, notes)
     } else {
         engine_values(m, notes)
     };
     let (mut mc, more) = openpbr::to_material(&values);
     notes.extend(more.into_iter().map(|n| (true, n)));
+    if principled {
+        keep_principled(m, &mut mc);
+    }
     // A source or Fresnel-derived index may exceed the native channel.
     // Use the validator's range so one material doesn't reject the import.
     if let Some((_, Channel::Number(index, _, max))) = mc
@@ -470,7 +513,7 @@ pub fn material_channels(m: &PresetItem, notes: &mut Vec<(bool, String)>) -> Mat
         ));
         *index = max;
     }
-    if advanced {
+    if advanced && !principled {
         // Physically Based keeps Diffuse Amount apart from the colour, so
         // a Diffuse Amount layer multiplies the base as in Modo.
         mc.shading_model = ShadingModel::PhysicallyBased;

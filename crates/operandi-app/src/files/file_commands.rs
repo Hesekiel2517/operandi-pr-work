@@ -44,7 +44,11 @@ impl Operandi {
             self.request_file(FileAction::Open);
             return true;
         }
+        if self.mdd_canonical(&first, &args[1..]) {
+            return true;
+        }
         let name = match first.as_str() {
+            "operandi.lwfile" => "operandi.lwFile",
             "scene.new" => "scene.new",
             "scene.save" => "scene.save",
             "scene.saveas" => "scene.saveAs",
@@ -61,6 +65,7 @@ impl Operandi {
 
     fn file_command(&mut self, name: &str, args: &[String]) -> std::result::Result<(), String> {
         match name {
+            "operandi.lwFile" => self.lw_file_command(args)?,
             "scene.new" => {
                 command_args::bind(name, args, &[])?;
                 self.request_file(FileAction::New);
@@ -142,13 +147,18 @@ impl Operandi {
 
     /// `scene.saveAs`: save, or export when a format is named or implied.
     /// `items:` and `local:` export only the chosen items
-    /// (interchange/export_items.rs).
+    /// (interchange/export_items.rs); `selected:true` the selected items with
+    /// what is under and above them (interchange/export_selected.rs).
     fn save_as_command(&mut self, name: &str, args: &[String]) -> std::result::Result<(), String> {
         let bound = command_args::bind(
             name,
             args,
-            &["filename", "format", "export", "items", "local"],
+            &["filename", "format", "export", "items", "local", "selected"],
         )?;
+        let selected = match bound[5] {
+            Some(v) => command_args::boolean("selected", v)?,
+            None => false,
+        };
         let export = match bound[2] {
             Some(v) => command_args::boolean("export", v)?,
             None => false,
@@ -180,6 +190,14 @@ impl Operandi {
             (None, said) => said,
         };
         let chosen_items = bound[3].is_some() || bound[4].is_some();
+        if chosen_items && selected {
+            return Err("scene.saveAs: give items: or selected:true, not both".into());
+        }
+        if selected && (format.is_none() || bound[0].is_none()) {
+            return Err(
+                "scene.saveAs: selected:true exports, and needs a filename with a format".into(),
+            );
+        }
         if chosen_items && (format.is_none() || bound[0].is_none()) {
             return Err(
                 "scene.saveAs: items: and local: need a filename and an export format".into(),
@@ -188,6 +206,9 @@ impl Operandi {
         match (export, format, bound[0]) {
             (true, None, _) => {
                 return Err("scene.saveAs: export:true needs a format:".into());
+            }
+            (_, Some(format), Some(path)) if selected => {
+                self.export_selected_to(PathBuf::from(path), format);
             }
             (_, Some(format), Some(path)) => {
                 let chosen = match bound[3] {
@@ -198,7 +219,14 @@ impl Operandi {
                     Some(v) => command_args::boolean("local", v)?,
                     None => false,
                 };
-                self.export_chosen_to(PathBuf::from(path), format, chosen.as_deref(), local);
+                if local && chosen.is_none() {
+                    return Err("scene.saveAs: local:true needs items:".into());
+                }
+                let pick = match chosen {
+                    Some(ids) => crate::files::interchange_ui::ExportPick::Items { ids, local },
+                    None => crate::files::interchange_ui::ExportPick::All,
+                };
+                self.export_chosen_to(PathBuf::from(path), format, pick);
             }
             (_, Some(format), None) => self.request_file(FileAction::Export(format)),
             (false, None, Some(path)) => {

@@ -592,6 +592,7 @@ impl crate::Operandi {
         lines
     }
     pub(crate) fn draw_overlays(&self, painter: &Painter, r: Rect) {
+        self.draw_fixed_grid(painter, r);
         // SN2-43b: the unsnapped reticle, where the point would be without
         // snapping, while a snapping drag runs.
         if let Some(point) = self.snap_reticle
@@ -727,8 +728,8 @@ impl crate::Operandi {
         rows::note(
             ui,
             "Used at launch and for each new scene; Last Selected starts with what that \
-             mode used last. Not built yet: Auto Activate and Select Through (tools have \
-             no per-tool switch for them).",
+             mode used last. Not built yet: Auto Activate (tools have no per-tool \
+             switch for it). Select Through is one switch: the Select Through command.",
         );
         // TLM-15 (Jason OK 2026-12-14): tools remember their last values
         // across restarts, so one button forgets them all. UIC-116: a panel

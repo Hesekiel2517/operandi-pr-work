@@ -282,7 +282,7 @@ fn format_toolbar(
         let level = markup::heading_level(&w.draft, w.selection.start);
         ui.gated_ui(why, |ui| {
             let names = ["Body", "Heading 1", "Heading 2", "Heading 3"];
-            egui::ComboBox::from_id_salt("rich-text-heading")
+            ComboBox::from_id_salt("rich-text-heading")
                 .selected_text(names[level])
                 .width(96.)
                 .show_ui(ui, |ui| {

@@ -340,6 +340,11 @@ fn primitive_add_makes_every_numeric_primitive() {
             json!({"shape": "tube", "params": {"points": [[0, 0, 0], [0, 1, 0]], "sides": 4, "segments": 1, "radius": 0.25}}),
             (8, 6),
         ),
+        // #1457: a groove at full scale closes both ends to a point.
+        (
+            json!({"shape": "tube", "params": {"points": [[0, 0, 0], [0, 1, 0]], "sides": 4, "segments": 2, "profile": "v-groove", "profile_scale": 1}}),
+            (6, 8),
+        ),
         (
             json!({"shape": "ellipsoid", "params": {"sides": 8, "segments": 4}}),
             (26, 32),
@@ -372,7 +377,15 @@ fn primitive_add_makes_every_numeric_primitive() {
     let undo = call(&mut b, "scene_info", json!({})).unwrap()["undo"].clone();
     assert_eq!(
         undo,
-        json!(["Torus", "Capsule", "Arc", "Tube", "Ellipsoid", "Cone"])
+        json!([
+            "Torus",
+            "Capsule",
+            "Arc",
+            "Tube",
+            "Tube",
+            "Ellipsoid",
+            "Cone"
+        ])
     );
 }
 

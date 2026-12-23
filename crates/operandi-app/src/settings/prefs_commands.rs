@@ -404,7 +404,7 @@ pub(crate) static GROUPS: &[Group] = &[
     ),
     group!(
         "ui",
-        [Ui],
+        [Ui, NodeGraph, Colors],
         ui_preferences,
         ui_preferences::UiPreferences,
         // The UI page takes effect at once (popup transparency, icon size,
@@ -545,6 +545,7 @@ pub(crate) const UNITS: &[(&str, Stored)] = &[
     ("handles.handle_xray", Stored::Percent100),
     ("handles.haul_panel_opacity", Stored::Percent100),
     ("handles.rotation_snap", Stored::Degrees),
+    ("ui.lit_button_transparency", Stored::Percent100),
     ("ui.popup_transparency", Stored::Percent100),
     ("fileIo.jpeg_quality", Stored::Percent100),
 ];
@@ -644,6 +645,11 @@ pub(crate) fn ranges() -> Vec<(&'static str, &'static str, f64, f64)> {
         r!("application", "interval_minutes", u::INTERVAL_RANGE),
         r!("application", "revisions", u::REVISION_RANGE),
         r!("ui", "popup_transparency", 0..=90),
+        r!(
+            "ui",
+            "lit_button_transparency",
+            0..=crate::theme::lit::MAX_TRANSPARENCY
+        ),
         r!("ui", "compact_tooltip_ms", 0..=2000),
         r!("ui", "stack_hold_ms", 50..=2000),
         r!(

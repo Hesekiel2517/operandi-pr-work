@@ -15,14 +15,17 @@ The **Select** tool tab holds every command that changes the selection. Each but
 | **Invert Connected** |  | Inverts the selection only inside the pieces it touches. |
 | **Grow** | **Shift+Up Arrow** | Adds every neighbour of the selection, all the way round. |
 | **Shrink** | **Shift+Down Arrow** | Takes away the selection's outer edge. |
-| **More** | **Up Arrow** | Continues the pattern: adds the next element along the line through the last two you picked. |
+| **More** | **Up Arrow** | Continues the pattern: adds the next element along the line through the last two you picked. Hold the key to keep adding elements. |
 | **Less** | **Down Arrow** | Takes back the last element **More** added. |
 | Convert buttons | **Alt+1**, **Alt+2**, **Alt+3** | Turn the selection into points, edges or polygons. |
 | **Boundary** |  | Selects the edge round the outside of the selection. |
+| **Boundary Edges** (key only) | **Ctrl+Alt+2** (**Cmd+Option+2** on a Mac) | From **Polygons** mode, selects the outline of the selected polygons. From **Vertices** or **Edges** mode, selects every open border. Its points are selected too, and you end up in **Edges** mode. |
 | **Symmetrical** |  | Selects the mirror partners of the selection (with **Symmetry** on). |
 | **Lazy Selection** |  | On: a click picks the nearest point or edge from further away. |
 
 **More** follows an **Edge Slice** cut through points inside the original polygon when only two edges meet at each point.
+
+**Connected**, **Grow**, **More** and **Loop** also work on polygon geometry in a mesh layer that contains separate curves. These commands require the selected piece to be disconnected from the curves.
 
 The selection buttons and their keys (**Grow** and **Shrink** with **Shift+Up Arrow** and **Shift+Down Arrow**, **Select More**, **Select Less**, **Loop**, **Ring**, **Select All**, **Invert**, the Convert buttons and the rest) also work while **Move**, **Rotate**, **Scale** or **Transform** is active: the tool stays on, its handle moves to the new selection, and the next drag moves the new selection. With any other tool on they work too, from the buttons, the menus and their keys, and so do Lock, Hide, **Symmetrical** and the Symmetry menu's Symmetrize commands: what the tool has done so far is kept as its own undo step, and the tool starts again on the new selection.
 

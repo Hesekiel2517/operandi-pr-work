@@ -27,15 +27,19 @@
 //! first) after turning the scene's up axis to Y. Units are metres.
 use super::gltf_material::{Flat, flat};
 use super::{ExportReport, io_options};
+use crate::color_maps::ColorKind;
 use crate::shader_eval::{Context, Input, Principled};
+use crate::statistics::MapKind;
 use crate::texture_locator::Tiling;
 use crate::{PolygonRepresentation, Result, Scene};
 use glam::{DMat3, DVec2, DVec3, DVec4};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 pub(super) mod image;
 pub(super) mod modern;
 mod rotation;
+mod source;
 
 struct Uv<'a> {
     name: &'a str,
@@ -156,6 +160,7 @@ struct Job<'a> {
     scene: &'a Scene,
     places: Places,
     modern: bool,
+    folder: Option<&'a Path>,
     turn: DMat3,
     /// Each mesh item's layer number.
     layer_of: &'a BTreeMap<u64, usize>,
@@ -253,7 +258,11 @@ impl Job<'_> {
             }
             out.chunk(b"VMAP", v);
         }
-        for (name, values) in &mesh.attributes.point_weights {
+        let kept = |kind| crate::scene_items::vertex_map_order::ordered(mesh, kind);
+        let weights = kept(MapKind::Weight);
+        let weights =
+            (weights.iter()).filter_map(|n| mesh.attributes.point_weights.get_key_value(n));
+        for (name, values) in weights {
             let mut v = W::default();
             v.id(b"WGHT").u16(1).s0(name);
             for (p, w) in values {
@@ -269,7 +278,12 @@ impl Job<'_> {
             }
             out.chunk(b"VMAP", v);
         }
-        for (name, deltas) in &mesh.attributes.relative_morphs {
+        let morphs = kept(MapKind::Morph);
+        // Absolute morphs go out as offsets too (value − base).
+        let morphs =
+            (morphs.iter()).filter_map(|n| Some((n, crate::morph_maps::offsets(mesh, n)?)));
+        for (name, deltas) in morphs {
+            let deltas = &*deltas;
             let mut v = W::default();
             v.id(b"MORF").u16(3).s0(name);
             for (p, d) in deltas {
@@ -380,15 +394,14 @@ impl Job<'_> {
                     .u16(tag_index(&surface_name(&mesh.faces[f].material)));
             }
             out.chunk(b"PTAG", s);
-            let tagged: Vec<(usize, &String)> = faces
+            let tagged: Vec<(usize, &str)> = faces
                 .iter()
                 .enumerate()
                 .filter_map(|(i, &f)| {
                     mesh.faces[f]
                         .part
-                        .as_ref()
                         .filter(|p| !p.is_empty())
-                        .map(|p| (i, p))
+                        .map(|p| (i, p.as_str()))
                 })
                 .collect();
             if !tagged.is_empty() {
@@ -439,21 +452,20 @@ impl Job<'_> {
                 sets: &[],
                 locators: &locators,
             };
-            let mut principled = tree.evaluate(&ctx).principled();
             if self.modern {
-                rotations.prepare(scene, item, name, &mut principled, notes);
-                let maps = image::routes(scene, item, &principled, notes, name);
+                let material = source::evaluate(scene, &tree, &ctx, name, rotations, notes);
                 stills.extend(modern::surface(
                     &mut forms,
                     name,
-                    &principled,
+                    &material,
                     smooth,
                     scene,
                     notes,
-                    &maps,
+                    self.folder,
                 )?);
                 continue;
             }
+            let principled = tree.evaluate(&ctx).principled();
             let surf = surface_values(&principled, smooth, scene, notes, name);
             for (_, image, ..) in &surf.images {
                 if !clips.contains(image) {
@@ -618,6 +630,18 @@ pub(super) fn write(
     places: Places,
     modern: bool,
 ) -> Result<Vec<u8>> {
+    write_in(scene, report, places, modern, None)
+}
+
+/// Only ordinary file exports have a known final picture directory.
+/// Linked revisions and companion byte streams keep explicit paths.
+pub(super) fn write_in(
+    scene: &Scene,
+    report: &mut ExportReport,
+    places: Places,
+    modern: bool,
+    folder: Option<&Path>,
+) -> Result<Vec<u8>> {
     let turn = io_options().file_to_scene().transpose();
     let items: Vec<&crate::Item> = scene.items.iter().filter(|i| i.is_mesh()).collect();
     if items.iter().all(|i| i.mesh.faces.is_empty()) {
@@ -645,10 +669,10 @@ pub(super) fn write(
             }
             let user = users.entry(s).or_insert((item.id, false));
             user.1 |= f.smooth;
-            if let Some(p) = f.part.as_ref().filter(|p| !p.is_empty())
-                && !parts.contains(p)
+            if let Some(p) = f.part.filter(|p| !p.is_empty())
+                && !parts.iter().any(|known| *known == p)
             {
-                parts.push(p.clone());
+                parts.push(p.to_string());
             }
         }
     }
@@ -672,6 +696,7 @@ pub(super) fn write(
         scene,
         places,
         modern,
+        folder,
         turn,
         layer_of: &layer_of,
         surfaces: &surfaces,
@@ -689,9 +714,10 @@ pub(super) fn write(
         let mesh = &item.mesh;
         job.points(&mut out, mesh, world);
         let derived = rotations.maps(item)?;
-        let uv_points: Vec<_> = mesh
-            .uv_maps
-            .iter()
+        // VMO-02: maps in the mesh's kept order.
+        let order = crate::scene_items::vertex_map_order::ordered_uv_maps(mesh);
+        let uv_points: Vec<_> = (order.iter())
+            .filter_map(|n| mesh.uv_maps.get_key_value(n))
             .chain(derived.iter())
             .map(|(name, rows)| Uv {
                 name,
@@ -704,7 +730,7 @@ pub(super) fn write(
             .corner_colors
             .iter()
             .map(|(name, rows)| {
-                let alpha = rows.iter().flatten().flatten().any(|c| c.w != 1.);
+                let alpha = crate::color_maps::kind_of(mesh, name) == Some(ColorKind::Rgba);
                 (name, alpha, first_values(mesh, rows, modern))
             })
             .collect();

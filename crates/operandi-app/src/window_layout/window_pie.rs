@@ -15,9 +15,9 @@
 //! A zone is a pane of the main window's dock tree beside the view area,
 //! never inside its frame tree (LAY-Q11): any registry panel (#1454; the
 //! strip's quick ones are Preview, Render, Mesh Stack, Schematic, Node
-//! View, Shader Tree, Items and Timeline, the rest come from the strip's
-//! ⏷ menu, zone_menu.rs) as a dock tab whose slot says which zone it is,
-//! or a 3D or UV view. Every change
+//! View, Shader Tree, Items, Images, Preset Browser and Timeline, the
+//! rest come from the strip's ⏷ menu, zone_menu.rs) as a dock tab whose
+//! slot says which zone it is, or a 3D or UV view. Every change
 //! takes the zones out (each one's room going back to what it was taken
 //! from, operandi-layout `edge_dock.rs`) and puts the open ones back in
 //! the order Lower, Left, Right, so the views are exactly their old size
@@ -154,7 +154,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 10] = [
+pub const CONTENTS: [(Content, &str, &str); 12] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -180,6 +180,16 @@ pub const CONTENTS: [(Content, &str, &str); 10] = [
         "tree-shader",
     ),
     (Content::Panel(PanelKind::Items), "Items", "hierarchy"),
+    // #1743. Icon: a framed picture from the icon studio.
+    (Content::Panel(PanelKind::Images), "Images", "images-panel"),
+    // Jason 2026-12-20: the Preset Browser opens in a zone on Folder
+    // Tiles (preset_browser.rs `zone_layout`). Icon: a folder and a
+    // preset ball from the icon studio.
+    (
+        Content::Panel(PanelKind::PresetBrowser),
+        "Preset Browser",
+        "preset-browser-panel",
+    ),
     (
         Content::Panel(PanelKind::Timeline),
         "Timeline",
@@ -479,6 +489,7 @@ impl Operandi {
 
     /// Show exactly the zones in `want` (zone, content), as one change.
     fn set_zones(&mut self, want: &BTreeMap<Zone, Content>) -> Result<()> {
+        let maximized = self.views.maximized_in(None);
         // Side-column panels a zone shows leave their group (and any dock
         // of their own) first.
         for content in want.values() {
@@ -552,6 +563,10 @@ impl Operandi {
             }
             None => self.install_dock_tree(next),
         }
+        // UIC-70: zone docking clears Maximise and the saved tree may hold
+        // an older value. Keep the current view if it still has a group.
+        self.views.maximized = maximized;
+        self.views.maximized = self.views.maximized_in(None);
         if placed.is_empty() {
             self.window_pie.before = None;
         }
@@ -685,7 +700,7 @@ impl Operandi {
             }
             Content::View3d | Content::Uv => {
                 let key = next.new_viewport_key();
-                self.cameras.insert(key, self.camera.clone());
+                self.cameras.insert(key, self.camera.unlocked());
                 self.displays.insert(key, self.display.clone());
                 self.window_pie.views.insert(key, zone);
                 if content == Content::Uv {
@@ -888,6 +903,7 @@ impl Operandi {
             if lit {
                 ui.painter()
                     .rect_filled(button, 3., ui.visuals().selection.bg_fill);
+                theme::lit::paint_rim(ui, button, 3.);
             } else if response.hovered() && why.is_none() {
                 ui.painter().rect_filled(button, 3., theme::hover());
             }

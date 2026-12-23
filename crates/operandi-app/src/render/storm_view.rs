@@ -16,7 +16,9 @@
 //! The mode is offered only where the Hydra kit is on and its Storm
 //! renderer can run on this computer (the Mac for now): elsewhere it is
 //! left out of the Display menu, as a feature not built for that computer
-//! is (UIC-117's exception). A helper that stops shows its reason in the
+//! is (UIC-117's exception). Any other kit renderer whose kit declares
+//! `live = true` and whose helper runs here draws a view the same way,
+//! listed beside Storm (`live_renderers`). A helper that stops shows its reason in the
 //! view with a Restart button; Operandi itself carries on.
 use crate::camera::View as ViewKind;
 use crate::storm_gpu::ViewportPicture;
@@ -28,7 +30,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-/// The renderer the mode uses: the Hydra kit's Storm.
+/// The renderer the mode uses unless another is asked for: the Hydra
+/// kit's Storm.
 pub(crate) const RENDERER: &str = "hydra.storm";
 
 /// How often a view in the mode looks for scene changes.
@@ -37,10 +40,24 @@ const SCENE_CHECK: Duration = Duration::from_millis(30);
 /// something.
 const LOOK_FOR: Duration = Duration::from_secs(5);
 
-/// The Storm renderer when it can draw a view here: the Hydra kit is on
-/// and its helper runs on this computer.
-pub(crate) fn available() -> Option<KitRenderer> {
-    kit_render::renderer(RENDERER).filter(KitRenderer::runnable)
+/// The kit renderer `id` when it can draw a view here: its kit is on, its
+/// helper runs on this computer and runs live sessions (`live = true`).
+pub(crate) fn live_renderer(id: &str) -> Option<KitRenderer> {
+    kit_render::renderer(id).filter(|r| r.runnable() && r.live)
+}
+
+/// Every kit renderer that can draw a view here, for the Display menu:
+/// Storm first, then the others by name. A kit installed or turned on
+/// later shows up the next time the menu opens; Arnold and 3Delight come
+/// through the Hydra kit's list only once their own kits are installed
+/// (Jason 2026-12-20).
+pub(crate) fn live_renderers() -> Vec<KitRenderer> {
+    let mut all: Vec<KitRenderer> = kit_render::kit_renderers()
+        .into_iter()
+        .filter(|r| r.runnable() && r.live)
+        .collect();
+    all.sort_by_cached_key(|r| (r.id != RENDERER, short_label(r).to_lowercase()));
+    all
 }
 
 /// The Display menu's entry and the Display button's text for the mode:
@@ -291,9 +308,17 @@ pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView
 }
 
 impl Operandi {
-    /// Whether `view` shows Storm's picture.
+    /// Whether `view` shows a live kit renderer's picture.
     pub(crate) fn storm_on(&self, view: u32) -> bool {
         self.storm_views.is_on(view)
+    }
+
+    /// The id of the kit renderer drawing `view`, if one is.
+    pub(crate) fn live_renderer_of(&self, view: u32) -> Option<&str> {
+        self.storm_views
+            .views
+            .get(&view)
+            .map(|v| v.renderer.id.as_str())
     }
 
     /// The scene `view` draws its selection wire, points and selected
@@ -305,29 +330,54 @@ impl Operandi {
         v.poses.behind(&self.editor.scene)
     }
 
-    /// Turn the active view's Storm mode on or off (the Display menu and
-    /// `operandi.view.hydra`). Returns false, with the status line saying
-    /// why, when Storm can't run here.
+    /// Turn the active view's Storm mode on or off (`operandi.view.hydra`).
+    /// Returns false, with the status line saying why, when Storm can't
+    /// run here.
     pub(crate) fn set_storm(&mut self, on: bool) -> bool {
-        let view = self.active_view;
-        if !on {
-            if self.storm_views.views.remove(&view).is_some() {
-                if let Some(gpu) = &mut self.viewport_gpu {
-                    gpu.forget_storm(view);
-                }
-                self.status = format!(
-                    "Shading style: {}",
-                    self.display.settings.active.style.label()
-                );
-            }
-            return true;
+        if on {
+            self.set_live_renderer(RENDERER)
+        } else {
+            self.stop_live_renderer();
+            true
         }
-        let Some(renderer) = available() else {
-            self.status =
-                "Storm needs the Hydra kit, on, on a computer it runs on (the Mac for now)".into();
+    }
+
+    /// The active view stops drawing with a kit renderer and goes back to
+    /// its shading style.
+    pub(crate) fn stop_live_renderer(&mut self) {
+        let view = self.active_view;
+        if self.storm_views.views.remove(&view).is_some() {
+            if let Some(gpu) = &mut self.viewport_gpu {
+                gpu.forget_storm(view);
+            }
+            self.status = format!(
+                "Shading style: {}",
+                self.display.settings.active.style.label()
+            );
+        }
+    }
+
+    /// Draw the active view live with the kit renderer `id` (the Display
+    /// menu and `operandi.view.hydra renderer:`), in place of any other.
+    /// Returns false, with the status line saying why, when it can't run
+    /// here.
+    pub(crate) fn set_live_renderer(&mut self, id: &str) -> bool {
+        let view = self.active_view;
+        let Some(renderer) = live_renderer(id) else {
+            self.status = if id == RENDERER {
+                "Storm needs the Hydra kit, on, on a computer it runs on (the Mac for now)".into()
+            } else {
+                format!(
+                    "{} can't draw a view here: it needs its kit on, a helper for this computer and live = true in its kit.toml",
+                    kit_render::label_of(id)
+                )
+            };
             return false;
         };
         self.stop_cycles_view(view);
+        if self.live_renderer_of(view).is_some_and(|old| old != id) {
+            self.stop_live_renderer();
+        }
         let label = short_label(&renderer);
         self.storm_views
             .views
@@ -345,6 +395,21 @@ impl Operandi {
             v.stopped = None;
             v.start();
         }
+    }
+
+    /// Storm draws the scene's environment as its sky. It shows only when
+    /// the view's Background is Environment (Quality sets it, Performance doesn't);
+    /// otherwise the view's own background shows behind Storm's surfaces,
+    /// as in every other style (Jason 2026-12-21).
+    fn storm_shows_own_sky(&self, view: u32) -> bool {
+        let display = if view == self.active_view {
+            Some(&self.display)
+        } else {
+            self.displays.get(&view)
+        };
+        display.is_some_and(|d| {
+            d.settings.drawing.background == crate::view_display::Background::Environment
+        })
     }
 
     /// Once per frame for the view being drawn: send its camera and any
@@ -368,9 +433,21 @@ impl Operandi {
         self.storm_views
             .views
             .retain(|k, _| *k == active || cameras.contains_key(k));
-        if available().is_none() {
-            self.storm_views.views.clear();
-            return None;
+        // A view whose renderer's kit was turned off or removed goes back
+        // to its shading style.
+        let live = live_renderers();
+        let gone: Vec<u32> = self
+            .storm_views
+            .views
+            .iter()
+            .filter(|(_, v)| !live.iter().any(|r| r.id == v.renderer.id))
+            .map(|(k, _)| *k)
+            .collect();
+        for k in gone {
+            self.storm_views.views.remove(&k);
+            if let Some(gpu) = &mut self.viewport_gpu {
+                gpu.forget_storm(k);
+            }
         }
         let (camera, style) = if view == self.active_view {
             (
@@ -417,6 +494,7 @@ impl Operandi {
         if ctx.data_mut(|d| d.remove_temp::<bool>(restart_id(view))) == Some(true) {
             self.restart_storm(view);
         }
+        let own_sky = self.storm_shows_own_sky(view);
         let v = self.storm_views.views.get_mut(&view)?;
         if v.session.is_none() && v.stopped.is_none() {
             v.start();
@@ -484,6 +562,7 @@ impl Operandi {
                 depth: Some(Arc::new(frame.depth)),
                 perspective: v.perspective,
                 near_or_range: v.near_or_range,
+                own_sky,
             });
         }
         // Pictures come in on their own: keep looking while the helper
@@ -547,12 +626,12 @@ impl Operandi {
         let shown = painter.text(at, Align2::LEFT_BOTTOM, &text, font, crate::theme::text());
         let tip = if notes.is_empty() {
             format!(
-                "Drawn by {} (Hydra). Selection and handles are Operandi's own.",
+                "Drawn by {}. Selection and handles are Operandi's own.",
                 v.renderer.label
             )
         } else {
             format!(
-                "Drawn by {} (Hydra). What it can't draw:\n• {}",
+                "Drawn by {}. What it can't draw:\n• {}",
                 v.renderer.label,
                 notes.join("\n• ")
             )

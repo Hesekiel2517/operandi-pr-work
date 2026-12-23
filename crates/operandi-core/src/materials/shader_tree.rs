@@ -85,6 +85,10 @@ labelled_enum! {
         FinalColor => "Final Color",
         Alpha => "Alpha",
         Depth => "Depth",
+        // Cycles placement spec CP-37: Cycles' Mist pass (its Start,
+        // Depth and Falloff are Cycles' film defaults until the
+        // Environment rows, CP-37a..c).
+        Mist => "Mist",
         ShadingNormal => "Shading Normal",
         GeometricNormal => "Geometric Normal",
         DiffuseShadingTotal => "Diffuse Shading (Total)",
@@ -98,6 +102,8 @@ labelled_enum! {
         DiffuseColor => "Diffuse Color",
         AmbientOcclusion => "Ambient Occlusion",
         ObjectCoordinates => "Object Coordinates",
+        // CP-38: Cycles' Position pass, beside Object Coordinates.
+        WorldCoordinates => "World Coordinates",
         MotionVector => "Motion Vector",
         ShadingIncidence => "Shading Incidence",
         // Material values (material_values.rs, MV-Q01..Q08): a material's
@@ -115,6 +121,12 @@ labelled_enum! {
         TransparentColor => "Transparent Color",
         Dpdu => "dPdu",
         Dpdv => "dPdv",
+        // #1192: a gradient or mask kept in a Driver, as a soft mask for
+        // compositing.
+        DriverA => "Driver A",
+        DriverB => "Driver B",
+        DriverC => "Driver C",
+        DriverD => "Driver D",
         // Cycles built-in outputs, group A (2026-11-20).
         IlluminationDirect => "Illumination (Direct)",
         IlluminationIndirect => "Illumination (Indirect)",
@@ -127,6 +139,10 @@ labelled_enum! {
         DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed)",
         LightPathExpressions => "Light Path Expressions",
         ShadedAaSamples => "Shaded AA Samples",
+        // CP-39, CP-40: the denoiser's guide pictures, for denoising later
+        // in compositing.
+        DenoisingAlbedo => "Denoising Albedo",
+        DenoisingNormal => "Denoising Normal",
     }
 }
 
@@ -199,6 +215,7 @@ impl OutputEffect {
             FinalColor => "Final Color Output",
             Alpha => "Alpha Output",
             Depth => "Depth Output",
+            Mist => "Mist Output",
             ShadingNormal => "Shading Normal Output",
             GeometricNormal => "Geometric Normal Output",
             DiffuseShadingTotal => "Diffuse Shading (Total) Output",
@@ -212,6 +229,7 @@ impl OutputEffect {
             DiffuseColor => "Diffuse Color Output",
             AmbientOcclusion => "Ambient Occlusion Output",
             ObjectCoordinates => "Object Coordinates Output",
+            WorldCoordinates => "World Coordinates Output",
             MotionVector => "Motion Vector Output",
             ShadingIncidence => "Shading Incidence Output",
             DiffuseAmount => "Diffuse Amount Output",
@@ -227,6 +245,10 @@ impl OutputEffect {
             TransparentColor => "Transparent Color Output",
             Dpdu => "dPdu Output",
             Dpdv => "dPdv Output",
+            DriverA => "Driver A Output",
+            DriverB => "Driver B Output",
+            DriverC => "Driver C Output",
+            DriverD => "Driver D Output",
             IlluminationDirect => "Illumination (Direct) Output",
             IlluminationIndirect => "Illumination (Indirect) Output",
             IlluminationTotal => "Illumination (Total) Output",
@@ -237,6 +259,8 @@ impl OutputEffect {
             DiffuseShadingUnshadowed => "Diffuse Shading (Unshadowed) Output",
             LightPathExpressions => "Light Path Expressions Output",
             ShadedAaSamples => "Shaded AA Samples Output",
+            DenoisingAlbedo => "Denoising Albedo Output",
+            DenoisingNormal => "Denoising Normal Output",
         }
     }
     /// The material value this output writes, `None` for the others.
@@ -257,6 +281,10 @@ impl OutputEffect {
             TransparentColor => V::TransparentColor,
             Dpdu => V::Dpdu,
             Dpdv => V::Dpdv,
+            DriverA => V::DriverA,
+            DriverB => V::DriverB,
+            DriverC => V::DriverC,
+            DriverD => V::DriverD,
             _ => return None,
         })
     }
@@ -278,6 +306,10 @@ impl OutputEffect {
             TransparentColor,
             Dpdu,
             Dpdv,
+            DriverA,
+            DriverB,
+            DriverC,
+            DriverD,
         ]
     };
     /// One plain line on what a material-value output writes (UIC-04).
@@ -301,6 +333,10 @@ impl OutputEffect {
             TransparentColor => "Writes each surface's Transparent Color.",
             Dpdu => "Writes the surface direction of increasing U, from the first UV map.",
             Dpdv => "Writes the surface direction of increasing V, from the first UV map.",
+            DriverA => "Writes what the layers with the Driver A effect add up to.",
+            DriverB => "Writes what the layers with the Driver B effect add up to.",
+            DriverC => "Writes what the layers with the Driver C effect add up to.",
+            DriverD => "Writes what the layers with the Driver D effect add up to.",
             _ => return None,
         })
     }
@@ -1186,6 +1222,14 @@ pub use layers::*;
 mod edits;
 pub use edits::*;
 
+#[path = "shader_tree/clip_edits.rs"]
+mod clip_edits;
+pub use clip_edits::ClipEdit;
+
+#[path = "shader_tree/image_names.rs"]
+mod image_names;
+pub use image_names::{NameEffect, effect_for_name, image_layer_name};
+
 #[cfg(test)]
 #[path = "shader_tree/tests.rs"]
 mod tests;
@@ -1193,6 +1237,10 @@ mod tests;
 #[cfg(test)]
 #[path = "shader_tree/editor_tests.rs"]
 mod editor_tests;
+
+#[cfg(test)]
+#[path = "shader_tree/image_name_tests.rs"]
+mod image_name_tests;
 
 #[cfg(test)]
 #[path = "shader_tree/mask_tests.rs"]

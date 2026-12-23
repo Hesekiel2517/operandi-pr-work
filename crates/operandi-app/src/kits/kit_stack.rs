@@ -1133,7 +1133,7 @@ fn menu_field(ui: &mut egui::Ui, f: &Field, id: &str, cmd: &str, run: &mut Vec<S
             }
             ColumnKind::Choice => {
                 let current = cell_text(Some(&f.value));
-                egui::ComboBox::from_id_salt(("kit-stack-menu-choice", id, &f.key))
+                ComboBox::from_id_salt(("kit-stack-menu-choice", id, &f.key))
                     .selected_text(&current)
                     .show_ui(ui, |ui| {
                         for c in &f.choices {
@@ -1264,7 +1264,7 @@ fn stack_cell(
                 whip_handle(&mut child, row, c, state);
                 width -= WHIP_SIZE + 2.;
             }
-            egui::ComboBox::from_id_salt(("kit-stack-choice", &row.id, &c.key))
+            ComboBox::from_id_salt(("kit-stack-choice", &row.id, &c.key))
                 .width(width)
                 .selected_text(egui::RichText::new(&current).color(text_color))
                 .show_ui(&mut child, |ui| {

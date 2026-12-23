@@ -25,15 +25,37 @@ const TOOLS: &[(&str, bool)] = &[
     ("Edge Slice", false),
     ("Loop Slice", false),
     ("Add Loop", false),
+    ("Contour", false),
 ];
 
+fn topology_tool(rest: &str) -> Option<(&'static str, bool)> {
+    let line = rest.trim().trim_matches('"');
+    TOOLS
+        .iter()
+        .copied()
+        .find(|(t, _)| t.eq_ignore_ascii_case(line))
+}
+
 impl Operandi {
+    /// UIC-01/223: the wrapper's button lights from the tool it starts.
+    pub(crate) fn topology_tool_lit(&self, rest: &str) -> bool {
+        let Some((tool, _)) = topology_tool(rest) else {
+            return false;
+        };
+        let line = match tool {
+            "Topology Pen" => return self.topology_pen_open(),
+            "Element Move" if self.topology_pen_open() => return false,
+            "tool.set prim.pen on" => "Polygon Pen",
+            _ => tool,
+        };
+        self.line_state(line).is_some_and(|state| state.on)
+    }
+
     /// `operandi.topology.tool <line>`: background constraint on (when
     /// there is a background mesh to constrain to), snapping on for the
     /// drawing tools, then the tool itself.
     pub(crate) fn topology_tool_line(&mut self, rest: &str) {
-        let line = rest.trim().trim_matches('"');
-        let Some(&(tool, snap)) = TOOLS.iter().find(|(t, _)| t.eq_ignore_ascii_case(line)) else {
+        let Some((tool, snap)) = topology_tool(rest) else {
             self.status = format!(
                 "operandi.topology.tool takes one of: {}",
                 TOOLS.iter().map(|t| t.0).collect::<Vec<_>>().join(", ")
@@ -56,6 +78,49 @@ impl Operandi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn topology_buttons_light_only_for_the_active_tool() {
+        let buttons = [
+            ("operandi.topology.tool \"Topology Pen\"", Mode::Polygon),
+            (
+                "operandi.topology.tool \"tool.set prim.pen on\"",
+                Mode::Polygon,
+            ),
+            ("operandi.topology.tool \"Sketch\"", Mode::Polygon),
+            ("operandi.topology.tool \"Bridge\"", Mode::Edge),
+            ("operandi.topology.tool \"Element Move\"", Mode::Polygon),
+            ("operandi.topology.tool \"Slide\"", Mode::Edge),
+            ("operandi.topology.tool \"Smooth\"", Mode::Polygon),
+            ("operandi.topology.tool \"Edge Slice\"", Mode::Edge),
+            ("operandi.topology.tool \"Loop Slice\"", Mode::Edge),
+            ("operandi.topology.tool \"Add Loop\"", Mode::Edge),
+            ("operandi.topology.tool \"Contour\"", Mode::Polygon),
+            ("Retopo Sketch", Mode::Polygon),
+        ];
+        for (line, mode) in buttons {
+            let mut a = crate::tests::box_app();
+            a.run(Command::Mode(mode));
+            if mode == Mode::Edge {
+                let edge = a.editor.scene.active().unwrap().mesh.edges()[0];
+                a.editor.scene.selection.edges = vec![edge].into();
+            }
+            assert!(!a.line_state(line).unwrap().on, "{line} initially lit");
+            a.execute(line);
+            for (other, _) in buttons {
+                assert_eq!(
+                    a.line_state(other).unwrap().on,
+                    other == line,
+                    "{line} activated, checking {other}: {}",
+                    a.status
+                );
+            }
+            a.drop_draw();
+            a.drop_utility();
+            a.run(Command::Cancel);
+            assert!(!a.line_state(line).unwrap().on, "{line} still lit");
+        }
+    }
 
     #[test]
     fn a_topology_button_turns_the_constraint_on_and_starts_its_tool() {

@@ -13,13 +13,14 @@
 //! * **Spin** — each selected interior edge turns one step inside the two
 //!   polygons it separates; they keep their sizes.
 //! * **Split** — polygons are separated along the selected edges (points are
-//!   duplicated so each side has its own).
+//!   duplicated so each side has its own); `edge_split.rs`.
 //! * **Join** / **Join Averaged** — two selected edges weld: the first moves
 //!   onto the second, or both meet at their average.
 //! * **Grow Quads** — a row of quads grows from a selected border, matching
-//!   the size of the row it grows from (Auto Offset).
+//!   the size of the row it grows from (Auto Offset) or a set Offset.
 //! * **Fill Quads** — a closed border loop with an even number of edges is
-//!   filled with the fewest quads.
+//!   filled with the fewest quads, or with Grid Pattern as an even grid
+//!   (`fill_grid`).
 //! * **Edges To Curves** — each selected chain becomes a Polyline.
 //! * **Unbevel** — the strip between two selected edge loops collapses into a
 //!   sharp edge where its neighbours' sides meet (Convergence mode).
@@ -38,7 +39,7 @@ use glam::{DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The one-shot Edge commands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EdgeCommand {
     Subdivide,
     Collapse,
@@ -47,13 +48,20 @@ pub enum EdgeCommand {
     Split,
     Join,
     JoinAveraged,
+    /// Auto Offset on (GQ-01).
     GrowQuads,
+    /// Auto Offset off: this Offset, in the mesh's units.
+    GrowQuadsBy(f64),
+    /// Grid Pattern off (FQ-02).
     FillQuads,
+    /// Grid Pattern on (FQ-01).
+    FillQuadsGrid,
     ToCurves,
     Unbevel,
     SplitNormals,
 }
 impl EdgeCommand {
+    /// The panel rows' commands, without the variants only options reach.
     pub const ALL: [EdgeCommand; 12] = [
         Self::GrowQuads,
         Self::FillQuads,
@@ -78,8 +86,8 @@ impl EdgeCommand {
             Self::Split => "Split",
             Self::Join => "Join",
             Self::JoinAveraged => "Join Averaged",
-            Self::GrowQuads => "Grow Quads",
-            Self::FillQuads => "Fill Quads",
+            Self::GrowQuads | Self::GrowQuadsBy(_) => "Grow Quads",
+            Self::FillQuads | Self::FillQuadsGrid => "Fill Quads",
             Self::ToCurves => "Edges To Curves",
             Self::Unbevel => "Unbevel",
             Self::SplitNormals => "Split Normals",
@@ -96,8 +104,8 @@ impl EdgeCommand {
             Self::Split => "edge.split",
             Self::Join => "edge.join",
             Self::JoinAveraged => "edge.join average:true",
-            Self::GrowQuads => "edge.growQuads",
-            Self::FillQuads => "edge.fillQuads",
+            Self::GrowQuads | Self::GrowQuadsBy(_) => "edge.growQuads",
+            Self::FillQuads | Self::FillQuadsGrid => "edge.fillQuads",
             Self::ToCurves => "edges.toCurve",
             Self::Unbevel => "edge.unbevel",
             Self::SplitNormals => "edge.splitNormals",
@@ -126,11 +134,25 @@ pub fn edge_command_geometry(
         EdgeCommand::Collapse => collapse(mesh, &ordered),
         EdgeCommand::Remove => remove(mesh, &ordered, false),
         EdgeCommand::Spin => spin(mesh, &ordered),
-        EdgeCommand::Split => split(mesh, &ordered),
+        EdgeCommand::Split => Ok((
+            crate::edges::edge_split::split(mesh, &ordered, Default::default())?,
+            Vec::new(),
+        )),
         EdgeCommand::Join => join(mesh, &ordered, false),
         EdgeCommand::JoinAveraged => join(mesh, &ordered, true),
-        EdgeCommand::GrowQuads => grow_quads(mesh, &ordered),
-        EdgeCommand::FillQuads => fill_quads(mesh, &ordered),
+        EdgeCommand::GrowQuads => grow_quads(mesh, &ordered, GrowQuadsOptions::AUTO),
+        EdgeCommand::GrowQuadsBy(offset) => {
+            if !offset.is_finite() {
+                return Err("Grow Quads: Offset must be a number".into());
+            }
+            let options = GrowQuadsOptions {
+                auto_offset: false,
+                offset,
+            };
+            grow_quads(mesh, &ordered, options)
+        }
+        EdgeCommand::FillQuads => fill_quads(mesh, &ordered, false),
+        EdgeCommand::FillQuadsGrid => fill_quads(mesh, &ordered, true),
         EdgeCommand::ToCurves => to_curves(mesh, &ordered),
         EdgeCommand::Unbevel => unbevel(mesh, &ordered),
         EdgeCommand::SplitNormals => split_normals(mesh, &ordered),
@@ -231,7 +253,11 @@ fn cut_line_spans(mesh: &Mesh, spans: &[(u32, u32)]) -> Result<Mesh> {
 }
 
 /// The selected edges, validated and de-duplicated in selection order.
-fn checked_edges(mesh: &Mesh, edges: &[(u32, u32)], what: &str) -> Result<Vec<(u32, u32)>> {
+pub(crate) fn checked_edges(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    what: &str,
+) -> Result<Vec<(u32, u32)>> {
     mesh.validate()?;
     if !mesh.attributes.extrude_edge_uses.is_empty() {
         return Err(format!("{what} needs consistent winding; use Align first"));
@@ -988,90 +1014,6 @@ fn out_faces_with_no_area(out: &Mesh, faces: &[u32]) -> Vec<u32> {
         .collect()
 }
 
-fn split(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    let chosen: BTreeSet<(u32, u32)> = edges.iter().map(|&(a, b)| edge_key(a, b)).collect();
-    let points: BTreeSet<u32> = chosen.iter().flat_map(|&(a, b)| [a, b]).collect();
-    let mut vertices = mesh.vertices.clone();
-    let mut faces: Vec<Vec<u32>> = mesh.faces.iter().map(|f| f.vertices.clone()).collect();
-    let mut copies = Vec::new();
-    let point_faces = mesh.point_faces();
-    for &v in &points {
-        // Polygons around v stay together across unselected edges.
-        // (From the mesh's point lookup: scanning every polygon for every
-        // point made a whole-mesh selection quadratic.)
-        let mut around: Vec<usize> = point_faces
-            .of(v)
-            .iter()
-            .map(|&f| f as usize)
-            .filter(|&f| !mesh.is_polyline(f))
-            .collect();
-        around.dedup();
-        let mut group: Vec<usize> = (0..around.len()).collect();
-        fn root(g: &mut [usize], mut i: usize) -> usize {
-            while g[i] != i {
-                i = g[i];
-            }
-            i
-        }
-        let neighbours = |f: usize| -> [u32; 2] {
-            let vs = &mesh.faces[f].vertices;
-            let i = vs.iter().position(|&x| x == v).unwrap_or(0);
-            [vs[(i + vs.len() - 1) % vs.len()], vs[(i + 1) % vs.len()]]
-        };
-        for i in 0..around.len() {
-            for j in i + 1..around.len() {
-                let shared = neighbours(around[i])
-                    .into_iter()
-                    .find(|w| neighbours(around[j]).contains(w));
-                if let Some(w) = shared
-                    && !chosen.contains(&edge_key(v, w))
-                {
-                    let (ri, rj) = (root(&mut group, i), root(&mut group, j));
-                    group[ri] = rj;
-                }
-            }
-        }
-        let roots: BTreeSet<usize> = (0..around.len()).map(|i| root(&mut group, i)).collect();
-        for r in roots.into_iter().skip(1) {
-            let new = u32::try_from(vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
-            vertices.push(mesh.vertices[v as usize]);
-            copies.push((new, v));
-            for (i, &f) in around.iter().enumerate() {
-                if root(&mut group, i) == r {
-                    for x in &mut faces[f] {
-                        if *x == v {
-                            *x = new;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let out_faces = faces
-        .into_iter()
-        .enumerate()
-        .map(|(f, vs)| OutFace::copy(mesh, f, vs))
-        .collect();
-    let out = rebuild(mesh, vertices, out_faces, &copies, "Split")?;
-    let out = finish(out, "Split")?;
-    // PF-10: split all round a closed loop, the cut is two loops and
-    // nothing stays selected. Open runs keep what still exists.
-    let mut chosen_at: BTreeMap<u32, usize> = BTreeMap::new();
-    for &(a, b) in &chosen {
-        *chosen_at.entry(a).or_default() += 1;
-        if b != a {
-            *chosen_at.entry(b).or_default() += 1;
-        }
-    }
-    let closed = points.iter().all(|v| chosen_at.get(v) == Some(&2));
-    if closed {
-        return Ok((out, Vec::new()));
-    }
-    let now: BTreeSet<(u32, u32)> = out.edges().into_iter().collect();
-    let kept = chosen.into_iter().filter(|e| now.contains(e)).collect();
-    Ok((out, kept))
-}
-
 /// Ordered boundary chains of the selected edges, each oriented along its
 /// neighbouring polygon's traversal. Returns (points, closed, faces per edge).
 type Chain = (Vec<u32>, bool, Vec<usize>);
@@ -1141,9 +1083,93 @@ pub(crate) fn corner_among(
         .map(|(corner, _)| corner)
 }
 
-fn grow_quads(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)> {
-    let chains = border_chains(mesh, edges, "Grow Quads")?;
+/// Grow Quads' settings (GQ-01).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct GrowQuadsOptions {
+    /// Each new point goes as far as its own side edge is long; `offset` is
+    /// ignored.
+    auto_offset: bool,
+    /// How far the row goes with Auto Offset off; below 0 counts as 0.
+    offset: f64,
+}
+
+impl GrowQuadsOptions {
+    /// What Shift+Q runs: Auto Offset on.
+    const AUTO: Self = Self {
+        auto_offset: true,
+        offset: 0.,
+    };
+}
+
+/// A grown point, and how many of the preceding row's lengths it moved.
+type Grown = (DVec3, f64);
+
+/// The new row outside the border `points` (GQ-01): each point continues its
+/// own side edge. Also returns, per border edge, the inner side point of each
+/// end (for UVs).
+fn grown_row(
+    mesh: &Mesh,
+    points: &[u32],
+    polys: &[usize],
+    options: GrowQuadsOptions,
+) -> Result<(Vec<Grown>, Vec<[u32; 2]>)> {
     let p = |v: u32| mesh.vertices[v as usize];
+    let n = points.len();
+    // Per point, for each selected edge meeting there: its outward in-plane
+    // direction, its side edge pointing out, and its polygon.
+    let mut meets: Vec<Vec<(DVec3, DVec3, usize)>> = vec![Vec::new(); n];
+    let mut sides = Vec::with_capacity(polys.len());
+    for (e, &f) in polys.iter().enumerate() {
+        let (i, j) = (e, (e + 1) % n);
+        let (x, y) = (points[i], points[j]);
+        let outward = unit((p(y) - p(x)).cross(mesh.normal(f)), "Grow Quads border")?;
+        let vs = &mesh.faces[f].vertices;
+        let side_of = |v: u32, other: u32| {
+            let c = vs.iter().position(|&u| u == v).unwrap_or(0);
+            let (prev, next) = (vs[(c + vs.len() - 1) % vs.len()], vs[(c + 1) % vs.len()]);
+            if prev == other { next } else { prev }
+        };
+        let pair = [side_of(x, y), side_of(y, x)];
+        meets[i].push((outward, p(x) - p(pair[0]), f));
+        meets[j].push((outward, p(y) - p(pair[1]), f));
+        sides.push(pair);
+    }
+    let mut row = Vec::with_capacity(n);
+    for (at, meets) in points.iter().map(|&v| p(v)).zip(&meets) {
+        let own = meets.iter().map(|m| m.1.length()).sum::<f64>() / meets.len() as f64;
+        let offset = options.offset.max(0.);
+        // A corner whose two border edges are both selected has no side edge
+        // of its own: it goes the offset out from both. With Auto Offset the
+        // rule is unknown (GQ-Q1), so it keeps the earlier one.
+        let moved = match meets[..] {
+            [(a, _, f), (b, _, g)] if f == g => {
+                let across = unit(a + b, "Grow Quads direction")?;
+                if options.auto_offset {
+                    across * own
+                } else {
+                    across * (offset / across.dot(a))
+                }
+            }
+            _ => {
+                let mut along = DVec3::ZERO;
+                for (_, side, _) in meets {
+                    along += unit(*side, "Grow Quads side edge")?;
+                }
+                let length = if options.auto_offset { own } else { offset };
+                unit(along, "Grow Quads direction")? * length
+            }
+        };
+        row.push((at + moved, moved.length() / own));
+    }
+    Ok((row, sides))
+}
+
+fn grow_quads(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    options: GrowQuadsOptions,
+) -> Result<(Mesh, Vec<(u32, u32)>)> {
+    let chains = border_chains(mesh, edges, "Grow Quads")?;
     let mut vertices = mesh.vertices.clone();
     let mut faces: Vec<OutFace> = (0..mesh.faces.len())
         .map(|f| OutFace::copy(mesh, f, mesh.faces[f].vertices.clone()))
@@ -1151,46 +1177,22 @@ fn grow_quads(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)
     let mut outer = Vec::new();
     for (points, _closed, polys) in chains {
         let n = points.len();
-        // Outward in-plane direction and preceding-row size per point.
-        let mut dir = vec![DVec3::ZERO; n];
-        let mut size = vec![(0., 0); n];
-        // Per border polygon, the inner side point of each end (for UVs).
-        let mut sides: Vec<[u32; 2]> = Vec::with_capacity(polys.len());
-        for (e, &f) in polys.iter().enumerate() {
-            let mut pair = [0; 2];
-            let (i, j) = (e, (e + 1) % n);
-            let (x, y) = (points[i], points[j]);
-            let normal = mesh.normal(f);
-            let out_dir = unit((p(y) - p(x)).cross(normal), "Grow Quads border")?;
-            let vs = &mesh.faces[f].vertices;
-            for (k, v, other) in [(i, x, y), (j, y, x)] {
-                dir[k] += out_dir;
-                let c = vs.iter().position(|&u| u == v).unwrap_or(0);
-                let (prev, nxt) = (vs[(c + vs.len() - 1) % vs.len()], vs[(c + 1) % vs.len()]);
-                let side = if prev == other { nxt } else { prev };
-                size[k].0 += p(v).distance(p(side));
-                size[k].1 += 1;
-                pair[usize::from(k == j)] = side;
-            }
-            sides.push(pair);
-        }
+        let (row, sides) = grown_row(mesh, &points, &polys, options)?;
         let mut grown = Vec::with_capacity(n);
-        for k in 0..n {
-            let d = unit(dir[k], "Grow Quads direction")?;
-            let len = size[k].0 / size[k].1.max(1) as f64;
-            let id = u32::try_from(vertices.len()).map_err(|_| "Mesh point budget exceeded")?;
-            vertices.push(p(points[k]) + d * len);
-            grown.push(id);
+        for (at, _) in &row {
+            grown.push(u32::try_from(vertices.len()).map_err(|_| "Mesh point budget exceeded")?);
+            vertices.push(*at);
         }
         for (e, &template) in polys.iter().enumerate() {
             let (i, j) = (e, (e + 1) % n);
             // Provisional UVs (SQ-UV-01): border corners keep their UVs in
             // the border polygon (but see the continuous UVs below); grown
-            // points continue them outward by one row's step
-            // (2 * border - inner side point).
+            // points continue them outward by as much of a row's step as
+            // they moved (a whole step: 2 * border - inner side point).
             let at = |v: u32| corner_in(mesh, template, v);
-            let grown_uv = |v: u32, side: u32| -> Option<CornerBlend> {
-                Some(vec![(at(v)?, 2.), (at(side)?, -1.)])
+            let grown_uv = |k: usize, side: u32| -> Option<CornerBlend> {
+                let step = row[k].1;
+                Some(vec![(at(points[k])?, 1. + step), (at(side)?, -step)])
             };
             faces.push(OutFace {
                 template,
@@ -1199,14 +1201,20 @@ fn grow_quads(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)
                 blends: vec![
                     at(points[j]).map(|c| vec![(c, 1.)]),
                     at(points[i]).map(|c| vec![(c, 1.)]),
-                    grown_uv(points[i], sides[e][0]),
-                    grown_uv(points[j], sides[e][1]),
+                    grown_uv(i, sides[e][0]),
+                    grown_uv(j, sides[e][1]),
                 ],
             });
             outer.push(edge_key(grown[i], grown[j]));
         }
     }
     let mut out = rebuild(mesh, vertices, faces, &[], "Grow Quads")?;
+    // Offset 0 still makes the row, on top of the border (GQ-01).
+    for f in mesh.faces.len()..out.faces.len() {
+        if out.normal(f) == DVec3::ZERO {
+            out.attributes.degenerate_faces.insert(f as u32);
+        }
+    }
     // UVN-T-06: a grown quad's two border corners carry their points'
     // continuous UVs, not the border polygon's (they differ at a seam, so
     // the measured quad jumps across it). A stored point UV says what that
@@ -1256,27 +1264,26 @@ fn grow_quads(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)
     Ok((finish(out, "Grow Quads")?, outer))
 }
 
-fn fill_quads(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)> {
+fn fill_quads(
+    mesh: &Mesh,
+    edges: &[(u32, u32)],
+    grid_pattern: bool,
+) -> Result<(Mesh, Vec<(u32, u32)>)> {
     let chains = border_chains(mesh, edges, "Fill Quads")?;
-    let [(points, true, polys)] = &chains[..] else {
-        return Err("Fill Quads needs one closed border loop".into());
+    let [(points, closed, polys)] = &chains[..] else {
+        return Err("Fill Quads needs one border loop".into());
     };
+    if !closed && !grid_pattern {
+        return Err("Fill Quads needs one closed border loop".into());
+    }
     let n = points.len();
-    if n < 4 || n % 2 != 0 {
+    if !grid_pattern && (n < 4 || n % 2 != 0) {
         return Err("Fill Quads needs a loop with an even number of edges (4 or more)".into());
     }
     // Fill runs against the border's traversal.
     let fill: Vec<u32> = points.iter().rev().copied().collect();
     let p = |v: u32| mesh.vertices[v as usize];
-    let quads = if n == 8 {
-        fan_quads(&fill, edges, p)
-    } else {
-        ladder_quads(&fill, p)
-    };
-    let mut faces: Vec<OutFace> = (0..mesh.faces.len())
-        .map(|f| OutFace::copy(mesh, f, mesh.faces[f].vertices.clone()))
-        .collect();
-    // Polygons using each border point, for UVs.
+    // Polygons using each border point: the grid's corners, and UVs.
     let mut around: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
     for (f, face) in mesh.faces.iter().enumerate() {
         for &x in &face.vertices {
@@ -1285,16 +1292,56 @@ fn fill_quads(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)
             }
         }
     }
-    for vertices in quads {
-        let vertices = vertices.to_vec();
+    let mut all_points = mesh.vertices.clone();
+    let mut grid = None;
+    let quads = if grid_pattern {
+        let first_new =
+            u32::try_from(all_points.len()).map_err(|_| "Mesh point budget exceeded")?;
+        let made =
+            crate::edges::fill_grid::grid(&fill, *closed, p, |v| around[&v].len(), first_new)?;
+        all_points.extend(
+            made.points
+                .iter()
+                .map(|blend| blend.iter().map(|(&v, &w)| p(v) * w).sum::<DVec3>()),
+        );
+        let quads = made.quads.clone();
+        grid = Some((first_new, made));
+        quads
+    } else if n == 8 {
+        fan_quads(&fill, edges, p)
+    } else {
+        ladder_quads(&fill, p)
+    };
+    let mut faces: Vec<OutFace> = (0..mesh.faces.len())
+        .map(|f| OutFace::copy(mesh, f, mesh.faces[f].vertices.clone()))
+        .collect();
+    for quad in quads {
+        let vertices = quad.to_vec();
         // Provisional UVs (SQ-UV-01): each corner takes the UV its point has
         // in the polygon using it that faces most like the fill.
-        let normal = (p(vertices[2]) - p(vertices[0])).cross(p(vertices[3]) - p(vertices[1]));
+        let at = |k: usize| all_points[vertices[k] as usize];
+        let normal = (at(2) - at(0)).cross(at(3) - at(1));
         let unit_normal = normal.normalize_or_zero();
-        let sources: Vec<Option<(usize, usize)>> = vertices
-            .iter()
-            .map(|&x| corner_among(mesh, &around[&x], x, normal))
-            .collect();
+        let source = |x: u32| corner_among(mesh, &around[&x], x, normal);
+        if let Some((first_new, grid)) = &grid {
+            // A new point's UV follows the same blend as its place
+            // (provisional, as SQ-UV-01).
+            let blend = |x: u32| -> Option<CornerBlend> {
+                let Some(new) = x.checked_sub(*first_new) else {
+                    return Some(vec![(source(x)?, 1.)]);
+                };
+                let parts = grid.points[new as usize].iter();
+                parts.map(|(&v, &w)| Some((source(v)?, w))).collect()
+            };
+            faces.push(OutFace {
+                template: polys[0],
+                blends: vertices.iter().map(|&x| blend(x)).collect(),
+                vertices,
+                donors: vec![None; 4],
+            });
+            continue;
+        }
+        let sources: Vec<Option<(usize, usize)>> = vertices.iter().map(|&x| source(x)).collect();
         // A corner whose polygons all face another way (a point on a cube
         // edge whose same-side polygon was the hole) would borrow another
         // side's UVs. With the other three trusted, complete the
@@ -1323,9 +1370,10 @@ fn fill_quads(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)
             blends,
         });
     }
-    let mut out = rebuild(mesh, mesh.vertices.clone(), faces, &[], "Fill Quads")?;
+    let filled_by_fan = grid.is_none() && n == 8;
+    let mut out = rebuild(mesh, all_points.clone(), faces, &[], "Fill Quads")?;
     let ring: BTreeSet<usize> = around.values().flatten().copied().collect();
-    if n == 8 && crate::corner_uv::flat(mesh, ring) {
+    if filled_by_fan && crate::corner_uv::flat(mesh, ring) {
         fan_seam_uvs(mesh, &mut out);
     }
     Ok((
@@ -1587,11 +1635,7 @@ fn to_curves(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>
         out.faces.push(Face {
             vertices: ids,
             uv: None,
-            material: mesh
-                .faces
-                .first()
-                .map(|f| f.material.clone())
-                .unwrap_or_default(),
+            material: mesh.faces.first().map(|f| f.material).unwrap_or_default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -1772,6 +1816,9 @@ fn split_normals(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u
 impl crate::Editor {
     /// Run an Edge command row on the selected edges as one undoable edit.
     pub(crate) fn edge_command(&mut self, command: EdgeCommand) -> Result<()> {
+        if command == EdgeCommand::Split {
+            return self.split_edges(Default::default());
+        }
         let item = self.edge_insert_target(command.label())?;
         if self.scene.selection.mode != crate::Mode::Edge {
             return Err(format!("{} works in Edge mode", command.label()));
@@ -1795,8 +1842,12 @@ impl crate::Editor {
         }
         let old_points = mesh.vertices.len();
         let selection = match command {
-            // CMD-O-edge-join-two: Join leaves nothing selected.
-            EdgeCommand::Join | EdgeCommand::JoinAveraged => Vec::new(),
+            // CMD-O-edge-join-two: Join leaves nothing selected; GQ-02: nor
+            // does Grow Quads.
+            EdgeCommand::Join
+            | EdgeCommand::JoinAveraged
+            | EdgeCommand::GrowQuads
+            | EdgeCommand::GrowQuadsBy(_) => Vec::new(),
             _ => selection,
         };
         let mark = self.history_mark();

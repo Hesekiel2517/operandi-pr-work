@@ -127,6 +127,8 @@ pub enum Captured {
 /// (`[`, `,`), arrows keep the `Arrow` prefix used by the factory map.
 pub fn key_text(key: Key) -> String {
     match key {
+        input::KEYPAD_MULTIPLY => "NumpadMultiply".into(),
+        input::KEYPAD_EQUALS => "NumpadEquals".into(),
         Key::ArrowUp => "ArrowUp".into(),
         Key::ArrowDown => "ArrowDown".into(),
         Key::ArrowLeft => "ArrowLeft".into(),
@@ -163,6 +165,9 @@ pub fn chord_text(mods: Modifiers, key: Key, keypad: bool) -> String {
     parts.push(match (keypad, key) {
         (true, Key::Period) => "NumpadDecimal".into(),
         (true, Key::Slash) => "NumpadDivide".into(),
+        (true, Key::Minus) => "NumpadMinus".into(),
+        // Shift turns the keypad's + into its twin.
+        (true, Key::Plus | Key::Equals) => "NumpadPlus".into(),
         (true, _) if name.len() == 1 && name.as_bytes()[0].is_ascii_digit() => {
             format!("Numpad{name}")
         }
@@ -716,7 +721,7 @@ impl Operandi {
             ui.label("Keys for");
             let layout = format!("This layout ({})", self.layouts.current);
             let before = self.input_map_ui.scope;
-            egui::ComboBox::from_id_salt("input-map-scope")
+            crate::controls::dropdown::ComboBox::from_id_salt("input-map-scope")
                 .selected_text(match before {
                     Scope::Global => "Global".to_owned(),
                     Scope::Layout => layout.clone(),
@@ -772,7 +777,7 @@ impl Operandi {
                 .iter()
                 .find(|(m, _)| Some(*m) == self.input_map_ui.mode)
                 .map_or("All modes", |(_, name)| name);
-            egui::ComboBox::from_id_salt("input-map-mode")
+            crate::controls::dropdown::ComboBox::from_id_salt("input-map-mode")
                 .selected_text(label)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.input_map_ui.mode, None, "All modes");

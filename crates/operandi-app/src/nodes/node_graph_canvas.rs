@@ -75,6 +75,7 @@ pub(crate) fn graph_canvas(ui: &mut Ui, g: &StoredGraph, w: &mut GraphWindow) {
         accepts: &|_, _| false,
         tool: None,
         outside_wire: None,
+        pinned: None,
     };
     let out = show_fitting(ui, &mut w.canvas, &mut view, &input, fit);
     w.pan = view.pan;
@@ -122,6 +123,7 @@ pub(crate) fn graph_model(g: &StoredGraph, selected: Option<usize>) -> CanvasMod
         stubs: vec![],
         links: vec![],
         carries: Default::default(),
+        fixed_sides: Default::default(),
     }
 }
 
@@ -141,11 +143,14 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
     CanvasBox {
         display: Default::default(),
         raised: false,
+        banks: None,
+        resize_min: None,
         id: BoxId::new(i.to_string()),
         rect: [at.x, at.y, NODE_W, ROWS_TOP + ROW_H * rows as f32],
         ports: ports.collect(),
         hidden: false,
         title: n.name.clone(),
+        icon: None,
         header_h: HEADER_H,
         look: BoxLook {
             strip: None,
@@ -154,6 +159,8 @@ fn graph_box(g: &StoredGraph, i: usize, n: &GraphNode, at: Pos2, selected: bool)
             outline: theme::text().gamma_multiply(OUTLINE_TINT),
             text: theme::text(),
             locked: false,
+            pinned: false,
+            ..BoxLook::default()
         },
         selected,
         movable: false,
@@ -220,6 +227,8 @@ fn graph_wires(g: &StoredGraph) -> Vec<Wire> {
                 colour,
                 selected: false,
                 ignores_pointer: false,
+                elbows: vec![],
+                selected_elbow: None,
             })
         })
         .collect()

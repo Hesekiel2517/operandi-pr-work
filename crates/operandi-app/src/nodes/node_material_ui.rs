@@ -523,7 +523,8 @@ impl Operandi {
     /// The node view of Material Group `group`, editable (node editing).
     fn group_board_body(&mut self, ui: &mut Ui, group: NodeId) {
         let tree = self.editor.scene.shader_tree.clone();
-        let Some(board) = tree.board(group) else {
+        // The page's boxes: those taken off it (NG-201) show as stubs.
+        let Some(board) = tree.page_board(group) else {
             self.graph_window.group = None;
             empty_node_view(ui);
             return;

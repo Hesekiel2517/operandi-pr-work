@@ -1,0 +1,70 @@
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41. -->
+<!-- requires-feature: physics -->
+# Simulation rules
+
+A **rule** changes particles, the points of a Material Body, the points of a cloth or dynamic bodies while the simulation runs. Once a frame, on every particle or point where its condition holds, it sets one value. With rules and [values](particles.md#values), one setup can wake grains where a glowing tip passes, push hot particles up, count how long something has burned, or take particles out when they fall too far.
+
+Rules belong to a Dynamics Solver. Select the solver; its **Rules** section lists them. Click **Add Rule** to add one.
+
+| Row | What it does |
+|---|---|
+| **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
+| **Target** | The Particles item, the Material Body (liquids too), the cloth or the dynamic body it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
+| **When** | The condition. Empty means everywhere. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **To** | The new value. |
+
+Type in **When** or **To** and press Enter. Rules run in their order, so a later rule sees what an earlier one set. A rule the solver can't run (no target, a name `near()` can't find) is listed on the solver's tab and left out.
+
+## Writing conditions and values
+
+**When** and **To** are small formulas worked out for every particle or point:
+
+- `@name` reads one of its values: `@heat`, `@sleep`, `@stick`. A value it doesn't have yet is 0 (`stiffness` is 1). `@torn` is 1 on a cloth point whose cloth has torn there.
+- `@hit` is 1 while the particle or point touches a body at the end of the frame, else 0. `@hitX`, `@hitY`, `@hitZ` are where on the body it touches, `@hitNX`, `@hitNY`, `@hitNZ` the way out of the body there, and `@hitSpeed` how fast it moves against the body. Only a target whose rules read one of them gets them. A touch that starts and ends between two frames is missed.
+- `@x`, `@y`, `@z` are where it is, `@vx`, `@vy`, `@vz` how fast it moves along each axis, `@speed` how fast it moves, `@age` how many seconds a particle has lived, `@id` its number.
+- `frame`, `time` (seconds), `dt` (seconds per frame) and `pi`.
+- `near(Ember)` is the distance to the item named Ember, which may be animated. Put names with spaces in quotes: `near("Big Ember")`.
+- `posx(Ember)`, `posy(Ember)`, `posz(Ember)` are where that item is, for a target such as a cloth's `pinX` (see [Cloth](cloth.md#values-the-cloth-reads)).
+- `rand()` is a random number from 0 to 1, different for each particle and each frame, the same every time you simulate.
+- `around(@burn, 0.05)` is the largest `burn` among the other particles or points of the same target within 0.05 m (0 when there are none). This is how something spreads from neighbour to neighbour: fire along a cloth, a glow through a heap of grains. The distance is a plain number.
+- `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`, `if(condition, then, otherwise)`.
+- Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 or 0; join them with `&&` (and), `||` (or), `!` (not).
+
+## Examples
+
+- Sleeping grains fall where a glowing tip passes: give the emitter `sleep` 1, then **When** `near(Tip) < 0.02`, **Set** `sleep`, **To** `0`.
+- Hot particles rise: **When** `@heat > 0.5`, **Set** `vy`, **To** `2`.
+- A burn timer: **Set** `burnt`, **To** `@burnt + dt`. Then a second rule takes the particles out after two seconds: **When** `@burnt > 2`, **Set** `remove`, **To** `1`.
+- Count how often grains land: **When** `@hit > 0 && @was == 0`, **Set** `landings`, **To** `@landings + 1`, followed by **Set** `was`, **To** `@hit`.
+- Some particles stick, at random: **When** `rand() < 0.3 && @age < dt`, **Set** `stick`, **To** `1`.
+- Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
+
+Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.
+
+## Rules on bodies
+
+A rule whose target is a dynamic body, or the Dynamics Solver for all of them, runs once a frame on each body, after the bodies move and before particles, cloth and sand meet them. `@x`, `@y`, `@z` are where the body is, `@vx`, `@vy`, `@vz` how fast it moves; setting `vx`, `vy` or `vz` gives the body that speed. `@id` is the body's item number, `@age` is 0. Two names move bodies:
+
+| Value | What the body does |
+|---|---|
+| `active` | Below 0.5 the body is held where it is, as if keyed, until a rule sets it back to 1 (it starts at 1). Held bodies still push others. |
+| `goal` | From 0 to 1, how much of the way the body moves each frame to `goalX`, `goalY`, `goalZ`; an axis without one keeps the body's start place. 1 holds it there. |
+
+Examples:
+
+- A crate hangs until frame 50: target the crate, **Set** `active`, **To** `if(frame < 50, 0, 1)`. (With **When** `frame < 50` and **To** `0` it would never be let go: a value keeps what a rule last set.)
+- Balloons on strings: target the solver, **Set** `goal`, **To** `0.1`, then **Set** `goalY`, **To** `3`. Each body drifts up to 3 m above the ground and stays near its start on the ground plan.
+- A body jumps when a marker passes: **When** `near(Marker) < 0.5`, **Set** `vy`, **To** `5`.
+
+A body's values are cached with the simulation, so a resumed simulation carries on with them. Bodies have no Values section yet: every name starts at 0 (`active` at 1).
+
+## Scripts
+
+`operandi.physics.rule.add target:<item> when:"@y > 1" set:heat to:1` adds a rule, `operandi.physics.rule.set index:1 attr:to value:"@heat + dt"` changes one part (`enable`, `target`, `when`, `set` or `to`), and `operandi.physics.rule.remove index:1` deletes it. `operandi.physics.query` lists every solver's rules under `rules`.
+
+## Related
+
+- [Particles](particles.md)
+- [Sand, snow, soil and liquids](sand-snow-liquids.md)
+- [Rigid-body physics](rigid-body-physics.md)

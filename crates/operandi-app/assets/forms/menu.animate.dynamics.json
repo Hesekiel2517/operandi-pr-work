@@ -52,6 +52,7 @@
     { "command": "operandi.physics.continuum.make type:liquid", "label": "Make Liquid" },
     { "command": "operandi.physics.continuum.remove", "label": "Remove Material" },
     { "command": "operandi.physics.surface.add", "label": "Add Particle Surface" },
+    { "command": "operandi.physics.whitewater.add", "label": "Add Whitewater" },
     { "divider": "" },
     { "command": "operandi.physics.smoke.add", "label": "Add Smoke Domain" },
     { "command": "operandi.physics.smoke.source", "label": "Make Smoke Source" },

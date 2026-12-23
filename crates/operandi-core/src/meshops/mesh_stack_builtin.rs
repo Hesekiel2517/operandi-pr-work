@@ -712,6 +712,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_thicken::entries());
     table.extend(crate::meshop_polygon_type::entries());
     table.extend(crate::meshop_part_tag::entries());
+    table.extend(crate::meshop_stash::entries());
     // Their Selection input picks edges and points (#19).
     table.extend(crate::meshop_types::with_element(
         crate::mesh_stack_tools::edge_entries(),
@@ -760,6 +761,7 @@ pub(crate) fn builtin() -> Vec<Arc<dyn OpDef>> {
     table.extend(crate::meshop_magnet::entries());
     table.extend(crate::meshop_push_influence::entries());
     table.extend(crate::meshop_morph_influence::entries());
+    table.push(super::meshop_mdd::entry());
     table.extend(crate::meshop_uv_transform::entries());
     table.extend(crate::meshop_wrap::entries());
     table.extend(crate::meshop_cage::entries());

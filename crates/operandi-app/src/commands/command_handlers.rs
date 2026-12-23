@@ -204,6 +204,10 @@ fn answers(r: &mut Commands) {
     selection_answers(r);
     deform_answers(r);
     toggle_answers(r);
+    r.answer("operandi.topology.tool", |a, c| {
+        CommandState::lit(a.topology_tool_lit(c.rest))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     crate::rigging::acs3_rig_clay_ui::answers(r);
     r.answer("operandi.view3d.advancedDetail", |a, call| {
         use crate::view::advanced_view::Detail;
@@ -343,9 +347,12 @@ fn deform_answers(r: &mut Commands) {
 fn toggle_answers(r: &mut Commands) {
     // The view header's toggles (HT-3) light from these (UIC-223): the
     // view's own settings, the same fields as Viewport Properties.
-    let toggles: [(&str, StateHandler); 6] = [
+    let toggles: [(&str, StateHandler); 7] = [
         ("view3d.showweights", |a, _| {
             CommandState::lit(a.display.settings.drawing.weights)
+        }),
+        ("operandi.view3d.showEdgeWeights", |a, _| {
+            CommandState::lit(a.display.settings.drawing.edge_weights)
         }),
         ("view.topologyMode", |a, _| {
             CommandState::lit(a.display.settings.drawing.topology)
@@ -366,6 +373,8 @@ fn toggle_answers(r: &mut Commands) {
     for (name, state) in toggles {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer(crate::view::view_lock::COMMAND, |a, _| a.view_lock_state())
+        .unwrap_or_else(|e| panic!("{e}"));
     // Lazy Selection and Shortest Path Mode light while on (SL-03, SL-70).
     r.answer("select.lazyState", |a, _| {
         CommandState::lit(a.selection_preferences.lazy_selection)
@@ -375,6 +384,12 @@ fn toggle_answers(r: &mut Commands) {
         CommandState::lit(a.selection_preferences.shortest_path_mode)
     })
     .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("Select Through", |a, _| {
+        CommandState::lit(a.selection_preferences.select_through)
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    r.answer("componentMode.autoSelect", |a, _| a.auto_select_state())
+        .unwrap_or_else(|e| panic!("{e}"));
     // Quick Align and Ground Align light while their mode is on.
     for name in ["Quick Align", "Ground Align"] {
         r.answer(name, |a, c| {
@@ -525,7 +540,9 @@ fn create_answers(r: &mut Commands) {
     for (name, state) in lit {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
-    for name in ["Ruler", "Protractor", "Dimensions"] {
+    r.answer("Dimensions", |a, _| CommandState::lit(a.dimensions.on))
+        .unwrap_or_else(|e| panic!("{e}"));
+    for name in ["Ruler", "Protractor", "Retopo Sketch"] {
         r.answer(name, |a, c| {
             CommandState::lit(a.utility.is_some_and(|u| u.label() == c.entry.name))
         })
@@ -805,6 +822,10 @@ impl Operandi {
     /// takes it (the older parsers in `execute` do).
     pub(crate) fn run_registered(&mut self, text: &str) -> bool {
         let line = text.trim();
+        // Simulate runs on its worker in the window (physics_ui.rs).
+        if self.ask_simulate(line) {
+            return true;
+        }
         // Kit commands bind their own arguments (kit_command_run.rs).
         if self.run_kit_line(line) {
             return true;
@@ -841,18 +862,27 @@ fn build() -> Commands {
     crate::commands::default_key_commands::register(&mut r);
     crate::commands::work_plane_commands::register(&mut r);
     super::center_pivot_commands::register(&mut r);
+    super::mcp_setup::register(&mut r);
     crate::render::cycles_view::register(&mut r);
     crate::items::replicator_ui::register(&mut r);
+    // The Preset Browser's layout (presets/preset_browser_ui/folders.rs).
+    on_words(&mut r, &["operandi.pbview.layout"], |a, c| {
+        a.browser_layout_command(c.rest)
+    });
+    mdd_commands(&mut r);
     on_words(&mut r, &["operandi.item.gpuUnload"], |a, c| {
         a.gpu_unload_command(c.rest)
     });
     key_commands(&mut r);
+    crate::window_layout::panel_tab_keys::register(&mut r);
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
+    crate::window_layout::toolbox_user_tabs::register(&mut r);
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });
     tables(&mut r);
+    tool_preset_lines(&mut r);
     workbench(&mut r);
     form_editor(&mut r);
     menu_commands(&mut r);
@@ -865,14 +895,39 @@ fn build() -> Commands {
     r
 }
 
+/// File menu state for the MDD point-cache commands (files/mdd_ui.rs).
+fn mdd_commands(r: &mut Commands) {
+    for name in crate::files::mdd_ui::COMMANDS {
+        r.answer(name, |app, _| {
+            CommandState::unless(
+                app.editor
+                    .scene
+                    .active()
+                    .is_none_or(|item| !item.is_mesh())
+                    .then_some("Select a mesh for MDD"),
+            )
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+    }
+}
+
 /// The unified Schematic's panels (`nodes/schematic_editor.rs`, One
 /// Schematic step 5A).
 fn schematic_panels(r: &mut Commands) {
+    on_words(r, &["operandi.graph.arrangeSafeZone"], |a, c| {
+        a.graph_arrange_safe_zone_command(c.rest)
+    });
+    on_words(r, &["operandi.graph.centerView"], |a, c| {
+        a.graph_center_view_command(c.rest)
+    });
     on_words(r, &["operandi.graph.followSelection"], |a, c| {
         a.schematic_follow_command(c.rest)
     });
     on(r, &["operandi.graph.levelUp"], |a, _| {
         a.schematic_level_up()
+    });
+    on_words(r, &["operandi.graph.minimap"], |a, c| {
+        a.graph_minimap_command(c.rest)
     });
     on(r, &["operandi.graph.newWindow"], |a, _| {
         a.schematic_new_window()
@@ -888,6 +943,9 @@ fn schematic_panels(r: &mut Commands) {
     });
     on(r, &["operandi.graph.panels"], |a, _| {
         a.status = a.schematic_panels_text()
+    });
+    on(r, &["operandi.graph.pinSelection"], |a, _| {
+        a.graph_pin_selection_command()
     });
     on_words(r, &["operandi.graph.portLinks"], |a, c| {
         a.graph_port_links_command(c.rest)
@@ -925,9 +983,11 @@ fn key_commands(r: &mut Commands) {
 /// library folders (`operandi.kit.libraryFolder`,
 /// kit_library_preferences.rs).
 fn kit_downloads_and_libraries(r: &mut Commands) {
-    on_words(r, &["operandi.kit.tool"], |a, c| {
-        a.kit_command(c.entry.name, c.rest)
-    });
+    on_words(
+        r,
+        &["operandi.kit.tool", "operandi.kit.itemDraw"],
+        |a, c| a.kit_command(c.entry.name, c.rest),
+    );
     on_words(r, &["operandi.kit.get"], |a, c| a.kit_get_command(c.rest));
     on_words(r, &["operandi.kit.libraryFolder"], |a, c| {
         a.kit_library_folder_command(c.rest)
@@ -974,13 +1034,19 @@ const FORM_COMMANDS: &[&str] = &[
     "operandi.form.add",
     "operandi.form.addForm",
     "operandi.form.addDivider",
+    "operandi.form.addRow",
     "operandi.form.move",
     "operandi.form.set",
     "operandi.form.delete",
     "operandi.form.select",
     "operandi.form.find",
+    "operandi.form.copyButton",
+    "operandi.form.makeCopy",
+    "operandi.form.assignKey",
     "operandi.form.preview",
     "operandi.form.export",
+    "operandi.form.exportAll",
+    "operandi.form.importAll",
 ];
 
 /// Layouts stage 7: the answers the menus drawn from forms read (UIC-223;
@@ -990,6 +1056,7 @@ fn menu_answers(r: &mut Commands) {
     file_answers(r);
     select_answers(r);
     item_answers(r);
+    super::instance_commands::answers(r);
     view_answers(r);
     layout_answers(r);
     r.answer("app.undo", |a, _| {
@@ -1009,13 +1076,7 @@ fn menu_answers(r: &mut Commands) {
         history_state(a, HistoryAction::Redo, "Redo")
     })
     .unwrap_or_else(|e| panic!("{e}"));
-    r.answer("render", |_, _| {
-        CommandState::unless(crate::unavailable::unless(
-            operandi_cycles::available(),
-            NO_CYCLES,
-        ))
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
+    crate::render_selected::answers(r);
     r.answer("Preview", |a, _| CommandState {
         unavailable: crate::unavailable::unless(operandi_cycles::available(), NO_CYCLES)
             .map(str::to_owned),
@@ -1078,6 +1139,25 @@ fn lasso_style(rest: &str) -> Option<lasso::Style> {
 
 /// Sets a flag from an `on:` argument, or toggles it, quietly as the menu
 /// entries did; a bad `on:` says so.
+/// `operandi.view.hydra [on:] [renderer:]`: draw the active view live
+/// with a kit renderer (Storm unless `renderer:` names another); bare
+/// toggles that renderer.
+fn view_hydra(a: &mut Operandi, c: &Call<'_>) {
+    match on_word(c.rest) {
+        Ok(on) => {
+            let id = named_word(c.rest, "renderer", usize::MAX)
+                .unwrap_or_else(|| crate::storm_view::RENDERER.to_owned());
+            let drawn_by_it = a.live_renderer_of(a.active_view) == Some(id.as_str());
+            if on.unwrap_or(!drawn_by_it) {
+                a.set_live_renderer(&id);
+            } else {
+                a.stop_live_renderer();
+            }
+        }
+        Err(e) => a.status = e,
+    }
+}
+
 fn set_flag(a: &mut Operandi, rest: &str, flag: fn(&mut Operandi) -> &mut bool) {
     match on_word(rest) {
         Ok(on) => {
@@ -1216,13 +1296,7 @@ fn menu_commands(r: &mut Commands) {
     on_words(r, &["operandi.lasso.within"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.lasso_within)
     });
-    on_words(r, &["operandi.view.hydra"], |a, c| match on_word(c.rest) {
-        Ok(on) => {
-            let now = on.unwrap_or(!a.storm_on(a.active_view));
-            a.set_storm(now);
-        }
-        Err(e) => a.status = e,
-    });
+    on_words(r, &["operandi.view.hydra"], view_hydra);
     on_words(r, &["operandi.view.showLocked"], |a, c| {
         set_flag(a, c.rest, |a| &mut a.show_locked)
     });
@@ -1358,7 +1432,7 @@ fn file_answers(r: &mut Commands) {
 }
 
 /// Item > Transform's answers (spec freeze-transforms section 10 Q10):
-/// Reset needs a selected item, Freeze a selected mesh item, neither a
+/// Reset and Zero need a selected item, Freeze a selected mesh item, neither a
 /// live tool nor only locked items.
 fn item_answers(r: &mut Commands) {
     fn reason(a: &Operandi, freeze: bool) -> Option<String> {
@@ -1385,12 +1459,14 @@ fn item_answers(r: &mut Commands) {
             None
         }
     }
-    r.answer("transform.reset", |a, _| CommandState {
-        unavailable: reason(a, false),
-        on: false,
-        title: None,
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
+    for name in ["transform.reset", "operandi.transform.zero"] {
+        r.answer(name, |a, _| CommandState {
+            unavailable: reason(a, false),
+            on: false,
+            title: None,
+        })
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
     r.answer("transform.freeze", |a, _| CommandState {
         unavailable: reason(a, true),
         on: false,
@@ -1427,7 +1503,7 @@ fn handle_style_named(rest: &str) -> Option<crate::handle_preferences::HandleDet
 fn view_answers(r: &mut Commands) {
     let lit: [(&str, StateHandler); 7] = [
         ("operandi.view.hydra", |a, _| {
-            if crate::storm_view::available().is_some() {
+            if !crate::storm_view::live_renderers().is_empty() {
                 CommandState::lit(a.storm_on(a.active_view))
             } else {
                 CommandState::unless(Some(
@@ -1617,7 +1693,11 @@ fn form_editor(r: &mut Commands) {
     on_words(r, FORM_COMMANDS, |a, c| {
         a.form_command(&c.entry.name.to_ascii_lowercase(), c.rest)
     });
-    for name in ["operandi.form.find", "operandi.form.preview"] {
+    for name in [
+        "operandi.form.find",
+        "operandi.form.copyButton",
+        "operandi.form.preview",
+    ] {
         r.answer(name, |a, c| a.form_state(c.entry.name, c.rest))
             .unwrap_or_else(|e| panic!("{e}"));
     }
@@ -1891,6 +1971,21 @@ fn history_and_view_phrases(r: &mut Commands) {
     on(r, &["wireframe view"], |a, _| {
         a.display.set_style(view_display::Style::Wireframe, false)
     });
+    on(r, &["texture view"], |a, _| {
+        a.display.set_style(view_display::Style::Texture, false)
+    });
+    on(r, &["matcap view"], |a, _| {
+        a.display.set_style(view_display::Style::Reflection, false)
+    });
+    on(r, &["solid view"], |a, _| {
+        a.display.set_style(view_display::Style::Solid, false)
+    });
+    on(r, &["vertex map view"], |a, _| {
+        a.display.set_style(view_display::Style::VertexMap, false)
+    });
+    on(r, &[crate::input::WORK_PLANE_ACTION], |a, _| {
+        a.toggle_workplane_display()
+    });
     on(r, &["wireframe overlay none"], |a, _| {
         a.display.settings.active.overlay = view_display::Overlay::None;
     });
@@ -1901,6 +1996,9 @@ fn history_and_view_phrases(r: &mut Commands) {
         a.display.settings.active.overlay = view_display::Overlay::Colored;
     });
     on(r, &["toggle x-ray"], |a, _| a.toggle_xray());
+    on(r, &[viewport_properties::TOGGLE_ORBIT_SELECTED], |a, _| {
+        a.view3d_canonical(viewport_properties::TOGGLE_ORBIT_SELECTED_LINE);
+    });
     on(r, &["vertices"], |a, _| a.run(Command::Mode(Mode::Vertex)));
     on(r, &["edges"], |a, _| a.run(Command::Mode(Mode::Edge)));
     on(r, &["polygons"], |a, _| a.run(Command::Mode(Mode::Polygon)));
@@ -1960,10 +2058,9 @@ fn selection_phrases(r: &mut Commands) {
     on(r, &["add previous loop"], |a, _| {
         a.run(Command::Selection(SelectionOperation::AddPreviousLoop))
     });
-    on(r, &["select through"], |a, _| {
-        a.status =
-            "Select Through is unavailable. Middle-drag the lasso to include hidden components."
-                .into();
+    on(r, &["select through"], |a, _| a.toggle_select_through());
+    on_words(r, &["componentMode.autoSelect"], |a, c| {
+        a.auto_select_line(c.rest)
     });
     on(r, &["close loop"], |a, _| {
         a.run(Command::Selection(SelectionOperation::CloseLoop))
@@ -2083,9 +2180,15 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     on(r, &["subdivide options"], |a, _| a.open_subdivide_options());
     // DX-38: one instance of each selected mesh item.
     on(r, &["instance"], |a, _| a.run(Command::InstanceItems));
+    on(r, &["instance without children"], |a, _| {
+        a.run(Command::InstanceItemsAlone)
+    });
     on(r, &["merge instance"], |a, _| a.run(Command::MergeInstance));
     on(r, &["freeze instancer"], |a, _| {
         a.run(Command::FreezeReplicator)
+    });
+    on(r, &["detach picked copies"], |a, _| {
+        a.detach_view_picked_copies()
     });
     on(r, &["convert to instancer"], |a, _| {
         a.run(Command::ConvertToReplicator)
@@ -2122,6 +2225,9 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::panel_popover::register(r);
     crate::window_pie::register(r);
     crate::form_icons::register(r);
+    on_words(r, &[crate::view::view_lock::COMMAND], |a, c| {
+        a.lock_flat_view_command(c.rest)
+    });
     on_words(r, &["view.topologyMode"], |a, c| {
         a.set_topology_mode(c.rest)
     });
@@ -2249,6 +2355,10 @@ fn retopo_and_polygon_phrases(r: &mut Commands) {
     on_words(r, &["poly.skeleton"], |a, c| {
         a.kit_dialog_line(taz_kits_dialog::KitDialogKind::Skeleton, c.rest)
     });
+    on_words(r, &[edges_to_curves_ui::VERB], |a, c| {
+        a.edges_to_curves_line(c.rest)
+    });
+    on(r, &[items::stitch_setup::VERB], |a, _| a.stitch_setup());
     on(r, &["select.shortestPath"], |a, _| a.shortest_path());
     on(r, &["select.conditionalLoop"], |a, _| a.conditional_loop());
     on(r, &["select.lazyState"], |a, _| {
@@ -2400,6 +2510,19 @@ fn snapping_and_view_phrases(r: &mut Commands) {
                 a.activate_snap_preset(preset);
             }
         },
+    );
+}
+
+/// The Tool Presets panel's lines (tool_presets_panel.rs, #1409).
+fn tool_preset_lines(r: &mut Commands) {
+    on_words(
+        r,
+        &[
+            "operandi.toolPreset.duplicate",
+            "operandi.toolPreset.save",
+            "operandi.toolPreset.delete",
+        ],
+        |a, c| a.tool_preset_command(&c.entry.name.to_ascii_lowercase(), c.rest),
     );
 }
 
@@ -2723,6 +2846,18 @@ fn edge_row(a: &mut Operandi, c: &Call<'_>) {
         .iter()
         .find(|&&c| edge_panel::edge_action(c).eq_ignore_ascii_case(&line))
     {
+        // E2C-01: the Edges To Curves button and menu entry run the full
+        // command (its dialog); `edges.toCurve` stays the Polyline one.
+        if command == EdgeCommand::ToCurves {
+            a.edges_to_curves_line("");
+            return;
+        }
+        // FQ-05: Fill Quads asks first. Grow Quads (Shift+Q) doesn't; its
+        // button runs `edge.growQuads`, which does (GQ-02).
+        if command == EdgeCommand::FillQuads {
+            a.quads_line(edges::quads_ui::QuadsKind::Fill, &[]);
+            return;
+        }
         a.run_edge_command(command);
     }
 }

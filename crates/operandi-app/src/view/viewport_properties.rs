@@ -45,15 +45,16 @@ impl Tab {
     pub const ALL: [Tab; 5] = [
         Tab::Drawing,
         Tab::Visibility,
-        Tab::Advanced,
         Tab::Active,
         Tab::Inactive,
+        // Lux Options sits last, just above Cycles Options (Jason 12-19).
+        Tab::Advanced,
     ];
     pub fn label(self) -> &'static str {
         match self {
             Tab::Drawing => "Drawing and Control",
             Tab::Visibility => "Visibility",
-            Tab::Advanced => "Advanced Options",
+            Tab::Advanced => "Lux Options",
             Tab::Active => "Active Meshes",
             Tab::Inactive => "Inactive Meshes",
             Tab::Cycles => "Cycles Options",
@@ -148,6 +149,13 @@ impl SavedState {
 /// Input-map action: open the panel for the view under the pointer.
 pub const ACTION: &str = "Viewport Properties";
 
+/// Input-map action (OST-01/02, no factory key): flip Orbit Selected in
+/// the active view through [`TOGGLE_ORBIT_SELECTED_LINE`].
+pub const TOGGLE_ORBIT_SELECTED: &str = "Toggle Orbit Selected";
+
+/// The script line [`TOGGLE_ORBIT_SELECTED`] runs (OST-03).
+pub const TOGGLE_ORBIT_SELECTED_LINE: &str = "operandi.view3d.toggle setting:orbitSelected";
+
 /// The panel's width (points; about 400, VP-40..46).
 const POPOVER_WIDTH: f32 = 400.;
 /// VP-10..19: an unpinned panel closes once the pointer is this far outside.
@@ -200,6 +208,7 @@ pub(crate) mod key {
     pub const UV_SEAMS: &str = "uv_seams";
     pub const WEIGHTS: &str = "weights";
     pub const DISTORTION: &str = "distortion";
+    pub const EDGE_WEIGHTS: &str = "edge_weights";
     pub const SHOW_VERTICES: &str = "show_vertices";
     pub const SAME_AS_ACTIVE: &str = "inactive.same_as_active";
     pub const INVISIBLE: &str = "inactive.invisible";
@@ -610,6 +619,7 @@ impl Operandi {
     fn mode_row(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = crate::panel_presets::MENU_GAP;
                 let all = self.header_menu(ui, "All Tabs ⏷", |a, ui| a.all_tabs_menu(ui));
                 all.on_hover_text(
                     "Presets for every tab of this view (or chosen tabs), and the \
@@ -640,13 +650,14 @@ impl Operandi {
                     if !saved.is_empty() {
                         ui.separator();
                     }
+                    a.add_preset_to_pie_menu(ui);
                     if ui.button("Save Preset…").clicked() {
                         a.open_save_viewport_preset();
                         a.close_view_properties();
                         ui.close();
                     }
                     if ui.button("Revert to Default").clicked() {
-                        a.display = view_display::ViewDisplay::default();
+                        a.display = a.new_view_display();
                         a.status = "Viewport properties reverted to defaults".into();
                         ui.close();
                     }
@@ -663,7 +674,7 @@ impl Operandi {
         text: &str,
         menu: impl FnOnce(&mut Self, &mut Ui),
     ) -> Response {
-        let button = Button::new(RichText::new(text).color(theme::text()).small()).frame(false);
+        let button = crate::panel_presets::menu_button(text);
         let response = egui::containers::menu::MenuButton::from_button(button)
             .ui(ui, |ui| {
                 self.menu_owned_input = true;
@@ -926,3 +937,7 @@ pub(crate) use view3d::*;
 #[cfg(test)]
 #[path = "viewport_properties/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "viewport_properties/toggle_tests.rs"]
+mod toggle_tests;

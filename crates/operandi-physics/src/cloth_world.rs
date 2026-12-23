@@ -27,7 +27,13 @@ use rapier3d::parry::query;
 use rapier3d::parry::shape::{Segment, Shape, Triangle};
 use rapier3d::prelude::SharedShape;
 
-use crate::cloth::{ClothDesc, ClothFrame};
+use std::sync::{Arc, Mutex};
+
+use crate::abort::Abort;
+use crate::clock::Clock;
+use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
+use crate::cloth_drive::{self, Drive};
+use crate::cloth_tear;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::{blend, blend_poses};
@@ -38,6 +44,8 @@ use crate::shape_cache::ShapeCache;
 
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
+/// VBD looks for bodies this many thicknesses around each point.
+const CONTACT_REACH: f32 = 2.0;
 /// Passes of the strain limit per substep (a few converge the cap).
 const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
@@ -72,6 +80,104 @@ struct ClothRun {
     /// Each point's rest place from the rest shape's centre of mass
     /// (keeping the shape); empty when that is off.
     rest: Vec<Vector>,
+    /// Per stretch and bend pair, its spring's share of the cloth's
+    /// stiffness (from the points' `stiffness`); empty when all are 1.
+    edge_scale: Vec<f32>,
+    bend_scale: Vec<f32>,
+    /// The springs as VBD sees them; `None` with XPBD.
+    springs: Option<crate::cloth_vbd::Springs>,
+    /// The cloth with its burnt points' and torn springs' triangles and
+    /// lines gone, for the points last burnt (`ClothFrame::removed`) and
+    /// the springs last torn: made again only when more burn or tear, and
+    /// the same from any frame with those gone.
+    cut: Mutex<Option<CutKey>>,
+}
+
+/// What a cut cloth was cut by, and the cut cloth.
+type CutKey = (Vec<bool>, Vec<[u32; 2]>, Arc<ClothRun>);
+
+impl ClothRun {
+    /// This cloth without the triangles, lines and pins on a `removed`
+    /// point, and without the triangles and lines on a `torn` spring;
+    /// burnt points stay where they are. Its rest lengths and masses come
+    /// from the rest shape, so it is the same however the cut got there.
+    fn cut(&self, removed: &[bool], torn: &[[u32; 2]]) -> Arc<ClothRun> {
+        let mut cached = self.cut.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((mask, springs, run)) = cached.as_ref()
+            && mask == removed
+            && springs == torn
+        {
+            return run.clone();
+        }
+        let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
+        let keep = |p: &[u32]| !p.iter().any(|&i| gone(i)) && !cloth_tear::on_torn(p, torn);
+        let mut desc = self.desc.clone();
+        desc.triangles.retain(|t| keep(t));
+        desc.lines.retain(|l| keep(l));
+        desc.pinned.retain(|&i| !gone(i));
+        let mut left = prepare(desc);
+        // A point left with no triangle or line keeps its own mass and
+        // falls loose; only burnt points stay put.
+        for i in 0..left.mass.len() {
+            if !removed.get(i).copied().unwrap_or(false)
+                && left.inv_mass[i] == 0.0
+                && self.inv_mass[i] > 0.0
+            {
+                left.mass[i] = self.mass[i];
+                left.inv_mass[i] = self.inv_mass[i];
+            }
+        }
+        let run = Arc::new(left);
+        *cached = Some((removed.to_vec(), torn.to_vec(), run.clone()));
+        run
+    }
+
+    /// This cloth for one frame of `drive`: held points get no inverse
+    /// mass (so the springs hang from them) and the springs take the
+    /// points' stiffness.
+    fn driven(&self, drive: &Drive) -> ClothRun {
+        let held = drive.held_mask(self.mass.len());
+        let inv_mass = (self.inv_mass.iter().zip(&held))
+            .map(|(w, h)| if *h { 0.0 } else { *w })
+            .collect();
+        let scales = |pairs: &[(u32, u32, f32)]| -> Vec<f32> {
+            drive.stiffness.as_ref().map_or_else(Vec::new, |s| {
+                (pairs.iter())
+                    .map(|&(i, j, _)| cloth_drive::pair_scale(s, i, j))
+                    .collect()
+            })
+        };
+        let (edge_scale, bend_scale) = (scales(&self.edges), scales(&self.bends));
+        let springs = self.springs.as_ref().map(|_| {
+            crate::cloth_vbd::Springs::new(
+                self.mass.len(),
+                &[
+                    (
+                        &self.edges[..],
+                        self.desc.stretch_compliance,
+                        &edge_scale[..],
+                    ),
+                    (&self.bends[..], self.desc.bend_compliance, &bend_scale[..]),
+                ],
+            )
+        });
+        ClothRun {
+            desc: self.desc.clone(),
+            inv_mass,
+            mass: self.mass.clone(),
+            edges: self.edges.clone(),
+            bends: self.bends.clone(),
+            pins: self.pins.clone(),
+            tethers: self.tethers.clone(),
+            volume: self.volume,
+            neighbours: self.neighbours.clone(),
+            rest: self.rest.clone(),
+            edge_scale,
+            bend_scale,
+            springs,
+            cut: Mutex::new(None),
+        }
+    }
 }
 
 pub(crate) struct ClothWorld {
@@ -79,10 +185,19 @@ pub(crate) struct ClothWorld {
     colliders: Vec<ClothCollider>,
     forces: ForceField,
     gravity: Vector,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
+    clock: Clock,
 }
 
 impl ClothWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+    }
+
     /// `None` when the setup has no cloth.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<ClothWorld>> {
         if setup.cloths.is_empty() {
@@ -106,14 +221,10 @@ impl ClothWorld {
         Ok(Some(ClothWorld {
             cloths: descs.into_iter().map(prepare).collect(),
             colliders,
-            forces: ForceField::new(
-                &setup.forces,
-                &[],
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(s),
         }))
     }
 
@@ -121,35 +232,60 @@ impl ClothWorld {
     pub fn start(&self) -> Vec<ClothFrame> {
         self.cloths
             .iter()
-            .map(|c| ClothFrame {
-                cloth: c.desc.id,
-                positions: c.desc.points.clone(),
-                velocities: vec![[0.0; 3]; c.desc.points.len()],
+            .map(|c| {
+                let n = c.desc.points.len();
+                let mut values = crate::values::Values::default();
+                for (name, v) in &c.desc.values {
+                    values.channel_mut(name, n).fill(*v);
+                }
+                ClothFrame {
+                    cloth: c.desc.id,
+                    positions: c.desc.points.clone(),
+                    velocities: vec![[0.0; 3]; n],
+                    values,
+                    torn: Vec::new(),
+                }
             })
             .collect()
     }
 
     /// Steps every cloth from the frame before into `frame`. `before` and
-    /// `now` are the bodies at those frames.
+    /// `now` are the bodies at those frames. Told to give up by `abort`,
+    /// it leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ClothFrame],
         before: &FrameState,
         now: &FrameState,
         frame: i32,
+        abort: &Abort,
     ) {
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
-            self.step_cloth(run, cloth, before, now, frame);
+            let removed = cloth.removed();
+            let whole = removed.is_empty() && cloth.torn.is_empty();
+            let cut = (!whole).then(|| run.cut(&removed, &cloth.torn));
+            let run = cut.as_deref().unwrap_or(run);
+            let x: Vec<Vector> = cloth.positions.iter().map(|p| vector(*p)).collect();
+            let drive = Drive::of(&cloth.values, &x, &run.desc.points);
+            let own = (drive.as_ref())
+                .filter(|d| d.reshapes())
+                .map(|d| run.driven(d));
+            let run = own.as_ref().unwrap_or(run);
+            self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+            if !abort.asked() {
+                cloth_tear::tear(&run.edges, cloth);
+            }
         }
     }
 
     fn step_cloth(
         &self,
         run: &ClothRun,
+        drive: Option<&Drive>,
         cloth: &mut ClothFrame,
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
         frame: i32,
+        abort: &Abort,
     ) {
         let d = &run.desc;
         let substeps = d.substeps.max(1);
@@ -158,6 +294,7 @@ impl ClothWorld {
         let mut v: Vec<Vector> = cloth.velocities.iter().map(|p| vector(*p)).collect();
         let n = x.len();
         let mut prev = x.clone();
+        let start = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -167,6 +304,9 @@ impl ClothWorld {
         let mut turn = Rotation::IDENTITY;
         let mut colliders = Vec::new();
         for k in 0..substeps {
+            if abort.asked() {
+                return;
+            }
             let t = (k + 1) as f32 / substeps as f32;
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);
@@ -196,6 +336,9 @@ impl ClothWorld {
             if d.drag_normal > 0.0 || d.drag_tangent > 0.0 {
                 aerodynamics(d, &x, &v, &run.inv_mass, h, &mut dv);
             }
+            if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
+                cloth_drive::inflate(&d.triangles, pressure, &x, &run.inv_mass, h, &mut dv);
+            }
             for i in 0..n {
                 prev[i] = x[i];
                 if run.inv_mass[i] > 0.0 {
@@ -206,14 +349,19 @@ impl ClothWorld {
             for &(i, local) in &run.pins {
                 x[i as usize] = pin_frame.rotation * local + pin_frame.translation;
             }
-            let alpha = |compliance: f32| compliance / (h * h);
-            project_pairs(
-                &run.edges,
-                alpha(d.stretch_compliance),
-                &run.inv_mass,
-                &mut x,
-            );
-            project_pairs(&run.bends, alpha(d.bend_compliance), &run.inv_mass, &mut x);
+            if let Some(held) = drive.and_then(|d| d.held.as_deref()) {
+                cloth_drive::hold(held, &start, t, &mut x);
+            }
+            let touches = d.collide && !self.colliders.is_empty();
+            if touches {
+                self.collider_poses(before, now, t, &mut colliders);
+            }
+            let planes = if touches && run.springs.is_some() {
+                self.contact_planes(run, &x, &colliders)
+            } else {
+                Vec::new()
+            };
+            solve_springs(run, &mut x, h, &planes);
             if let Some(factor) = d.pressure
                 && run.volume.abs() > TINY
             {
@@ -225,6 +373,9 @@ impl ClothWorld {
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
             }
+            if let Some(goal) = drive.and_then(|d| d.goal.as_deref()) {
+                cloth_drive::pull(goal, &run.inv_mass, substeps, &mut x);
+            }
             if let Some(limit) = d.strain_limit {
                 for _ in 0..STRAIN_PASSES {
                     limit_strain(&run.edges, limit, &run.inv_mass, &mut x);
@@ -233,8 +384,7 @@ impl ClothWorld {
             if d.self_collide && d.thickness > 0.0 {
                 self_collide(run, &mut x);
             }
-            if d.collide && !self.colliders.is_empty() {
-                self.collider_poses(before, now, t, &mut colliders);
+            if touches {
                 self.collide(run, &mut x, &prev, &colliders, h);
             }
             // Pinned points get their frame's velocity, so a cached frame
@@ -322,6 +472,48 @@ impl ClothWorld {
             }
         }
         self.collide_spans(run, x, prev, colliders, h);
+    }
+
+    /// For VBD: each point's nearest body surface within twice the
+    /// thickness, as a plane at the thickness (`cloth_vbd::Plane`).
+    fn contact_planes(
+        &self,
+        run: &ClothRun,
+        x: &[Vector],
+        colliders: &[PosedCollider],
+    ) -> Vec<Option<crate::cloth_vbd::Plane>> {
+        let r = run.desc.thickness;
+        let reach = CONTACT_REACH * r.max(TINY);
+        x.iter()
+            .enumerate()
+            .map(|(i, &p)| {
+                if run.inv_mass[i] <= 0.0 {
+                    return None;
+                }
+                let mut best: Option<(f32, crate::cloth_vbd::Plane)> = None;
+                for (ci, pose, _, _, aabb) in colliders {
+                    if !aabb.loosened(reach).contains_local_point(p) {
+                        continue;
+                    }
+                    let proj = self.colliders[*ci].shape.project_point(pose, p, false);
+                    let offset = p - proj.point;
+                    let distance = offset.length();
+                    if distance <= TINY || (!proj.is_inside && distance > reach) {
+                        continue;
+                    }
+                    let normal = if proj.is_inside { -offset } else { offset } / distance;
+                    let signed = if proj.is_inside { -distance } else { distance };
+                    if best.is_none_or(|(d, _)| signed < d) {
+                        let plane = crate::cloth_vbd::Plane {
+                            normal,
+                            offset: normal.dot(proj.point) + r,
+                        };
+                        best = Some((signed, plane));
+                    }
+                }
+                best.map(|(_, plane)| plane)
+            })
+            .collect()
     }
 
     /// Pushes triangles and rope spans out of bodies that poke between
@@ -559,7 +751,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     }
     bend_set.sort_unstable();
     bend_set.dedup();
-    let bends = bend_set
+    let bends: Vec<(u32, u32, f32)> = bend_set
         .into_iter()
         .map(|(i, j)| (i, j, length(i, j)))
         .collect();
@@ -587,7 +779,19 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     } else {
         Vec::new()
     };
+    let springs = matches!(desc.solver, ClothSolver::Vbd { .. }).then(|| {
+        crate::cloth_vbd::Springs::new(
+            n,
+            &[
+                (&edges[..], desc.stretch_compliance, &[][..]),
+                (&bends[..], desc.bend_compliance, &[][..]),
+            ],
+        )
+    });
     ClothRun {
+        edge_scale: Vec::new(),
+        bend_scale: Vec::new(),
+        springs,
         desc,
         inv_mass,
         mass,
@@ -598,6 +802,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         volume,
         neighbours,
         rest,
+        cut: Mutex::new(None),
     }
 }
 
@@ -613,10 +818,60 @@ fn pin_pose(d: &ClothDesc, frame: i32, t: f32) -> RPose {
     blend_poses(at(frame - 1), at(frame), t)
 }
 
-/// One XPBD projection of distance constraints, in order.
-fn project_pairs(pairs: &[(u32, u32, f32)], alpha: f32, w: &[f32], x: &mut [Vector]) {
-    for &(i, j, rest) in pairs {
+/// The stretch and bend springs for one substep of `h` seconds: one XPBD
+/// projection each, or VBD's sweeps from the predicted places `x`, with
+/// the bodies near each point as contact planes (`planes`).
+fn solve_springs(
+    run: &ClothRun,
+    x: &mut [Vector],
+    h: f32,
+    planes: &[Option<crate::cloth_vbd::Plane>],
+) {
+    let d = &run.desc;
+    match (d.solver, &run.springs) {
+        (ClothSolver::Vbd { passes }, Some(springs)) => {
+            let predicted = x.to_vec();
+            let step = crate::cloth_vbd::Step {
+                mass: &run.mass,
+                inv_mass: &run.inv_mass,
+                predicted: &predicted,
+                planes,
+                h,
+                passes: passes.max(1) as usize,
+            };
+            crate::cloth_vbd::descend(springs, &step, x);
+        }
+        _ => {
+            let (edges, bends) = (&run.edges, &run.bends);
+            let w = &run.inv_mass;
+            project_pairs(edges, d.stretch_compliance, &run.edge_scale, h, w, x);
+            project_pairs(bends, d.bend_compliance, &run.bend_scale, h, w, x);
+        }
+    }
+}
+
+/// One XPBD projection of distance constraints of `compliance` over a
+/// substep of `h` seconds, in order. A pair's `scale` (1 when the list
+/// is empty) changes its compliance (`cloth_drive::scaled_compliance`);
+/// at 0 the pair is left out.
+fn project_pairs(
+    pairs: &[(u32, u32, f32)],
+    compliance: f32,
+    scale: &[f32],
+    h: f32,
+    w: &[f32],
+    x: &mut [Vector],
+) {
+    for (k, &(i, j, rest)) in pairs.iter().enumerate() {
         let (i, j) = (i as usize, j as usize);
+        let c = match scale.get(k) {
+            None => compliance,
+            Some(s) => match cloth_drive::scaled_compliance(compliance, *s) {
+                Some(c) => c,
+                None => continue,
+            },
+        };
+        let alpha = c / (h * h);
         let ws = w[i] + w[j] + alpha;
         if ws <= TINY {
             continue;

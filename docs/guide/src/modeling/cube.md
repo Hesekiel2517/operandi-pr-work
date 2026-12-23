@@ -26,9 +26,9 @@ drag away from it changes all three **Segments** together, one every 20
 pixels sideways (up and down do nothing). Started on the Cube, or before
 you've drawn one, it changes only **Segments X**, one about every 67 pixels.
 
-To draw it the same size in every direction instead, hold **Control** before
-you start the drag: the press is the centre and the pointer sets the
-size.
+To draw it the same size in every direction instead, hold **Control**
+(or **Control+Shift**) before you start the drag. The press is the centre,
+and dragging left or right sets the size. Up and down do nothing.
 
 ## Without a drag
 
@@ -42,6 +42,7 @@ size.
 | Handle | Drag it to |
 |---|---|
 | Square on a side | Move that side; the box grows or shrinks (see **Handle Mode**) |
+| Square on a side, with **Ctrl** held | Make a cube around the box's middle: all three sizes follow the side you drag |
 | Arrows in the middle | Move the whole box |
 
 ## Properties

@@ -3,6 +3,8 @@
 
 Around the views are three **viewport zones**: the **Left Viewport**, the **Right Viewport** and the **Lower Viewport**. Each one opens and closes on its own and shows what you choose for it, such as the live Preview, the Mesh Stack or the Schematic. When a zone closes, the views get back exactly the room they had.
 
+You can open or close a zone while working in a maximised view. The main view stays maximised, and you can restore the quad view with the zone still open.
+
 ## Open and close a zone
 
 1. Point at a view.
@@ -27,11 +29,13 @@ Hover over a zone button to see its name and its shortcuts, including any you ma
 
 Each open zone has a row of icons along its top. Click an icon to show that in the zone; the one it shows is lit. Hover an icon to see its name:
 
-**3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic**, **Node View**, **Shader Tree** and **Items**.
+**3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic**, **Node View**, **Shader Tree**, **Items**, **Images** and **Preset Browser**.
+
+The **Preset Browser** opens in a zone with its folders as big tiles, since a zone has more room than a side column. Click **Folder Tiles** in its footer to get the folder tree back. The zone and the side column each remember their own choice.
 
 A zone can show any other panel too, such as **Properties**, **Channels**, **Groups** or **Command History**. Click the small **▾** at the right end of the zone's icon row and pick one from **All Panels**, sorted the same way as the **+** menu of a panel group. While the zone shows a panel that has no icon in the row, its name is written next to the **▾**. The quick show-and-hide still works as before, and the icons bring a usual panel back with one click.
 
-You can also choose from outside the zone, even while it is closed: right-click a zone button at the right end of the top bar, or press and hold it. The list shows the usual panels with their icons first, then **All Panels**. Pick one and the zone opens with it. The small triangle in the button's corner marks that it has this list.
+You can also choose from outside the zone, even while it is closed. At the right end of the mode bar, right-click a zone button or hold down the mouse button until the list opens. The list shows the usual panels with their icons first, then **All Panels**. Pick one and the zone opens with it. The small triangle in the button's corner marks that it has this list.
 
 The **Lower Viewport** also offers **Timeline** with a clock icon. It shares
 playback and the current frame with the full-width Timeline, which you can

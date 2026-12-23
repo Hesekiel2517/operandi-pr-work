@@ -176,12 +176,26 @@ pub(super) fn text_width(ui: &Ui, text: &str) -> f32 {
 /// row is greyed (UIC-92), cut with "…" when too long (UIC-111). The
 /// tooltip covers the row's help and, when cut, the full label.
 pub(super) fn label(ui: &mut Ui, rect: Rect, text: &str, tooltip: &str) -> Response {
+    label_over(ui, rect, text, tooltip, None)
+}
+
+/// `label`, but the response covers `area` instead of just the text:
+/// a channel row's label takes clicks over the whole box its selection
+/// highlight fills, so a one-letter "Y" is as easy to hit as "Position X"
+/// (Jason, 2026-12-17; UIC-119).
+pub(super) fn label_over(
+    ui: &mut Ui,
+    rect: Rect,
+    text: &str,
+    tooltip: &str,
+    area: Option<Rect>,
+) -> Response {
     let (galley, cut) = fitted(ui, text, rect.width(), text_colour(ui));
     let at = pos2(
         rect.right() - galley.size().x,
         rect.center().y - galley.size().y / 2.,
     );
-    let shown = Rect::from_min_size(at, galley.size());
+    let shown = area.unwrap_or_else(|| Rect::from_min_size(at, galley.size()));
     // #133: `unique_id`, not `id`: the Item Transform rows each sit in their
     // own `ui.horizontal`, whose children share `ui.id()`, so the "Y" and
     // "Z" labels of Position, Rotation and Scale were one widget and only
@@ -680,6 +694,7 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
     let mut response = ui.interact(rect, id, Sense::hover());
     let mut changed = false;
     let enabled = ui.is_enabled();
+    let mut lit = None;
     for (i, option) in options.iter().enumerate() {
         let cell = Rect::from_min_size(
             pos2(rect.left() + width * i as f32, rect.top()),
@@ -688,8 +703,8 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
         let r = ui.interact(cell, id.with(i), Sense::click());
         let chosen = i == *index;
         let fill = match (chosen, enabled) {
-            (true, true) => theme::orange(),
-            (true, false) => theme::orange().gamma_multiply(0.45),
+            (true, true) => theme::lit::fill(),
+            (true, false) => theme::lit::fill().gamma_multiply(0.45),
             (false, _) if r.hovered() && enabled => theme::control(),
             _ => theme::field(),
         };
@@ -700,8 +715,11 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
             se: if i + 1 == n { RADIUS } else { 0 },
         };
         ui.painter().rect_filled(cell, radius, fill);
+        if chosen {
+            lit = Some((cell, radius));
+        }
         let color = if chosen && enabled {
-            theme::on_orange()
+            theme::lit::ink()
         } else if !chosen && r.hovered() && enabled {
             // Hovered cells take the button fill, so button text.
             text_colour(ui)
@@ -732,6 +750,10 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
             [pos2(x, rect.top()), pos2(x, rect.bottom())],
             Stroke::new(1.0f32, theme::border()),
         );
+    }
+    // UIC-23: the chosen segment's solid rim, over the shared outline.
+    if enabled && let Some((cell, radius)) = lit {
+        theme::lit::paint_rim(ui, cell, radius);
     }
     if changed {
         response.mark_changed();
@@ -779,10 +801,15 @@ fn text_field(
                 text,
                 &mut fields.select_on_focus,
             );
+            // A dialog's first frame can draw its fields disabled; keep the
+            // request until the field could take it, or nothing is selected.
+            if !fields.select_on_focus {
+                fields.focus = None;
+            }
         } else {
             response.request_focus();
+            fields.focus = None;
         }
-        fields.focus = None;
     }
     if has_list {
         let arrow = ui

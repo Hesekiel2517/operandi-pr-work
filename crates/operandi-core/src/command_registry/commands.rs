@@ -4,6 +4,7 @@ use super::*;
 
 mod animation;
 mod app_history;
+mod bake_items;
 mod center_pivot;
 mod cloud_set;
 mod curves;
@@ -18,6 +19,7 @@ mod items;
 mod kit_drivers;
 mod kits;
 mod libraries;
+mod lw_files;
 mod material_rename;
 mod nodes;
 mod phrases;
@@ -34,7 +36,9 @@ mod schematic_graph;
 mod sculpt;
 mod selection;
 mod selection_sets;
+mod shots;
 mod statistics;
+mod stitch;
 mod tool_starters;
 mod tool_tab_order;
 mod transform_stack;
@@ -134,6 +138,7 @@ const SECTIONS: &[&[Entry]] = &[
     kit_drivers::COMMANDS,
     kits::COMMANDS,
     statistics::COMMANDS,
+    stitch::COMMANDS,
     selection_sets::COMMANDS,
     sculpt::COMMANDS,
     files::COMMANDS,
@@ -145,6 +150,8 @@ const SECTIONS: &[&[Entry]] = &[
     view::COMMANDS,
     render_app::COMMANDS,
     render_passes::COMMANDS,
+    bake_items::COMMANDS,
+    shots::COMMANDS,
 ];
 
 static ALL: [Entry; count(SECTIONS)] = join(SECTIONS);

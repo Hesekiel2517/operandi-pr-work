@@ -10,8 +10,8 @@
 //! current one; "offset" means it is added.
 use crate::command_names;
 use crate::{
-    Command, EdgeCommand, Editor, MaterialAssignment, Mode, PartAssignment, Symmetry, UseSetMode,
-    VertexCommand,
+    Command, EdgeCommand, EdgeSplitOptions, Editor, MaterialAssignment, Mode, PartAssignment,
+    Symmetry, UseSetMode, VertexCommand,
 };
 use glam::DVec3;
 use serde_json::{Map, Value, json};
@@ -776,7 +776,12 @@ fn built_in_polygons_and_uvs(
         "operandi.edge.zip" => Command::EdgeZip,
         "operandi.mesh.fixBlackDots" => Command::FixBlackDots,
         "operandi.poly.diagonalRedirect" => Command::DiagonalRedirect,
-        "poly.make" => Command::MakePolygon,
+        "poly.make" => {
+            match crate::MakeType::from_args(opt_str(a, "type")?, opt_bool(a, "close")?)? {
+                None | Some((crate::MakeType::Auto, _)) => Command::MakePolygon,
+                Some((kind, close)) => Command::MakePolygonAs { kind, close },
+            }
+        }
         "poly.makeCurveOpen" => Command::MakeCurve { closed: false },
         "poly.makeCurveClosed" => Command::MakeCurve { closed: true },
         "poly.makeCurveFill" => Command::MakeCurveFill,
@@ -1041,14 +1046,28 @@ fn built_in_sets_and_edges(
         "edge.collapse" => Command::EdgeCommand(EdgeCommand::Collapse),
         "edge.remove" => Command::EdgeCommand(EdgeCommand::Remove),
         "edge.spinQuads" => Command::EdgeCommand(EdgeCommand::Spin),
-        "edge.split" => Command::EdgeCommand(EdgeCommand::Split),
+        "edge.split" => Command::SplitEdges(EdgeSplitOptions {
+            caps: opt_bool(a, "caps")?.unwrap_or(false),
+            gap: a.get("gap").map(num).transpose()?.unwrap_or(0.),
+        }),
         "edge.join" => Command::EdgeCommand(if opt_bool(a, "average")?.unwrap_or(false) {
             EdgeCommand::JoinAveraged
         } else {
             EdgeCommand::Join
         }),
-        "edge.growQuads" => Command::EdgeCommand(EdgeCommand::GrowQuads),
-        "edge.fillQuads" => Command::EdgeCommand(EdgeCommand::FillQuads),
+        "edge.growQuads" => {
+            let offset = a.get("offset").map(num).transpose()?;
+            Command::EdgeCommand(if opt_bool(a, "auto")?.unwrap_or(true) {
+                EdgeCommand::GrowQuads
+            } else {
+                EdgeCommand::GrowQuadsBy(offset.unwrap_or(0.))
+            })
+        }
+        "edge.fillQuads" => Command::EdgeCommand(if opt_bool(a, "grid")?.unwrap_or(false) {
+            EdgeCommand::FillQuadsGrid
+        } else {
+            EdgeCommand::FillQuads
+        }),
         "edge.unbevel" => Command::EdgeCommand(EdgeCommand::Unbevel),
         "edge.addLoop" | "edge.addPoint" => {
             let (a_, b_, t) = (req_u32(a, "a")?, req_u32(a, "b")?, req_num(a, "t")?);
@@ -1418,6 +1437,23 @@ fn built_in_maps_and_scene(
     name: &str,
     a: &Map<String, Value>,
 ) -> Result<Option<Command>> {
+    // Morph maps (MRF-10/13/18/30): vertMap.new and select.vertexMap with
+    // a morph type, and the operandi.morph.* commands.
+    if let Some(cmd) = crate::color_maps::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
+    if let Some(cmd) = crate::color_map_edit::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
+    if let Some(cmd) = crate::morph_edit::script_command(e, name, a)? {
+        return Ok(Some(cmd));
+    }
+    if let Some(cmd) = crate::tangent_basis::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
+    if let Some(cmd) = crate::weight_map_edit::script_command(name, a)? {
+        return Ok(Some(cmd));
+    }
     let cmd = match name {
         // BRQ-10: options not given take the Reset values, not the last used.
         "poly.subdivide" => {
@@ -1452,7 +1488,7 @@ fn built_in_maps_and_scene(
             if let Some(t) = opt_str(a, "type")?
                 && !t.eq_ignore_ascii_case("weight")
             {
-                return Err("Operandi makes weight and UV maps only".into());
+                return Err("type is weight, uv, morf, spot, rgb or rgba".into());
             }
             let value = match a.get("value").filter(|v| !v.is_null()) {
                 None => None,
@@ -1898,6 +1934,7 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
         return Err("USD export needs the running app's exporter: start Operandi with Window > MCP Bridge on and connect with operandi-mcp --attach".into());
     }
     let path = std::path::Path::new(path);
+    let selected = opt_bool(a, "selected")?.unwrap_or(false);
     // TL-83: animation:on (default), off or current, for this export.
     let before = interchange::io_options();
     if let Some(word) = opt_str(a, "animation")? {
@@ -1908,10 +1945,16 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
             ..before.clone()
         });
     }
-    let result = export_chosen(e, a).and_then(|scene| {
-        interchange::export(path, &scene, format)
-            .map_err(|err| format!("Export {}: {err}", path.display()))
-    });
+    let result = if selected {
+        if opt_str(a, "items")?.is_some() {
+            return Err("give items: or selected:true, not both".into());
+        }
+        let scene = e.evaluated(crate::evaluate::Purpose::Final);
+        interchange::export_selected::export_only(path, &scene, &e.scene.selected_items(), format)
+    } else {
+        export_chosen(e, a).and_then(|scene| interchange::export(path, &scene, format))
+    }
+    .map_err(|err| format!("Export {}: {err}", path.display()));
     interchange::set_io_options(before);
     result
 }
@@ -1998,6 +2041,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
             Ok(format!("Grab Size: {} × {} × {} m", s.x, s.y, s.z))
         }));
     }
+    if let Some(answer) = crate::bake_items::commands::answer(e, &name) {
+        return Some(answer);
+    }
     // Animation state and curves (anim_commands.rs), read any time.
     if let Some(answer) = crate::anim_commands::answer(e, &name, &a) {
         return Some(answer);
@@ -2009,6 +2055,9 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
         return Some(answer);
     }
     if let Some(answer) = crate::rigging::graph_ports::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    if let Some(answer) = crate::rigging::graph_query::answer(e, &name, &a) {
         return Some(answer);
     }
     if let Some(answer) = crate::schematic_pages::answer(e, &name, &a) {

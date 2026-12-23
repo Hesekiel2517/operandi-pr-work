@@ -141,6 +141,76 @@ fn an_added_selection_shows_in_the_list_and_gets_its_own_tab() {
     );
 }
 
+/// #1920: a selection row highlights its input in every selection mode.
+#[test]
+fn mesh_op_selection_highlights_in_item_mode() {
+    let mut a = Operandi::empty();
+    assert!(a.run_ok(Command::NewMesh));
+    assert!(a.run_ok(Command::MeshOpCreate("prim.cylinder.item".into())));
+    assert!(a.run_ok(Command::MeshOpCreate("poly.bevel.item".into())));
+    let row = a.editor.meshop_row.unwrap();
+    let op = OpRef {
+        item: row.item,
+        op: row.op.unwrap(),
+    };
+    add(&mut a, op, "new:Select N-gons");
+    assert!(a.run_ok(Command::MeshOpSet {
+        op,
+        values: serde_json::Map::from_iter([("shift".into(), 0.1.into())]),
+    }));
+    let result = a
+        .editor
+        .mesh_stack
+        .current(&a.editor.scene, a.editor.scene.item(op.item).unwrap())
+        .unwrap()
+        .mesh;
+    let input = a.editor.mesh_stack.op_result(op.item, 0).unwrap();
+    assert_ne!(result.faces.len(), input.faces.len());
+    let caps: std::collections::HashMap<_, _> = input
+        .faces
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.vertices.len() > 4)
+        .map(|(i, _)| (i, theme::viewport::selection_ops()))
+        .collect();
+    assert_eq!(caps.len(), 2);
+    let rect = Rect::from_min_size(Pos2::ZERO, SIZE);
+    for mode in [Mode::Polygon, Mode::Edge, Mode::Vertex, Mode::Item] {
+        assert!(a.run_ok(Command::Mode(mode)));
+        a.pick_op_selection(op, 0);
+        let shown = a.editor.evaluated_display().unwrap();
+        let marks = a.view_strip_marks(&shown, None, rect);
+        assert_eq!(marks.faces(op.item), Some(&caps), "{mode:?}");
+        let mesh = &shown.item(op.item).unwrap().mesh;
+        assert_eq!(mesh.faces.len(), input.faces.len(), "{mode:?}");
+        assert_eq!(mesh.vertices, input.vertices, "{mode:?}");
+        assert_eq!(a.editor.scene.selection.mode, mode);
+        let surface = a.pick_surface();
+        assert!(
+            surface
+                .visible_corners(op.item, input.faces.len() - 1)
+                .is_some()
+        );
+        assert!(
+            surface
+                .visible_corners(op.item, input.faces.len())
+                .is_none()
+        );
+        assert!(a.stack_ghost_mesh().is_some());
+    }
+    a.editor.meshop_select_row(None, false).unwrap();
+    let shown = a.editor.evaluated_display().unwrap();
+    assert_eq!(
+        shown.item(op.item).unwrap().mesh.faces.len(),
+        result.faces.len()
+    );
+    assert!(
+        a.view_strip_marks(&shown, None, rect)
+            .faces(op.item)
+            .is_none()
+    );
+}
+
 /// MSS-20/21: an existing selection is offered under Existing; linking it
 /// shares it, and its rows say so.
 #[test]

@@ -8,10 +8,12 @@
 //! everything it brings in. Each mesh's own-space box is turned into
 //! world space by its corners, so the box is exact for items that are
 //! only moved and scaled, and may be a little larger for rotated ones.
+//! Particles, sand, snow and liquid count where the simulation has their
+//! points at the current frame, not where their mesh started.
 use glam::DVec3;
 use operandi_core::Editor;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A box from `min` to `max`, metres in world space.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,7 +45,21 @@ pub fn world_bounds(editor: &Editor) -> HashMap<u64, Bounds> {
     let expanded = operandi_core::reference_item::expand(&picked);
     let scene = expanded.as_ref().unwrap_or(&picked);
     let mut out: HashMap<u64, Bounds> = HashMap::new();
+    for (id, shown) in editor.scene.particle_points.iter() {
+        let shows = (editor.scene.items.iter()).any(|i| i.id == id && i.shows_simulated_points());
+        if !shows {
+            continue;
+        }
+        for &p in &shown.data.positions {
+            let b = Bounds::of_point(p);
+            out.entry(id).and_modify(|o| o.add(b)).or_insert(b);
+        }
+    }
+    let simulated: HashSet<u64> = out.keys().copied().collect();
     for item in &scene.items {
+        if simulated.contains(&item.id) {
+            continue;
+        }
         let Some(first) = item.mesh.vertices.first() else {
             continue;
         };

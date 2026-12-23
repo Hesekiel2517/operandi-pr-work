@@ -191,15 +191,36 @@ impl crate::prefs_file::PrefsFile for ViewportPreferences {
 impl crate::Operandi {
     /// A view that has no display settings yet starts from these: Grid
     /// Visibility decides its ground grid.
-    /// A saved "Default for 3D Viewport" (Viewport Properties > All Tabs)
-    /// wins over both.
+    /// It draws with the built-in Performance preset (viewport-modes trial,
+    /// Jason 2026-12-19: new views start on it, not Default). A saved
+    /// "Default for 3D Viewport" (Viewport Properties > All Tabs) wins over
+    /// all of it.
     pub(crate) fn new_view_display(&self) -> crate::view_display::ViewDisplay {
         let mut display = crate::view_display::ViewDisplay::default();
+        crate::view::advanced_view::start_lighting(&mut display.settings.drawing);
+        if let Some(simple) = crate::view_display::built_in()
+            .into_iter()
+            .find(|p| p.name == crate::view_display::STARTING_PRESET)
+        {
+            display.settings = simple.apply_to(display.settings);
+        }
         display.settings.drawing.grid = self.viewport_preferences.grid_visibility;
         if let Some(saved) = self.corner.properties.presets.default {
             display.settings = saved;
         }
         display
+    }
+    /// At launch, after the layout opened: every 3D view starts on the
+    /// new-view look (Performance, or the user's own "Default for 3D Viewport"),
+    /// whatever look its layout was saved with (Jason 2026-12-20: a heavy
+    /// scene must never open straight into Lux). Switching layouts later
+    /// in the session still brings their saved looks.
+    pub(crate) fn start_views_on_new_look(&mut self) {
+        let fresh = self.new_view_display();
+        self.display = fresh.clone();
+        for display in self.displays.values_mut() {
+            *display = fresh.clone();
+        }
     }
     /// Hand what core reads (new names, Backdrop sizing) and the new-view
     /// lens to their owners, at launch and whenever a preference changes.
@@ -216,6 +237,7 @@ impl crate::Operandi {
         };
         self.mesh_items_preferences.fill(&mut defaults);
         defaults.ocio_config = self.render_preferences.default_ocio_config.clone();
+        defaults.image_name_effects = self.render_preferences.image_name_effects;
         operandi_core::user_defaults::set_current(defaults);
         crate::camera::set_flatness(v.flatness);
         crate::os_color::set_enabled(d.os_color_picker);

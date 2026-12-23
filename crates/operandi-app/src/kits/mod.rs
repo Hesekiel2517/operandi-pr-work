@@ -11,6 +11,7 @@ pub(crate) mod kit_commands_tests;
 pub(crate) mod kit_get_ui;
 #[cfg(test)]
 pub(crate) mod kit_get_ui_tests;
+pub(crate) mod kit_item_draw;
 pub(crate) mod kit_library_preferences;
 pub(crate) mod kit_manager;
 #[cfg(test)]
@@ -19,6 +20,7 @@ pub(crate) mod kit_material_ui;
 pub(crate) mod kit_picture;
 #[cfg(test)]
 pub(crate) mod kit_reference_tests;
+pub(crate) mod kit_shared_frame;
 pub(crate) mod kit_stack;
 pub(crate) mod kit_ui;
 pub(crate) mod kit_view;

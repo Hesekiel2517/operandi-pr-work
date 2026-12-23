@@ -37,7 +37,7 @@ pub fn anim_data(scene: &Scene, id: u64) -> Result<Value> {
         "joint": item.is_joint(),
         "transform": to_json(serde_json::to_value(&item.transform))?,
         "pivot": to_json(serde_json::to_value(
-            scene.animation.rig.pivots.get(&id).copied().unwrap_or_default()
+            scene.pivot_of(id).unwrap_or_default()
         ))?,
         "channels": to_json(serde_json::to_value(channels))?,
         "rig": to_json(serde_json::to_value(rig))?,
@@ -49,38 +49,6 @@ pub fn anim_data(scene: &Scene, id: u64) -> Result<Value> {
             "ticks_per_second": crate::time_tick::TICKS_PER_SECOND,
         },
     }))
-}
-
-/// Every item `path` would import, read without importing it, for kit
-/// Python that compares a file with the scene (`operandi.file_items`):
-/// `{"items": [...], "notes": [...]}`. Each item has the `id`, `name`,
-/// `kind`, `parent` and `tags` that `operandi.items()` gives, plus
-/// `anim_data`'s fields. Ids are the file's own: they name no scene item.
-pub fn file_items(path: &std::path::Path) -> Result<Value> {
-    let imported = crate::interchange::import(path)?;
-    let scene = &imported.scene;
-    let mut items = Vec::new();
-    for item in scene.items.iter() {
-        let mut entry = anim_data(scene, item.id)?;
-        let tags: serde_json::Map<String, Value> = item
-            .common
-            .extras
-            .tags
-            .iter()
-            .map(|t| (t.kind.clone(), Value::String(t.value.clone())))
-            .collect();
-        let map = entry.as_object_mut().expect("anim_data is an object");
-        map.insert("id".into(), json!(item.id));
-        map.insert("name".into(), json!(item.name));
-        map.insert(
-            "kind".into(),
-            json!(crate::scene_items::item_query::kind(item)),
-        );
-        map.insert("parent".into(), json!(item.parent));
-        map.insert("tags".into(), Value::Object(tags));
-        items.push(entry);
-    }
-    Ok(json!({"items": items, "notes": imported.notes}))
 }
 
 /// Keys sorted by time, no two at one time, finite numbers only.
@@ -215,19 +183,17 @@ impl Editor {
                     }
                 }
             }
-            if let Some(p) = change.pivot {
-                if p == Default::default() {
-                    anim.rig.pivots.remove(&id);
-                } else {
-                    anim.rig.pivots.insert(id, p);
-                }
-            }
             anim.rig
                 .pieces
                 .retain(|p| !change.remove_rig.contains(&p.id));
             // A piece's own settings are channels keyed by its id.
             anim.channels
                 .retain(|key, _| !change.remove_rig.contains(&key.item));
+            // A default pivot leaves its rows at zero, as Reset does
+            // (ITS-42).
+            if let Some(p) = change.pivot {
+                e.scene.set_pivot_of(id, p)?;
+            }
             if let Some(t) = change.transform {
                 e.scene.item_mut(id).expect("checked").transform = t;
             }

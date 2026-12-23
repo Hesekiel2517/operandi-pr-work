@@ -6,18 +6,21 @@
 //! threads, bodies go in in `BodyId` order, and a snapshot is Rapier's whole
 //! serialised world, so a restored run carries on exactly.
 
-use rapier3d::math::{Pose as RPose, Rotation, Vector};
+use rapier3d::math::{Matrix, Pose as RPose, Rotation, Vector};
 use rapier3d::prelude::{
     Collider, ColliderBuilder, ColliderHandle, Group, InteractionGroups, InteractionTestMode,
     PairContacts, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle, SharedShape,
 };
 
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
+use crate::mpm_world::{Meeting, Mover, Pushed, find_supports};
 use crate::rapier_bonds::{BondSlot, BondState, break_bonds, compounds, is_compound_bond};
 use crate::rapier_joints::{
     JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints, rehang_joints,
 };
+use crate::rapier_sleep::start_asleep;
 use crate::results::{BodyState, Contact, FrameState};
 use crate::setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, KinematicTrack, MassSpec, Pose,
@@ -50,11 +53,26 @@ pub struct RapierSolver {
     /// The bonds inside compounds and which still hold (rapier_bonds.rs).
     bonds: Vec<BondSlot>,
     alive: Vec<bool>,
+    /// What the forces of the last substep pulled each piece apart from
+    /// its compound, N, by body slot (rapier_bonds.rs `piece_strain`).
+    pulled: Vec<f32>,
     /// The fixed body joints to the world hang on, if any.
     anchor: Option<RigidBodyHandle>,
     /// Forces and goals (forces.rs).
     field: ForceField,
     substeps: u32,
+    /// Each body's mass setting, in `bodies` order, for a reshaped one.
+    masses: Vec<MassSpec>,
+    /// The bodies that change their shape (`BodyDesc::reshape`).
+    reshaping: Vec<BodyId>,
+    /// Simulated time: each frame's step length (slow motion).
+    clock: Clock,
+    /// Whether each body is dynamic in the setup, in `bodies` order: only
+    /// those can be held (`Solver::set_active`).
+    dynamic: Vec<bool>,
+    /// The run's first frame: the step into the frame after it works its
+    /// contacts out afresh (`step_frame`).
+    frame_start: i32,
 }
 
 impl RapierSolver {
@@ -142,6 +160,13 @@ impl RapierSolver {
                 .ok()
                 .map(|i| (handles[i].1, handles[i].2))
         });
+        // A compound sleeps as its lowest piece says, as it is built.
+        let sleepers: Vec<RigidBodyHandle> = (setup.bodies.iter().zip(&bodies).enumerate())
+            .filter(|(i, (desc, _))| roots[*i] == *i && desc.start_asleep)
+            .filter(|(_, (desc, _))| desc.kind == BodyKind::Dynamic)
+            .map(|(_, (_, slot))| slot.handle)
+            .collect();
+        start_asleep(&mut world, &sleepers);
         let alive = vec![true; bonds.len()];
         Ok(RapierSolver {
             world,
@@ -149,15 +174,59 @@ impl RapierSolver {
             joints,
             bonds,
             alive,
+            pulled: Vec::new(),
             anchor,
-            field: ForceField::new(
-                &setup.forces,
-                &setup.goals,
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
             substeps: s.substeps,
+            masses: setup.bodies.iter().map(|b| b.mass).collect(),
+            dynamic: (setup.bodies.iter())
+                .map(|b| b.kind == BodyKind::Dynamic)
+                .collect(),
+            reshaping: (setup.bodies.iter())
+                .filter(|b| b.reshape.is_some())
+                .map(|b| b.id)
+                .collect(),
+            clock: Clock::new(s),
+            frame_start: s.frame_start,
         })
+    }
+
+    /// The collider of a reshaping body takes the hull of `points`; the
+    /// body's mass and centre follow.
+    fn reshape_body(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
+        let fail = |why: &str| Err(PhysicsError::Solver(format!("body {}: {why}", body.0)));
+        let Ok(i) = self.bodies.binary_search_by_key(&body, |b| b.id) else {
+            return fail("isn't in the simulation");
+        };
+        let vectors: Vec<Vector> = points.iter().map(|&p| vector(p)).collect();
+        let Some(shape) = SharedShape::convex_hull(&vectors) else {
+            return fail("its new shape has no volume");
+        };
+        let slot = &self.bodies[i];
+        let [handle] = slot.colliders[..] else {
+            return fail("a body that changes its shape needs exactly one collider");
+        };
+        let mass = self.masses[i];
+        let Some(mut collider) = self.world.colliders.get(handle).cloned() else {
+            return fail("lost its collider");
+        };
+        collider.set_shape(shape);
+        if collider.volume() <= MIN_VOLUME {
+            return fail("its new shape has no volume");
+        }
+        set_masses(std::slice::from_mut(&mut collider), mass);
+        self.bodies[i].com = piece_com(std::slice::from_ref(&collider));
+        // A new collider in place of the old: Rapier keeps the old one's
+        // contacts while the pose barely moves, whatever its shape.
+        self.world.remove_collider(handle);
+        let body_handle = self.bodies[i].handle;
+        self.bodies[i].colliders = vec![self.world.insert_collider(collider, Some(body_handle))];
+        if let Some(b) = self.world.bodies.get_mut(body_handle) {
+            b.recompute_mass_properties_from_colliders(&self.world.colliders);
+            // A body at rest is asleep: its new shape has to push.
+            b.wake_up(true);
+        }
+        Ok(())
     }
 
     /// Sets the kinematic targets for one substep of the step to `frame`.
@@ -213,6 +282,7 @@ impl RapierSolver {
             });
         }
         let t = (substep + 1) as f32 / self.substeps as f32;
+        self.pulled = self.strain(frame, t, h);
         let pushes = self.field.pushes(&probes, frame, t, h);
         for (handle, push) in slots.into_iter().zip(pushes) {
             let Some(body) = self.world.bodies.get_mut(handle) else {
@@ -226,6 +296,42 @@ impl RapierSolver {
             body.set_linvel(linvel, true);
             body.set_angvel(angvel, true);
         }
+    }
+
+    /// What the forces pull every piece of a compound apart from it, N;
+    /// empty when no bond holds.
+    fn strain(&self, frame: i32, t: f32, h: f32) -> Vec<f32> {
+        if !self.alive.iter().any(|&a| a) {
+            return Vec::new();
+        }
+        let mut probes = Vec::with_capacity(self.bodies.len());
+        let mut masses = Vec::with_capacity(self.bodies.len());
+        for slot in &self.bodies {
+            let Some(body) = self.world.bodies.get(slot.handle) else {
+                return Vec::new();
+            };
+            let mass: f32 = (slot.colliders.iter())
+                .filter_map(|&c| self.world.colliders.get(c))
+                .map(|c| c.mass())
+                .sum();
+            let pose = *body.position() * rapier_pose(slot.local);
+            let com = pose * vector(slot.com);
+            let q = pose.rotation;
+            probes.push(Probe {
+                id: slot.id,
+                com: array(com),
+                origin: array(pose.translation),
+                rotation: [q.x, q.y, q.z, q.w],
+                linear: array(body.linvel()),
+                angular: array(body.angvel()),
+                mass: mass.max(f32::MIN_POSITIVE),
+            });
+            masses.push(mass);
+        }
+        let pushes: Vec<[f32; 3]> = (self.field.pushes(&probes, frame, t, h).iter())
+            .map(|p| p.linear)
+            .collect();
+        crate::rapier_bonds::piece_strain(&self.bodies, &pushes, &masses, h)
     }
 
     fn frame_state(&self, frame: i32) -> FrameState {
@@ -258,6 +364,9 @@ impl RapierSolver {
             cloths: Vec::new(),
             mpms: Vec::new(),
             smokes: Vec::new(),
+            whitewaters: Vec::new(),
+            shapes: Vec::new(),
+            body_values: Default::default(),
         }
     }
 
@@ -297,6 +406,36 @@ impl RapierSolver {
         contacts
     }
 
+    /// Every point where two colliders touch.
+    fn meetings(&self) -> Vec<Meeting> {
+        let mut out = Vec::new();
+        for pair in self.world.contact_pairs() {
+            if !matches!(pair.contacts, PairContacts::Rigid(_)) || !pair.has_any_active_contact() {
+                continue;
+            }
+            let (Some(c1), Some(c2)) = (
+                self.world.colliders.get(pair.collider1),
+                self.world.colliders.get(pair.collider2),
+            ) else {
+                continue;
+            };
+            for manifold in pair.manifolds() {
+                out.extend(manifold.points.iter().map(|p| Meeting {
+                    bodies: [BodyId(c1.user_data as u64), BodyId(c2.user_data as u64)],
+                    points: [
+                        c1.position().transform_point(p.local_p1),
+                        c2.position().transform_point(p.local_p2),
+                    ],
+                    normal: manifold.data.normal,
+                    force: p.data.impulse / self.world.integration_parameters.dt,
+                    friction: 0.5 * (c1.friction() + c2.friction()),
+                }));
+            }
+        }
+        out.sort_by_key(|m| m.bodies);
+        out
+    }
+
     /// Broken joints and bonds, in id order.
     fn broken(&self) -> Vec<crate::constraint::ConstraintId> {
         let mut ids = broken(&self.world, &self.joints);
@@ -328,6 +467,15 @@ impl Solver for RapierSolver {
     }
 
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
+        self.world.integration_parameters.dt =
+            (self.clock.step_seconds(frame) / f64::from(self.substeps)) as f32;
+        // Rapier keeps a pair's contacts while the pair has moved less than
+        // its recycle distance (5 cm at its default scale). A pair whose
+        // first contacts came out empty (a vertex exactly on a face, as a
+        // round body placed exactly on the floor starts) so kept none for
+        // that whole way: the body sank in, or fell through a thin floor.
+        // The first frame works its contacts out afresh every substep.
+        self.world.integration_parameters.contact_recycling = frame > self.frame_start + 1;
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);
@@ -338,6 +486,7 @@ impl Solver for RapierSolver {
                 &mut self.bodies,
                 &self.bonds,
                 &mut self.alive,
+                &self.pulled,
             );
             if split {
                 let bodies = &self.bodies;
@@ -348,6 +497,67 @@ impl Solver for RapierSolver {
             }
         }
         Ok(self.current(frame))
+    }
+
+    fn movers(&self) -> Vec<Mover> {
+        let mut movers: Vec<(RigidBodyHandle, Mover)> = Vec::new();
+        let mut at = std::collections::HashMap::new();
+        for slot in &self.bodies {
+            if let Some(&i) = at.get(&slot.handle) {
+                let (_, mover): &mut (_, Mover) = &mut movers[i];
+                mover.members.push(slot.id);
+                continue;
+            }
+            let Some(body) = self.world.bodies.get(slot.handle) else {
+                continue;
+            };
+            let mass = body.mass();
+            if !body.is_dynamic() || !(mass.is_finite() && mass > 0.0) {
+                continue;
+            }
+            let turn = Matrix::from_quat(body.position().rotation);
+            let local = body
+                .mass_properties()
+                .local_mprops
+                .reconstruct_inertia_matrix();
+            let com = body.center_of_mass();
+            let piece = *body.position() * rapier_pose(slot.local);
+            at.insert(slot.handle, movers.len());
+            let mover = Mover {
+                members: vec![slot.id],
+                mass,
+                com,
+                arm: piece.transform_point(vector(slot.com)) - com,
+                inertia: turn * local * turn.transpose(),
+                linear: body.linvel(),
+                angular: body.angvel(),
+                asleep: body.is_sleeping(),
+                // Rapier moves bodies in small steps, one per iteration.
+                supports: Vec::new(),
+                steps: self.substeps
+                    * self.world.integration_parameters.num_solver_iterations as u32,
+            };
+            movers.push((slot.handle, mover));
+        }
+        let mut movers: Vec<Mover> = movers.into_iter().map(|(_, m)| m).collect();
+        find_supports(&mut movers, self.meetings().into_iter());
+        movers
+    }
+
+    fn push(&mut self, pushes: &[Pushed]) {
+        for p in pushes {
+            let Ok(i) = self.bodies.binary_search_by_key(&p.body, |s| s.id) else {
+                continue;
+            };
+            let Some(body) = self.world.bodies.get_mut(self.bodies[i].handle) else {
+                continue;
+            };
+            let pose = p.moved(body.center_of_mass(), *body.position());
+            let (linear, angular) = (body.linvel() + p.linear, body.angvel() + p.angular);
+            body.set_position(pose, true);
+            body.set_linvel(linear, true);
+            body.set_angvel(angular, true);
+        }
     }
 
     fn current(&self, frame: i32) -> SolvedFrame {
@@ -364,6 +574,36 @@ impl Solver for RapierSolver {
     fn snapshot(&self) -> Result<Vec<u8>> {
         postcard::to_stdvec(&(&self.world, self.bond_state()))
             .map_err(|e| PhysicsError::Solver(format!("snapshot: {e}")))
+    }
+
+    fn reshape(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
+        self.reshape_body(body, points)
+    }
+
+    fn set_active(&mut self, body: BodyId, active: bool) {
+        let Ok(i) = self.bodies.binary_search_by_key(&body, |s| s.id) else {
+            return;
+        };
+        let handle = self.bodies[i].handle;
+        let Some(b) = self.world.bodies.get_mut(handle) else {
+            return;
+        };
+        let held = !b.is_dynamic();
+        if !self.dynamic[i] || held != active {
+            return;
+        }
+        if active {
+            b.set_body_type(rapier3d::prelude::RigidBodyType::Dynamic, true);
+        } else {
+            let at = *b.position();
+            b.set_body_type(
+                rapier3d::prelude::RigidBodyType::KinematicPositionBased,
+                true,
+            );
+            b.set_linvel(Vector::ZERO, false);
+            b.set_angvel(Vector::ZERO, false);
+            b.set_next_kinematic_position(at);
+        }
     }
 
     fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
@@ -409,6 +649,16 @@ impl Solver for RapierSolver {
             slot.colliders = colliders;
         }
         self.alive = bonds.alive;
+        // A reshaped body's collider is the one of the snapshot: its centre
+        // of mass goes with it (a body of its own: the collider sits at its
+        // offset, as when it was built).
+        let reshaped = |s: &&mut BodySlot| self.reshaping.contains(&s.id);
+        for slot in self.bodies.iter_mut().filter(reshaped) {
+            let own: Vec<Collider> = (slot.colliders.iter())
+                .filter_map(|&c| world.colliders.get(c).cloned())
+                .collect();
+            slot.com = piece_com(&own);
+        }
         // A joint may hang on another body than at the start (it followed
         // its piece off a compound).
         for (slot, (handle, body, anchor)) in self.joints.iter_mut().zip(bonds.joints) {
@@ -448,8 +698,7 @@ fn body_builder(desc: &BodyDesc) -> RigidBodyBuilder {
     let builder = builder
         .pose(rapier_pose(desc.start_pose))
         .user_data(u128::from(desc.id.0))
-        .can_sleep(desc.may_sleep)
-        .sleeping(desc.start_asleep && desc.kind == BodyKind::Dynamic);
+        .can_sleep(desc.may_sleep);
     if desc.kind == BodyKind::Dynamic {
         builder
             .linvel(vector(desc.start_velocity.linear))

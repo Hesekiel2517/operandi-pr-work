@@ -21,6 +21,20 @@ use operandi_core::preset::channel_presets::{self, ChannelPresets};
 
 /// The header row's height.
 pub(crate) const HEADER: f32 = 18.;
+/// The three menus' text: one point under the UI font, the one place text
+/// is smaller than the rest (UIC-103's exception to UIC-120).
+pub(crate) const MENU_FONT_SIZE: f32 = crate::typography::STANDARD_SIZE - 1.;
+/// The gap between the three menus, so their names don't run together.
+pub(crate) const MENU_GAP: f32 = 12.;
+
+/// One of the header row's menus: a small word plus ⏷. Viewport
+/// Properties' header uses it too, so the two rows look the same.
+pub(crate) fn menu_button(text: &str) -> Button<'_> {
+    let text = RichText::new(text)
+        .color(theme::text())
+        .size(MENU_FONT_SIZE);
+    Button::new(text).frame(false)
+}
 
 /// The panel presets and the header menus' state.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -191,6 +205,7 @@ impl Operandi {
         ui.horizontal(|ui| {
             ui.set_height(HEADER);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = MENU_GAP;
                 ui.gated_ui(all_tabs_gate, |ui| {
                     self.panel_preset_menu(ui, "All Tabs ⏷", |a, ui| {
                         a.panel_all_tabs_menu(ui, &kind, &label, tabs)
@@ -246,8 +261,7 @@ impl Operandi {
         text: &str,
         menu: impl FnOnce(&mut Self, &mut Ui),
     ) -> Response {
-        let button = Button::new(RichText::new(text).color(theme::text()).small()).frame(false);
-        let response = egui::containers::menu::MenuButton::from_button(button)
+        let response = egui::containers::menu::MenuButton::from_button(menu_button(text))
             .ui(ui, |ui| {
                 ui.set_min_width(190.);
                 menu(self, ui);

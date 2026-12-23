@@ -33,6 +33,27 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   [Properties panel](properties.md). With the pointer over the tree,
   **Up** and **Down** select the layer above or below, **Right** opens a
   group and **Left** closes it or steps out to its group.
+- **Edit several layers at once**: Shift-click a range of layers or
+  Ctrl-click (Cmd-click) to add them, then change a setting in
+  **Properties**. Every selected layer takes the new value, as one undo
+  step. The shared settings (**Enable**, **Invert**, **Blend Mode**,
+  **Opacity**, and for textures **Ignore Scale Group** and **Locator**)
+  come first, then one section per layer type, such as **Image Map** and
+  **Noise**. A section's settings change only the layers of its type.
+  Where the layers disagree, a field reads **(mixed)**, a checkbox shows a
+  dash and a colour shows a grey checker with "..." for its numbers. Type
+  a value, pick from the list or click the box to give all of them the
+  same setting. While a number reads **(mixed)** it can be typed but not
+  dragged. The **Texture Locator** tab works the same way, so you can set
+  **Repeat U** or **UV Rotation** on every selected layer's locator; a
+  locator two layers share changes once. The **Locator** field shows the
+  last selected layer's locator.
+- **Set how shiny a material is**: change **Specular Amount** in
+  **Properties**. What it means depends on the **Shading Model**: seen
+  straight on, **Principled** reflects 4% of the light at 50% and 8% at
+  100%, like ordinary plastic. **Traditional**, **Energy Conserving** and
+  **Physically Based** reflect the amount itself, so 50% reflects half the
+  light. With **Use Refractive Index** on, the index sets it instead.
 - **Rename a layer or group**: right-click it and choose **Rename…**, or
   select it and press **Enter**. Only
   its label in the tree changes. A material group keeps the same material:
@@ -64,6 +85,10 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Transparency** tab of **Properties** and on **Material Ref**, beside
   **Use Refractive Index**; both are the same setting. The arrow next to
   it picks a common value.
+- **Darken a material's colour by a percentage**: set **Shading Model** to
+  **Physically Based**, then lower **Diffuse Amount**. A **Principled**
+  material has no Diffuse Amount: the row is hidden, and layers with that
+  Effect don't change it. Lower **Diffuse Color** instead.
 - **Place a texture**: on its **Texture Locator** tab (in the strip down
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
@@ -76,15 +101,55 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
 2. Follow the insertion line to place them between layers. Hover over the
    middle of a **Material Group** to put them inside it, or over a **Material**
    to put them directly above that material.
-3. Drop the files. Each supported image becomes an **Image Map** with
-   **Effect** set to **Diffuse Color**. The status line lists skipped files.
+3. Drop the files. Each supported image becomes an **Image Map** named
+   after its file, such as `brick_diffuse (Image)`. The status line lists
+   skipped files.
 
 One **Undo** removes all the Image Maps added by the drop.
+
+A preview of the chosen picture sits under the **Image** field.
+Double-click it, or the field, to see the image in the
+[Image Preview](images.md#image-preview) window.
 
 To pick a file for an existing **Image Map**, use **Browse…** under
 **Image** in **Properties**, or right-click the layer and choose
 **Replace Image…**. The picker accepts PNG, JPEG, TIFF, OpenEXR, HDR, TGA
 and BMP.
+
+## Image layer names and Effects
+
+An **Image Map** is named after its picture: `brick_diffuse.png` gives
+`brick_diffuse (Image)`, and its locator `brick_diffuse (Image) (Texture)`.
+A second layer on the same picture gets a number, `brick_diffuse (Image) (2)`.
+When you pick another picture for the layer, the name follows it, until you
+rename the layer yourself.
+
+The name also sets the **Effect**. When a word for a kind of map comes after
+the first `_`, `-` or space in the name, the layer takes that map's Effect,
+whatever the letter case:
+
+| Word in the name | Effect |
+|---|---|
+| albedo, basecolor, diffuse, col | Diffuse Color |
+| bump | Bump |
+| displacement, disp | Displacement |
+| normal, nrm | Normal |
+| specular | Specular Amount |
+| roughness, rgh | Roughness |
+| ao, cavity | Diffuse Amount |
+| metalness | Metallic |
+| grp, grpmask, mask | Group Mask |
+| opacity | Stencil (inverted) |
+| translucency | Subsurface Color |
+| gloss | Roughness (inverted) |
+
+So `brick_Normal.png` arrives as a Normal layer. For every kind except the
+colour maps, the picture's **Colorspace** is set to **Raw**, so renders read
+it as plain numbers. Renaming a layer to such a name changes its Effect the
+same way. A name with no map word keeps **Diffuse Color**.
+
+To turn this off, clear **Set Effect from Image Name** in
+**Preferences > Rendering > Textures**.
 
 ## Image colour space
 

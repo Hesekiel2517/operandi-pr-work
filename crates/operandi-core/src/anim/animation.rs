@@ -675,6 +675,7 @@ fn posable(c: &crate::Command) -> bool {
     ) || crate::layer_channels::posable(c)
         || muscle_values(c)
         || c.sets_falloff_values()
+        || crate::physics::physics_channels::posable(c)
 }
 
 /// MU-14, MU-70: one keyable value of a Muscle step (Tension or Bulge).
@@ -848,7 +849,11 @@ pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
         }
         return crate::layer_channels::is_stepped(scene, layer, &key.channel);
     }
-    if transform_part(&key.channel).is_some() || stack_part(&key.channel).is_some() {
+    // `pivot.pos.X` is a number too, not a part of the marker choice `pivot`.
+    if transform_part(&key.channel).is_some()
+        || stack_part(&key.channel).is_some()
+        || crate::rig::pivot_part(&key.channel).is_some()
+    {
         return false;
     }
     let base = key.channel.split('.').next().unwrap_or("");
@@ -1007,6 +1012,7 @@ fn apply_quietly(scene: &mut Scene, command: crate::Command) -> Result<()> {
         Command::EditItemCommon { items, edit } => scene.apply_item_common(&items, &edit),
         Command::MeshOpSet { op, values } => crate::muscle::pose_values(scene, op, &values),
         edit @ Command::MeshOpFalloff(_) => edit.pose_falloff_values(scene),
+        Command::Physics(p) => crate::physics::physics_channels::pose(scene, p),
         other => crate::layer_channels::apply_quietly(scene, other),
     }
 }
@@ -1329,6 +1335,8 @@ pub struct AnimSession {
     pub requests: Vec<AnimRequest>,
     /// Pass batch renders asked for (render_passes.rs); the app runs them.
     pub pass_requests: Vec<crate::render_passes::PassRequest>,
+    /// Bakes asked for (render/bake_items); the app runs them.
+    pub bake_requests: Vec<crate::bake_items::BakeRequest>,
     /// Rec (render_passes.rs): the pass group every changed channel joins.
     /// Not saved and not undone: a recorder left on by accident would be
     /// worse than one that has to be started again.
@@ -1529,6 +1537,10 @@ impl crate::Editor {
             return;
         }
         let at = self.anim.key_time.unwrap_or(self.scene.time.current);
+        if self.scene.selection.mode == crate::Mode::Pivot {
+            self.scene
+                .key_dragged_pivots(before, at, mode == AutoKey::All);
+        }
         let now = self.scene.time.current;
         let update = self.scene.animation.settings.auto_update_keys;
         for (k, old, new) in changed_channels(before, &self.scene, mode == AutoKey::All) {

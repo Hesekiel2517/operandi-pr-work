@@ -338,6 +338,9 @@ impl BevelDraft {
     }
 }
 
+/// Bevel and Thicken skip curves in the selection (#1868, CM-02): the
+/// polygons are bevelled and a selected curve stays as it was, still
+/// selected.
 #[allow(clippy::too_many_arguments)]
 fn bevel_draft(
     source: &Mesh,
@@ -351,7 +354,35 @@ fn bevel_draft(
     build_zero: bool,
     placer: Option<&dyn RingPlacer>,
 ) -> Result<BevelDraft> {
-    source.require_surface_elements()?;
+    let curves = source.curves_in(selected);
+    let polygons = source.without_curves(selected);
+    if polygons.is_empty() && !curves.is_empty() {
+        return Ok(BevelDraft {
+            mesh: source.clone(),
+            selected: curves,
+            validation_error: None,
+        });
+    }
+    let mut draft = bevel_polygons(
+        source, &polygons, shift, inset, grouped, p, weights, profile, build_zero, placer,
+    )?;
+    draft.selected.extend(curves);
+    Ok(draft)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bevel_polygons(
+    source: &Mesh,
+    selected: &[u32],
+    shift: f64,
+    inset: f64,
+    grouped: bool,
+    p: &BevelOptions,
+    weights: Option<&[f64]>,
+    profile: Option<&crate::Profile>,
+    build_zero: bool,
+    placer: Option<&dyn RingPlacer>,
+) -> Result<BevelDraft> {
     check_amounts(shift, inset, p)?;
     let samples = ring_samples(p, profile, placer)?;
     let divisions = samples.len() as u32;
@@ -654,14 +685,11 @@ fn check_regions(
     // Named selection sets ride along (N29, Jason 2026-11-17): Bevel keeps
     // every source point and polygon at its index (new ones are added), so
     // set members still name the same elements; the new side polygons and
-    // points join no set. Typed maps and morphs still refuse for Bevel; for
-    // Twist Bevel (a placer) they ride along (TwistBevel notes, 2026-11-25):
-    // each new point copies its source point's values, each new corner its
-    // donor corner's.
-    if !placed
-        && (!source.attributes.typed_maps.is_empty()
-            || !source.attributes.relative_morphs.is_empty())
-    {
+    // points join no set. Morphs ride along: each new point copies its
+    // source point's values unchanged (MRF-40, CASE-21). Typed maps still
+    // refuse for Bevel; for Twist Bevel (a placer) they ride along
+    // (TwistBevel notes, 2026-11-25), each new corner taking its donor's.
+    if !placed && !source.attributes.typed_maps.is_empty() {
         // Spec: BV-Q04
         return Err("Bevel can't keep some of this mesh's map data; nothing changed".into());
     }
@@ -1719,8 +1747,8 @@ fn add_walls(
         };
         wall.uv = None;
         if p.use_material {
-            wall.material = p.material.clone();
-            wall.material_label = Some(p.material.clone());
+            wall.material = p.material.as_str().into();
+            wall.material_label = Some(p.material.as_str().into());
         }
         bands.push((
             out.faces.len(),
@@ -1786,8 +1814,8 @@ fn add_square_faces(
         f.vertices = vec![v, b, current[&v], a];
         f.uv = None;
         if p.use_material {
-            f.material = p.material.clone();
-            f.material_label = Some(p.material.clone());
+            f.material = p.material.as_str().into();
+            f.material_label = Some(p.material.as_str().into());
         }
         out.faces.push(f);
         donors.push(vec![(e.face, e.corner); 4]);
@@ -2709,7 +2737,7 @@ mod tests {
                 mesh.faces.push(crate::Face {
                     vertices: vec![a, a + n + 1, a + n + 2, a + 1],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

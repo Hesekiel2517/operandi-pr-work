@@ -28,7 +28,7 @@ impl Operandi {
         r: Rect,
     ) {
         let delta = to - from;
-        let kind = match kind {
+        let kind = match self.camera.drag_kind(kind) {
             // NAV-03 look around: the eye stays put, so Orbit Selected and
             // Trackball Rotation don't apply. In Camera and Light view the
             // item turns in place once the drag is written back.
@@ -104,7 +104,6 @@ impl Operandi {
                 )
             }
             input::NavigationKind::Orbit => {
-                self.camera.unfix_for_orbit();
                 // Free Orbit (the tester, 2026-11-25). Camera and Light view
                 // keep the stop: a camera item has no roll to stand upside
                 // down with.
@@ -306,6 +305,7 @@ impl Operandi {
         if self.editor.selection_start.is_some() {
             self.run(Command::EndSelection { cancel: true });
         }
+        self.resume_select_through();
         if self.pointer_held
             && let Err(error) = self.editor.cancel_falloff_edit()
         {

@@ -1,8 +1,9 @@
 //! The 3D view header's corner buttons (BEHAVIOR-VIEWPORT-BUTTONS v1), left
-//! to right at the header's right end: Pan, Rotate, Zoom, Maximise/Restore
+//! to right at the header's right end: Lock (flat views only), Pan, Rotate, Zoom, Maximise/Restore
 //! and the Viewport Properties gear. At the left, after the Display menu:
 //! one Transparency pop-up button (HT-1, replacing XR-1's three), a small
-//! separator (HT-2) and three view toggles (HT-3): Show Locators, Make
+//! separator (HT-2) and the view toggles (HT-3, HT-5, HT-6): Show
+//! Weightmaps, Show Edge Weights, Show UV Distortion, Show Locators, Make
 //! Inactive Invisible, Make Inactive Same As Active.
 //!
 //! Maximise shows one view of a view group (the main window's views, or a
@@ -10,6 +11,7 @@
 //! untouched, so Restore brings back the splits exactly. It is the same
 //! view enlarged: its camera and display settings are never copied.
 use crate::unavailable::Gate;
+use crate::view::view_lock;
 use crate::view_display::TransparencyMode;
 use crate::*;
 
@@ -39,6 +41,10 @@ const LIST_ENTRY: Vec2 = vec2(116., 20.);
 /// A header narrower than this drops the Transparency button and the view
 /// toggles (the navigation buttons and the gear always stay).
 const TRANSPARENCY_MIN_HEADER: f32 = 200.;
+/// The view-name menu's least width. With the Display button as wide as
+/// "Performance", two views side by side still have room for the view
+/// toggles (Jason 2026-12-22).
+const VIEW_MENU_WIDTH: f32 = 93.;
 /// The Pan button moves the view this many times the pointer's travel
 /// (v1.1: "about 3x", tuned by feel).
 pub const PAN_BUTTON_RATE: f32 = 3.;
@@ -83,6 +89,8 @@ fn end_corner_drag(ui: &Ui, drag: &HeaderDrag) {
 /// One corner button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Corner {
+    /// Lock a flat view to the other locked ones (LV-01, view_lock.rs).
+    Lock,
     Pan,
     Rotate,
     Zoom,
@@ -103,6 +111,8 @@ pub enum Corner {
 pub enum ViewToggle {
     /// HT-5 Show Weightmaps.
     Weights,
+    /// Show Edge Weights (Jason, 2026-12-22), next to the weight maps.
+    EdgeWeights,
     /// HT-6 Show UV Distortion.
     Distortion,
     Locators,
@@ -111,17 +121,36 @@ pub enum ViewToggle {
 }
 
 impl ViewToggle {
-    pub const ALL: [ViewToggle; 5] = [
+    pub const ALL: [ViewToggle; 6] = [
         ViewToggle::Weights,
+        ViewToggle::EdgeWeights,
         ViewToggle::Distortion,
         ViewToggle::Locators,
         ViewToggle::InactiveInvisible,
         ViewToggle::SameAsActive,
     ];
+    /// The toggles a header with `width` points left after its menus shows,
+    /// or `None` when the group doesn't fit. Edge Weights is the first to
+    /// go, alone, so the others stay in views as narrow as before it came
+    /// (it keeps its Viewport Properties row).
+    fn fitting(width: f32) -> Option<Vec<ViewToggle>> {
+        let group = |toggles: usize| {
+            (1 + toggles) as f32 * (BUTTON + GAP) + GROUP_GAP + SEPARATOR_GAP * 2. + 1.
+        };
+        let without = Self::ALL.into_iter().filter(|&t| t != Self::EdgeWeights);
+        if width >= group(Self::ALL.len()) {
+            Some(Self::ALL.to_vec())
+        } else if width >= group(Self::ALL.len() - 1) {
+            Some(without.collect())
+        } else {
+            None
+        }
+    }
     /// The command it runs (`<command> true|false`).
     pub fn command(self) -> &'static str {
         match self {
             ViewToggle::Weights => "view3d.showweights",
+            ViewToggle::EdgeWeights => "operandi.view3d.showEdgeWeights",
             ViewToggle::Distortion => "view3d.showDistortion",
             ViewToggle::Locators => "view3d.showLocators",
             ViewToggle::InactiveInvisible => "view3d.inactiveInvisible",
@@ -131,6 +160,9 @@ impl ViewToggle {
     fn tip(self) -> &'static str {
         match self {
             ViewToggle::Weights => "Show Weightmaps: colour meshes by the selected weight map",
+            ViewToggle::EdgeWeights => {
+                "Show Edge Weights: colour edges that carry a subdivision weight"
+            }
             ViewToggle::Distortion => {
                 "Show UV Distortion: colour polygons by UV stretch in the selected UV map"
             }
@@ -148,6 +180,7 @@ impl ViewToggle {
     fn label(self) -> &'static str {
         match self {
             ViewToggle::Weights => "Show Weightmaps",
+            ViewToggle::EdgeWeights => "Show Edge Weights",
             ViewToggle::Distortion => "Show UV Distortion",
             ViewToggle::Locators => "Show Locators",
             ViewToggle::InactiveInvisible => "Make Inactive Invisible",
@@ -157,6 +190,7 @@ impl ViewToggle {
     fn glyph(self) -> Glyph {
         match self {
             ViewToggle::Weights => Glyph::Weights,
+            ViewToggle::EdgeWeights => Glyph::EdgeWeights,
             ViewToggle::Distortion => Glyph::Distortion,
             ViewToggle::Locators => Glyph::Locators,
             ViewToggle::InactiveInvisible => Glyph::InactiveInvisible,
@@ -204,9 +238,11 @@ impl Corner {
             Corner::Pan => Some(input::NavigationKind::Pan),
             Corner::Rotate => Some(input::NavigationKind::Orbit),
             Corner::Zoom => Some(input::NavigationKind::Zoom),
-            Corner::Maximize | Corner::Properties | Corner::Transparency | Corner::Toggle(_) => {
-                None
-            }
+            Corner::Lock
+            | Corner::Maximize
+            | Corner::Properties
+            | Corner::Transparency
+            | Corner::Toggle(_) => None,
         }
     }
 }
@@ -267,6 +303,8 @@ pub struct CornerState {
     pub header_hits: BTreeMap<u32, Vec<Rect>>,
     /// The Pan, Rotate or Zoom drag in progress.
     pub drag: Option<HeaderDrag>,
+    /// Counts locks and locked views' moves (view_lock.rs).
+    pub lock_clock: u64,
     /// Lock the pointer during a drag instead of putting it back after each
     /// move; `None` takes the platform's way (`LOCK_POINTER`). Tests set it.
     pub lock_pointer: Option<bool>,
@@ -293,7 +331,13 @@ impl Operandi {
         }
         // The Transparency button and the view toggles sit at the left,
         // after the Display menu (N17, Jason 2026-11-16; HT-1..3).
-        let mut buttons: Vec<Corner> = vec![Corner::Pan];
+        // The lock leads, in flat views only, so the others stay put when
+        // the view type changes (LV-01, LV-02).
+        let mut buttons: Vec<Corner> = Vec::new();
+        if self.camera.can_lock() {
+            buttons.push(Corner::Lock);
+        }
+        buttons.push(Corner::Pan);
         // Rotate only where the view can orbit: not the six axis views.
         if self.camera.through || matches!(self.camera.view, View::Perspective | View::Orthographic)
         {
@@ -345,7 +389,11 @@ impl Operandi {
             );
             self.corner.rects.insert((view, button), rect);
             hits.push(rect);
-            self.corner_button(ui, view, button, rect);
+            if button == Corner::Lock {
+                self.lock_button(ui, rect);
+            } else {
+                self.corner_button(ui, view, button, rect);
+            }
             x += BUTTON + GAP;
         }
         let left = Rect::from_min_max(
@@ -365,7 +413,7 @@ impl Operandi {
                 let fits = |ui: &Ui, width: f32| ui.available_width() >= width;
                 if fits(ui, 110.) {
                     let combo = ComboBox::from_id_salt("viewport-view")
-                        .width(100.)
+                        .width(VIEW_MENU_WIDTH)
                         .selected_text(self.view_title())
                         .show_ui(ui, |ui| {
                             for view in [
@@ -399,15 +447,14 @@ impl Operandi {
                     hits.push(self.display_menu(ui));
                 }
                 // N17/HT-1..3: the Transparency button, a small separator
-                // and the three view toggles, right after the Display menu
+                // and the view toggles, right after the Display menu
                 // and a little apart from it; they drop out together, before
                 // the menus, when there isn't room.
-                let group = (1 + ViewToggle::ALL.len()) as f32 * (BUTTON + GAP)
-                    + GROUP_GAP
-                    + SEPARATOR_GAP * 2.
-                    + 1.;
+                let toggles = ViewToggle::fitting(ui.available_width());
                 let mut drawn = false;
-                if header.width() >= TRANSPARENCY_MIN_HEADER && fits(ui, group) {
+                if header.width() >= TRANSPARENCY_MIN_HEADER
+                    && let Some(toggles) = toggles
+                {
                     drawn = true;
                     // The group's own spacing is GAP, like the corner
                     // buttons'.
@@ -427,7 +474,7 @@ impl Operandi {
                         theme::viewport::header_border(),
                     );
                     ui.add_space(SEPARATOR_GAP);
-                    for toggle in ViewToggle::ALL {
+                    for toggle in toggles {
                         let rect = header_slot(ui);
                         let button = Corner::Toggle(toggle);
                         self.corner.rects.insert((view, button), rect);
@@ -493,6 +540,29 @@ impl Operandi {
         });
     }
 
+    /// The lock (LV-01..07): an open padlock, or while locked a closed one
+    /// in the accent colour (UIC-01, UIC-23), as its command answers
+    /// (UIC-223). A click runs the command (UIC-165).
+    fn lock_button(&mut self, ui: &mut Ui, rect: Rect) {
+        let locked = self.line_state(view_lock::COMMAND).is_some_and(|s| s.on);
+        let id = ui.id().with(("corner", Corner::Lock));
+        let response = ui.interact(rect, id, Sense::click());
+        paint_backing(ui, rect, &response, true);
+        if locked {
+            let accent = theme::viewport::header_on();
+            icons::paint_in(ui, rect, icons::Icon::ViewLockClosed, accent);
+        } else {
+            icons::paint(ui, rect, icons::Icon::ViewLockOpen);
+        }
+        let keys = hint(&self.bindings, &[view_lock::COMMAND]);
+        let response = response.on_hover_text(lock_tip(locked, &keys));
+        if response.clicked() {
+            // LV-05: Cmd on a Mac (its Ctrl+click is a right-click).
+            let keep_place = ui.input(|i| i.modifiers.command);
+            self.click_view_lock(keep_place);
+        }
+    }
+
     fn corner_button(&mut self, ui: &mut Ui, view: u32, button: Corner, rect: Rect) {
         let id = ui.id().with(("corner", button));
         let sense = if button.navigation().is_some() {
@@ -542,8 +612,8 @@ impl Operandi {
                 Glyph::Maximize,
                 format!("Maximise viewport{}", self.maximize_shortcut_hint()),
             ),
-            Corner::Transparency | Corner::Toggle(_) => {
-                unreachable!("drawn by transparency_button and toggle_button")
+            Corner::Lock | Corner::Transparency | Corner::Toggle(_) => {
+                unreachable!("drawn by lock_, transparency_ and toggle_button")
             }
         };
         paint_button(ui, rect, glyph, &response, lit, true);
@@ -553,7 +623,8 @@ impl Operandi {
                 Corner::Maximize => self.request_toggle_maximized(view),
                 Corner::Properties => self.toggle_view_properties(view, None),
                 // VB-Q2: a plain click on a drag button does nothing.
-                Corner::Pan
+                Corner::Lock
+                | Corner::Pan
                 | Corner::Rotate
                 | Corner::Zoom
                 | Corner::Transparency
@@ -561,6 +632,22 @@ impl Operandi {
             }
         }
     }
+}
+
+/// The lock button's tooltip (LV-07, UIC-04).
+fn lock_tip(locked: bool, keys: &str) -> String {
+    if locked {
+        return format!("Unlock view{keys}: stop zooming and panning with the other locked views");
+    }
+    let key = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    format!(
+        "Lock view{keys}: zoom and pan together with the other locked flat views\n\
+         Click: jump to match them\n{key}+click: lock from where it is"
+    )
 }
 
 /// A screen position (system points) in a window's egui points, given the
@@ -647,9 +734,13 @@ pub fn hovered_view_action(action: &str) -> bool {
                 | "Frame Selection"
                 | "Zoom In"
                 | "Zoom Out"
+                | "Zoom In More"
+                | "Zoom Out More"
                 | crate::input::RECENTRE
                 | "Turn"
                 | "Turn Upright"
+                | crate::input::WORK_PLANE_ACTION
+                | "Toggle Smooth Shade"
                 | "Align Selected"
                 | "Fit and Align Selected"
                 | "Wireframe Overlay None"
@@ -658,6 +749,7 @@ pub fn hovered_view_action(action: &str) -> bool {
         )
         || transparency_for_action(action).is_some()
         || action.eq_ignore_ascii_case(TOGGLE_XRAY)
+        || action.eq_ignore_ascii_case(view_lock::COMMAND)
 }
 
 /// Pies whose entries change one view: opened by key over a view, they
@@ -753,6 +845,7 @@ mod corners;
 #[path = "viewport_buttons/glyphs.rs"]
 mod glyphs;
 use glyphs::*;
+pub(crate) use glyphs::{Glyph, paint_glyph};
 
 #[cfg(test)]
 #[path = "viewport_buttons/tests.rs"]

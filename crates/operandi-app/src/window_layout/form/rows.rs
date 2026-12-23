@@ -73,6 +73,11 @@ struct State {
     anim: Option<AnimRow>,
     /// Command lines the rows asked for this frame (the app runs them).
     requests: Vec<String>,
+    /// NG-178c: the channels of the row whose right-click menu is open
+    /// this frame, so the app can say why its node port entries are
+    /// greyed; and what it said last, for those channels.
+    port_menu: Option<Vec<String>>,
+    port_why: Option<(Vec<String>, [Option<String>; 2])>,
     /// #133: the channel rows (first `item:name` of each) in the order
     /// drawn this pass and the last, for Shift-click ranges.
     order: Vec<String>,
@@ -175,6 +180,24 @@ fn take_anim() -> Option<AnimRow> {
     STATE.with(|s| s.borrow_mut().anim.take())
 }
 
+/// NG-178c: the channels of the row whose menu is open, if any, taken
+/// once a frame by the app, which answers with `set_port_why`.
+pub(crate) fn take_port_menu() -> Option<Vec<String>> {
+    STATE.with(|s| s.borrow_mut().port_menu.take())
+}
+
+/// NG-178c: why Add Node Port In and Out can't run for `channels`
+/// (`None` when they can), shown on the menu's next frame.
+pub(crate) fn set_port_why(channels: Vec<String>, why: [Option<String>; 2]) {
+    STATE.with(|s| s.borrow_mut().port_why = Some((channels, why)));
+}
+
+/// What `set_port_why` last stored, for the tests.
+#[cfg(test)]
+pub(super) fn port_why() -> Option<(Vec<String>, [Option<String>; 2])> {
+    STATE.with(|s| s.borrow().port_why.clone())
+}
+
 fn request(line: String) {
     STATE.with(|s| s.borrow_mut().requests.push(line));
 }
@@ -237,10 +260,29 @@ fn paint_selected(ui: &Ui, label: Rect, circle: Pos2) {
     ui.painter()
         .rect_filled(bar, CornerRadius::ZERO, theme::orange());
     ui.painter().rect_filled(
-        label.expand2(vec2(2., 0.)),
+        highlight_box(label),
         CornerRadius::same(2),
         theme::orange().gamma_multiply(0.25),
     );
+}
+
+/// How far a selected channel's highlight reaches past its label cell on
+/// each side, points.
+const HIGHLIGHT_SPILL: f32 = 2.;
+
+/// The box a selected channel row's label highlight fills. The label
+/// takes clicks over all of it, selected or not (Jason, 2026-12-17).
+fn highlight_box(label: Rect) -> Rect {
+    label.expand2(vec2(HIGHLIGHT_SPILL, 0.))
+}
+
+/// Tests find a channel row's whole label cell as "label box <channel>".
+#[cfg_attr(not(test), allow(unused_variables))]
+fn note_label_box(row: &AnimRow, cell: Rect) {
+    #[cfg(test)]
+    if let Some(first) = row.channels.first() {
+        crate::ui_inventory::row_rect(&format!("label box {first}"), cell);
+    }
 }
 
 /// The haul cell's width at a channel row's left edge (UIC-326), points:
@@ -392,7 +434,36 @@ fn anim_controls(ui: &mut Ui, label: &Response, circle: Pos2, row: &AnimRow) {
                     ui.close();
                 }
             }
+            node_port_entries(ui, &row.channels);
         });
+    }
+}
+
+/// NG-178c: Add Node Port In / Out for the row's channels, greyed with the
+/// app's reason (`set_port_why`) while the map command would refuse.
+pub(super) fn node_port_entries(ui: &mut Ui, channels: &[String]) {
+    use super::node_ports::ENTRIES;
+    let keys: Vec<operandi_core::animation::ChannelKey> = channels
+        .iter()
+        .filter_map(|c| operandi_core::animation::ChannelKey::parse(c).ok())
+        .collect();
+    let why = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.port_menu = Some(channels.to_vec());
+        s.port_why
+            .as_ref()
+            .filter(|(c, _)| c == channels)
+            .map(|(_, w)| w.clone())
+    });
+    ui.separator();
+    for (i, (text, input)) in ENTRIES.into_iter().enumerate() {
+        let gate = why.as_ref().and_then(|w| w[i].as_deref());
+        if ui.gated(gate, egui::Button::new(text)).clicked() {
+            if let Some(line) = super::node_ports::node_port_line(&keys, input) {
+                request(line);
+            }
+            ui.close();
+        }
     }
 }
 
@@ -803,6 +874,9 @@ pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRect
             )
         }
     };
+    let anim = take_anim();
+    // UIC-119: a channel row's whole label box selects it, not just the text.
+    let area = anim.as_ref().map(|_| highlight_box(rects.label));
     let response = match label {
         Some(text) if is_overridden(text) => {
             let tip = if tooltip.is_empty() {
@@ -810,18 +884,17 @@ pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRect
             } else {
                 format!("{tooltip}\n{OVERRIDDEN_TIP}")
             };
-            let r = widgets::label(ui, rects.label, text, &tip);
+            let r = widgets::label_over(ui, rects.label, text, &tip, area);
             revert_menu(&r, text);
             r
         }
-        Some(text) => widgets::label(ui, rects.label, text, tooltip),
+        Some(text) => widgets::label_over(ui, rects.label, text, tooltip, area),
         None => ui.interact(
             rects.label,
             ui.id().with(("no-label", rects.row.top() as i32)),
             Sense::hover(),
         ),
     };
-    let anim = take_anim();
     if anim.as_ref().is_some_and(|r| r.selected) {
         paint_selected(ui, rects.label, rects.circle);
     }
@@ -830,6 +903,7 @@ pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRect
         // Click selects (UIC-119); a drag carries the channels (#54) or
         // sweeps a selection (#133).
         let response = response.interact(Sense::click_and_drag());
+        note_label_box(&row, rects.label);
         anim_controls(ui, &response, rects.circle, &row);
         haul_controls(ui, rects.row, &row);
         return (rects, response);
@@ -931,11 +1005,15 @@ pub(crate) fn label_cell(ui: &mut Ui, label: &str) -> Response {
         paint_selected(ui, label_rect, circle);
     }
     paint_status(ui, circle, status);
-    let response = widgets::label(ui, label_rect, label, "");
+    // UIC-119: a channel row's whole label box selects it, not just the
+    // text, so the one-letter "Y" and "Z" rows are easy to hit.
+    let area = anim.as_ref().map(|_| highlight_box(label_rect));
+    let response = widgets::label_over(ui, label_rect, label, "", area);
     if let Some(row) = anim {
         // #133: a drag over the labels selects rows (Item Transform's
         // rows are drawn this way).
         let response = response.interact(Sense::click_and_drag());
+        note_label_box(&row, label_rect);
         anim_controls(ui, &response, circle, &row);
         return response;
     }
@@ -1004,10 +1082,16 @@ pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
     let (rects, _) = frame(ui, None, "");
     let row = Row::check(label, label, false);
     let mut v = Value::Bool(*value);
-    let mixed = take_mixed();
+    let (mixed, layers) = crate::value_display::take_mixed_layers();
     let mut response = field(ui, rects.field, &row, &mut v, mixed);
     if let Value::Bool(on) = v {
         *value = on;
+    }
+    // MLE-07: a click on a mixed box over several Shader Tree layers
+    // turns it on for all of them.
+    if mixed && layers && response.changed() {
+        *value = true;
+        crate::value_display::note_mixed_commit();
     }
     if is_overridden(label) {
         response = widgets::hover(response, OVERRIDDEN_TIP);
@@ -1019,8 +1103,13 @@ pub(crate) fn check(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
 /// A full-width button with no left label (UIC-116). A trailing "▾" in
 /// `label` marks a pop-up button.
 pub(crate) fn button(ui: &mut Ui, label: &str) -> Response {
+    button_with_key(ui, label, label)
+}
+
+/// A panel button with its own key when several rows have the same label.
+pub(crate) fn button_with_key(ui: &mut Ui, key: &str, label: &str) -> Response {
     let (rects, _) = frame(ui, None, "");
-    let row = Row::button(label, label);
+    let row = Row::button(key, label);
     let mut v = Value::None;
     field(ui, rects.field, &row, &mut v, false)
 }
@@ -1051,7 +1140,7 @@ pub(crate) fn popup_button<R: Default>(
     crate::ui_inventory::row(shown);
     let (rects, _) = frame(ui, None, "");
     let (inner, _) = in_field(ui, rects.field, |ui| {
-        let combo = eframe::egui::ComboBox::from_id_salt(id)
+        let combo = crate::controls::dropdown::ComboBox::from_id_salt(id)
             .width(ui.available_width().max(40.))
             .height(320.)
             .truncate()
@@ -1274,9 +1363,22 @@ pub(crate) fn text_d(
     default: &str,
     tip: &str,
 ) -> Response {
+    text_pick_d(ui, label, value, default, Vec::new(), tip)
+}
+
+/// A text row like [`text_d`] with a list of existing `names` to pick
+/// from beside the field (UIC-91).
+pub(crate) fn text_pick_d(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut String,
+    default: &str,
+    names: Vec<String>,
+    tip: &str,
+) -> Response {
     status(value != default);
     let (rects, _) = frame(ui, Some(label), tip);
-    let row = Row::text(label, label, default).tip(tip);
+    let row = Row::text(label, label, default).suggestions(names).tip(tip);
     let mut v = Value::Text(value.clone());
     let mut response = field(ui, rects.field, &row, &mut v, false);
     if let Value::Text(t) = v
@@ -1328,6 +1430,24 @@ pub(crate) fn section<R>(
     let width = ui.available_width();
     if section_bar(ui, width, name, !folded).clicked() {
         flip(name);
+    }
+    (!folded).then(|| add(ui))
+}
+
+/// A section like [`section`], titled `title` but folded under its own
+/// `key`, for a window whose section names repeat other panels' (the Form
+/// Editor's "Look" is not the Item properties' "Look").
+pub(crate) fn section_keyed<R>(
+    ui: &mut Ui,
+    key: &str,
+    title: &str,
+    folded_by_default: bool,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    let folded = is_folded(key, folded_by_default);
+    let width = ui.available_width();
+    if section_bar(ui, width, title, !folded).clicked() {
+        flip(key);
     }
     (!folded).then(|| add(ui))
 }

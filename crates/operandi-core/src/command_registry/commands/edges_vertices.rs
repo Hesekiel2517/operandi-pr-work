@@ -25,20 +25,35 @@ pub(super) const COMMANDS: &[Entry] = &[
         )
         .args(&[opt("position", FLOAT, Unit::Percent, Some("0.5"))])
         .undo(),
-    script("edge.growQuads", Modeling, "Grow Quads on the selected edges.")
+    script("edge.growQuads", Modeling, "Grows a row of quads from the selected border edges; bare, opens the options.")
         .headless(
-            "Grow quads from the selected boundary edges.",
-            &[],
-        ).undo(),
-    script("edge.fillQuads", Modeling, "Fill Quads on the selected edges.")
+            "Grow quads from the selected boundary edges, along their side edges.",
+            &[
+                jopt("auto", "boolean", "Auto Offset: each point goes as far as its own side edge is long (true, default) or by offset (false)."),
+                jopt("offset", "number", "How far to grow in metres with auto false (default 0; below 0 counts as 0)."),
+            ],
+        )
+        .args(&[
+            arg("auto", BOOL, N),
+            opt("offset", FLOAT, Unit::Distance, Some("0")),
+        ])
+        .undo()
+        .example("edge.growQuads auto:false offset:0.1"),
+    script("edge.fillQuads", Modeling, "Fills the hole inside the selected border edges with quads; bare, opens the options.")
         .headless(
             "Fill the hole bounded by the selected edges with quads.",
-            &[],
-        ).undo(),
-    script("edge.split", Modeling, "Splits the mesh along the selected edges.")
+            &[jopt("grid", "boolean", "Grid Pattern: an even grid that may add points (true), or only the border's own points (false, default).")],
+        )
+        .args(&[arg("grid", BOOL, N)])
+        .undo()
+        .example("edge.fillQuads grid:true"),
+    script("edge.split", Modeling, "Splits the mesh along the selected edges; without caps: or gap: opens its dialog.")
         .headless(
             "Split the mesh along the selected edges.",
-            &[],
+            &[
+                jopt("caps", "boolean", "Cap Sections: close both sides of a closed loop with a polygon (default false)."),
+                jopt("gap", "number", "Distance between the two sides, in metres (default 0)."),
+            ],
         ).undo(),
     script("edge.splitNormals", Modeling, "Splits normals along the selected edges.").undo(),
     script("edge.spinQuads", Modeling, "Spins the selected edges.")
@@ -68,6 +83,12 @@ pub(super) const COMMANDS: &[Entry] = &[
             &[],
         ).undo(),
     script("edges.toCurve", Modeling, "Makes curves from the selected edges.").undo(),
+    script("pmodel.edgeToCurveCMD", Modeling, "Edges To Curves: makes Polyline, Spline Curve, Bezier Curve or B-Spline Curve curves from the selected edges, in the mesh or in a new Curve Mesh item (E2C-01..17); without curveType: opens its dialog.")
+        .args(&[
+            opt("curveType", TEXT, N, None),
+            opt("createNewMesh", BOOL, N, Some("false")),
+        ])
+        .undo(),
     script("edge.unbevel", Modeling, "Unbevels the selected edges.")
         .headless(
             "Undo a bevel on the selected edges.",
@@ -176,7 +197,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ).undo(),
     script("vert.remove", Modeling, "Removes the selected points.")
         .headless(
-            "Remove the selected vertices (and their polygons).",
+            "Remove the selected vertices from their polygons; a polygon left with fewer than three corners is deleted, and unselected points stay.",
             &[],
         ).undo(),
     script("vert.removeEdge", Modeling, "Removes the selected points and their edges.")

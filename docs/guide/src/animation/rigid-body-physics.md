@@ -23,9 +23,11 @@ The first body you make also adds a **Dynamics Solver** item to the scene. A bod
 
 ## Play and simulate
 
-Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Dragging the current time only shows frames that are already worked out.
+Press play on the timeline: the solver works out each new frame as playback reaches it, in the background. When a frame takes long (a big smoke or sand domain), playback waits for it while the window stays usable. Stop playback and that simulation stops too; the frames done are kept. Dragging the current time only shows frames that are already worked out. Those play and scrub at the scene's rate, also while later frames are still being worked out.
 
-To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done; **Cancel** stops and keeps them.
+In a scene with heavy collision meshes, the simulation follows a change a moment later, and a large cache file is read after its scene has opened. The window stays usable meanwhile, and playback waits until the change is in.
+
+To work out the whole range at once, select the **Dynamics Solver** and click **Simulate**. The frames count up as they're done, with the time one frame takes and about how long the rest will take. **Cancel** stops it and keeps the frames done. A frame that would take longer than a moment to finish is given up, and worked out again when the simulation goes on. **Clear Cache** stops a running simulation too, and so does a change to a body or the solver for the frame being worked out: the simulation starts again from the first frame the change reaches.
 
 A thin bar under the timeline's ruler shows the cache: green frames are simulated, amber frames were simulated before your last change and are out of date, and an empty stretch has nothing yet.
 
@@ -43,6 +45,7 @@ The item's own position and rotation are where it starts. Physics never changes 
 | **Start Velocity**, **Start Spin** | How fast it moves and turns at the first frame. |
 | **Allow Sleep** | A body at rest stops being worked out until something touches it, which saves time. |
 | **Start Asleep** | The body stays exactly where it is, even in the air, until something hits it; then it moves like any body. Use it for a wall or a stack that should stand until struck, or for [shattered](shatter.md) pieces that should wait for the hit. Script: `operandi.physics.set attr:asleep value:on`. |
+| **Reshape Each Frame** | The body changes its shape while it is simulated. After every frame the item's Mesh Stack runs on the shape the body has, and the result is its shape from then on. The stack gets a weight map named `hit` that is 1 on the polygons touching something, so a [selection step](../panels/mesh-stack-selections.md) **Select Vertex Map Value** (map `hit`, 0.5 to 1) followed by **Polygon Extrude** grows the body where it touches the ground. The stack sees the body turned the way it lies in the world, so an Extent Y below 0 always grows downward. The body collides as the convex hull of its shape, so hollows and dents don't count, and its scale should be the same on all three axes. Script: `operandi.physics.set attr:reshape value:on`. |
 | **Collider Size** | A locator body's size. A mesh's shape comes from its points. |
 | **Solver** | Which Dynamics Solver moves it, when the scene has more than one. |
 
@@ -60,7 +63,7 @@ The Dynamics Solver tab has three parts, by what each setting reaches. A part is
 | **Start Frame**, **End Frame** | The frames it covers. **Scene Range** follows the scene's time range. |
 | **Gravity** | In m/s². |
 | **Seed** | The random numbers of particles and of how liquid, sand, snow and soil fill their meshes. |
-| **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. |
+| **Checkpoint Every** | How often the solver keeps its full state, so a change late in the range doesn't start over from the first frame. With very large collision meshes that state is large too, and the solver keeps it less often. |
 
 **Rigid Bodies**: greyed without Dynamic bodies.
 
@@ -70,11 +73,11 @@ The Dynamics Solver tab has three parts, by what each setting reaches. A part is
 | **Iterations** | Contact passes per step. Raise it when tall stacks wobble. |
 | **Substeps** | Steps per frame for rigid bodies and particles. Raise it for fast or small bodies that pass through each other. |
 
-**Particles and Smoke**: greyed without particles or a smoke domain.
+**Particles, Smoke and Materials**: greyed without particles, a smoke domain or a material body.
 
 | Row | What it does |
 |---|---|
-| **Compute** | Where particles and smoke are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU. For smoke, the card moves smoke and air and solves air pressure. Sources, burning and forces stay on the CPU. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
+| **Compute** | Where particles, smoke and Position Based material bodies are worked out. **CPU**, the default, gives the same result on every machine. **Graphics Card** is much faster for many particles and lands within a millimetre or so of the CPU's result, the same every time on the same machine. A particle system that a force pushes, or that hits a body with a Convex Hull or Mesh shape, stays on the CPU. For smoke, the card moves smoke and air and solves air pressure. Sources, burning and forces stay on the CPU. Sand, snow, soil and slurry with Method set to Position Based run whole frames on the card; one that a force pushes or that has rest layers for textures stays on the CPU. Without a graphics card that can compute, it all runs on the CPU. Switching makes the cache out of date. |
 
 Cloth, smoke, liquid, sand, snow, soil and slurry set their steps and quality on their own items' tabs. When the solver has any of them, a line under the parts names them.
 
@@ -138,6 +141,7 @@ A **force** pushes dynamic bodies without touching them: wind across a table, a 
 | **Drag** | Slows every body's motion, and its spin with **Spin Drag**. |
 | **Vortex** | Turns bodies around the Y axis; **Inward** also pulls them towards it. |
 | **Turbulence** | A smooth random push that changes from place to place. **Frequency** sets how small the swirls are, **Octaves** adds finer ones, **Seed** picks another pattern and **Drift Speed** moves it along Y. |
+| **Surface** | Pulls towards the nearest point of a mesh's surface, from inside and outside, so particles and bodies gather on it. Pick the mesh in **Surface**; its shape at the start frame counts. **Softening** keeps the pull gentle close to the surface. Give the particles some **Drag** so they settle instead of swinging across it. Script: `operandi.physics.force.add type:surface`, then `operandi.physics.force.set attr:surface value:<mesh id>`. |
 
 The force's tab in **Properties** has its settings:
 
@@ -148,11 +152,22 @@ The force's tab in **Properties** has its settings:
 | **Falloff**, **Size**, **Curve**, **Invert** | Where the force reaches: everywhere (None), inside a sphere, box or cylinder, or along Y. It fades towards the edge along the **Curve**; **Invert** pushes outside instead. The shape is drawn dotted, and scaling the item scales it. |
 | **All Dynamic Bodies** | Off, only the bodies switched on below are pushed. |
 
+## Animate and wire the settings
+
+The Dynamics Solver's, a force's, a body's and a constraint's settings are channels, so they can be keyed like any other value, set from a script with `item.channel` (for example `item.channel name:forceStrength value:20`), and mapped on the item's node in the **Schematic** to drive them from other items.
+
+- A keyed force **Strength** changes during the simulation: key it at 0 and later at 20, and the force switches on part way through.
+- Every other force setting, every solver setting and every body setting (Mass, Friction, Bounce, Start Velocity…) is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
+- Each body has its own channels, so two boxes can have different keyed or wired masses.
+- A constraint's Type, Limits, Motor, Spring and Collide rows are channels too (`constraintMotorSpeed`, `constraintStiffness`…), read at the **Start Frame**. Its bodies, pivot, Rest Length and Break Force aren't.
+
 ## Pull a body towards a goal
 
 A **goal** makes a dynamic body follow another item, as if a spring tied it there: a ball that chases an animated locator, a piece that settles back into place after a hit.
 
 In the body's **Physics** tab, pick the item in **Goal**. **Goal Strength** sets how hard it pulls, **Goal Damping** how quickly it calms down, and **Goal Turns** also turns the body to the goal's rotation. The goal can be animated; the body still collides on its way.
+
+To hold or pull bodies only where or when something happens (a crate that hangs until frame 50, every body in reach of a magnet), use the `active` and `goal` values of a [rule](simulation-rules.md#rules-on-bodies) instead.
 
 ## See what happened
 
@@ -160,14 +175,19 @@ Short marks just above the cache bar show what happened at each frame: a light m
 
 ## Keep the result
 
-- **Saving** the scene also writes its cache next to it, as a file with the same name ending in `.opsim`. Opening the scene reads it back. Keep the two files together; to share a result, share both.
+- **Saving** the scene also writes its cache next to it, as a file with the same name ending in `.opsim`. Opening the scene reads it back. Keep the two files together; to share a result, share both. A big cache takes a while to write. You can keep working meanwhile: **Cache File** on the Dynamics Solver shows how far it is, the status line says when it is saved, and quitting waits until it is written.
 - **Bake to Keys** turns the simulated motion of every dynamic body into position and rotation keys, as one undo step. The baked bodies become Kinematic, so they follow their keys and still push the others.
-- **Clear Cache** throws away every simulated frame.
+- **Clear Cache** throws away every simulated frame, and stops a simulation that is running.
+
+Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file has no name there, and its room is free again when you close the scene or Operandi ends, also after a crash. **Cache Size** on the Dynamics Solver shows how much is in memory and how much is in that file. Saving and opening a scene keep to the same limit: the cache is written and read one frame at a time, however big it is.
+
+With **Motion Blur** on in the render camera, simulated bodies blur in **F9** renders along their simulated path (see [Properties](../panels/properties.md)).
 
 Changing a body or the solver makes the cache out of date. Changing a kinematic body's keys only makes the frames from the first changed one on out of date.
 
 ## Related
 
+- [Simulation rules](simulation-rules.md)
 - [Particles](particles.md)
 - [Cloth](cloth.md)
 - [Time settings](time-settings.md)

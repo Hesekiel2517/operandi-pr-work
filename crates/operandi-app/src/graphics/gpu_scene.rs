@@ -19,6 +19,7 @@ pub(crate) mod triangle_counts;
 pub(crate) use face_looks::FaceLooks;
 
 use crate::camera::{Camera, View};
+use crate::gpu::wire_marks::LOCKED_MARK;
 use crate::theme::viewport as palette;
 use eframe::egui::{Color32, Rect};
 use glam::{DMat4, DVec3};
@@ -121,11 +122,14 @@ fn op_tint(base: vec3<f32>, tw: vec4<f32>, td: vec4<f32>) -> vec3<f32> {{
     )
 }
 
-/// Which weight map the Vertex Map shading style should prefer.
+/// Which map the Vertex Map shading style should prefer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum VertexMapFill {
+    /// The mesh's first weight map; colours show only when picked (CLR-12).
     First,
     Weight(String),
+    /// The picked colour map (CLR-10). A mesh without it is plain grey.
+    Color(String),
 }
 
 /// What the views need baked into their shared geometry.
@@ -197,6 +201,21 @@ pub struct EdgeVertex {
     /// Never fades (a subdivided polygon's cage edge, traced in pieces
     /// far shorter than the edge).
     pub always: bool,
+    /// Sharp or open, but one of so many close together that it fades like
+    /// any other stroke (wire_crowd.rs).
+    pub crowded: bool,
+}
+
+/// Whether stroke `e` is one Fade Wireframe on Small Polygons keeps however
+/// short: wider than the plain wire, marked so, on an open border, or
+/// sharper than the fade's angle; unless it stands in a crowd of them.
+pub fn never_fades(e: &EdgeVertex) -> bool {
+    let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
+    let [n1, n2] = e.sides.map(glam::Vec3::from);
+    let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
+    e.width != 0.
+        || e.always
+        || (!e.crowded && (border || n1.normalize().dot(n2.normalize()) < sharp))
 }
 
 /// What Fade Wireframe on Small Polygons needs to know about a stroke.
@@ -276,6 +295,7 @@ fn stroke_uses(
             uses,
             sides: feature.sides,
             always: feature.always,
+            crowded: false,
         });
     }
 }
@@ -662,7 +682,8 @@ pub struct WireCluster {
     /// A sphere round the strokes' ends, in the geometry's own space.
     pub centre: [f32; 3],
     pub radius: f32,
-    /// The longest stroke that can fade (0 when none can).
+    /// The longest stroke that can fade (0 when none can); a crowded one
+    /// counts for less, as it fades earlier (gpu.rs `CROWDED_APART`).
     pub longest: f32,
     /// Where the cluster's strokes end in `WireCull::features` (the one
     /// before it says where they start).
@@ -695,7 +716,6 @@ impl WireCull {
         step: usize,
         features: &mut Vec<u32>,
     ) -> WireCluster {
-        let sharp = crate::gpu::WIRE_FADE_SHARP.to_radians().cos() + SHARP_MARGIN;
         let strokes = || cluster.iter().step_by(step);
         let ends = || strokes().flat_map(|e| [glam::Vec3::from(e.a), glam::Vec3::from(e.b)]);
         let (lo, hi) = ends().fold(
@@ -709,15 +729,16 @@ impl WireCull {
         let radius = ends().map(|p| (p - centre).length()).fold(0., f32::max);
         let mut longest = 0f32;
         for (k, e) in strokes().enumerate() {
-            let [n1, n2] = e.sides.map(glam::Vec3::from);
-            let border = n1.length_squared() < 0.25 || n2.length_squared() < 0.25;
-            let feature =
-                e.width != 0. || e.always || border || n1.normalize().dot(n2.normalize()) < sharp;
-            if feature {
+            if never_fades(e) {
                 features.push((c * WIRE_CLUSTER + k) as u32);
             } else {
                 let length = (glam::Vec3::from(e.b) - glam::Vec3::from(e.a)).length();
-                longest = longest.max(length);
+                let apart = if e.crowded {
+                    crate::gpu::CROWDED_APART
+                } else {
+                    1.
+                };
+                longest = longest.max(length * apart);
             }
         }
         WireCluster {
@@ -1359,6 +1380,11 @@ struct PatchUv {
     map: Option<String>,
 }
 
+/// The mesh's first UV map in list order (VMO-05).
+fn first_uv_rows(m: &Mesh) -> Option<&Vec<Vec<Option<glam::DVec2>>>> {
+    operandi_core::vertex_map_order::first_uv_map_name(m).and_then(|n| m.uv_maps.get(n))
+}
+
 /// The UV map `uv_rows` reads for polygon `f`, when it is a named one.
 fn uv_map_name<'m>(program: Option<&Instance>, m: &'m Mesh, f: usize) -> Option<&'m str> {
     let p = program?;
@@ -1366,7 +1392,8 @@ fn uv_map_name<'m>(program: Option<&Instance>, m: &'m Mesh, f: usize) -> Option<
         Some(name) if name == operandi_core::texture_locator::IMPLICIT_UV_MAP => None,
         Some(name) => m.uv_maps.get_key_value(name).map(|(k, _)| k.as_str()),
         None if m.faces[f].uv.is_some() => None,
-        None => m.uv_maps.keys().next().map(String::as_str),
+        // VMO-05: the first map in list order.
+        None => operandi_core::vertex_map_order::first_uv_map_name(m),
     }
 }
 
@@ -1618,7 +1645,7 @@ struct Key {
 
 /// What the viewport takes from the scene's shader tree (shader_eval.rs):
 /// each polygon's colour is the tree folded for its item, material tag and
-/// part, the same way renders fold it, then Diffuse Color × Diffuse Amount
+/// part, the same way renders fold it, then `Surface::viewport_base`
 /// worked out on the CPU (images stand in as their average colour until
 /// the viewport draws image maps). Polygons whose colour comes out at the
 /// tree's defaults keep the theme's plain fill colour, so a scene without
@@ -1793,6 +1820,7 @@ impl MaterialLooks {
         let placed = scene.shader_tree.nodes.iter().any(|n| {
             matches!(&n.kind, operandi_core::shader_tree::NodeKind::Texture(t)
                 if matches!(t.source, operandi_core::shader_tree::TextureSource::Procedural(_)
+                    | operandi_core::shader_tree::TextureSource::StitchHoles(_)
                     | operandi_core::shader_tree::TextureSource::ImageMap { .. }))
         });
         if placed {
@@ -1849,7 +1877,7 @@ impl MaterialLooks {
         let (base, textures) = self.base(item, material, part, sets)?;
         (textures && base.varies_by_pattern()).then_some(base)
     }
-    /// A polygon context's Diffuse Color × Amount, and whether the winning
+    /// A polygon context's viewport colour (`Surface::viewport_base`), and whether the winning
     /// shader shows textures in the viewport.
     fn base(
         &self,
@@ -1864,12 +1892,7 @@ impl MaterialLooks {
     fn base_of(
         surface: &operandi_core::shader_eval::Surface,
     ) -> (operandi_core::shader_eval::Expr, bool) {
-        use operandi_core::shader_eval::{Ch, Expr};
-        let base = Expr::times(
-            surface.get(Ch::DiffuseColor).clone(),
-            surface.get(Ch::DiffuseAmount).clone(),
-        );
-        (base, surface.shader.gl_display)
+        (surface.viewport_base(), surface.shader.gl_display)
     }
     /// The tree folded for one polygon context, `None` for the plain fill.
     fn surface(
@@ -1965,15 +1988,16 @@ impl MaterialLooks {
         use operandi_core::blender_principled::Params;
         use operandi_core::shader_eval::Ch;
         use operandi_core::shader_tree::ShadingModel;
-        // The other styles draw Diffuse Color × Amount; the renderer's base
-        // colour is Diffuse Color alone, except in Physically Based. A
-        // textured Amount can't be taken back out, so it stays in
-        // (provisional, VM-Q01). A polygon drawn in the plain fill shows
-        // the theme's colour, not the material's, so keeps it as it is.
+        // Principled draws Diffuse Color alone in every style. The other
+        // models draw Diffuse Color × Amount in the other styles, while the
+        // renderer multiplies only for Physically Based. A textured Amount
+        // can't be taken back out, so it stays in (provisional, VM-Q01). A
+        // polygon drawn in the plain fill shows the theme's colour, not the
+        // material's, so keeps it as it is.
         let amount = surface.get(Ch::DiffuseAmount).constant();
         let base_scale = match (surface.shading_model, amount) {
             _ if plain => 1.,
-            (ShadingModel::PhysicallyBased, _) => 1.,
+            (ShadingModel::Principled | ShadingModel::PhysicallyBased, _) => 1.,
             (_, Some([a, ..])) if a > 1e-4 => 1. / a,
             _ => 1.,
         };
@@ -2349,10 +2373,10 @@ fn masked_set_names(tree: &operandi_core::shader_tree::ShaderTree) -> Vec<String
     names.into_iter().map(str::to_owned).collect()
 }
 
-/// Diffuse Color × Diffuse Amount of an untouched tree: polygons that
+/// The viewport colour of an untouched tree's material: polygons that
 /// come out at it keep the plain fill.
 fn plain_base() -> [f64; 3] {
-    use operandi_core::shader_eval::{Ch, Context, Expr};
+    use operandi_core::shader_eval::Context;
     static PLAIN: std::sync::OnceLock<[f64; 3]> = std::sync::OnceLock::new();
     *PLAIN.get_or_init(|| {
         let s = operandi_core::shader_tree::ShaderTree::default().evaluate(&Context {
@@ -2363,11 +2387,7 @@ fn plain_base() -> [f64; 3] {
             sets: &[],
             locators: &[],
         });
-        Expr::times(
-            s.get(Ch::DiffuseColor).clone(),
-            s.get(Ch::DiffuseAmount).clone(),
-        )
-        .eval(&|_, _| [0.; 4])
+        s.viewport_base().eval(&|_, _| [0.; 4])
     })
 }
 
@@ -3143,7 +3163,7 @@ pub const RELEASE_BYTES: u64 = 256 << 20;
 /// rebuilding it every frame. `None` means rebuild: outside a live drag
 /// (the settled geometry is exact again), and for a mirroring change,
 /// whose triangles must be wound the other way.
-fn delta(now: DMat4, built: DMat4, live: bool) -> Option<glam::Mat4> {
+pub(crate) fn delta(now: DMat4, built: DMat4, live: bool) -> Option<glam::Mat4> {
     if now.to_cols_array() == built.to_cols_array() {
         return Some(glam::Mat4::IDENTITY);
     }
@@ -3239,7 +3259,7 @@ fn dots_still_match(entry: &DotEntry, key: &DotKey) -> bool {
 /// switch and item ids repeat between scenes, so a per-cache counter that
 /// restarted let the GPU side keep the previous scene's mesh for an item
 /// whose new build happened to get the same number.
-fn fresh_generation() -> u64 {
+pub(crate) fn fresh_generation() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
@@ -3486,11 +3506,22 @@ const SETTLE_POLYGONS: usize = 25_000;
 /// them join a few draw calls.
 pub const OWN_SPACE_POLYGONS: usize = SETTLE_POLYGONS;
 
+/// Whether `item`'s lists are built in its mesh's own space and shared
+/// with every item showing the mesh: a big mesh (`OWN_SPACE_POLYGONS`),
+/// or a Mesh Instance whatever its size. 5,000 instances of four
+/// 4,000-triangle meshes were each built at their places, and the first
+/// edit of one mesh built its 1,250 instances again in the form an edit
+/// patches: 3 GB of lists kept, 1.5 GB sent to the card (huge-scene
+/// nightly on the Windows box, 2026-12-20). Shared, the edit builds one.
+pub fn shares_own_space(item: &Item) -> bool {
+    polygons(item) >= OWN_SPACE_POLYGONS || item.instance_of.is_some()
+}
+
 /// Whether `item` at `matrix` draws from geometry in its mesh's own space.
 /// A mirrored item doesn't: its triangles are wound the other way, so it
 /// is built at its place as before (as is a flattened or unplaceable one).
 fn own_space(item: &Item, matrix: DMat4) -> bool {
-    polygons(item) >= OWN_SPACE_POLYGONS
+    shares_own_space(item)
         && !reference_drawing()
         && matrix.is_finite()
         && matrix.determinant() > OWN_SPACE_FLAT
@@ -3549,7 +3580,11 @@ fn leave(users: &mut operandi_core::fxhash::FxHashMap<u64, u32>, pool: u64) {
 #[derive(PartialEq)]
 enum VertexMap<'a> {
     None,
-    Colors(&'a [Vec<Option<glam::DVec4>>]),
+    /// A corner's own colour, else its point's.
+    Colors {
+        corners: Option<&'a [Vec<Option<glam::DVec4>>]>,
+        points: Option<&'a std::collections::BTreeMap<u32, glam::DVec4>>,
+    },
     Weights {
         corners: Option<&'a [Vec<Option<f64>>]>,
         points: Option<&'a std::collections::BTreeMap<u32, f64>>,
@@ -3564,11 +3599,10 @@ impl<'a> VertexMap<'a> {
         {
             return map;
         }
-        if let Some(map) = a.corner_colors.values().next() {
-            Self::Colors(map)
-        } else if let Some(map) = a.typed_maps.values().find(|m| Self::is_typed(m, true)) {
-            Self::Typed(map, true)
-        } else if let Some((name, map)) = a.corner_weights.iter().next() {
+        if let Some(VertexMapFill::Color(name)) = fill {
+            return Self::named_color(mesh, name).unwrap_or(Self::None);
+        }
+        if let Some((name, map)) = a.corner_weights.iter().next() {
             Self::Weights {
                 corners: Some(map),
                 points: fill.and_then(|_| a.point_weights.get(name)),
@@ -3583,6 +3617,19 @@ impl<'a> VertexMap<'a> {
         } else {
             Self::None
         }
+    }
+
+    /// The colour map `name` (CLR-10), whatever stores it.
+    fn named_color(mesh: &'a Mesh, name: &str) -> Option<Self> {
+        let a = &mesh.attributes;
+        let corners = a.corner_colors.get(name).map(Vec::as_slice);
+        let points = a.point_colors.get(name);
+        if corners.is_some() || points.is_some() {
+            return Some(Self::Colors { corners, points });
+        }
+        (a.typed_maps.get(name))
+            .filter(|m| Self::is_typed(m, true))
+            .map(|map| Self::Typed(map, true))
     }
 
     fn named_weight(mesh: &'a Mesh, name: &str) -> Option<Self> {
@@ -3608,7 +3655,8 @@ impl<'a> VertexMap<'a> {
         }
     }
 
-    /// Corner `c` of polygon `f`: a color map's color; a weight map's
+    /// Corner `c` of polygon `f`: a color map's stored color, black where
+    /// it has none (CLR-12); a weight map's
     /// weight as red (positive), green (zero or unassigned) or blue
     /// (negative); neutral grey without a map.
     fn color(&self, mesh: &Mesh, f: usize, c: usize) -> Color32 {
@@ -3617,9 +3665,13 @@ impl<'a> VertexMap<'a> {
         }
         match self {
             VertexMap::None => palette::vertex_map_none(),
-            VertexMap::Colors(rows) => corner(rows, f, c)
-                .map(|v| rgb(v.x, v.y, v.z))
-                .unwrap_or(palette::vertex_map_none()),
+            VertexMap::Colors { corners, points } => corners
+                .and_then(|rows| corner(rows, f, c))
+                .or_else(|| {
+                    let point = mesh.faces.get(f)?.vertices.get(c)?;
+                    (*points)?.get(point).copied()
+                })
+                .map_or(UNSET_COLOR, |v| rgb(v.x, v.y, v.z)),
             VertexMap::Weights { corners, points } => {
                 let weight = corners.and_then(|rows| corner(rows, f, c)).or_else(|| {
                     let point = mesh.faces.get(f)?.vertices.get(c)?;
@@ -3630,8 +3682,7 @@ impl<'a> VertexMap<'a> {
             VertexMap::Typed(map, true) => map
                 .effective(mesh, f, c)
                 .filter(|v| v.len() >= 3)
-                .map(|v| rgb(v[0], v[1], v[2]))
-                .unwrap_or(palette::vertex_map_none()),
+                .map_or(UNSET_COLOR, |v| rgb(v[0], v[1], v[2])),
             VertexMap::Typed(map, false) => weight_color(
                 map.effective(mesh, f, c)
                     .and_then(|v| v.first().copied())
@@ -3640,24 +3691,18 @@ impl<'a> VertexMap<'a> {
         }
     }
 }
+/// A point with no value in the shown colour map (CLR-12).
+const UNSET_COLOR: Color32 = Color32::BLACK;
+
 fn rgb(r: f64, g: f64, b: f64) -> Color32 {
     let c = |x: f64| (x.clamp(0., 1.) * 255.).round() as u8;
     Color32::from_rgb(c(r), c(g), c(b))
 }
-/// Weight shading: zero green, toward red at +1 and blue at −1.
+/// Weight shading for the Vertex Map style: VMT-30's colours, the same
+/// ones the Show Weight Maps tint uses (`viewport::weight_colour`), so a
+/// weight map looks alike in every shading style.
 pub fn weight_color(w: f64) -> Color32 {
-    let t = w.abs().clamp(0., 1.);
-    let zero = [0.25, 0.7, 0.25];
-    let end = if w >= 0. {
-        [0.9, 0.15, 0.1]
-    } else {
-        [0.15, 0.3, 0.95]
-    };
-    rgb(
-        zero[0] + (end[0] - zero[0]) * t,
-        zero[1] + (end[1] - zero[1]) * t,
-        zero[2] + (end[2] - zero[2]) * t,
-    )
+    crate::viewport::weight_colour(w)
 }
 
 /// `newell` over `n` points read through `at`, without collecting them
@@ -4588,7 +4633,7 @@ impl Resident {
             Some(editing) => edited || (editing && self.active.contains(&item.id)),
             None => true,
         };
-        let big = polygons(item) >= OWN_SPACE_POLYGONS;
+        let big = shares_own_space(item);
         // Built ahead on every core (`prebuild`) for this key and place.
         if let Some(built) = self.prebuilt.remove(&item.id)
             && built.key == key
@@ -5380,7 +5425,7 @@ impl Resident {
         let (triangles, _) = self.triangles(item);
         // Not built yet: a big mesh's lists will be shared by the items
         // that show it (`OWN_SPACE_POLYGONS`).
-        let triangles = if polygons(item) >= OWN_SPACE_POLYGONS {
+        let triangles = if shares_own_space(item) {
             triangles.div_ceil(sharers.max(1))
         } else {
             triangles
@@ -5477,7 +5522,7 @@ impl Resident {
     pub fn park<'a>(
         &mut self,
         items: impl Iterator<Item = &'a Item>,
-        shown: &BTreeSet<u64>,
+        shown: &operandi_core::fxhash::FxHashSet<u64>,
         room: bool,
     ) -> &BTreeSet<u64> {
         let mut parked = std::mem::take(&mut self.parked);
@@ -5518,7 +5563,7 @@ impl Resident {
     }
 
     /// Forget items no longer drawn, but for the parked ones (`park`).
-    pub fn retain(&mut self, live: &BTreeSet<u64>) {
+    pub fn retain(&mut self, live: &operandi_core::fxhash::FxHashSet<u64>) {
         if !self.parked.is_empty() {
             let parked = std::mem::take(&mut self.parked);
             let users = &mut self.pool_users;
@@ -5760,7 +5805,8 @@ impl Resident {
 /// sides has coordinates in the map, or its sides disagree. Operandi keeps
 /// no separate seam data, so this is the seam.
 pub fn uv_seams(mesh: &Mesh) -> Vec<(u32, u32)> {
-    let map = mesh.uv_maps.values().next();
+    let map =
+        operandi_core::vertex_map_order::first_uv_map_name(mesh).and_then(|n| mesh.uv_maps.get(n));
     let uv = |f: usize, c: usize| -> Option<glam::DVec2> {
         match map {
             Some(rows) => rows.get(f).and_then(|r| r.get(c).copied().flatten()),
@@ -5835,6 +5881,8 @@ struct FaceLook {
     /// The polygon fills as selected, and with a highlight colour.
     selected: bool,
     highlight: bool,
+    /// The highlight is only the locked colour (`LOCKED_MARK`).
+    locked_only: bool,
 }
 
 /// One triangle's corners added to `fill`, wound for the item's placement.
@@ -5885,7 +5933,7 @@ fn uv_rows<'m>(program: Option<&Instance>, m: &'m Mesh, f: usize) -> Option<UvRo
         Some(name) => UvRows::Map(m.uv_maps.get(name)?.get(f)?),
         None => match &m.faces[f].uv {
             Some(own) => UvRows::Own(own),
-            None => UvRows::Map(m.uv_maps.values().next()?.get(f)?),
+            None => UvRows::Map(first_uv_rows(m)?.get(f)?),
         },
     })
 }
@@ -6544,6 +6592,7 @@ impl<'a> Source<'a> {
             // (`marked`).
             selected: self.filled(f).0,
             highlight: self.highlighted(f),
+            locked_only: self.locked(f) && self.filled(f) == (false, false),
         }
     }
 
@@ -6583,7 +6632,12 @@ impl<'a> Source<'a> {
             Some(base) if look.selected && !self.whole_selected() => map.lerp_to_gamma(base, 0.45),
             _ => map,
         };
-        marked(map, look.highlight)
+        let mark = marked(map, look.highlight);
+        if look.locked_only {
+            let [r, g, b, _] = mark.to_array();
+            return Color32::from_rgba_premultiplied(r, g, b, LOCKED_MARK);
+        }
+        mark
     }
 
     /// A polygon drawn as patches on the graphics card: the look the patch
@@ -7286,6 +7340,11 @@ fn build(
         out.highlight_strokes = one_record_per_stroke(&std::mem::take(&mut out.highlight));
         out.highlight_ranges = Vec::new();
     }
+    if per_stroke {
+        crate::graphics::wire_crowd::mark(&mut out.strokes, 1);
+    } else {
+        crate::graphics::wire_crowd::mark(&mut out.edges, STROKE_CORNERS);
+    }
     // A mesh nobody edits keeps no blocks; one being edited keeps each
     // polygon's, counted in records. (The parallel build counted so.)
     if per_stroke && index {
@@ -7759,7 +7818,12 @@ fn write_wire(block: &mut [EdgeVertex], drawn: &[EdgeVertex], per_stroke: bool) 
         return None;
     }
     for (to, from) in block.iter_mut().zip(drawn.iter().step_by(step)) {
-        *to = *from;
+        // (How crowded it stands is the whole mesh's matter: kept until the
+        // next build.)
+        *to = EdgeVertex {
+            crowded: to.crowded,
+            ..*from
+        };
     }
     Some(())
 }
@@ -8150,7 +8214,7 @@ mod tests {
         let quad = |vertices: Vec<u32>| operandi_core::Face {
             vertices,
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,
@@ -8311,6 +8375,7 @@ mod tests {
                 uses: 1.,
                 sides: [[0., 0., 1.], [0., 0., 1.]],
                 always,
+                crowded: false,
             }
         };
         // Three and a bit clusters; every 100th stroke never fades.
@@ -8743,13 +8808,17 @@ mod tests {
     fn a_hidden_item_stays_built_while_there_is_room() {
         let item = box_and_moved().0;
         let scene = [item.clone()];
-        let (shown, nobody) = (BTreeSet::from([item.id]), BTreeSet::new());
+        let (shown, nobody) = ([item.id].into_iter().collect(), Default::default());
         let mut resident = Resident::default();
         drawn(&mut resident, &item);
         // Shown: nothing is parked.
         assert!(resident.park(scene.iter(), &shown, true).is_empty());
         // Its eye goes off: parked, and `retain` keeps it.
-        assert_eq!(resident.park(scene.iter(), &nobody, true), &shown);
+        assert!(
+            resident
+                .park(scene.iter(), &nobody, true)
+                .contains(&item.id)
+        );
         resident.retain(&nobody);
         assert!(resident.holds(item.id) && resident.parked(item.id));
         // Shown again: the same geometry, nothing built.
@@ -9049,8 +9118,8 @@ mod tests {
         scene.materials.insert("Red".into(), red);
         let g = build(&mut resident, &scene);
         let face0 = &g.fill[g.fill_ranges[0].clone()];
-        // Diffuse Color × Diffuse Amount (80 %), as renders take it.
-        assert!(face0.iter().all(|v| v.color == linear([0.8, 0., 0.])));
+        // Diffuse Color alone (Principled), as renders take it.
+        assert!(face0.iter().all(|v| v.color == linear([1., 0., 0.])));
         // Smoothing off: zero normals, which the shader draws flat.
         assert!(face0.iter().all(|v| v.normal == [0.; 3]));
         let face1 = &g.fill[g.fill_ranges[1].clone()];
@@ -9073,7 +9142,7 @@ mod tests {
         resident.set_materials(MaterialLooks::of(&scene));
         let g = resident.item(&item, DMat4::IDENTITY, None, None, &wide).0;
         let face1 = &g.fill[g.fill_ranges[1].clone()];
-        assert!(face1.iter().all(|v| v.color == linear([0., 0., 0.8])));
+        assert!(face1.iter().all(|v| v.color == linear([0., 0., 1.])));
         let face2 = &g.fill[g.fill_ranges[2].clone()];
         assert!(face2.iter().all(|v| v.color == palette::solid()));
     }
@@ -9317,7 +9386,7 @@ mod tests {
         });
         assert!(scene.materials.is_empty());
         let g = fill_of(&scene, MaterialLooks::of(&scene));
-        assert_eq!(face_color(&g, 0), linear([0.5, 0., 0.]));
+        assert_eq!(face_color(&g, 0), linear([1., 0., 0.]));
         assert_eq!(face_color(&g, 1), palette::solid());
         // A Base Material edit colours every other polygon.
         let base = base_material(&scene.shader_tree);
@@ -9328,8 +9397,55 @@ mod tests {
             }
         });
         let g = fill_of(&scene, MaterialLooks::of(&scene));
-        assert_eq!(face_color(&g, 0), linear([0.5, 0., 0.]));
+        assert_eq!(face_color(&g, 0), linear([1., 0., 0.]));
         assert_eq!(face_color(&g, 1), linear([0., 1., 0.]));
+    }
+
+    /// DFA-01 (Jason, 2026-12-23): Principled ignores Diffuse Amount in the
+    /// viewport as it does in renders, also from a layer; the other models
+    /// multiply by it.
+    #[test]
+    fn principled_ignores_diffuse_amount_in_the_viewport() {
+        use operandi_core::shader_tree::{
+            NewLayer, NodeKind, ShadingModel, TextureEffect, TextureSource,
+        };
+        let mut scene = tagged_scene();
+        let id = scene
+            .shader_tree
+            .ensure_material("Red", &Default::default())
+            .unwrap();
+        let colour = |scene: &mut operandi_core::Scene, model, amount| {
+            set_node(&mut scene.shader_tree, id, |n| {
+                if let NodeKind::Material(m) = &mut n.kind {
+                    m.shading_model = model;
+                    m.diffuse_color = [1., 0., 0.];
+                    m.diffuse_amount = amount;
+                }
+            });
+            face_color(&fill_of(scene, MaterialLooks::of(scene)), 0)
+        };
+        for amount in [1., 0.5, 0.] {
+            let drawn = colour(&mut scene, ShadingModel::Principled, amount);
+            assert_eq!(drawn, linear([1., 0., 0.]), "{amount}");
+        }
+        for model in [ShadingModel::Traditional, ShadingModel::PhysicallyBased] {
+            let drawn = colour(&mut scene, model, 0.5);
+            assert_eq!(drawn, linear([0.5, 0., 0.]), "{model:?}");
+        }
+        let layer = scene.shader_tree.add(NewLayer::Constant, None).unwrap();
+        set_node(&mut scene.shader_tree, layer, |n| {
+            if let NodeKind::Texture(t) = &mut n.kind {
+                t.effect = TextureEffect::DiffuseAmount;
+                t.source = TextureSource::Constant {
+                    color: [1.; 3],
+                    value: 0.25,
+                };
+            }
+        });
+        let drawn = colour(&mut scene, ShadingModel::Traditional, 1.);
+        assert_eq!(drawn, linear([0.25, 0., 0.]), "the layer counts");
+        let drawn = colour(&mut scene, ShadingModel::Principled, 1.);
+        assert_eq!(drawn, linear([1., 0., 0.]));
     }
 
     /// #264: a group masked by a Selection Set (G-01) colours the polygons
@@ -9361,7 +9477,7 @@ mod tests {
                 m.diffuse_amount = 0.5;
             }
         });
-        let red = linear([0.5, 0., 0.]);
+        let red = linear([1., 0., 0.]);
         let looks = MaterialLooks::of(&scene);
         let g = fill_of(&scene, looks.clone());
         assert_eq!(face_color(&g, 1), red);
@@ -9509,6 +9625,8 @@ mod tests {
         set_node(&mut scene.shader_tree, id, |n| {
             if let NodeKind::Material(m) = &mut n.kind {
                 m.copy_from(&red);
+                // Principled draws Diffuse Color alone, so has no scale.
+                m.shading_model = operandi_core::shader_tree::ShadingModel::Traditional;
                 m.metallic = 1.;
                 m.roughness = 0.2;
             }
@@ -9678,7 +9796,6 @@ mod tests {
                 });
             });
         };
-        let amount = operandi_core::Material::default().diffuse as f32;
         // Masked to another item: this one keeps the plain fill.
         mask(&mut scene, ItemMask::Item(item + 1));
         let g = fill_of(&scene, MaterialLooks::of(&scene));
@@ -9686,7 +9803,7 @@ mod tests {
         // Masked to the item group above it: blue.
         mask(&mut scene, ItemMask::ItemGroup(item + 100));
         let g = fill_of(&scene, MaterialLooks::of(&scene));
-        assert_eq!(face_color(&g, 1), linear([0., 0., amount]));
+        assert_eq!(face_color(&g, 1), linear([0., 0., 1.]));
 
         // An image map stands in as the picture's average colour.
         set_node(&mut scene.shader_tree, constant, |n| {
@@ -9708,7 +9825,7 @@ mod tests {
         let green_image = Arc::new(ImageData::new(1, 1, vec![0, 255, 0, 255]));
         let green = |_: &operandi_core::backdrop::SceneImage| Some(green_image.clone());
         let g = fill_of(&scene, MaterialLooks::with_images(&scene, green));
-        assert_eq!(face_color(&g, 1), linear([0., amount, 0.]));
+        assert_eq!(face_color(&g, 1), linear([0., 1., 0.]));
         // GL Display off on the shader: no textures in the viewport.
         let shader = scene
             .shader_tree
@@ -10073,7 +10190,7 @@ mod tests {
                         y * row + x + 1,
                     ],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: k % 3 != 0,
                     part: None,
                     material_label: None,
@@ -10174,7 +10291,7 @@ mod tests {
                         y * row + x + 1,
                     ],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: k % 3 != 0,
                     part: None,
                     material_label: None,
@@ -10217,7 +10334,18 @@ mod tests {
                 .any(|e| e.color == Color32::from_rgb(1, 2, 3))
         );
         assert!(g.fill == fresh.fill, "fill matches a build");
-        assert!(g.edges == fresh.edges, "wire matches a build");
+        // (An edit keeps how crowded the strokes were; wire_crowd.rs.)
+        let plain = |edges: &[EdgeVertex]| -> Vec<EdgeVertex> {
+            let uncrowded = |e: &EdgeVertex| EdgeVertex {
+                crowded: false,
+                ..*e
+            };
+            edges.iter().map(uncrowded).collect()
+        };
+        assert!(
+            plain(&g.edges) == plain(&fresh.edges),
+            "wire matches a build"
+        );
         assert!(g.highlight == fresh.highlight, "highlight matches a build");
     }
 
@@ -10285,13 +10413,14 @@ mod tests {
 
     #[test]
     fn weight_colors() {
-        assert_eq!(weight_color(0.), rgb(0.25, 0.7, 0.25));
-        assert_eq!(weight_color(1.), rgb(0.9, 0.15, 0.1));
-        assert_eq!(weight_color(-2.), rgb(0.15, 0.3, 0.95));
+        // VMT-30: the same grey-green, red and blue as the weight tint.
+        assert_eq!(weight_color(0.), Color32::from_rgb(128, 140, 128));
+        assert_eq!(weight_color(1.), Color32::from_rgb(255, 0, 0));
+        assert_eq!(weight_color(-2.), Color32::from_rgb(0, 0, 255));
     }
 
     #[test]
-    fn vertex_map_prefers_color_maps_and_falls_back_to_neutral() {
+    fn vertex_map_shows_colors_only_when_picked() {
         let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
         fn corners<T: Clone>(m: &Mesh) -> Vec<Vec<Option<T>>> {
             m.faces
@@ -10318,9 +10447,48 @@ mod tests {
         let mut colors: Vec<Vec<Option<glam::DVec4>>> = corners(&mesh);
         colors[0][0] = Some(glam::DVec4::new(0., 0., 1., 1.));
         mesh.attributes.corner_colors.insert("c".into(), colors);
+        // CLR-12: not picked, no colours; picked, the stored values, black
+        // where the map has none.
         assert_eq!(
-            VertexMap::of(&mesh, None).color(&mesh, 0, 0),
-            Color32::from_rgb(0, 0, 255)
+            VertexMap::of(&mesh, Some(&VertexMapFill::First)).color(&mesh, 0, 0),
+            weight_color(1.)
+        );
+        let picked = VertexMapFill::Color("c".into());
+        let map = VertexMap::of(&mesh, Some(&picked));
+        assert_eq!(map.color(&mesh, 0, 0), Color32::from_rgb(0, 0, 255));
+        assert_eq!(map.color(&mesh, 0, 1), Color32::BLACK);
+    }
+
+    #[test]
+    fn vertex_map_style_shows_the_picked_colour_map() {
+        // CLR-10/11: the picked map, not the first; a corner's own colour
+        // wins over its point's.
+        let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+        let point = mesh.faces[0].vertices[1];
+        let red = glam::DVec4::new(1., 0., 0., 1.);
+        let green = glam::DVec4::new(0., 1., 0., 1.);
+        let blue = glam::DVec4::new(0., 0., 1., 1.);
+        let mut rows: Vec<Vec<Option<glam::DVec4>>> = mesh
+            .faces
+            .iter()
+            .map(|f| vec![None; f.vertices.len()])
+            .collect();
+        let first = vec![vec![Some(blue); 4]; rows.len()];
+        rows[0][0] = Some(green);
+        let a = &mut mesh.attributes;
+        a.corner_colors.insert("A".into(), first);
+        a.corner_colors.insert("B".into(), rows);
+        a.point_colors
+            .insert("B".into(), [(point, red)].into_iter().collect());
+        let fill = VertexMapFill::Color("B".into());
+        let map = VertexMap::of(&mesh, Some(&fill));
+        assert_eq!(map.color(&mesh, 0, 0), Color32::from_rgb(0, 255, 0));
+        assert_eq!(map.color(&mesh, 0, 1), Color32::from_rgb(255, 0, 0));
+        // A mesh without the picked map is plain.
+        let fill = VertexMapFill::Color("gone".into());
+        assert_eq!(
+            VertexMap::of(&mesh, Some(&fill)).color(&mesh, 0, 0),
+            palette::vertex_map_none()
         );
     }
 
@@ -10341,7 +10509,7 @@ mod tests {
                 .map(|vertices| operandi_core::Face {
                     vertices,
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

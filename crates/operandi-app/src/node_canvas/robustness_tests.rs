@@ -578,7 +578,10 @@ fn a_moved_preview_carries_its_ports_and_wires_and_ignores_unknown_boxes() {
     let still = ScreenGeometry::new(&m, &style, &t);
     let moved = ScreenGeometry::new(&m, &style, &t).with_moved(&BoxId::new("a"), [40., 50.]);
     assert_eq!(moved.port_pos(&out), Some(pos2(140., 80.)));
-    assert_eq!(moved.wire_curve("w").map(|c| c[0]), Some(pos2(140., 80.)));
+    assert_eq!(
+        moved.wire_curve("w").map(|c| c[0][0]),
+        Some(pos2(140., 80.))
+    );
     assert_eq!(moved.box_at(pos2(20., 20.)), None, "the old place is empty");
     assert_eq!(moved.box_at(pos2(60., 70.)), Some(BoxId::new("a")));
     let unknown = ScreenGeometry::new(&m, &style, &t).with_moved(&BoxId::new("ghost"), [9., 9.]);
@@ -824,6 +827,7 @@ fn frame(
                 accepts: &accepts,
                 tool: None,
                 outside_wire: None,
+                pinned: None,
             };
             hover = show(ui, state, view, &input).hover;
         });

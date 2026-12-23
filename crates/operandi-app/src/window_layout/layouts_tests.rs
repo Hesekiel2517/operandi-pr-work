@@ -391,10 +391,50 @@ fn every_way_in_runs_layout_restore() {
     a.execute("layout.restore Nowhere");
     assert_eq!(a.layouts.current, "Model");
     assert!(a.status.contains("No layout named"), "{}", a.status);
-    // A tool open: switching waits.
+    // A held tool drag still blocks switching (UIC-195).
     a.activate(Tool::Move);
+    a.hold_pointer();
     a.execute("layout.restore UV");
     assert_eq!(a.layouts.current, "Model");
+    a.release_pointer();
+    a.execute("layout.restore UV");
+    assert_eq!(a.layouts.current, "UV", "{}", a.status);
+    assert_eq!(
+        a.editor.session.live.as_ref().map(|l| l.tool),
+        Some(Tool::Move)
+    );
+}
+
+#[test]
+fn layout_switches_with_idle_transform_gizmos() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = box_app();
+    frames(&mut a, &ctx, 2);
+    for tool in [Tool::Move, Tool::Rotate, Tool::Scale, Tool::Transform] {
+        a.activate(tool);
+        frames(&mut a, &ctx, 1);
+        assert_eq!(a.editor.session.live.as_ref().map(|l| l.tool), Some(tool));
+        assert!(!a.handles(a.viewport_rect).is_empty(), "{tool:?}");
+        let scene = a.editor.scene.clone();
+        let session = a.editor.session.clone();
+        let history = a.editor.history_mark();
+
+        a.execute("layout.restore UV");
+        assert_eq!(a.layouts.current, "UV", "{tool:?}: {}", a.status);
+        frames(&mut a, &ctx, 2);
+        a.execute("layout.restore Model");
+        assert_eq!(a.layouts.current, "Model", "{tool:?}: {}", a.status);
+        frames(&mut a, &ctx, 2);
+        assert_eq!(a.editor.scene, scene);
+        assert!(
+            a.editor.session == session,
+            "{tool:?}: tool session changed"
+        );
+        assert_eq!(a.editor.history_mark(), history);
+        assert!(!a.handles(a.viewport_rect).is_empty(), "{tool:?}");
+        a.run(Command::Drop);
+    }
 }
 
 /// LAY-70 / UIC-190: a third layout is a file and nothing else.

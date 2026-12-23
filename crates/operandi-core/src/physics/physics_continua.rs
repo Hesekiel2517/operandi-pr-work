@@ -11,8 +11,9 @@
 //! replaces the mesh with one point per material point, carrying the maps
 //! a Replicator reads, so a Replicator can put a pebble on every grain.
 //!
-//! The material moves inside a box (its domain), the mesh's bounds grown
-//! by Domain Margin unless the box is given; the box's sides are walls.
+//! With Grow the material moves freely and the solver follows it. Without,
+//! it moves inside a box (its domain), the mesh's bounds grown by Domain
+//! Margin unless the box is given; the box's sides are walls.
 //!
 //! Scene data only, like `physics_cloth.rs`. Every name, default and range
 //! here is Operandi's own and *provisional* (PHYS-Q20 in
@@ -21,6 +22,7 @@ use glam::DVec3;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
+use crate::physics_values::GivenValues;
 // The presets live in their own file; other crates reach them here.
 pub use crate::physics::physics_continua_presets::{
     CONTINUUM_PRESETS, ContinuumPreset, MaterialValues, continuum_preset,
@@ -96,6 +98,48 @@ impl ContinuumKind {
     }
 }
 
+/// How an MPM body's substeps are solved (`operandi_physics::MpmSolver`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ContinuumMethod {
+    /// MLS-MPM: stress from the material's stiffness; substeps follow its
+    /// sound speed (stiff material, many substeps).
+    #[default]
+    Mls,
+    /// Position-based MPM: the material's shape is relaxed a few times a
+    /// substep, so substeps only follow its motion. Faster for sand and
+    /// soil; Stiffness and Bulk Modulus are left aside.
+    PositionBased,
+}
+
+impl ContinuumMethod {
+    pub const ALL: [ContinuumMethod; 2] = [ContinuumMethod::Mls, ContinuumMethod::PositionBased];
+    pub fn word(self) -> &'static str {
+        match self {
+            ContinuumMethod::Mls => "mls",
+            ContinuumMethod::PositionBased => "positionBased",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            ContinuumMethod::Mls => "MLS",
+            ContinuumMethod::PositionBased => "Position Based",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        let word = word.trim();
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word) || m.label().eq_ignore_ascii_case(word))
+    }
+}
+
+/// Relaxations a substep with the position-based method unless set.
+pub const DEFAULT_ITERATIONS: u32 = 4;
+/// At most this many (the solver's own limit,
+/// `operandi_physics::MAX_PB_ITERATIONS`, checked in the adapter).
+pub const MAX_ITERATIONS: u32 = 64;
+
 /// A material body's settings (`PhysicsData::Continuum` on a mesh item).
 /// SI units.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -118,11 +162,26 @@ pub struct ContinuumSettings {
     pub domain_min: Option<DVec3>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain_max: Option<DVec3>,
+    /// The domain has no walls: the material goes on past it and the grid
+    /// follows. Off in files from before it (native version 155).
+    #[serde(
+        default = "crate::physics_smoke::held",
+        skip_serializing_if = "crate::physics_smoke::is_held"
+    )]
+    pub grow: bool,
     /// m/s the material starts with, world space.
     pub velocity: DVec3,
     pub gravity_scale: f64,
-    /// Collide with the rigid bodies (one way: it doesn't push them).
+    /// Collide with the rigid bodies: they push it aside.
     pub collide: bool,
+    /// And it pushes Dynamic bodies back. Off in files from before it
+    /// (native version 156; a liquid's from before 159, when liquid
+    /// learned to).
+    #[serde(
+        default = "crate::physics_smoke::held",
+        skip_serializing_if = "crate::physics_smoke::is_held"
+    )]
+    pub push_bodies: bool,
     /// Friction against walls and bodies (MPM).
     pub friction: f64,
     /// Degrees: how steep sand and soil pile.
@@ -159,6 +218,21 @@ pub struct ContinuumSettings {
     /// (particles everywhere), else 2 to 16.
     #[serde(skip_serializing_if = "is_zero_band")]
     pub narrow_band: u32,
+    /// Faster liquid takes more steps (Liquid): none moves it further than
+    /// this many voxels (the CFL number). The old value in files from
+    /// before it (native version 158, `physics_smoke::OLD_CFL`).
+    #[serde(
+        default = "crate::physics_smoke::old_cfl",
+        skip_serializing_if = "crate::physics_smoke::is_old_cfl"
+    )]
+    pub cfl: f64,
+    /// The most steps per frame, however fast the liquid (Liquid). The
+    /// old value in files from before it (native version 158).
+    #[serde(
+        default = "crate::physics_smoke::old_max_substeps",
+        skip_serializing_if = "crate::physics_smoke::is_old_max_substeps"
+    )]
+    pub max_substeps: u32,
     // The material laws' finer settings (native version 116). `None` is
     // the type's own value (`ContinuumKind::own_values`), so a body made
     // before them, or never given one, keeps simulating as it did and its
@@ -178,6 +252,25 @@ pub struct ContinuumSettings {
     /// Pa, how hard Slurry resists being squeezed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bulk_modulus: Option<f64>,
+    /// How the MPM solver solves it (native version 126); Liquid (FLIP)
+    /// leaves it aside.
+    #[serde(skip_serializing_if = "is_mls")]
+    pub method: ContinuumMethod,
+    /// Relaxations a substep with the position-based method.
+    #[serde(skip_serializing_if = "is_default_iterations")]
+    pub iterations: u32,
+    /// Simulation values every point starts with (physics_values.rs,
+    /// native version 162); sand, snow, soil and slurry only.
+    #[serde(skip_serializing_if = "GivenValues::is_empty")]
+    pub values: GivenValues,
+}
+
+fn is_mls(value: &ContinuumMethod) -> bool {
+    *value == ContinuumMethod::Mls
+}
+
+fn is_default_iterations(value: &u32) -> bool {
+    *value == DEFAULT_ITERATIONS
 }
 
 fn is_true(value: &bool) -> bool {
@@ -202,9 +295,11 @@ impl Default for ContinuumSettings {
             domain_margin: 1.0,
             domain_min: None,
             domain_max: None,
+            grow: true,
             velocity: DVec3::ZERO,
             gravity_scale: 1.0,
             collide: true,
+            push_bodies: true,
             friction: 0.5,
             friction_angle: 30.0,
             cohesion: 2000.0,
@@ -218,11 +313,16 @@ impl Default for ContinuumSettings {
             reseed: true,
             surface_tension: 0.0,
             narrow_band: 0,
+            cfl: crate::physics_smoke::DEFAULT_CFL,
+            max_substeps: crate::physics_smoke::DEFAULT_MAX_SUBSTEPS,
             poisson_ratio: None,
             critical_compression: None,
             critical_stretch: None,
             hardening: None,
             bulk_modulus: None,
+            method: ContinuumMethod::Mls,
+            iterations: DEFAULT_ITERATIONS,
+            values: GivenValues::new(),
         }
     }
 }
@@ -316,9 +416,13 @@ pub enum ContinuumEdit {
     DomainMargin(f64),
     /// Both corners, or `None` for the automatic box.
     Domain(Option<(DVec3, DVec3)>),
+    /// The domain has no walls.
+    Grow(bool),
     Velocity(DVec3),
     GravityScale(f64),
     Collide(bool),
+    /// It pushes the Dynamic bodies it touches.
+    PushBodies(bool),
     Friction(f64),
     FrictionAngle(f64),
     Cohesion(f64),
@@ -332,16 +436,30 @@ pub enum ContinuumEdit {
     Reseed(bool),
     SurfaceTension(f64),
     NarrowBand(u32),
+    /// Liquid: the CFL number.
+    Cfl(f64),
+    /// Liquid: the most steps per frame.
+    MaxSubsteps(u32),
     /// `None` puts each of these back to the type's own value.
     PoissonRatio(Option<f64>),
     CriticalCompression(Option<f64>),
     CriticalStretch(Option<f64>),
     Hardening(Option<f64>),
     BulkModulus(Option<f64>),
+    Method(ContinuumMethod),
+    Iterations(u32),
+    /// A simulation value, or `None` to take it away.
+    Value(String, Option<f64>),
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
 }
+
+/// Metres: the finest and coarsest Resolution. A tenth of a millimetre
+/// lets a liquid be as fine as a real milk drop needs (a 4 mm drop is
+/// about 25 voxels across at 0.16 mm); the solvers' own voxel limits
+/// still stop a domain that is too big for it.
+pub const RESOLUTION_RANGE: (f64, f64) = (1.0e-4, 10.0);
 
 /// Poisson's ratio stays under 0.5: at 0.5 the material can't change
 /// volume and the Lamé λ = Eν/((1+ν)(1−2ν)) goes to infinity.
@@ -373,9 +491,11 @@ impl ContinuumEdit {
             ContinuumEdit::Resolution(_) => "Resolution",
             ContinuumEdit::DomainMargin(_) => "Domain Margin",
             ContinuumEdit::Domain(_) => "Domain",
+            ContinuumEdit::Grow(_) => "Grow Domain",
             ContinuumEdit::Velocity(_) => "Start Velocity",
             ContinuumEdit::GravityScale(_) => "Gravity Scale",
             ContinuumEdit::Collide(_) => "Material Collisions",
+            ContinuumEdit::PushBodies(_) => "Push Bodies",
             ContinuumEdit::Friction(_) => "Material Friction",
             ContinuumEdit::FrictionAngle(_) => "Friction Angle",
             ContinuumEdit::Cohesion(_) => "Cohesion",
@@ -389,19 +509,26 @@ impl ContinuumEdit {
             ContinuumEdit::Reseed(_) => "Even Particles",
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
             ContinuumEdit::NarrowBand(_) => "Narrow Band",
+            ContinuumEdit::Cfl(_) => "Liquid CFL Number",
+            ContinuumEdit::MaxSubsteps(_) => "Liquid Max Substeps",
             ContinuumEdit::PoissonRatio(_) => "Poisson's Ratio",
             ContinuumEdit::CriticalCompression(_) => "Critical Compression",
             ContinuumEdit::CriticalStretch(_) => "Critical Stretch",
             ContinuumEdit::Hardening(_) => "Hardening",
             ContinuumEdit::BulkModulus(_) => "Bulk Modulus",
+            ContinuumEdit::Method(_) => "Material Method",
+            ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
+            ContinuumEdit::Value(..) => "Material Value",
         }
     }
 
     /// Refuses a value out of range, with what is allowed.
     pub fn check(&self) -> Result<()> {
         match self {
-            ContinuumEdit::Resolution(v) => between("Resolution", *v, 0.001, 10.0),
+            ContinuumEdit::Resolution(v) => {
+                between("Resolution", *v, RESOLUTION_RANGE.0, RESOLUTION_RANGE.1)
+            }
             ContinuumEdit::DomainMargin(v) => between("Domain Margin", *v, 0.0, 1.0e3),
             ContinuumEdit::Domain(Some((lo, hi))) => {
                 if lo.is_finite() && hi.is_finite() && lo.cmplt(*hi).all() {
@@ -428,6 +555,17 @@ impl ContinuumEdit {
                 "Narrow Band must be 0 (off) or 2 to {}",
                 MAX_NARROW_BAND
             )),
+            ContinuumEdit::Cfl(v) => between(
+                "CFL Number",
+                *v,
+                crate::physics_smoke::MIN_CFL,
+                crate::physics_smoke::MAX_CFL,
+            ),
+            ContinuumEdit::MaxSubsteps(v)
+                if !(1..=crate::physics_smoke::MAX_SUBSTEPS).contains(v) =>
+            {
+                Err("Max Substeps must be between 1 and 64".into())
+            }
             ContinuumEdit::PoissonRatio(Some(v)) => {
                 between("Poisson's Ratio", *v, 0.0, MAX_POISSON_RATIO)
             }
@@ -437,6 +575,10 @@ impl ContinuumEdit {
             ContinuumEdit::CriticalStretch(Some(v)) => between("Critical Stretch", *v, 0.0, 1.0),
             ContinuumEdit::Hardening(Some(v)) => between("Hardening", *v, 0.0, 100.0),
             ContinuumEdit::BulkModulus(Some(v)) => between("Bulk Modulus", *v, 1.0, 1.0e10),
+            ContinuumEdit::Iterations(v) if !(1..=MAX_ITERATIONS).contains(v) => {
+                Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
+            }
+            ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
             _ => Ok(()),
         }
     }
@@ -448,13 +590,17 @@ impl ContinuumEdit {
             ContinuumEdit::Kind(v) => c.kind = *v,
             ContinuumEdit::Resolution(v) => c.resolution = *v,
             ContinuumEdit::DomainMargin(v) => c.domain_margin = *v,
+            ContinuumEdit::Grow(v) => c.grow = *v,
             ContinuumEdit::Domain(v) => {
                 c.domain_min = v.map(|d| d.0);
                 c.domain_max = v.map(|d| d.1);
+                // A box given by its corners is there to hold the material.
+                c.grow &= v.is_none();
             }
             ContinuumEdit::Velocity(v) => c.velocity = *v,
             ContinuumEdit::GravityScale(v) => c.gravity_scale = *v,
             ContinuumEdit::Collide(v) => c.collide = *v,
+            ContinuumEdit::PushBodies(v) => c.push_bodies = *v,
             ContinuumEdit::Friction(v) => c.friction = *v,
             ContinuumEdit::FrictionAngle(v) => c.friction_angle = *v,
             ContinuumEdit::Cohesion(v) => c.cohesion = *v,
@@ -468,12 +614,17 @@ impl ContinuumEdit {
             ContinuumEdit::Reseed(v) => c.reseed = *v,
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
             ContinuumEdit::NarrowBand(v) => c.narrow_band = *v,
+            ContinuumEdit::Cfl(v) => c.cfl = *v,
+            ContinuumEdit::MaxSubsteps(v) => c.max_substeps = *v,
             ContinuumEdit::PoissonRatio(v) => c.poisson_ratio = *v,
             ContinuumEdit::CriticalCompression(v) => c.critical_compression = *v,
             ContinuumEdit::CriticalStretch(v) => c.critical_stretch = *v,
             ContinuumEdit::Hardening(v) => c.hardening = *v,
             ContinuumEdit::BulkModulus(v) => c.bulk_modulus = *v,
+            ContinuumEdit::Method(v) => c.method = *v,
+            ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
+            ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
         }
     }
 }
@@ -501,10 +652,10 @@ impl Item {
     pub fn is_continuum(&self) -> bool {
         self.continuum().is_some()
     }
-    /// Whether the simulation shows it as points (a Particles item or a
-    /// material body).
+    /// Whether the simulation shows it as points (a Particles item, a
+    /// material body or a Whitewater).
     pub fn shows_simulated_points(&self) -> bool {
-        self.is_particles() || self.is_continuum()
+        self.is_particles() || self.is_continuum() || self.is_whitewater()
     }
 }
 

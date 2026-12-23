@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
 use crate::setup::{Pose, Vec3};
+use crate::values::Values;
 
 /// A cloth's identity: core derives it from the item, in the same number
 /// space as bodies, particle systems and forces (a force's body list can
@@ -101,7 +102,46 @@ pub struct ClothDesc {
     pub self_collide: bool,
     /// Small steps per frame (each one projection).
     pub substeps: u32,
+    /// How the springs are solved each substep: XPBD projections (the
+    /// default) or Vertex Block Descent (`cloth_vbd.rs`).
+    #[serde(default, skip_serializing_if = "ClothSolver::is_default")]
+    pub solver: ClothSolver,
+    /// Simulation values every point starts with (values.rs); the rest
+    /// start at their defaults. A point whose `remove` is above 0.5 is
+    /// burnt away: the triangles and lines on it go, and it stays where
+    /// it was.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<(String, f32)>,
 }
+
+/// How a cloth's stretch and bend springs are solved each substep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum ClothSolver {
+    /// One XPBD projection of each spring (Macklin et al. 2016, "small
+    /// steps"): fast, softer as stiffness or resolution goes up.
+    #[default]
+    Xpbd,
+    /// Vertex Block Descent (Chen et al. 2024): `passes` Newton sweeps
+    /// over the points minimise the implicit Euler energy; stiff cloth
+    /// stays stiff at fewer substeps.
+    Vbd { passes: u32 },
+}
+
+impl ClothSolver {
+    /// VBD with the provisional default number of passes.
+    pub const VBD: ClothSolver = ClothSolver::Vbd {
+        passes: DEFAULT_VBD_PASSES,
+    };
+
+    pub fn is_default(&self) -> bool {
+        *self == ClothSolver::Xpbd
+    }
+}
+
+/// Sweeps per substep for VBD. Provisional: the paper's cloth examples
+/// converge visibly within 5-10 at a few substeps a frame.
+pub const DEFAULT_VBD_PASSES: u32 = 8;
 
 impl ClothDesc {
     /// A cloth of these points and triangles with the provisional defaults
@@ -134,6 +174,8 @@ impl ClothDesc {
             friction: 0.3,
             self_collide: false,
             substeps: 20,
+            solver: ClothSolver::Xpbd,
+            values: Vec::new(),
         }
     }
 }
@@ -155,12 +197,32 @@ pub struct ClothFrame {
     /// World space, one per point.
     pub positions: Vec<Vec3>,
     pub velocities: Vec<Vec3>,
+    /// Each point's simulation values (values.rs). Format 2 of the cache's
+    /// cloth chunk; format 1 has none.
+    #[serde(default)]
+    pub values: Values,
+    /// The springs torn so far (`breakStretch`), each as its two points,
+    /// lower first, sorted: the triangles and lines on them are out of the
+    /// cloth. Format 3 of the cache's cloth chunk; the formats before have
+    /// none.
+    #[serde(default)]
+    pub torn: Vec<[u32; 2]>,
 }
 
 impl ClothFrame {
-    /// Whether both lists have one entry per point.
+    /// Whether every list has one entry per point.
     pub(crate) fn is_consistent(&self) -> bool {
-        self.positions.len() == self.velocities.len()
+        let n = self.positions.len();
+        let torn = (self.torn.iter()).all(|&[i, j]| i < j && (j as usize) < n);
+        self.velocities.len() == n && self.values.is_consistent(n) && torn
+    }
+
+    /// Which points are burnt away (`remove` above 0.5); empty when none.
+    pub fn removed(&self) -> Vec<bool> {
+        match self.values.get(crate::values::REMOVE) {
+            Some(r) if r.iter().any(|&v| v > 0.5) => r.iter().map(|&v| v > 0.5).collect(),
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -209,6 +271,7 @@ pub(crate) fn validate_cloth(c: &ClothDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
     if !pose_ok(&c.frame) || c.track.iter().any(|p| !pose_ok(p)) {
         return bad(format!("cloth {id} has a bad frame"));
     }
+    crate::values::validate_given(&c.values, &format!("cloth {id}"))?;
     let numbers = [
         c.mass_per_area,
         c.stretch_compliance,

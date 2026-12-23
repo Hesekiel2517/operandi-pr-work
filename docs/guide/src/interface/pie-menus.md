@@ -96,6 +96,33 @@ Inactive Same As Active** on or off, so the meshes that aren't active
 either draw like the active ones or in their own inactive style. The view's gradient background is set in
 **Viewport Properties**.
 
+### The Shading Style pie
+
+**Control+2** switches the look of the view under the pointer. Each slot
+is a viewport preset. Clockwise from the top: **Wire**, **Hidden Line** (a wireframe you
+can't see through: surfaces take the background colour and hide the
+edges behind them),
+**Quality** (Lux with reflections, ambient occlusion and shadows on), **Materials** (turns image, normal and bump
+maps on or off together), **Performance** (Lux with only basic lighting, for
+speed), **Random** (a different colour per item), **VMap** and
+**Matcap**. Each one restyles selected and unselected meshes alike. A preset changes only how things draw. The view's lighting setup, background, direction,
+and perspective or orthographic stay as they are.
+
+### Putting your own viewport preset on a pie
+
+1. Set the view up the way you like, open **Viewport Properties** (**O**)
+   and choose **Presets ⏷ > Save Preset…**. Give it a name.
+2. Choose **Presets ⏷ > Add to Pie**, then the preset, the pie and the
+   slot. The slot now runs your preset, and the old entry is gone from
+   your copy of that pie.
+
+The shipped presets (**Wireframe**, **Hidden Line**, **Vertex Map**,
+**Matcap**, **Random**, **Quality**, **Performance**) can't be deleted. A preset of your own
+with the same name takes their place until you delete it. In the
+**Form Editor** a slot runs a preset with the command
+`Viewport Preset <name>`. The earlier names **Lux** and **Quick** still run
+**Quality** and **Performance**.
+
 ### The Background Mesh Display pie
 
 **Control+6** sets how the view under the pointer draws the meshes that
@@ -113,12 +140,12 @@ they aren't undo steps.
 
 ## Editing a pie
 
-Pies are edited in the **Form Editor** (**System > Form Editor**), under
-**Pies**.
+Pies are edited in the **Form Editor** (**System > Form Editor**, see
+[The Form Editor](form-editor.md)), under **Pies** in the Library.
 
-1. Click a pie in the tree. On the right, a ring shows its eight slots as
-   the pie lays them out, with its name in the middle.
-2. Click a slot. Below the ring, choose what it **Holds**:
+1. Click a pie in the Library. In the middle, a ring shows its eight
+   slots as the pie lays them out, with its name in the middle.
+2. Click a slot. In the Inspector on the right, choose what it **Holds**:
    - **Command**: type a command line in **Command** and press Enter,
      pick one you ran recently from **History**, or use **Pick** (below).
    - **Sub-pie**: choose the pie it opens. Only pies that don't lead back
@@ -154,27 +181,27 @@ button you select in the Form Editor has the same **Pick** next to its
 The icon's name, or the copied file, shows under the button. If an icon
 file has gone missing, the slot shows a box with a question mark instead.
 
-**Icons** in the pie's properties chooses whether slots show their label,
+**Icons** in the pie's settings chooses whether slots show their label,
 their icon, or both. A slot without an icon always shows its label.
 
 Your changes are kept as your own copy of the pie. **Undo Edit** takes the
-last change back, and **Revert** puts a pie Operandi came with back the
+last change back, and **Revert to Shipped** puts a pie Operandi came with back the
 way it was. On a pie you made, the same button deletes it.
 
 ### Making a new pie
 
-1. Type an id for it in the field next to **New Form** (for example
-   `my.views`).
-2. Click **New Pie**. It starts with eight empty slots.
-3. Fill the slots as above, and set **Label** to the name the centre
-   shows.
+1. Click **+ New** at the top of the Form Editor and pick **Pie**.
+2. Type its name and click **Make**. It starts with eight empty slots,
+   and the centre shows the name.
+3. Fill the slots as above.
 
 ## Giving a pie a key
 
 Every pie, yours too, has a row in the **Input Map** (**Edit > Input
 Map…**) named **Pie:** and its name.
 
-1. In the Form Editor, select the pie and click **Assign Key…**. The Input
+1. In the Form Editor, open the pie, click the empty space around the
+   ring, and click **Assign Key…** in the **Pie** section. The Input
    Map opens on the pie's row, waiting.
 2. Press the keys you want. If another action already uses them, the
    Input Map says which, and you can take the key from it or undo.
@@ -185,7 +212,7 @@ A key set while **Keys for** shows a layout works in that layout only.
 ## Sharing a pie
 
 **Export Pie…** saves the selected pie to one file together with every
-sub-pie it opens, and any icon pictures of your own that they use. **Import Pie…** (next to **New Pie**) reads such a file.
+sub-pie it opens, and any icon pictures of your own that they use. **Import Pie…** (under **+ New**) reads such a file.
 
 If a pie in the file has the same id as one you already have, Operandi
 asks first:

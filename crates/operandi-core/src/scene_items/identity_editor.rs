@@ -123,7 +123,10 @@ impl Editor {
             self.scene.items.rebase();
         }
         let kit_events = self.kit_event_before(&cmd);
-        let result = self.dispatch_transaction_yielding(cmd, report);
+        let result = match self.point_command_through_morph(&cmd) {
+            Some(result) => result,
+            None => self.dispatch_transaction_yielding(cmd, report),
+        };
         if result.is_ok()
             && let Some(before) = kit_events
         {
@@ -142,7 +145,7 @@ impl Editor {
         }
         result
     }
-    fn dispatch_transaction_yielding(
+    pub(crate) fn dispatch_transaction_yielding(
         &mut self,
         cmd: Command,
         report: &mut Option<crate::history_completion::HistoryReport>,

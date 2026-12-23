@@ -521,7 +521,7 @@ fn o_shows_advanced_and_cycles_options_without_switching_the_view_renderer() {
     let at = a.corner.areas[&view].center();
     press_o(&mut a, &ctx, at);
     settle(&mut a, &ctx);
-    let advanced_tab = "tab Advanced Options";
+    let advanced_tab = "tab Lux Options";
     let cycles_tab = "tab Cycles Options";
     let advanced = a.corner.properties.rows[advanced_tab].center();
     assert_eq!(
@@ -1123,4 +1123,40 @@ fn backdrop_overlay_sits_beside_show_backdrop_and_greys_with_it() {
         s.drawing.backdrop_overlay,
         "kept for when Show Backdrop is back"
     );
+}
+
+/// Clicking the menu's Quality row from Performance really switches, and the
+/// Performance row goes back (Jason 2026-12-22: the menu had only Lux).
+#[test]
+fn the_display_menu_switches_between_performance_and_quality() {
+    // The topmost text reading `label`: the shading rows sit above the
+    // viewport presets, which repeat the names.
+    fn row(a: &mut Operandi, ctx: &Context, label: &str) -> Pos2 {
+        let output = draw(a, ctx, SIZE, vec![]);
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                Shape::Text(text) if text.galley.text() == label => {
+                    Some(text.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap_or_else(|| panic!("Missing {label:?}"))
+    }
+    let mut a = box_app();
+    let ctx = Context::default();
+    settle(&mut a, &ctx);
+    a.execute("Viewport Preset Performance");
+    for (from, to) in [("Performance", "Quality"), ("Quality", "Performance")] {
+        assert_eq!(a.shading_button_label(), from);
+        let button = row(&mut a, &ctx, from);
+        click(&mut a, &ctx, button);
+        row(&mut a, &ctx, &format!("✔ {from}"));
+        let choice = row(&mut a, &ctx, &format!("    {to}"));
+        click(&mut a, &ctx, choice);
+        settle(&mut a, &ctx);
+        assert_eq!(a.shading_button_label(), to);
+    }
 }

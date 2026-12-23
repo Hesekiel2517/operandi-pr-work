@@ -263,6 +263,24 @@ fn material_cancel_refusal_stale_and_focus() {
     assert_eq!(a.editor.scene, scene);
     assert!(a.set_material.is_some());
 }
+/// Jason 2026-12-17: the dialog opens with the whole name selected, so
+/// typing replaces it instead of adding to its end.
+#[test]
+fn material_name_opens_selected_so_typing_replaces_it() {
+    let source = fixture();
+    let ctx = context();
+    let mut a = app(&source);
+    a.execute("poly.setMaterial");
+    assert!(a.set_material.is_some());
+    let opened = field_value(&mut a, &ctx);
+    assert!(!opened.is_empty(), "the dialog opens with a name");
+    // Let the dialog finish opening, as it does before anyone can type.
+    for _ in 0..3 {
+        frame(&mut a, &ctx, vec![]);
+    }
+    frame(&mut a, &ctx, vec![Event::Text("Warm Clay".into())]);
+    assert_eq!(field_value(&mut a, &ctx), "Warm Clay");
+}
 #[test]
 fn material_row_order_and_m_remap() {
     let source = fixture();
@@ -619,7 +637,7 @@ fn material_and_position_refuse_armed_reduction_without_changing_state() {
 fn dialog_opens_with_defaults_and_ok_stores_the_settings_in_one_step() {
     let mut source = fixture();
     // An untagged selection opens on Default with factory settings.
-    source.scene.active_mut().unwrap().mesh.faces[0].material = String::new();
+    source.scene.active_mut().unwrap().mesh.faces[0].material = Default::default();
     source.scene.active_mut().unwrap().mesh.faces[0].material_label = None;
     let ctx = context();
     let mut a = app(&source);

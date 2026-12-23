@@ -165,4 +165,12 @@ fi
 if [ "${OPERANDI_NIGHTLY_WIRING:-1}" = 1 ]; then
     OPERANDI_NIGHTLY_OUT="$OUT" sh scripts/nightly-wiring-sweep.sh || true
 fi
+# The real-key test (a few minutes): opens the real app with a throwaway
+# data folder and presses real keys in it, which the headless sweeps can't
+# (the Mac menu bar, #1990). Writes latest-real-keys.md; it skips itself
+# when the Mac is in use and never fails the night.
+# OPERANDI_NIGHTLY_REAL_KEYS=0 leaves it out.
+if [ "${OPERANDI_NIGHTLY_REAL_KEYS:-1}" = 1 ] && [ "$(uname)" = Darwin ]; then
+    OPERANDI_NIGHTLY_OUT="$OUT" sh scripts/nightly-real-keys.sh || true
+fi
 [ "$FAILED" = 0 ]

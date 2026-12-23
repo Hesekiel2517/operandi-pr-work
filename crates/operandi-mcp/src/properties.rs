@@ -162,9 +162,56 @@ pub fn light_json(l: &LightSettings) -> Value {
     })
 }
 
+/// Most copies `item_get copies:true` lists, so a huge Instancer can't
+/// flood the answer.
+const MAX_LISTED_COPIES: usize = 10_000;
+
+/// Instancer `rep`'s copies as the view shows them (Display Density):
+/// instance id, item copied, world place, turn (radians, XYZ, as the
+/// bridge's other rotations) and scale,
+/// and its override when it has one. Hidden copies are listed with
+/// `hidden: true` from their override.
+fn instancer_copies(e: &Editor, rep: u64) -> Value {
+    let scene = e.before_replicators(operandi_core::evaluate::Purpose::Final);
+    let copies = operandi_core::replicator::copies(&scene, rep, true);
+    let overrides = scene
+        .item(rep)
+        .and_then(|i| i.replicator.as_deref())
+        .map(|r| r.overrides.clone())
+        .unwrap_or_default();
+    let mut list: Vec<Value> = copies
+        .iter()
+        .take(MAX_LISTED_COPIES)
+        .map(|c| {
+            let (scale, turn, at) = c.world.to_scale_rotation_translation();
+            let angles = operandi_core::Transform::default().angles_for(turn);
+            json!({
+                "id": c.id, "source": c.source,
+                "position": [at.x, at.y, at.z],
+                "rotation": [angles.x, angles.y, angles.z],
+                "scale": [scale.x, scale.y, scale.z],
+                "override": overrides.get(&c.id),
+            })
+        })
+        .collect();
+    // Hidden copies aren't placed; their override still names them.
+    list.extend(
+        overrides
+            .iter()
+            .filter(|(_, o)| o.hidden)
+            .map(|(id, o)| json!({"id": id, "hidden": true, "override": o})),
+    );
+    json!({
+        "list": list,
+        "count": copies.len(),
+        "truncated": copies.len() > MAX_LISTED_COPIES,
+        "units": {"position": "m, world", "rotation": "rad, Euler XYZ, world", "scale": "factor"},
+    })
+}
+
 /// `item_get`: one item's kind, transform and own properties.
 pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
-    crate::commands::check_keys("item_get", args, &["item"])?;
+    crate::commands::check_keys("item_get", args, &["item", "copies"])?;
     let scene = &e.scene;
     let i = item(scene, args)?;
     let kind = if i.camera.is_some() {
@@ -193,6 +240,30 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         },
         "transform_units": {"translation": "m", "rotation": "rad, Euler XYZ", "scale": "factor", "shear": "lean per unit: XY, XZ, YZ"},
     });
+    // An Instancer's, generator's or Push Apart's settings, in the
+    // scene-file JSON its `*.set` command takes (merge:true changes some).
+    if let Some(r) = &i.replicator {
+        out["replicator"] = serde_json::to_value(r.as_ref()).map_err(|err| err.to_string())?;
+        if args.get("copies").and_then(Value::as_bool).unwrap_or(false) {
+            out["copies"] = instancer_copies(e, i.id);
+        }
+        out["picked_copies"] = json!(
+            scene
+                .selection
+                .picked_copies()
+                .filter(|p| p.instancer == i.id)
+                .map(|p| p.ids.clone())
+                .unwrap_or_default()
+        );
+    } else if args.contains_key("copies") {
+        return Err(format!("{} isn't an Instancer: copies needs one", i.name));
+    }
+    if let Some(g) = &i.generator {
+        out["generator"] = serde_json::to_value(g.as_ref()).map_err(|err| err.to_string())?;
+    }
+    if let Some(p) = &i.push_apart {
+        out["push_apart"] = serde_json::to_value(p.as_ref()).map_err(|err| err.to_string())?;
+    }
     if let Some(c) = &i.camera {
         out["camera"] = camera_json(scene, i.id, c);
         out["camera_units"] = units(CAMERA_FIELDS);
@@ -284,7 +355,7 @@ fn pick<T: Copy>(all: &[T], label: fn(T) -> &'static str, key: &str, given: &Val
 }
 
 fn number(key: &str, v: &Value) -> Result<f64> {
-    v.as_f64().ok_or_else(|| format!("{key} must be a number"))
+    crate::commands::number_value(v).ok_or_else(|| format!("{key} must be a number"))
 }
 fn flag(key: &str, v: &Value) -> Result<bool> {
     v.as_bool()
@@ -523,7 +594,7 @@ pub const RENDER_FIELDS: &[(&str, &str)] = &[
     ),
     (
         "cycles",
-        "Cycles-only rows, an object; set any of: min_samples, seed, animate_seed, clamp_direct, time_limit (final render minutes), total_bounces (0 = automatic), volume_depth (7), transparency_depth (8), light_tree (true), light_threshold, filter_glossy (1), path_guiding, surface_guiding, volume_guiding, training_samples (128), transparent_background, volume_step_rate (1), max_volume_steps (1024), use_tiling (true), tile_size (2048), texture_limit (0 = full size)",
+        "Cycles-only rows, an object; set any of: min_samples, seed, animate_seed, clamp_direct, time_limit (final render minutes), total_bounces (0 = automatic), volume_depth (7), transparency_depth (8), light_tree (true), light_threshold, filter_glossy (1), path_guiding, surface_guiding, volume_guiding, training_samples (128), transparent_background, volume_step_rate (1), max_volume_steps (1024), use_tiling (true), tile_size (2048), texture_limit (0 = full size), sampling_pattern (Automatic, TabulatedSobol, BlueNoise), scrambling_distance (1, Tabulated Sobol only), min_bounces (0), min_transparent_bounces (0), volume_biased (false), direct_light_sampling (MultipleImportance, ForwardPathTracing, NextEventEstimation), transparent_glass (false), transparent_roughness (0)",
     ),
     (
         "exposure",

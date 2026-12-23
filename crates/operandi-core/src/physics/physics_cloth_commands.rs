@@ -5,7 +5,6 @@
 //!
 //! The names are Operandi's own placeholders (docs/COMMAND_NAMES.md);
 //! placement and defaults are *provisional* (PHYS-Q15).
-use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
@@ -179,27 +178,25 @@ impl Editor {
             if points.len() != item.mesh.vertices.len() {
                 continue;
             }
-            frozen.push((id, local_points(points, self.scene.world_matrix(id)?)));
+            let cut = simulated.cloth_points.cut(id).cloned();
+            frozen.push((id, local_points(points, self.scene.world_matrix(id)?), cut));
         }
         drop(simulated);
         if frozen.is_empty() {
             return Err("Simulate the cloth first: nothing is simulated at this frame".into());
         }
         let before = self.scene.clone();
-        for (id, points) in &frozen {
+        for (id, points, cut) in &frozen {
             if let Some(item) = self.scene.item_mut(*id) {
                 item.mesh.vertices = points.clone();
+                if let Some(cut) = cut {
+                    crate::physics_cloth::drop_cut(&mut item.mesh, cut)?;
+                }
                 item.common.physics = None;
             }
         }
-        let rest: BTreeMap<u64, _> = self
-            .scene
-            .cloth_points
-            .iter()
-            .filter(|(id, _)| !frozen.iter().any(|(f, _)| f == id))
-            .map(|(id, p)| (id, p.clone()))
-            .collect();
-        self.scene.cloth_points = crate::physics_cloth::ClothPoints::new(rest);
+        let gone: Vec<u64> = frozen.iter().map(|f| f.0).collect();
+        self.scene.cloth_points = self.scene.cloth_points.without(&gone);
         self.record("Freeze Simulation".into(), before);
         Ok(())
     }
@@ -230,6 +227,15 @@ fn optional_id(a: &Args) -> Result<Option<u64>> {
     Ok((v != 0.0).then_some(v as u64))
 }
 
+/// A whole number `value:` for `name`.
+fn whole(a: &Args, name: &str) -> Result<u32> {
+    let v = number(a)?;
+    if v.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&v) {
+        return Err(format!("{name} is a whole number"));
+    }
+    Ok(v as u32)
+}
+
 /// `operandi.physics.cloth.set attr:<name> value:<v>`'s edit.
 fn cloth_edit(a: &Args) -> Result<ClothEdit> {
     Ok(match attr(a)? {
@@ -251,12 +257,18 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "selfCollide" => ClothEdit::SelfCollide(boolean(a)?),
         "shape" => ClothEdit::Shape(number(a)?),
         "massPerLength" => ClothEdit::MassPerLength(number(a)?),
-        "substeps" => {
-            let v = number(a)?;
-            if v.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&v) {
-                return Err("substeps is a whole number".into());
-            }
-            ClothEdit::Substeps(v as u32)
+        "substeps" => ClothEdit::Substeps(whole(a, "substeps")?),
+        "passes" => ClothEdit::Passes(whole(a, "passes")?),
+        "value" => {
+            let (name, v) = crate::physics_values::args(a)?;
+            ClothEdit::Value(name, v)
+        }
+        "method" => {
+            let name = a.get("value").and_then(|v| v.as_str()).unwrap_or_default();
+            ClothEdit::Method(
+                crate::physics_cloth::ClothMethod::from_name(name)
+                    .ok_or("method is xpbd or vbd")?,
+            )
         }
         other => return Err(format!("Unknown cloth setting {other}")),
     })
@@ -368,6 +380,8 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "substeps": c.substeps,
                 "shape": c.shape,
                 "massPerLength": c.mass_per_length,
+                "method": c.method.name(),
+                "passes": c.passes,
                 "pinned": pinned_points(&item.mesh),
                 "simulated": e.scene.cloth_points.get(item.id).is_some(),
             })

@@ -20,10 +20,18 @@ edits.
 - `item_list.rs`, `item_groups.rs`, `item_delete.rs`, `item_merge.rs`,
   `item_put.rs`, `item_query.rs`, `item_target.rs`, `item_shear.rs`,
   `item_transform_ops.rs`: named after what they do.
+- `transform_stack.rs`: an item's placement as an ordered list of
+  entries; `item_pivot.rs`: its pivot, as rows of that list;
+  `zero_transform.rs`: Zero, which moves the item's own value into one.
+  `center_pivot.rs`, `center_pivot_edit.rs`: moving and turning centers
+  and pivots.
 - `last_mesh.rs`: with nothing selected, the last selected mesh stays
   active.
 - `statistics.rs`, `statistics_edit.rs`: the Statistics panel's counts
   and its +/− commands.
+- `vertex_map_order.rs`: the order of a mesh's vertex maps (a file's, or
+  where a person moved them); list them with `ordered` /
+  `ordered_uv_maps`, never by the map tables' keys, which sort by name.
 - `project.rs`, `project_paths.rs`: projects and project-relative paths.
 - `profile.rs`, `profile_preset.rs`: the shared profile library (used by
   Bevel and Loop Slice).
@@ -36,7 +44,8 @@ edits.
 
 `tests/item_*.rs`, `scene_*.rs`, `statistics.rs`, `identity_*.rs`,
 `i1_*.rs` / `i2_*.rs` (identity and live history), `project*.rs`,
-`splat_items.rs`, `vdb_volumes.rs`, `last_mesh*.rs`, `item_shear.rs`.
+`splat_items.rs`, `vdb_volumes.rs`, `last_mesh*.rs`, `item_shear.rs`,
+`vertex_map_order.rs`.
 
 ## Gotchas
 
