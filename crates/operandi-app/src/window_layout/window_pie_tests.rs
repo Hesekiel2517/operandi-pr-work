@@ -819,3 +819,30 @@ fn single_and_quad_round_trips_keep_every_view_as_it_was() {
         }
     }
 }
+
+/// A window left in single view with zones on 3D and UV views, and the
+/// bottom row collapsed (what a stuck window saved), opens whole.
+#[test]
+fn a_window_saved_in_single_view_with_zone_views_opens_whole() {
+    let root = data_root();
+    let (mut a, ctx) = app_at(&root);
+    let view = a.active_view;
+    a.make_quad(view);
+    frames(&mut a, &ctx, 2);
+    run(&mut a, &ctx, &format!("{ZONE} zone:lower show:{{3D View}}"));
+    run(&mut a, &ctx, &format!("{ZONE} zone:right show:{{UV View}}"));
+    a.toggle_maximized(view);
+    run(&mut a, &ctx, "operandi.bar.collapse bar:bottom on:true");
+    drop(a);
+    let (mut b, ctx) = app_at(&root);
+    frames(&mut b, &ctx, 2);
+    let shown = b.views.maximized_in(None).expect("still single view");
+    assert_eq!(b.active_view, shown);
+    for zone in [Zone::Lower, Zone::Right] {
+        assert!(zone_draws(&mut b, &ctx, zone), "{zone:?}");
+    }
+    b.toggle_maximized(shown);
+    frames(&mut b, &ctx, 2);
+    assert_eq!(b.views.group_views(None).len(), 4);
+    assert_eq!(b.corner.areas.len(), 6, "the quad and both zones");
+}
