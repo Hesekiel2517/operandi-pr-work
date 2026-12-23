@@ -44,6 +44,9 @@ use crate::shape_cache::ShapeCache;
 
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
+/// A point this share of the thickness further from a body than the
+/// thickness still touches it, for friction.
+const TOUCH_SLACK: f32 = 0.01;
 /// VBD looks for bodies this many thicknesses around each point.
 const CONTACT_REACH: f32 = 2.0;
 /// Passes of the strain limit per substep (a few converge the cap).
@@ -51,6 +54,14 @@ const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
 /// substep's, so a few suffice).
 const ROTATION_PASSES: usize = 8;
+
+/// Where the points were at a substep's start, and where they would be
+/// now with nothing holding them.
+#[derive(Clone, Copy)]
+struct Moves<'a> {
+    prev: &'a [Vector],
+    predicted: &'a [Vector],
+}
 
 /// One body collider as cloth sees it.
 struct ClothCollider {
@@ -301,6 +312,9 @@ impl ClothWorld {
         } else {
             (Vec::new(), Vec::new())
         };
+        // Where each point would be this substep with nothing holding it
+        // (after the forces, before the springs and the bodies).
+        let mut predicted = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -360,6 +374,7 @@ impl ClothWorld {
             }
             let touches = d.collide && !self.colliders.is_empty();
             if touches {
+                predicted.copy_from_slice(&x);
                 self.collider_poses(before, now, t, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
@@ -406,7 +421,11 @@ impl ClothWorld {
                 }
             }
             if touches {
-                self.collide(run, &mut x, &prev, &colliders, h);
+                let moves = Moves {
+                    prev: &prev,
+                    predicted: &predicted,
+                };
+                self.collide(run, &mut x, moves, &colliders, h);
             }
             // Pinned points get their frame's velocity, so a cached frame
             // resumes exactly.
@@ -451,12 +470,16 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         x: &mut [Vector],
-        prev: &[Vector],
+        moves: Moves,
         colliders: &[PosedCollider],
         h: f32,
     ) {
         let d = &run.desc;
         let r = d.thickness;
+        let prev = moves.prev;
+        // Resting points sit right at the thickness (VBD's contact planes
+        // put them there): just past it they still touch.
+        let reach = r * (1.0 + TOUCH_SLACK);
         for i in 0..x.len() {
             if run.inv_mass[i] <= 0.0 {
                 continue;
@@ -474,20 +497,28 @@ impl ClothWorld {
                         continue;
                     }
                     (-offset / distance, r + distance)
-                } else if distance < r && distance > TINY {
-                    (offset / distance, r - distance)
+                } else if distance < reach && distance > TINY {
+                    (offset / distance, (r - distance).max(0.0))
                 } else {
                     continue;
                 };
                 x[i] += normal * depth;
                 // Friction: the slide relative to the body's surface this
-                // substep shrinks by friction × how far it was pushed out.
+                // substep shrinks by friction × how far the body held the
+                // point back this substep: pushed out here, or how far the
+                // point was headed into it (its fall), which VBD's contact
+                // planes already stopped in the springs' solve and left
+                // nothing to push out. Counting only the push out, VBD
+                // cloth slid on almost unbraked. Other pushes (the springs,
+                // self-collision) don't count: they aren't the body's.
+                let into = (-normal.dot(moves.predicted[i] - prev[i])).max(0.0);
+                let held = into.max(depth);
                 let surface = (*lin + ang.cross(proj.point - pose.translation)) * h;
                 let moved = x[i] - prev[i] - surface;
                 let slide = moved - normal * moved.dot(normal);
                 let slide_len = slide.length();
                 if slide_len > TINY {
-                    let stop = (d.friction * depth).min(slide_len);
+                    let stop = (d.friction * held).min(slide_len);
                     x[i] -= slide * (stop / slide_len);
                 }
             }
