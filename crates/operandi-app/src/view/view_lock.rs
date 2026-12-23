@@ -293,7 +293,7 @@ impl Operandi {
     }
 
     /// `operandi.view3d.lockFlatView [value] [jump]` (LV-08).
-    fn lock_flat_view_command(&mut self, rest: &str) {
+    pub(crate) fn lock_flat_view_command(&mut self, rest: &str) {
         let usage = || format!("Use {COMMAND} [value:true|false] [jump:true|false]");
         let (mut on, mut jump) = (None, None);
         for word in rest.split_whitespace() {
@@ -324,6 +324,16 @@ impl Operandi {
         }
         let on = on.unwrap_or(self.camera.lock.is_none());
         self.set_view_lock(on, jump.unwrap_or(true));
+    }
+
+    /// The command's `?` answer: lit while locked, greyed where a view
+    /// can't be (UIC-223).
+    pub(crate) fn view_lock_state(&self) -> CommandState {
+        if self.camera.can_lock() {
+            CommandState::lit(self.camera.lock.is_some())
+        } else {
+            CommandState::unless(Some(NOT_FLAT))
+        }
     }
 
     /// The lock button's click (LV-04..06): runs the command (UIC-165).
@@ -400,17 +410,4 @@ impl Operandi {
             ctx.request_repaint();
         }
     }
-}
-
-/// The command and its `?` answer.
-pub(crate) fn register(r: &mut crate::command_handlers::Commands) {
-    crate::command_handlers::on_words(r, &[COMMAND], |a, c| a.lock_flat_view_command(c.rest));
-    r.answer(COMMAND, |a, _| {
-        if a.camera.can_lock() {
-            CommandState::lit(a.camera.lock.is_some())
-        } else {
-            CommandState::unless(Some(NOT_FLAT))
-        }
-    })
-    .unwrap_or_else(|e| panic!("{e}"));
 }

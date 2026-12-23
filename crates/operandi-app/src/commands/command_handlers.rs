@@ -373,6 +373,8 @@ fn toggle_answers(r: &mut Commands) {
     for (name, state) in toggles {
         r.answer(name, state).unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer(crate::view::view_lock::COMMAND, |a, _| a.view_lock_state())
+        .unwrap_or_else(|e| panic!("{e}"));
     // Lazy Selection and Shortest Path Mode light while on (SL-03, SL-70).
     r.answer("select.lazyState", |a, _| {
         CommandState::lit(a.selection_preferences.lazy_selection)
@@ -2227,7 +2229,9 @@ fn subdivision_and_item_phrases(r: &mut Commands) {
     crate::panel_popover::register(r);
     crate::window_pie::register(r);
     crate::form_icons::register(r);
-    crate::view::view_lock::register(r);
+    on_words(r, &[crate::view::view_lock::COMMAND], |a, c| {
+        a.lock_flat_view_command(c.rest)
+    });
     on_words(r, &["view.topologyMode"], |a, c| {
         a.set_topology_mode(c.rest)
     });
