@@ -149,10 +149,10 @@ fn shown_from<'a>(
     let shown = match purpose {
         Purpose::Pick => shown,
         Purpose::Display { .. } => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), true).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, true).or(shown)
         }
         Purpose::Final => {
-            crate::replicator::expand(shown.as_ref().unwrap_or(scene), false).or(shown)
+            crate::replicator::expand(shown.as_ref().unwrap_or(scene), scene, false).or(shown)
         }
     };
     match shown {
@@ -250,9 +250,10 @@ impl crate::Editor {
             None => self.morph_shown_document(Purpose::Final),
         };
         let rigged = pose_step(&doc, &self.eval, doc.time.current, Purpose::Final);
-        let shown = before_replicators(&doc, rigged, &self.mesh_stack, Purpose::Final)
-            .unwrap_or_else(|| doc.into_owned());
-        crate::replicator::expand_only(&shown, only).unwrap_or(shown)
+        let shown = before_replicators(&doc, rigged, &self.mesh_stack, Purpose::Final);
+        crate::replicator::expand_only(shown.as_ref().unwrap_or(&doc), &doc, only)
+            .or(shown)
+            .unwrap_or_else(|| doc.into_owned())
     }
     /// The shown scene just before copy expansion. Picking reads the same
     /// point sources as the viewport, and destructive edits use current results.

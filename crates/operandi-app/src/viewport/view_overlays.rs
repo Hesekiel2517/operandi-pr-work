@@ -32,6 +32,17 @@ impl Operandi {
         .show(|ui| {
             self.menu_owned_input = true;
             ui.set_min_width(170.);
+            // RP2-Q13: copies picked by a double-click can be made real
+            // right here.
+            if self.editor.scene.selection.picked_copies().is_some()
+                && ui
+                    .button("Detach Picked Copies")
+                    .on_hover_text("Turn the picked Instancer copies into real items")
+                    .clicked()
+            {
+                self.execute("Detach Picked Copies");
+                ui.close();
+            }
             if self.context_modeling_operations(ui) {
                 ui.close();
             }

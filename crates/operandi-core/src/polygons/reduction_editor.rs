@@ -303,6 +303,7 @@ fn reduced_selection(
         // Point and edge IDs change, so UV copy picks no longer apply.
         uv_copies: None,
         uv_edge_picks: None,
+        instance_copies: None,
         vertices: selection
             .vertices
             .iter()

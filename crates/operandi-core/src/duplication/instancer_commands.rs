@@ -37,6 +37,12 @@ pub(crate) fn command(
             ids: serde_json::from_value(args.get("ids").ok_or("ids is required")?.clone())
                 .map_err(|err| format!("ids: {err}"))?,
         },
+        "operandi.replicator.pickCopies" => Command::PickInstanceCopies {
+            item,
+            ids: serde_json::from_value(args.get("ids").ok_or("ids is required")?.clone())
+                .map_err(|err| format!("ids: {err}"))?,
+            add: crate::command_exec::opt_bool(args, "add")?.unwrap_or(false),
+        },
         _ => return Err(format!("Unknown Instancer command {name}")),
     }))
 }

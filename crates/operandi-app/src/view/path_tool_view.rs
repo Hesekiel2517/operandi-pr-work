@@ -11,8 +11,12 @@ use crate::path_tool_panel::{PathMode, lens};
 use crate::*;
 use operandi_core::curve_fit;
 use operandi_core::curves::{bezier_anchors, bezier_points};
-use operandi_core::path_tools::{PathKind, PathTool};
+use operandi_core::path_tools::{PathCurve, PathKind, PathTool};
 use slice_view::GRAB;
+
+/// Width in points of the curve the next click will use: wider than the
+/// path's own line, so it stands out over the curve it covers.
+pub(crate) const LIT_CURVE_WIDTH: f32 = 3.;
 
 /// The path's points, for the overlay and hit tests.
 fn tool_path(p: &Parameters, tool: Tool) -> &PathTool {
@@ -169,13 +173,30 @@ impl Operandi {
     /// Pen paths are clicked out point by point). Reads the tool's base
     /// scene, so the preview never feeds back. Whether one was taken.
     fn take_existing_curve(&self, t: &mut PathTool) -> bool {
-        if !t.curve.points.is_empty() || !t.curve.kind.uses_steps() {
-            return false;
-        }
-        let scene = self.path_curve_scene();
-        operandi_core::path_tools::from_curve::click_curve(&scene).is_some_and(|c| {
+        self.next_click_curve(t).is_some_and(|c| {
             operandi_core::path_tools::from_curve::copy_shape(&mut t.curve, &c).is_ok()
         })
+    }
+
+    /// The curve the next click takes as the path (EC-33), if it takes one.
+    /// The click and its highlight both ask here, so they can't disagree.
+    fn next_click_curve(&self, t: &PathTool) -> Option<PathCurve> {
+        if !t.curve.points.is_empty() || !t.curve.kind.uses_steps() {
+            return None;
+        }
+        operandi_core::path_tools::from_curve::click_curve(&self.path_curve_scene())
+    }
+
+    /// The curve to light up in the view `r`: the one the next click takes,
+    /// while the pointer is over the view, clicks add to the path and no
+    /// drag is held. Our own addition (asked for in #2095): with several
+    /// background curves nothing else tells which one the click will use.
+    fn lit_curve(&self, t: &PathTool, pointer: Option<Pos2>, r: Rect) -> Option<PathCurve> {
+        let waiting = self.point_modes.path == PathMode::Add && self.navigation.is_none();
+        if !waiting || !pointer.is_some_and(|at| r.contains(at)) {
+            return None;
+        }
+        self.next_click_curve(t)
     }
 
     /// Makes path point `point` the one the panel edits (`None`: the last),
@@ -353,8 +374,12 @@ impl Operandi {
                 }
             }
         };
+        let hover = painter.ctx().pointer_hover_pos();
         if t.curve.points.len() >= 2 {
             line(&t.curve.drawn(), bar);
+        } else if let Some(next) = self.lit_curve(t, hover, r) {
+            let lit = Stroke::new(LIT_CURVE_WIDTH, theme::viewport::rollover());
+            line(&next.drawn(), lit);
         }
         // A stroke being sketched.
         if let Some(g) = &self.navigation
@@ -364,7 +389,6 @@ impl Operandi {
         }
         let handle = theme::viewport::handles()[1];
         let active = theme::viewport::handle_active();
-        let hover = painter.ctx().pointer_hover_pos();
         let bezier = t.curve.kind == PathKind::Bezier && t.curve.points.len() >= 4;
         if bezier {
             for a in bezier_anchors(&t.curve.points, false) {
