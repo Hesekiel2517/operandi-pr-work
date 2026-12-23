@@ -3975,6 +3975,9 @@ impl Operandi {
             self.resident_cache
                 .orbit_items
                 .shed_open_copies(&self.editor.scene);
+            if crate::items::idle_packer::enabled() {
+                crate::graphics::process_memory::give_back_freed();
+            }
         }
         self.editor.scene.pack_static();
         // Big meshes' picking parts, built ahead while nothing changes.
