@@ -64,6 +64,9 @@ pub struct RapierSolver {
     masses: Vec<MassSpec>,
     /// The bodies that change their shape (`BodyDesc::reshape`).
     reshaping: Vec<BodyId>,
+    /// The run's first frame: the step into the frame after it works its
+    /// contacts out afresh (`step_frame`).
+    frame_start: i32,
 }
 
 impl RapierSolver {
@@ -151,9 +154,11 @@ impl RapierSolver {
                 .ok()
                 .map(|i| (handles[i].1, handles[i].2))
         });
-        let sleepers: Vec<RigidBodyHandle> = (setup.bodies.iter().zip(&bodies))
-            .filter(|(desc, _)| desc.start_asleep && desc.kind == BodyKind::Dynamic)
-            .map(|(_, slot)| slot.handle)
+        // A compound sleeps as its lowest piece says, as it is built.
+        let sleepers: Vec<RigidBodyHandle> = (setup.bodies.iter().zip(&bodies).enumerate())
+            .filter(|(i, (desc, _))| roots[*i] == *i && desc.start_asleep)
+            .filter(|(_, (desc, _))| desc.kind == BodyKind::Dynamic)
+            .map(|(_, (_, slot))| slot.handle)
             .collect();
         start_asleep(&mut world, &sleepers);
         let alive = vec![true; bonds.len()];
@@ -177,6 +182,7 @@ impl RapierSolver {
                 .filter(|b| b.reshape.is_some())
                 .map(|b| b.id)
                 .collect(),
+            frame_start: s.frame_start,
         })
     }
 
@@ -455,6 +461,13 @@ impl Solver for RapierSolver {
     }
 
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
+        // Rapier keeps a pair's contacts while the pair has moved less than
+        // its recycle distance (5 cm at its default scale). A pair whose
+        // first contacts came out empty (a vertex exactly on a face, as a
+        // round body placed exactly on the floor starts) so kept none for
+        // that whole way: the body sank in, or fell through a thin floor.
+        // The first frame works its contacts out afresh every substep.
+        self.world.integration_parameters.contact_recycling = frame > self.frame_start + 1;
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);

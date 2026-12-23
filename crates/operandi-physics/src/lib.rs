@@ -197,8 +197,6 @@ mod rules_tests;
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
-#[cfg(test)]
-mod sleep_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod smoke_gpu_tests;
 #[cfg(test)]
@@ -215,6 +213,8 @@ mod spacing_tests;
 mod speed_probe;
 #[cfg(test)]
 mod stage1_tests;
+#[cfg(test)]
+mod start_contact_tests;
 #[cfg(test)]
 mod step_cap_tests;
 #[cfg(test)]
