@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- **Mirror**: with **World Axis** ticked in Snapping Options, the centre
+  handle now snaps to either world axis in the view. The tick decides, not
+  the tool's own Snap to World Axis. Once the centre is placed, dragging in
+  empty space no longer moves it.
+
 - **Smooth Brush** works gently now: one click takes a tenth of the bumps
   away in the middle of the brush, and every stroke takes its share of what
   is left. It used to flatten them almost at once.
