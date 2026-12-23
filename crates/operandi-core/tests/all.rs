@@ -147,6 +147,10 @@ mod backdrop;
 mod backdrop_gaps;
 #[path = "background_constraint.rs"]
 mod background_constraint;
+#[path = "bake_items.rs"]
+mod bake_items;
+#[path = "bake_textures.rs"]
+mod bake_textures;
 #[path = "bend.rs"]
 mod bend;
 #[path = "bend_spine_fit.rs"]
@@ -195,6 +199,8 @@ mod chamfer_basic;
 #[cfg(operandi_specs)]
 #[path = "chamfer_edit_clean_spec.rs"]
 mod chamfer_edit_clean_spec;
+#[path = "chamfer_edit_falloff.rs"]
+mod chamfer_edit_falloff;
 #[path = "chamfer_edit_options.rs"]
 mod chamfer_edit_options;
 #[path = "channel_copy_paste.rs"]
@@ -216,6 +222,10 @@ mod checks_ac_mesh_stack_replay;
 mod click_start;
 #[path = "clipboard.rs"]
 mod clipboard;
+#[path = "color_map_edit.rs"]
+mod color_map_edit;
+#[path = "color_maps.rs"]
+mod color_maps;
 #[path = "command_conventions_clean_spec.rs"]
 mod command_conventions_clean_spec;
 #[path = "command_runtime.rs"]
@@ -230,6 +240,8 @@ mod cone_grid;
 mod cone_numeric;
 #[path = "contour_spec.rs"]
 mod contour_spec;
+#[path = "copy_pick.rs"]
+mod copy_pick;
 #[path = "curve_boolean.rs"]
 mod curve_boolean;
 #[path = "curve_commands.rs"]
@@ -337,6 +349,10 @@ mod edge_bevel_stuck;
 mod edge_bevel_support;
 #[path = "edge_bevel_tapered_caps.rs"]
 mod edge_bevel_tapered_caps;
+#[path = "edge_chamfer_boundary_extend.rs"]
+mod edge_chamfer_boundary_extend;
+#[path = "edge_chamfer_flat_ends.rs"]
+mod edge_chamfer_flat_ends;
 #[path = "edge_chamfer_mitering.rs"]
 mod edge_chamfer_mitering;
 #[path = "edge_commands.rs"]
@@ -355,6 +371,8 @@ mod edge_loop_delete;
 mod edge_loop_double_click;
 #[path = "edge_relax_chains.rs"]
 mod edge_relax_chains;
+#[path = "edge_relax_convergence_arc.rs"]
+mod edge_relax_convergence_arc;
 #[path = "edge_relax_tension_propagate.rs"]
 mod edge_relax_tension_propagate;
 #[path = "edge_slide_duplicate.rs"]
@@ -364,6 +382,8 @@ mod edge_slide_duplicate;
 mod edge_slide_measured;
 #[path = "edge_slide_stop.rs"]
 mod edge_slide_stop;
+#[path = "edge_split.rs"]
+mod edge_split;
 #[path = "edge_zip_spec.rs"]
 mod edge_zip_spec;
 #[path = "edges_to_curves.rs"]
@@ -528,6 +548,8 @@ mod instance_select;
 mod instance_source;
 #[path = "instance_time.rs"]
 mod instance_time;
+#[path = "instance_time_mesh.rs"]
+mod instance_time_mesh;
 #[path = "instance_to_mesh.rs"]
 mod instance_to_mesh;
 #[path = "item_gimbal_rings.rs"]
@@ -865,12 +887,16 @@ mod mid_tool_undo;
 mod mode_availability;
 #[path = "morph_carry.rs"]
 mod morph_carry;
+#[path = "morph_influence.rs"]
+mod morph_influence;
 #[path = "morph_maps.rs"]
 mod morph_maps;
 #[path = "morph_speed_probe.rs"]
 mod morph_speed_probe;
 #[path = "motion_blur.rs"]
 mod motion_blur;
+#[path = "move_and_sew.rs"]
+mod move_and_sew;
 #[path = "multi_active_meshes.rs"]
 mod multi_active_meshes;
 #[path = "multi_active_tools.rs"]
@@ -1008,12 +1034,16 @@ mod physics_gpu;
 mod physics_grinder;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_motion_blur.rs"]
+mod physics_motion_blur;
 #[path = "physics_pace.rs"]
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
 mod physics_particle_display;
 #[path = "physics_particles.rs"]
 mod physics_particles;
+#[path = "physics_point_values.rs"]
+mod physics_point_values;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
@@ -1052,6 +1082,8 @@ mod physics_solver_uses;
 mod physics_surface;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
+#[path = "physics_surface_values.rs"]
+mod physics_surface_values;
 #[path = "physics_test_scenes.rs"]
 mod physics_test_scenes;
 #[path = "physics_whitewater.rs"]
@@ -1066,6 +1098,8 @@ mod poly_haul_clean_spec;
 #[cfg(operandi_specs)]
 #[path = "poly_haul_modes_clean_spec.rs"]
 mod poly_haul_modes_clean_spec;
+#[path = "poly_haul_picked_1932.rs"]
+mod poly_haul_picked_1932;
 #[path = "poly_reduce_clean_spec.rs"]
 mod poly_reduce_clean_spec;
 #[path = "polygon_align_basic.rs"]
@@ -1281,6 +1315,8 @@ mod shader_settings;
 mod shader_tree_stale_selection;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
+#[path = "shots.rs"]
+mod shots;
 #[path = "skeleton.rs"]
 mod skeleton;
 #[path = "sketch_extrude_clean_spec.rs"]
@@ -1295,6 +1331,8 @@ mod skin_bind;
 mod skin_influence;
 #[path = "skin_weights.rs"]
 mod skin_weights;
+#[path = "slice_solids.rs"]
+mod slice_solids;
 #[path = "slice_tools.rs"]
 mod slice_tools;
 #[path = "smart_inset.rs"]
@@ -1340,6 +1378,8 @@ mod stack_unfold;
 mod static_mesh;
 #[path = "statistics.rs"]
 mod statistics;
+#[path = "stitch.rs"]
+mod stitch;
 #[path = "straight_skeleton.rs"]
 mod straight_skeleton;
 #[path = "subdivide_loop.rs"]
@@ -1362,6 +1402,8 @@ mod symmetry_phase2;
 mod symmetry_phase3;
 #[path = "symmetry_selection.rs"]
 mod symmetry_selection;
+#[path = "tangent_basis.rs"]
+mod tangent_basis;
 #[path = "taz_kits.rs"]
 mod taz_kits;
 #[path = "teapot_spec.rs"]
@@ -1413,12 +1455,16 @@ mod transform_stack_commands;
 mod transform_stack_keys;
 #[path = "transform_steps.rs"]
 mod transform_steps;
+#[path = "transform_zero.rs"]
+mod transform_zero;
 #[path = "transformed_component_tools.rs"]
 mod transformed_component_tools;
 #[path = "tree_list_commands.rs"]
 mod tree_list_commands;
 #[path = "tree_select_keeps_tool.rs"]
 mod tree_select_keeps_tool;
+#[path = "tube_profile.rs"]
+mod tube_profile;
 #[cfg(operandi_specs)]
 #[path = "tweak_oracles.rs"]
 mod tweak_oracles;
@@ -1426,6 +1472,8 @@ mod tweak_oracles;
 mod twist_bevel;
 #[path = "twist_bevel_options.rs"]
 mod twist_bevel_options;
+#[path = "typed_distances_scaled_items.rs"]
+mod typed_distances_scaled_items;
 #[path = "typeop_rich_text.rs"]
 mod typeop_rich_text;
 #[path = "undo_fold.rs"]
@@ -1451,6 +1499,8 @@ mod uv_atlas_peel_export;
 mod uv_copy_pick;
 #[path = "uv_editing.rs"]
 mod uv_editing;
+#[path = "uv_errors.rs"]
+mod uv_errors;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
 #[path = "uv_ops.rs"]
@@ -1479,6 +1529,8 @@ mod vertex_bevel_round;
 mod vertex_join_shared_polygon;
 #[path = "vertex_map_falloff.rs"]
 mod vertex_map_falloff;
+#[path = "vertex_map_list.rs"]
+mod vertex_map_list;
 #[path = "vertex_map_order.rs"]
 mod vertex_map_order;
 #[path = "vertex_map_tools.rs"]
@@ -1489,6 +1541,8 @@ mod vertex_merge;
 mod vertex_normals;
 #[path = "vertex_remove_cases.rs"]
 mod vertex_remove_cases;
+#[path = "vertex_slide_duplicate.rs"]
+mod vertex_slide_duplicate;
 #[cfg(operandi_specs)]
 #[path = "vertex_subd_weights.rs"]
 mod vertex_subd_weights;
@@ -1498,6 +1552,8 @@ mod vertex_tool_options;
 mod vertex_tool_options_clean_spec;
 #[path = "vertex_variation.rs"]
 mod vertex_variation;
+#[path = "weight_map_values.rs"]
+mod weight_map_values;
 #[path = "weld_drag.rs"]
 mod weld_drag;
 #[path = "workflow.rs"]

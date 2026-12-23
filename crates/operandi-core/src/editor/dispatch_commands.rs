@@ -36,12 +36,11 @@ impl Editor {
             }
             Command::ToggleSubdivision(_)
             | Command::SetSubdivision(_)
+            | Command::StepSubdivisionLevel(..)
             | Command::Freeze(_)
             | Command::SetSmoothing { .. }
             | Command::SetRenderSettings(_)
-            | Command::SetSceneTime(_) => {
-                unreachable!("Subdivision and smoothing are handled before session routing")
-            }
+            | Command::SetSceneTime(_) => unreachable!("handled before session routing"),
             Command::Pen(_)
             | Command::PenStart
             | Command::PenCapture(_)
@@ -541,6 +540,9 @@ impl Editor {
                 replace,
                 remove,
             } => self.select_with_symmetry(item, hit, replace, remove)?,
+            Command::SelectUvEdgeLoop { map, edge, face } => {
+                self.select_uv_edge_loop(map, edge, face)?;
+            }
             Command::SelectPolygonSet(name) => self.handle_select_polygon_set(name)?,
             Command::AssignSelectionSet(name) => self.assign_selection_set(name)?,
             Command::UseSelectionSet { name, mode } => self.use_selection_set(name, mode)?,
@@ -573,6 +575,7 @@ impl Editor {
             | Command::AddEdgePointWith { .. }
             | Command::AddEdgeLoopWith { .. }
             | Command::EdgeCommand(_)
+            | Command::SplitEdges(_)
             | Command::SubdivideEdges { .. }
             | Command::SubdividePolygons { .. }
             | Command::UnsubdividePolygons(_)

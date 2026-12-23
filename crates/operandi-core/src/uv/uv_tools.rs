@@ -832,8 +832,8 @@ pub fn pack_mesh_with(
             let tag = |f: usize| -> String {
                 let face = &mesh.faces[f];
                 match options.polygon_tag {
-                    PackTag::Material => face.material.clone(),
-                    PackTag::Part => face.part.clone().unwrap_or_default(),
+                    PackTag::Material => face.material.to_string(),
+                    PackTag::Part => face.part.map(String::from).unwrap_or_default(),
                     PackTag::SmoothingGroup => face.smooth.to_string(),
                     PackTag::SelectionSet => mesh
                         .attributes

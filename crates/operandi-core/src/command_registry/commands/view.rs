@@ -9,6 +9,12 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Right View", View, "Right view (again: left).")
         .operandi().ui(),
+    action("Bottom View", View, "Bottom view (again: top).")
+        .operandi().ui(),
+    action("Back View", View, "Back view (again: front).")
+        .operandi().ui(),
+    action("Left View", View, "Left view (again: right).")
+        .operandi().ui(),
     action("Perspective View", View, "Perspective view.")
         .operandi().ui(),
     action("View", View, "Sets the active view's direction.")
@@ -37,6 +43,14 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Zoom In", View, "Zooms in a step.")
         .operandi().ui(),
     action("Zoom Out", View, "Zooms out a step.")
+        .operandi().ui(),
+    action("Zoom In More", View, "Zooms in two steps.")
+        .operandi().ui(),
+    action("Zoom Out More", View, "Zooms out two steps.")
+        .operandi().ui(),
+    action("Work Plane Settings", View, "Opens or closes Work Plane Settings.")
+        .operandi().ui(),
+    action("Go to Command Line", View, "Puts the cursor in the command line.")
         .operandi().ui(),
     action("Re-centre", View, "Moves the view centre to the point under the pointer.")
         .operandi()
@@ -107,6 +121,22 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Shaded View", ViewportOptions, "Shaded drawing style.")
         .operandi().ui(),
     action("Wireframe View", ViewportOptions, "Wireframe drawing style.")
+        .operandi().ui(),
+    action("Texture View", ViewportOptions, "Texture drawing style: material colours and image maps.")
+        .operandi().ui(),
+    action("Matcap View", ViewportOptions, "Matcap drawing style.")
+        .operandi().ui(),
+    action("Solid View", ViewportOptions, "Solid drawing style: flat, unlit fill.")
+        .operandi().ui(),
+    action("Ray-Traced View", ViewportOptions, "Steps this Perspective view through Cycles: full, then plain materials (no textures or reflections), then off.")
+        .operandi().ui(),
+    action("Lux View", ViewportOptions, "Lux drawing style: materials, lights, shadows and effects.")
+        .operandi().ui(),
+    action("Toggle Smooth Shade", ViewportOptions, "Draws this view's active meshes flat, or smooth again as their materials say (the Smooth Shade row). Renders don't change.")
+        .operandi().ui(),
+    action("Vertex Map View", ViewportOptions, "Vertex Map drawing style.")
+        .operandi().ui(),
+    action("Toggle Work Plane Display", ViewportOptions, "Shows the work plane's grid in this view, or hides it.")
         .operandi().ui(),
     action("Wireframe Overlay None", ViewportOptions, "No wireframe over active meshes.")
         .operandi().ui(),
@@ -204,13 +234,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         )])
         .ui()
         .example("toggle grid"),
-    // Any viewport preset by name, built-in (Lux, Quick, Matcap ...) or
+    // Any viewport preset by name, built-in (Quality, Performance, Matcap ...) or
     // the user's own, so a pie slot or key can hold it (Jason 2026-12-19).
-    action("Viewport Preset", ViewportOptions, "Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved.")
+    action("Viewport Preset", ViewportOptions, "Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Quality, Performance) or one you saved.")
         .operandi()
         .args(&[arg("name", ArgType::Text, N)])
         .ui()
-        .example("viewport preset Lux"),
+        .example("viewport preset Quality"),
     // The viewport-modes trial (2026-12-19): the shading pie's Lux and
     // Simple slots apply a Lux preset and switch the view to Lux.
     action("Lux Preset", ViewportOptions, "Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly).")
@@ -264,6 +294,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Previous Tool Set", View, "Shows the previous tool set of the tool set bar, wrapping to the last (Alt+Shift+Tab).")
         .operandi().ui(),
+    // The tabs of the panel under the pointer (measured 2026-12-22).
+    action("First Panel Tab", View, "Opens the first tab of the panel under the pointer.")
+        .operandi().ui(),
+    action("Last Panel Tab", View, "Opens the last tab of the panel under the pointer.")
+        .operandi().ui(),
+    action("Next Panel Tab", View, "Opens the next tab to the right in the panel under the pointer, wrapping to the first.")
+        .operandi().ui(),
+    action("Previous Panel Tab", View, "Opens the previous tab to the left in the panel under the pointer, wrapping to the last.")
+        .operandi().ui(),
     // Tool tab cycling (tool-tab-cycling v1.1): the real Ctrl key on a Mac.
     action("Next Tool Tab", View, "Opens the next tool tab to the right, wrapping to the first (Ctrl+Tab).")
         .operandi().ui(),
@@ -271,7 +310,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     // Layouts stage 6 (LAY-53, UIC-206): the backtick key.
     // Animation keys (Items mode; the app's anim_ui.rs runs their lines).
-    action("Play/Stop", Items, "Plays or stops playback (TK-60; / in the Animate layout).")
+    action("Play/Stop", Items, "Plays or stops playback (TK-60; / in Items mode).")
         .operandi().ui(),
     action("Play Backwards", Items, "Plays backwards through the current range (TK-60).")
         .operandi().ui(),
@@ -279,9 +318,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Forward One Frame", Items, "Steps forward one frame (TK-63, Shift+Right).")
         .operandi().ui(),
-    action("Step Back", Items, "Steps back one frame (TK-63; comma in the Animate layout).")
+    action("Step Back", Items, "Steps back one frame (TK-63; comma in Items mode).")
         .operandi().ui(),
-    action("Step Forward", Items, "Steps forward one frame (TK-63; period in the Animate layout).")
+    action("Step Forward", Items, "Steps forward one frame (TK-63; period in Items mode).")
         .operandi().ui(),
     action("First Frame", Items, "Goes to the current range's first frame (TK-63, Shift+Up).")
         .operandi().ui(),
@@ -303,9 +342,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Key Rotation", Items, "Keys the selected items' rotation (TK-22, Shift+E).")
         .operandi().ui(),
-    action("Key Scale", Items, "Keys the selected items' scale (TK-22; Shift+R in the Animate layout).")
+    action("Key Scale", Items, "Keys the selected items' scale (TK-22; Shift+R in Items mode).")
         .operandi().ui(),
-    action("Key Transforms", Items, "Keys the selected items' position, rotation and scale (TK-22; Shift+Y in the Animate layout).")
+    action("Key Transforms", Items, "Keys the selected items' position, rotation and scale (TK-22; Shift+Y in Items mode).")
         .operandi().ui(),
     action("Graph Editor", View, "Opens or closes the Graph Editor (F7; also the timeline's Graph Editor button).")
         .operandi().ui(),

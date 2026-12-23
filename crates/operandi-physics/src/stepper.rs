@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::abort::Abort;
 use crate::cache::{checkpoint_due_after, list_bytes};
+use crate::clock::Clock;
 use crate::cloth::ClothFrame;
 use crate::cloth_world::ClothWorld;
 use crate::error::Result;
@@ -111,10 +112,7 @@ impl Stepper {
     /// A stepper for `setup` that has to be brought to a frame first
     /// (`start_frame`, or a checkpoint's `restore`).
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Stepper> {
-        let rules = Rules::new(
-            &setup.rules,
-            setup.settings.frame_rate.frame_seconds() as f32,
-        )?;
+        let rules = Rules::new(&setup.rules, &Clock::new(&setup.settings))?;
         let hits = crate::hits::HitRun::new(setup, shapes, &rules);
         let bodies = crate::body_rules::BodyRun::new(setup, &rules);
         let field_shapes = FieldShapes::new(setup, shapes);
@@ -381,6 +379,7 @@ impl Stepper {
     ) -> Result<Option<SolvedFrame>> {
         #[cfg(test)]
         crate::simulation::STEPPED.with(|n| n.set(n.get() + 1));
+        self.pace(frame);
         if let Some(run) = &self.bodies {
             run.hold(&self.body_values, self.solver.as_mut());
         }
@@ -396,6 +395,27 @@ impl Stepper {
         self.step_smokes(&mut solved, before, frame, abort);
         self.step_whitewaters(&mut solved, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
+    }
+
+    /// Gives every world the length of the step into `frame` (slow
+    /// motion, clock.rs). The solver and the whitewater ask their own
+    /// clock.
+    fn pace(&mut self, frame: i32) {
+        if let Some(w) = &mut self.particles {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.cloths {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.mpms {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.smokes {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.flips {
+            w.pace(frame);
+        }
     }
 
     /// Runs goals and rules on the bodies just stepped into `frame`; a

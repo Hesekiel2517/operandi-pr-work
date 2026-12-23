@@ -1,6 +1,6 @@
 use crate::pages::{PageRange, PageRead, Pages};
 use crate::protocol::{self, Message};
-use operandi_kit_api::fixture::{Reply, Request, Response, Target};
+use operandi_kit_api::fixture::{EvaluationKind, Reply, Request, Response, Target};
 use operandi_kit_api::identity::{KitGeneration, RequestStamp, Sequence, SnapshotBasis};
 use std::fmt;
 use std::io;
@@ -298,7 +298,21 @@ fn validate_reply(request: &Request, reply: &Response) -> Result<(), WorkerError
         return Err(WorkerError::Protocol("Reply stamp does not match request"));
     }
     let correct = match (&request.target, &reply.body) {
-        (Target::Evaluate { .. }, Reply::Evaluated { basis, .. }) => {
+        (Target::Evaluate { kind, .. }, Reply::Evaluated { basis, .. }) => {
+            *kind != EvaluationKind::ItemDraw
+                && *basis == request.basis
+                && matches!(
+                    request.input,
+                    operandi_kit_api::interaction::Input::Evaluate { .. }
+                )
+        }
+        (
+            Target::Evaluate {
+                kind: EvaluationKind::ItemDraw,
+                ..
+            },
+            Reply::Drawn { basis, .. },
+        ) => {
             *basis == request.basis
                 && matches!(
                     request.input,

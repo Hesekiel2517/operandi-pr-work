@@ -1070,16 +1070,14 @@ impl Operandi {
             // A full-width row shows its shortcut after the label.
             Place::Column => {
                 let text = format!("{label}    {}", self.shortcut(keys));
-                let button = Button::new(text).selected(state.on);
+                let button = theme::lit::button(Button::new(text), state.on);
                 ui.add_sized(vec2(width, row_height()), |ui: &mut Ui| {
                     ui.gated(why, button)
                 })
             }
             Place::Row(w) => ui.gated(
                 why,
-                Button::new(label)
-                    .selected(state.on)
-                    .min_size(vec2(w, row_height())),
+                theme::lit::button(Button::new(label).min_size(vec2(w, row_height())), state.on),
             ),
         };
         self.toolbox_rects.insert(label.to_owned(), response.rect);

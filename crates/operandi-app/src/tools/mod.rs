@@ -94,4 +94,6 @@ pub(crate) mod tool_speed_guard_tests;
 pub(crate) mod transform_options_ui;
 #[cfg(test)]
 pub(crate) mod transform_options_ui_tests;
+#[cfg(test)]
+mod vertex_color_ui_tests;
 pub(crate) mod weld_drag;

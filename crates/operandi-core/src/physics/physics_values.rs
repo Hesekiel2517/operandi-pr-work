@@ -1,6 +1,8 @@
 //! Simulation values a Particle Emitter or a Material Body gives every
 //! particle or point it makes (the physics crate's `values.rs`): `stick`,
-//! `sleep`, `remove`, or any name of the user's own. Native version 162.
+//! `sleep`, `remove`, `scale` and `member` (only the look:
+//! `physics_point_values.rs`), or any name of the user's own. Native
+//! version 162.
 //! The names and the rows are Operandi's own and *provisional*
 //! (PHYS-Q29).
 use std::collections::BTreeMap;
@@ -12,9 +14,9 @@ use crate::Result;
 /// Name and value, sorted by name.
 pub type GivenValues = BTreeMap<String, f64>;
 
-/// The names the solvers read, with what they do (the Values rows' hover
-/// text).
-pub const KNOWN: [(&str, &str); 5] = [
+/// The names the solvers and the shown points read, with what they do
+/// (the Values rows' hover text).
+pub const KNOWN: [(&str, &str); 7] = [
     (
         "stick",
         "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
@@ -31,6 +33,14 @@ pub const KNOWN: [(&str, &str); 5] = [
     (
         "cohesion",
         "Sand and soil: pascals that hold the grains together, on top of the material's own",
+    ),
+    (
+        "scale",
+        "Times the size the point is shown at, and its Replicator copy's size; 0 hides it. Only the look changes",
+    ),
+    (
+        "member",
+        "Which of a Replicator's meshes the point shows: 0 the first, 1 the second. Only the look changes",
     ),
 ];
 

@@ -17,6 +17,7 @@ use crate::pass_list_ui::{CsvPreview, PassView};
 use crate::unavailable::Gate;
 use eframe::egui::{self, RichText, Ui};
 use operandi_core::render_passes::{self, ChannelAddr, PassBatch, PassGroup, PassRequest};
+use operandi_core::shots::shot_activate;
 use std::path::PathBuf;
 
 /// The panel's view state (not saved with the scene).
@@ -69,6 +70,9 @@ pub(crate) struct PassJob {
     cancel: bool,
     /// The time to go back to when the batch rendered frames.
     restore_time: Option<operandi_core::time_tick::Tick>,
+    /// Before a shot list batch: the shot entered (entered again at the
+    /// end; `None`: the batch leaves its shot) and the selected row.
+    restore_shot: Option<(Option<u64>, Option<u64>)>,
 }
 
 impl PassJob {
@@ -670,7 +674,7 @@ impl Operandi {
         let active = g.active == Some(pid);
         let mut text = RichText::new(&p.name).strong();
         if active {
-            text = text.color(ui.visuals().selection.stroke.color);
+            text = text.color(crate::theme::on_orange());
         }
         let r = ui
             .add(egui::Label::new(text).sense(egui::Sense::click()))
@@ -808,7 +812,7 @@ impl Operandi {
         let mut label = egui::Button::new(text).frame(false);
         if self.passes_ui.highlight && differs {
             label = label
-                .fill(ui.visuals().selection.bg_fill.gamma_multiply(0.5))
+                .fill(crate::theme::orange().gamma_multiply(0.5))
                 .frame(true);
         }
         let tip = if held {
@@ -1107,9 +1111,16 @@ impl Operandi {
             .iter()
             .map(|g| (g.id, g.active))
             .collect();
-        let restore_time = (!batch.frames.is_empty()).then_some(self.editor.scene.time.current);
+        let shots = batch.runs.iter().any(|r| r.shot.is_some());
+        let frames = !batch.frames.is_empty() || batch.runs.iter().any(|r| r.frames.is_some());
+        let restore_time = frames.then_some(self.editor.scene.time.current);
+        let restore_shot = shots.then(|| {
+            let s = &self.editor.scene.shots;
+            (s.active.as_ref().map(|a| a.shot), s.current)
+        });
         self.passes_ui.job = Some(PassJob {
             restore_time,
+            restore_shot,
             batch,
             folder,
             next: 0,
@@ -1145,8 +1156,13 @@ impl Operandi {
         let (run, frame) = job.batch.picture(job.next);
         let run = run.clone();
         // A run's passes switch once, at its first frame.
-        let first_of_run = job.next % job.batch.frames.len().max(1) == 0;
-        if first_of_run {
+        let first_of_run = job.batch.first_of_run(job.next);
+        if first_of_run && let Some(shot) = run.shot {
+            // A shot run enters its shot: its passes, camera and range.
+            if let Err(e) = shot_activate::enter(&mut self.editor, shot, &run.activate) {
+                return self.finish_pass_job(job, Some(format!("{}: {e}", run.label)));
+            }
+        } else if first_of_run {
             for (gid, pid) in &run.activate {
                 if let Err(e) = render_passes::activate(&mut self.editor, *gid, Some(*pid)) {
                     return self.finish_pass_job(job, Some(format!("{}: {e}", run.label)));
@@ -1193,6 +1209,13 @@ impl Operandi {
     /// Puts the passes back as they were and folds the batch's switches
     /// into one undo step (none when the scene ends as it started).
     fn finish_pass_job(&mut self, job: PassJob, error: Option<String>) {
+        if let Some((entered, current)) = job.restore_shot {
+            let _ = match entered {
+                Some(shot) => shot_activate::enter(&mut self.editor, shot, &[]),
+                None => shot_activate::leave(&mut self.editor),
+            };
+            self.editor.scene.shots.current = current;
+        }
         if let Some(t) = job.restore_time {
             let _ = self.editor.set_current_time(t, false);
         }

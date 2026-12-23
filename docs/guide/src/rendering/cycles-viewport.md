@@ -10,12 +10,26 @@ Use Cycles to see your scene's materials and lighting while you model in a
    Hydra kit is available.
 3. Choose a shading style from the same menu to return to the regular view.
 
+Or press **Cmd+Numpad 1** with the pointer over the view. Each press takes
+the next step:
+
+1. **Cycles**: the full picture.
+2. **Cycles (Plain)**: a simpler, faster picture. Materials show their own
+   settings and their **Constant** layers. Images, patterns, bump and node
+   materials are left out. Nothing is see-through or reflective: a
+   transparent material shows its own colour, darker the more transparent
+   it is. Lights and dome lights still light the scene, but light doesn't
+   bounce, glowing materials light nothing else, and the environment is only
+   a background.
+3. Off, back to the regular view.
+
 The first picture is coarse. It sharpens as Cycles gathers samples. Mesh
 wire uses the **Active Meshes** and **Inactive Meshes** settings in
 **Viewport Properties**, including wire colours and opacity. The view
 also follows **Show Wireframe in Item Mode** and **Fade Wireframe on Small
 Polygons**. The grid and depth-tested overlays use the shaded viewport's
 occlusion. Selection outlines and tool handles appear over the settled picture.
+Selected polygons have a translucent selection fill over the rendered surface.
 
 Cycles keeps rendering the view while you work. When you
 orbit, pan or zoom, or change a setting, it starts the picture again from

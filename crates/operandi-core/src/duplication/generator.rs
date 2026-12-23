@@ -2,7 +2,8 @@
 //! points for an Instancer's Point Source, as in Modo. A **Surface
 //! Generator** spreads points over a mesh's polygons
 //! (`surface_generator.rs`); a **Curve Generator** spaces them along a
-//! mesh's curves (`curve_generator.rs`). The Instancer only reads their
+//! mesh's curves (`curve_generator.rs`); a **Stitch Generator** rests
+//! stitches on a second mesh along them (`stitch.rs`). The Instancer only reads their
 //! points (a `PointSet`), so one generator can feed several Instancers,
 //! and point operators (Push Apart) and particles chain in between.
 //!
@@ -37,6 +38,8 @@ pub enum GeneratorKind {
     Surface,
     /// Along the source mesh's curves (curve_generator.rs).
     Curve,
+    /// Along its curves or edges, resting on another mesh (stitch.rs).
+    Stitch,
 }
 
 impl GeneratorKind {
@@ -45,6 +48,7 @@ impl GeneratorKind {
         match self {
             GeneratorKind::Surface => "Surface Generator",
             GeneratorKind::Curve => "Curve Generator",
+            GeneratorKind::Stitch => "Stitch Generator",
         }
     }
 
@@ -52,7 +56,8 @@ impl GeneratorKind {
     pub fn align_label(self) -> &'static str {
         match self {
             GeneratorKind::Surface => "Align to Normal",
-            GeneratorKind::Curve => "Align to Curve",
+            // Stitches always follow their curve; the row isn't shown.
+            GeneratorKind::Curve | GeneratorKind::Stitch => "Align to Curve",
         }
     }
 }
@@ -80,6 +85,11 @@ pub struct Generator {
     /// scripts, it reads as 0 so their scenes don't change.
     #[serde(default = "no_point_limit", skip_serializing_if = "is_zero")]
     pub max_points: u64,
+    /// A Stitch Generator's own settings (stitch.rs); its curves are
+    /// `source`, Stitch Spacing `spacing` and Random Seed `seed`. Native
+    /// version 182.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stitch: Option<Box<super::stitch::Stitch>>,
 }
 
 /// Max Points for settings saved before it existed: no limit.
@@ -101,6 +111,7 @@ impl Default for Generator {
             seed: 401,
             align: true,
             max_points: DEFAULT_MAX_POINTS,
+            stitch: None,
         }
     }
 }
@@ -108,6 +119,16 @@ impl Default for Generator {
 impl Generator {
     /// A new generator of `kind` with the other settings at their defaults.
     pub fn of(kind: GeneratorKind) -> Self {
+        if kind == GeneratorKind::Stitch {
+            return Self {
+                kind,
+                spacing: super::stitch::DEFAULT_SPACING,
+                seed: super::stitch::DEFAULT_SEED,
+                max_points: no_point_limit(),
+                stitch: Some(Box::default()),
+                ..Self::default()
+            };
+        }
         Self {
             kind,
             ..Self::default()
@@ -115,10 +136,39 @@ impl Generator {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if let Some(stitch) = &self.stitch {
+            // Zero or less makes no stitches (STM-02); it isn't an error.
+            if !self.spacing.is_finite() {
+                return Err("Stitch settings must be finite".into());
+            }
+            return stitch.validate();
+        }
+        if self.kind == GeneratorKind::Stitch {
+            return Err("A Stitch Generator needs its stitch settings".into());
+        }
         if !(self.spacing.is_finite() && self.spacing >= MIN_SPACING) {
             return Err(format!("Spacing is at least {MIN_SPACING} m"));
         }
         Ok(())
+    }
+}
+
+impl Generator {
+    /// The items this generator reads: its source, and a Stitch
+    /// Generator's alignment and stitch meshes.
+    pub fn inputs(&self) -> impl Iterator<Item = u64> + '_ {
+        let stitch = self.stitch.iter().flat_map(|s| [s.surface, s.mesh]);
+        std::iter::once(self.source).chain(stitch)
+    }
+
+    /// Points every input at the item `to` gives for it (a copy's own
+    /// copies).
+    pub(crate) fn repoint(&mut self, to: impl Fn(u64) -> u64) {
+        self.source = to(self.source);
+        if let Some(stitch) = self.stitch.as_deref_mut() {
+            stitch.surface = to(stitch.surface);
+            stitch.mesh = to(stitch.mesh);
+        }
     }
 }
 
@@ -136,6 +186,8 @@ fn count_at(g: &Generator, mesh: &crate::MeshSlot, spacing: f64) -> u64 {
     match g.kind {
         GeneratorKind::Surface => super::surface_generator::surface_count(mesh, spacing, g.seed),
         GeneratorKind::Curve => super::curve_generator::curve_count(mesh, spacing),
+        // Counted against the scene, not one mesh (stitch.rs).
+        GeneratorKind::Stitch => 0,
     }
 }
 
@@ -151,7 +203,7 @@ fn capped_spacing(g: &Generator, mesh: &crate::MeshSlot) -> f64 {
     let ratio = wanted as f64 / g.max_points as f64;
     let mut spacing = match g.kind {
         GeneratorKind::Surface => g.spacing * ratio.sqrt(),
-        GeneratorKind::Curve => g.spacing * ratio,
+        GeneratorKind::Curve | GeneratorKind::Stitch => g.spacing * ratio,
     };
     for _ in 0..CAP_SPACING_TRIES {
         if count_at(g, mesh, spacing) <= g.max_points {
@@ -167,6 +219,9 @@ fn capped_spacing(g: &Generator, mesh: &crate::MeshSlot) -> f64 {
 /// mesh.
 pub fn generated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
     let (g, source) = source_of(scene, id)?;
+    if g.stitch.is_some() {
+        return super::stitch::points(scene, g, limit);
+    }
     let spacing = capped_spacing(g, &source.mesh);
     let limit = match g.max_points {
         0 => limit,
@@ -179,6 +234,7 @@ pub fn generated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
         GeneratorKind::Curve => {
             super::curve_generator::curve_points(&source.mesh, spacing, g.align, limit)
         }
+        GeneratorKind::Stitch => return None,
     };
     set.world = scene.world_matrix(source.id).ok()?;
     Some(set)
@@ -188,6 +244,9 @@ pub fn generated(scene: &Scene, id: u64, limit: usize) -> Option<PointSet> {
 /// it makes none).
 pub fn generated_count(scene: &Scene, id: u64) -> u64 {
     source_of(scene, id).map_or(0, |(g, source)| {
+        if g.stitch.is_some() {
+            return super::stitch::count(scene, g);
+        }
         let count = count_at(g, &source.mesh, capped_spacing(g, &source.mesh));
         match g.max_points {
             0 => count,
@@ -199,7 +258,12 @@ pub fn generated_count(scene: &Scene, id: u64) -> u64 {
 /// How many points generator item `id` would make at its Spacing with no
 /// Max Points (shown when the limit holds it back).
 pub fn uncapped_count(scene: &Scene, id: u64) -> u64 {
-    source_of(scene, id).map_or(0, |(g, source)| count_at(g, &source.mesh, g.spacing))
+    source_of(scene, id).map_or(0, |(g, source)| {
+        if g.stitch.is_some() {
+            return super::stitch::count(scene, g);
+        }
+        count_at(g, &source.mesh, g.spacing)
+    })
 }
 
 /// An empty, visible item at the root with no component yet: what a
@@ -269,11 +333,9 @@ impl crate::Editor {
         if settings.source == item {
             return Err("A generator can't use itself as its source".into());
         }
-        if settings.source != 0
-            && !self
-                .scene
-                .item(settings.source)
-                .is_some_and(|s| s.is_mesh())
+        if settings
+            .inputs()
+            .any(|id| id != 0 && !self.scene.item(id).is_some_and(|s| s.is_mesh()))
         {
             return Err("A generator's source is a mesh item".into());
         }
@@ -290,8 +352,16 @@ impl crate::Editor {
         if current == settings {
             return Ok(());
         }
+        if current.stitch.is_some() != settings.stitch.is_some() {
+            return Err("Only a Stitch Generator has stitch settings".into());
+        }
         let label = format!("{} Settings", settings.kind.name());
+        let shapes = current.stitch.as_ref().zip(settings.stitch.as_ref());
+        let shapes = shapes.map(|(was, is)| (was.mesh, is.mesh));
         target.generator = Some(Box::new(settings));
+        if let Some((was, is)) = shapes {
+            super::stitch_item::follow_shape(&mut scene, item, was, is);
+        }
         self.commit_replicator_edit(scene, before, &label)
     }
 }

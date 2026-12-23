@@ -190,10 +190,10 @@ fn carried_face(
     Face {
         vertices: f.vertices,
         uv,
-        material: material.clone(),
+        material: *material,
         smooth: *smooth,
-        part: part.clone(),
-        material_label: material_label.clone(),
+        part: *part,
+        material_label: *material_label,
     }
 }
 
@@ -220,6 +220,7 @@ fn carried_attributes(
         extrude_edge_uses,
         relative_morphs,
         absolute_morphs,
+        rgba_colors,
         smoothing_labels,
         representations,
         uv_records,
@@ -284,6 +285,7 @@ fn carried_attributes(
         extrude_edge_uses: extrude_edge_uses.clone(),
         relative_morphs: relative_morphs.clone(),
         absolute_morphs: absolute_morphs.clone(),
+        rgba_colors: rgba_colors.clone(),
         smoothing_labels: by_template(smoothing_labels, faces),
         representations: by_template(representations, faces),
         uv_records,

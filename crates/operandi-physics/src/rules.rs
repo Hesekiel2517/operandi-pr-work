@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use std::collections::HashMap;
 
+use crate::clock::Clock;
 use crate::cloth::{ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
 use crate::expr::{self, FieldRead, Global, OWN, Parsed, Scope, WRITABLE_OWN};
@@ -118,7 +119,8 @@ struct Rule {
 #[derive(Clone, Debug, Default)]
 pub struct Rules {
     rules: Vec<Rule>,
-    frame_seconds: f32,
+    /// Simulated time, for `time` and `dt` (slow motion, clock.rs).
+    clock: Clock,
 }
 
 fn refuse<T>(rule: &RuleDesc, what: String) -> Result<T> {
@@ -351,13 +353,13 @@ struct List<'a> {
 }
 
 impl Rules {
-    pub fn new(rules: &[RuleDesc], frame_seconds: f32) -> Result<Rules> {
+    pub(crate) fn new(rules: &[RuleDesc], clock: &Clock) -> Result<Rules> {
         let compiled = (rules.iter().enumerate())
             .map(|(n, r)| compile(r, n))
             .collect::<Result<_>>()?;
         Ok(Rules {
             rules: compiled,
-            frame_seconds,
+            clock: clock.clone(),
         })
     }
 
@@ -402,7 +404,7 @@ impl Rules {
             values: &mut p.values,
         };
         let moment = Moment {
-            time: (frame as f32 - 1.0 + t) * self.frame_seconds,
+            time: self.clock.time(frame) - (1.0 - t) * self.clock.step_seconds(frame) as f32,
             dt: h,
             substep: Some(k),
         };
@@ -503,8 +505,8 @@ impl Rules {
 
     fn apply(&self, target: RuleTarget, list: &mut List, frame: i32, fields: &Fields) {
         let moment = Moment {
-            time: frame as f32 * self.frame_seconds,
-            dt: self.frame_seconds,
+            time: self.clock.time(frame),
+            dt: self.clock.step_seconds(frame) as f32,
             substep: None,
         };
         self.apply_at(target, list, (frame, fields), moment);

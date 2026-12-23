@@ -39,7 +39,7 @@ fn fixture_mesh() -> Mesh {
             Face {
                 vertices: indices.to_vec(),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,

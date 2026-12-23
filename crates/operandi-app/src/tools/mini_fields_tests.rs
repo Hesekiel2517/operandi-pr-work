@@ -68,7 +68,14 @@ fn setups() -> Vec<Box<Operandi>> {
     symmetry.execute("symmetry x");
     symmetry.run(Command::Mode(Mode::Vertex));
     symmetry.editor.scene.selection.vertices = vec![1].into();
-    vec![polygon(), edge, vertex, item, tear, symmetry]
+    // Vertex Color needs a picked colour map.
+    let mut color = polygon();
+    color.run(Command::NewColorMap {
+        name: "Color".into(),
+        kind: operandi_core::color_maps::ColorKind::Rgba,
+        value: None,
+    });
+    vec![polygon(), edge, vertex, item, tear, symmetry, color]
 }
 
 /// The first point of the box's polygon 0.

@@ -305,6 +305,16 @@ pub(super) const COMMANDS: &[Entry] = &[
     action("Select Output Items", Items, "Selects the items the selected channels drive (O over the Channels panel).")
         .ui()
         .operandi(),
+    action("Add Item", Items, "Opens a searchable list of everything you can add, at the pointer: items, forces, particles and mesh operations. Again closes it.")
+        .operandi().ui(),
+    action("Swap Active and Background", Items, "Selects the visible meshes that aren't selected and deselects the selected ones.")
+        .ui()
+        .operandi(),
+    action("Select Mesh Number", Items, "Selects the mesh with this number, counting only meshes in the order they were made, in place of the selected meshes.")
+        .ui()
+        .operandi()
+        .args(&[arg("number", ArgType::Int, N)])
+        .example("select mesh number 2"),
     // KD-03: L adds a locator (Group Locator, Operandi's only locator).
     action("Add Locator", Items, "Adds a Locator after the selected item (L).")
         .undo()

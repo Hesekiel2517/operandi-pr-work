@@ -348,6 +348,7 @@ impl Operandi {
                 selections_drawn: resident_view.selections_drawn,
                 wide_wire: projected.wide_wire,
                 radii: resident_view.radii,
+                kit_draws: &mut self.kit_pythons.item_draws,
             }
             .build()
         });
@@ -740,10 +741,13 @@ impl Operandi {
                 .any(|d| d.weights)
                 .then(|| selected.clone())
                 .flatten(),
+            // CLR-10: the first-picked colour map shows; of it and the selected
+            // weight map, the one picked last.
             vertex_map: show_map.then(|| {
-                selected
-                    .clone()
-                    .map_or(VertexMapFill::First, VertexMapFill::Weight)
+                let color = (self.editor.edit_color_map()).filter(|_| self.editor.color_map_shown);
+                (color.map(|n| VertexMapFill::Color(n.to_owned())))
+                    .or_else(|| selected.clone().map(VertexMapFill::Weight))
+                    .unwrap_or(VertexMapFill::First)
             }),
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),

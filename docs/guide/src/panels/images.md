@@ -11,7 +11,7 @@ that panel), or add it to a panel group with **+** > **Data Lists** >
 
 | Part | What it does |
 |---|---|
-| **Load Image…** | Adds a picture file to the scene's images without putting it on a layer. |
+| **Load Image…** | Adds a picture file to the scene's images without putting it on a layer. **Cmd+I** does the same from anywhere. |
 | **Name** | The image's name. A new image is named after its file, without the extension. Double-click the name, or choose **Rename…**, to change it. |
 | **Size** | The picture's width and height in pixels. |
 | **Format** | The file's type, from its extension (PNG, JPG, EXR…). |

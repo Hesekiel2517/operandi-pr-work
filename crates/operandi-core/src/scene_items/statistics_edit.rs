@@ -420,11 +420,19 @@ pub fn rename(e: &mut Editor, row: &Row, to: &str) -> Result<()> {
             let Some(item) = e.scene.item_mut(id) else {
                 continue;
             };
-            rename_on_mesh(&mut item.mesh, row, &from, &to)?;
+            // Refused on one mesh, it changes none.
+            if let Err(err) = rename_on_mesh(&mut item.mesh, row, &from, &to) {
+                e.scene = before;
+                return Err(err);
+            }
         }
         rename_in_shader_tree(&mut e.scene, row, &from, &to);
     }
-    finish(e, before, format!("Rename {row} (Statistics)"))
+    finish(e, before, format!("Rename {row} (Statistics)"))?;
+    if let Row::VertexMap(kind, from) = row {
+        e.unpick_renamed(*kind, from);
+    }
+    Ok(())
 }
 
 fn rename_key<V>(
@@ -453,7 +461,7 @@ fn rename_on_mesh(mesh: &mut crate::MeshSlot, row: &Row, from: &str, to: &str) -
             }
             for f in mesh.faces.iter_mut() {
                 if f.part.as_deref() == Some(from) {
-                    f.part = Some(to.to_owned());
+                    f.part = Some(to.into());
                 }
             }
         }
@@ -471,7 +479,7 @@ fn rename_on_mesh(mesh: &mut crate::MeshSlot, row: &Row, from: &str, to: &str) -
             }
             for f in mesh.faces.iter_mut() {
                 if crate::statistics::material_name(&f.material) == from {
-                    f.material = to.to_owned();
+                    f.material = to.into();
                 }
             }
         }
@@ -509,6 +517,10 @@ fn rename_on_mesh(mesh: &mut crate::MeshSlot, row: &Row, from: &str, to: &str) -
                 MapKind::Color => {
                     rename_key(&mut a.point_colors, from, to)?;
                     rename_key(&mut a.corner_colors, from, to)?;
+                    a.rgba_colors.remove(to);
+                    if a.rgba_colors.remove(from) {
+                        a.rgba_colors.insert(to.to_owned());
+                    }
                 }
                 MapKind::Uv => {
                     rename_key(&mut m.uv_maps, from, to)?;
@@ -667,6 +679,7 @@ pub fn delete(e: &mut Editor, row: &Row) -> Result<()> {
                     MapKind::Color => {
                         m.attributes.point_colors.remove(&name);
                         m.attributes.corner_colors.remove(&name);
+                        m.attributes.rgba_colors.remove(&name);
                     }
                     MapKind::Uv => {
                         m.uv_maps.remove(&name);
@@ -701,7 +714,11 @@ pub fn delete(e: &mut Editor, row: &Row) -> Result<()> {
             _ => {}
         }
     }
-    finish(e, before, format!("Delete {row} (Statistics)"))
+    finish(e, before, format!("Delete {row} (Statistics)"))?;
+    if let Row::VertexMap(kind, name) = row {
+        e.unpick_deleted(*kind, name);
+    }
+    Ok(())
 }
 
 /// Clear (vertex maps, MRF-31): every value is removed, the map stays
@@ -855,6 +872,16 @@ fn paste_map(m: &mut crate::Mesh, kind: MapKind, src: &str, to: &str) -> Result<
                 }
             }
         }
+    }
+    // CLR-31: an RGB and an RGBA map aren't the same type.
+    if kind == MapKind::Color
+        && let (Some(from), Some(into)) = (
+            crate::color_maps::kind_of(m, src),
+            crate::color_maps::kind_of(m, to),
+        )
+        && from != into
+    {
+        return Err("Paste needs two colour maps of the same kind (RGB or RGBA)".into());
     }
     let a = &mut *m.attributes;
     match kind {

@@ -56,10 +56,10 @@ fn face(vertices: Vec<u32>, r: &mut Random) -> Face {
         uv: r
             .chance(20)
             .then(|| (0..n).map(|_| DVec2::new(r.unit(), r.unit())).collect()),
-        material: format!("material {}", r.below(3)),
+        material: format!("material {}", r.below(3)).into(),
         smooth: r.chance(50),
-        part: r.chance(40).then(|| format!("part {}", r.below(3))),
-        material_label: r.chance(20).then(|| "label".to_string()),
+        part: r.chance(40).then(|| format!("part {}", r.below(3)).into()),
+        material_label: r.chance(20).then(|| "label".into()),
     }
 }
 
@@ -901,6 +901,7 @@ fn old_append_mesh(target: &mut Mesh, generated: Mesh) -> Result<()> {
         extrude_edge_uses: _,
         relative_morphs: _,
         absolute_morphs: _,
+        rgba_colors: _,
         smoothing_labels: _,
         representations: _,
         creases: _,

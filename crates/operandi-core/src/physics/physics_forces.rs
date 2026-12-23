@@ -239,7 +239,7 @@ pub struct PhysicsForce {
     pub surface: Option<u64>,
     /// Scale by Value: the simulation value that scales the push on each
     /// particle, cloth point or material point, held to 0 to 1 (native
-    /// version 181, PHYS-Q42). `None` pushes everything fully.
+    /// version 190, PHYS-Q42). `None` pushes everything fully.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_value: Option<String>,
 }

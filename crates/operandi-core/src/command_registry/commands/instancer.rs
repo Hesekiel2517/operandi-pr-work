@@ -16,8 +16,8 @@ const MERGE: JsonArg = jopt(
 
 pub(super) const COMMANDS: &[Entry] = &[
     super::cloud_set::ENTRY,
-    script("operandi.generator.set", Items, "Replaces a Surface or Curve Generator's settings.")
-        .on_editor("Sets kind (surface or curve, matching the item), source mesh ID, spacing in metres, seed and align.", &[ITEM, SETTINGS, MERGE], command)
+    script("operandi.generator.set", Items, "Replaces a Surface, Curve or Stitch Generator's settings.")
+        .on_editor("Sets kind (surface, curve or stitch, matching the item), source mesh ID, spacing in metres, seed and align. A Stitch Generator's other settings are under stitch: surface and mesh item IDs, edges (an edge selection set's name), placement (stitch_size, stitch_count, spacing_distance or stitches_per_inch), count, offset, gap_scale, vary_placement, vary_rotation, vary_scale, double, pattern (straight, cross, v or baseball), turn and insets.", &[ITEM, SETTINGS, MERGE], command)
         .operandi()
         .undo()
         .example(r#"operandi.generator.set item:2 settings:{{"kind":"curve","spacing":0.25}}"#),
@@ -31,6 +31,11 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .undo()
         .example("operandi.replicator.detach item:2 ids:[0,1]"),
+    script("operandi.replicator.pickCopies", Items, "Picks an Instancer's copies on their own, so Move, Rotate and Scale move them.")
+        .on_editor("Selects the Instancer and picks the given instance IDs; add:true toggles them in the current pick. Any other selection change drops the pick.", &[ITEM, jreq("ids", "array of integers", "Instance IDs to pick, distinct from item IDs."), jopt("add", "boolean", "True: toggle the IDs in the current pick instead of replacing it.")], command)
+        .operandi()
+        .undo()
+        .example("operandi.replicator.pickCopies item:2 ids:[0,3]"),
     script("operandi.replicator.set", Items, "Replaces an Instancer's settings, including copy overrides.")
         .on_editor("Sets the Instancer's Properties in scene-file units, including point_source and prototype item IDs, density and display_density in percent, and overrides by instance ID.", &[ITEM, SETTINGS, MERGE], command)
         .operandi()

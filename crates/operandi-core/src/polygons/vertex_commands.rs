@@ -126,7 +126,7 @@ impl VertexCommand {
 }
 
 /// Validated, de-duplicated selection in selection order.
-fn ordered(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
+pub(super) fn ordered(mesh: &Mesh, selected: &[u32], what: &str) -> Result<Vec<u32>> {
     mesh.validate()?;
     if !mesh.attributes.extrude_edge_uses.is_empty() {
         return Err(format!("{what} needs consistent winding; use Align first"));
@@ -743,13 +743,10 @@ pub(crate) fn append_face(out: &mut Mesh, vertices: Vec<u32>, template: Option<u
             .as_ref()
             .and_then(|f| f.uv.as_ref())
             .map(|_| vec![glam::DVec2::ZERO; corners]),
-        material: source
-            .as_ref()
-            .map(|f| f.material.clone())
-            .unwrap_or_default(),
+        material: source.as_ref().map(|f| f.material).unwrap_or_default(),
         smooth: source.as_ref().is_some_and(|f| f.smooth),
-        part: source.as_ref().and_then(|f| f.part.clone()),
-        material_label: source.as_ref().and_then(|f| f.material_label.clone()),
+        part: source.as_ref().and_then(|f| f.part),
+        material_label: source.as_ref().and_then(|f| f.material_label),
     });
     for map in out.uv_maps.values_mut() {
         map.push(vec![None; corners]);
@@ -2231,6 +2228,61 @@ pub fn vertex_slide_weighted(
     weights: Option<&[f64]>,
 ) -> Result<(Mesh, Vec<u32>)> {
     let sel = ordered(mesh, selected, "Slide")?;
+    let mut out = mesh.clone();
+    let Some(moves) = slide_moves(mesh, &sel, |_| direction, amount, options, extras, weights)?
+    else {
+        return Ok((out, sel));
+    };
+    let mut picked = vec![false; mesh.vertices.len()];
+    for &v in &sel {
+        picked[v as usize] = true;
+    }
+    let mut merges = Vec::new();
+    for &(v, rail, fraction) in &moves {
+        out.vertices[v as usize] = extras.position(mesh, v, rail, fraction);
+        if options.merge && lands_on_neighbour(fraction) && !picked[rail as usize] {
+            merges.push((vec![v, rail], mesh.vertices[rail as usize]));
+        }
+    }
+    if extras.slip_uvs {
+        crate::edge_slide::slip_uvs(&mut out, mesh, &moves);
+    }
+    if moves.iter().any(|&(_, _, f)| f > 1. + 1e-9) {
+        mark_folded(&mut out, &moves);
+    }
+    if merges.is_empty() {
+        return Ok((finish(out, "Slide")?, sel));
+    }
+    let (merged, remap) = weld(&out, &merges, "Slide")?;
+    let mut after = Vec::new();
+    for &v in &sel {
+        if let Some(w) = remap[v as usize]
+            && !after.contains(&w)
+        {
+            after.push(w);
+        }
+    }
+    Ok((finish(merged, "Slide")?, after))
+}
+
+/// Whether a slide by `fraction` of its edge ends on the neighbouring point.
+pub(super) fn lands_on_neighbour(fraction: f64) -> bool {
+    (fraction - 1.).abs() <= 1e-9
+}
+
+/// Where Vertex Slide takes each point of `sel`: the neighbour it slides
+/// toward and the share of that edge it covers (over 1 past the
+/// neighbour). `direction` gives each point's own slide direction. `None`
+/// when the settings slide nothing.
+pub(super) fn slide_moves(
+    mesh: &Mesh,
+    sel: &[u32],
+    direction: impl Fn(u32) -> DVec3,
+    amount: f64,
+    options: SlideOptions,
+    extras: &crate::SlideExtras,
+    weights: Option<&[f64]>,
+) -> Result<Option<Vec<(u32, u32, f64)>>> {
     extras.check()?;
     if !amount.is_finite()
         || amount.abs() > 1e6
@@ -2238,15 +2290,13 @@ pub fn vertex_slide_weighted(
     {
         return Err("Slide Percent must be between -100% and 100%".into());
     }
-    let mut out = mesh.clone();
     if amount == 0. || (extras.stop_negative && amount < 0.) {
-        return Ok((out, sel));
+        return Ok(None);
     }
-    let towards = if amount > 0. { direction } else { -direction };
     // Neighbours of the selected points only (Fast drags: no per-point scan
     // of every edge).
     let mut picked = vec![false; mesh.vertices.len()];
-    for &v in &sel {
+    for &v in sel {
         picked[v as usize] = true;
     }
     let mut neighbours: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
@@ -2258,10 +2308,10 @@ pub fn vertex_slide_weighted(
             neighbours.entry(b).or_default().push(a);
         }
     }
-    let mut merges = Vec::new();
-    let mut moves = Vec::new();
-    for &v in &sel {
+    let mut moves = Vec::with_capacity(sel.len());
+    for &v in sel {
         let pv = mesh.vertices[v as usize];
+        let towards = direction(v) * amount.signum();
         let rail = neighbours
             .get(&v)
             .into_iter()
@@ -2291,31 +2341,9 @@ pub fn vertex_slide_weighted(
         if extras.stop_negative {
             fraction = fraction.min(1.);
         }
-        out.vertices[v as usize] = extras.position(mesh, v, rail, fraction);
         moves.push((v, rail, fraction));
-        if options.merge && (fraction - 1.).abs() <= 1e-9 && !picked[rail as usize] {
-            merges.push((vec![v, rail], target));
-        }
     }
-    if extras.slip_uvs {
-        crate::edge_slide::slip_uvs(&mut out, mesh, &moves);
-    }
-    if moves.iter().any(|&(_, _, f)| f > 1. + 1e-9) {
-        mark_folded(&mut out, &moves);
-    }
-    if merges.is_empty() {
-        return Ok((finish(out, "Slide")?, sel));
-    }
-    let (merged, remap) = weld(&out, &merges, "Slide")?;
-    let mut after = Vec::new();
-    for &v in &sel {
-        if let Some(w) = remap[v as usize]
-            && !after.contains(&w)
-        {
-            after.push(w);
-        }
-    }
-    Ok((finish(merged, "Slide")?, after))
+    Ok(Some(moves))
 }
 
 /// A point slid past its neighbour (ES-05) can fold a polygon so flat that
@@ -2349,8 +2377,8 @@ pub fn new_vertex_tool_polygons(source: &Mesh, result: &Mesh) -> std::ops::Range
 pub fn assign_material(mesh: &mut Mesh, faces: std::ops::Range<usize>, name: &str) {
     for f in faces {
         if let Some(face) = mesh.faces.get_mut(f) {
-            face.material = name.to_string();
-            face.material_label = Some(name.to_string());
+            face.material = name.to_string().into();
+            face.material_label = Some(name.to_string().into());
         }
     }
 }

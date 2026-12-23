@@ -10,7 +10,7 @@ fn quad(vertices: [u32; 4]) -> Face {
     Face {
         vertices: vertices.to_vec(),
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,
@@ -513,7 +513,7 @@ fn intersection_is_where_an_edge_passes_through_a_polygon() {
     faces.push(Face {
         vertices: vec![4, 5, 6],
         uv: None,
-        material: String::new(),
+        material: Default::default(),
         smooth: false,
         part: None,
         material_label: None,

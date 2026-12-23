@@ -18,6 +18,8 @@ crash reports.
   `usd_import_dialog.rs`, `kit_import_ui.rs`, `kit_structure_ui.rs`:
   importing. Loading happens away from the `Editor`; only
   `commit_import` publishes the result.
+- `export_selected_ui.rs`: Export Selected Layers (Items list row menu);
+  the rules are core's `interchange/export_selected.rs`.
 - `file_chooser.rs`: native Open/Save panels (through `rfd`).
 - `open_documents.rs`: files the OS asks us to open (double-click, Dock).
 - `project_ui.rs`, `project_files.rs`: projects in the app.

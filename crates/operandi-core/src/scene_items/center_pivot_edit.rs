@@ -1,6 +1,6 @@
 //! One-shot Center and Pivot edits from Edit and Setup (CP-40..46).
 use super::center_pivot::{
-    center_to_pivot, frame, rotation, set_center, set_pivot, write_item_world,
+    CenterEdit, center_to_pivot, frame, rotation, set_center, set_pivot, write_item_world,
 };
 use crate::{Command, Editor, Mode, Result, RotationOrder, Scene};
 use glam::{DMat3, DMat4, DVec3};
@@ -257,7 +257,7 @@ fn apply_changes(
             }
         };
         match subject {
-            Mode::Center => set_center(&mut next, id, desired)?,
+            Mode::Center => set_center(&mut next, id, desired, CenterEdit::Command)?,
             Mode::Pivot => set_pivot(&mut next, id, desired)?,
             _ => write_item_world(&mut next, id, desired)?,
         }

@@ -4,6 +4,12 @@ use super::*;
 pub(super) const COMMANDS: &[Entry] = &[
     // ---------------------------------------------------------- render
     script("render", Render, "Renders the scene (or brings the Render window forward).").ui().side_effect(),
+    action("Render Selected", Render, "Renders only the selected meshes and Instancers' copies, hidden ones too. The lights and the environment stay.")
+        .operandi().ui().side_effect(),
+    action("Render Visible", Render, "Renders the visible meshes whatever is selected, as Render does.")
+        .operandi().ui().side_effect(),
+    action("Load Image", Shading, "Opens the file panel and adds the picture you pick to the scene's images, without putting it on a layer.")
+        .operandi().ui(),
     action("Open Render Window", Render, "Opens the Render window.")
         .operandi().ui(),
     action("Preview", Render, "Opens Preview.")

@@ -182,7 +182,10 @@ fn update(
         // Release the old export before allocating the new one.
         *meshes = None;
         let simplified = capped_scene(&job.scene, key.subdivision_cap);
-        let exported = operandi_cycles::scene_meshes_at(&simplified, key.render_subdivision)?;
+        let mut exported = operandi_cycles::scene_meshes_at(&simplified, key.render_subdivision)?;
+        if request.plain {
+            super::plain::only_lights_light(&simplified, &mut exported);
+        }
         *meshes = Some((key, PreparedMeshes::new(exported)?));
         export_time = start.elapsed();
     }

@@ -192,3 +192,44 @@ fn cmd_d_no_longer_resets_or_duplicates_on_a_mac() {
     let _ = draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at), event]);
     assert_eq!(item_count(&a), before, "{}", a.status);
 }
+
+/// Shift+1 to 9 and 0 over the Items list pick its first ten meshes
+/// (shortcut audit 2026-12-22); over the view they do nothing.
+#[test]
+fn shift_and_a_digit_over_the_items_list_picks_a_mesh() {
+    let (mut a, ctx) = drawn_app(Mode::Item);
+    a.run(Command::NewMesh);
+    let meshes: Vec<u64> = a
+        .editor
+        .scene
+        .tree_order()
+        .into_iter()
+        .filter(|&id| a.editor.scene.item(id).unwrap().is_mesh())
+        .collect();
+    let press = |a: &mut Operandi, digit: Key, at: Pos2| {
+        let _ = draw(a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+        // The main row's digit, as the window reports it.
+        a.native_numbers = vec![native::NumberKey {
+            digit: input::physical_digit(digit).unwrap(),
+            keypad: false,
+            pressed: true,
+        }];
+        let event = |pressed| Event::Key {
+            key: digit,
+            physical_key: Some(digit),
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::SHIFT,
+        };
+        let _ = draw(a, &ctx, SIZE, vec![event(true)]);
+        a.native_numbers.clear();
+        let _ = draw(a, &ctx, SIZE, vec![event(false)]);
+    };
+    let (list, view) = (items_list_point(&ctx), a.viewport_rect.center());
+    press(&mut a, Key::Num1, view);
+    assert_eq!(a.editor.scene.selected_items(), [meshes[1]]);
+    press(&mut a, Key::Num1, list);
+    assert_eq!(a.editor.scene.selected_items(), [meshes[0]], "{}", a.status);
+    press(&mut a, Key::Num2, list);
+    assert_eq!(a.editor.scene.selected_items(), [meshes[1]], "{}", a.status);
+}

@@ -18,6 +18,7 @@
 //! PART tags become polygon parts
 //! (Q-LX-05); `visible` values other than `default` and `off` import as
 //! visible and are reported (Q-LX-06).
+use super::transform_stack_import::{is_extra_type, pivot_row};
 use super::vmap_read::{self, Domain};
 use super::wire::{Chunk, Reader};
 use super::{Candidate, Control, Error, MAX_LAYER_SETTINGS_BYTES, Report, Result};
@@ -633,10 +634,10 @@ fn tag_chunk(
         };
         match &kind {
             b"MATR" => {
-                layer.faces[f].material = name.clone();
-                layer.faces[f].material_label = Some(name.clone());
+                layer.faces[f].material = name.as_str().into();
+                layer.faces[f].material_label = Some(name.as_str().into());
             }
-            b"PART" => layer.faces[f].part = Some(name.clone()),
+            b"PART" => layer.faces[f].part = Some(name.as_str().into()),
             // Polygon selection sets (LXV-12).
             _ => layer.gathered.picks.push((f as u32, name.clone())),
         }
@@ -934,10 +935,10 @@ fn instance_source(item: &RawItem, items: &BTreeMap<u32, RawItem>) -> Option<u64
 
 /// An item's transform from its stack of transform items. Each of
 /// position, rotation and scale is read from the stack's main ("core")
-/// item of that kind; other transforms in the stack (zeroed transforms,
-/// shear) are left out, with a note when they aren't identity
-/// (provisional, LXO-AN-Q02).
-fn item_transform(
+/// item of that kind; the added and zeroed ones and the pivot make its
+/// `TransformStack`. Others are left out, with a note when they aren't
+/// identity.
+pub(super) fn item_transform(
     stack: &[(u32, &RawItem)],
     report: &mut Report,
 ) -> (Transform, Option<TransformStack>) {
@@ -952,7 +953,7 @@ fn item_transform(
         let all: Vec<&RawItem> = stack
             .iter()
             .map(|(_, t)| *t)
-            .filter(|t| t.kind == kind)
+            .filter(|t| t.kind == kind && pivot_row(t).is_none())
             .collect();
         let Some(main) = all
             .iter()
@@ -976,9 +977,8 @@ fn item_transform(
         };
         mains.push(main as *const RawItem);
         for other in all.iter().filter(|t| !std::ptr::eq(**t, main)) {
-            // Entries the file adds become stack entries (ITS-61); only
-            // zero and pivot ones are still left out with the note.
-            if added_entry_type(other) {
+            // Added and zeroed ones become stack entries (ITS-61).
+            if is_extra_type(text(other, "type")) {
                 continue;
             }
             if (read(other) - DVec3::splat(default)).abs().max_element() > 1e-9 {
@@ -1014,15 +1014,10 @@ fn item_transform(
     (transform, stack)
 }
 
-/// True for a transform item whose `type` word marks an added entry rather
-/// (provisional, see `transform_stack_import`).
-fn added_entry_type(t: &RawItem) -> bool {
-    text(t, "type") == Some(super::transform_stack_import::ADDED_TYPE)
-}
-
 /// The item's `TransformStack` when the file adds entries (ITS-61).
 fn item_stack(stack: &[(u32, &RawItem)], mains: &[*const RawItem]) -> Option<TransformStack> {
-    use super::transform_stack_import::{FileEntry, build};
+    use super::transform_stack_import::{FileEntry, FileSlot, build, inverse_row};
+    use crate::scene_items::item_pivot::PivotRow;
     let entries: Vec<(FileEntry, bool)> = stack
         .iter()
         .filter_map(|(_, t)| {
@@ -1030,11 +1025,20 @@ fn item_stack(stack: &[(u32, &RawItem)], mains: &[*const RawItem]) -> Option<Tra
                 "translation" => (StackKind::Position, "pos", 0.),
                 "rotation" => (StackKind::Rotation, "rot", 0.),
                 "scale" => (StackKind::Scale, "scl", 1.),
+                "transform" => {
+                    let entry = FileEntry {
+                        slot: FileSlot::Pivot(inverse_row(t, stack)?),
+                        name: String::new(),
+                        type_word: None,
+                        value: DVec3::ZERO,
+                    };
+                    return Some((entry, false));
+                }
                 _ => return None,
             };
             let at = |axis: &str| number(t, &format!("{base}.{axis}")).unwrap_or(default);
             let entry = FileEntry {
-                kind,
+                slot: pivot_row(t).map_or(FileSlot::Entry(kind), FileSlot::Pivot),
                 // Added entries keep their visible name (VNAM), not the empty header name.
                 name: t.visible_name.clone().unwrap_or_else(|| t.name.clone()),
                 type_word: text(t, "type").map(str::to_string),
@@ -1043,7 +1047,12 @@ fn item_stack(stack: &[(u32, &RawItem)], mains: &[*const RawItem]) -> Option<Tra
             Some((entry, mains.contains(&(*t as *const RawItem))))
         })
         .collect();
-    build(&entries)
+    let order = stack
+        .iter()
+        .find(|(_, t)| pivot_row(t) == Some(PivotRow::Rotation))
+        .and_then(|(_, t)| text(t, "order").and_then(rotation_order))
+        .unwrap_or(crate::scene::RotationOrder::Zxy);
+    build(&entries, order)
 }
 
 /// A Modo rotation order word (`zxy`).
@@ -1137,7 +1146,7 @@ fn transform_stacks(items: &BTreeMap<u32, RawItem>) -> BTreeMap<u32, Vec<(u32, &
     for item in items.values() {
         if !matches!(
             item.kind.as_str(),
-            "translation" | "rotation" | "scale" | "shear"
+            "translation" | "rotation" | "scale" | "shear" | "transform"
         ) {
             continue;
         }
@@ -1175,16 +1184,16 @@ fn report_meshes(scene: &Scene, report: &mut Report) {
         for face in &item.mesh.faces {
             report.corners += face.vertices.len();
             if let Some(m) = &face.material_label {
-                materials.insert(m.clone());
+                materials.insert(*m);
             }
             if let Some(p) = &face.part {
-                parts.insert(p.clone());
+                parts.insert(*p);
             }
         }
     }
     report.uv_maps = uv;
-    report.materials = materials.into_iter().collect();
-    report.parts = parts.into_iter().collect();
+    report.materials = materials.into_iter().map(String::from).collect();
+    report.parts = parts.into_iter().map(String::from).collect();
 }
 
 fn scene(

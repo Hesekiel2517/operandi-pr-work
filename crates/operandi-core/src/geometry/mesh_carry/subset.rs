@@ -96,6 +96,7 @@ fn attributes_subset(
         extrude_edge_uses: _,
         relative_morphs,
         absolute_morphs,
+        rgba_colors,
         smoothing_labels,
         representations,
         creases: _,
@@ -135,6 +136,7 @@ fn attributes_subset(
         extrude_edge_uses: BTreeMap::new(),
         relative_morphs: points(relative_morphs, id),
         absolute_morphs: absolute_morphs.clone(),
+        rgba_colors: rgba_colors.clone(),
         smoothing_labels: if smoothing_labels.is_empty() {
             Vec::new()
         } else {
@@ -219,10 +221,10 @@ fn kept_faces(
             uv: uv
                 .as_ref()
                 .map(|uv| f.corners.iter().map(|&c| uv[c]).collect()),
-            material: material.clone(),
+            material: *material,
             smooth: *smooth,
-            part: part.clone(),
-            material_label: material_label.clone(),
+            part: *part,
+            material_label: *material_label,
         });
         if partial == PartialPolygonRecords::Kept || f.corners.len() == vertices.len() {
             whole.insert(f.source, i as u32);

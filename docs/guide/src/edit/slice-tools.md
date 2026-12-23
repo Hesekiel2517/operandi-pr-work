@@ -141,6 +141,57 @@ path, and on its own it adds nothing: the cut starts with the next click.
 - Turn on **Add Support Edges** to keep a mesh in quads for subdivision.
   The cut's neighbours that pick up a point on their edge are tidied too.
 
+## Curve Slice, Pen Slice and Primitive Slice
+
+These three cut along an outline: a curve or a straight-line path you
+click out, or a shape you draw on a face.
+
+1. Pick the tool. For **Curve Slice** or **Pen Slice**, click to place
+   points. For **Primitive Slice**, press on a face and drag.
+2. Choose what the cut does with **Operation**.
+3. Press **Q** to keep it.
+
+### Their properties
+
+| Name | What it does | Default |
+|---|---|---|
+| **Operation** | **Slice** cuts the outline in. **Stencil** also gives the polygons inside it **Material**. **Core** keeps only the polygons inside, **Tunnel** deletes them. **Union**, **Intersect**, **Subtract** and **Add** use the outline as a solid (below). | Slice |
+| **Axis** | The direction the outline is pushed along: **X**, **Y**, **Z**, **Custom** (with **Vector**), or **Action Axis**, which for Primitive Slice points out of the face you clicked. | Y (Primitive Slice: Action Axis) |
+| **Front Face Only** | Cuts only polygons facing the axis. Greyed with a solid. | Off |
+| **Material** | The material for Stencil's inside, or for the new polygons a solid makes. | Default |
+| **Negative Depth** | How far the solid reaches from the outline along the axis. | 0 m |
+| **Positive Depth** | How far the solid reaches the other way: down into the face you clicked. | 1 m |
+| **Select Sliced Edges** | Adds the new edges to the set named in **Edge Selection Set**. Greyed with a solid. | Off |
+| **Corner Radius**, **Corner Segments** | Primitive Slice's Rectangle: rounds its corners. | 0 m, 8 |
+| **Exponent** | How square those rounded corners are: 0 is round, higher is squarer. Greyed while Corner Radius is 0. | 0 |
+
+### Cutting with a solid
+
+**Union**, **Intersect**, **Subtract** and **Add** turn the outline into a
+solid and combine it with the mesh:
+
+- **Subtract** cuts a pocket with walls and a floor.
+- **Union** joins the solid on and removes whatever ends up buried.
+- **Intersect** keeps only the part the two share.
+- **Add** keeps both whole, with the lines where they cross cut into both.
+
+The solid starts at the outline's height, not at the mesh's surface. Both
+depths can go below 0 to move that end the other way: a Negative Depth of
+-0.2 m starts the solid 0.2 m below the outline. To punch right through,
+make **Positive Depth** more than the mesh is thick. With both depths at 0
+there is no solid, and the outline is only cut into polygons it lies on.
+
+An open mesh, such as a plane, counts as a surface: Subtract makes a
+plain hole in it, without walls.
+
+With polygons selected, only those are used, on their own. A box's top
+selected by itself is an open surface too, so Subtract leaves a hole with
+no walls. Drop the selection to cut a pocket.
+
+An open curve is closed with a straight line from its last point to its
+first. A straight one encloses nothing, so nothing is cut and the tool
+says why.
+
 ## Polygon Axis Slice
 
 1. Pick **Polygon Axis Slice** and set **Number** for each axis.

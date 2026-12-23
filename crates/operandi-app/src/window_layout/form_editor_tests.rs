@@ -73,6 +73,12 @@ fn uic210_converted_menus_paint_as_the_old_ones() {
                 false,
             ),
             (
+                format!("Render Selected{}", key(a, "Render Selected")),
+                cycles,
+                no_cycles.clone(),
+                false,
+            ),
+            (
                 format!("Preview{}", key(a, "Preview")),
                 cycles,
                 no_cycles.clone(),
@@ -96,6 +102,11 @@ fn uic210_converted_menus_paint_as_the_old_ones() {
                 None,
                 false,
             ),
+            // Bake items (bake_items_panel.rs).
+            ("Bake Items".to_owned(), true, None, false),
+            // The shot list (shots_ui.rs).
+            ("Shots".to_owned(), true, None, false),
+            ("Render Marked Shots".to_owned(), true, None, false),
             // Render outputs group D (RO-Q27).
             ("Add Per-Light Render Outputs".to_owned(), true, None, false),
         ]
