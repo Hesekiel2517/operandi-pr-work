@@ -288,6 +288,7 @@ fn projected_velocity_is_divergence_free() {
         t: 1.0,
         h: 1.0 / 48.0,
         step: 0,
+        walls: None,
     };
     let report = world.substep(run, &mut particles[0], &solids, &moment);
     let fastest = report

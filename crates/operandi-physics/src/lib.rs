@@ -20,6 +20,7 @@ mod carry;
 pub mod clock;
 mod cloth;
 mod cloth_drive;
+mod cloth_liquid;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
@@ -34,6 +35,7 @@ pub mod fit;
 mod flip;
 mod flip_apic;
 mod flip_band;
+mod flip_cloth;
 mod flip_curvature;
 mod flip_grid;
 mod flip_islands;
@@ -158,6 +160,8 @@ mod cloth_contact_tests;
 mod cloth_couple_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
+#[cfg(test)]
+mod cloth_liquid_tests;
 #[cfg(test)]
 mod cloth_rest_tests;
 #[cfg(test)]
