@@ -58,6 +58,7 @@ pub fn settings(frame_end: i32) -> SolverSettings {
         checkpoint_interval: 10,
         method: METHOD.with(Cell::get),
         compute: crate::setup::Compute::Cpu,
+        time_scale: Vec::new(),
     }
 }
 

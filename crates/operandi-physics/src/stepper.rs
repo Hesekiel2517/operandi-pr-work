@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::abort::Abort;
 use crate::cache::{checkpoint_due_after, list_bytes};
+use crate::clock::Clock;
 use crate::cloth::ClothFrame;
 use crate::cloth_world::ClothWorld;
 use crate::error::Result;
@@ -113,10 +114,7 @@ impl Stepper {
             flip_state: Vec::new(),
             whitewaters: WhitewaterRuns::new(setup, shapes),
             whitewater_state: Vec::new(),
-            rules: Rules::new(
-                &setup.rules,
-                setup.settings.frame_rate.frame_seconds() as f32,
-            )?,
+            rules: Rules::new(&setup.rules, &Clock::new(&setup.settings))?,
             shape_hook: None,
             start_shapes: (setup.bodies.iter())
                 .filter_map(|b| {
@@ -302,6 +300,7 @@ impl Stepper {
     ) -> Result<Option<SolvedFrame>> {
         #[cfg(test)]
         crate::simulation::STEPPED.with(|n| n.set(n.get() + 1));
+        self.pace(frame);
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
         // First: it may push the bodies, and the others meet them where
@@ -313,6 +312,27 @@ impl Stepper {
         self.step_smokes(&mut solved, before, frame, abort);
         self.step_whitewaters(&mut solved, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
+    }
+
+    /// Gives every world the length of the step into `frame` (slow
+    /// motion, clock.rs). The solver and the whitewater ask their own
+    /// clock.
+    fn pace(&mut self, frame: i32) {
+        if let Some(w) = &mut self.particles {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.cloths {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.mpms {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.smokes {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.flips {
+            w.pace(frame);
+        }
     }
 
     /// Steps the particles into `frame` against the bodies of the frame

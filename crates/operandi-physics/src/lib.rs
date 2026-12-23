@@ -15,6 +15,7 @@ mod avbd_restitution;
 mod avbd_solver;
 pub mod bake;
 mod cache;
+pub mod clock;
 mod cloth;
 mod cloth_drive;
 mod cloth_vbd;
@@ -132,6 +133,8 @@ mod avbd_tests;
 mod bond_tests;
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod cloth_burn_tests;
 #[cfg(test)]
