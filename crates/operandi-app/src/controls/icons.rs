@@ -278,7 +278,10 @@ pub enum Icon {
     ListPortal,
     ListPushApart,
     ListSpotLight,
-    /// Placeholder art until the icon studio renders it.
+    /// A bake item that bakes a mesh to picture files by its UV map.
+    ListBake,
+    /// A bake item that bakes into a material's textures.
+    ListBakeTextures,
     ListStitchGenerator,
     ListSurfaceGenerator,
     ListVdbVolume,
@@ -1226,6 +1229,8 @@ icon_files! {
     ListPortal => "item-list-portal",
     ListPushApart => "item-list-push-apart",
     ListSpotLight => "item-list-spot-light",
+    ListBake => "item-list-bake",
+    ListBakeTextures => "item-list-bake-textures",
     ListStitchGenerator => "item-list-stitch-generator",
     ListSurfaceGenerator => "item-list-surface-generator",
     ListVdbVolume => "item-list-vdb-volume",

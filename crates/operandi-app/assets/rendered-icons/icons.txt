@@ -292,6 +292,8 @@ isolate-curve IsolateCurve
 isolate-weights IsolateWeights
 item-list-area-light ListAreaLight
 item-list-backdrop ListBackdrop
+item-list-bake ListBake
+item-list-bake-textures ListBakeTextures
 item-list-camera ListCamera
 item-list-curve-generator ListCurveGenerator
 item-list-cylinder-light ListCylinderLight

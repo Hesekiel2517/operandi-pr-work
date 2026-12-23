@@ -9,6 +9,7 @@
 //!   bake buttons ask first when something is wrong with an item they are
 //!   about to bake. A bake started by a command never asks.
 use super::bake_items_form::{Draft, Facts};
+use crate::icons::Icon;
 use crate::tree_list::{self, ClickHow, Column, RowIcon, Selected, TreeEvent, TreeHooks};
 use crate::tree_list::{TreeRow, TreeSpec};
 use crate::unavailable::{Gate, unless};
@@ -170,9 +171,9 @@ impl Operandi {
         let rows: Vec<TreeRow<u64>> = (self.editor.scene.bake_items.iter())
             .map(|item| {
                 let mut row = TreeRow::new(item.id, 0, item.name.clone(), 1);
-                row.icon = RowIcon::Letter(match item.kind {
-                    BakeKind::Outputs => "B",
-                    BakeKind::Textures => "T",
+                row.icon = RowIcon::Icon(match item.kind {
+                    BakeKind::Outputs => Icon::ListBake,
+                    BakeKind::Textures => Icon::ListBakeTextures,
                 });
                 row.renamable = true;
                 row.selected = match panel.picked.iter().position(|&id| id == item.id) {

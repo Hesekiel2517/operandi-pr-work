@@ -315,3 +315,16 @@ fn a_texture_bake_lists_textures_and_has_no_picture_settings() {
     let textures = &a.editor.scene.bake_items[1].textures;
     assert_eq!(textures.len(), 1, "{}", a.status);
 }
+
+/// The two kinds of bake item have studio icons, not a letter each.
+#[test]
+fn the_list_marks_each_kind_with_an_icon() {
+    let (mut a, ctx, _) = app("");
+    run(&mut a, "operandi.bake.item.add kind:textures");
+    let kinds: Vec<&str> = (a.editor.scene.bake_items.iter())
+        .map(|b| b.kind.word())
+        .collect();
+    assert_eq!(kinds, ["outputs", "textures"]);
+    let texts = draw(&mut a, &ctx, vec![]);
+    assert!(texts.iter().all(|(t, _)| t != "B" && t != "T"), "{texts:?}");
+}
