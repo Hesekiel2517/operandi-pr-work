@@ -5,6 +5,8 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Principled materials from other programs' LXO scenes and LXP presets no
+  longer come in up to 12 times too shiny, and stay Principled.
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 
