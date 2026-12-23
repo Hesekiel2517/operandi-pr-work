@@ -38,14 +38,14 @@ fn check_with(solver: ClothSolver, self_collide: bool) {
     );
 }
 
-/// Not yet: XPBD cloth at the default 20 substeps and bend stiffness
-/// doesn't settle after this landing (points keep fluttering at several
-/// m/s, even in free fall without air drag), which is not friction. At 60
-/// substeps or with a softer bend it rests.
 #[test]
-#[ignore]
 fn a_toppled_sheet_comes_to_rest_with_xpbd() {
     check(ClothSolver::Xpbd);
+}
+
+#[test]
+fn a_toppled_sheet_comes_to_rest_with_xpbd_and_self_collision() {
+    check_with(ClothSolver::Xpbd, true);
 }
 
 #[test]
