@@ -63,6 +63,7 @@ mod particle_world;
 mod particles;
 mod rapier_bonds;
 mod rapier_joints;
+mod rapier_sleep;
 mod rapier_solver;
 pub mod reshape;
 mod rest;
@@ -235,6 +236,8 @@ mod spacing_tests;
 mod speed_probe;
 #[cfg(test)]
 mod stage1_tests;
+#[cfg(test)]
+mod start_contact_tests;
 #[cfg(test)]
 mod step_cap_tests;
 #[cfg(test)]
