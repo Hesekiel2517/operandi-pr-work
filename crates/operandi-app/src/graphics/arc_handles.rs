@@ -1,0 +1,96 @@
+//! The drawn Arc's Start and End handles (#2170, ARC-02): Start sets the
+//! angle and the radius, End only the angle. They follow the pointer in the
+//! arc's own plane, so an arc on a slant has them too. The arrows at the
+//! centre are the ones every drawn shape has (`session_handles.rs`).
+//!
+//! Provisional (ARC-Q1): past half a circle a handle does what typing the
+//! same point does (ARC-04): the arc runs the short way round, so it moves
+//! to the other side.
+use crate::session_handles::SessionShape;
+use crate::*;
+use operandi_core::shapes::ShapeParameters;
+
+/// Handle numbers after the three move arrows; their colours follow the
+/// other shapes' squares (red, green).
+const START_HANDLE: usize = 3;
+const END_HANDLE: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ArcEnd {
+    Start,
+    End,
+}
+
+impl ArcEnd {
+    pub(crate) fn of_handle(id: usize) -> Option<Self> {
+        match id {
+            START_HANDLE => Some(Self::Start),
+            END_HANDLE => Some(Self::End),
+            _ => None,
+        }
+    }
+}
+
+impl Operandi {
+    /// The two squares on the arc's ends; none for the other shapes.
+    pub(crate) fn arc_end_handles(
+        &self,
+        shape: &SessionShape,
+        r: Rect,
+    ) -> Vec<(usize, Pos2, Pos2, String)> {
+        let Some([start, end]) = shape.arc_ends else {
+            return Vec::new();
+        };
+        [
+            (START_HANDLE, start, "Start: angle and radius"),
+            (END_HANDLE, end, "End: angle"),
+        ]
+        .into_iter()
+        .filter_map(|(id, at, label)| {
+            let (point, _) = self.camera.project(at, r)?;
+            Some((id, point, point, label.to_owned()))
+        })
+        .collect()
+    }
+
+    /// Drags one end from `from` to `pos` on screen. `ends` is where Start
+    /// and End were at the press, so the handle doesn't jump to the pointer.
+    pub(crate) fn arc_end_drag(
+        &mut self,
+        end: ArcEnd,
+        ends: [DVec3; 2],
+        from: Pos2,
+        pos: Pos2,
+        r: Rect,
+    ) {
+        let Some(ShapeParameters::Arc(arc)) =
+            self.editor.session.shape.as_ref().map(|s| &s.requested)
+        else {
+            return;
+        };
+        let mut arc = arc.clone();
+        let (Some(pressed), Some(now)) = (
+            self.ray_on_plane(from, r, arc.center, arc.normal),
+            self.ray_on_plane(pos, r, arc.center, arc.normal),
+        ) else {
+            self.status = "This arc is viewed edge-on. Orbit or use the numeric fields.".into();
+            return;
+        };
+        let grabbed = match end {
+            ArcEnd::Start => ends[0],
+            ArcEnd::End => ends[1],
+        };
+        let point = grabbed + (now - pressed);
+        let point = self
+            .snap_draw_point(point, &[], &[arc.center], None, r)
+            .unwrap_or(point);
+        // A snap target off the arc's plane must not tilt the arc.
+        let point = point - arc.normal * arc.normal.dot(point - arc.center);
+        match end {
+            ArcEnd::Start => arc.set_start(point),
+            ArcEnd::End => arc.set_end(point),
+        }
+        self.run(Command::ConfigureShape(ShapeParameters::Arc(arc)));
+        self.clear_fields();
+    }
+}

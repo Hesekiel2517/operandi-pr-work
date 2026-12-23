@@ -15,8 +15,8 @@
 //! own points. Corner data (UVs, colours) is blended bilinearly from the
 //! patch's corners.
 //!
-//! PROVISIONAL (PC-Q5): a patch whose boundary curves can't all be found
-//! (one was deleted) is broken: it draws nothing and Freeze leaves it.
+//! A side whose curve can't be found (it was deleted) is a straight line
+//! between its two corners (PAT-04, measured).
 use crate::edge_commands::{CornerBlend, OutFace, rebuild};
 use crate::patch::{PatchSpacing, coons_patch};
 use crate::{Mesh, PolygonRepresentation, Result, Shared};
@@ -96,7 +96,8 @@ fn find(mesh: &Mesh, curves: &[Boundary], a: u32, b: u32) -> Option<Vec<DVec3>> 
     Some(s)
 }
 
-/// The boundary curves of patch polygon `f`, or `None` when it is broken.
+/// The boundary curves of patch polygon `f`, a straight line where one was
+/// deleted; `None` when it hasn't three or four corners.
 fn patch_boundary(mesh: &Mesh, curves: &[Boundary], f: usize) -> Option<Vec<Vec<DVec3>>> {
     let corners = &mesh.faces[f].vertices;
     let n = corners.len();
@@ -107,12 +108,18 @@ fn patch_boundary(mesh: &Mesh, curves: &[Boundary], f: usize) -> Option<Vec<Vec<
         _ => return None,
     };
     (0..sides)
-        .map(|k| find(mesh, curves, corners[k], corners[(k + 1) % n]))
+        .map(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % n]);
+            Some(
+                find(mesh, curves, a, b)
+                    .unwrap_or_else(|| vec![mesh.vertices[a as usize], mesh.vertices[b as usize]]),
+            )
+        })
         .collect()
 }
 
-/// Whether patch polygon `f` can't be worked out (a boundary curve is
-/// missing): PC-Q5 flags it broken.
+/// Whether patch polygon `f` can't be worked out (it has neither three nor
+/// four corners).
 pub fn is_broken(mesh: &Mesh, f: usize) -> bool {
     is_patch(mesh, f) && patch_boundary(mesh, &boundaries(mesh), f).is_none()
 }
@@ -344,16 +351,30 @@ mod tests {
         assert!(t.faces[4].vertices.contains(&0));
     }
 
+    /// PAT-04: deleting a curve leaves that side straight.
     #[test]
-    fn a_missing_curve_breaks_the_patch() {
+    fn a_deleted_curve_leaves_a_straight_side() {
         let mut m = square();
-        // Delete the curve joining corners 1 and 2.
+        // The curve joining corners 1 and 2 bows out through a middle point.
+        m.vertices.push(DVec3::new(1.5, 0., 0.5));
+        m.faces[1].vertices = vec![1, 4, 2];
+        m.validate().unwrap();
+        let reach = |m: &Mesh| {
+            let t = tessellate(m, 4, None, true).unwrap().unwrap();
+            t.faces
+                .iter()
+                .filter(|f| f.vertices.len() == 4)
+                .flat_map(|f| f.vertices.iter().map(|&v| t.vertices[v as usize].x))
+                .fold(f64::MIN, f64::max)
+        };
+        assert!(reach(&m) > 1.2, "the side follows its curve");
         m.faces.remove(1);
         m.attributes.representations.remove(1);
         m.validate().unwrap();
-        assert!(is_broken(&m, 3));
-        assert_eq!(broken_patches(&m), vec![3]);
+        assert!(!is_broken(&m, 3));
+        assert!(broken_patches(&m).is_empty());
+        assert!((reach(&m) - 1.).abs() < 1e-12, "the side is straight");
         let t = tessellate(&m, 4, None, true).unwrap().unwrap();
-        assert_eq!(t.faces.len(), 3, "a broken patch draws nothing");
+        assert_eq!(t.faces.len(), 3 + 16);
     }
 }

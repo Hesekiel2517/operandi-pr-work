@@ -1241,6 +1241,17 @@ that runs past its own first or last point (T Slot). With fewer Segments
 than profile points, Reverse Direction mirrors the same rings (TP-07's
 rule; that mix wasn't measured on its own).
 
+## Arc handles (#2170, ARC-TOOL ARC-01..05) — 2026-12-22
+
+- ARC-Q1 (provisional): dragging the Start or End handle past half a circle
+  does what typing the same point does (ARC-04): the arc runs the short way
+  round, on the other side. Whether the drag stops at 180° instead waits for
+  a hands-on check.
+- ARC-Q2: what the on-screen readout shows while dragging isn't measured, so
+  none is built.
+- The old squares on the arc's circle (#42, our own) are gone: the Start
+  handle sets the radius.
+
 ## New primitives: Torus, Capsule, Arc, Tube — 2026-11-04 (provisional readings)
 
 Spec: specifications/new-primitives-2026-11-03 (NPR). All 36 oracles pass
@@ -10384,7 +10395,7 @@ Built from BEHAVIOR-TOPOLOGY-PEN (2026-11-20) on branch topology-pen. These are 
 - PC-Q2 (provisional): Knot spacing = divisions evenly spaced in sample index of the frozen curve sampling (the same steps per span), so each span between control points gets an equal share. Read from the option name, not measured.
 - PC-Q3 (Jason, 2026-11-21: build live patches; branch patch-curves-2): Freeze is off by default. Closing the loop leaves one `Patch` polygon on the corners (each corner's two curve ends are joined into one point). The evaluated scene shows it tessellated at the mesh's Patch Subdivisions (Subdivision section of the item properties, default 16), so the viewport, Cycles and exports read the cells; saves keep the patch (native version 57); Freeze makes the cells real. With Freeze on, the frozen grid is built as before. Either way the closing click is one undo step and an option change rebuilds the last patch while it's still the last step.
 - PC-7 provisional readings: a live patch always spaces by Length and has no UVs of its own (cells blend the patch's corner UVs); Perpendicular, Parallel, Type 1/2 and Make UVs are greyed while Freeze is off. The first cell takes the patch polygon's number, the others follow the mesh's polygons; picking and component editing see the one patch polygon (as for Mesh Stack results), while the viewport draws the cells, so in Vertex mode the cells' points show too. Flip on a three-corner patch changes which corner collapses.
-- PC-Q5 (provisional): a patch whose boundary curve was deleted (no open curve joins two neighbouring corners, by point or by position) is broken: it draws, renders and exports nothing, stays in the scene, and Freeze leaves it as it is.
+- PC-Q5 settled (PAT-04, measured 2026-12-22): a deleted boundary curve leaves that side of the patch as a straight line; the patch still draws and Freeze still works.
 - Kept from main: ends within 0.1 mm count as shared, so drawn curves (which have their own end points) still patch; the spec's "ends that only touch build nothing" is not applied. Each corner reuses the start point of the curve that begins there. Save Boundaries isn't an option: the curves always stay.
 
 ## Missing tools group 8: Replica family (G8-REPLICA-FAMILY v1) — 2026-11-21 (branch replicas, provisional)

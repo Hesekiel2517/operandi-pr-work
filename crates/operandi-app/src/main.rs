@@ -215,17 +215,18 @@ mod graphics;
 use graphics::volume_deform_cache;
 #[allow(unused_imports)]
 use graphics::{
-    backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena, gpu_backend,
-    gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
+    arc_handles, backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena,
+    gpu_backend, gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
     matcap_render, material_gpu, outline, particle_gpu, session_draw, session_handles, splat_cache,
     splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use graphics::{
-    drag_patch_tests, draw_depth_tests, drawing_equivalence_tests, gl_count_tests,
-    grid_depth_tests, heavy_mesh_frames_tests, list_release_tests, material_gpu_tests,
-    session_draw_tests, session_handles_tests, splat_draw_tests, subd_gpu_tests, volume_draw_tests,
+    arc_handles_tests, drag_patch_tests, draw_depth_tests, drawing_equivalence_tests,
+    gl_count_tests, grid_depth_tests, heavy_mesh_frames_tests, list_release_tests,
+    material_gpu_tests, session_draw_tests, session_handles_tests, splat_draw_tests,
+    subd_gpu_tests, volume_draw_tests,
 };
 mod render;
 #[cfg(all(test, feature = "cycles", feature = "usd"))]

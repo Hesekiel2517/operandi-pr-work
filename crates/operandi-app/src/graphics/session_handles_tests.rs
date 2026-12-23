@@ -232,14 +232,14 @@ fn arc_and_teapot_get_move_arrows() {
     }
 }
 
-/// #42: Arc and Teapot also get size squares. Their size is one number,
-/// so a square sets it from the centre and the shape stays put.
+/// #42: the Teapot also gets size squares. Its size is one number, so a
+/// square sets it from the centre and the shape stays put.
 #[test]
-fn arc_and_teapot_squares_set_their_one_size() {
-    for kind in [ShapeKind::Arc, ShapeKind::Teapot] {
+fn teapot_squares_set_its_one_size() {
+    for kind in [ShapeKind::Teapot] {
         let mut a = drawn_single_size(kind);
         let ids: Vec<usize> = a.handles(rect()).iter().map(|h| h.0).collect();
-        // The +X square (3 + axis 0 * 2 + 1) is there for both.
+        // The +X square (3 + axis 0 * 2 + 1).
         assert!(ids.contains(&4), "{kind:?} +X square: {ids:?}");
         let size = single_size(&a);
         let before = a.session_shape().unwrap();
