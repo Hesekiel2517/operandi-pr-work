@@ -21,6 +21,10 @@ pub mod clock;
 mod cloth;
 mod cloth_drive;
 mod cloth_liquid;
+#[cfg(feature = "gpu")]
+mod cloth_gpu;
+#[cfg(feature = "gpu")]
+mod cloth_gpu_shapes;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
@@ -160,6 +164,8 @@ mod cloth_contact_tests;
 mod cloth_couple_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
+#[cfg(all(test, feature = "gpu"))]
+mod cloth_gpu_tests;
 #[cfg(test)]
 mod cloth_liquid_tests;
 #[cfg(test)]

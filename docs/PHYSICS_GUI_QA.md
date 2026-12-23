@@ -203,3 +203,15 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     subdivided cube a soft body (Keep Shape 0.5) and drop it onto a stack
     of three light boxes: the stack falls over. Save, reopen: Push Bodies
     keeps its state.
+46. VBD cloth on the graphics card. A 100 × 100 plane (Cloth, Solver
+    VBD, Self Collision on, Thickness 4 mm) 1 m over a collider sphere on
+    a collider floor. Simulate on the CPU and note how long it takes. Set
+    the Dynamics Solver's Compute to Graphics Card: the cache turns out of
+    date; Simulate again: faster, and the cloth drapes over the sphere
+    and folds on the floor without going through itself (side by side it
+    looks close to the CPU run, not the same). Add a Wind force across
+    the cloth: it blows on the card as on the CPU. Swap the sphere for a
+    cone with Collision Shape Convex Hull, then Mesh, then Convex
+    Decomposition: each time the cloth drapes over the tip and the tip
+    stays under it. Switch the solver to XPBD: it still works (that cloth
+    runs on the CPU).

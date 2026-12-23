@@ -34,6 +34,16 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "USD: on (default; time samples once a frame over the scene range), off, or current (the current frame only).",
             ),
             jopt(
+                "items",
+                "string",
+                "Export only these item ids (comma-separated), in this order. An item whose parent is left out keeps its world place.",
+            ),
+            jopt(
+                "local",
+                "boolean",
+                "With items: write each item in its own coordinates (no parent, no placement). Default false.",
+            ),
+            jopt(
                 "selected",
                 "boolean",
                 "true: only the selected items, everything under them and the items above them (which keep them in place); the rest is left out as if deleted. Default false, the whole scene.",
@@ -45,6 +55,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("format", EXPORT_FORMATS, N, None),
             opt("export", BOOL, N, Some("false")),
             opt("animation", ArgType::Choice(&["on", "off", "current"]), N, None),
+            opt("items", TEXT, N, None),
+            opt("local", BOOL, N, Some("false")),
             opt("selected", BOOL, N, Some("false")),
         ]).side_effect(),
     script("scene.close", Files, "Closes the current scene (asks first when it has unsaved changes).").side_effect(),
