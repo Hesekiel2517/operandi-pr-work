@@ -4,6 +4,7 @@
 //! differently.
 use glam::DVec3;
 use operandi_core::materialx::{saved, tree};
+use operandi_core::mesh_stack::MeshStack;
 use operandi_core::procedural::ProceduralKind;
 use operandi_core::shader_eval::{Context, Expr, Input};
 use operandi_core::shader_tree::{ItemMask, NewLayer, NodeKind, ShaderTreeEdit, TagMask, TagType};
@@ -451,4 +452,85 @@ fn probe_save_cost_with_many_items() {
             without / 1024
         );
     }
+}
+
+/// `count` more copies of the rich scene's moved cube, each somewhere else.
+fn with_copies(e: &mut Editor, count: usize) {
+    let template = e
+        .scene
+        .items
+        .iter()
+        .rfind(|i| i.is_mesh() && !i.mesh.faces.is_empty())
+        .unwrap()
+        .clone();
+    for n in 0..count {
+        let mut copy = template.clone();
+        copy.id = e.scene.next_id;
+        e.scene.next_id += 1;
+        copy.name = format!("Copy {n}");
+        copy.transform.translation = DVec3::new(2. * n as f64, 0., 0.);
+        e.scene.items.push(copy);
+    }
+    e.scene.index = Default::default();
+    e.scene.validate().unwrap();
+}
+
+/// Opt-in probe (#2239): what the pins of a file an older build saved cost
+/// each time the scene is copied and compared, which the view does several
+/// times a frame.
+/// `cargo test --release --workspace -- material_graphs_saved::probe_pins --ignored --nocapture`
+#[test]
+#[ignore]
+fn probe_pins_copy_and_compare_cost() {
+    let mut e = rich_scene();
+    with_copies(&mut e, 100);
+    let plain = persistence::decode(text(&e.scene).as_bytes()).unwrap();
+    let pinned = persistence::decode(with_saved_roughness(&e, 0.123).as_bytes()).unwrap();
+    for (name, scene) in [("no pins", &plain), ("pinned", &pinned)] {
+        const RUNS: u32 = 20;
+        let t = std::time::Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(scene.clone());
+        }
+        let copy = t.elapsed() / RUNS;
+        let other = scene.clone();
+        let t = std::time::Instant::now();
+        for _ in 0..RUNS {
+            assert!(std::hint::black_box(scene) == std::hint::black_box(&other));
+        }
+        eprintln!(
+            "{name}: {} pins, copy {copy:?}, compare {:?}",
+            scene.material_pins.iter().count(),
+            t.elapsed() / RUNS
+        );
+    }
+}
+
+/// #2239: the view copies the scene several times a frame, so no copy it
+/// makes may duplicate the pins.
+#[test]
+fn copies_of_a_scene_share_its_pins() {
+    let file = with_saved_roughness(&rich_scene(), 0.123);
+    let mut opened = persistence::decode(file.as_bytes()).unwrap();
+    assert!(!opened.material_pins.is_empty(), "the saved look is pinned");
+    assert!(
+        opened
+            .clone()
+            .material_pins
+            .shared_with(&opened.material_pins)
+    );
+
+    // A Mesh Stack makes the view draw an evaluated copy of the scene.
+    let mesh = opened.items.iter_mut().find(|i| i.is_mesh()).unwrap();
+    mesh.mesh_stack = Some(MeshStack {
+        layout: Default::default(),
+        ops: Vec::new(),
+        next_id: 0,
+    });
+    let editor = Editor {
+        scene: opened,
+        ..Default::default()
+    };
+    let shown = editor.evaluated_display().expect("a Mesh Stack is shown");
+    assert!(shown.material_pins.shared_with(&editor.scene.material_pins));
 }

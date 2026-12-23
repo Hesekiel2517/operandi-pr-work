@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Moving around a scene saved by an earlier build is fast again. When a
+  material now renders differently from how it was saved, Operandi keeps the
+  saved look, and it was copying all of those several times a frame (#2239).
+
 - Switching between Vertices, Edges, Polygons, Items and the other modes is
   an undo step now, so Undo and Redo bring the mode back too. Switching
   after an Undo clears Redo, like any other step.
