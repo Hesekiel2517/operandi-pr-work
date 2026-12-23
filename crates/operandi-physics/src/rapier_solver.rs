@@ -506,10 +506,16 @@ impl RapierSolver {
 /// The most substeps a frame may take for fast bodies, as a multiple of
 /// the setup's substeps: past it a fast body may still step through.
 const MAX_FAST_SUBSTEP_FACTOR: u32 = 64;
-/// Two moving bodies may close in on each other at most this share of
-/// their thinnest extents (half sizes, as Parry gives them) together in
-/// one substep (the share Rapier uses for one fast body).
+/// A body is fast when it moves more than this share of its thinnest
+/// extent (half size, as Parry gives it) in a substep: Rapier's own test.
 const FAST_BODY_SHARE: f32 = 0.5;
+/// Two moving bodies may close in on each other at most this share of
+/// their thinnest half sizes together in one substep: short of their
+/// middles passing (1), with some room. At Rapier's 0.5 a 5 cm piece
+/// falling at 1.6 m/s onto still rollers (a mesh, no thickness) already
+/// took more substeps, and the extra substeps cracked the bonds of a
+/// block the rollers should hold.
+const CLOSING_SHARE: f32 = 0.75;
 
 /// The substeps for a frame of `frame_seconds`: the setup's `set`, or
 /// more when two moving bodies (dynamic or kinematic) whose paths meet in
@@ -523,15 +529,16 @@ const FAST_BODY_SHARE: f32 = 0.5;
 /// each other would still pass through each other. Shorter substeps catch
 /// that, and they are only taken in a frame where it can happen, so slow
 /// scenes step exactly as before. Worked out from the bodies at the
-/// frame's start (plus what gravity adds over the frame), so a resumed run
-/// takes the same substeps as a straight one.
+/// frame's start, so a resumed run takes the same substeps as a straight
+/// one. Gravity's gain over the frame is left out: counting it, bodies
+/// resting on a support (still, but pulled down) passed for fast, and a
+/// still pile took extra substeps that cracked its bonds.
 fn fast_body_substeps(
     world: &PhysicsWorld,
     bodies: &[BodySlot],
     frame_seconds: f32,
     set: u32,
 ) -> u32 {
-    let gravity = world.gravity.length() * frame_seconds;
     // Each moving body: its handle, its swept box over the frame, its
     // fastest point's speed and its thinnest extent.
     let mut moving = Vec::new();
@@ -547,8 +554,8 @@ fn fast_body_substeps(
             continue;
         }
         let extent = body.mass_properties().max_extent();
-        let fall = if body.is_dynamic() { gravity } else { 0.0 };
-        let speed = body.linvel().length() + fall + body.angvel().length() * extent;
+        let spin = body.angvel().length() * extent;
+        let speed = body.linvel().length() + spin;
         let mut thickness = f32::MAX;
         let mut swept: Option<Aabb> = None;
         for &c in body.colliders() {
@@ -564,6 +571,8 @@ fn fast_body_substeps(
             handle: slot.handle,
             swept: swept.loosened(speed * frame_seconds),
             speed,
+            linvel: body.linvel(),
+            spin,
             thickness,
         });
     }
@@ -580,11 +589,14 @@ fn fast_body_substeps(
             if i == j {
                 continue;
             }
-            let closing = (a.speed + b.speed) * frame_seconds;
-            // Half the thinnest extent of each, together: further than
-            // that in one substep and the two may be found past each
-            // other's middles, or not overlapping at all.
-            let depth = FAST_BODY_SHARE * (a.thickness + b.thickness);
+            // How fast they can close in: their relative velocity and both
+            // spins. (Not their speeds added up: the pieces of a bonded
+            // block falling together aren't closing in at all.)
+            let closing = ((a.linvel - b.linvel).length() + a.spin + b.spin) * frame_seconds;
+            // Most of the thinnest half size of each, together: further
+            // than their sum in one substep and the two may be found past
+            // each other's middles, or not overlapping at all.
+            let depth = CLOSING_SHARE * (a.thickness + b.thickness);
             if depth <= 0.0 || closing <= depth * set as f32 || !a.swept.intersects(&b.swept) {
                 continue;
             }
@@ -600,6 +612,9 @@ struct Moving {
     handle: RigidBodyHandle,
     swept: Aabb,
     speed: f32,
+    linvel: Vector,
+    /// Its fastest point's speed from turning.
+    spin: f32,
     thickness: f32,
 }
 
