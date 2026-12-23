@@ -332,6 +332,34 @@ pub fn smooth_geometry(
     Ok(out)
 }
 
+/// Smooth Brush (SBR-10, SBR-11): `points` smoothed in full, then each
+/// taken its weight's share of the way there. [`smooth_geometry`] weighs
+/// every pass instead, so 80 passes at 10 % would move a point most of the
+/// way.
+pub fn smooth_share(
+    mesh: &Mesh,
+    points: &BTreeSet<u32>,
+    options: &SmoothOptions,
+    weights: &[f64],
+) -> Result<Mesh> {
+    if points
+        .iter()
+        .all(|&v| weights.get(v as usize).is_none_or(|&w| w <= 0.))
+    {
+        options.validate()?;
+        return Ok(mesh.clone());
+    }
+    let mut out = smooth_geometry(mesh, points, options, None)?;
+    for &v in points {
+        let i = v as usize;
+        if let (Some(p), Some(&from)) = (out.vertices.get_mut(i), mesh.vertices.get(i)) {
+            let w = weights.get(i).map_or(0., |w| w.clamp(0., 1.));
+            *p = from + (*p - from) * w;
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
