@@ -263,7 +263,8 @@ fn worst_squeeze(sim: &Simulation) -> (f32, f32) {
 
 #[test]
 fn sand_squeezed_against_the_domain_wall_does_not_explode() {
-    for on in [Compute::Cpu, Compute::Gpu] {
+    let card = on_gpu().then_some(Compute::Gpu);
+    for on in std::iter::once(Compute::Cpu).chain(card) {
         let setup = cube_through(MpmMaterial::sand(), 0.05, MpmSolver::POSITION_BASED, on);
         let (fast, high) = worst_squeeze(&run(setup, 72));
         eprintln!("squeezed on {on:?}: fastest {fast} m/s, highest {high} m");
