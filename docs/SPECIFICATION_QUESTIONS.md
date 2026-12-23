@@ -2014,8 +2014,12 @@ first version, all *provisional* ("close enough and sane"):
 - ST-Q27 Match Specular off: Reflection Amount still splits by Reflection
   Fresnel into Metallic and the Coat (the earlier G-02 mapping; Reflection
   Color unused). What does the reference do with Match Specular off?
-- ST-Q28 Shading Model Traditional and Energy Conserving render exactly as
-  Principled. How do they differ in the reference?
+- ST-Q28 (partly answered 2026-12-23, SPA-01..06) Traditional, Energy
+  Conserving and Physically Based reflect Specular Amount itself straight
+  on, Principled 0.08 of it: built. Still different from the reference:
+  Traditional doesn't dim its diffuse part by the reflection (ours does,
+  as Cycles' principled surface), and Principled ignores Specular Color
+  (ours tints by it).
 - ST-Q29 Not covered by the translation map, kept as they were: glTF export
   and reading pre-version-15 files still use the old Specular curve
   (`material::specular_reflectance`); a Material layer's Shading Model and

@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Traditional, Energy Conserving and Physically Based materials reflect
+  their full Specular Amount, in renders and in the viewport: 50% reflects
+  half the light, where it used to reflect 4%. Existing scenes that use
+  them look shinier. Principled materials don't change.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 
