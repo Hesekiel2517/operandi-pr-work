@@ -106,7 +106,7 @@ fn load_input(b: &mut Bridge, o: &Value) {
             .map(|p| Face {
                 vertices: list(p),
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
