@@ -26,7 +26,8 @@ fn up(by_value: Option<&str>) -> ForceField {
         surface: None,
         by_value: by_value.map(String::from),
     };
-    ForceField::new(&[force], &[], 1.0 / 24.0, 1)
+    let clock = crate::clock::Clock::new(&crate::test_scenes::settings(24));
+    ForceField::new(&[force], &[], &clock)
 }
 
 fn probes(n: usize) -> Vec<Probe> {

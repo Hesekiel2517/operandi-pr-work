@@ -73,7 +73,10 @@ extern "C" {
 /* v47 (Fast GI, Light Paths): OcGi and OcSettings.gi at its end. */
 /* v48 (Performance ▸ Acceleration, CP-19, CP-20): OcSettings
  * bvh_spatial_splits and bvh_compact at its end. */
-#define OC_ABI_VERSION 48
+/* v49 (Driver outputs, #1192): OC_VALUE_DRIVER_A .. OC_VALUE_DRIVER_D. */
+/* v50 (texture bakes): OcBake and OcSettings.bake at its end. Renders
+ * without a bake render as in v49. */
+#define OC_ABI_VERSION 50
 
 /* v36 (Cycles-only Render item rows, RS-C list): OcSettings
  * max_volume_bounces through guiding_training_samples. */
@@ -317,7 +320,11 @@ enum {
   OC_VALUE_TRANSPARENT_COLOR = 10,
   OC_VALUE_DPDU = 11, /* world-space unit tangent along the first UV map's U */
   OC_VALUE_DPDV = 12, /* cross(shading normal, that tangent) */
-  OC_VALUE_COUNT = 13
+  OC_VALUE_DRIVER_A = 13,
+  OC_VALUE_DRIVER_B = 14,
+  OC_VALUE_DRIVER_C = 15,
+  OC_VALUE_DRIVER_D = 16,
+  OC_VALUE_COUNT = 17
 };
 
 typedef struct OcSurface {
@@ -654,6 +661,28 @@ typedef struct OcGi {
   uint32_t light_paths[6];
 } OcGi;
 
+/* A texture bake (ABI 50): instead of looking through the camera, each
+ * pixel of the picture is a point on one mesh, shaded from straight above
+ * (Cycles' own baking, as Blender uses it). triangles NULL = an ordinary
+ * render. Every pass is written as in a render, except that Cycles stops
+ * at a pixel once it has written OC_PASS_POSITION or OC_PASS_NORMAL, so
+ * each of those needs a render of its own. */
+typedef struct OcBake {
+  /* Index into the meshes of the one baked. A displaced one is not diced
+   * (its triangles must stay the caller's): only its points move. */
+  uint32_t mesh;
+  /* Per pixel, top row first: the triangle's index in OcMesh.triangles, or
+   * -1 for no surface here (the pixel stays empty). */
+  const int32_t *triangles;
+  /* Per pixel, 2 floats: the weights of the triangle's first and second
+   * corner at the pixel's centre. */
+  const float *weights;
+  /* Per pixel, 4 floats: how those two weights change from one pixel to
+   * the next, across then down: d first / dx, d first / dy, d second / dx,
+   * d second / dy. Used for antialiasing and texture filtering. */
+  const float *spread;
+} OcBake;
+
 typedef struct OcSettings {
   uint32_t width;
   uint32_t height;
@@ -891,6 +920,7 @@ typedef struct OcSettings {
    * use_bvh_spatial_split and use_bvh_compact_structure, 0 or 1. */
   uint32_t bvh_spatial_splits;
   uint32_t bvh_compact;
+  OcBake bake;
 } OcSettings;
 
 /* OcSettings.denoiser. Automatic: OptiX when a card has it, otherwise

@@ -293,12 +293,12 @@ pub fn edge_curves(
 /// Adds `curves` to `mesh` as new elements on new points (E2C-14), with
 /// the first polygon's material. Returns the new elements' edges.
 pub fn add_curves(mesh: &mut Mesh, curves: &[CurvePoints]) -> Vec<(u32, u32)> {
-    let material = mesh.faces.first().map(|f| f.material.clone());
+    let material = mesh.faces.first().map(|f| f.material);
     let mut edges = Vec::new();
     for (points, kind, closed) in curves {
         let f = push_curve(mesh, points, *kind, *closed, None);
         if let Some(material) = &material {
-            mesh.faces[f].material = material.clone();
+            mesh.faces[f].material = *material;
         }
         let ids = &mesh.faces[f].vertices;
         edges.extend(ids.windows(2).map(|w| edge_key(w[0], w[1])));

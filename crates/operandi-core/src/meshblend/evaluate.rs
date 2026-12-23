@@ -861,7 +861,7 @@ fn output_mode(
                 face.part = Some(if strip(&origin[f]) {
                     "Strips".into()
                 } else {
-                    format!("Patch {}", patch[f])
+                    format!("Patch {}", patch[f]).into()
                 });
             }
         }
@@ -873,7 +873,7 @@ fn output_mode(
                     prepared
                         .iter()
                         .find(|p| p.item == origin[f].item)
-                        .map_or_else(|| "Source".into(), |p| p.name.clone())
+                        .map_or_else(|| "Source".into(), |p| p.name.as_str().into())
                 });
             }
         }

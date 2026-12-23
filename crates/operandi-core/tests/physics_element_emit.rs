@@ -1,7 +1,7 @@
 //! Particle Emitters that emit from elements (Element Values), core
 //! side: the commands and what they refuse, sparks born from particles
 //! and from a dynamic body where a rule sets a value, sources the solver
-//! can't use reported on its tab, and save and reopen as version 183.
+//! can't use reported on its tab, and save and reopen as version 192.
 //! Names are Operandi's own provisional ones (PHYS-Q49).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
@@ -148,21 +148,21 @@ fn element_emitters_check_what_they_are_given() {
 }
 
 #[test]
-fn element_emitters_save_as_version_183_and_older_files_refuse_them() {
+fn element_emitters_save_as_version_192_and_older_files_refuse_them() {
     let (mut e, _, _, sparks) = bursting();
     set(&mut e, sparks, "inheritValues value:off");
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 183);
+    assert_eq!(doc["version"], 192);
     let back = persistence::decode(&bytes).unwrap();
     let emitter = |scene: &Scene| scene.item(sparks).unwrap().particle_emitter().cloned();
     assert_eq!(emitter(&back), emitter(&e.scene));
     let m = emitter(&back).unwrap();
     assert_eq!(m.by_value.as_deref(), Some("burst"));
     assert!(!m.inherit_values);
-    doc["version"] = 182.into();
+    doc["version"] = 191.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("183"));
+    assert!(persistence::decode(&older).unwrap_err().contains("192"));
     e.dispatch(Command::Undo).unwrap();
     let m = e
         .scene

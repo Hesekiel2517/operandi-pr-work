@@ -39,6 +39,7 @@ use rapier3d::prelude::{SharedShape, TriMeshFlags};
 use rayon::prelude::*;
 
 use crate::abort::Abort;
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe};
 use crate::mpm::{
@@ -133,10 +134,19 @@ pub(crate) struct MpmWorld {
     colliders: Vec<MpmCollider>,
     forces: ForceField,
     gravity: Vector,
+    /// Simulated seconds of the step being taken: set by `pace` before
+    /// each step, from `clock`.
     frame_seconds: f32,
+    clock: Clock,
 }
 
 impl MpmWorld {
+    /// Takes the step length of the step into `frame` from the clock
+    /// (slow motion, clock.rs). The stepper calls it before each step.
+    pub fn pace(&mut self, frame: i32) {
+        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+    }
+
     /// `None` when the setup has no material bodies. Fills meshes with
     /// points, which can fail (nothing inside, too many points).
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<MpmWorld>> {
@@ -180,14 +190,10 @@ impl MpmWorld {
             used_gpu: Default::default(),
             runs,
             colliders,
-            forces: ForceField::new(
-                &setup.forces,
-                &[],
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
+            clock: Clock::new(s),
         }))
     }
 

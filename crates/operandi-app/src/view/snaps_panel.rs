@@ -426,7 +426,7 @@ fn toggle_row(ui: &mut Ui, icon: crate::icons::Icon, label: &str, on: bool) -> e
         egui::Sense::click(),
     );
     let (fill, text) = if on {
-        (theme::orange(), theme::on_orange())
+        (theme::lit::fill(), theme::lit::ink())
     } else if response.hovered() && ui.is_enabled() {
         (theme::hover(), theme::text())
     } else {
@@ -440,6 +440,9 @@ fn toggle_row(ui: &mut Ui, icon: crate::icons::Icon, label: &str, on: bool) -> e
         )
     };
     ui.painter().rect_filled(rect, 3., fill);
+    if on {
+        theme::lit::paint_rim(ui, rect, 3.);
+    }
     let square =
         egui::Rect::from_min_size(rect.left_top() + egui::vec2(4., 3.), egui::vec2(24., 24.));
     if ui.is_enabled() {

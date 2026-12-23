@@ -283,10 +283,10 @@ fn a_rule_holds_a_dynamic_body_in_the_air() {
 }
 
 /// Every Substep (PHYS-Q43): set by command, listed, saved as native
-/// version 182 (older files refuse it), and refused on anything but
+/// version 191 (older files refuse it), and refused on anything but
 /// particles with a problem on the solver's tab.
 #[test]
-fn a_rule_runs_every_substep_and_saves_as_182() {
+fn a_rule_runs_every_substep_and_saves_as_191() {
     let (mut e, s, solver) = sleeping();
     ok(
         &mut e,
@@ -305,7 +305,7 @@ fn a_rule_runs_every_substep_and_saves_as_182() {
     assert!(e.physics_problems(solver).is_empty());
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 182);
+    assert_eq!(doc["version"], 191);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(solver).unwrap().dynamics_solver().unwrap().rules,

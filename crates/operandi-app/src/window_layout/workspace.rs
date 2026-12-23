@@ -55,6 +55,7 @@ impl Operandi {
         let enabled = self.action_enabled(shown.action);
         ui.painter()
             .rect_filled(rect, 2., theme::chrome::button_fill(&response, active));
+        theme::chrome::button_rim(ui, rect, 2., &response, active);
         let mode = match button.base() {
             button_variants::ButtonAction::Mode(mode) => mode,
             _ => Mode::Polygon,
@@ -80,7 +81,7 @@ impl Operandi {
             if !enabled {
                 theme::disabled_text()
             } else if active {
-                theme::chrome::active_text()
+                theme::lit::toolbox_ink()
             } else {
                 theme::text()
             },
@@ -1614,6 +1615,10 @@ impl Operandi {
                 self.execute_from(operandi_core::Source::Typed, &command);
                 response.surrender_focus();
             }
+            // After the Enter check, so Alt+Enter's own Enter runs nothing.
+            if std::mem::take(&mut self.focus_command_line) {
+                response.request_focus();
+            }
         });
     }
     pub(crate) fn action_context_choice(
@@ -1650,10 +1655,10 @@ impl Operandi {
         let set = self.editor.action_context != ActionContext::default();
         let label = self.action_center_label();
         let words = crate::view::action_center_menu::action_center_words();
-        egui::containers::menu::MenuButton::from_button(
-            icons::steady_mode_bar_button(ui, icons::Icon::ActionCenter, label, &words)
-                .selected(set),
-        )
+        egui::containers::menu::MenuButton::from_button(theme::lit::rimmed(
+            icons::steady_mode_bar_button(ui, icons::Icon::ActionCenter, label, &words),
+            set,
+        ))
         .ui(ui, |ui| self.action_center_menu(ui));
     }
 
@@ -1670,10 +1675,10 @@ impl Operandi {
             .collect();
         words.extend([falloff_word(None), "Invert"]);
         // UIC-01 / UIC-23: lit while a falloff is on (Jason, 2026-12-21).
-        let response = ui.add(
-            icons::steady_mode_bar_button(ui, icons::Icon::Falloff, label, &words)
-                .selected(self.editor.spatial_falloff.is_some()),
-        );
+        let response = ui.add(theme::lit::button(
+            icons::steady_mode_bar_button(ui, icons::Icon::Falloff, label, &words),
+            self.editor.spatial_falloff.is_some(),
+        ));
         #[cfg(test)]
         self.layouts
             .mode_bar_rects
@@ -1717,10 +1722,10 @@ impl Operandi {
             self.shortcut("Snapping Options")
         );
         let snapping = ui
-            .add(
-                icons::steady_mode_bar_button(ui, icons::Icon::Snapping, label, &SNAPPING_LABELS)
-                    .selected(self.snapping.enabled && !options),
-            )
+            .add(theme::lit::button(
+                icons::steady_mode_bar_button(ui, icons::Icon::Snapping, label, &SNAPPING_LABELS),
+                self.snapping.enabled && !options,
+            ))
             .on_hover_text(tip);
         if snapping.clicked() {
             if options {
@@ -1744,8 +1749,10 @@ impl Operandi {
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
         let settings = ui.input(|i| i.modifiers.alt);
         let fixed = self.editor.scene.workplane.fixed;
-        let workplane = icons::mode_bar_button(ui, icons::Icon::Workplane, "Work Plane")
-            .selected(fixed && !settings);
+        let workplane = theme::lit::button(
+            icons::mode_bar_button(ui, icons::Icon::Workplane, "Work Plane"),
+            fixed && !settings,
+        );
         let tip = if fixed {
             "Work plane fixed · click: back to automatic (follows the view)"
         } else {
@@ -1884,10 +1891,10 @@ impl Operandi {
         // UIC-01/UIC-23: lit in the accent colour while Symmetry is on, like
         // the Snapping button (Jason, 2026-11-14).
         let response = ui
-            .add(
-                icons::steady_mode_bar_button(ui, icons::Icon::Symmetry, shown, &[&label])
-                    .selected(on && !options),
-            )
+            .add(theme::lit::button(
+                icons::steady_mode_bar_button(ui, icons::Icon::Symmetry, shown, &[&label]),
+                on && !options,
+            ))
             .on_hover_text(format!(
                 "Symmetry{} · {}\nClick to turn Symmetry on or off · hold Option and click, or \
                  right-click, for the Symmetry options",

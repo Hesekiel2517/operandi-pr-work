@@ -33,7 +33,7 @@ pub struct SimRule {
     /// The new value.
     pub to: String,
     /// Runs after every substep instead of once a frame; particles only
-    /// (native version 182, PHYS-Q43).
+    /// (native version 191, PHYS-Q43).
     #[serde(skip_serializing_if = "is_false")]
     pub every_substep: bool,
 }

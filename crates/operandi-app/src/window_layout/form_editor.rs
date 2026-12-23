@@ -1006,7 +1006,7 @@ impl Operandi {
             crate::numeric_tab::register(ui, &edit, None);
             let finding = self.form_editor.finding;
             if ui
-                .add(Button::new("Find on Screen").selected(finding))
+                .add(crate::theme::lit::button(Button::new("Find on Screen"), finding))
                 .on_hover_text("Click a button anywhere to show its form here (Esc stops)")
                 .clicked()
             {
@@ -1045,7 +1045,10 @@ impl Operandi {
         ui.horizontal_wrapped(|ui| {
             for kind in NewKind::ALL {
                 let on = self.form_editor.new_kind == kind;
-                if ui.add(Button::new(kind.label()).selected(on)).clicked() {
+                if ui
+                    .add(crate::theme::lit::button(Button::new(kind.label()), on))
+                    .clicked()
+                {
                     self.form_editor.new_kind = kind;
                 }
             }

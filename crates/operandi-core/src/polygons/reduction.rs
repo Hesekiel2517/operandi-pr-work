@@ -454,10 +454,10 @@ fn common_face(mesh: &Mesh) -> Result<Face> {
     Ok(Face {
         vertices: Vec::new(),
         uv: None,
-        material: first.material.clone(),
+        material: first.material,
         smooth: first.smooth,
-        part: first.part.clone(),
-        material_label: first.material_label.clone(),
+        part: first.part,
+        material_label: first.material_label,
     })
 }
 
@@ -484,6 +484,7 @@ fn require_lossless_data(mesh: &Mesh) -> Result<()> {
         extrude_edge_uses,
         relative_morphs: _,
         absolute_morphs: _,
+        rgba_colors: _,
         smoothing_labels,
         representations,
         creases,
@@ -591,6 +592,7 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
         extrude_edge_uses: _,
         relative_morphs,
         absolute_morphs,
+        rgba_colors,
         smoothing_labels,
         representations,
         creases: _,
@@ -668,6 +670,7 @@ fn rebuild(mesh: &Mesh, vertex_sources: &[u32], triangles: &[[u32; 3]]) -> Resul
                 .map(|(name, m)| (name.clone(), surviving(m, vertex_sources)))
                 .collect(),
             absolute_morphs: absolute_morphs.clone(),
+            rgba_colors: rgba_colors.clone(),
             smoothing_labels: smoothing_labels
                 .first()
                 .map(|label| vec![label.clone(); count])

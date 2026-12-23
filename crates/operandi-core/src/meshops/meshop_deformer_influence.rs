@@ -93,7 +93,11 @@ pub fn names_on(mesh: &Mesh, kind: InfluenceType) -> Vec<String> {
             .iter()
             .map(|f| crate::scene_items::statistics::material_name(&f.material).to_owned())
             .collect(),
-        InfluenceType::Part => mesh.faces.iter().filter_map(|f| f.part.clone()).collect(),
+        InfluenceType::Part => mesh
+            .faces
+            .iter()
+            .filter_map(|f| f.part.map(String::from))
+            .collect(),
     };
     names.into_iter().collect()
 }

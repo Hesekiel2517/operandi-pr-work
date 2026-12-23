@@ -20,7 +20,7 @@ The path tools work along a path you click out in the view: a smooth **Curve**, 
 Already drew the curve? Use it as the path instead of clicking a new one.
 
 1. Select the polygons to extrude. For a curve in the same mesh, click the curve first. If its Draw tool opens, drop that tool, then Shift-click the polygons. A curve on another visible mesh can stay unselected.
-2. Click **Curve Extrude** (or Curve Clone, or a Bezier or B-Spline version), then click once in empty space in the view. That click takes the curve as the path; it doesn't add a point.
+2. Click **Curve Extrude** (or Curve Clone, or a Bezier or B-Spline version), then click once in empty space in the view. That click takes the curve as the path; it doesn't add a point. While the pointer is over the view, the curve that click will take is lit up. With several background curves it is the one made first, wherever it is in the Items list; use **Follow Curve** for another.
 3. Press **Q**, or click **Drop Tool**, to keep the result.
 
 You can also pick any curve in the scene from **Follow Curve** in the path section of the tool's properties. The list shows usable curves on visible meshes by item name, including curves produced by a Mesh Stack on another mesh.
@@ -34,6 +34,25 @@ A whole closed curve makes a ring. If the source polygons share edges with the r
 **Align to Normal** (under Path Steps, off by default) first turns the polygons so they face along the start of the path. Along a curve that twists through space, each step turns the polygons only as much as the curve bends there, so nothing spins about the curve on its own.
 
 To keep the result tied to the curve, so that it follows when you reshape the curve later, use the **Curve Extrude** step in the Mesh Stack instead, with the curve's mesh as its **Path Item** (see [Tool steps in the Mesh Stack](../panels/mesh-stack-tool-steps.md)).
+
+## Roll and pull at each point
+
+Click a path point in the view to make it the **Current Point**, then set its values in the path section of the tool's properties.
+
+- **Bank Angle** rolls the path at that point, in the Extrude and Clone tools. Between two points the roll changes evenly. **Twist** adds an even turn from the start of the path to its end.
+- **Weight** (B-Spline paths) sets how hard the point pulls the path toward itself: 0% is the usual pull, 100% is twice that, and -100% lets go of the path.
+
+An open B-Spline path never reaches the angles of its last two points, so **Bank Angle** is greyed there. It is also greyed on Bezier paths for now; **Bank** rolls the whole Bezier path instead.
+
+## Extrude a curve
+
+Curve Extrude can sweep a curve as well as polygons.
+
+1. In **Polygon** mode, select one or more curves and no polygons. (With polygons selected too, the curve is the path.)
+2. Click **Curve Extrude** and place the path.
+3. Turn on **Curve Cage** to extrude the straight lines between the points of a B-Spline or Bezier curve. Off, the smooth curve is extruded.
+
+The curve is used up. **Cap Start** and **Cap End** close the ends with a polygon across the curve's shape, and **Invert** turns the walls and caps round together. A straight curve gets no caps.
 
 ## The tools
 

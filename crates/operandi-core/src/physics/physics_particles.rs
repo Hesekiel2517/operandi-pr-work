@@ -153,7 +153,7 @@ pub enum EmitterShape {
     /// cloth, a Material Body, a dynamic body, or the Dynamics Solver for
     /// all its dynamic bodies) have the value Emit by Value names above 0;
     /// Rate is particles per element and unit of that value (native
-    /// version 183, PHYS-Q49).
+    /// version 192, PHYS-Q49).
     Elements,
 }
 
@@ -239,11 +239,11 @@ pub struct ParticleEmitter {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub events_from: Option<u64>,
     /// Element Values: the value that says how much each element emits
-    /// (native version 183).
+    /// (native version 192).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_value: Option<String>,
     /// Element Values: new particles take their element's values (native
-    /// version 183 when off).
+    /// version 192 when off).
     #[serde(skip_serializing_if = "is_true")]
     pub inherit_values: bool,
     /// Body Impacts: the weakest impact that emits, N·s.
@@ -674,6 +674,9 @@ pub struct PointData {
     pub prototypes: u32,
     /// m/s, world space.
     pub velocities: Vec<DVec3>,
+    /// Each simulation value by name, one per point, sorted by name
+    /// (`physics_point_values.rs`).
+    pub values: Vec<(String, Vec<f32>)>,
 }
 
 impl PointData {
@@ -840,6 +843,7 @@ pub fn points_mesh(data: &PointData, world: DMat4) -> Mesh {
                 .map(|(v, &id)| (v as u32, vec![id as f64])),
         ),
     );
+    maps.extend(crate::physics_point_values::value_maps(data));
     if data.prototypes > 1 {
         maps.insert(
             MEMBER_MAP.into(),
@@ -888,7 +892,8 @@ pub fn with_particles(scene: &Scene) -> Option<Scene> {
             continue;
         };
         // Moved since the points were shown (a drag): built again here.
-        let maps = replicated.contains(&id);
+        // Points with simulation values show them as maps too.
+        let maps = replicated.contains(&id) || !shown.data.values.is_empty();
         out.items[n].mesh = match (world == shown.world, maps) {
             (true, _) => shown.mesh(maps).clone(),
             (false, true) => points_mesh(&shown.data, world).into(),

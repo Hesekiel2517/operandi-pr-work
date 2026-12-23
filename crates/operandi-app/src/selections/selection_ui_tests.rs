@@ -243,7 +243,7 @@ fn m15_lasso_selects_unobstructed_polygons_whichever_way_they_face() {
             mesh.faces.push(Face {
                 vertices,
                 uv: None,
-                material: String::new(),
+                material: Default::default(),
                 smooth: false,
                 part: None,
                 material_label: None,
@@ -319,7 +319,7 @@ fn m15_lasso_skips_polygons_hidden_behind_a_surface() {
         mesh.faces.push(Face {
             vertices: vec![first, first + 1, first + 2, first + 3],
             uv: None,
-            material: String::new(),
+            material: Default::default(),
             smooth: false,
             part: None,
             material_label: None,

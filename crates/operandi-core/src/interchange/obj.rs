@@ -4,11 +4,13 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 /// The OBJ text, and the material library when `mtl` names one (Save
-/// Material File): a `newmtl` per material used, with its colour.
+/// Material File): a `newmtl` per material used, with its colour when
+/// `colors`.
 pub(super) fn write(
     meshes: &[WorldMesh],
     as_groups: bool,
     mtl: Option<&str>,
+    colors: bool,
     notes: &mut Vec<String>,
 ) -> (Vec<u8>, Option<Vec<u8>>) {
     let mut out = String::from("# Exported by Operandi\n");
@@ -22,12 +24,15 @@ pub(super) fn write(
         let stored = meshes.first().map(|m| &m.materials);
         let mut lib = String::from("# Exported by Operandi\n");
         for material in &used {
+            let _ = writeln!(lib, "newmtl {}", one_line(material));
+            if !colors {
+                continue;
+            }
             let m = stored
                 .and_then(|s| s.get(*material))
                 .cloned()
                 .unwrap_or_default();
             let [r, g, b] = m.diffuse_color();
-            let _ = writeln!(lib, "newmtl {}", one_line(material));
             let _ = writeln!(lib, "Kd {} {} {}", num(r), num(g), num(b));
         }
         lib.into_bytes()

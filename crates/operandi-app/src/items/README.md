@@ -11,7 +11,8 @@ groups.
 
 - `items_tree.rs`: the Items list on the shared tree list (every open
   scene is a root row).
-- `item_list_ui.rs`: the list header (Add Item, Select popover).
+- `item_list_ui.rs`: the list header (Add Item, Select popover);
+  `add_item_key.rs`: Shift+N's Add Item browser at the pointer.
   `../render/item_icons.rs` matches Add Item icons to scene rows.
 - `item_common_ui.rs`, `item_extras_ui.rs`, `item_transform_ui.rs`: the
   shared item tabs.
@@ -24,7 +25,7 @@ groups.
   `rich_text_editor_ui.rs`, `cable_sim_ui.rs`, `cage_ui.rs`, `effector_ui.rs`, `splat_ui.rs`,
   `volume_ui.rs`: per-kind Properties.
 - `statistics_ui.rs`, `vertex_maps_ui.rs`, `vertex_normal_ui.rs`,
-  `groups_ui.rs`, `create_utility.rs`.
+  `groups_ui.rs`, `create_utility.rs` (drawn by `utility_draw.rs`).
 
 ## Testing
 

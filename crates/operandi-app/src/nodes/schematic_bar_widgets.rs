@@ -104,9 +104,10 @@ fn cell(
         Stroke::new(1_f32, theme::chrome::border()),
         StrokeKind::Inside,
     );
+    theme::chrome::button_rim(ui, rect, corners, &response, on && why.is_none());
     let ink = match (why.is_some(), on) {
         (true, _) => theme::chrome::disabled_text(),
-        (false, true) => theme::chrome::active_text(),
+        (false, true) => theme::lit::toolbox_ink(),
         (false, false) => theme::chrome::text(),
     };
     let r = Rect::from_center_size(rect.center(), Vec2::splat(GLYPH));

@@ -12,6 +12,7 @@ use rapier3d::prelude::{
     PairContacts, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle, SharedShape,
 };
 
+use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
 use crate::mpm_world::{Meeting, Mover, Pushed, find_supports};
@@ -63,6 +64,8 @@ pub struct RapierSolver {
     masses: Vec<MassSpec>,
     /// The bodies that change their shape (`BodyDesc::reshape`).
     reshaping: Vec<BodyId>,
+    /// Simulated time: each frame's step length (slow motion).
+    clock: Clock,
     /// Whether each body is dynamic in the setup, in `bodies` order: only
     /// those can be held (`Solver::set_active`).
     dynamic: Vec<bool>,
@@ -162,12 +165,7 @@ impl RapierSolver {
             alive,
             pulled: Vec::new(),
             anchor,
-            field: ForceField::new(
-                &setup.forces,
-                &setup.goals,
-                s.frame_rate.frame_seconds(),
-                s.frame_start,
-            ),
+            field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
             substeps: s.substeps,
             masses: setup.bodies.iter().map(|b| b.mass).collect(),
             dynamic: (setup.bodies.iter())
@@ -177,6 +175,7 @@ impl RapierSolver {
                 .filter(|b| b.reshape.is_some())
                 .map(|b| b.id)
                 .collect(),
+            clock: Clock::new(s),
         })
     }
 
@@ -456,6 +455,8 @@ impl Solver for RapierSolver {
     }
 
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
+        self.world.integration_parameters.dt =
+            (self.clock.step_seconds(frame) / f64::from(self.substeps)) as f32;
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);

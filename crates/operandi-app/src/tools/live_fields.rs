@@ -98,6 +98,9 @@ impl ToolFields for LiveFields {
         f.push(live_title(app, tool));
         f.items
             .extend(app.live_body(live, &p.params).lift((params, params_mut)));
+        if tool == Tool::EdgeRelax {
+            crate::tools::edge_relax_panel::grey_for_selection(&live.base, &p.params, &mut f);
+        }
         // Profile dropdowns show each profile's curve beside its name.
         crate::profile_library::add_picker_thumbs(&mut f, &app.profile_library.user);
         // The falloff's own sections follow the tool's (FalloffFields,
@@ -685,11 +688,7 @@ pub(crate) fn slide_extras(p: &Parameters, f: &mut Form, edges: bool) {
         );
         crate::tools::edge_slide_panel::edge_slide_duplicate_rows(p, f);
     } else {
-        f.unbuilt(
-            "Duplicate",
-            "off",
-            "Not built yet for points: copying a point and filling around it is a bigger change",
-        );
+        crate::tools::edge_slide_panel::vertex_slide_duplicate_rows(p, f);
     }
     f.field(
         check(
@@ -889,6 +888,7 @@ impl Operandi {
             | Tool::Quantize
             | Tool::RadialAlign
             | Tool::LinearAlign => deform_panel::deform_tool_form(live.tool, p, &mut f),
+            Tool::VertexColor => vertex_color_form(self, p, &mut f),
             Tool::SymmetryTool => self.symmetry_tool_form(&mut f),
         }
         f
@@ -1702,11 +1702,7 @@ fn poly_haul_form(p: &Parameters, f: &mut Form) {
         |p| p.poly_haul_offset,
         |p, v| p.poly_haul_offset = v,
     ))
-    .note(if p.poly_haul_mode.uses_selection() {
-        "Drag anywhere: acts on the selected polygons."
-    } else {
-        "Start the drag on the edge, point or polygon to work on."
-    });
+    .note(crate::poly_haul_drag::hint(p.poly_haul_mode));
 }
 
 /// Edge Slide's Percent and Distance rows. Both are always shown; the one
@@ -1801,6 +1797,18 @@ fn edge_bevel_form(
     }
     edge_bevel_material_fields(p, f);
     edge_bevel_unmeasured_fields(f, bevel);
+    if !bevel {
+        // ECO-06: last, where the greyed box was.
+        f.field(
+            check(
+                "ebc_boundary_extend",
+                "Boundary Extend",
+                |p| p.edge_bevel.boundary_extend,
+                |p, on| p.edge_bevel.boundary_extend = on,
+            )
+            .tip("A selected open edge grows a strip of new polygons, Offset wide, in line with its polygon; off leaves open edges as they are"),
+        );
+    }
 }
 
 /// Mode, the width and the mitering distance.
@@ -2056,12 +2064,14 @@ fn edge_bevel_unmeasured_fields(f: &mut Form, bevel: bool) {
                 why,
             ));
     }
-    f.field(greyed_check(
-        "ebc_boundary_extend",
-        "Boundary Extend",
-        true,
-        why,
-    ));
+    if bevel {
+        f.field(greyed_check(
+            "ebc_boundary_extend",
+            "Boundary Extend",
+            true,
+            why,
+        ));
+    }
 }
 
 /// Chamfer Edit (CEO-01..04). Reverse Direction, Reverse Depth and Profiles
@@ -2177,7 +2187,6 @@ fn tweak_form(p: &Parameters, f: &mut Form) {
     let later = "Not built yet (Tweak slice TWK-3)";
     f.unbuilt("Always Raycast", "on", later)
         .unbuilt("Mix Mode", "Multiply", later)
-        .unbuilt("Slip UVs", "off", later)
         .note("Hover to see what you'd grab, then drag a vertex, edge or polygon. Range spreads the move to nearby points. Each drag is one undo step; the selection is left alone.");
 }
 
@@ -2228,7 +2237,68 @@ fn edge_weight_form(f: &mut Form) {
         )
         .tip("Drag in much smaller steps (1/32 of the normal rate)"),
     )
-    .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
+    .note("Drag left or right anywhere in the view to change Weight. With nothing selected, every edge is weighted; in Polygon mode, the polygons' outline. With a weight map selected in Vertex Maps, the tool changes that map's points instead. Positive pulls the surface toward the edge, negative pushes it away (Tab surfaces only; Catmull-Clark ignores negatives). Any value is kept; the effect stops at ±100%.");
+}
+
+/// Vertex Color (CLR-20..29): Color, Alpha, Use Alpha, Discontinuous.
+/// Settings with no effect on the picked map or in this mode grey out in
+/// place (UIC-117).
+fn vertex_color_form(app: &Operandi, p: &Parameters, f: &mut Form) {
+    use operandi_core::color_maps::{ColorKind, kind_of};
+    let rgba = app.editor.edit_color_map().is_some_and(|name| {
+        let meshes = app.editor.scene.active_meshes();
+        let mut items = meshes.iter().filter_map(|&id| app.editor.scene.item(id));
+        items.any(|i| kind_of(&i.mesh, name) == Some(ColorKind::Rgba))
+    });
+    let polygons = app.editor.scene.selection.mode == Mode::Polygon;
+    let no_alpha = "An RGB map has no alpha; pick an RGBA map";
+    f.field(tf::colour(
+        "vertex_color",
+        "Color",
+        |p: &Parameters| p.vertex_color.color.to_array(),
+        |p, c| p.vertex_color.color = DVec3::from_array(c),
+    ))
+    .field(
+        tf::percent(
+            "vertex_color_alpha",
+            "Alpha",
+            " %",
+            |p: &Parameters| p.vertex_color.alpha,
+            |p, v| {
+                p.vertex_color.alpha = v / 100.;
+                Ok(())
+            },
+        )
+        .enabled_if(
+            rgba && p.vertex_color.use_alpha,
+            if rgba {
+                "Turn on Use Alpha; without it the map gets full alpha"
+            } else {
+                no_alpha
+            },
+        ),
+    )
+    .field(
+        check(
+            "vertex_color_use_alpha",
+            "Use Alpha",
+            |p| p.vertex_color.use_alpha,
+            |p, on| p.vertex_color.use_alpha = on,
+        )
+        .tip("Write Alpha to the map; off writes full alpha")
+        .enabled_if(rgba, no_alpha),
+    )
+    .field(
+        check(
+            "vertex_color_discontinuous",
+            "Discontinuous",
+            |p| p.vertex_color.discontinuous,
+            |p, on| p.vertex_color.discontinuous = on,
+        )
+        .tip("Color only the selected polygons, so the color stops at their edges instead of blending into their neighbours")
+        .enabled_if(polygons, "Discontinuous works on polygons; switch to Polygon mode"),
+    )
+    .note("Click in the view to color the selection in the picked color map; with nothing selected, the whole mesh. Choose Vertex Map in the view's Display menu to see it.");
 }
 
 /// Settings with no effect grey out in place (UIC-92, UIC-117).

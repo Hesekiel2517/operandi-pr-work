@@ -694,6 +694,7 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
     let mut response = ui.interact(rect, id, Sense::hover());
     let mut changed = false;
     let enabled = ui.is_enabled();
+    let mut lit = None;
     for (i, option) in options.iter().enumerate() {
         let cell = Rect::from_min_size(
             pos2(rect.left() + width * i as f32, rect.top()),
@@ -702,8 +703,8 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
         let r = ui.interact(cell, id.with(i), Sense::click());
         let chosen = i == *index;
         let fill = match (chosen, enabled) {
-            (true, true) => theme::orange(),
-            (true, false) => theme::orange().gamma_multiply(0.45),
+            (true, true) => theme::lit::fill(),
+            (true, false) => theme::lit::fill().gamma_multiply(0.45),
             (false, _) if r.hovered() && enabled => theme::control(),
             _ => theme::field(),
         };
@@ -714,8 +715,11 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
             se: if i + 1 == n { RADIUS } else { 0 },
         };
         ui.painter().rect_filled(cell, radius, fill);
+        if chosen {
+            lit = Some((cell, radius));
+        }
         let color = if chosen && enabled {
-            theme::on_orange()
+            theme::lit::ink()
         } else if !chosen && r.hovered() && enabled {
             // Hovered cells take the button fill, so button text.
             text_colour(ui)
@@ -746,6 +750,10 @@ fn segments(ui: &mut Ui, rect: Rect, id: Id, options: &[String], index: &mut usi
             [pos2(x, rect.top()), pos2(x, rect.bottom())],
             Stroke::new(1.0f32, theme::border()),
         );
+    }
+    // UIC-23: the chosen segment's solid rim, over the shared outline.
+    if enabled && let Some((cell, radius)) = lit {
+        theme::lit::paint_rim(ui, cell, radius);
     }
     if changed {
         response.mark_changed();
