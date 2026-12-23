@@ -466,6 +466,8 @@ fn wire_cost(run: &mut Run, a: &mut Operandi) {
     let shown = a.display.settings;
     a.display.settings.active.overlay = crate::view_display::Overlay::None;
     a.display.settings.inactive.overlay = crate::view_display::Overlay::None;
+    // Item mode's wire is this switch, whatever the overlay (VS-6).
+    a.display.settings.drawing.item_mode_wireframe = false;
     run.measure(a, "orbit_no_wire", turn);
     a.display.settings = shown;
     run.frame(a, vec![]);

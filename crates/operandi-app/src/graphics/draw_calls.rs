@@ -37,34 +37,36 @@ pub(crate) fn total() -> u64 {
 }
 
 /// Wire strokes sent to the card since the test program started: all of
-/// them, and those of meshes whose wire the view cut down first (a big
-/// mesh under Fade Wireframe on Small Polygons, gpu.rs `faded_wire`).
+/// them; those of meshes whose wire the view cut down first (a big mesh
+/// under Fade Wireframe on Small Polygons, gpu.rs `faded_wire`); and of
+/// those, the ones sent as never-fading strokes alone (`WireRun::Features`;
+/// the rest went as whole clusters, faded or not).
 #[cfg(test)]
-static WIRE: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static WIRE: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 
-/// Records `strokes` wire strokes sent for one mesh; `cut`: the view had
-/// cut its wire down to these first. Call it beside the draw.
+/// Records the wire strokes sent for one mesh: `strokes` in all, `kept` of
+/// them as never-fading strokes alone; `cut`: the view had cut its wire
+/// down to these first. Call it beside the draw.
 #[inline]
-pub(crate) fn wire(strokes: u64, cut: bool) {
+pub(crate) fn wire(strokes: u64, kept: u64, cut: bool) {
     #[cfg(test)]
     {
         WIRE[0].fetch_add(strokes, Ordering::Relaxed);
         if cut {
             WIRE[1].fetch_add(strokes, Ordering::Relaxed);
+            WIRE[2].fetch_add(kept, Ordering::Relaxed);
         }
     }
     #[cfg(not(test))]
-    let _ = (strokes, cut);
+    let _ = (strokes, kept, cut);
 }
 
-/// The wire strokes sent so far: all, and those of cut-down wires. Read
-/// before and after a frame, as `total`.
+/// The wire strokes sent so far: all, those of cut-down wires, and of
+/// those the never-fading ones sent alone. Read before and after a frame,
+/// as `total`.
 #[cfg(test)]
-pub(crate) fn wire_sent() -> [u64; 2] {
-    [
-        WIRE[0].load(Ordering::Relaxed),
-        WIRE[1].load(Ordering::Relaxed),
-    ]
+pub(crate) fn wire_sent() -> [u64; 3] {
+    [0, 1, 2].map(|k| WIRE[k].load(Ordering::Relaxed))
 }
 
 #[cfg(test)]

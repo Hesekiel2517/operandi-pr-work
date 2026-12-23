@@ -1053,15 +1053,17 @@ struct FadedWire<'a> {
     pulled: Option<&'a crate::graphics::wire_pull::PullWire>,
 }
 impl FadedWire<'_> {
-    /// The strokes its runs send (draw_calls.rs `wire`).
-    fn strokes(&self) -> u64 {
+    /// The strokes its runs send, and those of them sent as never-fading
+    /// strokes alone (draw_calls.rs `wire`).
+    fn strokes(&self) -> [u64; 2] {
         use crate::gpu_scene::WireRun;
-        self.runs
-            .iter()
-            .map(|run| match run {
-                WireRun::Strokes(r) | WireRun::Features(r) => u64::from(r.end - r.start),
-            })
-            .sum()
+        self.runs.iter().fold([0, 0], |[all, kept], run| match run {
+            WireRun::Strokes(r) => [all + u64::from(r.end - r.start), kept],
+            WireRun::Features(r) => {
+                let n = u64::from(r.end - r.start);
+                [all + n, kept + n]
+            }
+        })
     }
     /// Makes the draw calls, with the pipeline and the groups set.
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -3961,10 +3963,8 @@ impl ViewportGpu {
                     let faded = (!over && world.looks[k].fades_small_wire())
                         .then(|| self.faded_wire(b, &world.camera))
                         .flatten();
-                    crate::graphics::draw_calls::wire(
-                        faded.as_ref().map_or(b.strokes(), FadedWire::strokes),
-                        faded.is_some(),
-                    );
+                    let [sent, kept] = faded.as_ref().map_or([b.strokes(), 0], FadedWire::strokes);
+                    crate::graphics::draw_calls::wire(sent, kept, faded.is_some());
                     if faded.is_some() || b.per_stroke {
                         std::mem::take(&mut runs).draw(pass, 1, 3);
                         pass.set_bind_group(1, look, &[]);

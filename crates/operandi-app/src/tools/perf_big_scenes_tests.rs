@@ -314,8 +314,9 @@ fn instancing_stats(a: &Operandi, name: &str) {
 /// OPERANDI_PERF_WIRES: what the wire over the fills costs a turning view
 /// of this scene, and how much of it the card is sent. Three full turns:
 /// as the scene is shown, with Fade Wireframe on Small Polygons off, and
-/// with no wire; each with the wire strokes sent a frame (all, and those
-/// of meshes whose wire the view cut down first) and the draw calls. A
+/// with no wire; each with the wire strokes sent a frame (all, those of
+/// meshes whose wire the view cut down first, and of those the
+/// never-fading ones sent alone) and the draw calls. A
 /// user's 47M-triangle scene of over a thousand meshes turned at 13
 /// frames a second with its wire on and the fade ticked (2026-12-23).
 fn wire_cost(b: &Bench, a: &mut Operandi, name: &str) {
@@ -333,12 +334,13 @@ fn wire_cost(b: &Bench, a: &mut Operandi, name: &str) {
         let n = frames.len() as u64;
         let now = draw_calls::wire_sent();
         println!(
-            "PERF {name}/wire_{what} median_ms={:.1} p95_ms={:.1} max_ms={:.1} strokes_sent={} of_cut_wires={} draws={}",
+            "PERF {name}/wire_{what} median_ms={:.1} p95_ms={:.1} max_ms={:.1} strokes_sent={} of_cut_wires={} never_fading_alone={} draws={}",
             frames[frames.len() / 2],
             frames[frames.len() * 95 / 100],
             frames[frames.len() - 1],
             (now[0] - sent[0]) / n,
             (now[1] - sent[1]) / n,
+            (now[2] - sent[2]) / n,
             (draw_calls::total() - calls) / n,
         );
     };
@@ -350,6 +352,8 @@ fn wire_cost(b: &Bench, a: &mut Operandi, name: &str) {
     let shown = a.display.settings;
     a.display.settings.active.overlay = crate::view_display::Overlay::None;
     a.display.settings.inactive.overlay = crate::view_display::Overlay::None;
+    // Item mode's wire is this switch, whatever the overlay (VS-6).
+    a.display.settings.drawing.item_mode_wireframe = false;
     turn(a, "no_wire");
     a.display.settings = shown;
     b.frame(a, vec![]);
