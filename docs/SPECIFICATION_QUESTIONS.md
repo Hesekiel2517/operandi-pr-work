@@ -12781,11 +12781,14 @@ Not built; each waits for research (no guessed behaviour):
   Built to MS-01/02; the old tests now check the new rules.
 - **MIC-01..06 (measured 2026-12-23) narrow MS-01:** only the first press
   places the centre, wherever it is, and no handle shows before it. Later
-  clicks change nothing. Open: pressing and dragging in empty space once
-  the centre is placed; it still brings the centre along.
-- **MS-04 is unmeasured:** its test never had Snap to World Axis on.
-- **MS-Q2 (open, unchanged):** what Snap to World Axis does for Mirror.
-  MR-33 is kept as it was, and only applies when no target snapped.
+  clicks and drags in empty space change nothing (MIC-10).
+- **MIC-11/12 (measured 2026-12-23) replace MS-04 and MR-33:** World Axis
+  in the snapping options decides, and the centre handle jumps to either
+  world axis seen in the view. A point target in range still wins.
+- **MS-Q2 (open, being measured):** what Mirror's own Snap to World Axis does
+  for the other handles; whether the first press snaps to an axis (built: no);
+  where both axes cross (built: the nearer line); a moved work plane (built:
+  the world's own axes, the depth kept).
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
   Rotation and Three Points handles, Left/Up handle snapping.
 
