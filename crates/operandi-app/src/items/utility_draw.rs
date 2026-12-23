@@ -109,56 +109,37 @@ impl Operandi {
         }
     }
 
-    /// Dimensions: the selection's box with one size per axis.
+    /// Dimensions, while it is on (DMN-02): one line along each axis of the
+    /// selection's box, meeting at a corner, with its size. An axis the
+    /// selection is flat along has neither.
     pub(super) fn draw_dimensions(&self, painter: &egui::Painter, r: Rect) {
-        let accent = theme::chrome::active();
-        let text = theme::viewport::label();
-        let font = FontId::proportional(12.);
-        let project = |p: DVec3| self.camera.project(p, r).map(|(q, _)| q);
-        let line = |a: DVec3, b: DVec3, width: f32| {
-            if let (Some(a), Some(b)) = (project(a), project(b)) {
-                painter.line_segment([a, b], Stroke::new(width, accent));
-            }
-        };
+        /// Below this, in metres, the selection counts as flat.
+        const FLAT: f64 = 1e-9;
         let Some((size, centre, axes)) = self.dimension_box() else {
             return;
         };
-        let half = [
-            axes[0] * size.x / 2.,
-            axes[1] * size.y / 2.,
-            axes[2] * size.z / 2.,
-        ];
+        let project = |p: DVec3| self.camera.project(p, r).map(|(q, _)| q);
+        let half = [0, 1, 2].map(|k| axes[k] * size[k] / 2.);
         let corner =
             |sx: f64, sy: f64, sz: f64| centre + half[0] * sx + half[1] * sy + half[2] * sz;
-        for (a, b) in [
-            ((-1., -1., -1.), (1., -1., -1.)),
-            ((-1., 1., -1.), (1., 1., -1.)),
-            ((-1., -1., 1.), (1., -1., 1.)),
-            ((-1., 1., 1.), (1., 1., 1.)),
-            ((-1., -1., -1.), (-1., 1., -1.)),
-            ((1., -1., -1.), (1., 1., -1.)),
-            ((-1., -1., 1.), (-1., 1., 1.)),
-            ((1., -1., 1.), (1., 1., 1.)),
-            ((-1., -1., -1.), (-1., -1., 1.)),
-            ((1., -1., -1.), (1., -1., 1.)),
-            ((-1., 1., -1.), (-1., 1., 1.)),
-            ((1., 1., -1.), (1., 1., 1.)),
+        for (axis, value, from, to) in [
+            ("X", size.x, corner(-1., -1., 1.), corner(1., -1., 1.)),
+            ("Y", size.y, corner(1., -1., 1.), corner(1., 1., 1.)),
+            ("Z", size.z, corner(1., -1., -1.), corner(1., -1., 1.)),
         ] {
-            line(corner(a.0, a.1, a.2), corner(b.0, b.1, b.2), 1.);
-        }
-        // One size per axis, written along three of the box's edges.
-        for (axis, mid, value) in [
-            ("X", corner(0., -1., 1.), size.x),
-            ("Y", corner(1., 0., 1.), size.y),
-            ("Z", corner(1., -1., 0.), size.z),
-        ] {
-            if let Some(q) = project(mid) {
+            if value <= FLAT {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (project(from), project(to)) {
+                painter.line_segment([a, b], Stroke::new(1f32, theme::viewport::guide()));
+            }
+            if let Some(q) = project((from + to) / 2.) {
                 painter.text(
                     q,
                     Align2::CENTER_CENTER,
                     format!("{axis} {}", label_in_units(value)),
-                    font.clone(),
-                    text,
+                    FontId::proportional(12.),
+                    theme::viewport::handle(),
                 );
             }
         }

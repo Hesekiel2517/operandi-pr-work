@@ -870,6 +870,8 @@ operandi_state! {
     category: toolbox::Category,
     /// The Create panel utility in use (Paste Tool, Ruler, Align…), if any.
     utility: Option<create_utility::Utility>,
+    /// The Dimensions display, which stays on beside other tools (#2117).
+    dimensions: items::dimensions::Dimensions,
     /// Sculpt brushes: the active one, every brush's settings and the
     /// stroke in progress (sculpt_ui.rs). Boxed: the app state is large.
     sculpt: Box<sculpt_ui::SculptState>,
@@ -3336,6 +3338,10 @@ impl Operandi {
         // CP-A04: arrow keys walk between items in Item mode.
         if self.pick_walk_key(ctx) {
             ctx.request_repaint();
+            return true;
+        }
+        // DMN-01: Dimensions counts as a tool, so it goes before the clears.
+        if self.dimensions_escape(ctx) {
             return true;
         }
         // SPEC-BACKGROUND-CONSTRAINT: Esc over a view with no tool edit in
