@@ -57,6 +57,9 @@ pub struct Resolved {
     /// Item mode (section 4): one entry per item the tool moves, each with
     /// its own frame (`item_pivots.rs`); empty in the component modes.
     pub item_targets: Vec<crate::item_pivots::ItemTarget>,
+    /// Item mode with picked Instancer copies (copy_pick.rs): the copies
+    /// the tool moves instead of the Instancer; `item_targets` is empty.
+    pub copy_targets: Vec<crate::duplication::copy_pick::CopyTarget>,
     /// AFS-01: rotations turn about the world axes through each group's
     /// centre, not about the group's own axes ([`turns_about_world`]).
     /// Move and Scale values still follow the group's frame.
@@ -545,6 +548,30 @@ impl PivotRequest<'_> {
         self.resolve_about(self.frame()?, &|_| Ok(Vec::new()))
     }
 
+    /// Item mode's targets: the picked Instancer copies (copy_pick.rs),
+    /// else the selected items' pivots, where Symmetry never applies.
+    fn resolve_items(&self, resolved: &mut Resolved) -> Result<()> {
+        let scene = self.scene;
+        if let Some(copies) = crate::duplication::copy_pick::copy_targets(scene) {
+            resolved.copy_targets = copies?;
+            return Ok(());
+        }
+        resolved.item_targets = self.item_targets()?;
+        if matches!(self.tool, Tool::Move | Tool::Transform) {
+            resolved.channel_axes =
+                super::item_pivots::channel_axes(scene, &resolved.item_targets)?;
+            if let Some(axes) = resolved.channel_axes {
+                // IT-07: each arrow follows the direction of its Position channel.
+                resolved.handle.basis = DMat3::from_cols(
+                    axes.x_axis.normalize(),
+                    axes.y_axis.normalize(),
+                    axes.z_axis.normalize(),
+                );
+            }
+        }
+        Ok(())
+    }
+
     /// The full answer about `primary`, the frame the tool holds (the
     /// rules' frame, or one a Move step carried along with the selection).
     /// `reach` names the points of a mesh that the falloff moves beyond the
@@ -569,24 +596,11 @@ impl PivotRequest<'_> {
                 .map(|s| side_of_world(scene, s, primary.center)),
             items: Vec::new(),
             item_targets: Vec::new(),
+            copy_targets: Vec::new(),
             world_turn: false,
         };
         if scene.selection.mode.is_item_selection() {
-            // The "points" are the selected items' pivots; Symmetry never
-            // applies.
-            resolved.item_targets = self.item_targets()?;
-            if matches!(self.tool, Tool::Move | Tool::Transform) {
-                resolved.channel_axes =
-                    super::item_pivots::channel_axes(scene, &resolved.item_targets)?;
-                if let Some(axes) = resolved.channel_axes {
-                    // IT-07: each arrow follows the direction of its Position channel.
-                    resolved.handle.basis = DMat3::from_cols(
-                        axes.x_axis.normalize(),
-                        axes.y_axis.normalize(),
-                        axes.z_axis.normalize(),
-                    );
-                }
-            }
+            self.resolve_items(&mut resolved)?;
             return Ok(resolved);
         }
         // Every active mesh with a selection moves about the one shared
@@ -970,6 +984,8 @@ struct Cached {
     items: Vec<(u64, DMat4)>,
     /// Document base used to evaluate the rig for component matrices.
     rig_base: Option<Scene>,
+    /// Picked copies: their Instancer as the copies were read from it.
+    copy_base: Option<crate::Item>,
     resolved: Arc<Resolved>,
 }
 
@@ -994,6 +1010,10 @@ impl Cached {
             && self.reaching == *reaching
             && self.partners == request.partners
             && self.selection == scene.selection
+            && self
+                .copy_base
+                .as_ref()
+                .is_none_or(|rep| scene.item(rep.id) == Some(rep))
             && match (&self.rig_base, use_rig) {
                 (Some(base), true) => {
                     base.items.stamp() == scene.items.stamp()
@@ -1101,6 +1121,10 @@ impl crate::Editor {
                 partners: request.partners,
                 selection: live.base.selection.clone(),
                 rig_base: use_rig.then(|| live.base.clone()),
+                copy_base: resolved
+                    .copy_targets
+                    .first()
+                    .and_then(|t| live.base.item(t.instancer).cloned()),
                 items: resolved
                     .item_targets
                     .iter()

@@ -376,6 +376,9 @@ impl Editor {
             Command::SetReplicator { item, settings } => self.set_replicator(item, *settings),
             Command::SetGenerator { item, settings } => self.set_generator(item, *settings),
             Command::DetachInstances { item, ids } => self.detach_instances(item, ids),
+            Command::PickInstanceCopies { item, ids, add } => {
+                self.pick_instance_copies(item, ids, add)
+            }
             Command::SetPushApart { item, settings } => self.set_push_apart(item, *settings),
             other => return Err(Box::new(other)),
         })
