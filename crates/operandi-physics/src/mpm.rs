@@ -301,13 +301,35 @@ impl MpmDesc {
         }
     }
 
-    /// Grid nodes along each axis of the domain box.
+    /// Grid nodes along each axis of the domain box, with
+    /// [`WALL_PAD_CELLS`] more past each closed side.
     pub(crate) fn grid_dims(&self) -> [usize; 3] {
         std::array::from_fn(|a| {
-            ((self.domain_max[a] - self.domain_min[a]) / self.cell_size).ceil() as usize + 1
+            let n = ((self.domain_max[a] - self.domain_min[a]) / self.cell_size).ceil() as usize;
+            n + 1 + self.wall_pad(2 * a) + self.wall_pad(2 * a + 1)
         })
     }
+
+    /// The grid's first node: the domain's corner, moved out by
+    /// [`WALL_PAD_CELLS`] past each closed side.
+    pub(crate) fn grid_corner(&self) -> Vec3 {
+        std::array::from_fn(|a| self.domain_min[a] - (self.wall_pad(2 * a) as f32) * self.cell_size)
+    }
+
+    fn wall_pad(&self, side: usize) -> usize {
+        if self.open_sides[side] {
+            0
+        } else {
+            WALL_PAD_CELLS
+        }
+    }
 }
+
+/// Cells the grid reaches past a closed side of the domain box. Points
+/// stay a cell inside the grid and the nodes nearest its ends are walls,
+/// so with this the material stops at the box's face (on a ground plane
+/// at the bottom of the box) instead of a cell above it.
+pub(crate) const WALL_PAD_CELLS: usize = 1;
 
 fn is_false(v: &bool) -> bool {
     !v
@@ -435,9 +457,12 @@ pub(crate) fn validate_mpm(m: &MpmDesc) -> Result<()> {
         return bad(id, "spacing is at most the cell size (about half of it)");
     }
     if !(finite(&m.domain_min) && finite(&m.domain_max))
-        || (0..3).any(|a| m.domain_max[a] - m.domain_min[a] < 5.0 * m.cell_size)
+        || (0..3).any(|a| {
+            let pads = (m.wall_pad(2 * a) + m.wall_pad(2 * a + 1)) as f32;
+            m.domain_max[a] - m.domain_min[a] + pads * m.cell_size < 5.0 * m.cell_size
+        })
     {
-        return bad(id, "the domain box needs at least 5 cells along each axis");
+        return bad(id, "the domain box needs at least 3 cells along each axis");
     }
     let nodes = m
         .grid_dims()

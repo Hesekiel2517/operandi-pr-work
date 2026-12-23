@@ -1,7 +1,8 @@
 //! Material against bodies and its own limits (stage 8): snow sticks to
 //! what it touches and sand doesn't, packed snow that can't pack further
 //! pushes back, grains stay inside a mesh glass (its corners too), and an
-//! elastic jelly springs back where sand slumps.
+//! elastic jelly springs back where sand slumps, and material rests on the
+//! domain box's floor, not a cell above it.
 
 use crate::cloth_tests::cube;
 use crate::mpm_material::snow_yield;
@@ -164,6 +165,39 @@ fn an_elastic_jelly_springs_back() {
     assert!(p.plastic.iter().all(|&j| j == 1.0));
 }
 
+/// Sand in a domain whose floor is at y = 0, with no ground: it rests on
+/// the floor of the box, as on a ground plane there.
+fn on_the_domain_floor(solver: MpmSolver) -> SimSetup {
+    let mut d = slab(
+        MpmMaterial::sand(),
+        block([-0.2, 0.0, -0.05], [0.2, 0.2, 0.05]),
+    );
+    d.solver = solver;
+    d.domain_min[1] = 0.0;
+    let mut s = scene(d, SECOND / 2);
+    (s.bodies, s.colliders) = (Vec::new(), Vec::new());
+    s
+}
+
+fn lowest(p: &MpmFrame) -> f32 {
+    p.positions.iter().map(|x| x[1]).fold(f32::MAX, f32::min)
+}
+
+#[test]
+fn material_rests_on_the_domain_floor() {
+    for solver in [MpmSolver::Mls, MpmSolver::POSITION_BASED] {
+        let s = on_the_domain_floor(solver);
+        let cell = s.mpms[0].cell_size;
+        let sim = run(s, SECOND / 2);
+        let low = lowest(&points(&sim, SECOND / 2));
+        // It stood a whole cell above the floor before.
+        assert!(
+            (-0.01..0.3 * cell).contains(&low),
+            "{solver:?}: lowest {low}"
+        );
+    }
+}
+
 /// The card keeps snow on a ceiling like the CPU does.
 #[cfg(feature = "gpu")]
 #[test]
@@ -182,4 +216,20 @@ fn the_card_hangs_snow_like_the_cpu() {
     }
     assert!(heights[1] > 0.45, "the card holds snow up ({heights:?})");
     assert!((heights[0] - heights[1]).abs() < 0.03, "{heights:?}");
+}
+
+/// The card puts material on the domain's floor like the CPU does.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_card_rests_material_on_the_domain_floor() {
+    if crate::test_scenes::gpu_tests_off() || crate::mpm_gpu::mpm_gpu().is_none() {
+        println!("no graphics card that can compute here");
+        return;
+    }
+    let mut s = on_the_domain_floor(MpmSolver::POSITION_BASED);
+    s.settings.compute = setup::Compute::Gpu;
+    let cell = s.mpms[0].cell_size;
+    let sim = run(s, SECOND / 2);
+    let low = lowest(&points(&sim, SECOND / 2));
+    assert!((-0.01..0.3 * cell).contains(&low), "lowest {low}");
 }

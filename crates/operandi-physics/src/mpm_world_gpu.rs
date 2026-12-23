@@ -178,7 +178,7 @@ fn card_grid(
     seconds: f32,
 ) -> Option<(Vector, [usize; 3])> {
     let d = &run.desc;
-    let (corner, n) = (vector(d.domain_min), d.grid_dims());
+    let (corner, n) = (vector(d.grid_corner()), d.grid_dims());
     if d.open_sides.iter().all(|o| !o) {
         return Some((corner, n));
     }

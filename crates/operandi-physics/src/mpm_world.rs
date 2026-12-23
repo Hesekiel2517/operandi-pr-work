@@ -756,7 +756,7 @@ impl Grid {
         Grid {
             dims,
             lead,
-            origin: vector(d.domain_min),
+            origin: vector(d.grid_corner()),
             dx: d.cell_size,
             open: d.open_sides,
             axes: [0, 1, 2].map(|a| Axis::range(dims[a], lead[a], lead[a] + n[a])),
@@ -1439,7 +1439,7 @@ fn prepare(desc: MpmDesc, seed: u64) -> Result<MpmRun> {
         )));
     }
     let (lead, dims) = lattice_of(&desc);
-    let first = vector(desc.domain_min) - whole(lead) * desc.cell_size;
+    let first = vector(desc.grid_corner()) - whole(lead) * desc.cell_size;
     let (lo, hi) = safe_box(first, dims, desc.cell_size);
     let positions: Vec<_> = positions
         .iter()
