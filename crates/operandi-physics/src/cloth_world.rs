@@ -44,6 +44,9 @@ use crate::shape_cache::ShapeCache;
 
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
+/// A point this share of the thickness further from a body than the
+/// thickness still touches it, for friction.
+const TOUCH_SLACK: f32 = 0.01;
 /// VBD looks for bodies this many thicknesses around each point.
 const CONTACT_REACH: f32 = 2.0;
 /// Passes of the strain limit per substep (a few converge the cap).
@@ -51,6 +54,18 @@ const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
 /// substep's, so a few suffice).
 const ROTATION_PASSES: usize = 8;
+/// The same at a frame's first substep, which starts from no turn so a
+/// resumed frame gives the same result; the iteration stops early once
+/// it has converged.
+const FIRST_ROTATION_PASSES: usize = 64;
+
+/// Where the points were at a substep's start, and where they would be
+/// now with nothing holding them.
+#[derive(Clone, Copy)]
+struct Moves<'a> {
+    prev: &'a [Vector],
+    predicted: &'a [Vector],
+}
 
 /// One body collider as cloth sees it.
 struct ClothCollider {
@@ -295,6 +310,15 @@ impl ClothWorld {
         let n = x.len();
         let mut prev = x.clone();
         let start = x.clone();
+        let (rest_points, piece): (Vec<Vector>, Vec<u32>) = if d.self_collide {
+            let rest = d.points.iter().map(|p| vector(*p)).collect();
+            (rest, crate::cloth_self::pieces(n, &run.edges))
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        // Where each point would be this substep with nothing holding it
+        // (after the forces, before the springs and the bodies).
+        let mut predicted = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -354,6 +378,7 @@ impl ClothWorld {
             }
             let touches = d.collide && !self.colliders.is_empty();
             if touches {
+                predicted.copy_from_slice(&x);
                 self.collider_poses(before, now, t, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
@@ -368,7 +393,15 @@ impl ClothWorld {
                 project_volume(run, factor, &mut x);
             }
             if !run.rest.is_empty() {
-                keep_shape(run, shape_share, &mut turn, &mut x);
+                // The frame's first substep starts from no turn: give it the
+                // passes to find a large one (a tumbled body), or the goal
+                // shape jumps and throws the body.
+                let passes = if k == 0 {
+                    FIRST_ROTATION_PASSES
+                } else {
+                    ROTATION_PASSES
+                };
+                keep_shape(run, (shape_share, passes), &mut turn, &mut x);
             }
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
@@ -382,10 +415,29 @@ impl ClothWorld {
                 }
             }
             if d.self_collide && d.thickness > 0.0 {
-                self_collide(run, &mut x);
+                self_collide(run, &rest_points, &piece, &mut x);
+                let contact = crate::cloth_self::SelfContact {
+                    triangles: &run.desc.triangles,
+                    edges: &run.edges,
+                    inv_mass: &run.inv_mass,
+                    rest: &rest_points,
+                    piece: &piece,
+                    gap: 2.0 * d.thickness,
+                    friction: d.friction,
+                };
+                let before = x.clone();
+                let mut still = vec![Vector::ZERO; x.len()];
+                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still);
+                for i in 0..x.len() {
+                    prev[i] += held_share(x[i] - before[i], still[i]);
+                }
             }
             if touches {
-                self.collide(run, &mut x, &prev, &colliders, h);
+                let moves = Moves {
+                    prev: &prev,
+                    predicted: &predicted,
+                };
+                self.collide(run, &mut x, moves, &colliders, h);
             }
             // Pinned points get their frame's velocity, so a cached frame
             // resumes exactly.
@@ -430,12 +482,16 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         x: &mut [Vector],
-        prev: &[Vector],
+        moves: Moves,
         colliders: &[PosedCollider],
         h: f32,
     ) {
         let d = &run.desc;
         let r = d.thickness;
+        let prev = moves.prev;
+        // Resting points sit right at the thickness (VBD's contact planes
+        // put them there): just past it they still touch.
+        let reach = r * (1.0 + TOUCH_SLACK);
         for i in 0..x.len() {
             if run.inv_mass[i] <= 0.0 {
                 continue;
@@ -453,20 +509,28 @@ impl ClothWorld {
                         continue;
                     }
                     (-offset / distance, r + distance)
-                } else if distance < r && distance > TINY {
-                    (offset / distance, r - distance)
+                } else if distance < reach && distance > TINY {
+                    (offset / distance, (r - distance).max(0.0))
                 } else {
                     continue;
                 };
                 x[i] += normal * depth;
                 // Friction: the slide relative to the body's surface this
-                // substep shrinks by friction × how far it was pushed out.
+                // substep shrinks by friction × how far the body held the
+                // point back this substep: pushed out here, or how far the
+                // point was headed into it (its fall), which VBD's contact
+                // planes already stopped in the springs' solve and left
+                // nothing to push out. Counting only the push out, VBD
+                // cloth slid on almost unbraked. Other pushes (the springs,
+                // self-collision) don't count: they aren't the body's.
+                let into = (-normal.dot(moves.predicted[i] - prev[i])).max(0.0);
+                let held = into.max(depth);
                 let surface = (*lin + ang.cross(proj.point - pose.translation)) * h;
                 let moved = x[i] - prev[i] - surface;
                 let slide = moved - normal * moved.dot(normal);
                 let slide_len = slide.length();
                 if slide_len > TINY {
-                    let stop = (d.friction * depth).min(slide_len);
+                    let stop = (d.friction * held).min(slide_len);
                     x[i] -= slide * (stop / slide_len);
                 }
             }
@@ -842,27 +906,56 @@ fn solve_springs(
             crate::cloth_vbd::descend(springs, &step, x);
         }
         _ => {
+            // The stretch pairs go forward and then back, around the bend
+            // pairs. Gauss-Seidel in one order only is not symmetric: on a
+            // stiff sheet some motions grew a little every substep, so a
+            // sheet in free fall shook itself up to 20 m/s within a second
+            // from float rounding alone, and worse at more substeps.
             let (edges, bends) = (&run.edges, &run.bends);
             let w = &run.inv_mass;
-            project_pairs(edges, d.stretch_compliance, &run.edge_scale, h, w, x);
-            project_pairs(bends, d.bend_compliance, &run.bend_scale, h, w, x);
+            let stretch = |order, x: &mut [Vector]| {
+                let c = d.stretch_compliance;
+                project_pairs(edges, c, &run.edge_scale, (h, order), w, x);
+            };
+            stretch(Sweep::Forward, x);
+            let bend = (h, Sweep::Once);
+            project_pairs(bends, d.bend_compliance, &run.bend_scale, bend, w, x);
+            stretch(Sweep::Back, x);
         }
     }
 }
 
+/// How [`project_pairs`] goes through its pairs.
+#[derive(Clone, Copy, PartialEq)]
+enum Sweep {
+    /// In order, the whole correction.
+    Once,
+    /// In order, then (`Back`) in reverse: each pass takes the share of
+    /// the correction that leaves, after both, what one pass would.
+    Forward,
+    Back,
+}
+
 /// One XPBD projection of distance constraints of `compliance` over a
-/// substep of `h` seconds, in order. A pair's `scale` (1 when the list
-/// is empty) changes its compliance (`cloth_drive::scaled_compliance`);
-/// at 0 the pair is left out.
+/// substep of `h` seconds, in `sweep`'s order. A pair's `scale` (1 when
+/// the list is empty) changes its compliance
+/// (`cloth_drive::scaled_compliance`); at 0 the pair is left out.
 fn project_pairs(
     pairs: &[(u32, u32, f32)],
     compliance: f32,
     scale: &[f32],
-    h: f32,
+    (h, sweep): (f32, Sweep),
     w: &[f32],
     x: &mut [Vector],
 ) {
-    for (k, &(i, j, rest)) in pairs.iter().enumerate() {
+    let n = pairs.len();
+    for step in 0..n {
+        let k = if sweep == Sweep::Back {
+            n - 1 - step
+        } else {
+            step
+        };
+        let (i, j, rest) = pairs[k];
         let (i, j) = (i as usize, j as usize);
         let c = match scale.get(k) {
             None => compliance,
@@ -871,8 +964,15 @@ fn project_pairs(
                 None => continue,
             },
         };
-        let alpha = c / (h * h);
-        let ws = w[i] + w[j] + alpha;
+        let mut alpha = c / (h * h);
+        let wij = w[i] + w[j];
+        if sweep != Sweep::Once && alpha > 0.0 && wij > TINY {
+            // One pass leaves alpha / (w + alpha) of the error; two leave
+            // that if each leaves its square root.
+            let left = (alpha / (wij + alpha)).sqrt();
+            alpha = wij * left / (1.0 - left);
+        }
+        let ws = wij + alpha;
         if ws <= TINY {
             continue;
         }
@@ -963,14 +1063,19 @@ fn centre_of(x: &[Vector], mass: &[f32]) -> Vector {
 /// Shape matching: moves each free point `share` of the way to its rest
 /// place, turned by the rest shape's best-fitting rotation (`turn`, kept
 /// from substep to substep) about the cloth's centre of mass now.
-fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector]) {
+fn keep_shape(
+    run: &ClothRun,
+    (share, passes): (f32, usize),
+    turn: &mut Rotation,
+    x: &mut [Vector],
+) {
     let centre = centre_of(x, &run.mass);
     let mut a = Matrix::ZERO;
     for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
         let d = (*p - centre) * *m;
         a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
     }
-    *turn = rotation_of(a, *turn);
+    *turn = rotation_of(a, *turn, passes);
     for (i, r) in run.rest.iter().enumerate() {
         if run.inv_mass[i] > 0.0 {
             let goal = centre + *turn * *r;
@@ -980,8 +1085,8 @@ fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector])
 }
 
 /// The rotation part of `a`, by Müller et al.'s iteration from `q`.
-fn rotation_of(a: Matrix, mut q: Rotation) -> Rotation {
-    for _ in 0..ROTATION_PASSES {
+fn rotation_of(a: Matrix, mut q: Rotation, passes: usize) -> Rotation {
+    for _ in 0..passes {
         let r = Matrix::from_quat(q);
         let omega = (r.x_axis.cross(a.x_axis)
             + r.y_axis.cross(a.y_axis)
@@ -1031,7 +1136,7 @@ fn aerodynamics(d: &ClothDesc, x: &[Vector], v: &[Vector], w: &[f32], h: f32, dv
 
 /// Points closer than twice the thickness that share no edge are pushed
 /// apart (spatial hash, cells two thicknesses wide).
-fn self_collide(run: &ClothRun, x: &mut [Vector]) {
+fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]) {
     let r = run.desc.thickness;
     let cell = 2.0 * r;
     let key = |p: Vector| {
@@ -1063,6 +1168,12 @@ fn self_collide(run: &ClothRun, x: &mut [Vector]) {
                                 continue;
                             }
                             let (ia, ib) = (a as usize, b as usize);
+                            // Nearer than that in the rest shape of one
+                            // piece: meant to be (a fine mesh's further
+                            // neighbours).
+                            if piece[ia] == piece[ib] && (rest[ia] - rest[ib]).length() < cell {
+                                continue;
+                            }
                             let ws = w[ia] + w[ib];
                             if ws <= TINY {
                                 continue;
@@ -1120,4 +1231,43 @@ fn vector(v: [f32; 3]) -> Vector {
 
 fn array(v: Vector) -> [f32; 3] {
     [v.x, v.y, v.z]
+}
+
+/// The part of a point's self-contact push `moved` that only undid an
+/// overlap it already had (`still`, gathered pair by pair): never more
+/// than the push itself and only along it, so pairs that pushed a point
+/// both ways can't move its start further than the point moved.
+fn held_share(moved: Vector, still: Vector) -> Vector {
+    let len2 = moved.length_squared();
+    if len2 <= 1e-20 {
+        return Vector::ZERO;
+    }
+    moved * (still.dot(moved) / len2).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_turn_is_found_from_no_turn() {
+        // A soft body that tumbled 150° and is squashed as it lands: the
+        // frame's first substep searches for its turn from no turn.
+        let axis = Vector::new(1.0, 1.0, 0.3).normalize();
+        let turned = Rotation::from_axis_angle(axis, 150f32.to_radians());
+        let squashed = Matrix::from_diagonal(Vector::new(2.5, 0.3, 1.0));
+        let a = Matrix::from_quat(turned) * squashed;
+        let exact = rotation_of(a, turned, 200);
+        let found = rotation_of(a, Rotation::IDENTITY, FIRST_ROTATION_PASSES);
+        assert!(
+            found.angle_between(exact) < 1.0e-3,
+            "off by {}",
+            found.angle_between(exact)
+        );
+        // The few passes that do from the last substep's turn are off by
+        // most of a radian from here: the goal shape jumped and threw
+        // the body (a soft cube tumbling off a box hopped 0.4 m).
+        let few = rotation_of(a, Rotation::IDENTITY, ROTATION_PASSES);
+        assert!(few.angle_between(exact) > 0.5);
+    }
 }
