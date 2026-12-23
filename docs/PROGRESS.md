@@ -5981,3 +5981,7 @@ Provisional material, lighting and overlay choices are recorded under
   Performance and Quality; Lux is the renderer. `Viewport Preset Quick`,
   `Simple` and `Lux` still run them (`view_display.rs::renamed_built_in`).
   Lux Options' own Quality reads "Quality (AVP)", its Simple "Performance".
+- **Big LXO scenes (Greg's report, 2026-12-23, branch
+  lxo-big-scene-limits):** the LXO reader has no count limits on chunks,
+  records or text any more; the working-memory budget alone bounds a file.
+  Timing probe: `lxo_big_scenes::big_cad_scene_timing` (ignored).
