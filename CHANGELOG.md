@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A Particle Surface has **Point Smoothing** and a **Blob Shape**: smoothed,
+  stretched blobs make a liquid one smooth body, and thin sheets and
+  pouring streams stay thin instead of breaking into beads. A new surface
+  on a liquid starts with both (native version 195).
+
 - Switching between Vertices, Edges, Polygons, Items and the other modes is
   an undo step now, so Undo and Redo bring the mode back too. Switching
   after an Undo clears Redo, like any other step.

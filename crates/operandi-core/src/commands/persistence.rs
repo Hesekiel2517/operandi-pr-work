@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = STITCH_HOLES_VERSION;
+const CURRENT_VERSION: u32 = SURFACE_BLOBS_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -210,6 +210,22 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// Version 182: Stitch Generators (`Generator::stitch`, STM-01). Older
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
+
+/// Version 195: a Particle Surface with Point Smoothing or stretched blobs
+/// (physics_surface_kernels.rs, PHYS-Q52). An older build would mesh it
+/// with plain round blobs.
+const SURFACE_BLOBS_VERSION: u32 = 195;
+
+fn has_surface_blobs(scene: &Scene) -> bool {
+    use crate::physics::physics_surface::{BlobShape, DEFAULT_STRETCH};
+    scene.particle_surfaces().any(|item| {
+        item.particle_surface().is_some_and(|s| {
+            s.point_smoothing != 0.0
+                || s.blob_shape != BlobShape::Round
+                || s.stretch != DEFAULT_STRETCH
+        })
+    })
+}
 
 /// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
 /// know the texture.
@@ -2112,7 +2128,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 89] = [
+    let checks: [(VersionCheck, u32); 90] = [
+        (has_surface_blobs, SURFACE_BLOBS_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
         (has_bake_items, BAKE_ITEMS_VERSION),
@@ -3148,6 +3165,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < SURFACE_BLOBS_VERSION && has_surface_blobs(&doc.scene) {
+        return Err(format!(
+            "A Particle Surface with Point Smoothing or stretched blobs requires native version {SURFACE_BLOBS_VERSION}"
+        ));
+    }
     if doc.version < STITCH_HOLES_VERSION && has_stitch_holes(&doc.scene) {
         return Err(format!(
             "Stitch Holes require native version {STITCH_HOLES_VERSION}"
