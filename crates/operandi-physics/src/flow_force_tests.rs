@@ -155,7 +155,8 @@ fn in_still_air_a_particle_falls_at_gravity_over_the_strength() {
 #[test]
 fn the_pull_brings_a_body_up_to_the_air_and_never_past_it() {
     let force = flow(1.0e6);
-    let mut field = ForceField::new(&[force], &[], 1.0 / 24.0, 1);
+    let clock = crate::clock::Clock::new(&crate::test_scenes::settings(24));
+    let mut field = ForceField::new(&[force], &[], &clock);
     let air = [1.0, -2.0, 0.5];
     field.set_body_air(vec![((ForceId(FLOW), BodyId(7)), air)]);
     let probe = Probe {
