@@ -281,18 +281,6 @@ pub fn smooth_geometry(
     Ok(out)
 }
 
-/// Smooth `points` by averaging: the Mesh Stack's Smooth step, which wasn't
-/// measured and keeps saved scenes as they are.
-pub fn smooth_by_average(
-    mesh: &Mesh,
-    points: &BTreeSet<u32>,
-    options: &SmoothOptions,
-) -> Result<Mesh> {
-    options.validate()?;
-    let free = unlocked_points(mesh, points, options);
-    Ok(average_passes(mesh, &free, options))
-}
-
 /// The `points` joined to others that no Lock option holds.
 fn unlocked_points(mesh: &Mesh, points: &BTreeSet<u32>, options: &SmoothOptions) -> Vec<usize> {
     let n = mesh.vertices.len();

@@ -2129,7 +2129,8 @@ impl TypedOp for SmoothOp {
         )?;
         let o = crate::deform::SmoothOptions {
             method: crate::deform::SmoothMethod::Average,
-            strength: self.strn,
+            // SMO-06: the step stops at 100 %, the tool doesn't.
+            strength: self.strn.min(1.),
             iterations: self.iter,
             lock_boundary: self.lock_bound,
             lock_corner: self.lock_corner,
@@ -2138,7 +2139,7 @@ impl TypedOp for SmoothOp {
             sharp_angle: self.sharp_threshold.to_degrees(),
         };
         let points: std::collections::BTreeSet<u32> = chosen_points(ctx).into_iter().collect();
-        crate::deform::smooth_by_average(ctx.input, &points, &o)
+        crate::deform::smooth_geometry(ctx.input, &points, &o, None)
     }
 }
 
