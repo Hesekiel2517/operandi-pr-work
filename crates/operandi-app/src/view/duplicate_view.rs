@@ -17,6 +17,9 @@ use crate::*;
 use operandi_core::{Circle, duplicate};
 use slice_view::GRAB;
 
+/// A press that moves no further than this, in points, is a click.
+const CLICK_SLOP: f32 = 3.;
+
 /// A Duplicate tool drag in progress.
 #[derive(Clone)]
 pub enum DupDrag {
@@ -26,6 +29,9 @@ pub enum DupDrag {
     PathStroke { points: Vec<DVec3> },
     /// Mirror's centre grip: Center slides along the plane's facing.
     MirrorCenter,
+    /// Mirror, pressed in empty space at `start` with the centre placed: a
+    /// click changes nothing (MIC-04), a drag brings the centre along.
+    MirrorFetch { start: Pos2 },
     /// Mirror's edge grip: Angle follows the pointer round the hinge.
     MirrorAngle,
     /// Free Rotation's top grip: the plane turns about its Left line.
@@ -243,8 +249,12 @@ impl Operandi {
     }
 
     /// The Mirror plane handle: centre, Left (the hinge), Up turned by the
-    /// hinge, half size.
+    /// hinge, half size. `None` until the centre is placed: the first
+    /// click places it anywhere, the current centre included (MIC-01..03).
     fn mirror_handle(&self, p: &Parameters, r: Rect) -> Option<(DVec3, DVec3, DVec3, f64)> {
+        if !p.duplicate.placed {
+            return None;
+        }
         let m = p
             .duplicate
             .mirror
@@ -467,9 +477,10 @@ impl Operandi {
         }
         let placed = p.duplicate.placed;
         let drag = match tool {
-            // MS-01 (#1917, supersedes MR-30's "the plane stays put"): a
-            // press away from the grips puts Mirror's centre there,
-            // snapped, and the drag that follows carries on moving it.
+            // MIC-02, MIC-06 (MS-01, #1917): the first press puts Mirror's
+            // centre there, snapped, and shows the copy. Only the press
+            // counts; dragging on from it moves nothing.
+            Tool::Mirror if placed => Some(DupDrag::MirrorFetch { start: pos }),
             Tool::Mirror => {
                 let Some((point, _)) = self.mirror_centre_point(pos, r, true) else {
                     return Some(input::GestureKind::Blocked);
@@ -478,7 +489,7 @@ impl Operandi {
                 p.duplicate.mirror.center = reference.inverse().transform_point3(point);
                 p.duplicate.placed = true;
                 self.slice_publish(p);
-                Some(DupDrag::MirrorCenter)
+                None
             }
             // MR-30: a click shows the result; the plane stays put.
             Tool::ScatterClone => {
@@ -588,6 +599,10 @@ impl Operandi {
         };
         let before = p.clone();
         match drag {
+            DupDrag::MirrorFetch { start } if pos.distance(*start) <= CLICK_SLOP => {}
+            DupDrag::MirrorFetch { .. } => {
+                self.drag_mirror(&DupDrag::MirrorCenter, pos, r, mods, &mut p)
+            }
             DupDrag::MirrorCenter | DupDrag::MirrorAngle | DupDrag::MirrorTurn => {
                 self.drag_mirror(drag, pos, r, mods, &mut p)
             }
@@ -892,7 +907,9 @@ impl Operandi {
     /// DS-38 (UIC-05): what dragging a grip does, for its tooltip.
     fn grip_tip(drag: &DupDrag) -> String {
         match drag {
-            DupDrag::MirrorCenter => "Drag to move the mirror plane".into(),
+            DupDrag::MirrorCenter | DupDrag::MirrorFetch { .. } => {
+                "Drag to move the mirror plane".into()
+            }
             DupDrag::MirrorAngle => "Drag to hinge the mirror plane (Angle)".into(),
             DupDrag::MirrorTurn => "Drag to tilt the mirror plane".into(),
             DupDrag::CircleAngle { end: false } => "Drag to set Start Angle".into(),
@@ -1000,7 +1017,9 @@ impl Operandi {
         pen.cube(
             c,
             grab,
-            pen.lit(c) || pen.holding(|d| matches!(d, DupDrag::MirrorCenter)),
+            pen.lit(c)
+                || pen
+                    .holding(|d| matches!(d, DupDrag::MirrorCenter | DupDrag::MirrorFetch { .. })),
         );
         let tip = c + up * s;
         pen.cross(

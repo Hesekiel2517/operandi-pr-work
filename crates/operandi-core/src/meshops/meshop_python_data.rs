@@ -101,7 +101,7 @@ fn sparse<T>(maps: &BTreeMap<String, BTreeMap<u32, T>>, value: impl Fn(&T) -> Va
 }
 
 /// The maps of `m` as the script sees them.
-fn maps_json(m: &Mesh) -> Map<String, Value> {
+pub(crate) fn maps_json(m: &Mesh) -> Map<String, Value> {
     let a = &m.attributes;
     let mut out = Map::new();
     out.insert("weights".into(), sparse(&a.point_weights, |w| json!(w)));
@@ -146,7 +146,7 @@ fn maps_json(m: &Mesh) -> Map<String, Value> {
     );
     out.insert(
         "parts".into(),
-        json!(m.faces.iter().map(|f| f.part.clone()).collect::<Vec<_>>()),
+        json!(m.faces.iter().map(|f| f.part).collect::<Vec<_>>()),
     );
     out.insert("kinds".into(), kinds_json(m));
     out.insert("rotations".into(), replica_json(m, ROTATION_MAP));
@@ -196,12 +196,7 @@ fn input_json(item: u64, name: &str, m: &Mesh) -> Value {
     );
     out.insert(
         "materials".into(),
-        json!(
-            m.faces
-                .iter()
-                .map(|f| f.material.clone())
-                .collect::<Vec<_>>()
-        ),
+        json!(m.faces.iter().map(|f| f.material).collect::<Vec<_>>()),
     );
     Value::Object(out)
 }
@@ -416,7 +411,7 @@ pub fn apply_extra(input: &Mesh, out: &mut Mesh, extra: &Value, same: bool) -> R
                 .get(f)
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-                .map(str::to_owned);
+                .map(Into::into);
         }
     }
     out.attributes = crate::Shared::new(a);

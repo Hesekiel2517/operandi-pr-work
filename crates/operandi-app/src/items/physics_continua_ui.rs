@@ -13,6 +13,7 @@ use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_continua::{
     CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
     ContinuumSettings, MAX_ITERATIONS, MAX_NARROW_BAND, MAX_POISSON_RATIO, MAX_SURFACE_TENSION,
+    RESOLUTION_RANGE,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
 use operandi_core::physics_smoke::{MAX_CFL, MAX_SUBSTEPS, MIN_CFL};
@@ -77,14 +78,12 @@ impl Operandi {
         });
         let mut value = None;
         crate::form::rows::section(ui, "Values", false, |ui| {
-            let why = (old.kind.is_flip()).then_some("Liquids don't take simulation values yet");
-            value = self.sim_value_rows(
-                ui,
-                item.id,
-                &old.values,
-                &operandi_core::physics_values::KNOWN,
-                why,
-            );
+            let known: &super::physics_values_ui::Known = if old.kind.is_flip() {
+                &operandi_core::physics_values::LIQUID_KNOWN
+            } else {
+                &operandi_core::physics_values::KNOWN
+            };
+            value = self.sim_value_rows(ui, item.id, &old.values, known, None);
         });
         self.add_particle_surface_button(ui);
         self.add_whitewater_button(ui, old.kind.is_flip());
@@ -242,7 +241,7 @@ fn material_rows(
         ui,
         "Resolution",
         &mut next.resolution,
-        (0.001, 10.0),
+        RESOLUTION_RANGE,
         "Distance between grains (Liquid: voxel size). Half the size is eight times the points and much slower",
     );
     light(

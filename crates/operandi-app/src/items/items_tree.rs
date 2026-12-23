@@ -937,8 +937,8 @@ impl Operandi {
         true
     }
 
-    /// UIC-143: dropping on a row parents the items to it (as its last
-    /// children); between rows puts them there, at that row's level; below
+    /// UIC-143: dropping on a row parents the items to it (as its first
+    /// children, ILD-04); between rows puts them there, at that row's level; below
     /// the last row or on a scene row makes them the last top-level items.
     /// Within a scene that is one `MoveItems` (one undo step, "Reorder"
     /// or "Parent"/"Unparent"); between scenes it copies or moves
@@ -1030,6 +1030,13 @@ impl Operandi {
             .map(|&(_, id)| id)
             .collect();
         let before = match at {
+            DropAt::On(ItemKey::Item(_, id)) => self
+                .editor
+                .scene
+                .items
+                .iter()
+                .find(|i| i.parent == Some(id) && i.in_item_list() && !items.contains(&i.id))
+                .map(|i| i.id),
             DropAt::Before(ItemKey::Item(s, id)) if s == here => Some(id),
             DropAt::After(ItemKey::Item(s, id)) if s == here => {
                 item_drop_after(&self.editor.scene, id, parent)
@@ -1075,6 +1082,21 @@ impl Operandi {
                 }
             }
         });
+    }
+    /// Export Selected Layers… for the selection, which item `id` becomes
+    /// when it isn't in it.
+    fn export_selected_entry(&mut self, ui: &mut Ui, id: u64) {
+        if ui
+            .button("Export Selected Layers…")
+            .on_hover_text("Write only the selected items to a file, or one file each")
+            .clicked()
+        {
+            if !self.editor.scene.selected_items().contains(&id) {
+                self.run(Command::SelectItem(Some(id)));
+            }
+            self.execute(crate::files::export_selected_ui::COMMAND);
+            ui.close();
+        }
     }
     /// #447: the order a multi-item Rename… names `items` in: the edited
     /// row `clicked` takes the typed name, the others the numbered ones in
@@ -1248,6 +1270,7 @@ impl Operandi {
             }
         }
         self.duplicate_submenu(ui, item.id);
+        self.export_selected_entry(ui, item.id);
         // PB-41: the selection (this row joins it if it wasn't in it) as an
         // item or assembly preset. UIC-03.
         ui.separator();

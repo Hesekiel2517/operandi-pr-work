@@ -23,8 +23,13 @@ use std::time::{Duration, Instant};
 #[cfg(all(test, feature = "cycles"))]
 mod benchmark;
 mod live_worker;
+mod plain;
+#[cfg(test)]
+mod selection_fill_tests;
 
 pub(crate) const COMMAND: &str = "operandi.view.cycles";
+/// The key's command: off, full, plain materials, off (SC-AUDIT-4).
+pub(crate) const STEP_ACTION: &str = "Ray-Traced View";
 const PERSPECTIVE_ONLY: &str = "Cycles viewport preview needs a Perspective view";
 // Match the existing live renderer status in the lower-left corner.
 const STATUS_INSET: f32 = 10.;
@@ -101,6 +106,8 @@ fn block_request(mut request: Request, divider: u32) -> Request {
 struct ViewRequest {
     preview: Request,
     quality: Quality,
+    /// Plain materials and hard shadows (`plain.rs`).
+    plain: bool,
 }
 
 impl ViewRequest {
@@ -113,6 +120,9 @@ impl ViewRequest {
     fn settings(&self, scene: &Scene) -> operandi_cycles::Settings {
         let mut settings = self.preview.settings(scene);
         self.quality.apply(&mut settings);
+        if self.plain {
+            plain::plain_light(&mut settings);
+        }
         settings
     }
 
@@ -197,15 +207,18 @@ pub(crate) fn register(registry: &mut Commands) {
         Ok(on) => app.set_cycles_view(on.unwrap_or(!app.cycles_on(app.active_view))),
         Err(error) => app.status = error,
     });
-    registry
-        .answer(COMMAND, |app, _| {
-            if operandi_cycles::available() {
-                CommandState::lit(app.cycles_on(app.active_view))
-            } else {
-                CommandState::unless(Some(UNAVAILABLE))
-            }
-        })
-        .expect("Cycles viewport command is registered");
+    on_words(registry, &[STEP_ACTION], |app, _| app.step_cycles_view());
+    for command in [COMMAND, STEP_ACTION] {
+        registry
+            .answer(command, |app, _| {
+                if operandi_cycles::available() {
+                    CommandState::lit(app.cycles_on(app.active_view))
+                } else {
+                    CommandState::unless(Some(UNAVAILABLE))
+                }
+            })
+            .expect("Cycles viewport command is registered");
+    }
 }
 
 /// A request handed to the live session: what it rendered, at what block
@@ -223,6 +236,8 @@ struct SentJob {
 
 pub(crate) struct CyclesView {
     pub(crate) view: u32,
+    /// The view shows plain materials (`plain.rs`).
+    plain: bool,
     worker: Option<LiveWorker>,
     evaluated: Option<(u64, Arc<Scene>)>,
     last_scene: Option<Scene>,
@@ -264,6 +279,7 @@ impl CyclesView {
     fn new(view: u32) -> Self {
         Self {
             view,
+            plain: false,
             worker: None,
             evaluated: None,
             last_scene: None,
@@ -333,6 +349,15 @@ impl CyclesView {
             self.scene_serial += 1;
         }
         self.scene_serial
+    }
+
+    /// Shows plain or full materials. The pictures of the other kind go,
+    /// as after a scene edit.
+    fn set_plain(&mut self, plain: bool) {
+        if self.plain != plain {
+            self.plain = plain;
+            self.last_scene = None;
+        }
     }
 
     /// Notes the view's request for this frame. A scene or size change
@@ -408,7 +433,10 @@ impl CyclesView {
     ) {
         let serial = request.preview.scene_serial;
         if self.evaluated.as_ref().is_none_or(|(s, _)| *s != serial) {
-            let scene = editor.evaluated(Purpose::Final).into_owned();
+            let mut scene = editor.evaluated(Purpose::Final).into_owned();
+            if request.plain {
+                scene = plain::plain_scene(&scene);
+            }
             self.evaluated = Some((serial, Arc::new(scene)));
         }
         let scene = Arc::clone(&self.evaluated.as_ref().expect("evaluated above").1);
@@ -592,6 +620,8 @@ fn storm_raster_look(look: &mut crate::gpu::Look) {
 fn cycles_raster_look(look: &mut crate::gpu::Look) {
     // Cycles adds a surface even in a wire-only view. Shaded looks already
     // describe the normal occluders, including displacement and transparency.
+    // #2105: the Cycles colour replaces the raster fill, so draw marks over it.
+    look.marks_only = true;
     use crate::view_display::Style;
     if look.style == Style::Wireframe {
         look.fade_small_wire = false;
@@ -635,13 +665,48 @@ impl Operandi {
             }
         } else if !operandi_cycles::available() {
             self.status = UNAVAILABLE.into();
-        } else if !self.cycles_on(view) {
+        } else if self.cycles_on(view) {
+            // Choosing Cycles by name means the full picture.
+            if let Some(cycles) = &mut self.storm_views.cycles {
+                cycles.set_plain(false);
+            }
+            self.status = "Shading style: Cycles".into();
+        } else {
             if let Some(old) = &self.storm_views.cycles {
                 self.stop_cycles_view(old.view);
             }
             self.set_storm(false);
             self.storm_views.cycles = Some(CyclesView::new(view));
             self.status = "Shading style: Cycles".into();
+        }
+    }
+
+    /// The Ray-Traced View key: off, full, plain materials, off.
+    fn step_cycles_view(&mut self) {
+        if !self.cycles_on(self.active_view) {
+            self.set_cycles_view(true);
+        } else if self.cycles_plain(self.active_view) {
+            self.set_cycles_view(false);
+        } else if let Some(cycles) = &mut self.storm_views.cycles {
+            cycles.set_plain(true);
+            self.status = "Shading style: Cycles, plain materials".into();
+        }
+    }
+
+    /// `view` shows plain materials in its live Cycles picture.
+    fn cycles_plain(&self, view: u32) -> bool {
+        self.storm_views
+            .cycles
+            .as_ref()
+            .is_some_and(|cycles| cycles.view == view && cycles.plain)
+    }
+
+    /// The Display button's name for `view`'s live Cycles picture.
+    pub(crate) fn cycles_label(&self, view: u32) -> &'static str {
+        if self.cycles_plain(view) {
+            "Cycles (Plain)"
+        } else {
+            "Cycles"
         }
     }
 
@@ -676,6 +741,7 @@ impl Operandi {
         let quality = self.render_preferences.cycles_viewport.quality;
         let request = ViewRequest {
             quality,
+            plain: cycles.plain,
             preview: Request {
                 width,
                 height,
@@ -708,11 +774,7 @@ impl Operandi {
         rect: Rect,
     ) -> Option<ViewportPicture> {
         let view = self.drawing_view;
-        let scale = ctx.pixels_per_point();
-        let pixels = [
-            (rect.width() * scale).round() as u32,
-            (rect.height() * scale).round() as u32,
-        ];
+        let pixels = crate::storm_view::live_view_pixels(ctx, rect);
         if self.cycles_on(view) {
             self.cycles_frame(ctx, view, pixels)
         } else {
@@ -842,7 +904,10 @@ mod tests {
     }
 
     /// As if the live session took `job` (from `ready`): its generation.
-    fn took(cycles: &mut CyclesView, (request, block, _): (ViewRequest, u32, bool)) -> u64 {
+    pub(super) fn took(
+        cycles: &mut CyclesView,
+        (request, block, _): (ViewRequest, u32, bool),
+    ) -> u64 {
         let id = cycles.next_job;
         cycles.next_job += 1;
         let generation = id + 100;
@@ -866,7 +931,7 @@ mod tests {
 
     /// The live session took the view's current request and sent a
     /// full-size green picture of it.
-    fn deliver(app: &mut Operandi) {
+    pub(super) fn deliver(app: &mut Operandi) {
         let cycles = app.storm_views.cycles.as_mut().unwrap();
         let wanted = cycles.wanted.as_ref().unwrap().0.clone();
         let (w, h) = (wanted.preview.width, wanted.preview.height);
@@ -877,6 +942,33 @@ mod tests {
     /// Waits out the settle time after the last change.
     fn settled(cycles: &CyclesView) -> Instant {
         cycles.wanted.as_ref().unwrap().1 + SETTLE
+    }
+
+    /// SC-AUDIT-4: full, plain materials, off; the third press ends it.
+    #[test]
+    fn the_key_steps_full_plain_off() {
+        let mut app = app();
+        let scene = app.editor.scene.clone();
+        enable_test_view(&mut app);
+        let ctx = egui::Context::default();
+        let view = app.active_view;
+        app.cycles_frame(&ctx, view, PIXELS);
+        deliver(&mut app);
+        assert!(app.cycles_frame(&ctx, view, PIXELS).is_some());
+        assert!(app.cycles_on(view) && !app.cycles_plain(view));
+
+        app.step_cycles_view();
+        assert_eq!(app.cycles_label(view), "Cycles (Plain)");
+        // The full picture goes: plain materials need a new one.
+        app.cycles_frame(&ctx, view, PIXELS);
+        assert!(app.storm_views.cycles.as_ref().unwrap().picture.is_none());
+        let request = requested(&app);
+        assert!(request.plain);
+        assert_eq!(request.settings(&app.editor.scene).rays.max_bounces, 0);
+
+        app.step_cycles_view();
+        assert!(!app.cycles_on(view) && !app.cycles_plain(view));
+        assert!(app.editor.scene == scene);
     }
 
     /// Jason's report: while orbiting, only the raster grid moved and the
@@ -1282,6 +1374,90 @@ mod tests {
                 assert_eq!(cycles.transparency, normal.transparency);
             }
         }
+    }
+
+    #[test]
+    fn cycles_view_tints_selected_polygons() {
+        use crate::view_display::Style;
+        let mut app = app();
+        for style in [Style::Wireframe, Style::Solid, Style::Advanced] {
+            app.display.settings.active.style = style;
+            let [mut active, _] =
+                crate::gpu::Look::pair(&app.display, operandi_core::Mode::Polygon);
+            assert!(!active.marks_only);
+            cycles_raster_look(&mut active);
+            assert!(active.marks_only, "selected faces tint the Cycles picture");
+            assert_ne!(active.style, Style::Wireframe, "raster supplies depth");
+        }
+    }
+
+    #[test]
+    fn cycles_view_tints_selected_polygons_over_picture() {
+        selected_polygons_over_picture(false);
+    }
+
+    #[test]
+    fn cycles_view_tints_selected_polygons_on_subdivision() {
+        selected_polygons_over_picture(true);
+    }
+
+    fn selected_polygons_over_picture(smooth: bool) {
+        let Some(gpu) = crate::performance_tests::headless_gpu() else {
+            return;
+        };
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let size = vec2(800., 600.);
+        app.viewport_gpu = Some(crate::gpu::ViewportGpu::new(gpu));
+        app.camera.yaw += 0.5;
+        app.camera.pitch -= 0.35;
+        app.camera.distance = 6.;
+        app.run(operandi_core::Command::Mode(operandi_core::Mode::Polygon));
+        let id = app.editor.scene.items[0].id;
+        app.editor.scene.select_item(Some(id));
+        if smooth {
+            crate::subd_gpu::set_min_pieces(0);
+            app.run(operandi_core::Command::ToggleSubdivision(
+                operandi_core::subdivision::Toggle::Subdivision,
+            ));
+        }
+        app.frame(false);
+        app.display.settings.drawing.grid = false;
+        enable_test_view(&mut app);
+        let picture = |app: &mut Operandi| {
+            draw(app, &ctx, size, vec![]);
+            app.viewport_gpu.as_ref().unwrap().read_views().remove(0).2
+        };
+        draw(&mut app, &ctx, size, vec![]);
+        deliver(&mut app);
+        let plain = picture(&mut app);
+        assert!(plain.as_chunks::<4>().0.contains(&[0, 255, 0, 255]));
+
+        // Five of the six faces, so visible faces are selected without using
+        // the whole-item selection path.
+        app.editor.scene.selection.faces = vec![0u32, 1, 2, 3, 4].into();
+        let selected = picture(&mut app);
+        let fill = crate::theme::viewport::selection_fill().to_array();
+        let distance = |pixel: &[u8; 4]| {
+            (0..3)
+                .map(|c| i32::from(pixel[c].abs_diff(fill[c])))
+                .sum::<i32>()
+        };
+        let tinted = plain
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(selected.as_chunks::<4>().0)
+            .filter(|(before, after)| distance(after) + 20 < distance(before))
+            .count();
+        assert!(
+            tinted > 15_000,
+            "selected faces cover an area ({tinted} pixels)"
+        );
+
+        app.editor.scene.selection.faces.clear();
+        assert_eq!(picture(&mut app), plain, "deselection removes the fill");
+        crate::subd_gpu::set_min_pieces(operandi_core::subdivision::PATCH_MIN_PIECES);
     }
 
     #[test]

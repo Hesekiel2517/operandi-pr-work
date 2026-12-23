@@ -79,6 +79,7 @@ fn new_morph(e: &mut Editor, name: &str, kind: MorphKind) {
     e.dispatch(Command::NewMorph {
         name: name.into(),
         kind,
+        init: true,
     })
     .unwrap();
 }
@@ -755,4 +756,156 @@ fn mirror_script_line() {
     let args = serde_json::json!({"source": "M", "dest": "N"});
     command_exec::run(&mut e, "operandi.morph.mirror", args.as_object().unwrap()).unwrap();
     only(&e, "N", &[(7, [0., 0.25, 0.])]);
+}
+
+/// Switching the picked morph while a tool is live keeps the work done so
+/// far in the morph it was made in, as an undo step of its own.
+#[test]
+fn switching_the_pick_mid_tool_keeps_the_work_so_far() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Relative);
+    new_morph(&mut e, "B", MorphKind::Relative);
+    pick(&mut e, &["A"]);
+    select_points(&mut e, &[6]);
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0., 0.25, 0.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    let steps = e.history.undo.len();
+    pick(&mut e, &["B"]);
+    assert_eq!(e.history.undo.len(), steps + 1, "the work so far is a step");
+    let mut p = e.session.live.as_ref().unwrap().params.clone();
+    p.delta = DVec3::new(0.1, 0., 0.);
+    e.dispatch(Command::Preview(p)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    base_is_cube(&e);
+    assert!(
+        close(values(&e, "A")[6], [0., 0.25, 0.]),
+        "{:?}",
+        values(&e, "A")[6]
+    );
+    assert!(
+        close(values(&e, "B")[6], [0.1, 0., 0.]),
+        "{:?}",
+        values(&e, "B")[6]
+    );
+}
+
+fn set_position_y(e: &mut Editor, value: f64, expected: Option<PositionTarget>) -> Result<()> {
+    e.dispatch(Command::SetPosition(PositionAssignment {
+        space: PositionSpace::Local,
+        axis: PositionAxis::Y,
+        value,
+        expected,
+    }))
+}
+
+#[test]
+fn mrf_14_set_position_writes_the_picked_relative_morph() {
+    let mut e = cube();
+    new_morph(&mut e, "M", MorphKind::Relative);
+    move_points(&mut e, &[6], [0., 0.25, 0.]);
+    select_points(&mut e, &[6]);
+    let target = e.set_position_target().unwrap();
+    set_position_y(&mut e, 1.0, Some(target)).unwrap();
+    base_is_cube(&e);
+    let m = values(&e, "M");
+    assert!(close(m[6], [0., 0.5, 0.]), "{:?}", m[6]);
+    assert!(m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()));
+    e.dispatch(Command::Undo).unwrap();
+    base_is_cube(&e);
+    assert!(close(values(&e, "M")[6], [0., 0.25, 0.]), "undo");
+    e.dispatch(Command::Redo).unwrap();
+    base_is_cube(&e);
+    assert!(close(values(&e, "M")[6], [0., 0.5, 0.]), "redo");
+}
+
+#[test]
+fn mrf_14_set_position_writes_the_picked_absolute_morph() {
+    let mut e = cube();
+    new_morph(&mut e, "A", MorphKind::Absolute);
+    select_points(&mut e, &[6, 7]);
+    set_position_y(&mut e, 2.0, None).unwrap();
+    base_is_cube(&e);
+    let a = values(&e, "A");
+    assert!(close(a[6], [0.5, 2.0, 0.5]));
+    assert!(close(a[7], [-0.5, 2.0, 0.5]));
+    assert!(close(a[0], [-0.5, -0.5, -0.5]), "others keep their value");
+}
+
+#[test]
+fn set_position_with_no_morph_picked_still_moves_the_base() {
+    let mut e = cube();
+    new_morph(&mut e, "M", MorphKind::Relative);
+    pick(&mut e, &[]);
+    select_points(&mut e, &[6]);
+    set_position_y(&mut e, 1.0, None).unwrap();
+    assert_eq!(mesh(&e).vertices[6], DVec3::new(0.5, 1.0, 0.5));
+    assert!(values(&e, "M").iter().all(Option::is_none));
+}
+
+#[test]
+fn mrf_14_align_works_on_the_morphed_points() {
+    let mut e = cube();
+    new_morph(&mut e, "M", MorphKind::Relative);
+    move_points(&mut e, &[6], [0., 0.25, 0.]);
+    // 7 and 5 set the line (both at height 0.5); 6 sits above it in M.
+    select_points(&mut e, &[7, 6, 5]);
+    e.dispatch(Command::VertexCommand(VertexCommand::Align {
+        axes: [true, true, true],
+        uniform: false,
+    }))
+    .unwrap();
+    base_is_cube(&e);
+    let m = values(&e, "M");
+    let six = DVec3::new(0.5, 0.5, 0.5) + m[6].unwrap();
+    assert!((six.y - 0.5).abs() < 1e-9, "6 lands on the line: {m:?}");
+    assert!(
+        m.iter().enumerate().all(|(v, x)| v == 6 || x.is_none()),
+        "{m:?}"
+    );
+}
+
+#[test]
+fn mrf_40_legacy_extrude_copies_morph_values() {
+    let mut m = cube_mesh();
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(6u32, DVec3::new(0., 0.25, 0.));
+    m.attributes.relative_morphs.insert("M".into(), map);
+    let out = m.cap_edit(1, 0., DVec3::Y * 0.2).unwrap();
+    let morph = &out.attributes.relative_morphs["M"];
+    assert_eq!(out.vertices.len(), 12);
+    let copies: Vec<u32> = (8..12).filter(|v| morph.contains_key(v)).collect();
+    assert_eq!(copies.len(), 1, "only the copy of point 6 gets a value");
+    assert_eq!(morph[&copies[0]], DVec3::new(0., 0.25, 0.));
+    assert_eq!(out.vertices[copies[0] as usize], DVec3::new(0.5, 0.7, 0.5));
+    assert_eq!(
+        morph[&6],
+        DVec3::new(0., 0.25, 0.),
+        "the source keeps its value"
+    );
+}
+
+/// MRF-11: Init off starts an absolute morph with no values; moved points
+/// then get theirs, the rest stay with the base.
+#[test]
+fn an_absolute_morph_with_init_off_starts_empty() {
+    let mut e = cube();
+    let args = serde_json::json!({"name": "A", "type": "spot", "init": false});
+    command_exec::run(&mut e, "vertMap.new", args.as_object().unwrap()).unwrap();
+    assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
+    assert!(values(&e, "A").iter().all(Option::is_none));
+    move_points(&mut e, &[6], [0., 0.25, 0.]);
+    base_is_cube(&e);
+    let a = values(&e, "A");
+    assert!(close(a[6], [0.5, 0.75, 0.5]));
+    assert_eq!(a.iter().flatten().count(), 1);
+    // The move, the switch to Vertices, then the new map.
+    for _ in 0..3 {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    assert!(mesh(&e).attributes.relative_morphs.is_empty());
+    e.dispatch(Command::Redo).unwrap();
+    assert!(mesh(&e).attributes.absolute_morphs.contains("A"));
+    assert!(values(&e, "A").iter().all(Option::is_none));
 }

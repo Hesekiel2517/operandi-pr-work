@@ -1096,8 +1096,7 @@ impl Operandi {
                 }
             }
             let v = &mut self.render.viewer;
-            if ui
-                .selectable_label(v.saved.region_mode, "Region")
+            if crate::theme::lit::label(ui, v.saved.region_mode, "Region")
                 .on_hover_text(
                     "On: a plain drag on the picture draws the render region. \
                      Off: a plain drag pans a zoomed picture. Middle-drag always pans.",
@@ -1282,16 +1281,14 @@ impl Operandi {
             }
             let v = &mut self.render.viewer;
             ui.separator();
-            if ui
-                .selectable_label(v.saved.show_strip, "Strip")
+            if crate::theme::lit::label(ui, v.saved.show_strip, "Strip")
                 .on_hover_text(format!("Show or hide the history strip{strip_hint}"))
                 .clicked()
             {
                 v.saved.show_strip = !v.saved.show_strip;
                 v.mark();
             }
-            if ui
-                .selectable_label(v.saved.show_panel, "Panel")
+            if crate::theme::lit::label(ui, v.saved.show_panel, "Panel")
                 .on_hover_text(format!(
                     "Show or hide the side panel (Statistics{stats_hint})"
                 ))

@@ -198,12 +198,24 @@ pub struct Item(std::sync::Arc<ItemData>);
 impl Item {
     /// The item's own placement in its parent's space: its transform stack
     /// (#1074) when it has one, else the plain move · turn · shear · scale.
-    /// `Scene::local_matrix` adds the rig pivot on top.
     pub fn placement_matrix(&self) -> DMat4 {
+        self.placement_with(&self.transform)
+    }
+
+    /// [`Self::placement_matrix`] with `transform` as the item's own
+    /// Position, Rotation, Shear and Scale.
+    pub fn placement_with(&self, transform: &Transform) -> DMat4 {
         match &self.transform_stack {
-            Some(stack) => stack.matrix(&self.transform),
-            None => self.transform.matrix(),
+            Some(stack) => stack.matrix(transform),
+            None => transform.matrix(),
         }
+    }
+
+    /// Gives the item the placement `transform` alone makes: its added
+    /// transform entries and its pivot go (transform_stack.rs).
+    pub fn place_whole(&mut self, transform: Transform) {
+        self.transform = transform;
+        self.transform_stack = None;
     }
 
     /// For code that solves `transform` from a wanted placement: the part
@@ -308,8 +320,8 @@ pub struct ItemData {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hides_children: bool,
     pub transform: Transform,
-    /// Added Position / Rotation / Scale entries and their order
-    /// (transform_stack.rs, #1074); `None` is the plain stack.
+    /// Added Position / Rotation / Scale entries, the pivot's rows and
+    /// their order (transform_stack.rs, #1074); `None` is the plain stack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transform_stack: Option<Box<crate::scene_items::transform_stack::TransformStack>>,
     /// Packed or open (`mesh_slot.rs`). Reads and writes through it work
@@ -458,6 +470,11 @@ pub struct Selection {
     /// The picked polygon side of UV edges, for the current selection and map.
     #[serde(skip)]
     pub uv_edge_picks: Option<std::sync::Arc<crate::selections::uv_copy_selection::UvEdgePicks>>,
+    /// Instancer copies picked on their own (copy_pick.rs, RP2-Q13): the
+    /// transform tools move them instead of the Instancer. Not saved
+    /// (provisional).
+    #[serde(skip)]
+    pub instance_copies: Option<Box<crate::duplication::copy_pick::CopyPick>>,
 }
 /// How many world units one unit of an item's own space is, for turning
 /// world distances into the item's units. Uniform scale is assumed (the X
@@ -578,6 +595,18 @@ pub struct Scene {
         skip_serializing_if = "crate::render_passes::RenderPasses::is_default"
     )]
     pub render_passes: crate::render_passes::RenderPasses,
+    /// Bakes of render outputs into textures (render/bake_items), in the order
+    /// added. Saved only when there are any; native version 185.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bake_items: Vec<crate::bake_items::BakeItem>,
+    /// The shot list: sequences, shots, takes, Looks and clips
+    /// (shots/shot_list.rs). Saved only when there is one; native version
+    /// 180.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::shots::shot_list::Shots::is_default"
+    )]
+    pub shots: crate::shots::shot_list::Shots,
     /// Item Drawing size (Preferences > Display > OpenGL): how large the
     /// views draw cameras and lights, as a multiple of their usual size.
     /// New scenes take the preference's value; 1 is not saved.
@@ -661,6 +690,10 @@ pub struct Scene {
     /// never compared.
     #[serde(skip)]
     pub physics_shown: crate::physics::physics_shown::PhysicsShown,
+    /// How the shown simulation moves around its frame, for motion blur
+    /// (physics_motion.rs). Never saved and never compared.
+    #[serde(skip)]
+    pub physics_motion: crate::physics_motion::PhysicsMotion,
     /// Saved MaterialX graphs in force where the layers now render
     /// differently (materialx/saved.rs, stage 4). Not saved as such: a
     /// save writes the graphs themselves.
@@ -701,6 +734,8 @@ impl Default for Scene {
             shader_tree: Default::default(),
             groups: Vec::new(),
             render_passes: Default::default(),
+            bake_items: Vec::new(),
+            shots: Default::default(),
             item_draw_size: 1.,
             time: Default::default(),
             animation: Default::default(),
@@ -718,6 +753,7 @@ impl Default for Scene {
             body_shapes: Default::default(),
             smoke_files: Default::default(),
             physics_shown: Default::default(),
+            physics_motion: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),
         }
@@ -818,6 +854,9 @@ impl Scene {
         Ok(())
     }
     pub fn select_item(&mut self, id: Option<u64>) {
+        // Any item pick ends a copy pick (copy_pick.rs); picking copies
+        // sets it again after this.
+        self.selection.instance_copies = None;
         if id != self.selection.item || !self.selection.also.is_empty() {
             // VP-04: the mesh being let go stays active while nothing is.
             self.note_last_mesh();
@@ -837,6 +876,7 @@ impl Scene {
         self.guides.validate()?;
         self.selection_items.validate()?;
         self.animation.validate()?;
+        crate::shots::shot_list::validate(&self.shots)?;
         if let Some(curves) = &self.tool_curve_stack {
             curves.validate()?;
         }
@@ -1380,42 +1420,26 @@ impl Scene {
                 .is_some_and(|l| crate::layer_channels::exists(self, l))
     }
     /// An item's local matrix, rotating and scaling about its pivot
-    /// (RG-14, rig.rs).
+    /// (item_pivot.rs).
     pub fn local_matrix(&self, item: &Item) -> DMat4 {
-        let m = item.placement_matrix();
-        match self.animation.rig.pivots.get(&item.id) {
-            Some(p) => p.apply(m),
-            None => m,
-        }
+        item.placement_matrix()
     }
     /// Where item `id`'s pivot is in the world: the point the item turns
-    /// and scales about. That is its position, moved by its rig pivot when
-    /// it has one (RG-14).
+    /// and scales about. That is its position, or the pivot's point of the
+    /// item when it has one of its own (ITS-13).
     pub fn item_pivot(&self, id: u64) -> Result<DVec3> {
-        let item = self.item(id).ok_or("Missing item")?;
-        let Some(pivot) = self.animation.rig.pivots.get(&id) else {
-            return Ok(self.world_matrix(id)?.w_axis.truncate());
-        };
-        let parent = match item.parent {
-            Some(parent) => self.world_matrix(parent)?,
-            None => DMat4::IDENTITY,
-        };
-        Ok(parent.transform_point3(item.transform.translation + pivot.position))
+        let world = self.world_matrix(id)?;
+        Ok(match self.pivot_of(id) {
+            Some(pivot) => world.transform_point3(pivot.position),
+            None => world.w_axis.truncate(),
+        })
     }
-    /// Item `id`'s rig pivot (RG-14) as its offset from the item's position
-    /// and its turn, both in the parent's space; no offset and no turn
-    /// without one.
+    /// Item `id`'s pivot as its offset from the item's Position channels
+    /// and the axes its Rotation turns about, both in the parent's space; no
+    /// offset and no turn without one.
     pub(crate) fn item_pivot_offset(&self, id: u64) -> (DVec3, glam::DMat3) {
-        match self.animation.rig.pivots.get(&id) {
-            Some(pivot) => (
-                pivot.position,
-                glam::DMat3::from_euler(
-                    glam::EulerRot::XYZ,
-                    pivot.rotation.x,
-                    pivot.rotation.y,
-                    pivot.rotation.z,
-                ),
-            ),
+        match self.pivot_of(id) {
+            Some(pivot) => (pivot.position_compensation + pivot.position, pivot.axes()),
             None => (DVec3::ZERO, glam::DMat3::IDENTITY),
         }
     }

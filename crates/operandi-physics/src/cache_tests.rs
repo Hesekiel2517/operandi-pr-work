@@ -252,6 +252,7 @@ fn cache_with(snapshot: usize, frame: i32, points: usize) -> crate::cache::SimCa
         smokes: Vec::new(),
         whitewaters: Vec::new(),
         shapes: Vec::new(),
+        body_values: Default::default(),
     };
     let contacts = Vec::new();
     cache.store_frame(crate::solver::SolvedFrame { state, contacts });

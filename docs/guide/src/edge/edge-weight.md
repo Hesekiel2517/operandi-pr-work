@@ -1,4 +1,4 @@
-<!-- help-ids: Edge Weight ; template: tool ; since: 0.1.0 -->
+<!-- help-ids: Edge Weight, operandi.view3d.showEdgeWeights ; template: tool ; since: 0.1.0 -->
 # Edge Weight
 
 **Edge Weight** sets how sharp edges, or corner points, stay when the mesh is shown as a subdivision surface.
@@ -17,9 +17,21 @@
 - **Show Weight**: shows each weighted edge's value in the view.
 - **Fine Steps**: drags change Weight in much smaller steps.
 
+## See the weights
+
+While the tool is on, edges with a weight are drawn in red, brighter and wider for more weight. Afterwards they go back to normal. To keep them coloured, click **Show Edge Weights** in the view's header, next to **Show Weightmaps**. It works in every selection mode, each view has its own setting, and it is off to begin with.
+
+If the view is too narrow for the button, use **Show Edge Weights** in **Viewport Properties** (press **O** over the view), on the **Active Meshes** tab. The colour is **Edge Weight** in Preferences > Display > Colors.
+
 ## Point weights
 
 In Vertices mode (press **1**) the same tool weights the selected points instead of edges; with nothing selected, every point is weighted. The edges' own weights stay as they are. A weighted point keeps the surface pinned to it: 10 % holds it in place for one subdivision level, 30 % for three, and then the corner rounds off. Weights below zero do nothing. Point weights only show on Catmull-Clark subdivision; they are kept on the other kind but don't change it. **Show Weight** has no readout for points.
+
+## On a weight map
+
+When a weight map is selected in the [Vertex Maps panel](../panels/vertex-maps.md), the same tool changes that map instead of the subdivision weights. It works on the selected points, or the points of the selected edges or polygons; with nothing selected, on every point. A point with no value counts as 0 and gets one. Values aren't limited, so 130 % is kept.
+
+To go back to subdivision weights, **Control**-click (**Cmd**-click on a Mac) the weight map in the list to unselect it. **Show Weight** has no readout on a weight map.
 
 ## Related
 

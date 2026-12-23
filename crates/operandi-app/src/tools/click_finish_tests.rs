@@ -199,6 +199,40 @@ fn a_drag_bridges_on_the_press_and_sets_segments() {
     assert!(a.editor.bridge_result_live());
 }
 
+/// Two polygons on one flat strip give a flat bridge at 0 segments, which
+/// the press can't make. The drag makes it once its segments curve it; it
+/// used to stay hidden until Apply.
+#[test]
+fn a_drag_bridges_once_its_segments_allow_it() {
+    let ctx = Context::default();
+    let mut a = bridge_app(&ctx);
+    let m = &mut a.editor.scene.active_mut().unwrap().mesh;
+    m.vertices = vec![
+        DVec3::new(0., 0., 0.),
+        DVec3::new(1., 0., 0.),
+        DVec3::new(1., 1., 0.),
+        DVec3::new(0., 1., 0.),
+        DVec3::new(0., 3., 0.),
+        DVec3::new(1., 3., 0.),
+        DVec3::new(1., 4., 0.),
+        DVec3::new(0., 4., 0.),
+    ];
+    m.faces[1].vertices = vec![4, 5, 6, 7];
+    let mut p = a.editor.session.bridge.as_ref().unwrap().requested;
+    p.mode = operandi_core::BridgeMode::Curve;
+    p.segments = 0;
+    p.tension = 1.;
+    a.run(Command::ConfigureBridge(p));
+    let at = a.viewport_rect.center();
+    click(&mut a, &ctx);
+    assert!(!a.editor.bridge_result_live(), "0 segments can't bridge");
+    assert!(a.editor.history.undo.is_empty());
+    drag(&mut a, &ctx, at, vec2(113., 0.), Modifiers::NONE);
+    assert!(a.editor.bridge_result_live(), "{}", a.status);
+    assert!(faces(&a) > 2);
+    assert_eq!(a.editor.history.undo.len(), 1);
+}
+
 /// A press that wanders past the click slop still bridges (it used to do
 /// nothing: neither a click nor a drag that applied).
 #[test]

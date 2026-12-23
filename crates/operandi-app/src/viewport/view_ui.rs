@@ -255,8 +255,32 @@ impl Operandi {
         view_started: std::time::Instant,
     ) {
         let r = response.rect;
+        // The picture first, with the view's own camera; then everything
+        // over it through the camera the picture was made with, so a
+        // rotation keeps the wire on the model. Input after this, and the
+        // next picture, use the view's own camera again.
+        let picture = self.live_view_picture(ctx, r);
+        let own_camera = self
+            .storm_camera(r, crate::storm_view::live_view_pixels(ctx, r))
+            .map(|shown| std::mem::replace(&mut self.camera, shown));
+        self.paint_view_layers(ui, ctx, response, view_started, picture);
+        if let Some(camera) = own_camera {
+            self.camera = camera;
+        }
+    }
+
+    /// The view's layers over (or without) a live renderer's `picture`.
+    fn paint_view_layers(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &Context,
+        response: &egui::Response,
+        view_started: std::time::Instant,
+        picture: Option<crate::storm_gpu::ViewportPicture>,
+    ) {
+        let r = response.rect;
         let painter = ui.painter_at(r);
-        let background = self.paint_view_background_layers(ctx, &painter, r);
+        let background = self.paint_view_background_layers(ctx, &painter, r, picture);
         let snapshots = self.view_scene_snapshots(ctx);
         let display_scene = snapshots.display(&self.editor.scene);
         // The picking surface is built only when something this frame
@@ -348,6 +372,7 @@ impl Operandi {
                 selections_drawn: resident_view.selections_drawn,
                 wide_wire: projected.wide_wire,
                 radii: resident_view.radii,
+                kit_draws: &mut self.kit_pythons.item_draws,
             }
             .build()
         });
@@ -480,6 +505,7 @@ impl Operandi {
         ctx: &Context,
         painter: &Painter,
         r: Rect,
+        picture: Option<crate::storm_gpu::ViewportPicture>,
     ) -> ViewBackground {
         self.paint_view_background(painter, r);
         // HDRI stage 2: the environment's picture, drawn on the card
@@ -490,7 +516,6 @@ impl Operandi {
             .flatten();
         // HDRI stage 3: an environment picture lights the Advanced style.
         let env_light = self.env_light(ctx);
-        let picture = self.live_view_picture(ctx, r);
         let (backdrops, placeholders) = self.backdrop_frame(r);
         self.draw_backdrop_placeholders(painter, r, &placeholders);
         let plane = self.actual_plane();
@@ -740,10 +765,13 @@ impl Operandi {
                 .any(|d| d.weights)
                 .then(|| selected.clone())
                 .flatten(),
+            // CLR-10: the first-picked colour map shows; of it and the selected
+            // weight map, the one picked last.
             vertex_map: show_map.then(|| {
-                selected
-                    .clone()
-                    .map_or(VertexMapFill::First, VertexMapFill::Weight)
+                let color = (self.editor.edit_color_map()).filter(|_| self.editor.color_map_shown);
+                (color.map(|n| VertexMapFill::Color(n.to_owned())))
+                    .or_else(|| selected.clone().map(VertexMapFill::Weight))
+                    .unwrap_or(VertexMapFill::First)
             }),
             distortion: drawings().any(|d| d.distortion),
             checker: drawings().any(|d| d.checker),

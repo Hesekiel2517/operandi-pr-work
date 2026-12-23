@@ -6,6 +6,7 @@ mod base_memo;
 mod center_drag;
 pub(crate) mod center_grip;
 pub(crate) mod center_hover;
+mod copy_pick_click;
 pub(crate) mod creation_repeat;
 mod ctrl_shift_drags;
 mod dense_box;
@@ -64,7 +65,10 @@ use operandi_core::tool_card::{HandleAnchor, HandleAxes, HandleKind};
 use plane_handles::is_plane_handle;
 pub(crate) use select_through::SelectThroughTool;
 #[cfg(test)]
+pub(crate) use view_components::weighted_edge_color;
+#[cfg(test)]
 pub(crate) use view_tool_handles::scale_look_handle;
+pub(crate) use view_world::{KitItemDrawings, KitItemView};
 #[cfg(test)]
 mod add_loop_gesture_tests;
 #[cfg(test)]
@@ -73,6 +77,8 @@ pub(crate) mod bend_view;
 #[cfg(test)]
 mod center_hover_tests;
 pub(crate) mod click_start_view;
+#[cfg(test)]
+mod copy_pick_click_tests;
 #[cfg(test)]
 mod copy_walks_tests;
 pub(crate) mod falloff_screen_view;

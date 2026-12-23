@@ -255,6 +255,7 @@ impl Key {
             replica_boxes,
             instances,
             seams,
+            kit_drawings,
             lights,
             shadows,
             display_override,
@@ -343,6 +344,12 @@ impl Key {
             self.word(*generation);
             self.matrix(matrix);
         }
+        self.count(kit_drawings.len());
+        for (id, generation, _strokes, matrix) in kit_drawings {
+            self.word(*id);
+            self.word(*generation);
+            self.matrix(matrix);
+        }
         self.count(lights.len());
         for light in lights {
             self.flag(light.casts);
@@ -411,6 +418,7 @@ mod tests {
             replica_boxes: Vec::new(),
             instances: Vec::new(),
             seams: Vec::new(),
+            kit_drawings: Vec::new(),
             lights: Vec::new(),
             shadows: false,
             display_override: crate::view::advanced_view::DisplayOverride::None,
@@ -470,7 +478,7 @@ mod tests {
         let item = scene.active_mut().unwrap();
         for preset in crate::view_display::built_in()
             .iter()
-            .filter(|p| matches!(p.name.as_str(), "Quick" | "Lux"))
+            .filter(|p| matches!(p.name.as_str(), "Performance" | "Quality"))
         {
             let mut display = crate::view_display::ViewDisplay::default();
             display.apply(preset);

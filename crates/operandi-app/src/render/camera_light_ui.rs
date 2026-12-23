@@ -1454,6 +1454,10 @@ impl Operandi {
             if (item.volume.is_some() || item.splats.is_some()) && volume_box.is_none() {
                 continue;
             }
+            // A kit item with its own drawing draws that, not its box.
+            if self.draw_kit_item_drawing(painter, r, item) {
+                continue;
+            }
             // An unloaded USD payload (#230): a dashed box where it goes.
             let payload_box = item.usd_origin.as_ref().and_then(|o| o.unloaded);
             if item.kit.is_some() || volume_box.is_some() || payload_box.is_some() {
@@ -1876,6 +1880,25 @@ impl Operandi {
             Ok(()) => self.status = format!("{what} moved"),
             Err(e) => self.status = format!("{what} view: {e}"),
         }
+    }
+
+    /// Frames the document that was just opened, imported or recovered. In
+    /// Camera or Light view the view shows the document's own camera or
+    /// light instead: framing there moves the item (`write_framed_camera`),
+    /// which changed the scene, and its saved framing, on opening it.
+    pub(crate) fn frame_opened_document(&mut self) {
+        // What the view last matched belongs to the document it replaced.
+        self.camera.settling = None;
+        if self.camera.looks_through() {
+            self.camera.synced = None;
+            if self.through_light().is_some()
+                || (self.camera.through && self.through_camera().is_some())
+            {
+                return;
+            }
+            self.leave_camera_view();
+        }
+        self.frame(false);
     }
 
     /// Back to an ordinary Perspective view from Camera or Light view.

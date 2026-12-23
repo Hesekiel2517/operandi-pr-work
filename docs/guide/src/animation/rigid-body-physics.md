@@ -167,6 +167,8 @@ A **goal** makes a dynamic body follow another item, as if a spring tied it ther
 
 In the body's **Physics** tab, pick the item in **Goal**. **Goal Strength** sets how hard it pulls, **Goal Damping** how quickly it calms down, and **Goal Turns** also turns the body to the goal's rotation. The goal can be animated; the body still collides on its way.
 
+To hold or pull bodies only where or when something happens (a crate that hangs until frame 50, every body in reach of a magnet), use the `active` and `goal` values of a [rule](simulation-rules.md#rules-on-bodies) instead.
+
 ## See what happened
 
 Short marks just above the cache bar show what happened at each frame: a light mark where bodies hit each other hard (an impact of at least 1 N·s), a red one where a constraint broke. Scripts can read the same list, with the bodies, the place and how hard, with `operandi.physics.events`.
@@ -179,10 +181,13 @@ Short marks just above the cache bar show what happened at each frame: a light m
 
 Simulated frames stay in memory up to a quarter of the computer's memory. Past that, the solver's kept states and the points, cloth and smoke of the frames you looked at longest ago move to a file in the system's temporary folder, so a long simulation of millions of points doesn't fill the memory. Going to such a frame reads it back, which takes a moment longer. The file has no name there, and its room is free again when you close the scene or Operandi ends, also after a crash. **Cache Size** on the Dynamics Solver shows how much is in memory and how much is in that file. Saving and opening a scene keep to the same limit: the cache is written and read one frame at a time, however big it is.
 
+With **Motion Blur** on in the render camera, simulated bodies blur in **F9** renders along their simulated path (see [Properties](../panels/properties.md)).
+
 Changing a body or the solver makes the cache out of date. Changing a kinematic body's keys only makes the frames from the first changed one on out of date.
 
 ## Related
 
+- [Simulation rules](simulation-rules.md)
 - [Particles](particles.md)
 - [Cloth](cloth.md)
 - [Time settings](time-settings.md)

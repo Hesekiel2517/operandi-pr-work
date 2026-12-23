@@ -101,6 +101,7 @@ More outputs come straight from the renderer, with no rows of their own beyond t
 | **World Coordinates** | Each pixel's position in the scene, in metres. **Object Coordinates** is the same in each item's own space. |
 | **Denoising Albedo** | The surface colours the denoiser uses as a guide, for denoising later in compositing. |
 | **Denoising Normal** | The surface directions the denoiser uses as a guide, as the camera sees them. |
+| **Driver A** to **Driver D** (under **Material Values**) | What the layers with that Driver effect add up to, black where no layer uses it. Set a Gradient's effect to Driver A and this output gives you the gradient as a soft mask for compositing. |
 
 The Environment item's **Environment** tab ends with a **Mist** section that sets what every Mist output measures. The environment the camera sees decides (or the newest environment if the camera sees none):
 
@@ -110,7 +111,7 @@ The Environment item's **Environment** tab ends with a **Mist** section that set
 | **Mist Depth** | How far past **Mist Start** the mist is full (1). | 100 m |
 | **Mist Falloff** | How the mist rises in between: 1 evenly, 2 slowly then fast, 0.5 fast then slowly. | 1 |
 
-Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize** and **Normal Space** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
+Rows only some outputs use appear only on those outputs: **Cryptomatte Type** and **Levels** on a Cryptomatte output, the **Light Path Expression** rows on a Light Path Expressions output, **Remap Pixel Values**, **Normalize** and **Maximum Depth** on a Depth output, **Occlusion Range** on an Ambient Occlusion output, and **Normalize**, **Normal Space** and **Remap Pixel Values** on the normal outputs. A row that needs another row turned on is greyed until it is, such as **Clamp Threshold** under **Clamp Colors**, or **Film Speed (ISO)** until **Exposure Control** is **Photographic**.
 
 Scripts and kits add a Render Output with `operandi.render.addOutput effect:<type>`, the type as the Shader Tree names it (`effect:Depth`, `effect:"Shading Normal"`), then set its rows with `item.channel <row> <value> layer:<id>`.
 
@@ -118,6 +119,7 @@ Depth and normal pictures for image generators:
 
 - A Depth output with **Remap Pixel Values** and **Normalize** on stretches the depth over what the picture shows: the nearest surface is white, the farthest black, and the background black too. **Maximum Depth** is greyed while **Normalize** is on. Save it as a 16-bit PNG for smooth steps.
 - **Normal Space** sets how a Shading or Geometric Normal output writes the normal. **World** writes it as it is. **Camera** writes it as the render camera sees it (x right, y up, z toward the camera). **Image Generation** writes the camera-space normal as the colours normal-map image generators read: a surface facing the camera is blue, one facing left is red and one facing up is green. It fits an 8-bit PNG.
+- **Remap Pixel Values** on a normal output stores -1 to 1 as 0 to 1, so the negative parts fit in files such as PNG. **Image Generation** normals are stored that way already.
 - Both work the same with Cycles and with the Hydra kit's Storm renderer, which makes them in a fraction of the time.
 
 ## Common tasks

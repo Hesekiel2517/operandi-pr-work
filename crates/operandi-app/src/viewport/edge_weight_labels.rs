@@ -1,3 +1,6 @@
+//! When a view shows edge weights (`edge_weights_shown`), and Edge Weight's
+//! labels.
+//!
 //! Edge Weight's Show Weight (SW-10, shift-w-edge-weights 2026-12-22):
 //! while the tool is live with Show Weight on, each weighted target edge
 //! shows its weight as text near its middle ("58.5 %"). The targets are the
@@ -37,6 +40,18 @@ pub(crate) fn weighted_targets(
         .collect()
 }
 
+/// Whether a view draws its weighted edges in the Edge Weight colour
+/// (EW-08): its Show Edge Weights is on, or the Edge Weight tool is live, so
+/// weights can always be seen while they change (Jason, 2026-12-22).
+pub(crate) fn edge_weights_shown(editor: &Editor, display: &view_display::ViewDisplay) -> bool {
+    display.settings.drawing.edge_weights
+        || editor
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|live| live.tool == Tool::EdgeCrease)
+}
+
 impl Operandi {
     /// The labels, when Edge Weight is live with Show Weight on.
     pub(super) fn draw_edge_weight_labels(&self, painter: &Painter, r: Rect) {
@@ -49,7 +64,9 @@ impl Operandi {
         let scene = &self.editor.scene;
         let selection = &live.base.selection;
         // VW-03: Vertices mode weights points, which have no readout.
-        if selection.mode == operandi_core::Mode::Vertex {
+        // On a weight map (WX-90) the edges aren't what is weighted.
+        if selection.mode == operandi_core::Mode::Vertex || self.editor.weight_tool_map().is_some()
+        {
             return;
         }
         for id in scene.active_meshes() {

@@ -5,18 +5,229 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Scenes saved by an earlier build render with the full Specular Amount too,
+  on Traditional, Energy Conserving and Physically Based materials. The
+  viewport already showed it, but renders and exports kept the old, weaker
+  reflection.
+
+- Moving around a scene saved by an earlier build is fast again. When a
+  material now renders differently from how it was saved, Operandi keeps the
+  saved look, and it was copying all of those several times a frame (#2239).
+
+- The Left, Lower and Right Viewports open in single view again when they
+  show a **3D View** or **UV View**: their button lit up but nothing
+  appeared until you went back to quad view. They also stay visible when a
+  side column or the bottom panel row is collapsed, and double-clicking
+  their divider in single view closes them.
+
+- Hold Option (Alt) and a stacked button changes to its other version:
+  Array reads Instance Array, and changes back when you let go. A click runs
+  what the button showed when you pressed it, so letting go of Option a
+  moment early no longer makes plain copies. Work Plane reads Options the
+  same way.
+
+- In a **Storm** view the wireframe, grid and handles turn with the model
+  when you rotate, pan or zoom. They used to run ahead of Storm's picture
+  and sink into it.
+
+- Selected polygons on a subdivided mesh no longer show square holes in
+  their blue fill in a **Storm** view.
+
+- Switching between Vertices, Edges, Polygons, Items and the other modes is
+  an undo step now, so Undo and Redo bring the mode back too. Switching
+  after an Undo clears Redo, like any other step.
+
+- Mirror's first click works anywhere, also on the plane's own centre. The
+  handles show up once the copy is there, and a later click in empty space
+  no longer moves it. Dragged with snapping on, the centre no longer snaps
+  to the copy it is moving.
+
+- An item dropped on a parent in the Items list becomes its first child,
+  not its last.
+
+- Drawing or resizing a Capsule leaves **End Size** as you set it, so one
+  longer than two End Sizes has a straight middle. Drawn with Control it
+  always came out as a sphere. If yours still does, click **Reset** in the
+  tool once: the old size may be remembered.
+
+- Principled materials look the same brightness in the viewport as in a
+  render: the viewport no longer darkens them by Diffuse Amount, which
+  renders ignore on that Shading Model. The setting is hidden there.
+  Physically Based, Traditional and Energy Conserving still show it.
+
+- LXO export writes each material's settings: Shading Model, the diffuse,
+  specular, transparent, luminous and subsurface colors and amounts,
+  Roughness, Metallic, Smoothing and Double Sided, plus the Base Material.
+  Opening such a file in Operandi brings them back. Textures and other
+  settings are still left out, and the export notes name them.
+
+- Principled materials from other programs' LXO scenes and LXP presets no
+  longer come in up to 12 times too shiny, and stay Principled.
+
+- Traditional, Energy Conserving and Physically Based materials reflect
+  their full Specular Amount, in renders and in the viewport: 50% reflects
+  half the light, where it used to reflect 4%. Existing scenes that use
+  them look shinier. Principled materials don't change.
+
+- Opening, importing or recovering a scene while a view looks through a
+  camera or light no longer moves that camera or light.
+
+- LXO export lists what it leaves out by name: cameras and lights were
+  counted as Backdrops, and material settings weren't mentioned.
+
+- Bridge shows up while you drag even when the press alone couldn't make
+  it, such as between two polygons on one flat side.
+
+- Bevel's **Content Browse** shows the folders your saved profiles are in,
+  as a list or as thumbnails, with Back, Forward and Parent to move around
+  (#2156).
+
+- Double-clicking an edge in a UV view selects its edge loop, stopping at
+  the island's edge; on a seam or border it selects that island's outline.
+  It used to select the whole island (#2129).
+
+- Tube shows a square on each of its points while you draw it (#2145).
+
+- Patch works on a network of curves: where curves share a point, each part
+  has its own square to click, and the patch appears on the last pick
+  without clicking the first curve again (#2171).
+
+- A drawn Arc has a handle at each end: the start one turns it and
+  sets its radius, the end one sets its angle. Both numbers show in the
+  view (#2170).
+
+- Deleting one of a live Patch's curves leaves that side straight; the
+  patch used to disappear (#2171).
+
+- Buttons that are on now let a little of the button color through the
+  accent, so their icons stand out, and have a thin solid rim. **Lit Button
+  Transparency** in Preferences > Display > Colors sets how much, from 0%
+  (solid, as before) to 90%; it starts at 25%.
+
+- **Move and Sew** can keep one UV island where it is: click the seam edge
+  on it in the UV view, then Shift+click the button. Alt+click keeps the
+  other island instead (#2127).
+
+- The Texel Density dialog has a **Sample** action that reads the density
+  of the selected UV islands, ready to apply to others (#2128).
+
+- Selected polygons fill with the selection colour over a live Cycles
+  picture, not only their outline (#2105).
+
+- Hold Ctrl or Ctrl+Shift while you draw a new Cube, Sphere, Cylinder,
+  Cone, Ellipsoid, Capsule or Torus and it keeps equal sizes, set by how
+  far you drag sideways. Ctrl+Shift used to be refused, and Ctrl was
+  refused for Capsule and Torus (#2120).
+
+- Double-click an Instancer copy in the view to pick it on its own
+  (Shift+double-click adds more). Move, Rotate and Scale then move only
+  the picked copies, and **Item > Detach Picked Copies** (also in the
+  view's right-click menu) turns them into real items. A single click
+  still selects the whole Instancer. Scripts list, pick and change single
+  copies too.
+
+- An Instancer's Time Offset and Speed now reach deformed prototypes
+  too: a walking character, a bending plant or an MDD cache plays at
+  each copy's own time instead of in lockstep.
+
+- Dimensions stays on while you use other tools, and its sizes follow as
+  you move, scale or bevel. Click it again, or press Esc, to turn it off.
+
+- Curve Extrude and Curve Clone take the curve you made first as their
+  path, even after you reorder the Items list.
+
+- Curve Extrude and Curve Clone light up the background curve your next
+  click will use as the path (#2095).
+
+- The Duplicate tab has an Instances group at the bottom: Select Source of
+  Instance, Select Instances, Change Source of Instance and Convert to
+  Mesh, each with its own icon. They were only in the right-click menu.
+
+- The Vertex Maps list shows the maps of all selected meshes together, and
+  a new map, a rename or a delete reaches every one of them. Each group
+  has a "(new map)" row, a name that is taken gets a number instead of
+  being refused, and picking a map no longer drops the picks of other
+  kinds. New Map… also makes UV maps, and starts a weight map at 1.
+- Vertex Color tool: puts one color on the selected points, edges or
+  polygons of the picked color map, with alpha and hard color edges
+  between polygons (Discontinuous).
+
+- Curve Slice, Pen Slice and Primitive Slice can use their outline as a
+  solid: **Union**, **Intersect**, **Subtract** and **Add**, from
+  **Negative Depth** to **Positive Depth**. Subtract cuts a pocket with
+  walls and a floor. They work on open meshes too, and in the Mesh Stack.
+  Primitive Slice's **Exponent** makes rounded corners squarer.
+
+- The UV tools' option windows (Split, Sew, Move and Sew, Paste and others)
+  open with the values you last clicked OK on.
+- Select Error UVs checks every selected mesh, adds what it finds to the
+  selection and says how many polygons that is. You can pick which UV map
+  to check. Cross Intersection finds every overlap and no longer mistakes
+  touching or odd-shaped polygons for one, and Stacked starts unticked.
+
+- Typed distances on a scaled item: Edge Bevel, Edge Chamfer and Vertex
+  Bevel now use the mesh's own units, like Polygon Bevel, Thicken and
+  their Mesh Stack steps. 0.2 on an item scaled by 2 looks like 0.4 in the
+  scene. Dragging a bevel's handle follows the pointer on scaled items.
+
+- Wireframe views fill the selected polygons with a fine dot pattern, so
+  you can see which ones are picked (#2096).
+
+- Top, Front and the other straight-on views stay straight-on: the orbit
+  drag slides them instead of turning them into a free view (#2097).
+
+- Poly Haul's Split mode works on a polygon: click to cut it in half, or
+  drag sideways to place the cut (#1932).
+
+- Holding Ctrl while dragging a side handle of a Cube, Sphere or Cylinder
+  makes all three sizes equal, around its middle, instead of moving it
+  (#1451).
+
+- Curve Extrude and Curve Clone light up the background curve your next
+  click will use as the path (#2095).
+
+- Triple cuts four-sided polygons along their shorter diagonal, so long,
+  leaning quads no longer turn into thin slivers.
+
+- Edge Chamfer works on open edges: with Boundary Extend on (the default)
+  each one grows a strip in line with its polygon. It used to refuse them.
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
+
+- Color maps: make an RGB or RGBA map with New Map… in the Vertex Maps
+  list, pick it, type values with Set Value… and see it in the Vertex Map
+  display.
+
 - The Advanced viewport shapes a Photometric light by its IES file, as
   Cycles does: the floor under a downlight falls off toward the sides
   instead of being lit evenly, and a Cone Angle under 180° cuts the
   light off like a spot. The light's web shape in the viewport now
   points the file's horizontal angles the same way Cycles does.
 
+- Liquids take simulation values and rules: values follow each
+  particle, `remove` takes particles out, and a rule's `vx`, `vy`, `vz`
+  push the flow.
+- Rules can run on dynamic bodies, one body or all of the solver's:
+  `active` 0 holds a body in place until a rule lets it go, `goal`
+  pulls it towards `goalX/Y/Z`, and `vx`, `vy`, `vz` set its speed.
+- Rules can react to contact: `@hit` is 1 while a particle, a grain or a
+  cloth point touches a body, with where (`@hitX/Y/Z`), the way out
+  (`@hitNX/NY/NZ`) and how fast it slides (`@hitSpeed`).
+- Cloth tears: a point's **breakStretch** says how far the cloth may
+  stretch there before it rips. The polygons on the tear are gone, and
+  the torn points get **torn** 1 for rules to react to.
 - A cloth reads four new values on each point: **inflate** blows it up
   or sucks it in, **stiffness** makes it softer or stiffer there,
   **pin** holds a point (and moves it where `pinX/Y/Z` say), **goal**
   pulls it back to its start shape or to `goalX/Y/Z`. Rules set them
   per point while it runs, and `posx(Item)`, `posy(Item)`, `posz(Item)`
   give an item's place for a target.
+
+- Edge Chamfer's Mitering works: it adds an edge beside the chamfer on
+  each side, to hold its shape when smoothed. In the tool and as a Mesh
+  Stack step.
+
 - Every other physics item's settings are channels too: Particles,
   constraints, cloth, sand/snow/liquid Material Bodies, Smoke Domains and
   Sources and Particle Surfaces. Key them, set them with `item.channel`,

@@ -27,6 +27,7 @@
 //! first) after turning the scene's up axis to Y. Units are metres.
 use super::gltf_material::{Flat, flat};
 use super::{ExportReport, io_options};
+use crate::color_maps::ColorKind;
 use crate::shader_eval::{Context, Input, Principled};
 use crate::statistics::MapKind;
 use crate::texture_locator::Tiling;
@@ -393,15 +394,14 @@ impl Job<'_> {
                     .u16(tag_index(&surface_name(&mesh.faces[f].material)));
             }
             out.chunk(b"PTAG", s);
-            let tagged: Vec<(usize, &String)> = faces
+            let tagged: Vec<(usize, &str)> = faces
                 .iter()
                 .enumerate()
                 .filter_map(|(i, &f)| {
                     mesh.faces[f]
                         .part
-                        .as_ref()
                         .filter(|p| !p.is_empty())
-                        .map(|p| (i, p))
+                        .map(|p| (i, p.as_str()))
                 })
                 .collect();
             if !tagged.is_empty() {
@@ -669,10 +669,10 @@ pub(super) fn write_in(
             }
             let user = users.entry(s).or_insert((item.id, false));
             user.1 |= f.smooth;
-            if let Some(p) = f.part.as_ref().filter(|p| !p.is_empty())
-                && !parts.contains(p)
+            if let Some(p) = f.part.filter(|p| !p.is_empty())
+                && !parts.iter().any(|known| *known == p)
             {
-                parts.push(p.clone());
+                parts.push(p.to_string());
             }
         }
     }
@@ -730,7 +730,7 @@ pub(super) fn write_in(
             .corner_colors
             .iter()
             .map(|(name, rows)| {
-                let alpha = rows.iter().flatten().flatten().any(|c| c.w != 1.);
+                let alpha = crate::color_maps::kind_of(mesh, name) == Some(ColorKind::Rgba);
                 (name, alpha, first_values(mesh, rows, modern))
             })
             .collect();

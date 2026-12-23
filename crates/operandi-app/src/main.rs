@@ -98,7 +98,8 @@ use create_tools::{
 #[allow(unused_imports)]
 use create_tools::{
     cone_panel, contour_ui, curve_hands_on, curve_tab, draw_tools, ellipsoid_panel, guides_ui,
-    pen_interactive_ui, primitive_input, primitive_panel, shape_panel, solid_sketch_ui,
+    patch_curves, pen_interactive_ui, primitive_input, primitive_panel, shape_panel,
+    solid_sketch_ui,
 };
 mod items;
 #[allow(unused_imports)]
@@ -215,17 +216,18 @@ mod graphics;
 use graphics::volume_deform_cache;
 #[allow(unused_imports)]
 use graphics::{
-    backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena, gpu_backend,
-    gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
+    arc_handles, backdrop_gpu, environment_gpu, frame_stats, free_memory, gpu, gpu_arena,
+    gpu_backend, gpu_chunks, gpu_memory, gpu_scene, grid, item_kinds_gpu, item_outline_gpu, matcap,
     matcap_render, material_gpu, outline, particle_gpu, session_draw, session_handles, splat_cache,
     splat_gpu, storm_gpu, subd_gpu, volume_cache, volume_gpu,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 use graphics::{
-    drag_patch_tests, draw_depth_tests, drawing_equivalence_tests, gl_count_tests,
-    grid_depth_tests, heavy_mesh_frames_tests, list_release_tests, material_gpu_tests,
-    session_draw_tests, session_handles_tests, splat_draw_tests, subd_gpu_tests, volume_draw_tests,
+    arc_handles_tests, drag_patch_tests, draw_depth_tests, drawing_equivalence_tests,
+    gl_count_tests, grid_depth_tests, heavy_mesh_frames_tests, list_release_tests,
+    material_gpu_tests, session_draw_tests, session_handles_tests, splat_draw_tests,
+    subd_gpu_tests, volume_draw_tests,
 };
 mod render;
 #[cfg(all(test, feature = "cycles", feature = "usd"))]
@@ -236,8 +238,9 @@ use render::{
     backdrop_ui, background_ui, bake_dialogs, camera_light_handles, camera_light_ui,
     camera_motion_ui, camera_props_ui, environment_preset_ui, environment_ui, exr_multilayer,
     light_preview, light_tier2_ui, light_tier3_ui, lpe_rows, pass_group_tree_ui, pass_list_ui,
-    post_effects_ui, preview, preview_ui, render_finish, render_item_ui, render_motion,
-    render_passes_ui, render_ui, storm_view,
+    post_effects_ui, preview, preview_ui, render_bake_items, render_finish, render_item_ui,
+    render_motion, render_passes_ui, render_selected, render_texture_bakes, render_ui, shots_ui,
+    storm_view,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -245,8 +248,8 @@ use render::{
     background_ui_tests, camera_props_tests, environment_image_tests, environment_preset_tests,
     environment_ui_tests, light_properties_tests, light_view_tests, pass_group_tree_ui_tests,
     pass_list_ui_tests, perspective_camera_key_tests, picture_capture_tests, post_effects_ui_tests,
-    render_item_ui_tests, render_kit_tests, render_outputs_save_tests, render_passes_ui_tests,
-    storm_view_tests, viewport_transparency_capture_tests,
+    render_bake_items_tests, render_item_ui_tests, render_kit_tests, render_outputs_save_tests,
+    render_passes_ui_tests, storm_view_tests, viewport_transparency_capture_tests,
 };
 mod polygons;
 #[allow(unused_imports)]
@@ -368,6 +371,8 @@ use input_devices::{
     drop_keys_tests, input_focus_tests, key_toggles_tests, look_around_tests, mouse_rule_tests,
     nav_lock_hide_tests, shifted_key_tests,
 };
+#[cfg(test)]
+use view::fixed_view_tests;
 mod duplication;
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -490,6 +495,8 @@ struct PanelPopovers {
     active: Option<panel_popover::PanelPopover>,
     /// Pinned popovers placed beside the active one.
     pinned: Vec<panel_popover::PanelPopover>,
+    /// The tab each toolbox popover showed last (tool_set_popover.rs).
+    tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
     mesh_constraint: Option<Pos2>,
     mesh_constraint_pinned: bool,
@@ -761,6 +768,7 @@ operandi_state! {
     usd_import: Option<usd_import_dialog::UsdImportDialog>,
     /// The OBJ import options dialog (files/obj_import_dialog.rs).
     obj_import: Option<files::obj_import_dialog::ObjImportDialog>,
+    export_selected: Option<files::export_selected_ui::ExportSelectedDialog>,
     flip_it: Option<flip_it_dialog::FlipItDialog>,
     /// Help > Report Bug or Idea…'s capture and dialog (report_bug_dialog.rs).
     report_bug: report_bug_dialog::ReportBug,
@@ -805,6 +813,9 @@ operandi_state! {
     /// Work Plane Settings is a floating palette (UIC-183), so the 3D view
     /// and its shortcuts stay available while it is open.
     show_plane: bool,
+    /// Go to Command Line ran: the command line takes the cursor when it
+    /// is next drawn.
+    focus_command_line: bool,
     show_diagnostics: bool,
     /// Help > About Operandi (about.rs).
     show_about: bool,
@@ -862,6 +873,8 @@ operandi_state! {
     category: toolbox::Category,
     /// The Create panel utility in use (Paste Tool, Ruler, Align…), if any.
     utility: Option<create_utility::Utility>,
+    /// The Dimensions display, which stays on beside other tools (#2117).
+    dimensions: items::dimensions::Dimensions,
     /// Sculpt brushes: the active one, every brush's settings and the
     /// stroke in progress (sculpt_ui.rs). Boxed: the app state is large.
     sculpt: Box<sculpt_ui::SculptState>,
@@ -1090,6 +1103,10 @@ operandi_state! {
     images_panel: materials::images_panel::ImagesPanel,
     /// The Render Passes panel and pass batch renders (render_passes_ui.rs).
     passes_ui: render_passes_ui::PassesUi,
+    /// The Bake Items panel (bake_items_panel.rs).
+    bake_items: Box<render::bake_items_panel::BakeItemsPanel>,
+    /// The Shots panel (shots_ui.rs).
+    shots_ui: shots_ui::ShotsUi,
     panel_popovers: PanelPopovers,
     /// Snapping Options window, open at this position (SN-04).
     snapping_options: Option<Pos2>,
@@ -1191,6 +1208,9 @@ operandi_state! {
     /// and the panel a Maximise key was pressed over.
     panel_maximized: Option<operandi_layout::Pane>,
     panel_target: Option<operandi_layout::Pane>,
+    /// The tab group under the pointer, for the panel tab keys
+    /// (`panel_tab_keys.rs`).
+    tab_target: Option<window_layout::panel_tab_keys::TabGroup>,
     /// Where the side panels drew last frame, outside the dock tree.
     side_panel_rects: std::collections::BTreeMap<operandi_layout::Pane, Rect>,
     /// Every panel's corner dot (panel_dot.rs) and View > Layout's locks.
@@ -1253,7 +1273,8 @@ operandi_state! {
     input_map_ui: input_map_editor::State,
     lasso_style: lasso::Style,
     lasso_partial: bool,
-    lasso_partial_held: bool,
+    /// The 8 key while it is down (lasso_partial_key.rs).
+    lasso_partial_key: Option<input_devices::lasso_partial_key::PartialPress>,
     /// Lasso within selection (beyond Modo, Taz's SelectWithinSelection):
     /// a plain lasso keeps only the selected elements it encloses, through.
     lasso_within: bool,
@@ -1266,6 +1287,9 @@ operandi_state! {
     /// Edge mode: time and place of the last ordinary select press, so the
     /// next one can make it a double-click (Select Loop).
     last_component_press: Option<(f64, Pos2)>,
+    /// Item mode: time and place of the last press, so the next one can
+    /// make it a double-click on an Instancer copy (Pick Copies).
+    last_copy_press: Option<(f64, Pos2)>,
     polygon_click_seeds: Option<PolygonClickSeeds>,
     /// This press applied Bridge or Spike on mouse down (click_finish.rs),
     /// so its release isn't a second Apply.
@@ -1926,7 +1950,7 @@ impl Operandi {
         self.saved = Scene::default();
         self.clear_fields();
         self.status = "Recovered unsaved scene; Save As to preserve it".into();
-        self.frame(false);
+        self.frame_opened_document();
         if !kept {
             self.journal();
         }
@@ -2078,6 +2102,9 @@ impl Operandi {
         // item (items/effector_ui.rs).
         if let Some(ok) = self.effector_step_tool(&c) {
             return ok;
+        }
+        if matches!(c, Command::Undo) && self.undo_patch_picks() {
+            return true;
         }
         self.cancel_mesh_curve_preview();
         let starting_uv_bend = match &c {
@@ -2748,7 +2775,7 @@ impl Operandi {
             .map(|i| i.name.clone())
             .unwrap_or_default();
         self.status = "Scene opened".into();
-        self.frame(false);
+        self.frame_opened_document();
     }
     /// Shows a failed Save or Open as a dialog, as well as in the status line.
     fn report_file_error(&mut self, title: &str, message: String) {
@@ -3053,6 +3080,7 @@ impl Operandi {
             (self.import_ready.is_some(), "import options"),
             (self.usd_import.is_some(), "USD import options"),
             (self.obj_import.is_some(), "OBJ import options"),
+            (self.export_selected.is_some(), "Export Selected Layers"),
             (self.import_message.is_some(), "import message"),
             (self.file_dialog.is_some(), "file dialog"),
             (self.project_dialog.is_some(), "project dialog"),
@@ -3100,7 +3128,12 @@ impl Operandi {
             (self.subdivide_ui.open(), "Subdivide dialog"),
             (self.detriangulate.is_some(), "Detriangulate dialog"),
             (self.curves_color.is_some(), "Set Curves Color dialog"),
-            (self.cut_dialog.is_some(), "Dicer dialog"),
+            (
+                self.cut_dialog.is_some(),
+                self.cut_dialog
+                    .as_ref()
+                    .map_or("", |d| d.kind.dialog_name()),
+            ),
             (self.curve_dialog.is_some(), "curve dialog"),
             (self.relax_mesh.is_some(), "Relax Mesh dialog"),
             (self.select_dialog.is_some(), "selection tool dialog"),
@@ -3313,6 +3346,10 @@ impl Operandi {
         // CP-A04: arrow keys walk between items in Item mode.
         if self.pick_walk_key(ctx) {
             ctx.request_repaint();
+            return true;
+        }
+        // DMN-01: Dimensions counts as a tool, so it goes before the clears.
+        if self.dimensions_escape(ctx) {
             return true;
         }
         // SPEC-BACKGROUND-CONSTRAINT: Esc over a view with no tool edit in
@@ -3882,6 +3919,7 @@ impl Operandi {
         self.unify_dialog(ctx);
         self.usd_import_dialog(ctx);
         self.obj_import_dialog(ctx);
+        self.export_selected_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);
@@ -4023,18 +4061,8 @@ impl eframe::App for Operandi {
             && !self.has_modal()
             && !egui::Popup::is_any_open(ctx)
             && !native_menu::tracking();
-        for number in &self.native_numbers {
-            if number.digit == 8 && !number.keypad {
-                self.lasso_partial_held = number.pressed && allowed;
-            }
-        }
-        if input
-            .events
-            .iter()
-            .any(|event| matches!(event, Event::WindowFocused(false)))
-        {
-            self.lasso_partial_held = false;
-        }
+        let now = input.time.unwrap_or_else(|| ctx.input(|i| i.time));
+        self.lasso_partial_frame(input, allowed, now);
     }
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         // A graphics driver reset: keep the work and restart (gpu_reset.rs).
@@ -4134,7 +4162,7 @@ impl eframe::App for Operandi {
             // digit navigation or a released accelerator cannot also model.
             self.menu_owned_input = true;
             self.editor_owned_input = true;
-            self.lasso_partial_held = false;
+            self.lasso_partial_key = None;
         }
         self.compose(ctx);
         self.settle_curve_previews(ctx);

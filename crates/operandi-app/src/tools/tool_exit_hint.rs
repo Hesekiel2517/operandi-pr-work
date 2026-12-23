@@ -102,6 +102,7 @@ impl Operandi {
         } else if self.i2_escape_owner()
             || self.vertex_weld
             || side_tool
+            || self.dimensions_alone()
             || self.escape_drops_tool()
         {
             Some(Escape::Drops)

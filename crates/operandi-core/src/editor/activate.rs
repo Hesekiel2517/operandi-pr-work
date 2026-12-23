@@ -63,7 +63,10 @@ impl Editor {
             && t.transforms_items()
             && !self.scene.selection.mode.is_item_selection()
         {
-            self.dispatch(Command::Mode(Mode::Item))?;
+            // Part of starting the tool, so not an undo step of its own.
+            self.scene.selection.mode = Mode::Item;
+            self.scene.selection.tag = None;
+            self.uv_tear_off = false;
         }
         // PNM-02..04, PNM-D1: a primitive finds or makes its mesh.
         if t.is_primitive() {
@@ -263,6 +266,9 @@ impl Editor {
         if t == Tool::SymmetryTool && self.active_symmetry().axis.is_none() {
             return Err("Turn Symmetry on (X, Y or Z) to use the Symmetry Tool".into());
         }
+        if t == Tool::VertexColor {
+            self.check_start_vertex_color(&item.mesh)?;
+        }
         if t.card().family == crate::tool_card::Family::Deform
             && self.scene.selection.mode.is_item_selection()
         {
@@ -335,6 +341,12 @@ impl Editor {
         // selected (none: every point).
         if t == Tool::EdgeCrease && self.scene.selection.mode == Mode::Vertex {
             return Ok(());
+        }
+        // WX-02: on a weight map, any selected elements stand for their points.
+        if t == Tool::EdgeCrease
+            && let Some(name) = self.weight_tool_map()
+        {
+            return crate::weight_map_values::refuse_corner_values(&item.mesh, name);
         }
         if t.card().family == crate::tool_card::Family::Edge {
             // TA-06 (tool-activation v1): Edge Bevel with nothing selected
@@ -494,7 +506,6 @@ impl Editor {
             // Probe eligibility; nothing selected means every polygon (IN10).
             crate::inset_geometry(&item.mesh, &self.scene.selection.faces, 0.)?;
         }
-        // Poly Haul: Tear and Slide pick points, so Vertex mode works too (C8).
         if t == Tool::PolyHaul && !self.scene.selection.faces.is_empty() {
             crate::poly_haul_geometry(&item.mesh, &self.scene.selection.faces, 0.)?;
         }

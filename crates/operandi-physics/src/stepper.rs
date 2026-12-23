@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::abort::Abort;
 use crate::cache::{checkpoint_due_after, list_bytes};
+use crate::clock::Clock;
 use crate::cloth::ClothFrame;
 use crate::cloth_world::ClothWorld;
 use crate::error::Result;
@@ -85,6 +86,15 @@ pub(crate) struct Stepper {
     /// The setup's rules, run on the particles and material points at the
     /// start frame and after each frame's step.
     pub rules: Rules,
+    /// Contacts as values (hits.rs), for the targets whose rules read
+    /// them; `None` when none does.
+    hits: Option<crate::hits::HitRun>,
+    /// The dynamic bodies rules run on (body_rules.rs); `None` when no
+    /// rule does.
+    bodies: Option<crate::body_rules::BodyRun>,
+    /// Their values where the solver is now (`at`); a cached frame holds
+    /// them.
+    pub body_values: crate::values::Values,
     /// The shape hook (reshape.rs) that gives reshaping bodies their next
     /// shape; without it they keep theirs.
     pub shape_hook: Option<Arc<dyn ShapeHook>>,
@@ -98,6 +108,9 @@ impl Stepper {
     /// A stepper for `setup` that has to be brought to a frame first
     /// (`start_frame`, or a checkpoint's `restore`).
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Stepper> {
+        let rules = Rules::new(&setup.rules, &Clock::new(&setup.settings))?;
+        let hits = crate::hits::HitRun::new(setup, shapes, &rules);
+        let bodies = crate::body_rules::BodyRun::new(setup, &rules);
         Ok(Stepper {
             solver: new_solver_reusing(setup, shapes)?,
             at: None,
@@ -113,10 +126,10 @@ impl Stepper {
             flip_state: Vec::new(),
             whitewaters: WhitewaterRuns::new(setup, shapes),
             whitewater_state: Vec::new(),
-            rules: Rules::new(
-                &setup.rules,
-                setup.settings.frame_rate.frame_seconds() as f32,
-            )?,
+            rules,
+            hits,
+            bodies,
+            body_values: crate::values::Values::default(),
             shape_hook: None,
             start_shapes: (setup.bodies.iter())
                 .filter_map(|b| {
@@ -150,13 +163,27 @@ impl Stepper {
     /// `start`.
     pub fn start_frame(&mut self, start: i32) -> SolvedFrame {
         let mut solved = self.solver.current(start);
+        if let Some(run) = &self.bodies {
+            self.body_values = run.start(&self.rules, &solved.state, start);
+            run.hold(&self.body_values, self.solver.as_mut());
+            solved.state.body_values = self.body_values.clone();
+        }
         self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
+        if let Some(h) = &self.hits {
+            h.mark_particles(&mut self.particle_state, &solved.state);
+        }
         self.rules.apply_particles(&mut self.particle_state, start);
         solved.state.particles = self.particle_state.clone();
         self.cloth_state = self.cloths.as_ref().map_or_else(Vec::new, |w| w.start());
+        if let Some(h) = &self.hits {
+            h.mark_cloths(&mut self.cloth_state, &solved.state);
+        }
         self.rules.apply_cloths(&mut self.cloth_state, start);
         solved.state.cloths = self.cloth_state.clone();
         self.mpm_state = self.mpms.as_ref().map_or_else(Vec::new, |w| w.start());
+        if let Some(h) = &self.hits {
+            h.mark_material(&mut self.mpm_state, &solved.state);
+        }
         self.rules.apply_material(&mut self.mpm_state, start);
         solved.state.mpms = self.mpm_state.clone();
         self.smoke_state = self.smokes.as_ref().map_or_else(Vec::new, |w| w.start());
@@ -168,6 +195,12 @@ impl Stepper {
             .flips
             .as_ref()
             .map_or_else(Vec::new, |w| w.start(&solved.state));
+        if let Some(world) = &self.flips {
+            for (f, run) in self.flip_state.iter_mut().zip(&world.runs) {
+                crate::flip_values::follow(f, &[], Default::default(), &run.desc.values);
+            }
+        }
+        self.rules_on_liquids(&solved.state, start);
         solved.state.flips = self.flip_state.clone();
         self.whitewater_state = self.fresh_whitewater();
         solved.state.whitewaters = self.whitewater_state.clone();
@@ -175,6 +208,16 @@ impl Stepper {
         solved.state.shapes = self.shape_state.clone();
         self.at = Some(start);
         solved
+    }
+
+    /// The body values a cached frame's `state` holds, when they fit this
+    /// setup's bodies; else none (the rules give them again).
+    pub fn body_values_in(&self, state: Option<&FrameState>) -> crate::values::Values {
+        let len = self.bodies.as_ref().map_or(0, |run| run.len());
+        match state {
+            Some(state) if state.body_values.is_consistent(len) => state.body_values.clone(),
+            _ => crate::values::Values::default(),
+        }
     }
 
     /// The reshaping bodies a cached frame's `state` holds, when they are
@@ -302,8 +345,13 @@ impl Stepper {
     ) -> Result<Option<SolvedFrame>> {
         #[cfg(test)]
         crate::simulation::STEPPED.with(|n| n.set(n.get() + 1));
+        self.pace(frame);
+        if let Some(run) = &self.bodies {
+            run.hold(&self.body_values, self.solver.as_mut());
+        }
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
+        self.step_body_rules(&mut solved, frame);
         // First: it may push the bodies, and the others meet them where
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
@@ -313,6 +361,41 @@ impl Stepper {
         self.step_smokes(&mut solved, before, frame, abort);
         self.step_whitewaters(&mut solved, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
+    }
+
+    /// Gives every world the length of the step into `frame` (slow
+    /// motion, clock.rs). The solver and the whitewater ask their own
+    /// clock.
+    fn pace(&mut self, frame: i32) {
+        if let Some(w) = &mut self.particles {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.cloths {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.mpms {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.smokes {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.flips {
+            w.pace(frame);
+        }
+    }
+
+    /// Runs goals and rules on the bodies just stepped into `frame`; a
+    /// body they move is taken from the solver again.
+    fn step_body_rules(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(run) = &self.bodies else {
+            return;
+        };
+        let solver = self.solver.as_mut();
+        let values = &mut self.body_values;
+        if run.after_step(&self.rules, &solved.state, values, solver, frame) {
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        solved.state.body_values = self.body_values.clone();
     }
 
     /// Steps the particles into `frame` against the bodies of the frame
@@ -364,6 +447,9 @@ impl Stepper {
         if abort.gave_up() {
             return;
         }
+        if let Some(h) = &self.hits {
+            h.mark_particles(&mut self.particle_state, &solved.state);
+        }
         self.rules.apply_particles(&mut self.particle_state, frame);
         solved.state.particles = self.particle_state.clone();
     }
@@ -387,6 +473,9 @@ impl Stepper {
         world.step(&mut self.cloth_state, before, &solved.state, frame, abort);
         if abort.gave_up() {
             return;
+        }
+        if let Some(h) = &self.hits {
+            h.mark_cloths(&mut self.cloth_state, &solved.state);
         }
         self.rules.apply_cloths(&mut self.cloth_state, frame);
         solved.state.cloths = self.cloth_state.clone();
@@ -427,6 +516,9 @@ impl Stepper {
         if !pushes.is_empty() {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        if let Some(h) = &self.hits {
+            h.mark_material(&mut self.mpm_state, &solved.state);
         }
         self.rules.apply_material(&mut self.mpm_state, frame);
         solved.state.mpms = self.mpm_state.clone();
@@ -477,6 +569,9 @@ impl Stepper {
         } else {
             Vec::new()
         };
+        let taken: Vec<_> = (self.flip_state.iter_mut())
+            .map(crate::flip_values::take)
+            .collect();
         let pushes = world.step(
             &mut self.flip_state,
             (before, &solved.state),
@@ -487,11 +582,32 @@ impl Stepper {
         if abort.gave_up() {
             return;
         }
+        for ((f, (ids, values)), run) in (self.flip_state.iter_mut()).zip(taken).zip(&world.runs) {
+            crate::flip_values::follow(f, &ids, values, &run.desc.values);
+        }
         if !pushes.is_empty() {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
+        self.rules_on_liquids(&solved.state, frame);
         solved.state.flips = self.flip_state.clone();
+    }
+
+    /// Contacts, then the rules, on the liquids just stepped into `frame`.
+    fn rules_on_liquids(&mut self, state: &FrameState, frame: i32) {
+        if let Some(h) = &self.hits {
+            h.mark_liquids(&mut self.flip_state, state);
+        }
+        self.rules.apply_liquids(&mut self.flip_state, frame);
+        for f in &mut self.flip_state {
+            let Some(remove) = f.values.get(crate::values::REMOVE) else {
+                continue;
+            };
+            let keep: Vec<bool> = remove.iter().map(|r| *r <= 0.5).collect();
+            if keep.contains(&false) {
+                f.retain(&keep);
+            }
+        }
     }
 
     /// Steps the whitewater into `frame` over the liquid and around the
@@ -525,6 +641,7 @@ pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
             smokes: Vec::new(),
             whitewaters: Vec::new(),
             shapes: Vec::new(),
+            body_values: Default::default(),
         },
         contacts: frame.contacts.clone(),
     }

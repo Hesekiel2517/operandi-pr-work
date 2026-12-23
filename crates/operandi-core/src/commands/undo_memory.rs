@@ -34,9 +34,6 @@ fn faces_bytes(faces: &Shared<Vec<Face>>) -> usize {
                                 + f.uv
                                     .as_ref()
                                     .map_or(0, |u| u.capacity() * size_of::<DVec2>())
-                                + f.material.capacity()
-                                + f.part.as_ref().map_or(0, String::capacity)
-                                + f.material_label.as_ref().map_or(0, String::capacity)
                         })
                         .sum::<usize>(),
             )

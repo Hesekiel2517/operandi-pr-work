@@ -3,6 +3,15 @@
   "presses": [
     {
       "expect": [
+        "Key Scale"
+      ],
+      "keys": "shift+r",
+      "mode": "I",
+      "spec": "KD-Q1",
+      "tool": false
+    },
+    {
+      "expect": [
         "tool.set QuickAlign on"
       ],
       "keys": "shift+r",
@@ -25,15 +34,6 @@
       ],
       "keys": "shift+r",
       "mode": "P",
-      "spec": "KD-Q1",
-      "tool": false
-    },
-    {
-      "expect": [
-        "tool.set QuickAlign on"
-      ],
-      "keys": "shift+r",
-      "mode": "I",
       "spec": "KD-Q1",
       "tool": false
     },
@@ -1282,6 +1282,42 @@
     },
     {
       "expect": [
+        "Key Transforms"
+      ],
+      "keys": "shift+y",
+      "mode": "I",
+      "spec": "SC-097",
+      "tool": false
+    },
+    {
+      "expect": [
+        "tool.set xfrm.smooth on"
+      ],
+      "keys": "shift+s",
+      "mode": "V",
+      "spec": "SC-098",
+      "tool": false
+    },
+    {
+      "expect": [
+        "tool.set xfrm.smooth on"
+      ],
+      "keys": "shift+s",
+      "mode": "E",
+      "spec": "SC-098",
+      "tool": false
+    },
+    {
+      "expect": [
+        "tool.set xfrm.smooth on"
+      ],
+      "keys": "shift+s",
+      "mode": "P",
+      "spec": "SC-098",
+      "tool": false
+    },
+    {
+      "expect": [
         "tool.set poly.extrude on"
       ],
       "keys": "shift+x",
@@ -1345,7 +1381,7 @@
     },
     {
       "expect": [
-        "edge.growQuads"
+        "edge.growQuads auto:true"
       ],
       "keys": "shift+q",
       "mode": "E",
@@ -3139,6 +3175,180 @@
       "keys": "z",
       "mode": "I",
       "spec": "SC-250",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Go to Command Line"
+      ],
+      "keys": "alt+return",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [],
+      "keys": "cmd+alt+2",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [],
+      "keys": "cmd+alt+2",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [],
+      "keys": "cmd+alt+2",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Load Image"
+      ],
+      "keys": "cmd+i",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Load Image"
+      ],
+      "keys": "cmd+i",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Load Image"
+      ],
+      "keys": "cmd+i",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Load Image"
+      ],
+      "keys": "cmd+i",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Instance Without Children"
+      ],
+      "keys": "shift+alt+d",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "Add Item"
+      ],
+      "keys": "shift+n",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "V",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "E",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "P",
+      "spec": "SC-AUDIT-4",
+      "tool": false
+    },
+    {
+      "expect": [
+        "unhide"
+      ],
+      "keys": "shift+u",
+      "mode": "I",
+      "spec": "SC-AUDIT-4",
       "tool": false
     },
     {

@@ -1,6 +1,8 @@
 //! Simulation values a Particle Emitter or a Material Body gives every
 //! particle or point it makes (the physics crate's `values.rs`): `stick`,
-//! `sleep`, `remove`, or any name of the user's own. Native version 162.
+//! `sleep`, `remove`, `scale` and `member` (only the look:
+//! `physics_point_values.rs`), or any name of the user's own. Native
+//! version 162.
 //! The names and the rows are Operandi's own and *provisional*
 //! (PHYS-Q29).
 use std::collections::BTreeMap;
@@ -12,9 +14,9 @@ use crate::Result;
 /// Name and value, sorted by name.
 pub type GivenValues = BTreeMap<String, f64>;
 
-/// The names the solvers read, with what they do (the Values rows' hover
-/// text).
-pub const KNOWN: [(&str, &str); 3] = [
+/// The names the solvers and the shown points read, with what they do
+/// (the Values rows' hover text).
+pub const KNOWN: [(&str, &str); 5] = [
     (
         "stick",
         "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
@@ -24,11 +26,26 @@ pub const KNOWN: [(&str, &str); 3] = [
         "Above 0.5 it doesn't move; other material still lands on it",
     ),
     ("remove", "Above 0.5 a particle is taken out"),
+    (
+        "scale",
+        "Times the size the point is shown at, and its Replicator copy's size; 0 hides it. Only the look changes",
+    ),
+    (
+        "member",
+        "Which of a Replicator's meshes the point shows: 0 the first, 1 the second. Only the look changes",
+    ),
 ];
+
+/// The names a liquid's solver reads (PHYS-Q41).
+pub const LIQUID_KNOWN: [(&str, &str); 1] = [("remove", "Above 0.5 a particle is taken out")];
 
 /// The names a cloth's solver reads, with what they do (PHYS-Q31,
 /// PHYS-Q37).
-pub const CLOTH_KNOWN: [(&str, &str); 5] = [
+pub const CLOTH_KNOWN: [(&str, &str); 6] = [
+    (
+        "breakStretch",
+        "Above 0: how far a spring on the point may stretch past its length (0.5: half as long again) before it tears",
+    ),
     (
         "goal",
         "0 to 1: the share of the way to goalX/Y/Z (or the start shape) the point is pulled each frame",
@@ -61,7 +78,10 @@ pub fn start_of(name: &str) -> f64 {
 }
 
 /// Names the solver writes itself.
-const WRITTEN: [&str; 4] = ["stuck", "stuckX", "stuckY", "stuckZ"];
+const WRITTEN: [&str; 13] = [
+    "hit", "hitNX", "hitNY", "hitNZ", "hitSpeed", "hitX", "hitY", "hitZ", "stuck", "stuckX",
+    "stuckY", "stuckZ", "torn",
+];
 
 /// Refuses a name the solver can't take or a value that isn't finite.
 pub fn check(name: &str, value: Option<f64>) -> Result<()> {
@@ -70,7 +90,7 @@ pub fn check(name: &str, value: Option<f64>) -> Result<()> {
         || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
     {
         return Err(format!(
-            "A value's name is letters, digits and _ (not stuck or stuckX/Y/Z): {name:?}"
+            "A value's name is letters, digits and _ (not one the solver writes: stuck, torn, hit and the like): {name:?}"
         ));
     }
     match value {

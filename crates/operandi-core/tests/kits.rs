@@ -1135,7 +1135,7 @@ fn polygon_groups_select_whole_cad_faces_and_their_borders() {
         .mesh
         .faces
         .iter()
-        .map(|f| f.part.clone())
+        .map(|f| f.part)
         .collect();
     assert_eq!(parts[0].as_deref(), Some("Face 3"));
     assert_eq!(parts[5].as_deref(), Some("Face 8"));

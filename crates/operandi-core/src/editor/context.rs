@@ -395,6 +395,12 @@ impl Editor {
             && tool != Tool::Extrude
             && !tool.is_smooth_shift()
         {
+            // Picked Instancer copies: the handle sits on them.
+            if let Some(copies) = crate::duplication::copy_pick::copy_targets(scene) {
+                return Ok(crate::duplication::copy_pick::copy_frame(
+                    &copies?, context, None,
+                ));
+            }
             // The handle sits where rigged items show (RG-01), not at
             // their own unconstrained place.
             let rigged = (!scene.animation.rig.pieces.is_empty())
@@ -415,7 +421,7 @@ impl Editor {
         for v in &mut item.mesh.vertices {
             *v = world.transform_point3(*v);
         }
-        item.transform = Default::default();
+        item.place_whole(Default::default());
         item.parent = None;
         let frame = context.resolve(&basis_scene)?;
         // AFS-03: the Selection family's centre is the middle of the

@@ -515,6 +515,9 @@ impl Operandi {
         if let Some(tool) = self.edge_click {
             return tool.label();
         }
+        if self.dimensions.on {
+            return "Dimensions";
+        }
         "Tool Properties"
     }
 
@@ -556,6 +559,9 @@ impl Operandi {
             }
         } else if self.edge_click.is_some() {
             ToolPanel::EdgeInsert
+        } else if self.dimensions.on {
+            // Beside the other tools: its option shows when no tool's do.
+            ToolPanel::Utility
         } else {
             ToolPanel::None
         }
@@ -888,7 +894,9 @@ impl Operandi {
     pub(crate) fn sidebars(&mut self, ctx: &Context) {
         if self.layouts.mixed_dock {
             if self.layouts.bottom_collapsed
-                && !crate::views::bottom_row_tiles(&self.views.main).is_empty()
+                && crate::views::bottom_row_tiles(&self.views.main)
+                    .into_iter()
+                    .any(|tile| !self.holds_zone(&self.views.main, tile))
             {
                 self.collapsed_bottom(ctx);
             }

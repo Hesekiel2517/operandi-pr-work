@@ -189,7 +189,7 @@ them from a script.
 | Directional, point, spot, area and cylinder lights | Yes, with the same strength units as Cycles. On Linux directional lights cast shadows; on the Mac no light does (see below). |
 | Normal maps | Yes, including those of imported USD materials. |
 | Photometric lights | Lit as point lights; Storm doesn't read the IES profile. |
-| The Environment | Its colours and gradients light the scene and show behind it; a lat-long picture is used as it is. In the 3D view it shows behind Storm's surfaces only when the view's **Background** is **Environment** (the **Lux** preset sets it); otherwise the view's own background shows there. |
+| The Environment | Its colours and gradients light the scene and show behind it; a lat-long picture is used as it is. In the 3D view it shows behind Storm's surfaces only when the view's **Background** is **Environment**; otherwise the view's own background shows there. |
 | Cameras | Perspective and orthographic, with film shift and clipping. |
 
 When something can't be carried over, the Render window lists it in the
@@ -289,6 +289,10 @@ Operandi's geometry, not Storm's picture.
   moment behind the scene. The selection wire, points and selected
   polygons then stay with the picture, so they don't slide off the mesh,
   and catch up with it when it catches up.
+- **While you rotate, pan or zoom**, the wire, grid and handles are drawn
+  from the same camera as Storm's picture, so they turn with the model.
+  In a scene that Storm draws slowly, the whole view follows the mouse at
+  Storm's pace.
 
 - **Tumbling** sends Storm only the camera, so it stays smooth.
   **Editing** sends only what changed: a moved item sends its place, an

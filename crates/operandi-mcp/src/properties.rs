@@ -162,9 +162,56 @@ pub fn light_json(l: &LightSettings) -> Value {
     })
 }
 
+/// Most copies `item_get copies:true` lists, so a huge Instancer can't
+/// flood the answer.
+const MAX_LISTED_COPIES: usize = 10_000;
+
+/// Instancer `rep`'s copies as the view shows them (Display Density):
+/// instance id, item copied, world place, turn (radians, XYZ, as the
+/// bridge's other rotations) and scale,
+/// and its override when it has one. Hidden copies are listed with
+/// `hidden: true` from their override.
+fn instancer_copies(e: &Editor, rep: u64) -> Value {
+    let scene = e.before_replicators(operandi_core::evaluate::Purpose::Final);
+    let copies = operandi_core::replicator::copies(&scene, rep, true);
+    let overrides = scene
+        .item(rep)
+        .and_then(|i| i.replicator.as_deref())
+        .map(|r| r.overrides.clone())
+        .unwrap_or_default();
+    let mut list: Vec<Value> = copies
+        .iter()
+        .take(MAX_LISTED_COPIES)
+        .map(|c| {
+            let (scale, turn, at) = c.world.to_scale_rotation_translation();
+            let angles = operandi_core::Transform::default().angles_for(turn);
+            json!({
+                "id": c.id, "source": c.source,
+                "position": [at.x, at.y, at.z],
+                "rotation": [angles.x, angles.y, angles.z],
+                "scale": [scale.x, scale.y, scale.z],
+                "override": overrides.get(&c.id),
+            })
+        })
+        .collect();
+    // Hidden copies aren't placed; their override still names them.
+    list.extend(
+        overrides
+            .iter()
+            .filter(|(_, o)| o.hidden)
+            .map(|(id, o)| json!({"id": id, "hidden": true, "override": o})),
+    );
+    json!({
+        "list": list,
+        "count": copies.len(),
+        "truncated": copies.len() > MAX_LISTED_COPIES,
+        "units": {"position": "m, world", "rotation": "rad, Euler XYZ, world", "scale": "factor"},
+    })
+}
+
 /// `item_get`: one item's kind, transform and own properties.
 pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
-    crate::commands::check_keys("item_get", args, &["item"])?;
+    crate::commands::check_keys("item_get", args, &["item", "copies"])?;
     let scene = &e.scene;
     let i = item(scene, args)?;
     let kind = if i.camera.is_some() {
@@ -197,6 +244,19 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
     // scene-file JSON its `*.set` command takes (merge:true changes some).
     if let Some(r) = &i.replicator {
         out["replicator"] = serde_json::to_value(r.as_ref()).map_err(|err| err.to_string())?;
+        if args.get("copies").and_then(Value::as_bool).unwrap_or(false) {
+            out["copies"] = instancer_copies(e, i.id);
+        }
+        out["picked_copies"] = json!(
+            scene
+                .selection
+                .picked_copies()
+                .filter(|p| p.instancer == i.id)
+                .map(|p| p.ids.clone())
+                .unwrap_or_default()
+        );
+    } else if args.contains_key("copies") {
+        return Err(format!("{} isn't an Instancer: copies needs one", i.name));
     }
     if let Some(g) = &i.generator {
         out["generator"] = serde_json::to_value(g.as_ref()).map_err(|err| err.to_string())?;

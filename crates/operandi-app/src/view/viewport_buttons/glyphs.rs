@@ -11,11 +11,16 @@ pub(crate) enum Glyph {
     Gear,
     Transparency(TransparencyMode),
     Weights,
+    EdgeWeights,
     Distortion,
     Locators,
     InactiveInvisible,
     SameAsActive,
 }
+
+/// The heavy edge's width in the Show Edge Weights glyph, in points: about
+/// twice the glyphs' own lines, so it reads as the weighted one.
+const HEAVY_EDGE: f32 = 2.6;
 
 /// One header button's slot at the cursor: the button centred in it.
 pub(super) fn header_slot(ui: &mut Ui) -> Rect {
@@ -36,22 +41,7 @@ pub(super) fn paint_button(
     lit: bool,
     enabled: bool,
 ) {
-    let painter = ui.painter();
-    let backing = rect.expand(1.);
-    let fill = if enabled && response.is_pointer_button_down_on() {
-        theme::pressed()
-    } else if enabled && response.hovered() {
-        theme::hover()
-    } else {
-        theme::viewport::header_button()
-    };
-    painter.rect(
-        backing,
-        3.,
-        fill,
-        Stroke::new(1_f32, theme::viewport::header_border()),
-        StrokeKind::Inside,
-    );
+    paint_backing(ui, rect, response, enabled);
     let color = if !enabled {
         theme::disabled_text()
     } else if lit {
@@ -61,7 +51,26 @@ pub(super) fn paint_button(
     } else {
         theme::viewport::header_text()
     };
-    paint_glyph(painter, rect.center(), glyph, color);
+    paint_glyph(ui.painter(), rect.center(), glyph, color);
+}
+
+/// A corner button's fill and thin border, under its glyph or icon.
+pub(super) fn paint_backing(ui: &Ui, rect: Rect, response: &Response, enabled: bool) {
+    let backing = rect.expand(1.);
+    let fill = if enabled && response.is_pointer_button_down_on() {
+        theme::pressed()
+    } else if enabled && response.hovered() {
+        theme::hover()
+    } else {
+        theme::viewport::header_button()
+    };
+    ui.painter().rect(
+        backing,
+        3.,
+        fill,
+        Stroke::new(1_f32, theme::viewport::header_border()),
+        StrokeKind::Inside,
+    );
 }
 
 /// A header glyph centred on `c` in `color` (also the Transparency list's
@@ -161,6 +170,16 @@ pub(crate) fn paint_glyph(painter: &Painter, c: Pos2, glyph: Glyph, color: Color
             mesh.add_triangle(0, 2, 3);
             painter.add(mesh);
             painter.rect_stroke(r, 1., stroke, StrokeKind::Middle);
+        }
+        // Show Edge Weights, a placeholder like the others: two polygons
+        // side by side, the edge between them heavy.
+        Glyph::EdgeWeights => {
+            let r = Rect::from_center_size(c, vec2(11., 8.));
+            painter.rect_stroke(r, 0., stroke, StrokeKind::Middle);
+            painter.line_segment(
+                [c + vec2(0., -5.5), c + vec2(0., 5.5)],
+                Stroke::new(HEAVY_EDGE, color),
+            );
         }
         // HT-6 UV Distortion: three short wavy vertical strokes.
         Glyph::Distortion => {

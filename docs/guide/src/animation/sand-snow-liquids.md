@@ -45,7 +45,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Solver**: the Dynamics Solver it belongs to.
 - **Type**: Sand, Snow, Soil, Slurry or Liquid. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
 - **Preset**: fills in the type and every material value for a common material, as a starting point. It shows the preset's name while the values match it, and **Custom** once you change one.
-- **Resolution**: the distance between grains, or the voxel size for Liquid. Smaller is finer and much slower: half the distance makes eight times the points.
+- **Resolution**: the distance between grains, or the voxel size for Liquid, from 0.1 mm to 10 m. Smaller is finer and much slower: half the distance makes eight times the points. Close-ups need very fine values: a 4 mm milk drop wants about 0.16 mm, and then the domain has to stay small (a few centimetres).
 - **Start Velocity**: how fast the material moves at the start, in m/s.
 - **Gravity Scale**.
 - **Method** (all but Liquid): how the material is solved. **MLS** (the default) works from the material's stiffness and takes many short steps per frame, more the stiffer the material. **Position Based** nudges the material back into shape a few times per step instead, so it can take far longer steps: sand and soil simulate about twice as fast or more, snow a little faster. It ignores Stiffness, Poisson's Ratio, Hardening and Bulk Modulus, and the material comes out a little softer: sand slumps more slowly and spreads a little less.
@@ -71,7 +71,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Friction**: against walls and bodies.
 - **Keep Swirls** (Liquid, on by default): swirls, waves and splashes keep their shape instead of slowly smearing out. Switch it off for the older behaviour that **Splashiness** sets (1 lively and splashy, 0 calm).
 - **Even Particles** (Liquid, on by default): refills the liquid where its particles ran thin and thins out crowds, so it neither loses volume nor clumps. It also moves particles into the holes that open in thin, stretching sheets (a splash crown, a fanning jet), so they don't tear into droplets too early.
-- **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time.
+- **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time. A thin sheet, such as a splash's crown, feels it only at its edge, which rolls back into a rim; its flat middle is left as it is.
 - **Narrow Band** (Liquid): keeps particles only this many voxels under the surface and the deeper liquid on the grid. Good for big bodies of water (a pool, a sea), where it saves most of the particles; 0 is off, otherwise 2 to 16.
 - **Max Substeps** (Liquid, 4 by default): the most steps the solver takes per frame, however fast the liquid moves, from 1 to 64. Fewer is faster; more follows fast splashes more finely.
 - **CFL Number** (Liquid, 4 by default): fast liquid takes more steps, up to Max Substeps, so that no step moves it further than this many voxels (0.5 to 16). Higher is faster and coarser. Liquids from scenes saved before these two settings keep 2 and 64, and with them their look and their speed; set 4 and 4 to make them about twice as fast.
@@ -82,7 +82,7 @@ The liquid's surface sits between its particles at sub-voxel precision, and the 
 
 ### Values
 
-The **Values** section gives every point of the body numbers the solver reads, the same as on a Particle Emitter (see [Particles](particles.md)). **sleep** above 0.5 holds the body still where it is: other material still lands on it, so a heap can wait until something wakes it. Liquids don't take values yet; the section is greyed for them. In scripts: `operandi.physics.continuum.set attr:value name:sleep value:1`.
+The **Values** section gives every point of the body numbers the solver reads, the same as on a Particle Emitter (see [Particles](particles.md)). **sleep** above 0.5 holds the body still where it is: other material still lands on it, so a heap can wait until something wakes it. **scale** and **member** size the points and pick a Replicator's mesh for each, as on particles, without changing the simulation. A liquid's particles take values too: they follow each particle while the liquid adds and thins out particles, and a particle the liquid adds starts with the values given here. A liquid reads **remove** (above 0.5 takes the particle out); other names are yours, for [rules](simulation-rules.md). In scripts: `operandi.physics.continuum.set attr:value name:sleep value:1`.
 
 ### Presets
 

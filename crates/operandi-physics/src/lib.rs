@@ -14,9 +14,12 @@ mod avbd_math;
 mod avbd_restitution;
 mod avbd_solver;
 pub mod bake;
+mod body_rules;
 mod cache;
+pub mod clock;
 mod cloth;
 mod cloth_drive;
+mod cloth_tear;
 mod cloth_vbd;
 mod cloth_world;
 mod collider_mesh;
@@ -29,15 +32,20 @@ pub mod fit;
 mod flip;
 mod flip_apic;
 mod flip_band;
+mod flip_curvature;
 mod flip_grid;
 mod flip_islands;
 mod flip_level;
+mod flip_packed;
 mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_values;
+mod flip_viscosity;
 mod flip_world;
 mod forces;
+mod hits;
 pub mod hooks;
 mod mpm;
 mod mpm_axes;
@@ -55,6 +63,7 @@ mod particle_world;
 mod particles;
 mod rapier_bonds;
 mod rapier_joints;
+mod rapier_sleep;
 mod rapier_solver;
 pub mod reshape;
 mod rest;
@@ -92,7 +101,8 @@ pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
     FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
-    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS, MAX_NARROW_BAND,
+    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VISCOSITY, MAX_FLIP_VOXELS,
+    MAX_NARROW_BAND,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
@@ -129,15 +139,21 @@ pub use whitewater::{
 #[cfg(test)]
 mod avbd_tests;
 #[cfg(test)]
+mod body_rules_tests;
+#[cfg(test)]
 mod bond_tests;
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod clock_tests;
 #[cfg(test)]
 mod cloth_burn_tests;
 #[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
+#[cfg(test)]
+mod cloth_tear_tests;
 #[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]
@@ -161,9 +177,15 @@ mod flip_tank_tests;
 #[cfg(test)]
 mod flip_tests;
 #[cfg(test)]
+mod flip_values_tests;
+#[cfg(test)]
+mod flip_viscosity_tests;
+#[cfg(test)]
 mod forces_tests;
 #[cfg(test)]
 mod frame_step_tests;
+#[cfg(test)]
+mod hits_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
@@ -193,6 +215,8 @@ mod rope_tests;
 #[cfg(test)]
 mod rules_tests;
 #[cfg(test)]
+mod scene_probes;
+#[cfg(test)]
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
@@ -212,6 +236,8 @@ mod spacing_tests;
 mod speed_probe;
 #[cfg(test)]
 mod stage1_tests;
+#[cfg(test)]
+mod start_contact_tests;
 #[cfg(test)]
 mod step_cap_tests;
 #[cfg(test)]

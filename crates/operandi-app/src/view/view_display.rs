@@ -65,12 +65,12 @@ impl Style {
     /// The styles the Display menu offers (the viewport-modes trial,
     /// 2026-12-19): the others stay for saved views, scripts and
     /// Viewport Properties, hidden from the quick menu.
-    pub const MENU: [Style; 5] = [
+    /// Lux is there as its two presets (`ShadingLook`).
+    pub const MENU: [Style; 4] = [
         Style::Wireframe,
         Style::VertexMap,
         Style::Reflection,
         Style::Random,
-        Style::Advanced,
     ];
     /// The menu's name.
     pub fn label(self) -> &'static str {
@@ -337,6 +337,12 @@ pub struct Drawing {
     /// (UVV-03). Off by default.
     #[serde(default)]
     pub distortion: bool,
+    /// Show Edge Weights (`operandi.view3d.showEdgeWeights`; Jason
+    /// 2026-12-22): weighted edges drawn in the Edge Weight colour (EW-08),
+    /// in every selection mode. Off by default; the Edge Weight tool shows
+    /// them while it is live either way (`viewport::edge_weights_shown`).
+    #[serde(default)]
+    pub edge_weights: bool,
     /// MT7 Topology Mode (`view.topologyMode`, missing-tools-g3): the
     /// active meshes draw over the background meshes, see-through and
     /// flat, in the Topo colours (topology_mode.rs). Off by default.
@@ -551,6 +557,7 @@ impl Default for Drawing {
             checker: false,
             weights: false,
             distortion: false,
+            edge_weights: false,
             topology: false,
             smoothing: true,
             inactive_same_as_active: false,
@@ -647,7 +654,27 @@ impl Preset {
 /// themselves, each for this view's active meshes, so a pie slot or key
 /// can run them by name (`Viewport Preset <name>`).
 /// The built-in preset new views draw with.
-pub const STARTING_PRESET: &str = "Quick";
+pub const STARTING_PRESET: &str = PERFORMANCE;
+
+/// Lux's two built-in presets (Jason 2026-12-22). Lux itself is the
+/// renderer's name.
+pub const PERFORMANCE: &str = "Performance";
+pub const QUALITY: &str = "Quality";
+
+/// Earlier names of the built-in presets, lower case, with today's.
+const RENAMED_PRESETS: [(&str, &str); 3] = [
+    ("quick", PERFORMANCE),
+    ("simple", PERFORMANCE),
+    ("lux", QUALITY),
+];
+
+/// The built-in preset once named `name` (any case).
+pub fn renamed_built_in(name: &str) -> Option<Preset> {
+    let (_, new) = RENAMED_PRESETS
+        .iter()
+        .find(|(old, _)| old.eq_ignore_ascii_case(name))?;
+    built_in().into_iter().find(|p| p.name == *new)
+}
 
 pub fn built_in() -> Vec<Preset> {
     use crate::view::advanced_view::Preset as Lux;
@@ -672,9 +699,9 @@ pub fn built_in() -> Vec<Preset> {
         style("Matcap", Style::Reflection, None),
         style("Random", Style::Random, None),
         style("Hidden Line", Style::HiddenLine, None).with_overlay(Overlay::Colored),
-        style("Lux", Style::Advanced, Some(Lux::Lux)),
-        // Quick (Jason 2026-12-19, was "Simple"): Lux at its Simple level.
-        style("Quick", Style::Advanced, Some(Lux::Simple)),
+        style(QUALITY, Style::Advanced, Some(Lux::Lux)),
+        // Lux at its Simple level.
+        style(PERFORMANCE, Style::Advanced, Some(Lux::Simple)),
     ]
 }
 

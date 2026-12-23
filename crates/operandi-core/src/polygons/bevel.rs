@@ -685,14 +685,11 @@ fn check_regions(
     // Named selection sets ride along (N29, Jason 2026-11-17): Bevel keeps
     // every source point and polygon at its index (new ones are added), so
     // set members still name the same elements; the new side polygons and
-    // points join no set. Typed maps and morphs still refuse for Bevel; for
-    // Twist Bevel (a placer) they ride along (TwistBevel notes, 2026-11-25):
-    // each new point copies its source point's values, each new corner its
-    // donor corner's.
-    if !placed
-        && (!source.attributes.typed_maps.is_empty()
-            || !source.attributes.relative_morphs.is_empty())
-    {
+    // points join no set. Morphs ride along: each new point copies its
+    // source point's values unchanged (MRF-40, CASE-21). Typed maps still
+    // refuse for Bevel; for Twist Bevel (a placer) they ride along
+    // (TwistBevel notes, 2026-11-25), each new corner taking its donor's.
+    if !placed && !source.attributes.typed_maps.is_empty() {
         // Spec: BV-Q04
         return Err("Bevel can't keep some of this mesh's map data; nothing changed".into());
     }
@@ -1750,8 +1747,8 @@ fn add_walls(
         };
         wall.uv = None;
         if p.use_material {
-            wall.material = p.material.clone();
-            wall.material_label = Some(p.material.clone());
+            wall.material = p.material.as_str().into();
+            wall.material_label = Some(p.material.as_str().into());
         }
         bands.push((
             out.faces.len(),
@@ -1817,8 +1814,8 @@ fn add_square_faces(
         f.vertices = vec![v, b, current[&v], a];
         f.uv = None;
         if p.use_material {
-            f.material = p.material.clone();
-            f.material_label = Some(p.material.clone());
+            f.material = p.material.as_str().into();
+            f.material_label = Some(p.material.as_str().into());
         }
         out.faces.push(f);
         donors.push(vec![(e.face, e.corner); 4]);
@@ -2740,7 +2737,7 @@ mod tests {
                 mesh.faces.push(crate::Face {
                     vertices: vec![a, a + n + 1, a + n + 2, a + 1],
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: false,
                     part: None,
                     material_label: None,

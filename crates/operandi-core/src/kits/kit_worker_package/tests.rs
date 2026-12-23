@@ -133,3 +133,82 @@ fn kit_worker_refuses_folder_symlinks_even_to_regular_files() {
             .contains("not a regular file")
     );
 }
+
+/// A Python worker package whose manifest ends with `items`.
+fn item_package(items: &str) -> Vec<Entry> {
+    let manifest = format!("{CONTRACT}\n[runtime]\npython = \"entry.py\"\n\n{items}");
+    let entry = b"def draw_shape(arguments): return []";
+    let lock = format!(
+        r#"target = "{}"
+python_tag = "cpython-314"
+[[file]]
+path = "entry.py"
+sha256 = "{}"
+version = "1.0"
+licence = "GPL-3.0-or-later"
+"#,
+        this_platform(),
+        sha256_hex(entry)
+    );
+    vec![
+        (MANIFEST_FILE.into(), manifest.into_bytes(), None),
+        (LOCK_FILE.into(), lock.into_bytes(), None),
+        ("entry.py".into(), entry.to_vec(), None),
+    ]
+}
+
+const DRAWN_ITEM: &str = r#"[[item]]
+name = "shape"
+label = "Shape"
+size = [1, 1, 1]
+draw = "draw_shape"
+draw_time = true
+
+  [[item.field]]
+  key = "radius"
+  label = "Radius"
+  kind = "distance"
+  default = 0.5
+"#;
+
+#[test]
+fn api4_items_may_name_a_drawing_callback() {
+    let package = WorkerPackage::from_files(item_package(DRAWN_ITEM)).unwrap();
+    let [item] = package.items() else {
+        panic!("one item kind");
+    };
+    assert_eq!(item.draw.as_deref(), Some("draw_shape"));
+    assert!(item.draw_time);
+    assert_eq!(item.fields.len(), 1);
+    // The old loaders see none of it: the summary manifest stays empty.
+    assert!(package.manifest.items.is_empty());
+}
+
+#[test]
+fn api4_item_drawings_are_checked_before_anything_runs() {
+    let refused = |items: &str| {
+        WorkerPackage::from_files(item_package(items))
+            .err()
+            .expect("refused")
+    };
+    assert!(refused(&DRAWN_ITEM.replace("draw_shape\"", "draw shape\"")).contains("callback"));
+    assert!(
+        refused(&DRAWN_ITEM.replace("draw = \"draw_shape\"\n", "")).contains("draw_time needs")
+    );
+    // The API 3 checks apply too.
+    assert!(
+        refused(&DRAWN_ITEM.replace("name = \"shape\"", "name = \"Shape\"")).contains("Item kind")
+    );
+    // No worker, no drawing: the echo fixture has no runtime.
+    let echo = vec![(
+        MANIFEST_FILE.into(),
+        format!("{CONTRACT}\n{DRAWN_ITEM}").into_bytes(),
+        None,
+    )];
+    assert!(
+        WorkerPackage::from_files(echo)
+            .err()
+            .unwrap()
+            .contains("Python worker")
+    );
+}

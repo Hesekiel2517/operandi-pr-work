@@ -257,6 +257,15 @@ fn reach() -> Vec<Reach> {
                 "pub enum BrushKind",
             ),
         ),
+        r(
+            "Bake items",
+            No,
+            "",
+            (
+                "crates/operandi-core/src/render/bake_items/mod.rs",
+                "pub struct BakeItem",
+            ),
+        ),
     ]
 }
 

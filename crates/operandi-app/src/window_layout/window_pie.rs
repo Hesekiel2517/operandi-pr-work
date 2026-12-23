@@ -115,6 +115,9 @@ impl Zone {
             Zone::Lower => "Lower Viewport",
         }
     }
+    fn at(side: Side) -> Option<Zone> {
+        Zone::BUILD.into_iter().find(|zone| zone.side() == side)
+    }
     fn side(self) -> Side {
         match self {
             Zone::Left => Side::Left,
@@ -259,8 +262,9 @@ impl PrefsFile for ZonePrefs {
 #[derive(Default)]
 pub(crate) struct WindowPie {
     prefs: Option<ZonePrefs>,
-    /// Zone 3D and UV views, by view key.
-    views: BTreeMap<u32, Zone>,
+    /// Whether a zone is open, noted before the views draw (the dock tree
+    /// is out while they do).
+    any_open: bool,
     /// The layout as it was before the first zone put the side columns
     /// into the dock tree; closing the last zone puts it back.
     before: Option<(Layout, Option<String>)>,
@@ -369,7 +373,9 @@ impl Operandi {
     pub(crate) fn zone_of(&self, layout: &Layout, pane: Pane) -> Option<Zone> {
         match pane {
             Pane::DockTab(key) => layout.dock_tabs.get(&key).and_then(slot_zone),
-            Pane::Viewport(key) | Pane::Uv(key) => self.window_pie.views.get(&key).copied(),
+            Pane::Viewport(key) | Pane::Uv(key) => {
+                layout.zone_views.get(&key).copied().and_then(Zone::at)
+            }
             _ => None,
         }
     }
@@ -544,7 +550,7 @@ impl Operandi {
                     next.dock_tabs.remove(&key);
                 }
                 Pane::Viewport(key) | Pane::Uv(key) => {
-                    self.window_pie.views.remove(&key);
+                    next.zone_views.remove(&key);
                     self.uv_views.remove(&key);
                 }
                 _ => {}
@@ -569,6 +575,14 @@ impl Operandi {
         self.views.maximized = self.views.maximized_in(None);
         if placed.is_empty() {
             self.window_pie.before = None;
+        }
+        // MN-08: a maximised panel gives way when it would hide a zone.
+        if let Some(pane) = self.panel_maximized
+            && crate::panel_maximize::siblings(&self.views.main, pane)
+                .into_iter()
+                .any(|tile| self.holds_zone(&self.views.main, tile))
+        {
+            self.panel_maximized = None;
         }
         self.forget_unlisted_views();
         // Side-column panels no zone shows any more go back to their tab.
@@ -700,9 +714,9 @@ impl Operandi {
             }
             Content::View3d | Content::Uv => {
                 let key = next.new_viewport_key();
-                self.cameras.insert(key, self.camera.clone());
+                self.cameras.insert(key, self.camera.unlocked());
                 self.displays.insert(key, self.display.clone());
-                self.window_pie.views.insert(key, zone);
+                next.zone_views.insert(key, zone.side());
                 if content == Content::Uv {
                     self.uv_views.entry(key).or_default();
                     Pane::Uv(key)
@@ -849,7 +863,7 @@ impl Operandi {
         }
         let zone = self.zone_of(&self.views, pane);
         let view = pane.view_key().filter(|_| zone.is_none());
-        if zone.is_none() && (view.is_none() || !self.any_zone_drawn()) {
+        if zone.is_none() && (view.is_none() || !self.window_pie.any_open) {
             return None;
         }
         let rect = ui.max_rect();
@@ -903,6 +917,7 @@ impl Operandi {
             if lit {
                 ui.painter()
                     .rect_filled(button, 3., ui.visuals().selection.bg_fill);
+                theme::lit::paint_rim(ui, button, 3.);
             } else if response.hovered() && why.is_none() {
                 ui.painter().rect_filled(button, 3., theme::hover());
             }
@@ -930,12 +945,25 @@ impl Operandi {
         ))
     }
 
-    fn any_zone_drawn(&self) -> bool {
-        self.views
-            .dock_tabs
-            .values()
-            .any(|s| slot_zone(s).is_some())
-            || !self.window_pie.views.is_empty()
+    /// Note whether a zone is open, before the views draw.
+    pub(crate) fn note_open_zones(&mut self) {
+        self.window_pie.any_open = !self.zone_panes(&self.views).is_empty();
+    }
+
+    /// Whether `tile` holds a zone. Zones open and close on their own, so
+    /// collapsing a side column or the bottom panel row leaves them.
+    pub(crate) fn holds_zone(
+        &self,
+        tree: &egui_tiles::Tree<Pane>,
+        tile: egui_tiles::TileId,
+    ) -> bool {
+        match tree.tiles.get(tile) {
+            Some(egui_tiles::Tile::Pane(pane)) => self.zone_of(&self.views, *pane).is_some(),
+            Some(egui_tiles::Tile::Container(c)) => {
+                c.children().any(|&child| self.holds_zone(tree, child))
+            }
+            None => false,
+        }
     }
 
     fn dock_tab_kind(&self, key: u32) -> Option<PanelKind> {

@@ -31,6 +31,9 @@ use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Kit Python's read and write of one item's animation.
+pub mod script_anim;
+
 /// One animated scalar channel: an item and a channel name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ChannelKey {
@@ -846,7 +849,11 @@ pub fn is_stepped(scene: &Scene, key: &ChannelKey) -> bool {
         }
         return crate::layer_channels::is_stepped(scene, layer, &key.channel);
     }
-    if transform_part(&key.channel).is_some() || stack_part(&key.channel).is_some() {
+    // `pivot.pos.X` is a number too, not a part of the marker choice `pivot`.
+    if transform_part(&key.channel).is_some()
+        || stack_part(&key.channel).is_some()
+        || crate::rig::pivot_part(&key.channel).is_some()
+    {
         return false;
     }
     let base = key.channel.split('.').next().unwrap_or("");
@@ -1328,6 +1335,8 @@ pub struct AnimSession {
     pub requests: Vec<AnimRequest>,
     /// Pass batch renders asked for (render_passes.rs); the app runs them.
     pub pass_requests: Vec<crate::render_passes::PassRequest>,
+    /// Bakes asked for (render/bake_items); the app runs them.
+    pub bake_requests: Vec<crate::bake_items::BakeRequest>,
     /// Rec (render_passes.rs): the pass group every changed channel joins.
     /// Not saved and not undone: a recorder left on by accident would be
     /// worse than one that has to be started again.
@@ -1528,6 +1537,10 @@ impl crate::Editor {
             return;
         }
         let at = self.anim.key_time.unwrap_or(self.scene.time.current);
+        if self.scene.selection.mode == crate::Mode::Pivot {
+            self.scene
+                .key_dragged_pivots(before, at, mode == AutoKey::All);
+        }
         let now = self.scene.time.current;
         let update = self.scene.animation.settings.auto_update_keys;
         for (k, old, new) in changed_channels(before, &self.scene, mode == AutoKey::All) {

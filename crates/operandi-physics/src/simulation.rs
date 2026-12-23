@@ -595,6 +595,7 @@ impl Simulation {
             )));
         }
         stepper.whitewater_state = stepper.whitewater_in(cached);
+        stepper.body_values = stepper.body_values_in(cached);
         stepper.shape_state = stepper.shapes_in(cached);
         stepper.at = Some(at);
         Ok(())

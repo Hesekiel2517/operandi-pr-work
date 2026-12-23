@@ -201,13 +201,20 @@ pub struct ClothFrame {
     /// cloth chunk; format 1 has none.
     #[serde(default)]
     pub values: Values,
+    /// The springs torn so far (`breakStretch`), each as its two points,
+    /// lower first, sorted: the triangles and lines on them are out of the
+    /// cloth. Format 3 of the cache's cloth chunk; the formats before have
+    /// none.
+    #[serde(default)]
+    pub torn: Vec<[u32; 2]>,
 }
 
 impl ClothFrame {
     /// Whether every list has one entry per point.
     pub(crate) fn is_consistent(&self) -> bool {
         let n = self.positions.len();
-        self.velocities.len() == n && self.values.is_consistent(n)
+        let torn = (self.torn.iter()).all(|&[i, j]| i < j && (j as usize) < n);
+        self.velocities.len() == n && self.values.is_consistent(n) && torn
     }
 
     /// Which points are burnt away (`remove` above 0.5); empty when none.

@@ -312,6 +312,76 @@ fn poly_haul_consecutive_drags_keep_previous_edits() {
     }
 }
 
+/// #1932 (measured by hand): each mode acts on what is under the pointer,
+/// with something else or nothing selected, in any selection mode.
+#[test]
+fn poly_haul_acts_on_what_is_under_the_pointer() {
+    use operandi_core::PolyHaulMode as M;
+    // Seen from the front the polygons face the viewer, so either way up
+    // raises them.
+    let (right, up) = (vec2(60., 0.), vec2(0., -60.));
+    // Places on the grid: polygon 4's middle, the edge 5-6, the point 5.
+    let (polygon, edge, point) = (
+        DVec3::new(1.5, 1.5, 0.),
+        DVec3::new(1.5, 1., 0.),
+        DVec3::new(1., 1., 0.),
+    );
+    // Mode, place, drag, points and polygons after; None leaves the mesh.
+    let cases = [
+        (M::Offset, polygon, up, Some((20, 13))),
+        (M::Offset, polygon, right, None),
+        (M::Extrude, polygon, up, Some((20, 13))),
+        (M::Bevel, polygon, right, Some((20, 13))),
+        (M::Bevel, polygon, up, None),
+        (M::Bevel, point, up, Some((19, 10))),
+        (M::Scale, polygon, right, Some((16, 9))),
+        (M::Scale, edge, right, Some((16, 9))),
+        (M::Scale, point, right, None),
+        (M::Remove, polygon, Vec2::ZERO, Some((16, 8))),
+        (M::Remove, edge, Vec2::ZERO, Some((16, 8))),
+        // Two border points go as well, as with Edge Delete (Q-PH-1932F).
+        (M::Remove, point, Vec2::ZERO, Some((13, 6))),
+        (M::Tear, edge, up, Some((18, 9))),
+        (M::Tear, polygon, up, None),
+        (M::Slide, edge, up, Some((16, 9))),
+        (M::Slide, polygon, up, None),
+        (M::Split, polygon, Vec2::ZERO, Some((18, 10))),
+        (M::Split, polygon, up, Some((18, 10))),
+        (M::Split, polygon, right, Some((18, 10))),
+    ];
+    let mut wrong = Vec::new();
+    for kind in [Mode::Vertex, Mode::Edge, Mode::Polygon] {
+        for (mode, place, by, expected) in cases {
+            let mut rig = Rig::new(kind);
+            // Another polygon is selected, or nothing.
+            rig.a.editor.scene.selection.vertices = Vec::new().into();
+            rig.a.editor.scene.selection.edges = Vec::new().into();
+            rig.a.editor.scene.selection.faces = if kind == Mode::Polygon {
+                vec![0].into()
+            } else {
+                Vec::new().into()
+            };
+            rig.a.camera.target = DVec3::new(1.5, 1.5, 0.);
+            rig.activate(Tool::PolyHaul);
+            let mut params = rig.params();
+            params.poly_haul_mode = mode;
+            rig.a.run(Command::Preview(params));
+            let before = rig.a.editor.scene.active().unwrap().mesh.clone();
+            let from = rig.a.camera.project(place, rig.a.viewport_rect);
+            rig.drag(from.unwrap().0, by);
+            let mesh = &rig.a.editor.scene.active().unwrap().mesh;
+            let made = (*mesh != before).then_some((mesh.vertices.len(), mesh.faces.len()));
+            if made != expected {
+                let status = &rig.a.status;
+                wrong.push(format!(
+                    "{kind:?} {mode:?} at {place}: {made:?}, not {expected:?} ({status})"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn poly_haul_consecutive_extrusions_add_new_caps() {
     let mut rig = Rig::new(Mode::Polygon);

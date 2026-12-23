@@ -5,6 +5,18 @@
 use crate::*;
 use operandi_core::interchange::{self, ExportFormat};
 
+/// Which items an export writes.
+pub(crate) enum ExportPick {
+    All,
+    /// The selection, with what is under and above it.
+    Selected,
+    /// Exactly these, in order (`scene.saveAs items:`).
+    Items {
+        ids: Vec<u64>,
+        local: bool,
+    },
+}
+
 impl Operandi {
     /// Replace the document with an imported file as a new unsaved scene.
     /// Callers have already passed unsaved-work protection (Open/Import).
@@ -88,7 +100,7 @@ impl Operandi {
                     self.import_message =
                         Some(format!("{}\n\n{}", self.status, imported.notes.join("\n")));
                 }
-                self.frame(false);
+                self.frame_opened_document();
             }
             Err(e) => {
                 self.status = format!("Import {}: {e}", path.display());
@@ -147,30 +159,39 @@ impl Operandi {
 
     /// Write the committed scene (live tool previews are not exported).
     pub(crate) fn export_to(&mut self, path: PathBuf, format: ExportFormat) -> bool {
-        self.export_items_to(path, format, false)
+        self.export_chosen_to(path, format, ExportPick::All)
     }
 
     /// `scene.saveAs selected:true`: write only the selected items, what is
     /// under them and the items above them (`Scene::only_items`).
     pub(crate) fn export_selected_to(&mut self, path: PathBuf, format: ExportFormat) -> bool {
-        self.export_items_to(path, format, true)
+        self.export_chosen_to(path, format, ExportPick::Selected)
     }
 
-    fn export_items_to(&mut self, path: PathBuf, format: ExportFormat, selected: bool) -> bool {
+    /// Export the whole scene, the selection, or exactly the listed items
+    /// (`local`: each in its own coordinates; interchange/export_items.rs).
+    pub(crate) fn export_chosen_to(
+        &mut self,
+        path: PathBuf,
+        format: ExportFormat,
+        pick: ExportPick,
+    ) -> bool {
         interchange::set_file_info(self.defaults_preferences.file_info());
-        let mut scene = self
+        let scene = self
             .editor
             .evaluated(operandi_core::evaluate::Purpose::Final);
-        if selected {
-            match scene.only_items(&self.editor.scene.selected_items()) {
-                Ok(only) => scene = std::borrow::Cow::Owned(only),
-                Err(e) => {
-                    self.status = format!("Export {}: {e}", path.display());
-                    return false;
-                }
+        let result = match pick {
+            ExportPick::All => interchange::export(&path, &scene, format),
+            ExportPick::Selected => {
+                let items = self.editor.scene.selected_items();
+                interchange::export_selected::export_only(&path, &scene, &items, format)
             }
-        }
-        match interchange::export(&path, &scene, format) {
+            ExportPick::Items { ids, local } => {
+                interchange::export_items::only_items(&scene, &ids, local)
+                    .and_then(|only| interchange::export(&path, &only, format))
+            }
+        };
+        match result {
             Ok(report) => {
                 let file = path
                     .file_name()

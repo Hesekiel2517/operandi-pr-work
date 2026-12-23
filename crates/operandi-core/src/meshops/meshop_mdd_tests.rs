@@ -839,7 +839,7 @@ fn mdd_surface_cache_probe() {
                         .map(|v| v as u32)
                         .to_vec(),
                     uv: None,
-                    material: String::new(),
+                    material: Default::default(),
                     smooth: true,
                     part: None,
                     material_label: None,

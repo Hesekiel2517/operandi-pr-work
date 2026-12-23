@@ -521,6 +521,64 @@ fn tube_params(a: &Operandi) -> operandi_core::TubeParameters {
     }
 }
 
+/// #2145: the editable path is drawn even before the tube has a surface.
+#[test]
+fn tube_shows_edit_points_while_drawing() {
+    let (mut a, ctx) = tube(Vec::new());
+    let points = [DVec3::ZERO, DVec3::new(2., 0., 0.)];
+    let painted_points = |a: &mut Operandi| {
+        let out = crate::tests::draw(a, &ctx, vec2(1440., 900.), vec![Event::PointerGone]);
+        out.shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Rect(rect)
+                    if rect.stroke.color == theme::viewport::handle()
+                        || rect.stroke.color == theme::viewport::handle_active() =>
+                {
+                    Some((rect.rect.center(), rect.fill))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    for (i, point) in points.into_iter().enumerate() {
+        let p = screen(&a, point);
+        click(&mut a, &ctx, p);
+        assert_eq!(tube_params(&a).points.len(), i + 1);
+        let painted = painted_points(&mut a);
+        for (j, &point) in points[..=i].iter().enumerate() {
+            let p = screen(&a, point);
+            let fill = if i == j {
+                theme::viewport::handle_active()
+            } else {
+                Color32::TRANSPARENT
+            };
+            assert!(
+                painted
+                    .iter()
+                    .any(|(q, c)| q.distance(p) < 0.5 && *c == fill),
+                "missing edit point {j} after drawing point {i}"
+            );
+        }
+    }
+    let moved = DVec3::new(2., 1., 0.);
+    let from = screen(&a, points[1]);
+    let to = screen(&a, moved);
+    drag(&mut a, &ctx, from, to, Modifiers::NONE);
+    assert!(close(tube_params(&a).points[1], moved));
+    assert!(
+        painted_points(&mut a)
+            .iter()
+            .any(|(q, _)| q.distance(to) < 0.5)
+    );
+    a.run(Command::Drop);
+    assert!(
+        !painted_points(&mut a)
+            .iter()
+            .any(|(q, _)| q.distance(to) < 0.5)
+    );
+}
+
 #[test]
 fn dpm_t11_tube_delete_mode_rebuilds_along_the_rest() {
     let pts = vec![

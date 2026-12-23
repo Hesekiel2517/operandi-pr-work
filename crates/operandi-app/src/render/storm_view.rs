@@ -20,11 +20,12 @@
 //! `live = true` and whose helper runs here draws a view the same way,
 //! listed beside Storm (`live_renderers`). A helper that stops shows its reason in the
 //! view with a Restart button; Operandi itself carries on.
+use super::storm_pose::{SentView, SentViews};
 use crate::camera::View as ViewKind;
 use crate::storm_gpu::ViewportPicture;
 use crate::{Camera, Operandi};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, vec2};
-use operandi_core::kit_live::{LiveSession, LiveState, LiveView};
+use operandi_core::kit_live::{LiveFrame, LiveSession, LiveState, LiveView};
 use operandi_core::kit_render::{self, KitRenderer};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, mpsc};
@@ -117,9 +118,8 @@ pub(crate) struct StormView {
     /// When something was last sent or came back: pictures arrive on their
     /// own, so the view keeps looking for a while after (`LOOK_FOR`).
     last_activity: Instant,
-    /// The camera last sent (for the picture's depth mapping).
-    perspective: bool,
-    near_or_range: f32,
+    /// The cameras sent, and the one the picture was drawn from.
+    sent_views: SentViews,
     /// The scenes the pictures were drawn from (#1229).
     poses: super::storm_pose::Poses,
 }
@@ -138,8 +138,7 @@ impl StormView {
             picture: None,
             started: Instant::now(),
             last_activity: Instant::now(),
-            perspective: true,
-            near_or_range: 0.01,
+            sent_views: Default::default(),
             poses: Default::default(),
         }
     }
@@ -151,6 +150,7 @@ impl StormView {
         self.picture = None;
         // A new helper numbers its scene edits from the start again.
         self.poses = Default::default();
+        self.sent_views = Default::default();
         match LiveSession::start(&self.renderer) {
             Ok(s) => {
                 let session = Arc::new(Mutex::new(s));
@@ -172,6 +172,31 @@ impl StormView {
             }
             Err(e) => self.stopped = Some(e),
         }
+    }
+
+    /// Show `frame`. Its depth is measured from the camera it was drawn
+    /// from, which may not be the last one sent; `now` (the view's own
+    /// camera, as `live_view` gives it) stands in for one no longer known.
+    fn take_picture(&mut self, frame: LiveFrame, now: (LiveView, bool, f32), own_sky: bool) {
+        self.poses.picture_came(frame.scene_seq);
+        let (perspective, near_or_range) = self
+            .sent_views
+            .picture_came(frame.view_seq)
+            .map_or((now.1, now.2), |sent| {
+                (sent.perspective, sent.near_or_range)
+            });
+        self.picture = Some(ViewportPicture {
+            key: frame.sequence,
+            pixel_size: 1,
+            hide_overlays: false,
+            width: frame.width,
+            height: frame.height,
+            rgba: Arc::new(frame.rgba),
+            depth: Some(Arc::new(frame.depth)),
+            perspective,
+            near_or_range,
+            own_sky,
+        });
     }
 
     /// The session's notes and status for the corner label.
@@ -259,6 +284,12 @@ impl LiveViews {
     }
 }
 
+/// A view's size in the pixels a live renderer draws it at.
+pub(crate) fn live_view_pixels(ctx: &egui::Context, r: Rect) -> [u32; 2] {
+    let scale = ctx.pixels_per_point();
+    [r.width(), r.height()].map(|side| (side * scale).round() as u32)
+}
+
 /// The helper's camera for `camera` seen in a view of `pixels`, and the
 /// depth mapping the view's own shader uses (`camera_uniform`).
 pub(crate) fn live_view(camera: &Camera, r: Rect, pixels: [u32; 2]) -> (LiveView, bool, f32) {
@@ -330,6 +361,19 @@ impl Operandi {
         v.poses.behind(&self.editor.scene)
     }
 
+    /// The camera Storm's picture in the view being drawn was made with,
+    /// while the view's own has moved on: everything drawn over the
+    /// picture goes through it, so the wire turns with the model. `None`
+    /// once they agree, and when the helper has stopped (its last picture
+    /// must not hold the view still).
+    pub(crate) fn storm_camera(&self, r: Rect, pixels: [u32; 2]) -> Option<Camera> {
+        let v = self.storm_views.views.get(&self.drawing_view)?;
+        v.session.as_ref()?;
+        v.picture.as_ref()?;
+        let (live, ..) = live_view(&self.camera, r, pixels);
+        v.sent_views.behind(&live).cloned()
+    }
+
     /// Turn the active view's Storm mode on or off (`operandi.view.hydra`).
     /// Returns false, with the status line saying why, when Storm can't
     /// run here.
@@ -398,7 +442,7 @@ impl Operandi {
     }
 
     /// Storm draws the scene's environment as its sky. It shows only when
-    /// the view's Background is Environment (Lux sets it, Quick doesn't);
+    /// the view's Background is Environment (Quality sets it, Performance doesn't);
     /// otherwise the view's own background shows behind Storm's surfaces,
     /// as in every other style (Jason 2026-12-21).
     fn storm_shows_own_sky(&self, view: u32) -> bool {
@@ -507,8 +551,13 @@ impl Operandi {
                     let (live, perspective, near_or_range) = live_view(&camera, r, pixels);
                     if s.send_view(&live) {
                         v.last_activity = now;
-                        v.perspective = perspective;
-                        v.near_or_range = near_or_range;
+                        v.sent_views.record(SentView {
+                            seq: s.view_seq(),
+                            camera: camera.clone(),
+                            live,
+                            perspective,
+                            near_or_range,
+                        });
                     }
                 }
             }
@@ -531,6 +580,7 @@ impl Operandi {
                 .last_scene
                 .as_ref()
                 .is_none_or(|old| crate::preview::renders_differently(old, &scene));
+            v.poses.moving = changed;
             if changed && let Some(jobs) = &v.jobs {
                 let (eye, right, up, forward) = camera.basis();
                 let job = Job {
@@ -551,19 +601,7 @@ impl Operandi {
             && let Some(frame) = session.try_lock().ok().and_then(|s| s.take_frame())
         {
             v.last_activity = now;
-            v.poses.picture_came(frame.scene_seq);
-            v.picture = Some(ViewportPicture {
-                key: frame.sequence,
-                pixel_size: 1,
-                hide_overlays: false,
-                width: frame.width,
-                height: frame.height,
-                rgba: Arc::new(frame.rgba),
-                depth: Some(Arc::new(frame.depth)),
-                perspective: v.perspective,
-                near_or_range: v.near_or_range,
-                own_sky,
-            });
+            v.take_picture(frame, live_view(&camera, r, pixels), own_sky);
         }
         // Pictures come in on their own: keep looking while the helper
         // starts and for a while after each change or picture (textures

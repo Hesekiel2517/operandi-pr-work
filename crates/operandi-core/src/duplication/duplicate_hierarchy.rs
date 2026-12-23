@@ -101,8 +101,8 @@ impl Editor {
                 if let Some(env) = copy.environment.as_mut() {
                     scene.renumber_environment(env)?;
                 }
+                super::stitch_item::keep_together(&self.scene, &mut copy, &new_id);
                 scene.copy_hauls(*id, new_id[id]);
-                scene.copy_item_pivot(*id, new_id[id]);
                 copies.push(copy);
             }
             made_roots.push(new_id[&root]);
