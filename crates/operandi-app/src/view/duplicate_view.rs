@@ -17,6 +17,9 @@ use crate::*;
 use operandi_core::{Circle, duplicate};
 use slice_view::GRAB;
 
+/// A press that moves no further than this, in points, is a click.
+const CLICK_SLOP: f32 = 3.;
+
 /// A Duplicate tool drag in progress.
 #[derive(Clone)]
 pub enum DupDrag {
@@ -596,8 +599,7 @@ impl Operandi {
         };
         let before = p.clone();
         match drag {
-            DupDrag::MirrorFetch { start }
-                if pos.distance(*start) <= crate::click_finish::CLICK_SLOP => {}
+            DupDrag::MirrorFetch { start } if pos.distance(*start) <= CLICK_SLOP => {}
             DupDrag::MirrorFetch { .. } => {
                 self.drag_mirror(&DupDrag::MirrorCenter, pos, r, mods, &mut p)
             }
