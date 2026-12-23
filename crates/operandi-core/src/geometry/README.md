@@ -33,6 +33,10 @@ possible.
   `OPERANDI_TRACE_OPENS=1` prints each one's backtrace, and
   `record_open_sites` lists every reader by function (the app's
   `hidden_opens_probe` runs it over every command).
+- `mesh_report.rs`, `near_miss.rs`: checks for agents (the MCP tool
+  `mesh_check`): is a mesh a closed solid, its open and non-manifold
+  edges, pieces, holes, volume and where it leaks; and pairs of meshes
+  that almost touch without being joined. They read the mesh only.
 - `mesh_carry.rs`: `MeshCarry`, the one place that carries a mesh's extra
   data (UV maps, weights, normals, sets, labels) through polygon changes.
   Every field of `Mesh` and `MeshAttributes` is named there with no `..`,

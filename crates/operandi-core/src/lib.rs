@@ -215,7 +215,7 @@ pub use drop_action::DropAction;
 pub mod editor;
 pub use command_record::{CommandClass, CommandRecord, RecordLog, Source, StepRecords};
 pub use history_settings::*;
-mod geometry;
+pub mod geometry;
 #[allow(unused_imports)]
 pub(crate) use geometry::slice_cut;
 pub use geometry::tag::Tag;
