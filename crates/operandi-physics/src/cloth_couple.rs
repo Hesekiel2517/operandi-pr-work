@@ -23,6 +23,12 @@
 //! substeps cloth and body share the momentum as in an inelastic hit, or
 //! a body held by the ground takes the cloth's full weight.
 //!
+//! A point caught between a carried body and something that doesn't give
+//! way (a plate on a tablecloth on the table) can't share momentum like
+//! that: there the body is stopped as by the table itself, and friction
+//! from that contact's normal impulse drags it along with the cloth
+//! ([`Reaction::hold_caught`]).
+//!
 //! Own design. One thread, contacts in point order: the same input gives
 //! the same bits.
 
@@ -43,6 +49,14 @@ const TINY: f32 = 1.0e-12;
 /// A body this many thicknesses past where the cloth may get to still
 /// counts as near.
 const REACH_THICKNESSES: f32 = 4.0;
+/// A point is caught between a carried body and something that doesn't
+/// give way when the two push it out at least this far against each other
+/// (the cosine between their normals, negated).
+const CAUGHT_COS: f32 = 0.5;
+/// Rounds over the caught points' contacts.
+const CAUGHT_ROUNDS: usize = 8;
+/// How much of a caught point's overlap a substep pushes the body off by.
+const CAUGHT_PUSH_OUT: f32 = 0.2;
 
 /// What a cloth's contacts did to the carried bodies over one substep.
 pub(crate) struct Reaction {
@@ -57,20 +71,71 @@ pub(crate) struct Reaction {
     /// Per contact: the carried body, the cloth point and the momentum
     /// the point gained.
     gains: Vec<(usize, usize, Vector)>,
+    /// Per cloth point: the summed normal of what pushed it out that
+    /// doesn't give way (the ground, a still or a not carried body), and
+    /// that surface's velocity.
+    backing: Vec<(Vector, Vector)>,
+    /// The point contacts with carried bodies, sorted out at the end of
+    /// the substep into ones caught against a backing and the rest.
+    presses: Vec<Press>,
+}
+
+/// One cloth point pushed out of a carried body.
+pub(crate) struct Press {
+    pub collider: usize,
+    pub point: usize,
+    /// Where on the body's surface, and out of it towards the point.
+    pub at: Vector,
+    pub normal: Vector,
+    /// How far the point was inside the body's thickness.
+    pub depth: f32,
+    /// The momentum the point gained, and its velocity before the body's
+    /// friction.
+    pub gained: Vector,
+    pub velocity: Vector,
+    /// The cloth's friction on the body.
+    pub friction: f32,
 }
 
 impl Reaction {
     /// Nothing yet, for colliders whose bodies are `bodies` (in the cloth
     /// world's order).
-    pub fn new(afloat: &Afloat, bodies: impl Iterator<Item = BodyId>) -> Reaction {
+    pub fn new(afloat: &Afloat, bodies: impl Iterator<Item = BodyId>, points: usize) -> Reaction {
         let n = afloat.carried.len();
+        let backing = if afloat.is_empty() { 0 } else { points };
         Reaction {
             of: bodies.map(|b| afloat.holding(b)).collect(),
             push: vec![Vector::ZERO; n],
             spin: vec![Vector::ZERO; n],
             give: vec![0.0; n],
             gains: Vec::new(),
+            backing: vec![(Vector::ZERO, Vector::ZERO); backing],
+            presses: Vec::new(),
         }
+    }
+
+    /// Something that doesn't give way pushed `point` out along `normal`;
+    /// its surface moves at `velocity` there.
+    pub fn back(&mut self, point: usize, normal: Vector, velocity: Vector) {
+        if let Some(b) = self.backing.get_mut(point) {
+            *b = (b.0 + normal, velocity);
+        }
+    }
+
+    /// A carried body pushed a point out (`Press`).
+    pub fn press(&mut self, press: Press) {
+        if self.carries(press.collider) {
+            self.presses.push(press);
+        }
+    }
+
+    /// Whether `press`'s point is caught between its body and a backing.
+    fn caught(&self, press: &Press) -> bool {
+        let Some(&(normal, _)) = self.backing.get(press.point) else {
+            return false;
+        };
+        let length = normal.length();
+        length > TINY && normal.dot(press.normal) < -CAUGHT_COS * length
     }
 
     /// Whether collider `ci` is part of a carried body.
@@ -114,7 +179,15 @@ impl Reaction {
     /// much as moves it off at the cloth's own speed; the rest goes back
     /// to the points as speed towards it, by moving their start of the
     /// substep `prev` (their velocity is `(x - prev) / dt`).
-    pub fn hand_over(self, afloat: &mut Afloat, dt: f32, mass: &[f32], prev: &mut [Vector]) {
+    pub fn hand_over(mut self, afloat: &mut Afloat, dt: f32, mass: &[f32], prev: &mut [Vector]) {
+        let presses = std::mem::take(&mut self.presses);
+        let (caught, free): (Vec<Press>, Vec<Press>) =
+            presses.into_iter().partition(|p| self.caught(p));
+        for p in free {
+            let m = mass[p.point];
+            self.add(afloat, p.collider, p.at, &[(p.point, p.gained)], m);
+        }
+        let held = self.hold_caught(afloat, &caught, dt);
         let share: Vec<f32> = self.give.iter().map(|g| 1.0 / g.max(1.0)).collect();
         for (n, c) in afloat.carried.iter_mut().enumerate() {
             if self.push[n] == Vector::ZERO {
@@ -122,12 +195,72 @@ impl Reaction {
             }
             c.take_push(self.push[n] * share[n], self.spin[n] * share[n], dt);
         }
+        for (n, (push, spin)) in held.into_iter().enumerate() {
+            if push != Vector::ZERO {
+                afloat.carried[n].take_push(push, spin, dt);
+            }
+        }
         for (n, i, gained) in self.gains {
             if share[n] < 1.0 && mass[i] > 0.0 {
                 prev[i] += gained * ((1.0 - share[n]) * dt / mass[i]);
             }
         }
         afloat.move_on(dt);
+    }
+}
+
+impl Reaction {
+    /// The impulse (and its moment) each carried body takes from the
+    /// points caught between it and a backing. Such a point can't give
+    /// way, so the body is stopped there as by the backing itself: no
+    /// faster into it than the backing's surface moves, with Coulomb
+    /// friction from that normal impulse dragging it towards the point's
+    /// own velocity (a plate on a pulled tablecloth). The point's tiny
+    /// mass alone made a spring of the contact that the body bounced on,
+    /// and its own weight held too little friction to drag the body.
+    /// Sequential impulses over the contacts, in their order.
+    fn hold_caught(&self, afloat: &Afloat, caught: &[Press], dt: f32) -> Vec<(Vector, Vector)> {
+        let mut held = vec![(Vector::ZERO, Vector::ZERO); afloat.carried.len()];
+        if caught.is_empty() {
+            return held;
+        }
+        let start: Vec<(Vector, Vector)> = (afloat.carried.iter()).map(|c| c.velocity()).collect();
+        let mut taken = vec![(0.0f32, Vector::ZERO); caught.len()];
+        for _ in 0..CAUGHT_ROUNDS {
+            for (p, taken) in caught.iter().zip(&mut taken) {
+                let Some(Some(n)) = self.of.get(p.collider).copied() else {
+                    continue;
+                };
+                let m = afloat.carried[n].mover();
+                let light = m.inertia.inverse();
+                let arm = p.at - afloat.com[n];
+                let (push, spin) = held[n];
+                let v = start[n].0 + push / m.mass + (start[n].1 + light * spin).cross(arm);
+                let backing = self.backing[p.point].1;
+                let soft = |d: Vector| {
+                    let lever = arm.cross(d);
+                    1.0 / m.mass + lever.dot(light * lever)
+                };
+                // Into the point, off the backing's motion, less a share
+                // of the overlap to push it back out by.
+                let into = (v - backing).dot(p.normal) + CAUGHT_PUSH_OUT * p.depth / dt;
+                let normal = (taken.0 + into / soft(p.normal)).max(0.0);
+                let mut impulse = -p.normal * (normal - taken.0);
+                taken.0 = normal;
+                let off = v - p.velocity;
+                let slide = off - p.normal * off.dot(p.normal);
+                let speed = slide.length();
+                if speed > TINY {
+                    let way = slide / speed;
+                    let most = p.friction * normal;
+                    let next = (taken.1 - way * (speed / soft(way))).clamp_length_max(most);
+                    impulse += next - taken.1;
+                    taken.1 = next;
+                }
+                held[n] = (push + impulse, spin + arm.cross(impulse));
+            }
+        }
+        held
     }
 }
 

@@ -48,7 +48,7 @@ use crate::shape_cache::ShapeCache;
 
 #[path = "cloth_couple.rs"]
 mod couple;
-use couple::Reaction;
+use couple::{Press, Reaction};
 
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
@@ -460,7 +460,7 @@ impl ClothWorld {
                     planes: &planes,
                 };
                 let bodies = self.colliders.iter().map(|c| c.body);
-                let mut reaction = Reaction::new(afloat, bodies);
+                let mut reaction = Reaction::new(afloat, bodies, x.len());
                 self.collide(run, &mut x, moves, &colliders, h, (afloat, &mut reaction));
                 if !afloat.is_empty() {
                     reaction.hand_over(afloat, h, &run.mass, &mut prev);
@@ -611,6 +611,7 @@ impl ClothWorld {
                 });
                 let held = into.max(depth).max(carried);
                 let surface = (*lin + ang.cross(proj.point - pose.translation)) * h;
+                let velocity = (x[i] - prev[i]) / h;
                 let moved = x[i] - prev[i] - surface;
                 let slide = moved - normal * moved.dot(normal);
                 let slide_len = slide.length();
@@ -628,8 +629,18 @@ impl ClothWorld {
                         0.0
                     };
                     let moved = x[i] - was + normal * stopped;
-                    let m = run.mass[i];
-                    reaction.add(afloat, *ci, proj.point, &[(i, moved * (m / h))], m);
+                    reaction.press(Press {
+                        collider: *ci,
+                        point: i,
+                        at: proj.point,
+                        normal,
+                        depth,
+                        gained: moved * (run.mass[i] / h),
+                        velocity,
+                        friction: d.friction,
+                    });
+                } else {
+                    reaction.back(i, normal, surface / h);
                 }
             }
         }

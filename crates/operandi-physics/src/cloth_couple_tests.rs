@@ -234,3 +234,88 @@ fn pushing_gives_the_same_frames_and_a_resume_matches() {
         );
     }
 }
+
+/// The box on the tablecloth: half its side, metres.
+const DISH: f32 = 0.06;
+/// The cloth's thickness on the ground.
+const CLOTH_THICKNESS: f32 = 0.005;
+
+/// A 1.2 m cloth flat on the ground with a 1 t/m³ box on it, the cloth's
+/// +Z edge held and pulled along +Z at `speed` m/s from frame 6 on (a
+/// tablecloth pulled from under the dishes).
+fn tablecloth(speed: f32, frames: i32) -> SimSetup {
+    let n = 25;
+    let (points, triangles) = grid(n, 1.2, [0.0, CLOTH_THICKNESS, 0.0], false);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.thickness = CLOTH_THICKNESS;
+    desc.mass_per_area = 0.25;
+    desc.friction = 0.3;
+    desc.substeps = 40;
+    desc.push_bodies = true;
+    desc.pinned = ((n - 1) * n..n * n).collect();
+    let seconds = |f: i32| (f - 6).max(0) as f32 / SECOND as f32;
+    desc.track = (1..=frames)
+        .map(|f| Pose::at([0.0, 0.0, (speed * seconds(f)).min(1.0)]))
+        .collect();
+    desc.track_first_frame = 1;
+    let mut setup = crate::cloth_tests::scene(desc, frames);
+    let mut b = body(
+        BOX.0,
+        BodyKind::Dynamic,
+        [0.0, 2.0 * CLOTH_THICKNESS + DISH, 0.0],
+    );
+    b.mass = MassSpec::Density(1000.0);
+    b.may_sleep = false;
+    setup.bodies.push(b);
+    let mut c = collider(
+        BOX,
+        ColliderShape::Box {
+            half_extents: [DISH; 3],
+        },
+    );
+    c.friction = 0.3;
+    setup.colliders.push(c);
+    setup
+}
+
+#[test]
+fn a_box_on_a_cloth_on_the_ground_rests_without_hopping() {
+    // The cloth between the box and the ground can't give way: the box
+    // rests on it as on the ground. It used to bounce on the cloth's
+    // points as on springs, by up to a centimetre.
+    let frames = 2 * SECOND;
+    let sim = run(tablecloth(0.0, frames), frames);
+    let rest = the_box(&sim, SECOND / 2).pose.position;
+    for f in SECOND / 2..=frames {
+        let p = the_box(&sim, f).pose.position;
+        let moved = length([p[0] - rest[0], p[1] - rest[1], p[2] - rest[2]]);
+        assert!(moved < 0.002, "frame {f}: the box moved {moved} m");
+    }
+    assert!(
+        rest[1] > DISH + CLOTH_THICKNESS,
+        "it lies on the cloth: {}",
+        rest[1]
+    );
+}
+
+#[test]
+fn a_cloth_pulled_slowly_drags_the_box_along() {
+    // At 0.5 m/s the cloth's grip (friction 0.3 under the box's weight)
+    // gets the box up to speed within a fifth of a second: it rides along.
+    let sim = run(tablecloth(0.5, SECOND), SECOND);
+    let z = the_box(&sim, SECOND).pose.position[2];
+    let pulled = 0.5 * (SECOND - 6) as f32 / SECOND as f32;
+    assert!(
+        z > 0.7 * pulled,
+        "the box moved {z} m of the cloth's {pulled}"
+    );
+}
+
+#[test]
+fn a_cloth_pulled_fast_leaves_the_box_behind() {
+    // At 8 m/s the cloth is gone before friction gets the box going.
+    let sim = run(tablecloth(8.0, SECOND), SECOND);
+    let p = the_box(&sim, SECOND).pose.position;
+    assert!(p[2].abs() < 0.05, "the box moved {} m", p[2]);
+    assert!(p[1] < DISH + 0.01, "and stands on the ground: {}", p[1]);
+}
