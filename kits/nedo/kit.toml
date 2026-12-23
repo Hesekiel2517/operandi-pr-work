@@ -17,7 +17,7 @@ version = "0.1.0"
 api_version = 2
 licence = "GPL-3.0-or-later"
 authors = ["The Operandi contributors"]
-description = "Neural cloth and soft bodies with NeDO: simulates them against colliders over a frame range and plays it back with a NeDO Cache step. Needs a NeDO weights file of your own."
+description = "Neural cloth, soft bodies and (experimental) rigid bodies with joints, with NeDO and NeDO rigid: simulates them against colliders over a frame range and plays it back with a NeDO Cache step. Needs weights files of your own."
 homepage = "https://github.com/operandi3d/operandi/tree/main/kits/nedo"
 
 [python]
@@ -95,6 +95,51 @@ name = "getWeights"
 label = "Get Weights"
 description = "Opens NeDO's checkpoints page in the web browser, to download the published network weights."
 
+[[python.command]]
+name = "rigid"
+label = "Rigid"
+description = "Makes the selected closed meshes NeDO rigid bodies, with the panel's rigid density and friction."
+
+[[python.command]]
+name = "hinge"
+label = "Hinge"
+description = "A hinge between the selected meshes (one rigid body: to the world). Its locator's Y axis is the axis."
+
+[[python.command]]
+name = "slider"
+label = "Slider"
+description = "A slider between the selected meshes. Its locator's Y axis is the slide axis."
+
+[[python.command]]
+name = "ball"
+label = "Ball"
+description = "A ball joint between the selected meshes, at its locator."
+
+[[python.command]]
+name = "weld"
+label = "Weld"
+description = "Welds the selected meshes together at its locator."
+
+[[python.command]]
+name = "distance"
+label = "Distance"
+description = "Keeps the child within the panel's distance range of its locator."
+
+[[python.command]]
+name = "jointSettings"
+label = "Apply to Selected Joints"
+description = "Sets the panel's limits and motor on the selected joint locators."
+
+[[python.command]]
+name = "swapJoint"
+label = "Swap Parent/Child"
+description = "Swaps parent and child of the selected joints."
+
+[[python.command]]
+name = "getRigidWeights"
+label = "Get Rigid Weights"
+description = "Opens newton-neural's weights folder in the web browser, to download nedo_rigid.pt."
+
 [[menu]]
 path = "Kits/NeDO/Panel"
 command = "nedo.openPanel"
@@ -102,6 +147,10 @@ command = "nedo.openPanel"
 [[menu]]
 path = "Kits/NeDO/Get Weights"
 command = "nedo.getWeights"
+
+[[menu]]
+path = "Kits/NeDO/Get Rigid Weights"
+command = "nedo.getRigidWeights"
 
 [[menu]]
 path = "Kits/NeDO/Bake"
@@ -116,7 +165,7 @@ command = "nedo.clearBake"
 id = "main"
 label = "NeDO Cloth"
 status = "Starting"
-sections = ["Network", "Setup", "Material", "Soft Body", "Simulation", "Bake"]
+sections = ["Network", "Setup", "Material", "Soft Body", "Rigid Body", "Joints", "Simulation", "Bake"]
 
 [[panel.field]]
 key = "weights"
@@ -347,3 +396,171 @@ section = "Bake"
 label = "Clear Bake"
 command = "nedo.clearBake"
 section = "Bake"
+
+[[panel.field]]
+key = "rigidWeights"
+label = "Rigid Weights"
+kind = "file"
+default = ""
+extensions = ["pt", "npz"]
+section = "Network"
+
+[[panel.button]]
+label = "Get Rigid Weights…"
+command = "nedo.getRigidWeights"
+section = "Network"
+
+[[panel.button]]
+label = "Rigid"
+command = "nedo.rigid"
+section = "Rigid Body"
+
+[[panel.field]]
+key = "rigidDensity"
+label = "Density (kg/m³)"
+kind = "number"
+default = 500.0
+section = "Rigid Body"
+
+[[panel.field]]
+key = "rigidFriction"
+label = "Friction"
+kind = "number"
+default = 0.5
+section = "Rigid Body"
+
+[[panel.field]]
+key = "rigidIterations"
+label = "Iterations"
+kind = "count"
+default = 10
+min = 1
+max = 50
+section = "Rigid Body"
+
+[[panel.field]]
+key = "rigidRate"
+label = "Steps per Second"
+kind = "number"
+default = 240.0
+section = "Rigid Body"
+
+[[panel.button]]
+label = "Hinge"
+command = "nedo.hinge"
+section = "Joints"
+
+[[panel.button]]
+label = "Slider"
+command = "nedo.slider"
+section = "Joints"
+
+[[panel.button]]
+label = "Ball"
+command = "nedo.ball"
+section = "Joints"
+
+[[panel.button]]
+label = "Weld"
+command = "nedo.weld"
+section = "Joints"
+
+[[panel.button]]
+label = "Distance"
+command = "nedo.distance"
+section = "Joints"
+
+[[panel.field]]
+key = "limits"
+label = "Limits"
+kind = "check"
+default = false
+section = "Joints"
+
+[[panel.field]]
+key = "lower"
+label = "Lower (° or m)"
+kind = "number"
+default = -45.0
+section = "Joints"
+
+[[panel.field]]
+key = "upper"
+label = "Upper (° or m)"
+kind = "number"
+default = 45.0
+section = "Joints"
+
+[[panel.field]]
+key = "distanceMin"
+label = "Distance Min"
+kind = "distance"
+default = 0.0
+section = "Joints"
+
+[[panel.field]]
+key = "distanceMax"
+label = "Distance Max (0: none)"
+kind = "distance"
+default = 0.0
+section = "Joints"
+
+[[panel.field]]
+key = "motor"
+label = "Motor"
+kind = "choice"
+default = 0
+choices = ["Off", "Position", "Speed", "Oscillate"]
+section = "Joints"
+
+[[panel.field]]
+key = "motorTarget"
+label = "Target (° or m)"
+kind = "number"
+default = 0.0
+section = "Joints"
+
+[[panel.field]]
+key = "motorSpeed"
+label = "Speed (°/s or m/s)"
+kind = "number"
+default = 90.0
+section = "Joints"
+
+[[panel.field]]
+key = "motorAmplitude"
+label = "Amplitude (° or m)"
+kind = "number"
+default = 30.0
+section = "Joints"
+
+[[panel.field]]
+key = "motorPeriod"
+label = "Period (s)"
+kind = "number"
+default = 2.0
+section = "Joints"
+
+[[panel.field]]
+key = "motorStiffness"
+label = "Motor Stiffness (0: auto)"
+kind = "number"
+default = 0.0
+section = "Joints"
+
+[[panel.field]]
+key = "motorDamping"
+label = "Motor Damping (0: auto)"
+kind = "number"
+default = 0.0
+section = "Joints"
+
+[[panel.button]]
+label = "Apply to Selected Joints"
+command = "nedo.jointSettings"
+section = "Joints"
+
+[[panel.button]]
+label = "Swap Parent/Child"
+command = "nedo.swapJoint"
+section = "Joints"

@@ -85,6 +85,42 @@ def _material(p):
     }
 
 
+def _rigid_material(p):
+    return {
+        "density": float(p.get("rigidDensity", 500.0)),
+        "friction": float(p.get("rigidFriction", 0.5)),
+    }
+
+
+MOTOR_MODES = ["off", "position", "speed", "oscillate"]
+
+
+def _joint_settings(p, kind):
+    """Limits and motor of a joint from the panel: degrees for a hinge, metres for a slider and a distance."""
+    import math
+    angular = kind == "hinge"
+    unit = math.radians if angular else float
+    out = {"lower": None, "upper": None, "motor": "off", "target": 0.0, "speed": 0.0, "amplitude": 0.0,
+           "period": float(p.get("motorPeriod", 2.0)), "stiffness": float(p.get("motorStiffness", 0.0)),
+           "damping": float(p.get("motorDamping", 0.0))}
+    if kind == "distance":
+        out["lower"] = float(p.get("distanceMin", 0.0))
+        top = float(p.get("distanceMax", 0.0))
+        out["upper"] = top if top > 0.0 else None
+        return out
+    if bool(p.get("limits", False)) and kind in ("hinge", "slider"):
+        out["lower"] = unit(float(p.get("lower", -45.0 if angular else -0.1)))
+        out["upper"] = unit(float(p.get("upper", 45.0 if angular else 0.1)))
+    if kind in ("hinge", "slider"):
+        choice = p.get("motor", 0)
+        mode = choice if isinstance(choice, str) else MOTOR_MODES[int(choice)]
+        out["motor"] = mode.lower()
+        out["target"] = unit(float(p.get("motorTarget", 0.0)))
+        out["speed"] = unit(float(p.get("motorSpeed", 0.0)))
+        out["amplitude"] = unit(float(p.get("motorAmplitude", 0.0)))
+    return out
+
+
 def _soft_material(p):
     return {
         "density": float(p.get("softDensity", 1000.0)),
@@ -98,6 +134,11 @@ def _soft_material(p):
 # -- commands ----------------------------------------------------------------
 
 WEIGHTS_PAGE = "https://github.com/zhojyu/nedo/tree/main/checkpoints"
+RIGID_WEIGHTS_PAGE = ("https://github.com/AnkaChan/newton-neural/tree/ankac/nedo-rebuild/"
+                      "newton_neural/_src/nedo/weights")
+RIGID_WEIGHTS_NOTE = ("NeDO rigid's weights (nedo_rigid.pt of newton-neural) are Apache-2.0 and marked "
+                      "experimental by their authors. They were trained on synthetic joint chains and on "
+                      "states recorded from Newton's example scenes; that recording is not published.")
 WEIGHTS_NOTE = ("NeDO's weights are Apache-2.0, but they were trained on SMPL bodies, "
                 "AMASS-derived motions and HOOD / ContourCraft garments, whose terms are for "
                 "non-commercial research: whether you may use them commercially is unclear.")
@@ -116,6 +157,14 @@ def getWeights():
     print("[NeDO] " + WEIGHTS_NOTE)
     _status("Download a .pt from the page, then pick it under Network Weights. "
             "Commercial use is unclear (see the Script Console).")
+
+
+def getRigidWeights():
+    """Opens newton-neural's weights folder: save nedo_rigid.pt there and pick it under Rigid Weights."""
+    import webbrowser
+    webbrowser.open(RIGID_WEIGHTS_PAGE)
+    print("[NeDO] " + RIGID_WEIGHTS_NOTE)
+    _status("Download nedo_rigid.pt from the page, then pick it under Rigid Weights.")
 
 
 def preset():
@@ -158,6 +207,130 @@ def soft():
     for it in meshes:
         host.set_role(it["id"], dict(mat, role="soft"))
     _status("%d soft bod%s" % (len(meshes), "y" if len(meshes) == 1 else "ies"))
+
+
+def rigid():
+    """Makes the selected closed meshes NeDO rigid bodies, with the panel's density and friction."""
+    from . import host
+    from .colliders import is_closed
+    from .session import triangulate
+    import operandi
+    meshes = host.selected_meshes()
+    if not meshes:
+        raise RuntimeError("Select the closed meshes to make rigid bodies")
+    for it in meshes:
+        if not is_closed(triangulate(operandi.mesh_get(it["id"])["polygons"])):
+            raise RuntimeError("%s isn't closed: a rigid body needs a closed mesh" % it["name"])
+    mat = _rigid_material(_panel())
+    for it in meshes:
+        host.set_role(it["id"], dict(mat, role="rigid"))
+    _status("%d rigid bod%s" % (len(meshes), "y" if len(meshes) == 1 else "ies"))
+
+
+def hinge():
+    _joint("hinge")
+
+
+def slider():
+    _joint("slider")
+
+
+def ball():
+    _joint("ball")
+
+
+def weld():
+    _joint("weld")
+
+
+def distance():
+    _joint("distance")
+
+
+JOINT_LABELS = {"hinge": "Hinge", "slider": "Slider", "ball": "Ball", "weld": "Weld", "distance": "Distance"}
+
+
+def _joint(kind):
+    """A joint between the selected meshes: one rigid body (joined to the world) or two meshes. With two, the
+    parent is the one that is no rigid body; when both are rigid, the one higher in the Items list (Swap
+    Parent/Child turns it round). A locator is made at the child: move it to the pivot and turn it so its Y axis
+    is the hinge or slide axis. For a distance joint the locator is the parent's anchor."""
+    import operandi
+    from . import host
+    meshes = host.selected_meshes()
+    if len(meshes) not in (1, 2):
+        raise RuntimeError("Select one rigid body (joined to the world) or two meshes")
+    roles = {it["id"]: host.role(it["id"])[0] for it in meshes}
+    rigid = [it for it in meshes if roles[it["id"]] == "rigid"]
+    if not rigid:
+        raise RuntimeError("Make the child a rigid body first (Rigid)")
+    if len(meshes) == 1:
+        parent, child = None, meshes[0]
+    elif len(rigid) == 1:
+        child = rigid[0]
+        parent = next(it for it in meshes if it is not child)
+    else:
+        parent, child = meshes[0], meshes[1]
+    anchor = parent if kind == "distance" and parent is not None else child
+    centre = _centre(anchor["id"])
+    settings = _joint_settings(_panel(), kind)
+    name = "NeDO %s (%s)" % (JOINT_LABELS[kind], child["name"])
+    locator = operandi.create_item("locator", name=name, position=tuple(float(c) for c in centre))
+    host.set_role(locator, dict(settings, role="joint", kind=kind, child=child["id"],
+                                parent=None if parent is None else parent["id"]))
+    _status("%s: %s → %s. Move the locator to the pivot; its Y axis is the axis." % (
+        JOINT_LABELS[kind], "world" if parent is None else parent["name"], child["name"]))
+
+
+def _centre(item):
+    """Centre of the item's evaluated bounding box, world frame."""
+    import operandi
+    import numpy as np
+    from .host import matrix
+    snap = operandi.scene_snapshot(geometry=[item])
+    for m in snap.get("meshes", []):
+        if int(m["id"]) == item and m.get("points"):
+            pts = np.asarray(m["points"], np.float64).reshape(-1, 3)
+            world = pts @ matrix(m["world"])[:3, :3].T + matrix(m["world"])[:3, 3]
+            return 0.5 * (world.min(0) + world.max(0))
+    return np.zeros(3)
+
+
+def _selected_joints():
+    import operandi
+    from . import host
+    out = []
+    for it in operandi.items(tag=host.TAG):
+        r, d = host.role(it["id"])
+        if r == "joint" and it.get("selected"):
+            out.append((it, d))
+    if not out:
+        raise RuntimeError("Select the joint locators first")
+    return out
+
+
+def jointSettings():
+    """Sets the panel's limits and motor on the selected joint locators."""
+    from . import host
+    joints = _selected_joints()
+    p = _panel()
+    for it, d in joints:
+        d.update(_joint_settings(p, d.get("kind", "hinge")))
+        host.set_role(it["id"], d)
+    _status("Updated %d joint(s)" % len(joints))
+
+
+def swapJoint():
+    """Swaps parent and child of the selected joints (both must be rigid bodies)."""
+    from . import host
+    joints = _selected_joints()
+    for it, d in joints:
+        parent, child = d.get("parent"), d.get("child")
+        if parent is None or host.role(parent)[0] != "rigid":
+            raise RuntimeError("%s: the parent must be a rigid body to swap" % it["name"])
+        d["parent"], d["child"] = child, parent
+        host.set_role(it["id"], d)
+    _status("Swapped %d joint(s)" % len(joints))
 
 
 def collider():
@@ -227,17 +400,39 @@ def bake():
     from . import cache, host
     from .session import Material, Session, Settings, SoftMaterial, load_network
 
+    from .rigidbody.network import load_rigid_network
+    from .rigidbody.world import JointSpec, RigidMaterial, RigidSettings
+
     p = _panel()
-    weights = (p.get("weights") or "").strip()
-    if not weights:
-        raise RuntimeError("Pick the network weights (.npz or .pt) under Network Weights first")
     tagged = host.tagged()
     cloths = [(it["id"], Material.from_dict(d)) for it, r, d in tagged if r == "cloth"]
     softs = [(it["id"], SoftMaterial.from_dict(d)) for it, r, d in tagged if r == "soft"]
     colliders = [(it["id"], float(d.get("thickness", 0.0)), bool(d.get("deformable", False))) for it, r, d in tagged
                  if r == "collider" and it.get("visible", True)]
-    if not cloths and not softs:
-        raise RuntimeError("No NeDO cloth or soft body in the scene: select meshes and click Cloth or Soft Body")
+    rigids = [(it["id"], RigidMaterial.from_dict(d)) for it, r, d in tagged if r == "rigid"]
+    rigid_ids = {i for i, _m in rigids}
+    joints = []
+    for it, r, d in tagged:
+        if r != "joint":
+            continue
+        child, parent = d.get("child"), d.get("parent")
+        if child not in rigid_ids:
+            raise RuntimeError("%s: its child is no longer a rigid body" % it["name"])
+        spec = JointSpec(kind=d.get("kind", "hinge"), parent=parent, child=child, frame=None,
+                         lower=d.get("lower"), upper=d.get("upper"), motor=d.get("motor", "off"),
+                         target=float(d.get("target", 0.0)), speed=float(d.get("speed", 0.0)),
+                         amplitude=float(d.get("amplitude", 0.0)), period=float(d.get("period", 1.0)),
+                         stiffness=float(d.get("stiffness", 0.0)), damping=float(d.get("damping", 0.0)))
+        joints.append((spec, it["id"]))
+    if not cloths and not softs and not rigids:
+        raise RuntimeError("No NeDO cloth, soft body or rigid body in the scene: select meshes and click "
+                           "Cloth, Soft Body or Rigid")
+    weights = (p.get("weights") or "").strip()
+    if (cloths or softs) and not weights:
+        raise RuntimeError("Pick the network weights (.npz or .pt) under Network Weights first")
+    rigid_weights = (p.get("rigidWeights") or "").strip()
+    if rigids and not rigid_weights:
+        raise RuntimeError("Pick the NeDO rigid weights (nedo_rigid.pt) under Rigid Weights first")
     if p.get("sceneRange", True):
         a = operandi.query("operandi.anim.query")
         start, end = int(round(a["start"])), int(round(a["end"]))
@@ -252,11 +447,20 @@ def bake():
         gravity=float(p.get("gravity", 9.81)),
         self_collision=bool(p.get("selfCollision", True)),
     )
+    rigid_settings = RigidSettings(
+        iterations=int(p.get("rigidIterations", 10)),
+        max_dt=1.0 / max(float(p.get("rigidRate", 240.0)), 1.0),
+        gravity=settings.gravity,
+    )
     # Remove our own playback first: the cloth starts from its own mesh.
-    moving = [c for c, _ in cloths] + [s for s, _ in softs]
+    moving = [c for c, _ in cloths] + [s for s, _ in softs] + [r for r, _ in rigids]
     _remove_cache_ops(moving)
-    h = host.OperandiHost(moving, start, end)
-    session = Session(h, load_network(weights), cloths, colliders, settings, softs=softs)
+    extra = [loc for _s, loc in joints] + [s.parent for s, _l in joints if s.parent is not None]
+    h = host.OperandiHost(list(dict.fromkeys(moving + extra)), start, end)
+    session = Session(h, load_network(weights) if (cloths or softs) else None, cloths, colliders, settings,
+                      softs=softs, rigids=rigids, joints=joints,
+                      rigid_network=load_rigid_network(rigid_weights) if rigids else None,
+                      rigid_settings=rigid_settings)
     frames = session.run(start, end)
     folder = _cache_folder()
     written = 0
@@ -271,7 +475,7 @@ def bake():
 
 def clearBake():
     from . import host
-    ids = [it["id"] for it, r, _d in host.tagged() if r in ("cloth", "soft")]
+    ids = [it["id"] for it, r, _d in host.tagged() if r in ("cloth", "soft", "rigid")]
     n = _remove_cache_ops(ids)
     _status("Removed %d cache step(s)" % n)
 

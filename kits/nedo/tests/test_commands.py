@@ -23,6 +23,7 @@ import numpy as np  # noqa: E402
 from test_nedo import grid, sphere  # noqa: E402
 
 WEIGHTS = os.environ.get("NEDO_WEIGHTS", "")
+RIGID_WEIGHTS = os.environ.get("NEDO_RIGID_WEIGHTS", "")
 
 
 class Doc:
@@ -128,6 +129,17 @@ def make_module(doc):
         else:
             doc.panel[key] = value
 
+    def create_item(type, name=None, parent=None, position=None, rotation=None, scale=None):
+        iid = max(doc.items) + 1
+        world = np.eye(4)
+        if position is not None:
+            world[:3, 3] = position
+        doc.items[iid] = {"id": iid, "name": name or type, "kind": type, "parent": parent, "visible": True,
+                          "tags": {}, "points": [], "polygons": [], "weights": {}, "stack": [], "world": world}
+        doc.selected = [iid]
+        return iid
+
+    m.create_item = create_item
     m.items = items
     m.tag = lambda item, kind: doc.items[int(item)]["tags"].get(kind, "")
     m.set_tag = lambda item, kind, value: (doc.items[int(item)]["tags"].__setitem__(kind, value) if value
@@ -257,6 +269,79 @@ class Commands(unittest.TestCase):
         mesh = {"points": self.doc.items[3]["points"], "polygons": self.doc.items[3]["polygons"]}
         end = self.nedo.cache_step(mesh, {"cache": path}, 0.5)
         self.assertLess(np.mean([p[1] for p in end["points"]]), 0.4)
+
+    def add_box(self, iid, name, centre, half):
+        from test_rigid import box
+        v, t = box(np.asarray(centre, float), np.asarray(half, float))
+        self.doc.add_mesh(iid, name, v, t.tolist())
+
+    def test_rigid_bodies_and_joints(self):
+        self.doc.panel.update({"rigidDensity": 800.0, "rigidFriction": 0.4, "limits": True, "lower": -30.0,
+                               "upper": 30.0, "motor": 2, "motorSpeed": 90.0, "motorTarget": 0.0,
+                               "motorAmplitude": 0.0, "motorPeriod": 2.0, "motorStiffness": 0.0,
+                               "motorDamping": 0.0, "distanceMin": 0.0, "distanceMax": 0.0})
+        self.doc.selected = [1]
+        with self.assertRaises(RuntimeError):
+            self.nedo.rigid()                     # the cloth grid is open
+        self.add_box(3, "Door", (0.5, 1.0, 0.0), (0.4, 0.5, 0.02))
+        self.add_box(4, "Frame", (0.0, 1.0, 0.0), (0.05, 0.6, 0.05))
+        self.doc.selected = [3]
+        with self.assertRaises(RuntimeError):
+            self.nedo.hinge()                     # no rigid body yet
+        self.nedo.rigid()
+        d = json.loads(self.doc.items[3]["tags"]["NEDO"])
+        self.assertEqual((d["role"], d["density"], d["friction"]), ("rigid", 800.0, 0.4))
+        self.doc.selected = [3, 4]
+        self.nedo.hinge()
+        loc = max(self.doc.items)
+        j = json.loads(self.doc.items[loc]["tags"]["NEDO"])
+        self.assertEqual((j["role"], j["kind"], j["parent"], j["child"]), ("joint", "hinge", 4, 3))
+        self.assertAlmostEqual(j["lower"], -np.pi / 6)
+        self.assertEqual(j["motor"], "speed")
+        np.testing.assert_allclose(self.doc.items[loc]["world"][:3, 3], (0.5, 1.0, 0.0))
+        with self.assertRaises(RuntimeError):
+            self.nedo.swapJoint()                 # the frame is no rigid body
+        self.doc.panel.update({"motor": 0, "limits": False})
+        self.nedo.jointSettings()
+        j = json.loads(self.doc.items[loc]["tags"]["NEDO"])
+        self.assertEqual((j["motor"], j["lower"]), ("off", None))
+
+    def test_bake_needs_rigid_weights(self):
+        self.add_box(3, "Box", (0.0, 1.0, 0.0), (0.1, 0.1, 0.1))
+        self.doc.panel.update({"rigidDensity": 500.0, "rigidFriction": 0.5})
+        self.doc.selected = [3]
+        self.nedo.rigid()
+        self.doc.panel["rigidWeights"] = ""
+        with self.assertRaises(RuntimeError):
+            self.nedo.bake()
+
+    @unittest.skipUnless(RIGID_WEIGHTS, "set NEDO_RIGID_WEIGHTS to a NeDO rigid weights file")
+    def test_bake_a_door_on_a_hinge(self):
+        self.doc.panel.update({"rigidWeights": RIGID_WEIGHTS, "rigidDensity": 500.0, "rigidFriction": 0.5,
+                               "rigidIterations": 10, "rigidRate": 240.0, "limits": False, "motor": 0,
+                               "motorTarget": 0.0, "motorSpeed": 0.0, "motorAmplitude": 0.0,
+                               "motorPeriod": 2.0, "motorStiffness": 0.0, "motorDamping": 0.0,
+                               "distanceMin": 0.0, "distanceMax": 0.0})
+        self.add_box(3, "Arm", (0.3, 1.0, 0.0), (0.25, 0.02, 0.02))
+        self.doc.selected = [3]
+        self.nedo.rigid()
+        self.nedo.hinge()
+        loc = max(self.doc.items)
+        # the pivot at the arm's end, the axis along world Z
+        self.doc.items[loc]["world"] = np.array([[1, 0, 0, 0.05], [0, 0, -1, 1.0], [0, 1, 0, 0], [0, 0, 0, 1.0]])
+        self.doc.panel["weights"] = ""            # no cloth: the cloth weights aren't needed
+        self.nedo.bake()
+        self.assertIn("Baked 12 frames of 1 mesh(es)", self.doc.status)
+        stack = self.doc.items[3]["stack"]
+        self.assertEqual(stack[0]["type"], "nedo.cache.item")
+        self.assertEqual(self.doc.items[loc]["stack"], [])
+        mesh = {"points": self.doc.items[3]["points"], "polygons": self.doc.items[3]["polygons"]}
+        end = np.asarray(self.nedo.cache_step(mesh, {"cache": stack[0]["values"]["cache"]}, 0.5)["points"])
+        self.assertLess(end[:, 1].mean(), 0.95)   # it swings down
+        pivot = np.array([0.05, 1.0, 0.0])
+        reach = np.linalg.norm(end - pivot, axis=1).max()
+        start = np.linalg.norm(np.asarray(mesh["points"]) - pivot, axis=1).max()
+        self.assertAlmostEqual(reach, start, delta=2e-3)   # around its pivot
 
     def test_the_step_passes_its_input_without_a_cache(self):
         mesh = {"points": [(0.0, 0.0, 0.0)], "polygons": []}

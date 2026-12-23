@@ -13,7 +13,10 @@ a fake one):
 What is solved together: cloths of the same material share one solver
 (so they collide with each other through its self collision); every soft
 body has its own. Bodies in different solvers collide through each
-other's surfaces, as moving colliders. Units are metres and seconds, Y
+other's surfaces, as moving colliders. Rigid bodies (NeDO rigid, see
+rigid/) are solved first in each frame, with their joints, against the
+colliders and each other; cloths and soft bodies then meet them as moving
+colliders. Units are metres and seconds, Y
 up, as the network was trained.
 """
 from __future__ import annotations
@@ -35,6 +38,7 @@ from .core import (
     load_weights,
 )
 from .core.geometry import append_body_surface
+from .rigidbody.world import ColliderSurface, RigidSettings, RigidWorld
 from .tetra import build_cage, skin_points
 
 PIN_MAP = "nedo_pin"
@@ -171,12 +175,16 @@ class Session:
     """Simulates the cloths and soft bodies against the colliders, frame
     by frame."""
 
-    def __init__(self, host, network, cloths, colliders, settings=None, use_native=True, softs=()):
+    def __init__(self, host, network, cloths, colliders, settings=None, use_native=True, softs=(),
+                 rigids=(), joints=(), rigid_network=None, rigid_settings=None):
         """cloths: [(item, Material)]; softs: [(item, SoftMaterial)];
         colliders: [(item, thickness m)] or [(item, thickness m, deformable)].
         A deformable collider's surface is solved with each cloth (pulled to
         its animated shape, pushed by the cloth); to soft bodies it is an
-        ordinary collider."""
+        ordinary collider.
+        rigids: [(item, RigidMaterial)]; joints: [(JointSpec, locator item or None)]
+        (with a locator, the joint's frame is the locator's world matrix at
+        the start); rigid_network: the loaded NeDO rigid weights."""
         self.host = host
         self.network = network
         self.settings = settings or Settings()
@@ -185,6 +193,13 @@ class Session:
         self.cloth_specs = list(cloths)
         self.soft_specs = list(softs)
         self.collider_specs = list(colliders)
+        self.rigid_specs = list(rigids)
+        self.joint_specs = list(joints)
+        self.rigid_network = rigid_network
+        self.rigid_settings = rigid_settings or RigidSettings(gravity=self.settings.gravity)
+        self.rigid: RigidWorld | None = None
+        self.rigid_frames = {}       # rigid item -> [item-space points per frame]
+        self._rigid_points = []      # per rigid substep boundary: [world points per body]
         self.bodies: list[Body] = []
         self.colliders: list[Collider] = []
         self.frame = None
@@ -361,6 +376,87 @@ class Session:
             self.bodies.append(self._cloth_body(group, t, deformable))
         for item, material in self.soft_specs:
             self.bodies.append(self._soft_body(item, material, t))
+        self._rigid_start(t)
+
+    def _rigid_start(self, t):
+        self.rigid = None
+        self.rigid_frames = {}
+        if not self.rigid_specs:
+            return
+        if self.rigid_network is None:
+            raise ValueError("Rigid bodies need the NeDO rigid weights (Rigid Weights in the panel)")
+        rigid = {item: material for item, material in self.rigid_specs}
+        joints = []
+        for spec, locator in self.joint_specs:
+            if locator is not None:
+                spec.frame = np.asarray(self.host.world(locator, t), dtype=np.float64)
+            joints.append(spec)
+        kinematic = [j.parent for j in joints if j.parent is not None and j.parent not in rigid]
+        ids = list(rigid) + [k for k in dict.fromkeys(kinematic)]
+        ev = self.host.evaluated(ids, t)
+        bodies = []
+        for item in ids:
+            pts, polygons, m = ev[item]
+            world = apply(m, np.asarray(pts, dtype=np.float32).reshape(-1, 3))
+            bodies.append((item, world, triangulate(polygons), rigid.get(item), np.asarray(m, dtype=np.float64)))
+        native = None
+        if self.use_native:
+            try:
+                from .core.native_bridge import get_native_backend
+                native = get_native_backend()
+            except Exception:
+                native = None
+        self.rigid = RigidWorld(self.rigid_network, bodies, joints, self.rigid_settings, native=native)
+        self.rigid_frames = {
+            item: [apply(np.linalg.inv(np.asarray(ev[item][2], dtype=np.float64)),
+                         self.rigid.world_points(self.rigid.index[item]))]
+            for item in rigid
+        }
+        self._rigid_kinematic = {self.rigid.index[k]: k for k in dict.fromkeys(kinematic)}
+
+    def _rigid_step(self, prev, nxt, t0, t1):
+        """Solves the rigid bodies over the frame; keeps their world points at each substep boundary."""
+        w = self.rigid
+        frame_dt = t1 - t0
+        n_sub = max(1, int(math.ceil(frame_dt / max(self.rigid_settings.max_dt, 1.0e-4) - 1.0e-9)))
+        h = frame_dt / n_sub
+        world0 = {i: np.asarray(self.host.world(item, t0)) for i, item in self._rigid_kinematic.items()}
+        world1 = {i: np.asarray(self.host.world(item, t1)) for i, item in self._rigid_kinematic.items()}
+        skip = set(self._rigid_kinematic.values()) | set(self.rigid_frames)
+        self._rigid_points = [[w.world_points(i) for i in range(len(w.bodies))]]
+        for k in range(n_sub):
+            a = (k + 1) / n_sub
+            kin = {i: world0[i] + (world1[i] - world0[i]) * a for i in world0}
+            surfaces = []
+            if nxt is not None:
+                v = prev + (nxt - prev) * np.float32(a)
+                offset = 0
+                for c, count in zip(self.colliders, self._collider_counts):
+                    if c.item not in skip:
+                        surfaces.append(ColliderSurface(v[offset:offset + count].astype(np.float64), c.tris,
+                                                        c.thickness, c.closed))
+                    offset += count
+            w.step(h, kin, surfaces)
+            self._rigid_points.append([w.world_points(i) for i in range(len(w.bodies))])
+
+    def _rigid_surfaces(self, a0, a1):
+        """The rigid bodies from the cloth substep's start to its end, as moving closed surfaces."""
+        if self.rigid is None:
+            return []
+        n = len(self._rigid_points) - 1
+
+        def at(a, i):
+            x = a * n
+            k = min(int(math.floor(x)), n - 1)
+            f = x - k
+            p0, p1 = self._rigid_points[k][i], self._rigid_points[k + 1][i]
+            return (p0 + (p1 - p0) * f).astype(np.float32)
+
+        out = []
+        for i, b in enumerate(self.rigid.bodies):
+            if b.free and len(b.tris):
+                out.append((at(a0, i), at(a1, i), b.tris.astype(np.int32), 0.0, True))
+        return out
 
     def _collider_world(self, ev):
         parts = []
@@ -387,7 +483,9 @@ class Session:
                 raise ValueError("A collider's point count changed during the simulation")
             nxt = self._collider_world(ev)
             prev = self._prev_collider
-        items = {i for b in self.bodies for i in b.items}
+        if self.rigid is not None:
+            self._rigid_step(prev, nxt, t0, t1)
+        items = {i for b in self.bodies for i in b.items} | set(self.rigid_frames)
         world0 = {i: self.host.world(i, t0) for i in items}
         world1 = {i: self.host.world(i, t1) for i in items}
 
@@ -423,7 +521,8 @@ class Session:
                           for o in self.bodies if o is not b and len(o.surface)]
                 if b.deformable:
                     control.body_targets = np.concatenate([targets_of[i] for i in b.deformable])
-                mine = [sf for item, sf in surfaces if item not in b.deformable]
+                mine = [sf for item, sf in surfaces if item not in b.deformable and item not in self.rigid_frames]
+                mine += self._rigid_surfaces(a0, a1)
                 if mine or others:
                     self._contacts(b, control, mine + others)
                 b.solver.step(b.state, control)
@@ -433,6 +532,10 @@ class Session:
         self.frame += 1
         for b in self.bodies:
             self._record(b, world1)
+        if self.rigid is not None:
+            for item in self.rigid_frames:
+                i = self.rigid.index[item]
+                self.rigid_frames[item].append(apply(np.linalg.inv(world1[item]), self.rigid.world_points(i)))
         self.seconds += time.perf_counter() - began
 
     def _record(self, b, world):
@@ -497,10 +600,14 @@ class Session:
             self.step()
             if progress is not None and progress(self.frame) is False:
                 break
-        return {item: np.stack(frames) for b in self.bodies for item, frames in b.frames.items()}
+        out = {item: np.stack(frames) for b in self.bodies for item, frames in b.frames.items()}
+        out.update({item: np.stack(frames) for item, frames in self.rigid_frames.items()})
+        return out
 
     def backend(self):
-        return self.bodies[0].solver.backend_name if self.bodies else "-"
+        if self.bodies:
+            return self.bodies[0].solver.backend_name
+        return "rigid, NumPy" if self.rigid is not None else "-"
 
 
 def finite(frames):

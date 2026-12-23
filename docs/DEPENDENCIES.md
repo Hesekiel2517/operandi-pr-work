@@ -1070,6 +1070,15 @@ published checkpoints are Apache-2.0 but were trained on SMPL, AMASS-derived
 motions (VTO-Dataset) and HOOD / ContourCraft garments, whose terms are for
 non-commercial research; the person picks a weights file of their own.
 
+Rigid bodies (`kits/nedo/python/nedo/rigidbody/`) are new code written for
+Operandi after **newton-neural** (Copyright The Newton Developers,
+github.com/AnkaChan/newton-neural at commit a0099d8, **Apache-2.0**): its
+NeDO rigid network, inputs and history (`NeDONetwork`, `NeDORigid`) and the
+step energy of its rigid training. `kits/nedo/tests/reference/` holds two
+small tensor files from newton-neural's tests, converted to NumPy, with
+newton-neural's Apache-2.0 licence text next to them. No NeDO rigid weights
+ship either; the person downloads `nedo_rigid.pt` (Apache-2.0).
+
 ## Helper skills (2026-12-06, `.claude/skills`)
 
 `diagnosing-bugs`, `grill-me`, `handoff`, `wait-what` and `write-a-prd` are adapted from
