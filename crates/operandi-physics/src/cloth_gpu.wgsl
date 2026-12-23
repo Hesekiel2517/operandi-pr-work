@@ -60,8 +60,8 @@ struct Params {
     o_poses: u32,
     o_forces: u32,
     o_times: u32,
+    o_shapes: u32,
     forces: u32,
-    _pad1: u32,
 }
 
 // Per dispatch: the substep, and for VBD the colour's points in `order`.
@@ -385,7 +385,9 @@ fn pins(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // One collider at one substep, as `particle_gpu.wgsl` has it: kind 0 a
 // sphere of radius a, 1 a box of half sizes `size`, 2 a capsule of half
-// height a and radius b along local y. 20 words.
+// height a and radius b along local y; 3 a hull, 4 a triangle mesh and 5
+// a convex decomposition, of bounding radius a, their words at `shape`
+// in the shapes' words (`cloth_gpu_shapes.rs`). 20 words.
 struct Collider {
     pos: vec3<f32>,
     kind: u32,
@@ -395,6 +397,7 @@ struct Collider {
     ang: vec3<f32>,
     b: f32,
     size: vec3<f32>,
+    shape: u32,
 }
 
 fn collider(c: u32) -> Collider {
@@ -408,7 +411,14 @@ fn collider(c: u32) -> Collider {
     out.ang = word_v3(base + 12u);
     out.b = word_f(base + 15u);
     out.size = word_v3(base + 16u);
+    out.shape = data[base + 19u];
     return out;
+}
+
+// Whether `x` is too far from a mesh shape to touch it within `reach`
+// (its bounding sphere), which the projection then needn't look at.
+fn beyond(c: Collider, x: vec3<f32>, reach: f32) -> bool {
+    return c.kind >= 3u && length(x - c.pos) > c.a + reach;
 }
 
 struct Projection {
@@ -457,8 +467,14 @@ fn project(c: Collider, x: vec3<f32>) -> Projection {
         proj = project_ball(local, c.a);
     } else if (c.kind == 1u) {
         proj = project_box(local, c.size);
-    } else {
+    } else if (c.kind == 2u) {
         proj = project_capsule(local, c.a, c.b);
+    } else if (c.kind == 3u) {
+        proj = project_hull(hull_at(c.shape), local);
+    } else if (c.kind == 4u) {
+        proj = Projection(nearest_on_mesh(hull_at(c.shape), local), false);
+    } else {
+        proj = project_parts(c.shape, local);
     }
     return Projection(c.pos + rotate(q, proj.point), proj.inside);
 }
@@ -481,6 +497,9 @@ fn planes(@builtin(global_invocation_id) id: vec3<u32>) {
         var best = 3.4e38;
         for (var c = 0u; c < params.colliders; c++) {
             let col = collider(c);
+            if (beyond(col, x.xyz, reach)) {
+                continue;
+            }
             let proj = project(col, x.xyz);
             let offset = x.xyz - proj.point;
             let distance = length(offset);
@@ -517,6 +536,9 @@ fn bodies(@builtin(global_invocation_id) id: vec3<u32>) {
     let predicted = at(PRED, i).xyz;
     for (var c = 0u; c < params.colliders; c++) {
         let col = collider(c);
+        if (beyond(col, x, reach)) {
+            continue;
+        }
         let proj = project(col, x);
         let offset = x - proj.point;
         let distance = length(offset);
@@ -654,12 +676,55 @@ fn capsule_span(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, s0: vec3<f32>, s1: vec
     return rounded_span(best_w, n, 0.0, radius);
 }
 
-// A box of half sizes `half` at the origin against a triangle in the box's
-// space: of the 13 separating axes the one the two are furthest apart
-// along (least deep), and on the triangle the corners nearest the box
+// The separating axis two shapes are furthest apart along (least deep):
+// how far, which way, and whether the triangle is on its plus side.
+struct Sat {
+    apart: f32,
+    axis: vec3<f32>,
+    side: f32,
+}
+
+fn no_sat() -> Sat {
+    return Sat(-3.4e38, vec3<f32>(0.0), 1.0);
+}
+
+// `best`, or the triangle's separation along `along` from a body lying
+// from `lo` to `hi` along it when that is further.
+fn sat_axis(best: Sat, axis: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, lo: f32, hi: f32) -> Sat {
+    let pa = dot(a, axis);
+    let pb = dot(b, axis);
+    let pc = dot(c, axis);
+    // Apart along the axis, the triangle on its plus side or minus side.
+    let plus = min(min(pa, pb), pc) - hi;
+    let minus = lo - max(max(pa, pb), pc);
+    let apart = max(plus, minus);
+    if (apart > best.apart) {
+        return Sat(apart, axis, select(-1.0, 1.0, plus >= minus));
+    }
+    return best;
+}
+
+// The span of the best axis: on the triangle the corners nearest the body
 // along it (averaged where they tie, as along a face or an edge).
+fn sat_span(best: Sat, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Span {
+    let rr = params.thickness;
+    if (best.apart >= rr || all(best.axis == vec3<f32>(0.0))) {
+        return no_span();
+    }
+    // The way out is the side the triangle is on; its corners furthest
+    // the other way are the ones touching.
+    let out = best.axis * best.side;
+    let p = vec3<f32>(dot(a, out), dot(b, out), dot(c, out));
+    let low = min(min(p.x, p.y), p.z);
+    let tie = 1.0e-5;
+    var w = select(vec3<f32>(0.0), vec3<f32>(1.0), p <= vec3<f32>(low + tie));
+    w = w / (w.x + w.y + w.z);
+    return Span(w, out, rr - best.apart, true);
+}
+
+// A box of half sizes `half` at the origin against a triangle in the box's
+// space, by its 13 separating axes.
 fn box_span(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, half: vec3<f32>) -> Span {
-    let corners = array<vec3<f32>, 3>(a, b, c);
     let edges = array<vec3<f32>, 3>(b - a, c - b, a - c);
     var axes: array<vec3<f32>, 13>;
     axes[0] = vec3<f32>(1.0, 0.0, 0.0);
@@ -671,44 +736,17 @@ fn box_span(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, half: vec3<f32>) -> Span {
             axes[4u + 3u * i + j] = cross(edges[i], axes[j]);
         }
     }
-    var best = -3.4e38;
-    var best_axis = vec3<f32>(0.0);
-    var best_side = 1.0;
+    var best = no_sat();
     for (var k = 0u; k < 13u; k++) {
         let l = length(axes[k]);
         if (l <= 1.0e-6) {
             continue;
         }
         let axis = axes[k] / l;
-        let pa = dot(a, axis);
-        let pb = dot(b, axis);
-        let pc = dot(c, axis);
-        let tmin = min(min(pa, pb), pc);
-        let tmax = max(max(pa, pb), pc);
         let r = dot(half, abs(axis));
-        // Apart along the axis, the triangle on its plus side or minus side.
-        let plus = tmin - r;
-        let minus = -r - tmax;
-        let apart = max(plus, minus);
-        if (apart > best) {
-            best = apart;
-            best_axis = axis;
-            best_side = select(-1.0, 1.0, plus >= minus);
-        }
+        best = sat_axis(best, axis, a, b, c, -r, r);
     }
-    let rr = params.thickness;
-    if (best >= rr || all(best_axis == vec3<f32>(0.0))) {
-        return no_span();
-    }
-    // The way out is the side the triangle is on; its corners furthest
-    // the other way are the ones touching.
-    let out = best_axis * best_side;
-    let p = vec3<f32>(dot(a, out), dot(b, out), dot(c, out));
-    let low = min(min(p.x, p.y), p.z);
-    let tie = 1.0e-5;
-    var w = select(vec3<f32>(0.0), vec3<f32>(1.0), p <= vec3<f32>(low + tie));
-    w = w / (w.x + w.y + w.z);
-    return Span(w, out, rr - best, true);
+    return sat_span(best, a, b, c);
 }
 
 fn span_with(col: Collider, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Span {
@@ -721,7 +759,26 @@ fn span_with(col: Collider, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Span {
     }
     let q = col.rot;
     let inv = vec4<f32>(-q.xyz, q.w);
-    var s = box_span(rotate(inv, a - col.pos), rotate(inv, b - col.pos), rotate(inv, c - col.pos), col.size);
+    let la = rotate(inv, a - col.pos);
+    let lb = rotate(inv, b - col.pos);
+    let lc = rotate(inv, c - col.pos);
+    var s: Span;
+    if (col.kind == 1u) {
+        s = box_span(la, lb, lc, col.size);
+    } else {
+        // Not within the thickness of the bounding sphere: no touch.
+        let w = closest_on_triangle(vec3<f32>(0.0), la, lb, lc);
+        if (length(la * w.x + lb * w.y + lc * w.z) > col.a + params.thickness) {
+            return no_span();
+        }
+        if (col.kind == 3u) {
+            s = sat_span(hull_sat(hull_at(col.shape), la, lb, lc), la, lb, lc);
+        } else if (col.kind == 4u) {
+            s = sat_span(mesh_sat(hull_at(col.shape), la, lb, lc), la, lb, lc);
+        } else {
+            s = sat_span(parts_sat(col.shape, la, lb, lc), la, lb, lc);
+        }
+    }
     s.normal = rotate(q, s.normal);
     return s;
 }
@@ -772,6 +829,188 @@ fn spans(@builtin(global_invocation_id) id: vec3<u32>) {
             add_count(t[i]);
         }
     }
+}
+
+// ---------------------------------------------------------------- meshes
+
+// A hull's or a mesh's words (`cloth_gpu_shapes.rs`): counts, then where
+// its points, planes, edges and triangles start in `data`.
+struct Hull {
+    points: u32,
+    faces: u32,
+    edges: u32,
+    tris: u32,
+    o_points: u32,
+    o_planes: u32,
+    o_edges: u32,
+    o_tris: u32,
+}
+
+fn hull_at(shape: u32) -> Hull {
+    let base = params.o_shapes + shape;
+    let points = data[base];
+    let faces = data[base + 1u];
+    let edges = data[base + 2u];
+    let o_points = base + 4u;
+    let o_planes = o_points + 3u * points;
+    let o_edges = o_planes + 4u * faces;
+    let o_tris = o_edges + 3u * edges;
+    return Hull(points, faces, edges, data[base + 3u], o_points, o_planes, o_edges, o_tris);
+}
+
+fn hull_corner(h: Hull, t: u32, k: u32) -> vec3<f32> {
+    return word_v3(h.o_tris + 9u * t + 3u * k);
+}
+
+// The nearest place on the shape's triangles to `p`.
+fn nearest_on_mesh(h: Hull, p: vec3<f32>) -> vec3<f32> {
+    var best = 3.4e38;
+    var near = p;
+    for (var t = 0u; t < h.tris; t++) {
+        let a = hull_corner(h, t, 0u);
+        let b = hull_corner(h, t, 1u);
+        let c = hull_corner(h, t, 2u);
+        let w = closest_on_triangle(p, a, b, c);
+        let q = a * w.x + b * w.y + c * w.z;
+        let d = dot(p - q, p - q);
+        if (d < best) {
+            best = d;
+            near = q;
+        }
+    }
+    return near;
+}
+
+// As parry projects a point on a convex shape (not solid): inside, onto
+// the nearest face's plane; outside, onto the nearest place on it.
+fn project_hull(h: Hull, p: vec3<f32>) -> Projection {
+    var most = -3.4e38;
+    var normal = vec3<f32>(0.0);
+    for (var f = 0u; f < h.faces; f++) {
+        let at = h.o_planes + 4u * f;
+        let n = word_v3(at);
+        let out = dot(n, p) - word_f(at + 3u);
+        if (out > most) {
+            most = out;
+            normal = n;
+        }
+    }
+    if (h.faces > 0u && most <= 0.0) {
+        return Projection(p - normal * most, true);
+    }
+    return Projection(nearest_on_mesh(h, p), false);
+}
+
+fn part_at(shape: u32, k: u32) -> Hull {
+    return hull_at(data[params.o_shapes + shape + 4u + k]);
+}
+
+// A decomposition: the projection on its nearest part, as parry has it.
+fn project_parts(shape: u32, p: vec3<f32>) -> Projection {
+    let parts = data[params.o_shapes + shape];
+    var best = 3.4e38;
+    var out = Projection(p, false);
+    for (var k = 0u; k < parts; k++) {
+        let proj = project_hull(part_at(shape, k), p);
+        let d = length(proj.point - p);
+        if (d < best) {
+            best = d;
+            out = proj;
+        }
+    }
+    return out;
+}
+
+// The hull's extent along `axis`.
+fn hull_extent(h: Hull, axis: vec3<f32>) -> vec2<f32> {
+    var lo = 3.4e38;
+    var hi = -3.4e38;
+    for (var v = 0u; v < h.points; v++) {
+        let d = dot(word_v3(h.o_points + 3u * v), axis);
+        lo = min(lo, d);
+        hi = max(hi, d);
+    }
+    return vec2<f32>(lo, hi);
+}
+
+fn hull_axis(best: Sat, along: vec3<f32>, h: Hull, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Sat {
+    let l = length(along);
+    if (l <= 1.0e-6) {
+        return best;
+    }
+    let axis = along / l;
+    let e = hull_extent(h, axis);
+    return sat_axis(best, axis, a, b, c, e.x, e.y);
+}
+
+// A triangle against a hull by separating axes: the triangle's normal,
+// the hull's faces' normals, and each edge of one across each of the other.
+fn hull_sat(h: Hull, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Sat {
+    var best = hull_axis(no_sat(), cross(b - a, c - a), h, a, b, c);
+    for (var f = 0u; f < h.faces; f++) {
+        best = hull_axis(best, word_v3(h.o_planes + 4u * f), h, a, b, c);
+    }
+    let sides = array<vec3<f32>, 3>(b - a, c - b, a - c);
+    for (var e = 0u; e < h.edges; e++) {
+        let d = word_v3(h.o_edges + 3u * e);
+        for (var i = 0u; i < 3u; i++) {
+            best = hull_axis(best, cross(sides[i], d), h, a, b, c);
+        }
+    }
+    return best;
+}
+
+// A decomposition: its part the triangle is deepest in (least apart), as
+// parry picks among a composite shape's contacts.
+fn parts_sat(shape: u32, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Sat {
+    let parts = data[params.o_shapes + shape];
+    var best = Sat(3.4e38, vec3<f32>(0.0), 1.0);
+    for (var k = 0u; k < parts; k++) {
+        let s = hull_sat(part_at(shape, k), a, b, c);
+        if (s.apart < best.apart && any(s.axis != vec3<f32>(0.0))) {
+            best = s;
+        }
+    }
+    return best;
+}
+
+fn tri_axis(best: Sat, along: vec3<f32>, p: array<vec3<f32>, 3>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Sat {
+    let l = length(along);
+    if (l <= 1.0e-6) {
+        return best;
+    }
+    let axis = along / l;
+    let d = vec3<f32>(dot(p[0], axis), dot(p[1], axis), dot(p[2], axis));
+    return sat_axis(best, axis, a, b, c, min(min(d.x, d.y), d.z), max(max(d.x, d.y), d.z));
+}
+
+// A triangle against a mesh: of the mesh's triangles near it, the one it
+// is deepest in (least apart), each by 11 separating axes.
+fn mesh_sat(h: Hull, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Sat {
+    let r = params.thickness;
+    let lo = min(min(a, b), c) - vec3<f32>(r);
+    let hi = max(max(a, b), c) + vec3<f32>(r);
+    let sides = array<vec3<f32>, 3>(b - a, c - b, a - c);
+    let normal = cross(sides[0], sides[1]);
+    var best = Sat(3.4e38, vec3<f32>(0.0), 1.0);
+    for (var t = 0u; t < h.tris; t++) {
+        let p = array<vec3<f32>, 3>(hull_corner(h, t, 0u), hull_corner(h, t, 1u), hull_corner(h, t, 2u));
+        if (any(min(min(p[0], p[1]), p[2]) > hi) || any(max(max(p[0], p[1]), p[2]) < lo)) {
+            continue;
+        }
+        let edges = array<vec3<f32>, 3>(p[1] - p[0], p[2] - p[1], p[0] - p[2]);
+        var s = tri_axis(no_sat(), normal, p, a, b, c);
+        s = tri_axis(s, cross(edges[0], edges[1]), p, a, b, c);
+        for (var i = 0u; i < 3u; i++) {
+            for (var j = 0u; j < 3u; j++) {
+                s = tri_axis(s, cross(sides[i], edges[j]), p, a, b, c);
+            }
+        }
+        if (s.apart < best.apart && any(s.axis != vec3<f32>(0.0))) {
+            best = s;
+        }
+    }
+    return best;
 }
 
 @compute @workgroup_size(64)

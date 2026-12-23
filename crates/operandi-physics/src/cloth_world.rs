@@ -220,6 +220,9 @@ pub(crate) struct ClothWorld {
     /// Whether the card stepped any frame.
     #[cfg(feature = "gpu")]
     used_gpu: std::sync::atomic::AtomicBool,
+    /// The colliders' shapes as the card takes them (empty off the card).
+    #[cfg(feature = "gpu")]
+    card_shapes: crate::cloth_gpu_shapes::CardShapes,
 }
 
 impl ClothWorld {
@@ -236,7 +239,7 @@ impl ClothWorld {
         }
         let mut descs = setup.cloths.clone();
         descs.sort_by_key(|c| c.id);
-        let colliders = setup
+        let colliders: Vec<ClothCollider> = setup
             .colliders
             .iter()
             .filter_map(|c| {
@@ -249,6 +252,19 @@ impl ClothWorld {
             })
             .collect();
         let s = &setup.settings;
+        #[cfg(feature = "gpu")]
+        let gpu = (s.compute == crate::setup::Compute::Gpu)
+            .then(crate::cloth_gpu::cloth_gpu)
+            .flatten();
+        #[cfg(feature = "gpu")]
+        let card_shapes = match gpu {
+            Some(_) => crate::cloth_gpu_shapes::CardShapes::of(
+                colliders
+                    .iter()
+                    .map(|c: &ClothCollider| &*c.shape as &dyn rapier3d::parry::shape::Shape),
+            ),
+            None => Default::default(),
+        };
         Ok(Some(ClothWorld {
             cloths: descs.into_iter().map(prepare).collect(),
             colliders,
@@ -257,11 +273,11 @@ impl ClothWorld {
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             clock: Clock::new(s),
             #[cfg(feature = "gpu")]
-            gpu: (s.compute == crate::setup::Compute::Gpu)
-                .then(crate::cloth_gpu::cloth_gpu)
-                .flatten(),
+            gpu,
             #[cfg(feature = "gpu")]
             used_gpu: Default::default(),
+            #[cfg(feature = "gpu")]
+            card_shapes,
         }))
     }
 

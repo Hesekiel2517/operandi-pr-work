@@ -1,6 +1,7 @@
 //! One cloth's frame on the graphics card (`cloth_gpu.rs`): VBD cloth
 //! that no drive or Surface force reaches, without ropes, pressure, keep shape,
-//! tethers or a strain limit, touching only spheres, boxes and capsules.
+//! tethers or a strain limit, touching bodies the card can take
+//! (`cloth_gpu_shapes.rs`).
 //! Everything else steps on the CPU, and so does a frame the card gives
 //! up on (a point flung further in a substep than its grid allows).
 
@@ -20,26 +21,6 @@ const SURFACE_ITERATIONS: u32 = 2;
 /// The surface passes' grid cell in mean edge lengths, as on the CPU.
 const CELL_EDGES: f32 = 2.0;
 
-/// A body shape as the kernel knows it: kind (0 sphere, 1 box, 2
-/// capsule along y), a, b and half sizes, as `particle_gpu.wgsl`.
-type CardShape = (u32, f32, f32, [f32; 3]);
-
-fn card_shape(shape: &dyn rapier3d::parry::shape::Shape) -> Option<CardShape> {
-    if let Some(ball) = shape.as_ball() {
-        return Some((0, ball.radius, 0.0, [0.0; 3]));
-    }
-    if let Some(cuboid) = shape.as_cuboid() {
-        let h = cuboid.half_extents;
-        return Some((1, 0.0, 0.0, [h.x, h.y, h.z]));
-    }
-    if let Some(capsule) = shape.as_capsule() {
-        let (a, b) = (capsule.segment.a, capsule.segment.b);
-        let upright = a.x == 0.0 && a.z == 0.0 && b.x == 0.0 && b.z == 0.0 && a.y == -b.y;
-        return upright.then_some((2, b.y.abs(), capsule.radius, [0.0; 3]));
-    }
-    None
-}
-
 impl ClothWorld {
     /// Whether `run` can step on the card at all.
     fn fits_card(&self, run: &ClothRun, drive: Option<&Drive>) -> bool {
@@ -53,11 +34,7 @@ impl ClothWorld {
             && run.tethers.is_empty()
             && d.lines.is_empty()
             && !d.triangles.is_empty()
-            && (!d.collide
-                || self
-                    .colliders
-                    .iter()
-                    .all(|c| card_shape(&*c.shape).is_some()))
+            && (!d.collide || self.card_shapes.shapes.iter().all(Option::is_some))
     }
 
     /// Steps `run` into the next frame on the graphics card. False (and
@@ -199,6 +176,9 @@ impl ClothWorld {
                 }
             }
         }
+        if d.collide {
+            l.shapes.clone_from(&self.card_shapes.words);
+        }
         l.pins = (run.pins.iter())
             .map(|&(i, local)| (i, array(local)))
             .collect();
@@ -208,7 +188,8 @@ impl ClothWorld {
     /// One posed collider as the kernel's words.
     fn card_collider(&self, (ci, pose, lin, ang, _): &PosedCollider) -> [u32; COLLIDER_WORDS] {
         let f = f32::to_bits;
-        let (kind, a, b, size) = card_shape(&*self.colliders[*ci].shape).unwrap_or_default();
+        let s = (self.card_shapes.shapes.get(*ci).copied().flatten()).unwrap_or_default();
+        let (kind, a, b, size) = (s.kind, s.a, s.b, s.size);
         let (t, q) = (pose.translation, pose.rotation);
         [
             f(t.x),
@@ -230,7 +211,7 @@ impl ClothWorld {
             f(size[0]),
             f(size[1]),
             f(size[2]),
-            0,
+            s.at,
         ]
     }
 }

@@ -21,6 +21,8 @@ mod cloth;
 mod cloth_drive;
 #[cfg(feature = "gpu")]
 mod cloth_gpu;
+#[cfg(feature = "gpu")]
+mod cloth_gpu_shapes;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;

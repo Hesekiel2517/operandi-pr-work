@@ -133,6 +133,8 @@ pub(crate) struct ClothLists {
     /// Simulated seconds at each substep's end (the noise's time, as the
     /// CPU takes it).
     pub times: Vec<f32>,
+    /// The mesh shapes' words (`cloth_gpu_shapes.rs`).
+    pub shapes: Vec<u32>,
 }
 
 /// One cloth's frame.
@@ -149,11 +151,11 @@ pub(crate) struct ClothJob<'a> {
 pub(crate) type ClothOut = (Vec<[f32; 3]>, Vec<[f32; 3]>);
 
 /// Where each list starts in `data`, in words.
-struct Offsets([u32; 14]);
+struct Offsets([u32; 15]);
 
 fn pack(l: &ClothLists) -> Option<(Vec<u32>, Offsets)> {
     let mut data: Vec<u32> = Vec::new();
-    let mut at = [0u32; 14];
+    let mut at = [0u32; 15];
     let mut mark = |data: &Vec<u32>, k: usize| -> Option<()> {
         at[k] = u32::try_from(data.len()).ok()?;
         Some(())
@@ -206,6 +208,8 @@ fn pack(l: &ClothLists) -> Option<(Vec<u32>, Offsets)> {
     data.extend(&l.forces);
     mark(&data, 13)?;
     data.extend(l.times.iter().map(|t| f(*t)));
+    mark(&data, 14)?;
+    data.extend(&l.shapes);
     // A binding can't be empty.
     data.push(0);
     Some((data, Offsets(at)))
@@ -555,8 +559,12 @@ impl Run<'_> {
         let mut pass = encoder.begin_compute_pass(&Default::default());
         if p.bodies {
             self.go(&mut pass, &self.k.bodies, n, slot)?;
-            self.go(&mut pass, &self.k.spans, self.numbers.tris, slot)?;
-            self.go(&mut pass, &self.k.apply_surfaces, n, slot)?;
+            // Jacobi again: averaged, a triangle's push out of a body
+            // spreads more slowly than the CPU's one sweep.
+            for _ in 0..p.iterations.max(1) {
+                self.go(&mut pass, &self.k.spans, self.numbers.tris, slot)?;
+                self.go(&mut pass, &self.k.apply_surfaces, n, slot)?;
+            }
         }
         self.go(&mut pass, &self.k.velocity, n, slot)?;
         Some(())
@@ -606,7 +614,7 @@ fn params_bytes(p: &ClothParams, c: &Numbers, o: &Offsets) -> Vec<u8> {
         f(p.surf_cell),
     ];
     words.extend(o.0);
-    words.extend([c.forces, 0]);
+    words.push(c.forces);
     u32_bytes(&words)
 }
 

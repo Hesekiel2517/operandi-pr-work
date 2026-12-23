@@ -199,5 +199,8 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     date; Simulate again: faster, and the cloth drapes over the sphere
     and folds on the floor without going through itself (side by side it
     looks close to the CPU run, not the same). Add a Wind force across
-    the cloth: it blows on the card as on the CPU. Switch the solver to
-    XPBD: it still works (that cloth runs on the CPU).
+    the cloth: it blows on the card as on the CPU. Swap the sphere for a
+    cone with Collision Shape Convex Hull, then Mesh, then Convex
+    Decomposition: each time the cloth drapes over the tip and the tip
+    stays under it. Switch the solver to XPBD: it still works (that cloth
+    runs on the CPU).

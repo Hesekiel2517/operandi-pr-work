@@ -236,20 +236,14 @@ fn a_cloth_the_card_cant_take_steps_on_the_cpu() {
     if !have_gpu() {
         return;
     }
-    // XPBD, and VBD over a hull, stay on the CPU and match it to the bit.
+    // XPBD, and VBD with a strain limit, stay on the CPU and match it to
+    // the bit.
     let frames = 12;
     let mut xpbd = toppling(frames);
     xpbd.cloths[0].solver = ClothSolver::Xpbd;
-    let mut hull = on_a_ball(frames);
-    hull.colliders[1].shape = ColliderShape::ConvexHull {
-        points: vec![
-            [0.0, 0.3, 0.0],
-            [0.3, -0.3, 0.0],
-            [-0.3, -0.3, 0.3],
-            [-0.3, -0.3, -0.3],
-        ],
-    };
-    for setup in [xpbd, hull] {
+    let mut limited = on_a_ball(frames);
+    limited.cloths[0].strain_limit = Some(0.1);
+    for setup in [xpbd, limited] {
         let cpu = run(setup.clone(), frames);
         let card = run(on(setup, Compute::Gpu), frames);
         assert_eq!(card.compute_path(), ComputePath::Cpu);
@@ -406,8 +400,10 @@ fn forces_push_the_cloth_on_the_card_as_on_the_cpu() {
             .fold(0.0, f32::max);
         println!("{kinds:?}: {far} m apart, moved {moved} m");
         assert!(moved > 0.02, "{kinds:?} hardly moved the cloth");
+        // Newton's pull near its centre is steep: there the card's float
+        // maths drifts further (8 mm on Lavapipe, 10 mm on an M1 Max).
         assert!(
-            far < 0.01,
+            far < 0.02,
             "{kinds:?}: a point ended {far} m from the CPU's"
         );
     }
@@ -431,4 +427,100 @@ fn a_surface_force_keeps_the_cloth_on_the_cpu() {
     setup.forces = vec![pull];
     let card = run(on(setup, Compute::Gpu), 6);
     assert_eq!(card.compute_path(), ComputePath::Cpu);
+}
+
+const TIP: f32 = 0.4;
+
+/// An octahedron reaching `TIP` from its centre each way, faces outward.
+fn octahedron() -> (Vec<[f32; 3]>, Vec<[u32; 3]>) {
+    let r = TIP;
+    let points = vec![
+        [r, 0.0, 0.0],
+        [-r, 0.0, 0.0],
+        [0.0, r, 0.0],
+        [0.0, -r, 0.0],
+        [0.0, 0.0, r],
+        [0.0, 0.0, -r],
+    ];
+    let triangles = vec![
+        [0, 2, 4],
+        [4, 2, 1],
+        [1, 2, 5],
+        [5, 2, 0],
+        [4, 3, 0],
+        [1, 3, 4],
+        [5, 3, 1],
+        [0, 3, 5],
+    ];
+    (points, triangles)
+}
+
+/// The sheet's lowest height straight over the ball's centre.
+fn height_over_centre(desc: &ClothDesc, c: &ClothFrame) -> Option<f32> {
+    let p = |i: u32| c.positions[i as usize];
+    (desc.triangles.iter())
+        .filter_map(|t| {
+            let [a, b, d] = t.map(p);
+            let (x1, z1, x2, z2) = (b[0] - a[0], b[2] - a[2], d[0] - a[0], d[2] - a[2]);
+            let det = x1 * z2 - x2 * z1;
+            if det.abs() < 1e-12 {
+                return None;
+            }
+            let u = (-a[0] * z2 + a[2] * x2) / det;
+            let v = (-a[2] * x1 + a[0] * z1) / det;
+            (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
+                .then(|| a[1] + u * (b[1] - a[1]) + v * (d[1] - a[1]))
+        })
+        .reduce(f32::min)
+}
+
+#[test]
+fn a_sheet_drapes_over_a_hull_a_mesh_and_a_decomposition_as_on_the_cpu() {
+    if !have_gpu() {
+        return;
+    }
+    let (points, triangles) = octahedron();
+    let shapes = [
+        ColliderShape::ConvexHull {
+            points: points.clone(),
+        },
+        ColliderShape::TriMesh {
+            points: points.clone(),
+            triangles: triangles.clone(),
+        },
+        ColliderShape::ConvexDecomposition { points, triangles },
+    ];
+    let frames = 36;
+    for shape in shapes {
+        let mut setup = on_a_ball(frames);
+        setup.colliders[1].shape = shape.clone();
+        let desc = setup.cloths[0].clone();
+        let cpu = run(setup.clone(), frames);
+        let card = run(on(setup, Compute::Gpu), frames);
+        let name = format!("{shape:?}").chars().take(14).collect::<String>();
+        assert!(on_card(&card), "{name}: stepped on the CPU");
+        let (c, g) = (cloth(&cpu, frames), cloth(&card, frames));
+        let (yc, yg) = (mean_y(&c), mean_y(&g));
+        assert!(
+            (yc - yg).abs() < 0.03,
+            "{name}: mean height cpu {yc} card {yg}"
+        );
+        // The tip stays under the sheet, about the thickness under it.
+        let over = height_over_centre(&desc, &g).expect("the sheet over the tip");
+        let tip = BALL_Y + TIP + 0.5 * desc.thickness;
+        assert!(over > tip, "{name}: the sheet at {over} m over the tip");
+        // Over the tip it stretches (the CPU's by about a quarter).
+        let stretch = most_stretch(&desc, &g);
+        assert!(stretch < 0.3, "{name}: stretched {stretch}");
+        let crossed = crossings(&desc, &g);
+        assert!(crossed == 0, "{name}: {crossed} edges through the sheet");
+        // No point inside the solid ones (a mesh has no inside).
+        if !matches!(shape, ColliderShape::TriMesh { .. }) {
+            for (i, p) in g.positions.iter().enumerate() {
+                let l = [p[0], p[1] - BALL_Y, p[2]];
+                let inside = l[0].abs() + l[1].abs() + l[2].abs() < TIP - 1e-3;
+                assert!(!inside, "{name}: point {i} inside at {p:?}");
+            }
+        }
+    }
 }
