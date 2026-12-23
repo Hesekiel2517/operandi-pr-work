@@ -78,6 +78,17 @@ def _material(p):
         "bend": float(p.get("bend", 1.0e-3)),
         "friction": float(p.get("friction", 0.6)),
         "self_friction": float(p.get("friction", 0.6)),
+        "stitch": float(p.get("stitch", 10.0)),
+    }
+
+
+def _soft_material(p):
+    return {
+        "density": float(p.get("softDensity", 1000.0)),
+        "young": float(p.get("young", 1.0e5)),
+        "poisson": float(p.get("poisson", 0.4)),
+        "friction": float(p.get("friction", 0.6)),
+        "resolution": int(p.get("resolution", 12)),
     }
 
 
@@ -125,6 +136,25 @@ def cloth():
     for it in meshes:
         host.set_role(it["id"], dict(mat, role="cloth"))
     _status("%d cloth" % len(meshes))
+
+
+def soft():
+    """Makes the selected closed meshes NeDO soft bodies: a cage of
+    tetrahedra fills each, and the mesh follows it."""
+    from . import host
+    from .colliders import is_closed
+    from .session import triangulate
+    import operandi
+    meshes = host.selected_meshes()
+    if not meshes:
+        raise RuntimeError("Select the closed meshes to make soft bodies")
+    for it in meshes:
+        if not is_closed(triangulate(operandi.mesh_get(it["id"])["polygons"])):
+            raise RuntimeError("%s isn't closed: a soft body needs a closed mesh" % it["name"])
+    mat = _soft_material(_panel())
+    for it in meshes:
+        host.set_role(it["id"], dict(mat, role="soft"))
+    _status("%d soft bod%s" % (len(meshes), "y" if len(meshes) == 1 else "ies"))
 
 
 def collider():
@@ -190,7 +220,7 @@ def bake():
     every cloth."""
     import operandi
     from . import cache, host
-    from .session import Material, Session, Settings, load_network
+    from .session import Material, Session, Settings, SoftMaterial, load_network
 
     p = _panel()
     weights = (p.get("weights") or "").strip()
@@ -198,10 +228,11 @@ def bake():
         raise RuntimeError("Pick the network weights (.npz or .pt) under Network Weights first")
     tagged = host.tagged()
     cloths = [(it["id"], Material.from_dict(d)) for it, r, d in tagged if r == "cloth"]
+    softs = [(it["id"], SoftMaterial.from_dict(d)) for it, r, d in tagged if r == "soft"]
     colliders = [(it["id"], float(d.get("thickness", 0.0))) for it, r, d in tagged
                  if r == "collider" and it.get("visible", True)]
-    if not cloths:
-        raise RuntimeError("No NeDO cloth in the scene: select meshes and click Cloth")
+    if not cloths and not softs:
+        raise RuntimeError("No NeDO cloth or soft body in the scene: select meshes and click Cloth or Soft Body")
     if p.get("sceneRange", True):
         a = operandi.query("operandi.anim.query")
         start, end = int(round(a["start"])), int(round(a["end"]))
@@ -217,9 +248,10 @@ def bake():
         self_collision=bool(p.get("selfCollision", True)),
     )
     # Remove our own playback first: the cloth starts from its own mesh.
-    _remove_cache_ops([c for c, _ in cloths])
-    h = host.OperandiHost([c for c, _ in cloths], start, end)
-    session = Session(h, load_network(weights), cloths, colliders, settings)
+    moving = [c for c, _ in cloths] + [s for s, _ in softs]
+    _remove_cache_ops(moving)
+    h = host.OperandiHost(moving, start, end)
+    session = Session(h, load_network(weights), cloths, colliders, settings, softs=softs)
     frames = session.run(start, end)
     folder = _cache_folder()
     written = 0
@@ -229,12 +261,12 @@ def bake():
         _add_cache_op(item, path)
         written += 1
     fps = (end - start) / session.seconds if session.seconds > 0 else 0.0
-    _status("Baked %d frames of %d cloth, %.1f fps (%s)" % (end - start, written, fps, session.backend()))
+    _status("Baked %d frames of %d mesh(es), %.1f fps (%s)" % (end - start, written, fps, session.backend()))
 
 
 def clearBake():
     from . import host
-    ids = [it["id"] for it, r, _d in host.tagged() if r == "cloth"]
+    ids = [it["id"] for it, r, _d in host.tagged() if r in ("cloth", "soft")]
     n = _remove_cache_ops(ids)
     _status("Removed %d cache step(s)" % n)
 

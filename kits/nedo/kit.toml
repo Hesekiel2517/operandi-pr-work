@@ -17,7 +17,7 @@ version = "0.1.0"
 api_version = 2
 licence = "GPL-3.0-or-later"
 authors = ["The Operandi contributors"]
-description = "Neural cloth with NeDO: simulates cloth against colliders over a frame range and plays it back with a NeDO Cache step. Needs a NeDO weights file of your own."
+description = "Neural cloth and soft bodies with NeDO: simulates them against colliders over a frame range and plays it back with a NeDO Cache step. Needs a NeDO weights file of your own."
 homepage = "https://github.com/operandi3d/operandi/tree/main/kits/nedo"
 
 [python]
@@ -31,6 +31,11 @@ programs = ["Web browser"]
 name = "cloth"
 label = "Cloth"
 description = "Makes the selected meshes NeDO cloth, with the panel's material."
+
+[[python.command]]
+name = "soft"
+label = "Soft Body"
+description = "Makes the selected closed meshes NeDO soft bodies, with the panel's soft material."
 
 [[python.command]]
 name = "collider"
@@ -111,7 +116,7 @@ command = "nedo.clearBake"
 id = "main"
 label = "NeDO Cloth"
 status = "Starting"
-sections = ["Network", "Setup", "Material", "Simulation", "Bake"]
+sections = ["Network", "Setup", "Material", "Soft Body", "Simulation", "Bake"]
 
 [[panel.field]]
 key = "weights"
@@ -129,6 +134,11 @@ section = "Network"
 [[panel.button]]
 label = "Cloth"
 command = "nedo.cloth"
+section = "Setup"
+
+[[panel.button]]
+label = "Soft Body"
+command = "nedo.soft"
 section = "Setup"
 
 [[panel.button]]
@@ -205,6 +215,43 @@ label = "Friction"
 kind = "number"
 default = 0.6
 section = "Material"
+
+[[panel.field]]
+key = "stitch"
+label = "Sewing Stiffness"
+kind = "number"
+default = 10.0
+section = "Material"
+
+[[panel.field]]
+key = "softDensity"
+label = "Density (kg/m³)"
+kind = "number"
+default = 1000.0
+section = "Soft Body"
+
+[[panel.field]]
+key = "young"
+label = "Young's Modulus (Pa)"
+kind = "number"
+default = 100000.0
+section = "Soft Body"
+
+[[panel.field]]
+key = "poisson"
+label = "Poisson's Ratio"
+kind = "number"
+default = 0.4
+section = "Soft Body"
+
+[[panel.field]]
+key = "resolution"
+label = "Cage Resolution"
+kind = "count"
+default = 12
+min = 2
+max = 64
+section = "Soft Body"
 
 [[panel.field]]
 key = "substeps"

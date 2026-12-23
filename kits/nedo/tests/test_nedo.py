@@ -21,7 +21,8 @@ import numpy as np  # noqa: E402
 from nedo import cache  # noqa: E402
 from nedo.colliders import closest_on_triangles, is_closed  # noqa: E402
 from nedo.core.collision import triangle_closest_point_batch  # noqa: E402
-from nedo.session import Material, Session, Settings, finite, load_network, triangulate  # noqa: E402
+from nedo.session import Material, Session, Settings, SoftMaterial, finite, load_network, triangulate  # noqa: E402
+from nedo.tetra import build_cage, inside, skin_points  # noqa: E402
 
 WEIGHTS = os.environ.get("NEDO_WEIGHTS", "")
 NATIVE = os.environ.get("NEDO_NATIVE", "1") != "0"
@@ -140,6 +141,26 @@ class Triangulate(unittest.TestCase):
         self.assertEqual(tris.tolist(), [[0, 1, 2], [0, 2, 3], [6, 7, 8]])
 
 
+class Cage(unittest.TestCase):
+    def test_a_sphere_cage_holds_every_point_and_its_volume(self):
+        verts, polys = sphere(0.3)
+        tris = triangulate(polys)
+        nodes, tets, st, sw = build_cage(verts, tris, 10)
+        self.assertTrue(np.all(sw >= -1e-6))
+        self.assertLess(float(np.abs(sw.sum(1) - 1).max()), 1e-5)
+        self.assertLess(float(np.abs(skin_points(nodes, st, sw) - verts).max()), 1e-5)
+        c = nodes[tets].astype(np.float64)
+        vol = np.abs(np.linalg.det(np.transpose(c[:, 1:] - c[:, :1], (0, 2, 1)))).sum() / 6
+        self.assertGreater(vol, 4 / 3 * np.pi * 0.3 ** 3 * 0.9)   # at least the ball, a bit more
+        self.assertLess(vol, 4 / 3 * np.pi * 0.3 ** 3 * 1.8)
+
+    def test_inside_a_closed_mesh(self):
+        verts, polys = sphere(0.3)
+        tris = triangulate(polys).astype(np.int64)
+        got = inside(np.array([[0, 0, 0], [0.2, 0.1, 0], [0.5, 0, 0], [0, 0.31, 0]]), verts, tris)
+        self.assertEqual(got.tolist(), [True, True, False, False])
+
+
 @unittest.skipUnless(WEIGHTS, "set NEDO_WEIGHTS to a NeDO weights file")
 class Simulation(unittest.TestCase):
     @classmethod
@@ -196,6 +217,65 @@ class Simulation(unittest.TestCase):
         s, out = self._run(host, [(1, Material())], [(2, 0.0)], 24)
         self.assertTrue(finite(out))
         self.assertGreater(float(out[1][:, :, 1].min()), -0.05 - 0.005)
+
+    def _two_layers(self, top_material):
+        low, polys = grid(14, 1.0, 0.0)
+        high = low + np.array([0.0, 0.03, 0.0], np.float32)
+        floor, floor_polys = grid(1, 3.0, -0.05)
+        ball, ball_polys = sphere(0.2, center=(0.0, -0.2, 0.0))
+        host = FakeHost({1: (low, polys), 2: (high, polys), 3: (ball, ball_polys), 4: (floor, floor_polys)})
+        s, out = self._run(host, [(1, Material()), (2, top_material)], [(3, 0.0), (4, 0.0)], 30)
+        self.assertTrue(finite(out))
+        return s, out
+
+    def test_two_cloths_of_one_material_are_one_solve_and_stay_apart(self):
+        s, out = self._two_layers(Material())
+        self.assertEqual(len(s.bodies), 1)
+        gap = out[2][-1][:, 1] - out[1][-1][:, 1]     # same grid: point above point
+        self.assertGreater(float(np.median(gap)), 0.0)
+        self.assertGreater(float(np.percentile(gap, 5)), -0.002)
+
+    def test_two_cloths_of_two_materials_collide_through_each_other(self):
+        s, out = self._two_layers(Material(density=0.3))
+        self.assertEqual(len(s.bodies), 2)
+        gap = out[2][-1][:, 1] - out[1][-1][:, 1]
+        self.assertGreater(float(np.median(gap)), 0.0)
+        self.assertGreater(float(np.percentile(gap, 5)), -0.002)
+
+    def test_sewing_lines_pull_two_strips_together(self):
+        a, pa = grid(6, 0.5, 0.0)
+        pts = np.concatenate([a, a + np.array([0.0, 0.0, 0.6], np.float32)])
+        n = len(a)
+        polys = pa + [[i + n for i in p] for p in pa]
+        edge_a = [i for i in range(n) if a[i, 2] > 0.24]          # far edge of the first strip
+        edge_b = [i + n for i in range(n) if a[i, 2] < -0.24]     # near edge of the second
+        edge_a.sort(key=lambda i: pts[i, 0]); edge_b.sort(key=lambda i: pts[i, 0])
+        polys += [[i, j] for i, j in zip(edge_a, edge_b)]
+        host = FakeHost({1: (pts, polys)})
+        s = Session(host, self.net, [(1, Material(stitch=50.0))], [], Settings(gravity=0.0), use_native=NATIVE)
+        out = s.run(0, 24)
+        last = out[1][-1]
+        before = float(np.linalg.norm(pts[edge_a] - pts[edge_b], axis=1).mean())
+        after = float(np.linalg.norm(last[edge_a] - last[edge_b], axis=1).mean())
+        self.assertTrue(finite(out))
+        self.assertLess(after, before * 0.5)
+
+    def test_a_soft_ball_drops_onto_the_floor_and_keeps_its_shape(self):
+        ball, ball_polys = sphere(0.15, seg=16, rings=8, center=(0.0, 0.3, 0.0))
+        floor, floor_polys = grid(1, 3.0, 0.0)
+        floor_up = [list(reversed(p)) for p in floor_polys]
+        host = FakeHost({1: (ball, ball_polys), 2: (floor, floor_up)})
+        s = Session(host, self.net, [], [(2, 0.0)], Settings(), use_native=NATIVE,
+                    softs=[(1, SoftMaterial(young=5.0e4, resolution=8))])
+        out = s.run(0, 36)
+        self.assertTrue(finite(out))
+        last = out[1][-1]
+        self.assertEqual(last.shape, ball.shape)
+        self.assertGreater(float(last[:, 1].min()), -0.01, "on the floor, not through it")
+        self.assertLess(float(last[:, 1].mean()), 0.25, "it fell")
+        height = float(last[:, 1].max() - last[:, 1].min())
+        self.assertGreater(height, 0.15, "still a ball, not a puddle")
+        print("\n  soft ball: %d cage nodes, %.1f fps" % (len(s.bodies[0].state.positions), 36 / s.seconds))
 
     def test_a_moving_collider_pushes_the_cloth(self):
         cloth_pts, cloth_polys = grid(16, 1.0, 0.0)

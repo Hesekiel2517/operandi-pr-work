@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 
 import numpy as np  # noqa: E402
 
-from test_nedo import grid  # noqa: E402
+from test_nedo import grid, sphere  # noqa: E402
 
 WEIGHTS = os.environ.get("NEDO_WEIGHTS", "")
 
@@ -164,7 +164,8 @@ class Commands(unittest.TestCase):
         self.doc.panel.update({"weights": WEIGHTS, "density": 0.2, "stretch": 10.0, "area": 20.0,
                                "bend": 0.001, "friction": 0.6, "thickness": 0.0, "substeps": 2,
                                "iterations": 4, "gravity": 9.81, "selfCollision": True,
-                               "sceneRange": True, "preset": 0})
+                               "sceneRange": True, "preset": 0, "stitch": 10.0,
+                               "softDensity": 1000.0, "young": 1.0e5, "poisson": 0.4, "resolution": 8})
 
     def test_roles_go_on_the_selected_meshes_as_tags(self):
         self.doc.selected = [1]
@@ -209,7 +210,7 @@ class Commands(unittest.TestCase):
         path = stack[0]["values"]["cache"]
         self.assertTrue(os.path.isfile(path))
         self.assertTrue(path.startswith(os.path.join(self.doc.cache_dir, "NeDO", "test")))
-        self.assertIn("Baked 12 frames of 1 cloth", self.doc.status)
+        self.assertIn("Baked 12 frames of 1 mesh(es)", self.doc.status)
         mesh = {"points": self.doc.items[1]["points"], "polygons": self.doc.items[1]["polygons"]}
         start = self.nedo.cache_step(mesh, {"cache": path}, 0.0)
         end = self.nedo.cache_step(mesh, {"cache": path}, 0.5)
@@ -222,6 +223,31 @@ class Commands(unittest.TestCase):
         self.assertEqual(len(self.doc.items[1]["stack"]), 1)
         self.nedo.clearBake()
         self.assertEqual(self.doc.items[1]["stack"], [])
+
+    def test_a_soft_body_needs_a_closed_mesh(self):
+        self.doc.selected = [1]                   # the cloth grid is open
+        with self.assertRaises(RuntimeError):
+            self.nedo.soft()
+        ball, polys = sphere(0.1, seg=12, rings=6, center=(0.5, 0.4, 0.0))
+        self.doc.add_mesh(3, "Ball", ball, polys)
+        self.doc.selected = [3]
+        self.nedo.soft()
+        self.assertEqual(json.loads(self.doc.items[3]["tags"]["NEDO"])["role"], "soft")
+
+    @unittest.skipUnless(WEIGHTS, "set NEDO_WEIGHTS to a NeDO weights file")
+    def test_cloth_and_a_soft_body_bake_together(self):
+        ball, polys = sphere(0.1, seg=12, rings=6, center=(0.5, 0.4, 0.0))
+        self.doc.add_mesh(3, "Ball", ball, polys)
+        for ids, cmd in (([1], self.nedo.cloth), ([3], self.nedo.soft), ([2], self.nedo.collider)):
+            self.doc.selected = ids
+            cmd()
+        self.doc.panel["resolution"] = 6
+        self.nedo.bake()
+        self.assertIn("Baked 12 frames of 2 mesh(es)", self.doc.status)
+        path = self.doc.items[3]["stack"][0]["values"]["cache"]
+        mesh = {"points": self.doc.items[3]["points"], "polygons": self.doc.items[3]["polygons"]}
+        end = self.nedo.cache_step(mesh, {"cache": path}, 0.5)
+        self.assertLess(np.mean([p[1] for p in end["points"]]), 0.4)
 
     def test_the_step_passes_its_input_without_a_cache(self):
         mesh = {"points": [(0.0, 0.0, 0.0)], "polygons": []}

@@ -6,8 +6,9 @@ implicit cloth solve, so few iterations give a stable result. The solve
 runs on the CPU in the kit's Python part, with a C kernel when one was
 built. Where its parts come from: [NOTICE.md](NOTICE.md).
 
-This is the kit's first version: cloth against colliders, baked over a
-frame range and played back. See *Not yet* below.
+This is the kit's first version: cloth and soft bodies against colliders
+and each other, baked over a frame range and played back. See *Not yet*
+below.
 
 ## Build and install
 
@@ -36,16 +37,25 @@ research, so whether you may use them commercially is unclear.
 1. Select the cloth meshes and click **Cloth**. The panel's material
    (density, stretch, area and bend stiffness, friction) is stored on the
    mesh as its `NEDO` tag; **Apply Preset** fills those values first.
-2. Select bodies, floors and props and click **Collider**, with
+2. For a squishy solid, select a closed mesh and click **Soft Body**
+   instead: a cage of tetrahedra (*Cage Resolution* cells along its
+   longest side) fills it and the mesh rides the cage. Its material is a
+   Neo-Hookean solid: density in kg/m³, Young's modulus, Poisson's ratio.
+3. Select bodies, floors and props and click **Collider**, with
    *Collider Thickness* for extra contact distance. Animated, deformed
    and skinned colliders work: they are read evaluated every frame.
    Closed colliders keep cloth outside (their polygons' winding says where
    outside is); open ones (a floor, a plane) keep it on the side it came
    from.
-3. Optional pins: in Vertex mode select points of one cloth and click
+   Cloths of the same material are solved together, so they collide with
+   each other; cloths of different materials and soft bodies collide
+   through each other's surfaces.
+4. Optional pins: in Vertex mode select points of one cloth and click
    **Pin Selected** (weight map `nedo_pin`). Pinned points follow the
-   cloth item's transform.
-4. Set *Substeps*, *Iterations* and the range (*Use Scene Range* or
+   cloth item's transform (on a soft body, the cage around them does).
+   2-point polygons (lines) in a cloth are sewing lines that pull their
+   ends together (*Sewing Stiffness*).
+5. Set *Substeps*, *Iterations* and the range (*Use Scene Range* or
    *Start/End Frame*), then **Bake**. Each cloth gets a **NeDO Cache**
    step on its Mesh Stack that plays the cache (between frames it blends).
    The caches go to the project's cache folder (`NeDO/<scene>/`), or to
@@ -68,10 +78,8 @@ kit's commands against a stand-in for the `operandi` module;
 
 ## Not yet
 
-- Several cloths are solved one by one: they don't collide with each other
-  (each one's self collision works).
-- Soft bodies (tets), rigid bodies and joints, deformable-body colliders,
-  pressure, sewing lines, Pin To Target, wind and tearing settings are in
-  the solver or the Modo kit but not in this kit's panel.
+- Rigid bodies and joints, deformable-body colliders, pressure, Pin To
+  Target, wind and tearing settings are in the solver or the Modo kit but
+  not in this kit.
 - No live play, no grab tool (kits can't add interactive tools), no
   progress or cancel during a bake: Operandi waits until it is done.
