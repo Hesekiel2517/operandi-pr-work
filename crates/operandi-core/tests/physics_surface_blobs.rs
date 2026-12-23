@@ -1,9 +1,10 @@
 //! Particle Surface blobs (PHYS-Q52): Point Smoothing and stretched blobs
 //! (after Yu and Turk 2013). A lone particle stays a ball of its radius,
 //! a one-particle sheet stays thin and flat, a packed block keeps its
-//! size, jittered particles give a smoother top, the result is closed and the same every time; in the
-//! scene the settings are one undo step each, a new liquid surface starts
-//! with them and a bigger radius, and they save as native version 195.
+//! size, jittered particles give a smoother top, and the result is closed
+//! and the same every time; in the scene the settings are one undo step
+//! each, a new liquid surface starts with them and a bigger radius, and
+//! they save as native version 195.
 use glam::{DVec3, dvec3};
 use operandi_core::physics_surface::{BlobShape, DEFAULT_STRETCH};
 use operandi_core::physics_surface_mesh::{SurfaceMesh, SurfaceParams, mesh_particles};
@@ -372,7 +373,12 @@ fn a_new_liquid_surface_starts_smoothed_and_stretched() {
         (settings.radius - resolution * physics_surface::LIQUID_RADIUS_PER_RESOLUTION).abs()
             < 1e-12
     );
-    assert!(physics_surface::LIQUID_RADIUS_PER_RESOLUTION > physics_surface::RADIUS_PER_RESOLUTION);
+    // A liquid's uneven free surface needs a bigger radius than grains to close its pits.
+    const {
+        assert!(
+            physics_surface::LIQUID_RADIUS_PER_RESOLUTION > physics_surface::RADIUS_PER_RESOLUTION
+        )
+    };
 }
 
 #[test]

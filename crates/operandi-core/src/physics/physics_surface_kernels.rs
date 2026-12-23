@@ -212,21 +212,20 @@ fn rotate(a: &mut [[f64; 3]; 3], v: &mut [[f64; 3]; 3], p: usize, q: usize) {
     let t = if theta == 0.0 { 1.0 } else { t };
     let c = 1.0 / (t * t + 1.0).sqrt();
     let s = t * c;
-    for k in 0..3 {
-        let (akp, akq) = (a[p][k], a[q][k]);
-        a[p][k] = c * akp - s * akq;
-        a[q][k] = s * akp + c * akq;
+    turn_rows(a, p, q, c, s);
+    for row in a.iter_mut() {
+        let (apk, aqk) = (row[p], row[q]);
+        row[p] = c * apk - s * aqk;
+        row[q] = s * apk + c * aqk;
     }
-    for k in 0..3 {
-        let (apk, aqk) = (a[k][p], a[k][q]);
-        a[k][p] = c * apk - s * aqk;
-        a[k][q] = s * apk + c * aqk;
-    }
-    for k in 0..3 {
-        let (vkp, vkq) = (v[p][k], v[q][k]);
-        v[p][k] = c * vkp - s * vkq;
-        v[q][k] = s * vkp + c * vkq;
-    }
+    turn_rows(v, p, q, c, s);
+}
+
+/// Rows `p` and `q` of `m` turned by the rotation with cosine `c` and sine `s`.
+fn turn_rows(m: &mut [[f64; 3]; 3], p: usize, q: usize, c: f64, s: f64) {
+    let (rp, rq) = (m[p], m[q]);
+    m[p] = std::array::from_fn(|k| c * rp[k] - s * rq[k]);
+    m[q] = std::array::from_fn(|k| s * rp[k] + c * rq[k]);
 }
 
 /// The kept particles binned by cells as big as the farthest reach, so a
