@@ -32,6 +32,7 @@ pub mod fit;
 mod flip;
 mod flip_apic;
 mod flip_band;
+mod flip_curvature;
 mod flip_grid;
 mod flip_islands;
 mod flip_level;
