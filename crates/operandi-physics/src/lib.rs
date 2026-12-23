@@ -19,6 +19,7 @@ mod cache;
 pub mod clock;
 mod cloth;
 mod cloth_drive;
+mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
 mod cloth_world;
@@ -154,6 +155,8 @@ mod cloth_burn_tests;
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
+#[cfg(test)]
+mod cloth_self_tests;
 #[cfg(test)]
 mod cloth_tear_tests;
 #[cfg(test)]
