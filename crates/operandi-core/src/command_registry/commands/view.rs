@@ -228,13 +228,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         )])
         .ui()
         .example("toggle grid"),
-    // Any viewport preset by name, built-in (Lux, Quick, Matcap ...) or
+    // Any viewport preset by name, built-in (Quality, Performance, Matcap ...) or
     // the user's own, so a pie slot or key can hold it (Jason 2026-12-19).
-    action("Viewport Preset", ViewportOptions, "Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Lux, Quick) or one you saved.")
+    action("Viewport Preset", ViewportOptions, "Applies the viewport preset named name: to this view: a built-in (Wireframe, Vertex Map, Matcap, Random, Hidden Line, Quality, Performance) or one you saved.")
         .operandi()
         .args(&[arg("name", ArgType::Text, N)])
         .ui()
-        .example("viewport preset Lux"),
+        .example("viewport preset Quality"),
     // The viewport-modes trial (2026-12-19): the shading pie's Lux and
     // Simple slots apply a Lux preset and switch the view to Lux.
     action("Lux Preset", ViewportOptions, "Switches the active meshes to Lux with one of its presets: quality (everything on) or simple (the old Default look, nothing costly).")

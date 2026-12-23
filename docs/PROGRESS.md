@@ -1,6 +1,6 @@
 # Milestone progress ledger
 
-- **New Lux preset defaults (the maintainer, 2026-12-22, branch lux-defaults).** `advanced_view.rs`: Lux now sets Fast screen-space reflections, Hybrid ambient occlusion at 100 % and System surface anti-aliasing. Neither Lux nor Quick changes the view's lighting (Lighting Source, Ambient Intensity and Color) or Background any more; new views start on Default Viewport lighting. Quick is otherwise unchanged. Tests: `lux_preset_settings`, `presets_keep_the_background`, `presets_keep_the_lighting`, `new_views_start_with_scene_lights_on`.
+- **New Quality preset defaults (the preset was Lux; the maintainer, 2026-12-22, branch lux-defaults).** `advanced_view.rs`: Quality now sets Fast screen-space reflections, Hybrid ambient occlusion at 100 % and System surface anti-aliasing. Neither Quality nor Performance changes the view's lighting (Lighting Source, Ambient Intensity and Color) or Background any more; new views start on Default Viewport lighting. Performance is otherwise unchanged. Tests: `quality_preset_settings`, `presets_keep_the_background`, `presets_keep_the_lighting`, `new_views_start_with_scene_lights_on`.
 - **LXO export keeps pivots, added and Zero transforms (#1074, ITS-61; 2026-12-22, branch lxo-pivot-export, on lxo-item-pivots and lxo-export-split).** `lxo/transform_rows_write.rs` writes a mesh's stack as the measured transform items; `lxo/lxe_stack.rs` reads them back. Below shear they are still combined (`lxo/center_pivot.rs`). Three sample files opened correctly in the reference app (LXE-00). Keys aren't written.
 - **LXO files keep pivots and Zero entries (#1074, ITS-61; 2026-12-22, branch lxo-item-pivots, on zero-transforms).** `lxo/transform_stack_import.rs`: `piv`, `sys`, `pivc`, `7` and `inv` items become the pivot's rows and `21` items Zero entries; keys on pivots and their compensation come in (`anim_import::target`). Export: a mesh with added transforms is written where it is (`lxo/center_pivot.rs`; it was written at its own Position before). Still to do: export writes the stack itself. Tests in `tests/lxo_animation.rs`, `tests/item_pivot_stack.rs`.
 - **Zero for item transforms (#1074, ITS-41; 2026-12-22, branch zero-transforms, on item-pivots-in-stack).** `scene_items/zero_transform.rs`, command `operandi.transform.zero` (translation, rotation, scale, all), Item > Transform and the Zero button in Item Transform. The value goes into a "<Kind> Zero" stack entry directly above the item's own row. `TransformStack::primaries_for` now solves past entries between Position, Rotation and Scale, so every placing tool works on such items; `turn_inside_pivot` keeps a pivot turn still over a Rotation Zero. Tests: `tests/transform_zero.rs`.
@@ -5871,3 +5871,12 @@ Provisional material, lighting and overlay choices are recorded under
   (`window_layout/panel_tab_keys.rs`). Shift+number over the Items list
   counts meshes in the order made. With Poly Haul active, Numpad 0, 1, 2, 4
   and 5 pick its mode; 3 waits for Add Loop (Q-PH-05).
+- **Quick in the Display menu (2026-12-22, branch quick-in-display-menu):**
+  the 3D view's Display menu lists Quick beside Lux and ticks the one the
+  button names. Lux picked from Quick now applies the Lux preset; before, it
+  left the view on Quick (`menus/pie_lux.rs::shading_looks`).
+- **Performance and Quality presets (the maintainer, 2026-12-22, branch
+  performance-quality-presets):** the viewport presets Quick and Lux are now
+  Performance and Quality; Lux is the renderer. `Viewport Preset Quick`,
+  `Simple` and `Lux` still run them (`view_display.rs::renamed_built_in`).
+  Lux Options' own Quality reads "Quality (AVP)", its Simple "Performance".

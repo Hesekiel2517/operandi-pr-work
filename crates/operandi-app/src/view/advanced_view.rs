@@ -73,7 +73,7 @@ impl Default for Transparency {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Preset {
-    /// The Lux built-in viewport preset: Quality plus screen-space
+    /// The Quality built-in viewport preset: Quality (AVP) plus screen-space
     /// reflections, ambient occlusion and System surface anti-aliasing
     /// (Jason 2026-12-22). The view's lighting stays as it is. Not in
     /// CHOICES: the viewport preset carries it.
@@ -304,14 +304,14 @@ pub(crate) const PROGRESSIVE_AA_OFF: u8 = 1;
 // reference's upper limit is known.
 pub(crate) const PROGRESSIVE_AA_MAX: u8 = u8::MAX;
 const MODELLING_AA_FRAMES: u8 = 16;
-/// The Lux preset's AO Intensity, in percent (Jason 2026-12-22).
+/// The Quality viewport preset's AO Intensity, in percent (Jason 2026-12-22).
 const LUX_AO_INTENSITY: u8 = 100;
-/// The lighting a new view starts with. The Lux and Simple presets leave
+/// The lighting a new view starts with. The Quality and Performance presets leave
 /// lighting alone, so it is the user's from then on (Jason 2026-12-22).
 /// Default Viewport lights with the built-in light, the scene's lights and
 /// the environment.
 const STARTING_LIGHTING: Lighting = Lighting::DefaultViewport;
-/// A new view's Ambient Intensity, in percent: what Quality sets. It shows
+/// A new view's Ambient Intensity, in percent: what Quality (AVP) sets. It shows
 /// only where no environment lights the view.
 const STARTING_AMBIENT_INTENSITY: u8 = 15;
 
@@ -435,13 +435,25 @@ impl Options {
 }
 
 impl Preset {
+    /// The Lux Options presets. "(AVP)" keeps this Quality apart from the
+    /// viewport preset Quality (`Self::Lux`), whose settings differ.
     pub const CHOICES: &'static [(Self, &'static str)] = &[
-        (Self::Quality, "Quality"),
-        (Self::Simple, "Simple"),
+        (Self::Quality, "Quality (AVP)"),
+        (Self::Simple, super::view_display::PERFORMANCE),
         (Self::Simplified, "Simplified Modelling"),
         (Self::Topology, "Topology (AVP)"),
         (Self::TopologyIntersection, "Topology Intersection (AVP)"),
     ];
+
+    /// A Lux Options preset's name today, from the one it had before
+    /// 2026-12-22 (scripts and keys still say those).
+    pub fn current_label(name: &str) -> &str {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "quality" => "Quality (AVP)",
+            "simple" => super::view_display::PERFORMANCE,
+            _ => name,
+        }
+    }
 
     pub fn apply(self, settings: &mut Settings) {
         if matches!(self, Self::Topology | Self::TopologyIntersection) {
@@ -457,9 +469,9 @@ impl Preset {
 
     /// Leaves the background alone: it is the user's own choice and must
     /// not change when they switch modes. So is the lighting (Lighting
-    /// Source, Ambient Intensity and Color) for Lux and Simple, the
+    /// Source, Ambient Intensity and Color) for Quality and Performance, the
     /// presets behind the viewport modes (Jason 2026-12-22). The Lux
-    /// Options presets Quality and Simplified still set theirs.
+    /// Options presets Quality (AVP) and Simplified still set theirs.
     fn apply_shading(self, drawing: &mut Drawing) {
         let kept = drawing.advanced.lighting.unwrap_or(STARTING_LIGHTING);
         let mut options = Options {
