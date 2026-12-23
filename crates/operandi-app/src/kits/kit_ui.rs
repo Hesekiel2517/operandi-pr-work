@@ -740,7 +740,7 @@ pub(crate) fn kit_button(
             } else {
                 egui::Button::image_and_text(image, &b.label)
             };
-            let r = ui.add(button.selected(selected));
+            let r = ui.add(crate::theme::lit::button(button, selected));
             if icon_only {
                 r.on_hover_text(&b.label)
             } else {
@@ -748,7 +748,10 @@ pub(crate) fn kit_button(
             }
         }
         None => ui
-            .add(egui::Button::new(&b.label).selected(selected))
+            .add(crate::theme::lit::button(
+                egui::Button::new(&b.label),
+                selected,
+            ))
             .on_hover_text(&b.command),
     }
 }

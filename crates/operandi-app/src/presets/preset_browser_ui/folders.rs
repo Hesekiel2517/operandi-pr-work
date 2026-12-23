@@ -207,7 +207,7 @@ impl Operandi {
             ui.painter().rect_filled(
                 rect.shrink(1.),
                 3.,
-                ui.visuals().selection.bg_fill.gamma_multiply(0.5),
+                crate::theme::orange().gamma_multiply(0.5),
             );
         }
         let art = Rect::from_center_size(picture.center(), picture.size() * 0.8);
@@ -280,8 +280,9 @@ impl Operandi {
             ui.painter().rect_filled(
                 response.rect.shrink(1.),
                 LIT_CORNER,
-                theme::chrome::active(),
+                theme::lit::toolbox_fill(),
             );
+            theme::lit::paint_rim(ui, response.rect.shrink(1.), LIT_CORNER);
         }
         let side = LAYOUT_ICON.min(response.rect.height());
         let art = Rect::from_center_size(response.rect.center(), vec2(side, side));

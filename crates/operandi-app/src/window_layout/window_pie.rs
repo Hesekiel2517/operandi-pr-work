@@ -903,6 +903,7 @@ impl Operandi {
             if lit {
                 ui.painter()
                     .rect_filled(button, 3., ui.visuals().selection.bg_fill);
+                theme::lit::paint_rim(ui, button, 3.);
             } else if response.hovered() && why.is_none() {
                 ui.painter().rect_filled(button, 3., theme::hover());
             }
