@@ -23,7 +23,6 @@
 //!   action on Esc, turns it off.
 //! - ESC-07: Esc acts over a 3D view, the Items list, the Shader Tree and
 //!   Properties (`escape_acts_here`); other panels keep their own Esc.
-use crate::shading_panel::{DroppedRows, ShaderRows};
 use crate::*;
 
 impl Operandi {
@@ -147,24 +146,14 @@ impl Operandi {
         {
             return;
         }
-        let rows = self.shading.selected_rows();
-        if before.item.is_none() && before.also.is_empty() && rows.is_empty() {
+        let rows = self.shading.has_selected_rows();
+        if before.item.is_none() && before.also.is_empty() && !rows {
             return;
         }
-        let has_rows = !rows.is_empty();
-        if !self.run_ok(Command::DropItems { rows: has_rows }) || !has_rows {
-            return;
-        }
-        self.shading.select_rows(ShaderRows::default());
-        if let Some(mark) = self.editor.undo_step_mark() {
+        if self.run_ok(Command::DropItems { rows }) && rows {
             let scene = self.scenes.active_tab().id;
-            // A new step replaces any undone one with the same mark.
-            self.shading
-                .dropped_rows
-                .retain(|d| (d.scene, d.mark) != (scene, mark));
-            self.shading
-                .dropped_rows
-                .push(DroppedRows { scene, mark, rows });
+            let mark = self.editor.undo_step_mark();
+            self.shading.drop_rows(scene, mark);
         }
     }
 
@@ -178,20 +167,7 @@ impl Operandi {
             self.editor.undo_step_mark()
         };
         let scene = self.scenes.active_tab().id;
-        let Some(dropped) = self
-            .shading
-            .dropped_rows
-            .iter()
-            .find(|d| d.scene == scene && Some(d.mark) == mark)
-        else {
-            return;
-        };
-        let rows = if undone {
-            dropped.rows.clone()
-        } else {
-            ShaderRows::default()
-        };
-        self.shading.select_rows(rows);
+        self.shading.follow_dropped_rows(scene, mark, undone);
     }
 
     /// A tool is on that Q and Esc drop (the input map's `live` context).

@@ -305,7 +305,7 @@ pub(crate) struct ShadingPanel {
     /// The graph whose shared default is being dragged (one undo step).
     pub(crate) graph_drag: Option<u64>,
     /// Rows Esc dropped, for Undo and Redo (ESC-10).
-    pub(crate) dropped_rows: Vec<DroppedRows>,
+    dropped_rows: Vec<DroppedRows>,
 }
 
 /// The Shader Tree's selected rows of every kind.
@@ -324,10 +324,10 @@ impl ShaderRows {
 }
 
 /// The rows one undo step dropped: the step's mark in that scene tab.
-pub(crate) struct DroppedRows {
-    pub(crate) scene: u64,
-    pub(crate) mark: u64,
-    pub(crate) rows: ShaderRows,
+struct DroppedRows {
+    scene: u64,
+    mark: u64,
+    rows: ShaderRows,
 }
 
 impl ShadingPanel {
@@ -339,11 +339,43 @@ impl ShadingPanel {
             graph: self.graph,
         }
     }
-    pub(crate) fn select_rows(&mut self, rows: ShaderRows) {
+    fn select_rows(&mut self, rows: ShaderRows) {
         self.selected = rows.layers;
         self.render_selected = rows.render;
         self.environment = rows.environment;
         self.graph = rows.graph;
+    }
+    pub(crate) fn has_selected_rows(&self) -> bool {
+        !self.selected_rows().is_empty()
+    }
+    /// Deselects every row and remembers them under the undo step `mark` of
+    /// the scene tab `scene`, for `follow_dropped_rows`.
+    pub(crate) fn drop_rows(&mut self, scene: u64, mark: Option<u64>) {
+        let rows = self.selected_rows();
+        self.select_rows(ShaderRows::default());
+        if let Some(mark) = mark {
+            // A new step replaces any undone one with the same mark.
+            self.dropped_rows
+                .retain(|d| (d.scene, d.mark) != (scene, mark));
+            self.dropped_rows.push(DroppedRows { scene, mark, rows });
+        }
+    }
+    /// The step `mark` was just undone or redone: its rows come back, or go
+    /// again.
+    pub(crate) fn follow_dropped_rows(&mut self, scene: u64, mark: Option<u64>, undone: bool) {
+        let Some(dropped) = self
+            .dropped_rows
+            .iter()
+            .find(|d| d.scene == scene && Some(d.mark) == mark)
+        else {
+            return;
+        };
+        let rows = if undone {
+            dropped.rows.clone()
+        } else {
+            ShaderRows::default()
+        };
+        self.select_rows(rows);
     }
     pub(crate) fn environments_closed_contains(&self, id: u64) -> bool {
         self.environments_closed.contains(&id)
