@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Scenes saved by an earlier build render with the full Specular Amount too,
+  on Traditional, Energy Conserving and Physically Based materials. The
+  viewport already showed it, but renders and exports kept the old, weaker
+  reflection.
+
 - Moving around a scene saved by an earlier build is fast again. When a
   material now renders differently from how it was saved, Operandi keeps the
   saved look, and it was copying all of those several times a frame (#2239).
