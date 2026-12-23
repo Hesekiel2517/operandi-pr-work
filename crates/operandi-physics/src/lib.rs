@@ -99,7 +99,7 @@ pub use events::{SimEvent, events_between};
 pub use flip::{
     FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
     InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VISCOSITY, MAX_FLIP_VOXELS,
-    MAX_NARROW_BAND,
+    MAX_LIQUID_DENSITY, MAX_NARROW_BAND, MIN_LIQUID_DENSITY, WATER_DENSITY,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
@@ -163,6 +163,8 @@ mod expr_tests;
 mod flip_apic_tests;
 #[cfg(test)]
 mod flip_couple_tests;
+#[cfg(test)]
+mod flip_density_tests;
 #[cfg(test)]
 mod flip_island_tests;
 #[cfg(test)]

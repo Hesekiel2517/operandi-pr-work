@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = STITCH_HOLES_VERSION;
+const CURRENT_VERSION: u32 = LIQUID_THICKNESS_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -210,6 +210,18 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// Version 182: Stitch Generators (`Generator::stitch`, STM-01). Older
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
+
+/// Version 197: a liquid with its own Viscosity or Density (PHYS-Q54).
+/// An older build would simulate it as water.
+const LIQUID_THICKNESS_VERSION: u32 = 197;
+
+fn has_liquid_thickness(scene: &Scene) -> bool {
+    let water = crate::physics_continua::WATER_DENSITY;
+    (scene.items.iter()).any(|item| {
+        item.continuum()
+            .is_some_and(|c| c.liquid_viscosity != 0.0 || c.liquid_density != water)
+    })
+}
 
 /// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
 /// know the texture.
@@ -2112,7 +2124,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 89] = [
+    let checks: [(VersionCheck, u32); 90] = [
+        (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
         (has_bake_items, BAKE_ITEMS_VERSION),
@@ -3148,6 +3161,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < LIQUID_THICKNESS_VERSION && has_liquid_thickness(&doc.scene) {
+        return Err(format!(
+            "A liquid with its own Viscosity or Density requires native version {LIQUID_THICKNESS_VERSION}"
+        ));
+    }
     if doc.version < STITCH_HOLES_VERSION && has_stitch_holes(&doc.scene) {
         return Err(format!(
             "Stitch Holes require native version {STITCH_HOLES_VERSION}"

@@ -75,8 +75,6 @@ use crate::mpm_world::couple as carry;
 use crate::mpm_world::{Mover, Pushed};
 use couple::Afloat;
 
-/// kg/m³: a force in newtons acts on a voxel's worth of water.
-const WATER_DENSITY: f32 = 1000.0;
 /// How far out of a body, in voxels, a pushed-out particle lands.
 const SURFACE_MARGIN: f32 = 0.01;
 /// How far inside a closed wall, in voxels, particles are held.
@@ -513,7 +511,7 @@ impl FlipWorld {
                 closed: run.desc.closed_walls,
                 no_slip: run.desc.no_slip,
             };
-            let nu = run.desc.viscosity / WATER_DENSITY;
+            let nu = run.desc.viscosity / run.desc.density;
             viscous = Some(apply_viscosity(&grid, &mut vel, nu, m.h).solved);
         }
         let mut placed = if run.desc.collide {
@@ -636,7 +634,7 @@ impl FlipWorld {
             hold_band_volume(d, particles, &level.liquid, h, &mut targets);
         }
         let surface = (desc.surface_tension > 0.0).then(|| {
-            let scale = desc.surface_tension * h / WATER_DENSITY;
+            let scale = desc.surface_tension * h / desc.density;
             curvature(d, &phi)
                 .into_iter()
                 .map(|k| k * scale)
@@ -651,6 +649,7 @@ impl FlipWorld {
             surface_pressure: surface.as_deref(),
             target: Some(&targets),
             floaters: &floaters,
+            density: f64::from(desc.density),
         };
         let done = project_liquid(
             d,
@@ -671,6 +670,7 @@ impl FlipWorld {
             solids,
             closed: desc.closed_walls,
             fall: vector(run.gravity) * h,
+            density: f64::from(desc.density),
         };
         couple::take_pressure(d, afloat, &wet, (&mut faces, placed), h);
         enforce_shut(vel, &faces.open, &faces.velocity);
@@ -759,7 +759,8 @@ impl FlipWorld {
     fn add_field_forces(&self, run: &FlipRun, vel: &mut Faces, liquid: &[bool], m: &Moment) {
         let d = &run.d;
         let centres = centre_velocities(d, vel);
-        let mass = WATER_DENSITY * d.dx * d.dx * d.dx;
+        // A force in newtons acts on a voxel's worth of the liquid.
+        let mass = run.desc.density * d.dx * d.dx * d.dx;
         let mut cells = Vec::new();
         let mut probes = Vec::new();
         for k in 0..d.n[2] {
@@ -833,7 +834,7 @@ fn capillary_steps(desc: &FlipDesc, frame_seconds: f32) -> f32 {
     }
     let dx = desc.voxel_size;
     let limit =
-        (WATER_DENSITY * dx * dx * dx / (std::f32::consts::TAU * desc.surface_tension)).sqrt();
+        (desc.density * dx * dx * dx / (std::f32::consts::TAU * desc.surface_tension)).sqrt();
     (frame_seconds / limit).ceil()
 }
 

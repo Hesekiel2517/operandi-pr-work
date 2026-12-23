@@ -308,6 +308,8 @@ pub(super) struct Wet<'a> {
     /// What gravity adds to a velocity over the step, m/s: the folded
     /// pressure of still liquid rises by this much per metre.
     pub fall: Vector,
+    /// kg/m³: the liquid's density.
+    pub density: f64,
 }
 
 /// The most layers of a body's voxels the film's pressure is carried
@@ -496,7 +498,7 @@ fn film(d: &Dims, n: usize, afloat: &Afloat, placed: &[PlacedCollider], wet: &We
         return sum;
     };
     let value = all.pressures();
-    let area = face_impulse(d.dx);
+    let area = face_impulse(d.dx, wet.density);
     for (at, ijk) in all.cells().enumerate() {
         let Some(v) = value[at].filter(|_| all.inside[at]) else {
             continue;

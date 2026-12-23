@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A liquid Material Body has its own **Viscosity** and **Density**: thick
+  liquid like syrup or honey flows slowly, folds and coils, and heavier
+  liquid floats bodies higher. Scenes using them save as native version 197.
+
 - Bevel's **Content Browse** shows the folders your saved profiles are in,
   as a list or as thumbnails, with Back, Forward and Parent to move around
   (#2156).

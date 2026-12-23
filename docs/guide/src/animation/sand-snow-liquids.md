@@ -53,7 +53,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - With **Compute** set to **Graphics Card** on the Dynamics Solver, Position Based material runs on the graphics card. The result lands very close to the CPU's and is the same every time on the same machine. Material that a force pushes, or that has rest layers for textures, stays on the CPU.
 
 **Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
-- **Density** (all but Liquid): mass per cubic metre, in kg/m³.
+- **Density** (all but Liquid): mass per cubic metre, in kg/m³. A liquid's own Density is under Behaviour.
 - **Stiffness** (sand, snow, soil, MLS): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
 - **Poisson's Ratio** (sand, snow, soil): how much it bulges sideways when squeezed, from 0 to 0.49.
 - **Friction Angle** (sand and soil): how steep a pile can stand, in degrees.
@@ -61,7 +61,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Critical Compression** and **Critical Stretch** (snow): how far snow can be squeezed or pulled, as a share of its size, before it packs or breaks for good. Smaller values make it crumble sooner.
 - **Hardening** (snow): how much harder snow gets where it was packed. Low values make it mushy, high values make it hold its clumps.
 - **Bulk Modulus** (slurry): how hard it resists being squeezed, in Pa. Higher keeps its volume better and simulates more slowly.
-- **Viscosity** (slurry): how thick it is, in Pa·s.
+- **Viscosity** (slurry): how thick it is, in Pa·s. A liquid's own Viscosity is under Behaviour.
 
 **Domain** shows Grow, and with Grow off Automatic and Margin, or Min and Max.
 
@@ -72,6 +72,8 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Keep Swirls** (Liquid, on by default): swirls, waves and splashes keep their shape instead of slowly smearing out. Switch it off for the older behaviour that **Splashiness** sets (1 lively and splashy, 0 calm).
 - **Even Particles** (Liquid, on by default): refills the liquid where its particles ran thin and thins out crowds, so it neither loses volume nor clumps. It also moves particles into the holes that open in thin, stretching sheets (a splash crown, a fanning jet), so they don't tear into droplets too early.
 - **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time.
+- **Viscosity** (Liquid), in Pa·s: how thick the liquid is. Thick liquid flows slowly, folds and coils as it lands, and keeps turning as a whole; with **Sticky Walls** it also clings to what it runs over. Water is 0.001, maple syrup about 0.2, honey 2 to 10; 0 (the default) is none. The solve has no step limit, so even very thick liquid doesn't need more steps.
+- **Density** (Liquid), in kg/m³: how heavy the liquid is, 1000 (water) by default. Viscosity slows a liquid by itself over the density, so the same Viscosity holds a heavier liquid back less; surface tension pulls a heavier liquid less, and bodies float higher in it. Syrup is about 1330.
 - **Narrow Band** (Liquid): keeps particles only this many voxels under the surface and the deeper liquid on the grid. Good for big bodies of water (a pool, a sea), where it saves most of the particles; 0 is off, otherwise 2 to 16.
 - **Max Substeps** (Liquid, 4 by default): the most steps the solver takes per frame, however fast the liquid moves, from 1 to 64. Fewer is faster; more follows fast splashes more finely.
 - **CFL Number** (Liquid, 4 by default): fast liquid takes more steps, up to Max Substeps, so that no step moves it further than this many voxels (0.5 to 16). Higher is faster and coarser. Liquids from scenes saved before these two settings keep 2 and 64, and with them their look and their speed; set 4 and 4 to make them about twice as fast.
@@ -104,7 +106,7 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 
 ## Scripts
 
-`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `operandi.physics.query` lists the material bodies under `continua`.
+`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `operandi.physics.query` lists the material bodies under `continua`.
 
 ## Good to know
 
