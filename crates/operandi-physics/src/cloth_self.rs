@@ -437,7 +437,21 @@ fn point_triangle(
     } else {
         normal.dot(now)
     };
-    let n = normal.normalize() * if facing >= 0.0 { 1.0 } else { -1.0 };
+    let inside = w.iter().all(|&v| v > TINY);
+    // Off the face (closest on its rim), held apart along the line between
+    // them, as edges are: the face's normal would push a point beside the
+    // triangle in its plane (a neighbour) a whole gap out of it.
+    let n = if !inside {
+        if start.length() > TINY {
+            start.normalize()
+        } else if now.length() > TINY {
+            now.normalize()
+        } else {
+            return;
+        }
+    } else {
+        normal.normalize() * if facing >= 0.0 { 1.0 } else { -1.0 }
+    };
     let along = n.dot(now);
     if along >= c.gap {
         return;
@@ -445,7 +459,6 @@ fn point_triangle(
     // Within the gap, or through the triangle's face since the start
     // (the closest point inside it, not on its rim: a point that went
     // past beside the triangle is the edges' to catch).
-    let inside = w.iter().all(|&v| v > TINY);
     let travel =
         (at(x, p) - at(prev, p)).length() + (q - (pa * w[0] + pb * w[1] + pc * w[2])).length();
     let crossed = along < 0.0 && inside && now.length() <= travel + c.gap;
