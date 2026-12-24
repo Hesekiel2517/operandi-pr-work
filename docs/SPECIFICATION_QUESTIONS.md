@@ -13245,3 +13245,11 @@ wait for the actors and actions measurements. Choices are *provisional*.
 - **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
   Ours shows them in the view, and in Tool Properties while no other tool
   is on.
+
+## Polygon Bevel's Thicken (2026-12-24, branch bevel-thicken-parity)
+
+- Built as measured (PBT-01..11). **PBT-Q1 (open, left as they were):**
+  holding Shift in the 3D view, falloffs, subdivision polygons, edges shared
+  by three or more polygons, the back copy's material and maps, Edges set to
+  Outer, and whether the Mesh Stack step's front group includes the back
+  copies (ours does, with Group Polygons on and off).

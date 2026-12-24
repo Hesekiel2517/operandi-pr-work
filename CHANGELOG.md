@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Bevel's **Thicken Polygon** makes a back side for polygons that only touch
+  the rest of the mesh at a corner, and never makes part of one when some
+  connected polygons were left out. With **Group Polygons** off, only the
+  raised polygons stay selected, so a second bevel moves just those (#2193).
+
 - Big LXO scenes open: a CAD model with thousands of parts, or a scene full
   of a renderer plug-in's materials, used to stop at "Metadata record count
   limit". How big a scene can be now depends on the computer's free memory.
