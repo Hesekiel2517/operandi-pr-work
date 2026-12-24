@@ -1,4 +1,4 @@
-//! Shapes kept full of liquid (PHYS-Q61, *provisional*): a tap, a nozzle,
+//! Shapes kept full of liquid (PHYS-Q61, our own design): a tap, a nozzle,
 //! a spring.
 //!
 //! Each step, before the liquid moves, a source tops up its voxels to a

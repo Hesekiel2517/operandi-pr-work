@@ -1,3 +1,4 @@
+use super::scene_features;
 use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,11 +18,12 @@ use std::{
 // with a damaged size from being read whole.
 pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
-// Version numbers: renumber here (and in the tests that name them) when
-// branches merge in another order. The physics stack (#698 to #862) took
-// 97 to 106 on its branch and became 101 to 109 when it merged after
-// main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = KEEP_FULL_VERSION;
+const CURRENT_VERSION: u32 = scene_features::newest_version(TIME_SCALE_VERSION);
+// Don't add a version here. New saved data is a file in `scene-features/`
+// and gets its number when it lands (scene-features/README.md). The
+// constants below are final: files saved with them exist. 193 and 194 were
+// skipped and stay unused, since builds that read 203 would accept a file
+// that claims them.
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -247,18 +249,6 @@ const FORCE_BY_VALUE_VERSION: u32 = 190;
 
 fn has_force_by_value(scene: &Scene) -> bool {
     (scene.items.iter()).any(|item| item.physics_force().is_some_and(|f| f.by_value.is_some()))
-}
-
-/// Version 207: a liquid whose mesh stays full (Keep Full, a tap or a
-/// nozzle, PHYS-Q61). An older build would fill it once.
-const KEEP_FULL_VERSION: u32 = 207;
-
-fn has_keep_full(scene: &Scene) -> bool {
-    (scene.items.iter()).any(|item| {
-        item.continuum().is_some_and(|c| {
-            c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some()
-        })
-    })
 }
 
 /// Version 202: a liquid with its own Viscosity or Density (PHYS-Q54).
@@ -2267,10 +2257,10 @@ fn native_version(
 /// Whether a scene holds something a native version introduced.
 type VersionCheck = fn(&Scene) -> bool;
 
-/// The newest version `scene` needs among these features (96 and later).
+/// The newest version `scene` needs among the features on the list of new
+/// ones (`scene-features/`) and these (96 to 203).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 102] = [
-        (has_keep_full, KEEP_FULL_VERSION),
+    let checks: [(VersionCheck, u32); 101] = [
         (has_time_scale, TIME_SCALE_VERSION),
         (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
@@ -2388,10 +2378,12 @@ fn native_version_from_96(scene: &Scene) -> Option<u32> {
         (has_v101_avbd, CONSTRAINT_VERSION),
         (has_v96_physics, PHYSICS_VERSION),
     ];
-    checks
-        .into_iter()
-        .find(|(has, _)| has(scene))
-        .map(|(_, version)| version)
+    scene_features::version_needed(scene).or_else(|| {
+        checks
+            .into_iter()
+            .find(|(has, _)| has(scene))
+            .map(|(_, version)| version)
+    })
 }
 
 /// [`native_version`] for scenes nothing newer than version 27 needs.
@@ -2821,6 +2813,7 @@ fn decode_json(
     take_journal_parts(&mut doc, journal_parts)?;
     hold_old_liquids(&mut doc);
     hold_old_cloths(&mut doc);
+    scene_features::check_version(&doc.scene, doc.version)?;
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -3320,11 +3313,6 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
-    if doc.version < KEEP_FULL_VERSION && has_keep_full(&doc.scene) {
-        return Err(format!(
-            "A liquid that keeps its mesh full requires native version {KEEP_FULL_VERSION}"
-        ));
-    }
     if doc.version < ELEMENT_EMIT_VERSION && has_element_emitters(&doc.scene) {
         return Err(format!(
             "An emitter that emits from elements requires native version {ELEMENT_EMIT_VERSION}"

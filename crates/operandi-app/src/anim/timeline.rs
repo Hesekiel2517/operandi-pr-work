@@ -1585,7 +1585,14 @@ impl Operandi {
 
     // ------------------------------------------------------------ buttons
 
-    fn tb(&mut self, ui: &mut Ui, text: &str, name: &str, action: &str, line: &str) -> Response {
+    pub(crate) fn tb(
+        &mut self,
+        ui: &mut Ui,
+        text: &str,
+        name: &str,
+        action: &str,
+        line: &str,
+    ) -> Response {
         let tip = format!("{name}{}\n{line}", self.shortcut(action));
         let r = ui
             .add(egui::Button::new(text).min_size(vec2(22., 20.)))
@@ -1659,6 +1666,7 @@ impl Operandi {
                 "operandi.render.cancelRange",
             );
         }
+        self.timeline_simulation(ui);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             self.time_settings_button(ui)
         });

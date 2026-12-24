@@ -103,6 +103,9 @@ if [ -z "${OPERANDI_MERGE_CHECK_LOCKED:-}" ]; then
         echo "merge-check: green cloud CI is enough for this merge (OPERANDI_MERGE_CHECK_FORCE=1 runs it anyway)."
         exit 0
     fi
+    # New kinds of saved data get their scene file version when they land,
+    # from merge-train.sh; what is checked here must already have it.
+    python3 scripts/scene-features.py check --commit "$CHECK_SHA" --base main
     if [ "${OPERANDI_MERGE_CHECK_QUICK:-0}" = 1 ]; then
         NOT_UI=$(printf '%s\n' "$NOT_DOCS" | grep -v -E '^crates/operandi-app/(src|assets|tests)/' || true)
         HEAVY=$(printf '%s\n' "$NOT_DOCS" | grep -E '^crates/operandi-app/src/(render|graphics|viewport|files|materials|painting_ui)(/|\.rs$)' || true)

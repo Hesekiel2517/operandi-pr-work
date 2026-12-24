@@ -15,7 +15,7 @@ A particle changes kind as it moves: spray that lands becomes foam, and a bubble
 ## Add whitewater
 
 1. Make a [liquid](sand-snow-liquids.md).
-2. Select it and click **Add Whitewater** on its Material Body tab, or choose **Animate > Dynamics > Add Whitewater**.
+2. Select it and click **Add Whitewater** on its Material Body tab, or choose **Animate > Dynamics > Materials > Add Whitewater**.
 3. Click **Simulate** on the solver's tab.
 
 A new item named after the liquid (for example "Water Whitewater") appears and is selected. At the solver's start frame there is no whitewater yet.

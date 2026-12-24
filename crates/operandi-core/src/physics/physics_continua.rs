@@ -226,8 +226,8 @@ pub struct ContinuumSettings {
     pub liquid_density: f64,
     /// Liquid: the mesh is a source, kept full of liquid from Keep Full
     /// Start to Keep Full End, and what leaves it at Velocity pours on: a
-    /// tap or a nozzle (PHYS-Q61, native version 207). Off fills the mesh
-    /// once, at the start.
+    /// tap or a nozzle (PHYS-Q61, `scene-features/keep_full.feature`). Off
+    /// fills the mesh once, at the start.
     #[serde(skip_serializing_if = "is_false")]
     pub keep_full: bool,
     /// The first frame the source fills (`None`: the solver's start, and
@@ -756,4 +756,13 @@ impl Scene {
         }
         self.dynamics_solvers().next().map(|s| s.id)
     }
+}
+
+/// Whether a scene has a liquid whose mesh stays full (Keep Full, or its
+/// frames): an older Operandi would fill it once
+/// (`scene-features/keep_full.feature`).
+pub(crate) fn has_keep_full(scene: &Scene) -> bool {
+    scene.continua().filter_map(Item::continuum).any(|c| {
+        c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some()
+    })
 }

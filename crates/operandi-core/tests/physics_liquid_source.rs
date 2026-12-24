@@ -1,7 +1,8 @@
 //! A liquid whose mesh stays full (Keep Full, PHYS-Q61): one undo step per
 //! row, frames refused when not whole, a tap that pours far more than the
 //! same mesh filled once, a tap that opens later starting empty, and saved
-//! as native version 207 only when set.
+//! as its own scene file version (`scene-features/keep_full.feature`) only
+//! when set.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::evaluate::Purpose;
@@ -137,11 +138,12 @@ fn a_tap_that_opens_later_starts_empty() {
 }
 
 #[test]
-fn keep_full_saves_as_version_207_and_older_files_refuse_it() {
+fn keep_full_saves_as_its_version_and_older_files_refuse_it() {
+    let version = scene_features::version_of("keep_full").expect("a feature");
     let mut e = Editor::default();
     let id = nozzle(&mut e);
     let plain: Value = serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
-    assert!(plain["version"].as_u64().unwrap() < 207);
+    assert!(plain["version"].as_u64().unwrap() < u64::from(version));
     let text = String::from_utf8(persistence::encode(&e.scene).unwrap()).unwrap();
     assert!(!text.contains("keepFull"));
     for what in [
@@ -152,17 +154,17 @@ fn keep_full_saves_as_version_207_and_older_files_refuse_it() {
         set(&mut e, id, what);
         let bytes = persistence::encode(&e.scene).unwrap();
         let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(doc["version"], 207, "{what}");
+        assert_eq!(doc["version"], version, "{what}");
         let back = persistence::decode(&bytes).unwrap();
         assert_eq!(
             back.item(id).unwrap().continuum(),
             e.scene.item(id).unwrap().continuum()
         );
-        doc["version"] = 203.into();
+        doc["version"] = (version - 1).into();
         let older = serde_json::to_vec(&doc).unwrap();
         let refused = persistence::decode(&older).unwrap_err();
         assert!(refused.contains("keeps its mesh full"), "{refused}");
-        assert!(refused.contains("207"), "{refused}");
+        assert!(refused.contains(&version.to_string()), "{refused}");
         // Each one alone needs the newer file.
         e.dispatch(Command::Undo).unwrap();
     }
