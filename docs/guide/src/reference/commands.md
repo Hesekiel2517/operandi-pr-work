@@ -388,7 +388,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `select.convert type:vertex\|edge\|polygon` | Converts the selection to vertices, edges or polygons. Undoable. Also: `Convert to Edges`, `Convert to Polygons`. | `select.convert edge` |
 | `select.convertGroup group:text [sets:text]` | Makes a selection set group of named sets; bare opens the dialog. Undoable.<br>`name` (string, required): Group name.<br>`sets` (array of strings): Set names; default every set of the current mode. | `select.convertGroup Group` |
 | `select.deleteSet [name:text] [all:bool=false]` | Deletes a selection set (all:true deletes every set); bare opens the dialog. Undoable.<br>`name` (string): Set name; omit to delete every set of the current mode.<br>`all` (boolean): true deletes every set of the current mode. | `select.deleteSet Front` |
-| `select.drop` | Drops the selection of the selection mode (Esc with no tool on). Undoable. | `select.drop` |
+| `select.drop` | Drops the selection of the selection mode, or every selected item and Shader Tree row when that is empty (Esc with no tool on). Undoable. | `select.drop` |
 | `select.edgeCoplanar [flatness:number=0.005]` | Selects edges whose two polygons are flat within flatness; bare, opens the dialog. Undoable. Also: `Coplanar Edges...`. | `select.edgeCoplanar` |
 | `select.edgeDiagonal [flatness:number=20] [max_angle:number=170]` | Selects the edges that would merge triangle pairs into quads; bare, opens the dialog. Undoable. Also: `Diagonal...`. | `select.edgeDiagonal` |
 | `select.edgeSharp [min:number=89.55] [max:number=180]` | Selects edges whose polygons meet at a normal angle between min and max; bare, opens the dialog. Undoable. Also: `Sharp...`. | `select.edgeSharp` |

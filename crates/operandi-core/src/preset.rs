@@ -920,6 +920,122 @@ fn image_map(scene: &mut Scene, images: &[SceneImage]) -> Result<BTreeMap<u64, u
         .collect()
 }
 
+/// A material preset (`source`, top layers `roots`) into `candidate`'s
+/// material group `group`.
+fn load_material(
+    candidate: &mut Scene,
+    next: &mut u64,
+    source: &Scene,
+    roots: &[NodeId],
+    group: Option<NodeId>,
+) -> Result<()> {
+    let target = group
+        .filter(|&g| {
+            candidate
+                .shader_tree
+                .get(g)
+                .is_some_and(|n| matches!(n.kind, NodeKind::Group(_)))
+        })
+        // PB-Q3 (decided): no material group, no change.
+        .ok_or("Select a material group in the Shading panel to load a material preset into")?;
+    let [root] = roots[..] else {
+        return Err("This material preset holds no single material or group".into());
+    };
+    // The group's contents are replaced; the group keeps its
+    // name, mask, blend and opacity.
+    let old: Vec<NodeId> = candidate
+        .shader_tree
+        .children(Some(target))
+        .map(|n| n.id)
+        .collect();
+    if !old.is_empty() {
+        let locators = candidate.shader_tree.locators_in(&old);
+        candidate.shader_tree.remove(&old)?;
+        candidate.drop_unused_locators(&locators);
+    }
+    let locators = insert_items(candidate, next, &source.items, &[])?;
+    let images = image_map(candidate, &source.images)?;
+    let inner: Vec<NodeId> = match source.shader_tree.get(root).map(|n| &n.kind) {
+        Some(NodeKind::Group(_)) => source
+            .shader_tree
+            .children(Some(root))
+            .map(|n| n.id)
+            .collect(),
+        _ => vec![root],
+    };
+    insert_nodes(
+        &mut candidate.shader_tree,
+        &source.shader_tree,
+        &inner,
+        Some(target),
+        0,
+        &locators,
+        &images,
+    )?;
+    Ok(())
+}
+
+/// An item or assembly preset (`source`, top layers `roots`) into
+/// `candidate`, which ends with what arrived selected.
+fn load_items(
+    candidate: &mut Scene,
+    next: &mut u64,
+    source: &Scene,
+    roots: &[NodeId],
+) -> Result<()> {
+    if source.items.iter().all(|i| i.is_texture_item()) {
+        return Err("This preset holds no items".into());
+    }
+    let ids = insert_items(candidate, next, &source.items, &source.images)?;
+    // File > Import brings a USD file's items in this way: they
+    // keep their USD origins, unless an item here already stands
+    // for the same prim (usd_origin.rs).
+    candidate.drop_repeated_usd_origins();
+    animation::carry(candidate, next, source, &ids)?;
+    // The meshes' material groups come along when this scene
+    // has none for their tags (provisional, PB-Q6).
+    let missing: Vec<NodeId> = roots
+        .iter()
+        .copied()
+        .filter(|&r| match source.shader_tree.get(r).map(|n| &n.kind) {
+            Some(NodeKind::Group(g)) => match &g.tag {
+                TagMask::Name(tag) => candidate.shader_tree.material_for_tag(tag).is_none(),
+                _ => false,
+            },
+            _ => false,
+        })
+        .collect();
+    if !missing.is_empty() {
+        let drop = candidate.shader_tree.add_target(NewLayer::Group, None);
+        let images = image_map(candidate, &source.images)?;
+        insert_nodes(
+            &mut candidate.shader_tree,
+            &source.shader_tree,
+            &missing,
+            drop.parent,
+            drop.index,
+            &ids,
+            &images,
+        )?;
+    }
+    for (tag, material) in &source.materials {
+        candidate
+            .materials
+            .entry(tag.clone())
+            .or_insert_with(|| material.clone());
+    }
+    // Select what arrived: the top items, first one primary.
+    let top: Vec<u64> = source
+        .items
+        .iter()
+        .filter(|i| !i.is_texture_item() && i.parent.is_none())
+        .filter_map(|i| ids.get(&i.id).copied())
+        .collect();
+    candidate.select_item(top.first().copied());
+    candidate.selection.also = top.iter().skip(1).copied().collect();
+    Ok(())
+}
+
 /// EP §Apply (v0.2) on `candidate`. Replace first removes every
 /// environment with its layers and their Texture Locators, and every item
 /// group and material group an earlier preset left (with everything in
@@ -1307,103 +1423,10 @@ impl Editor {
             .collect();
         match kind {
             PresetKind::Material => {
-                let target = group
-                    .filter(|&g| {
-                        candidate
-                            .shader_tree
-                            .get(g)
-                            .is_some_and(|n| matches!(n.kind, NodeKind::Group(_)))
-                    })
-                    // PB-Q3 (decided): no material group, no change.
-                    .ok_or("Select a material group in the Shading panel to load a material preset into")?;
-                let [root] = roots[..] else {
-                    return Err("This material preset holds no single material or group".into());
-                };
-                // The group's contents are replaced; the group keeps its
-                // name, mask, blend and opacity.
-                let old: Vec<NodeId> = candidate
-                    .shader_tree
-                    .children(Some(target))
-                    .map(|n| n.id)
-                    .collect();
-                if !old.is_empty() {
-                    let locators = candidate.shader_tree.locators_in(&old);
-                    candidate.shader_tree.remove(&old)?;
-                    candidate.drop_unused_locators(&locators);
-                }
-                let locators = insert_items(&mut candidate, &mut next, &source.items, &[])?;
-                let images = image_map(&mut candidate, &source.images)?;
-                let inner: Vec<NodeId> = match source.shader_tree.get(root).map(|n| &n.kind) {
-                    Some(NodeKind::Group(_)) => source
-                        .shader_tree
-                        .children(Some(root))
-                        .map(|n| n.id)
-                        .collect(),
-                    _ => vec![root],
-                };
-                insert_nodes(
-                    &mut candidate.shader_tree,
-                    &source.shader_tree,
-                    &inner,
-                    Some(target),
-                    0,
-                    &locators,
-                    &images,
-                )?;
+                load_material(&mut candidate, &mut next, &source, &roots, group)?;
             }
             PresetKind::Item | PresetKind::Assembly => {
-                if source.items.iter().all(|i| i.is_texture_item()) {
-                    return Err("This preset holds no items".into());
-                }
-                let ids = insert_items(&mut candidate, &mut next, &source.items, &source.images)?;
-                // File > Import brings a USD file's items in this way: they
-                // keep their USD origins, unless an item here already stands
-                // for the same prim (usd_origin.rs).
-                candidate.drop_repeated_usd_origins();
-                animation::carry(&mut candidate, &mut next, &source, &ids)?;
-                // The meshes' material groups come along when this scene
-                // has none for their tags (provisional, PB-Q6).
-                let missing: Vec<NodeId> = roots
-                    .iter()
-                    .copied()
-                    .filter(|&r| match source.shader_tree.get(r).map(|n| &n.kind) {
-                        Some(NodeKind::Group(g)) => match &g.tag {
-                            TagMask::Name(tag) => {
-                                candidate.shader_tree.material_for_tag(tag).is_none()
-                            }
-                            _ => false,
-                        },
-                        _ => false,
-                    })
-                    .collect();
-                if !missing.is_empty() {
-                    let drop = candidate.shader_tree.add_target(NewLayer::Group, None);
-                    let images = image_map(&mut candidate, &source.images)?;
-                    insert_nodes(
-                        &mut candidate.shader_tree,
-                        &source.shader_tree,
-                        &missing,
-                        drop.parent,
-                        drop.index,
-                        &ids,
-                        &images,
-                    )?;
-                }
-                for (tag, material) in &source.materials {
-                    candidate
-                        .materials
-                        .entry(tag.clone())
-                        .or_insert_with(|| material.clone());
-                }
-                // Select what arrived: the top items, first one primary.
-                let top: Vec<u64> = source
-                    .items
-                    .iter()
-                    .filter(|i| !i.is_texture_item() && i.parent.is_none())
-                    .filter_map(|i| ids.get(&i.id).copied())
-                    .collect();
-                candidate.select_item(top.first().copied());
-                candidate.selection.also = top.iter().skip(1).copied().collect();
+                load_items(&mut candidate, &mut next, &source, &roots)?;
             }
             PresetKind::Environment => {
                 // A plain load is Replace (EP §Apply: double-click).
