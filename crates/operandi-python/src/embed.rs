@@ -428,6 +428,12 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
                     .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
             Request::Settings(kit, Some((key, value.into_iter().next())))
         }
+        "listen" => {
+            let (kit, kinds) = serde_json::from_str(text)
+                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            Request::Listen(kit, kinds)
+        }
+        "changes" => Request::TakeChanges(text.into()),
         "ask" => Request::Ask(
             serde_json::from_str(text)
                 .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,

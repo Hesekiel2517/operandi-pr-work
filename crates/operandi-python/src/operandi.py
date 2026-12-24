@@ -1108,12 +1108,15 @@ import itertools as _itertools
 import sys as _sys
 import threading as _threading
 import time as _time
+import traceback as _traceback
 
 _kit_lock = _threading.Lock()
 _kit_posted = {}     # kit id -> deque of functions waiting for their job
 _kit_timers = {}     # kit id -> {timer id: Timer}
 _kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
+# Each kit's on() subscriptions, touched only on Operandi's turn.
+_kit_heard = {}
 
 
 class _Kit:
@@ -1214,6 +1217,114 @@ def every(seconds, fn, label="Kit", kit=None):
         _kit_timers.setdefault(kit, {})[t._id] = t
     t._thread.start()
     return t
+
+
+_CHANGE_KINDS = (
+    "item_added", "item_changed", "item_removed", "material_changed",
+    "mode_changed", "playback", "render_finished", "render_started",
+    "scene_loaded", "scene_saved", "selection_changed", "time_changed",
+    "tool_changed", "tool_values")
+
+
+class _Subscription:
+    """What on() returns: close() ends it."""
+
+    def __init__(self, kit, kind, fn, items, what):
+        self.kit, self.kind, self._fn = kit, kind, fn
+        self._items = None if items is None else {int(i) for i in items}
+        self._what = None if what is None else (
+            {what} if isinstance(what, str) else set(what))
+
+    def close(self):
+        """Stops calling the function. Closing twice does no harm."""
+        if self in _kit_heard.get(self.kit, []):
+            _kit_heard[self.kit].remove(self)
+            _listen(self.kit)
+
+    def _wanted(self, event):
+        """event as this one asked for it, or None."""
+        if event["kind"] == "resync":
+            return event
+        if event["kind"] != self.kind:
+            return None
+        if "items" not in event:
+            return event
+        items = event["items"]
+        if self.kind == "item_changed":
+            items = [i for i in items
+                     if (self._items is None or i["id"] in self._items)
+                     and (self._what is None or self._what & set(i["what"]))]
+        elif self._items is not None:
+            items = [i for i in items if i in self._items]
+        return dict(event, items=items) if items else None
+
+
+def _listen(kit):
+    kinds = sorted({s.kind for s in _kit_heard.get(kit, [])})
+    ok, answer = _operandi.call("listen", _json.dumps([kit, kinds]))
+    if not ok:
+        raise CommandError(answer)
+
+
+def on(kind, fn, items=None, what=None, kit=None):
+    """Calls fn(event) after something changed, on Operandi's turn; the
+    answer's close() ends it, and so does turning the kit off. kind and
+    what event (a dict) carries besides "kind" and "cause":
+    "item_added" and "item_removed": items [id, ...]. "item_changed":
+    items [{"id", "what"}, ...], what being some of "name", "visibility",
+    "transform" (its own, not its parent's), "hierarchy" (its parent),
+    "mesh", "keys" (its animation) and "channels" (any other setting).
+    "selection_changed": nothing; ask selection(). "mode_changed": mode and
+    was. "material_changed": layers (Shader Tree layer ids) and materials
+    (tags). "tool_changed": tool and was, as tool() names them, or None.
+    "tool_values": tool and values. "time_changed": frame. "playback":
+    playing. "scene_loaded" (opened, new, or another tab) and
+    "scene_saved": path. "render_started": path. "render_finished": path,
+    error (None when it worked) and seconds.
+    cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
+    kit's own job, so a kit can pass over what it did itself.
+    With items= (a list of ids) and what= (a word or a list) fn hears only
+    about those. Several changes in a row can come as one. An event of kind
+    "resync" means too many were waiting: read again what you need. fn can
+    only read; to edit, it calls post()."""
+    if kind not in _CHANGE_KINDS:
+        raise ValueError("{!r} isn't a kind of change; they are: {}".format(
+            kind, ", ".join(_CHANGE_KINDS)))
+    if not callable(fn):
+        raise TypeError("Give on() a function to call")
+    kit = _current_kit(kit, "on()")
+    sub = _Subscription(kit, kind, fn, items, what)
+    _kit_heard.setdefault(kit, []).append(sub)
+    try:
+        _listen(kit)
+    except Exception:
+        _kit_heard[kit].remove(sub)
+        raise
+    return sub
+
+
+def _kit_changes(kit):
+    """Hands a kit the changes waiting for it. One function that fails
+    doesn't keep the others from hearing; the first error is reported."""
+    ok, answer = _operandi.call("changes", kit)
+    if not ok:
+        raise CommandError(answer)
+    failed = None
+    for event in _json.loads(answer):
+        for sub in list(_kit_heard.get(kit, [])):
+            mine = sub._wanted(event)
+            # An earlier function may have closed this one.
+            if mine is None or sub not in _kit_heard.get(kit, []):
+                continue
+            try:
+                _as_kit(kit, sub._fn, dict(mine))
+            except Exception as e:
+                if failed is None:
+                    failed = e
+                else:
+                    _traceback.print_exc()
+    if failed is not None:
+        raise failed
 
 
 _session_settings = {}
@@ -1338,6 +1449,7 @@ def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
+    _kit_heard.pop(kit, None)
     for t in timers.values():
         t.stop()
     mod = _sys.modules.get(kit)

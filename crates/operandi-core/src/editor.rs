@@ -29,6 +29,7 @@ mod preview_polygons;
 mod preview_primitives;
 mod preview_transform;
 mod preview_vertices;
+pub mod scene_changes;
 mod script_items;
 mod tool;
 pub mod tool_memory;

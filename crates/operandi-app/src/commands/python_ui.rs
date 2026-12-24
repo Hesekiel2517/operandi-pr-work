@@ -135,6 +135,12 @@ impl Host for AppHost<'_> {
     ) -> std::result::Result<operandi_python::Asked, String> {
         self.0.script_asks(what)
     }
+    fn listen(&mut self, kit: &str, kinds: &[String]) -> std::result::Result<(), String> {
+        self.0.kit_listens(kit, kinds)
+    }
+    fn take_changes(&mut self, kit: &str) -> Vec<serde_json::Value> {
+        self.0.kit_pythons.changes.take(kit)
+    }
     fn kit_settings_folder(&mut self) -> Option<PathBuf> {
         Some(self.0.environment.paths().kit_settings())
     }
@@ -366,6 +372,12 @@ impl Operandi {
         let kit_printed = operandi_python::kit_jobs::take_printed();
         self.python.printed(kit_printed);
         if self.python.running.is_none() {
+            // A drag is one change, told when it ends, unless a kit's job
+            // is about to add changes of its own.
+            let settled = !ctx.input(|i| i.pointer.any_down());
+            if settled || operandi_python::kit_jobs::waiting() {
+                self.kits_look(None, settled);
+            }
             self.python_next_kit_job();
         }
         if let Some((mut script, label)) = self.python.running.take() {
@@ -397,7 +409,8 @@ impl Operandi {
         let Some(job) = operandi_python::kit_jobs::next() else {
             return;
         };
-        let source = Source::kit(job.code, &job.kit, job.label.clone());
+        let mut source = Source::kit(job.code, &job.kit, job.label.clone());
+        source.reads_only = job.changes;
         match Script::start(source) {
             Ok(script) => {
                 self.python.ask.asker = job.label.clone();
@@ -414,6 +427,8 @@ impl Operandi {
 
     fn python_finished(&mut self, outcome: Outcome, label: &str) {
         self.python.ask = Default::default();
+        let by = self.python.kit_job.clone();
+        self.kits_look(by.as_deref(), true);
         if let Some(canceled) = outcome.canceled {
             self.python_canceled(label, canceled);
             self.python.kit_job = None;

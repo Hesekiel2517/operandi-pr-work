@@ -752,9 +752,34 @@ changes (once the pointer is let go), so the panel applies itself.
   (`operandi.kit.remove keepSettings:true`). Hosts without a data folder
   (the headless bridge) keep them until Python ends. Code:
   `operandi-core/src/kits/kit_settings.rs`.
+- **Hearing about changes.** `sub = operandi.on(kind, fn, items=None,
+  what=None)` calls `fn(event)` after something changed; `sub.close()` or
+  turning the kit off ends it. The kinds and what each event carries are in
+  the [Python reference](guide/src/scripting/python-reference.md). The rules:
+  - Nothing is watched until a kit calls `on`. Then the app looks once a
+    frame, between scripts. A drag is told when it ends, and an open tool's
+    preview is not a change until the tool records a step.
+  - Each event says its `cause`: `edit`, `undo`, `redo`, `load`, `time`, or
+    `kit:<id>` when a kit's own job did it.
+  - Several steps between two looks come as one. Moving in time is
+    `time_changed` alone, not an `item_changed` for all that is animated.
+    When 256 events wait for a slow kit they become one `resync`: read again
+    what you need.
+  - The function can only read. Commands that edit and the functions that
+    write are refused with a `CommandError`; it calls `operandi.post(fn)`
+    to edit, as a step of its own. It is not cut off when it is slow:
+    Python has its own thread, so the window doesn't wait for it.
+  - `item_changed` names an item's own changes only. A child of a moved
+    parent isn't in it, and polygon tags count as `mesh`.
+  - Only the app looks for changes: `on` raises `CommandError` in the
+    headless bridge. `scene_closing` isn't there, because a kit's turn
+    comes after the scene is gone.
+  - Code: `operandi-core/src/editor/scene_changes.rs` (what changed) and
+    `operandi-app/src/kits/kit_changes.rs` (who hears it). API 4 workers
+    have their own events (`editor/kit_events.rs`).
 
 Not in API 2 yet: lights and instances in the
-snapshot, change events, `mesh_set` with normals and hard edges.
+snapshot, `mesh_set` with normals and hard edges.
 
 Kit panels' values from Python: `operandi.panel_set(panel, key, value)` and
 `operandi.panel_get(panel, key=None)` (`"status"` is the status line;

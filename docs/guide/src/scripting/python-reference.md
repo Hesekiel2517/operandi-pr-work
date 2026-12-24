@@ -318,6 +318,10 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 
 Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off.
 
+### `operandi.on(kind, fn, items=None, what=None, kit=None)`
+
+Calls fn(event) after something changed, on Operandi's turn; the answer's close() ends it, and so does turning the kit off. kind and what event (a dict) carries besides "kind" and "cause": "item_added" and "item_removed": items [id, ...]. "item_changed": items [{"id", "what"}, ...], what being some of "name", "visibility", "transform" (its own, not its parent's), "hierarchy" (its parent), "mesh", "keys" (its animation) and "channels" (any other setting). "selection_changed": nothing; ask selection(). "mode_changed": mode and was. "material_changed": layers (Shader Tree layer ids) and materials (tags). "tool_changed": tool and was, as tool() names them, or None. "tool_values": tool and values. "time_changed": frame. "playback": playing. "scene_loaded" (opened, new, or another tab) and "scene_saved": path. "render_started": path. "render_finished": path, error (None when it worked) and seconds. cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a kit's own job, so a kit can pass over what it did itself. With items= (a list of ids) and what= (a word or a list) fn hears only about those. Several changes in a row can come as one. An event of kind "resync" means too many were waiting: read again what you need. fn can only read; to edit, it calls post().
+
 ### `operandi.settings`
 
 What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.

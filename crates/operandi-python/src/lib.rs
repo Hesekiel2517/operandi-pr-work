@@ -155,10 +155,46 @@ pub enum Request {
     /// What a kit keeps between sessions (`operandi.settings`): all of it,
     /// or a change to one key (`None` forgets it).
     Settings(String, Option<SettingChange>),
+    /// The kinds of change a kit wants to hear about from now on
+    /// (`operandi.on`); none ends it.
+    Listen(String, Vec<String>),
+    /// The changes waiting for a kit, as a JSON list.
+    TakeChanges(String),
 }
 
 /// A setting's key and new value; `None` forgets it.
 pub type SettingChange = (String, Option<serde_json::Value>);
+
+/// Why a function that hears about changes can't make one: its own edit
+/// would be the next change it hears about, for ever.
+const READS_ONLY: &str = "A function given to operandi.on can only read. \
+     To edit, call operandi.post(fn) in it";
+
+impl Request {
+    /// Whether it changes the scene (or opens a tool that will).
+    fn edits(&self) -> bool {
+        match self {
+            Request::Run(line) => line_edits(line),
+            Request::Bridge(name, _) => !(name.ends_with("_get") || name == "mesh_check"),
+            Request::MaterialSet(..)
+            | Request::AnimSet(..)
+            | Request::MeshSet { .. }
+            | Request::PutItems(..) => true,
+            _ => false,
+        }
+    }
+}
+
+/// A command line that edits, by its command's class (UIC-225). A kit's own
+/// commands aren't in the table: they run as jobs of their own.
+fn line_edits(line: &str) -> bool {
+    use operandi_core::{CommandClass, command_registry};
+    command_registry::find_line(line).is_some_and(|(entry, _)| {
+        entry.flags.tool
+            || matches!(entry.class(), None | Some(CommandClass::Undoable))
+            || matches!(entry.name, "app.undo" | "app.redo")
+    })
+}
 
 /// The answer to a [`Request`].
 #[derive(Debug)]
@@ -244,6 +280,18 @@ pub trait Host {
     /// them only while Python runs.
     fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
         None
+    }
+    /// Notes which kinds of change `kit` hears about. Only the app looks
+    /// for changes.
+    fn listen(&mut self, _kit: &str, kinds: &[String]) -> Result<(), String> {
+        if kinds.is_empty() {
+            return Ok(());
+        }
+        Err("operandi.on needs the running app".into())
+    }
+    /// The changes waiting for `kit`, oldest first.
+    fn take_changes(&mut self, _kit: &str) -> Vec<serde_json::Value> {
+        Vec::new()
     }
     /// The answer to the question [`Host::ask`] left waiting; `None` while
     /// the person is still deciding.
@@ -414,6 +462,8 @@ pub struct Source {
     pub console: bool,
     /// The undo label instead of "Script <file>" (a kit's job).
     pub label: Option<String>,
+    /// It tells a kit what changed, so its calls that edit are refused.
+    pub reads_only: bool,
 }
 
 impl Source {
@@ -423,6 +473,7 @@ impl Source {
             name: name.into(),
             console: false,
             label: None,
+            reads_only: false,
         }
     }
     /// A kit's job (kit API 2): `label` names its undo step.
@@ -432,6 +483,7 @@ impl Source {
             name: format!("<kit {kit}>"),
             console: false,
             label: Some(label.into()),
+            reads_only: false,
         }
     }
     pub fn console(code: impl Into<String>) -> Self {
@@ -440,6 +492,7 @@ impl Source {
             name: "<console>".into(),
             console: true,
             label: None,
+            reads_only: false,
         }
     }
 }
@@ -459,6 +512,7 @@ pub struct Script {
     label: String,
     /// A kit's job: even one step takes `label`.
     kit: bool,
+    reads_only: bool,
     answer: Option<String>,
     /// The script waits for the person ([`Reply::Waiting`]).
     waiting: bool,
@@ -560,6 +614,7 @@ impl Script {
         {
             let label = label_of(&source);
             let kit = source.label.is_some();
+            let reads_only = source.reads_only;
             let (msgs, replies) = embed::start(source)?;
             Ok(Script {
                 msgs,
@@ -570,6 +625,7 @@ impl Script {
                 start: None,
                 label,
                 kit,
+                reads_only,
                 answer: None,
                 waiting: false,
                 rewind: Rewind::default(),
@@ -716,6 +772,9 @@ impl Script {
     }
 
     fn serve(&mut self, host: &mut dyn Host, request: Request) -> Reply {
+        if self.reads_only && request.edits() {
+            return Reply::Failed(READS_ONLY.into());
+        }
         match request {
             Request::Run(line) => match host.kit_call(&line) {
                 Some(Ok(call)) => Reply::Kit(call),
@@ -857,6 +916,13 @@ impl Script {
                 Err(e) => Reply::Failed(e),
             },
             Request::Settings(kit, change) => settings_reply(host, &kit, change),
+            Request::Listen(kit, kinds) => match host.listen(&kit, &kinds) {
+                Ok(()) => Reply::Text(None),
+                Err(e) => Reply::Failed(e),
+            },
+            Request::TakeChanges(kit) => {
+                Reply::Text(Some(serde_json::json!(host.take_changes(&kit)).to_string()))
+            }
             Request::PutItems(label, puts) => match host.editor().put_prepared(&label, puts) {
                 Ok(ids) => Reply::Text(Some(
                     ids.iter().map(u64::to_string).collect::<Vec<_>>().join(" "),
