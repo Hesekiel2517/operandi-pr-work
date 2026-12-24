@@ -214,7 +214,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("from", INT, N), arg("to", INT, N), opt("form", TEXT, N, None), opt("toForm", TEXT, N, None)])
         .example("operandi.form.move from:0 to:1 form:toolbox.workbench")
         .ui(),
-    script("operandi.form.set", View, "Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, showWhen, slot, slotAt, slotSort, columns, group).")
+    script("operandi.form.set", View, "Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, dynamic, showWhen, slot, slotAt, slotSort, columns, group).")
         .operandi()
         .args(&[arg("attr", TEXT, N), opt("value", TEXT, N, None), opt("index", INT, N, None), opt("form", TEXT, N, None)])
         .example("operandi.form.set attr:workbench value:true form:my.tools")
