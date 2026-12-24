@@ -361,6 +361,9 @@ impl Operandi {
     ) {
         use panel_registry::PanelKind;
         self.help_region(area, crate::help_mode::panel_help_id(kind));
+        if kind == PanelKind::Properties {
+            crate::input_devices::key_dispatch::note_properties_rect(ui.ctx(), area);
+        }
         // UIC-20 / D-12: only a drawn list may take scene-list focus.
         if kind != PanelKind::Properties && !matches!(kind, PanelKind::Missing(_)) {
             let first_list = self.visible_scene_lists.is_empty();
