@@ -1528,8 +1528,9 @@ impl<'a> WorldFrame<'a> {
 }
 
 impl WorldFrame<'_> {
-    /// Kit items that draw themselves: their depth-tested strokes, kept on
-    /// the graphics card, and their depth-tested points for this frame.
+    /// Kit items that draw themselves: their depth-tested strokes and
+    /// preview meshes, kept on the graphics card, and their depth-tested
+    /// points for this frame.
     /// The overlay marks and labels are painted with the locators
     /// (camera_light_ui.rs `draw_kit_item_drawing`).
     fn add_kit_drawings(&mut self, draw: &mut crate::gpu::WorldDraw, pass: &ItemPass) {
