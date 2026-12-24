@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = CLOTH_ATTACH_VERSION;
+const CURRENT_VERSION: u32 = JOINT_AXES_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -215,6 +215,19 @@ const STITCH_VERSION: u32 = 182;
 /// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
 /// know the texture.
 const STITCH_HOLES_VERSION: u32 = 189;
+
+/// Version 198: Custom (six-axis) constraints and their axes
+/// (physics_constraint_axes.rs). Older builds refuse the unknown type and
+/// field.
+const JOINT_AXES_VERSION: u32 = 198;
+
+fn has_joint_axes(scene: &Scene) -> bool {
+    use crate::physics_constraint_axes::is_default_axes;
+    use crate::physics_constraints::ConstraintType;
+    (scene.items.iter())
+        .filter_map(|i| i.physics_constraint())
+        .any(|c| c.kind == ConstraintType::Custom || !is_default_axes(&c.axes))
+}
 
 /// Version 195: a Cloth's Push Bodies (physics_cloth.rs). A v194 build
 /// would leave the rigid bodies alone. It is on for a new cloth, so a
@@ -2148,9 +2161,10 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 92] = [
-        (has_particle_push, PARTICLE_PUSH_VERSION),
+    let checks: [(VersionCheck, u32); 93] = [
+        (has_joint_axes, JOINT_AXES_VERSION),
         (has_cloth_attachments, CLOTH_ATTACH_VERSION),
+        (has_particle_push, PARTICLE_PUSH_VERSION),
         (has_cloth_push, CLOTH_PUSH_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
@@ -3187,8 +3201,13 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// [`check_newer_features`] for versions 197 and later.
-fn check_features_from_197(doc: &Document) -> Result<()> {
+/// [`check_newer_features`] for versions 190 and later.
+fn check_features_from_190(doc: &Document) -> Result<()> {
+    if doc.version < JOINT_AXES_VERSION && has_joint_axes(&doc.scene) {
+        return Err(format!(
+            "Custom constraints require native version {JOINT_AXES_VERSION}"
+        ));
+    }
     if doc.version < CLOTH_ATTACH_VERSION && has_cloth_attachments(&doc.scene) {
         return Err(format!(
             "Cloth attached to bodies requires native version {CLOTH_ATTACH_VERSION}"
@@ -3199,7 +3218,7 @@ fn check_features_from_197(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
-    check_features_from_197(doc)?;
+    check_features_from_190(doc)?;
     if doc.version < CLOTH_PUSH_VERSION && has_cloth_push(&doc.scene) {
         return Err(format!(
             "Cloth that pushes bodies requires native version {CLOTH_PUSH_VERSION}"

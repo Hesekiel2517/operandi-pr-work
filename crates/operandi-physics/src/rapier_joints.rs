@@ -14,6 +14,7 @@ use rapier3d::prelude::{
 };
 
 use crate::constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor};
+use crate::joint_axes::{AXIS_COUNT, AxisDrive, JointAxes, all_locked};
 use crate::rapier_solver::rapier_pose;
 use crate::setup::{BodyId, Pose};
 
@@ -82,7 +83,11 @@ pub(crate) fn insert_joints(
             anchor: anchor.translation,
             break_force,
             break_torque,
-            locked: matches!(c.kind, ConstraintKind::Fixed | ConstraintKind::Bond),
+            locked: match &c.kind {
+                ConstraintKind::Fixed | ConstraintKind::Bond => true,
+                ConstraintKind::Custom { axes } => all_locked(axes),
+                _ => false,
+            },
         });
     }
     (slots, anchor)
@@ -127,12 +132,60 @@ fn generic_joint(c: &ConstraintDesc, pose_a: Pose, pose_b: Pose) -> GenericJoint
                 .motor_position(JointAxis::LinX, rest_length, stiffness, damping)
                 .motor_model(JointAxis::LinX, MotorModel::ForceBased)
         }
+        ConstraintKind::Custom { axes } => custom_axes(&axes),
     };
     builder
         .local_frame1(local_b)
         .local_frame2(local_a)
         .contacts_enabled(c.collide_connected)
         .build()
+}
+
+/// The six axes in the order of `joint_axes.rs`.
+const AXES: [(JointAxis, JointAxesMask); AXIS_COUNT] = [
+    (JointAxis::LinX, JointAxesMask::LIN_X),
+    (JointAxis::LinY, JointAxesMask::LIN_Y),
+    (JointAxis::LinZ, JointAxesMask::LIN_Z),
+    (JointAxis::AngX, JointAxesMask::ANG_X),
+    (JointAxis::AngY, JointAxesMask::ANG_Y),
+    (JointAxis::AngZ, JointAxesMask::ANG_Z),
+];
+
+/// A custom joint: locked axes in the mask, each other axis with its
+/// limits and drive. A spring drive is Rapier's force-based position
+/// motor, with no cap of its own.
+fn custom_axes(axes: &JointAxes) -> GenericJointBuilder {
+    let locked = (axes.iter().zip(AXES))
+        .filter(|(a, _)| a.is_locked())
+        .fold(JointAxesMask::empty(), |mask, (_, (_, bit))| mask | bit);
+    let mut builder = GenericJointBuilder::new(locked);
+    for (a, (axis, _)) in axes.iter().zip(AXES) {
+        if a.is_locked() {
+            continue;
+        }
+        let motor = match a.drive {
+            Some(AxisDrive::Motor {
+                velocity,
+                max_force,
+            }) => Some(Motor {
+                velocity,
+                max_force,
+            }),
+            _ => None,
+        };
+        builder = free_axis(builder, axis, a.limits(), motor);
+        if let Some(AxisDrive::Spring {
+            target,
+            stiffness,
+            damping,
+        }) = a.drive
+        {
+            builder = builder
+                .motor_model(axis, MotorModel::ForceBased)
+                .motor_position(axis, target, stiffness, damping);
+        }
+    }
+    builder
 }
 
 fn free_axis(

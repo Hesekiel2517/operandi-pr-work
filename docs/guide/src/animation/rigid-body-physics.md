@@ -98,7 +98,7 @@ An [Instancer](../duplicate/index.md) can be a body too: select it and choose **
 A **constraint** holds two bodies together, or one body to the world, in a chosen way: a door on a hinge, a drawer on a slider, a lamp on a ball joint, a weight on a spring.
 
 1. Select one body to hold it to the world, or two bodies to join them. The first one you select is **Body A**, the one that moves against the other.
-2. Choose **Animate > Dynamics > Add Hinge Constraint** (or Fixed, Ball, Slider or Spring).
+2. Choose **Animate > Dynamics > Add Hinge Constraint** (or Fixed, Ball, Slider, Spring or Custom).
 3. A **Constraint** item appears between the bodies, drawn as a small axis cross with dotted lines to them. Move and rotate it to where the joint should be: a hinge turns about the item's **X axis** (drawn long) and a slider slides along it.
 
 To glue a pile of bodies, select them and choose **Glue Touching Bodies**: every two that touch get a fixed constraint, named Glue. Pairs glued already are skipped.
@@ -110,6 +110,7 @@ To glue a pile of bodies, select them and choose **Glue Touching Bodies**: every
 | **Hinge** | Turns about the item's X axis only. |
 | **Slider** | Slides along the item's X axis only, without turning. |
 | **Spring** | Pulls the item's point (on Body A) towards **Spring End** (on Body B) like a spring; nothing else is held. |
+| **Custom (Six Axes)** | Each of the item's six axes set on its own: see [Custom constraints](#custom-constraints). |
 
 The constraint's tab in **Properties** has its settings:
 
@@ -123,6 +124,29 @@ The constraint's tab in **Properties** has its settings:
 | **Break Force**, **Break Torque** | Switch one on and the constraint breaks for good when it is pulled or twisted harder than this. The tab says when it is broken at the current frame. |
 
 A constraint rides along with Body A while the simulation plays. Like bodies, its own position is where it starts. Both solver methods run every constraint type.
+
+### Custom constraints
+
+A **Custom** constraint sets each of its six axes on its own: **Move X**, **Move Y** and **Move Z** slide along the item's axes, **Turn X**, **Turn Y** and **Turn Z** turn about them. A new one has every axis locked, so it holds like glue until you free some. Each axis has its own section in the tab:
+
+| Row | What it does |
+|---|---|
+| **Mode** | **Free** moves or turns freely, **Locked** holds it where it starts, **Limited** lets it go between **Lower** and **Upper** (metres for a move, degrees for a turn). |
+| **Drive** | **Motor** drives the axis at **Motor Speed** with at most **Motor Strength**; **Spring** pulls it towards **Target** with **Stiffness**, and **Damping** settles it. A locked axis has no drive. |
+
+Many joints are just settings of this one:
+
+| Joint | Axes |
+|---|---|
+| Wheel with suspension | Move Y Limited with a Spring, Turn X Free with a Motor, the rest Locked. |
+| Door closer | Turn Y Free with a Spring to Target 0°, the rest Locked. |
+| Cylinder (piston) | Move X and Turn X Free, the rest Locked. |
+| Servo arm | Turn Z Free with a stiff Spring; key **Target** to move it. |
+| Universal joint | Turn Y and Turn Z Free, the rest Locked. |
+
+When more than one turn is free or limited, each turn is measured on its own about its axis, which is exact for one axis and an approximation for big turns about several. A body that comes to rest can fall asleep before a weak spring has pulled it all the way: switch off its sleeping if that matters.
+
+Scripts set an axis with `operandi.physics.constraint.set attr:<axis>.<field>`, for example `attr:turnX.mode value:limited` or `attr:moveY.stiffness value:20000`, and every row is a channel such as `constraintTurnXMode` or `constraintMoveYStiffness`.
 
 ## Push bodies with forces
 
@@ -159,7 +183,7 @@ The Dynamics Solver's, a force's, a body's and a constraint's settings are chann
 - A keyed force **Strength** changes during the simulation: key it at 0 and later at 20, and the force switches on part way through.
 - Every other force setting, every solver setting and every body setting (Mass, Friction, Bounce, Start Velocity…) is read at the solver's **Start Frame**: a key changes the whole simulation, not part of it.
 - Each body has its own channels, so two boxes can have different keyed or wired masses.
-- A constraint's Type, Limits, Motor, Spring and Collide rows are channels too (`constraintMotorSpeed`, `constraintStiffness`…), read at the **Start Frame**. Its bodies, pivot, Rest Length and Break Force aren't.
+- A constraint's Type, Limits, Motor, Spring, Collide and axis rows are channels too (`constraintMotorSpeed`, `constraintStiffness`, `constraintTurnXVelocity`…), read at the **Start Frame**. Its bodies, pivot, Rest Length and Break Force aren't.
 
 ## Pull a body towards a goal
 

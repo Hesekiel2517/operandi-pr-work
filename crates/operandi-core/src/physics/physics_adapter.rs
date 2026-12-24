@@ -173,6 +173,12 @@ fn add_constraint(
     if c.kind.has_free_axis() && c.limited && c.lower > c.upper {
         return Err("its lower limit is above its upper limit".into());
     }
+    if c.kind == ConstraintType::Custom
+        && let Some(k) = crate::physics_constraint_axes::flipped_limits(&c.axes)
+    {
+        let axis = crate::physics_constraint_axes::AXIS_LABELS[k];
+        return Err(format!("its {axis} lower limit is above its upper limit"));
+    }
     let world = scene.world_matrix(item.id)?;
     let (_, rotation, position) = world.to_scale_rotation_translation();
     let rotation = if rotation.is_finite() && rotation.length() > 0.5 {
@@ -190,6 +196,9 @@ fn add_constraint(
     let kind = match c.kind {
         ConstraintType::Fixed => op::ConstraintKind::Fixed,
         ConstraintType::Bond => op::ConstraintKind::Bond,
+        ConstraintType::Custom => op::ConstraintKind::Custom {
+            axes: crate::physics_constraint_axes::solver_axes(&c.axes),
+        },
         ConstraintType::Ball => op::ConstraintKind::Ball,
         ConstraintType::Hinge => op::ConstraintKind::Hinge {
             limits: limits(c),
