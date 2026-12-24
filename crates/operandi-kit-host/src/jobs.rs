@@ -1,9 +1,9 @@
 //! A worker kit's jobs: the Python it runs on the app's turn and that may
 //! call Operandi (its start and stop, posted work, timers). They wait in the
 //! same queue as the jobs of kits in this process and run one at a time like
-//! any script (python_ui.rs), but in the kit's own process.
-use super::{Activation, State, Workers};
+//! any script, but in the kit's own process.
 use crate::Result;
+use crate::workers::{Activation, State, Workers};
 use operandi_kit_worker::{Jobs, Notice, Worker};
 use operandi_python::kit_jobs::{self, KitJob};
 use operandi_python::{Script, Source};
@@ -15,7 +15,7 @@ const LEAVE_LIMIT: Duration = Duration::from_secs(10);
 
 /// A kit that was turned off, kept until its `stop()` has run. Nothing else
 /// of it is on any more.
-pub(super) struct Leaving {
+pub(crate) struct Leaving {
     kit: String,
     name: String,
     /// Dropping it ends the process.
@@ -26,7 +26,7 @@ pub(super) struct Leaving {
 }
 
 /// What a kit sent outside a job: work for the queue, text for the console.
-pub(super) fn receive(kit: &str, notices: Vec<Notice>) {
+pub(crate) fn receive(kit: &str, notices: Vec<Notice>) {
     for notice in notices {
         match notice {
             Notice::Post(post) => {
@@ -39,7 +39,7 @@ pub(super) fn receive(kit: &str, notices: Vec<Notice>) {
 
 impl Workers {
     /// Take kit `id` out. Its process ends at once, or after its `stop()`.
-    pub(super) fn retire(&mut self, id: &str) -> Option<Activation> {
+    pub(crate) fn retire(&mut self, id: &str) -> Option<Activation> {
         let mut activation = self.kits.remove(id)?;
         kit_jobs::forget(id);
         let state = std::mem::replace(&mut activation.state, State::Failed(String::new()));
@@ -60,7 +60,7 @@ impl Workers {
     }
 
     /// The jobs of kit `id`'s process, or why it can't run one now.
-    pub(crate) fn jobs(&self, id: &str) -> Result<Jobs> {
+    pub fn jobs(&self, id: &str) -> Result<Jobs> {
         let Some(kit) = self.kits.get(id) else {
             return Err(format!("Kit {id} is off"));
         };
@@ -76,8 +76,13 @@ impl Workers {
         }
     }
 
+    /// Whether every kit that was turned off has gone.
+    pub fn all_left(&self) -> bool {
+        self.leaving.is_empty()
+    }
+
     /// Lets go of the kits that have stopped, or take too long.
-    pub(super) fn poll_leaving(&mut self) {
+    pub(crate) fn poll_leaving(&mut self) {
         self.leaving.retain(|kit| {
             let done = kit.stopping && !kit.jobs.running();
             !done && kit.since.elapsed() < LEAVE_LIMIT
@@ -86,7 +91,7 @@ impl Workers {
 
     /// Starts the next kit job: a kit that is going first, then the oldest in
     /// the queue.
-    pub(crate) fn start_next_job(&mut self) -> Option<(KitJob, Result<Script>)> {
+    pub fn start_next_job(&mut self) -> Option<(KitJob, Result<Script>)> {
         if let Some(kit) = self.leaving.iter_mut().find(|kit| !kit.stopping) {
             kit.stopping = true;
             let job = kit_jobs::stop_job(&kit.kit, &kit.name);
@@ -106,6 +111,6 @@ impl Workers {
     }
 }
 
-pub(crate) fn source(job: &KitJob) -> Source {
+pub fn source(job: &KitJob) -> Source {
     Source::kit(job.code.clone(), &job.kit, job.label.clone())
 }

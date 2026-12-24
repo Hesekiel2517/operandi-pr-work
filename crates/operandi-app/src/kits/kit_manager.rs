@@ -404,7 +404,7 @@ impl Operandi {
         self.kit_manager.ask = Some(match WorkerPackage::read(folder) {
             Ok(package) => {
                 let mut message = turn_on_message(&package.manifest);
-                match super::kit_worker::interaction_review(&package) {
+                match operandi_kit_host::interaction_review(&package) {
                     Ok(details) => {
                         for detail in details {
                             message.push('\n');

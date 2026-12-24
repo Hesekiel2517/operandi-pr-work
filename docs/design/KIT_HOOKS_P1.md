@@ -64,7 +64,7 @@ unblock the Octane kit straight away.
   (`KitDraw`), but only while the kit's tool is active.
 - Worker evaluations are typed by `EvaluationKind` (`MeshPositions`,
   `ChannelDriver`) in `crates/operandi-kit-api/src/fixture.rs` and run through
-  `crates/operandi-app/src/kits/kit_worker/evaluation.rs`.
+  `crates/operandi-kit-host/src/evaluation.rs`.
 
 ### A1. What to build
 

@@ -52,7 +52,24 @@ cargo build -p operandi-mcp
 claude mcp add operandi -- /path/to/target/debug/operandi-mcp
 # Batch mode, no client: run a recipe and print one JSON line per step.
 target/debug/operandi-mcp --recipe recipe.json
+# With the kits that are on in Operandi (--recipe may follow).
+target/debug/operandi-mcp --kits [DATA_FOLDER]
 ```
+
+`--kits` turns on the kits of the installed Operandi's data folder
+(`OPERANDI_DEV_DATA`, or the folder given) in the headless scene:
+
+- Kit API 4 kits start if their files are the ones the person approved in the
+  Kit Manager. Their commands, Mesh Stack steps, channel drivers, timers,
+  `start` and `stop` run. Tools, widgets and item drawings need the window.
+- From kits of API 1 to 3 it takes commands made of command lines, importers,
+  item kinds and materials. `[python]` parts and renderers aren't started.
+- What kits print, and why one didn't start, goes to stderr.
+- It is off unless asked for, so a recipe gives the same result on every
+  machine. Nothing in the session can approve a kit.
+
+`command_run` of a command that a kit's function runs waits for it, in the
+running app too, and answers with what it returned as `value`.
 
 A recipe is a JSON array of `{"tool": "<mcp tool>", "arguments": {...}}`.
 It stops at the first failing step and exits 1.
@@ -64,6 +81,7 @@ The app answers the same messages against the scene on screen. Two ways in:
 | Launch command | Scene it drives |
 |---|---|
 | `operandi-mcp` | its own headless scene (no window, no GPU) |
+| `operandi-mcp --kits [FOLDER]` | the same, with the person's approved kits |
 | `operandi-mcp --attach [SOCKET or N]` | the running app's scene, via Window > MCP Bridge |
 | `operandi-mcp --list` | prints the running copies' numbers, sockets and process ids |
 

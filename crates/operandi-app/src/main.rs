@@ -4359,7 +4359,7 @@ static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
 fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
     files::windows_console::prepare(&args);
-    crate::kits::kit_worker::run_child_if_requested(&args);
+    operandi_kit_host::run_child_if_requested(&args);
     // Alembic files are read by the app started again as a helper: a
     // damaged one can crash the C++ library, and then only the helper ends.
     operandi_core::interchange::serve_alembic_if_asked();

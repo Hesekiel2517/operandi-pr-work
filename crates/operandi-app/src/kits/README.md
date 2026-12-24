@@ -15,10 +15,10 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 - `kit_widget.rs`: API 4 widget content, input and lifetimes for both surfaces.
 - `kit_item_draw.rs`: asks API 4 workers for kit items' own 3D-view
   drawings, caches them per item and paints or picks them (`view.rs`).
-- `kit_worker.rs`: API 4 activation and child-process entry point;
-  `kit_worker/jobs.rs`: the turns in which a kit's program calls Operandi;
-  `kit_worker/approval.rs`: which kits may start (approved files, the
-  developing switch).
+- `kit_worker.rs`: API 4 kits in the app: turning them on and off, their
+  tools and widgets (`kit_worker/tool.rs`, `surfaces.rs`), when their
+  approval is checked and the developing switch (`approval.rs`). Their
+  processes are `operandi-kit-host`'s.
 - `kit_picture.rs`: keeps a broken kit picture from taking the app down.
 
 ## Testing

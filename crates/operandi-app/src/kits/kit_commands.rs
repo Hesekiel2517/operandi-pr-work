@@ -29,7 +29,9 @@ use operandi_python::kit_jobs;
 #[derive(Default)]
 pub(crate) struct KitPythons {
     pub(crate) running: BTreeMap<String, RunningKit>,
-    pub(crate) workers: super::kit_worker::Workers,
+    pub(crate) workers: operandi_kit_host::Workers,
+    /// What those kits have in the window.
+    pub(crate) adapters: super::kit_worker::Adapters,
     /// Kit items' own drawings (API 4 `draw`).
     pub(crate) item_draws: super::kit_item_draw::ItemDraws,
 }
