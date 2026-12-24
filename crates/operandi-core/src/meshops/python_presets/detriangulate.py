@@ -2,10 +2,10 @@
 # Detriangulate: joins pairs of triangles that share an edge back into
 # quads, by removing the edge between them. It works through the
 # selected triangles (all of them when the op's Selection picks none) in
-# polygon order, last first: each triangle pairs with the one before it
-# when they share an edge, otherwise that one waits for the next. A
-# triangulated grid becomes quads again. UVs, parts and materials of the
-# first triangle of each pair carry over.
+# polygon order: each joins the neighbour across its longest edge, when
+# that edge is the neighbour's longest too (the diagonal a quad was cut
+# along). A triangulated grid becomes quads again. UVs, parts and
+# materials of the first triangle of each pair carry over.
 # Rewritten from pyMop's Detriangulate preset (MIT, see Operandi's NOTICE).
 # channels:
 #   join: boolean = True  "Join"
@@ -40,15 +40,31 @@ def run(mesh, channels):
         return None
     tris = [i for i in mesh.selection() if len(mesh.polygons[i]) == 3
             and mesh.kinds[i] in ("face", "subdiv", "catmull_clark")]
+    pts = mesh.points
+
+    def length(e):
+        a, b = pts[e[0]], pts[e[1]]
+        return sum((a[k] - b[k]) ** 2 for k in range(3))
+
+    def longest(i):
+        poly = mesh.polygons[i]
+        edges = [tuple(sorted((poly[k], poly[(k + 1) % 3]))) for k in range(3)]
+        return max(edges, key=length)
+
+    across = {}
+    for i in tris:
+        across.setdefault(longest(i), []).append(i)
     gone = set()
     merged = {}
-    waiting = list(tris)
-    while len(waiting) >= 2:
-        a = waiting.pop()
-        b = waiting.pop()
+    for a in tris:
+        if a in gone or a in merged:
+            continue
+        pair = [b for b in across[longest(a)] if b != a and b not in gone and b not in merged]
+        if not pair:
+            continue
+        b = pair[0]
         quad = joined(mesh.polygons[a], mesh.polygons[b])
         if quad is None:
-            waiting.append(b)
             continue
         merged[a] = (quad, b)
         gone.add(b)

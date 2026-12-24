@@ -43,7 +43,8 @@ def run(mesh, channels):
             points.append(p)
             out.add_point(p)
         if channels["info"]:
-            out.add_polygon(list(range(first, first + 4)))
+            # Wound so its front faces the positive axis it lies across.
+            out.add_polygon(list(range(first + 3, first - 1, -1)))
     if channels["info"]:
         for i, j in combinations(range(len(points)), 2):
             if close(dist(points[i], points[j]), short):

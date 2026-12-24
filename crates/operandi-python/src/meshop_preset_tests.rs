@@ -186,19 +186,25 @@ fn detriangulate_joins_a_triangulated_grid_into_quads() {
     let pts: Vec<[f64; 3]> = (0..9)
         .map(|i| [(i % 3) as f64, 0., (i / 3) as f64])
         .collect();
-    let mut tris = Vec::new();
+    // Each pair in turn, and (as Triangulate leaves them) every first half
+    // before every second half.
+    let (mut first, mut second) = (Vec::new(), Vec::new());
+    let mut paired = Vec::new();
     for (a, b, c, d) in [(0, 1, 4, 3), (1, 2, 5, 4), (3, 4, 7, 6), (4, 5, 8, 7)] {
-        tris.push(vec![a, b, c]);
-        tris.push(vec![a, c, d]);
+        first.push(vec![a, b, c]);
+        second.push(vec![a, c, d]);
+        paired.extend([vec![a, b, c], vec![a, c, d]]);
     }
-    base(&mut e, r, pts, tris);
     set(&mut e, r, py::preset("Detriangulate").unwrap().code, true);
-    let (mesh, status) = evaluate(&e, r);
-    assert_eq!(printed(&status), "Printed: Joined 4 pairs of triangles");
-    assert_eq!(mesh.faces.len(), 4);
-    for f in 0..4 {
-        assert_eq!(mesh.faces[f].vertices.len(), 4);
-        assert!(normal(&mesh, f).y < 0.0, "keeps the triangles' facing");
+    for tris in [paired, [first, second].concat()] {
+        base(&mut e, r, pts.clone(), tris);
+        let (mesh, status) = evaluate(&e, r);
+        assert_eq!(printed(&status), "Printed: Joined 4 pairs of triangles");
+        assert_eq!(mesh.faces.len(), 4);
+        for f in 0..4 {
+            assert_eq!(mesh.faces[f].vertices.len(), 4);
+            assert!(normal(&mesh, f).y < 0.0, "keeps the triangles' facing");
+        }
     }
     channel(&mut e, r, "join", json!(false));
     assert_eq!(evaluate(&e, r).0.faces.len(), 8);
