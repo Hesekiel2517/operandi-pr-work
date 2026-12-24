@@ -671,19 +671,9 @@ fn drop_action_command(e: &Editor, a: &Map<String, Value>) -> Result<Command> {
     let action = req_str(a, "action")?;
     let action =
         crate::DropAction::from_key(action).ok_or(format!("Unknown drop action {action}"))?;
-    let sel = &e.scene.selection;
-    let mut selected: Vec<u64> = if sel.mode.edits_item_frame()
-        && matches!(
-            action,
-            crate::DropAction::MatchPosition | crate::DropAction::MatchRotation
-        ) {
-        e.scene.picked_items()
-    } else {
-        sel.item
-            .into_iter()
-            .chain(sel.also.iter().copied())
-            .collect()
-    };
+    // In the order they were picked, so the last one is the destination
+    // here as it is for Parent (Jason, 2026-12-24).
+    let mut selected = e.scene.picked_items();
     let destination = match opt_u64(a, "destination")? {
         Some(id) => id,
         None => {
