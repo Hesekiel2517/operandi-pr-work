@@ -1044,6 +1044,8 @@ mod physics_motion_blur;
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
 mod physics_particle_display;
+#[path = "physics_particle_push.rs"]
+mod physics_particle_push;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_point_values.rs"]

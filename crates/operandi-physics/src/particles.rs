@@ -158,6 +158,11 @@ pub struct ParticleSystemDesc {
     /// instead of passing through each other.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_apart: bool,
+    /// Particles push the dynamic bodies they hit back
+    /// (`particle_couple.rs`); else bodies don't feel them. Needs
+    /// `collide`; runs on the processor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub push_bodies: bool,
 }
 
 impl ParticleSystemDesc {
@@ -179,6 +184,7 @@ impl ParticleSystemDesc {
             prototypes: 1,
             seed: 0,
             keep_apart: false,
+            push_bodies: false,
         }
     }
 }

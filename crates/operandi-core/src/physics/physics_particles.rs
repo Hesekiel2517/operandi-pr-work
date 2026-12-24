@@ -81,6 +81,10 @@ pub struct ParticleSystem {
     /// 165), so they spread out side by side.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_apart: bool,
+    /// Particles push the Dynamic bodies they hit back (native version
+    /// 196); off, bodies don't feel them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub push_bodies: bool,
     /// How big the viewport draws the particles, times their size
     /// (native version 171). Only the drawing: the simulation doesn't
     /// read it, so changing it keeps the cache.
@@ -113,6 +117,7 @@ impl Default for ParticleSystem {
             prototypes: 1,
             seed: 0,
             keep_apart: false,
+            push_bodies: false,
             display_size: 1.0,
         }
     }
@@ -326,6 +331,7 @@ pub enum SystemEdit {
     Roll(bool),
     DieOnHit(bool),
     KeepApart(bool),
+    PushBodies(bool),
     DisplaySize(f64),
     MaxParticles(u32),
     Prototypes(u32),
@@ -355,6 +361,7 @@ impl SystemEdit {
             SystemEdit::Roll(_) => "Particle Roll",
             SystemEdit::DieOnHit(_) => "Die on Hit",
             SystemEdit::KeepApart(_) => "Keep Apart",
+            SystemEdit::PushBodies(_) => "Particle Push Bodies",
             SystemEdit::DisplaySize(_) => "Particle Display Size",
             SystemEdit::MaxParticles(_) => "Max Particles",
             SystemEdit::Prototypes(_) => "Prototypes",
@@ -399,6 +406,7 @@ impl SystemEdit {
             SystemEdit::Roll(v) => s.roll = *v,
             SystemEdit::DieOnHit(v) => s.die_on_hit = *v,
             SystemEdit::KeepApart(v) => s.keep_apart = *v,
+            SystemEdit::PushBodies(v) => s.push_bodies = *v,
             SystemEdit::DisplaySize(v) => s.display_size = *v,
             SystemEdit::MaxParticles(v) => s.max_particles = *v,
             SystemEdit::Prototypes(v) => s.prototypes = *v,

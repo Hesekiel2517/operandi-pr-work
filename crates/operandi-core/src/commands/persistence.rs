@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = CLOTH_PUSH_VERSION;
+const CURRENT_VERSION: u32 = PARTICLE_PUSH_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -221,6 +221,14 @@ const STITCH_HOLES_VERSION: u32 = 189;
 /// cloth from an older file is taken as off ([`hold_old_cloths`]): it
 /// leaves the bodies alone, as it did when it was saved.
 const CLOTH_PUSH_VERSION: u32 = 195;
+
+/// Version 196: Particles' Push Bodies (physics_particles.rs). A v195
+/// build would leave the rigid bodies alone.
+const PARTICLE_PUSH_VERSION: u32 = 196;
+
+fn has_particle_push(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.particles().is_some_and(|s| s.push_bodies))
+}
 
 fn has_cloth_push(scene: &Scene) -> bool {
     (scene.items.iter()).any(|item| item.cloth().is_some_and(|c| c.push_bodies))
@@ -2133,7 +2141,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 90] = [
+    let checks: [(VersionCheck, u32); 91] = [
+        (has_particle_push, PARTICLE_PUSH_VERSION),
         (has_cloth_push, CLOTH_PUSH_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
@@ -3321,6 +3330,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for versions 178 and later, kept apart so
 /// `check_newer_features` stays under the function size limit.
 fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < PARTICLE_PUSH_VERSION && has_particle_push(&doc.scene) {
+        return Err(format!(
+            "Particles that push bodies require native version {PARTICLE_PUSH_VERSION}"
+        ));
+    }
     if doc.version < TEXTURE_BAKES_VERSION && has_texture_bakes(&doc.scene) {
         return Err(format!(
             "Texture bakes require native version {TEXTURE_BAKES_VERSION}"

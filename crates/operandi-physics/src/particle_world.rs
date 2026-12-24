@@ -1,7 +1,8 @@
 //! Stepping particles (stage 4). [`crate::Simulation`] runs it after the
 //! rigid solver has stepped a frame: the bodies' poses at the frame before
 //! and now are blended per substep, so particles bounce off moving bodies
-//! too. Particles don't push bodies back yet (one way).
+//! too. With `push_bodies` a system pushes the dynamic bodies it hits
+//! back (`particle_couple.rs`).
 //!
 //! The whole state lives in [`ParticleFrame`]s, so a cached frame is also
 //! the particles' checkpoint and a resumed run gives bit for bit the
@@ -15,6 +16,8 @@ use crate::abort::Abort;
 use crate::clock::Clock;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
+use crate::mpm_world::couple as carry;
+use crate::mpm_world::{Mover, Pushed};
 use crate::particles::{
     EmitterDesc, EmitterSource, ParticleFrame, ParticleSystemDesc, ParticleSystemId,
 };
@@ -31,6 +34,10 @@ const HIT_SPEED: f32 = 0.5;
 /// removes when it stops the slip outright (2/7: linear and turning
 /// share it, with I = 2/5 m r²).
 const ROLL_SHARE: f32 = 2.0 / 7.0;
+
+#[path = "particle_couple.rs"]
+mod couple;
+use couple::Reaction;
 
 /// The graphics card's frame step (stage 7).
 #[cfg(feature = "gpu")]
@@ -151,6 +158,7 @@ impl ParticleWorld {
                         && !forces.reaches(BodyId(sys.id.0))
                         && sys.emitters.iter().all(|e| e.values.is_empty())
                         && !sys.keep_apart
+                        && !(sys.push_bodies && sys.collide)
                         && !(setup.rules.iter())
                             .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
@@ -191,18 +199,26 @@ impl ParticleWorld {
             .collect()
     }
 
+    /// Whether any system pushes bodies.
+    pub fn pushes_bodies(&self) -> bool {
+        (self.systems.iter()).any(|s| s.push_bodies && s.collide)
+    }
+
     /// Steps every system from the frame before into `frame`. `before` and
     /// `now` are the bodies at those frames; `impacts` the rigid impacts
-    /// of this step. Told to give up by `abort`, it leaves between two
-    /// substeps with the state part-way.
+    /// of this step; `movers` the dynamic bodies as the solver left them,
+    /// for the systems that push bodies. Returns how far the particles
+    /// pushed them, to be done in order. Told to give up by `abort`, it
+    /// leaves between two substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ParticleFrame],
         (before, now): (&FrameState, &FrameState),
         impacts: &[Impact],
+        mut movers: Vec<Mover>,
         frame: i32,
         abort: &Abort,
-    ) {
+    ) -> Vec<Pushed> {
         // Event emitters read the hits and deaths of the step before.
         let last_hits: Vec<(ParticleSystemId, Vec<Vec3>, Vec<Vec3>)> = state
             .iter_mut()
@@ -215,21 +231,30 @@ impl ParticleWorld {
             })
             .collect();
         let h = self.frame_seconds / self.substeps as f32;
-        let colliders: Vec<_> = (0..self.substeps)
-            .map(|k| self.collider_poses(before, now, (k + 1) as f32 / self.substeps as f32))
-            .collect();
+        let poses = |now: &FrameState| -> Vec<_> {
+            (0..self.substeps)
+                .map(|k| self.collider_poses(before, now, (k + 1) as f32 / self.substeps as f32))
+                .collect()
+        };
+        let mut colliders = poses(now);
+        let mut pushes = Vec::new();
+        // The next system meets the bodies where this one left them.
+        let mut now = std::borrow::Cow::Borrowed(now);
         // Systems don't touch each other within a step (event emitters
         // read the step before), so each runs all its substeps in turn.
         for (si, system) in self.systems.iter().enumerate() {
             let p = &mut state[si];
+            let mut afloat = self.carry(system, p, (before, &now), &movers);
             #[cfg(feature = "gpu")]
-            if self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h) {
+            if afloat.is_empty()
+                && self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h)
+            {
                 continue;
             }
             let cap = system.max_particles as usize;
             for k in 0..self.substeps {
                 if abort.asked() {
-                    return;
+                    return pushes;
                 }
                 let t0 = k as f32 / self.substeps as f32;
                 let t1 = (k + 1) as f32 / self.substeps as f32;
@@ -241,13 +266,37 @@ impl ParticleWorld {
                 if system.keep_apart {
                     keep_apart(system, p, h);
                 }
-                if system.collide {
-                    self.collide(system, p, &colliders[k as usize], h);
+                if system.collide && afloat.is_empty() {
+                    let keep = self.collide(system, p, &colliders[k as usize], h, None);
+                    retain(p, keep);
+                } else if system.collide {
+                    // With bodies carried, every body where this substep
+                    // has it.
+                    let posed = afloat.bodies_at((before, &now), t1, self.frame_seconds);
+                    let posed = self.collider_poses(&posed, &posed, t1);
+                    let bodies = self.colliders.iter().map(|c| c.body);
+                    let mut reaction = Reaction::new(&afloat, bodies);
+                    let reacting = Some((&afloat, &mut reaction));
+                    let keep = self.collide(system, p, &posed, h, reacting);
+                    let masses: Vec<f32> =
+                        (p.scales.iter()).map(|s| system.mass * s.powi(3)).collect();
+                    reaction.hand_over(&mut afloat, h, &masses, p);
+                    retain(p, keep);
                 }
                 age(p, h);
                 remove_marked(p);
             }
+            if afloat.is_empty() {
+                continue;
+            }
+            let pushed = carry::pushes(&afloat.carried, &movers, |m| self.wakes_at(m));
+            if !pushed.is_empty() {
+                carry::move_on(&pushed, &mut movers, now.to_mut());
+                pushes.extend(pushed);
+                colliders = poses(&now);
+            }
         }
+        pushes
     }
 
     /// The graphics card's path, when it steps any system.
@@ -494,13 +543,17 @@ impl ParticleWorld {
     /// Pushes particles out of bodies and bounces them off: the normal
     /// speed turns round times Bounce, friction slows the sliding part
     /// (Coulomb), and with Roll on the particle turns as if rolling.
+    /// With `reacting`, the carried bodies take what they give the
+    /// particles (`particle_couple.rs`). Returns which particles live on
+    /// (Die on Hit), `None` when all do.
     fn collide(
         &self,
         s: &ParticleSystemDesc,
         p: &mut ParticleFrame,
         colliders: &[(usize, RPose, Vector, Vector)],
         h: f32,
-    ) {
+        mut reacting: Option<(&crate::carry::Afloat, &mut Reaction)>,
+    ) -> Option<Vec<bool>> {
         let boxes: Vec<_> = colliders
             .iter()
             .map(|(i, pose, _, _)| self.colliders[*i].shape.compute_aabb(pose))
@@ -544,6 +597,7 @@ impl ParticleWorld {
                 x += normal * depth;
                 // The body's surface velocity where the particle touches it.
                 let body_v = *lin + ang.cross(proj.point - pose.translation);
+                let was = v;
                 let rel = v - body_v;
                 let vn = rel.dot(normal);
                 if vn >= 0.0 {
@@ -582,9 +636,18 @@ impl ParticleWorld {
                     }
                 };
                 v = body_v + tangent - normal * (vn * bounce);
+                let mut react = |v: Vector| {
+                    if let Some((afloat, reaction)) = reacting.as_mut()
+                        && reaction.carries(*ci)
+                    {
+                        let mass = s.mass * p.scales[i].powi(3);
+                        reaction.add(afloat, *ci, (i, mass), proj.point, (v - was) * mass);
+                    }
+                };
                 if stick >= 1.0 {
                     // Held where it touched: it rides the body from here.
                     v = body_v;
+                    react(v);
                     let local = pose.inverse() * x;
                     let n = p.len();
                     p.values.set(STUCK, i, n, (*ci + 1) as f32);
@@ -596,6 +659,7 @@ impl ParticleWorld {
                 if stick > 0.0 {
                     v = body_v + (v - body_v) * (1.0 - stick);
                 }
+                react(v);
             }
             p.positions[i] = [x.x, x.y, x.z];
             p.velocities[i] = [v.x, v.y, v.z];
@@ -608,9 +672,14 @@ impl ParticleWorld {
                 }
             }
         }
-        if any_dead {
-            p.retain(&keep);
-        }
+        any_dead.then_some(keep)
+    }
+}
+
+/// Keeps the particles `keep` says live on.
+fn retain(p: &mut ParticleFrame, keep: Option<Vec<bool>>) {
+    if let Some(keep) = keep {
+        p.retain(&keep);
     }
 }
 

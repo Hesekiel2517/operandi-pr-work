@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- **Particles** can push **Dynamic bodies** now: turn on **Push Bodies** on
+  the Particles tab, and a hail of balls knocks a light box over or a
+  stream of grit shoves a crate along. Light particles nudge, heavy ones
+  shove, and a body much lighter than what hits it is carried along at the
+  particles' speed. Off by default.
+
 - **Smoke** now gets out of the way of **cloth**, **particles**, **sand**,
   **snow** and **liquids**, not only rigid bodies. A sheet swept through
   smoke pushes it aside and leaves a wake, a burst of particles drags a

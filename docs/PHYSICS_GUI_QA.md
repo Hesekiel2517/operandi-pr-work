@@ -215,3 +215,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     subdivided cube a soft body (Keep Shape 0.5) and drop it onto a stack
     of three light boxes: the stack falls over. Save, reopen: Push Bodies
     keeps its state.
+46. Particles push bodies. Gravity off on the Dynamics Solver, a Dynamic
+    box 0.4 m with Density 100 at the origin, and a Particles item whose
+    point emitter sits 0.8 m to its left aimed at it (Speed 4, Rate 0,
+    Burst 60, Radius 0.03, Mass 0.05). The Particles tab shows Push
+    Bodies off (hover text names Dynamic bodies). Play: the particles
+    bounce off and the box stays. Turn Push Bodies on and play again:
+    the box drifts off along the shot and keeps going. With Density 1
+    the box is carried off at about the particles' speed, not thrown
+    faster. Undo turns it off again. Save, reopen: Push Bodies keeps its
+    state; the file is version 196.
