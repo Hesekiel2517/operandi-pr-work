@@ -868,7 +868,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .undo()
         .headless(
-            "Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows.",
+            "Add a selection operation (index.selop.item, selbyrange.selop.item, pattern.selop.item, previous.selop, operandi.selset.selop, or operandi.group.selop for a new, empty selection group) on top of a mesh operation's Selection input, or of a selection group's rows. command_help selop.create lists every type (types), and command_help with a type's id gives its values. A rule's angles are in degrees.",
             &[
                 jopt("type", "string", "The selection operation's type; required unless existing is given."),
                 jopt("existing", "integer", "Link this selection item, already in the scene, instead of making a new one."),
@@ -883,7 +883,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             "Change values of, or remove, a mesh operation's selection operation (0 = bottom).",
             &[
                 jreq("index", "integer", "Which selection operation, from the bottom (0)."),
-                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, space (model or world on geometric rules), and the kind's own (index, start, end, step, pattern, source, name)."),
+                jopt("values", "object", "Values to set: enable, invert, blendmode (override, add, subtract, multiply), convertfrom, tightconvert, space (model or world on geometric rules), and the kind's own (index, start, end, step, pattern, source, name; command_help with the type's id lists them). A rule's angles are in degrees, its distances in metres."),
                 jopt("remove", "boolean", "Remove it instead."),
                 jopt("position", "integer", "Move it to this place instead, 0 = bottom."),
                 jopt("item", "string", "The op, op:<item>:<op>; default the selected one."),

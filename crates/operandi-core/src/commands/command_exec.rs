@@ -209,6 +209,9 @@ pub fn help_entry(spec: &CommandSpec) -> Value {
                     .collect::<Vec<_>>()
             );
         }
+        "selop.create" => {
+            entry["types"] = super::command_help_types::selection_types();
+        }
         "item.drop" => {
             entry["actions"] = json!(
                 crate::DropAction::ALL
@@ -222,8 +225,8 @@ pub fn help_entry(spec: &CommandSpec) -> Value {
     entry
 }
 
-/// `command_help`: one command (a kit command `e` has included), or every
-/// built-in command.
+/// `command_help`: one command (a kit command `e` has included), one Mesh
+/// Operation or selection operation type, or every built-in command.
 pub fn help(e: &Editor, command: Option<&str>) -> std::result::Result<Value, String> {
     match command {
         // Old names still find their command (`item.add` is `item.create`).
@@ -231,7 +234,15 @@ pub fn help(e: &Editor, command: Option<&str>) -> std::result::Result<Value, Str
             .or_else(|| spec(&command_names::canonical_name(name)))
             .as_ref()
             .map(help_entry)
-            .ok_or_else(|| format!("Unknown command {name}")),
+            // A Mesh Operation's or selection operation's type id, as
+            // `meshop.create` and `selop.create` take it.
+            .or_else(|| super::command_help_types::type_entry(name))
+            .ok_or_else(|| {
+                format!(
+                    "Unknown command {name}; it isn't a Mesh Operation or selection operation \
+                     type either (command_help meshop.create and selop.create list those)"
+                )
+            }),
         None => Ok(json!({
             "units": "lengths metres, angles radians, fractions 0–1; \"absolute\" replaces, \"offset\" adds",
             "commands": specs().map(|s| help_entry(&s)).collect::<Vec<_>>(),
