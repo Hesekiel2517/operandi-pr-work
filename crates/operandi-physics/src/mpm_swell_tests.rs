@@ -76,16 +76,37 @@ fn pieces(p: &MpmFrame, reach: f32) -> usize {
     (0..n).filter(|&i| find(&mut root, i) == i).count()
 }
 
+/// A 30 cm cube filled from its mesh, so its points are jittered as in
+/// a scene, floating free with room to swell, every point asking for
+/// `swell`.
+fn floating_filled(swell: f32) -> SimSetup {
+    let (points, triangles) = crate::cloth_tests::cube(0.3, [0.0, 0.6, 0.0]);
+    let mut desc = MpmDesc::new(
+        MpmId(crate::mpm_tests::MPM),
+        MpmMaterial::elastic(),
+        MpmSource::Mesh { points, triangles },
+        0.05,
+        [-0.9, -0.3, -0.9],
+        [0.9, 1.5, 0.9],
+    );
+    desc.gravity_scale = 0.0;
+    desc.values = vec![(SWELL.into(), swell)];
+    scene(desc, FRAMES)
+}
+
 #[test]
 fn a_block_swollen_far_holds_together() {
-    let sim = run(floating(MpmMaterial::elastic(), 3.0), FRAMES);
+    let sim = run(floating_filled(3.0), FRAMES);
     let end = points(&sim, FRAMES);
-    // As made the points are 5 cm apart; swollen 3 times, 15 cm.
+    // As made the points are 5 cm apart, give or take their jitter;
+    // swollen 3 times, 15 cm. On its grid as made (10 cm cells) the block
+    // flew apart to more than 4.6 times as wide; a lattice without jitter
+    // held.
     assert_eq!(pieces(&end, 0.25), 1, "one piece");
     let (least, most) = settled(&sim);
     assert!(
-        least > 2.4 && most < 3.6,
-        "3 times as wide: {least}..{most}"
+        least > 2.7 && most < 3.4,
+        "3 times as wide, and still: {least}..{most}"
     );
 }
 

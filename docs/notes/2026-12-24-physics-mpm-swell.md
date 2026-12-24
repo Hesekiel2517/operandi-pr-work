@@ -17,8 +17,12 @@
   the `swollen` the last frame reached; applied at once, an elastic block
   told to be 0.7 of its size collapsed to a point. While a body shrinks
   it gets more substeps for the stretch it is under. Both solvers
-  (MLS-MPM and position-based). Core lists `swell` in `KNOWN`, starting
-  at 1, and refuses `swollen`. The physics crate's elastic material grows
+  (MLS-MPM and position-based) read it, and bodies sharing one grid ease
+  in too. A body swollen far steps on cells grown with its most swollen
+  points, so they stay within three quarters of a cell: on its grid as
+  made, a mesh-filled block swollen 3 times flew apart to more than 4.6
+  times as wide, and so did the popcorn's foam. Core lists `swell` in
+  `KNOWN`, starting at 1, and refuses `swollen`. The physics crate's elastic material grows
   and shrinks cleanly but isn't offered in the app yet. Tests:
   `mpm_swell_tests.rs`, `physics_sim_values.rs`. GUI QA item 69, not
   hand-checked.
