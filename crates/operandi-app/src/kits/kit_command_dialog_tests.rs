@@ -126,15 +126,12 @@ fn only_a_person_is_asked() {
         "{}",
         a.status
     );
-    a.python.ask.running = true;
-    a.execute("argsKit.makeOne");
-    a.python.ask.running = false;
-    assert_eq!(a.open_dialog(), None);
-    assert!(
-        a.status.contains("Missing required argument"),
-        "{}",
-        a.status
-    );
+    use operandi_core::Source;
+    for source in [Source::Script, Source::Macro, Source::Bridge] {
+        let refused = a.execute_reporting(source, "argsKit.makeOne").unwrap_err();
+        assert!(refused.contains("Missing required argument"), "{refused}");
+        assert_eq!(a.open_dialog(), None);
+    }
     a.execute("argsKit.makeOne size:wide");
     assert_eq!(a.open_dialog(), None);
     assert!(a.status.contains("size"), "{}", a.status);

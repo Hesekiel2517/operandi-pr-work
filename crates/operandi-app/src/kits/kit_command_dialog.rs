@@ -89,7 +89,7 @@ impl Operandi {
         kit: &Arc<KitCommand>,
         given: &[Option<String>],
     ) -> Result<bool> {
-        if !kit.lacks_argument(given) || kit.asks(given) || self.python.ask.running {
+        if !kit.lacks_argument(given) || kit.asks(given) || !self.a_person_runs_this() {
             return Ok(false);
         }
         let mut rows = Vec::new();
