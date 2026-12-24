@@ -29,6 +29,7 @@ mod cloth_gpu;
 mod cloth_gpu_shapes;
 mod cloth_hold;
 mod cloth_liquid;
+mod cloth_rod;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
@@ -194,6 +195,8 @@ mod cloth_cloth_tests;
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_couple_tests;
+#[cfg(test)]
+mod cloth_curl_tests;
 #[cfg(test)]
 mod cloth_drive_tests;
 #[cfg(all(test, feature = "gpu"))]
