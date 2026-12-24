@@ -1762,7 +1762,7 @@ fn tool_phrases(r: &mut Commands) {
         a.toggle_edge_click(edge_panel::EdgeClick::AddPoint)
     });
     crate::anim::channel_haul_ui::register(r);
-    crate::create_tools::new_item_primitives::register(r);
+    crate::commands::new_item_primitives::register(r);
     on(r, &["spike"], |a, _| a.run(Command::ArmSpike));
     on(r, &["spike reset"], |a, _| a.run(Command::ResetSpike));
     // MN-05.3: with no tool active the key does nothing (the menu entry is
