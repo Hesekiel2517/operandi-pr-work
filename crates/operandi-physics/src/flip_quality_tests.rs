@@ -37,6 +37,7 @@ fn still_state() -> FrameState {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     }
 }
 

@@ -276,7 +276,11 @@ impl Operandi {
         let watch = Arc::new(ImportWatch::new());
         let (send, result) = mpsc::channel();
         let worker_watch = watch.clone();
+        // Preferences > Defaults are per thread and a new thread starts from
+        // the factory ones: what the readers make takes the user's.
+        let defaults = operandi_core::user_defaults::current();
         std::thread::spawn(move || {
+            operandi_core::user_defaults::set_current(defaults);
             let out =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| import(&worker_watch)))
                     .unwrap_or_else(|_| Err("the import stopped on an internal error".into()));

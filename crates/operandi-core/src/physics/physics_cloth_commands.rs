@@ -1,6 +1,6 @@
 //! The cloth commands (physics stage 6, core side): making meshes cloth,
-//! editing it, pinning points and freezing the simulated shape into the
-//! mesh. They run as `operandi.physics.cloth.*` lines, like the other
+//! editing it, pinning points, attaching points to rigid bodies and
+//! freezing the simulated shape into the mesh. They run as `operandi.physics.cloth.*` lines, like the other
 //! physics commands.
 //!
 //! The names are Operandi's own placeholders (docs/COMMAND_NAMES.md);
@@ -8,7 +8,10 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::physics_cloth::{ClothEdit, ClothSettings, local_points, pinned_points, set_pins};
+use crate::physics_cloth::{
+    ClothAttach, ClothEdit, ClothSettings, attach_map, local_points, pinned_points, set_pins,
+    set_weights, weighted_points,
+};
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text};
 use crate::physics_items::PhysicsData;
 use crate::{Command, Editor, Result};
@@ -38,6 +41,16 @@ pub enum ClothCommand {
         item: u64,
         points: Vec<u32>,
         pinned: bool,
+    },
+    /// Attaches `points` of cloth `item` to rigid body item `body` through
+    /// weight map `map` (or takes them off it; no points takes them all
+    /// off). Attached points stop being pinned.
+    Attach {
+        item: u64,
+        body: u64,
+        map: Option<String>,
+        points: Vec<u32>,
+        attached: bool,
     },
     /// Writes the simulated points at the current frame into the meshes
     /// and ends their cloth.
@@ -146,8 +159,85 @@ impl Editor {
                 self.record(label.into(), before);
                 Ok(())
             }
+            ClothCommand::Attach {
+                item,
+                body,
+                map,
+                points,
+                attached,
+            } => self.physics_attach_cloth(item, body, map, points, attached),
             ClothCommand::Freeze { items } => self.physics_freeze_cloth(items),
         }
+    }
+
+    /// [`ClothCommand::Attach`]: one undo step.
+    fn physics_attach_cloth(
+        &mut self,
+        item: u64,
+        body: u64,
+        map: Option<String>,
+        points: Vec<u32>,
+        attached: bool,
+    ) -> Result<()> {
+        let cloth = self
+            .scene
+            .item(item)
+            .filter(|i| i.is_cloth())
+            .ok_or(NOT_CLOTH)?;
+        if self
+            .scene
+            .item(body)
+            .and_then(|b| b.physics_body())
+            .is_none()
+        {
+            return Err("Attach to a rigid body item".into());
+        }
+        let c = cloth.cloth().expect("checked");
+        let known = c
+            .attachments
+            .iter()
+            .find(|a| a.body == body)
+            .map(|a| a.map.clone());
+        let map = map.or(known).unwrap_or_else(|| attach_map(body));
+        let count = cloth.mesh.vertices.len();
+        let points: Vec<u32> = points
+            .into_iter()
+            .filter(|&v| (v as usize) < count)
+            .collect();
+        if attached && points.is_empty() {
+            return Err("Select the points to attach".into());
+        }
+        let before = self.scene.clone();
+        let i = self.scene.item_mut(item).expect("checked");
+        if attached {
+            // A point hangs on one body: off the others, and unpinned.
+            let others: Vec<String> = (i.cloth().expect("checked").attachments.iter())
+                .filter(|a| a.body != body)
+                .map(|a| a.map.clone())
+                .collect();
+            for other in &others {
+                set_weights(&mut i.mesh, other, &points, false);
+            }
+            set_weights(&mut i.mesh, &map, &points, true);
+            set_pins(&mut i.mesh, &points, false);
+        } else if points.is_empty() {
+            i.mesh.attributes.typed_maps.remove(&map);
+        } else {
+            set_weights(&mut i.mesh, &map, &points, false);
+        }
+        let mesh = i.mesh.clone();
+        let c = i.cloth_mut().expect("checked");
+        c.attachments.retain(|a| a.body != body);
+        c.attachments.push(ClothAttach { body, map });
+        c.attachments
+            .retain(|a| !weighted_points(&mesh, &a.map).is_empty());
+        let label = if attached {
+            "Attach Points"
+        } else {
+            "Detach Points"
+        };
+        self.record(label.into(), before);
+        Ok(())
     }
 
     fn cloths_among(&self, items: Vec<u64>) -> Result<Vec<u64>> {
@@ -255,6 +345,7 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "thickness" => ClothEdit::Thickness(number(a)?),
         "friction" => ClothEdit::Friction(number(a)?),
         "selfCollide" => ClothEdit::SelfCollide(boolean(a)?),
+        "pushBodies" => ClothEdit::PushBodies(boolean(a)?),
         "shape" => ClothEdit::Shape(number(a)?),
         "massPerLength" => ClothEdit::MassPerLength(number(a)?),
         "substeps" => ClothEdit::Substeps(whole(a, "substeps")?),
@@ -285,13 +376,59 @@ fn pin_command(e: &Editor, a: &Args) -> Result<ClothCommand> {
             .item
             .ok_or("Select the points of a mesh to pin")?,
     };
+    let points = points_arg(e, a, item)?;
+    Ok(ClothCommand::Pin {
+        item,
+        points,
+        pinned: flag(a, "pinned")?,
+    })
+}
+
+/// `operandi.physics.cloth.attach body:<item>`: the cloth (`item:` or the
+/// selected mesh), its points (`points:[...]` or the selected ones), the
+/// weight map (`map:`) and `attached:false` to take them off.
+fn attach_command(e: &Editor, a: &Args) -> Result<ClothCommand> {
+    let item = match id_arg(a, "item")? {
+        Some(id) => id,
+        None => e
+            .scene
+            .selection
+            .item
+            .ok_or("Select the points of a cloth to attach")?,
+    };
+    let body = id_arg(a, "body")?.ok_or("body names the rigid body item")?;
+    let map = match a.get("map") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Some(_) => return Err("map is a weight map's name".into()),
+    };
+    Ok(ClothCommand::Attach {
+        item,
+        body,
+        map,
+        points: points_arg(e, a, item)?,
+        attached: flag(a, "attached")?,
+    })
+}
+
+/// A true-or-false argument that is true when left out.
+fn flag(a: &Args, name: &str) -> Result<bool> {
+    match a.get(name) {
+        None | Some(Value::Null) => Ok(true),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!("{name} is true or false")),
+    }
+}
+
+/// `points:[...]` or, without it, the selected points of mesh `item`.
+fn points_arg(e: &Editor, a: &Args, item: u64) -> Result<Vec<u32>> {
     let bad = || "points is a list of point indices".to_string();
     let index = |v: f64| {
         (v.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&v))
             .then_some(v as u32)
             .ok_or_else(bad)
     };
-    let points = match a.get("points") {
+    Ok(match a.get("points") {
         Some(Value::Array(list)) => list
             .iter()
             .map(|v| v.as_f64().ok_or_else(bad).and_then(index))
@@ -312,16 +449,6 @@ fn pin_command(e: &Editor, a: &Args) -> Result<ClothCommand> {
                 Vec::new()
             }
         }
-    };
-    let pinned = match a.get("pinned") {
-        None | Some(Value::Null) => true,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err("pinned is true or false".into()),
-    };
-    Ok(ClothCommand::Pin {
-        item,
-        points,
-        pinned,
     })
 }
 
@@ -344,6 +471,7 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
             edit: cloth_edit(a)?,
         },
         "operandi.physics.cloth.pin" => pin_command(e, a)?,
+        "operandi.physics.cloth.attach" => attach_command(e, a)?,
         "operandi.physics.cloth.freeze" => ClothCommand::Freeze {
             items: items_arg(e, a)?,
         },
@@ -377,12 +505,18 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "thickness": c.thickness,
                 "friction": c.friction,
                 "selfCollide": c.self_collide,
+                "pushBodies": c.push_bodies,
                 "substeps": c.substeps,
                 "shape": c.shape,
                 "massPerLength": c.mass_per_length,
                 "method": c.method.name(),
                 "passes": c.passes,
                 "pinned": pinned_points(&item.mesh),
+                "attachments": c.attachments.iter().map(|a| json!({
+                    "body": a.body,
+                    "map": a.map,
+                    "points": weighted_points(&item.mesh, &a.map),
+                })).collect::<Vec<_>>(),
                 "simulated": e.scene.cloth_points.get(item.id).is_some(),
             })
         })
