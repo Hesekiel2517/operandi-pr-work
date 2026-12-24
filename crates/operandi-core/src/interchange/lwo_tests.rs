@@ -575,3 +575,46 @@ fn mesh_data_without_an_lwo_home_is_named_in_the_notes() {
     let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
     assert!(!report.notes.iter().any(|n| n.contains("not exported")));
 }
+
+#[test]
+fn per_polygon_weights_round_trip_through_vmad() {
+    let mut scene = Scene::default();
+    scene.new_mesh_named(Some("Box".into())).unwrap();
+    let it = scene.items.last_mut().unwrap();
+    it.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    let faces = it.mesh.faces.len();
+    let empty = |m: &Mesh| -> Vec<Vec<Option<f64>>> {
+        m.faces
+            .iter()
+            .map(|f| vec![None; f.vertices.len()])
+            .collect()
+    };
+    let a = &mut it.mesh.attributes;
+    let points: BTreeMap<u32, f64> = (0..8).map(|p| (p, 0.5)).collect();
+    a.point_weights.insert("Mixed".into(), points);
+    let (mut mixed, mut alone) = (empty(&it.mesh), empty(&it.mesh));
+    mixed[0][0] = Some(1.);
+    alone[faces - 1][2] = Some(-0.25);
+    let a = &mut it.mesh.attributes;
+    a.corner_weights.insert("Mixed".into(), mixed);
+    a.corner_weights.insert("Corners".into(), alone);
+    let before = it.mesh.attributes.clone();
+    let path = scratch("corner_weights").join("box.lwo");
+    for format in [ExportFormat::Lwo, ExportFormat::Lwo3] {
+        let report = export(&path, &scene, format).unwrap();
+        assert!(
+            !report.notes.iter().any(|n| n.contains("weight")),
+            "{:?}",
+            report.notes
+        );
+        let back = import(&path).unwrap();
+        assert!(
+            !back.notes.iter().any(|n| n.contains("weight")),
+            "{:?}",
+            back.notes
+        );
+        let a = &item(&back.scene, "Box").mesh.attributes;
+        assert_eq!(a.point_weights, before.point_weights, "{format:?}");
+        assert_eq!(a.corner_weights, before.corner_weights, "{format:?}");
+    }
+}

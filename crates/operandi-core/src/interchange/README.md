@@ -144,7 +144,8 @@ folder):
 
 - `lwo_write.rs` names, in one export note per item, the mesh data LWO
   has no slot for (edge and vertex subdivision weights, polygon and edge
-  selection sets, per-polygon weight maps, other vertex maps).
+  selection sets, other vertex maps). Per-polygon weights go out as `VMAD`
+  `WGHT` and come back in.
 - Every imported mesh should go through `finish_mesh` in `mod.rs`. It
   splits keyhole polygons (Operandi meshes never hold them), records
   degenerate polygons and odd edges as notes, and validates the mesh.
