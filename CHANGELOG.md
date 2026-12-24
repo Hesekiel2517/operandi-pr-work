@@ -5,6 +5,22 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A Smoke Domain's **Rich Limit** lets fire run out of air: fuel thicker
+  than the limit doesn't burn, so a rich fire burns only where the air
+  mixes in, as a thin, folded sheet around its fuel, like a real flame.
+  0 (the default) burns as before. Scenes using it save as native version
+  201.
+
+- A new Smoke Domain's fire burns a **share of its fuel** each second
+  (**Burn Mode** in the Fire section), so its flame rises off the source and
+  fades towards its tip. Before, a fire source with the default settings
+  burned all its fuel where it started and showed only a glowing ball.
+  Older scenes keep burning a fixed amount and look as they did.
+
+- A Smoke Domain's **Expansion** makes fire swell as it burns: the flame
+  balloons out, pushes the air around it away and folds at its edge. 0 (the
+  default) burns as before. Scenes using it save as native version 201.
+
 - A Particle Surface has **Point Smoothing** and a **Blob Shape**: smoothed,
   stretched blobs make a liquid one smooth body, and thin sheets and
   pouring streams stay thin instead of breaking into beads. A new surface

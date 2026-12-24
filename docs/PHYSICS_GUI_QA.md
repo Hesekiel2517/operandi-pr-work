@@ -271,3 +271,22 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     one smooth body. Set Point Smoothing 0 and Blob Shape Round: the top
     turns into a heap of balls; back to 0.9 and Stretched: smooth again.
     Stretch is greyed out while Round. Each change is one undo step.
+53. Fire that swells. Add a cube 0.2 m wide, Smoke Source type fire on
+    it, and in the Smoke Domain set Voxel Size 0.03 m. Simulate 30 frames
+    and look at the flame from the side. Set **Expansion** to 4 in the Fire
+    section (its hover text explains it) and simulate again: the flame is
+    wider, rounder at the top and its edge folds into curls. Undo puts 0
+    back. Save, reopen: Expansion is still 4.
+54. Fire that rises. Add a cube 0.2 m wide and make it a Smoke Source of
+    type fire. In the new Smoke Domain's Fire section, **Burn Mode** reads
+    Share of Fuel. Simulate 48 frames: the flame rises well above the cube
+    and fades towards its top. Set Burn Mode to Fixed Amount and simulate
+    again: only the cube's own box glows. Undo puts Share of Fuel back.
+    Raise Burn Rate to 6: the flame gets shorter. Save, reopen: the mode
+    is kept.
+55. Fire that burns where the air is. Add a cube 0.2 m wide and make it a
+    Smoke Source of type fire with **Fuel** 20. Simulate 30 frames: the
+    flame glows as a filled cloud. In the Smoke Domain's Fire section set
+    **Rich Limit** to 3 (its hover text explains it) and simulate again:
+    the flame's core goes dark and it burns as a thin glowing sheet around
+    it, rising higher. Undo puts 0 back. Save, reopen: Rich Limit is 3.

@@ -216,6 +216,22 @@ const STITCH_VERSION: u32 = 182;
 /// know the texture.
 const STITCH_HOLES_VERSION: u32 = 189;
 
+/// Version 201: a Smoke Domain whose fire swells (Expansion, PHYS-Q53),
+/// burns a share of its fuel (Burn Mode, PHYS-Q55) or runs out of air
+/// (Rich Limit, PHYS-Q56). An older build would burn it without swelling,
+/// a fixed amount a second, wherever it is hot.
+const FIRE_EXPANSION_VERSION: u32 = 201;
+
+fn has_new_fire(scene: &Scene) -> bool {
+    // Without fuel nothing burns, so smoke alone opens in older builds.
+    let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
+    (scene.items.iter()).any(|item| {
+        (item.smoke_domain()).is_some_and(|d| {
+            d.expansion != 0.0 || d.rich_limit != 0.0 || (fuel && !d.burn_mode.is_fixed())
+        })
+    })
+}
+
 /// Version 200: a Particle Surface with Point Smoothing or stretched blobs
 /// (physics_surface_kernels.rs, PHYS-Q52). An older build would mesh it
 /// with plain round blobs.
@@ -2196,8 +2212,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 96] = [
+    let checks: [(VersionCheck, u32); 97] = [
         (has_time_scale, TIME_SCALE_VERSION),
+        (has_new_fire, FIRE_EXPANSION_VERSION),
         (has_surface_blobs, SURFACE_BLOBS_VERSION),
         (has_constraint_switch, CONSTRAINT_SWITCH_VERSION),
         (has_joint_axes, JOINT_AXES_VERSION),
@@ -3241,6 +3258,12 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
+    if doc.version < FIRE_EXPANSION_VERSION && has_new_fire(&doc.scene) {
+        return Err(format!(
+            "A fire with Expansion, a Rich Limit or a Share of Fuel burn requires native version \
+             {FIRE_EXPANSION_VERSION}"
+        ));
+    }
     if doc.version < SURFACE_BLOBS_VERSION && has_surface_blobs(&doc.scene) {
         return Err(format!(
             "A Particle Surface with Point Smoothing or stretched blobs requires native version {SURFACE_BLOBS_VERSION}"

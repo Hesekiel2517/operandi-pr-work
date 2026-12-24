@@ -49,7 +49,7 @@ use crate::smoke_advect::{Ambient, Dims, Velocity, advect, keep_amount, par_map}
 use crate::smoke_islands::{Busy, hull, rebox};
 use crate::smoke_live::{Live, cover};
 use crate::smoke_matter::{Matter, Stir, stir};
-use crate::smoke_pressure::{Boundary, face_sides, project};
+use crate::smoke_pressure::{Boundary, face_sides, project_expanding};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
 
 /// Density or fuel below this is nothing, so the active box stays tight.
@@ -431,7 +431,9 @@ impl SmokeWorld {
         self.add_forces(b.run, b.d, grid, &b.solids.solid, frame, t, h);
     }
 
-    /// The pressure projection: the velocity becomes divergence-free.
+    /// The pressure projection: the velocity becomes divergence-free, or,
+    /// where fuel burns with an expansion, spreads out as much as the
+    /// burning makes gas.
     fn project_box(&self, b: &StepBox, grid: &mut SmokeGrid) {
         let boundary = Boundary {
             solid: &b.solids.solid,
@@ -439,12 +441,21 @@ impl SmokeWorld {
             closed: b.closed,
             liquid: None,
         };
-        project(
+        let expansion = (b.run.desc.fire).filter(|f| f.expansion > 0.0).map(|f| {
+            grid.flame
+                .iter()
+                .map(|&burning| burning * f.expansion)
+                .collect::<Vec<f32>>()
+        });
+        project_expanding(
             b.d,
             [&mut grid.u, &mut grid.v, &mut grid.w],
             &boundary,
-            b.run.desc.pressure_iterations,
-            b.run.desc.pressure_tolerance,
+            expansion.as_deref(),
+            (
+                b.run.desc.pressure_iterations,
+                b.run.desc.pressure_tolerance,
+            ),
             self.card(),
         );
     }
@@ -996,7 +1007,7 @@ fn burn(run: &SmokeRun, grid: &mut SmokeGrid, h: f32) {
     for c in 0..grid.fuel.len() {
         let fuel = grid.fuel[c];
         if fuel > 0.0 && grid.temperature[c] >= fire.ignition_temperature {
-            let burned = fuel.min(fire.burn_rate * h);
+            let burned = fire.burn.burned(fuel, fire.burn_rate * fire.air(fuel), h);
             grid.fuel[c] = fuel - burned;
             grid.temperature[c] += fire.heat * burned;
             grid.density[c] += fire.smoke * burned;

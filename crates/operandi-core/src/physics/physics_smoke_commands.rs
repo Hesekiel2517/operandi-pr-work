@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text, vector};
 use crate::physics_items::PhysicsData;
-use crate::physics_smoke::{DomainEdit, SmokeSource, SourceEdit, SourceKind};
+use crate::physics_smoke::{BurnMode, DomainEdit, SmokeSource, SourceEdit, SourceKind};
 use crate::{Command, Editor, Result};
 
 type Args = Map<String, Value>;
@@ -251,6 +251,15 @@ fn domain_edit(a: &Args) -> Result<DomainEdit> {
         "burnRate" => DomainEdit::BurnRate(number(a)?),
         "flameHeat" => DomainEdit::FlameHeat(number(a)?),
         "flameSmoke" => DomainEdit::FlameSmoke(number(a)?),
+        "expansion" => DomainEdit::Expansion(number(a)?),
+        "burnMode" => {
+            let word = text(a)?;
+            DomainEdit::BurnMode(
+                BurnMode::from_word(&word)
+                    .ok_or_else(|| format!("Unknown burn mode '{word}': fixed or proportional"))?,
+            )
+        }
+        "richLimit" => DomainEdit::RichLimit(number(a)?),
         "substeps" => {
             let v = number(a)?;
             if v.fract() != 0.0 || !(1.0..=64.0).contains(&v) {
@@ -386,6 +395,9 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "burnRate": d.burn_rate,
                 "flameHeat": d.flame_heat,
                 "flameSmoke": d.flame_smoke,
+                "expansion": d.expansion,
+                "burnMode": d.burn_mode.word(),
+                "richLimit": d.rich_limit,
                 "substeps": d.substeps,
                 "cfl": d.cfl,
                 "maxSubsteps": d.max_substeps,

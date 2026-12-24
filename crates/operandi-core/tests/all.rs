@@ -1034,6 +1034,12 @@ mod physics_continua_values;
 mod physics_core;
 #[path = "physics_events.rs"]
 mod physics_events;
+#[path = "physics_fire_air.rs"]
+mod physics_fire_air;
+#[path = "physics_fire_burn.rs"]
+mod physics_fire_burn;
+#[path = "physics_fire_expansion.rs"]
+mod physics_fire_expansion;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
