@@ -3181,11 +3181,6 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
-    if doc.version < PARTICLE_PUSH_VERSION && has_particle_push(&doc.scene) {
-        return Err(format!(
-            "Particles that push bodies require native version {PARTICLE_PUSH_VERSION}"
-        ));
-    }
     if doc.version < CLOTH_PUSH_VERSION && has_cloth_push(&doc.scene) {
         return Err(format!(
             "Cloth that pushes bodies requires native version {CLOTH_PUSH_VERSION}"
@@ -3335,6 +3330,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for versions 178 and later, kept apart so
 /// `check_newer_features` stays under the function size limit.
 fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < PARTICLE_PUSH_VERSION && has_particle_push(&doc.scene) {
+        return Err(format!(
+            "Particles that push bodies require native version {PARTICLE_PUSH_VERSION}"
+        ));
+    }
     if doc.version < TEXTURE_BAKES_VERSION && has_texture_bakes(&doc.scene) {
         return Err(format!(
             "Texture bakes require native version {TEXTURE_BAKES_VERSION}"
