@@ -39,6 +39,9 @@ pub(crate) struct JointSlot {
     /// Force (N) and torque (N·m) past which it breaks.
     pub break_force: f32,
     pub break_torque: f32,
+    /// A fixed joint or a bond: it holds all six axes, and shares its
+    /// load with the others like it on the same two bodies.
+    pub locked: bool,
 }
 
 /// Adds every constraint to `world`; `body` finds a body's handle and
@@ -79,6 +82,7 @@ pub(crate) fn insert_joints(
             anchor: anchor.translation,
             break_force,
             break_torque,
+            locked: matches!(c.kind, ConstraintKind::Fixed | ConstraintKind::Bond),
         });
     }
     (slots, anchor)
@@ -152,41 +156,119 @@ fn free_axis(
 /// After a substep: takes out every joint whose force or torque went past
 /// its limits. Rapier runs its solver iterations as small steps of their
 /// own, and a joint's impulses are those of the last one.
+///
+/// Locked joints (fixed joints and bonds) on the same two bodies share
+/// their load evenly: they hold the bodies together as one, and Rapier's
+/// solver splits a load between such redundant joints any way it likes
+/// (a wall's ten bonds to the ground: the last one carried the whole
+/// wall's weight and the bonds broke one after another under it).
 pub(crate) fn break_overloaded(world: &mut PhysicsWorld, slots: &[JointSlot]) {
-    let p = &world.integration_parameters;
-    let dt = p.dt / p.num_solver_iterations.max(1) as f32;
-    for slot in slots {
-        if slot.break_force.is_infinite() && slot.break_torque.is_infinite() {
+    let loads = shared(world, slots, joint_loads(world, slots));
+    for (slot, load) in slots.iter().zip(loads) {
+        let Some((force, torque)) = load else {
             continue;
-        }
-        let Some(joint) = world.impulse_joints.get(slot.handle) else {
-            continue; // broken already
         };
-        let i = joint.impulses;
-        let (lin, ang) = (
-            Vector::new(i[0], i[1], i[2]) / dt,
-            Vector::new(i[3], i[4], i[5]) / dt,
-        );
-        let torque = match world.bodies.get(slot.body) {
-            // Rapier pushes body A through its centre of mass: the torque
-            // about the joint is that force's moment about the anchor (in
-            // the joint's frame on B) plus what the turning rows take.
-            Some(a) => {
-                let frame = world
-                    .bodies
-                    .get(joint.body1())
-                    .map_or(joint.data.local_frame1.rotation, |b| {
-                        b.position().rotation * joint.data.local_frame1.rotation
-                    });
-                let arm = a.center_of_mass() - a.position().transform_point(slot.anchor);
-                (frame * ang + arm.cross(frame * lin)).length()
-            }
-            None => ang.length(),
-        };
-        if lin.length() > slot.break_force || torque > slot.break_torque {
+        if force > slot.break_force || torque > slot.break_torque {
             world.remove_impulse_joint(slot.handle);
         }
     }
+}
+
+/// Each joint's force and torque from its impulses; `None` when it is
+/// broken already, or can't break and shares with no other.
+fn joint_loads(world: &PhysicsWorld, slots: &[JointSlot]) -> Vec<Option<(f32, f32)>> {
+    let p = &world.integration_parameters;
+    let dt = p.dt / p.num_solver_iterations.max(1) as f32;
+    slots
+        .iter()
+        .map(|slot| {
+            if !slot.locked && slot.break_force.is_infinite() && slot.break_torque.is_infinite() {
+                return None;
+            }
+            let joint = world.impulse_joints.get(slot.handle)?;
+            let i = joint.impulses;
+            let (lin, ang) = (
+                Vector::new(i[0], i[1], i[2]) / dt,
+                Vector::new(i[3], i[4], i[5]) / dt,
+            );
+            let torque = match world.bodies.get(slot.body) {
+                // Rapier pushes body A through its centre of mass: the
+                // torque about the joint is that force's moment about the
+                // anchor (in the joint's frame on B) plus what the turning
+                // rows take.
+                Some(a) => {
+                    let frame = world
+                        .bodies
+                        .get(joint.body1())
+                        .map_or(joint.data.local_frame1.rotation, |b| {
+                            b.position().rotation * joint.data.local_frame1.rotation
+                        });
+                    let arm = a.center_of_mass() - a.position().transform_point(slot.anchor);
+                    (frame * ang + arm.cross(frame * lin)).length()
+                }
+                None => ang.length(),
+            };
+            Some((lin.length(), torque))
+        })
+        .collect()
+}
+
+/// Gives every locked joint the mean load of the locked joints on its two
+/// bodies.
+fn shared(
+    world: &PhysicsWorld,
+    slots: &[JointSlot],
+    mut loads: Vec<Option<(f32, f32)>>,
+) -> Vec<Option<(f32, f32)>> {
+    let pair = |slot: &JointSlot| {
+        let joint = world.impulse_joints.get(slot.handle)?;
+        let (a, b) = (joint.body1(), joint.body2());
+        Some(if a.into_raw_parts() <= b.into_raw_parts() {
+            (a, b)
+        } else {
+            (b, a)
+        })
+    };
+    let mut groups: Vec<((RigidBodyHandle, RigidBodyHandle), Vec<usize>)> = Vec::new();
+    for (k, slot) in slots.iter().enumerate() {
+        if !slot.locked || loads[k].is_none() {
+            continue;
+        }
+        let Some(key) = pair(slot) else { continue };
+        match groups.iter_mut().find(|(g, _)| *g == key) {
+            Some((_, members)) => members.push(k),
+            None => groups.push((key, vec![k])),
+        }
+    }
+    for (_, members) in groups.iter().filter(|(_, m)| m.len() > 1) {
+        let n = members.len() as f32;
+        let (mut force, mut torque) = (Vector::ZERO, 0.0);
+        for &k in members {
+            force += joint_force(world, &slots[k]);
+            torque += loads[k].map_or(0.0, |l| l.1);
+        }
+        for &k in members {
+            loads[k] = Some((force.length() / n, torque / n));
+        }
+    }
+    loads
+}
+
+/// A joint's force in world axes, from its impulses.
+fn joint_force(world: &PhysicsWorld, slot: &JointSlot) -> Vector {
+    let p = &world.integration_parameters;
+    let dt = p.dt / p.num_solver_iterations.max(1) as f32;
+    let Some(joint) = world.impulse_joints.get(slot.handle) else {
+        return Vector::ZERO;
+    };
+    let i = joint.impulses;
+    let frame = world
+        .bodies
+        .get(joint.body1())
+        .map_or(joint.data.local_frame1.rotation, |b| {
+            b.position().rotation * joint.data.local_frame1.rotation
+        });
+    frame * Vector::new(i[0], i[1], i[2]) / dt
 }
 
 /// After bonds broke: a joint on a piece that moved onto a body of its

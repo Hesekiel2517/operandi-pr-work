@@ -99,6 +99,7 @@ const WORLD: BodyView = BodyView {
     q: Rotation::IDENTITY,
     dx: Vector::ZERO,
     dq: Vector::ZERO,
+    q0: Rotation::IDENTITY,
     mass: 0.0,
 };
 
