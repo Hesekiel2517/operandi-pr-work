@@ -594,7 +594,7 @@ impl Mesh {
             _ => 3,
         };
         f.vertices.len() < min
-            || f.vertices.len() > 4096
+            || f.vertices.len() > crate::geometry::face_reason::MAX_CORNERS
             || f.vertices
                 .iter()
                 .any(|&i| i as usize >= self.vertices.len())

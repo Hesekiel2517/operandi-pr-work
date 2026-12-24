@@ -1081,7 +1081,11 @@ impl Operandi {
             (None, None) => None,
             _ => return Err("Give both width and height, or neither".into()),
         };
-        let path = args.get("path").and_then(Value::as_str).map(PathBuf::from);
+        let path = args
+            .get("path")
+            .and_then(Value::as_str)
+            .map(|p| operandi_mcp::render::absolute_path(std::path::Path::new(p)))
+            .transpose()?;
         if let Some(p) = &path
             && !p.extension().is_some_and(|e| {
                 ["png", "jpg", "jpeg"]
