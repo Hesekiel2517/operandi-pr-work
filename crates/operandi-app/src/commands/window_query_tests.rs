@@ -52,7 +52,10 @@ fn a_pick_without_a_point_uses_the_pointer() {
     assert_eq!(ask(&app, "operandi.view.pick"), Ok(Value::Null));
     app.nav_pointer = Some(app.viewport_rect.center());
     let pointer = ask(&app, "operandi.view.pick").unwrap();
-    assert_eq!(pointer, ask(&app, "operandi.view.pick x:400 y:300").unwrap());
+    assert_eq!(
+        pointer,
+        ask(&app, "operandi.view.pick x:400 y:300").unwrap()
+    );
     app.nav_pointer = Some(Pos2::ZERO);
     assert_eq!(ask(&app, "operandi.view.pick"), Ok(Value::Null));
 
