@@ -326,6 +326,25 @@ def _bridge(name, args):
     return _json.loads(text) if text else None
 
 
+def scene_info(under=None, name=None, kind=None, within=None, brief=False,
+               history=True, offset=None, limit=None):
+    """The scene as a dict, as the MCP bridge's scene_info answers: items
+    (id, name, kind, parent, visible, shown, transform, element counts and
+    world bounds), selection, live_tool, symmetry, undo and redo (labels)
+    and references. under (an item id), name ("Crate*"), kind ("mesh") and
+    within ({"min": [x, y, z], "max": [x, y, z]} in metres) choose items;
+    brief and history=False leave things out; offset and limit give a part,
+    with total and, while more remain, next_offset. Changes nothing."""
+    args = {"under": under, "name": name, "kind": kind, "within": within,
+            "offset": offset, "limit": limit}
+    args = {k: v for k, v in args.items() if v is not None}
+    if brief:
+        args["brief"] = True
+    if not history:
+        args["history"] = False
+    return _bridge("scene_info", args)
+
+
 def item_get(item, copies=False):
     """One item as a dict: id, name, kind, parent, visible and its local
     transform (translation m, rotation radians XYZ, scale, shear), plus a
@@ -844,6 +863,21 @@ def enabled(line):
     lit is True when its button shows as on. An unknown command raises
     CommandError. Only the app answers it."""
     return query("operandi.command.state", line=str(line))
+
+
+def pref(name):
+    """A preference's value, by the name pref.value takes ("updates.channel";
+    help pref.value lists them): True or False, a number, text or a list.
+    Percentages are fractions, angles are radians and colors are "#rrggbb",
+    as pref.value takes them. An unknown name raises CommandError. Only the
+    app answers it."""
+    return query("operandi.pref.query", name=str(name))
+
+
+def layout():
+    """The window's layout as a dict: name, and names (every layout, which
+    run("layout.restore", name) shows). Only the app answers it."""
+    return query("operandi.layout.query")
 
 
 def _ask(kind, headless, **what):

@@ -444,9 +444,12 @@ kit asks for the records again only when that changes. The Octane Live Bridge ki
 **What only the window knows.** `operandi.views()` answers every 3D view,
 `pick(point, view)` what is under a point of one (or under the pointer),
 `snapping()` the snap targets in use, and `enabled(line)` whether a
-command line can run now, with the reason when it can't. Only the app
+command line can run now, with the reason when it can't. `pref(name)`
+reads one preference and `layout()` names the layout showing. Only the app
 answers these (`operandi.view.list`, `operandi.view.pick`,
-`operandi.snapping.query`, `operandi.command.state`).
+`operandi.snapping.query`, `operandi.command.state`, `operandi.pref.query`,
+`operandi.layout.query`). `scene_info(...)` is the MCP bridge's, with its
+filters, and works everywhere.
 
 **Asking the person.** A kit's command, timer or `post`ed job, and any
 script, can stop to ask. The dialogs are Operandi's own, so a kit gives
