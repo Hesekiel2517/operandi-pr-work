@@ -1535,6 +1535,23 @@ Operandi's own `run(mesh, channels)` API. The MCP tools (`pymeshop_*`,
 MIT text is in `LICENSES/MIT-pyMop.txt` and at the top of
 `meshop_runtime.py`. No new crate.
 
+## Python Mesh Op presets and particles from pyMop (2026-12-24, `operandi-core/src/meshops/python_presets/`)
+
+Eight shipped presets are rewritten from pyMop's presets of the same
+names (`py_nodes/py_mop_presets` and `py_nodes/py_mop/presets` in
+https://github.com/Pixel-Fondue/modini; Copyright (c) 2020 ShawnFrueh;
+MIT): Detriangulate, Gradient Channel, Icosahedron, Particle to Vert,
+Plexus, Recaman's Sequence, ReOrient Mesh and Spin Edge. Each keeps the
+original's idea and, where it has one, its algorithm (Icosahedron's
+golden rectangles, Plexus's shuffled nearest links, Recaman's
+half-circles, Spin Edge's rotated outline), written for Operandi's
+`run(mesh, channels)` API; none of the Modo mesh API, storage objects or
+visitors is used. The particles a script reads (`particles`, also
+`particle_list`, `operandi-core/src/meshops/meshop_python_particles.rs`
+and `Particles` in `operandi-python/src/meshop_runtime.py`) follow the
+idea of pyMop's `particle_list`, with Operandi's own data. The MIT text
+is in `LICENSES/MIT-pyMop.txt`. No new crate.
+
 ## Convert to Instancer from h3d_propagate_tools (2026-11-30, `operandi-core/src/duplication/best_fit.rs`)
 
 `best_fit.rs` (the best-fit rigid transform with one uniform scale, the

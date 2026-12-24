@@ -86,6 +86,7 @@ pub(crate) mod meshop_primitive_slice;
 pub(crate) mod meshop_push_influence;
 pub mod meshop_python;
 pub mod meshop_python_data;
+pub mod meshop_python_particles;
 pub(crate) mod meshop_radial_sweep;
 pub(crate) mod meshop_remap_weight;
 pub mod meshop_rename;

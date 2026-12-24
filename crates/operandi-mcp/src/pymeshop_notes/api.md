@@ -44,7 +44,19 @@ point).
   space (the reading item's, not its own), and carries everything above
   (points, polygons, materials, parts, kinds, UVs, weights, colours,
   morphs, creases, rotations, scales) except `selected` and `falloff`,
-  so `inputs[0].copy()` is a whole copy.
+  so `inputs[0].copy()` is a whole copy. `inputs[i].particles` is its
+  points as particles (below).
+- `particles` (also `particle_list`): the inputs that are point sources (a
+  physics Particles item, or a mesh of points only), each a sequence of
+  particles in this item's space. A particle is a dict: `pos` /
+  `position`, `velocity` (m/s; 0 for a mesh), `id`, `size`, `scale`,
+  `rotation` (XYZ angles, as `mesh.rotations` holds them), `orientation`
+  (quaternion x, y, z, w), `matrix` (its axes, scaled, as rows) and every
+  value the source carries (a Particles item's simulation values such as
+  `age`; a mesh's weight maps). The sequence also has the columns as
+  lists (`positions`, `velocities`, `ids`, `sizes`, `scales`,
+  `rotations`, `orientations`, `values`), `.simulated`, `.name` and
+  `.item`. A Particles item's particles are those at the current time.
 - `scene_time`: the scene time in seconds (an op that reads it re-runs when
   the time changes).
 - `print()`: shows on the op's row (`pymeshop_get` → `printed`).
