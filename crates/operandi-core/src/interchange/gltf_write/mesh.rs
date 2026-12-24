@@ -129,7 +129,7 @@ impl Writer<'_> {
     /// Every surface polygon's triangles as glTF vertices, one per unique
     /// corner.
     fn surface_vertices(&mut self, wm: &WorldMesh, owner: &Item, layout: &UvLayout) -> Vertices {
-        let normals = crate::interchange::corner_normals(wm);
+        let normals = crate::interchange::surface_normals::corner_normals(wm);
         let mesh = &wm.mesh;
         let colours = ColourMap::of(mesh);
         let mut set_names: Vec<Vec<&str>> = vec![Vec::new(); mesh.faces.len()];
