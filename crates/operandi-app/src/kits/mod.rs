@@ -17,6 +17,7 @@ pub(crate) mod kit_forms;
 pub(crate) mod kit_get_ui;
 #[cfg(test)]
 pub(crate) mod kit_get_ui_tests;
+pub(crate) mod kit_icons;
 #[cfg(test)]
 pub(crate) mod kit_interface_tests;
 pub(crate) mod kit_item_draw;
@@ -30,6 +31,9 @@ pub(crate) mod kit_panel_memory;
 #[cfg(test)]
 pub(crate) mod kit_panel_memory_tests;
 pub(crate) mod kit_picture;
+#[cfg(test)]
+pub(crate) mod kit_places_tests;
+pub(crate) mod kit_property_ui;
 #[cfg(test)]
 pub(crate) mod kit_reference_tests;
 pub(crate) mod kit_setting_page;

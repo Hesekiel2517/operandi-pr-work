@@ -37,6 +37,9 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   `toolbar_scroll_bars.rs`: the opt-in Tool Bar Scroll Bars preference.
   `tool_tab_order.rs` handles tab drags and the saved order for each tool set.
 
+- `mode_bar_overflow.rs`: the mode bar's parts and its » menu;
+  `mode_bar_kits.rs`: the slot kits add buttons to.
+
 ## Testing
 
 23 `*_tests.rs` files here. `scripts/check-fast.sh form` or `... layout`.

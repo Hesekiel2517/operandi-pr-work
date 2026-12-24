@@ -84,7 +84,8 @@ pub(crate) struct State {
     /// The control being dragged: its form's id and its index there.
     drag: Option<(String, usize)>,
     /// Custom icon pictures, by path (`None`: it didn't load).
-    icons: HashMap<String, Option<TextureHandle>>,
+    /// The flag is whether the colours were light (`kit_icons`).
+    icons: HashMap<(String, bool), Option<TextureHandle>>,
     /// The tool set and tab the tool bar showed last, other than the
     /// Workbench: what it goes back to while the Workbench is edited in
     /// its own panel (toolbox_edit.rs).
@@ -1349,21 +1350,31 @@ impl Operandi {
     /// 64 px); `None` when the file is missing or unreadable, so the caller
     /// draws its placeholder (UIC-314).
     pub(crate) fn workbench_icon(&mut self, ctx: &Context, path: &str) -> Option<TextureId> {
+        let light = theme::is_light();
         self.workbench
             .icons
-            .entry(path.to_owned())
+            .entry((path.to_owned(), light))
             .or_insert_with(|| {
-                let image = custom_icon_picture(std::path::Path::new(path))?;
+                let shown = kits::kit_icons::for_colours(std::path::Path::new(path), light);
+                let image = custom_icon_picture(&shown)?;
                 Some(ctx.load_texture(format!("workbench-icon {path}"), image, Default::default()))
             })
             .as_ref()
             .map(TextureHandle::id)
     }
 
+    /// Reads the custom icons from disk again when they are next drawn.
+    pub(crate) fn forget_icons(&mut self) {
+        self.workbench.icons.clear();
+    }
+
     /// Tests: whether the custom icon at `path` loaded.
     #[cfg(test)]
     pub(crate) fn workbench_icon_loaded(&self, path: &str) -> bool {
-        self.workbench.icons.get(path).is_some_and(Option::is_some)
+        self.workbench
+            .icons
+            .iter()
+            .any(|((p, _), icon)| p == path && icon.is_some())
     }
 
     /// A property control: the open tool's Tool Properties row, when its

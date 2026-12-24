@@ -158,6 +158,10 @@ pub struct KitManifest {
     /// Keys for command lines (`[[keymap]]`, API 2; `kit_interface`).
     #[serde(default, rename = "keymap")]
     pub keymaps: Vec<crate::kits::kit_interface::KeymapDecl>,
+    /// Sections in an item's or a tool's Properties (`[[properties]]`,
+    /// API 2; `kit_properties`).
+    #[serde(default)]
+    pub properties: Vec<crate::kits::kit_properties::SectionDecl>,
     /// The kit's page in the Preferences window (`[[setting]]`, API 2;
     /// `kit_setting_rows`).
     #[serde(default, rename = "setting")]
@@ -1475,6 +1479,7 @@ impl KitManifest {
         self.check_panels()?;
         self.check_views()?;
         self.check_interface()?;
+        self.check_properties()?;
         crate::kits::kit_setting_rows::check_decls(&self.settings)?;
         let mut seen = std::collections::BTreeSet::new();
         for imp in &self.importers {
@@ -1838,7 +1843,7 @@ fn check_extension(ext: &str) -> Result<()> {
 }
 
 /// A relative path that stays inside the kit's folder.
-pub(crate) fn check_inside(path: &str) -> Result<()> {
+pub fn check_inside(path: &str) -> Result<()> {
     let p = Path::new(path);
     let inside = !path.is_empty()
         && !path.contains('\\')
