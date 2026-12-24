@@ -1168,7 +1168,9 @@ Added 2026-11-14, the maintainer's OK.
   Properties (UIC-66) is a pinned popover with its own close rules. [OP]
   A Dynamic Toolbox, or any toolbox form opened as a popover, pinned or
   not, resizes by dragging its bottom-right corner; its top-left corner
-  stays put, and each one opens at its own last size, also after a restart
+  stays put, and each one opens at its own last size, also after a restart.
+  Dragged wider it fits more buttons side by side, all one width; buttons
+  don't stretch across it. Edit rows stay one per line
   (the maintainer, 2026-12-24).
 - **UIC-187** **Popovers never tear off.** No grip, no dragging out into a
   floating window, no leaving the main window (this overrides UIC-71 for

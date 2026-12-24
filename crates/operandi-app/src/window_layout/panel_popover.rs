@@ -450,7 +450,7 @@ impl Operandi {
                             PopPanel::Form(id) => {
                                 egui::ScrollArea::vertical()
                                     .auto_shrink([false, false])
-                                    .show(ui, |ui| self.draw_form(ui, id));
+                                    .show(ui, |ui| self.draw_form_columns(ui, id));
                             }
                         })
                     });

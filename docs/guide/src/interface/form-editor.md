@@ -125,8 +125,8 @@ operandi.panel.popover panel:form.toolbox.my-tools
 It opens just right of the pointer. Click the circle in its title strip
 to pin it so it stays, and drag the strip to move it.
 
-Drag its bottom-right corner to resize it. Wider shows more of each tool's
-name; narrow, the buttons become icons. When it is too short for all its
+Drag its bottom-right corner to resize it. Wider fits more buttons side by
+side; narrow, the buttons become icons. When it is too short for all its
 tools, scroll. Each toolbox opens at the size you left it, also after you
 restart. Press **Esc** while dragging to go back to the size it had.
 

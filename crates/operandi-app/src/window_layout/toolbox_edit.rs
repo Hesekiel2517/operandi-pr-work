@@ -21,6 +21,7 @@ use crate::form::command_form::{Control, End, Form, FormRef, IconMode, Style, Wi
 use crate::form::inline_path as ip;
 use crate::panel_popover::PopPanel;
 use crate::toolbox::{Category, ToolSet};
+use crate::window_layout::toolbox_columns::MAX_COLUMN;
 use crate::workbench::{TOOLBOX_WORKBENCH, TOP_WORKBENCH, control_name};
 use crate::*;
 
@@ -288,11 +289,16 @@ impl Operandi {
         let by_mode = self.is_mode_toolbox(id);
         ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(ui, |ui| match (editing, by_mode) {
-                (false, true) => self.draw_form(ui, id),
-                (false, false) => self.workbench_live_items(ui, id),
-                (true, true) => self.mode_group_rows(ui, id),
-                (true, false) => self.workbench_edit_items(ui, id, false),
+            .show(ui, |ui| {
+                if by_mode && !editing {
+                    return self.draw_form_columns(ui, id);
+                }
+                ui.set_max_width(ui.available_width().min(MAX_COLUMN));
+                match (editing, by_mode) {
+                    (false, _) => self.workbench_live_items(ui, id),
+                    (true, true) => self.mode_group_rows(ui, id),
+                    (true, false) => self.workbench_edit_items(ui, id, false),
+                }
             });
     }
 

@@ -115,6 +115,7 @@ pub(crate) mod toolbar_scroll_bars_tests;
 #[cfg(test)]
 pub(crate) mod toolbar_width_tests;
 pub(crate) mod toolbox;
+pub(crate) mod toolbox_columns;
 pub(crate) mod toolbox_edit;
 #[cfg(test)]
 pub(crate) mod toolbox_edit_tests;
