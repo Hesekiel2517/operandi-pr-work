@@ -27,6 +27,7 @@ pub mod scene_snapshot;
 mod scene_snapshot_lights;
 mod scene_snapshot_maps;
 pub mod selection_query;
+pub mod state_query;
 #[cfg(test)]
 mod tests;
 mod tool_ids;

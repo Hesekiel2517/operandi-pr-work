@@ -284,6 +284,24 @@ selected items, and every active mesh's vertices, edges and polygons.
 Components picked on a Mesh Stack's result come in `on_stack`, because
 their numbers are that result's.
 
+**The tool and its settings.** `operandi.tool()` answers the open tool's
+name, values and falloffs, or None. `action_center()`, `work_plane()` and
+`symmetry()` answer those settings; the Action Center comes with the
+centre and axes it gives on this selection, one group per piece under
+Local. `falloff_weights(item)` answers a weight per point, so a command
+can respect the falloff as the tools do.
+`raycast(origin, direction, near, far, items)` answers the nearest visible
+polygon a world ray crosses (meshes as modelled, not a Mesh Stack's
+result). Each is also a query: `operandi.tool.query`,
+`operandi.actionCenter.query`, `operandi.workPlane.query`,
+`operandi.symmetry.query`, `operandi.falloff.weights` and
+`operandi.scene.raycast`.
+
+**The commands.** `operandi.commands(filter=)` lists the command names and
+`operandi.command_help(name)` answers one command's arguments, help and
+class (the query `operandi.command.query [name:] [filter:]`). A kit's
+`[[command]]` ones are in it; its `[[python.command]]` ones are not.
+
 **Item tags.** Kits find their items by tags, which save with the scene
 and follow undo: `item.channel item:<id> name:tag:PLID value:11` (an empty
 value removes it; `value:?` reads it) and the query

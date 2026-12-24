@@ -108,6 +108,16 @@ pub(super) const COMMANDS: &[Entry] = &[
         ])
         .example("operandi.workPlane.edit 0 1 0 0 0 0")
         .operandi().ui(),
+    script("operandi.workPlane.query", View, "Reads the work plane as JSON: automatic, or its centre and axes.")
+        .on_editor(
+            "Read the work plane as JSON: automatic (each view picks its own; center, axes and normal are then null), center [x, y, z] in world metres, axes (X and Z in the plane, Y its normal) and normal.",
+            &[],
+            crate::state_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.workPlane.query"),
     action("Rotate Work Plane X", View, "Turns the work plane 90 degrees about its local X axis.")
         .operandi().ui(),
     action("Rotate Work Plane Z", View, "Turns the work plane 90 degrees about its local Z axis.")
