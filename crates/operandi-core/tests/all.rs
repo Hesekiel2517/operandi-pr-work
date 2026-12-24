@@ -1014,6 +1014,8 @@ mod physics_cache_budget;
 mod physics_channels;
 #[path = "physics_cloth.rs"]
 mod physics_cloth;
+#[path = "physics_cloth_attach.rs"]
+mod physics_cloth_attach;
 #[path = "physics_constraints.rs"]
 mod physics_constraints;
 #[path = "physics_continua.rs"]

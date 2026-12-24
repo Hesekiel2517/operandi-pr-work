@@ -203,3 +203,16 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     subdivided cube a soft body (Keep Shape 0.5) and drop it onto a stack
     of three light boxes: the stack falls over. Save, reopen: Push Bodies
     keeps its state.
+47. Attach points to bodies. A kinematic box 0.2 m at y = 5 and a 2 m
+    polyline of 20 segments hanging from it, made cloth; a Dynamic box
+    0.5 m, Mass 20, under its lower end. Select the top point, pick the
+    kinematic box under Attachments and Attach Selected Points; the
+    lower point to the Dynamic box the same way. The list shows both
+    bodies with 1 point each. Play: the load hangs about 2 m under the
+    hook, doesn't fall through or fly up. Give the load a sideways start
+    velocity: it swings on the rope. Key the kinematic box moving 2 m to
+    one side: the rope and load follow and swing. Detach the load: it
+    falls. Undo brings it back. Make a sheet with one edge attached to a
+    Dynamic box on a collider floor and the far edge pinned to an
+    animated item: the box is dragged. Save, reopen: the attachments
+    and their weight maps are kept.

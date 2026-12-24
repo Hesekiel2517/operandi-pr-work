@@ -41,6 +41,19 @@ Pinned points don't fall: they move with the item.
 
 The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you can also paint it. Animate the item (move or rotate it) and its pinned points follow while the rest of the cloth trails behind.
 
+
+## Attach points to bodies
+
+Points can also hang on a rigid body: a rope on a crane's hook with a load at its other end, a sail on a mast, a flag on a moving car, a cloth tied to a box.
+
+1. Make the body a rigid body (Dynamic, Kinematic or Collider) on the same Dynamics Solver.
+2. Select the cloth's points to attach.
+3. On the Cloth tab, under **Attachments**, pick the body and choose **Attach Selected Points**.
+
+The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. Ropes, cloth and soft bodies all attach the same way.
+
+The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `attached:false`).
+
 ## Cloth settings
 
 | Row | What it does |

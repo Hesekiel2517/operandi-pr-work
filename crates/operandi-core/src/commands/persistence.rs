@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = CLOTH_PUSH_VERSION;
+const CURRENT_VERSION: u32 = CLOTH_ATTACH_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -220,6 +220,13 @@ const STITCH_HOLES_VERSION: u32 = 189;
 /// cloth from an older file is taken as off ([`hold_old_cloths`]): it
 /// leaves the bodies alone, as it did when it was saved.
 const CLOTH_PUSH_VERSION: u32 = 195;
+
+/// Cloth points attached to rigid bodies (`ClothSettings::attachments`).
+const CLOTH_ATTACH_VERSION: u32 = 196;
+
+fn has_cloth_attachments(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.cloth().is_some_and(|c| !c.attachments.is_empty()))
+}
 
 fn has_cloth_push(scene: &Scene) -> bool {
     (scene.items.iter()).any(|item| item.cloth().is_some_and(|c| c.push_bodies))
@@ -2134,7 +2141,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 90] = [
+    let checks: [(VersionCheck, u32); 91] = [
+        (has_cloth_attachments, CLOTH_ATTACH_VERSION),
         (has_cloth_push, CLOTH_PUSH_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
@@ -3170,8 +3178,19 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
     Ok(())
 }
 
+/// [`check_newer_features`] for versions 196 and later.
+fn check_features_from_196(doc: &Document) -> Result<()> {
+    if doc.version < CLOTH_ATTACH_VERSION && has_cloth_attachments(&doc.scene) {
+        return Err(format!(
+            "Cloth attached to bodies requires native version {CLOTH_ATTACH_VERSION}"
+        ));
+    }
+    Ok(())
+}
+
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    check_features_from_196(doc)?;
     if doc.version < CLOTH_PUSH_VERSION && has_cloth_push(&doc.scene) {
         return Err(format!(
             "Cloth that pushes bodies requires native version {CLOTH_PUSH_VERSION}"
