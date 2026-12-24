@@ -129,3 +129,102 @@ fn a_render_says_the_whole_path_it_writes() {
     assert!(request.path.is_absolute(), "{:?}", request.path);
     assert!(request.path.ends_with(Path::new("shots/front.png")));
 }
+
+/// Second list from the skills test (2026-12-24): an instance of a part
+/// made of Mesh Operations was reported at its Base Mesh's size.
+#[test]
+fn an_instance_of_a_mesh_stack_part_has_the_parts_bounds() {
+    let mut b = Bridge::new();
+    let id = stack_only_part(&mut b);
+    b.editor
+        .dispatch(operandi_core::Command::Mode(operandi_core::Mode::Item))
+        .unwrap();
+    b.editor
+        .dispatch(operandi_core::Command::InstanceItems)
+        .unwrap();
+    let copy = active(&mut b);
+    assert_ne!(copy, id);
+    let part = info(&mut b, copy);
+    assert!(close(&part["bounds"]["size"], [1.0, 1.0, 1.0]), "{part}");
+}
+
+/// Every editing answer names the item it worked on.
+#[test]
+fn answers_name_the_active_item() {
+    let mut b = Bridge::new();
+    let made = call(&mut b, "primitive_add", json!({"shape": "cube"}));
+    let id = active(&mut b);
+    assert_eq!(made["active"]["name"], info(&mut b, id)["name"], "{made}");
+}
+
+/// polygon_type sets; toggle switches over. Asking twice changes nothing.
+#[test]
+fn subdivision_set_makes_polygons_a_type_whatever_they_were() {
+    let mut b = Bridge::new();
+    call(&mut b, "primitive_add", json!({"shape": "cube"}));
+    let id = active(&mut b);
+    let polygons = |b: &mut Bridge, kind: &str| {
+        let got = call(b, "item_get", json!({"item": id}));
+        got["subdivision"][format!("{kind}_polygons")]
+            .as_u64()
+            .unwrap()
+    };
+    for _ in 0..2 {
+        call(
+            &mut b,
+            "subdivision_set",
+            json!({"polygon_type": "catmull_clark"}),
+        );
+        assert_eq!(polygons(&mut b, "catmull_clark"), 6);
+    }
+    let undo = b.editor.history.undo.len();
+    call(
+        &mut b,
+        "subdivision_set",
+        json!({"polygon_type": "subdivision", "subdivision_level": 3}),
+    );
+    assert_eq!(polygons(&mut b, "subdivision"), 6);
+    assert_eq!(b.editor.history.undo.len(), undo + 1, "one step");
+    call(&mut b, "subdivision_set", json!({"polygon_type": "face"}));
+    assert_eq!(polygons(&mut b, "face"), 6);
+    let bad = json!({"polygon_type": "face", "toggle": "subdivision"});
+    assert!(b.call("subdivision_set", &bad).is_err());
+    let bad = json!({"polygon_type": "round"});
+    assert!(b.call("subdivision_set", &bad).is_err());
+}
+
+#[test]
+fn a_cylinder_takes_an_axis() {
+    let mut b = Bridge::new();
+    call(
+        &mut b,
+        "primitive_add",
+        json!({"shape": "cylinder", "params": {"axis": "x", "radius": [2.0, 0.5, 0.5]}}),
+    );
+    let id = active(&mut b);
+    let mesh = b.editor.scene.item(id).unwrap().mesh.open().clone();
+    let ends = |v: glam::DVec3| (v.x.abs() - 2.0).abs() < 1e-9;
+    assert!(mesh.vertices.iter().all(|&v| ends(v)), "two rings along X");
+    // The next call without one is upright again.
+    call(&mut b, "scene_new", json!({}));
+    call(&mut b, "primitive_add", json!({"shape": "cylinder"}));
+    let id = active(&mut b);
+    let mesh = b.editor.scene.item(id).unwrap().mesh.open().clone();
+    assert!(
+        mesh.vertices
+            .iter()
+            .all(|v| (v.y.abs() - 0.75).abs() < 1e-9)
+    );
+}
+
+/// A direct edit refused because of the Mesh Stack names the command that
+/// opens the Base Mesh.
+#[test]
+fn a_refused_edit_on_a_mesh_stack_names_the_way_in() {
+    let mut b = Bridge::new();
+    stack_only_part(&mut b);
+    let why = b
+        .call("primitive_add", &json!({"shape": "cube"}))
+        .unwrap_err();
+    assert!(why.contains("deformer.selectBaseMesh"), "{why}");
+}

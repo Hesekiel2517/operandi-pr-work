@@ -33,9 +33,10 @@ def _line(command, args):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
-            # A typed line reads {...} as grouping and drops the braces,
-            # so JSON holding an object needs one more pair around it.
-            if "{" in value:
+            # A typed line reads {...} as grouping and "..." as quoting and
+            # drops both, so JSON holding an object or a text needs one
+            # more pair of braces around it.
+            if "{" in value or '"' in value:
                 value = "{" + value + "}"
         elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
             # Text that itself starts with a brace or holds a double quote
