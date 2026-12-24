@@ -29,6 +29,7 @@
 //! Without the `python` feature the crate still builds; every script then
 //! reports that Python isn't in this build.
 use operandi_core::Editor;
+use operandi_core::kits::kit_settings;
 use operandi_core::script_mesh::MeshData;
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,10 @@ mod kit_wire;
 pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
+mod queries;
+
+use queries::Queries;
+pub use queries::QueryStart;
 
 /// Makes this build's Python the engine Python Mesh Ops run on
 /// (operandi-core `meshop_python.rs`). Without the `python` feature it
@@ -83,6 +88,18 @@ pub struct Outcome {
     pub error: Option<String>,
     /// What a kit command that answers returned, as JSON.
     pub answer: Option<String>,
+    /// It ended with `operandi.Cancelled`, or was stopped after Cancel in
+    /// its progress window.
+    pub canceled: Option<Canceled>,
+}
+
+/// What became of a canceled script's changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Canceled {
+    /// All of them are undone.
+    Undone,
+    /// Undo no longer reached back to its start, so some may remain.
+    SomeRemain,
 }
 
 /// One piece of printed text.
@@ -134,7 +151,7 @@ pub enum Request {
         points: Vec<[f64; 3]>,
         polygons: Option<Vec<Vec<u32>>>,
         /// Per-polygon data (`operandi_core::script_mesh::POLYGON_DATA`).
-        #[serde(with = "kit_wire::json_map")]
+        #[serde(with = "kit_wire::json")]
         data: serde_json::Map<String, serde_json::Value>,
     },
     /// `operandi.put_items`: many items as one undo step (item_put.rs).
@@ -149,8 +166,40 @@ pub enum Request {
     /// `tool_run` ...) by name, with its arguments as a JSON object.
     Bridge(
         String,
-        #[serde(with = "kit_wire::json_map")] serde_json::Map<String, serde_json::Value>,
+        #[serde(with = "kit_wire::json")] serde_json::Map<String, serde_json::Value>,
     ),
+    /// Something to ask or tell the person (`operandi.ask` ...): its
+    /// `kind` and what that needs, as operandi.py checked it.
+    Ask(#[serde(with = "kit_wire::json")] serde_json::Value),
+    /// What a kit keeps between sessions (`operandi.settings`): all of it,
+    /// or a change to one key.
+    Settings(
+        String,
+        #[serde(with = "kit_wire::json")] Option<SettingChange>,
+    ),
+    /// How a kit's command shows from now on (`operandi.command_state`),
+    /// from the kit named, if the caller is one.
+    CommandState(Option<String>, CommandChange),
+    /// A command that only answers begins or ends (queries.rs).
+    QueryBegin(QueryStart),
+    QueryEnd,
+}
+
+/// What `operandi.command_state` changes; `None` leaves that part as it is.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct CommandChange {
+    pub command: String,
+    pub enabled: Option<bool>,
+    /// Why it is off.
+    pub reason: Option<String>,
+    pub lit: Option<bool>,
+}
+
+/// A change to one setting, by its key.
+#[derive(Debug, Deserialize, Serialize)]
+pub enum SettingChange {
+    Keep(String, serde_json::Value),
+    Forget(String),
 }
 
 /// The answer to a [`Request`].
@@ -161,9 +210,23 @@ pub enum Reply {
     /// The line is a kit command that answers: the script calls the kit's
     /// function itself, now.
     Kit(KitCall),
+    /// The person hasn't answered yet: never sent, the script goes on
+    /// waiting until [`Host::asked`] has the answer.
+    Waiting,
     /// What a kit command that ran elsewhere answered, as JSON.
     Answer(Option<String>),
     Failed(String),
+}
+
+/// What became of a [`Request::Ask`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Asked {
+    /// Nobody is there to ask: the script takes its headless answer.
+    Nobody,
+    /// It is on screen; [`Host::asked`] gives the answer later.
+    Waiting,
+    /// Answered at once.
+    Answer(serde_json::Value),
 }
 
 /// A kit command that answers (`answers = true`), ready to call.
@@ -172,15 +235,21 @@ pub struct KitCall {
     pub kit: String,
     /// The command's name, which is its function's.
     pub command: String,
-    #[serde(with = "kit_wire::json_map")]
+    #[serde(with = "kit_wire::json")]
     pub args: serde_json::Map<String, serde_json::Value>,
+    /// It only answers: a change it tries is refused.
+    pub query: bool,
 }
 
 impl KitCall {
     /// The call as a job of its own.
     fn source(&self) -> Source {
         let label = format!("{}.{}", self.kit, self.command);
-        let job = kit_jobs::answering_job(&self.kit, &self.command, &label, &self.args);
+        let make = match self.query {
+            true => kit_jobs::query_job,
+            false => kit_jobs::answering_job,
+        };
+        let job = make(&self.kit, &self.command, &label, &self.args);
         Source::kit(job.code, &self.kit, label)
     }
 }
@@ -216,6 +285,20 @@ pub trait Host {
     fn kit_script(&mut self, _line: &str) -> Option<Result<Script, String>> {
         None
     }
+    /// Whether `line` names a kit command that only answers
+    /// (`effect = "query"`), which `operandi.query` may then run.
+    fn is_kit_query(&mut self, _line: &str) -> bool {
+        false
+    }
+    /// Shows a kit's command as `change` says (`operandi.command_state`).
+    /// Hosts without a window have no button to change.
+    fn kit_command_state(
+        &mut self,
+        _kit: Option<&str>,
+        _change: CommandChange,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     /// Answers a query line; refuses a line that isn't one.
     fn query(&mut self, line: &str) -> Result<String, String> {
         query_editor(self.editor(), line)
@@ -232,6 +315,21 @@ pub trait Host {
         Err(format!(
             "{name} isn't available here: run the script through the MCP bridge (python_run) or the app"
         ))
+    }
+    /// Asks or tells the person something. Hosts without a window have
+    /// nobody to ask.
+    fn ask(&mut self, _what: &serde_json::Value) -> Result<Asked, String> {
+        Ok(Asked::Nobody)
+    }
+    /// The folder kits' settings are kept in. Without one a script keeps
+    /// them only while Python runs.
+    fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
+        None
+    }
+    /// The answer to the question [`Host::ask`] left waiting; `None` while
+    /// the person is still deciding.
+    fn asked(&mut self) -> Option<Result<serde_json::Value, String>> {
+        Some(Err("Nothing was asked".into()))
     }
 }
 
@@ -446,7 +544,77 @@ pub struct Script {
     /// A kit's job: even one step takes `label`.
     kit: bool,
     answer: Option<String>,
+    /// The script waits for the person ([`Reply::Waiting`]).
+    waiting: bool,
+    rewind: Rewind,
+    queries: Queries,
     done: Option<Outcome>,
+}
+
+/// Reads or changes what a kit keeps; no text says there is no folder.
+fn settings_reply(host: &mut dyn Host, kit: &str, change: Option<SettingChange>) -> Reply {
+    let Some(folder) = host.kit_settings_folder() else {
+        return Reply::Text(None);
+    };
+    let answer = match change {
+        None => kit_settings::all(&folder, kit).map(serde_json::Value::Object),
+        Some(change) => {
+            let (key, value) = match change {
+                SettingChange::Keep(key, value) => (key, Some(value)),
+                SettingChange::Forget(key) => (key, None),
+            };
+            kit_settings::set(&folder, kit, &key, value).map(|()| serde_json::Value::Bool(true))
+        }
+    };
+    match answer {
+        Ok(answer) => Reply::Text(Some(answer.to_string())),
+        Err(e) => Reply::Failed(e),
+    }
+}
+
+/// What a canceled script needs to take back what it did.
+#[derive(Default)]
+struct Rewind {
+    /// Stopped after Cancel.
+    canceled: bool,
+    /// The newest undo step before the script's first.
+    before: Option<u64>,
+    /// `History::memory_dropped` when it started.
+    dropped: usize,
+    /// Undo no longer reaches back to its start.
+    lost: bool,
+}
+
+impl Rewind {
+    /// Notes whether the history still holds every step since `mark`: the
+    /// oldest go first, so it does while it holds the one before them.
+    fn look(&mut self, e: &Editor, mark: u64) {
+        let history = &e.history;
+        self.lost |= match self.before {
+            Some(before) => !history.undo.iter().any(|step| step.mark == before),
+            None => {
+                history.memory_dropped != self.dropped
+                    || history.steps_since(mark) >= history.settings.max_undo_level.max(1)
+            }
+        };
+    }
+
+    /// Undoes every step since `mark` and forgets them, so Redo doesn't
+    /// bring a canceled job back. `false` when some changes may remain.
+    fn undo(&mut self, host: &mut dyn Host, mark: u64) -> bool {
+        self.look(host.editor(), mark);
+        loop {
+            let left = host.editor().steps_since(mark);
+            if left == 0 {
+                break;
+            }
+            if host.run("app.undo").is_err() || host.editor().steps_since(mark) >= left {
+                return false;
+            }
+        }
+        host.editor().history.redo.retain(|step| step.mark <= mark);
+        !self.lost
+    }
 }
 
 /// Where a script runs, for its answers and Stop.
@@ -528,9 +696,10 @@ impl Script {
                 }
                 JobEvent::Print { text, error } => Msg::Print(Printed { text, error }),
                 JobEvent::Answer(json) => Msg::Answer(json),
-                JobEvent::Done(error) => Msg::Done(Outcome {
+                JobEvent::Done { error, canceled } => Msg::Done(Outcome {
                     ok: error.is_none(),
                     error,
+                    canceled: canceled.then_some(Canceled::Undone),
                     ..Default::default()
                 }),
             };
@@ -552,6 +721,9 @@ impl Script {
             label,
             kit,
             answer: None,
+            waiting: false,
+            rewind: Rewind::default(),
+            queries: Queries::default(),
             done: None,
         }
     }
@@ -571,21 +743,45 @@ impl Script {
         }
     }
 
+    /// Stop after Cancel: ends the script and takes back what it did.
+    pub fn cancel(&mut self) {
+        self.rewind.canceled = true;
+        self.stop();
+    }
+
+    /// Whether it waits for the person to answer something, itself or in a
+    /// kit command it called.
+    pub fn waiting(&self) -> bool {
+        self.waiting || self.inner.as_ref().is_some_and(|inner| inner.waiting())
+    }
+
     /// Printed text since the last call.
     pub fn take_output(&mut self) -> Vec<Printed> {
         std::mem::take(&mut self.printed)
     }
 
     /// Answers the script's calls for up to `budget`, then returns; gives
-    /// the outcome once the script has ended.
+    /// the outcome once the script has ended. Returns at once while the
+    /// script waits for the person ([`Script::waiting`]).
     pub fn pump(&mut self, host: &mut dyn Host, budget: Duration) -> Option<Outcome> {
         let until = Instant::now() + budget;
         if self.start.is_none() {
-            self.start = Some(host.editor().history_mark());
+            let e = host.editor();
+            self.start = Some(e.history_mark());
+            self.rewind.before = e.undo_step_mark();
+            self.rewind.dropped = e.history.memory_dropped;
         }
         loop {
             if let Some(done) = self.done.take() {
                 return Some(done);
+            }
+            if self.waiting {
+                let reply = match host.asked()? {
+                    Ok(answer) => Reply::Text(Some(answer.to_string())),
+                    Err(e) => Reply::Failed(e),
+                };
+                self.waiting = false;
+                self.link.answer(reply);
             }
             let wait = until.saturating_duration_since(Instant::now());
             if self.inner.is_some() {
@@ -603,6 +799,7 @@ impl Script {
                         output: String::new(),
                         error: Some("The Python thread stopped".into()),
                         answer: None,
+                        canceled: None,
                     }));
                 }
             }
@@ -642,7 +839,8 @@ impl Script {
     /// when it started, and the answer follows.
     fn run_inside(&mut self, started: Result<Script, String>) -> Option<Reply> {
         match started {
-            Ok(script) => {
+            Ok(mut script) => {
+                script.queries = self.queries.for_inner();
                 self.inner = Some(Box::new(script));
                 None
             }
@@ -656,22 +854,32 @@ impl Script {
             Msg::Refuse(e) => self.link.answer(Reply::Failed(e)),
             Msg::Answer(json) => self.answer = Some(json),
             Msg::Request(r) => {
-                let reply = match r {
-                    Request::Run(line) => self.run_line(host, &line),
-                    other => Some(self.serve(host, other)),
-                };
-                if let Some(reply) = reply {
-                    self.link.answer(reply);
+                let reply = self.answer_request(host, r);
+                match reply {
+                    Some(Reply::Waiting) => self.waiting = true,
+                    Some(reply) => self.link.answer(reply),
+                    None => {}
                 }
             }
             Msg::Done(outcome) => {
-                let finished = self.finish(outcome);
+                let mut finished = self.finish(outcome);
+                if finished.canceled.is_some() || (self.rewind.canceled && !finished.ok) {
+                    let undone = self.start.is_none_or(|mark| self.rewind.undo(host, mark));
+                    finished.canceled = Some(if undone {
+                        Canceled::Undone
+                    } else {
+                        Canceled::SomeRemain
+                    });
+                    self.done = Some(finished);
+                    return;
+                }
                 // UIC-227: the script is one undo step. One step already
                 // (a single command or group) keeps its own name.
                 let e = host.editor();
                 // A kit's job always carries the kit's label.
                 let least = if self.kit { 0 } else { 1 };
                 if let Some(mark) = self.start
+                    && !self.queries.whole()
                     && e.steps_since(mark) > least
                 {
                     operandi_core::command_exec::fold_steps(e, mark, &self.label);
@@ -679,6 +887,23 @@ impl Script {
                 self.done = Some(finished);
             }
         }
+    }
+
+    /// Passes a question on. A report of progress also joins the steps so
+    /// far into one, so a long job doesn't push its own beginning out of
+    /// the undo history before Cancel needs it.
+    fn ask(&mut self, host: &mut dyn Host, what: &serde_json::Value) -> Result<Asked, String> {
+        if what["kind"] == "progress"
+            && let Some(mark) = self.start
+        {
+            let e = host.editor();
+            self.rewind.look(e, mark);
+            // An open tool counts its own steps, and so does an open group.
+            if self.groups.is_empty() && e.history.tool_steps.is_none() && e.steps_since(mark) > 1 {
+                operandi_core::command_exec::fold_steps(e, mark, &self.label);
+            }
+        }
+        host.ask(what)
     }
 
     /// The outcome with everything printed. A group the script left open
@@ -726,19 +951,7 @@ impl Script {
                 self.groups.push((from, name));
                 Reply::Text(None)
             }
-            Request::GroupEnd => {
-                let Some((from, name)) = self.groups.pop() else {
-                    return Reply::Failed("No undo group is open".into());
-                };
-                // Only the outermost group folds; inner ones are part of it.
-                if self.groups.is_empty() {
-                    let e = host.editor();
-                    if e.steps_since(from) > 0 {
-                        operandi_core::command_exec::fold_steps(e, from, &name);
-                    }
-                }
-                Reply::Text(None)
-            }
+            Request::GroupEnd => self.end_group(host.editor()),
             Request::MeshGet(item) => {
                 let e = host.editor();
                 let id = item.or(e.scene.selection.item);
@@ -810,16 +1023,7 @@ impl Script {
                 let cols = [m.x_axis, m.y_axis, m.z_axis].map(|c| [c.x, c.y, c.z]);
                 Reply::Text(Some(serde_json::json!(cols).to_string()))
             }
-            Request::History => {
-                let e = host.editor();
-                let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
-                let v = serde_json::json!({
-                    "mark": e.history_mark(),
-                    "undo": e.history.undo.iter().map(step).collect::<Vec<_>>(),
-                    "redo": e.history.redo.iter().rev().map(step).collect::<Vec<_>>(),
-                });
-                Reply::Text(Some(v.to_string()))
-            }
+            Request::History => history_reply(host.editor()),
             Request::FileMeshes(path) => {
                 match operandi_core::script_mesh::file_meshes(std::path::Path::new(&path)) {
                     Ok(v) => Reply::Text(Some(v.to_string())),
@@ -842,12 +1046,54 @@ impl Script {
                 Ok(answer) => Reply::Text(Some(answer.to_string())),
                 Err(e) => Reply::Failed(e),
             },
+            Request::Ask(what) => match self.ask(host, &what) {
+                Ok(Asked::Nobody) => Reply::Text(None),
+                Ok(Asked::Waiting) => Reply::Waiting,
+                Ok(Asked::Answer(answer)) => Reply::Text(Some(answer.to_string())),
+                Err(e) => Reply::Failed(e),
+            },
+            Request::Settings(kit, change) => settings_reply(host, &kit, change),
+            Request::CommandState(kit, change) => {
+                match host.kit_command_state(kit.as_deref(), change) {
+                    Ok(()) => Reply::Text(None),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
+            Request::QueryBegin(start) => {
+                self.queries.begin(start);
+                Reply::Text(None)
+            }
+            Request::QueryEnd => {
+                self.queries.end();
+                Reply::Text(None)
+            }
             Request::PutItems(label, puts) => match host.editor().put_prepared(&label, puts) {
                 Ok(ids) => ids_reply(&ids),
                 Err(e) => Reply::Failed(e),
             },
         }
     }
+
+    fn end_group(&mut self, e: &mut Editor) -> Reply {
+        let Some((from, name)) = self.groups.pop() else {
+            return Reply::Failed("No undo group is open".into());
+        };
+        // Only the outermost group folds; inner ones are part of it.
+        if self.groups.is_empty() && e.steps_since(from) > 0 {
+            operandi_core::command_exec::fold_steps(e, from, &name);
+        }
+        Reply::Text(None)
+    }
+}
+
+fn history_reply(e: &Editor) -> Reply {
+    let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
+    let v = serde_json::json!({
+        "mark": e.history_mark(),
+        "undo": e.history.undo.iter().map(step).collect::<Vec<_>>(),
+        "redo": e.history.redo.iter().rev().map(step).collect::<Vec<_>>(),
+    });
+    Reply::Text(Some(v.to_string()))
 }
 
 fn ids_reply(ids: &[u64]) -> Reply {
@@ -874,6 +1120,7 @@ pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
                     output: String::new(),
                     error: Some(e),
                     answer: None,
+                    canceled: None,
                 };
             }
         }

@@ -14,6 +14,7 @@ use crate::*;
 use operandi_core::kit_folder::{self, FoundKit, KitState};
 use operandi_core::kit_import;
 use operandi_core::kit_render;
+use operandi_core::kits::kit_settings;
 
 /// Where kits keep their caches between renders (`OPERANDI_KIT_CACHE`):
 /// beside the Kits folder, so installing or removing a kit leaves it.
@@ -21,6 +22,7 @@ pub(crate) fn kit_cache_root(kits: &std::path::Path) -> std::path::PathBuf {
     kits.parent().unwrap_or(kits).join("Kit Caches")
 }
 
+use super::kit_command_state::Shown;
 use operandi_core::kit_manifest::PythonCommandDecl;
 use operandi_python::kit_jobs;
 
@@ -39,6 +41,8 @@ pub(crate) struct RunningKit {
     pub(crate) commands: Vec<PythonCommandDecl>,
     /// It adds mesh operations.
     pub(crate) meshops: bool,
+    /// How it shows its commands' buttons.
+    pub(super) shown: Shown,
 }
 
 /// A line naming a kit's Python command, read and checked.
@@ -48,6 +52,7 @@ struct KitPythonLine {
     /// The undo step's name.
     label: String,
     answers: bool,
+    query: bool,
     args: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -73,6 +78,23 @@ fn kit_line_args(
         args.insert(k.to_owned(), serde_json::Value::String(v.to_owned()));
     }
     Ok(args)
+}
+
+/// `operandi.kit.remove`'s arguments without keepSettings:, and what it
+/// says (false when it isn't given).
+fn keep_settings(rest: &str) -> Result<(String, bool)> {
+    const KEEP: &str = "keepsettings:";
+    let given = |w: &&str| w.to_ascii_lowercase().starts_with(KEEP);
+    let others: Vec<&str> = rest.split_whitespace().filter(|w| !given(w)).collect();
+    let keep = match rest.split_whitespace().find(given) {
+        None => false,
+        Some(w) => match &w[KEEP.len()..] {
+            "true" => true,
+            "false" => false,
+            other => return Err(format!("keepSettings is true or false, not {other}")),
+        },
+    };
+    Ok((others.join(" "), keep))
 }
 
 impl Operandi {
@@ -200,6 +222,7 @@ impl Operandi {
                         .map(|p| p.commands.clone())
                         .unwrap_or_default(),
                     meshops: !m.meshops.is_empty(),
+                    shown: Shown::default(),
                 },
             );
         }
@@ -226,12 +249,12 @@ impl Operandi {
         let Some(read) = self.read_kit_python_line(text) else {
             return false;
         };
-        match read {
+        match read.and_then(|line| self.allow_kit_python(line)) {
             Ok(line) => {
-                let job = if line.answers {
-                    kit_jobs::answering_job
-                } else {
-                    kit_jobs::command_job
+                let job = match (line.query, line.answers) {
+                    (true, _) => kit_jobs::query_job,
+                    (false, true) => kit_jobs::answering_job,
+                    (false, false) => kit_jobs::command_job,
                 };
                 kit_jobs::push(job(&line.kit, &line.command, &line.label, &line.args));
                 self.status = format!("{}…", line.label);
@@ -254,13 +277,25 @@ impl Operandi {
             .get(kit)?
             .commands
             .iter()
-            .find(|c| c.name == name && c.answers)?;
-        let read = self.read_kit_python_line(line)?;
+            .find(|c| c.name == name && c.answers())?;
+        let read = self
+            .read_kit_python_line(line)?
+            .and_then(|line| self.allow_kit_python(line));
         Some(read.map(|l| operandi_python::KitCall {
             kit: l.kit,
             command: l.command,
             args: l.args,
+            query: l.query,
         }))
+    }
+
+    /// Refuses a command whose button is grey, with the same reason.
+    fn allow_kit_python(&self, line: KitPythonLine) -> Result<KitPythonLine> {
+        let name = format!("{}.{}", line.kit, line.command);
+        match self.kit_python_state(&name).and_then(|s| s.unavailable) {
+            Some(why) => Err(format!("{name}: {why}")),
+            None => Ok(line),
+        }
     }
 
     /// Reads a line naming a running kit's Python command; `None` when it
@@ -277,13 +312,24 @@ impl Operandi {
             kit: kit.to_owned(),
             command: name.to_owned(),
             label: format!("{} {}", running.name, decl.label),
-            answers: decl.answers,
+            answers: decl.answers(),
+            query: decl.is_query(),
             args,
         }))
     }
 
     /// `operandi.kit.list|install|enable|disable|reload|openFolder`.
     pub(crate) fn kit_command(&mut self, name: &str, rest: &str) {
+        let removing = name == "operandi.kit.remove";
+        let (rest, keep) = match keep_settings(rest) {
+            Ok(split) if removing => split,
+            Err(m) if removing => {
+                self.refuse(&m);
+                return;
+            }
+            _ => (rest.to_owned(), false),
+        };
+        let rest = rest.as_str();
         let developing = (name == "operandi.kit.install").then(|| self.developed_digests());
         let worker_result = self.worker_kit_command(name, rest);
         let result = worker_result.unwrap_or_else(|| self.kit_command_result(name, rest));
@@ -294,8 +340,8 @@ impl Operandi {
                     self.reconcile_worker_kits();
                 }
                 self.status = m;
-                if name == "operandi.kit.remove" {
-                    self.forget_removed_kit(name, rest);
+                if removing {
+                    self.forget_removed_kit(name, rest, keep);
                 }
             }
             Err(m) => {
@@ -305,8 +351,9 @@ impl Operandi {
         }
     }
 
-    /// `operandi.kit.remove id:<kit>` worked: what its panels kept goes too.
-    fn forget_removed_kit(&mut self, name: &str, rest: &str) {
+    /// `operandi.kit.remove id:<kit>` worked: what its panels kept goes
+    /// too, and its settings unless keepSettings:true.
+    fn forget_removed_kit(&mut self, name: &str, rest: &str, keep_settings: bool) {
         let Ok(tokens) = command::tokens(rest) else {
             return;
         };
@@ -314,6 +361,13 @@ impl Operandi {
             && let Some(id) = b[0]
         {
             self.forget_kit_panel_values(id);
+            if keep_settings {
+                return;
+            }
+            let folder = self.environment.paths().kit_settings();
+            if let Err(error) = kit_settings::forget(&folder, id) {
+                self.status = error;
+            }
         }
     }
 

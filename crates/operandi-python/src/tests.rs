@@ -748,6 +748,7 @@ impl Host for AnsweringHost<'_> {
             .collect();
         Some(Ok(KitCall {
             kit: "answer_toy".into(),
+            query: command.starts_with("ask"),
             command,
             args,
         }))
@@ -868,4 +869,168 @@ print(operandi.command_help('poly.flip')['class'])",
     );
     let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n");
     assert_eq!(out, read);
+}
+
+/// With no window a script still runs to its end: words are printed and
+/// questions take their default.
+#[test]
+fn questions_answer_themselves_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+operandi.message('Saved', kind='warning')
+operandi.status('Halfway')
+print(operandi.ask('Replace?', ('Replace', 'Keep'), default=1))
+print(operandi.ask_values('Scatter', [
+    dict(key='count', kind='count', default=5),
+    dict(key='far_away', kind='distance'),
+    dict(key='name')]))
+print(operandi.pick_file(), operandi.pick_file('folder'))",
+    );
+    assert_eq!(
+        out,
+        "Saved\nHalfway\n1\n{'count': 5, 'far_away': 0.0, 'name': ''}\nNone None\n"
+    );
+    for (bad, why) in [
+        ("message('x', kind='loud')", "kind must be"),
+        ("ask('x', ())", "at least one button"),
+        ("ask('x', ('A',), default=1)", "default must be"),
+        ("ask_values('T', [])", "at least one field"),
+        (
+            "ask_values('T', [dict(key='a', kind='file')])",
+            "kind must be",
+        ),
+        ("ask_values('T', [dict(key='a', hint='b')])", "has no hint"),
+        (
+            "ask_values('T', [dict(key='a', kind='choice')])",
+            "index of one",
+        ),
+        (
+            "ask_values('T', [dict(key='a', kind='count', default=-1)])",
+            "outside",
+        ),
+        ("pick_file('look')", "mode must be"),
+        ("pick_file('save', multiple=True)", "only with mode"),
+    ] {
+        let out = run(&mut e, &format!("import operandi\noperandi.{bad}"));
+        let error = out.error.unwrap_or_default();
+        assert!(
+            error.contains("ValueError") && error.contains(why),
+            "{bad}: {error}"
+        );
+    }
+}
+
+/// `operandi.Cancelled` takes back everything the script did, also past
+/// Max Undo Level when it reports progress; any other error keeps it, as
+/// before.
+#[test]
+fn a_canceled_script_undoes_what_it_did() {
+    let (mut e, id) = triangle();
+    let steps = e.history.undo.len();
+    let y = |e: &Editor| e.scene.item(id).unwrap().transform.translation.y;
+    let moves = |end: &str| {
+        format!(
+            "import operandi\nfor y in range(1, 6):\n    operandi.set_channel({id}, 'pos.Y', y)\n{end}"
+        )
+    };
+    let out = run(&mut e, &moves("raise operandi.Cancelled"));
+    assert_eq!(out.canceled, Some(Canceled::Undone));
+    assert!(!out.ok);
+    assert_eq!((y(&e), e.history.undo.len()), (0., steps));
+    assert!(e.history.redo.is_empty());
+
+    let out = run(&mut e, &moves("raise ValueError('x')"));
+    assert_eq!(out.canceled, None);
+    assert_eq!((y(&e), e.history.undo.len()), (5., steps + 1));
+
+    // More steps than Undo keeps: it says that some changes remain.
+    e.history.settings.max_undo_level = 3;
+    let out = run(&mut e, &moves("raise operandi.Cancelled"));
+    assert_eq!(out.canceled, Some(Canceled::SomeRemain));
+}
+
+#[test]
+fn progress_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+with operandi.progress('Bake', total=2) as bar:
+    bar.step('One')
+    bar.set(2)
+    print(bar.cancelled)",
+    );
+    assert_eq!(out, "False\n");
+}
+
+/// A host with a folder for kits' settings.
+struct KeepingHost(Editor, std::path::PathBuf);
+
+impl Host for KeepingHost {
+    fn run(&mut self, line: &str) -> Result<Option<String>, String> {
+        EditorHost(&mut self.0).run(line)
+    }
+    fn editor(&mut self) -> &mut Editor {
+        &mut self.0
+    }
+    fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
+        Some(self.1.clone())
+    }
+}
+
+#[test]
+fn a_kit_keeps_settings_between_runs() {
+    let folder = std::env::temp_dir().join(format!("operandi-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut host = KeepingHost(Editor::default(), folder.clone());
+    let mut run = |code: &str| {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let code = format!("from operandi import settings\n{code}");
+        run_blocking(&mut host, Source::file_text(code, "<test>"))
+    };
+    let out = run("settings.set('at', {'x': [1, 2.5], 'on': True}, kit='toy')
+settings.set('none', None, kit='toy')
+settings.set('gone', 1, kit='toy')
+settings.remove('gone', kit='toy')");
+    assert!(out.ok, "{:?}", out.error);
+    let out = run(
+        "print(settings.all(kit='toy'), settings.get('at', kit='other'))
+print(settings.get('none', 5, kit='toy'), settings.get('gone', 5, kit='toy'))",
+    );
+    assert_eq!(
+        out.output, "{'at': {'on': True, 'x': [1, 2.5]}, 'none': None} None\nNone 5\n",
+        "{:?}",
+        out.error
+    );
+    let bad = run("settings.set('a', 1)");
+    assert!(bad.error.is_some_and(|e| e.contains("settings needs kit=")));
+    let bad = run("settings.set('a', 1, kit='../toy')");
+    assert!(bad.error.is_some_and(|e| e.contains("Kit id")));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn settings_last_for_the_session_without_a_folder() {
+    let mut e = Editor::default();
+    let set = "from operandi import settings\nsettings.set('a', [1], kit='session_toy')";
+    ok(&mut e, set);
+    let read = "from operandi import settings\nprint(settings.get('a', kit='session_toy'))\nsettings.remove('a', kit='session_toy')\nprint(settings.get('a', 2, kit='session_toy'))";
+    assert_eq!(ok(&mut e, read), "[1]\n2\n");
+}
+
+/// Without a window there is no button to change, so a kit's `start` that
+/// greys one still runs.
+#[test]
+fn command_state_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.command_state('toy.go', enabled=False, reason='Connect first', lit=True))
+print(operandi.command_state('go', enabled=True, kit='toy'))",
+    );
+    assert_eq!(out, "None\nNone\n");
+    assert!(e.history.undo.is_empty());
 }

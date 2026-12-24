@@ -382,17 +382,14 @@ impl Operandi {
             .sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
     }
 
-    /// Whether `line` is a kit's `[[python.command]]`, which the command
-    /// registry doesn't list, and whether it can run now.
-    pub(crate) fn kit_python_state(&self, line: &str) -> Option<CommandState> {
+    /// A `[[python.command]]` of a kit that is on but whose Python isn't
+    /// running: grey, and why. `kit_python_state` answers for a running one.
+    pub(crate) fn kit_python_waiting(&self, line: &str) -> Option<CommandState> {
         let head = line.split_whitespace().next()?;
-        if !self.kit_ui.python_commands.contains(head) {
-            return None;
-        }
         let (kit, _) = head.split_once('.')?;
-        let running = self.kit_pythons.running.contains_key(kit);
-        let why = (!running).then(|| not_running(kit));
-        Some(CommandState::unless(why.as_deref()))
+        let waiting = self.kit_ui.python_commands.contains(head)
+            && !self.kit_pythons.running.contains_key(kit);
+        waiting.then(|| CommandState::unless(Some(&not_running(kit))))
     }
 
     /// Adds the Kits menu before Help when kits that are on add entries.
@@ -402,21 +399,14 @@ impl Operandi {
             // (kit_command_run.rs), so one answer covers both kinds. A
             // `[[python.command]]` runs only while the kit's Python does.
             let line = e.decl.command.trim();
-            let why = if e.python {
-                (!self.kit_pythons.running.contains_key(&e.kit)).then(|| not_running(&e.kit))
-            } else {
-                match self.line_state(line) {
-                    Some(s) => s.unavailable,
-                    None => Some(format!("{line} isn't a command")),
-                }
+            let own = self.kit_button_state(line);
+            let lit = own.as_ref().is_some_and(|state| state.on);
+            let why = match own.or_else(|| self.line_state(line)) {
+                Some(state) => state.unavailable,
+                None if e.python => Some(not_running(&e.kit)),
+                None => Some(format!("{line} isn't a command")),
             };
-            item(
-                line_action(line),
-                label.to_owned(),
-                why,
-                false,
-                String::new(),
-            )
+            item(line_action(line), label.to_owned(), why, lit, String::new())
         };
         if let Some(menu) = kits_menu(&self.kit_ui.menus, &make) {
             let at = menus
@@ -439,7 +429,8 @@ impl Operandi {
             ui.ctx().request_repaint();
         }
         self.kit_widget_ui(ui, super::kit_widget::Surface::Panel, panel_id);
-        let (sections, mut values) = panel_sections(&p);
+        let (mut sections, mut values) = panel_sections(&p);
+        self.show_button_states(&p, &mut sections);
         let tabs = vec![form::panel::Tab::new(&p.decl.label, sections)];
         // Folded sections stay folded across restarts (UIC-106).
         let memory_key = format!("Kit Panel: {panel_id}");
@@ -484,6 +475,25 @@ impl Operandi {
         }
         if !ui.input(|i| i.pointer.any_down()) && self.kit_ui.auto_due.remove(panel_id) {
             self.apply_kit_panel(&p, panel_id);
+        }
+    }
+
+    /// Greys and lights the panel's buttons that run a kit's command.
+    pub(crate) fn show_button_states(&self, p: &KitPanel, sections: &mut [form::panel::Section]) {
+        for row in sections.iter_mut().flat_map(|section| &mut section.rows) {
+            let button = row.key.strip_prefix("button").and_then(|i| i.parse().ok());
+            let Some(state) = button
+                .filter(|_| row.kind == form::Kind::Button)
+                .and_then(|i: usize| p.decl.buttons.get(i))
+                .and_then(|b| self.kit_button_state(&b.command))
+            else {
+                continue;
+            };
+            row.lit = state.on;
+            if let Some(why) = state.unavailable {
+                row.when = form::When::Never;
+                row.tooltip = why;
+            }
         }
     }
 
@@ -541,16 +551,7 @@ impl Operandi {
             return;
         };
         let current = p.values.get(key).and_then(Value::as_str).unwrap_or("");
-        // A kit's default may start at the home folder ("~/Documents/…").
-        let current = match (current.strip_prefix("~/"), crate::backdrop_ui::dirs_home()) {
-            (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
-            _ => current.to_owned(),
-        };
-        let (folder, name) = crate::file_chooser::split(&current);
-        let folder = Some(folder)
-            .filter(|f| f.is_dir())
-            .or_else(crate::backdrop_ui::dirs_home)
-            .unwrap_or_default();
+        let (folder, name) = crate::file_chooser::panel_start(current);
         let request = crate::file_chooser::Choose::KitFile {
             folder,
             name,
@@ -758,12 +759,14 @@ pub(crate) fn kit_icon(ctx: &egui::Context, path: &str) -> Option<egui::TextureH
 }
 
 /// A kit button: its icon and label (or with `icon_only`, the icon with
-/// the label as tooltip); `selected` draws it pressed.
+/// the label as tooltip); `selected` draws it pressed, and `off` grey with
+/// that reason as its tooltip.
 pub(crate) fn kit_button(
     ui: &mut egui::Ui,
     b: &PanelButton,
     icon_only: bool,
     selected: bool,
+    off: Option<&str>,
 ) -> egui::Response {
     let icon = b.icon.as_deref().and_then(|p| kit_icon(ui.ctx(), p));
     match icon {
@@ -777,18 +780,21 @@ pub(crate) fn kit_button(
             } else {
                 egui::Button::image_and_text(image, &b.label)
             };
-            let r = ui.add(crate::theme::lit::button(button, selected));
-            if icon_only {
+            let r = ui.add_enabled(off.is_none(), crate::theme::lit::button(button, selected));
+            if let Some(why) = off {
+                r.on_disabled_hover_text(why)
+            } else if icon_only {
                 r.on_hover_text(&b.label)
             } else {
                 r.on_hover_text(&b.command)
             }
         }
         None => ui
-            .add(crate::theme::lit::button(
-                egui::Button::new(&b.label),
-                selected,
-            ))
-            .on_hover_text(&b.command),
+            .add_enabled(
+                off.is_none(),
+                crate::theme::lit::button(egui::Button::new(&b.label), selected),
+            )
+            .on_hover_text(&b.command)
+            .on_disabled_hover_text(off.unwrap_or_default()),
     }
 }

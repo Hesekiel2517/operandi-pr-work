@@ -139,6 +139,7 @@ queries, names) is in [kit commands](commands.md).
 | `callback` | text | no | API 4, instead of `run`: the function in the kit's Python program that runs it. See [run a function of the kit](commands.md#run-a-function-of-the-kit). |
 | `effect` | text | no | With `callback`: `edit` (default), `ui`, `side_effect` or `query`. Replaces `undo`. |
 | `label` | text | no | With `callback`: the name of its undo step. The command's name when left out. |
+| `needs` | table | no | When it can run; see [needs](#needs). |
 | `[[command.arg]]` | tables | no | The arguments, in order (also the positional order). |
 
 ### [[command.arg]]
@@ -150,6 +151,24 @@ queries, names) is in [kit commands](commands.md).
 | `default` | text | no | Written as the user would type it (`"0.1mm"`, `"true"`). Checked against the type when the kit loads. No default means the argument is required. A default of `?` makes the bare command a query. |
 | `label` | text | no | Shown in help. |
 | `choices` | list of text | only for `choice` | The allowed values; any case when typed. Refused on other types. |
+
+### needs
+
+On a `[[command]]` or a `[[python.command]]`: what must be true before it
+runs. Its buttons and menu entries are grey until then, with the reason in
+the tooltip.
+
+```toml
+needs = { modes = ["edge", "polygon"], selection = 1 }
+```
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `modes` | list of text | no | Runs in any of these selection modes: `vertex`, `edge`, `polygon`, `item`, `center`, `pivot`. |
+| `selection` | whole number | no | How many must be selected at least: vertices, edges or polygons in those modes, else items. |
+| `item_kinds` | list of text | no | At least one selected item is of one of these kinds: `backdrop`, `camera`, `environment`, `falloff`, `generator`, `groupLocator`, `kit`, `light`, `locator`, `mesh`, `push_apart`, `replicator`, `splats`, `texture_locator`, `volume`, or a kit's own kind (`my_kit.kind`). In the item modes, `selection` counts only these items. |
+
+Put it before the command's `[[command.arg]]` tables, like its other keys.
 
 ## [python]
 
@@ -169,6 +188,9 @@ Python part of a kit](python.md).
 | `label` | text | yes | Shown in the undo list and the status line. |
 | `description` | text | no | One sentence. |
 | `args` | list of text | no | The names of the values it takes. |
+| `answers` | true/false | no | `true` hands the function's return value to the script that ran the command. |
+| `effect` | text | no | `edit` (default), or `query` for a command that [only answers](python.md#commands-that-only-answer). |
+| `needs` | table | no | When it can run; see [needs](#needs). |
 
 ## [permissions]
 

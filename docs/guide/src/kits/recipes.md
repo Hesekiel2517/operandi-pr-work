@@ -128,13 +128,17 @@ same = operandi.items(tag="MYKT", value="source-42")
 
 ## Keep a setting between sessions
 
-Panel values go back to their defaults when Operandi restarts. Keep what
-matters in a small file of your own, and declare the folder:
+Panel values are kept by themselves ([Kit menus and panels](ui.md)). For
+anything else, use `operandi.settings` in your kit's Python code:
 
-```toml
-[permissions]
-folders = ["{data}/my_kit"]
+```python
+folder = operandi.settings.get("last_folder", "")
+operandi.settings.set("last_folder", "/renders/shot_010")
 ```
+
+Values are numbers, text, `True`, `False`, `None`, lists and dicts. They
+are kept in a plain text file, so don't put a password there. Removing the
+kit forgets them, unless the person ticks **Keep Its Settings**.
 
 ## Talk to a program on the same computer
 

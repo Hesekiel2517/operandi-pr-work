@@ -73,9 +73,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .quiet()
         .operandi()
         .example("operandi.kit.check path:/nonexistent/reference_kit"),
-    script("operandi.kit.remove", Files, "Removes a kit (id:): turns it off, deletes its folder from the Kits folder and forgets it in kits.toml. Not undoable.")
+    script("operandi.kit.remove", Files, "Removes a kit (id:): turns it off, deletes its folder from the Kits folder and forgets it in kits.toml and what it kept; keepSettings:true keeps its settings for a later install. Not undoable.")
         .operandi()
-        .args(&[arg("id", TEXT, N)])
+        .args(&[arg("id", TEXT, N), opt("keepSettings", BOOL, N, Some("false"))])
         .example("operandi.kit.remove id:off_import")
         .side_effect(),
     script("operandi.kit.manager", Files, "Shows or hides the Kit Manager window (System > Kits…): every kit, on or off, what it adds, Install, Remove, Reload.")

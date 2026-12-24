@@ -37,22 +37,22 @@ pub(crate) struct JobCode {
     pub(crate) name: String,
 }
 
-/// JSON objects as text: postcard's form doesn't say what a value is, which
-/// reading JSON values needs.
-pub(crate) mod json_map {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error, ser};
-    use serde_json::{Map, Value};
+/// JSON as text: postcard's form doesn't say what a value is, which reading
+/// JSON values needs.
+pub(crate) mod json {
+    use serde::de::{DeserializeOwned, Error};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer, ser};
 
-    pub(crate) fn serialize<S: Serializer>(
-        map: &Map<String, Value>,
+    pub(crate) fn serialize<T: Serialize, S: Serializer>(
+        value: &T,
         s: S,
     ) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&serde_json::to_string(map).map_err(ser::Error::custom)?)
+        s.serialize_str(&serde_json::to_string(value).map_err(ser::Error::custom)?)
     }
 
-    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(
+    pub(crate) fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(
         d: D,
-    ) -> Result<Map<String, Value>, D::Error> {
+    ) -> Result<T, D::Error> {
         serde_json::from_str(&String::deserialize(d)?).map_err(D::Error::custom)
     }
 }
@@ -77,6 +77,7 @@ pub(crate) mod built_here {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{CommandChange, QueryStart, SettingChange};
     use operandi_core::item_put::ItemPut;
     use operandi_core::script_mesh::MeshData;
 
@@ -102,6 +103,30 @@ mod tests {
         survives(Request::GroupEnd);
         survives(Request::MeshGet(Some(u64::MAX)));
         survives(Request::Bridge("item_get".into(), data()));
+        survives(Request::Ask(data().into()));
+        survives(Request::Settings("a".into(), None));
+        let null = SettingChange::Keep("k".into(), serde_json::Value::Null);
+        survives(Request::Settings("a".into(), Some(null)));
+        let gone = SettingChange::Forget("k".into());
+        survives(Request::Settings("a".into(), Some(gone)));
+        survives(Request::CommandState(
+            Some("a".into()),
+            CommandChange::default(),
+        ));
+        survives(Request::CommandState(
+            None,
+            CommandChange {
+                command: "a.go".into(),
+                enabled: Some(false),
+                reason: Some("Connect first".into()),
+                lit: Some(true),
+            },
+        ));
+        survives(Request::QueryBegin(QueryStart {
+            command: "a.count".into(),
+            whole: true,
+        }));
+        survives(Request::QueryEnd);
         survives(Request::MeshSet {
             item: None,
             points: vec![[0.1, -2., f64::MIN_POSITIVE]],

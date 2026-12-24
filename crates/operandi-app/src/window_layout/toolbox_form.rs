@@ -390,9 +390,10 @@ impl Operandi {
         if line.starts_with('@') {
             return Some(CommandState::default());
         }
-        self.commands
-            .state(self, line)
+        let state = self.commands.state(self, line);
+        state
             .or_else(|| self.kit_python_state(line))
+            .or_else(|| self.kit_python_waiting(line))
     }
 
     /// The line is known and can run now (LAY-85's show-only-when).

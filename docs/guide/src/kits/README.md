@@ -55,9 +55,9 @@ Knowing this before you start saves an afternoon:
 - add a file type to **File > Export**;
 - bring its own icons;
 - dock a panel into the layout (a view can);
-- open dialogs or show progress bars, except while importing;
-- read which points, edges or polygons are selected from Python. A mesh
-  operation can have a **Selection** input;
+- draw its own dialogs. It can ask through Operandi's
+  (`operandi.ask_values` and others in the
+  [Python reference](../scripting/python-reference.md));
 - be told when something changes in the scene, outside API 4;
 - add compiled plug-ins to Operandi itself. That code goes in a helper
   program.
