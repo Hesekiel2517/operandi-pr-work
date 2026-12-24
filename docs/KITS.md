@@ -272,7 +272,12 @@ again.
 (typed, or `operandi.run` from a script, where it runs once the script ends). It calls
 the module's function of that name with the arguments as text, on
 Operandi's turn, as one undo step named "<kit name> <label>". Unknown
-arguments are refused before anything runs. (`[[command]]` tables are the
+arguments are refused before anything runs. What the function returns is
+dropped, unless the command says `answers = true`: then a script's
+`operandi.run("<id>.<name>")` calls it at once, inside that script's undo
+step, and gets the value back (plain data: text, numbers, `True`/`False`,
+`None`, lists, dicts), an error comes back as `CommandError`, and a typed
+line shows the answer on the status line. (`[[command]]` tables are the
 command-line commands above; a kit may have both, as long as the names
 differ.)
 
@@ -292,6 +297,12 @@ label, so the person's own steps in between stay theirs. `every` posts
 one still waits. A tick that waits 5 s (or ten intervals, if longer) is handed
 over again, so a job the app never ran doesn't stop the timer. Inside the kit's own functions `kit=` can be left out.
 What its threads print goes to the Script Console.
+
+**What is selected.** `operandi.selection()` (the query
+`operandi.selection.query [item:<id>]`) answers the mode, the active and
+selected items, and every active mesh's vertices, edges and polygons.
+Components picked on a Mesh Stack's result come in `on_stack`, because
+their numbers are that result's.
 
 **Item tags.** Kits find their items by tags, which save with the scene
 and follow undo: `item.channel item:<id> name:tag:PLID value:11` (an empty

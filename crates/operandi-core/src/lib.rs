@@ -327,6 +327,7 @@ pub use absolute_scaling::*;
 pub use command_registry::scene_sample;
 #[allow(unused_imports)]
 pub use command_registry::scene_snapshot;
+pub use command_registry::selection_query;
 pub use detriangulate::{DetriangulateOptions, DetriangulatePreset};
 pub use edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelOptions, EdgeBevelPreset, EdgeBevelResult,
