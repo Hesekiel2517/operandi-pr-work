@@ -156,7 +156,7 @@ fn state_springs_behind_a_keyed_item_and_scrubbing_back_is_exact() {
     let tip = item(&mut e, "Tip");
     // Moves for 10 frames, then stops.
     key(&mut e, base, "pos.X", &[(0, 0.), (10, 1.)]);
-    add(
+    let piece = add(
         &mut e,
         &format!("{tip}:rot.Z"),
         &format!("x={base}:pos.X"),
@@ -169,6 +169,9 @@ fn state_springs_behind_a_keyed_item_and_scrubbing_back_is_exact() {
     // Back inside what was played: the same numbers.
     for f in [20, 12, 25] {
         assert_eq!(shown(&mut e, tip, "rot.Z", f), played[f as usize]);
+        // The script window reports that frame, not the last one played.
+        let last = rig_python::outcome(piece).unwrap();
+        assert_eq!(last.value, Some(played[f as usize]));
     }
     assert!(crate::expression::state_stats().0 >= 30);
     // A jump past what was played starts over: at rest on the input.

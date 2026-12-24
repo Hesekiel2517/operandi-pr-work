@@ -244,8 +244,10 @@ fn record(piece: u64, value: Option<f64>, error: Option<String>, printed: String
 
 // ---- evaluation ----
 
-/// Results that can't change: same piece, time, inputs and window.
-static MEMO: LazyLock<Mutex<HashMap<u64, Option<f64>>>> = LazyLock::new(Default::default);
+/// Results that can't change: same piece, time, inputs and window. The
+/// printed text is kept too, so a remembered frame reports like a run.
+type Remembered = (Option<f64>, String);
+static MEMO: LazyLock<Mutex<HashMap<u64, Remembered>>> = LazyLock::new(Default::default);
 
 fn hash_of(parts: impl FnOnce(&mut std::hash::DefaultHasher)) -> u64 {
     use std::hash::Hasher;
@@ -296,8 +298,18 @@ pub(crate) fn value(doc: &Scene, now: &Scene, p: &Piece) -> Option<f64> {
         Err(e) => return fail(e),
     };
     let key = memo_key(p, now, &input, looking_back);
-    if let Some(v) = MEMO.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-        return *v;
+    let remembered = MEMO
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned();
+    if let Some((v, printed)) = remembered {
+        // Going back to a played frame: the same value, and the script
+        // window and the bridge show that frame's result, not the last run.
+        if !looking_back {
+            record(p.id, v, None, printed);
+        }
+        return v;
     }
     let run = engine.run(source, &input);
     match run.result {
@@ -308,7 +320,7 @@ pub(crate) fn value(doc: &Scene, now: &Scene, p: &Piece) -> Option<f64> {
                 if memo.len() > MAX_MEMO {
                     memo.clear();
                 }
-                memo.insert(key, v);
+                memo.insert(key, (v, run.printed.clone()));
             }
             if !looking_back {
                 record(p.id, v, None, run.printed);
