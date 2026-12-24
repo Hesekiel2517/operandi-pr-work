@@ -522,7 +522,7 @@ impl FlipWorld {
             };
             let placed = self.placed(m.before, m.now, m.t);
             if let Some(still) = self.still.still(&run.walls.d, &run.window, &placed, &at) {
-                return still.solids(&run.window);
+                return self.with_matter(run, m, still.solids(&run.window));
             }
         }
         let mut solids = Solids {
@@ -533,6 +533,14 @@ impl FlipWorld {
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solids(&self.colliders, d, m.before, m.now, m.t, &mut solids);
         }
+        self.with_matter(run, m, solids)
+    }
+
+    /// `solids` with the sand, snow and other material the liquid meets
+    /// (`flip_matter.rs`) marked in: it moves, so the still bodies' cache
+    /// never holds it.
+    fn with_matter(&self, run: &FlipRun, m: &Moment, mut solids: Solids) -> Solids {
+        let d = &run.d;
         if run.desc.push_bodies && run.desc.collide && self.matter.any() {
             let back = (1.0 - m.t).max(0.0) * self.frame_seconds;
             self.matter.mark(d, back, &mut solids);

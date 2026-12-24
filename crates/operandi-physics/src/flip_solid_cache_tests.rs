@@ -116,6 +116,7 @@ fn worked_out(d: &Dims, colliders: &[SmokeCollider], s: &FrameState) -> Solids {
     let mut solids = Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     };
     mark_solids(colliders, d, s, s, 1.0, &mut solids);
     solids
