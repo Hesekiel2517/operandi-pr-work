@@ -53,7 +53,8 @@ fn short(py: Python<'_>, e: &PyErr) -> String {
     last.unwrap_or("failed").to_owned()
 }
 
-/// A worker kit's step (`effect = "mesh"`): `(mesh, values, context)`.
+/// A worker kit's step (`effect = "mesh"`) or tool (`[[tool]]`):
+/// `(mesh, values, context)`. A tool's arguments have a `tool` part.
 pub(crate) fn evaluate(
     callback: &Py<PyAny>,
     arguments: &serde_json::Value,
@@ -62,6 +63,9 @@ pub(crate) fn evaluate(
     Python::attach(|py| {
         let run = || {
             let time = arguments["seconds"].as_f64();
+            if let Some(tool) = arguments.get("tool") {
+                return run_tool(callback.bind(py), packet, &arguments["values"], time, tool);
+            }
             let context = py
                 .import("operandi_mesh")?
                 .call_method1("Context", (time,))?;
@@ -69,6 +73,31 @@ pub(crate) fn evaluate(
         };
         run().map_err(|e| short(py, &e))
     })
+}
+
+/// A tool's call, or with `forget` only word of the packets that Operandi no
+/// longer needs kept.
+fn run_tool(
+    function: &Bound<'_, PyAny>,
+    packet: &[u8],
+    values: &serde_json::Value,
+    time: Option<f64>,
+    tool: &serde_json::Value,
+) -> PyResult<Vec<u8>> {
+    let py = function.py();
+    let module = py.import("operandi_mesh")?;
+    let json = py.import("json")?;
+    let read = |value: &serde_json::Value| json.call_method1("loads", (value.to_string(),));
+    if let Some(numbers) = tool.get("forget") {
+        module.call_method1("_forget", (read(numbers)?,))?;
+        return Ok(Vec::new());
+    }
+    let data = PyBytes::new(py, packet);
+    let answer = module.call_method1(
+        "_run_tool",
+        (function, data, read(values)?, time, read(tool)?),
+    )?;
+    bytes_of(&answer)
 }
 
 /// A step of a kit in this process with `data = "full"`:

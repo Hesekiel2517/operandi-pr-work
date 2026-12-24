@@ -244,6 +244,7 @@ impl Editor {
     }
 
     pub(super) fn handle_drop(&mut self) -> Result<AfterCommand> {
+        self.settle_kit_tool()?;
         // Sessions whose Drop only closes them (their work is recorded).
         if self.session.channel_haul.take().is_some()
             || self.session.bridge.take().is_some()

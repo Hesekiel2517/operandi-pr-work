@@ -1016,6 +1016,14 @@ pub struct MeshOpField {
     pub port: Option<String>,
 }
 
+impl MeshOpField {
+    /// The least and most a `count` may be.
+    pub fn count_range(&self) -> (u32, u32) {
+        const MOST: u32 = 1000;
+        (self.min.unwrap_or(0), self.max.unwrap_or(MOST))
+    }
+}
+
 /// The kinds a field may be.
 pub const FIELD_KINDS: [&str; 10] = [
     "distance", "angle", "percent", "number", "count", "choice", "check", "text", "item", "items",
@@ -1698,7 +1706,11 @@ pub(crate) fn check_item_decls(items: &[ItemKindDecl]) -> Result<()> {
 /// Checks `[[meshop.field]]` or `[[importer.option]]` tables: keys are
 /// letters, digits or `_` and unique, kinds are among `kinds`, a choice
 /// has choices, and each default fits its kind. Errors start with `owner`.
-fn check_fields(owner: &str, fields: &[MeshOpField], kinds: &[&str]) -> Result<()> {
+pub(super) fn check_fields<'a>(
+    owner: &str,
+    fields: impl IntoIterator<Item = &'a MeshOpField>,
+    kinds: &[&str],
+) -> Result<()> {
     let mut keys = std::collections::BTreeSet::new();
     for field in fields {
         if field.key.is_empty()
@@ -1758,7 +1770,7 @@ fn check_helpers(helper: &BTreeMap<String, String>) -> Result<()> {
 
 /// Lower-case letters, digits and `_`, starting with a letter, at most
 /// [`MAX_ID_LEN`] long: the shape of kit ids and renderer names.
-fn id_shaped(id: &str) -> bool {
+pub(super) fn id_shaped(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ID_LEN
         && id.starts_with(|c: char| c.is_ascii_lowercase())

@@ -420,6 +420,7 @@ impl Operandi {
                 take(&mut self.edge_frame_memo),
                 take(&mut self.selection_normal_memo),
                 take(&mut self.twist_bevel_frame_memo),
+                take(&mut self.kit_handle_centre_memo),
                 take(&mut self.whole_mesh_basis_memo),
             ),
         ));

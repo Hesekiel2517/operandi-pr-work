@@ -551,6 +551,9 @@ pub fn auto_activate(tool: Tool, preset: Option<&str>) -> bool {
     if let Some(flag) = preset.and_then(row).and_then(|r| r.auto_activate) {
         return flag;
     }
+    if let Tool::Kit(tool) = tool {
+        return tool.starts_live();
+    }
     let name = format!("{tool:?}");
     tool_flags()
         .iter()

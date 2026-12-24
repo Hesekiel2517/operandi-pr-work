@@ -49,6 +49,7 @@ pub(crate) mod help_mode_tests;
 pub(crate) mod huge_scene_shapes;
 #[cfg(test)]
 pub(crate) mod huge_scene_tests;
+pub(crate) mod kit_tool_form;
 #[cfg(test)]
 pub(crate) mod link_button_tests;
 pub(crate) mod link_mode;

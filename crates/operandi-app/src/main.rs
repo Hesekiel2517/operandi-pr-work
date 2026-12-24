@@ -313,9 +313,9 @@ use window_layout::{
 mod tools;
 #[allow(unused_imports)]
 use tools::{
-    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode, link_mode,
-    live_fields, mini_properties, numeric_draft, poly_haul_drag, tag_mode_ui, tool_exit_hint,
-    tool_framing, tool_info, tool_memory_sync, weld_drag,
+    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode,
+    kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft, poly_haul_drag,
+    tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync, weld_drag,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -610,6 +610,9 @@ operandi_state! {
         (operandi_core::Symmetry, operandi_core::NormalOf),
         Option<DVec3>,
     )>,
+    /// Where a kit tool's handles stand on the selection, once per base
+    /// (kit_tool_handles.rs).
+    kit_handle_centre_memo: viewport::BaseMemo<Option<DVec3>>,
     /// Twist Bevel's first tube frame, Group off and on (twist_bevel_handles.rs).
     twist_bevel_frame_memo: viewport::BaseMemo<[Option<operandi_core::TubeFrame>; 2]>,
     /// A twist or Bend Direction ring drag's turn so far, in degrees, so

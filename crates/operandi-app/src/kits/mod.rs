@@ -27,6 +27,7 @@ pub(crate) mod kit_picture;
 pub(crate) mod kit_reference_tests;
 pub(crate) mod kit_shared_frame;
 pub(crate) mod kit_stack;
+pub(crate) mod kit_tool_commands;
 #[cfg(test)]
 pub(crate) mod kit_tutorial_tests;
 pub(crate) mod kit_ui;

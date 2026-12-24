@@ -2064,7 +2064,8 @@ mod tests {
             | Tool::UvRelax
             | Tool::UvPelt
             | Tool::UvPeeler
-            | Tool::UvBoxTransform => ToolPanel::Live,
+            | Tool::UvBoxTransform
+            | Tool::Kit(_) => ToolPanel::Live,
         }
     }
 

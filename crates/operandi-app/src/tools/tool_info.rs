@@ -496,10 +496,42 @@ pub(crate) const TOOLS: [ToolInfo; 65] = [
 
 /// The entry for `tool`.
 pub(crate) fn info(tool: Tool) -> &'static ToolInfo {
+    if let Tool::Kit(tool) = tool {
+        return kit_info(tool);
+    }
     TOOLS
         .iter()
         .find(|t| t.tool == tool)
         .expect("every Tool has a TOOLS entry (checked by tests)")
+}
+
+/// The entry of a kit's tool, made once. The icon is a placeholder until
+/// kits can bring their own.
+fn kit_info(tool: operandi_core::kit_tools::KitTool) -> &'static ToolInfo {
+    thread_local! {
+        static MADE: std::cell::RefCell<Vec<&'static ToolInfo>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    MADE.with_borrow_mut(|made| {
+        let tool = Tool::Kit(tool);
+        if let Some(info) = made.iter().find(|info| info.tool == tool) {
+            return *info;
+        }
+        let Tool::Kit(kit) = tool else { unreachable!() };
+        let declared = kit.info();
+        let info = Box::leak(Box::new(ToolInfo {
+            tool,
+            icon: icons::Icon::ScriptAction,
+            tooltip: declared
+                .decl
+                .hint
+                .as_deref()
+                .unwrap_or(&declared.decl.label),
+            command_id: &declared.name,
+            names: &[],
+        }));
+        made.push(info);
+        info
+    })
 }
 
 /// The tool started by a typed command-line name, if any.

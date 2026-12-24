@@ -40,6 +40,15 @@ impl WorkerMeshOp {
         self.effect
     }
 
+    /// A step that returns a whole mesh (a tool with `meshop = true`).
+    pub(super) fn whole_mesh(decl: MeshOpDecl, callback: String) -> Self {
+        Self {
+            decl,
+            callback,
+            effect: Effect::Mesh,
+        }
+    }
+
     pub(super) fn parse(mut table: toml::Table) -> Result<Self> {
         let name = table
             .get("name")
@@ -86,7 +95,7 @@ impl WorkerMeshOp {
     }
 }
 
-fn is_callback_name(name: &str) -> bool {
+pub(super) fn is_callback_name(name: &str) -> bool {
     name.starts_with(|c: char| c == '_' || c.is_ascii_alphabetic())
         && name.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric())
 }

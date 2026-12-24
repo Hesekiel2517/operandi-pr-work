@@ -394,7 +394,9 @@ impl Operandi {
                 String::new(),
             )
         };
-        if let Some(menu) = kits_menu(&self.kit_ui.menus, &make) {
+        let mut entries = self.kit_ui.menus.clone();
+        entries.extend(self.kit_pythons.workers.tool_menus(&self.kit_ui.menus));
+        if let Some(menu) = kits_menu(&entries, &make) {
             let at = menus
                 .iter()
                 .position(|m| m.id == "menu.help")

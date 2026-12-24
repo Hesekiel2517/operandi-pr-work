@@ -2295,6 +2295,8 @@ pub(crate) fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> 
 fn unknown_tool(given: &str) -> String {
     let mut names: Vec<&str> = TOOLS.iter().map(|(name, _)| *name).collect();
     names.extend(SESSION_TOOLS);
+    let kits = operandi_core::kit_tools::on();
+    names.extend(kits.iter().map(|tool| tool.info().name.as_str()));
     format!(
         "Unknown tool {given}; tool_run's tools: {}",
         names.join(", ")
@@ -2333,6 +2335,7 @@ fn tool_run_with(
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(id))
         .map(|&(_, t)| t)
+        .or_else(|| operandi_core::kit_tools::named(id).map(Tool::Kit))
         .ok_or_else(|| unknown_tool(id))?;
     e.dispatch(Command::Activate(tool))?;
     // BRQ-01 / PF-12: options not given take the tool's Reset values, not
@@ -2423,6 +2426,11 @@ fn apply_tool_param(
     key: &str,
     value: &Value,
 ) -> Result<()> {
+    if let Tool::Kit(_) = tool {
+        // The kit's own values; the preview refuses what it doesn't have.
+        p.kit.insert(key.to_owned(), value.clone());
+        return Ok(());
+    }
     match key {
         "slide" => {}
         "slice" if !crate::slices::keys(tool).is_empty() => {}

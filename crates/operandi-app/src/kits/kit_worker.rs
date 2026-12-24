@@ -7,13 +7,18 @@ mod evaluation;
 pub(super) mod jobs;
 #[cfg(test)]
 mod jobs_tests;
+mod live_tools;
 mod mesh_positions;
 mod surfaces;
 mod tool;
+mod tool_meshes;
 
+use super::kit_tool_commands;
+use super::kit_ui::KitMenu;
 use crate::{Operandi, Result, command};
 use eframe::egui;
 pub(crate) use evaluation::EvaluationPort;
+use operandi_core::kit_tool_background::Background;
 use operandi_core::kits::kit_contract::KitContract;
 use operandi_core::kits::kit_driver_package::{
     CAPABILITY as DRIVER_CAPABILITY, DriverContribution,
@@ -59,6 +64,8 @@ pub(crate) struct Workers {
     tool: Option<tool::LiveTool>,
     document: Option<Document>,
     mesh_generations: BTreeSet<KitGeneration>,
+    /// The previews its kits' `[[tool]]` tools still work on.
+    previews: Background,
     /// Kits turned off whose `stop()` hasn't run yet.
     leaving: Vec<jobs::Leaving>,
 }
@@ -133,6 +140,19 @@ impl Workers {
         let activation = self.kits.get(id)?;
         matches!(activation.state, State::Running(..)).then_some(())?;
         activation.interaction.tool.as_deref()
+    }
+
+    /// The Kits menu's entries for the running kits' tools that no entry
+    /// of `written` starts.
+    pub(super) fn tool_menus(&self, written: &[KitMenu]) -> Vec<KitMenu> {
+        let running = self
+            .kits
+            .values()
+            .filter(|kit| matches!(kit.state, State::Running(..)));
+        running
+            .filter_map(|kit| kit.contract.as_ref())
+            .flat_map(|contract| kit_tool_commands::menu_entries(contract, written))
+            .collect()
     }
 
     pub(super) fn has_widget(&self, id: &str) -> bool {
@@ -435,6 +455,7 @@ impl Operandi {
             self.kit_manager.stale();
         }
         self.kit_item_draw_frame(ctx);
+        self.kit_tool_frame(ctx);
     }
 
     pub(super) fn enable_reviewed_worker(&mut self, id: String, digest: String) {
@@ -637,6 +658,13 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         .map(|op| (evaluation_of(op), op.callback()))
         .chain(
             package
+                .contract()
+                .tools
+                .iter()
+                .map(|tool| (EvaluationKind::Mesh, tool.evaluate.as_str())),
+        )
+        .chain(
+            package
                 .drivers()
                 .iter()
                 .map(|driver| (EvaluationKind::ChannelDriver, driver.callback.as_str())),
@@ -784,6 +812,9 @@ pub(super) fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>>
             Effect::Mesh => "whole mesh",
         };
         details.push(format!("Mesh Stack {returns} callback: {}", op.callback()));
+    }
+    for tool in &package.contract().tools {
+        details.push(format!("Modeling tool: {}", tool.label));
     }
     for item in package.items() {
         details.push(match &item.draw {

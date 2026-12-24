@@ -1,5 +1,7 @@
 //! Evaluation calls share the supervised process and ordering of kit UI callbacks.
 use super::callbacks::{CALLBACK_DEADLINE, CallbackHost, CallbackPort};
+use super::tool_meshes::ToolMeshes;
+use operandi_core::kit_tools::KitTools;
 use operandi_core::kits::{
     kit_contract::KitContract,
     kit_meshop_bulk::{MeshCall, Runners, WorkerMeshOps},
@@ -18,6 +20,7 @@ use std::time::Duration;
 pub(super) struct Running {
     // Unregister operations before the worker connection is released.
     mesh_ops: Option<WorkerMeshOps>,
+    tools: Option<(KitTools, Arc<ToolMeshes>)>,
     worker: Arc<Mutex<Worker>>,
     pub(super) callbacks: CallbackHost,
     pub(super) generation: KitGeneration,
@@ -39,6 +42,7 @@ impl Running {
         let generation = worker.generation();
         let mut running = Self {
             mesh_ops: None,
+            tools: None,
             jobs: worker.jobs(),
             abilities: worker.abilities(),
             worker: Arc::new(Mutex::new(worker)),
@@ -54,6 +58,13 @@ impl Running {
             };
             running.mesh_ops = Some(WorkerMeshOps::register_all(contract, runners)?);
         }
+        if !contract.tools.is_empty() {
+            let meshes = Arc::new(ToolMeshes::new(running.port()));
+            let runner = meshes.clone();
+            let run = Box::new(move |call: &_| runner.run(call));
+            let tools = KitTools::register(&contract.kit, &contract.tools, run, true);
+            running.tools = Some((tools, meshes));
+        }
         Ok(running)
     }
 
@@ -63,6 +74,13 @@ impl Running {
             callbacks: self.callbacks.port(),
             generation: self.generation,
             active: self.active.clone(),
+        }
+    }
+
+    /// Lets the kit drop the meshes its tools are done with.
+    pub(super) fn release_tool_meshes(&self) {
+        if let Some((_, meshes)) = &self.tools {
+            meshes.release();
         }
     }
 
@@ -132,8 +150,37 @@ impl EvaluationPort {
         arguments: serde_json::Value,
         bytes: Vec<u8>,
     ) -> Result<(Reply, Option<PageRead>), String> {
-        let worker = self.worker.upgrade().ok_or("Kit worker is off")?;
         let stamp = self.submit(kind, callback, basis, arguments, bytes)?;
+        self.wait(stamp)
+    }
+
+    /// Runs a function that returns a whole mesh. `size` is that of the mesh
+    /// it works on, which `bytes` may leave out.
+    pub(super) fn run_mesh(
+        &self,
+        callback: &str,
+        arguments: serde_json::Value,
+        bytes: Vec<u8>,
+        size: usize,
+    ) -> Result<PageRead, String> {
+        let kind = EvaluationKind::Mesh;
+        let request = self.request(kind, callback, None, arguments)?;
+        let stamp = request.stamp;
+        self.callbacks
+            .send_bulk(request, bytes, patience(kind, size))?;
+        let (_, bytes) = self.wait(stamp)?;
+        bytes.ok_or_else(|| "The kit's function returned no mesh".into())
+    }
+
+    /// Tells the kit something about its meshes without waiting for it.
+    pub(super) fn tell(&self, callback: &str, arguments: serde_json::Value) {
+        if let Ok(request) = self.request(EvaluationKind::Mesh, callback, None, arguments) {
+            self.callbacks.notify(request);
+        }
+    }
+
+    fn wait(&self, stamp: RequestStamp) -> Result<(Reply, Option<PageRead>), String> {
+        let worker = self.worker.upgrade().ok_or("Kit worker is off")?;
         let host = self.callbacks.host()?;
         let result = wait_for_reply(&worker, &host, &self.callbacks, stamp);
         if result.is_err() {
@@ -155,6 +202,20 @@ impl EvaluationPort {
         arguments: serde_json::Value,
         bytes: Vec<u8>,
     ) -> Result<RequestStamp, String> {
+        let request = self.request(kind, callback, basis, arguments)?;
+        let stamp = request.stamp;
+        let patience = patience(kind, bytes.len());
+        self.callbacks.send_bulk(request, bytes, patience)?;
+        Ok(stamp)
+    }
+
+    fn request(
+        &self,
+        kind: EvaluationKind,
+        callback: &str,
+        basis: Option<SnapshotBasis>,
+        arguments: serde_json::Value,
+    ) -> Result<Request, String> {
         if !self.active.load(Ordering::Acquire) || self.worker.strong_count() == 0 {
             return Err("Kit worker is off".into());
         }
@@ -169,22 +230,16 @@ impl EvaluationPort {
             document: basis.document,
             sequence,
         };
-        let patience = patience(kind, bytes.len());
-        self.callbacks.send_bulk(
-            Request {
-                stamp,
-                basis,
-                target: Target::Evaluate {
-                    callback: callback.to_owned(),
-                    kind,
-                },
-                input: Input::Evaluate { arguments },
-                modifiers: Modifiers::default(),
+        Ok(Request {
+            stamp,
+            basis,
+            target: Target::Evaluate {
+                callback: callback.to_owned(),
+                kind,
             },
-            bytes,
-            patience,
-        )?;
-        Ok(stamp)
+            input: Input::Evaluate { arguments },
+            modifiers: Modifiers::default(),
+        })
     }
 
     /// The answer to a submitted evaluation, once it has come.
