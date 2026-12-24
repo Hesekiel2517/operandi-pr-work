@@ -344,7 +344,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
     Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
     Surface force.
-65. A tap (plan section 15). Add a cube 0.1 m wide at y = 0.6 and make it
+66. A tap (plan section 15). Add a cube 0.1 m wide at y = 0.6 and make it
     a Liquid Material Body; Domain: Automatic off, Min −0.5, 0, −0.5, Max
     0.5, 0.8, 0.5; Start Velocity 0, −1, 0. Under Behaviour, Keep Full
     Start and Keep Full End are grey and say to switch Keep Full on. Switch
