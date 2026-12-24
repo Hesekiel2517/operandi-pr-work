@@ -665,7 +665,7 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
     let tree = materials_own::read(&shading, render.map(|(id, _)| *id), &values)
         .map_err(|e| Error::new("invalid_materials", 0, &e))?;
     if let Some(tree) = tree {
-        scene.shader_tree = tree;
+        scene.shader_tree = tree.into();
     }
     let scene_id = build_meshes(layers, &items, &values, c, &mut scene, &mut report)?;
     place_items(&items, &values, &scene_id, &mut scene, &mut report, c)?;

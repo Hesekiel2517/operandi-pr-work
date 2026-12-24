@@ -162,6 +162,40 @@ or run `operandi.scene.snapshot matrices:none`. Each scatter still gives its
 `<instancer>|<source>` ID to `matrices` to retrieve its world matrices.
 The default snapshot includes the matrices for every scatter.
 
+## Read every vertex map from a scene snapshot
+
+A bridge whose renderer reads more than one UV map, or weight and colour
+maps, asks for them with the meshes' geometry. Call
+`operandi.scene_snapshot(geometry="all", maps="all")` in Python, or run
+`operandi.scene.snapshot geometry:all maps:all`. To get only some maps,
+pass their names instead of `"all"`, for example
+`maps=["Texture", "Dirt"]` or `maps:Texture,Dirt`.
+
+Each mesh named in `geometry` then has a `maps` list, in the order the
+Vertex Maps list shows the mesh's maps. Each entry has:
+
+- `name` and `kind`: `uv`, `weight` or `color`.
+- `domain`: `point` gives one value per entry of `points`; `corner` gives
+  one value per polygon corner, in the order of `polygons`.
+- `values`: a UV is `[u, v]`, a weight is a number and a colour is linear
+  `[r, g, b, a]` (an RGB map has alpha 1). `null` means that point or
+  corner has no value, which is not the same as 0.
+- `selected` (UV maps only): `true` for the mesh's current UV map.
+
+The values follow the surface the snapshot sends. On a subdivided mesh
+every map comes per corner of the subdivided polygons. UV maps are
+smoothed as the render smooths them, and weight and colour maps are
+blended across each polygon as renders blend them. A corner that blends
+in a corner without a value is `null`.
+
+Morph, normal and other map kinds aren't sent yet. Each map that is left
+out is listed in the mesh's `notes` with its `name`, `kind` and the
+`reason`. Without `maps`, the answer is the same as before, and `uvs`
+still carries the first UV map as it always has.
+
+Large meshes give large answers, so ask for maps only when a mesh's
+`revision` changed.
+
 ## Save into the user's project
 
 Call `operandi.project_paths()` in Python, or run

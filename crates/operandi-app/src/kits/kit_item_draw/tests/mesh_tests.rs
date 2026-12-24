@@ -1,0 +1,149 @@
+//! Preview meshes in kit item drawings (KIT_HOOKS_P1, A2).
+//!
+//! Acceptance criteria:
+//! 1. A mesh part is drawn as one shaded geometry kept with the meshes,
+//!    built once: orbiting and selecting re-use it, a value change builds
+//!    it again (one new call, as for strokes).
+//! 2. Its corners are flat-shaded in world space, coloured per point or by
+//!    the role, and a mirroring placement turns its triangles over.
+//! 3. A click on the mesh picks the item; it never becomes a mesh item.
+//! 4. Only drawings with a mesh are listed as meshed, so the graphics card
+//!    lets the others' mesh buffers go.
+//! 5. It adds nothing to the file and no mesh to the scene.
+use super::*;
+
+/// A one-metre square of two triangles at y = 0, red, green, blue and
+/// white corners, with the item's radius as its half size.
+fn square(arguments: &Value) -> Vec<DrawPrimitive> {
+    let r = arguments["values"]["radius"].as_f64().unwrap();
+    vec![mark(
+        Space::ItemMetres,
+        Depth::Tested,
+        Primitive::Mesh {
+            points: vec![[-r, 0., -r], [r, 0., -r], [r, 0., r], [-r, 0., r]],
+            triangles: vec![[0, 2, 1], [0, 3, 2]],
+            colors: vec![[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [1., 1., 1.]],
+        },
+    )]
+}
+
+#[test]
+fn a_preview_mesh_is_built_once_and_again_only_for_a_new_drawing() {
+    let mut rig = Rig::new("mesh", false, Box::new(square));
+    let id = rig.add();
+    rig.frame();
+    let drawing = rig.a.kit_pythons.item_draws.drawing(id).unwrap().clone();
+    let world = rig.a.editor.scene.world_matrix(id).unwrap();
+    let meshes = &mut rig.a.kit_pythons.item_draws.meshes;
+    let (geometry, generation, _) = meshes.mesh(id, &drawing, world, false).unwrap();
+    assert_eq!(geometry.fill.len(), 6, "two triangles, three corners each");
+    assert!(geometry.edges.is_empty() && geometry.indices.is_empty());
+    let (_, again, _) = meshes.mesh(id, &drawing, world, false).unwrap();
+    assert_eq!(again, generation, "orbiting re-uses it");
+    // A drag moves it through a matrix; settling builds it in place.
+    let moved = DMat4::from_translation(DVec3::new(1., 0., 0.)) * world;
+    let (_, dragged, through) = meshes.mesh(id, &drawing, moved, true).unwrap();
+    assert_eq!(dragged, generation);
+    assert_ne!(through, glam::Mat4::IDENTITY);
+    rig.a.execute(&format!("item.channel radius 2 item:{id}"));
+    rig.frame();
+    assert_eq!(rig.calls(), 2, "one new call for the new value");
+    let newer = rig.a.kit_pythons.item_draws.drawing(id).unwrap().clone();
+    let meshes = &mut rig.a.kit_pythons.item_draws.meshes;
+    let (bigger, rebuilt, _) = meshes.mesh(id, &newer, world, false).unwrap();
+    assert_ne!(rebuilt, generation);
+    assert!(bigger.fill.iter().any(|c| c.position[0] == 2.));
+}
+
+#[test]
+fn its_corners_are_flat_shaded_coloured_and_turned_over_by_a_mirror() {
+    let mut rig = Rig::new("meshlook", false, Box::new(square));
+    let id = rig.add();
+    rig.frame();
+    let drawing = rig.a.kit_pythons.item_draws.drawing(id).unwrap().clone();
+    let meshes = &mut rig.a.kit_pythons.item_draws.meshes;
+    let (plain, ..) = meshes.mesh(id, &drawing, DMat4::IDENTITY, false).unwrap();
+    // Triangle 0, 2, 1 seen from above: its normal points up.
+    assert_eq!(plain.fill[0].normal, [0., 1., 0.]);
+    assert_eq!(plain.fill[0].color, egui::Color32::RED);
+    assert_eq!(plain.fill[1].color, egui::Color32::BLUE);
+    let mirror = DMat4::from_scale(DVec3::new(-1., 1., 1.));
+    let mut fresh = view::MeshCache::default();
+    let (mirrored, ..) = fresh.mesh(id, &drawing, mirror, false).unwrap();
+    assert_eq!(mirrored.fill[0].normal, [0., 1., 0.], "still faces up");
+    assert_eq!(
+        mirrored.fill[1].color,
+        egui::Color32::GREEN,
+        "wound the other way"
+    );
+    // Without colours the role's colour.
+    let mut list = drawing.list.clone();
+    if let Primitive::Mesh { colors, .. } = &mut list[0].primitive {
+        colors.clear();
+    }
+    let grey = Drawing {
+        list,
+        bytes: drawing.bytes,
+        id: drawing.id + 1,
+    };
+    let (rolled, ..) = view::MeshCache::default()
+        .mesh(id, &grey, DMat4::IDENTITY, false)
+        .unwrap();
+    assert_eq!(
+        rolled.fill[0].color,
+        view::role_color(ThemeRole::Guide, false)
+    );
+}
+
+#[test]
+fn a_click_on_the_mesh_picks_the_item_and_no_mesh_joins_the_scene() {
+    let mut rig = Rig::new("meshpick", false, Box::new(square));
+    let id = rig.add();
+    let items = rig.a.editor.scene.items.len();
+    rig.a.run(Command::ClearSelection);
+    let before = operandi_core::persistence::encode(&rig.a.editor.scene).unwrap();
+    rig.frame();
+    let r = view_rect();
+    // Inside the square, away from any edge: only the fill is there.
+    let inside = rig.a.camera.project(DVec3::new(0.2, 0., 0.1), r).unwrap().0;
+    assert_eq!(rig.a.pick_glyph(inside, r), Some(id));
+    let outside = rig.a.camera.project(DVec3::new(3., 0., 3.), r).unwrap().0;
+    assert_eq!(rig.a.pick_glyph(outside, r), None);
+    assert_eq!(rig.a.editor.scene.items.len(), items);
+    assert!(
+        rig.a
+            .editor
+            .scene
+            .item(id)
+            .unwrap()
+            .mesh
+            .vertices
+            .is_empty()
+    );
+    rig.a.run(Command::ClearSelection);
+    let after = operandi_core::persistence::encode(&rig.a.editor.scene).unwrap();
+    assert!(before == after, "the preview adds nothing to the file");
+}
+
+#[test]
+fn only_drawings_with_a_mesh_are_listed_as_meshed() {
+    let mut rig = Rig::new("meshed", false, Box::new(square));
+    let solid = rig.add();
+    rig.frame();
+    let draws = &rig.a.kit_pythons.item_draws;
+    assert_eq!(draws.meshed().collect::<Vec<_>>(), vec![solid]);
+    let mut ring = Rig::new("unmeshed", false, Box::new(ring_and_label));
+    let id = ring.add();
+    ring.frame();
+    assert!(ring.drawn(id));
+    assert_eq!(ring.a.kit_pythons.item_draws.meshed().count(), 0);
+    let drawing = ring.a.kit_pythons.item_draws.drawing(id).unwrap().clone();
+    assert!(
+        ring.a
+            .kit_pythons
+            .item_draws
+            .meshes
+            .mesh(id, &drawing, DMat4::IDENTITY, false)
+            .is_none()
+    );
+}

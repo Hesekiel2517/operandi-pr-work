@@ -19,7 +19,9 @@ use crate::cache::{CachedFrame, Kind, SimCache};
 use crate::error::{PhysicsError, Result};
 use crate::opsim_read::{CacheFile, Keep};
 #[cfg(test)]
-pub(crate) use crate::opsim_read::{decode_made_by, flip_frames, mpm_frames, particle_frames};
+pub(crate) use crate::opsim_read::{
+    decode_made_by, flip_frames, mpm_frames, particle_frames, smoke_frames,
+};
 use crate::setup::{FrameRate, SimSetup};
 use crate::simulation::{Simulation, spill_lost};
 use crate::solver::ComputePath;
@@ -89,9 +91,11 @@ pub(crate) const MPMS_FORMAT_NO_VALUES: u8 = 2;
 pub(crate) const MPMS_FORMAT_NO_REST: u8 = 1;
 /// Every frame's smoke voxels (stage 9), laid out like the particles;
 /// only written when there is smoke. The smoke's full state (velocity
-/// included) rides in the checkpoints.
+/// included) rides in the checkpoints. Format 2 added tiled frames
+/// (`SmokeFrame::tiles`); format 1 still reads.
 const TAG_SMOKES: [u8; 4] = *b"SMOK";
-pub(crate) const SMOKES_FORMAT: u8 = 1;
+pub(crate) const SMOKES_FORMAT: u8 = 2;
+pub(crate) const SMOKES_FORMAT_DENSE: u8 = 1;
 /// Every frame's whitewater (spray, foam and bubbles), laid out like the
 /// particles; only written when a liquid makes whitewater. It is the
 /// whitewater's whole state, so a resume needs nothing else.

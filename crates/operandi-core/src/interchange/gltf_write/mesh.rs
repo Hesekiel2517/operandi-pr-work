@@ -88,7 +88,7 @@ impl Writer<'_> {
             polyline,
             uvs: None,
             smoothing: self.scene.smoothing.clone(),
-            materials: self.scene.materials.clone(),
+            materials: self.scene.materials.to_owned_value(),
             morph_strengths: morph_io::strengths(self.scene, owner.id),
         };
         self.lines += wm.polyline.iter().filter(|&&p| p).count();
