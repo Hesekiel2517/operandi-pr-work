@@ -6022,3 +6022,11 @@ Provisional material, lighting and overlay choices are recorded under
   resizable-dynamic-toolbox):** its bottom-right corner drags to resize it;
   each toolbox keeps its own size across restarts
   (`window_layout/popover_size.rs`, UIC-185).
+- **Workbench in its own panel, Dynamic Toolbox edits in place (Jason,
+  2026-12-24, branch dynamic-toolbox-edit-in-place):** Edit Workbench opens
+  a panel beside the tool bar so its tools stay in reach; Pick to Add opens
+  tabs and tool sets. Edit Toolbox does the same for a Dynamic Toolbox
+  without touching the tabs it links (`window_layout/toolbox_edit.rs`,
+  UIC-212). A wider one fits more buttons per line (`toolbox_columns.rs`),
+  and it opens as far from the pointer as it was dragged
+  (`popover_offset.rs`).

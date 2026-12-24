@@ -1168,7 +1168,13 @@ Added 2026-11-14, the maintainer's OK.
   Properties (UIC-66) is a pinned popover with its own close rules. [OP]
   A Dynamic Toolbox, or any toolbox form opened as a popover, pinned or
   not, resizes by dragging its bottom-right corner; its top-left corner
-  stays put, and each one opens at its own last size, also after a restart
+  stays put, and each one opens at its own last size, also after a restart.
+  Dragged wider it fits more buttons side by side, all one width; buttons
+  don't stretch across it. Edit rows stay one per line. Dragged by its title
+  strip, it opens that far from the pointer next time, also after a restart;
+  moving one pinned with its circle, or being edited, isn't remembered. The
+  strip's circle and pencil take only a click let go without a drag; a drag
+  from them moves the popover
   (the maintainer, 2026-12-24).
 - **UIC-187** **Popovers never tear off.** No grip, no dragging out into a
   floating window, no leaving the main window (this overrides UIC-71 for
@@ -1301,6 +1307,15 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   to set label, tooltip, icon, width, style, proficiency; dividers with
   labels make collapsible sections; add the current tool chain as a preset.
   Any form can be made a workbench. [ref]
+  Update (the maintainer, 2026-12-24): Edit Workbench opens it in its own
+  pinned popover beside the tool bar, which goes back to its tools; Done
+  closes it. While Pick to Add is on, a tab, tool set or panel button opens
+  as usual instead of being added; right-click > Add This Button adds the
+  button itself. In a popover the edit button is a small flat pencil at the
+  left of the title strip, opposite the pin circle, filled accent while
+  editing. A Dynamic Toolbox has it too, for the group its selection mode
+  shows; its edits stay in it and never change the toolbox tabs it was made
+  from.
 - **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find
   on Screen by clicking the UI, one + New for a menu, tool bar, toolbox
   form, pie or group) over three columns. Left, the Library: groups of
