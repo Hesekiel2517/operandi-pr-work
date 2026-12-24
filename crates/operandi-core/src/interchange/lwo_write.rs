@@ -416,6 +416,7 @@ impl Job<'_> {
                 modern::normals(out, mesh, &faces, world, self.turn);
             }
             corner_maps(out, mesh, &faces, uv_points, colour_points);
+            corner_weights(out, mesh, &faces);
         }
         (other, long)
     }
@@ -528,6 +529,33 @@ impl Job<'_> {
 
 /// Corner maps (VMAD) of one POLS chunk: the UVs and colours that differ
 /// from their point's value.
+/// Per-polygon weights (`VMAD` `WGHT`), only where a corner differs from
+/// the point's own weight, as the LWO3 spec gives VMAD ("discontinuous
+/// vertex mapping": a value for one polygon's corner of a point).
+fn corner_weights(out: &mut W, mesh: &crate::Mesh, faces: &[usize]) {
+    let a = &mesh.attributes;
+    for (name, rows) in &a.corner_weights {
+        let points = a.point_weights.get(name);
+        let mut v = W::default();
+        v.id(b"WGHT").u16(1).s0(name);
+        let mut any = false;
+        for (i, &f) in faces.iter().enumerate() {
+            for (c, w) in rows.get(f).into_iter().flatten().enumerate() {
+                let point = mesh.faces[f].vertices[c];
+                if let Some(w) = w
+                    && points.and_then(|m| m.get(&point)) != Some(w)
+                {
+                    v.vx(point).vx(i as u32).f32(*w);
+                    any = true;
+                }
+            }
+        }
+        if any {
+            out.chunk(b"VMAD", v);
+        }
+    }
+}
+
 fn corner_maps(
     out: &mut W,
     mesh: &crate::Mesh,
@@ -794,7 +822,6 @@ fn left_out(item: &str, mesh: &crate::Mesh, notes: &mut BTreeSet<String>) {
             a.polygon_sets.keys().collect::<Vec<_>>(),
         ),
         ("edge selection set", a.edge_sets.keys().collect()),
-        ("per-polygon weight map", a.corner_weights.keys().collect()),
         ("vertex map", a.typed_maps.keys().collect()),
     ] {
         if !names.is_empty() {
