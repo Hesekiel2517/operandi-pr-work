@@ -337,7 +337,7 @@ impl TextureSet {
             set: &self.name,
             size_of,
             scene: Scene {
-                shader_tree: ShaderTree::of_nodes(Vec::new(), 1),
+                shader_tree: ShaderTree::of_nodes(Vec::new(), 1).into(),
                 ..Scene::default()
             },
             nodes: vec![node(
@@ -376,7 +376,7 @@ impl TextureSet {
             &format!("{} Material", self.name),
             material,
         ));
-        scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1);
+        scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1).into();
         // Each image layer gets its Texture Locator (UV Map), as a file
         // read from disk would.
         let mut next_item = scene.next_id;

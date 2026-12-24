@@ -1178,7 +1178,7 @@ impl crate::Scene {
     /// they are.
     pub fn map_materials_into_default_tree(&mut self) -> crate::Result<()> {
         if let Some(tree) = self.mapped_default_tree()? {
-            self.shader_tree = tree;
+            self.shader_tree = tree.into();
         }
         Ok(())
     }
@@ -1210,7 +1210,7 @@ impl crate::Scene {
         if !self.shader_tree.is_default() {
             return Ok(None);
         }
-        let mut tree = self.shader_tree.clone();
+        let mut tree = self.shader_tree.to_owned_value();
         for name in names {
             let material = self.material_or_default(&name);
             if crate::material::is_default_name(&name) {

@@ -3099,10 +3099,10 @@ pub struct GpuMaterials {
 /// frame so the tree is folded again only when one changes.
 #[derive(Clone, Default, PartialEq)]
 struct LookInputs {
-    tree: operandi_core::shader_tree::ShaderTree,
-    materials: std::collections::BTreeMap<String, operandi_core::Material>,
+    tree: operandi_core::Shared<operandi_core::shader_tree::ShaderTree>,
+    materials: operandi_core::Shared<std::collections::BTreeMap<String, operandi_core::Material>>,
     parents: Vec<(u64, Option<u64>)>,
-    images: Vec<operandi_core::backdrop::SceneImage>,
+    images: operandi_core::Shared<Vec<operandi_core::backdrop::SceneImage>>,
     /// Painted images' pixels (compared by buffer, not by pixel).
     paint: operandi_core::paint::PaintImages,
     locators: Vec<(

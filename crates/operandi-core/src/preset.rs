@@ -550,7 +550,8 @@ impl Cut {
                 node_views: Default::default(),
                 nodes: self.nodes,
                 next_id: next_node,
-            },
+            }
+            .into(),
             ..Scene::default()
         };
         scene.validate()?;
@@ -1308,7 +1309,7 @@ impl Editor {
             return Err("That isn't an environment preset".into());
         }
         let mut candidate = self.scene.clone();
-        candidate.shader_tree = candidate.render_shader_tree().into_owned();
+        candidate.adopt_render_tree();
         let mut next = candidate.next_id.max(self.next_item_id);
         let top = apply_environment(&mut candidate, &mut next, &preset.scene, mode, name)?;
         candidate.shader_tree.validate()?;
@@ -1343,7 +1344,7 @@ impl Editor {
             return Err("Only a material preset can be added as layers".into());
         }
         let mut candidate = self.scene.clone();
-        candidate.shader_tree = candidate.render_shader_tree().into_owned();
+        candidate.adopt_render_tree();
         let drop = match beside {
             // Where Add Layer puts a new group: below the Base Shader. At
             // the very top it would sit above the winning Shader, where
@@ -1409,7 +1410,7 @@ impl Editor {
         let mut candidate = base;
         // Like a shader tree edit: an older file's materials join the tree
         // first, so what renders now is what the preset is added to.
-        candidate.shader_tree = candidate.render_shader_tree().into_owned();
+        candidate.adopt_render_tree();
         let mut next = candidate.next_id.max(self.next_item_id);
         let kind = preset.header.kind;
         let source = preset.scene;
@@ -1511,7 +1512,7 @@ impl Editor {
             .map(|n| n.name.clone())
             .unwrap_or_else(|| "Material".into());
         let mut base = self.scene.clone();
-        base.shader_tree = base.render_shader_tree().into_owned();
+        base.adopt_render_tree();
         // PB-110 / PB1-Q02 (Jason, 2026-11-11): dropped on polygons that
         // share one material tag, the material goes into that tag's
         // material group, replacing the group's contents as loading into a

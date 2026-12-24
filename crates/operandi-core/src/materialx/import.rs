@@ -1574,7 +1574,7 @@ pub fn surface_preset(
         name: &name,
         size_of,
         scene: Scene {
-            shader_tree: ShaderTree::of_nodes(Vec::new(), 1),
+            shader_tree: ShaderTree::of_nodes(Vec::new(), 1).into(),
             ..Scene::default()
         },
         nodes: vec![node(1, None, &name, NodeKind::Group(GroupMask::default()))],
@@ -1598,7 +1598,7 @@ pub fn surface_preset(
         &format!("{name} Material"),
         NodeKind::Material(Box::new(material_channels)),
     ));
-    scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1);
+    scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1).into();
     let mut next_item = scene.next_id;
     scene.give_layers_locators(&mut next_item)?;
     scene.next_id = scene.next_id.max(next_item);

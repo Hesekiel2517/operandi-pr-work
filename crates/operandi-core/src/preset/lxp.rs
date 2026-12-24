@@ -1495,7 +1495,7 @@ pub fn convert_with(
         }
     }
     let mut scene = Scene {
-        shader_tree: ShaderTree::of_nodes(Vec::new(), 1),
+        shader_tree: ShaderTree::of_nodes(Vec::new(), 1).into(),
         ..Scene::default()
     };
     let group_name = items
@@ -1566,7 +1566,7 @@ pub fn convert_with(
         material.label(),
         NodeKind::Material(Box::new(channels)),
     ));
-    scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1);
+    scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1).into();
     place_layers(&mut scene, placements, &mut notes)?;
     clamp_channels(&mut scene, &mut notes);
     scene.validate().map_err(|e| e.to_string())?;

@@ -170,3 +170,37 @@ fn undo_bytes_match_growth() {
         reported as f64 * 100. / grew as f64
     );
 }
+
+/// The shader tree, the materials and the image list are shared by the
+/// copies every command and undo step makes, until one of them changes.
+#[test]
+fn commands_and_undo_steps_share_the_shading() {
+    let mut e = grid(4);
+    e.scene
+        .materials
+        .insert("Paint".into(), Material::default());
+    e.scene.images.push(backdrop::SceneImage {
+        id: 1,
+        name: "Wood".into(),
+        path: "wood.png".into(),
+        width: 1,
+        height: 1,
+        colorspace: Default::default(),
+    });
+    let before = e.scene.clone();
+    let shares = |a: &Scene, b: &Scene| {
+        Shared::same(&a.shader_tree, &b.shader_tree)
+            && Shared::same(&a.materials, &b.materials)
+            && Shared::same(&a.images, &b.images)
+    };
+    e.dispatch(Command::FlipPolygons).unwrap();
+    assert!(shares(&before, &e.scene), "a mesh edit copies no shading");
+    let step = e.history.undo.last().unwrap();
+    assert!(shares(&step.before, &step.after));
+
+    // A change goes into the changed scene only.
+    e.scene.materials.remove("Paint");
+    assert!(before.materials.contains_key("Paint"));
+    e.scene.shader_tree.nodes.clear();
+    assert!(before.shader_tree.is_default());
+}
