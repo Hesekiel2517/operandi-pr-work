@@ -9,8 +9,12 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 
 - `kit_commands.rs`: `operandi.kit.*` and start-up loading.
 - `kit_command_run.rs`: running kit commands.
+- `kit_command_state.rs`: greying and lighting a kit's own commands.
 - `kit_manager.rs`: installing `.opkit` packages without typing.
 - `kit_ui.rs`: kit menus and panels, described as data.
+- `kit_forms.rs`: kits' own forms in Operandi's menus, toolbox and pies
+  (`[[form]]`), and the switch that hides them.
+- `kit_keys.rs`: kits' own keys (`[[keymap]]`) and their Input Map rows.
 - `kit_setting_page.rs`: kits' pages in the Preferences window.
 - `kit_view.rs`: kit views.
 - `kit_widget.rs`: API 4 widget content, input and lifetimes for both surfaces.
@@ -26,7 +30,7 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 
 `kit_commands_tests.rs`, `kit_command_run_tests.rs`,
 `kit_manager_tests.rs`, `kit_reference_tests.rs`,
-`kit_setting_page_tests.rs`.
+`kit_interface_tests.rs` (forms and keys), `kit_setting_page_tests.rs`.
 
 ## Gotchas
 

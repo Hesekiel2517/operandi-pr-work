@@ -745,6 +745,10 @@ pub struct Scene {
     /// when there are any.
     #[serde(default, skip_serializing_if = "crate::kept_records::Kept::is_empty")]
     pub lxo_kept: crate::kept_records::Kept,
+    /// What kits keep in the scene, by kit id (scene_items/kit_scene_data.rs).
+    /// Saved only when there is any.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub kit_data: crate::scene_items::kit_scene_data::KitSceneData,
 }
 fn unit_draw_size() -> f64 {
     1.
@@ -797,6 +801,7 @@ impl Default for Scene {
             physics_motion: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),
+            kit_data: Default::default(),
         }
     }
 }

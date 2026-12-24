@@ -429,3 +429,19 @@ def step(mesh, values, context):
         assert!(said.contains(why) && !said.contains('\n'), "{said}");
     }
 }
+
+/// A function that hears of changes may look at a mesh, not write one.
+#[test]
+fn a_listener_reads_a_mesh_but_cannot_write_it() {
+    let (mut e, id) = quads();
+    let (before, steps) = (mesh(&e, id), e.history.undo.len());
+    let mut listener = Source::file_text(
+        "import operandi\nm = operandi.mesh_read()\nprint(len(m.points))\noperandi.mesh_write(m)",
+        "t.py",
+    );
+    listener.reads_only = true;
+    let out = run_blocking(&mut EditorHost(&mut e), listener);
+    assert_eq!(out.output.trim(), "6");
+    assert!(out.error.unwrap().contains("can only read"));
+    assert_eq!((mesh(&e, id), e.history.undo.len()), (before, steps));
+}

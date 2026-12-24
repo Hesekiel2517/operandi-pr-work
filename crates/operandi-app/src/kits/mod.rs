@@ -2,18 +2,31 @@
 //! from the crate root with `#[path]`; the root re-exports them, so
 //! `crate::<module>` paths still work.
 
+pub(crate) mod kit_changes;
+#[cfg(test)]
+pub(crate) mod kit_changes_tests;
+pub(crate) mod kit_command_dialog;
+#[cfg(test)]
+pub(crate) mod kit_command_dialog_tests;
 pub(crate) mod kit_command_run;
 #[cfg(test)]
 pub(crate) mod kit_command_run_tests;
+pub(crate) mod kit_command_state;
+#[cfg(test)]
+pub(crate) mod kit_command_state_tests;
 pub(crate) mod kit_commands;
 #[cfg(test)]
 pub(crate) mod kit_commands_tests;
 #[cfg(test)]
 pub(crate) mod kit_compat_tests;
+pub(crate) mod kit_forms;
 pub(crate) mod kit_get_ui;
 #[cfg(test)]
 pub(crate) mod kit_get_ui_tests;
+#[cfg(test)]
+pub(crate) mod kit_interface_tests;
 pub(crate) mod kit_item_draw;
+pub(crate) mod kit_keys;
 pub(crate) mod kit_library_preferences;
 pub(crate) mod kit_manager;
 #[cfg(test)]

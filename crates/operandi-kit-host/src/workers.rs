@@ -1,7 +1,7 @@
 //! One supervised process per kit that is on.
 use crate::catalog::{catalog, check_interaction, has};
 use crate::evaluation::{self, EvaluationPort};
-use crate::{CallbackPort, Result, driver_host, jobs};
+use crate::{CallbackPort, Result, Shown, driver_host, jobs};
 use operandi_core::eval_state::RuntimeHost;
 use operandi_core::kits::kit_contract::KitContract;
 use operandi_core::kits::kit_driver_package::DriverContribution;
@@ -75,6 +75,8 @@ pub(crate) struct Activation {
     /// on when its worker fails.
     pub(crate) checked: bool,
     pub(crate) state: State,
+    /// How it shows its commands' buttons.
+    pub(crate) shown: Shown,
 }
 
 pub(crate) enum State {
@@ -101,6 +103,7 @@ impl Activation {
             drivers: Vec::new(),
             checked: false,
             state,
+            shown: Shown::default(),
         }
     }
 }
@@ -132,6 +135,14 @@ impl Workers {
         let activation = self.kits.get(id)?;
         matches!(activation.state, State::Running(..)).then_some(())?;
         activation.interaction.tool.as_deref()
+    }
+
+    pub fn shown(&self, id: &str) -> Option<&Shown> {
+        self.kits.get(id).map(|kit| &kit.shown)
+    }
+
+    pub fn shown_mut(&mut self, id: &str) -> Option<&mut Shown> {
+        self.kits.get_mut(id).map(|kit| &mut kit.shown)
     }
 
     pub fn evaluation(&self, id: &str) -> Option<EvaluationPort> {
@@ -261,6 +272,7 @@ impl Workers {
                 drivers,
                 checked: true,
                 state,
+                shown: Shown::default(),
             },
         );
         Ok(message)

@@ -252,7 +252,8 @@ forms again, Operandi asks first: **Replace** uses the file's version,
 Above the drawing:
 
 - The form's name, and whether it is **Shipped** (it came with Operandi),
-  **Shipped · edited**, or **Your form**.
+  **Shipped · edited**, or **Your form**. A form a kit added says which
+  kit it is from.
 - **Undo Edit** takes the last change to this form back.
 - **Revert to Shipped** drops all your changes to a form Operandi came
   with. On a form you made, the same button is **Delete Form**.
@@ -261,7 +262,8 @@ Above the drawing:
 
 Your changes are kept as your own copy of the form, in Operandi's data
 folder. The shipped form is never changed, so **Revert to Shipped** always
-works.
+works. A kit's form works the same way, with **Revert to the Kit's**; your
+copy stays when you turn the kit off.
 
 ## Related
 

@@ -1208,6 +1208,8 @@ pub fn stand_in_manifest(report: &PortReport) -> crate::kit_manifest::KitManifes
         hydra: None,
         items: Vec::new(),
         materials: Vec::new(),
+        forms: Vec::new(),
+        keymaps: Vec::new(),
     }
 }
 

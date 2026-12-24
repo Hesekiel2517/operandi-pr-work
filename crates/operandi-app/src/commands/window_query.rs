@@ -11,6 +11,8 @@ pub(crate) const VIEW_LIST: &str = "operandi.view.list";
 pub(crate) const VIEW_PICK: &str = "operandi.view.pick";
 pub(crate) const SNAPPING: &str = "operandi.snapping.query";
 pub(crate) const COMMAND_STATE: &str = "operandi.command.state";
+pub(crate) const PREF: &str = "operandi.pref.query";
+pub(crate) const LAYOUT: &str = "operandi.layout.query";
 
 type Answer = std::result::Result<Value, String>;
 
@@ -24,6 +26,8 @@ impl Operandi {
             VIEW_PICK => Self::view_pick,
             SNAPPING => |a, _| Ok(a.snapping_answer()),
             COMMAND_STATE => Self::command_state,
+            PREF => Self::pref_query,
+            LAYOUT => |a, _| Ok(a.layout_answer()),
             _ => return None,
         };
         Some(crate::python_ui::words(&line[name.len()..]).and_then(|words| ask(self, &words)))
@@ -167,6 +171,16 @@ impl Operandi {
         })
     }
 
+    /// The layout showing and the ones there are, in the switcher's order.
+    fn layout_answer(&self) -> Value {
+        json!({"name": self.layouts.current, "names": self.layouts.names()})
+    }
+
+    fn pref_query(&self, words: &[(String, String)]) -> Answer {
+        let name = words.iter().find(|(k, _)| k == "name");
+        self.pref_answer(name.map(|(_, v)| v.as_str()).ok_or("Give name:")?)
+    }
+
     /// What a button running the line would show (UIC-223).
     fn command_state(&self, words: &[(String, String)]) -> Answer {
         let line = words
@@ -198,6 +212,7 @@ const PICK_ARGS: &[table::Arg] = &[
     table::opt("x", ArgType::Float, Unit::None, None),
     table::opt("y", ArgType::Float, Unit::None, None),
 ];
+const PREF_ARGS: &[table::Arg] = &[table::arg("name", ArgType::Text, Unit::None)];
 const STATE_ARGS: &[table::Arg] = &[table::arg("line", ArgType::Text, Unit::None)];
 
 /// Registers the queries, so they are listed and typing one shows its
@@ -228,6 +243,18 @@ pub(crate) fn register(r: &mut Commands) {
         )
         .args(STATE_ARGS)
         .example("operandi.command.state line:{poly.flip}"),
+        table::script(
+            PREF,
+            Area::Preferences,
+            "Reads one preference as JSON, by its pref.value name and in the same units: percentages as fractions, angles in radians, colors as #rrggbb.",
+        )
+        .args(PREF_ARGS)
+        .example("operandi.pref.query name:updates.channel"),
+        table::script(
+            LAYOUT,
+            Area::View,
+            "Reads the layout showing as JSON: its name, and the names of every layout.",
+        ),
     ];
     for entry in queries {
         r.add_host_command(entry.operandi().query(), |a, c| a.show_window_query(c.line))

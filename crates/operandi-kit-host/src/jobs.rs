@@ -112,5 +112,7 @@ impl Workers {
 }
 
 pub fn source(job: &KitJob) -> Source {
-    Source::kit(job.code.clone(), &job.kit, job.label.clone())
+    let mut source = Source::kit(job.code.clone(), &job.kit, job.label.clone());
+    source.reads_only = job.changes;
+    source
 }

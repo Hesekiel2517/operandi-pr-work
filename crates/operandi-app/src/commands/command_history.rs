@@ -150,6 +150,16 @@ impl Operandi {
         let _ = self.execute_reporting(source, text);
     }
 
+    /// Whether a person started the line that runs now, so a dialog has
+    /// someone to answer it.
+    pub(crate) fn a_person_runs_this(&self) -> bool {
+        let source = self.history.current.as_ref().map(|record| record.source);
+        !matches!(
+            source,
+            Some(Source::Script | Source::Macro | Source::Bridge)
+        )
+    }
+
     /// [`Self::execute_from`] with the line's own result, as its record
     /// says: `Err` with the command's message when it refused or failed.
     /// Scripts report this; nothing is read from the undo list.

@@ -774,6 +774,7 @@ impl Host for AnsweringHost<'_> {
             .collect();
         Some(Ok(KitCall {
             kit: "answer_toy".into(),
+            query: command.starts_with("ask"),
             command,
             args,
         }))
@@ -1075,4 +1076,92 @@ fn settings_last_for_the_session_without_a_folder() {
     ok(&mut e, set);
     let read = "from operandi import settings\nprint(settings.get('a', kit='session_toy'))\nsettings.remove('a', kit='session_toy')\nprint(settings.get('a', 2, kit='session_toy'))";
     assert_eq!(ok(&mut e, read), "[1]\n2\n");
+}
+
+#[test]
+fn a_kit_keeps_data_in_the_scene_as_part_of_the_scripts_undo_step() {
+    let mut e = Editor::default();
+    let steps = e.history.undo.len();
+    let out = ok(
+        &mut e,
+        "from operandi import scene_data
+scene_data.set('at', {'x': [1, 2.5]}, kit='toy')
+scene_data.set('none', None, kit='toy')
+scene_data.set('gone', 1, kit='toy')
+scene_data.remove('gone', kit='toy')
+print(scene_data.all(kit='toy'), scene_data.get('at', kit='other'))
+print(scene_data.get('none', 5, kit='toy'), scene_data.get('gone', 5, kit='toy'))",
+    );
+    assert_eq!(out, "{'at': {'x': [1, 2.5]}, 'none': None} None\nNone 5\n");
+    assert_eq!(e.history.undo.len(), steps + 1);
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    let left = "from operandi import scene_data\nprint(scene_data.all(kit='toy'))";
+    assert_eq!(ok(&mut e, left), "{}\n");
+    let bad = run(
+        &mut e,
+        "from operandi import scene_data\nscene_data.set('', 1, kit='toy')",
+    );
+    assert!(bad.error.is_some_and(|e| e.contains("a name")));
+    let bad = run(
+        &mut e,
+        "from operandi import scene_data\nscene_data.set('a', 1, kit='../toy')",
+    );
+    assert!(bad.error.is_some_and(|e| e.contains("Kit id")));
+}
+
+/// The kinds `operandi.on` checks are the ones the app looks for, and a
+/// host that doesn't look says so instead of staying silent.
+#[test]
+fn on_knows_every_kind_of_change_and_needs_the_app() {
+    let mut e = Editor::default();
+    let kinds = operandi_core::kits::scene_changes::KINDS;
+    let out = ok(
+        &mut e,
+        "import json, operandi
+print(json.dumps(operandi._CHANGE_KINDS))
+for args in (('weather', print), ('item_added', 3), ('item_added', print)):
+    try:
+        operandi.on(*args, kit='deaf')
+    except (ValueError, TypeError, operandi.CommandError) as err:
+        print(type(err).__name__)
+print(operandi._kit_heard['deaf'])",
+    );
+    let expected = serde_json::to_string(kinds).unwrap().replace(",", ", ");
+    assert_eq!(
+        out,
+        format!("{expected}\nValueError\nTypeError\nCommandError\n[]\n")
+    );
+}
+
+#[test]
+fn a_listener_hears_only_the_items_and_parts_it_asked_for() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+S = operandi._Subscription
+event = {'kind': 'item_changed', 'cause': 'edit', 'items': [
+    {'id': 1, 'what': ['name']}, {'id': 2, 'what': ['mesh', 'transform']}]}
+print([i['id'] for i in S('k', 'item_changed', print, None, None)._wanted(event)['items']])
+print([i['id'] for i in S('k', 'item_changed', print, None, 'transform')._wanted(event)['items']])
+print(S('k', 'item_changed', print, [1], ['mesh'])._wanted(event))
+print(S('k', 'item_added', print, None, None)._wanted(event))
+print(S('k', 'item_added', print, None, None)._wanted({'kind': 'resync', 'cause': 'edit'})['kind'])",
+    );
+    assert_eq!(out, "[1, 2]\n[2]\nNone\nNone\nresync\n");
+}
+
+/// Without a window there is no button to change, so a kit's `start` that
+/// greys one still runs.
+#[test]
+fn command_state_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.command_state('toy.go', enabled=False, reason='Connect first', lit=True))
+print(operandi.command_state('go', enabled=True, kit='toy'))",
+    );
+    assert_eq!(out, "None\nNone\n");
+    assert!(e.history.undo.is_empty());
 }

@@ -63,17 +63,15 @@ def run(command, check=True, **args):
     run("operandi.time.set", frame=12).
 
     Returns True, or the command's answer text for a line that answers. A
-    kit command that answers (answers = true in its kit.toml) runs at once,
+    kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once,
     as part of this script, and returns its answer as a Python value.
     A command that refuses or fails raises CommandError with its own
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
-    if ok == "answer":
-        return _json.loads(text) if text else None
-    if ok == "kit":
+    if ok in ("answer", "kit"):
         try:
-            return _kit_answer(**_json.loads(text))
+            return _kit_value(ok, text)
         except CommandError:
             if check:
                 raise
@@ -85,11 +83,21 @@ def run(command, check=True, **args):
     return True if text is None else text
 
 
+def _kit_value(how, text):
+    """What a kit's command answers: it ran elsewhere ("answer"), or its
+    function is called here ("kit")."""
+    if how == "answer":
+        return _json.loads(text) if text else None
+    return _kit_answer(**_json.loads(text))
+
+
 def query(command, **args):
     """Runs a query (it changes nothing) and returns its answer: a Python
     value for a JSON answer, else the text. Raises CommandError when the
     line isn't a query or the query fails."""
     ok, text = _operandi.call("query", _line(command, args))
+    if ok in ("answer", "kit"):
+        return _kit_value(ok, text)
     if not ok:
         raise CommandError(text)
     try:
@@ -373,6 +381,24 @@ def _bridge(name, args):
     if not ok:
         raise CommandError(text)
     return _json.loads(text) if text else None
+
+
+def scene_info(under=None, name=None, kind=None, within=None, brief=False, history=True, offset=None, limit=None):
+    """The scene as a dict, as the MCP bridge's scene_info answers: items
+    (id, name, kind, parent, visible, shown, transform, element counts and
+    world bounds), selection, live_tool, symmetry, undo and redo (labels)
+    and references. under (an item id), name ("Crate*"), kind ("mesh") and
+    within ({"min": [x, y, z], "max": [x, y, z]} in metres) choose items;
+    brief and history=False leave things out; offset and limit give a part,
+    with total and, while more remain, next_offset. Changes nothing."""
+    args = {"under": under, "name": name, "kind": kind, "within": within,
+            "offset": offset, "limit": limit}
+    args = {k: v for k, v in args.items() if v is not None}
+    if brief:
+        args["brief"] = True
+    if not history:
+        args["history"] = False
+    return _bridge("scene_info", args)
 
 
 def item_get(item, copies=False):
@@ -895,6 +921,22 @@ def enabled(line):
     return query("operandi.command.state", line=str(line))
 
 
+def pref(name):
+    """A preference's value, by the name pref.value takes ("updates.channel";
+    help pref.value lists them): True or False, a number, text or a list.
+    Percentages are fractions, angles are radians and colors are "#rrggbb",
+    as pref.value takes them. A kit's Preferences page is there too, while the
+    kit is on: "kit.<kit id>.<key>". An unknown name raises CommandError. Only
+    the app answers it."""
+    return query("operandi.pref.query", name=str(name))
+
+
+def layout():
+    """The window's layout as a dict: name, and names (every layout, which
+    run("layout.restore", name) shows). Only the app answers it."""
+    return query("operandi.layout.query")
+
+
 def _ask(kind, headless, **what):
     """Asks the person through the window: their answer, or headless() where
     there is no window."""
@@ -1159,12 +1201,15 @@ import itertools as _itertools
 import sys as _sys
 import threading as _threading
 import time as _time
+import traceback as _traceback
 
 _kit_lock = _threading.Lock()
 _kit_posted = {}     # kit id -> deque of functions waiting for their job
 _kit_timers = {}     # kit id -> {timer id: Timer}
 _kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
+# Each kit's on() subscriptions, touched only on Operandi's turn.
+_kit_heard = {}
 _kit_own = {}        # in a kit's own process: its id -> (module, _Kit)
 
 
@@ -1268,6 +1313,114 @@ def every(seconds, fn, label="Kit", kit=None):
     return t
 
 
+_CHANGE_KINDS = (
+    "item_added", "item_changed", "item_removed", "material_changed",
+    "mode_changed", "playback", "render_finished", "render_started",
+    "scene_loaded", "scene_saved", "selection_changed", "time_changed",
+    "tool_changed", "tool_values")
+
+
+class _Subscription:
+    """What on() returns: close() ends it."""
+
+    def __init__(self, kit, kind, fn, items, what):
+        self.kit, self.kind, self._fn = kit, kind, fn
+        self._items = None if items is None else {int(i) for i in items}
+        self._what = None if what is None else (
+            {what} if isinstance(what, str) else set(what))
+
+    def close(self):
+        """Stops calling the function. Closing twice does no harm."""
+        if self in _kit_heard.get(self.kit, []):
+            _kit_heard[self.kit].remove(self)
+            _listen(self.kit)
+
+    def _wanted(self, event):
+        """event as this one asked for it, or None."""
+        if event["kind"] == "resync":
+            return event
+        if event["kind"] != self.kind:
+            return None
+        if "items" not in event:
+            return event
+        items = event["items"]
+        if self.kind == "item_changed":
+            items = [i for i in items
+                     if (self._items is None or i["id"] in self._items)
+                     and (self._what is None or self._what & set(i["what"]))]
+        elif self._items is not None:
+            items = [i for i in items if i in self._items]
+        return dict(event, items=items) if items else None
+
+
+def _listen(kit):
+    kinds = sorted({s.kind for s in _kit_heard.get(kit, [])})
+    ok, answer = _operandi.call("listen", _json.dumps([kit, kinds]))
+    if not ok:
+        raise CommandError(answer)
+
+
+def on(kind, fn, items=None, what=None, kit=None):
+    """Calls fn(event) after something changed, on Operandi's turn; the
+    answer's close() ends it, and so does turning the kit off. kind and
+    what event (a dict) carries besides "kind" and "cause":
+    "item_added" and "item_removed": items [id, ...]. "item_changed":
+    items [{"id", "what"}, ...], what being some of "name", "visibility",
+    "transform" (its own, not its parent's), "hierarchy" (its parent),
+    "mesh", "keys" (its animation) and "channels" (any other setting).
+    "selection_changed": nothing; ask selection(). "mode_changed": mode and
+    was. "material_changed": layers (Shader Tree layer ids) and materials
+    (tags). "tool_changed": tool and was, as tool() names them, or None.
+    "tool_values": tool and values. "time_changed": frame. "playback":
+    playing. "scene_loaded" (opened, new, or another tab) and
+    "scene_saved": path. "render_started": path. "render_finished": path,
+    error (None when it worked) and seconds.
+    cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
+    kit's own job, so a kit can pass over what it did itself.
+    With items= (a list of ids) and what= (a word or a list) fn hears only
+    about those. Several changes in a row can come as one. An event of kind
+    "resync" means too many were waiting: read again what you need. fn can
+    only read; to edit, it calls post()."""
+    if kind not in _CHANGE_KINDS:
+        raise ValueError("{!r} isn't a kind of change; they are: {}".format(
+            kind, ", ".join(_CHANGE_KINDS)))
+    if not callable(fn):
+        raise TypeError("Give on() a function to call")
+    kit = _current_kit(kit, "on()")
+    sub = _Subscription(kit, kind, fn, items, what)
+    _kit_heard.setdefault(kit, []).append(sub)
+    try:
+        _listen(kit)
+    except Exception:
+        _kit_heard[kit].remove(sub)
+        raise
+    return sub
+
+
+def _kit_changes(kit):
+    """Hands a kit the changes waiting for it. One function that fails
+    doesn't keep the others from hearing; the first error is reported."""
+    ok, answer = _operandi.call("changes", kit)
+    if not ok:
+        raise CommandError(answer)
+    failed = None
+    for event in _json.loads(answer):
+        for sub in list(_kit_heard.get(kit, [])):
+            mine = sub._wanted(event)
+            # An earlier function may have closed this one.
+            if mine is None or sub not in _kit_heard.get(kit, []):
+                continue
+            try:
+                _as_kit(kit, sub._fn, dict(mine))
+            except Exception as e:
+                if failed is None:
+                    failed = e
+                else:
+                    _traceback.print_exc()
+    if failed is not None:
+        raise failed
+
+
 _session_settings = {}
 
 
@@ -1317,6 +1470,36 @@ class settings:
             _session_settings.get(kit, {}).pop(key, None)
 
 
+class scene_data:
+    """What a kit keeps in the scene. operandi.scene_data.get(key,
+    default=None) gives a value back, set(key, value) keeps one, remove(key)
+    forgets it and all() gives every one as a dict. Values are what JSON
+    holds: numbers, text, True, False, None, lists and dicts. They are saved
+    with the scene and undone with it, and stay in it when the kit is off or
+    not installed. Each kit has its own; inside a kit's code kit= is known,
+    a script gives it. For what belongs to the person and not to one scene,
+    use operandi.settings."""
+
+    @staticmethod
+    def all(kit=None):
+        return settings._call("scene_data", _current_kit(kit, "scene_data"))
+
+    @staticmethod
+    def get(key, default=None, kit=None):
+        return scene_data.all(kit).get(str(key), default)
+
+    @staticmethod
+    def set(key, value, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps(
+            [kit, str(key), [value]], allow_nan=False))
+
+    @staticmethod
+    def remove(key, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps([kit, str(key), []]))
+
+
 def _panel(panel):
     """A panel's full id: "<kit>.<panel>", or a bare panel id inside a
     kit's own code."""
@@ -1359,6 +1542,27 @@ def panel_get(panel, key=None):
     if key is None:
         return query("operandi.kit.panelGet", panel=_panel(panel))
     return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
+
+
+def command_state(command, enabled=None, reason=None, lit=None, kit=None):
+    """Greys or lights every button and menu entry of a kit's own command.
+    enabled=False greys it, with reason as its tooltip, and it can't run
+    until enabled=True; lit=True shows it as on. What you leave out stays
+    as it is. command is "<kit>.<command>", or just the command's name
+    inside the kit's own code. Call it when something changes: Operandi
+    remembers it until the kit stops. Without a window it does nothing."""
+    if reason is not None and enabled is not False:
+        raise ValueError("reason goes with enabled=False")
+    change = {
+        "command": str(command),
+        "enabled": None if enabled is None else bool(enabled),
+        "reason": None if reason is None else str(reason),
+        "lit": None if lit is None else bool(lit),
+    }
+    kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
+    ok, text = _operandi.call("command_state", _json.dumps([kit, change]))
+    if not ok:
+        raise CommandError(text)
 
 
 def _kit_adopt(kit, name, folder, python_folder, mod):
@@ -1406,6 +1610,7 @@ def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
+    _kit_heard.pop(kit, None)
     for t in timers.values():
         t.stop()
     mod = _kit_find(kit)
@@ -1440,11 +1645,29 @@ def _kit_command_answer(kit, name, args_json):
     _operandi.kit_answer(_plain(kit, name, value))
 
 
-def _kit_answer(kit, command, args):
+@_contextlib.contextmanager
+def _only_answers(kit, name, whole):
+    """Operandi refuses every change the block tries."""
+    start = {"command": "{}.{}".format(kit, name), "whole": whole}
+    _operandi.call("query_begin", _json.dumps(start))
+    try:
+        yield
+    finally:
+        _operandi.call("query_end", "")
+
+
+def _kit_command_query(kit, name, args_json):
+    with _only_answers(kit, name, True):
+        _kit_command_answer(kit, name, args_json)
+
+
+def _kit_answer(kit, command, args, query):
     """Runs a kit command that answers inside the running script."""
     fn = _kit_function(kit, command)
+    guard = _only_answers(kit, command, False) if query else _contextlib.nullcontext()
     try:
-        value = _as_kit(kit, fn, **args)
+        with guard:
+            value = _as_kit(kit, fn, **args)
     except CommandError:
         raise
     except Exception as e:

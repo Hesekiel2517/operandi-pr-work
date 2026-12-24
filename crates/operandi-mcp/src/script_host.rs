@@ -21,6 +21,7 @@ pub const CALLS: &[&str] = &[
     "material_set",
     "mesh_check",
     "meshop_set",
+    "scene_info",
     "select",
     "selection_op",
     "shader_layer_add",
@@ -37,6 +38,11 @@ pub const CALLS: &[&str] = &[
 pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
     let changed = match name {
         "item_get" => return crate::properties::item_get(e, args),
+        "scene_info" => {
+            let mut info = crate::bridge::scene_info_of(e);
+            crate::scene_info_filter::apply(&mut info, args)?;
+            return Ok(info);
+        }
         "mesh_check" => return crate::mesh_check::mesh_check(e, args),
         "material_get" => return crate::shading::material_get(e, args),
         "shader_tree_get" => return crate::shading::tree_get(e, args),
