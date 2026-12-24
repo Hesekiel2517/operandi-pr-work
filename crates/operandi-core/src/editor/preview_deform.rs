@@ -46,8 +46,6 @@ impl Editor {
                     weights.as_deref(),
                 )?,
             }
-        } else if let Some(weights) = weights.as_deref().filter(|_| self.smooth_brush_open()) {
-            crate::deform::smooth_share(&item.mesh, &points, &p.smooth, weights)?
         } else {
             crate::deform::smooth_geometry(&item.mesh, &points, &p.smooth, weights.as_deref())?
         };
