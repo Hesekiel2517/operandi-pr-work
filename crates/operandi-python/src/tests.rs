@@ -920,3 +920,46 @@ print(operandi.pick_file(), operandi.pick_file('folder'))",
         );
     }
 }
+
+/// `operandi.Cancelled` takes back everything the script did, also past
+/// Max Undo Level when it reports progress; any other error keeps it, as
+/// before.
+#[test]
+fn a_canceled_script_undoes_what_it_did() {
+    let (mut e, id) = triangle();
+    let steps = e.history.undo.len();
+    let y = |e: &Editor| e.scene.item(id).unwrap().transform.translation.y;
+    let moves = |end: &str| {
+        format!(
+            "import operandi\nfor y in range(1, 6):\n    operandi.set_channel({id}, 'pos.Y', y)\n{end}"
+        )
+    };
+    let out = run(&mut e, &moves("raise operandi.Cancelled"));
+    assert_eq!(out.canceled, Some(Canceled::Undone));
+    assert!(!out.ok);
+    assert_eq!((y(&e), e.history.undo.len()), (0., steps));
+    assert!(e.history.redo.is_empty());
+
+    let out = run(&mut e, &moves("raise ValueError('x')"));
+    assert_eq!(out.canceled, None);
+    assert_eq!((y(&e), e.history.undo.len()), (5., steps + 1));
+
+    // More steps than Undo keeps: it says that some changes remain.
+    e.history.settings.max_undo_level = 3;
+    let out = run(&mut e, &moves("raise operandi.Cancelled"));
+    assert_eq!(out.canceled, Some(Canceled::SomeRemain));
+}
+
+#[test]
+fn progress_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+with operandi.progress('Bake', total=2) as bar:
+    bar.step('One')
+    bar.set(2)
+    print(bar.cancelled)",
+    );
+    assert_eq!(out, "False\n");
+}

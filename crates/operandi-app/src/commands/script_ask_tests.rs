@@ -174,3 +174,59 @@ fn the_status_line_shows_a_scripts_words() {
     );
     assert_eq!(a.status, "12 of 40");
 }
+
+/// Cancel in the progress window reaches the script, which takes back what
+/// it did; its commands run as ever while the window is up.
+#[test]
+fn cancel_in_the_progress_window_undoes_the_job() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let ctx = Context::default();
+    let mut a = box_app();
+    a.run(Command::Mode(Mode::Item));
+    let id = a.editor.scene.active().unwrap().id;
+    let before = a.editor.history.undo.len();
+    let job = format!(
+        "import time
+n = 0
+with operandi.progress('Move It', total=100000) as bar:
+    while not bar.cancelled:
+        n += 1
+        operandi.set_channel({id}, 'pos.Y', n)
+        bar.step(f'Step {{n}}')
+        time.sleep(0.002)
+    raise operandi.Cancelled"
+    );
+    start(&mut a, &job);
+    until_asked(&mut a, &ctx);
+    assert_eq!(a.open_dialog(), Some("script's progress"));
+    let y = |a: &Operandi| a.editor.scene.item(id).unwrap().transform.translation.y;
+    let shown_at = y(&a);
+    for _ in 0..20 {
+        let _ = draw(&mut a, &ctx, SIZE, vec![]);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(y(&a) > shown_at, "the job goes on behind its window");
+    let _ = draw(&mut a, &ctx, SIZE, vec![key(Key::Escape)]);
+    let out = until_done(&mut a, &ctx);
+    assert_eq!(out.canceled, Some(operandi_python::Canceled::Undone));
+    assert_eq!(a.status, "Script canceled; nothing changed");
+    assert_eq!(y(&a), 0.);
+    assert_eq!(a.editor.history.undo.len(), before);
+    assert!(a.editor.history.redo.is_empty());
+    assert!(a.open_dialog().is_none());
+}
+
+#[test]
+fn a_short_job_shows_no_progress() {
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let ctx = Context::default();
+    let mut a = box_app();
+    start(
+        &mut a,
+        "with operandi.progress('Quick', 3) as bar:\n    for _ in range(3):\n        bar.step()\nprint(operandi.ask('Next?'))",
+    );
+    until_asked(&mut a, &ctx);
+    assert_eq!(a.open_dialog(), Some("script's question"));
+    let _ = draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    assert_eq!(until_done(&mut a, &ctx).output, "0\n");
+}

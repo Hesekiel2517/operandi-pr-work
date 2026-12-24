@@ -12,6 +12,10 @@ This page lists everything the `operandi` module offers, the commands a script c
 
 A command refused or failed; the message is the command's own.
 
+### `Cancelled` (exception)
+
+Raise it to end the script or kit job and undo everything it did, usually when a progress bar's cancelled is True.
+
 ### `operandi.run(command, check=True, **args)`
 
 Runs a command line, e.g. run("operandi.time.set frame:12") or run("operandi.time.set", frame=12).
@@ -293,6 +297,10 @@ Shows the system's file panel; returns the chosen path, or None when it is cance
 ### `operandi.status(text)`
 
 Shows text in the status line. It doesn't wait, and a finished script's own message replaces it. Without a window it is printed.
+
+### `operandi.progress(title, total=None)`
+
+Shows a progress window with a Cancel button, for a job of a few seconds or more; it appears once the job has run for half a second. Use it as "with operandi.progress(...) as bar:"; the window goes away when the block ends, or with bar.close(). total is the number of steps; without it the bar only moves. bar.step(text) counts one more step (or by=), bar.set(done, text) says how many are done, and text shows under the bar. bar.cancelled becomes True after Cancel: raise operandi.Cancelled to undo what the job did, or finish normally to keep it. Without a window nothing shows and bar.cancelled stays False.
 
 ### `operandi.project_paths()`
 

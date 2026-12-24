@@ -3148,6 +3148,7 @@ impl Operandi {
             (self.unify.is_some(), "Unify dialog"),
             (self.flip_it.is_some(), "Flip It dialog"),
             (self.python.ask.on_screen(), "script's question"),
+            (self.python.ask.progress_on_screen(), "script's progress"),
             (self.report_bug.is_modal(), "Report Bug or Idea dialog"),
             (self.unify_count.is_some(), "Unify result"),
             (self.preset_dialog.is_some(), "preset dialog"),
@@ -3940,6 +3941,7 @@ impl Operandi {
         self.export_selected_dialog(ctx);
         self.flip_it_dialog(ctx);
         self.script_ask_dialog(ctx);
+        self.script_progress_window(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);
         self.subdivide_dialogs(ctx);

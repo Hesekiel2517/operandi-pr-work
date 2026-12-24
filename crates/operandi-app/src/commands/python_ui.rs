@@ -348,6 +348,13 @@ impl Operandi {
         }
     }
 
+    /// Stops a script that didn't end after Cancel, and undoes what it did.
+    pub(crate) fn python_cancel(&mut self) {
+        if let Some((script, _)) = &mut self.python.running {
+            script.cancel();
+        }
+    }
+
     /// Once a frame: answer the running script's calls (up to
     /// [`FRAME_BUDGET`]), show what it printed, and the console window.
     pub(crate) fn python_frame(&mut self, ctx: &Context) {
@@ -362,7 +369,10 @@ impl Operandi {
             self.python_next_kit_job();
         }
         if let Some((mut script, label)) = self.python.running.take() {
+            self.python.ask.running = true;
             let outcome = script.pump(&mut AppHost(self), FRAME_BUDGET);
+            let dialog = self.has_modal();
+            self.python.ask.ran(dialog);
             let printed = script.take_output();
             self.python.printed(printed);
             match outcome {
@@ -403,6 +413,12 @@ impl Operandi {
 
     fn python_finished(&mut self, outcome: Outcome, label: &str) {
         self.python.ask = Default::default();
+        if let Some(canceled) = outcome.canceled {
+            self.python_canceled(label, canceled);
+            self.python.kit_job = None;
+            self.python.last = Some(outcome);
+            return;
+        }
         if let Some(kit) = self.python.kit_job.take() {
             if outcome.ok && label.starts_with("Start ") {
                 self.kit_started(&kit);
@@ -439,6 +455,22 @@ impl Operandi {
             }
         }
         self.python.last = Some(outcome);
+    }
+
+    /// A script or kit job ended by Cancel: no traceback, it did as asked.
+    fn python_canceled(&mut self, label: &str, canceled: operandi_python::Canceled) {
+        let what = if label.starts_with('<') || label.contains('\n') {
+            "Script"
+        } else {
+            label
+        };
+        self.status = match canceled {
+            operandi_python::Canceled::Undone => format!("{what} canceled; nothing changed"),
+            operandi_python::Canceled::SomeRemain => {
+                format!("{what} canceled; it did more than Undo keeps, so some changes remain")
+            }
+        };
+        self.python.push(Line::Note(self.status.clone()));
     }
 
     /// Runs a console input line (Enter).

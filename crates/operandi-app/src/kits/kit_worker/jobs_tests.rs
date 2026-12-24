@@ -280,6 +280,11 @@ import operandi
 
 def pick():
     return operandi.ask('Which one?', ('First', 'Second', 'Cancel'))
+
+def give_up():
+    operandi.run('mesh.new')
+    operandi.run('mesh.new')
+    raise operandi.Cancelled()
 "#;
 
 const ASKS_TABLES: &str = r#"
@@ -288,6 +293,12 @@ name = "jobsKit.pick"
 help = "Asks which one."
 callback = "pick"
 effect = "side_effect"
+
+[[command]]
+name = "jobsKit.giveUp"
+help = "Adds two meshes, then cancels."
+label = "Give Up"
+callback = "give_up"
 "#;
 
 /// A question from a kit's own process waits as one from a script here does,
@@ -324,4 +335,12 @@ fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
     frame(&mut bench.app, vec![enter]);
     bench.until("the script has the answer", |app| printed(app, "picked 0"));
     assert_eq!(bench.app.open_dialog(), None);
+
+    // One that ends itself by canceling takes back what it did.
+    let before = (bench.labels(), bench.app.editor.scene.items.len());
+    bench.app.execute("jobsKit.giveUp");
+    bench.until("it gave up", |app| app.status.contains("canceled"));
+    assert_eq!(bench.app.status, "Give Up canceled; nothing changed");
+    let after = (bench.labels(), bench.app.editor.scene.items.len());
+    assert_eq!(after, before);
 }

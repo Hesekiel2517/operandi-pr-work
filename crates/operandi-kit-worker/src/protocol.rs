@@ -42,8 +42,10 @@ pub(crate) enum Message {
     /// What the job answers, before it ends.
     JobAnswer,
     /// The job ended; the packet is the error that ended it, if any.
+    /// `canceled`: it wants what it did undone.
     JobDone {
         ok: bool,
+        canceled: bool,
     },
     /// Printed text (the packet), by the job or outside one.
     Print {

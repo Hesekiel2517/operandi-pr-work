@@ -24,6 +24,11 @@ class CommandError(Exception):
     """A command refused or failed; the message is the command's own."""
 
 
+class Cancelled(Exception):
+    """Raise it to end the script or kit job and undo everything it did,
+    usually when a progress bar's cancelled is True."""
+
+
 def _line(command, args):
     if not args:
         return command
@@ -1010,6 +1015,82 @@ def status(text):
     script's own message replaces it. Without a window it is printed."""
     text = str(text)
     _ask("status", lambda: print(text), text=text)
+
+
+class _Progress:
+    """What progress() returns."""
+
+    _ids = 0
+
+    def __init__(self, title, total=None):
+        _Progress._ids += 1
+        self._id = _Progress._ids
+        self._title = str(title)
+        self._total = None if total is None else float(total)
+        self._done = 0.0
+        self._text = ""
+        self._cancelled = False
+        self._sent = 0.0
+        self._quiet = False
+        self._tell()
+
+    def _tell(self, close=False):
+        """Tells the window; a job with many small steps only does so ten
+        times a second."""
+        if self._quiet:
+            return
+        now = _time.monotonic()
+        if not close and self._sent and now - self._sent < 0.1:
+            return
+        self._sent = now
+        answer = _ask(
+            "progress",
+            lambda: None,
+            id=self._id,
+            title=self._title,
+            total=self._total,
+            done=self._done,
+            text=self._text,
+            close=close,
+        )
+        self._quiet = close or answer is None
+        self._cancelled = self._cancelled or bool(answer)
+
+    def step(self, text=None, by=1):
+        self.set(self._done + by, text)
+
+    def set(self, done, text=None):
+        self._done = float(done)
+        if text is not None:
+            self._text = str(text)
+        self._tell()
+
+    @property
+    def cancelled(self):
+        self._tell()
+        return self._cancelled
+
+    def close(self):
+        self._tell(close=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+def progress(title, total=None):
+    """Shows a progress window with a Cancel button, for a job of a few
+    seconds or more; it appears once the job has run for half a second. Use
+    it as "with operandi.progress(...) as bar:"; the window goes away when
+    the block ends, or with bar.close(). total is the number of steps;
+    without it the bar only moves. bar.step(text) counts one more step (or
+    by=), bar.set(done, text) says how many are done, and text shows under
+    the bar. bar.cancelled becomes True after Cancel: raise
+    operandi.Cancelled to undo what the job did, or finish normally to keep
+    it. Without a window nothing shows and bar.cancelled stays False."""
+    return _Progress(title, total)
 
 
 def project_paths():
