@@ -30,7 +30,7 @@ fn title(kit: &KitCommand) -> String {
         Some(label) => label.trim_end_matches('…').to_owned(),
         None => {
             let name = kit.decl.name.rsplit('.').next().unwrap_or_default();
-            crate::channels_list_ui::title_case(name)
+            crate::anim::channels_list_ui::title_case(name)
         }
     }
 }
