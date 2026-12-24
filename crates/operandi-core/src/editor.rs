@@ -25,6 +25,7 @@ mod preview;
 mod preview_deform;
 mod preview_edges;
 mod preview_extrude;
+mod preview_extrude_curves;
 mod preview_kit;
 mod preview_polygons;
 mod preview_primitives;

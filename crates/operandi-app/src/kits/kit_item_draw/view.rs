@@ -43,6 +43,22 @@ pub(crate) fn role_color(role: ThemeRole, selected: bool) -> egui::Color32 {
     }
 }
 
+/// The colour `draw` is drawn in (UIC-331): the kit's own colour when it
+/// gives one, else its role's; a selected item's selection colour wins
+/// over the kit's, so selecting an item looks the same with or without.
+pub(crate) fn draw_color(draw: &DrawPrimitive, selected: bool) -> egui::Color32 {
+    match draw.color {
+        Some(rgb) if !selected => srgb(rgb),
+        _ => role_color(draw.role, selected),
+    }
+}
+
+/// An sRGB colour from 0-1 channels, as kits give them.
+fn srgb([r, g, b]: [f32; 3]) -> egui::Color32 {
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    egui::Color32::from_rgb(byte(r), byte(g), byte(b))
+}
+
 /// Where a mark's coordinates are, as a world matrix.
 fn placement(draw: &DrawPrimitive, world: DMat4) -> DMat4 {
     match draw.space {
@@ -131,7 +147,7 @@ impl StrokeCache {
             .iter()
             .filter(|draw| draw.depth == Depth::Tested)
         {
-            let color = role_color(draw.role, selected);
+            let color = draw_color(draw, selected);
             for [a, b] in world_segments(draw, world) {
                 crate::gpu_scene::stroke_width(&mut out, a, b, GUIDE_WIDTH, color);
             }
@@ -203,7 +219,7 @@ impl MeshCache {
             } = &draw.primitive
             {
                 let matrix = placement(draw, world);
-                let base = role_color(draw.role, false);
+                let base = draw_color(draw, false);
                 append_fill(&mut fill, matrix, points, triangles, colors, base);
             }
         }
@@ -237,12 +253,7 @@ fn append_fill(
     base: egui::Color32,
 ) {
     let flip = matrix.determinant() < 0.;
-    let color = |c: u32| {
-        colors.get(c as usize).map_or(base, |[r, g, b]| {
-            let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-            egui::Color32::from_rgb(byte(*r), byte(*g), byte(*b))
-        })
-    };
+    let color = |c: u32| colors.get(c as usize).copied().map_or(base, srgb);
     for &[a, b, c] in triangles {
         let order = if flip { [a, c, b] } else { [a, b, c] };
         let p = order.map(|k| matrix.transform_point3(DVec3::from(points[k as usize])));
@@ -285,7 +296,7 @@ pub(crate) fn append_tested_points(
         let Some(scale) = camera.metres_per_pixel(point, rect) else {
             continue;
         };
-        let color = role_color(draw.role, selected);
+        let color = draw_color(draw, selected);
         for axis in [right, up] {
             let delta = axis * scale * f64::from(POINT_RADIUS);
             crate::gpu_scene::stroke_width(edges, point - delta, point + delta, GUIDE_WIDTH, color);
@@ -308,7 +319,7 @@ pub(crate) fn paint(
         if draw.depth == Depth::Tested && !tested {
             continue;
         }
-        let color = role_color(draw.role, selected);
+        let color = draw_color(draw, selected);
         let stroke = egui::Stroke::new(GUIDE_WIDTH, color);
         let at = |p: [f64; 3]| {
             camera.project(

@@ -52,15 +52,16 @@ use crate::flip_grid::{
     liquid_faces, to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, solid_faces_from};
+use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, room_in, solid_faces_from};
 use crate::flip_pressure::{
-    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, project_liquid, volume_targets,
-    with_solid_neighbours,
+    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, particle_counts, project_liquid,
+    volume_targets, with_solid_neighbours,
 };
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::flip_sheet::keep_sheets;
 use crate::flip_solid_cache::{At, SolidCache};
+use crate::flip_source::{hold_sources, keep_full};
 use crate::flip_thin::{ThinWalls, is_thin, stay_on_side};
 use crate::flip_viscosity::{ViscousGrid, apply_viscosity};
 use crate::forces::{ForceField, Probe};
@@ -186,6 +187,8 @@ pub(crate) struct Moment<'a> {
     pub h: f32,
     /// Which step of the frame this is (from 0).
     pub step: u32,
+    /// The smoke Flow forces read.
+    pub air: &'a crate::rule_fields::Fields<'a>,
     /// The cloths the liquid meets this step (`flip_cloth.rs`).
     pub walls: Option<&'a ClothWalls>,
 }
@@ -330,7 +333,7 @@ impl FlipWorld {
         state: &mut [FlipFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
-        frame: i32,
+        (frame, air): (i32, &crate::rule_fields::Fields),
         abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
@@ -338,7 +341,13 @@ impl FlipWorld {
         let mut now = std::borrow::Cow::Borrowed(now);
         for (run, particles) in self.runs.iter().zip(state.iter_mut()) {
             let mut afloat = self.carry(run, particles, (before, &now), &movers);
-            self.step_run(run, particles, (before, &now), (frame, abort), &mut afloat);
+            self.step_run(
+                run,
+                particles,
+                (before, &now),
+                (frame, air, abort),
+                &mut afloat,
+            );
             if abort.gave_up() {
                 break;
             }
@@ -349,6 +358,22 @@ impl FlipWorld {
             }
         }
         pushes
+    }
+
+    /// Puts what each liquid takes in this frame (flip_take.rs, in the
+    /// liquids' order) into its particles, before the frame's first step.
+    pub fn take_in(&self, state: &mut [FlipFrame], takes: &[crate::flip_take::Taken], frame: i32) {
+        for ((run, particles), taken) in self.runs.iter().zip(state.iter_mut()).zip(takes) {
+            if taken.is_empty() {
+                continue;
+            }
+            let had = particles.len();
+            crate::flip_take::take_in((&run.desc, &run.d), (self.seed, frame), taken, particles);
+            if particles.band_volume > 0.0 {
+                let added = (particles.len() - had) as f64;
+                particles.band_volume += added * f64::from(particles.particle_volume);
+            }
+        }
     }
 
     /// Keeps the materials as their step this frame left them (they step
@@ -424,7 +449,7 @@ impl FlipWorld {
         run: &FlipRun,
         particles: &mut FlipFrame,
         (before, now): (&FrameState, &FrameState),
-        (frame, abort): (i32, &Abort),
+        (frame, air, abort): (i32, &crate::rule_fields::Fields, &Abort),
         afloat: &mut Afloat,
     ) {
         let mut steps = self.steps_for(run, particles);
@@ -445,6 +470,15 @@ impl FlipWorld {
             };
             let had = particles.len();
             emit(&run.desc, self.seed, &time, particles);
+            if !run.desc.sources.is_empty() {
+                // New liquid stays out of the bodies where this step ends.
+                let bodies = if run.desc.collide {
+                    self.placed(run.d.dx, before, now, t)
+                } else {
+                    Vec::new()
+                };
+                keep_full(&run.desc, &run.d, self.seed, (&time, h), &bodies, particles);
+            }
             if particles.band_volume > 0.0 {
                 let added = (particles.len() - had) as f64;
                 particles.band_volume += added * f64::from(particles.particle_volume);
@@ -469,6 +503,7 @@ impl FlipWorld {
                 t,
                 h,
                 step: k,
+                air,
                 walls: walls.as_ref().filter(|w| !w.is_empty()),
             };
             self.step_boxes(run, particles, reach, &moment, afloat);
@@ -699,6 +734,9 @@ impl FlipWorld {
             (&mut placed, afloat),
             (m.h, card.as_ref(), m.walls),
         );
+        if !run.desc.sources.is_empty() {
+            hold_sources(&run.desc, d, m.frame, &mut vel);
+        }
         let mut known = liquid_faces(d, &wet);
         if let Some(solved) = &viscous {
             // The faces in the air beside thick liquid keep what its
@@ -810,7 +848,9 @@ impl FlipWorld {
         let d = &run.d;
         let desc = &run.desc;
         let points = (particles.positions.as_slice(), deep);
-        let level = liquid_level_on(d, points, liquid, desc.closed_walls, card);
+        let mut level = liquid_level_on(d, points, liquid, desc.closed_walls, card);
+        let count = particle_counts(d, &particles.positions);
+        level.take_in_full(d, &count, &solids.solid, desc.particles_per_cell);
         let unknown = with_solid_neighbours(d, &level.liquid, &solids.solid);
         let mut phi = level.phi;
         let inside = -1.0e-3 * d.dx;
@@ -840,9 +880,9 @@ impl FlipWorld {
         let mut targets = volume_targets(
             d,
             desc,
-            &particles.positions,
-            &level.liquid,
-            &solids.solid,
+            &count,
+            (&level.liquid, &solids.solid),
+            |c| room_in(d, &nodes, c),
             h,
         );
         if desc.narrow_band > 0 {
@@ -975,7 +1015,7 @@ impl FlipWorld {
         }
         let pushes = self
             .forces
-            .pushes_on_points(&probes, None, m.frame, m.t, m.h);
+            .pushes_on_points(&probes, (None, m.air), m.frame, m.t, m.h);
         let mut dv = vec![[0.0f32; 3]; d.cells()];
         for (&c, push) in cells.iter().zip(&pushes) {
             dv[c] = push.linear;

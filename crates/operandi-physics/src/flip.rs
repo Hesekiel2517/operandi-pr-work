@@ -93,6 +93,43 @@ pub enum FlipEmitterShape {
     },
 }
 
+/// A shape kept full of liquid while it runs: a tap, a nozzle, a spring
+/// (`flip_source.rs`). Each step it fills the voxels inside it that hold
+/// no liquid and gives the liquid inside it its velocity, so liquid
+/// leaves it as fast as it moves through it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlipSource {
+    /// Any shape but `Points`.
+    pub shape: FlipShape,
+    /// Where the shape sits, in world space.
+    pub frame: Pose,
+    /// m/s in world space of the liquid inside it.
+    #[serde(default, skip_serializing_if = "is_zero_vec")]
+    pub velocity: Vec3,
+    /// It keeps full during the steps into frames `start..=end`.
+    pub start: i32,
+    pub end: i32,
+}
+
+impl FlipSource {
+    /// A source of this shape at `frame`, still, running through every
+    /// frame.
+    pub fn new(shape: FlipShape, frame: Pose) -> FlipSource {
+        FlipSource {
+            shape,
+            frame,
+            velocity: [0.0; 3],
+            start: i32::MIN,
+            end: i32::MAX,
+        }
+    }
+
+    /// Whether it runs in the steps into `frame`.
+    pub(crate) fn runs_into(&self, frame: i32) -> bool {
+        (self.start..=self.end).contains(&frame)
+    }
+}
+
 /// A source that adds liquid while it runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FlipEmitter {
@@ -165,6 +202,9 @@ pub struct FlipDesc {
     pub fills: Vec<FlipFill>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emitters: Vec<FlipEmitter>,
+    /// Shapes kept full of liquid while they run (`flip_source.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<FlipSource>,
     /// 1 is pure FLIP (lively, noisy), 0 pure PIC (calm, viscous-looking).
     pub flip_ratio: f32,
     /// FLIP (the default, blended by `flip_ratio`) or APIC.
@@ -244,6 +284,18 @@ pub struct FlipDesc {
     /// start at their defaults.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<(String, f32)>,
+    /// Elements the liquid takes in (flip_take.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub takes: Vec<FlipTake>,
+}
+
+/// Elements a liquid takes in (flip_take.rs, PHYS-Q51): those of `from`
+/// (a particle system, a material body or a closed cloth) whose value
+/// `value` is above 0 at the end of the frame before become liquid.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FlipTake {
+    pub from: crate::rules::RuleTarget,
+    pub value: String,
 }
 
 /// Pa·s: the thickest liquid (pitch-like; past it the solve needs too
@@ -292,6 +344,7 @@ impl FlipDesc {
             particles_per_cell: 8,
             fills: Vec::new(),
             emitters: Vec::new(),
+            sources: Vec::new(),
             flip_ratio: 0.95,
             transfer: FlipTransfer::Flip,
             rest: None,
@@ -314,6 +367,7 @@ impl FlipDesc {
             density: WATER_DENSITY,
             narrow_band: 0,
             values: Vec::new(),
+            takes: Vec::new(),
         }
     }
 
@@ -683,6 +737,20 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
     for (n, emitter) in f.emitters.iter().enumerate() {
         validate_emitter(id, n, emitter, &pose_ok)?;
     }
+    for (n, source) in f.sources.iter().enumerate() {
+        if matches!(source.shape, FlipShape::Points { .. }) || source.start > source.end {
+            return bad(format!(
+                "liquid {id}, source {n}: a source is a box, ball or closed mesh that runs from its start to its end"
+            ));
+        }
+        let what = format!("source {n}");
+        validate_shape(
+            id,
+            &what,
+            (&source.shape, &source.frame, &source.velocity),
+            &pose_ok,
+        )?;
+    }
     Ok(())
 }
 
@@ -696,7 +764,23 @@ fn validate_fill(
     fill: &FlipFill,
     pose_ok: &impl Fn(&Pose) -> bool,
 ) -> Result<()> {
-    let shape_ok = match &fill.shape {
+    let what = format!("fill {n}");
+    validate_shape(
+        id,
+        &what,
+        (&fill.shape, &fill.frame, &fill.velocity),
+        pose_ok,
+    )
+}
+
+/// A fill's or a source's shape, frame and velocity; `what` names it.
+fn validate_shape(
+    id: u64,
+    what: &str,
+    (shape, frame, velocity): (&FlipShape, &Pose, &Vec3),
+    pose_ok: &impl Fn(&Pose) -> bool,
+) -> Result<()> {
+    let shape_ok = match shape {
         FlipShape::Box { half_extents } => half_extents.iter().all(|&h| positive(h)),
         FlipShape::Sphere { radius } => positive(*radius),
         FlipShape::Mesh { triangles } => {
@@ -707,24 +791,24 @@ fn validate_fill(
         }
     };
     if !shape_ok {
-        return bad(format!("liquid {id}, fill {n}: its shape is empty or bad"));
+        return bad(format!("liquid {id}, {what}: its shape is empty or bad"));
     }
-    if let FlipShape::Mesh { triangles } = &fill.shape
+    if let FlipShape::Mesh { triangles } = shape
         && !is_closed(triangles)
     {
         return bad(format!(
-            "liquid {id}, fill {n}: the mesh isn't closed, so it has no inside"
+            "liquid {id}, {what}: the mesh isn't closed, so it has no inside"
         ));
     }
-    if !pose_ok(&fill.frame) || !fill.velocity.iter().all(|v| v.is_finite()) {
-        return bad(format!("liquid {id}, fill {n} has a bad frame or velocity"));
+    if !pose_ok(frame) || !velocity.iter().all(|v| v.is_finite()) {
+        return bad(format!("liquid {id}, {what} has a bad frame or velocity"));
     }
     Ok(())
 }
 
 /// Every edge (between exactly equal corners) is used by an even number of
 /// triangles.
-fn is_closed(triangles: &[[Vec3; 3]]) -> bool {
+pub(crate) fn is_closed(triangles: &[[Vec3; 3]]) -> bool {
     let key = |p: Vec3| p.map(f32::to_bits);
     let mut edges: BTreeMap<([u32; 3], [u32; 3]), u32> = BTreeMap::new();
     for tri in triangles {
