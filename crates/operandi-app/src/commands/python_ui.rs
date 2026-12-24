@@ -43,7 +43,9 @@ pub(crate) struct PythonConsole {
     running: Option<(Script, String)>,
     /// The running script is a kit's job (kit API 2): no console notes,
     /// the status line only on failure.
-    kit_job: Option<String>,
+    pub(crate) kit_job: Option<String>,
+    /// What the running script asks the person (script_ask.rs).
+    pub(crate) ask: crate::script_ask::ScriptAsk,
     /// The last finished script, for tests and the bridge.
     pub(crate) last: Option<Outcome>,
 }
@@ -129,6 +131,15 @@ impl Host for AppHost<'_> {
         args: &serde_json::Map<String, serde_json::Value>,
     ) -> std::result::Result<serde_json::Value, String> {
         operandi_mcp::script_host::call(&mut self.0.editor, name, args)
+    }
+    fn ask(
+        &mut self,
+        what: &serde_json::Value,
+    ) -> std::result::Result<operandi_python::Asked, String> {
+        self.0.script_asks(what)
+    }
+    fn asked(&mut self) -> Option<std::result::Result<serde_json::Value, String>> {
+        self.0.python.ask.take_answer()
     }
 }
 
@@ -237,6 +248,18 @@ pub(crate) fn register(r: &mut Commands) {
     .unwrap_or_else(|e| panic!("{e}"));
 }
 
+/// The name a script's dialogs carry when they have no title: its file's
+/// name, or Script for the console and typed code.
+fn asker(source: &Source) -> String {
+    let name = std::path::Path::new(&source.name).file_name();
+    match name {
+        Some(name) if !source.console && !source.name.starts_with('<') => {
+            name.to_string_lossy().into_owned()
+        }
+        _ => "Script".into(),
+    }
+}
+
 fn source_of(words: &[(String, String)]) -> std::result::Result<Source, String> {
     let get = |k: &str| {
         words
@@ -291,8 +314,10 @@ impl Operandi {
         } else {
             source.name.clone()
         };
+        let asker = asker(&source);
         match Script::start(source) {
             Ok(script) => {
+                self.python.ask.asker = asker;
                 if !label.contains('\n')
                     && self.python.log.last() != Some(&Line::Input(label.clone()))
                 {
@@ -313,6 +338,9 @@ impl Operandi {
         match &self.python.running {
             Some((script, _)) => {
                 script.stop();
+                // A script that waits for an answer can't stop until it
+                // has one.
+                self.python.ask.give_up();
                 self.python.push(Line::Note("Stopping…".into()));
                 true
             }
@@ -340,8 +368,13 @@ impl Operandi {
             match outcome {
                 Some(outcome) => self.python_finished(outcome, &label),
                 None => {
+                    // While the person decides, the window draws only when
+                    // something happens, as with any open dialog.
+                    let busy = !script.waiting() || self.python.ask.needs_frame();
                     self.python.running = Some((script, label));
-                    ctx.request_repaint();
+                    if busy {
+                        ctx.request_repaint();
+                    }
                 }
             }
         }
@@ -356,6 +389,7 @@ impl Operandi {
         };
         match started {
             Ok(script) => {
+                self.python.ask.asker = job.label.clone();
                 self.python.running = Some((script, job.label));
                 self.python.kit_job = Some(job.kit);
             }
@@ -368,6 +402,7 @@ impl Operandi {
     }
 
     fn python_finished(&mut self, outcome: Outcome, label: &str) {
+        self.python.ask = Default::default();
         if let Some(kit) = self.python.kit_job.take() {
             if outcome.ok && label.starts_with("Start ") {
                 self.kit_started(&kit);

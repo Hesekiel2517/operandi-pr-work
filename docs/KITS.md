@@ -448,6 +448,30 @@ command line can run now, with the reason when it can't. Only the app
 answers these (`operandi.view.list`, `operandi.view.pick`,
 `operandi.snapping.query`, `operandi.command.state`).
 
+**Asking the person.** A kit's command, timer or `post`ed job, and any
+script, can stop to ask. The dialogs are Operandi's own, so a kit gives
+words and values and never draws one:
+
+| Call | Shows | Answer |
+|---|---|---|
+| `message(text, title, kind)` | the text and OK | none |
+| `ask(text, buttons, default, title)` | the text and the buttons | the index of the one pressed |
+| `ask_values(title, fields)` | one row per field, as last accepted | `{key: value}`, `None` when canceled |
+| `pick_file(mode, filters, start, multiple, title)` | the system's file panel (`open`, `save`, `folder`) | a path, a list with `multiple`, `None` when canceled |
+| `status(text)` | the status line, without waiting | none |
+
+`ask` presses its first button for Return, and for Escape the one named
+Cancel, else the last, so put the harmless answer last. `ask_values`
+takes a `[[panel.field]]`'s `key`, `label`, `kind`, `default`, `min`,
+`max` and `choices`, plus `tooltip`; `color` is a kind too and `file`
+isn't (use `pick_file`). Its accepted values are kept under the kit and
+the title. The window stays live while a question is up, but no other
+script or kit job runs until it is answered, so a timer shouldn't ask.
+Where there is no window to ask in (the headless bridge, and the MCP
+bridge's `python_run`), `message` and `status` print, `ask` answers
+`default`, `ask_values` the fields' defaults and `pick_file` `None`. Code:
+`operandi-app/src/commands/script_ask.rs`.
+
 **Following the viewport.** `operandi.view.camera`, in Python
 `operandi.view_camera()`, answers the active 3D view's eye in the same
 shape as the snapshot's camera (world rows, horizontal field of view,

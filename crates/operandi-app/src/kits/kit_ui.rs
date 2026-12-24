@@ -517,16 +517,7 @@ impl Operandi {
             return;
         };
         let current = p.values.get(key).and_then(Value::as_str).unwrap_or("");
-        // A kit's default may start at the home folder ("~/Documents/…").
-        let current = match (current.strip_prefix("~/"), crate::backdrop_ui::dirs_home()) {
-            (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
-            _ => current.to_owned(),
-        };
-        let (folder, name) = crate::file_chooser::split(&current);
-        let folder = Some(folder)
-            .filter(|f| f.is_dir())
-            .or_else(crate::backdrop_ui::dirs_home)
-            .unwrap_or_default();
+        let (folder, name) = crate::file_chooser::panel_start(current);
         let request = crate::file_chooser::Choose::KitFile {
             folder,
             name,

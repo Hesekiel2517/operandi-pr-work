@@ -274,3 +274,54 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     bench.app.execute("jobsKit.grow");
     assert!(bench.app.status.contains("is off"), "{}", bench.app.status);
 }
+
+const ASKS: &str = r#"
+import operandi
+
+def pick():
+    return operandi.ask('Which one?', ('First', 'Second', 'Cancel'))
+"#;
+
+const ASKS_TABLES: &str = r#"
+[[command]]
+name = "jobsKit.pick"
+help = "Asks which one."
+callback = "pick"
+effect = "side_effect"
+"#;
+
+/// A question from a kit's own process waits as one from a script here does,
+/// also when a script called the kit's command.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
+    use eframe::egui::{Event, Key, Modifiers};
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("asks");
+    bench.turn_on("jobs_asks", ASKS_TABLES, ASKS);
+    let code = "import operandi\nprint('picked ' + str(operandi.run('jobsKit.pick')))\n";
+    let script = operandi_python::Source::file_text(code, "s.py");
+    bench.app.python_start(script);
+    let ctx = Context::default();
+    let frame = |app: &mut Operandi, events: Vec<Event>| {
+        let _ = crate::tests::draw(app, &ctx, egui::vec2(1400., 900.), events);
+    };
+    bench.until("the question is up", |app| app.python.ask.needs_frame());
+    // The first frame of a dialog ignores Return (UIC-85).
+    for _ in 0..2 {
+        frame(&mut bench.app, vec![]);
+    }
+    assert_eq!(bench.app.open_dialog(), Some("script's question"));
+    let enter = Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    frame(&mut bench.app, vec![enter]);
+    bench.until("the script has the answer", |app| printed(app, "picked 0"));
+    assert_eq!(bench.app.open_dialog(), None);
+}
