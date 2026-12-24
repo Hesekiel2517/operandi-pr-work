@@ -20,6 +20,20 @@ Notable changes, newest first. The day-to-day build log is
   away in the middle of the brush, and every stroke takes its share of what
   is left. It used to flatten them almost at once.
 
+- **Smooth** is gentler on shapes and better at bumps: small bumps go, and
+  wide curves keep their form instead of melting. Smooth Brush uses it too.
+  The **Smooth** step in the Mesh Stack works the same way now, also in
+  scenes you saved before, so those can look less melted.
+
+- **Smooth**'s **Preserve Volume** keeps the points on the surface the shape
+  had before, in the tool and in the Mesh Stack. Bumps stay and only the
+  spacing evens out. Scenes you saved with it on change a little too.
+
+- **Smooth** with a falloff moves each point its weight's share of the way:
+  at 50 % half of a bump goes, however many **Iterations** you set. Before,
+  more iterations made the falloff's soft part nearly as smooth as its
+  middle.
+
 - The **Airbrush** falloff fades in a straight line from its middle to its
   edge, with every tool, and a single click no longer paints twice.
 

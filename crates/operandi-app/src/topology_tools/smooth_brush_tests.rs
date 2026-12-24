@@ -11,10 +11,10 @@ const WIDTH: f64 = 2.;
 const BUMP: f64 = 0.02;
 const LINE: &str = "operandi.topology.tool \"Smooth Brush\"";
 
-/// A plane facing up at height `y`, with bumps `bump` high that 80 passes
-/// flatten completely.
+/// A plane facing up at height `y`, with bumps `bump` high and two points
+/// wide, which 80 iterations flatten completely.
 fn plane(y: f64, bump: f64) -> operandi_core::Mesh {
-    let wave = |k: usize| (k as f64 * std::f64::consts::FRAC_PI_3 + 0.5).sin();
+    let wave = |k: usize| if k % 4 < 2 { 1. } else { -1. };
     let along = |k: usize| (k as f64 / SIDE as f64 - 0.5) * WIDTH;
     let n = SIDE + 1;
     let vertices = (0..n * n)
@@ -116,19 +116,20 @@ impl View {
     }
 }
 
-/// The share of each bump's height that is gone, by distance.
+/// The share of each bump's height that is gone at its top, by distance.
 fn removed(before: &[DVec3], after: &[DVec3], distances: &[f64]) -> Vec<(f64, f64)> {
     before
         .iter()
         .zip(after)
         .zip(distances)
-        .filter(|((b, _), _)| b.y.abs() > BUMP * 0.3)
+        .filter(|((b, _), _)| b.y.abs() > BUMP * 0.9)
         .map(|((b, a), &d)| (d, 1. - a.y / b.y))
         .collect()
 }
 
 /// SBR-10, SBR-11: one click takes 10 % of the bumps away in the middle,
-/// fading in a straight line to nothing at the radius.
+/// fading in a straight line to nothing at the radius. Next to the rim the
+/// still points outside it hold a little back (SMF-02).
 #[test]
 fn one_click_takes_a_tenth_fading_in_a_straight_line() {
     let mut view = View::new(None);
@@ -138,8 +139,9 @@ fn one_click_takes_a_tenth_fading_in_a_straight_line() {
     assert!(shares.iter().filter(|(d, _)| *d < 1.).count() > 30);
     for (d, share) in shares {
         let expected = 0.1 * (1. - d).max(0.);
+        let slack = if d < 0.7 { 0.004 } else { 0.02 };
         assert!(
-            (share - expected).abs() < 0.004,
+            (share - expected).abs() < slack,
             "at {d}: {share}, not {expected}"
         );
     }
