@@ -51,6 +51,8 @@ list, so a branch builds, saves and tests like any other.
   `git merge --ff-only "$(scripts/scene-features.py record)"`. If
   `numbers.txt` clashes when `main` is merged in, take `main`'s and run it
   again.
+- Test builds of `main`, publishing one and releases stop if a feature has no
+  number yet (`test-build.sh`, `release.sh`).
 - A scene saved by a branch's own test build may carry a number that
   another feature got in the end. Keep those for testing only, as before.
 

@@ -171,7 +171,9 @@ def check_landing(rev, base):
 
 
 def check_pull_request(rev, base):
-    if list_at(rev) != list_at(base):
+    # The lines, not the text: a comment may change, and the pull request that
+    # brought the empty list had no list to compare with.
+    if parse(list_at(rev)) != parse(list_at(base)):
         raise Problem(
             f"{NUMBERS}: leave this list alone in a pull request; numbers are "
             f"given when it lands. Undo with: git checkout {MAIN} -- {NUMBERS}"
@@ -185,6 +187,8 @@ def self_test():
         git("init", "-q", "-b", "main")
         git("config", "user.name", "Self Test")
         git("config", "user.email", "self-test@example.invalid")
+        git("commit", "-q", "--allow-empty", "-m", "before the list")
+        git("branch", "before")
         os.makedirs(FOLDER)
 
         def commit(*features, remove=()):
@@ -212,6 +216,7 @@ def self_test():
             f.write("# header\n")
         git("add", "-A")
         git("commit", "-q", "-m", "start")
+        check_pull_request("main", "before")
         branch("one", "zebra")
         branch("two", "apple")
         branch("three", "mango")

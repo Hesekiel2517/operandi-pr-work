@@ -117,6 +117,11 @@ if [ "$LOCAL" != "$REMOTE" ]; then
     stop "GitHub's main has $BEHIND commit(s) you don't have. Get them first: git pull"
 fi
 
+# A feature without its scene file version is built with a stand-in number,
+# and scenes saved with that could end up claiming another feature's.
+python3 scripts/scene-features.py check --base HEAD ||
+    stop "main has saved data without its scene file version (above)."
+
 CARGO_VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' crates/operandi-app/Cargo.toml | head -1)"
 [ "$CARGO_VERSION" = "$VERSION" ] || stop "The app says it's version $CARGO_VERSION (crates/operandi-app/Cargo.toml) but you asked for $VERSION. Change the version line in that file to \"$VERSION\", commit, push, and run this again."
 
