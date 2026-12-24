@@ -1,3 +1,29 @@
+== in-repo/examples/block_shop
+install: Installed kit block_shop, off. Turn it on with operandi.kit.enable id:block_shop if you trust it: kits can run programs.
+list: 1 kits: block_shop 1.0.0 (off, commands block_shop.blockout)
+turn on
+  said "Kit block_shop is on: commands block_shop.blockout" refused false
+  finished true undo steps [] items 1
+problems: []
+command Help: block_shop.blockout [name:text=Blockout] — Adds an empty mesh to block out in, named Blockout. [undoable, runs without a window, undoable]
+form kit.block_shop.itemMenu slot Some("menu.item")
+form kit.block_shop.pie slot None
+form kit.block_shop.tab slot None
+tab "Blocks" Model -> kit.block_shop.tab
+key Ctrl+Shift+Alt+B -> operandi.pie.open kit.block_shop.pie: Works
+after use:
+command Help: block_shop.blockout [name:text=Blockout] — Adds an empty mesh to block out in, named Blockout. [undoable, runs without a window, undoable]
+form kit.block_shop.itemMenu slot Some("menu.item")
+form kit.block_shop.pie slot None
+form kit.block_shop.tab slot None
+tab "Blocks" Model -> kit.block_shop.tab
+key Ctrl+Shift+Alt+B -> operandi.pie.open kit.block_shop.pie: Works
+turn off
+  said "Kit block_shop is off" refused false
+  finished true undo steps [] items 1
+after a restart: 1 kits: block_shop 1.0.0 (on, commands block_shop.blockout)
+remove: Removed kit block_shop
+
 == in-repo/examples/command_macro
 install: Installed kit command_macro, off. Turn it on with operandi.kit.enable id:command_macro if you trust it: kits can run programs.
 list: 1 kits: command_macro 1.0.0 (off, commands command_macro.pair macroDemo.namedMesh)

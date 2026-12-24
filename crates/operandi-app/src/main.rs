@@ -3470,7 +3470,7 @@ impl Operandi {
             }
         }
         // CV-03 / MP-01 / UIC-66: the Mini Properties key (Space by default,
-        // remappable) opens it at the pointer; the same key again closes it.
+        // remappable) shows and hides the floating Tool Properties panel.
         let mini_chord = self
             .bindings
             .get(mini_properties::ACTION)
@@ -3911,6 +3911,7 @@ impl Operandi {
         }
         overlay_rects.extend(self.channel_panel(ctx));
         overlay_rects.extend(self.mini_properties_window(ctx));
+        overlay_rects.extend(self.floating_props_frame(ctx));
         overlay_rects.extend(self.value_strip_frame(ctx));
         overlay_rects.extend(self.space_offer_ui(ctx));
         overlay_rects.extend(self.panel_popover_frame(ctx));
@@ -4364,7 +4365,7 @@ static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
 fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
     files::windows_console::prepare(&args);
-    crate::kits::kit_worker::run_child_if_requested(&args);
+    operandi_kit_host::run_child_if_requested(&args);
     // Alembic files are read by the app started again as a helper: a
     // damaged one can crash the C++ library, and then only the helper ends.
     operandi_core::interchange::serve_alembic_if_asked();

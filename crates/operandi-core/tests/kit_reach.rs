@@ -181,8 +181,8 @@ fn reach() -> Vec<Reach> {
             Yes,
             "",
             (
-                "crates/operandi-app/src/kits/kit_worker/jobs.rs",
-                "pub(super) struct Leaving",
+                "crates/operandi-kit-host/src/jobs.rs",
+                "pub(crate) struct Leaving",
             ),
         ),
         r(
@@ -205,29 +205,29 @@ fn reach() -> Vec<Reach> {
         ),
         r(
             "Entries in Operandi's own menus, pies and toolbars",
-            Planned,
-            "",
+            Yes,
+            "[[form]]",
             (
-                "crates/operandi-app/src/window_layout/form/command_form.rs",
-                "struct FormStore",
+                "crates/operandi-app/src/kits/kit_forms.rs",
+                "fn sync_kit_forms",
             ),
         ),
         r(
             "Key bindings",
-            Planned,
-            "",
+            Yes,
+            "[[keymap]]",
             (
-                "crates/operandi-app/src/window_layout/layout_keys.rs",
-                "fn layered",
+                "crates/operandi-app/src/kits/kit_keys.rs",
+                "fn sync_kit_keys",
             ),
         ),
         r(
             "Preferences of its own",
-            No,
-            "",
+            Yes,
+            "[[setting]]",
             (
-                "crates/operandi-app/src/settings/prefs_commands.rs",
-                "static PREFS",
+                "crates/operandi-core/src/kits/kit_setting_rows.rs",
+                "pub struct SettingDecl",
             ),
         ),
         r(
