@@ -145,6 +145,29 @@ struct Node {
     bounds: Bounds,
     children: Children,
 }
+
+fn visit_ray_leaves(
+    nodes: &[Node],
+    node: usize,
+    origin: DVec3,
+    direction: DVec3,
+    far: f64,
+    visit: &mut impl FnMut(std::ops::Range<usize>),
+) {
+    let Some(node) = nodes.get(node) else {
+        return;
+    };
+    if node.bounds.entry(origin, direction, far).is_none() {
+        return;
+    }
+    match &node.children {
+        Children::Leaf(range) => visit(range.clone()),
+        Children::Branch(a, b) => {
+            visit_ray_leaves(nodes, *b, origin, direction, far, visit);
+            visit_ray_leaves(nodes, *a, origin, direction, far, visit);
+        }
+    }
+}
 /// One item's share of the picking surface, in world space, with its own
 /// bounds tree. Kept per item so that editing one mesh rebuilds only that
 /// mesh's part, not every mesh in the scene (bug report "Lag after
@@ -255,6 +278,22 @@ impl Placed {
             ),
             None => (o, d, camera::TRIANGLE_HIT_LEAST),
         }
+    }
+    fn visit_crossings(&self, o: DVec3, d: DVec3, far: f64, mut visit: impl FnMut(u32, f64)) {
+        let (o, d, least) = self.ray(o, d);
+        let part = &self.part;
+        visit_ray_leaves(&part.nodes, 0, o, d, far, &mut |range| {
+            for triangle in &part.triangles[range] {
+                let [a, b, c] = part.triangle_points(triangle);
+                let hit = camera::triangle_hit_over(o, d, a, b, c, least)
+                    .or_else(|| camera::triangle_hit_over(o, d, a, c, b, least));
+                if let Some(at) = hit
+                    && at <= far
+                {
+                    visit(triangle.face, at);
+                }
+            }
+        });
     }
     /// A point of the part in the world.
     fn world(&self, p: DVec3) -> DVec3 {
@@ -1792,42 +1831,41 @@ impl Surface {
         }
         let d = (b - a) / length;
         for placed in &self.parts {
-            let part = &placed.part;
-            // The segment as the part sees it, the same distances along it.
-            let (a, d, least) = placed.ray(a, d);
-            let mut stack = vec![0usize];
-            while let Some(node) = stack.pop() {
-                let Some(n) = part.nodes.get(node) else {
-                    continue;
-                };
-                if n.bounds.entry(a, d, length).is_none() {
-                    continue;
+            placed.visit_crossings(a, d, length, |face, at| {
+                if at > length * 1e-6 && at < length * (1. - 1e-6) {
+                    out.push((placed.item, face, at / length));
                 }
-                match &n.children {
-                    Children::Leaf(range) => {
-                        for t in &part.triangles[range.clone()] {
-                            let [p, q, r] = part.triangle_points(t);
-                            // Either side: an edge may pass through from behind.
-                            let hit = camera::triangle_hit_over(a, d, p, q, r, least)
-                                .or_else(|| camera::triangle_hit_over(a, d, p, r, q, least));
-                            if let Some(at) = hit
-                                && at > length * 1e-6
-                                && at < length * (1. - 1e-6)
-                            {
-                                out.push((placed.item, t.face, at / length));
-                            }
-                        }
-                    }
-                    Children::Branch(x, y) => {
-                        stack.push(*x);
-                        stack.push(*y);
-                    }
-                }
-            }
+            });
         }
         out.sort_by(|x, y| x.2.total_cmp(&y.2));
         out.dedup_by(|x, y| x.0 == y.0 && x.1 == y.1);
         out
+    }
+    /// All polygon layers under a wireframe paint sample, including back faces.
+    pub(crate) fn paint_through_polygons(
+        &self,
+        camera: &Camera,
+        p: Pos2,
+        r: Rect,
+        only: Option<&[u64]>,
+        mut visit: impl FnMut(u64, u32),
+    ) {
+        let (o, d) = camera.ray(p, r);
+        let far = f64::INFINITY;
+        visit_ray_leaves(&self.nodes, 0, o, d, far, &mut |range| {
+            for &part in &self.order[range] {
+                let placed = &self.parts[part];
+                if only.is_none_or(|only| only.contains(&placed.item)) {
+                    placed.visit_crossings(o, d, far, |face, _| visit(placed.item, face));
+                }
+            }
+        });
+        // Curves and polylines are also polygon elements in selection mode.
+        if !self.lined.is_empty()
+            && let Some((id, element, _)) = self.pick_in(camera, p, r, only)
+        {
+            visit(id, element);
+        }
     }
     /// The polygon under `p` (item, face, distance along the pointer's
     /// ray), ignoring curves and polylines: what Polygon snapping lands on.
