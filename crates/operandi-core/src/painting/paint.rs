@@ -697,44 +697,8 @@ impl Editor {
                 uv_map,
                 border,
             } => {
-                let item = item
-                    .or(self.scene.selection.item)
-                    .and_then(|id| self.scene.item(id))
-                    .filter(|i| i.is_mesh())
-                    .ok_or("Select the mesh whose UVs the image uses")?;
-                if item.mesh.uv_maps.is_empty() {
-                    return Err(NO_UV.into());
-                }
-                let mesh = crate::bake::BakeMesh::new(
-                    &item.mesh,
-                    &self.scene.smoothing,
-                    uv_map.as_deref(),
-                )?;
-                let changed = self.edit_pixels(&mut candidate, image, via, |px| {
-                    let covered: Vec<bool> = crate::bake::rasterise(&mesh, px.width, px.height)
-                        .iter()
-                        .map(Option::is_some)
-                        .collect();
-                    if !covered.iter().any(|c| *c) {
-                        return Err(
-                            "No polygon's UVs fall inside the 0-1 square; nothing to expand".into(),
-                        );
-                    }
-                    let map = crate::bake::padding::DilationMap::new(
-                        &covered,
-                        px.width,
-                        px.height,
-                        Some(border),
-                    );
-                    let mut copied = 0;
-                    for (to, &from) in map.src.iter().enumerate() {
-                        if from != crate::bake::padding::NONE && from as usize != to {
-                            px.copy_pixel(from as usize, to);
-                            copied += 1;
-                        }
-                    }
-                    Ok(copied > 0)
-                })?;
+                let changed =
+                    self.expand_seams(&mut candidate, image, via, item, uv_map, border)?;
                 if !changed {
                     return Ok(());
                 }
@@ -743,6 +707,50 @@ impl Editor {
             PaintEdit::Flatten { layers } => return self.flatten_layers(&layers),
         };
         self.commit_paint(candidate, label)
+    }
+
+    /// Expand UV Seams: the pixels under the mesh's UVs spread `border`
+    /// pixels past the islands' edges. Answers whether any did.
+    fn expand_seams(
+        &mut self,
+        candidate: &mut Scene,
+        image: u64,
+        via: Option<NodeId>,
+        item: Option<u64>,
+        uv_map: Option<String>,
+        border: u32,
+    ) -> Result<bool> {
+        let item = item
+            .or(self.scene.selection.item)
+            .and_then(|id| self.scene.item(id))
+            .filter(|i| i.is_mesh())
+            .ok_or("Select the mesh whose UVs the image uses")?;
+        if item.mesh.uv_maps.is_empty() {
+            return Err(NO_UV.into());
+        }
+        let mesh =
+            crate::bake::BakeMesh::new(&item.mesh, &self.scene.smoothing, uv_map.as_deref())?;
+        self.edit_pixels(candidate, image, via, |px| {
+            let covered: Vec<bool> = crate::bake::rasterise(&mesh, px.width, px.height)
+                .iter()
+                .map(Option::is_some)
+                .collect();
+            if !covered.iter().any(|c| *c) {
+                return Err(
+                    "No polygon's UVs fall inside the 0-1 square; nothing to expand".into(),
+                );
+            }
+            let map =
+                crate::bake::padding::DilationMap::new(&covered, px.width, px.height, Some(border));
+            let mut copied = 0;
+            for (to, &from) in map.src.iter().enumerate() {
+                if from != crate::bake::padding::NONE && from as usize != to {
+                    px.copy_pixel(from as usize, to);
+                    copied += 1;
+                }
+            }
+            Ok(copied > 0)
+        })
     }
 
     /// Runs `f` on image `image`'s pixels into `candidate`: the picture
