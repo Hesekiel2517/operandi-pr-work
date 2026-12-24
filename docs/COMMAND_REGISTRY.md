@@ -511,7 +511,7 @@ frame, except a Particle Surface's, which are read on the shown frame.
   two bodies, the pivot, rest length and break force/torque aren't
   channels.
 - **Cloth:** `clothEnable`, `clothTethers`, `clothCollide`,
-  `clothSelfCollide` (bool), `clothMethod` (enum xpbd | vbd),
+  `clothSelfCollide`, `clothPushBodies` (bool), `clothMethod` (enum xpbd | vbd),
   `clothMassPerArea`, `clothMassPerLength`, `clothStretch`, `clothBend`,
   `clothStrainLimit`, `clothPressure`, `clothDrag`, `clothDragAlong`,
   `clothDamping`, `clothGravityScale`, `clothFriction` (float),

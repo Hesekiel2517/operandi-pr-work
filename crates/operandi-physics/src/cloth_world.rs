@@ -2,8 +2,9 @@
 //! solver (and the particles) have stepped a frame: the bodies' poses at
 //! the frame before and now are blended per substep, so cloth slides off
 //! moving bodies too. Points, triangles and rope spans all keep out of
-//! the bodies, so a thin rod can't slip between two points. Cloth doesn't
-//! push bodies back yet (one way).
+//! the bodies, so a thin rod can't slip between two points. With
+//! `ClothDesc::push_bodies` the cloth pushes the bodies back
+//! (`cloth_couple.rs`).
 //!
 //! XPBD in the "small steps" form: many substeps of one projection each,
 //! Gauss-Seidel over the constraints in a fixed order, so a run is the
@@ -30,12 +31,15 @@ use rapier3d::prelude::SharedShape;
 use std::sync::{Arc, Mutex};
 
 use crate::abort::Abort;
+use crate::carry::Afloat;
 use crate::clock::Clock;
 use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
 use crate::cloth_drive::{self, Drive};
 use crate::cloth_tear;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
+use crate::mpm_world::couple as carry;
+use crate::mpm_world::{Mover, Pushed};
 use crate::particle_world::{blend, blend_poses};
 use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::FrameState;
@@ -45,6 +49,9 @@ use crate::shape_cache::ShapeCache;
 #[cfg(feature = "gpu")]
 #[path = "cloth_world_gpu.rs"]
 mod gpu;
+#[path = "cloth_couple.rs"]
+mod couple;
+use couple::{Press, Reaction};
 
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
@@ -302,17 +309,27 @@ impl ClothWorld {
             .collect()
     }
 
+    /// Whether any cloth pushes bodies.
+    pub fn pushes_bodies(&self) -> bool {
+        (self.cloths.iter()).any(|c| c.desc.push_bodies && c.desc.collide)
+    }
+
     /// Steps every cloth from the frame before into `frame`. `before` and
-    /// `now` are the bodies at those frames. Told to give up by `abort`,
-    /// it leaves between two substeps with the state part-way.
+    /// `now` are the bodies at those frames, `movers` the dynamic ones as
+    /// the solver left them. Returns how far the cloth pushed them, to be
+    /// done in order. Told to give up by `abort`, it leaves between two
+    /// substeps with the state part-way.
     pub fn step(
         &self,
         state: &mut [ClothFrame],
-        before: &FrameState,
-        now: &FrameState,
+        (before, now): (&FrameState, &FrameState),
+        mut movers: Vec<Mover>,
         frame: i32,
         abort: &Abort,
-    ) {
+    ) -> Vec<Pushed> {
+        let mut pushes = Vec::new();
+        // The next cloth meets the bodies where this one left them.
+        let mut now = std::borrow::Cow::Borrowed(now);
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
             let removed = cloth.removed();
             let whole = removed.is_empty() && cloth.torn.is_empty();
@@ -324,17 +341,38 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
+            let mut afloat = self.carry(&run.desc, cloth, (before, &now), &movers);
+            let states = (before, now.as_ref());
+            // The card can't tell a body how hard the cloth pushed it, so a
+            // cloth with bodies to push steps on the CPU.
             #[cfg(feature = "gpu")]
-            let on_card = self.step_on_gpu(run, drive.as_ref(), cloth, (before, now), frame);
+            let on_card = afloat.carried.is_empty()
+                && self.step_on_gpu(run, drive.as_ref(), cloth, states, frame);
             #[cfg(not(feature = "gpu"))]
             let on_card = false;
             if !on_card {
-                self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+                self.step_cloth(
+                    run,
+                    drive.as_ref(),
+                    cloth,
+                    states,
+                    (frame, abort),
+                    &mut afloat,
+                );
+            }
+            if abort.gave_up() {
+                break;
             }
             if !abort.asked() {
                 cloth_tear::tear(&run.edges, cloth);
             }
+            let pushed = carry::pushes(&afloat.carried, &movers, |m| self.wakes_at(m));
+            if !pushed.is_empty() {
+                carry::move_on(&pushed, &mut movers, now.to_mut());
+                pushes.extend(pushed);
+            }
         }
+        pushes
     }
 
     fn step_cloth(
@@ -343,8 +381,8 @@ impl ClothWorld {
         drive: Option<&Drive>,
         cloth: &mut ClothFrame,
         (before, now): (&FrameState, &FrameState),
-        frame: i32,
-        abort: &Abort,
+        (frame, abort): (i32, &Abort),
+        afloat: &mut Afloat,
     ) {
         let d = &run.desc;
         let substeps = d.substeps.max(1);
@@ -364,7 +402,6 @@ impl ClothWorld {
         // (after the forces, before the springs and the bodies).
         let mut predicted = x.clone();
         let mut solved = x.clone();
-        let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
         let shape_share = 1.0 - (1.0 - d.shape_stiffness).powf(1.0 / substeps as f32);
@@ -383,34 +420,7 @@ impl ClothWorld {
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);
             // External velocity changes: gravity, forces, the air.
-            let mut dv = vec![g * h; n];
-            if !self.forces.is_empty() {
-                let probes: Vec<Probe> = (0..n)
-                    .map(|i| Probe {
-                        id: BodyId(d.id.0),
-                        com: array(x[i]),
-                        origin: array(x[i]),
-                        rotation: IDENTITY_QUAT,
-                        linear: array(v[i]),
-                        angular: [0.0; 3],
-                        mass: run.mass[i].max(TINY),
-                    })
-                    .collect();
-                for (i, push) in self
-                    .forces
-                    .pushes_on_points(&probes, frame, t, h)
-                    .iter()
-                    .enumerate()
-                {
-                    dv[i] += vector(push.linear);
-                }
-            }
-            if d.drag_normal > 0.0 || d.drag_tangent > 0.0 {
-                aerodynamics(d, &x, &v, &run.inv_mass, h, &mut dv);
-            }
-            if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
-                cloth_drive::inflate(&d.triangles, pressure, &x, &run.inv_mass, h, &mut dv);
-            }
+            let dv = self.velocity_changes(run, drive, (&x, &v), (frame, t), h);
             for i in 0..n {
                 prev[i] = x[i];
                 if run.inv_mass[i] > 0.0 {
@@ -427,6 +437,10 @@ impl ClothWorld {
             let touches = d.collide && !self.colliders.is_empty();
             if touches {
                 predicted.copy_from_slice(&x);
+                // With bodies carried, every body where this substep has it.
+                let posed = (!afloat.is_empty())
+                    .then(|| afloat.bodies_at((before, now), t, self.frame_seconds));
+                let (before, now) = posed.as_ref().map_or((before, now), |p| (p, p));
                 self.collider_poses(before, now, t, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
@@ -490,7 +504,12 @@ impl ClothWorld {
                     solved: &solved,
                     planes: &planes,
                 };
-                self.collide(run, &mut x, moves, &colliders, h);
+                let bodies = self.colliders.iter().map(|c| c.body);
+                let mut reaction = Reaction::new(afloat, bodies, x.len());
+                self.collide(run, &mut x, moves, &colliders, h, (afloat, &mut reaction));
+                if !afloat.is_empty() {
+                    reaction.hand_over(afloat, h, &run.mass, &mut prev);
+                }
             }
             // Pinned points get their frame's velocity, so a cached frame
             // resumes exactly.
@@ -500,6 +519,50 @@ impl ClothWorld {
         }
         cloth.positions = x.iter().map(|p| array(*p)).collect();
         cloth.velocities = v.iter().map(|p| array(*p)).collect();
+    }
+
+    /// What gravity, the forces, the air and an inflating drive change of
+    /// each point's velocity over a substep of `h` seconds, `t` through
+    /// `frame`.
+    fn velocity_changes(
+        &self,
+        run: &ClothRun,
+        drive: Option<&Drive>,
+        (x, v): (&[Vector], &[Vector]),
+        (frame, t): (i32, f32),
+        h: f32,
+    ) -> Vec<Vector> {
+        let d = &run.desc;
+        let n = x.len();
+        let mut dv = vec![self.gravity * d.gravity_scale * h; n];
+        if !self.forces.is_empty() {
+            let probes: Vec<Probe> = (0..n)
+                .map(|i| Probe {
+                    id: BodyId(d.id.0),
+                    com: array(x[i]),
+                    origin: array(x[i]),
+                    rotation: IDENTITY_QUAT,
+                    linear: array(v[i]),
+                    angular: [0.0; 3],
+                    mass: run.mass[i].max(TINY),
+                })
+                .collect();
+            for (i, push) in self
+                .forces
+                .pushes_on_points(&probes, frame, t, h)
+                .iter()
+                .enumerate()
+            {
+                dv[i] += vector(push.linear);
+            }
+        }
+        if d.drag_normal > 0.0 || d.drag_tangent > 0.0 {
+            aerodynamics(d, x, v, &run.inv_mass, h, &mut dv);
+        }
+        if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
+            cloth_drive::inflate(&d.triangles, pressure, x, &run.inv_mass, h, &mut dv);
+        }
+        dv
     }
 
     /// Every collider's pose at `t` through the step and its body's
@@ -538,10 +601,14 @@ impl ClothWorld {
         moves: Moves,
         colliders: &[PosedCollider],
         h: f32,
+        (afloat, reaction): (&Afloat, &mut Reaction),
     ) {
         let d = &run.desc;
         let r = d.thickness;
         let prev = moves.prev;
+        // VBD's contact planes already stopped a point's fall in the
+        // springs' solve: that much the body held it too.
+        let planes = run.springs.is_some();
         // Resting points sit right at the thickness (VBD's contact planes
         // put them there): just past it they still touch.
         let reach = r * (1.0 + TOUCH_SLACK);
@@ -567,6 +634,7 @@ impl ClothWorld {
                 } else {
                     continue;
                 };
+                let was = x[i];
                 x[i] += normal * depth;
                 // Friction: the slide relative to the body's surface this
                 // substep shrinks by friction × how far the body held the
@@ -588,6 +656,7 @@ impl ClothWorld {
                 });
                 let held = into.max(depth).max(carried);
                 let surface = (*lin + ang.cross(proj.point - pose.translation)) * h;
+                let velocity = (x[i] - prev[i]) / h;
                 let moved = x[i] - prev[i] - surface;
                 let slide = moved - normal * moved.dot(normal);
                 let slide_len = slide.length();
@@ -595,9 +664,32 @@ impl ClothWorld {
                     let stop = (d.friction * held).min(slide_len);
                     x[i] -= slide * (stop / slide_len);
                 }
+                if reaction.carries(*ci) {
+                    // Heading in relative to the body's surface: a body
+                    // moving off stopped nothing.
+                    let toward = -normal.dot(moves.predicted[i] - prev[i] - surface);
+                    let stopped = if planes {
+                        (toward.max(0.0) - depth).max(0.0)
+                    } else {
+                        0.0
+                    };
+                    let moved = x[i] - was + normal * stopped;
+                    reaction.press(Press {
+                        collider: *ci,
+                        point: i,
+                        at: proj.point,
+                        normal,
+                        depth,
+                        gained: moved * (run.mass[i] / h),
+                        velocity,
+                        friction: d.friction,
+                    });
+                } else {
+                    reaction.back(i, normal, surface / h);
+                }
             }
         }
-        self.collide_spans(run, x, prev, colliders, h);
+        self.collide_spans(run, x, prev, colliders, h, (afloat, reaction));
     }
 
     /// For VBD: each point's nearest body surface within twice the
@@ -654,6 +746,7 @@ impl ClothWorld {
         prev: &[Vector],
         colliders: &[PosedCollider],
         h: f32,
+        (afloat, reaction): (&Afloat, &mut Reaction),
     ) {
         let d = &run.desc;
         let r = d.thickness;
@@ -677,6 +770,15 @@ impl ClothWorld {
                 friction: d.friction,
                 h,
             };
+            let carried = reaction.carries(*ci);
+            // What the contact on `ids` gave the cloth there, to the body.
+            let mut give = |ids: &[usize], weights: &[f32], was: &[Vector], x: &[Vector], at| {
+                let mass: f32 = ids.iter().zip(weights).map(|(&i, b)| run.mass[i] * b).sum();
+                let gained: Vec<(usize, Vector)> = (ids.iter().zip(was))
+                    .map(|(&i, p)| (i, (x[i] - *p) * (run.mass[i] / h)))
+                    .collect();
+                reaction.add(afloat, *ci, at, &gained, mass);
+            };
             let shape = &*self.colliders[*ci].shape;
             for tri in &d.triangles {
                 let [a, b, c] = tri.map(|i| i as usize);
@@ -691,7 +793,11 @@ impl ClothWorld {
                     continue;
                 };
                 let weights = barycentric(x[a], x[b], x[c], point);
+                let was = [x[a], x[b], x[c]];
                 contact.resolve(&[a, b, c], &weights, point, normal, depth, w, x, prev);
+                if carried {
+                    give(&[a, b, c], &weights, &was, x, point);
+                }
             }
             for line in &d.lines {
                 let [a, b] = line.map(|i| i as usize);
@@ -708,7 +814,11 @@ impl ClothWorld {
                 let along = element.scaled_direction();
                 let t =
                     ((point - x[a]).dot(along) / along.length_squared().max(TINY)).clamp(0.0, 1.0);
+                let was = [x[a], x[b]];
                 contact.resolve(&[a, b], &[1.0 - t, t], point, normal, depth, w, x, prev);
+                if carried {
+                    give(&[a, b], &[1.0 - t, t], &was, x, point);
+                }
             }
         }
     }

@@ -463,7 +463,8 @@ impl Stepper {
     }
 
     /// Steps the cloth into `frame` against the bodies of the frame before
-    /// and of `solved`, and puts it in `solved`.
+    /// and of `solved`, and puts it in `solved`, with the bodies where the
+    /// cloth pushed them.
     fn step_cloths(
         &mut self,
         solved: &mut SolvedFrame,
@@ -478,9 +479,24 @@ impl Stepper {
             return;
         }
         let before = before.map_or(&solved.state, |b| &b.state);
-        world.step(&mut self.cloth_state, before, &solved.state, frame, abort);
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(
+            &mut self.cloth_state,
+            (before, &solved.state),
+            movers,
+            frame,
+            abort,
+        );
         if abort.gave_up() {
             return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
         }
         if let Some(h) = &self.hits {
             h.mark_cloths(&mut self.cloth_state, &solved.state);

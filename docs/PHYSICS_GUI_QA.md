@@ -204,3 +204,14 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Decomposition: each time the cloth drapes over the tip and the tip
     stays under it. Switch the solver to XPBD: it still works (that cloth
     runs on the CPU).
+46. Cloth pushes bodies. A collider floor, a Dynamic box 0.3 m with
+    Density 50 on it, and 1 m above it a 1 m subdivided plane (16 × 16)
+    made cloth with Mass 2. The Cloth tab shows Push Bodies on (hover
+    text names Dynamic bodies). Play: the sheet drapes over the box and
+    the box stays where it is, not sunk into the floor. Move the sheet
+    0.4 m to one side and play again: the falling sheet catches one edge
+    of the box and tips or slides it. Turn Push Bodies off: the box stays
+    put whatever lands on it. Undo brings it back on. Make a closed
+    subdivided cube a soft body (Keep Shape 0.5) and drop it onto a stack
+    of three light boxes: the stack falls over. Save, reopen: Push Bodies
+    keeps its state.

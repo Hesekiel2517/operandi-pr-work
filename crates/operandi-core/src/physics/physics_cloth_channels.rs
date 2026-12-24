@@ -142,6 +142,12 @@ pub(crate) static CLOTH: &[Channel] = &[
         |v| boolean(v).map(ClothEdit::SelfCollide)
     ),
     cloth!(
+        "clothPushBodies",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.push_bodies),
+        |v| boolean(v).map(ClothEdit::PushBodies)
+    ),
+    cloth!(
         "clothSubsteps",
         ChannelType::Int,
         |x| ChannelValue::Int(i64::from(x.substeps)),

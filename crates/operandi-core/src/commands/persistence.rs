@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = STITCH_HOLES_VERSION;
+const CURRENT_VERSION: u32 = CLOTH_PUSH_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -215,6 +215,28 @@ const STITCH_VERSION: u32 = 182;
 /// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
 /// know the texture.
 const STITCH_HOLES_VERSION: u32 = 189;
+
+/// Version 195: a Cloth's Push Bodies (physics_cloth.rs). A v194 build
+/// would leave the rigid bodies alone. It is on for a new cloth, so a
+/// cloth from an older file is taken as off ([`hold_old_cloths`]): it
+/// leaves the bodies alone, as it did when it was saved.
+const CLOTH_PUSH_VERSION: u32 = 195;
+
+fn has_cloth_push(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.cloth().is_some_and(|c| c.push_bodies))
+}
+
+/// A cloth from before version 195 leaves the bodies alone.
+fn hold_old_cloths(doc: &mut Document) {
+    if doc.version >= CLOTH_PUSH_VERSION {
+        return;
+    }
+    for item in &mut doc.scene.items {
+        if let Some(c) = item.cloth_mut() {
+            c.push_bodies = false;
+        }
+    }
+}
 
 fn has_stitch_holes(scene: &Scene) -> bool {
     !crate::duplication::stitch_holes::layers(&scene.shader_tree).is_empty()
@@ -2111,7 +2133,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 89] = [
+    let checks: [(VersionCheck, u32); 90] = [
+        (has_cloth_push, CLOTH_PUSH_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
         (has_bake_items, BAKE_ITEMS_VERSION),
@@ -2649,6 +2672,7 @@ fn decode_json(
     }
     take_journal_parts(&mut doc, journal_parts)?;
     hold_old_liquids(&mut doc);
+    hold_old_cloths(&mut doc);
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -3148,6 +3172,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < CLOTH_PUSH_VERSION && has_cloth_push(&doc.scene) {
+        return Err(format!(
+            "Cloth that pushes bodies requires native version {CLOTH_PUSH_VERSION}"
+        ));
+    }
     if doc.version < STITCH_HOLES_VERSION && has_stitch_holes(&doc.scene) {
         return Err(format!(
             "Stitch Holes require native version {STITCH_HOLES_VERSION}"

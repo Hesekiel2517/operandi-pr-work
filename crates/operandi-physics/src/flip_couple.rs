@@ -25,65 +25,24 @@
 //! taken, in voxel order: the same input gives the same bits.
 
 use parry3d::math::{Matrix, Vector};
-use rapier3d::math::Pose as RPose;
 use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
 
 use super::{FlipRun, FlipWorld, length};
+use crate::carry::Afloat;
 use crate::flip::FlipFrame;
 use crate::flip_level::{NO_BODY, SolidFaces, square_inside};
 use crate::flip_pressure::{Floater, Projected, face_impulse};
 use crate::flip_seed::PlacedCollider;
 use crate::mpm_world::Mover;
 use crate::mpm_world::couple::{Carried, wake_impulse};
-use crate::particle_world::blend;
 use crate::rapier_solver::rapier_pose;
-use crate::results::{BodyState, FrameState};
-use crate::setup::{Pose, Velocity};
+use crate::results::FrameState;
 use crate::smoke_advect::Dims;
-use crate::smoke_world::{Solids, array, cell_range, vector};
+use crate::smoke_world::{Solids, cell_range, vector};
 
-/// The bodies a liquid carries while it steps through a frame.
-#[derive(Default)]
-pub(crate) struct Afloat {
-    pub carried: Vec<Carried>,
-    /// Each one's centre of mass where the step in hand has it.
-    com: Vec<Vector>,
-    /// What the liquid had changed of each one's velocity when the step
-    /// in hand began (linear, angular).
-    changed: Vec<(Vector, Vector)>,
-}
-
-impl Afloat {
-    pub fn is_empty(&self) -> bool {
-        self.carried.is_empty()
-    }
-
-    /// Which carried body a placed collider belongs to.
-    fn of(&self, placed: &PlacedCollider) -> Option<usize> {
-        let body = placed.collider.body;
-        (self.carried.iter()).position(|c| c.mover().members.contains(&body))
-    }
-
-    /// The step of `dt` seconds is over: the bodies move on by what the
-    /// liquid has changed of their velocity, which grew over the step from
-    /// what it was to what it is. (Taking all of the new change for the
-    /// whole step leaves a floating body falling at half a frame of
-    /// gravity for good.)
-    pub fn move_on(&mut self, dt: f32) {
-        for (c, was) in self.carried.iter_mut().zip(&self.changed) {
-            let now = c.changed();
-            c.move_by(0.5 * (was.0 + now.0), 0.5 * (was.1 + now.1), dt);
-        }
-    }
-}
-
-/// A [`Pose`] from the solver's kind.
-fn our_pose(pose: &RPose) -> Pose {
-    let q = pose.rotation;
-    Pose {
-        position: array(pose.translation),
-        rotation: [q.x, q.y, q.z, q.w],
-    }
+/// Which carried body a placed collider belongs to.
+fn of(afloat: &Afloat, placed: &PlacedCollider) -> Option<usize> {
+    afloat.holding(placed.collider.body)
 }
 
 impl FlipWorld {
@@ -134,73 +93,17 @@ impl FlipWorld {
                 Carried::begin(m.clone(), (before, now), self.frame_seconds, wakes_at)
             })
             .collect();
-        Afloat {
-            com: vec![Vector::ZERO; carried.len()],
-            changed: vec![(Vector::ZERO, Vector::ZERO); carried.len()],
-            carried,
-        }
+        Afloat::new(carried)
     }
 
-    /// Every body where it is `t` through the frame: the carried ones
-    /// where the liquid has them, with the velocity they have there, the
-    /// others on their way from `before` to `now`. A step that takes this
-    /// for both ends of the frame meets every body in the right place.
+    /// Every body where it is `t` through the frame ([`Afloat::bodies_at`]).
     pub(super) fn bodies_at(
         &self,
         afloat: &mut Afloat,
-        (before, now): (&FrameState, &FrameState),
+        states: (&FrameState, &FrameState),
         t: f32,
     ) -> FrameState {
-        let seconds = self.frame_seconds;
-        let at: Vec<_> = (afloat.carried.iter_mut())
-            .map(|c| c.at(t, seconds))
-            .collect();
-        for (com, at) in afloat.com.iter_mut().zip(&at) {
-            *com = at.0;
-        }
-        afloat.changed = afloat.carried.iter().map(Carried::changed).collect();
-        let bodies = (now.bodies.iter())
-            .map(|b| {
-                let start = before.body(b.id);
-                let carried = (afloat.carried.iter())
-                    .position(|c| c.mover().members.contains(&b.id))
-                    .zip(start);
-                let Some((n, start)) = carried else {
-                    return BodyState {
-                        pose: our_pose(&blend(start.unwrap_or(b), b, t)),
-                        ..*b
-                    };
-                };
-                let (com, turn, linear, angular) = at[n];
-                let from = rapier_pose(start.pose);
-                let origin = com + turn * (from.translation - afloat.carried[n].start());
-                let pose = RPose::from_parts(origin, (turn * from.rotation).normalize());
-                BodyState {
-                    id: b.id,
-                    pose: our_pose(&pose),
-                    // Of the body's origin, which is what the liquid's
-                    // colliders turn about.
-                    velocity: Velocity {
-                        linear: array(linear + angular.cross(origin - com)),
-                        angular: array(angular),
-                    },
-                    asleep: false,
-                }
-            })
-            .collect();
-        FrameState {
-            frame: now.frame,
-            bodies,
-            broken: Vec::new(),
-            flips: Vec::new(),
-            particles: Vec::new(),
-            cloths: Vec::new(),
-            mpms: Vec::new(),
-            smokes: Vec::new(),
-            whitewaters: Vec::new(),
-            shapes: Vec::new(),
-            body_values: Default::default(),
-        }
+        afloat.bodies_at(states, t, self.frame_seconds)
     }
 }
 
@@ -216,7 +119,7 @@ pub(super) fn floaters(
     if afloat.is_empty() {
         return Vec::new();
     }
-    let of: Vec<Option<usize>> = placed.iter().map(|p| afloat.of(p)).collect();
+    let of: Vec<Option<usize>> = placed.iter().map(|p| of(afloat, p)).collect();
     let mut rows: Vec<Vec<(u32, [f64; 6])>> = afloat.carried.iter().map(|_| Vec::new()).collect();
     for axis in 0..3 {
         let size = d.face_size(axis);
@@ -349,7 +252,7 @@ impl<'a> Footprint<'a> {
         wet: &'a Wet<'a>,
     ) -> Option<Footprint<'a>> {
         let own: Vec<&PlacedCollider> = (placed.iter())
-            .filter(|p| afloat.of(p) == Some(n))
+            .filter(|p| of(afloat, p) == Some(n))
             .collect();
         let around = (own.iter().map(|p| p.aabb)).reduce(|a, b| a.merged(&b))?;
         let range = cell_range(d, around.mins.to_array(), around.maxs.to_array())?;
@@ -566,7 +469,7 @@ pub(super) fn take_pressure(
             c.take_push(push, spin, dt);
         }
     }
-    let of: Vec<Option<usize>> = placed.iter().map(|p| afloat.of(p)).collect();
+    let of: Vec<Option<usize>> = placed.iter().map(|p| of(afloat, p)).collect();
     for (p, n) in placed.iter_mut().zip(&of) {
         if let Some(n) = *n {
             let (linear, angular) = afloat.carried[n].velocity();
