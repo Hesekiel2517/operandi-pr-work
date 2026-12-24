@@ -22,7 +22,8 @@ use crate::rapier_bonds::{
     overloaded,
 };
 use crate::rapier_joints::{
-    JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints, rehang_joints,
+    JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints, mass_ratio_factor,
+    rehang_joints,
 };
 use crate::rapier_sleep::start_asleep;
 use crate::results::{BodyState, Contact, FrameState};
@@ -583,7 +584,8 @@ impl RapierSolver {
     #[cfg(test)]
     pub(crate) fn frame_substeps(&self, frame: i32) -> u32 {
         let seconds = self.clock.step_seconds(frame) as f32;
-        fast_body_substeps(&self.world, &self.bodies, seconds, self.substeps)
+        let held = self.substeps * mass_ratio_factor(&self.world, &self.joints);
+        fast_body_substeps(&self.world, &self.bodies, seconds, held)
     }
 
     /// Steps `self.substeps` substeps of the current step length to `frame`.
@@ -739,9 +741,12 @@ impl Solver for RapierSolver {
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
         let frame_seconds = self.clock.step_seconds(frame);
         let set = self.substeps;
-        // For this frame only: more substeps when fast bodies would
-        // otherwise step through each other (`fast_body_substeps`).
-        self.substeps = fast_body_substeps(&self.world, &self.bodies, frame_seconds as f32, set);
+        // For this frame only: more substeps for joints between very
+        // different masses (rapier_joints.rs `mass_ratio_factor`), and when
+        // fast bodies would otherwise step through each other
+        // (`fast_body_substeps`).
+        let held = set * mass_ratio_factor(&self.world, &self.joints);
+        self.substeps = fast_body_substeps(&self.world, &self.bodies, frame_seconds as f32, held);
         self.world.integration_parameters.dt = (frame_seconds / f64::from(self.substeps)) as f32;
         let stepped = self.step_substeps(frame);
         self.substeps = set;

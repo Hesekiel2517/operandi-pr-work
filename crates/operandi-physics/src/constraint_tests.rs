@@ -138,6 +138,59 @@ both_solvers! {
         assert!(lowest < -0.3, "it swung down: {lowest}");
     }
 
+    fn a_heavy_weight_on_a_light_chain_gains_no_energy() {
+        // Thirty 1 kg links held out level from a pivot, a 100 kg block on
+        // the end, let go. Rapier's chain stretched under the block and,
+        // pulled back together, swung it 70 cm above where it started.
+        let (links, pitch, top) = (30u64, 0.12f32, 10.0f32);
+        let mut setup = one_cube([0.0, top, 0.0], 96, joint(ConstraintKind::Ball, Pose::at([0.0, top, 0.0])));
+        setup.bodies.clear();
+        setup.colliders.clear();
+        setup.constraints.clear();
+        let along_x = [0.0, 0.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2];
+        let mut masses = Vec::new();
+        for i in 0..links {
+            let mut link = body(100 + i, BodyKind::Dynamic, [(i as f32 + 0.5) * pitch, top, 0.0]);
+            link.start_pose.rotation = along_x;
+            link.mass = MassSpec::Mass(1.0);
+            setup.bodies.push(link);
+            let shape = ColliderShape::Capsule { half_height: 0.04, radius: 0.02 };
+            setup.colliders.push(collider(BodyId(100 + i), shape));
+            let mut ball = joint(ConstraintKind::Ball, Pose::at([i as f32 * pitch, top, 0.0]));
+            ball.id = ConstraintId(1000 + i);
+            ball.body_a = BodyId(100 + i);
+            ball.body_b = i.checked_sub(1).map(|j| BodyId(100 + j));
+            setup.constraints.push(ball);
+            masses.push((100 + i, 1.0));
+        }
+        let end = links as f32 * pitch;
+        let mut block = body(200, BodyKind::Dynamic, [end + 0.15, top, 0.0]);
+        block.mass = MassSpec::Mass(100.0);
+        setup.bodies.push(block);
+        let shape = ColliderShape::Box { half_extents: [0.15; 3] };
+        setup.colliders.push(collider(BodyId(200), shape));
+        let mut last = joint(ConstraintKind::Ball, Pose::at([end, top, 0.0]));
+        last.id = ConstraintId(1100);
+        last.body_a = BodyId(200);
+        last.body_b = Some(BodyId(100 + links - 1));
+        setup.constraints.push(last);
+        masses.push((200, 100.0));
+        let sim = run(setup, 96);
+        let energy = |frame: i32| -> f32 {
+            (masses.iter())
+                .map(|&(id, m)| {
+                    let s = state(&sim, frame, id);
+                    let v = length(s.velocity.linear);
+                    0.5 * m * v * v + m * 9.81 * s.pose.position[1]
+                })
+                .sum()
+        };
+        let start = energy(1);
+        // The block's fall alone is worth 100 kg · g · 3.75 m, about 3.7 kJ.
+        let most = (2..=96).map(energy).fold(f32::MIN, f32::max);
+        assert!(most < start + 40.0, "the chain gained {} J", most - start);
+    }
+
     fn a_hinge_turns_about_its_axis_only() {
         // A door hinged on a vertical axis along its edge, pushed sideways
         // and spun about every axis: it swings about y and nothing else.
