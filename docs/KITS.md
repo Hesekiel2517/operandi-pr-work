@@ -68,7 +68,8 @@ when it has a command: kit commands and Python run any command line.
 | Entries in Operandi's own menus, pies and toolbars | Yes | `[[form]]` | app `kits/kit_forms.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
-| Interactive tools | No | - | `command_registry/tool_ids.rs` |
+| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs` |
+| One recorded viewport tool per API 4 kit | Yes | `[interaction]` | app `viewport/kit_tool.rs` |
 | Falloff kinds | No | - | `deformers/falloff.rs` |
 | Other Shader Tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
 | Paint inks | No | - | `painting/paint_inks.rs` |
@@ -120,6 +121,7 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/spawn_points`](../examples/kits/spawn_points) | Tutorial 6: an item kind and an exporter (API 3). |
 | [`examples/kits/tri_import`](../examples/kits/tri_import) | The tutorial's kit: a Python helper importer plus a command (API 2). |
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
+| [`examples/kits/panel_press`](../examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |

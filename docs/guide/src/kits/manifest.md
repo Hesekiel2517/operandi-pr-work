@@ -16,7 +16,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
 | 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
-| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
+| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
 API 4 is a preview: kits whose code runs in its own process
 ([API 4 contract preview](api4-contract.md)). An API 4 `kit.toml` takes
@@ -220,9 +220,28 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `callback`, `effect` | text | API 4 | The function in the kit's program, and `"positions"` or `"mesh"`. See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
 | `[[meshop.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
 
+## [[tool]]
+
+API 4. One table per modeling tool; needs `[runtime]` with Python. The full
+behaviour is on [modeling tools](tools.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | text | yes | Lower-case letters, digits and `_`; the tool is `kit.<kit id>.<id>` in commands. |
+| `label`, `hint` | text | `label` | Its name, and its tooltip. |
+| `evaluate` | text | yes | The Python function. |
+| `takes` | text | no | `"points"`, `"edges"` or `"polygons"`. |
+| `modes` | list of text | no | `"vertex"`, `"edge"`, `"polygon"`, `"item"`. |
+| `start` | text | no | `"live"` (default) or `"click"`. |
+| `layers` | list of text | no | `"action_center"`, `"falloff"`, `"symmetry"`, `"snapping"`. |
+| `time` | true/false | no | The result depends on the scene time. |
+| `meshop`, `folder` | true/false, text | no | Also a Mesh Stack step, and its folder in Add Operator. |
+| `[[tool.field]]` | tables | no | Its values; see [field kinds](#field-kinds). `haul` names the drag that sets one. |
+| `[[tool.handle]]` | tables | no | [Handles in the 3D view](tools.md#toolhandle): `kind`, `field` or `fields`, `anchor`, `axis`. |
+
 ## Field kinds
 
-`[[meshop.field]]`, `[[item.field]]`, `[[material.field]]`,
+`[[meshop.field]]`, `[[tool.field]]`, `[[item.field]]`, `[[material.field]]`,
 `[[importer.option]]`, `[[setting]]` and `[[panel.field]]` describe a value
 the same way:
 

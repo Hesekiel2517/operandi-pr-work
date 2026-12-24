@@ -232,6 +232,9 @@ tools' own options go in `transform_options`: `translate`, `rotate` and
 the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
 and `radial_handle`...); an option the tool doesn't have is refused.
 
+`tool_run kit.<kit id>.<tool id>` runs a kit's `[[tool]]` while the kit is
+on; `params` holds the tool's own values by key.
+
 `tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
 across each ring in one undo step. Its options go in `params.slice` and
 start from the tool's Reset values each call: `rings` (`[[a, b], ...]`,

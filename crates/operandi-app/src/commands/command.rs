@@ -1311,8 +1311,7 @@ impl Operandi {
             return;
         }
         if operandi_core::kit_tools::is_name(preset) {
-            self.kit_tool_set(preset, mode);
-            return;
+            return self.kit_tool_set(preset, mode);
         }
         // Solid Sketch: the bare tool (Subdiv Mode Level 2) or the button's
         // `SS Default` preset (Level 1), spec 2 and test 13.
