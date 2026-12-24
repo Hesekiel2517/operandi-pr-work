@@ -19,8 +19,14 @@ pub mod physics_cloth_adapter;
 pub mod physics_cloth_channels;
 pub mod physics_cloth_commands;
 pub mod physics_commands;
+pub mod physics_constraint_axes;
+pub mod physics_constraint_axis_channels;
 pub mod physics_constraint_channels;
 pub mod physics_constraint_commands;
+#[cfg(feature = "physics")]
+pub mod physics_constraint_tracks;
+#[cfg(all(test, feature = "physics"))]
+mod physics_constraint_tracks_tests;
 pub mod physics_constraints;
 pub mod physics_continua;
 #[cfg(feature = "physics")]
@@ -79,6 +85,7 @@ pub mod physics_surface;
 pub mod physics_surface_cache;
 pub mod physics_surface_channels;
 pub mod physics_surface_commands;
+pub(crate) mod physics_surface_kernels;
 pub mod physics_surface_mesh;
 pub(crate) mod physics_surface_motion;
 pub(crate) mod physics_surface_near;

@@ -4,6 +4,7 @@
 
 pub mod auto_part;
 pub mod bevel;
+pub(crate) mod bevel_back;
 pub(crate) mod bevel_editor;
 pub(crate) mod bevel_profile;
 pub(crate) mod bevel_weld;
