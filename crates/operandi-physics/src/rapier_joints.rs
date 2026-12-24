@@ -181,6 +181,47 @@ fn generic_joint(c: &ConstraintDesc, pose_a: Pose, pose_b: Pose) -> GenericJoint
         .build()
 }
 
+/// A joint between dynamic bodies whose masses differ by more than this
+/// starts to stretch in Rapier's solver at the usual substeps, and each
+/// further this-fold difference needs the substeps doubled again.
+const MASS_RATIO_STEP: f32 = 20.0;
+/// At most this many doublings (8 × the substeps).
+const MAX_MASS_RATIO_DOUBLINGS: u32 = 3;
+
+/// How many times the setup's substeps a frame takes for the joints:
+/// Rapier's solver doesn't converge on a chain of light links holding a
+/// heavy weight, the chain stretches, and pulling it back together pushes
+/// energy in (a 100 kg weight on 1 kg links swung 70 cm above where it
+/// started). Shorter substeps hold it; measured on that chain, a ratio up
+/// to 20 needs none, up to 400 twice the substeps, to 8000 four times.
+/// Only joints with a body awake count.
+pub(crate) fn mass_ratio_factor(world: &PhysicsWorld, slots: &[JointSlot]) -> u32 {
+    let mut worst = 1.0f32;
+    for slot in slots {
+        let Some(joint) = world.impulse_joints.get(slot.handle) else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (
+            world.bodies.get(joint.body1()),
+            world.bodies.get(joint.body2()),
+        ) else {
+            continue;
+        };
+        if !a.is_dynamic() || !b.is_dynamic() || (a.is_sleeping() && b.is_sleeping()) {
+            continue;
+        }
+        let (light, heavy) = (a.mass().min(b.mass()), a.mass().max(b.mass()));
+        if light > 0.0 && heavy.is_finite() {
+            worst = worst.max(heavy / light);
+        }
+    }
+    if worst <= MASS_RATIO_STEP {
+        return 1;
+    }
+    let doublings = (worst.ln() / MASS_RATIO_STEP.ln() - 1.0).ceil() as u32;
+    1 << doublings.clamp(1, MAX_MASS_RATIO_DOUBLINGS)
+}
+
 /// The six axes in the order of `joint_axes.rs`.
 const AXES: [(JointAxis, JointAxesMask); AXIS_COUNT] = [
     (JointAxis::LinX, JointAxesMask::LIN_X),

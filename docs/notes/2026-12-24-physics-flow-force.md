@@ -24,5 +24,5 @@
   reach Material Bodies, liquid and smoke in scenes without bodies,
   particles or cloth. App: Flow Domain row, rising wisps in the viewport,
   Forces menu entry. Tests: `flow_force_tests.rs` (physics),
-  `tests/physics_flow_force.rs` (core, 3). GUI QA item 64, not
+  `tests/physics_flow_force.rs` (core, 3). GUI QA item 67, not
   hand-checked.

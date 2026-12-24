@@ -545,6 +545,11 @@ pub(crate) fn check_meshop_decls<'a>(
     Ok(())
 }
 
+/// The default of settings that are on unless a kit says otherwise.
+fn yes() -> bool {
+    true
+}
+
 fn default_meshop_folder() -> String {
     "Kits".into()
 }
@@ -581,6 +586,11 @@ pub struct PythonCommandDecl {
     /// The arguments it takes, as `name:value` words (`["mode"]`).
     #[serde(default)]
     pub args: Vec<String>,
+    /// What its function returns is the command's answer: a script that
+    /// runs it waits for it. Without it the returned value is dropped and
+    /// the command runs after the script, as it always has.
+    #[serde(default)]
+    pub answers: bool,
 }
 
 /// `[permissions]`: what the kit says it reaches outside its folder.
@@ -699,6 +709,11 @@ pub struct PanelField {
     /// buttons without one come first, with no bar.
     #[serde(default)]
     pub section: Option<String>,
+    /// Whether the value comes back after a restart (kit_panel.rs
+    /// `kept_values`). `false` for a password, or a value that only means
+    /// something while the kit runs.
+    #[serde(default = "yes")]
+    pub remember: bool,
 }
 
 /// What a `[[panel.field]]` kind may be.
@@ -1041,6 +1056,26 @@ impl KitManifest {
         }
         let manifest: KitManifest =
             toml::from_str(text).map_err(|e| format!("{MANIFEST_FILE}: {}", e.message()))?;
+        manifest.check()?;
+        Ok(manifest)
+    }
+
+    /// An API 4 kit's manifest: its `[kit]` and the tables it shares with
+    /// API 1–3, read and checked as theirs are.
+    pub(super) fn with_parts(kit: KitInfo, mut parts: toml::Table) -> Result<Self> {
+        // The strict reader needs a [kit]; the caller already read the real one.
+        let stand_in = toml::toml! {
+            id = "kit"
+            name = ""
+            version = ""
+            api_version = 4
+            licence = ""
+        };
+        parts.insert("kit".into(), toml::Value::Table(stand_in));
+        let mut manifest: Self = toml::Value::Table(parts)
+            .try_into()
+            .map_err(|e: toml::de::Error| format!("{MANIFEST_FILE}: {}", e.message()))?;
+        manifest.kit = kit;
         manifest.check()?;
         Ok(manifest)
     }

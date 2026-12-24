@@ -44,6 +44,7 @@ fn no_solids(d: &Dims) -> Solids {
     Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     }
 }
 

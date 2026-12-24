@@ -41,11 +41,46 @@ pub(crate) struct RunningKit {
     pub(crate) meshops: bool,
 }
 
+/// A line naming a kit's Python command, read and checked.
+struct KitPythonLine {
+    kit: String,
+    command: String,
+    /// The undo step's name.
+    label: String,
+    answers: bool,
+    args: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The `name:value` words after `head`, checked against what the command
+/// declares. Values stay text, as they always reach the kit.
+fn kit_line_args(
+    head: &str,
+    decl: &PythonCommandDecl,
+    rest: &str,
+) -> Result<serde_json::Map<String, serde_json::Value>> {
+    let mut args = serde_json::Map::new();
+    for w in command::tokens(rest)? {
+        let Some((k, v)) = w.split_once(':') else {
+            return Err(format!("{head}: give arguments as name:value ({w})"));
+        };
+        if !decl.args.iter().any(|a| a == k) {
+            return Err(if decl.args.is_empty() {
+                format!("{head} takes no arguments")
+            } else {
+                format!("{head} takes {}, not {k}", decl.args.join(", "))
+            });
+        }
+        args.insert(k.to_owned(), serde_json::Value::String(v.to_owned()));
+    }
+    Ok(args)
+}
+
 impl Operandi {
     /// Read the Kits folder and put the importers of the kits that are on
     /// in the import table and their commands in the registry. Says so on the status line when one that's on
     /// can't load.
     pub(crate) fn load_kits(&mut self) {
+        self.check_approved_workers();
         let problems = self.reload_kits();
         let paths = self.environment.paths();
         let found = kit_folder::discover(&paths.kits());
@@ -77,7 +112,8 @@ impl Operandi {
             crate::kits::kit_library_preferences::load_folders(paths),
         );
         let found = kit_folder::discover_all(&paths.kits(), paths.bundled_kits().as_deref());
-        let state = KitState::read(&paths.kit_state());
+        let mut state = KitState::read(&paths.kit_state());
+        state.checked = self.kit_pythons.workers.checked();
         let report = kit_import::load(&found, &state);
         kit_import::replace_kit_importers(&paths.kits(), report.importers);
         let mut problems = report.problems;
@@ -183,69 +219,97 @@ impl Operandi {
     /// queued as the kit's job (one undo step, named after the command).
     /// `false` when the line isn't a kit command.
     pub(crate) fn kit_python_command(&mut self, text: &str) -> bool {
-        let line = text.trim();
-        let (head, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let Some((kit, name)) = head.split_once('.') else {
+        let Some(read) = self.read_kit_python_line(text) else {
             return false;
         };
-        let Some(running) = self.kit_pythons.running.get(kit) else {
-            return false;
-        };
-        let Some(decl) = running.commands.iter().find(|c| c.name == name) else {
-            let m = format!("Kit {kit} has no command {name}");
-            self.status = m.clone();
-            self.last_failure = Some(m);
-            return true;
-        };
-        let words = match command::tokens(rest) {
-            Ok(w) => w,
-            Err(e) => {
-                self.status = e.to_string();
-                self.last_failure = Some(e.to_string());
-                return true;
-            }
-        };
-        let mut args = serde_json::Map::new();
-        for w in words {
-            let Some((k, v)) = w.split_once(':') else {
-                let m = format!("{head}: give arguments as name:value ({w})");
-                self.status = m.clone();
-                self.last_failure = Some(m);
-                return true;
-            };
-            if !decl.args.iter().any(|a| a == k) {
-                let m = if decl.args.is_empty() {
-                    format!("{head} takes no arguments")
+        match read {
+            Ok(line) => {
+                let job = if line.answers {
+                    kit_jobs::answering_job
                 } else {
-                    format!("{head} takes {}, not {k}", decl.args.join(", "))
+                    kit_jobs::command_job
                 };
-                self.status = m.clone();
-                self.last_failure = Some(m);
-                return true;
-            }
-            args.insert(k.to_owned(), serde_json::Value::String(v.to_owned()));
-        }
-        let label = format!("{} {}", running.name, decl.label);
-        kit_jobs::push(kit_jobs::command_job(kit, name, &label, &args));
-        self.status = format!("{label}…");
-        true
-    }
-
-    /// `operandi.kit.list|install|enable|disable|reload|openFolder`.
-    pub(crate) fn kit_command(&mut self, name: &str, rest: &str) {
-        let worker_result = self.worker_kit_command(name, rest);
-        let result = worker_result.unwrap_or_else(|| self.kit_command_result(name, rest));
-        match result {
-            Ok(m) => {
-                if name == "operandi.kit.install" {
-                    self.reconcile_worker_kits();
-                }
-                self.status = m;
+                kit_jobs::push(job(&line.kit, &line.command, &line.label, &line.args));
+                self.status = format!("{}…", line.label);
             }
             Err(m) => {
                 self.status = m.clone();
                 self.last_failure = Some(m);
             }
+        }
+        true
+    }
+
+    /// The kit command a script's `line` names when it is one that answers
+    /// (`answers = true`): the script calls it in place and gets the value.
+    /// `None` for every other line.
+    pub(crate) fn kit_call(&self, line: &str) -> Option<Result<operandi_python::KitCall>> {
+        let (kit, name) = line.split_whitespace().next()?.split_once('.')?;
+        self.kit_pythons
+            .running
+            .get(kit)?
+            .commands
+            .iter()
+            .find(|c| c.name == name && c.answers)?;
+        let read = self.read_kit_python_line(line)?;
+        Some(read.map(|l| operandi_python::KitCall {
+            kit: l.kit,
+            command: l.command,
+            args: l.args,
+        }))
+    }
+
+    /// Reads a line naming a running kit's Python command; `None` when it
+    /// names no such kit.
+    fn read_kit_python_line(&self, text: &str) -> Option<Result<KitPythonLine>> {
+        let line = text.trim();
+        let (head, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let (kit, name) = head.split_once('.')?;
+        let running = self.kit_pythons.running.get(kit)?;
+        let Some(decl) = running.commands.iter().find(|c| c.name == name) else {
+            return Some(Err(format!("Kit {kit} has no command {name}")));
+        };
+        Some(kit_line_args(head, decl, rest).map(|args| KitPythonLine {
+            kit: kit.to_owned(),
+            command: name.to_owned(),
+            label: format!("{} {}", running.name, decl.label),
+            answers: decl.answers,
+            args,
+        }))
+    }
+
+    /// `operandi.kit.list|install|enable|disable|reload|openFolder`.
+    pub(crate) fn kit_command(&mut self, name: &str, rest: &str) {
+        let developing = (name == "operandi.kit.install").then(|| self.developed_digests());
+        let worker_result = self.worker_kit_command(name, rest);
+        let result = worker_result.unwrap_or_else(|| self.kit_command_result(name, rest));
+        match result {
+            Ok(m) => {
+                if let Some(before) = developing {
+                    self.end_replaced_development(&before);
+                    self.reconcile_worker_kits();
+                }
+                self.status = m;
+                if name == "operandi.kit.remove" {
+                    self.forget_removed_kit(name, rest);
+                }
+            }
+            Err(m) => {
+                self.status = m.clone();
+                self.last_failure = Some(m);
+            }
+        }
+    }
+
+    /// `operandi.kit.remove id:<kit>` worked: what its panels kept goes too.
+    fn forget_removed_kit(&mut self, name: &str, rest: &str) {
+        let Ok(tokens) = command::tokens(rest) else {
+            return;
+        };
+        if let Ok(b) = operandi_core::command_args::bind(name, &tokens, &["id"])
+            && let Some(id) = b[0]
+        {
+            self.forget_kit_panel_values(id);
         }
     }
 
@@ -510,7 +574,7 @@ fn describe(kit: &FoundKit, state: &KitState, problems: &[(String, String)]) -> 
     }
 }
 
-fn with_problems(message: String, problems: &[String]) -> String {
+pub(super) fn with_problems(message: String, problems: &[String]) -> String {
     if problems.is_empty() {
         message
     } else {

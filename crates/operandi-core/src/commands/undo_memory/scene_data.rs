@@ -148,7 +148,9 @@ fn list<T>(items: &Vec<T>, inside: impl Fn(&T) -> usize) -> usize {
 // -------------------------------------------------------------- shading
 
 fn image_bytes(images: &Vec<SceneImage>) -> usize {
-    list(images, |i| i.name.capacity() + i.path.capacity())
+    list(images, |i| {
+        i.name.capacity() + i.path.capacity() + i.sequence.as_ref().map_or(0, |s| s.held_bytes())
+    })
 }
 
 fn tree_bytes(tree: &ShaderTree) -> usize {

@@ -50,6 +50,10 @@ pub(crate) struct PlacedCollider<'a> {
     pub centre: Vector,
     pub linear: Vector,
     pub angular: Vector,
+    /// Whether it has no inside the grid can see (`flip_thin.rs`), and
+    /// then which of its sides are wet this step.
+    pub thin: bool,
+    pub votes: Option<crate::flip_thin::Votes>,
 }
 
 impl PlacedCollider<'_> {

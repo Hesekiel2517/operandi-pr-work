@@ -125,14 +125,19 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             Err(e) => out.problems.push(format!("{}: {e}", item.name)),
         }
     }
+    let patterns = crate::physics_replica_links::patterns(&start);
     for item in &start.items {
         let Some(c) = item.physics_constraint() else {
             continue;
         };
+        if patterns.contains(&item.id) {
+            continue;
+        }
         if let Err(e) = add_constraint(&start, item, c, &mut out) {
             out.problems.push(format!("{}: {e}", item.name));
         }
     }
+    drop_lost_leads(&start, &mut out);
     crate::physics_cloth_adapter::add_cloths(&start, scene, solver_id, &mut out)?;
     crate::physics_continua_adapter::add_continua(&start, solver_id, &mut out)?;
     // After the cloths and Material Bodies: emitters may emit from them.
@@ -158,6 +163,45 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
 
 /// Adds the constraint on `item` when its body A belongs to this setup.
 /// A constraint whose bodies are elsewhere is left to their solver.
+/// A constraint that follows one this solver doesn't have (or one that
+/// can't be followed) follows nothing, and says so.
+fn drop_lost_leads(scene: &Scene, out: &mut SolverSetup) {
+    let constraints = out.setup.constraints.clone();
+    for c in &mut out.setup.constraints {
+        let Some(f) = c.follows else {
+            continue;
+        };
+        let mut alone = constraints.clone();
+        alone.retain(|o| o.id == c.id || o.id == f.lead);
+        for o in &mut alone {
+            if o.id == f.lead {
+                o.follows = None;
+            }
+        }
+        if op::validate_follows(&alone).is_err() {
+            c.follows = None;
+            let name = |id: u64| {
+                scene
+                    .item(id)
+                    .map_or_else(|| id.to_string(), |i| i.name.clone())
+            };
+            out.problems.push(format!(
+                "{}: can't follow {} (it isn't a hinge, slider or free custom constraint of this solver)",
+                name(c.id.0),
+                name(f.lead.0)
+            ));
+        }
+    }
+    // What is left can still go round in a circle.
+    if let Err(e) = op::validate_follows(&out.setup.constraints) {
+        for c in &mut out.setup.constraints {
+            c.follows = None;
+        }
+        out.problems
+            .push(format!("Constraints that follow each other: {e}"));
+    }
+}
+
 fn add_constraint(
     scene: &Scene,
     item: &Item,
@@ -206,6 +250,10 @@ fn add_constraint(
         break_force: c.break_force.map(|v| v as f32),
         break_torque: c.break_torque.map(|v| v as f32),
         collide_connected: c.collide,
+        follows: c.follow.map(|lead| op::Follow {
+            lead: op::ConstraintId(lead),
+            ratio: c.follow_ratio as f32,
+        }),
     });
     let (_, a_rotation, a_position) = world_parts(scene, a)?;
     let a_start = DMat4::from_rotation_translation(a_rotation, a_position);

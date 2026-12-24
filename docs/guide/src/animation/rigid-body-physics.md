@@ -94,6 +94,16 @@ An [Instancer](../duplicate/index.md) can be a body too: select it and choose **
 - **Freeze Simulation** (on the Physics tab, or Animate > Dynamics > Bodies) writes where the copies are at the current frame into the Instancer's Point Source and stops simulating them, so a settled pile stays put. One undo step.
 - Copies can't be Kinematic, have no goal and aren't baked by **Bake to Keys**: freeze them instead.
 
+### Link the copies: chains, tracks and bead strings
+
+Under **Link Copies**, an Instancer's copies can be joined one to the next with a constraint: a chain of links along a curve, a tank's track, a string of beads, the planks of a rope bridge.
+
+1. Make the Instancer Dynamic.
+2. Choose **Add Link Constraint** (or pick an existing constraint under **Link With**). It makes a Ball constraint that is the pattern for every link.
+3. Change the pattern's **Type** and settings on its own tab: a Hinge for chain links that only fold one way, limits so a track can't bend backwards, a Spring for a soft string, a Break Force for a chain that snaps.
+
+Each pair of neighbours, in the order of the Point Source's points, gets a constraint halfway between the two copies with the pattern's settings. The pattern item's turn says how each joint sits on the first copy of the pair: its X axis, in the copy's own axes, is a hinge's axle. **Closed Loop** joins the last copy back to the first. The pattern itself joins nothing. Scripts use `operandi.physics.set attr:link value:<constraint item>` and `attr:linkClosed value:on`.
+
 ## Join bodies with constraints
 
 A **constraint** holds two bodies together, or one body to the world, in a chosen way: a door on a hinge, a drawer on a slider, a lamp on a ball joint, a weight on a spring.
@@ -149,6 +159,23 @@ Many joints are just settings of this one:
 When more than one turn is free or limited, each turn is measured on its own about its axis, which is exact for one axis and an approximation for big turns about several. A body that comes to rest can fall asleep before a weak spring has pulled it all the way: switch off its sleeping if that matters.
 
 Scripts set an axis with `operandi.physics.constraint.set attr:<axis>.<field>`, for example `attr:turnX.mode value:limited` or `attr:moveY.stiffness value:20000`, and every row is a channel such as `constraintTurnXMode` or `constraintMoveYStiffness`.
+
+### Couple constraints: gears, racks and pulleys
+
+A hinge, slider or Custom constraint can follow another one's motion. Pick the other constraint under **Follow > Follows** and set **Ratio**, its motion per unit of the other's. No teeth, belt or rope has to be modelled, and the pull goes both ways: the follower's load slows the leader down.
+
+| Machine | Constraints | Ratio |
+|---|---|---|
+| Two gears of one size | Two hinges, one follows the other | −1 |
+| A small gear driving one twice as big | The big gear's hinge follows the small one's | −0.5 |
+| A belt or chain between two wheels | The second wheel's hinge follows the first | the first wheel's radius over the second's |
+| Rack and pinion | The rack's slider follows the pinion's hinge | the pinion's radius in metres |
+| A rope over a pulley | Two sliders, one follows the other | −1 |
+| A block and tackle | The load's slider follows the rope end's | −0.5 |
+
+A constraint is measured on its moving axis: a hinge's turn, a slider's move, a Custom constraint's driven axis or else its first free one. Several couplings can be chained (a gear train), but not in a circle. Turn **Collide Connected** off, or keep the gears' collision shapes apart, so the meshes' teeth don't catch as well.
+
+Scripts use `operandi.physics.constraint.set attr:follow value:<constraint item>` and `attr:followRatio value:-0.5`; **Ratio** is the channel `constraintFollowRatio`.
 
 ## Push bodies with forces
 
