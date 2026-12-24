@@ -85,11 +85,6 @@ fn domain_desc(scene: &Scene, item: &Item, d: &SmokeDomain) -> Result<op::SmokeD
         hi.as_vec3().to_array(),
         d.voxel_size as f32,
     );
-    if desc.dims().is_none() {
-        return Err(
-            "the domain has too many voxels (at most 256³); use a larger Voxel Size".into(),
-        );
-    }
     desc.heat_lift = d.buoyancy as f32;
     desc.density_weight = d.weight as f32;
     desc.density_dissipation = d.fade as f32;
@@ -101,6 +96,11 @@ fn domain_desc(scene: &Scene, item: &Item, d: &SmokeDomain) -> Result<op::SmokeD
     desc.grow = d.grow;
     desc.substeps = d.substeps;
     desc.cfl = d.cfl as f32;
+    if desc.dims().is_none() {
+        return Err(
+            "the domain has too many voxels (at most 2048³); use a larger Voxel Size".into(),
+        );
+    }
     desc.max_substeps = d.max_substeps.max(d.substeps);
     Ok(desc)
 }

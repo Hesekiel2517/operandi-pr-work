@@ -15,6 +15,7 @@
 //! TK-13 (keys 0/1/3 at frames 0/10/20 give 0.225 per frame). The
 //! near-equal-neighbour rule is provisional (TK-Q01) until research probes
 //! more cases.
+use crate::Shared;
 use crate::time_tick::Tick;
 use serde::{Deserialize, Serialize};
 
@@ -164,7 +165,10 @@ impl Key {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Curve {
-    pub keys: Vec<Key>,
+    /// Shared, so a copy of the scene (every command makes some, and undo
+    /// keeps two per step) shares the keys; editing one channel copies only
+    /// that channel's keys.
+    pub keys: Shared<Vec<Key>>,
     /// A choice or on/off channel: always stepped (TK-14).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stepped: bool,
@@ -308,7 +312,7 @@ impl Curve {
                 _ => out.push(k),
             }
         }
-        self.keys = out;
+        self.keys = out.into();
     }
 
     /// The value at time `t` (seconds as ticks).

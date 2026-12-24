@@ -2297,7 +2297,10 @@ impl MaterialLooks {
     /// surface the item shows. Says no whenever that isn't cheap to tell
     /// (selection-set masks, a changed image or locator), and when `old`'s
     /// instance numbers aren't this table's (`ProgramTable::follows`).
-    fn same_surfaces(&self, old: &Self, item: &Item) -> bool {
+    /// `moving`: items move through matrices this frame, so an item's
+    /// Texture Locator frames may differ only because it moved; its
+    /// geometry is built again when it settles (`Resident::set_moving`).
+    fn same_surfaces(&self, old: &Self, item: &Item, moving: bool) -> bool {
         let same_images = self.images.len() == old.images.len()
             && self.images.iter().zip(&old.images).all(|(a, b)| {
                 a.0 == b.0
@@ -2315,7 +2318,7 @@ impl MaterialLooks {
             || !same_images
             || self.graph_images != old.graph_images
             || self.locators != old.locators
-            || self.frames.get(&id) != old.frames.get(&id)
+            || (!moving && self.frames.get(&id) != old.frames.get(&id))
             || self.graph_spaces.get(&id) != old.graph_spaces.get(&id)
         {
             return false;
@@ -2850,6 +2853,11 @@ impl Default for ProgramTable {
 /// material edits starts over (one whole rebuild) rather than grow the
 /// table without end.
 const CARRY_INSTANCES: usize = 1 << 16;
+/// Generated functions past which a table isn't carried on: a material
+/// value baked into a texture's function makes a new one each time it
+/// changes (an animated value, every frame), and the old ones are never
+/// taken out.
+const CARRY_PROGRAMS: usize = 256;
 /// Earlier tables a carried table remembers (`ProgramTable::line`): an
 /// item not drawn for this many material edits is built again.
 const CARRY_LINE: usize = 64;
@@ -2884,6 +2892,7 @@ impl ProgramTable {
     fn carried(&self, keep_textures: bool) -> Option<Self> {
         let rows = self.lock();
         if rows.instances.len() > CARRY_INSTANCES
+            || rows.bodies.len() + rows.lists.len() > CARRY_PROGRAMS
             || (!keep_textures
                 && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
         {
@@ -3099,10 +3108,10 @@ pub struct GpuMaterials {
 /// frame so the tree is folded again only when one changes.
 #[derive(Clone, Default, PartialEq)]
 struct LookInputs {
-    tree: operandi_core::shader_tree::ShaderTree,
-    materials: std::collections::BTreeMap<String, operandi_core::Material>,
+    tree: operandi_core::Shared<operandi_core::shader_tree::ShaderTree>,
+    materials: operandi_core::Shared<std::collections::BTreeMap<String, operandi_core::Material>>,
     parents: Vec<(u64, Option<u64>)>,
-    images: Vec<operandi_core::backdrop::SceneImage>,
+    images: operandi_core::Shared<Vec<operandi_core::backdrop::SceneImage>>,
     /// Painted images' pixels (compared by buffer, not by pixel).
     paint: operandi_core::paint::PaintImages,
     locators: Vec<(
@@ -3350,6 +3359,9 @@ pub struct Resident {
     /// it was set for.
     settle_budget: usize,
     settle_pass: Option<u64>,
+    /// Items move this frame through matrices (playback, scrubbing, a
+    /// live drag: `set_moving`), and settle at their places afterwards.
+    moving: bool,
     /// Each item's selected polygons as a shared set (`picked_set`).
     picked_sets: operandi_core::fxhash::FxHashMap<u64, PickedMemo>,
     /// Whether an item kept its old geometry through a matrix this frame
@@ -3758,7 +3770,7 @@ impl Resident {
             if let Some(table) = self
                 .materials
                 .programs
-                .carried(looks.only_diffuse_edit(&self.materials))
+                .carried(looks.only_material_values_edit(&self.materials))
             {
                 looks.programs = Arc::new(table);
             }
@@ -3789,7 +3801,7 @@ impl Resident {
             // A newly assigned uniform material needs its draw reference even
             // when it starts at exactly the same colour as the old fill.
             if looks.diffuse_tag(item, entry.key.patched).is_some()
-                || !looks.same_surfaces(old, item)
+                || !looks.same_surfaces(old, item, self.moving)
             {
                 return;
             }
@@ -5091,6 +5103,13 @@ impl Resident {
         (geometry, generation, None, glam::Mat4::IDENTITY)
     }
 
+    /// Whether items move through matrices this frame (the view's
+    /// `live`): a material edit then keeps the geometry of an item whose
+    /// Texture Locator frames changed only because it moved
+    /// (`MaterialLooks::same_surfaces`); it settles once time stops.
+    pub fn set_moving(&mut self, moving: bool) {
+        self.moving = moving;
+    }
     /// Starts frame `pass` (egui's pass number): placement-only rebuilds get
     /// a fresh budget. Several views drawing in one frame share it.
     pub fn begin_frame(&mut self, pass: u64) {

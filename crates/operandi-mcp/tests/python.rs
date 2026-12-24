@@ -121,6 +121,29 @@ print(len(operandi.mesh_get(cube)['points']))
     assert_eq!(b.editor.history.undo.len(), undo + 1, "one step");
 }
 
+/// A script checks its own result: a box left open at the top leaks
+/// there, and a closed one reports its volume (mesh_check.rs).
+#[cfg(feature = "python")]
+#[test]
+fn a_script_checks_its_meshes() {
+    let out = call(
+        &mut Bridge::new(),
+        "python_run",
+        json!({"code": "import operandi
+pts = [(0,0,0),(1,0,0),(1,1,0),(0,1,0),(0,0,1),(1,0,1),(1,1,1),(0,1,1)]
+sides = [[0,3,2,1],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,4,7,3]]
+box, cup = operandi.put_items([
+    {'kind': 'mesh', 'name': 'Box', 'points': pts, 'polygons': sides + [[4,5,6,7]]},
+    {'kind': 'mesh', 'name': 'Cup', 'position': [3, 0, 0], 'points': pts, 'polygons': sides}])
+r = operandi.mesh_check()
+print(r['checked'], r['closed'], [m['name'] for m in r['meshes']])
+print(operandi.mesh_check([box])['meshes'][0]['volume'])
+"}),
+    )
+    .unwrap();
+    assert_eq!(out["output"], "2 1 ['Cup']\n1.0\n");
+}
+
 /// A call scripts can't make is refused with the list of those they can.
 #[cfg(feature = "python")]
 #[test]

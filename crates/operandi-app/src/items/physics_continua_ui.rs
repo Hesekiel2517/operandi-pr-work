@@ -16,6 +16,7 @@ use operandi_core::physics_continua::{
     MAX_POISSON_RATIO, MAX_SURFACE_TENSION, MIN_LIQUID_DENSITY, RESOLUTION_RANGE,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
+use operandi_core::physics_estimate::{self, Estimate};
 use operandi_core::physics_smoke::{MAX_CFL, MAX_SUBSTEPS, MIN_CFL};
 
 /// The Properties tab of a sand, snow, soil or liquid mesh.
@@ -64,6 +65,10 @@ impl Operandi {
         let mut preset = None;
         crate::form::rows::section(ui, "Material", false, |ui| {
             material_rows(ui, item.id, &mut next, &solvers, &light);
+            let estimate = paced(ui, (item.id, "estimate"), || {
+                physics_estimate::material(&self.editor.scene, &item)
+            });
+            estimate_row(ui, estimate, "Resolution");
             method_rows(ui, item.id, &mut next, &light);
             preset = preset_row(ui, item.id, &old);
         });
@@ -160,6 +165,52 @@ impl Operandi {
         let (lo, hi) = settings.domain(lo, hi);
         (lo.is_finite() && hi.is_finite()).then_some(([lo, hi], false))
     }
+}
+
+/// The answer of `work`, worked out again every frame while that is quick.
+/// It goes over whole meshes: when that takes long, the last answer stands
+/// for [`REST`] times as long, so a heavy mesh doesn't slow the window.
+pub(crate) fn paced<T: Clone + Send + Sync + 'static>(
+    ui: &Ui,
+    key: impl std::hash::Hash,
+    work: impl FnOnce() -> T,
+) -> T {
+    /// Takes at most a thirtieth of the time.
+    const REST: u32 = 30;
+    /// Quicker than this is worked out every frame.
+    const QUICK: std::time::Duration = std::time::Duration::from_micros(500);
+    let id = egui::Id::new(("paced", key));
+    let start = std::time::Instant::now();
+    if let Some((answer, next)) = ui.data(|d| d.get_temp::<(T, std::time::Instant)>(id))
+        && start < next
+    {
+        return answer;
+    }
+    let answer = work();
+    let took = start.elapsed();
+    if took > QUICK {
+        let next = std::time::Instant::now() + took * REST;
+        ui.data_mut(|d| d.insert_temp(id, (answer.clone(), next)));
+    }
+    answer
+}
+
+/// How much there will be to simulate, before it is: in the error colour
+/// past what the solver takes, where a larger `setting` helps.
+pub(crate) fn estimate_row(ui: &mut Ui, estimate: Option<Estimate>, setting: &str) {
+    let Some(estimate) = estimate else {
+        return;
+    };
+    if estimate.too_many() {
+        let text = format!("That is {}. Use a larger {setting}", estimate.text());
+        ui.colored_label(ui.visuals().error_fg_color, text);
+        return;
+    }
+    crate::option_row::value(ui, "Estimate", &estimate.amount()).on_hover_text(format!(
+        "About how much there is at the start. Half the {setting} is eight times as much",
+    ));
+    crate::option_row::value(ui, "Frame Size", &estimate.frame_size())
+        .on_hover_text("About how much memory each simulated frame takes");
 }
 
 /// The mesh's world bounds, for the automatic domain shown in the rows.

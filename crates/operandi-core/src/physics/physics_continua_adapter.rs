@@ -215,6 +215,12 @@ const _: () = assert!(
 );
 
 const _: () = assert!(
+    crate::physics_estimate::MAX_GRAINS == op::MAX_MPM_POINTS as u64
+        && crate::physics_estimate::MAX_LIQUID_PARTICLES == op::MAX_FLIP_PARTICLES as u64,
+    "the estimate's limits are the solvers'"
+);
+
+const _: () = assert!(
     crate::physics_continua::MAX_NARROW_BAND == op::MAX_NARROW_BAND,
     "the settings' narrow band limit is the solver's"
 );

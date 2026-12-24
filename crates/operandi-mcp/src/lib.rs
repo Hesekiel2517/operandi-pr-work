@@ -15,6 +15,7 @@ pub mod import;
 pub mod item_bounds;
 pub mod layout_check;
 pub mod layout_tags;
+pub mod mesh_check;
 pub mod primitives;
 pub mod properties;
 pub mod protocol;

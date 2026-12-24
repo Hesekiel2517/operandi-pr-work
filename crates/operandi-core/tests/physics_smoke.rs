@@ -139,9 +139,9 @@ fn bad_input_is_refused_and_changes_nothing() {
     let before = e.scene.item(d).unwrap().smoke_domain().cloned();
     let too_fine = err(
         &mut e,
-        &format!("operandi.physics.smoke.set item:{d} attr:voxelSize value:0.005"),
+        &format!("operandi.physics.smoke.set item:{d} attr:voxelSize value:0.0002"),
     );
-    assert!(too_fine.contains("256"), "{too_fine}");
+    assert!(too_fine.contains("2048"), "{too_fine}");
     for bad in [
         "attr:size value:[1,0,1]",
         "attr:cooling value:-1",
