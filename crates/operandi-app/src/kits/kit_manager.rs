@@ -154,6 +154,9 @@ pub(crate) fn kit_adds(m: &KitManifest) -> Vec<String> {
         let labels: Vec<&str> = m.panels.iter().map(|p| p.label.as_str()).collect();
         adds.push(format!("panels {}", labels.join(", ")));
     }
+    if !m.settings.is_empty() {
+        adds.push(format!("preferences (Preferences > Kits > {})", m.kit.name));
+    }
     if m.python.is_some() {
         adds.push("a Python part (needs Python scripting)".into());
     }
@@ -178,6 +181,7 @@ pub(crate) fn kit_adds_counted(m: &KitManifest) -> Vec<String> {
         count(m.meshops.len(), "mesh operation", "mesh operations"),
         count(m.menus.len(), "menu entry", "menu entries"),
         count(m.panels.len(), "panel", "panels"),
+        count(m.settings.len(), "preference", "preferences"),
     ]
     .into_iter()
     .flatten()

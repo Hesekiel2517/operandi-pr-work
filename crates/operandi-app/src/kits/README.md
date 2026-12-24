@@ -11,6 +11,7 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 - `kit_command_run.rs`: running kit commands.
 - `kit_manager.rs`: installing `.opkit` packages without typing.
 - `kit_ui.rs`: kit menus and panels, described as data.
+- `kit_setting_page.rs`: kits' pages in the Preferences window.
 - `kit_view.rs`: kit views.
 - `kit_widget.rs`: API 4 widget content, input and lifetimes for both surfaces.
 - `kit_item_draw.rs`: asks API 4 workers for kit items' own 3D-view
@@ -24,7 +25,8 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 ## Testing
 
 `kit_commands_tests.rs`, `kit_command_run_tests.rs`,
-`kit_manager_tests.rs`, `kit_reference_tests.rs`.
+`kit_manager_tests.rs`, `kit_reference_tests.rs`,
+`kit_setting_page_tests.rs`.
 
 ## Gotchas
 
