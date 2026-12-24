@@ -114,7 +114,7 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 ## Good to know
 
 - Sand, snow, soil, slurry and jelly run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time, except Position Based material and liquid with Compute set to Graphics Card.
-- Jelly never gives for good: however far it is squashed or stretched, it springs back to its shape. Stiffer jelly (Rubber) takes more steps per frame, so it simulates more slowly.
+- Jelly never gives for good: however far it is squashed or stretched, it springs back to its shape. It has no damping of its own, so a dropped block bounces a few times before it comes to rest. Stiffer jelly (Rubber) takes more steps per frame, so it simulates more slowly.
 - Material bodies with the MLS method, the same Resolution and overlapping domains push on each other: sand rests on snow, an elastic skin holds what is inside it. Others, and position-based ones, still pass through each other. No material mixes with cloth yet.
 - Liquid sees a body as finely as its voxels: a floating body sits within about a voxel of where its density puts it, and a body smaller than two or three voxels is not held. Around a body that keeps moving, the liquid slowly loses volume: a few percent over some seconds in a small tank with one body, and more with several (four boxes in a 1 m tank took a sixth to a fifth of the water in 4 seconds).
 - The sides of a liquid's domain hold the liquid, not the bodies: put a Collider there (a floor, a tank) for bodies to rest on or bump into.

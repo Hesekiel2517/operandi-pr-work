@@ -1,5 +1,5 @@
 //! Jelly, the elastic Material Body type (physics_continua.rs): a jelly
-//! block lands and keeps its shape where sand spreads, its presets fill in
+//! block bounces and keeps its shape where sand spreads, its presets fill in
 //! its values, making it is one undo step, and a scene with one saves as
 //! its own file version (`scene-features/jelly.feature`) that older files
 //! refuse. Values are Operandi's own (PHYS-Q20).
@@ -69,26 +69,47 @@ fn size(points: &[DVec3]) -> (f64, f64) {
     (span(|p| p.x), span(|p| p.y))
 }
 
+/// The lowest point of `points`.
+fn lowest(points: &[DVec3]) -> f64 {
+    points.iter().map(|p| p.y).fold(f64::MAX, f64::min)
+}
+
 #[test]
-fn a_jelly_block_lands_and_keeps_its_shape_where_sand_spreads() {
+fn a_jelly_block_bounces_and_keeps_its_shape_where_sand_spreads() {
     let (mut jelly, a) = body("jelly");
     let start = size(&points_at(&mut jelly, a, 1));
-    let landed = points_at(&mut jelly, a, 36);
-    let (wide, tall) = size(&landed);
-    let low = landed.iter().map(|p| p.y).fold(f64::MAX, f64::min);
-    assert!(low < 0.1, "it fell to the floor: lowest point at {low}");
+    // The floor holds material about one cell (0.1 m) above the domain's
+    // bottom. Elastic jelly has no damping: it lands by frame 10 and
+    // bounces back up a few times, squashing as it lands.
+    let frames: Vec<(f64, f64, f64)> = (2..=36)
+        .step_by(2)
+        .map(|f| {
+            let at = points_at(&mut jelly, a, f);
+            let (wide, tall) = size(&at);
+            (lowest(&at), wide, tall)
+        })
+        .collect();
+    let landed = (frames.iter().position(|f| f.0 < 0.2)).expect("it lands");
+    let after = &frames[landed..];
+    let rebound = after.iter().map(|f| f.0).fold(f64::MIN, f64::max);
+    assert!(rebound > 0.3, "it bounces back up: {frames:?}");
+    let widest = after.iter().map(|f| f.1).fold(f64::MIN, f64::max);
+    let tallest = after.iter().map(|f| f.2).fold(f64::MIN, f64::max);
     assert!(
-        (wide / start.0 - 1.0).abs() < 0.25 && (tall / start.1 - 1.0).abs() < 0.25,
-        "jelly keeps its shape: {wide} x {tall} from {} x {}",
+        widest < 1.4 * start.0 && tallest > 0.9 * start.1,
+        "jelly springs back to its shape: at most {widest} wide, at best \
+         {tallest} tall, from {} x {}",
         start.0,
         start.1
     );
     let (mut sand, b) = body("sand");
-    let (sand_wide, sand_tall) = size(&points_at(&mut sand, b, 36));
+    let at = points_at(&mut sand, b, 36);
+    let (sand_wide, sand_tall) = size(&at);
     assert!(
         sand_wide > 1.3 * start.0 && sand_tall < 0.8 * start.1,
         "sand spreads: {sand_wide} x {sand_tall}"
     );
+    assert!(lowest(&at) < 0.2, "sand lies on the floor");
 }
 
 #[test]
