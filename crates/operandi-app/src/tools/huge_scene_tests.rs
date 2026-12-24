@@ -131,6 +131,10 @@ struct Run {
     shape: Shape,
     scale: f64,
     results: Vec<(String, Measured)>,
+    /// How long the idle packer's own steps took (`idle_pack`,
+    /// `orbit_packed`): reported on their own lines and left out of
+    /// `whole_run`, whose limit was set before they existed.
+    packer_steps_secs: f64,
 }
 
 impl Run {
@@ -279,6 +283,49 @@ impl Run {
     }
 }
 
+/// The longest the idle packer is given to pack the scene.
+const IDLE_PACK_MOST_SECS: f64 = 600.;
+
+/// Frames, a look apart, until the idle packer (items/idle_packer.rs,
+/// huge-scene E3e) has packed every mesh it may (`idle_pack`: its seconds
+/// include the 2 s quiet wait), then the memory readout and a second full
+/// orbit (`orbit_packed`): a packed mesh the view opened again would show
+/// there as slow frames and memory climbing back. The `PACKED` line says
+/// how many rest packed, and how many packed meshes were opened again to
+/// be read (on this thread).
+fn idle_pack(run: &mut Run, a: &mut Operandi) {
+    let began = Instant::now();
+    let opens = operandi_core::mesh_slot::read_opens();
+    run.measure(a, "idle_pack", |run, a| {
+        let t = Instant::now();
+        let mut frames = Vec::new();
+        while !a.idle_packer.has_nothing_left() && t.elapsed().as_secs_f64() < IDLE_PACK_MOST_SECS {
+            std::thread::sleep(FILL_LOOK);
+            frames.push(run.frame(a, vec![]));
+        }
+        (frames, 0)
+    });
+    run.readout(a, "idle_pack");
+    run.measure(a, "orbit_packed", |run, a| {
+        let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
+            a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
+            Vec::new()
+        });
+        (frames, 0)
+    });
+    run.packer_steps_secs += began.elapsed().as_secs_f64();
+    let reopened = operandi_core::mesh_slot::read_opens() - opens;
+    let items = &a.editor.scene.items;
+    let packed = items.iter().filter(|i| i.mesh.is_packed()).count();
+    let (jobs, given_up) = a.idle_packer.counts();
+    println!(
+        "PACKED {} {packed} of {} items; packed by jobs {jobs}, given up {given_up}, reopens {reopened}",
+        run.scene,
+        items.len()
+    );
+    run.readout(a, "orbit_packed");
+}
+
 /// Each mesh item's world box corners (points' box through its placement),
 /// read once before a fill.
 fn item_bounds(a: &Operandi) -> std::collections::HashMap<u64, [DVec3; 8]> {
@@ -332,7 +379,8 @@ fn largest_item(a: &Operandi) -> Option<u64> {
         .items
         .iter()
         .filter(|i| i.instance_of.is_none())
-        .max_by_key(|i| i.mesh.faces.len())
+        // Counted without opening: a packed mesh stays packed.
+        .max_by_key(|i| i.mesh.polygon_count())
         .map(|i| i.id)
 }
 
@@ -507,12 +555,23 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
     run.measure(a, "undo", |run, a| (run.command(a, "Undo"), 0));
     run.measure(a, "redo", |run, a| (run.command(a, "Redo"), 0));
     run.readout(a, "redo");
+    if crate::items::idle_packer::enabled() {
+        idle_pack(run, a);
+    }
     run.measure(a, "journal_write", |_, a| {
         (Vec::new(), journal_bytes(&a.editor.scene, scratch))
     });
     run.measure(a, "save", |_, a| {
         (Vec::new(), save_bytes(&a.editor.scene, scratch))
     });
+    // Every packed mesh opened again to be read since the scene came in
+    // (the `PACKED` line counts only the packing phase): an action or the
+    // save that unpacks meshes behind the packer's back shows here.
+    println!(
+        "REOPENS {} through_save {}",
+        run.scene,
+        operandi_core::mesh_slot::read_opens()
+    );
     if run.shape == Shape::ManyParts {
         fill_while_orbiting(run, a, path);
         fill_zoomed_in(run, a, path);
@@ -888,6 +947,7 @@ fn huge_scene_actions() {
         shape,
         scale,
         results: Vec::new(),
+        packer_steps_secs: 0.,
     };
     let mut a = fresh_app(&state);
     run.frame(&mut a, vec![]);
@@ -907,9 +967,10 @@ fn huge_scene_actions() {
     });
     let _ = std::fs::remove_dir_all(&scratch);
     // The whole run after the scene was generated, and the most memory
-    // the process held at any time (the system's own count).
+    // the process held at any time (the system's own count). The idle
+    // packer's own steps are extra looks, not part of the user's run.
     let whole = Measured {
-        seconds: started.elapsed().as_secs_f64(),
+        seconds: started.elapsed().as_secs_f64() - run.packer_steps_secs,
         peak_mb: process_memory::read().peak as f64 / MB,
         ..Default::default()
     };
