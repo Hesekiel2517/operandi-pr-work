@@ -3,7 +3,7 @@
 
 Around the views are three **viewport zones**: the **Left Viewport**, the **Right Viewport** and the **Lower Viewport**. Each one opens and closes on its own and shows what you choose for it, such as the live Preview, the Mesh Stack or the Schematic. When a zone closes, the views get back exactly the room they had.
 
-You can open or close a zone while working in a maximised view. The main view stays maximised, and you can restore the quad view with the zone still open.
+You can open or close a zone while working in a maximised view. The main view stays maximised, and you can restore the quad view with the zone still open. This works whatever the zone shows, a **3D View** or **UV View** included. Collapsing a side column or the bottom panel row doesn't hide a zone either: zones only open and close on their own.
 
 ## Open and close a zone
 
@@ -29,7 +29,7 @@ Hover over a zone button to see its name and its shortcuts, including any you ma
 
 Each open zone has a row of icons along its top. Click an icon to show that in the zone; the one it shows is lit. Hover an icon to see its name:
 
-**3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic**, **Node View**, **Shader Tree**, **Items**, **Images** and **Preset Browser**.
+**3D View**, **UV View**, **Preview**, **Render**, **Mesh Stack**, **Schematic** (which also shows materials as nodes), **Shader Tree**, **Items**, **Images** and **Preset Browser**.
 
 The **Preset Browser** opens in a zone with its folders as big tiles, since a zone has more room than a side column. Click **Folder Tiles** in its footer to get the folder tree back. The zone and the side column each remember their own choice.
 

@@ -237,6 +237,11 @@ pub struct PhysicsForce {
     /// Surface: the mesh item it pulls to (native version 165).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub surface: Option<u64>,
+    /// Scale by Value: the simulation value that scales the push on each
+    /// particle, cloth point or material point, held to 0 to 1 (native
+    /// version 190, PHYS-Q42). `None` pushes everything fully.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
 }
 
 impl Default for PhysicsForce {
@@ -259,6 +264,7 @@ impl Default for PhysicsForce {
             bodies: Vec::new(),
             enabled: true,
             surface: None,
+            by_value: None,
         }
     }
 }
@@ -318,6 +324,8 @@ pub enum ForceEdit {
     Enabled(bool),
     /// Surface: the mesh item it pulls to.
     Surface(Option<u64>),
+    /// Scale by Value: a value name, or `None` for a full push.
+    ByValue(Option<String>),
 }
 
 impl ForceEdit {
@@ -340,6 +348,7 @@ impl ForceEdit {
             ForceEdit::Bodies(_) => "Force Bodies",
             ForceEdit::Enabled(_) => "Force Enabled",
             ForceEdit::Surface(_) => "Force Surface",
+            ForceEdit::ByValue(_) => "Scale by Value",
         }
     }
 
@@ -370,6 +379,14 @@ impl ForceEdit {
             ForceEdit::FalloffSize(v) => v
                 .iter()
                 .try_for_each(|s| between("A falloff size", *s, 1.0e-6, SIZE_LIMIT)),
+            ForceEdit::ByValue(Some(name))
+                if name.is_empty()
+                    || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+            {
+                Err(format!(
+                    "Scale by Value is a value's name, letters, digits and _: {name:?}"
+                ))
+            }
             _ => Ok(()),
         }
     }
@@ -398,6 +415,7 @@ impl ForceEdit {
             }
             ForceEdit::Enabled(v) => f.enabled = *v,
             ForceEdit::Surface(v) => f.surface = *v,
+            ForceEdit::ByValue(v) => f.by_value = v.clone(),
         }
     }
 }

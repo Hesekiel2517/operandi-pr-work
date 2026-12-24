@@ -79,13 +79,25 @@ pub(crate) fn add_falloff(e: &mut Editor, op: OpRef, first: operandi_core::Fallo
     .unwrap();
     f
 }
+/// Whether a step's status is only the note that its Selection picks
+/// nothing: not a failure, and the mesh passes through (PG-04).
+pub(crate) fn picks_nothing(status: &OpStatus) -> bool {
+    matches!(status, OpStatus::Noted(notes)
+        if notes.len() == 1 && !notes[0].problem && notes[0].text.contains("picks no "))
+}
+/// Whether a step's status is only the hint that an unwrap had no seam to
+/// open a closed shape at: the UVs are written all the same.
+fn cuts_nothing(status: &OpStatus) -> bool {
+    matches!(status, OpStatus::Noted(notes)
+        if notes.len() == 1 && !notes[0].problem && notes[0].text.contains("no seam to open it"))
+}
 pub(crate) fn ok(e: &Editor, item: u64) -> Mesh {
     let r = e
         .mesh_stack
         .current(&e.scene, e.scene.item(item).unwrap())
         .unwrap();
     assert!(
-        r.statuses.iter().all(|s| *s == OpStatus::Ok),
+        (r.statuses.iter()).all(|s| *s == OpStatus::Ok || cuts_nothing(s)),
         "{:?}",
         r.statuses
     );
@@ -553,7 +565,7 @@ fn mesh_cleanup_merges_coincident_points() {
 // ---- Deform ----
 
 #[test]
-fn jitter_is_seeded_and_push_and_smooth_move_points() {
+fn jitter_is_seeded_and_push_moves_points() {
     let (mut e, id) = with_base(cube());
     let op = add(
         &mut e,
@@ -587,21 +599,28 @@ fn jitter_is_seeded_and_push_and_smooth_move_points() {
         .map(|p| p.y)
         .fold(f64::MIN, f64::max);
     assert!(top > 0.5);
+}
 
-    let (mut e, id) = with_base(cube());
-    add(
-        &mut e,
-        id,
-        "smooth.meshop.item",
-        json!({ "lockCorner": false }),
-    );
-    let m = ok(&e, id);
-    let r = m
-        .vertices
-        .iter()
-        .map(|p| p.length())
-        .fold(f64::MIN, f64::max);
-    assert!(r < cube().vertices[0].length(), "corners pulled in");
+/// SMO-01, SMO-06: the Smooth step gives the tool's result, and a Strength
+/// past 100 % counts as 100 %.
+#[test]
+fn smooth_step_matches_the_tool_and_stops_at_full_strength() {
+    let mut base = cube();
+    base.vertices[0] *= 1.5;
+    let all = (0..base.vertices.len() as u32).collect();
+    for (strength, counts_as) in [(0.5, 0.5), (1., 1.), (2., 1.)] {
+        let options = operandi_core::SmoothOptions {
+            strength: counts_as,
+            iterations: 3,
+            ..Default::default()
+        };
+        let tool = operandi_core::deform::smooth_geometry(&base, &all, &options, None).unwrap();
+        assert_ne!(tool.vertices, base.vertices);
+        let (mut e, id) = with_base(base.clone());
+        let values = json!({ "strn": strength, "iter": 3 });
+        add(&mut e, id, "smooth.meshop.item", values);
+        assert_eq!(ok(&e, id).vertices, tool.vertices, "Strength {strength}");
+    }
 }
 
 // ---- UV ----
@@ -611,6 +630,8 @@ fn uv_unwrap_writes_a_map_pack_and_transform_move_it() {
     let (mut e, id) = with_base(cube());
     add(&mut e, id, "uv.unwrap.item", json!({}));
     let m = ok(&e, id);
+    let steps = e.mesh_stack.current(&e.scene, e.scene.item(id).unwrap());
+    assert!(cuts_nothing(&steps.unwrap().statuses[0]), "the row says so");
     let rows = m.uv_maps.get("Texture").expect("Unwrap writes Texture");
     assert!(
         rows.iter().flatten().all(|uv| uv.is_some()),

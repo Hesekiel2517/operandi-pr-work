@@ -21,6 +21,7 @@ use crate::uv_tools::{DEFAULT_UV_MAP, target_uv_map};
 use crate::{Editor, Mesh, Result};
 use glam::DVec2;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// One map's values, polygon by polygon, corner by corner.
 pub type UvRows = Vec<Vec<Option<DVec2>>>;
@@ -129,7 +130,7 @@ fn remove_companions(mesh: &mut Mesh, name: &str) {
 pub fn apply(
     mesh: &mut Mesh,
     edit: &UvMapEdit,
-    clipboard: &mut Option<UvMapClipboard>,
+    clipboard: &mut Option<Arc<UvMapClipboard>>,
     scope: &PasteScope,
 ) -> Result<Option<String>> {
     match edit {
@@ -215,11 +216,11 @@ pub fn apply(
                 .get(name)
                 .cloned()
                 .ok_or_else(|| format!("The mesh has no UV map called {name}"))?;
-            *clipboard = Some(UvMapClipboard {
+            *clipboard = Some(Arc::new(UvMapClipboard {
                 name: name.clone(),
                 rows,
                 points: mesh.attributes.point_uvs.get(name).cloned(),
-            });
+            }));
             Ok(None)
         }
         UvMapEdit::Paste(name) => {

@@ -40,6 +40,30 @@ fn links_radial_primitive_radii(tool: Option<Tool>, base: &str, mode: LinkMode) 
 /// buttons may otherwise come left as far as the column's right edge.
 const TOOL_SET_GAP: f32 = 8.;
 
+/// A number field's text box. UIC-90: the value reads from the left, unit
+/// after it. In the value strip a field that isn't open (or refused) shows
+/// a short copy of its text (UIC-332).
+fn number_text_edit<'a>(
+    text: &'a mut String,
+    key: &'a str,
+    kind: scrub::Kind,
+    refused: bool,
+) -> impl Widget + 'a {
+    move |ui: &mut Ui| {
+        let id = ui.make_persistent_id(key);
+        let open = refused || ui.memory(|m| m.has_focus(id));
+        let mut short = (!open).then(|| scrub::short_text(text, kind)).flatten();
+        let response = ui.add(
+            crate::controls::field_edit::singleline(short.as_mut().unwrap_or(text))
+                .horizontal_align(scrub::text_align())
+                .id(id),
+        );
+        // Tab and Shift+Tab move between these fields (UIC-51).
+        crate::numeric_tab::register(ui, &response, Some(text));
+        response
+    }
+}
+
 impl Operandi {
     pub(crate) fn number(
         &mut self,
@@ -65,6 +89,9 @@ impl Operandi {
             .as_ref()
             .map(|(base, _)| self.link_modes.get(base).copied().unwrap_or_default());
         let mut link_clicked = None;
+        let live = self.editor.session.live.as_ref().map(|l| l.tool);
+        let kind = self.scrub_kind(key, unit, live);
+        let refused = self.field_errors.contains_key(key);
         let text = self.fields.entry(key.into()).or_insert(initial);
         let mut handle = None;
         let response = option_row::row(ui, label, |ui| {
@@ -76,8 +103,11 @@ impl Operandi {
                 let (handle_rect, field_rect) = scrub::split(ui.max_rect());
                 handle = Some(scrub::handle(ui, handle_rect, key, scrubbing));
                 // Every row of a group gives up the button's width so the
-                // three fields line up; only the first row draws it.
-                let field_rect = match (&link, link_mode) {
+                // three fields line up; only the first row draws it. Side
+                // by side (the value strip) there is none: the group's link
+                // still counts, and its button stays in the panel.
+                let button = link.as_ref().filter(|_| !crate::form::captions::on());
+                let field_rect = match (button, link_mode) {
                     (Some((_, axis)), Some(mode)) => {
                         let (link_rect, rest) = crate::link_mode::LinkMode::split(field_rect);
                         if *axis == 0 {
@@ -87,13 +117,7 @@ impl Operandi {
                     }
                     _ => field_rect,
                 };
-                ui.put(
-                    field_rect,
-                    // UIC-90: the value reads from the left, unit after it.
-                    crate::controls::field_edit::singleline(text)
-                        .horizontal_align(Align::LEFT)
-                        .id_salt(key),
-                )
+                ui.put(field_rect, number_text_edit(text, key, kind, refused))
             });
             // Min/max labels (an approved change to UIC-90); the row grows.
             if let Some(limits) = crate::form::range_labels::shown(min, max) {
@@ -115,10 +139,6 @@ impl Operandi {
         }
         self.field_rects.insert(key.into(), response.rect);
         self.text_editors.insert(response.id);
-        // Tab and Shift+Tab move between these fields (UIC-51).
-        if let Some(text) = self.fields.get(key) {
-            crate::numeric_tab::register(ui, &response, Some(text));
-        }
         // Dragging the value itself scrubs too; a still click types.
         let shown = self.fields.get(key).cloned().unwrap_or_default();
         let body = scrub::body(ui, &response, &shown);
@@ -894,7 +914,9 @@ impl Operandi {
     pub(crate) fn sidebars(&mut self, ctx: &Context) {
         if self.layouts.mixed_dock {
             if self.layouts.bottom_collapsed
-                && !crate::views::bottom_row_tiles(&self.views.main).is_empty()
+                && crate::views::bottom_row_tiles(&self.views.main)
+                    .into_iter()
+                    .any(|tile| !self.holds_zone(&self.views.main, tile))
             {
                 self.collapsed_bottom(ctx);
             }

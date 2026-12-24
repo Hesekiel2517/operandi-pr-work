@@ -118,6 +118,10 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   uses the preset builder’s height slot, then becomes a Bump layer before
   installation. Explicit format lwo3 otherwise uses
   `lwo_write/modern.rs` for static node surfaces and per-corner normals.
+  A static surface also writes Clearcoat (with Clearcoat Gloss), Sheen,
+  Subsurface and Anisotropic when they are set, as the inverse of
+  `lwo/lwo3/channels.rs`; opacity and the inputs Principled BSDF lacks
+  are named in the export notes.
   Extension-only .lwo and LWS companions still use LWO2.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.
 
@@ -138,9 +142,17 @@ folder):
 
 ## Gotchas
 
+- `lwo_write.rs` names, in one export note per item, the mesh data LWO
+  has no slot for (edge and vertex subdivision weights, polygon and edge
+  selection sets, other vertex maps). Per-polygon weights go out as `VMAD`
+  `WGHT` and come back in.
 - Every imported mesh should go through `finish_mesh` in `mod.rs`. It
   splits keyhole polygons (Operandi meshes never hold them), records
   degenerate polygons and odd edges as notes, and validates the mesh.
+- A damaged file must be an error, not a crash. `damaged_file.rs`
+  `guarded` turns a reader's panic into one, for every caller of `import`.
+  It can't catch a crash in C++, so Alembic is read in a helper process
+  ([`operandi-alembic`](../../../operandi-alembic/README.md)).
 - FBX import is converted to Y-up metres by ufbx; other formats convert
   units themselves.
 - Alembic keeps mesh points and normals in local space. Its transform

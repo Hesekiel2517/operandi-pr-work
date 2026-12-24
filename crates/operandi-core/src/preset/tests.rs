@@ -1493,12 +1493,14 @@ fn rewritten_presets_keep_beside_maps_relative() {
         width: 4,
         height: 4,
         colorspace: Default::default(),
+        sequence: None,
     };
     preset.scene.images = vec![
         image(1, "Wood_Color.jpg"),
         image(2, "maps/Wood_Rough.jpg"),
         image(3, &outside),
-    ];
+    ]
+    .into();
     let path = folder.join("Wood.oppreset");
     persistence::save_preset(&path, &preset).unwrap();
     let stored = |path: &std::path::Path| -> Vec<String> {

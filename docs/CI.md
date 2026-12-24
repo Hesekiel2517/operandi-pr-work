@@ -45,8 +45,11 @@ and by hand from the repo's Actions tab.
   jobs and all test and release packages include it. Particle compute uses
   wgpu (Metal, Vulkan or DX12) and falls back to the CPU when the GPU path
   is unavailable.
-- Cycles and USD aren't built; their features stay off. They're the Mac
-  merge check's job (below).
+- The Cycles and USD libraries aren't built, and the tests run with those
+  features off. They're the Mac merge check's job (below). The Linux job
+  does compile their code and tests (clippy with both features on, against
+  an empty library folder), so a change that breaks them shows up there
+  first.
 - Python scripting is a default feature, so all three
   jobs build and test it, with the same pinned CPython the app bundles
   (`scripts/fetch-python.sh`). The separate "macOS + Python" job
@@ -78,7 +81,7 @@ Since 2026-11-29 a merge needs two green results for the same commit:
 
 | Where | What | Why there |
 |---|---|---|
-| Cloud CI (this file's jobs) | fmt, area dependencies, clippy and tests of the default build, with Python on macOS, Linux and Windows | Needs nothing of Jason's; runs in parallel with other PRs |
+| Cloud CI (this file's jobs) | fmt, area dependencies, clippy and tests of the default build, with Python on macOS, Linux and Windows; on Linux also clippy with Cycles and USD on (compiled, not run) | Needs nothing of Jason's; runs in parallel with other PRs |
 | `scripts/merge-check.sh` on Jason's Mac | fmt, area dependencies, then clippy and every test with Cycles and USD on (Python too, a default feature) | Cycles and USD libraries, the private spec tests and the real Apple GPU are only there |
 | Nightly (`scripts/nightly.sh`) | Cycles alone and USD alone, each with every test; monkey sessions | Catches a feature that only breaks on its own, within a day |
 
@@ -192,12 +195,15 @@ job back to `ubuntu-latest`.
 
 ## Nightly run on the Mac
 
-`scripts/nightly.sh` tests the newest local `main` every night, in its own
+`scripts/nightly.sh` fetches GitHub's `main` and tests it every night, in its own
 detached worktree `~/Developer/Operandi-nightly`, so it never touches a
 checkout someone is working in. It's plain shell and cargo: no Claude.
 It runs fmt, clippy, every test, 2,000 random monkey-user sessions
 (`monkey_tests.rs`), and the Cycles and USD tests when their
-libraries are built in the main checkout's `development/` folder.
+libraries are built in the main checkout's `development/` folder. A
+Cycles library older than main's `OC_ABI_VERSION` is one failed line
+("run scripts/build-cycles.sh in the main checkout") instead of a wall of
+failing Cycles tests.
 
 Results go to `~/Developer/Operandi-Test-Results/`: `latest.md` (one line per
 step, failing tests, and failures that are new since the night before),

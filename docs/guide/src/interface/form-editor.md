@@ -103,13 +103,13 @@ Pie…**. See [Pie menus](pie-menus.md).
 
 A **Dynamic Toolbox** shows different tools in each selection mode. It
 starts with four groups: **Vertices**, **Edges** and **Polygons** hold the
-standard Vertex, Edge and Polygon tools, and **Items** starts empty. Each
-group shows only in its own mode (its **In Mode** setting), so switching
+standard Vertex, Edge and Polygon tools, and **Items** holds the
+[item tools](#the-items-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
 to Edges mode swaps in the edge tools. The canvas draws every group
 open, with its modes beside its title and a **+ Row** button under it.
 Click a group's title to select it, then change its **In Mode** to share
-it between modes. The standard Vertex, Edge and Polygon tabs
-sit in their groups as links. A link is shared: changing what is inside
+it between modes. The standard Vertex, Edge and Polygon tabs and the item
+tools sit in their groups as links. A link is shared: changing what is inside
 it changes the toolbox's own tab everywhere it shows, and the canvas says
 so while one is open. Select a link and press **Make My Own Copy** in the
 Inspector to put a copy of the tab there instead, which you can change
@@ -123,10 +123,82 @@ operandi.panel.popover panel:form.toolbox.my-tools
 ```
 
 It opens just right of the pointer. Click the circle in its title strip
-to pin it so it stays, and drag the strip to move it.
+to pin it so it stays, and drag the strip to move it. It opens that far from
+the pointer next time. If you pin it with the circle first, moving it doesn't
+change where it opens.
+
+Drag its bottom-right corner to resize it. Wider fits more buttons side by
+side; narrow, the buttons become icons. When it is too short for all its
+tools, scroll. Each toolbox opens at the size you left it, also after you
+restart. Press **Esc** while dragging to go back to the size it had.
 
 **Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way. You can
 edit that one here too.
+
+### The Items tools
+
+In **Items** mode the Dynamic Toolbox has these, top to bottom:
+
+| Section | What is there |
+|---|---|
+| **Add Item** | **New Mesh**, **Locator**, **Camera** and **Light** (hold or right-click **Light** to pick the kind) |
+| **Primitives** | **Cube**, **Sphere**, **Cylinder**, **Cone**, **Torus**, **Capsule**, **Ellipsoid** and **Text**, each made as a new item |
+| **Duplicate** | **Duplicate**, **Instance**, **Mirror** and **Array** |
+| **Center and Pivot** | Move the item's center to the middle or bottom of its mesh, the pivot to the bottom, or the center onto the pivot |
+| **Arrange** | **Quick Align**, **Ground Align**, **Match Position**, **Match Rotation**, **Match Scale** (to the item selected last), and **Parent** |
+| **Clean Up** | **Freeze** and **Reset** the transform, **Merge** and **Unmerge** meshes |
+
+A primitive here works like the one on the **Create** tab: click it, drag
+in the 3D view to draw it, adjust it, and click it again to drop the tool.
+The difference is where it goes: the shape becomes a new item with its own
+name, and the mesh you had selected isn't touched. If you drop the tool
+without drawing, or pick another tool first, no empty item is left behind. Undo takes back the shape first,
+then its empty item. **Shift**-click makes a 1 m shape as a new item straight away
+(a Teapot for **Ellipsoid**, a Plane for **Text**), and **Control**-click
+adds a 1 m shape to the selected mesh.
+
+### Turning a form into a Dynamic Toolbox
+
+Select a toolbox form of your own and tick **Dynamic Toolbox** in the
+Inspector's **Look** section. Every selection mode starts with all the tools
+the form has now, so nothing goes missing; then remove or add tools mode by
+mode. Clear the tick to show the tools in every mode again: modes you
+didn't change become one list, and changed ones stay as separate groups. A
+Workbench can be turned into one too, once its Tool Properties rows are
+deleted. The other way, tick **Customizable Workbench** to make a form a
+workbench.
+
+### Changing its tools in place
+
+You don't need the Form Editor to change a Dynamic Toolbox:
+
+1. Open it (**Ctrl+`**) and click the pencil at the left of its title
+   bar (**Edit Toolbox**). It pins itself and lists the tools for the
+   selection mode you are in.
+2. Click **Pick to Add**, then click any tool in the toolbox, a menu entry
+   or a Command History line to add it. Clicking a tab or a tool set opens
+   it, so you can get to the tools inside. To add a button that opens a tab
+   or a tool set, right-click it and choose **Add This Button**. **Esc**
+   stops picking.
+3. Drag a tool to move it. Right-click one to rename, duplicate or delete
+   it.
+4. Switch selection mode to edit that mode's tools, and click **Done** when
+   you finish.
+
+**Undo Edit** takes back the last change. **Revert** goes back to the
+Dynamic Toolbox that came with Operandi, in every mode. Your changes stay
+in this toolbox: the **Vertex**, **Edge** and **Polygon** tabs keep their
+own tools. Once you change a mode's tools, that mode keeps your list and no
+longer follows its tab.
+
+### The Workbench
+
+The **Workbench** tool set is an empty toolbox for your own tools. Click
+**Edit Workbench** and it opens in its own panel beside the toolbox, which
+goes back to the tools you had open. Then use **Pick to Add**, drag and
+right-click as above; the Workbench also takes Tool Properties rows and
+presets. **Done** closes the panel and shows the Workbench in the toolbox
+again.
 
 ### Using a toolbox: tab or float
 

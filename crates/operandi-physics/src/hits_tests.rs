@@ -20,12 +20,14 @@ fn run(setup: SimSetup, to: i32) -> Simulation {
 
 fn rule(target: RuleTarget, when: &str, set: &str, to: &str) -> RuleDesc {
     RuleDesc {
+        every_substep: false,
         name: set.into(),
         target,
         when: when.into(),
         set: set.into(),
         to: to.into(),
         points: Vec::new(),
+        fields: Vec::new(),
     }
 }
 
@@ -44,6 +46,7 @@ fn dropped() -> SimSetup {
         bodies: vec![ground_body],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),

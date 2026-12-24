@@ -38,32 +38,36 @@ use rapier3d::parry::query::Ray;
 
 use crate::abort::Abort;
 use crate::clock::Clock;
+use crate::cloth::{ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
 use crate::flip::{
     FlipDesc, FlipFrame, FlipTransfer, InteriorCell, MAX_FLIP_SUBSTEPS, MAX_FLIP_VOXELS,
 };
 use crate::flip_apic::{affine_at, to_grid_affine};
 use crate::flip_band::{BandStep, merge, unpack, update_band};
+use crate::flip_cloth::{ClothSheet, ClothWalls};
 use crate::flip_curvature::curvature;
 use crate::flip_grid::{
-    Faces, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells, liquid_faces,
-    to_grid, velocity_at,
+    Faces, Transfer, cell_of, centre_velocities, extrapolate, grid_point, liquid_cells,
+    liquid_faces, to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, liquid_level, solid_faces};
+use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, solid_faces_from};
 use crate::flip_pressure::{
-    LiquidBoundary, enforce_shut, liquid_outflow, project_liquid, volume_targets,
+    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, project_liquid, volume_targets,
     with_solid_neighbours,
 };
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::flip_sheet::keep_sheets;
+use crate::flip_solid_cache::{At, SolidCache};
+use crate::flip_thin::{ThinWalls, is_thin, stay_on_side};
 use crate::flip_viscosity::{ViscousGrid, apply_viscosity};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::blend;
 use crate::rest::{self, RestLayers};
 use crate::results::FrameState;
-use crate::setup::{BodyId, IDENTITY_QUAT, SimSetup};
+use crate::setup::{BodyId, BodyKind, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke_advect::{Dims, par_map};
 use crate::smoke_pressure::for_each_face;
@@ -72,12 +76,17 @@ use crate::smoke_world::{SmokeCollider, Solids, array, body_colliders, mark_soli
 
 #[path = "flip_couple.rs"]
 mod couple;
+use crate::carry::Afloat;
 use crate::mpm_world::couple as carry;
 use crate::mpm_world::{Mover, Pushed};
-use couple::Afloat;
 
-/// kg/m³: a force in newtons acts on a voxel's worth of water.
-const WATER_DENSITY: f32 = 1000.0;
+/// The fewest steps a frame while the liquid carries bodies. Within a
+/// step a carried body's faces move by its path while the liquid is told
+/// the velocity it ends the step with, and the two part by up to half the
+/// step's change of it (mostly the spin a tipping box picks up). In longer
+/// steps the liquid flows past faces that go elsewhere, crowds against
+/// them and loses its volume: two boxes dropped into a tank drained it.
+const CARRY_SUBSTEPS: u32 = 4;
 /// How far out of a body, in voxels, a pushed-out particle lands.
 const SURFACE_MARGIN: f32 = 0.01;
 /// How far inside a closed wall, in voxels, particles are held.
@@ -114,6 +123,8 @@ pub(crate) struct FlipRun {
     walls: Walls,
     /// m/s², the setup's gravity times the domain's scale.
     gravity: [f32; 3],
+    /// Which box of the domain `d` is: the whole domain until cut.
+    window: Window,
 }
 
 /// A domain's box and which of its walls are closed.
@@ -130,6 +141,7 @@ impl FlipRun {
     /// open, which is what the air beyond them is to the liquid.
     fn cut_to(&mut self, window: &Window) {
         self.d = window.dims(&self.walls.d);
+        self.window = *window;
         self.desc.closed_walls = window.closed(&self.walls.d, self.walls.closed);
     }
 }
@@ -137,12 +149,31 @@ impl FlipRun {
 pub(crate) struct FlipWorld {
     pub(crate) runs: Vec<FlipRun>,
     colliders: Vec<SmokeCollider>,
+    /// The bodies the simulation moves: their thin colliders are left to
+    /// the particles (`flip_thin.rs`).
+    dynamic: std::collections::HashSet<BodyId>,
     forces: ForceField,
     /// Simulated seconds of the step being taken: set by `pace` before
     /// each step, from `clock`.
     frame_seconds: f32,
     clock: Clock,
     seed: u64,
+    /// The graphics card's kernels when Compute is GPU and the machine
+    /// has a card that computes (`flip_gpu.rs`).
+    #[cfg(feature = "gpu")]
+    gpu: Option<std::sync::Arc<crate::flip_gpu::FlipGpu>>,
+    /// The solid voxels and body distances while no body moves.
+    still: SolidCache,
+    /// The cloths liquid that pushes bodies meets, and where they were
+    /// at the end of the frame before (`see_cloths`).
+    sheets: Vec<ClothSheet>,
+    cloths: Vec<ClothFrame>,
+    /// What the pressure did to the cloth this frame: per sheet and point,
+    /// the impulse (`take_cloth_push`).
+    cloth_push: std::sync::Mutex<Vec<(u32, u32, parry3d::math::Vector)>>,
+    /// Sand, snow and the other materials the liquid meets
+    /// (`flip_matter.rs`), as they are after their step this frame.
+    matter: crate::flip_matter::Matter,
 }
 
 /// The bodies and the moment of one step.
@@ -155,6 +186,8 @@ pub(crate) struct Moment<'a> {
     pub h: f32,
     /// Which step of the frame this is (from 0).
     pub step: u32,
+    /// The cloths the liquid meets this step (`flip_cloth.rs`).
+    pub walls: Option<&'a ClothWalls>,
 }
 
 impl FlipWorld {
@@ -188,17 +221,45 @@ impl FlipWorld {
                     d,
                     walls,
                     gravity,
+                    window: Window::whole(&d),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(FlipWorld {
             runs,
             colliders: body_colliders(setup, shapes),
+            dynamic: (setup.bodies.iter())
+                .filter(|b| b.kind == BodyKind::Dynamic)
+                .map(|b| b.id)
+                .collect(),
             forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             clock: Clock::new(s),
             seed: s.seed,
+            #[cfg(feature = "gpu")]
+            gpu: (s.compute == crate::setup::Compute::Gpu)
+                .then(crate::flip_gpu::flip_gpu)
+                .flatten(),
+            still: SolidCache::default(),
+            sheets: ClothSheet::of(&setup.cloths),
+            cloths: Vec::new(),
+            cloth_push: Default::default(),
+            matter: crate::flip_matter::Matter::of(&setup.mpms),
         }))
+    }
+
+    /// The graphics card's path, when the liquid runs on it.
+    #[cfg(feature = "gpu")]
+    pub fn compute_path(&self) -> Option<crate::solver::ComputePath> {
+        self.gpu.as_ref().map(|g| g.path())
+    }
+
+    /// The card that solves the pressure, if any.
+    fn card(&self) -> crate::smoke_pressure::Card<'_> {
+        #[cfg(feature = "gpu")]
+        return self.gpu.as_deref().and_then(|g| g.pressure());
+        #[cfg(not(feature = "gpu"))]
+        return None;
     }
 
     /// The steps each domain's next frame takes from `state`.
@@ -215,7 +276,7 @@ impl FlipWorld {
             .iter()
             .map(|run| {
                 let placed = if run.desc.collide {
-                    self.placed(bodies, bodies, 1.0)
+                    self.placed(run.d.dx, bodies, bodies, 1.0)
                 } else {
                     Vec::new()
                 };
@@ -233,6 +294,7 @@ impl FlipWorld {
     /// `before` to `now`.
     fn placed<'a>(
         &'a self,
+        dx: f32,
         before: &FrameState,
         now: &FrameState,
         t: f32,
@@ -251,6 +313,8 @@ impl FlipWorld {
                     centre: body_pose.translation,
                     linear: vector(b.velocity.linear),
                     angular: vector(b.velocity.angular),
+                    thin: !self.dynamic.contains(&c.body) && is_thin(&*c.shape, dx),
+                    votes: None,
                 })
             })
             .collect()
@@ -287,6 +351,69 @@ impl FlipWorld {
         pushes
     }
 
+    /// Keeps the materials as their step this frame left them (they step
+    /// before the liquid; `flip_matter.rs`).
+    pub fn see_matter(&mut self, frames: &[crate::mpm::MpmFrame]) {
+        self.matter.see(frames);
+    }
+
+    /// Keeps the cloth as it is before the next step (the liquid steps
+    /// before the cloth): only when some cloth meets the liquid.
+    pub fn see_cloths(&mut self, cloths: &[ClothFrame]) {
+        if !self.sheets.is_empty() {
+            self.cloths = cloths.to_vec();
+        }
+    }
+
+    /// What the liquid's pressure did to each cloth this frame: per cloth,
+    /// point and impulse (N·s), in the order taken.
+    pub fn take_cloth_push(&self) -> Vec<(ClothId, u32, [f32; 3])> {
+        let all = self
+            .cloth_push
+            .lock()
+            .map(|mut a| std::mem::take(&mut *a))
+            .unwrap_or_default();
+        (all.into_iter())
+            .filter_map(|(s, p, v)| Some((self.sheets.get(s as usize)?.cloth, p, v.to_array())))
+            .collect()
+    }
+
+    /// Whether some cloth meets a liquid.
+    pub fn meets_cloth(&self) -> bool {
+        !self.sheets.is_empty() && (self.runs.iter()).any(|r| r.desc.push_bodies && r.desc.collide)
+    }
+
+    /// The cloth has stepped through the frame from `was` to `now`, after
+    /// the liquid, which met it where it would go on from `was`: each
+    /// particle that ended up on the other side of the cloth from where it
+    /// was at the frame's start (in `start`) goes back to its side
+    /// (`flip_cloth.rs`).
+    pub fn resettle(
+        &self,
+        state: &mut [FlipFrame],
+        start: &[FlipFrame],
+        (was, now): (&[ClothFrame], &[ClothFrame]),
+    ) {
+        for ((run, particles), first) in self.runs.iter().zip(state.iter_mut()).zip(start) {
+            if !(run.desc.push_bodies && run.desc.collide) {
+                continue;
+            }
+            let dx = run.d.dx;
+            let before = ClothWalls::new(&self.sheets, was, 0.0, dx);
+            let after = ClothWalls::new(&self.sheets, now, 0.0, dx);
+            let from: std::collections::HashMap<u64, [f32; 3]> = (first.ids.iter().copied())
+                .zip(first.positions.iter().copied())
+                .collect();
+            let f = particles;
+            let ids = &f.ids;
+            before.resettle(
+                &after,
+                |i| ids.get(i).and_then(|id| from.get(id)).copied(),
+                (&mut f.positions, &mut f.velocities),
+            );
+        }
+    }
+
     /// Whether any liquid pushes bodies.
     pub fn pushes_bodies(&self) -> bool {
         (self.runs.iter()).any(|r| r.desc.push_bodies && r.desc.collide)
@@ -300,7 +427,10 @@ impl FlipWorld {
         (frame, abort): (i32, &Abort),
         afloat: &mut Afloat,
     ) {
-        let steps = self.steps_for(run, particles);
+        let mut steps = self.steps_for(run, particles);
+        if !afloat.is_empty() {
+            steps = steps.max(CARRY_SUBSTEPS);
+        }
         let h = self.frame_seconds / steps as f32;
         for k in 0..steps {
             if abort.asked() {
@@ -323,6 +453,15 @@ impl FlipWorld {
             // With bodies afloat, every body where this step has it.
             let posed = (!afloat.is_empty()).then(|| self.bodies_at(afloat, (before, now), t));
             let (before, now) = posed.as_ref().map_or((before, now), |p| (p, p));
+            let walls =
+                (run.desc.push_bodies && run.desc.collide && !self.sheets.is_empty()).then(|| {
+                    ClothWalls::new(
+                        &self.sheets,
+                        &self.cloths,
+                        (t - 1.0 / steps as f32) * self.frame_seconds,
+                        run.d.dx,
+                    )
+                });
             let moment = Moment {
                 before,
                 now,
@@ -330,6 +469,7 @@ impl FlipWorld {
                 t,
                 h,
                 step: k,
+                walls: walls.as_ref().filter(|w| !w.is_empty()),
             };
             self.step_boxes(run, particles, reach, &moment, afloat);
             afloat.move_on(h);
@@ -384,12 +524,37 @@ impl FlipWorld {
     /// The voxels of the run's box inside a body, with its velocity.
     fn solids(&self, run: &FlipRun, m: &Moment) -> Solids {
         let d = &run.d;
+        if run.desc.collide && !self.colliders.is_empty() {
+            let at = At {
+                colliders: &self.colliders,
+                before: m.before,
+                now: m.now,
+                t: m.t,
+            };
+            let placed = self.placed(run.d.dx, m.before, m.now, m.t);
+            if let Some(still) = self.still.still(&run.walls.d, &run.window, &placed, &at) {
+                return self.with_matter(run, m, still.solids(&run.window));
+            }
+        }
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
+            matter: Vec::new(),
         };
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solids(&self.colliders, d, m.before, m.now, m.t, &mut solids);
+        }
+        self.with_matter(run, m, solids)
+    }
+
+    /// `solids` with the sand, snow and other material the liquid meets
+    /// (`flip_matter.rs`) marked in: it moves, so the still bodies' cache
+    /// never holds it.
+    fn with_matter(&self, run: &FlipRun, m: &Moment, mut solids: Solids) -> Solids {
+        let d = &run.d;
+        if run.desc.push_bodies && run.desc.collide && self.matter.any() {
+            let back = (1.0 - m.t).max(0.0) * self.frame_seconds;
+            self.matter.mark(d, back, &mut solids);
         }
         solids
     }
@@ -459,6 +624,16 @@ impl FlipWorld {
         afloat: &mut Afloat,
     ) -> StepReport {
         let d = &run.d;
+        let mut placed = if run.desc.collide {
+            self.placed(run.d.dx, m.before, m.now, m.t)
+        } else {
+            Vec::new()
+        };
+        // Bodies without an inside the grid can see (`flip_thin.rs`).
+        let thin = ThinWalls::new(d, particles, &mut placed);
+        let bulk = solids;
+        let with_thin = thin.with(bulk);
+        let solids = with_thin.as_ref().unwrap_or(bulk);
         // Particles from here on are new this step (reseeded, seeded under
         // the band or bridging a sheet): they take their rest layers from
         // their neighbours.
@@ -471,16 +646,10 @@ impl FlipWorld {
         } else {
             particles.affine.clear();
         }
-        let mut transfer = if apic {
-            to_grid_affine(
-                d,
-                &particles.positions,
-                &particles.velocities,
-                &particles.affine,
-            )
-        } else {
-            to_grid(d, &particles.positions, &particles.velocities)
-        };
+        // The card knows no cloth and can't keep particles out of sand
+        // (`flip_matter.rs`): a step that meets either runs on the CPU.
+        let on_card = m.walls.is_none() && solids.matter.is_empty();
+        let (mut transfer, card) = self.to_grid(d, particles, apic, on_card);
         let mut liquid = liquid_cells(d, &particles.positions, &solids.solid);
         let interior = (run.desc.narrow_band > 0).then(|| unpack(d, &particles.interior));
         if let Some(deep) = &interior {
@@ -514,14 +683,9 @@ impl FlipWorld {
                 closed: run.desc.closed_walls,
                 no_slip: run.desc.no_slip,
             };
-            let nu = run.desc.viscosity / WATER_DENSITY;
+            let nu = run.desc.viscosity / run.desc.density;
             viscous = Some(apply_viscosity(&grid, &mut vel, nu, m.h).solved);
         }
-        let mut placed = if run.desc.collide {
-            self.placed(m.before, m.now, m.t)
-        } else {
-            Vec::new()
-        };
         let deep = interior.as_ref().map(|i| i.liquid.as_slice());
         if run.desc.narrow_band > 0 && particles.band_volume <= 0.0 {
             particles.band_volume = particles.volume();
@@ -531,9 +695,9 @@ impl FlipWorld {
             particles,
             &mut vel,
             (&liquid, deep),
-            solids,
+            (solids, &bulk.solid, &thin),
             (&mut placed, afloat),
-            m.h,
+            (m.h, card.as_ref(), m.walls),
         );
         let mut known = liquid_faces(d, &wet);
         if let Some(solved) = &viscous {
@@ -549,7 +713,13 @@ impl FlipWorld {
         extrapolate(d, &mut vel, &mut known, layers);
         fall_freely(&mut vel, &known, &free, &old_known);
         enforce_shut(&mut vel, &faces.open, &faces.velocity);
-        self.move_particles(run, particles, &vel, &old, &placed, m.h);
+        // The narrow band's deep liquid changed the first grid velocity on
+        // the CPU: the card needs it back for FLIP's change.
+        let card = card.as_ref().map(|c| (c, interior.is_some()));
+        self.move_particles(run, particles, (&vel, &old), &placed, (m.h, card, m.walls));
+        if !solids.matter.is_empty() {
+            crate::flip_matter::keep_out(d, solids, particles);
+        }
         if run.desc.reseed {
             let time = ReseedTime {
                 seed: self.seed,
@@ -589,6 +759,38 @@ impl FlipWorld {
         StepReport { vel, wet, residual }
     }
 
+    /// Particle to grid (FLIP or APIC), on the graphics card when there is
+    /// one and the step may use it (`flip_gpu.rs`): then the particles
+    /// stay there for the step.
+    fn to_grid(
+        &self,
+        d: &Dims,
+        particles: &FlipFrame,
+        apic: bool,
+        on_card: bool,
+    ) -> (Transfer, Resident<'_>) {
+        #[cfg(not(feature = "gpu"))]
+        let _ = on_card;
+        #[cfg(feature = "gpu")]
+        if on_card
+            && let Some(gpu) = &self.gpu
+            && let Some((card, transfer)) = gpu.begin(d, particles, apic)
+        {
+            return (transfer, Some(card));
+        }
+        let transfer = if apic {
+            to_grid_affine(
+                d,
+                &particles.positions,
+                &particles.velocities,
+                &particles.affine,
+            )
+        } else {
+            to_grid(d, &particles.positions, &particles.velocities)
+        };
+        (transfer, None)
+    }
+
     /// The pressure projection (`flip_pressure.rs`) with the level set,
     /// the faces' open shares, the volume correction and surface tension;
     /// shut faces end with the velocity of what shuts them. The bodies
@@ -601,13 +803,14 @@ impl FlipWorld {
         particles: &FlipFrame,
         vel: &mut Faces,
         (liquid, deep): (&[bool], Option<&[bool]>),
-        solids: &Solids,
+        (solids, bulk, thin): (&Solids, &[bool], &ThinWalls),
         (placed, afloat): (&mut [PlacedCollider], &mut Afloat),
-        h: f32,
+        (h, card, walls): (f32, crate::flip_level::LevelCard, Option<&ClothWalls>),
     ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
         let d = &run.d;
         let desc = &run.desc;
-        let level = liquid_level(d, &particles.positions, deep, liquid, desc.closed_walls);
+        let points = (particles.positions.as_slice(), deep);
+        let level = liquid_level_on(d, points, liquid, desc.closed_walls, card);
         let unknown = with_solid_neighbours(d, &level.liquid, &solids.solid);
         let mut phi = level.phi;
         let inside = -1.0e-3 * d.dx;
@@ -617,13 +820,22 @@ impl FlipWorld {
                 *p = inside;
             }
         }
-        let mut faces = solid_faces(
+        let kept = || self.still.kept(&run.walls.d, &run.window);
+        let still = desc.collide.then(kept).flatten();
+        let mut nodes = match still {
+            Some(still) => still.nodes(d, &run.window, bulk),
+            None => node_distances(d, bulk, placed),
+        };
+        thin.lower(&mut nodes);
+        let mut faces = solid_faces_from(
             d,
             desc.closed_walls,
             (&solids.solid, &unknown),
             &solids.velocity,
-            placed,
+            (placed, &nodes),
         );
+        thin.shut(d, placed, &mut faces);
+        let shut = walls.map(|w| w.shut(d, &mut faces));
         let floaters = couple::floaters(d, afloat, &faces, placed);
         let mut targets = volume_targets(
             d,
@@ -637,7 +849,7 @@ impl FlipWorld {
             hold_band_volume(d, particles, &level.liquid, h, &mut targets);
         }
         let surface = (desc.surface_tension > 0.0).then(|| {
-            let scale = desc.surface_tension * h / WATER_DENSITY;
+            let scale = desc.surface_tension * h / desc.density;
             curvature(d, &phi)
                 .into_iter()
                 .map(|k| k * scale)
@@ -652,6 +864,9 @@ impl FlipWorld {
             surface_pressure: surface.as_deref(),
             target: Some(&targets),
             floaters: &floaters,
+            card: if walls.is_some() { None } else { self.card() },
+            keep: shut.as_ref().is_some_and(|s| !s.is_empty()),
+            density: f64::from(desc.density),
         };
         let done = project_liquid(
             d,
@@ -667,75 +882,48 @@ impl FlipWorld {
         } else {
             Vec::new()
         };
+        if let (Some(walls), Some(shut)) = (walls, &shut) {
+            let pressed = walls.pressed(
+                d,
+                shut,
+                &done.pressure,
+                face_impulse(d.dx, f64::from(desc.density)),
+            );
+            if let Ok(mut all) = self.cloth_push.lock() {
+                all.extend(pressed);
+            }
+        }
         let wet = couple::Wet {
             done: &done,
             solids,
             closed: desc.closed_walls,
             fall: vector(run.gravity) * h,
+            density: f64::from(desc.density),
         };
         couple::take_pressure(d, afloat, &wet, (&mut faces, placed), h);
         enforce_shut(vel, &faces.open, &faces.velocity);
         (faces, level.liquid, residual)
     }
 
-    /// Grid to particle (FLIP/PIC), advection, bodies and walls.
+    /// Grid to particle (FLIP/PIC), advection, bodies and walls, through
+    /// the projected velocity and the one before (`grid`); on the step's
+    /// `card` when there is one (with whether the velocity before changed
+    /// since it went up).
     fn move_particles(
         &self,
         run: &FlipRun,
         particles: &mut FlipFrame,
-        vel: &Faces,
-        old: &Faces,
+        grid: (&Faces, &Faces),
         placed: &[PlacedCollider],
-        h: f32,
+        (h, card, walls): (f32, Option<(&CardStepOf, bool)>, Option<&ClothWalls>),
     ) {
-        let d = &run.d;
-        let desc = &run.desc;
-        let ratio = desc.flip_ratio;
-        let apic = desc.transfer == FlipTransfer::Apic;
-        let moved = par_map(particles.len(), |i| {
-            let p = particles.positions[i];
-            let v = particles.velocities[i];
-            let g = grid_point(d, p);
-            let pic = velocity_at(d, vel, g);
-            let mut affine = if apic { affine_at(d, vel, g) } else { [0.0; 9] };
-            let mut v: [f32; 3] = if apic {
-                pic
-            } else {
-                let before = velocity_at(d, old, g);
-                [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a])
-            };
-            // A particle the step would carry further than the CFL number
-            // (the frame's steps were capped, or the projection sped it
-            // up) goes in shorter hops through the same velocity, meeting
-            // the bodies after each, so it can't skip a thin one.
-            let hops = hops_for(length(pic) * h, desc.cfl * d.dx);
-            let hop = h / hops as f32;
-            let mut p = p;
-            let mut room = true;
-            for n in 0..hops {
-                let k1 = if n == 0 {
-                    pic
-                } else {
-                    velocity_at(d, vel, grid_point(d, p))
-                };
-                let mid = [0, 1, 2].map(|a| p[a] + 0.5 * hop * k1[a]);
-                let k2 = velocity_at(d, vel, grid_point(d, mid));
-                let from = p;
-                p = [0, 1, 2].map(|a| p[a] + hop * k2[a]);
-                room = keep_out(placed, desc.no_slip, d.dx, from, &mut p, &mut v);
-            }
-            // A particle squeezed between two bodies that has no room
-            // outside them goes, like the liquid pressed out of the gap.
-            let keep = room
-                && hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
-                && p.iter().chain(&v).chain(&affine).all(|x| x.is_finite());
-            if v != pic {
-                // A body or wall changed the velocity: its gradient no
-                // longer describes the particle's neighbourhood.
-                affine = [0.0; 9];
-            }
-            (p, v, affine, keep)
-        });
+        let apic = run.desc.transfer == FlipTransfer::Apic;
+        let moved = match move_on_card(run, particles, grid, placed, (h, card)) {
+            Some(moved) => moved,
+            None => par_map(particles.len(), |i| {
+                move_one(run, particles, i, grid, placed, (h, walls))
+            }),
+        };
         let mut keep = Vec::with_capacity(moved.len());
         for (i, (p, v, a, k)) in moved.into_iter().enumerate() {
             particles.positions[i] = p;
@@ -760,7 +948,8 @@ impl FlipWorld {
     fn add_field_forces(&self, run: &FlipRun, vel: &mut Faces, liquid: &[bool], m: &Moment) {
         let d = &run.d;
         let centres = centre_velocities(d, vel);
-        let mass = WATER_DENSITY * d.dx * d.dx * d.dx;
+        // A force in newtons acts on a voxel's worth of the liquid.
+        let mass = run.desc.density * d.dx * d.dx * d.dx;
         let mut cells = Vec::new();
         let mut probes = Vec::new();
         for k in 0..d.n[2] {
@@ -784,7 +973,9 @@ impl FlipWorld {
                 }
             }
         }
-        let pushes = self.forces.pushes_on_points(&probes, m.frame, m.t, m.h);
+        let pushes = self
+            .forces
+            .pushes_on_points(&probes, None, m.frame, m.t, m.h);
         let mut dv = vec![[0.0f32; 3]; d.cells()];
         for (&c, push) in cells.iter().zip(&pushes) {
             dv[c] = push.linear;
@@ -802,6 +993,193 @@ impl FlipWorld {
             });
         }
     }
+}
+
+/// A particle's new position, velocity and gradient, and whether it
+/// stays.
+type MovedParticle = ([f32; 3], [f32; 3], [f32; 9], bool);
+
+/// How far from a body, in voxels, the card's hops count as near it: a
+/// particle that came this close moves again on the CPU.
+#[cfg(feature = "gpu")]
+const BODY_REACH: f32 = 0.05;
+
+/// Whether the box from `lo` to `hi`, grown by `margin`, meets a body's.
+#[cfg(feature = "gpu")]
+fn near(body: &PlacedCollider, lo: [f32; 3], hi: [f32; 3], margin: f32) -> bool {
+    let (bl, bh) = (body.aabb.mins, body.aabb.maxs);
+    let (bl, bh) = ([bl.x, bl.y, bl.z], [bh.x, bh.y, bh.z]);
+    (0..3).all(|a| hi[a] + margin >= bl[a] && lo[a] - margin <= bh[a])
+}
+
+/// The step on the card, when the liquid runs there (`flip_gpu.rs`).
+#[cfg(feature = "gpu")]
+type CardStepOf<'a> = crate::flip_gpu::CardStep<'a>;
+#[cfg(not(feature = "gpu"))]
+type CardStepOf<'a> = crate::flip_level::NoCard<'a>;
+/// A step's card, if it began on one.
+type Resident<'a> = Option<CardStepOf<'a>>;
+
+/// [`FlipWorld::move_particles`]' moves with the grid part on the step's
+/// card: a particle whose hops came near a body moves again on the CPU,
+/// exactly as without a card; the others only meet the walls. `None`
+/// without a card or when it can't.
+#[cfg(feature = "gpu")]
+fn move_on_card(
+    run: &FlipRun,
+    particles: &FlipFrame,
+    grid: (&Faces, &Faces),
+    placed: &[PlacedCollider],
+    (h, card): (f32, Option<(&CardStepOf, bool)>),
+) -> Option<Vec<MovedParticle>> {
+    let (card, old_changed) = card?;
+    if card.len() != particles.len() {
+        return None;
+    }
+    let desc = &run.desc;
+    let advance = crate::flip_gpu::Advance {
+        ratio: desc.flip_ratio,
+        apic: desc.transfer == FlipTransfer::Apic,
+        h,
+        cfl: desc.cfl,
+    };
+    let old = old_changed.then_some(grid.1);
+    let moved = card.advance(grid.0, old, advance)?;
+    // A thin body may have swept over a particle and on.
+    let margins: Vec<f32> = (placed.iter())
+        .map(|b| BODY_REACH * run.d.dx + if b.thin { b.travel(h) } else { 0.0 })
+        .collect();
+    Some(par_map(particles.len(), |i| {
+        let m = &moved[i];
+        if (placed.iter().zip(&margins)).any(|(b, &margin)| near(b, m.lo, m.hi, margin)) {
+            return move_one(run, particles, i, grid, placed, (h, None));
+        }
+        let (mut p, mut v) = (m.position, m.velocity);
+        let keep = hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
+            && p.iter().chain(&v).chain(&m.affine).all(|x| x.is_finite());
+        // A wall changed the velocity: its gradient no longer describes
+        // the particle's neighbourhood.
+        let affine = if v == m.velocity { m.affine } else { [0.0; 9] };
+        (p, v, affine, keep)
+    }))
+}
+
+/// Without the `gpu` feature the CPU always moves the particles.
+#[cfg(not(feature = "gpu"))]
+fn move_on_card(
+    _: &FlipRun,
+    _: &FlipFrame,
+    _: (&Faces, &Faces),
+    _: &[PlacedCollider],
+    _: (f32, Option<(&CardStepOf, bool)>),
+) -> Option<Vec<MovedParticle>> {
+    None
+}
+
+/// Grid to particle (FLIP/PIC or APIC) for particle `i` through the
+/// projected velocity and the one before (`vel`, `old`), its hops, the
+/// bodies and the walls.
+fn move_one(
+    run: &FlipRun,
+    particles: &FlipFrame,
+    i: usize,
+    (vel, old): (&Faces, &Faces),
+    placed: &[PlacedCollider],
+    (h, walls): (f32, Option<&ClothWalls>),
+) -> MovedParticle {
+    let d = &run.d;
+    let desc = &run.desc;
+    let ratio = desc.flip_ratio;
+    let apic = desc.transfer == FlipTransfer::Apic;
+    let p = particles.positions[i];
+    let v = particles.velocities[i];
+    let g = grid_point(d, p);
+    let pic = velocity_at(d, vel, g);
+    let mut affine = if apic { affine_at(d, vel, g) } else { [0.0; 9] };
+    let mut v: [f32; 3] = if apic {
+        pic
+    } else {
+        let before = velocity_at(d, old, g);
+        [0, 1, 2].map(|a| ratio * (v[a] + pic[a] - before[a]) + (1.0 - ratio) * pic[a])
+    };
+    // A particle the step would carry further than the CFL number (the
+    // frame's steps were capped, or the projection sped it up) goes in
+    // shorter hops through the same velocity, meeting the bodies after
+    // each, so it can't skip a thin one.
+    let hops = hops_for(length(pic) * h, desc.cfl * d.dx);
+    let hop = h / hops as f32;
+    let mut p = p;
+    let mut room = true;
+    let thin = placed.iter().any(|b| b.thin);
+    for n in 0..hops {
+        let k1 = if n == 0 {
+            pic
+        } else {
+            velocity_at(d, vel, grid_point(d, p))
+        };
+        let mid = [0, 1, 2].map(|a| p[a] + 0.5 * hop * k1[a]);
+        let k2 = velocity_at(d, vel, grid_point(d, mid));
+        let from = p;
+        p = [0, 1, 2].map(|a| p[a] + hop * k2[a]);
+        room = keep_out(placed, desc.no_slip, d.dx, from, &mut p, &mut v);
+        if let Some(walls) = walls {
+            walls.stop(from, &mut p, &mut v, hop);
+        }
+        if thin {
+            // The bodies stand where the step takes them from the first
+            // hop on.
+            let (mut from, mut moved) = (from, if n == 0 { h } else { 0.0 });
+            for _ in 0..WALL_ROUNDS {
+                stay_on_side(placed, (d.dx, moved), from, &mut p, |body, at, normal| {
+                    stop(body, desc.no_slip, at, normal, &mut v);
+                });
+                // Put back by a wall beside a slope it can land under it.
+                (from, moved) = (p, 0.0);
+                hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v);
+                if p == from {
+                    break;
+                }
+            }
+        }
+    }
+    // A particle squeezed between two bodies that has no room outside
+    // them goes, like the liquid pressed out of the gap.
+    let keep = room
+        && hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
+        && p.iter().chain(&v).chain(&affine).all(|x| x.is_finite());
+    if v != pic {
+        // A body or wall changed the velocity: its gradient no longer
+        // describes the particle's neighbourhood.
+        affine = [0.0; 9];
+    }
+    (p, v, affine, keep)
+}
+
+/// Every particle of `particles` moved through `grid` as a step of `h`
+/// would, with no bodies, in a domain of `desc`; for the graphics card's
+/// tests.
+#[cfg(all(test, feature = "gpu"))]
+pub(crate) fn move_alone(
+    desc: &FlipDesc,
+    particles: &FlipFrame,
+    grid: (&Faces, &Faces),
+    h: f32,
+) -> Vec<MovedParticle> {
+    let d = desc.lattice().expect("a good grid");
+    let walls = Walls {
+        d,
+        closed: desc.closed_walls,
+    };
+    let run = FlipRun {
+        desc: desc.clone(),
+        d,
+        walls,
+        gravity: [0.0; 3],
+        window: Window::whole(&d),
+    };
+    par_map(particles.len(), |i| {
+        move_one(&run, particles, i, grid, &[], (h, None))
+    })
 }
 
 /// A lone drop too small to count as liquid (`flip_level.rs`), out of the
@@ -834,7 +1212,7 @@ fn capillary_steps(desc: &FlipDesc, frame_seconds: f32) -> f32 {
     }
     let dx = desc.voxel_size;
     let limit =
-        (WATER_DENSITY * dx * dx * dx / (std::f32::consts::TAU * desc.surface_tension)).sqrt();
+        (desc.density * dx * dx * dx / (std::f32::consts::TAU * desc.surface_tension)).sqrt();
     (frame_seconds / limit).ceil()
 }
 
@@ -860,6 +1238,10 @@ fn hops_for(distance: f32, longest: f32) -> u32 {
 /// bodies one after another: where two meet, the way out of one can lead
 /// into the other.
 const PUSH_ROUNDS: usize = 3;
+
+/// Rounds of keeping a particle on its side of the thin bodies and inside
+/// the walls: where a slope meets a wall one can lead past the other.
+const WALL_ROUNDS: usize = 4;
 
 /// Keeps a particle out of the bodies after a hop from `from`. Mostly it
 /// goes to the nearest surface, as before. When that way out leads to a
@@ -1173,6 +1555,8 @@ mod tests {
             centre: c.offset.translation,
             linear: Vector::ZERO,
             angular: Vector::ZERO,
+            thin: false,
+            votes: None,
         }
     }
 

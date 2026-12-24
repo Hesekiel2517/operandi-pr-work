@@ -216,6 +216,9 @@ pub enum Command {
     /// Put the active primitive back to its Reset values.
     ResetShape,
     ArmCone,
+    /// Pick a primitive tool on a new mesh item of its own
+    /// (new_item_primitive.rs); again on the same one: Drop it.
+    PrimitiveInNewItem(crate::NewItemPrimitive),
     ConfigureCone(crate::ConeParameters),
     InsertUnit {
         tool: Tool,
@@ -746,6 +749,12 @@ pub enum Command {
         cancel: bool,
     },
     ClearSelection,
+    /// Deselect every item at once, as one undo step; the mode stays
+    /// (ESC-01, ESC-10). `rows`: Shader Tree rows were dropped with them, so
+    /// the step is recorded even when no item was selected.
+    DropItems {
+        rows: bool,
+    },
     Selection(crate::SelectionOperation),
     /// Polygon Selection Fill from a double-clicked polygon inside the perimeter.
     SelectionFill {

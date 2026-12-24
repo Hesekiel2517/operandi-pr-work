@@ -33,10 +33,18 @@ def _line(command, args):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
-            # A typed line reads {...} as grouping and drops the braces,
-            # so JSON holding an object needs one more pair around it.
-            if "{" in value:
+            # A typed line reads {...} as grouping and "..." as quoting and
+            # drops both, so JSON holding an object or a text needs one
+            # more pair of braces around it.
+            if "{" in value or '"' in value:
                 value = "{" + value + "}"
+        elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
+            # Text that itself starts with a brace or holds a double quote
+            # (JSON written by the caller) is wrapped, or the command line
+            # would strip its braces or read its quotes. One pair also
+            # covers any spaces in it.
+            parts.append(f"{key}:{{{value}}}")
+            continue
         value = str(value)
         if any(c.isspace() for c in value) or value == "":
             value = "{" + value + "}"
@@ -48,11 +56,22 @@ def run(command, check=True, **args):
     """Runs a command line, e.g. run("operandi.time.set frame:12") or
     run("operandi.time.set", frame=12).
 
-    Returns True, or the command's answer text for a line that answers.
+    Returns True, or the command's answer text for a line that answers. A
+    kit command that answers (answers = true in its kit.toml) runs at once,
+    as part of this script, and returns its answer as a Python value.
     A command that refuses or fails raises CommandError with its own
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
+    if ok == "answer":
+        return _json.loads(text) if text else None
+    if ok == "kit":
+        try:
+            return _kit_answer(**_json.loads(text))
+        except CommandError:
+            if check:
+                raise
+            return False
     if not ok:
         if check:
             raise CommandError(text)
@@ -86,16 +105,83 @@ def undo_group(name="Script"):
         _operandi.call("group_end", "")
 
 
-def mesh_get(item=None, flat=False):
+def mesh_get(item=None, flat=False, data=False):
     """A mesh item's points and polygons (item space, metres) as
     {"item", "points", "polygons"}. points is a list of (x, y, z), or with
-    flat=True one memoryview of doubles x0, y0, z0, x1, ..."""
+    flat=True one memoryview of doubles x0, y0, z0, x1, ...
+
+    data=True adds the rest of the mesh in the shapes mesh_set takes:
+    materials (a tag per polygon), parts, kinds, uvs ({map name: per
+    polygon a list of (u, v) per corner, or None}), weights / colors /
+    morphs ({map name: {point index: value}}) and creases. So a script can
+    read a mesh, change part of it and write it back."""
     ok, found, points, polygons = _operandi.mesh_get(item, flat)
     if not ok:
         raise CommandError(found)
     if flat:
         points = memoryview(points).cast("d")
-    return {"item": found, "points": points, "polygons": polygons}
+    out = {"item": found, "points": points, "polygons": polygons}
+    if data:
+        ok, text = _operandi.mesh_extra(found)
+        if not ok:
+            raise CommandError(text)
+        extra = _json.loads(text)
+        for key in ("weights", "colors", "morphs"):
+            # JSON object keys are text; give point indices back as numbers.
+            extra[key] = {m: {int(p): v for p, v in d.items()}
+                          for m, d in extra.get(key, {}).items()}
+        out.update(extra)
+    return out
+
+
+def file_meshes(path):
+    """Reads the meshes of an interchange file without importing it: the
+    scene, its materials and the undo history stay as they are. Returns
+    {"meshes": [...], "notes": [...]}: per mesh, in the order File > Import
+    would add them, its name, position (the item's world position; an LWO
+    layer's pivot), points, polygons and the data mesh_get(data=True)
+    gives. notes are what an import would report."""
+    ok, text = _operandi.file_meshes(str(path))
+    if not ok:
+        raise CommandError(text)
+    out = _json.loads(text)
+    for mesh in out["meshes"]:
+        for key in ("weights", "colors", "morphs"):
+            mesh[key] = {m: {int(p): v for p, v in d.items()}
+                         for m, d in mesh.get(key, {}).items()}
+    return out
+
+
+def material_group(tag):
+    """The material tag's Material Group and every layer in it, as the
+    scene file saves them: {"group", "layers", "images", "locators"}.
+    images gives the path of each image its texture layers use (by image
+    id); locators each Texture Locator's settings and transform (by item
+    id). Change values and give them back to set_material_group."""
+    ok, text = _operandi.material_get(str(tag))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def set_material_group(tag, data):
+    """Writes layers back into the material tag's group as one undo step:
+    data holds "group" and/or "layers" in the shape material_group gives.
+    Each layer must already be in that material and keeps its place, kind,
+    image and locator; only its settings change."""
+    ok, text = _operandi.material_set(str(tag), _json.dumps(data))
+    if not ok:
+        raise CommandError(text)
+
+
+def file_materials(path):
+    """Reads the materials of an interchange file without importing it:
+    {"materials": {tag: as material_group gives it}, "notes": [...]}. The
+    scene stays as it is."""
+    ok, text = _operandi.file_materials(str(path))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
 
 
 def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None):
@@ -186,19 +272,29 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, selected=False):
+def export_file(path, format=None, items=None, local=False, selected=False):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
-    file's extension). selected=True writes only the selected items, what
-    is under them and the items above them. The document keeps its own
-    file name and saved state."""
+    file's extension). The document keeps its own file name and saved
+    state. With items (a list of item ids) only those items are written,
+    in that order; local=True writes each in its own coordinates (no
+    parent, no placement). selected=True instead writes only the selected
+    items, what is under them and the items above them. Returns the
+    export's notes: a list of what it left out or approximated (empty
+    when nothing was)."""
     args = {"filename": str(path)}
     if format is not None:
         args["format"] = format
+    if items is not None:
+        args["items"] = ",".join(str(int(i)) for i in items)
+    if local:
+        args["local"] = True
     if selected:
         args["selected"] = True
-    run("scene.saveAs", **args)
-
+    ok, text = _operandi.export(_json.dumps(args))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
 
 def select_items(ids, mode="set"):
     """Selects items by id for Merge Meshes, Parent to Group Locator or
@@ -263,6 +359,17 @@ def copy_set(item, id, offset=None, rotation=None, scale=None, hidden=None, vari
     run("operandi.replicator.set", item=int(item), merge=True, settings=settings)
 
 
+def mesh_check(items=None, gap=None, all=None):
+    """Checks meshes for mistakes, as the MCP bridge's mesh_check does,
+    and changes nothing: for each shown mesh (or `items` and their
+    children) whether it is closed, its open and non-manifold edges,
+    pieces, holes, volume and where it leaks, plus near_misses: pairs of
+    meshes closer than `gap` metres (default 2% of the smaller one's size)
+    without touching. Run it after each step."""
+    return _bridge("mesh_check", {"items": None if items is None else [int(i) for i in items],
+                                  "gap": gap, "all": all})
+
+
 def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
     """Sets the selection mode ("vertex", "edge", "polygon" or "item") and
     selects components of `item` (default the active item) by index:
@@ -271,6 +378,101 @@ def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
     active one, so tool_run() works on it."""
     return _bridge("select", {"mode": mode, "item": item, "vertices": vertices,
                               "edges": edges, "faces": faces, "add": add or None})
+
+
+def selection(item=None):
+    """What is selected, as a dict: mode ("vertex", "edge", "polygon",
+    "item", "center" or "pivot"), tag_mode ("material", "part",
+    "selection_set" or None), item (the active item's id, or None), items
+    (every selected item, the active one first), and the active mesh's
+    vertices [i, ...], edges [[a, b], ...] and faces [i, ...] in the order
+    they were picked. Each mode keeps its own list, also while another
+    mode is on, so read the one that mode names.
+    meshes lists the same three for every active mesh: [{"item",
+    "vertices", "edges", "faces"}, ...]. on_stack is None, or components
+    picked on the active mesh's Mesh Stack result: {"level", "vertices",
+    "edges", "faces"}, whose numbers are that result's and not the
+    mesh's. With item, the lists are that mesh's own. Changes nothing."""
+    args = {} if item is None else {"item": int(item)}
+    return query("operandi.selection.query", **args)
+
+
+def tool():
+    """The open tool as a dict, or None with no tool: name (use this one
+    in code; it stays when the label is reworded), label, preset (a tool
+    preset's id, or None), armed (True while it waits for its first
+    click), error (why it shows no result, or None), values (its settings
+    as {name: value}, or None), falloffs [{"type", "mix", "values"}, ...],
+    and action_center and symmetry as the functions of those names give
+    them. Changes nothing."""
+    return query("operandi.tool.query")
+
+
+def action_center():
+    """The Action Center as a dict: name (as its menu says, or None for a
+    mixed pair), center_mode and axis_mode, center [x, y, z] in world
+    metres, axes (the X, Y and Z axes, each a world direction), and groups
+    [{"item", "center", "axes"}, ...]: one per piece under Local, and one
+    per item in Items mode. With a transform tool open they are that
+    tool's, otherwise the ones Move would start with. With nothing to act
+    on, center and axes are None and reason says why. Changes nothing."""
+    return query("operandi.actionCenter.query")
+
+
+def work_plane():
+    """The work plane as a dict: automatic, center [x, y, z], axes (X and
+    Z lie in the plane, Y is its normal) and normal. While automatic is
+    True each view picks its own plane, and the rest are None."""
+    return query("operandi.workPlane.query")
+
+
+def symmetry():
+    """The Symmetry setting as a dict: on, axis ("x", "y", "z",
+    "arbitrary" or None), normal and offset (the plane is normal . p =
+    offset in the mesh's own space, metres), work_plane and topology."""
+    return query("operandi.symmetry.query")
+
+
+def falloff_weights(item=None):
+    """The active falloff's weight for each point of a mesh (default: the
+    active one), in point order, or None with no falloff. Scale an edit by
+    it and the command respects falloff as the tools do."""
+    args = {} if item is None else {"item": int(item)}
+    return query("operandi.falloff.weights", **args)
+
+
+def raycast(origin, direction, near=0.0, far=None, items=None):
+    """The nearest visible polygon a ray crosses: {"item", "face",
+    "distance", "position", "normal"}, or None for a miss. origin and
+    direction are [x, y, z] in world space (direction can be any length);
+    near and far limit the distance in metres; items tests only those
+    ids. It tests meshes as modelled, not a Mesh Stack's or a
+    subdivision's result, and hidden polygons don't stop the ray."""
+    args = {"origin": [float(v) for v in origin],
+            "direction": [float(v) for v in direction],
+            "near": float(near)}
+    if far is not None:
+        args["far"] = float(far)
+    if items is not None:
+        args["items"] = [int(i) for i in items]
+    return query("operandi.scene.raycast", **args)
+
+
+def commands(filter=None):
+    """Every command's name, or with filter the ones in that area or with
+    that word in their name. Kits' [[command]] ones are in it, their
+    [[python.command]] ones are not."""
+    args = {} if filter is None else {"filter": str(filter)}
+    return query("operandi.command.query", **args)
+
+
+def command_help(name):
+    """Everything about one command, as a dict: name, area, help, about,
+    usage, example, aliases, args (what a typed line takes), json_args
+    (what it takes without a window), class ("undoable", ...), query (it
+    can answer) and headless (it needs no window). An unknown name raises
+    CommandError."""
+    return query("operandi.command.query", name=str(name))
 
 
 def selection_op(op, **args):
@@ -404,6 +606,78 @@ def create_item(type, name=None, parent=None, position=None, rotation=None, scal
     return item
 
 
+def anim_get(item):
+    """An item's animation, as the scene file saves it:
+    {"item", "joint", "transform", "pivot", "channels", "rig", "time"}.
+    channels maps a channel name (pos.X ... scl.Z, or another animated
+    channel) to {"curve": {"keys": [...]}, "rest"}; each key has a "time"
+    in whole ticks and a "value" (angles in radians), plus its slopes when
+    they aren't the default. rig lists the constraint pieces that drive
+    the item. time gives the scene's "rate" ([num, den] frames per
+    second), "start", "end", "current" and "ticks_per_second"."""
+    ok, text = _operandi.anim_get(int(item))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def anim_set(item, channels=None, remove_rig=None, transform=None, pivot=None):
+    """Replaces whole channels of an item as one undo step and poses the
+    scene at the current time: channels maps a channel name to
+    {"curve", "rest"} in the shape anim_get gives, or None to remove that
+    channel's keys. remove_rig lists ids of rig pieces (from anim_get's
+    "rig") that drive this item, to remove with their settings. Keys must be in time order,
+    one per time. transform and pivot replace the item's own values, in
+    the shapes anim_get gives; animated channels still pose it."""
+    data = {}
+    if transform is not None:
+        data["transform"] = transform
+    if pivot is not None:
+        data["pivot"] = pivot
+    if channels is not None:
+        data["channels"] = channels
+    if remove_rig is not None:
+        data["remove_rig"] = [int(i) for i in remove_rig]
+    ok, text = _operandi.anim_set(int(item), _json.dumps(data))
+    if not ok:
+        raise CommandError(text)
+
+
+def file_axes():
+    """How Import turns a Y-up file into the scene (File Import's up axis
+    preference): the three columns of the turn, each [x, y, z]."""
+    ok, text = _operandi.file_axes()
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def file_items(path):
+    """Every item a file would import, read without importing anything:
+    {"items": [...], "notes": [...]}. Each item has the id, name, kind,
+    parent and tags items() gives and the fields anim_get gives. The ids
+    are the file's own and name no item in the scene."""
+    ok, text = _operandi.file_items(str(path))
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
+def history():
+    """The undo history: {"mark", "undo", "redo"}. undo lists the steps
+    Edit > Undo would take back, oldest first, and redo the steps Edit >
+    Redo would bring back, next first; each is {"label", "mark"}. mark
+    goes up by one every time a step is recorded (undo and redo leave it
+    alone), and a step's mark is the history's mark when it was recorded,
+    so comparing marks tells whether anything was recorded since.
+    A script's or kit command's steps become one when it ends; that step
+    keeps the mark of the first of them."""
+    ok, text = _operandi.history()
+    if not ok:
+        raise CommandError(text)
+    return _json.loads(text)
+
+
 def undo(steps=1):
     """Undoes the last step (or `steps` steps), as Edit > Undo does.
     Returns True; raises CommandError when there is nothing to undo."""
@@ -450,9 +724,13 @@ def items(tag=None, value=None):
 
 
 def tag(item, kind):
-    """The item's tag of type kind ("" when it has none)."""
-    answer = query("item.channel", item=item, name="tag:" + kind, value="?")
-    return "" if answer is None else str(answer)
+    """The item's tag of type kind ("" when it has none), as the text
+    stored: a JSON value comes back as its text, not decoded."""
+    ok, text = _operandi.call(
+        "query", _line("item.channel", {"item": item, "name": "tag:" + kind, "value": "?"}))
+    if not ok:
+        raise CommandError(text)
+    return "" if text in (None, "null") else str(text)
 
 
 def tags(item):
@@ -472,7 +750,7 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None):
+def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
@@ -480,7 +758,11 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
     about it: intensity_unit, dissolve, size, shape, falloff, visibility,
     light_group, links, a mesh light's mesh and use_mesh_transform, a dome
     light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons,
-    tags, UVs and normals come too. time: seconds, the scene at that moment
+    tags, UVs and normals come too. maps: "all" or map names; each
+    geometry mesh then also has "maps", its vertex maps in the mesh's order:
+    name, kind ("uv", "weight", "color"), domain ("point" or "corner", in
+    polygons order), values (None where a map has no value) and, for UV
+    maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment
     (the document doesn't move). lxo: True adds "lxo", the records an LXO
     import kept for kits (plug-in materials, node graphs and settings).
     matrices: which scatters carry their copies' world rows: None or "all"
@@ -496,6 +778,10 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
         if not isinstance(geometry, str):
             geometry = ",".join(str(int(g)) for g in geometry)
         args["geometry"] = geometry
+    if maps is not None:
+        if not isinstance(maps, str):
+            maps = ",".join(str(m) for m in maps)
+        args["maps"] = maps
     if time is not None:
         args["time"] = float(time)
     if lxo:
@@ -513,6 +799,46 @@ def view_camera():
     with the view's aspect, size and name: for a bridge whose renderer
     follows the viewport. Only the app answers it."""
     return query("operandi.view.camera")
+
+
+def views():
+    """Every 3D view, as a list of dicts: view_camera()'s for that view,
+    plus id, active and style (its Display button's text). Only the app
+    answers it."""
+    return query("operandi.view.list")
+
+
+def pick(point=None, view=None):
+    """What is under a point of a 3D view. point is (x, y) in the view,
+    counted from its top left corner as view_camera()'s size is; without
+    it, the pointer's last place over a view. view is an id from views()
+    (default: the active view for a point, any view for the pointer).
+    Returns None outside the views, else {"view", "x", "y", "origin",
+    "direction", "hit"}: the world ray through the point, and None or the
+    nearest polygon {"item", "face", "distance", "position"}. In Items
+    mode face is None, because what is drawn there can differ from the
+    mesh. Only the app answers it."""
+    args = {}
+    if point is not None:
+        args["x"], args["y"] = float(point[0]), float(point[1])
+    if view is not None:
+        args["view"] = int(view)
+    return query("operandi.view.pick", **args)
+
+
+def snapping():
+    """Snapping as a dict: on, targets {name: ticked} for the selection
+    mode in use, inner_range and outer_range (screen pixels), and
+    fixed_grid (its size in metres, or None). Only the app answers it."""
+    return query("operandi.snapping.query")
+
+
+def enabled(line):
+    """Whether a command line can run now: {"enabled", "reason", "lit"}.
+    reason says why it can't (what its greyed button's tooltip says) and
+    lit is True when its button shows as on. An unknown command raises
+    CommandError. Only the app answers it."""
+    return query("operandi.command.state", line=str(line))
 
 
 def project_paths():
@@ -544,6 +870,7 @@ _kit_posted = {}     # kit id -> deque of functions waiting for their job
 _kit_timers = {}     # kit id -> {timer id: Timer}
 _kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
+_kit_own = {}        # in a kit's own process: its id -> (module, _Kit)
 
 
 class _Kit:
@@ -560,7 +887,7 @@ class _Kit:
 
 
 def _current_kit(kit):
-    kit = kit or getattr(_kit_local, "kit", None)
+    kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
     if not kit:
         raise CommandError("post() needs kit= outside a kit's own code")
     return kit
@@ -690,19 +1017,30 @@ def panel_get(panel, key=None):
     return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
 
 
+def _kit_adopt(kit, name, folder, python_folder, mod):
+    """This process is the kit's own and mod its entry file."""
+    _kit_own[kit] = (mod, _Kit(kit, name, folder, python_folder))
+
+
+def _kit_find(kit):
+    return _kit_own[kit][0] if kit in _kit_own else _sys.modules.get(kit)
+
+
 def _kit_module(kit):
-    mod = _sys.modules.get(kit)
+    mod = _kit_find(kit)
     if mod is None:
         raise CommandError("Kit {} isn't running".format(kit))
     return mod
 
 
 def _as_kit(kit, call, *args, **kw):
+    # A kit's function can run another kit's command that answers.
+    outer = getattr(_kit_local, "kit", None)
     _kit_local.kit = kit
     try:
         return call(*args, **kw)
     finally:
-        _kit_local.kit = None
+        _kit_local.kit = outer
 
 
 def _kit_start(kit, name, folder, python_folder):
@@ -715,24 +1053,60 @@ def _kit_start(kit, name, folder, python_folder):
         _as_kit(kit, start, _Kit(kit, name, folder, python_folder))
 
 
+def _kit_start_own(kit):
+    mod, info = _kit_own[kit]
+    _as_kit(kit, mod.start, info)
+
+
 def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
     for t in timers.values():
         t.stop()
-    mod = _sys.modules.get(kit)
+    mod = _kit_find(kit)
     stop = getattr(mod, "stop", None) if mod else None
     if stop is not None:
         _as_kit(kit, stop)
 
 
-def _kit_command(kit, name, args_json):
-    mod = _kit_module(kit)
-    fn = getattr(mod, name, None)
+def _kit_function(kit, name):
+    fn = getattr(_kit_module(kit), name, None)
     if fn is None:
         raise CommandError("Kit {} has no function {}".format(kit, name))
-    _as_kit(kit, fn, **_json.loads(args_json))
+    return fn
+
+
+def _kit_command(kit, name, args_json):
+    _as_kit(kit, _kit_function(kit, name), **_json.loads(args_json))
+
+
+def _plain(kit, name, value):
+    """value as JSON text: an answer is plain data, whoever asked."""
+    try:
+        return _json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError) as e:
+        raise CommandError(
+            "{}.{} answers with something that isn't plain data (text, "
+            "numbers, True/False, None, lists, dicts): {}".format(kit, name, e)) from e
+
+
+def _kit_command_answer(kit, name, args_json):
+    value = _as_kit(kit, _kit_function(kit, name), **_json.loads(args_json))
+    _operandi.kit_answer(_plain(kit, name, value))
+
+
+def _kit_answer(kit, command, args):
+    """Runs a kit command that answers inside the running script."""
+    fn = _kit_function(kit, command)
+    try:
+        value = _as_kit(kit, fn, **args)
+    except CommandError:
+        raise
+    except Exception as e:
+        raise CommandError("{}.{}: {}: {}".format(
+            kit, command, type(e).__name__, e)) from e
+    return _json.loads(_plain(kit, command, value))
 
 
 def _kit_run_next(kit):

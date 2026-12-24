@@ -197,6 +197,32 @@ except operandi.CommandError as err:
 }
 
 #[test]
+fn mesh_get_data_reads_back_what_mesh_set_wrote() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+m = operandi.mesh_get()
+operandi.mesh_set(m['points'], m['polygons'], materials=['Red'],
+    uvs={'UVMap': [[(0, 0), (1, 0), (0, 1)]]}, weights={'W': {1: 0.5}},
+    morphs={'Up': {2: (0, 0, 1)}})
+d = operandi.mesh_get(data=True)
+print(d['materials'], d['uvs']['UVMap'][0], d['weights'], d['morphs'])
+# Written back unchanged, it stays the same.
+operandi.mesh_set(d['points'], d['polygons'], materials=d['materials'],
+    uvs=d['uvs'], weights=d['weights'], morphs=d['morphs'])
+print(operandi.mesh_get(data=True) == d)
+",
+    );
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(
+        lines[0],
+        "['Red'] [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]] {'W': {1: 0.5}} {'Up': {2: [0.0, 0.0, 1.0]}}"
+    );
+    assert_eq!(lines[1], "True");
+}
+
+#[test]
 fn stop_interrupts_a_long_script() {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
     let mut e = Editor::default();
@@ -219,6 +245,16 @@ fn stop_interrupts_a_long_script() {
             .error
             .is_some_and(|t| t.contains("KeyboardInterrupt"))
     );
+    // Nor is a Stop lost that comes before the script's first line runs.
+    for _ in 0..50 {
+        let script = Script::start(Source::file_text("while True:\n    pass\n", "<loop>"));
+        let mut script = script.unwrap();
+        script.stop();
+        let end = Instant::now() + Duration::from_secs(10);
+        while script.pump(&mut host, Duration::from_millis(100)).is_none() {
+            assert!(Instant::now() < end, "the script didn't stop");
+        }
+    }
     // The next script isn't hit by a stale Stop.
     drop(_turn);
     assert_eq!(ok(&mut e, "print('next')"), "next\n");
@@ -546,4 +582,290 @@ default = 2.0
     e.mesh_stack.forget_results();
     assert_eq!(y(&e), 3.0, "lifted by the default 2 m");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn export_file_writes_only_the_chosen_items() {
+    let (mut e, first) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-chosen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("chosen.obj");
+    let code = format!(
+        "import operandi
+second = operandi.create_item('mesh', name='Second', position=(5, 0, 0))
+operandi.mesh_set([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [[0, 1, 2, 3]], item=second)
+print(type(operandi.export_file(r'{}', items=[second], local=True)).__name__)",
+        path.display()
+    );
+    assert_eq!(ok(&mut e, &code).trim(), "list");
+    let obj = std::fs::read_to_string(&path).unwrap();
+    // Only the quad, at its own origin: the triangle and the move are left out.
+    assert_eq!(
+        obj.lines().filter(|l| l.starts_with("v ")).count(),
+        4,
+        "{obj}"
+    );
+    assert!(!obj.lines().any(|l| l.starts_with("v 5")), "{obj}");
+    assert!(e.scene.item(first).is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn file_meshes_reads_without_touching_the_scene() {
+    let (mut e, _) = triangle();
+    let dir = std::env::temp_dir().join(format!("operandi-file-meshes-py-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("quad.obj");
+    std::fs::write(
+        &path,
+        "o Quad\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n",
+    )
+    .unwrap();
+    let before = e.scene.clone();
+    let out = ok(
+        &mut e,
+        &format!(
+            "import operandi
+r = operandi.file_meshes(r'{}')
+m = r['meshes'][0]
+print(len(r['meshes']), len(m['points']), m['polygons'])",
+            path.display()
+        ),
+    );
+    assert_eq!(out.trim(), "1 4 [[0, 1, 2, 3]]");
+    assert_eq!(e.scene, before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_json_tag_value_reads_back_whole() {
+    let (mut e, id) = triangle();
+    let out = ok(
+        &mut e,
+        &format!(
+            r#"import operandi, json
+value = json.dumps({{"a": [1, 2], "b": "x y"}}, separators=(",", ":"))
+operandi.set_tag({id}, "KIT.JSON", value)
+print(operandi.tag({id}, "KIT.JSON") == value, operandi.tags({id})["KIT.JSON"] == value)"#
+        ),
+    );
+    assert_eq!(out.trim(), "True True");
+}
+
+#[test]
+fn material_group_round_trip() {
+    let (mut e, _) = triangle();
+    e.scene
+        .shader_tree
+        .ensure_material("Red", &operandi_core::Material::default())
+        .unwrap();
+    let out = ok(
+        &mut e,
+        r#"import operandi
+m = operandi.material_group("Red")
+m["group"]["name"] = "Red Paint"
+operandi.set_material_group("Red", {"group": m["group"]})
+print(operandi.material_group("Red")["group"]["name"])
+try:
+    operandi.set_material_group("Red", {"group": dict(m["group"], parent=12345)})
+except operandi.CommandError as e:
+    print("refused")"#,
+    );
+    assert_eq!(out.trim(), "Red Paint\nrefused");
+}
+
+#[test]
+fn history_lists_the_steps_and_their_marks() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        r#"import operandi
+before = operandi.history()
+operandi.create_item('locator', name='A')
+after = operandi.history()
+print(after['mark'] > before['mark'], after['undo'][-1]['mark'] == before['mark'] + 1)
+operandi.undo()
+print(operandi.history()['redo'][0]['mark'] == before['mark'] + 1)"#,
+    );
+    assert_eq!(out.trim(), "True True\nTrue");
+}
+
+#[test]
+fn anim_get_and_set_round_trip() {
+    let (mut e, first) = triangle();
+    let out = ok(
+        &mut e,
+        &format!(
+            r#"import operandi
+a = operandi.anim_get({first})
+t = a['time']['ticks_per_second']
+operandi.anim_set({first}, {{'pos.X': {{'rest': 0.0, 'curve': {{'keys': [
+    {{'time': 0, 'value': 0.0}}, {{'time': t, 'value': 3.0}}]}}}}}})
+b = operandi.anim_get({first})
+print(b['channels']['pos.X']['curve']['keys'][1]['value'], operandi.file_axes()[1])
+operandi.anim_set({first}, {{'pos.X': None}})
+t = a['transform']; t['translation'] = [0.0, 2.0, 0.0]
+operandi.anim_set({first}, transform=t, pivot={{'position': [0.0, 1.0, 0.0]}})
+b = operandi.anim_get({first})
+print(len(b['channels']), b['transform']['translation'][1], b['pivot']['position'][1])"#
+        ),
+    );
+    assert_eq!(out.trim(), "3.0 [0.0, 1.0, 0.0]\n0 2.0 1.0");
+}
+
+#[test]
+fn file_items_reads_a_file_without_importing_it() {
+    let path = std::env::temp_dir().join(format!("file-items-{}.obj", std::process::id()));
+    std::fs::write(&path, "o Tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        &format!(
+            "import operandi\nf = operandi.file_items(r'{}')\nprint([(i['name'], i['kind'], sorted(i['channels'])) for i in f['items']], len(operandi.items()))",
+            path.display()
+        ),
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(out.trim(), "[('Tri', 'mesh', [])] 0");
+}
+
+/// A host whose kit `answer_toy` has commands that answer.
+struct AnsweringHost<'a>(&'a mut Editor);
+impl Host for AnsweringHost<'_> {
+    fn run(&mut self, line: &str) -> Result<Option<String>, String> {
+        EditorHost(self.0).run(line)
+    }
+    fn editor(&mut self) -> &mut Editor {
+        self.0
+    }
+    fn kit_call(&mut self, line: &str) -> Option<Result<KitCall, String>> {
+        let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let command = name.strip_prefix("answer_toy.")?.to_owned();
+        let args = rest
+            .split_whitespace()
+            .map(|w| w.split_once(':').unwrap())
+            .map(|(k, v)| (k.to_owned(), v.into()))
+            .collect();
+        Some(Ok(KitCall {
+            kit: "answer_toy".into(),
+            command,
+            args,
+        }))
+    }
+}
+
+#[test]
+fn a_script_gets_a_kit_commands_answer_back() {
+    let _kits = KITS.lock().unwrap_or_else(|p| p.into_inner());
+    let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = std::env::temp_dir().join(format!("operandi-kit-answer-{}", std::process::id()));
+    let pkg = dir.join("python").join("answer_toy");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(
+        pkg.join("__init__.py"),
+        "import operandi
+def make(count='1'):
+    ids = []
+    for i in range(int(count)):
+        operandi.run('mesh.new', name='Made')
+        ids.append(operandi.selection()['item'])
+    return {'ids': tuple(ids), 'kit': operandi._current_kit(None)}
+def nothing():
+    pass
+def broken():
+    raise ValueError('no luck')
+def strange():
+    return object()
+def outer():
+    inner = operandi.run('answer_toy.make count:1')
+    return [len(inner['ids']), operandi._current_kit(None)]
+",
+    )
+    .unwrap();
+    let mut e = Editor::default();
+    let run = |e: &mut Editor, source: Source| run_blocking(&mut AnsweringHost(e), source);
+    let start = kit_jobs::start_job(
+        "answer_toy",
+        "Toy",
+        &dir.to_string_lossy(),
+        &dir.join("python").to_string_lossy(),
+    );
+    assert!(run(&mut e, Source::kit(start.code, "answer_toy", "Start")).ok);
+    let steps = e.history.undo.len();
+    let out = run(
+        &mut e,
+        Source::file_text(
+            "import operandi
+made = operandi.run('answer_toy.make', count=2)
+print(len(made['ids']), type(made['ids']).__name__, made['kit'])
+print(operandi.run('answer_toy.nothing'))
+print(operandi.run('answer_toy.outer'))
+for name in ('broken', 'strange'):
+    try:
+        operandi.run('answer_toy.' + name)
+    except operandi.CommandError as err:
+        print(err)
+print(operandi.run('answer_toy.broken', check=False))
+",
+            "<test>",
+        ),
+    );
+    assert!(out.ok, "{:?}", out.error);
+    let lines: Vec<&str> = out.output.lines().collect();
+    assert_eq!(lines[0], "2 list answer_toy");
+    assert_eq!(lines[1], "None");
+    assert_eq!(lines[2], "[1, 'answer_toy']");
+    assert_eq!(lines[3], "answer_toy.broken: ValueError: no luck");
+    assert!(lines[4].contains("isn't plain data"), "{}", lines[4]);
+    assert_eq!(lines[5], "False");
+    assert_eq!(
+        e.history.undo.len(),
+        steps + 1,
+        "the kit's edits are part of the script's one step"
+    );
+
+    // Run on its own (typed, a menu), the job carries the answer.
+    let mut args = serde_json::Map::new();
+    args.insert("count".into(), "1".into());
+    let job = kit_jobs::answering_job("answer_toy", "make", "Toy Make", &args);
+    let out = run(&mut e, Source::kit(job.code, &job.kit, job.label));
+    assert!(out.answer.is_some_and(|a| a.contains("\"ids\"")));
+    // Without `answers` the returned value is still dropped.
+    let job = kit_jobs::command_job("answer_toy", "make", "Toy Make", &args);
+    let out = run(&mut e, Source::kit(job.code, &job.kit, job.label));
+    assert!(out.ok && out.answer.is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_script_reads_the_selection() {
+    let (mut e, id) = triangle();
+    e.scene.selection.faces = vec![0].into();
+    let out = ok(
+        &mut e,
+        "import operandi
+s = operandi.selection()
+print(s['item'], s['faces'], s['meshes'][0]['faces'])
+print(operandi.selection(s['item'])['faces'])",
+    );
+    assert_eq!(out, format!("{id} [0] [0]\n[0]\n"));
+}
+
+#[test]
+fn a_script_reads_the_tool_state_and_the_commands() {
+    let (mut e, id) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.tool(), operandi.falloff_weights())
+print(operandi.work_plane()['automatic'], operandi.symmetry()['on'])
+print(len(operandi.action_center()['axes']))
+hit = operandi.raycast((0.25, 0.25, 3), (0, 0, -1), items=[operandi.selection()['item']])
+print(hit['item'], hit['face'], hit['distance'])
+print(operandi.raycast((9, 9, 9), (0, 0, 1)))
+print('poly.flip' in operandi.commands('poly.'))
+print(operandi.command_help('poly.flip')['class'])",
+    );
+    let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n");
+    assert_eq!(out, read);
 }

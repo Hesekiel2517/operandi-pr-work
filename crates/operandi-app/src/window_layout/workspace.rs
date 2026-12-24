@@ -286,12 +286,13 @@ impl Operandi {
                 .values()
                 .filter_map(|slot| layouts::kind_named(&slot.kind))
                 .collect();
+            let kits = self.kit_panel_kinds();
             let group = if lower {
                 &mut self.lower_frame
             } else {
                 &mut self.upper_frame
             };
-            let (tabs, mut action) = Operandi::group_tabs(group, ui, &other, &detached);
+            let (tabs, mut action) = Operandi::group_tabs(group, ui, &other, &detached, &kits);
             self.dock_panel_tab_row(ui, float, header);
             for (kind, tab) in tabs {
                 self.track_tab_drag(
@@ -320,7 +321,7 @@ impl Operandi {
                     } else {
                         self.status = format!(
                             "{} is the other group's only tab",
-                            panel_registry::panel_type(kind).name
+                            crate::window_layout::kit_panel_tab::label(kind)
                         );
                     }
                 }
@@ -361,8 +362,13 @@ impl Operandi {
     ) {
         use panel_registry::PanelKind;
         self.help_region(area, crate::help_mode::panel_help_id(kind));
+        if kind == PanelKind::Properties {
+            crate::input_devices::key_dispatch::note_properties_rect(ui.ctx(), area);
+        }
         // UIC-20 / D-12: only a drawn list may take scene-list focus.
-        if kind != PanelKind::Properties && !matches!(kind, PanelKind::Missing(_)) {
+        if kind != PanelKind::Properties
+            && !matches!(kind, PanelKind::Missing(_) | PanelKind::Kit(_))
+        {
             let first_list = self.visible_scene_lists.is_empty();
             self.visible_scene_lists.insert(kind, area);
             if first_list {
@@ -385,7 +391,7 @@ impl Operandi {
             || !self.docked_while_popped(ui, body, crate::panel_popover::PopPanel::Kind(kind))
         {
             let mut inner = ui.new_child(UiBuilder::new().max_rect(body));
-            (panel_registry::panel_type(kind).draw)(self, &mut inner, body);
+            kind.draw(self, &mut inner, body);
         }
     }
 
@@ -1691,7 +1697,7 @@ impl Operandi {
         // SN-01: the snapping switch. Holding Option turns it into an
         // Options button for Snapping Options (Jason's QA); right-click
         // opens them too.
-        let options = ui.input(|i| i.modifiers.alt);
+        let options = self.option_shown();
         // Jason (2026-11-14): the label stays "Snapping" so the toolbar
         // doesn't grow; on/off is the button's accent colour (UIC-23), and
         // Option swaps it to Options (UIC-27), at the same width (UIC-330).
@@ -1727,7 +1733,7 @@ impl Operandi {
                 self.snapping.enabled && !options,
             ))
             .on_hover_text(tip);
-        if snapping.clicked() {
+        if let Some(options) = self.option_click(ui, "Snapping", &snapping) {
             if options {
                 // Below the button, like a popover.
                 self.snapping_options = Some(snapping.rect.left_bottom() + vec2(0., 4.));
@@ -1747,10 +1753,13 @@ impl Operandi {
     /// to the selection or resets a lit one, and shows the plane;
     /// Option-click or right-click opens Work Plane Settings.
     pub(crate) fn work_plane_button(&mut self, ui: &mut Ui) {
-        let settings = ui.input(|i| i.modifiers.alt);
+        // UIC-27: Option shows Options, at the same width (UIC-330).
+        const LABELS: [&str; 2] = ["Work Plane", "Options"];
+        let settings = self.option_shown();
+        let label = LABELS[usize::from(settings)];
         let fixed = self.editor.scene.workplane.fixed;
         let workplane = theme::lit::button(
-            icons::mode_bar_button(ui, icons::Icon::Workplane, "Work Plane"),
+            icons::steady_mode_bar_button(ui, icons::Icon::Workplane, label, &LABELS),
             fixed && !settings,
         );
         let tip = if fixed {
@@ -1761,7 +1770,7 @@ impl Operandi {
         let workplane = ui.add(workplane).on_hover_text(format!(
             "{tip}\nOption-click or right-click: Work Plane Settings"
         ));
-        if workplane.clicked() {
+        if let Some(settings) = self.option_click(ui, "Work Plane", &workplane) {
             if settings {
                 self.show_plane = true;
             } else {
@@ -1884,7 +1893,7 @@ impl Operandi {
         // or off (Toggle Symmetry: back on with the last axis); holding
         // Option shows "Options" and a click opens the options, as does a
         // right-click. The width stays put while Option is held (UIC-330).
-        let options = ui.input(|i| i.modifiers.alt);
+        let options = self.option_shown();
         let on = self.editor.symmetry.axis.is_some();
         let label = format!("Symmetry: {}", self.editor.symmetry.label());
         let shown = if options { "Options" } else { label.as_str() };
@@ -1905,9 +1914,10 @@ impl Operandi {
                     "off"
                 }
             ));
-        let open = if (response.clicked() && options) || response.secondary_clicked() {
+        let click = self.option_click(ui, "Symmetry", &response);
+        let open = if click == Some(true) || response.secondary_clicked() {
             Some(egui::SetOpenCommand::Toggle)
-        } else if response.clicked() {
+        } else if click == Some(false) {
             self.run(Command::ToggleSymmetry);
             Some(egui::SetOpenCommand::Bool(false))
         } else {

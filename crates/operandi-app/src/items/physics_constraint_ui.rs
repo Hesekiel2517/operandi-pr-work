@@ -86,8 +86,22 @@ impl Operandi {
         crate::form::rows::section(ui, "Constraint", false, |ui| {
             joint_rows(ui, item.id, &mut next, &bodies, &light);
         });
-        crate::form::rows::section(ui, "Limits and Motor", false, |ui| {
-            free_axis_rows(ui, &mut next, &light);
+        if next.kind == ConstraintType::Custom {
+            super::physics_constraint_axes_ui::axes_sections(ui, item.id, &mut next, &light);
+        } else {
+            crate::form::rows::section(ui, "Limits and Motor", false, |ui| {
+                free_axis_rows(ui, &mut next, &light);
+            });
+        }
+        let leads: Vec<(Option<u64>, String)> = std::iter::once((None, "Nothing".to_string()))
+            .chain(
+                (self.editor.scene.physics_constraints())
+                    .filter(|i| i.id != item.id)
+                    .map(|i| (Some(i.id), i.name.clone())),
+            )
+            .collect();
+        crate::form::rows::section(ui, "Follow", false, |ui| {
+            follow_rows(ui, item.id, &mut next, &leads, &light);
         });
         let at = self
             .editor
@@ -145,7 +159,7 @@ impl Operandi {
         let (_, turn, _) = world.to_scale_rotation_translation();
         let frame = glam::DMat4::from_rotation_translation(turn, at);
         let mut marks = crate::render::locator_shape_ui::axis_cross_marks(frame, half);
-        if c.kind.has_free_axis() {
+        if c.kind.has_free_axis() || c.kind == ConstraintType::Custom {
             let axis = turn * DVec3::X * half * FREE_AXIS_REACH;
             marks.push(Mark::Axis([at - axis, at + axis], 0));
         }
@@ -167,7 +181,7 @@ impl Operandi {
     }
 }
 
-/// Type, Body A, Body B, Collide Connected.
+/// Type, Body A, Body B, Collide Connected, Enabled.
 fn joint_rows(
     ui: &mut Ui,
     id: u64,
@@ -189,7 +203,7 @@ fn joint_rows(
         &kinds,
     )
     .response
-    .on_hover_text("Fixed glues; Ball turns freely about a point; Hinge turns about the X axis; Slider slides along it; Spring pulls the bodies together; Bond holds shattered pieces as one until a hit breaks it");
+    .on_hover_text("Fixed glues; Ball turns freely about a point; Hinge turns about the X axis; Slider slides along it; Spring pulls the bodies together; Bond holds shattered pieces as one until a hit breaks it; Custom sets each of the six axes on its own");
     let a_choices: Vec<(Option<u64>, &str)> =
         bodies.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(
@@ -216,6 +230,9 @@ fn joint_rows(
     light(&["constraintCollide"], next.collide != new.collide);
     crate::option_row::check(ui, "Collide Connected", &mut next.collide)
         .on_hover_text("Whether the two joined bodies still collide with each other");
+    light(&["constraintEnabled"], next.enabled != new.enabled);
+    crate::option_row::check(ui, "Enabled", &mut next.enabled)
+        .on_hover_text("Whether the constraint holds; key it or set it with a rule to switch it during the simulation");
 }
 
 /// Limits, Lower, Upper, Motor, Motor Speed, Motor Strength.
@@ -310,6 +327,33 @@ fn axis_value(ui: &mut Ui, label: &str, value: &mut f64, hinge: bool) {
                     .distance(),
             );
         }
+    });
+}
+
+/// Follows and Ratio: gears, racks and pulleys without teeth or ropes.
+fn follow_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut PhysicsConstraint,
+    leads: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let choices: Vec<(Option<u64>, &str)> = leads.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(ui, &format!("constraint-follow-{id}"), "Follows", &mut next.follow, &choices)
+        .response
+        .on_hover_text("Another hinge, slider or Custom constraint whose motion this one follows: two hinges are gears or a belt, a slider after a hinge a rack, two sliders a rope over a pulley");
+    let new = PhysicsConstraint::default();
+    ui.gated_ui(next.follow.is_none().then_some("Pick a constraint to follow first"), |ui| {
+        light(&["constraintFollowRatio"], next.follow_ratio != new.follow_ratio);
+        crate::option_row::field_row(ui, "Ratio", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.follow_ratio)
+                    .speed(0.01)
+                    .range(-1.0e4..=1.0e4)
+                    .max_decimals(4),
+            )
+            .on_hover_text("Its motion per unit of the other's: -1 turns a gear of the same size the other way, -0.5 one twice as big; for a rack, metres per radian (the pinion's radius)");
+        });
     });
 }
 
@@ -414,6 +458,10 @@ fn constraint_change(old: &PhysicsConstraint, new: &PhysicsConstraint) -> Option
         (old.body_a != new.body_a).then_some(ConstraintEdit::BodyA(new.body_a)),
         (old.body_b != new.body_b).then_some(ConstraintEdit::BodyB(new.body_b)),
         (old.collide != new.collide).then_some(ConstraintEdit::Collide(new.collide)),
+        (old.enabled != new.enabled).then_some(ConstraintEdit::Enabled(new.enabled)),
+        (old.follow != new.follow).then_some(ConstraintEdit::Follow(new.follow)),
+        (old.follow_ratio != new.follow_ratio && new.follow_ratio != 0.0)
+            .then_some(ConstraintEdit::FollowRatio(new.follow_ratio)),
         (old.limited != new.limited).then_some(ConstraintEdit::Limited(new.limited)),
         (old.lower != new.lower).then_some(ConstraintEdit::Lower(new.lower)),
         (old.upper != new.upper).then_some(ConstraintEdit::Upper(new.upper)),
@@ -428,7 +476,8 @@ fn constraint_change(old: &PhysicsConstraint, new: &PhysicsConstraint) -> Option
         (old.break_torque != new.break_torque)
             .then_some(ConstraintEdit::BreakTorque(new.break_torque)),
     ];
-    edits.into_iter().flatten().next()
+    (edits.into_iter().flatten().next())
+        .or_else(|| super::physics_constraint_axes_ui::axes_change(old, new))
 }
 
 /// The bond view (physics stage 8c): bonds with a break limit are drawn

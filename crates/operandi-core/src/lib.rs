@@ -42,17 +42,18 @@ mod physics;
 pub(crate) use physics::{
     physics_adapter, physics_bake, physics_cloth_adapter, physics_continua_adapter,
     physics_force_adapter, physics_particle_adapter, physics_replica_adapter,
-    physics_smoke_adapter, physics_smoke_output,
+    physics_replica_links, physics_smoke_adapter, physics_smoke_output,
 };
 #[allow(unused_imports)]
 pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
-    physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
-    physics_force_commands, physics_forces, physics_items, physics_motion,
-    physics_particle_commands, physics_particles, physics_point_values, physics_replicas,
-    physics_rules, physics_runtime, physics_shatter, physics_shatter_presets, physics_smoke,
-    physics_smoke_commands, physics_surface, physics_surface_cache, physics_surface_commands,
-    physics_surface_mesh, physics_values, physics_whitewater, physics_whitewater_commands,
+    physics_constraint_axes, physics_constraint_commands, physics_constraints, physics_continua,
+    physics_continua_commands, physics_estimate, physics_force_commands, physics_forces,
+    physics_items, physics_motion, physics_particle_commands, physics_particles,
+    physics_point_values, physics_replicas, physics_rules, physics_runtime, physics_shatter,
+    physics_shatter_presets, physics_smoke, physics_smoke_commands, physics_start_size,
+    physics_surface, physics_surface_cache, physics_surface_commands, physics_surface_mesh,
+    physics_values, physics_whitewater, physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -62,8 +63,9 @@ mod uv;
 pub(crate) use uv::corner_uv;
 #[allow(unused_imports)]
 pub use uv::{
-    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_export,
-    uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry, uv_tools,
+    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_errors,
+    uv_export, uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry,
+    uv_tools,
 };
 /// Largest file read whole: interchange imports, Gaussian Splats captures
 /// and VDB files. Text OBJ files of real models can be large;
@@ -84,14 +86,14 @@ pub use align_tools::{
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
     curve_fit, curve_ops, curve_pieces, curves, edges_to_curves, patch, patch_live, path_tools,
-    pen, pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
-    solid_sketch_symmetry, text, topology_pen,
+    pen, pen_interactive, ring_shape, sketch, sketch_extrude, solid_sketch_editor,
+    solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, journal_parts, persistence, user_defaults,
+    command_runtime, journal_parts, persistence, scene_features, user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{
@@ -118,6 +120,8 @@ pub use meshops::meshop_mdd;
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
+pub use meshops::meshop_python_history;
+pub use meshops::{frame_state, history_window};
 // Its own line: the app and tests name WeightMapFalloff (#1376).
 pub use meshops::meshop_weight_map_falloff;
 #[allow(unused_imports)]
@@ -174,6 +178,7 @@ pub use typeop::{
 };
 mod primitives;
 pub use pen::*;
+pub use primitives::new_item_primitive::NewItemPrimitive;
 #[allow(unused_imports)]
 pub use primitives::{
     cone, cone_editor, ellipsoid, plane_item, primitive, primitive_shapes, shape_falloff, shapes,
@@ -189,8 +194,8 @@ pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
-    physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
+    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
 pub mod shots;
 mod tools;
@@ -215,7 +220,7 @@ pub use drop_action::DropAction;
 pub mod editor;
 pub use command_record::{CommandClass, CommandRecord, RecordLog, Source, StepRecords};
 pub use history_settings::*;
-mod geometry;
+pub mod geometry;
 #[allow(unused_imports)]
 pub(crate) use geometry::slice_cut;
 pub use geometry::tag::Tag;
@@ -296,13 +301,13 @@ pub mod duplication;
 #[allow(unused_imports)]
 pub use duplication::best_fit;
 #[allow(unused_imports)]
-pub(crate) use duplication::duplicate_hierarchy;
-#[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
     replicator, transform_duplicate,
 };
+#[allow(unused_imports)]
+pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
 pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;
@@ -323,6 +328,7 @@ pub use absolute_scaling::*;
 pub use command_registry::scene_sample;
 #[allow(unused_imports)]
 pub use command_registry::scene_snapshot;
+pub use command_registry::{selection_query, state_query};
 pub use detriangulate::{DetriangulateOptions, DetriangulatePreset};
 pub use edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelOptions, EdgeBevelPreset, EdgeBevelResult,
@@ -330,8 +336,8 @@ pub use edge_bevel::{
     edge_bevel_geometry, edge_bevel_with,
 };
 pub use edge_commands::{
-    EdgeCommand, edge_bridge, edge_bridge_geometry, edge_command_geometry, edge_delete_geometry,
-    edge_join_symmetric_geometry, edge_subdivide_geometry,
+    EdgeCommand, SUBDIVIDE_PERCENT, edge_bridge, edge_bridge_geometry, edge_command_geometry,
+    edge_delete_geometry, edge_join_symmetric_geometry, edge_subdivide_geometry,
 };
 pub use edge_crease::{edge_crease_geometry, vertex_weight_geometry};
 pub use edge_extend::{
@@ -369,8 +375,8 @@ pub use kits::kit_progress;
 pub use kits::kit_structure;
 #[allow(unused_imports)]
 pub use kits::{
-    kit_commands, kit_folder, kit_import, kit_live, kit_manifest, kit_reference, kit_render,
-    live_delta, render_renderer, render_snapshot,
+    command_query, kit_commands, kit_folder, kit_import, kit_live, kit_manifest, kit_reference,
+    kit_render, live_delta, render_renderer, render_snapshot,
 };
 pub mod meshblend;
 pub use axis_slice::{AxisSlice, AxisSliceMode, axis_slice_bounds, axis_slice_planes};
@@ -381,7 +387,7 @@ pub use duplicate::{
     Sweep, UvsAround,
 };
 pub use edge_insert::{EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with};
-pub use mesh_slot::{MeshSlot, MeshView};
+pub use mesh_slot::{MeshSlot, MeshView, PackJob};
 pub use packed_mesh::{MeshRead, PackedBuilder, PackedMesh};
 pub use path_slice::{
     CurveSlice, CutPath, PathCutResult, PathCutter, PenSlice, PrimitiveShape, PrimitiveSlice,

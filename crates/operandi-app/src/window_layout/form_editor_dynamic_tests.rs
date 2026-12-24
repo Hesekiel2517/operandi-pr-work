@@ -54,7 +54,7 @@ fn new_dynamic_toolbox_has_a_group_per_mode() {
             ("Vertices".to_owned(), when("vertex"), 1),
             ("Edges".to_owned(), when("edge"), 1),
             ("Polygons".to_owned(), when("polygon"), 1),
-            ("Items".to_owned(), when("item"), 0),
+            ("Items".to_owned(), when("item"), 1),
         ]
     );
     assert_eq!(
@@ -64,7 +64,7 @@ fn new_dynamic_toolbox_has_a_group_per_mode() {
 }
 
 /// Its tools follow the selection mode: Edge mode shows the Edge tab's
-/// tools only, Polygon mode the Polygon tab's, Item mode nothing yet.
+/// tools only, Polygon mode the Polygon tab's, Item mode the item tools.
 #[test]
 fn dynamic_toolbox_follows_the_selection_mode() {
     let root = data_root();
@@ -90,7 +90,15 @@ fn dynamic_toolbox_follows_the_selection_mode() {
     assert!(shown.contains(&poly) && !shown.contains(&edge), "{shown:?}");
     a.run(Command::Mode(Mode::Item));
     frames(&mut a, &ctx, 1);
-    assert!(sections(&a, id).is_empty());
+    let items = [
+        "Add Item",
+        "Primitives",
+        "Duplicate",
+        "Center and Pivot",
+        "Arrange",
+        "Clean Up",
+    ];
+    assert_eq!(sections(&a, id), items);
 }
 
 /// An unknown preset is refused and makes nothing.
@@ -164,4 +172,73 @@ fn ctrl_backtick_opens_the_shipped_dynamic_toolbox() {
         Some(PopPanel::Form(dynamic::SHIPPED.into()))
     );
     assert!(a.pie.is_none(), "not the Layouts pie");
+}
+
+/// Dynamic Toolbox is a form property (Jason, 2026-12-24): on, each mode
+/// starts with every tool the form had and then changes alone; off, modes
+/// that still match are one list again.
+#[test]
+fn a_form_turns_into_a_dynamic_toolbox_and_back() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    let id = "toolbox.mine";
+    a.execute(&format!("operandi.form.new id:{id} label:Mine"));
+    for line in ["Bevel", "Grow"] {
+        a.execute(&format!("operandi.form.add line:{line} form:{id}"));
+    }
+    let before = a.forms.get(id).cloned().unwrap();
+    assert_eq!(before.controls.len(), 2);
+    assert!(!a.is_mode_toolbox(id));
+    let set = |a: &mut Operandi, on: bool| {
+        a.execute(&format!(
+            "operandi.form.set attr:dynamic value:{on} form:{id}"
+        ));
+    };
+    set(&mut a, true);
+    assert!(a.is_mode_toolbox(id), "{}", a.status);
+    let groups = |a: &Operandi| -> Vec<usize> {
+        let made = a.forms.get(id).unwrap();
+        made.controls
+            .iter()
+            .map(|c| match &c.form {
+                Some(FormRef::Inline(g)) => g.controls.len(),
+                other => panic!("not a group: {other:?}"),
+            })
+            .collect()
+    };
+    assert_eq!(groups(&a), [2, 2, 2, 2]);
+    set(&mut a, false);
+    assert_eq!(a.forms.get(id), Some(&before), "back as it was");
+    // One mode changed on its own keeps its own group.
+    set(&mut a, true);
+    a.execute(&format!("operandi.workbench.delete index:0 form:{id}#1"));
+    assert_eq!(groups(&a), [2, 1, 2, 2], "{}", a.status);
+    set(&mut a, false);
+    assert!(!a.is_mode_toolbox(id));
+    assert_eq!(groups(&a), [2, 1]);
+}
+
+/// A workbench turns into one too, unless it holds Tool Properties rows,
+/// which only a workbench draws: then nothing changes.
+#[test]
+fn a_workbench_turns_into_a_dynamic_toolbox() {
+    let root = data_root();
+    let (mut a, _ctx) = app(&root);
+    let id = "toolbox.bench";
+    let dynamic = format!("operandi.form.set attr:dynamic value:true form:{id}");
+    a.execute(&format!("operandi.form.new id:{id}"));
+    a.execute(&format!(
+        "operandi.form.set attr:workbench value:true form:{id}"
+    ));
+    a.execute(&format!("operandi.workbench.add Bevel form:{id}"));
+    a.execute(&format!(
+        "operandi.workbench.addProperty Bevel/inset form:{id}"
+    ));
+    let before = a.forms.get(id).cloned().unwrap();
+    a.execute(&dynamic);
+    assert!(a.status.contains("buttons only"), "{}", a.status);
+    assert_eq!(a.forms.get(id), Some(&before));
+    a.execute(&format!("operandi.workbench.delete index:1 form:{id}"));
+    a.execute(&dynamic);
+    assert!(a.is_mode_toolbox(id), "{}", a.status);
 }

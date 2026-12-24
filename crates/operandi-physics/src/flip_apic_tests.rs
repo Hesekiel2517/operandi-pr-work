@@ -133,6 +133,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let mut particles = world.start(&state);
     let omega = 4.0;
@@ -146,6 +147,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
     let solids = Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     };
     let moment = Moment {
         before: &state,
@@ -154,6 +156,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         t: 1.0,
         h: 1.0 / 96.0,
         step: 0,
+        walls: None,
     };
     for _ in 0..steps {
         world.substep(run, &mut particles[0], &solids, &moment);

@@ -4,6 +4,7 @@
 //! 17.0v8, recognized only when a file matches every LXE-IMP-01 rule. A file
 //! that matches only some of them is handed to the Modo profile rules
 //! unchanged; the two rule sets are never mixed in one file.
+use super::materials_own::{self, Found};
 use super::transform_stack_import::INVERSE_LINK;
 use super::vmap_read::{self, Domain, Gathered};
 use super::wire::{Chunk, Reader};
@@ -154,7 +155,7 @@ fn geometry_groups(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<(Vec<Strin
             b"CHNM" => {
                 let n = r.u32()? as usize;
                 if n > ch.data.len() / 2 {
-                    return refuse(ch, "resource_limit", "CHNM count exceeds payload");
+                    return refuse(ch, "truncated_payload", "CHNM count exceeds its payload");
                 }
                 for _ in 0..n {
                     names.push(r.string(c)?);
@@ -182,7 +183,7 @@ fn geometry_groups(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<(Vec<Strin
                 let item = shape(r.u32())?;
                 require(shape(r.take(22))? == LAYR_TAIL && r.done())?;
                 if layers.len() >= MAX_ITEMS {
-                    return refuse(ch, "resource_limit", "Too many meshes");
+                    return refuse(ch, "scene_size_limit", "Too many meshes");
                 }
                 layers.push(Layer {
                     item,
@@ -226,21 +227,68 @@ fn geometry_groups(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<(Vec<Strin
     Ok((names, layers))
 }
 
+/// A Shader Tree item (LXM-01, LXM-02): its place under the render item and
+/// its texts.
+fn shading_item(
+    kind: String,
+    name: String,
+    subs: &[Chunk<'_>],
+    c: &mut Control<'_>,
+) -> Step<Found> {
+    let mut found = Found {
+        kind,
+        name,
+        ..Default::default()
+    };
+    for sub in subs {
+        let mut s = Reader::new(sub.data, sub.offset);
+        match &sub.id {
+            b"LINK" if found.parent.is_none() => {
+                require(shape(s.string(c))? == "parent")?;
+                found.parent = Some((shape(s.u32())?, shape(s.u32())?));
+            }
+            b"CHNS" => {
+                let channel = shape(s.string(c))?;
+                let value = shape(s.string(c))?;
+                require(matches!(channel.as_str(), "ptyp" | "ptag" | "effect"))?;
+                require(found.texts.insert(channel, value).is_none())?;
+            }
+            _ => return Err(Fail::NotProfile),
+        }
+        require(s.done())?;
+    }
+    require(found.parent.is_some())?;
+    Ok(found)
+}
+
+/// A file's items: the meshes with their transforms, and the Shader Tree's.
+type Items = (BTreeMap<u32, Item>, BTreeMap<u32, Found>);
+
 /// Items (LXE-09 to LXE-11), by their file id.
-fn read_items(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<BTreeMap<u32, Item>> {
+fn read_items(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Items> {
+    let mut shading: BTreeMap<u32, Found> = BTreeMap::new();
     let mut items: BTreeMap<u32, Item> = BTreeMap::new();
     let mut renders = 0;
     for ch in chunks.iter().filter(|ch| &ch.id == b"ITEM") {
         c.check("LXE items")?;
         let mut r = Reader::new(ch.data, ch.offset);
         let kind = shape(r.string(c))?;
-        require(matches!(
-            kind.as_str(),
-            "mesh" | "translation" | "rotation" | "scale" | "transform" | "polyRender"
-        ))?;
+        require(
+            matches!(
+                kind.as_str(),
+                "mesh" | "translation" | "rotation" | "scale" | "transform" | "polyRender"
+            ) || materials_own::KINDS.contains(&kind.as_str()),
+        )?;
         let name = r.string(c)?;
         let id = r.u32()?;
         let subs = shape(r.chunks(true, c))?;
+        if materials_own::KINDS.contains(&kind.as_str()) {
+            let found = shading_item(kind, name, &subs, c)?;
+            if items.contains_key(&id) || shading.insert(id, found).is_some() {
+                return refuse(ch, "duplicate_item_id", "Repeated ITEM id");
+            }
+            continue;
+        }
         let mut item = Item {
             kind,
             name,
@@ -307,11 +355,24 @@ fn read_items(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<BTreeMap<u32, I
             }
             _ => item.core.is_some(),
         })?;
-        if items.insert(id, item).is_some() {
+        if shading.contains_key(&id) || items.insert(id, item).is_some() {
             return refuse(ch, "duplicate_item_id", "Repeated ITEM id");
         }
     }
-    Ok(items)
+    Ok((items, shading))
+}
+
+/// Whether the setup action may set `channel` on a mesh or transform item.
+fn allows(kind: &str, channel: &str) -> bool {
+    let known = match kind {
+        "mesh" => &["visible"][..],
+        "translation" => &["type", "pos.X", "pos.Y", "pos.Z"],
+        "rotation" => &["type", "order", "rot.X", "rot.Y", "rot.Z"],
+        "scale" => &["type", "scl.X", "scl.Y", "scl.Z"],
+        "transform" => &["type"],
+        _ => &[],
+    };
+    known.contains(&channel)
 }
 
 /// Setup channels (LXE-12, LXE-IMP-02): the only source of values.
@@ -319,6 +380,7 @@ fn setup_values(
     chunks: &[Chunk<'_>],
     c: &mut Control<'_>,
     items: &BTreeMap<u32, Item>,
+    shading: &BTreeMap<u32, Found>,
     names: &[String],
 ) -> Step<BTreeMap<u32, BTreeMap<String, Value>>> {
     let mut values: BTreeMap<u32, BTreeMap<String, Value>> = BTreeMap::new();
@@ -334,7 +396,7 @@ fn setup_values(
                 b"ITEM" => {
                     let id = s.u32()?;
                     s.end()?;
-                    if !items.contains_key(&id) {
+                    if !items.contains_key(&id) && !shading.contains_key(&id) {
                         return refuse(
                             ch,
                             "invalid_item_reference",
@@ -363,6 +425,7 @@ fn setup_values(
                         );
                     }
                     let value = match kind {
+                        1 if shading.contains_key(&id) => Value::Float(f64::from(s.u32()? as i32)),
                         2 => Value::Float(s.f32()?),
                         3 => Value::Text(s.string(c)?),
                         _ => {
@@ -374,15 +437,12 @@ fn setup_values(
                         }
                     };
                     s.end()?;
-                    let allowed = match items[&id].kind.as_str() {
-                        "mesh" => &["visible"][..],
-                        "translation" => &["type", "pos.X", "pos.Y", "pos.Z"],
-                        "rotation" => &["type", "order", "rot.X", "rot.Y", "rot.Z"],
-                        "scale" => &["type", "scl.X", "scl.Y", "scl.Z"],
-                        "transform" => &["type"],
-                        _ => &[],
+                    let allowed = match (items.get(&id), shading.get(&id)) {
+                        (Some(item), _) => allows(&item.kind, &name),
+                        (_, Some(found)) => materials_own::allows(&found.kind, &name),
+                        _ => false,
                     };
-                    if !allowed.contains(&name.as_str()) {
+                    if !allowed {
                         return refuse(
                             ch,
                             "unknown_modeling_channel",
@@ -463,7 +523,7 @@ fn build_meshes(
         // item made so far (huge-scene B1).
         scene
             .new_mesh_named(Some(item.name.clone()))
-            .map_err(|e| Error::new("resource_limit", 0, &e))?;
+            .map_err(|e| Error::new("scene_size_limit", 0, &e))?;
         let new = scene.items.last_mut().unwrap();
         new.common.editor_color = item.color;
         new.transform.zxy = true;
@@ -598,9 +658,15 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
         ..Default::default()
     };
     let (names, layers) = geometry_groups(chunks, c)?;
-    let items = read_items(chunks, c)?;
-    let values = setup_values(chunks, c, &items, &names)?;
+    let (items, shading) = read_items(chunks, c)?;
+    let values = setup_values(chunks, c, &items, &shading, &names)?;
     let mut scene = Scene::default();
+    let render = items.iter().find(|(_, i)| i.kind == "polyRender");
+    let tree = materials_own::read(&shading, render.map(|(id, _)| *id), &values)
+        .map_err(|e| Error::new("invalid_materials", 0, &e))?;
+    if let Some(tree) = tree {
+        scene.shader_tree = tree.into();
+    }
     let scene_id = build_meshes(layers, &items, &values, c, &mut scene, &mut report)?;
     place_items(&items, &values, &scene_id, &mut scene, &mut report, c)?;
     // Labels for the result dialog.
@@ -675,7 +741,7 @@ fn points_chunk(
     let n = ch.data.len() / 12;
     *total_points += n;
     if *total_points > MAX_POINTS {
-        return refuse(ch, "resource_limit", "Point budget");
+        return refuse(ch, "scene_size_limit", "Too many points");
     }
     c.charge(n * 24)?;
     let mesh = &mut layer.mesh;
@@ -718,7 +784,7 @@ fn polygons_chunk(
         *total_polygons += 1;
         *total_corners += n;
         if *total_polygons > MAX_POLYGONS || *total_corners > MAX_CORNERS {
-            return refuse(ch, "resource_limit", "Polygon budget");
+            return refuse(ch, "scene_size_limit", "Too many polygons");
         }
         c.charge(64 + n * 8)?;
         let mut vertices = Vec::with_capacity(n);
@@ -770,7 +836,7 @@ fn map_chunk(
     let mut known: BTreeSet<&String> = layer.vmap.keys().collect();
     known.extend(layer.vmad.keys());
     if !known.contains(&name) && known.len() >= MAX_MAPS {
-        return refuse(ch, "resource_limit", "64 maps per mesh");
+        return refuse(ch, "scene_size_limit", "More than 64 UV maps on a mesh");
     }
     let mut points = BTreeMap::new();
     let mut seams = Vec::new();

@@ -19,6 +19,7 @@ mod import_extras;
 pub mod kept;
 mod lxe;
 mod lxe_stack;
+mod materials_own;
 mod metadata;
 mod morph_influence_import;
 mod phase1;
@@ -79,6 +80,21 @@ impl fmt::Display for Error {
                 self.detail, self.offset
             );
         }
+        // Nothing is wrong with the file; it is only too big.
+        if self.category == "resource_limit" {
+            return write!(
+                f,
+                "This scene is too big to open with the memory that's free right now. Close other scenes or apps and try again. ({}, byte {})",
+                self.detail, self.offset
+            );
+        }
+        if self.category == "scene_size_limit" {
+            return write!(
+                f,
+                "This scene is bigger than an Operandi scene can be: {} (at byte {}).",
+                self.detail, self.offset
+            );
+        }
         // OLD-05: format 1.x (Modo 202 and earlier) isn't read yet.
         if matches!(self.format, Some((major, _)) if major <= 1) {
             return f.write_str(
@@ -96,8 +112,8 @@ impl fmt::Display for Error {
         }
         write!(
             f,
-            "{} at byte {}: {}. Bounded modeling import only.",
-            self.category, self.offset, self.detail
+            "Operandi couldn't open this LXO file: {} (at byte {}). Please report it with the file (Help > Report Bug or Idea).",
+            self.detail, self.offset
         )
     }
 }
@@ -133,20 +149,16 @@ impl Default for Limits {
 pub struct Control<'a> {
     pub limits: Limits,
     pub used: usize,
-    strings: usize,
-    chunks: usize,
-    records: usize,
+    /// What the longest list of sub-records so far was charged. One
+    /// container's list is dropped before the next is read, so only the
+    /// longest counts.
+    sub_list: usize,
     pub progress: &'a mut dyn FnMut(&str) -> bool,
     /// LXO-LEG-Q05: a format 4.x file with no ENCO or a non-UTF-8 one reads
     /// a name that isn't UTF-8 as Windows-1252 (`Reader::name`).
     pub ansi_names: bool,
     /// Names decoded that way, for the report's note.
     pub ansi_decoded: std::collections::BTreeSet<String>,
-    /// OLD-03: an old-format (4.x and older) file stops reading sub-records
-    /// at the metadata limit instead of refusing the whole file.
-    pub lenient_metadata: bool,
-    /// Containers whose sub-records were cut short that way.
-    pub cut_short: usize,
     /// The top-level chunk being read (id, byte offset), so a refusal
     /// names where it happened (OLD-05).
     pub at: Option<([u8; 4], usize)>,
@@ -156,14 +168,10 @@ impl<'a> Control<'a> {
         Self {
             limits: Limits::default(),
             used: 0,
-            strings: 0,
-            chunks: 0,
-            records: 0,
+            sub_list: 0,
             progress,
             ansi_names: false,
             ansi_decoded: Default::default(),
-            lenient_metadata: false,
-            cut_short: 0,
             at: None,
         }
     }
@@ -188,6 +196,15 @@ impl<'a> Control<'a> {
             Ok(())
         }
     }
+    /// Limits for a second pass over the same file: what is left of the
+    /// working memory, or the default when that is more.
+    fn limits_left(&self) -> Limits {
+        let left = self.limits.working_bytes.saturating_sub(self.used);
+        Limits {
+            input_bytes: self.limits.input_bytes,
+            working_bytes: left.max(Limits::default().working_bytes),
+        }
+    }
     /// An error at the chunk being read, naming it and whether it holds
     /// geometry (OLD-05); at byte 0 before the first chunk.
     fn located(&self, category: &'static str, detail: &str) -> Error {
@@ -208,43 +225,28 @@ impl<'a> Control<'a> {
             None => Error::new(category, 0, detail),
         }
     }
-    /// Whether the next sub-record is over the metadata limit in an
-    /// old-format file, where it is skipped instead (OLD-03).
-    pub(crate) fn cut_here(&mut self, sub: bool) -> bool {
-        if sub && self.lenient_metadata && self.records >= MAX_RECORDS {
-            self.cut_short += 1;
-            true
-        } else {
-            false
-        }
-    }
+    /// Charges a string of `n` bytes. Its chunk holds it, so its length
+    /// and number need no limit of their own.
     fn string(&mut self, n: usize) -> Result<()> {
-        self.strings = self
-            .strings
-            .checked_add(n)
-            .ok_or_else(|| Error::new("resource_limit", 0, "String budget overflow"))?;
-        if n > 1_048_576 || self.strings > 16 * 1024 * 1024 {
-            return Err(Error::new("resource_limit", 0, "String budget exceeded"));
-        }
-        self.charge(n * 4 + 64)
+        self.charge(n.saturating_mul(4).saturating_add(64))
     }
-    fn record(&mut self, sub: bool) -> Result<()> {
-        if sub {
-            self.records += 1;
-        } else {
-            self.chunks += 1;
+    /// Charges one more entry of a chunk list that has `len` already. No
+    /// count is too many: every chunk takes bytes in the file, and the
+    /// working-memory budget holds what is made of them.
+    fn list_entry(&mut self, len: usize, sub: bool) -> Result<()> {
+        // Twice, for the room a growing list keeps spare.
+        const ENTRY: usize = std::mem::size_of::<Chunk<'_>>() * 2;
+        if !sub {
+            return self.charge(ENTRY);
         }
-        if self.records > MAX_RECORDS || self.chunks > 100_000 {
-            Err(self.located("resource_limit", "Metadata record count limit"))
-        } else {
-            Ok(())
+        let list = (len + 1) * ENTRY;
+        if list > self.sub_list {
+            self.charge(list - self.sub_list)?;
+            self.sub_list = list;
         }
+        Ok(())
     }
 }
-/// Most metadata sub-records (item, action and envelope records) one file
-/// may hold. Geometry (points, polygons, map and tag entries) never counts
-/// (OLD-02).
-const MAX_RECORDS: usize = 1_000_000;
 /// Geometry chunks of a layer.
 fn is_geometry(id: &[u8; 4]) -> bool {
     matches!(
@@ -524,7 +526,7 @@ fn parse_reserved(bytes: &[u8], control: &mut Control<'_>, forms: &[[u8; 4]]) ->
         };
         raw.and_then(|mut raw| {
             // ACS3 rigs are rebuilt as Auto Rigs (spec lxo-acs3-rigs).
-            let acs3 = acs3_import::plan(bytes, &mut raw.items, &mut raw.report, true);
+            let acs3 = acs3_import::plan(bytes, &mut raw.items, &mut raw.report, true, control);
             acs3_import::prune_legacy(&mut raw);
             let mut candidate =
                 convert::convert(raw, control, form == *b"LXPM" || character_preset)?;

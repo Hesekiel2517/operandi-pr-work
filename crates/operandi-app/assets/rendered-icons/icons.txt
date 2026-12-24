@@ -457,6 +457,7 @@ prim-cylinder Cylinder
 prim-ellipsoid Ellipsoid
 prim-plane PrimPlane
 prim-sphere Sphere
+prim-teapot PrimTeapot
 prim-torus Torus
 prim-tube Tube
 primitive-slice PrimitiveSlice

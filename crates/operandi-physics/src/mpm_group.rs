@@ -15,12 +15,13 @@
 use parry3d::math::Vector;
 
 use super::{
-    Grid, Held, Hold, MpmRun, MpmWorld, Reached, State, StillContacts, advance_rest, couple,
+    Grid, Held, Hold, MpmRun, MpmWorld, Reached, State, StillContacts, advance_rest, cloth, couple,
     lattice_of,
 };
 use crate::abort::Abort;
 use crate::mpm::{MAX_MPM_GRID_NODES, MAX_MPM_SUBSTEPS, MpmDesc, MpmFrame, MpmSolver};
 use crate::results::FrameState;
+use crate::values::Values;
 
 /// Bodies stepped on one grid, in id order, and the grid's description.
 pub(super) struct Group {
@@ -167,8 +168,10 @@ impl MpmWorld {
                 self.pose_colliders(before, now, t, &mut posed);
             }
             let own = self.pose_carried(carried, before, t, &mut posed);
+            let values: Vec<&Values> = points.iter().map(|p| &p.values).collect();
             let step = Substep {
                 runs: &runs,
+                values: &values,
                 gravity: &gravity,
                 hold,
                 posed: &posed,
@@ -204,10 +207,12 @@ impl MpmWorld {
         carried: &mut [couple::Carried],
     ) {
         let dt = step.hold.dt;
-        for ((r, s), &gravity) in step.runs.iter().zip(states.iter_mut()).zip(step.gravity) {
+        let members = step.runs.iter().zip(states.iter_mut()).zip(step.values);
+        for (((r, s), values), &gravity) in members.zip(step.gravity) {
             if !self.forces.is_empty() {
-                self.push_with_forces(r, s, step.frame, step.t, dt);
+                self.push_with_forces(r, s, values, (step.frame, step.t, dt));
             }
+            self.soak(r, s, dt);
             // Each body falls by its own gravity, so the nodes get none.
             for v in &mut s.v {
                 *v += gravity * dt;
@@ -229,8 +234,13 @@ impl MpmWorld {
             1.0,
         );
         for (r, s) in step.runs.iter().zip(states.iter_mut()) {
+            let walls = self.cloth_walls(r);
+            let from = cloth::from_of(walls.as_ref(), s);
             grid.gather(r, s, dt);
             self.keep_out_of_bodies(r, s, step.posed, &grid.lattice());
+            if let (Some(w), Some(from)) = (&walls, &from) {
+                self.stop_at_cloth(r, s, from, (w, dt));
+            }
             self.push_out_of_carried(r, s, carried, step.own, dt);
             grid.keep_inside(&mut s.x);
         }
@@ -265,6 +275,8 @@ impl MpmWorld {
 /// What a group's substep works with.
 struct Substep<'a> {
     runs: &'a [&'a MpmRun],
+    /// Each member's simulation values, for forces that scale by one.
+    values: &'a [&'a Values],
     gravity: &'a [Vector],
     hold: Hold,
     posed: &'a [super::Posed],

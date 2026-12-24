@@ -23,6 +23,7 @@ pub mod render_card;
 pub mod render_device;
 pub mod snapshot;
 mod surface_export;
+pub mod volumes;
 use operandi_core::camera_light::{
     AreaShape, LightFalloff, LightKind, LightSettings, LinkMode, Projection, ShadowType,
 };
@@ -2287,6 +2288,8 @@ pub struct Settings {
     /// The pixels are points on one mesh instead of the camera's view: a
     /// texture bake (bake.rs). `None` for every other render.
     pub bake: Option<std::sync::Arc<bake::BakePoints>>,
+    /// Smoke and fire (physics stage 7; volumes.rs).
+    pub volumes: Vec<volumes::RenderVolume>,
 }
 
 /// Cycles' denoise settings: `DenoiserQuality`, `DenoiserPassMask` bits and
@@ -2770,6 +2773,7 @@ impl Settings {
             lamps_only: false,
             motion: None,
             bake: None,
+            volumes: Vec::new(),
             denoise_options: DenoiseOptions::default(),
         }
     }
@@ -2802,6 +2806,25 @@ impl Settings {
         self.dome = scene_dome(scene);
         self.light_groups = scene_light_groups(scene);
         self
+    }
+
+    /// Adds the scene's smoke and fire: every shown VDB Volume at the
+    /// current frame (volumes.rs; physics stage 7). Reads each volume's
+    /// file, so a render does this once, not every live update. Returns
+    /// notes for the status line: volumes left out and why.
+    pub fn add_scene_volumes(&mut self, scene: &Scene) -> Vec<String> {
+        if !scene.items.iter().any(|i| i.volume.is_some()) {
+            return Vec::new();
+        }
+        if available() && !volumes_supported() {
+            return vec!["This Cycles build renders without VDB Volumes and smoke".into()];
+        }
+        let (volumes, failed) = volumes::scene_volumes(scene);
+        self.volumes = volumes;
+        failed
+            .into_iter()
+            .map(|e| format!("VDB Volume left out of the render: {e}"))
+            .collect()
     }
 
     /// Cycles takes the field of view across the image's shorter side.
@@ -3957,6 +3980,20 @@ pub fn has_optix() -> bool {
     }
 }
 
+/// Whether renders show smoke and fire (`Settings::volumes`): the Cycles
+/// library was built with OpenVDB and NanoVDB. False without Cycles or
+/// when the library is out of date.
+pub fn volumes_supported() -> bool {
+    #[cfg(feature = "cycles")]
+    {
+        ffi::check_abi().is_ok() && ffi::volumes_supported()
+    }
+    #[cfg(not(feature = "cycles"))]
+    {
+        false
+    }
+}
+
 /// Cycles' version, when it's included.
 pub fn cycles_version() -> Option<String> {
     #[cfg(feature = "cycles")]
@@ -4309,7 +4346,9 @@ mod abi {
     /// v48: OcSettings bvh_spatial_splits, bvh_compact (CP-19, CP-20).
     /// v49: OC_VALUE_DRIVER_A .. OC_VALUE_DRIVER_D (#1192).
     /// v50: OcBake and OcSettings.bake (texture bakes).
-    pub const OC_ABI_VERSION: u32 = 50;
+    /// v51: OcVolume and OcSettings volumes / volume_count (smoke and fire
+    /// in renders, physics stage 7).
+    pub const OC_ABI_VERSION: u32 = 51;
 
     /// One shared struct: its name, its size here and its size in the library.
     pub struct StructSize {
@@ -4362,6 +4401,7 @@ mod ffi {
     pub(crate) mod live;
 
     use super::abi::{OC_ABI_VERSION, StructSize, mismatch};
+    use super::volumes::ffi::{OcVolume, VolumeNames, oc_volumes};
     use super::{Image, RenderControl, RenderMesh, Settings};
     use operandi_core::Result;
     use std::ffi::c_void;
@@ -4745,6 +4785,9 @@ mod ffi {
         bvh_spatial_splits: u32,
         bvh_compact: u32,
         bake: crate::bake::ffi::OcBake,
+        /// Smoke and fire (ABI 51).
+        volumes: *const OcVolume,
+        volume_count: u32,
     }
 
     /// The last seven OcSettings fields, flat in C (seven `uint32_t`, so
@@ -5026,10 +5069,18 @@ mod ffi {
         fn oc_has_optix() -> u32;
         fn oc_abi_version() -> u32;
         fn oc_struct_size(which: u32) -> usize;
+        fn oc_volumes_supported() -> u32;
+    }
+
+    /// Whether the linked library renders volumes (built with OpenVDB and
+    /// NanoVDB).
+    pub fn volumes_supported() -> bool {
+        // SAFETY: takes nothing, returns a plain integer.
+        unsafe { oc_volumes_supported() != 0 }
     }
 
     /// The shared structs, in OC_STRUCT_* order (operandi_cycles.h).
-    const STRUCTS: [(&str, usize); 12] = [
+    const STRUCTS: [(&str, usize); 13] = [
         ("OcExpr", size_of::<OcExpr>()),
         ("OcSurface", size_of::<OcSurface>()),
         ("OcMesh", size_of::<OcMesh>()),
@@ -5042,6 +5093,7 @@ mod ffi {
         ("OcNode", size_of::<OcNode>()),
         ("OcNodeValue", size_of::<OcNodeValue>()),
         ("OcNodeLink", size_of::<OcNodeLink>()),
+        ("OcVolume", size_of::<OcVolume>()),
     ];
 
     /// [`super::abi`]'s check against the linked library, done once.
@@ -5607,6 +5659,7 @@ mod ffi {
         world_group: &'a Option<CString>,
         /// The camera at each shutter sample (`camera_motion_rows`).
         camera_motion: &'a [f32],
+        volumes: &'a [OcVolume],
     }
 
     /// The render settings as the C side reads them.
@@ -5624,6 +5677,7 @@ mod ffi {
             manifest_user,
             world_group,
             camera_motion,
+            volumes,
         } = parts;
         let ortho_half_short = crate::dicing::ortho_half_short(&s.view, s.width, s.height);
         let bounces = s.light_paths.bounce_limits(s.rays.depths);
@@ -5745,6 +5799,8 @@ mod ffi {
             bvh_spatial_splits: u32::from(s.bvh_spatial_splits),
             bvh_compact: u32::from(s.bvh_compact),
             bake: crate::bake::ffi::OcBake::new(s.bake.as_deref()),
+            volumes: volumes.as_ptr(),
+            volume_count: volumes.len() as u32,
         }
     }
 
@@ -5881,6 +5937,8 @@ mod ffi {
         let env_paths = env_paths(s)?;
         let env_layers = env_layers(s, &env_paths);
         let environments = oc_environments(s, &env_layers);
+        let volume_names = VolumeNames::of(&s.volumes);
+        let volumes = oc_volumes(&s.volumes, &volume_names);
         let mut settings = oc_settings(
             s,
             SettingsParts {
@@ -5896,6 +5954,7 @@ mod ffi {
                 manifest_user: (&mut out.manifests as *mut Vec<(u32, String)>).cast(),
                 world_group: &world_group,
                 camera_motion: &camera_motion,
+                volumes: &volumes,
             },
         );
         Ok(call(&raw, &mut settings))
@@ -7323,6 +7382,7 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
+            sequence: None,
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -9030,6 +9090,7 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
+            sequence: None,
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -9130,6 +9191,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: Default::default(),
+            sequence: None,
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut settings = Settings::studio(32, 24, view());
@@ -9256,6 +9318,7 @@ mod tests {
                 width: 2,
                 height: 2,
                 colorspace: *colorspace,
+                sequence: None,
             });
             let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
             let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -9495,6 +9558,7 @@ mod tests {
             width: 16,
             height: 1,
             colorspace: Default::default(),
+            sequence: None,
         });
         let mut base = bumped.shader_tree.get(4).unwrap().clone();
         if let NodeKind::Material(m) = &mut base.kind {
@@ -9634,6 +9698,7 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
+            sequence: None,
         });
         // Two layers read the same picture with different filtering.
         for (filter, effect) in [
@@ -10051,3 +10116,6 @@ mod kit_renderer_tests;
 
 #[cfg(test)]
 mod live_hydra_tests;
+
+#[cfg(test)]
+mod volume_render_tests;

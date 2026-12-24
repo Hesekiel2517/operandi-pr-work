@@ -54,8 +54,6 @@ use crate::smoke_advect::{Dims, par_map};
 const SLAB_LAYERS: usize = 8;
 /// Voxels per block of a sum.
 const SUM_BLOCK: usize = 4096;
-/// kg/m³: what a floater weighs against (water, as for the forces).
-const LIQUID_DENSITY: f64 = 1000.0;
 /// How far from the voxel face, as a share of the way between centres, the
 /// surface is still put on the face (see [`settle`]).
 const SURFACE_DEADBAND: f32 = 0.15;
@@ -85,6 +83,14 @@ pub(crate) struct LiquidBoundary<'a> {
     /// The bodies the liquid pushes; their velocity in `solid_velocity`
     /// is the one before the pressure acts.
     pub floaters: &'a [Floater],
+    /// The graphics card that solves, when Compute is GPU
+    /// (`flip_gpu_pressure.rs`); `None` solves on the CPU.
+    pub card: crate::smoke_pressure::Card<'a>,
+    /// Keep the pressure (for cloth across shut faces) even without
+    /// floaters.
+    pub keep: bool,
+    /// kg/m³: the liquid's density, which a floater weighs against.
+    pub density: f64,
 }
 
 /// A body the liquid pushes, as the projection sees it.
@@ -304,7 +310,7 @@ impl<'a> System<'a> {
             pinned,
             pins: rows.iter().map(|r| r.3).collect(),
             floaters: b.floaters,
-            voxel_mass: LIQUID_DENSITY * dx * dx * dx,
+            voxel_mass: b.density * dx * dx * dx,
         };
         // A link to a voxel that got no unknown (shut all round) is no link.
         for (c, (link, diag)) in sys.link.iter_mut().zip(sys.diag.iter_mut()).enumerate() {
@@ -457,11 +463,19 @@ const VOLUME_RATE: f32 = 0.1;
 const VOLUME_SLACK: f32 = 0.25;
 /// The most extra share one voxel is corrected for.
 const MAX_EXCESS: f32 = 1.0;
+/// The same beside a body. A body pressing into the liquid stacks the
+/// particles it sweeps up against its face, many times a voxel's share,
+/// and a correction capped at [`MAX_EXCESS`] can't spread them out again
+/// as fast as they come: the liquid packs ever tighter there and loses
+/// its volume (a dropped box sinking in a tank that drains away).
+const MAX_EXCESS_BY_BODY: f32 = 8.0;
 
 /// The volume correction's outflow targets, m/s: voxels deep inside the
 /// liquid (every neighbour liquid, solid or a closed wall) holding more
 /// than their share of particles (past [`VOLUME_SLACK`]) aim to push the
-/// extra out over several steps; every other voxel aims for none.
+/// extra out over several steps; every other voxel aims for none. Solid
+/// voxels count too: particles crowd into the sliver of one a body's face
+/// cuts through, and only its own target pushes them out of there.
 pub(crate) fn volume_targets(
     d: &Dims,
     desc: &FlipDesc,
@@ -479,14 +493,19 @@ pub(crate) fn volume_targets(
     let share = desc.particles_per_cell as f32;
     let closed = desc.closed_walls;
     par_map(d.cells(), |c| {
-        if !liquid[c] || h <= 0.0 {
-            return 0.0;
-        }
-        let excess = (count[c] as f32 / share - 1.0 - VOLUME_SLACK).min(MAX_EXCESS);
-        if excess <= 0.0 {
+        if !(liquid[c] || solid[c]) || h <= 0.0 {
             return 0.0;
         }
         let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+        let cap = if beside_solid(n, solid, c) {
+            MAX_EXCESS_BY_BODY
+        } else {
+            MAX_EXCESS
+        };
+        let excess = (count[c] as f32 / share - 1.0 - VOLUME_SLACK).min(cap);
+        if excess <= 0.0 {
+            return 0.0;
+        }
         let deep = (0..3).all(|a| {
             let below = if ijk[a] > 0 {
                 liquid[c - stride[a]] || solid[c - stride[a]]
@@ -508,6 +527,17 @@ pub(crate) fn volume_targets(
     })
 }
 
+/// Whether voxel `c` of a grid of `n` is solid or has a solid face
+/// neighbour.
+fn beside_solid(n: [usize; 3], solid: &[bool], c: usize) -> bool {
+    let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+    let stride = [1, n[0], n[0] * n[1]];
+    solid[c]
+        || (0..3).any(|a| {
+            (ijk[a] > 0 && solid[c - stride[a]]) || (ijk[a] + 1 < n[a] && solid[c + stride[a]])
+        })
+}
+
 /// Makes the liquid's velocity divergence-free (up to the volume
 /// correction's targets): solves for the pressure and takes its gradient
 /// off every open face next to liquid. The faces a floater covers keep
@@ -522,6 +552,29 @@ pub(crate) fn project_liquid(
     enforce_shut(vel, b.open, b.solid_velocity);
     let mut sys = System::new(d, vel, b);
     relax_pockets(&mut sys);
+    let (p, taken) = match solve_on_card(d, b, &sys, iterations, tolerance) {
+        Some(solved) => solved,
+        None => solve_packed(d, &sys, iterations, tolerance),
+    };
+    subtract_gradient(d, vel, b, &sys.unknown, &p);
+    // Folded pressure times density is pressure times the step; times a
+    // face's area it is an impulse.
+    let area = face_impulse(d.dx, b.density);
+    let impulses = (b.floaters.iter())
+        .map(|f| f.pull(&p, &sys.unknown).map(|v| v * area))
+        .collect();
+    let keep = !b.floaters.is_empty() || b.keep;
+    Projected {
+        iterations: taken,
+        impulses,
+        pressure: if keep { p } else { Vec::new() },
+        unknown: if keep { sys.unknown } else { Vec::new() },
+    }
+}
+
+/// The pressure per voxel and the iterations, by MIC(0) conjugate
+/// gradients over the unknowns only (`flip_packed.rs`).
+fn solve_packed(d: &Dims, sys: &System, iterations: u32, tolerance: f32) -> (Vec<f64>, u32) {
     let (packed, cells) = sys.pack();
     let rhs: Vec<f64> = cells.iter().map(|&c| sys.rhs[c as usize]).collect();
     let mut solved = vec![0.0f64; packed.len()];
@@ -530,20 +583,74 @@ pub(crate) fn project_liquid(
     for (&c, v) in cells.iter().zip(&solved) {
         p[c as usize] = *v;
     }
-    subtract_gradient(d, vel, b, &sys.unknown, &p);
-    // Folded pressure times density is pressure times the step; times a
-    // face's area it is an impulse.
-    let area = face_impulse(d.dx);
-    let impulses = (b.floaters.iter())
-        .map(|f| f.pull(&p, &sys.unknown).map(|v| v * area))
-        .collect();
-    let keep = !b.floaters.is_empty();
-    Projected {
-        iterations: taken,
-        impulses,
-        pressure: if keep { p } else { Vec::new() },
-        unknown: if keep { sys.unknown } else { Vec::new() },
+    (p, taken)
+}
+
+/// The same on the graphics card (`flip_gpu_pressure.rs`), when there is
+/// one; floaters that give way go in as a low-rank correction. `None`
+/// without a card, with too many such floaters, or when one touches a
+/// piece of liquid with no air (the matrix alone can't be solved there).
+#[cfg(feature = "gpu")]
+fn solve_on_card(
+    d: &Dims,
+    b: &LiquidBoundary,
+    sys: &System,
+    iterations: u32,
+    tolerance: f32,
+) -> Option<(Vec<f64>, u32)> {
+    use crate::flip_gpu_pressure::{LowRank, MAX_CARD_FLOATERS};
+    let card = b.card?;
+    let gives_way = |f: &&Floater| f.light.iter().flatten().any(|l| *l != 0.0);
+    let floaters: Vec<&Floater> = b.floaters.iter().filter(gives_way).collect();
+    if floaters.len() > MAX_CARD_FLOATERS {
+        return None;
     }
+    if !floaters.is_empty() {
+        let (piece, count) = sys.pieces();
+        let mut open = vec![false; count];
+        for (c, &p) in piece.iter().enumerate() {
+            if p != NO_PIECE {
+                open[p] |= sys.pins[c];
+            }
+        }
+        let shut = |c: u32| {
+            let p = piece[c as usize];
+            p != NO_PIECE && !open[p]
+        };
+        if floaters
+            .iter()
+            .any(|f| f.rows.iter().any(|(c, _)| shut(*c)))
+        {
+            return None;
+        }
+    }
+    let low: Vec<LowRank> = floaters
+        .iter()
+        .map(|f| LowRank {
+            rows: (f.rows.iter())
+                .filter(|(c, _)| sys.unknown[*c as usize])
+                .copied()
+                .collect(),
+            light: f.light.map(|row| row.map(|l| l * sys.voxel_mass)),
+        })
+        .collect();
+    let rows = crate::flip_gpu_pressure::box_rows(&sys.diag, &sys.link);
+    let tolerance = f64::from(tolerance);
+    let solve = crate::flip_gpu_pressure::solve_on_card;
+    solve(card, d.n, rows, (&sys.rhs, &low), iterations, tolerance)
+}
+
+/// Without the `gpu` feature the CPU always solves.
+#[cfg(not(feature = "gpu"))]
+fn solve_on_card(
+    _: &Dims,
+    b: &LiquidBoundary,
+    _: &System,
+    _: u32,
+    _: f32,
+) -> Option<(Vec<f64>, u32)> {
+    let _ = b.card;
+    None
 }
 
 /// Makes every piece of liquid that touches no air solvable. Its pressure
@@ -590,8 +697,8 @@ fn relax_pockets(sys: &mut System) {
 const NO_PIECE: usize = usize::MAX;
 
 /// An impulse per unit of folded pressure on one face of a grid of `dx`.
-pub(crate) fn face_impulse(dx: f32) -> f64 {
-    LIQUID_DENSITY * f64::from(dx) * f64::from(dx)
+pub(crate) fn face_impulse(dx: f32, density: f64) -> f64 {
+    density * f64::from(dx) * f64::from(dx)
 }
 
 /// Takes the pressure's gradient off the open faces with an unknown on at
@@ -712,6 +819,7 @@ mod tests {
             *v = 0.3 * ((i * 7 % 11) as f32 / 11.0 - 0.5);
         }
         let b = LiquidBoundary {
+            keep: false,
             liquid: &liquid,
             phi: &phi,
             open: &open,
@@ -720,6 +828,8 @@ mod tests {
             surface_pressure: None,
             target: None,
             floaters: &[],
+            card: None,
+            density: f64::from(crate::flip::WATER_DENSITY),
         };
         project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         let worst = liquid_outflow(&d, &vel, &b)
@@ -772,6 +882,7 @@ mod tests {
         let floaters = [Floater { rows, light }];
         let mut vel = zero.clone();
         let b = LiquidBoundary {
+            keep: false,
             liquid: &liquid,
             phi: &phi,
             open: &open,
@@ -780,6 +891,8 @@ mod tests {
             surface_pressure: None,
             target: None,
             floaters: &floaters,
+            card: None,
+            density: f64::from(crate::flip::WATER_DENSITY),
         };
         let done = project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         assert!(done.iterations < 100, "{}", done.iterations);

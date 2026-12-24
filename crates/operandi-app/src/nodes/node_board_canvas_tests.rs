@@ -120,7 +120,7 @@ fn scene(extra: &[(&str, [f64; 2])]) -> (ShaderTree, NodeId) {
         })
     }));
     app.apply_board_actions(group, actions);
-    let tree = app.editor.scene.shader_tree.clone();
+    let tree = app.editor.scene.shader_tree.to_owned_value();
     let board = tree.board(group).unwrap();
     for (name, at) in PLACES.iter().chain(extra).rev() {
         let placed = board.get(name).unwrap().at;

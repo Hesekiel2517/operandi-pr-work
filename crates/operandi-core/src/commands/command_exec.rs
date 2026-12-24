@@ -209,6 +209,9 @@ pub fn help_entry(spec: &CommandSpec) -> Value {
                     .collect::<Vec<_>>()
             );
         }
+        "selop.create" => {
+            entry["types"] = super::command_help_types::selection_types();
+        }
         "item.drop" => {
             entry["actions"] = json!(
                 crate::DropAction::ALL
@@ -222,8 +225,22 @@ pub fn help_entry(spec: &CommandSpec) -> Value {
     entry
 }
 
-/// `command_help`: one command (a kit command `e` has included), or every
-/// built-in command.
+/// What to do about a command or tool only the app's window can run.
+fn needs_the_app(name: &str) -> Option<String> {
+    use crate::command_registry::{TOOL_IDS, find};
+    if TOOL_IDS.contains(&name) {
+        return Some(format!(
+            "{name} is a tool, which works only in the app: start it there with app_command, \
+             'tool.set {name} on'"
+        ));
+    }
+    find(name).map(|_| {
+        format!("{name} works only in the app: run it there with app_command, or from its button")
+    })
+}
+
+/// `command_help`: one command (a kit command `e` has included), one Mesh
+/// Operation or selection operation type, or every built-in command.
 pub fn help(e: &Editor, command: Option<&str>) -> std::result::Result<Value, String> {
     match command {
         // Old names still find their command (`item.add` is `item.create`).
@@ -231,12 +248,59 @@ pub fn help(e: &Editor, command: Option<&str>) -> std::result::Result<Value, Str
             .or_else(|| spec(&command_names::canonical_name(name)))
             .as_ref()
             .map(help_entry)
-            .ok_or_else(|| format!("Unknown command {name}")),
+            // A Mesh Operation's or selection operation's type id, as
+            // `meshop.create` and `selop.create` take it.
+            .or_else(|| super::command_help_types::type_entry(name))
+            .ok_or_else(|| {
+                format!(
+                    "Unknown command {name}; it isn't a Mesh Operation or selection operation \
+                     type either (command_help meshop.create and selop.create list those)"
+                )
+            }),
         None => Ok(json!({
-            "units": "lengths metres, angles radians, fractions 0–1; \"absolute\" replaces, \"offset\" adds",
-            "commands": specs().map(|s| help_entry(&s)).collect::<Vec<_>>(),
+            "commands": specs()
+                .map(|s| json!({"command": s.name, "about": in_short(s.about)}))
+                .collect::<Vec<_>>(),
+            "note": "pass command for one command's arguments, or find for every command whose name or description has those words",
         })),
     }
+}
+
+/// `command_help` with `find`: every command whose name or description has
+/// all of `words`, with its arguments, at most `FOUND_LISTED` of them.
+pub fn help_find(words: &str) -> Value {
+    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+    let found: Vec<_> = specs()
+        .filter(|s| {
+            let text = format!("{} {}", s.name, s.about).to_lowercase();
+            words.iter().all(|w| text.contains(w))
+        })
+        .collect();
+    let mut out = json!({
+        "units": "lengths metres, angles radians, fractions 0–1; \"absolute\" replaces, \"offset\" adds",
+        "found": found.len(),
+        "commands": found.iter().take(FOUND_LISTED).map(help_entry).collect::<Vec<_>>(),
+    });
+    if found.len() > FOUND_LISTED {
+        out["note"] = json!(format!("the first {FOUND_LISTED}; add a word to narrow it"));
+    }
+    out
+}
+
+/// Most commands `help_find` answers in full, so an agent can read them.
+const FOUND_LISTED: usize = 20;
+
+/// Longest description in the list of every command, in characters.
+const SHORT: usize = 70;
+
+/// The start of `text`: its first sentence, cut at a word when it is long.
+fn in_short(text: &str) -> String {
+    let first = text.split_once(". ").map_or(text, |(first, _)| first);
+    let Some((end, _)) = first.char_indices().nth(SHORT) else {
+        return first.to_owned();
+    };
+    let cut = first[..end].rfind(' ').unwrap_or(end);
+    format!("{}…", &first[..cut])
 }
 
 /// The command list for the `command_run` description: name and argument
@@ -397,7 +461,7 @@ pub fn command_for(
         if let Some(ran) = added_commands().and_then(|a| (a.run_json)(e, &name, &resolved)) {
             return ran;
         }
-        return Err(format!("Unknown command {name}"));
+        return Err(needs_the_app(&name).unwrap_or_else(|| format!("Unknown command {name}")));
     };
     check_args(&name, &resolved)?;
     crate::channel_lock::check_setter(e, &name, &resolved)?;
@@ -1248,7 +1312,7 @@ fn built_in_lights_and_images(
                     .iter()
                     .find(|i| i.name == want || i.path == want)
                     .ok_or(format!("No scene image {want}"))?;
-                Some((i.path.clone(), i.width, i.height))
+                Some((i.pick_text(), i.width, i.height))
             };
             Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::SetImage { node, image })
         }
@@ -1896,6 +1960,13 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
 /// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
 /// the document's own file name and saved state are the caller's and stay.
 /// A plain .opscene save, or no filename (the save panel), is refused.
+/// `scene.saveAs`'s export (filename, format, items, local, animation)
+/// without touching the document, giving the export's notes: what it
+/// left out or approximated. Kit Python's `export_file` uses it.
+pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
+    export_scene(e, a).map(|report| report.notes)
+}
+
 fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange::ExportReport> {
     use crate::interchange;
     let path = opt_str(a, "filename")?
@@ -1938,15 +2009,34 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
             ..before.clone()
         });
     }
-    let scene = e.evaluated(crate::evaluate::Purpose::Final);
     let result = if selected {
+        if opt_str(a, "items")?.is_some() {
+            return Err("give items: or selected:true, not both".into());
+        }
+        let scene = e.evaluated(crate::evaluate::Purpose::Final);
         interchange::export_selected::export_only(path, &scene, &e.scene.selected_items(), format)
     } else {
-        interchange::export(path, &scene, format)
+        export_chosen(e, a).and_then(|scene| interchange::export(path, &scene, format))
     }
     .map_err(|err| format!("Export {}: {err}", path.display()));
     interchange::set_io_options(before);
     result
+}
+
+/// The evaluated scene, cut down to `items:` (with `local:`) when given.
+fn export_chosen<'e>(
+    e: &'e Editor,
+    a: &Map<String, Value>,
+) -> Result<std::borrow::Cow<'e, crate::Scene>> {
+    use crate::interchange::export_items;
+    let scene = e.evaluated(crate::evaluate::Purpose::Final);
+    let local = opt_bool(a, "local")?.unwrap_or(false);
+    match opt_str(a, "items")? {
+        Some(text) => export_items::only_items(&scene, &export_items::parse_ids(text)?, local)
+            .map(std::borrow::Cow::Owned),
+        None if local => Err("local:true needs items:".into()),
+        None => Ok(scene),
+    }
 }
 
 /// operandi.nodeMaterial.setDefault's graph, exposed input and value text,
@@ -1978,6 +2068,26 @@ fn node_default_args(e: &Editor, a: &Map<String, Value>) -> Result<(u64, String,
             "Graph {graph} has no exposed input \u{201c}{input}\u{201d}"
         ))?;
     Ok((graph, input, value))
+}
+
+/// The queries made for scripts and kits: each reads one thing as JSON.
+fn kit_answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<String>> {
+    // Every item with its tags.
+    crate::item_query::answer(e, name, a)
+        // What is selected.
+        .or_else(|| crate::selection_query::answer(e, name, a))
+        // The open tool and what it works with.
+        .or_else(|| crate::state_query::answer(e, name, a))
+        // The commands themselves.
+        .or_else(|| crate::command_query::answer(e, name, a))
+        // The Shader Tree's layers.
+        .or_else(|| crate::materials::shader_tree_query::answer(e, name, a))
+        // The evaluated scene for bridges to outside renderers (kit API 2).
+        .or_else(|| crate::scene_snapshot::answer(e, name, a))
+        // Items' worlds, lenses and lights over a frame range (exporters).
+        .or_else(|| crate::scene_sample::answer(e, name, a))
+        // Kits' panel values, for a kit's Python.
+        .or_else(|| crate::kit_panel::answer(e, name, a))
 }
 
 /// A query's answer (`item.channel ... value:?`): `Some` when `given` with
@@ -2084,24 +2194,7 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     if let Some(answer) = crate::eval_state::answer(e, &name, &a) {
         return Some(answer);
     }
-    // Every item with its tags (item_query.rs), for scripts and kits.
-    if let Some(answer) = crate::item_query::answer(e, &name, &a) {
-        return Some(answer);
-    }
-    // The Shader Tree's layers (shader_tree_query.rs), for scripts and kits.
-    if let Some(answer) = crate::materials::shader_tree_query::answer(e, &name, &a) {
-        return Some(answer);
-    }
-    // The evaluated scene for bridges to outside renderers (kit API 2).
-    if let Some(answer) = crate::scene_snapshot::answer(e, &name, &a) {
-        return Some(answer);
-    }
-    // Items' worlds, lenses and lights over a frame range (exporters).
-    if let Some(answer) = crate::scene_sample::answer(e, &name, &a) {
-        return Some(answer);
-    }
-    // Kits' panel values (kit_panel.rs), for a kit's Python.
-    if let Some(answer) = crate::kit_panel::answer(e, &name, &a) {
+    if let Some(answer) = kit_answer(e, &name, &a) {
         return Some(answer);
     }
     if a.get("value").and_then(Value::as_str).map(str::trim) != Some("?") {

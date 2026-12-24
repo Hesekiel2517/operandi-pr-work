@@ -31,6 +31,9 @@ pub(crate) mod form_icons;
 #[cfg(test)]
 pub(crate) mod form_icons_tests;
 pub(crate) mod haul_panels;
+pub(crate) mod kit_panel_tab;
+#[cfg(test)]
+pub(crate) mod kit_panel_tab_tests;
 pub(crate) mod layout;
 pub(crate) mod layout_keys;
 #[cfg(test)]
@@ -47,6 +50,9 @@ pub(crate) mod mode_bar_on_text_tests;
 pub(crate) mod mode_bar_overflow;
 #[cfg(test)]
 pub(crate) mod narrow_window_tests;
+pub(crate) mod nested_buttons;
+#[cfg(test)]
+pub(crate) mod nested_buttons_tests;
 pub(crate) mod option_row;
 pub(crate) mod palettes;
 #[cfg(test)]
@@ -72,6 +78,12 @@ pub(crate) mod panel_tab_keys;
 pub(crate) mod panel_tab_keys_tests;
 pub(crate) mod panels;
 pub(crate) mod part_center_menu;
+pub(crate) mod popover_offset;
+#[cfg(test)]
+mod popover_offset_tests;
+pub(crate) mod popover_size;
+#[cfg(test)]
+pub(crate) mod popover_size_tests;
 #[cfg(test)]
 pub(crate) mod reset_layout_dock_tests;
 pub(crate) mod selection_toggles;
@@ -109,6 +121,10 @@ pub(crate) mod toolbar_scroll_bars_tests;
 #[cfg(test)]
 pub(crate) mod toolbar_width_tests;
 pub(crate) mod toolbox;
+pub(crate) mod toolbox_columns;
+pub(crate) mod toolbox_edit;
+#[cfg(test)]
+pub(crate) mod toolbox_edit_tests;
 pub(crate) mod toolbox_flick;
 #[cfg(test)]
 pub(crate) mod toolbox_flick_tests;

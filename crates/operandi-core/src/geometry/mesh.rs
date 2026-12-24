@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// mesh, its undo copies and its GPU buffers to what a big workstation
 /// holds (about 20 GB per copy of a 100M polygon mesh today).
 pub const MAX_MESH_ELEMENTS: usize = 100_000_000;
+/// Most UV maps one mesh may hold.
+pub(crate) const MAX_UV_MAPS: usize = 64;
 
 /// A plain refusal for a mesh of `points` points and `polygons` polygons
 /// over `MAX_MESH_ELEMENTS`, or `None` when it fits.
@@ -538,7 +540,7 @@ impl Mesh {
         } {
             return Err("Invalid mesh coordinates".into());
         }
-        if self.uv_maps.len() > 64 {
+        if self.uv_maps.len() > MAX_UV_MAPS {
             return Err("UV map count limit".into());
         }
         for (name, faces) in &self.uv_maps {
@@ -592,7 +594,7 @@ impl Mesh {
             _ => 3,
         };
         f.vertices.len() < min
-            || f.vertices.len() > 4096
+            || f.vertices.len() > crate::geometry::face_reason::MAX_CORNERS
             || f.vertices
                 .iter()
                 .any(|&i| i as usize >= self.vertices.len())

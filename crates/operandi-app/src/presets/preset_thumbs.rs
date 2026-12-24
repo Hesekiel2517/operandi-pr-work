@@ -1097,7 +1097,9 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
-        }];
+            sequence: None,
+        }]
+        .into();
         let gold = dir.join("Metal/Gold/Gold.oppreset");
         let plain = dir.join("Plain.oppreset");
         operandi_core::persistence::save_preset(&gold, &material).unwrap();

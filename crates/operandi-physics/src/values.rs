@@ -50,6 +50,19 @@ pub const ACTIVE: &str = "active";
 /// the smaller of its two points' (where both have one). The triangles on
 /// a torn spring leave the cloth. 0 or less never tears.
 pub const BREAK_STRETCH: &str = "breakStretch";
+/// Read by material bodies of sand and soil: extra cohesion in pascals
+/// on top of the material's own, so a wet patch holds together
+/// (PHYS-Q44).
+pub const COHESION: &str = "cohesion";
+/// Read by particles: the particle's radius in metres; above 0 it sets
+/// the particle's scale (size, mass and collisions) before each frame
+/// (PHYS-Q44).
+pub const RADIUS: &str = "radius";
+
+/// How many times a particle's line was born from an element: an
+/// emitter that emits from elements (element_emit.rs) gives each new
+/// particle its element's generation plus one (PHYS-Q49).
+pub const GENERATION: &str = "generation";
 
 /// Names the solvers write; set from outside they are overwritten.
 /// `stuck`: 1 + the index of the collider a stuck particle rides, 0 when
@@ -59,6 +72,10 @@ pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
 /// Cloth: 1 on a point once a spring on it has torn, else 0.
 pub const TORN: &str = "torn";
+/// Cloth: the push (N·s, per axis) other cloths gave the point in the
+/// frame before, which it takes in the next (`cloth_cloth.rs`); only
+/// while one did.
+pub const PUSHED_AT: [&str; 3] = ["pushedX", "pushedY", "pushedZ"];
 /// Particles, material points, cloth points (hits.rs): 1 while the
 /// element touches a body at the end of a frame, else 0; where on the
 /// body (`hitX/Y/Z`), the way out of it there (`hitNX/NY/NZ`) and how fast
@@ -180,7 +197,7 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
     });
     match bad {
         Some((_, (name, _))) => Err(crate::error::PhysicsError::InvalidSetup(format!(
-            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z, torn or a hit name) and a finite number"
+            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z, torn, pushedX/Y/Z or a hit name) and a finite number"
         ))),
         None => Ok(()),
     }
@@ -194,5 +211,6 @@ pub fn valid_name(name: &str) -> bool {
         && name != TORN
         && !is_hit(name)
         && !STUCK_AT.contains(&name)
+        && !PUSHED_AT.contains(&name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

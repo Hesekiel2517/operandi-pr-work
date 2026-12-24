@@ -30,9 +30,10 @@ mod sweep_curve;
 
 use crate::curves::CurveKind;
 use crate::duplicate::{Copies, WeldAt, copy_faces, reverse_corners, source_faces};
+use crate::ring_shape::{Ring, RingShape, admit_flat_polygons};
 use crate::{Mesh, Mode, Result, Scene};
 use glam::{DMat4, DQuat, DVec2, DVec3};
-use shape::PathShape;
+pub(crate) use shape::PathShape;
 use std::collections::{BTreeMap, BTreeSet};
 pub use stretch::{PathStretch, Piece};
 pub use sweep_curve::has_cage;
@@ -678,6 +679,17 @@ pub struct SweepResult {
 /// Sweep the polygons `selected` of `mesh` along `path` (both local
 /// space): CX-10..16.
 pub fn sweep_geometry(mesh: &Mesh, selected: &[u32], tool: &PathTool) -> Result<SweepResult> {
+    sweep_shaped(mesh, selected, tool, None)
+}
+
+/// [`sweep_geometry`] with the profile's size and turn changing along the
+/// path by `shape`'s keys (Curve Sweep's Scale and Twist, CSW-70..88).
+pub fn sweep_shaped(
+    mesh: &Mesh,
+    selected: &[u32],
+    tool: &PathTool,
+    shape: Option<&RingShape>,
+) -> Result<SweepResult> {
     let mut picked: Vec<u32> = selected
         .iter()
         .copied()
@@ -709,6 +721,7 @@ pub fn sweep_geometry(mesh: &Mesh, selected: &[u32], tool: &PathTool) -> Result<
         reversed: Vec::new(),
         removed: BTreeSet::new(),
         used_up: BTreeSet::new(),
+        rings: shape.map_or_else(Vec::new, |s| s.rings(tool, &path)),
         all_centre: centre_of(
             mesh,
             if picked.is_empty() {
@@ -728,7 +741,7 @@ pub fn sweep_geometry(mesh: &Mesh, selected: &[u32], tool: &PathTool) -> Result<
         sweep_group(mesh, group, &path, tool, &mut b)?;
     }
     for &f in &swept_curves {
-        let placement = Placement::new(mesh, &[f], &path, tool, b.all_centre);
+        let placement = Placement::new(mesh, &[f], &path, tool, &b);
         sweep_curve::sweep_curve(mesh, f, &placement, &mut b)?;
     }
     let first_new = (mesh.faces.len() - b.removed.len()) as u32;
@@ -754,6 +767,9 @@ pub fn sweep_geometry(mesh: &Mesh, selected: &[u32], tool: &PathTool) -> Result<
     if !used_up.is_empty() {
         out = crate::mesh_cleanup::remove_unreferenced(&out, Some(&used_up))?.mesh;
     }
+    if shape.is_some() {
+        admit_flat_polygons(&mut out);
+    }
     out.validate()?;
     Ok(SweepResult {
         mesh: out,
@@ -772,6 +788,8 @@ struct SweepBuild {
     used_up: BTreeSet<u32>,
     /// The centre of all the swept polygons.
     all_centre: DVec3,
+    /// Each section's own size and turn; empty when they don't change.
+    rings: Vec<Ring>,
     /// The last section joins back onto the first (EC-27).
     ring: bool,
 }
@@ -810,16 +828,18 @@ struct Placement<'a> {
     offset: DVec3,
     /// The shape's facing; the path's start direction when it has none.
     normal: DVec3,
+    /// [`SweepBuild::rings`].
+    rings: Vec<Ring>,
 }
 impl<'a> Placement<'a> {
     /// The placement of `group`'s polygons (or a curve), out of a selection
-    /// centred on `all_centre`.
+    /// centred on `build`'s `all_centre`.
     fn new(
         mesh: &Mesh,
         group: &[u32],
         path: &'a [Section],
         tool: &'a PathTool,
-        all_centre: DVec3,
+        build: &SweepBuild,
     ) -> Self {
         let centre = centre_of(mesh, group);
         let normal = group
@@ -834,7 +854,7 @@ impl<'a> Placement<'a> {
         let offset = if tool.steps.start_at_source {
             centre - path[0].position
         } else {
-            centre - all_centre
+            centre - build.all_centre
         };
         // The polygons' facing, pointing along the path (the side the sweep
         // leaves from); the turns carry it from the start.
@@ -850,6 +870,7 @@ impl<'a> Placement<'a> {
             centre,
             offset,
             normal,
+            rings: build.rings.clone(),
         }
     }
     /// Where the shape's point `q` sits at section `k`.
@@ -859,8 +880,9 @@ impl<'a> Placement<'a> {
         } = self.path[k];
         let sweep = &self.tool.sweep;
         let widen = corner_widening(self.tool, self.path, k);
-        let spin = DQuat::from_axis_angle(tangent, sweep.angle.to_radians());
-        let scale = scale_at(sweep.size, k, self.path.len());
+        let ring = self.rings.get(k).copied().unwrap_or(Ring::PLAIN);
+        let spin = DQuat::from_axis_angle(tangent, sweep.angle.to_radians() + ring.twist);
+        let scale = scale_at(sweep.size, k, self.path.len()) * ring.scale;
         let r = spin * (self.turns[k] * ((q - self.centre) * scale));
         let r = widen.map_or(r, |(w, f)| r + w * (r.dot(w) * (f - 1.)));
         position + self.offset + r
@@ -875,7 +897,7 @@ fn sweep_group(
     tool: &PathTool,
     b: &mut SweepBuild,
 ) -> Result<()> {
-    let placement = Placement::new(mesh, group, path, tool, b.all_centre);
+    let placement = Placement::new(mesh, group, path, tool, b);
     let normal = placement.normal;
     let boundary = boundary_of(mesh, group);
     // A group joined to other polygons keeps the mesh's winding and has

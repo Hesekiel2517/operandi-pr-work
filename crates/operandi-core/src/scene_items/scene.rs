@@ -433,6 +433,45 @@ pub struct ItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<Box<crate::item_reference::Reference>>,
 }
+/// A visible, unnamed item of no special kind with an empty mesh, so a new
+/// item only spells out what differs: `ItemData { id, name, ..Default::default() }`.
+impl Default for ItemData {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            visible: true,
+            hides_children: false,
+            transform: Transform::default(),
+            transform_stack: None,
+            mesh: crate::Mesh::default().into(),
+            parent: None,
+            source_id: None,
+            source_display_name: None,
+            subdivision: None,
+            backdrop: None,
+            camera: None,
+            light: None,
+            texture: None,
+            locator: None,
+            environment: None,
+            common: Default::default(),
+            elements: Default::default(),
+            mesh_stack: None,
+            kit: None,
+            volume: None,
+            splats: None,
+            instance_of: None,
+            multires: None,
+            replicator: None,
+            generator: None,
+            push_apart: None,
+            falloff: None,
+            usd_origin: None,
+            reference: None,
+        }
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
@@ -556,7 +595,7 @@ pub struct Scene {
     pub import_source: Option<ImportSource>,
     /// Still images the scene's Backdrops refer to (BD-03).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<crate::backdrop::SceneImage>,
+    pub images: crate::Shared<Vec<crate::backdrop::SceneImage>>,
     /// Paintable images' pixels (paint.rs); saved as image files of their
     /// own, never in the scene file.
     #[serde(skip)]
@@ -573,7 +612,7 @@ pub struct Scene {
     /// Material settings by polygon tag name (material.rs). `Default` is
     /// the material of untagged polygons.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub materials: std::collections::BTreeMap<String, crate::Material>,
+    pub materials: crate::Shared<std::collections::BTreeMap<String, crate::Material>>,
     /// The camera chosen to render through; `Scene::render_camera` falls
     /// back to the first camera when this is unset or stale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -584,7 +623,7 @@ pub struct Scene {
         default,
         skip_serializing_if = "crate::shader_tree::ShaderTree::is_default"
     )]
-    pub shader_tree: crate::shader_tree::ShaderTree,
+    pub shader_tree: crate::Shared<crate::shader_tree::ShaderTree>,
     /// Named item groups (item_groups.rs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<crate::item_groups::ItemGroup>,
@@ -625,7 +664,9 @@ pub struct Scene {
         default,
         skip_serializing_if = "crate::animation::Animation::is_default"
     )]
-    pub animation: crate::animation::Animation,
+    /// Shared, so a command that doesn't touch the animation doesn't copy
+    /// it; the keys are shared once more, per channel (`Curve::keys`).
+    pub animation: crate::Shared<crate::animation::Animation>,
     /// G9 GD-3: the scene's guides (guides.rs). Saved only when changed;
     /// native version 59.
     #[serde(default, skip_serializing_if = "crate::guides::Guides::is_default")]
@@ -725,7 +766,7 @@ impl Default for Scene {
             workplane: Workplane::default(),
             tool_curve_stack: None,
             import_source: None,
-            images: Vec::new(),
+            images: Default::default(),
             paint: Default::default(),
             smoothing: Default::default(),
             render: Default::default(),
@@ -818,33 +859,9 @@ impl Scene {
             name,
             visible: true,
             transform: Transform::default(),
-            transform_stack: None,
             mesh: mesh.into(),
-            parent: None,
-            source_id: None,
-            source_display_name: None,
             subdivision,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            generator: None,
-            push_apart: None,
+            ..Default::default()
         }));
         self.selection = Selection {
             item: Some(id),
