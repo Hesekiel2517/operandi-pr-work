@@ -55,8 +55,11 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
 ```
 
 - A panel is a window of its own (a palette), listed under **Layout >
-  Windows/Palettes** as `kit.<kit id>.<panel id>` while its kit is on. It
-  can't be docked into a layout yet.
+  Windows/Palettes** as `kit.<kit id>.<panel id>` while its kit is on. A
+  window that was open opens again after a restart, or when its kit is
+  turned back on.
+- It also docks like any of Operandi's own panels: see
+  [Docking a kit's panel](#docking-a-kits-panel).
 - `operandi.panel.popover panel:kit.<kit id>.<panel id>` opens the panel
   as a popover near the pointer instead. Click outside it to close it. Click the circle in its title strip to pin it. A pinned
   popover stays open when you open another one, so several can float
@@ -82,8 +85,52 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
 - Buttons fill the field column with no label beside them. A button's
   `icon` is a built-in icon by the name the icon grid shows, drawn before
   its text; an unknown name shows the text alone.
-- Values start at the defaults when the kit is turned on, survive a
-  **Reload**, and aren't saved.
+- Values are kept when Operandi quits or the kit is turned off, and come
+  back next time. See [Kept values](#kept-values).
+
+## Docking a kit's panel
+
+While its kit is on, a kit's panel is offered wherever Operandi's own
+panels are:
+
+- the **+** after a panel group's tabs, under **Utilities**. The panel
+  becomes a tab of that group;
+- the **Window** menu's list of panels;
+- a viewport zone's panel menu, under **All Panels > Utilities**.
+
+From there it drags, floats, docks and closes like any tab, and it is
+saved with the layout. If its kit is off, the tab keeps its place and
+says so until the kit is back. From a script or the command line, run
+`operandi.panel.show kind:{Kit Panel <kit id>.<panel id>}`.
+
+Kit authors don't need to do anything: every `[[panel]]` docks.
+
+## Kept values
+
+Operandi keeps the values of a kit's panels in `kit-panels.json` in its
+data folder. They are back before the kit's Python starts, so a kit reads
+them with `operandi.panel_get` like any value.
+
+- Only values that differ from their default are kept, so a new version of
+  a kit can change its defaults.
+- A choice is kept by its name. If the kit names its choices while it runs,
+  the kept one is chosen once the kit offers it.
+- The status line and hidden fields start fresh each time.
+- Buttons with `auto = true` don't run when values come back. A kit that
+  needs to apply them does so when it starts.
+- Removing a kit forgets its values.
+
+The file is plain text. Set `remember = false` on a `[[panel.field]]` that
+holds a password or a key, or a value that only means something while the
+kit runs, such as a "connected" check:
+
+```toml
+[[panel.field]]
+key = "token"
+label = "Access Token"
+kind = "text"
+remember = false            # starts at its default every time
+```
 
 ## Reading and setting panel values
 
