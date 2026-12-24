@@ -229,6 +229,11 @@ pub struct FlipDesc {
     /// and closed walls.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub viscosity: f32,
+    /// kg/m³: how heavy the liquid is (water 1000, maple syrup about 1330,
+    /// honey 1420). Viscosity and surface tension act on this much mass,
+    /// forces push it, and bodies float against it.
+    #[serde(default = "water_density", skip_serializing_if = "is_water_density")]
+    pub density: f32,
     /// Narrow-band FLIP (`flip_band.rs`): particles only this many voxels
     /// deep under the surface, the rest of the liquid kept on the grid;
     /// 0 is off (particles everywhere). At least 2: the surface's level set
@@ -244,6 +249,11 @@ pub struct FlipDesc {
 /// Pa·s: the thickest liquid (pitch-like; past it the solve needs too
 /// many iterations to be useful).
 pub const MAX_FLIP_VISCOSITY: f32 = 1.0e4;
+/// kg/m³: water, a liquid's density unless set.
+pub const WATER_DENSITY: f32 = 1000.0;
+/// kg/m³: the lightest and heaviest liquid (mercury is 13 500).
+pub const MIN_LIQUID_DENSITY: f32 = 1.0;
+pub const MAX_LIQUID_DENSITY: f32 = 25_000.0;
 
 /// The most voxels deep a narrow band may be.
 pub const MAX_NARROW_BAND: u32 = 16;
@@ -301,6 +311,7 @@ impl FlipDesc {
             keep_sheets: false,
             surface_tension: 0.0,
             viscosity: 0.0,
+            density: WATER_DENSITY,
             narrow_band: 0,
             values: Vec::new(),
         }
@@ -373,6 +384,14 @@ fn is_flip(v: &FlipTransfer) -> bool {
 
 fn is_zero(v: &f32) -> bool {
     *v == 0.0
+}
+
+fn water_density() -> f32 {
+    WATER_DENSITY
+}
+
+fn is_water_density(v: &f32) -> bool {
+    *v == WATER_DENSITY
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -626,7 +645,8 @@ pub(crate) fn validate_flip(f: &FlipDesc, pose_ok: impl Fn(&Pose) -> bool) -> Re
         && f.pressure_tolerance > 0.0;
     let tension_ok = f.surface_tension.is_finite() && f.surface_tension >= 0.0;
     let viscosity_ok = (0.0..=MAX_FLIP_VISCOSITY).contains(&f.viscosity);
-    if !ratio_ok || !numbers_ok || !tension_ok || !viscosity_ok {
+    let density_ok = (MIN_LIQUID_DENSITY..=MAX_LIQUID_DENSITY).contains(&f.density);
+    if !ratio_ok || !numbers_ok || !tension_ok || !viscosity_ok || !density_ok {
         return bad(format!("liquid {id} has a setting out of range"));
     }
     if f.substeps == 0 || f.substeps > MAX_FLIP_SUBSTEPS {

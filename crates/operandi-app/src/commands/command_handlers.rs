@@ -2082,9 +2082,7 @@ fn selection_phrases(r: &mut Commands) {
     on(r, &["select all"], |a, _| {
         a.run(Command::Selection(SelectionOperation::All))
     });
-    on(r, &["drop selection"], |a, _| {
-        a.run(Command::ClearSelection)
-    });
+    on(r, &["drop selection"], |a, _| a.drop_selection_layer());
     on(r, &["invert"], |a, _| {
         a.run(Command::Selection(SelectionOperation::Invert))
     });

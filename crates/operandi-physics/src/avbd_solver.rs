@@ -22,7 +22,8 @@ use parry3d::math::{Matrix, Pose as PPose, Rotation, Vector};
 use serde::{Deserialize, Serialize};
 
 use crate::avbd_contacts::{
-    BodyView, ColliderInfo, Pair, candidate_pairs, deepest, stamp, update_forces, update_pair,
+    BodyView, ColliderInfo, Pair, candidate_pairs, deepest, stamp, tuning, update_forces,
+    update_pair,
 };
 use crate::avbd_joints::{Joint, JointBody, JointState, broken, fresh_states};
 use crate::avbd_math::{System6, rotation_between, turned};
@@ -172,11 +173,11 @@ impl AvbdSolver {
     /// One substep towards `frame`; `t` is how far through the frame it ends.
     fn substep(&mut self, frame: i32, t: f32) {
         self.apply_forces(frame, t);
-        let starts = self.start_bodies(frame, t);
+        let mut starts = self.start_bodies(frame, t);
         self.start_joints(&starts);
         self.find_contacts(&starts);
         self.wake_touched();
-        let came_in = normal_speeds(&self.pairs, &self.moving(&starts));
+        self.bounce(&mut starts);
         let mut views = self.views(&starts);
         let touching = self.pairs_by_body();
         for _ in 0..self.iterations {
@@ -193,7 +194,6 @@ impl AvbdSolver {
             }
         }
         self.update_velocities(&starts);
-        self.bounce(&came_in);
         self.settle();
     }
 
@@ -256,18 +256,33 @@ impl AvbdSolver {
         all
     }
 
-    /// Puts back the bounce the position solve took out
-    /// (`avbd_restitution`). Does nothing when no pair bounces.
-    fn bounce(&mut self, came_in: &[Vec<f32>]) {
+    /// Bounces every point that will meet this substep faster than a
+    /// small threshold (`avbd_restitution`), before the position solve:
+    /// the solve would push a row of touching bodies along together as if
+    /// they were one (Newton's cradle), and putting the bounce back after it
+    /// can't undo that. A body whose speed changes has its guess and its
+    /// inertial target moved on by the change. Does nothing when no pair
+    /// bounces.
+    fn bounce(&mut self, starts: &mut [Start]) {
+        let mut moving = self.moving(starts);
+        let came_in = normal_speeds(&self.pairs, &moving);
         if came_in.iter().all(Vec::is_empty) {
             return;
         }
-        let mut moving = self.moving(&[]);
         let threshold = 2.0 * self.gravity.length() * self.h;
-        bounce(&self.pairs, came_in, &mut moving, threshold);
-        for (m, after) in self.motions.iter_mut().zip(moving) {
+        bounce(&self.pairs, &came_in, &mut moving, threshold, self.h);
+        let h = self.h;
+        for ((m, s), after) in self.motions.iter_mut().zip(starts).zip(moving) {
+            let (dv, dw) = (after.v - m.v, after.w - m.w);
+            if dv == Vector::ZERO && dw == Vector::ZERO {
+                continue;
+            }
             m.v = after.v;
             m.w = after.w;
+            m.x += dv * h;
+            m.q = turned(m.q, dw * h);
+            s.x_inertial += dv * h;
+            s.q_inertial = turned(s.q_inertial, dw * h);
         }
     }
 
@@ -392,7 +407,10 @@ impl AvbdSolver {
                 let body_pose = origin_pose(starts[b].x, starts[b].q, self.bodies[b].com);
                 let pose = body_pose * c.offset;
                 let travel = (m.v.length() + m.w.length() * self.bodies[b].radius) * self.h;
-                let reach = c.shape.compute_aabb(&pose).loosened(c.desc.margin + travel);
+                // Half the look-ahead on each side: a pair is found as
+                // far apart as `update_pair` looks for its contacts.
+                let grow = c.desc.margin + travel + 0.5 * tuning::LOOK_AHEAD;
+                let reach = c.shape.compute_aabb(&pose).loosened(grow);
                 ColliderInfo {
                     body: c.body,
                     shape: c.shape.clone(),
@@ -464,6 +482,7 @@ impl AvbdSolver {
                 q: m.q,
                 dx: m.x - s.x,
                 dq: rotation_between(s.q, m.q),
+                q0: s.q,
                 mass: if body.kind == BodyKind::Dynamic {
                     body.mass
                 } else {
@@ -596,6 +615,7 @@ impl AvbdSolver {
             whitewaters: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
+            constraint_values: Default::default(),
         }
     }
 
@@ -610,6 +630,7 @@ impl AvbdSolver {
                 q: m.q,
                 dx: Vector::ZERO,
                 dq: Vector::ZERO,
+                q0: m.q,
                 mass: 0.0,
             })
             .collect();
@@ -715,6 +736,25 @@ impl Solver for AvbdSolver {
         }
     }
 
+    fn set_constraint(
+        &mut self,
+        desc: &crate::constraint::ConstraintDesc,
+        enabled: bool,
+        wake: bool,
+    ) {
+        let Ok(i) = self.joints.binary_search_by_key(&desc.id, |j| j.id) else {
+            return;
+        };
+        if !self.joints[i].reset(desc, enabled) || !wake {
+            return;
+        }
+        for body in self.joints[i].bodies.into_iter().flatten() {
+            let m = &mut self.motions[body as usize];
+            m.asleep = false;
+            m.still = 0.0;
+        }
+    }
+
     fn set_active(&mut self, body: BodyId, active: bool) {
         let Ok(i) = self.bodies.binary_search_by_key(&body, |b| b.id) else {
             return;
@@ -763,6 +803,11 @@ impl Solver for AvbdSolver {
         if !self.joints.is_empty() {
             bytes.extend(postcard::to_stdvec(&self.joint_states).map_err(error)?);
         }
+        // A custom joint's further rows follow only when there is one.
+        if crate::avbd_joints::any_custom(&self.joints) {
+            let rows = crate::avbd_joints::custom_rows(&self.joints, &self.joint_states);
+            bytes.extend(postcard::to_stdvec(&rows).map_err(error)?);
+        }
         Ok(bytes)
     }
 
@@ -772,6 +817,20 @@ impl Solver for AvbdSolver {
             postcard::take_from_bytes(snapshot).map_err(error)?;
         let joint_states = if self.joints.is_empty() {
             Vec::new()
+        } else if crate::avbd_joints::any_custom(&self.joints) {
+            let (states, rest): (Vec<JointState>, &[u8]) =
+                postcard::take_from_bytes(rest).map_err(error)?;
+            let rows: Vec<crate::avbd_joints::CustomRows> =
+                postcard::from_bytes(rest).map_err(error)?;
+            let mut states = states;
+            if states.len() == self.joints.len()
+                && !crate::avbd_joints::put_custom_rows(&self.joints, &mut states, &rows)
+            {
+                return Err(PhysicsError::Solver(
+                    "restore: the snapshot is of other constraints".into(),
+                ));
+            }
+            states
         } else {
             postcard::from_bytes::<Vec<JointState>>(rest).map_err(error)?
         };

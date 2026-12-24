@@ -114,7 +114,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("select.ring", Selection, "Selects rings.")
         .spelled("Ring").undo(),
     script("select.all", Selection, "Selects everything.").spelled("Select All").undo(),
-    script("select.drop", Selection, "Drops the selection of the selection mode (Esc with no tool on).")
+    script("select.drop", Selection, "Drops the selection of the selection mode, or every selected item and Shader Tree row when that is empty (Esc with no tool on).")
         .spelled("Drop Selection").undo(),
     script("select.invert", Selection, "Inverts the selection.")
         .spelled("Invert").undo(),
