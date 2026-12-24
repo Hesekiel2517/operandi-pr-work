@@ -97,10 +97,10 @@ pub(crate) mod built_here {
 mod tests {
     use super::*;
     use operandi_core::item_put::ItemPut;
-    use operandi_core::script_mesh::MeshData;
-    use operandi_core::script_mesh::packet::{
+    use operandi_core::kits::mesh_packet::item::{
         PacketWrite, ReadOptions, Subdivided, Written, packet_read,
     };
+    use operandi_core::script_mesh::MeshData;
 
     /// Not every request can be compared, so the packed bytes are.
     fn survives(sent: Request) {

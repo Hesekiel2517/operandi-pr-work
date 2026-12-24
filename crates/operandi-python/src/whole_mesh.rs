@@ -3,7 +3,7 @@
 use crate::embed::{call_host, ensure, traceback};
 use crate::{Reply, Request};
 use operandi_core::kit_meshop::FullOpCall;
-use operandi_core::script_mesh::packet::{PacketWrite, ReadOptions, Subdivided};
+use operandi_core::kits::mesh_packet::item::{PacketWrite, ReadOptions, Subdivided};
 use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyModule};

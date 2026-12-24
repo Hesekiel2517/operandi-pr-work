@@ -146,6 +146,39 @@ operandi.mesh_write(m)",
     );
 }
 
+/// The guide's example (kits/mesh-packet.md): points taken out of the middle.
+#[test]
+fn maps_and_sets_follow_renumbered_points() {
+    let (mut e, id) = quads();
+    ok(
+        &mut e,
+        "import operandi
+mesh = operandi.mesh_read()
+keep = [n for n, p in enumerate(mesh.points) if p[0] >= 1.0]
+new = {old: n for n, old in enumerate(keep)}
+mesh.points = [mesh.points[n] for n in keep]
+mesh.source_points = keep
+mesh.polygons = [
+    [new[p] for p in polygon]
+    for polygon in mesh.polygons
+    if all(p in new for p in polygon)
+]
+operandi.mesh_write(mesh)",
+    );
+    let after = mesh(&e, id);
+    assert_eq!((after.vertices.len(), after.faces.len()), (4, 1));
+    let face = &after.faces[0];
+    assert_eq!(face.material.to_string(), "Blue");
+    assert_eq!(face.part.map(|p| p.to_string()), Some("Lid".into()));
+    for (&p, uv) in face.vertices.iter().zip(&after.uv_maps["Texture"][0]) {
+        assert_eq!(uv.unwrap(), after.vertices[p as usize].truncate());
+    }
+    let a = &after.attributes;
+    assert_eq!(a.point_weights["Bend"], [(0, 0.25), (3, 1.0)].into());
+    assert_eq!(a.vertex_sets["Right"], [1, 3].into());
+    assert_eq!(a.polygon_sets["Second"], [0].into());
+}
+
 #[test]
 fn a_mesh_goes_to_another_item_or_is_made_from_nothing() {
     let (mut e, id) = quads();

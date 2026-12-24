@@ -263,6 +263,7 @@
         - [Kit menus and panels](kits/ui.md)
         - [Kit views](kits/views.md)
         - [Mesh operations](kits/mesh-operations.md)
+            - [Whole meshes](kits/mesh-packet.md)
         - [Item kinds](kits/items.md)
         - [Kit materials](kits/materials.md)
         - [Reading the scene](kits/scene-data.md)

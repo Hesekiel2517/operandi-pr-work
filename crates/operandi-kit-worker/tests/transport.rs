@@ -223,6 +223,9 @@ fn kit_worker_carries_a_mesh_bigger_than_a_callbacks_packet() {
         kind,
         callback: "build".into(),
     };
+    request.input = operandi_kit_api::interaction::Input::Evaluate {
+        arguments: serde_json::json!({}),
+    };
     let packet: std::sync::Arc<[u8]> = vec![7; MAX_PACKET_BYTES + 1].into();
     request.target = target(EvaluationKind::MeshPositions);
     let page = publish(worker.pages(), &request.target, packet.clone()).unwrap();

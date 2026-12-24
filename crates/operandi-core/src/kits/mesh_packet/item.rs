@@ -1,12 +1,12 @@
 //! `operandi.mesh_read` and `operandi.mesh_write`: a mesh item whole, with
-//! all its maps, as one packet (`kits/mesh_packet.rs`), and back as one
+//! all its maps, as one packet, and back as one
 //! undo step.
 //!
 //! Reading only takes hold of the mesh on the editor's thread; the packet
 //! is made wherever it is wanted ([`MeshRead::encode`]), so a big mesh
 //! doesn't hold up the app.
-use super::mesh_item;
-use crate::kits::mesh_packet::{self, Outgoing, Place};
+use super::{Outgoing, Place, apply};
+use crate::script_mesh::{ensure_materials, mesh_item, put_mesh};
 use crate::subdivision::{SubdivisionSettings, display_surface};
 use crate::{Editor, Mesh, Result, Shared};
 use glam::DMat4;
@@ -120,7 +120,7 @@ pub struct PacketWrite {
     pub source: Option<u64>,
     /// The item to write; `None` is the active one.
     pub target: Option<u64>,
-    #[serde(with = "mesh_packet::as_bytes")]
+    #[serde(with = "super::as_bytes")]
     pub packet: Vec<u8>,
 }
 
@@ -149,7 +149,7 @@ impl Editor {
         let (applied, tags) = {
             let slot = &self.scene.item(source).expect("checked").mesh;
             let old = slot.open();
-            let applied = mesh_packet::apply(&write.packet, old, slot.stamp())?;
+            let applied = apply(&write.packet, old, slot.stamp())?;
             applied.mesh.validate_explained()?;
             let target = self.scene.item(id).expect("checked").mesh.open();
             let tags = new_tags(target, &applied.mesh);
@@ -159,8 +159,8 @@ impl Editor {
         let same_elements = applied.same_elements && source == id;
         let mesh = applied.mesh;
         self.anim_step("Set Mesh Data", move |e| {
-            super::ensure_materials(e, &tags)?;
-            super::put_mesh(e, id, mesh, !same_elements);
+            ensure_materials(e, &tags)?;
+            put_mesh(e, id, mesh, !same_elements);
             Ok(true)
         })?;
         let now = self.scene.item(id).expect("checked").mesh.stamp();

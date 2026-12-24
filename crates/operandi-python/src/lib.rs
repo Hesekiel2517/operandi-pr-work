@@ -29,10 +29,10 @@
 //! Without the `python` feature the crate still builds; every script then
 //! reports that Python isn't in this build.
 use operandi_core::Editor;
-use operandi_core::script_mesh::MeshData;
-use operandi_core::script_mesh::packet::{
+use operandi_core::kits::mesh_packet::item::{
     MeshRead, PacketWrite, ReadOptions, Written, packet_read,
 };
+use operandi_core::script_mesh::MeshData;
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -167,7 +167,7 @@ pub enum Request {
 pub enum Reply {
     Text(Option<String>),
     Mesh(u64, MeshData),
-    /// A whole mesh as a packet (`operandi_core::script_mesh::packet`).
+    /// A whole mesh as a packet (`operandi_core::kits::mesh_packet::item`).
     Packet(MeshPacket),
     /// What `operandi.mesh_write` did.
     Written(Written),

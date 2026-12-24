@@ -20,7 +20,6 @@
 //! had of that kind, so a script builds a finished mesh in one step
 //! instead of a round-trip through an OBJ file.
 pub mod material;
-pub mod packet;
 
 use crate::{Editor, Face, Mesh, MeshSlot, PolygonRepresentation, Result};
 use glam::DVec3;
@@ -291,7 +290,7 @@ impl Editor {
 }
 
 /// Gives each material tag its Material in the Shader Tree.
-fn ensure_materials(e: &mut Editor, tags: &BTreeSet<String>) -> Result<()> {
+pub(crate) fn ensure_materials(e: &mut Editor, tags: &BTreeSet<String>) -> Result<()> {
     if tags.is_empty() {
         return Ok(());
     }
@@ -305,7 +304,7 @@ fn ensure_materials(e: &mut Editor, tags: &BTreeSet<String>) -> Result<()> {
 
 /// Puts `mesh` on the item `id`. `new_elements`: its points and polygons
 /// aren't numbered as before.
-fn put_mesh(e: &mut Editor, id: u64, mesh: Mesh, new_elements: bool) {
+pub(crate) fn put_mesh(e: &mut Editor, id: u64, mesh: Mesh, new_elements: bool) {
     let i = e.scene.item_mut(id).expect("checked");
     i.mesh = MeshSlot::from(mesh);
     if !new_elements {

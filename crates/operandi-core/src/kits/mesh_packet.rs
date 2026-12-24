@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod as_bytes;
+pub mod item;
 mod reply;
 #[cfg(test)]
 mod tests;

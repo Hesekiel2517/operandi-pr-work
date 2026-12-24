@@ -129,6 +129,7 @@ The list is your promise to the person, so keep it complete.
 
 ## What Python can reach
 
+- A mesh with all its maps: [Whole meshes](mesh-packet.md).
 - Any command line, with `operandi.run`, and any question, with
   `operandi.query`.
 - Items, channels, tags, meshes, materials, lights, cameras and

@@ -75,6 +75,7 @@ impl Bench {
             source.display()
         ));
         let installed = self.app.environment.paths().kits().join(id);
+        assert!(installed.is_dir(), "{}", self.app.status);
         let digest = WorkerPackage::read(&installed).unwrap().digest;
         self.app.enable_reviewed_worker(id.into(), digest);
         self.until("the kit runs", |app| {
@@ -292,6 +293,7 @@ default = 2.0
 
 [[command]]
 name = "jobsMesh.raise"
+help = "Lifts the mesh."
 label = "Raise"
 callback = "raise_it"
 "#;
@@ -307,12 +309,12 @@ def tent(mesh, values, context):
     for a, b in zip(corners, corners[1:] + corners[:1]):
         mesh.add_polygon((a, b, top), material='Canvas')
 
-def raise_it(kit):
+def raise_it():
     mesh = operandi.mesh_read()
     mesh.points = [(x, y + 1, z) for x, y, z in mesh.points]
     mesh.weights['Lift'] = {0: 1.0}
-    print('notes', operandi.mesh_write(mesh))
-    print('polygons', len(operandi.mesh_read(evaluated=True).polygons))
+    print('notes ' + str(operandi.mesh_write(mesh)))
+    print('polygons ' + str(len(operandi.mesh_read(evaluated=True).polygons)))
 "#;
 
 #[test]
