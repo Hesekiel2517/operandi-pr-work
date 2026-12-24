@@ -625,7 +625,9 @@ pub struct Scene {
         default,
         skip_serializing_if = "crate::animation::Animation::is_default"
     )]
-    pub animation: crate::animation::Animation,
+    /// Shared, so a command that doesn't touch the animation doesn't copy
+    /// it; the keys are shared once more, per channel (`Curve::keys`).
+    pub animation: crate::Shared<crate::animation::Animation>,
     /// G9 GD-3: the scene's guides (guides.rs). Saved only when changed;
     /// native version 59.
     #[serde(default, skip_serializing_if = "crate::guides::Guides::is_default")]

@@ -929,7 +929,7 @@ static EXPAND_MEMO: [std::sync::Mutex<Option<ExpandMemo>>; 2] =
 struct ExpandMemo {
     base: super::replica_carry::Base,
     time: crate::scene_time::SceneTime,
-    animation: crate::animation::Animation,
+    animation: crate::Shared<crate::animation::Animation>,
     physics: crate::physics_items::PhysicsPoses,
     out: crate::scene_items::stamped_items::StampedItems,
 }
