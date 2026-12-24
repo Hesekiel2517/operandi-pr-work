@@ -2,7 +2,8 @@
 # Kit menus and panels
 
 A kit can describe UI of its own as data (kit API 2): entries in a
-**Kits** menu and panels with values and buttons. Operandi draws them
+**Kits** menu, panels with values and buttons, and
+[views](views.md) for the layout. Operandi draws them
 with its own form components; a kit never draws pixels itself. Both are
 optional and checked as strictly as the rest of `kit.toml`.
 
@@ -132,6 +133,24 @@ kind = "text"
 remember = false            # starts at its default every time
 ```
 
+## Pictures in a panel
+
+A `[[panel.image]]` shows a picture file under the panel's buttons, as
+wide as the panel. It loads the file again whenever it changes, so a
+program can keep writing its newest frame there.
+
+```toml
+[permissions]
+folders = ["{cache}/my_render"]
+
+[[panel.image]]
+label = "Latest Frame"
+path = "{cache}/my_render/frame.png"
+```
+
+PNG, JPEG, EXR and TIFF work. The file must be inside a folder that
+`[permissions]` lists.
+
 ## Reading and setting panel values
 
 | Command | Does |
@@ -141,6 +160,10 @@ remember = false            # starts at its default every time
 
 A kit command can run `operandi.kit.panelSet` among its lines to show a
 result on its panel's status line.
+
+From Python, `operandi.panel_set(panel, key, value)` and
+`operandi.panel_get(panel, key=None)` do the same. In the kit's own code
+`panel` can be just the panel's `id`.
 
 - `operandi.panel_choices(panel, key, names)` replaces a choice field's
   options. The selected index stays if it still exists. Otherwise the
@@ -164,9 +187,7 @@ the picture to pick there. Hold Shift or Cmd (Ctrl) while you click if
 the kit adds or removes with them. Press Esc or click the button again
 to stop picking.
 
-Kit authors can set `settings_below = true` on a `[[view]]` to move its
-choices and the **Fit**, **100%**, **To Render Window**, and **Region** controls
-below the picture. The kit's buttons stay above it.
+To make one, see [kit views](views.md).
 
 ## Stack views
 
@@ -201,26 +222,8 @@ them sets or removes a key at the current time. With the pointer over
 the stack, press **U** to toggle the rows that have keys. This applies
 to the selected layer, or to all layers if none is selected.
 
-## Loom widget proof
+## Related
 
-The API 4 widget host draws a profile from a kit's form and overlay data.
-The Loom test uses the same draw entry points as a kit palette and a
-docked kit view, with a test callback in place of the installed worker.
-Run it from the source checkout.
-
-```sh
-scripts/check-fast.sh kit_widget
-```
-
-The proof drags **Profile Knot** in a palette and moves it with the Up
-Arrow after giving the knot focus. Each completed change in the proof
-edits a light through the command registry and takes one undo step.
-Wheel over one docked view to zoom its profile. A second view keeps its
-own zoom. Losing focus or closing the surface cancels pending work.
-After disabling Loom, the saved view slot shows the kit-off placeholder.
-
-The widget uses logical points measured from the top left of its canvas.
-Wheel input retains its point, line or page units and modifier state.
-The host draws guides and hit regions inside the canvas clip. Kit
-callbacks receive only the gestures declared for that widget. The
-layout's grips and UI Build Mode remain host controls.
+- [Tutorial 1: your first kit](first-kit.md) and [Tutorial 2: a panel with Python behind it](python-panel.md)
+- [Kit views](views.md)
+- [kit.toml reference](manifest.md#panel)

@@ -27,7 +27,7 @@ The installed-kit loader supports API 1–3 contributions and API 4 worker packa
 [Try a headless document edit](guide/src/kits/api4-contract.md#try-a-document-edit) to see how packages are saved.
 [Run a channel driver](guide/src/kits/api4-contract.md#run-channel-drivers-in-the-schematic) to wire two typed outputs in the Schematic.
 Run the first viewport proof from the [recorded viewport tool guide](guide/src/kits/api4-viewport.md).
-The [Loom widget proof](guide/src/kits/ui.md#loom-widget-proof) exercises host-drawn API 4 input through the panel and view renderers.
+The [Loom widget test](guide/src/kits/api4-viewport.md#the-widget-test) exercises host-drawn API 4 input through the panel and view renderers.
 
 A kit that needs something from a later Operandi release without a new
 kit API (a command, a panel feature) says so with `min_operandi = "0.2.0"`
@@ -83,8 +83,11 @@ operandi3d.org/guide/ under **Scripting and the test bridge > Making
 kits** ([guide/src/kits/](guide/src/kits/README.md)). The web pages call
 Modo "the reference app", as the whole User Guide does.
 
-1. **[Getting started](guide/src/kits/getting-started.md)**: build a kit end to
-   end, an importer and a command, in about half an hour.
+1. **Six tutorials**, starting with [Your first
+   kit](guide/src/kits/first-kit.md). Each shows a kit from
+   `examples/kits` word for word: change both together. `kit_guide.rs`
+   (core) compares them, and `kit_tutorial_tests.rs` (app) uses each kit
+   as its tutorial says.
 2. **[kit.toml reference](guide/src/kits/manifest.md)**: every table and field,
    which API brought it, and the checks.
 3. **[Importers and helper protocol 1](guide/src/kits/importers.md)**: how
@@ -108,6 +111,11 @@ Modo "the reference app", as the whole User Guide does.
 
 | Folder | Shows |
 |---|---|
+| [`examples/kits/key_light`](../examples/kits/key_light) | Tutorial 1: a command, a menu entry and a panel, no code (API 2). |
+| [`examples/kits/line_up`](../examples/kits/line_up) | Tutorial 2: a panel with Python behind it (API 2). |
+| [`examples/kits/mesh_toys`](../examples/kits/mesh_toys) | Tutorial 3: two mesh operations (API 2). |
+| [`examples/kits/save_reminder`](../examples/kits/save_reminder) | Tutorial 5: start, stop and a timer (API 2). |
+| [`examples/kits/spawn_points`](../examples/kits/spawn_points) | Tutorial 6: an item kind and an exporter (API 3). |
 | [`examples/kits/tri_import`](../examples/kits/tri_import) | The tutorial's kit: a Python helper importer plus a command (API 2). |
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
@@ -336,7 +344,7 @@ outside renderer (KIT-2, KIT-3) reads it with the query
 (world rows, horizontal field of view, lens shift, depth of field),
 materials by tag (main values and image files), the top visible environment
 (its image or its material, including gradient exponents, sun light ID,
-sun direction and daylight settings as described in the [kit command guide](guide/src/kits/commands.md)),
+sun direction and daylight settings as described in [Reading the scene](guide/src/kits/scene-data.md)),
 every light that renders (kind, world rows, intensity, colour, sizes and
 angles, and the render snapshot's own light keys: unit, Dissolve, scaled
 area size and shape, falloff, ray visibility, light group, linking, a mesh
@@ -357,7 +365,7 @@ so a bridge polling with `operandi.every` asks again only when a
 list) adds each geometry mesh's vertex maps (UV, weight and colour) as
 `maps`, in the mesh's map order, per point or per polygon corner and
 following the render subdivision; `null` is a point or corner without a
-value. See [Read every vertex map](guide/src/kits/commands.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
+value. See [Read every vertex map](guide/src/kits/scene-data.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
 matrix, cheap enough for a bridge that sends moves on every tick. It always
@@ -447,7 +455,7 @@ remember = true                   # optional: false for a value that isn't kept
 [[panel.button]]
 label = "Connect"
 command = "plasticity_link.connect"
-icon = "icons/plug_on.svg"        # optional, an .svg or .png in the kit's folder
+icon = "duplicate-item"           # optional, a built-in icon by its icon-grid name
 section = "Link"                  # optional: buttons with one section share a row
 
 [[panel.image]]                   # a picture from a file (a renderer's frame)
