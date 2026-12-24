@@ -315,20 +315,26 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   popovers come back on the next launch. [ref]
 - **UIC-65** A popover whose content becomes empty hides itself, and shows
   again by itself when content returns. [ref]
-- **UIC-66** A tap or hold of **Space** toggles a pinned, draggable
-  **Mini Properties** popover at the pointer: the active tool's short list
-  of properties, or the selected item's when no tool is on. Only Space or
-  its x closes it (not Esc, clicks or the pointer leaving; it overrides
-  UIC-62). **Q** and **Esc** drop the active tool. **Alt+Shift+Space**
-  cycles selection modes. [ref] (the maintainer, 2026-11-10, curve tool thread.)
-  Its bottom-right corner drags to resize it; it keeps its top-left corner
-  while you drag, and opens at that size until you quit. (the maintainer,
-  2026-11-24, issue #8.)
+- **UIC-66** A tap of **Space** shows and hides **Mini Properties**, which
+  is the floating **Tool Properties** panel (TMB-29): one panel, with
+  every row, the active tool's name at the top. In Compact and Collapsed
+  it hides or brings back the panel that opened with the tool; hidden, it
+  stays hidden for that tool and returns with the next. In Open it opens
+  the panel as well as the docked Tool Properties, and it stays until
+  Space or its circle closes it (not Esc, clicks or the pointer leaving;
+  it overrides UIC-62). With no tool on it shows the active item's Name
+  and Item Transform under the item's name, also with nothing picked. It
+  opens where it was last left, not at the pointer. **Q** and **Esc** drop
+  the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  (the maintainer, 2026-12-24; replaces the separate short-list popover at the
+  pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
+  Its background is slightly see-through (95% solid, on top of Popup
+  Transparency); its text and fields stay solid. (the maintainer, 2026-12-24.)
   Its key is the Input Map's **Mini Properties** action: **Space** by
   default, but remappable like any other key, and plain Space can be bound
   to any action (for example Space for Select Next Mode and Shift+Space
   for Items). Whatever key opens it closes it. (the maintainer, 2026-11-30.)
-  **C** (Channel Haul) opens the same popover as the **Channel Haul
+  **C** (Channel Haul) opens a popover of its own, the **Channel Haul
   panel**: one row per channel being hauled (name, value you can drag or
   type, a yellow dot on a value changed since the panel opened that puts
   it back when clicked). It opens centred just above the bottom of the 3D
@@ -1464,6 +1470,10 @@ TMB-32, TMB-43..45.
   title strip drags it, its corner grip resizes it, and it comes back
   where and how big it was left; its circle drops the tool (revised
   2026-11-28/29, the maintainer).
+  **Auto-Show Tool Properties** (Preferences > Defaults > UI, on by
+  default) off: picking a tool in Compact or Collapsed doesn't open it,
+  only Space does (UIC-66), and its circle then just closes it. (the maintainer,
+  2026-12-24.)
 - **TMB-43..45** (added 2026-11-29) Tool Properties is also a panel
   kind: a tab in any panel group (beside Items), torn off, docked or
   floated; one at a time. While it is anywhere in the layout it is the
