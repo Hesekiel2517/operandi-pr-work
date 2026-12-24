@@ -7,25 +7,18 @@ use operandi_core::kits::kit_get::sha256_hex;
 use operandi_core::kits::kit_manifest::this_platform;
 use operandi_core::kits::kit_worker_package::{LOCK_FILE, WorkerPackage};
 use operandi_python::kit_jobs;
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(60);
 
-thread_local! {
-    static USE_APP: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The app program beside the test program `test`, for the tests here. Other
-/// tests rely on the test program failing as a kit's.
-pub(super) fn app_program(test: &Path) -> Option<PathBuf> {
-    USE_APP.get().then(|| {
-        test.parent()
-            .and_then(Path::parent)
-            .expect("a test program is in target/<profile>/deps")
-            .join(format!("operandi-app{}", std::env::consts::EXE_SUFFIX))
-    })
+/// The app program beside this test program.
+fn app_program() -> PathBuf {
+    let test = std::env::current_exe().unwrap();
+    test.parent()
+        .and_then(Path::parent)
+        .expect("a test program is in target/<profile>/deps")
+        .join(format!("operandi-app{}", std::env::consts::EXE_SUFFIX))
 }
 
 struct Bench {
@@ -41,7 +34,6 @@ impl Drop for Bench {
 
 impl Bench {
     fn new(tag: &str) -> Self {
-        USE_APP.set(true);
         kit_jobs::own_queue_on_this_thread();
         let root = std::env::temp_dir().join(format!("operandi-jobs-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -49,6 +41,7 @@ impl Bench {
         std::fs::create_dir_all(&data).unwrap();
         let mut app = Operandi::empty_at(data);
         app.load_palettes();
+        app.kit_pythons.workers.set_program(app_program());
         Self { app, root }
     }
 
@@ -160,7 +153,7 @@ fn a_kits_start_timers_and_stop_take_the_apps_turns_with_the_app_program() {
     bench.until("the kit stopped", |app| printed(app, "stopped"));
     assert_eq!(bench.labels().last().unwrap(), "Stop Jobs");
     bench.until("its process ended", |app| {
-        app.kit_pythons.workers.leaving.is_empty()
+        app.kit_pythons.workers.all_left()
     });
 }
 
@@ -266,12 +259,88 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     bench.until("the script ended", |app| !app.python.running());
     assert_eq!(bench.labels()[before..], ["Grow", "Script s.py"]);
 
+    // An AI app's `command_run` waits for it too.
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"command_run","arguments":{"command":"jobsKit.count","args":{"of":"us"}}}}"#;
+    let answer = bench.app.mcp_answer(call).unwrap();
+    let value = &answer["result"]["structuredContent"]["value"];
+    assert_eq!(value["of"], "us", "{answer}");
+
     // Its own command while it runs one: refused, not stuck.
     bench.app.execute("jobsKit.twice");
     bench.until("refused", |app| printed(app, "own: False"));
 
-    bench.app.kit_pythons.workers.retire("jobs_commands");
+    bench.app.kit_pythons.workers.stop("jobs_commands");
     assert_eq!(why(&bench.app).as_deref(), Some("Kit jobs_commands is off"));
     bench.app.execute("jobsKit.grow");
     assert!(bench.app.status.contains("is off"), "{}", bench.app.status);
+}
+
+const ASKS: &str = r#"
+import operandi
+
+def pick():
+    return operandi.ask('Which one?', ('First', 'Second', 'Cancel'))
+
+def give_up():
+    operandi.run('mesh.new')
+    operandi.run('mesh.new')
+    raise operandi.Cancelled()
+"#;
+
+const ASKS_TABLES: &str = r#"
+[[command]]
+name = "jobsKit.pick"
+help = "Asks which one."
+callback = "pick"
+effect = "side_effect"
+
+[[command]]
+name = "jobsKit.giveUp"
+help = "Adds two meshes, then cancels."
+label = "Give Up"
+callback = "give_up"
+"#;
+
+/// A question from a kit's own process waits as one from a script here does,
+/// also when a script called the kit's command.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
+    use eframe::egui::{Event, Key, Modifiers};
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("asks");
+    bench.turn_on("jobs_asks", ASKS_TABLES, ASKS);
+    let code = "import operandi\nprint('picked ' + str(operandi.run('jobsKit.pick')))\n";
+    let script = operandi_python::Source::file_text(code, "s.py");
+    bench.app.python_start(script);
+    let ctx = Context::default();
+    let frame = |app: &mut Operandi, events: Vec<Event>| {
+        let _ = crate::tests::draw(app, &ctx, egui::vec2(1400., 900.), events);
+    };
+    bench.until("the question is up", |app| app.python.ask.needs_frame());
+    // The first frame of a dialog ignores Return (UIC-85).
+    for _ in 0..2 {
+        frame(&mut bench.app, vec![]);
+    }
+    assert_eq!(bench.app.open_dialog(), Some("script's question"));
+    let enter = Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    frame(&mut bench.app, vec![enter]);
+    bench.until("the script has the answer", |app| printed(app, "picked 0"));
+    assert_eq!(bench.app.open_dialog(), None);
+
+    // One that ends itself by canceling takes back what it did.
+    let before = (bench.labels(), bench.app.editor.scene.items.len());
+    bench.app.execute("jobsKit.giveUp");
+    bench.until("it gave up", |app| app.status.contains("canceled"));
+    assert_eq!(bench.app.status, "Give Up canceled; nothing changed");
+    let after = (bench.labels(), bench.app.editor.scene.items.len());
+    assert_eq!(after, before);
 }

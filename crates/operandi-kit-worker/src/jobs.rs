@@ -19,7 +19,11 @@ pub enum JobEvent {
     /// What the job answers.
     Answer(String),
     /// It ended, with the error that ended it. The last event.
-    Done(Option<String>),
+    Done {
+        error: Option<String>,
+        /// It wants what it did undone (`operandi.Cancelled`).
+        canceled: bool,
+    },
 }
 
 type Sink = Box<dyn FnMut(JobEvent) + Send>;
@@ -122,8 +126,8 @@ impl Jobs {
         let event = match message {
             Message::Call => JobEvent::Call(packet),
             Message::JobAnswer => JobEvent::Answer(text(packet)),
-            Message::JobDone { ok } => {
-                self.finish((!ok).then(|| text(packet)));
+            Message::JobDone { ok, canceled } => {
+                self.finish((!ok).then(|| text(packet)), canceled);
                 return Routed::Done;
             }
             Message::Print { error } => {
@@ -142,7 +146,7 @@ impl Jobs {
         Routed::Done
     }
 
-    fn finish(&self, error: Option<String>) {
+    fn finish(&self, error: Option<String>, canceled: bool) {
         let sink = self.sink().take();
         // Free for the next job before the host hears of the end.
         let mut state = self.state();
@@ -150,14 +154,14 @@ impl Jobs {
         state.ended = Some(Instant::now());
         drop(state);
         if let Some(mut sink) = sink {
-            sink(JobEvent::Done(error));
+            sink(JobEvent::Done { error, canceled });
         }
     }
 
     /// The pipe closed: a running job ends here.
     pub(crate) fn close(&self) {
         self.state().closed = true;
-        self.finish(Some(CLOSED.into()));
+        self.finish(Some(CLOSED.into()), false);
     }
 }
 

@@ -1,7 +1,7 @@
 //! The embedded interpreter: one Python thread for the process, the
 //! native `_operandi` module, and the `operandi` module written in Python
 //! (operandi.py) on top of it.
-use crate::{Msg, Outcome, Printed, Reply, Request, Source};
+use crate::{Msg, Outcome, Printed, Reply, Request, SettingChange, Source};
 use operandi_kit_worker::{Outbox, Post};
 use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
@@ -324,6 +324,7 @@ pub(crate) fn run(job: Job) -> Outcome {
             Err(e) => Outcome {
                 ok: false,
                 error: Some(traceback(py, &e)),
+                canceled: is_canceled(py, &e).then_some(crate::Canceled::Undone),
                 ..Default::default()
             },
         }
@@ -356,6 +357,13 @@ fn execute(py: Python<'_>, source: &Source) -> PyResult<()> {
     };
     builtins.call_method1("exec", (compiled, globals))?;
     Ok(())
+}
+
+/// Whether a script ended itself with `operandi.Cancelled`.
+fn is_canceled(py: Python<'_>, e: &PyErr) -> bool {
+    py.import("operandi")
+        .and_then(|m| m.getattr("Cancelled"))
+        .is_ok_and(|kind| e.matches(py, kind).unwrap_or(false))
 }
 
 /// The exception as Python prints it.
@@ -414,7 +422,7 @@ fn text_reply(reply: Reply) -> (bool, Option<String>) {
     match reply {
         Reply::Text(t) => (true, t),
         Reply::Failed(e) => (false, Some(e)),
-        Reply::Mesh(..) | Reply::Kit(_) | Reply::Answer(_) => (true, None),
+        Reply::Mesh(..) | Reply::Kit(_) | Reply::Answer(_) | Reply::Waiting => (true, None),
     }
 }
 
@@ -441,8 +449,12 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-/// `call(kind, text)`: run, query, group_begin, group_end, and bridge
-/// (`text` is the call's name, a space, then its arguments as JSON).
+/// `call(kind, text)`: run, query, group_begin, group_end, bridge
+/// (`text` is the call's name, a space, then its arguments as JSON), and
+/// ask (`text` is what to ask as JSON; no answer text means nobody is
+/// there to ask), settings (`text` is the kit) and settings_set (`text` is
+/// `[kit, key, [value]]` as JSON, `[kit, key, []]` to forget the key); no answer text for these
+/// means that there is nowhere to keep them.
 ///
 /// Answers `(True, text)`, `(False, refusal)`, or `("kit", json)` when the
 /// line is a kit command that answers: operandi.py then calls the kit's
@@ -456,6 +468,22 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
         "group_begin" => Request::GroupBegin(text.into()),
         "group_end" => Request::GroupEnd,
         "bridge" => bridge_request(text)?,
+        "settings" => Request::Settings(text.into(), None),
+        "settings_set" => {
+            // The value may be null, so a key to forget is told by its place.
+            let (kit, key, value): (String, String, Vec<serde_json::Value>) =
+                serde_json::from_str(text)
+                    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            let change = match value.into_iter().next() {
+                Some(value) => SettingChange::Keep(key, value),
+                None => SettingChange::Forget(key),
+            };
+            Request::Settings(kit, Some(change))
+        }
+        "ask" => Request::Ask(
+            serde_json::from_str(text)
+                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        ),
         other => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown call {other}"
@@ -537,10 +565,15 @@ fn kit_post(kit: &str, label: &str, timer: Option<(u64, u64)>) {
 type MeshAnswer = (bool, Py<PyAny>, Py<PyAny>, Py<PyAny>);
 
 #[pyfunction]
-#[pyo3(signature = (item=None, flat=false))]
-fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswer> {
+#[pyo3(signature = (item=None, flat=false, evaluated=false))]
+fn mesh_get(
+    py: Python<'_>,
+    item: Option<u64>,
+    flat: bool,
+    evaluated: bool,
+) -> PyResult<MeshAnswer> {
     let none = || py.None();
-    match call_host(py, Request::MeshGet(item))? {
+    match call_host(py, Request::MeshGet(item, evaluated))? {
         Reply::Mesh(id, data) => {
             let points: Py<PyAny> = if flat {
                 let bytes: Vec<u8> = data
@@ -569,7 +602,7 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
             none(),
             none(),
         )),
-        Reply::Text(_) | Reply::Kit(_) | Reply::Answer(_) => Ok((
+        Reply::Text(_) | Reply::Kit(_) | Reply::Answer(_) | Reply::Waiting => Ok((
             false,
             "No mesh".into_pyobject(py)?.into_any().unbind(),
             none(),
@@ -580,9 +613,9 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
 
 /// The mesh's maps and per-polygon data as JSON text, or the refusal.
 #[pyfunction]
-#[pyo3(signature = (item=None))]
-fn mesh_extra(py: Python<'_>, item: Option<u64>) -> PyResult<(bool, String)> {
-    Ok(match call_host(py, Request::MeshExtra(item))? {
+#[pyo3(signature = (item=None, evaluated=false))]
+fn mesh_extra(py: Python<'_>, item: Option<u64>, evaluated: bool) -> PyResult<(bool, String)> {
+    Ok(match call_host(py, Request::MeshExtra(item, evaluated))? {
         Reply::Text(Some(json)) => (true, json),
         Reply::Failed(e) => (false, e),
         _ => (false, "No mesh".into()),

@@ -37,6 +37,10 @@ pub(crate) mod hidden_opens_probe_tests;
 pub(crate) mod i2_route;
 pub(crate) mod identity_audit;
 pub(crate) mod instance_commands;
+#[cfg(test)]
+pub(crate) mod items_toolbox_tests;
+#[cfg(test)]
+pub(crate) mod materials_toolbox_tests;
 pub(crate) mod mcp;
 pub(crate) mod mcp_capture_frame;
 pub(crate) mod mcp_pointer;
@@ -58,6 +62,9 @@ pub(crate) mod python_ui;
 pub(crate) mod python_ui_tests;
 #[cfg(feature = "qa")]
 pub(crate) mod qa;
+pub(crate) mod script_ask;
+#[cfg(all(test, feature = "python"))]
+mod script_ask_tests;
 #[cfg(test)]
 pub(crate) mod selection_with_tool_tests;
 #[cfg(test)]

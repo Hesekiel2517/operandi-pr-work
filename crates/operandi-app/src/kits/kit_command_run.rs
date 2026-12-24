@@ -10,10 +10,9 @@
 //! own kit command table (`Editor::added_commands`, core's
 //! `kit_commands`) for the MCP bridge and headless scripts: per app, so
 //! two apps in one process (tests) never see each other's kits.
-use super::kit_worker;
 use crate::*;
 use operandi_core::command_runtime::{Call, CommandState, Origin};
-use operandi_core::kit_commands::{self, Effect, KitCommand};
+use operandi_core::kit_commands::{self, KitCommand};
 use operandi_core::kit_folder::{FoundKit, KitState};
 use operandi_python::{Script, kit_jobs};
 use std::collections::BTreeSet;
@@ -143,7 +142,7 @@ impl Operandi {
     /// turn like the kit's other work, so the window stays live.
     fn queue_kit_callback(&mut self, kit: &KitCommand, given: &[Option<String>]) -> Result<()> {
         self.kit_pythons.workers.jobs(&kit.kit_id)?;
-        kit_jobs::push(callback_job(kit, given)?);
+        kit_jobs::push(operandi_kit_host::callback_job(kit, given)?);
         self.status = format!("{}…", kit.decl.label());
         Ok(())
     }
@@ -151,22 +150,9 @@ impl Operandi {
     /// The same for a script, which waits for the command to end and gets
     /// what its function returned. `None` when `line` names no such command.
     pub(crate) fn kit_script(&mut self, line: &str) -> Option<Result<Script>> {
-        let (name, rest) = line
-            .trim()
-            .split_once(char::is_whitespace)
-            .unwrap_or((line.trim(), ""));
-        let kit = self.kit_command_named(name)?;
-        kit.decl.callback.as_ref()?;
-        Some(self.start_kit_callback(&kit, rest))
-    }
-
-    fn start_kit_callback(&self, kit: &KitCommand, rest: &str) -> Result<Script> {
-        let given = kit.bind_words(&command::tokens(rest)?)?;
-        let mut job = callback_job(kit, &given)?;
-        job.code = kit_jobs::answering(&job.code);
-        let jobs = self.kit_pythons.workers.jobs(&kit.kit_id)?;
-        Script::start_in(&jobs, kit_worker::jobs::source(&job))
-            .map_err(|e| format!("{}: {e}", kit.decl.name))
+        self.share_kit_commands();
+        let calls = self.kit_pythons.workers.calls();
+        calls.line(&self.editor, line)
     }
 
     fn run_kit_lines(
@@ -221,17 +207,6 @@ impl Operandi {
             None => entry.name.to_owned(),
         }
     }
-}
-
-/// The kit's function as a job. A query's answer shows on the status line.
-fn callback_job(kit: &KitCommand, given: &[Option<String>]) -> Result<kit_jobs::KitJob> {
-    let function = kit.decl.callback.as_deref().unwrap_or_default();
-    let make = match kit.decl.effect() {
-        Effect::Query => kit_jobs::answering_job,
-        Effect::Edit | Effect::Ui | Effect::SideEffect => kit_jobs::command_job,
-    };
-    let args = kit.values(given)?;
-    Ok(make(&kit.kit_id, function, kit.decl.label(), &args))
 }
 
 /// A callback command greys, and says why, while its kit's program isn't
