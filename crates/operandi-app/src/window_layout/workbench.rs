@@ -643,40 +643,48 @@ impl Operandi {
         self.workbench_report(result);
     }
 
+    /// `operandi.workbench.edit`: turns the edit tools of a workbench on
+    /// or off.
+    fn workbench_run_edit(
+        &mut self,
+        name: &str,
+        rest: &str,
+    ) -> std::result::Result<String, String> {
+        let a = bound(name, rest, &["on", "form"])?;
+        let id = a[1].clone().unwrap_or_else(|| {
+            self.workbench
+                .editing
+                .clone()
+                .unwrap_or_else(|| TOOLBOX_WORKBENCH.to_owned())
+        });
+        let editing = self.workbench.editing.as_deref() == Some(id.as_str());
+        let on = on_arg(a[0].as_deref())?.unwrap_or(!editing);
+        if !on {
+            self.workbench.editing = None;
+            self.workbench.picking = false;
+            self.workbench.drag = None;
+            return Ok("Workbench editing is off".into());
+        }
+        let form = self.workbench_form(&id)?;
+        if !self.confirm_fields() {
+            return Err("Finish the field being typed in first".into());
+        }
+        self.workbench.editing = Some(id.clone());
+        if id == TOOLBOX_WORKBENCH {
+            self.show_toolbox_tab(toolbox::Category::Workbench);
+            self.workbench.tab_shown = true;
+        } else if id == TOP_WORKBENCH {
+            self.workbench.top_bar = true;
+        }
+        Ok(format!(
+            "Editing {}: Pick to Add, drag to reorder, right-click an item for its properties",
+            form.label
+        ))
+    }
+
     fn workbench_run(&mut self, name: &str, rest: &str) -> std::result::Result<String, String> {
         match name {
-            "operandi.workbench.edit" => {
-                let a = bound(name, rest, &["on", "form"])?;
-                let id = a[1].clone().unwrap_or_else(|| {
-                    self.workbench
-                        .editing
-                        .clone()
-                        .unwrap_or_else(|| TOOLBOX_WORKBENCH.to_owned())
-                });
-                let editing = self.workbench.editing.as_deref() == Some(id.as_str());
-                let on = on_arg(a[0].as_deref())?.unwrap_or(!editing);
-                if !on {
-                    self.workbench.editing = None;
-                    self.workbench.picking = false;
-                    self.workbench.drag = None;
-                    return Ok("Workbench editing is off".into());
-                }
-                let form = self.workbench_form(&id)?;
-                if !self.confirm_fields() {
-                    return Err("Finish the field being typed in first".into());
-                }
-                self.workbench.editing = Some(id.clone());
-                if id == TOOLBOX_WORKBENCH {
-                    self.show_toolbox_tab(toolbox::Category::Workbench);
-                    self.workbench.tab_shown = true;
-                } else if id == TOP_WORKBENCH {
-                    self.workbench.top_bar = true;
-                }
-                Ok(format!(
-                    "Editing {}: Pick to Add, drag to reorder, right-click an item for its properties",
-                    form.label
-                ))
-            }
+            "operandi.workbench.edit" => self.workbench_run_edit(name, rest),
             "operandi.workbench.pick" => {
                 let a = bound(name, rest, &["on"])?;
                 if self.workbench.editing.is_none() {
