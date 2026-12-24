@@ -121,13 +121,16 @@ class Mesh(object):
     rotations: {point: (x, y, z)}: per-point rotation (XYZ angles in
         radians) a Replicator gives the copy on that point.
     scales: {point: (x, y, z)}: per-point scale for the Replicator.
+    members: {point: index}: which of a Replicator's variants (or its
+        prototype group's members) the copy on that point shows, 0 = the
+        first; points without one pick at random.
     selected: the polygons the op's Selection picked, or None (all).
     falloff: the op's falloff weight per point, or None (no falloff).
     """
 
     __slots__ = ("points", "polygons", "materials", "parts", "kinds", "weights",
                  "colors", "morphs", "uvs", "creases", "rotations", "scales",
-                 "selected", "falloff", "name", "item")
+                 "members", "selected", "falloff", "name", "item")
 
     def __init__(self, points=None, polygons=None, materials=None):
         self.points = list(points) if points is not None else []
@@ -143,6 +146,7 @@ class Mesh(object):
         self.creases = {}
         self.rotations = {}
         self.scales = {}
+        self.members = {}
         self.selected = None
         self.falloff = None
         self.name = ""
@@ -176,6 +180,7 @@ class Mesh(object):
         m.creases = dict(self.creases)
         m.rotations = dict(self.rotations)
         m.scales = dict(self.scales)
+        m.members = dict(self.members)
         m.name = self.name
         m.item = self.item
         return m
@@ -260,6 +265,7 @@ def _mesh_from(points, polygons, materials, extra):
     m.creases = {(int(a), int(b)): w for a, b, w in (extra.get("creases") or [])}
     m.rotations = {int(p): tuple(r) for p, r in (extra.get("rotations") or {}).items()}
     m.scales = {int(p): tuple(r) for p, r in (extra.get("scales") or {}).items()}
+    m.members = {int(p): int(i) for p, i in (extra.get("members") or {}).items()}
     m.selected = extra.get("selected")
     m.falloff = extra.get("falloff")
     return m
@@ -288,6 +294,7 @@ def _extra_of(m, n):
         "creases": [[min(int(a), int(b)), max(int(a), int(b)), num(w)] for (a, b), w in m.creases.items()],
         "rotations": {str(int(p)): [num(c) for c in r] for p, r in m.rotations.items()},
         "scales": {str(int(p)): [num(c) for c in r] for p, r in m.scales.items()},
+        "members": {str(int(p)): int(i) for p, i in m.members.items()},
     }
     return _json.dumps(out)
 
