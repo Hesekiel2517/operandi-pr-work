@@ -1,7 +1,7 @@
 <!-- help-ids: Smooth, xfrm.smooth, Smooth Brush ; template: tool ; since: 0.1.0 -->
 # Smooth
 
-**Smooth** evens out bumps: it pulls each point toward its neighbours, or lets the surface flow smooth along its curvature.
+**Smooth** evens out bumps: it takes small bumps away and leaves the shape alone, or lets the surface flow smooth along its curvature.
 
 ![A sphere smoothed with Strength 1 and Iterations 5](../images/smooth.png)
 
@@ -12,14 +12,18 @@
 3. Drag left or right in the view to change **Strength**, or type it.
 4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
-Smoothing shrinks a closed shape a little each pass; **Preserve Volume**
-holds it at its size.
+Many iterations change a closed shape's size a little. **Preserve Volume**
+keeps the points on the surface the shape had before: they even out their
+spacing, and bumps stay. The size can still change by a fraction of a percent.
+
+With a **Falloff** on, each point goes its weight's share of the way: at 50 %
+half of a bump goes, however many **Iterations** you set.
 
 ## Average or Curvature Flow
 
 **Method** chooses how a point moves:
 
-- **Average** pulls each point toward the plain average of the points it shares an edge with. Long and short edges count the same, so a mesh with uneven polygons also slides sideways.
+- **Average** compares each point with the points it shares an edge with. Bumps a point or two wide go within a few iterations; a wide curve hardly changes. An even shape, such as a plain box, stays as it is. Points can also slide sideways where polygons are uneven.
 - **Curvature Flow** follows the surface's angles instead. Noise and small dents go first and the overall shape stays, and points don't slide along the surface. It solves each step in one go, so a high **Strength** such as 20 is still stable: raise **Strength** rather than **Iterations**. Points you didn't select hold the surface in place around the change. A closed piece that is selected as a whole keeps its size.
 
 Curvature Flow works on polygons; lines and loose points stay put.
@@ -29,11 +33,11 @@ Curvature Flow works on polygons; lines and loose points stay put.
 | Name | What it does | Default |
 |---|---|---|
 | **Method** | **Average** or **Curvature Flow** (see above). | Average |
-| **Strength** | How far each pass moves the points, from 0 to 1 (Average). For Curvature Flow, how long the surface flows per pass; any value up to 100 is stable. | 1 |
+| **Strength** | How far each pass moves the points, 1 is the normal pull (Average). For Curvature Flow, how long the surface flows per pass; any value up to 100 is stable. | 1 |
 | **Iterations** | How many passes to make. | 1 |
 | **Lock Boundary** | Points on open borders stay put. | Off |
 | **Lock Corner** | Border points used by only one polygon stay put. | On |
-| **Preserve Volume** | Keeps the shape from shrinking. | Off |
+| **Preserve Volume** | Keeps the points on the surface the shape had before, so it doesn't shrink (Average only). | Off |
 | **Lock Sharp Edges** | Keeps edges sharper than **Sharp Angle** in place. | Off, 60° |
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. Not in Item mode. | Off |
 
