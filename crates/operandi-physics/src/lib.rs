@@ -188,6 +188,8 @@ mod cloth_liquid_tests;
 #[cfg(test)]
 mod cloth_rest_tests;
 #[cfg(test)]
+mod cloth_sand_tests;
+#[cfg(test)]
 mod cloth_self_tests;
 #[cfg(test)]
 mod cloth_tear_tests;

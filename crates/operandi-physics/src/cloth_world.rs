@@ -52,6 +52,18 @@ mod couple;
 #[cfg(feature = "gpu")]
 #[path = "cloth_world_gpu.rs"]
 mod gpu;
+#[path = "cloth_grains.rs"]
+mod grains;
+use grains::Grains;
+
+/// What reaches a cloth from outside its own world this frame.
+#[derive(Clone, Copy, Default)]
+struct Outside<'a> {
+    /// The liquid there and the pressure it gave (`cloth_liquid.rs`).
+    liquid: Option<(&'a LiquidField, &'a [Vector])>,
+    /// The material's pushes (`cloth_grains.rs`).
+    grains: Option<&'a Grains>,
+}
 use crate::cloth_liquid::{LiquidField, LiquidOf, Sheet, wet_cloth};
 use couple::{Press, Reaction};
 
@@ -245,6 +257,9 @@ pub(crate) struct ClothWorld {
     /// What the liquids' pressure did to the cloth this frame, per cloth,
     /// point and impulse (`push_by_liquid`).
     pressed: Vec<(ClothId, u32, [f32; 3])>,
+    /// What sand, snow and the other materials did to the cloth this
+    /// frame, per cloth, point and impulse (`push_by_grains`).
+    grains: Vec<(ClothId, u32, [f32; 3])>,
 }
 
 impl ClothWorld {
@@ -333,7 +348,14 @@ impl ClothWorld {
             card_shapes,
             liquids: LiquidOf::of(&setup.flips),
             pressed: Vec::new(),
+            grains: Vec::new(),
         }))
+    }
+
+    /// What the material's points did to the cloth in the frame about to
+    /// be stepped (the material steps first; `cloth_grains.rs`).
+    pub fn push_by_grains(&mut self, grains: Vec<(ClothId, u32, [f32; 3])>) {
+        self.grains = grains;
     }
 
     /// What the liquids' pressure did to the cloth in the frame about to
@@ -398,6 +420,12 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
+            let fall = (self.gravity * run.desc.gravity_scale).length();
+            let n = cloth.positions.len();
+            let grains = (Grains::of(&self.grains, (run.desc.id, n), fall, self.frame_seconds))
+                .filter(|_| run.desc.push_bodies);
+            let laden = grains.as_ref().map(|g| run.laden(&g.load));
+            let run = laden.as_ref().unwrap_or(run);
             let mut afloat = self.carry(&run.desc, attached, cloth, (before, &now), &movers);
             let states = (before, now.as_ref());
             let mut pressed = vec![Vector::ZERO; cloth.positions.len()];
@@ -406,16 +434,19 @@ impl ClothWorld {
                     pressed[*p as usize] += vector(*v);
                 }
             }
-            let liquid = field
-                .as_ref()
-                .filter(|_| run.desc.push_bodies)
-                .map(|f| (f, pressed.as_slice()));
+            let outside = Outside {
+                liquid: (field.as_ref())
+                    .filter(|_| run.desc.push_bodies)
+                    .map(|f| (f, pressed.as_slice())),
+                grains: grains.as_ref(),
+            };
             // The card can't tell a body how hard the cloth pushed it, feel
-            // a liquid or hold points on bodies, so such a cloth steps on
+            // a liquid or sand or hold points on bodies, so such a cloth steps on
             // the CPU.
             #[cfg(feature = "gpu")]
             let on_card = afloat.carried.is_empty()
-                && liquid.is_none()
+                && outside.liquid.is_none()
+                && outside.grains.is_none()
                 && attached.is_empty()
                 && self.step_on_gpu(run, drive.as_ref(), cloth, states, frame);
             #[cfg(not(feature = "gpu"))]
@@ -423,7 +454,7 @@ impl ClothWorld {
             if !on_card {
                 self.step_cloth(
                     (run, attached, spans),
-                    (drive.as_ref(), liquid),
+                    (drive.as_ref(), outside),
                     cloth,
                     states,
                     (frame, abort),
@@ -448,7 +479,7 @@ impl ClothWorld {
     fn step_cloth(
         &self,
         (run, attached, spans): (&ClothRun, &[Attached], &[Span]),
-        (drive, liquid): (Option<&Drive>, Option<(&LiquidField, &[Vector])>),
+        (drive, outside): (Option<&Drive>, Outside),
         cloth: &mut ClothFrame,
         (before, now): (&FrameState, &FrameState),
         (frame, abort): (i32, &Abort),
@@ -490,8 +521,13 @@ impl ClothWorld {
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);
             // External velocity changes: gravity, forces, the air.
-            let dv =
-                self.velocity_changes(run, (drive, liquid), (&x, &v, &cloth.values), (frame, t), h);
+            let dv = self.velocity_changes(
+                run,
+                (drive, outside),
+                (&x, &v, &cloth.values),
+                (frame, t),
+                h,
+            );
             for i in 0..n {
                 prev[i] = x[i];
                 if run.inv_mass[i] > 0.0 {
@@ -608,7 +644,7 @@ impl ClothWorld {
     fn velocity_changes(
         &self,
         run: &ClothRun,
-        (drive, liquid): (Option<&Drive>, Option<(&LiquidField, &[Vector])>),
+        (drive, outside): (Option<&Drive>, Outside),
         (x, v, values): (&[Vector], &[Vector], &crate::values::Values),
         (frame, t): (i32, f32),
         h: f32,
@@ -643,7 +679,10 @@ impl ClothWorld {
         if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
             cloth_drive::inflate(&d.triangles, pressure, x, &run.inv_mass, h, &mut dv);
         }
-        if let Some((field, pressed)) = liquid {
+        if let Some(g) = outside.grains {
+            g.apply(run, d.substeps, self.gravity * d.gravity_scale * h, &mut dv);
+        }
+        if let Some((field, pressed)) = outside.liquid {
             let sheet = Sheet {
                 triangles: &d.triangles,
                 pressed,

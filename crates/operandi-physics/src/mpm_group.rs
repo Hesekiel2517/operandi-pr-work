@@ -15,7 +15,7 @@
 use parry3d::math::Vector;
 
 use super::{
-    Grid, Held, Hold, MpmRun, MpmWorld, Reached, State, StillContacts, advance_rest, couple,
+    Grid, Held, Hold, MpmRun, MpmWorld, Reached, State, StillContacts, advance_rest, cloth, couple,
     lattice_of,
 };
 use crate::abort::Abort;
@@ -233,8 +233,13 @@ impl MpmWorld {
             1.0,
         );
         for (r, s) in step.runs.iter().zip(states.iter_mut()) {
+            let walls = self.cloth_walls(r);
+            let from = cloth::from_of(walls.as_ref(), s);
             grid.gather(r, s, dt);
             self.keep_out_of_bodies(r, s, step.posed, &grid.lattice());
+            if let (Some(w), Some(from)) = (&walls, &from) {
+                self.stop_at_cloth(r, s, from, (w, dt));
+            }
             self.push_out_of_carried(r, s, carried, step.own, dt);
             grid.keep_inside(&mut s.x);
         }
