@@ -5474,7 +5474,13 @@ struct Out {
   @location(1) @interpolate(linear, center) stroke: vec2<f32>,
 };
 struct FillOut {
-  @builtin(position) position: vec4<f32>,
+  // Invariant: every fill entry point puts a corner at exactly the same
+  // place, whatever else it computes. Without it the card may round the
+  // lean entry's positions another way than the full one's, and where two
+  // surfaces lie within a rounding step in depth (a mesh and a copy of it
+  // touching) the one in front changed: 19 pixels of one test picture on
+  // an M1 (2026-12-24).
+  @builtin(position) @invariant position: vec4<f32>,
   @location(0) color: vec4<f32>,
   @location(1) world: vec3<f32>,
   @location(2) normal: vec3<f32>,
@@ -5591,7 +5597,7 @@ fn glassy(program: u32) -> bool {
 // every corner's outputs until its pixels are drawn, and a 47M-triangle
 // scene spent most of its frame on that (2026-12-24).
 struct LeanOut {
-  @builtin(position) position: vec4<f32>,
+  @builtin(position) @invariant position: vec4<f32>,
   @location(0) color: vec4<f32>,
   @location(1) normal: vec3<f32>,
   @location(2) map: vec4<f32>,
