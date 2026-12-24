@@ -490,6 +490,37 @@ fn save_bytes(scene: &Scene, dir: &std::path::Path) -> u64 {
 }
 
 /// Every action, in the order a user meets them.
+/// What the wire over the fills costs a turning view (asked for with
+/// `OPERANDI_HUGE_WIRES`; not part of the nightly, so `whole_run` keeps
+/// its meaning): the same full turn as `orbit` with Fade Wireframe on
+/// Small Polygons off (`orbit_no_fade`: every stroke drawn), then with no
+/// wire at all (`orbit_no_wire`). `orbit` less `orbit_no_wire` is the
+/// wire's share of a frame; a user's 47M-triangle scene turned at 13
+/// frames a second with its wire on (2026-12-23).
+fn wire_cost(run: &mut Run, a: &mut Operandi) {
+    let turn = |run: &Run, a: &mut Operandi| {
+        // The switch's own frame is not the turn's.
+        run.frame(a, vec![]);
+        let frames = run.frames(a, ORBIT_FRAMES, |a, _| {
+            a.camera.yaw += std::f64::consts::TAU / ORBIT_FRAMES as f64;
+            Vec::new()
+        });
+        (frames, 0)
+    };
+    let fade = a.viewport_preferences.fade_small_wire;
+    a.viewport_preferences.fade_small_wire = false;
+    run.measure(a, "orbit_no_fade", turn);
+    a.viewport_preferences.fade_small_wire = fade;
+    let shown = a.display.settings;
+    a.display.settings.active.overlay = crate::view_display::Overlay::None;
+    a.display.settings.inactive.overlay = crate::view_display::Overlay::None;
+    // Item mode's wire is this switch, whatever the overlay (VS-6).
+    a.display.settings.drawing.item_mode_wireframe = false;
+    run.measure(a, "orbit_no_wire", turn);
+    a.display.settings = shown;
+    run.frame(a, vec![]);
+}
+
 fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch: &std::path::Path) {
     run.measure(a, "import", |_, a| {
         if path.extension().is_some_and(|e| e == "opscene") {
@@ -527,6 +558,9 @@ fn run_actions(run: &mut Run, a: &mut Operandi, path: &std::path::Path, scratch:
         });
         (frames, 0)
     });
+    if std::env::var_os("OPERANDI_HUGE_WIRES").is_some() {
+        wire_cost(run, a);
+    }
     polygon_mode(run, a);
     run.measure(a, "select_polygon", |run, a| {
         a.run(Command::Mode(Mode::Polygon));

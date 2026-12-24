@@ -57,6 +57,14 @@ the Mac's come with its next one. `OPERANDI_HUGE_ONLY=materials` runs
 only these, and `OPERANDI_HUGE_MATERIALS_FILE=<model>` runs them on a
 model of your own with its own material tags (never check one in).
 
+With `OPERANDI_HUGE_WIRES=1` the run adds two more full turns after
+`orbit`, to show what the wire over the fills costs: `orbit_no_fade`
+(Fade Wireframe on Small Polygons off, so every stroke is drawn) and
+`orbit_no_wire` (no wire at all). `orbit` less `orbit_no_wire` is the
+wire's share of a frame. They are not part of the nightly and have no
+limits; a run with them has a longer `whole_run`, so don't compare that
+one against the limits.
+
 For a held colour drag, set both `OPERANDI_HUGE_ONLY=materials` and
 `OPERANDI_HUGE_SLIDER_DRAG=1` and run scene b. The probe picks the tag
 whose meshes contain the most triangles, drags the Diffuse Color swatch

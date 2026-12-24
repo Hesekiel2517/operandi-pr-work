@@ -5,11 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
-- Press **Esc** twice to deselect everything: the first press drops the
-  selected points, edges or polygons, the second every selected item and
-  Shader Tree row. With no points, edges or polygons selected, one press does
-  it. It works with the pointer over the view, the Items list, the Shader
-  Tree or Properties, and **Undo** brings the selection back.
+- Big LXO scenes open: a CAD model with thousands of parts, or a scene full
+  of a renderer plug-in's materials, used to stop at "Metadata record count
+  limit". How big a scene can be now depends on the computer's free memory.
+  When a scene can't open, the message says why in plain words.
 
 - **Mirror**: with **World Axis** ticked in Snapping Options, the centre
   handle now snaps to either axis in the view, or to both where they cross.
@@ -21,8 +20,33 @@ Notable changes, newest first. The day-to-day build log is
   away in the middle of the brush, and every stroke takes its share of what
   is left. It used to flatten them almost at once.
 
+- **Smooth** is gentler on shapes and better at bumps: small bumps go, and
+  wide curves keep their form instead of melting. Smooth Brush uses it too.
+  The **Smooth** step in the Mesh Stack works the same way now, also in
+  scenes you saved before, so those can look less melted.
+
+- **Smooth**'s **Preserve Volume** keeps the points on the surface the shape
+  had before, in the tool and in the Mesh Stack. Bumps stay and only the
+  spacing evens out. Scenes you saved with it on change a little too.
+
+- **Smooth** with a falloff moves each point its weight's share of the way:
+  at 50 % half of a bump goes, however many **Iterations** you set. Before,
+  more iterations made the falloff's soft part nearly as smooth as its
+  middle.
+
+- Press **Esc** twice to deselect everything: the first press drops the
+  selected points, edges or polygons, the second every selected item and
+  Shader Tree row. With no points, edges or polygons selected, one press does
+  it. It works with the pointer over the view, the Items list, the Shader
+  Tree or Properties, and **Undo** brings the selection back.
+
 - The **Airbrush** falloff fades in a straight line from its middle to its
   edge, with every tool, and a single click no longer paints twice.
+
+- An imported **FBX** file's materials show in the **Shader Tree** right
+  away. The list stayed empty until you changed any layer, and importing
+  into a scene whose Shader Tree you had already edited left them out. The
+  same goes for 3MF, LightWave GEO and kit imports.
 
 - **Storm** and the other live renderers show "Starting…" and "stopped" at
   the bottom centre of the view, as Cycles does, not in the lower-left
