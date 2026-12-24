@@ -33,9 +33,10 @@ def _line(command, args):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
-            # A typed line reads {...} as grouping and drops the braces,
-            # so JSON holding an object needs one more pair around it.
-            if "{" in value:
+            # A typed line reads {...} as grouping and "..." as quoting and
+            # drops both, so JSON holding an object or a text needs one
+            # more pair of braces around it.
+            if "{" in value or '"' in value:
                 value = "{" + value + "}"
         elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
             # Text that itself starts with a brace or holds a double quote
@@ -211,7 +212,7 @@ def put_items(entries, label="Put Items", instances=False):
     corner as array("f"), "indices": array("i"), "faces": array("i") face
     id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
     False}, welded into shared points by Operandi; material (every
-    polygon's material tag), tags ({type: value}; "" removes), visible,
+    polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible,
     position, rotation (radians, XYZ order) and scale ([x, y, z] each),
     instance_of (a mesh item's id) or instance_of_entry (an entry's
     index): the item becomes a Mesh Instance showing that mesh;

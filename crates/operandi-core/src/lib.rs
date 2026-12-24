@@ -63,8 +63,9 @@ mod uv;
 pub(crate) use uv::corner_uv;
 #[allow(unused_imports)]
 pub use uv::{
-    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_export,
-    uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry, uv_tools,
+    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_errors,
+    uv_export, uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry,
+    uv_tools,
 };
 /// Largest file read whole: interchange imports, Gaussian Splats captures
 /// and VDB files. Text OBJ files of real models can be large;
@@ -300,13 +301,13 @@ pub mod duplication;
 #[allow(unused_imports)]
 pub use duplication::best_fit;
 #[allow(unused_imports)]
-pub(crate) use duplication::duplicate_hierarchy;
-#[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
     replicator, transform_duplicate,
 };
+#[allow(unused_imports)]
+pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
 pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;

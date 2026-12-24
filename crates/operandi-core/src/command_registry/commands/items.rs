@@ -340,7 +340,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("item.name", Items, "Renames the active item.")
         .undo()
         .headless(
-            "Rename the active item, a shader-tree layer, or a Mesh Stack or selection operation.",
+            "Rename the active item or another one, a shader-tree layer, or a Mesh Stack or selection operation.",
             &[
             jreq("name", "string", "New name, 1–1024 bytes."),
             jopt(
@@ -348,7 +348,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "integer",
                 "A shader-tree layer id to rename instead (Operandi's own argument).",
             ),
-            jopt("item", "string", "A mesh operation op:<item>:<op> or selection operation selop:<id>."),
+            jopt("item", "item reference", "An item id, a mesh operation op:<item>:<op> or a selection operation selop:<id>; default the active item."),
         ],
         )
         .example("item.name Base"),

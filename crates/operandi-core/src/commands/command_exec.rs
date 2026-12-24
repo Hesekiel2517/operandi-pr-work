@@ -225,6 +225,20 @@ pub fn help_entry(spec: &CommandSpec) -> Value {
     entry
 }
 
+/// What to do about a command or tool only the app's window can run.
+fn needs_the_app(name: &str) -> Option<String> {
+    use crate::command_registry::{TOOL_IDS, find};
+    if TOOL_IDS.contains(&name) {
+        return Some(format!(
+            "{name} is a tool, which works only in the app: start it there with app_command, \
+             'tool.set {name} on'"
+        ));
+    }
+    find(name).map(|_| {
+        format!("{name} works only in the app: run it there with app_command, or from its button")
+    })
+}
+
 /// `command_help`: one command (a kit command `e` has included), one Mesh
 /// Operation or selection operation type, or every built-in command.
 pub fn help(e: &Editor, command: Option<&str>) -> std::result::Result<Value, String> {
@@ -244,10 +258,49 @@ pub fn help(e: &Editor, command: Option<&str>) -> std::result::Result<Value, Str
                 )
             }),
         None => Ok(json!({
-            "units": "lengths metres, angles radians, fractions 0–1; \"absolute\" replaces, \"offset\" adds",
-            "commands": specs().map(|s| help_entry(&s)).collect::<Vec<_>>(),
+            "commands": specs()
+                .map(|s| json!({"command": s.name, "about": in_short(s.about)}))
+                .collect::<Vec<_>>(),
+            "note": "pass command for one command's arguments, or find for every command whose name or description has those words",
         })),
     }
+}
+
+/// `command_help` with `find`: every command whose name or description has
+/// all of `words`, with its arguments, at most `FOUND_LISTED` of them.
+pub fn help_find(words: &str) -> Value {
+    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+    let found: Vec<_> = specs()
+        .filter(|s| {
+            let text = format!("{} {}", s.name, s.about).to_lowercase();
+            words.iter().all(|w| text.contains(w))
+        })
+        .collect();
+    let mut out = json!({
+        "units": "lengths metres, angles radians, fractions 0–1; \"absolute\" replaces, \"offset\" adds",
+        "found": found.len(),
+        "commands": found.iter().take(FOUND_LISTED).map(help_entry).collect::<Vec<_>>(),
+    });
+    if found.len() > FOUND_LISTED {
+        out["note"] = json!(format!("the first {FOUND_LISTED}; add a word to narrow it"));
+    }
+    out
+}
+
+/// Most commands `help_find` answers in full, so an agent can read them.
+const FOUND_LISTED: usize = 20;
+
+/// Longest description in the list of every command, in characters.
+const SHORT: usize = 70;
+
+/// The start of `text`: its first sentence, cut at a word when it is long.
+fn in_short(text: &str) -> String {
+    let first = text.split_once(". ").map_or(text, |(first, _)| first);
+    let Some((end, _)) = first.char_indices().nth(SHORT) else {
+        return first.to_owned();
+    };
+    let cut = first[..end].rfind(' ').unwrap_or(end);
+    format!("{}…", &first[..cut])
 }
 
 /// The command list for the `command_run` description: name and argument
@@ -408,7 +461,7 @@ pub fn command_for(
         if let Some(ran) = added_commands().and_then(|a| (a.run_json)(e, &name, &resolved)) {
             return ran;
         }
-        return Err(format!("Unknown command {name}"));
+        return Err(needs_the_app(&name).unwrap_or_else(|| format!("Unknown command {name}")));
     };
     check_args(&name, &resolved)?;
     crate::channel_lock::check_setter(e, &name, &resolved)?;
@@ -561,10 +614,7 @@ fn built_in_scene_items(
                 (None, Some(children)) => Command::DeleteItems(children),
             }
         }
-        "item.name" if opt_str(a, "item")?.is_some() => Command::MeshOpRename {
-            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
-            name: req_str(a, "name")?.into(),
-        },
+        "item.name" if a.get("item").is_some_and(|v| !v.is_null()) => rename_given(a)?,
         "item.name" => match opt_u64(a, "layer")? {
             None => Command::Rename(req_str(a, "name")?.into()),
             // A shader-tree layer (environment layers too).
@@ -1635,6 +1685,22 @@ pub fn item_id(m: &Map<String, Value>, k: &str) -> Result<Option<u64>> {
             .map(Some)
             .ok_or_else(|| format!("{k} must be an item id (scene_info lists them), not {v}")),
     }
+}
+
+/// `item.name` with `item`: an item id, or an op's reference
+/// (`op:<item>:<op>`, `selop:<id>`).
+fn rename_given(a: &Map<String, Value>) -> Result<Command> {
+    let name = req_str(a, "name")?.into();
+    Ok(match item_id(a, "item") {
+        Ok(Some(id)) => Command::RenameItems {
+            items: vec![id],
+            name,
+        },
+        _ => Command::MeshOpRename {
+            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
+            name,
+        },
+    })
 }
 
 /// `item.create`'s `parent`: `Some(Some(id))` under that item,

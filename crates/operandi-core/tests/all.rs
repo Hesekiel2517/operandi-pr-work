@@ -475,6 +475,8 @@ mod gaussian_splats;
 mod generator_ops;
 #[path = "gradient.rs"]
 mod gradient;
+#[path = "gradient_fine_detail.rs"]
+mod gradient_fine_detail;
 #[path = "graph_edit.rs"]
 mod graph_edit;
 #[path = "graph_groups.rs"]
@@ -544,6 +546,8 @@ mod inset_clean_spec;
 mod inset_shift_tools;
 #[path = "instance_lod.rs"]
 mod instance_lod;
+#[path = "instance_mesh_stack.rs"]
+mod instance_mesh_stack;
 #[path = "instance_override.rs"]
 mod instance_override;
 #[path = "instance_select.rs"]
@@ -1547,6 +1551,8 @@ mod uv_ops;
 mod uv_project_relax;
 #[path = "uv_seams_symmetry.rs"]
 mod uv_seams_symmetry;
+#[path = "uv_several_meshes.rs"]
+mod uv_several_meshes;
 #[path = "uv_straighten.rs"]
 mod uv_straighten;
 #[path = "uv_tools_spec.rs"]

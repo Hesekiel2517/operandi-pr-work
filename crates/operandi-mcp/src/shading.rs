@@ -94,6 +94,7 @@ const LAYER_KEYS: &[&str] = &[
     "map",
     "source",
     "image",
+    "texture_size",
     "channels",
 ];
 
@@ -455,9 +456,13 @@ pub fn tree_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         .map(|(n, depth)| {
             let mut row = json!({
                 "layer": n.id, "parent": n.parent, "depth": depth, "name": n.name,
-                "type": n.type_label(), "effect": tree.effect_label(n),
-                "enable": n.layer.enable,
+                "type": n.type_label(), "enable": n.layer.enable,
             });
+            // The panel's Effect column shows a Group's or Material's tag:
+            // here that is `tag` and `material`.
+            if !matches!(n.kind, NodeKind::Group(_) | NodeKind::Material(_)) {
+                row["effect"] = json!(tree.effect_label(n));
+            }
             if let NodeKind::Group(g) = &n.kind {
                 row["tag"] = json!(g.tag.label());
             }
@@ -494,9 +499,13 @@ pub fn material_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     }
     let start = e.history_mark();
     let tree = e.scene.render_shader_tree().into_owned();
+    let mut notes = Vec::new();
     let id = match (find_material(&tree, args), new_tag(args)) {
         (Ok(id), _) => id,
-        (Err(_), Some(tag)) => e.ensure_material_tag(tag)?,
+        (Err(_), Some(tag)) => {
+            notes.extend(crate::shading_notes::new_material(&e.scene, tag.trim()));
+            e.ensure_material_tag(tag)?
+        }
         (Err(err), None) => return Err(err),
     };
     edit_layer(e, id, &settings)?;
@@ -506,6 +515,15 @@ pub fn material_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         .get(id)
         .map_or_else(|| "Material".to_owned(), |n| n.name.clone());
     crate::properties::fold_steps(e, start, &format!("Edit {name}"));
+    let see_through = |m: &Value| m.get("transparent_amount").is_some();
+    if settings.get("channels").is_some_and(see_through)
+        && let Some(NodeKind::Material(m)) = e.scene.shader_tree.get(id).map(|n| &n.kind)
+    {
+        notes.extend(crate::shading_notes::glass(m));
+    }
+    if !notes.is_empty() {
+        e.command_note = Some(notes.join(". "));
+    }
     Ok(())
 }
 
@@ -549,7 +567,9 @@ pub fn layer_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         .ok_or("layer is required (a layer id; shader_tree_get lists them)")?;
     let mut settings = args.clone();
     settings.remove("layer");
-    edit_layer(e, id, &flat_channels_joined(settings)?)
+    edit_layer(e, id, &flat_channels_joined(settings)?)?;
+    e.command_note = crate::shading_notes::texture(&e.scene, id);
+    Ok(())
 }
 
 /// `shader_layer_add`: a new layer with its settings, one undo step.
@@ -608,6 +628,8 @@ pub fn layer_add(e: &mut Editor, args: &Map<String, Value>) -> Result<NodeId> {
         edit_layer(e, id, &settings)?;
     }
     crate::properties::fold_steps(e, start, &format!("Add {}", kind.label()));
+    e.command_note = crate::shading_notes::texture(&e.scene, id)
+        .or_else(|| crate::shading_notes::too_big(&e.scene, id));
     Ok(id)
 }
 
@@ -702,6 +724,9 @@ fn edit_layer(e: &mut Editor, id: NodeId, settings: &Map<String, Value>) -> Resu
             image,
         }))?;
     }
+    if let Some(v) = get("texture_size") {
+        set_texture_size(e, id, v)?;
+    }
     let name = e
         .scene
         .shader_tree
@@ -709,6 +734,56 @@ fn edit_layer(e: &mut Editor, id: NodeId, settings: &Map<String, Value>) -> Resu
         .map_or_else(|| "Shader Layer".to_owned(), |n| n.name.clone());
     crate::properties::fold_steps(e, start, &format!("Edit {name}"));
     Ok(())
+}
+
+/// Texture layer `id`'s Texture Locator item, or null.
+pub fn locator_of(scene: &operandi_core::Scene, id: NodeId) -> Value {
+    match scene.shader_tree.get(id).map(|n| &n.kind) {
+        Some(NodeKind::Texture(t)) => json!(t.locator),
+        _ => Value::Null,
+    }
+}
+
+/// Every Gradient input's name, in menu order.
+pub fn gradient_inputs() -> String {
+    let all: Vec<&str> = GradientInput::ALL.iter().map(|i| i.label()).collect();
+    all.join(", ")
+}
+
+/// `texture_size`: the metres one repeat of the texture takes, the Size of
+/// its Texture Locator; one number, or [x, y, z].
+fn set_texture_size(e: &mut Editor, id: NodeId, v: &Value) -> Result<()> {
+    let size = match v {
+        Value::Number(_) => glam::DVec3::splat(number("texture_size", v)?),
+        _ => operandi_core::command_exec::vec3(v)
+            .map_err(|_| "texture_size is metres: one number or [x, y, z]".to_owned())?,
+    };
+    if !(size.is_finite() && size.min_element() > 0.) {
+        return Err("texture_size must be more than 0 metres".into());
+    }
+    let tree = e.scene.render_shader_tree();
+    let locator = match tree.get(id).map(|n| &n.kind) {
+        Some(NodeKind::Texture(t)) => t.locator,
+        _ => None,
+    };
+    drop(tree);
+    let locator = locator.ok_or("Only texture layers have a texture_size")?;
+    if (e.scene.texture_locator(locator)).is_some_and(|l| l.reads_uvs()) {
+        return Err(
+            "This texture is placed by UVs, which have no size in metres: repeat it with its \
+             Texture Locator's repeat, or change the locator's projection first"
+                .into(),
+        );
+    }
+    let mut transform = (e.scene.item(locator))
+        .ok_or("The texture's Texture Locator is gone")?
+        .transform
+        .clone();
+    transform.scale = size;
+    e.dispatch(Command::ItemTransform {
+        item: locator,
+        transform,
+    })
 }
 
 /// Texture-only settings: effect, Gradient input and keys, Variation
@@ -808,6 +883,10 @@ fn picture_size(path: &std::path::Path) -> Result<(u32, u32)> {
 /// Every subdivision setting `subdivision_set` takes, with its meaning.
 pub const SUBDIVISION_FIELDS: &[(&str, &str)] = &[
     (
+        "polygon_type",
+        "\"face\", \"subdivision\" or \"catmull_clark\": makes the polygons that type whatever they were (lines and curves stay). Polygon mode: the selected polygons, or all when none are; other modes: every polygon of the mesh",
+    ),
+    (
         "toggle",
         "\"subdivision\" (Tab: Face <-> Subdivision) or \"catmull_clark\" (Shift+Tab: Face <-> Catmull-Clark). Polygon mode: the selected polygons, or all when none are; other modes: every polygon of the mesh",
     ),
@@ -874,7 +953,50 @@ pub fn subdivision_json(item: &operandi_core::Item) -> Value {
     })
 }
 
-/// `subdivision_set`: toggle polygons and set the mesh's levels, one undo
+/// `subdivision_set`'s `polygon_type`: the active mesh's polygons (in
+/// Polygon mode the selected ones, if any) become that type. Lines, curves
+/// and patches keep theirs.
+fn set_polygon_type(e: &mut Editor, v: &Value) -> Result<()> {
+    use operandi_core::PolygonRepresentation as P;
+    use operandi_core::meshop_python_data::kind_name;
+    let to = match v.as_str().map(norm).as_deref() {
+        Some("face") => P::Face,
+        Some("subdivision" | "subdiv" | "subdivs") => P::Subdivs,
+        Some("catmullclark") => P::CatmullClark,
+        _ => {
+            return Err("polygon_type is \"face\", \"subdivision\" or \"catmull_clark\"".into());
+        }
+    };
+    let item = e.scene.active().ok_or("No active mesh; pass item")?;
+    let selection = &e.scene.selection;
+    let picked = match selection.mode {
+        operandi_core::Mode::Polygon => selection.faces_of(item.id),
+        _ => &[],
+    };
+    let picked: std::collections::BTreeSet<u32> = picked.iter().copied().collect();
+    let have = &item.mesh.attributes.representations;
+    let mut changed = false;
+    let kinds: Vec<String> = (0..item.mesh.faces.len())
+        .map(|f| {
+            let was = have.get(f).copied().unwrap_or_default();
+            let change = matches!(was, P::Face | P::Subdivs | P::CatmullClark)
+                && (picked.is_empty() || picked.contains(&(f as u32)));
+            let now = if change { to } else { was };
+            changed |= now != was;
+            kind_name(&now)
+        })
+        .collect();
+    if !changed {
+        return Ok(());
+    }
+    let points = item.mesh.vertices.iter().map(|p| p.to_array()).collect();
+    let id = item.id;
+    let mut data = Map::new();
+    data.insert("kinds".into(), json!(kinds));
+    e.set_mesh_data_with(Some(id), points, None, &data)
+}
+
+/// `subdivision_set`: set or toggle the polygons' type and set the mesh's levels, one undo
 /// step.
 pub fn subdivision_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     let mut known: Vec<&str> = SUBDIVISION_FIELDS.iter().map(|(k, _)| *k).collect();
@@ -882,7 +1004,7 @@ pub fn subdivision_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> 
     crate::commands::check_keys("subdivision_set", args, &known)?;
     let get = |k: &str| args.get(k).filter(|v| !v.is_null());
     if !SUBDIVISION_FIELDS.iter().any(|(k, _)| get(k).is_some()) {
-        return Err("Nothing to change: give toggle or a setting".into());
+        return Err("Nothing to change: give polygon_type, toggle or a setting".into());
     }
     let start = e.history_mark();
     if let Some(v) = get("item") {
@@ -898,6 +1020,12 @@ pub fn subdivision_set(e: &mut Editor, args: &Map<String, Value>) -> Result<()> 
         if e.scene.selection.item != Some(id) {
             e.dispatch(Command::SelectItem(Some(id)))?;
         }
+    }
+    if let Some(v) = get("polygon_type") {
+        if get("toggle").is_some() {
+            return Err("Give polygon_type or toggle, not both".into());
+        }
+        set_polygon_type(e, v)?;
     }
     if let Some(v) = get("toggle") {
         use operandi_core::subdivision::Toggle;
