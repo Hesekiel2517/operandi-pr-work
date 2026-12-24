@@ -47,7 +47,7 @@
 220 crates/operandi-app/src/window_layout/layouts_edit.rs layout_command
 152 crates/operandi-app/src/window_layout/panel_registry.rs group_tabs
 176 crates/operandi-app/src/window_layout/panels.rs dialogs
-217 crates/operandi-app/src/window_layout/workbench.rs workbench_run
+186 crates/operandi-app/src/window_layout/workbench.rs workbench_run
 279 crates/operandi-core/src/cable/cable_build.rs build
 253 crates/operandi-core/src/cable/cable_bundle.rs expand
 215 crates/operandi-core/src/cable/cable_sim_bake.rs bake
