@@ -12,6 +12,7 @@
 //!   `kit_panel` table (`operandi.kit.panelGet` / `panelSet`).
 use crate::app_menu::{Entry, Menu, line_action};
 use crate::menu_forms::Maker;
+use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::command_runtime::CommandState;
 use operandi_core::kit_folder::{FoundKit, KitState};
@@ -769,32 +770,15 @@ pub(crate) fn kit_button(
     off: Option<&str>,
 ) -> egui::Response {
     let icon = b.icon.as_deref().and_then(|p| kit_icon(ui.ctx(), p));
-    match icon {
-        Some(tex) => {
-            let image = egui::Image::new(egui::load::SizedTexture::new(
-                tex.id(),
-                egui::vec2(18., 18.),
-            ));
-            let button = if icon_only {
-                egui::Button::image(image)
-            } else {
-                egui::Button::image_and_text(image, &b.label)
-            };
-            let r = ui.add_enabled(off.is_none(), crate::theme::lit::button(button, selected));
-            if let Some(why) = off {
-                r.on_disabled_hover_text(why)
-            } else if icon_only {
-                r.on_hover_text(&b.label)
-            } else {
-                r.on_hover_text(&b.command)
-            }
-        }
-        None => ui
-            .add_enabled(
-                off.is_none(),
-                crate::theme::lit::button(egui::Button::new(&b.label), selected),
-            )
-            .on_hover_text(&b.command)
-            .on_disabled_hover_text(off.unwrap_or_default()),
-    }
+    let icon = icon.map(|tex| {
+        let size = egui::vec2(18., 18.);
+        egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
+    });
+    let (button, hint) = match icon {
+        Some(image) if icon_only => (egui::Button::image(image), &b.label),
+        Some(image) => (egui::Button::image_and_text(image, &b.label), &b.command),
+        None => (egui::Button::new(&b.label), &b.command),
+    };
+    ui.gated(off, crate::theme::lit::button(button, selected))
+        .on_hover_text(hint)
 }
