@@ -39,10 +39,59 @@ from its source.
 5. Turn **On** off to stop the worker. **Reload** restarts approved workers
    whose installed bytes still match, including workers that failed.
 
-Installing leaves the kit off. Trust lasts for the current app session.
-Review a kit again after replacing it or changing its files. Worker processes
+Installing leaves the kit off. Your approval is for the files you reviewed:
+Operandi keeps their digest and starts the kit again next time without
+asking. When any file differs, the kit stays off and System > Kits… says
+"Changed since you approved it"; turn it on to review the new files.
+Turning the kit off forgets the approval. Worker processes
 run with your account's file, program and network access. The digest checks
 the files you reviewed. The publisher is the one stated by the kit.
+
+## Develop a kit
+
+While you write a kit, every edit would ask for a review. Turn on
+**I Am Developing This Kit** in the kit's section of **System > Kits…** and
+confirm. The kit then stays approved when its files change, and its
+section's title says **Developing**. Edit the files in the Kits folder and
+choose **Reload** to run them.
+
+- Use it only for a kit you write: whatever is in the folder runs.
+- Only you can switch it, in the Kit Manager. There is no command for it.
+- Installing a package over the kit switches it off, so the package is
+  reviewed like any other.
+- Switching it off stops the kit if its files differ from the ones you
+  last reviewed.
+
+## Add commands, menus and panels
+
+An API 4 `kit.toml` holds every part of the kit. Next to the worker's own
+tables it takes `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`,
+`[[importer]]`, `[[renderer]]`, `[hydra]`, `[[material]]` and
+`[permissions]`. Fields and checks are those of the
+[kit.toml reference](manifest.md).
+
+```toml
+[[command]]
+name = "loom.pair"
+help = "Adds two empty meshes."
+run = ["mesh.new name:A", "mesh.new name:B"]
+
+[[menu]]
+path = "Loom/Add Pair"
+command = "loom.pair"
+```
+
+- These parts appear when you turn the kit on and leave when you turn it
+  off. They stay when the kit's worker fails. Only commands with a
+  `callback` need the worker, and grey out until it runs again.
+- A kit with only these parts (and `[[item]]`s that don't draw themselves)
+  needs no `[runtime]` and starts no worker. The Kit Manager shows **On**.
+- `[python]` is refused. Python runs in the worker, named by `[runtime]`.
+- The panel and view id `profile` belongs to the `[interaction]` widget.
+- A `[[command]]` can also run a function in the worker, named by
+  [`callback`](commands.md#run-a-function-of-the-kit).
+- **Reload** after changing the kit's files turns all of it off until you
+  review the kit again, unless you are [developing it](#develop-a-kit).
 
 ## Bundle a Python callback
 
@@ -59,7 +108,8 @@ def callback_bulk(request, data):
     return callback(request), data
 ```
 
-The worker calls `callback(request)` for a metadata-only exchange and
+An entry file whose kit only has commands with their own `callback` can
+leave this function out. The worker calls `callback(request)` for a metadata-only exchange and
 `callback_bulk(request, data)` for a request with one bulk packet. `data`
 is immutable Python `bytes`. Return the typed reply body and, for a bulk
 callback, any output bytes. The host supplies the reply stamp. The module
@@ -96,6 +146,48 @@ without `python_tag`. API 4.0 calls `op_kit_open` and checks the returned
 table. The echo probe is supplied by the worker. Native scene callbacks
 require additional table slots.
 
+## Call Operandi from the worker
+
+The entry file can import `operandi`, the module
+[scripts use](../scripting/python-reference.md). Every function in it works
+the same way as in a script: commands, queries, meshes, undo groups, panels,
+`post` and `every`.
+
+```python
+import operandi
+
+def callback(request):
+    return {"kind": "echo", "value": request}
+
+def start(kit):
+    print("Started " + kit.name)
+    operandi.every(2.0, check, "Check")
+
+def check():
+    if operandi.selection()["item"] is None:
+        print("Nothing is selected")
+
+def stop():
+    print("Stopped")
+```
+
+- `start(kit)` runs when the kit is on and its worker is ready. `kit` has
+  `id`, `name`, `folder` and `python_folder`. The folder is a private copy
+  of the kit's files that goes when the worker stops: keep what you save
+  somewhere else.
+- `stop()` runs when the kit is turned off or reloaded. It has ten seconds.
+- `operandi.post(function, label)` asks for a turn, from any thread.
+  `operandi.every(seconds, function, label)` asks for one again and again.
+- `start`, `stop`, posted functions and timers take turns with scripts, one
+  at a time. Each is one undo step, named by its label. **Stop** in the
+  Script Console ends the one that runs.
+- What the kit prints goes to the Script Console.
+- A callback can't call Operandi: it gets its inputs and returns a reply. A
+  call from one, or from a thread the kit started, raises `RuntimeError`.
+  Use `operandi.post` there. Callbacks are answered while a turn is running.
+
+A worker without the Python runtime (native, echo) has no turns.
+
 ## Connect a host adapter
 
 Use `operandi_kit_worker::Worker` from Rust. Set the request stamp from
@@ -107,6 +199,8 @@ The adapter polls its own requests with the current document basis.
 
 Use `Worker::pages()` and `submit_bulk` to send a byte range in one call.
 The worker copies bytes across the pipe with a separate length prefix.
+One callback's packet holds up to 64 MiB each way. Calls from the worker
+into Operandi have no limit.
 Hold a `PageRead` if accepted output must survive a worker stop. Release
 the page handle when a read is finished. Scene adapters still validate
 the meaning of the returned picks, edits, forms and geometry.

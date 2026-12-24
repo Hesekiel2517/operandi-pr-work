@@ -1571,7 +1571,8 @@ feature after the feature freeze.
 - **parry3d 0.31.1** (Apache-2.0): Rapier's collision library; used directly
   from stage 1 (convex hulls and decomposition).
 - **postcard 1.2.0** (MIT OR Apache-2.0): the binary form of a solver
-  checkpoint.
+  checkpoint, and of a worker kit's calls into Operandi
+  (`operandi-python/src/kit_wire.rs`).
 - **zstd 0.13.6**, zstd-safe 7.4.2 (BSD-3-Clause), zstd-sys 2.2.0+zstd.1.6.0
   (BSD-3-Clause AND BSD-2-Clause; builds the zstd C library with `cc`,
   already in the tree): `.opsim` chunk compression.

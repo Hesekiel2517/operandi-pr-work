@@ -106,6 +106,9 @@ impl Host for AppHost<'_> {
     ) -> Option<std::result::Result<operandi_python::KitCall, String>> {
         self.0.kit_call(line)
     }
+    fn kit_script(&mut self, line: &str) -> Option<std::result::Result<Script, String>> {
+        self.0.kit_script(line)
+    }
     fn query(&mut self, line: &str) -> std::result::Result<String, String> {
         match self.0.app_query(line) {
             Some(answer) => Ok(answer),
@@ -341,11 +344,10 @@ impl Operandi {
     /// Starts the next waiting kit job (kit_jobs.rs) as a script of its
     /// own: its undo step carries the kit's label.
     fn python_next_kit_job(&mut self) {
-        let Some(job) = operandi_python::kit_jobs::next() else {
+        let Some((job, started)) = self.kit_pythons.workers.start_next_job() else {
             return;
         };
-        let source = Source::kit(job.code, &job.kit, job.label.clone());
-        match Script::start(source) {
+        match started {
             Ok(script) => {
                 self.python.running = Some((script, job.label));
                 self.python.kit_job = Some(job.kit);

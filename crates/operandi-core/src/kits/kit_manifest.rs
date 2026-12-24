@@ -1060,6 +1060,26 @@ impl KitManifest {
         Ok(manifest)
     }
 
+    /// An API 4 kit's manifest: its `[kit]` and the tables it shares with
+    /// API 1–3, read and checked as theirs are.
+    pub(super) fn with_parts(kit: KitInfo, mut parts: toml::Table) -> Result<Self> {
+        // The strict reader needs a [kit]; the caller already read the real one.
+        let stand_in = toml::toml! {
+            id = "kit"
+            name = ""
+            version = ""
+            api_version = 4
+            licence = ""
+        };
+        parts.insert("kit".into(), toml::Value::Table(stand_in));
+        let mut manifest: Self = toml::Value::Table(parts)
+            .try_into()
+            .map_err(|e: toml::de::Error| format!("{MANIFEST_FILE}: {}", e.message()))?;
+        manifest.kit = kit;
+        manifest.check()?;
+        Ok(manifest)
+    }
+
     /// Read and check `<dir>/kit.toml`.
     pub fn read(dir: &Path) -> Result<Self> {
         let path = dir.join(MANIFEST_FILE);

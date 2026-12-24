@@ -1,5 +1,6 @@
-//! API 4 manifest preflight for the future worker activation path.
-//! The installed-kit loader continues to use the API 1–3 manifest.
+//! The part of an API 4 manifest only its worker needs: `[kit]` with its
+//! capability lists, and `[[meshop]]`. The tables API 4 shares with API 1–3
+//! are read as API 1–3 reads them (`kit_worker_package.rs`).
 use crate::Result;
 use crate::kits::kit_manifest::check_meshop_decls;
 use crate::kits::kit_manifest::{KitInfo, MANIFEST_FILE, refuse_newer};
@@ -67,6 +68,11 @@ impl KitContract {
             meshops,
             requirements,
         })
+    }
+
+    /// Whether the kit names any capability, required or optional.
+    pub fn asks_capabilities(&self) -> bool {
+        !self.requirements.is_empty()
     }
 
     /// Call with the capabilities available to this generation before publishing anything.

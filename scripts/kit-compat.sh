@@ -68,13 +68,15 @@ mkdir "$KIT_HOME/Desktop" # where the After Effects kit writes by default
 trap 'rm -rf "$KIT_HOME"' EXIT
 REPORT=$CORPUS/report.txt
 rm -f "$REPORT"
+# Kits with a program of their own (kit API 4) run in the app's program.
+cargo build --locked ${KIT_COMPAT_SCOPE:---workspace} --bin operandi-app
 HOME=$KIT_HOME \
     CARGO_HOME=${CARGO_HOME:-$REAL_HOME/.cargo} \
     RUSTUP_HOME=${RUSTUP_HOME:-$REAL_HOME/.rustup} \
     OPERANDI_KIT_COMPAT=$CORPUS/kits \
     OPERANDI_KIT_COMPAT_REPORT=$REPORT \
     cargo test --locked ${KIT_COMPAT_SCOPE:---workspace} --bins \
-    published_kits_report -- --ignored --nocapture
+    -- --ignored --nocapture published_kits_report with_the_app_program
 
 if [ "$SAVE" = 1 ]; then
     cp "$REPORT" "$SAVED"

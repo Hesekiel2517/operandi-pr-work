@@ -9,9 +9,10 @@
 use crate::script_mesh::MeshData;
 use crate::{Editor, Face, Mesh, MeshSlot, Result};
 use glam::DVec3;
+use serde::{Deserialize, Serialize};
 
 /// What [`ItemPut::kind`] makes when [`ItemPut::item`] is `None`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PutKind {
     #[default]
     Mesh,
@@ -19,7 +20,7 @@ pub enum PutKind {
 }
 
 /// Where an item goes in the hierarchy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PutParent {
     /// At the top.
     Root,
@@ -30,7 +31,7 @@ pub enum PutParent {
 }
 
 /// An item a [`ItemPut::instance_of`] shows the mesh of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PutRef {
     /// An item that exists.
     Item(u64),
@@ -39,7 +40,7 @@ pub enum PutRef {
 }
 
 /// One item to create or change.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ItemPut {
     /// The item to change; `None` makes a new one of `kind`.
     pub item: Option<u64>,

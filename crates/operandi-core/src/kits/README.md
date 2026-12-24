@@ -42,13 +42,16 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 [KITS.md](../../../../docs/KITS.md) (the contract) and the user guide's
 `kits/` pages.
 
-API 4 worker manifest preflight lives in `kit_contract.rs`. The installed-kit
-loader still uses `kit_manifest.rs` for API 1–3.
-
+`kit_manifest.rs` reads API 1–3 manifests, and the tables an API 4 manifest
+shares with them (`KitManifest::with_parts`), with one set of checks. The
+tables only a worker needs are read in `kit_contract.rs` (`[kit]`
+capabilities, `[[meshop]]`) and `kit_worker_package.rs` (the rest).
 
 API 4 package validation, dependency locks and private staging live in
-`kit_worker_package.rs`. The older loaders get only the package's metadata
-and never register its worker callbacks.
+`kit_worker_package.rs`. The loaders register an API 4 kit's shared tables
+while its files are approved (`KitState::approved`, `KitState::is_on`), and
+never its worker callbacks. A `[[command]]` with a `callback` registers like
+any other; the app runs it in the worker (`kits/kit_command_run.rs`).
 
 `kit_draw_check.rs` checks API 4 draw lists for tools, widgets and kit
 item drawings, each with its own profile (spaces, handles, byte budget).

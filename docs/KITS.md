@@ -23,7 +23,7 @@ The user guide's page for people installing kits is
 | 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
 | 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
-The installed-kit loader supports API 1–3 contributions and API 4 worker packages. See [API 4 workers](guide/src/kits/api4-contract.md) for installation, trust, the runnable echo example, and the callback surfaces available in this build.
+The installed-kit loader supports API 1–3 contributions and API 4 worker packages, whose `kit.toml` also takes every API 1–3 table except `[python]`. See [API 4 workers](guide/src/kits/api4-contract.md) for installation, trust, the runnable echo example, and the callback surfaces available in this build.
 [Try a headless document edit](guide/src/kits/api4-contract.md#try-a-document-edit) to see how packages are saved.
 [Run a channel driver](guide/src/kits/api4-contract.md#run-channel-drivers-in-the-schematic) to wire two typed outputs in the Schematic.
 Run the first viewport proof from the [recorded viewport tool guide](guide/src/kits/api4-viewport.md).
@@ -49,6 +49,7 @@ when it has a command: kit commands and Python run any command line.
 |---|---|---|---|
 | File importers | Yes | `[[importer]]` | `kits/kit_import.rs` |
 | Commands made of command lines | Yes | `[[command]]` | `kits/kit_commands.rs` |
+| Commands that run a function of an API 4 worker (`callback`) | Yes | `[[command]]` | `kits/kit_commands.rs`, app `kits/kit_command_run.rs` |
 | A Python part: commands and timers | Yes | `[python]` | `kits/kit_manifest.rs` |
 | Mesh operations | Yes | `[[meshop]]` | `meshops/meshop_types.rs` |
 | Entries in the Kits menu | Yes | `[[menu]]` | `kits/kit_manifest.rs` |
@@ -61,6 +62,7 @@ when it has a command: kit commands and Python run any command line.
 | Material board nodes and port types | Yes | `[[material]]` | `nodes/kit_links.rs` |
 | Worker runtimes | Yes | `[runtime]` | `kits/kit_worker_package.rs` |
 | Channel drivers and Schematic channel modifiers | Yes | `[[channel_driver]]` | `kits/kit_driver_package.rs` |
+| API 4 workers calling Operandi (`start`, `stop`, `post`, `every`) | Yes | - | app `kits/kit_worker/jobs.rs`, `operandi-python/src/kit_worker/jobs.rs` |
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
