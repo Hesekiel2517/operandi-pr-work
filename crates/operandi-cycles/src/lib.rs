@@ -7689,6 +7689,11 @@ mod tests {
         }))
         .unwrap();
         set_projection(&mut e, locator, |l| l.axis = 2);
+        // New patterns start at a tenth of the model (MLF-Q05); the
+        // reference renders were made with the locator at 1 m, centred.
+        let item = e.scene.item_mut(locator).unwrap();
+        item.transform.translation = glam::DVec3::ZERO;
+        item.transform.scale = glam::DVec3::ONE;
         (e, layer)
     }
 

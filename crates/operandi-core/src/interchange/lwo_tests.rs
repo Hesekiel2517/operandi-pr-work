@@ -560,16 +560,19 @@ fn mesh_data_without_an_lwo_home_is_named_in_the_notes() {
     });
     a.polygon_sets.insert("Lid".into(), [0].into());
     let path = scratch("left_out").join("box.lwo");
-    for format in [ExportFormat::Lwo, ExportFormat::Lwo3] {
+    // LWO3 carries the edge weight (`edge_weights_round_trip_in_lwo3`).
+    for (format, note) in [
+        (
+            ExportFormat::Lwo,
+            "Box: 1 edge weight(s), polygon selection set 'Lid' not exported",
+        ),
+        (
+            ExportFormat::Lwo3,
+            "Box: polygon selection set 'Lid' not exported",
+        ),
+    ] {
         let report = export(&path, &scene, format).unwrap();
-        assert!(
-            report
-                .notes
-                .iter()
-                .any(|n| n == "Box: 1 edge weight(s), polygon selection set 'Lid' not exported"),
-            "{:?}",
-            report.notes
-        );
+        assert!(report.notes.iter().any(|n| n == note), "{:?}", report.notes);
     }
     scene.items[0].mesh.attributes = Default::default();
     let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
@@ -617,4 +620,95 @@ fn per_polygon_weights_round_trip_through_vmad() {
         assert_eq!(a.point_weights, before.point_weights, "{format:?}");
         assert_eq!(a.corner_weights, before.corner_weights, "{format:?}");
     }
+}
+
+fn creased_box(weights: &[f64]) -> Scene {
+    let mut scene = Scene::default();
+    scene.new_mesh_named(Some("Box".into())).unwrap();
+    let it = scene.items.last_mut().unwrap();
+    let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap();
+    let edges = mesh.edges();
+    for (&(a, b), &weight) in edges.iter().zip(weights) {
+        mesh.attributes
+            .creases
+            .push(crate::MeshCrease { a, b, weight });
+    }
+    it.mesh = mesh.into();
+    scene
+}
+
+#[test]
+fn edge_weights_round_trip_in_lwo3() {
+    let scene = creased_box(&[0.1, 1.0, 0.0213, 0.5, -0.25]);
+    let path = scratch("edge_weights").join("box.lwo");
+    let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|n| n == "Box: 1 negative edge weight(s) not exported"),
+        "{:?}",
+        report.notes
+    );
+    let back = import(&path).unwrap();
+    let mut got = item(&back.scene, "Box").mesh.attributes.creases.clone();
+    let mut want: Vec<_> = (scene.items[0].mesh.attributes.creases.iter())
+        .filter(|c| c.weight > 0.0)
+        .cloned()
+        .collect();
+    for list in [&mut got, &mut want] {
+        list.sort_by_key(|c| (c.a, c.b));
+    }
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!((g.a, g.b), (w.a, w.b));
+        assert!((g.weight - w.weight).abs() < 1e-6, "{g:?} {w:?}");
+    }
+    assert!(
+        !item(&back.scene, "Box")
+            .mesh
+            .attributes
+            .corner_weights
+            .contains_key("Edge Weight")
+    );
+}
+
+/// Modeler's layout: VMPA {0, 6}, then a VMAD WGHT "Edge Weight" with one
+/// entry per polygon on the edge (34 bytes for one edge of a box, as in a
+/// cube saved by Modeler), on the corner where the edge starts.
+#[test]
+fn edge_weights_are_stored_like_lightwave() {
+    let scene = creased_box(&[1.0]);
+    let (a, b) = {
+        let c = &scene.items[0].mesh.attributes.creases[0];
+        (c.a, c.b)
+    };
+    let path = scratch("edge_weight_layout").join("box.lwo");
+    export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let head = [
+        &b"VMPA\0\0\0\x08\0\0\0\0\0\0\0\x06VMAD\0\0\0\x22WGHT\0\x01"[..],
+        &b"Edge Weight\0"[..],
+    ]
+    .concat();
+    let at = bytes
+        .windows(head.len())
+        .position(|w| w == head)
+        .expect("Edge Weight map");
+    let mut rows = &bytes[at + head.len()..at + 16 + 8 + 34];
+    let mut starts = Vec::new();
+    while !rows.is_empty() {
+        let point = u32::from(u16::from_be_bytes([rows[0], rows[1]]));
+        let value = f32::from_be_bytes([rows[4], rows[5], rows[6], rows[7]]);
+        assert_eq!(value, 1.0);
+        starts.push(point);
+        rows = &rows[8..];
+    }
+    starts.sort();
+    // Each polygon walks the edge its own way, so both ends start it once.
+    assert_eq!(starts, vec![a, b]);
+    // LWO2 has no measured place for them.
+    export(&path, &scene, ExportFormat::Lwo).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    assert!(!bytes.windows(11).any(|w| w == b"Edge Weight"));
 }

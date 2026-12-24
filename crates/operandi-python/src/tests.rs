@@ -196,6 +196,32 @@ except operandi.CommandError as err:
     assert_eq!(mesh.faces.len(), 1);
 }
 
+/// `evaluated=True` reads what the Mesh Operations make, as the bridge does.
+#[test]
+fn mesh_get_evaluated_reads_the_finished_mesh() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.mesh_get(evaluated=True) == operandi.mesh_get())
+",
+    );
+    assert_eq!(out, "True\n");
+    // The step adds a cube to the triangle.
+    e.dispatch(operandi_core::Command::MeshOpCreate(
+        "prim.cube.item".into(),
+    ))
+    .unwrap();
+    let out = ok(
+        &mut e,
+        "import operandi
+after = operandi.mesh_get(evaluated=True, data=True)
+print(len(operandi.mesh_get()['polygons']), len(after['polygons']), len(after['materials']))
+",
+    );
+    assert_eq!(out, "1 7 7\n");
+}
+
 #[test]
 fn mesh_get_data_reads_back_what_mesh_set_wrote() {
     let (mut e, _) = triangle();
@@ -748,6 +774,7 @@ impl Host for AnsweringHost<'_> {
             .collect();
         Some(Ok(KitCall {
             kit: "answer_toy".into(),
+            query: command.starts_with("ask"),
             command,
             args,
         }))
@@ -1010,6 +1037,38 @@ print(settings.get('none', 5, kit='toy'), settings.get('gone', 5, kit='toy'))",
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The rows of a kit's Preferences page are its settings too.
+#[test]
+fn a_kits_rows_answer_their_defaults_to_its_code() {
+    use operandi_core::kit_manifest::KitManifest;
+    use operandi_core::kits::kit_setting_rows;
+    let folder = std::env::temp_dir().join(format!("operandi-setting-rows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let kit = KitManifest::parse(
+        "[kit]\nid = \"rows_kit\"\nname = \"R\"\nversion = \"1\"\napi_version = 2\nlicence = \"MIT\"
+[[setting]]\nkey = \"size\"\nlabel = \"Size\"\nkind = \"number\"\ndefault = 2
+[[setting]]\nkey = \"mode\"\nlabel = \"Mode\"\nkind = \"choice\"\nchoices = [\"Fast\", \"Good\"]",
+    )
+    .unwrap();
+    kit_setting_rows::set_kit("rows_kit", "R", &kit.settings);
+    let mut host = KeepingHost(Editor::default(), folder.clone());
+    let mut run = |code: &str| {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let code = format!("from operandi import settings\n{code}");
+        run_blocking(&mut host, Source::file_text(code, "<test>"))
+    };
+    let out = run("print(settings.get('size', 9, kit='rows_kit'))
+settings.set('mode', 'Good', kit='rows_kit')
+print(settings.get('mode', kit='rows_kit'))
+settings.remove('mode', kit='rows_kit')
+print(settings.get('mode', kit='rows_kit'))");
+    assert_eq!(out.output, "2.0\n1\n0\n", "{:?}", out.error);
+    let bad = run("settings.set('size', 'big', kit='rows_kit')");
+    assert!(bad.error.is_some_and(|e| e.contains("size must be")));
+    kit_setting_rows::forget_kit("rows_kit");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn settings_last_for_the_session_without_a_folder() {
     let mut e = Editor::default();
@@ -1059,4 +1118,19 @@ print(S('k', 'item_added', print, None, None)._wanted(event))
 print(S('k', 'item_added', print, None, None)._wanted({'kind': 'resync', 'cause': 'edit'})['kind'])",
     );
     assert_eq!(out, "[1, 2]\n[2]\nNone\nNone\nresync\n");
+}
+
+/// Without a window there is no button to change, so a kit's `start` that
+/// greys one still runs.
+#[test]
+fn command_state_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.command_state('toy.go', enabled=False, reason='Connect first', lit=True))
+print(operandi.command_state('go', enabled=True, kit='toy'))",
+    );
+    assert_eq!(out, "None\nNone\n");
+    assert!(e.history.undo.is_empty());
 }

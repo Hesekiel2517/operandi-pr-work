@@ -128,8 +128,9 @@ same = operandi.items(tag="MYKT", value="source-42")
 
 ## Keep a setting between sessions
 
-Panel values are kept by themselves ([Kit menus and panels](ui.md)). For
-anything else, use `operandi.settings` in your kit's Python code:
+Panel values are kept by themselves ([Kit menus and panels](ui.md)), and
+settings people choose go on [a Preferences page](ui.md#a-preferences-page).
+For anything else, use `operandi.settings` in your kit's Python code:
 
 ```python
 folder = operandi.settings.get("last_folder", "")

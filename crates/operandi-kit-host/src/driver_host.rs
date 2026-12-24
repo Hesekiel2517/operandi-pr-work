@@ -1,5 +1,5 @@
 //! Route typed scene channel batches to enabled API 4 kit generations.
-use super::{EvaluationPort, Workers};
+use crate::{EvaluationPort, Workers};
 use operandi_core::eval_state::RuntimeHost;
 use operandi_core::eval_state::driver_records::Catalog;
 use operandi_core::eval_state::drivers::{KitGeneration, Request, Value};
@@ -9,14 +9,14 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-pub(super) struct DriverHost {
+pub(crate) struct DriverHost {
     basis: SnapshotBasis,
     declarations: Catalog,
     routes: BTreeMap<(String, u32), (EvaluationPort, String)>,
 }
 
 impl DriverHost {
-    pub(super) fn active(workers: &Workers, basis: SnapshotBasis) -> Option<Arc<dyn RuntimeHost>> {
+    pub(crate) fn active(workers: &Workers, basis: SnapshotBasis) -> Option<Arc<dyn RuntimeHost>> {
         let mut host = Self {
             basis,
             declarations: Catalog::new(),

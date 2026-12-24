@@ -1,5 +1,5 @@
 //! Mesh Stack packet layout. All numbers in the bulk packet are little endian.
-use super::evaluation::EvaluationPort;
+use crate::evaluation::EvaluationPort;
 use operandi_core::kits::kit_meshop_bulk::{MeshBatch, PositionCall};
 use operandi_kit_api::fixture::EvaluationKind;
 use serde_json::{Value, json};
@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 const AXES: usize = 3;
 const POSITION_BYTES: usize = AXES * size_of::<f64>();
 
-pub(super) fn run(port: &EvaluationPort, call: PositionCall<'_>) -> Result<Vec<[f64; 3]>, String> {
+pub(crate) fn run(port: &EvaluationPort, call: PositionCall<'_>) -> Result<Vec<[f64; 3]>, String> {
     let count = call.mesh.positions.len();
     if count == 0 {
         return Ok(Vec::new());

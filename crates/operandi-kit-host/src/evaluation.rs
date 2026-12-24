@@ -1,5 +1,5 @@
 //! Evaluation calls share the supervised process and ordering of kit UI callbacks.
-use super::callbacks::{CALLBACK_DEADLINE, CallbackHost, CallbackPort};
+use crate::callbacks::{CALLBACK_DEADLINE, CallbackHost, CallbackPort};
 use operandi_core::kits::{kit_contract::KitContract, kit_meshop_bulk::WorkerMeshOps};
 use operandi_kit_api::{
     fixture::{EvaluationKind, Reply, Request, Target},
@@ -12,19 +12,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::time::{Duration, Instant};
 
-pub(super) struct Running {
+pub(crate) struct Running {
     // Unregister operations before the worker connection is released.
     mesh_ops: Option<WorkerMeshOps>,
     worker: Arc<Mutex<Worker>>,
-    pub(super) callbacks: CallbackHost,
-    pub(super) generation: KitGeneration,
+    pub(crate) callbacks: CallbackHost,
+    pub(crate) generation: KitGeneration,
     active: Arc<AtomicBool>,
     jobs: Jobs,
-    pub(super) abilities: Abilities,
+    pub(crate) abilities: Abilities,
 }
 
 #[derive(Clone)]
-pub(crate) struct EvaluationPort {
+pub struct EvaluationPort {
     worker: Weak<Mutex<Worker>>,
     callbacks: CallbackPort,
     generation: KitGeneration,
@@ -32,7 +32,7 @@ pub(crate) struct EvaluationPort {
 }
 
 impl Running {
-    pub(super) fn new(worker: Worker, contract: &KitContract) -> Result<Self, String> {
+    pub(crate) fn new(worker: Worker, contract: &KitContract) -> Result<Self, String> {
         let generation = worker.generation();
         let mut running = Self {
             mesh_ops: None,
@@ -47,13 +47,13 @@ impl Running {
             let port = running.port();
             running.mesh_ops = Some(WorkerMeshOps::register(
                 contract,
-                Box::new(move |call| super::mesh_positions::run(&port, call)),
+                Box::new(move |call| crate::mesh_positions::run(&port, call)),
             )?);
         }
         Ok(running)
     }
 
-    pub(super) fn port(&self) -> EvaluationPort {
+    pub(crate) fn port(&self) -> EvaluationPort {
         EvaluationPort {
             worker: Arc::downgrade(&self.worker),
             callbacks: self.callbacks.port(),
@@ -62,21 +62,21 @@ impl Running {
         }
     }
 
-    pub(super) fn has_mesh_ops(&self) -> bool {
+    pub(crate) fn has_mesh_ops(&self) -> bool {
         self.mesh_ops.is_some()
     }
 
-    pub(super) fn jobs(&self) -> Jobs {
+    pub(crate) fn jobs(&self) -> Jobs {
         self.jobs.clone()
     }
 
     /// The process alone, for a kit that is going (jobs.rs).
-    pub(super) fn worker(&self) -> Arc<Mutex<Worker>> {
+    pub(crate) fn worker(&self) -> Arc<Mutex<Worker>> {
         self.worker.clone()
     }
 
     /// Whether callbacks wait, and what the kit sent by itself.
-    pub(super) fn poll(&self) -> Result<(bool, Vec<Notice>), String> {
+    pub(crate) fn poll(&self) -> Result<(bool, Vec<Notice>), String> {
         match self.worker.try_lock() {
             Ok(mut worker) => {
                 let waiting = self.callbacks.poll(&mut worker)?;
@@ -95,15 +95,15 @@ impl Drop for Running {
 }
 
 impl EvaluationPort {
-    pub(crate) fn is_live(&self) -> bool {
+    pub fn is_live(&self) -> bool {
         self.active.load(Ordering::Acquire) && self.worker.strong_count() != 0
     }
 
-    pub(crate) fn generation(&self) -> KitGeneration {
+    pub fn generation(&self) -> KitGeneration {
         self.generation
     }
 
-    pub(crate) fn run(
+    pub fn run(
         &self,
         kind: EvaluationKind,
         callback: &str,
@@ -120,7 +120,7 @@ impl EvaluationPort {
 
     /// `run` for any evaluation kind: the whole reply. Waits for it, so
     /// never call it while painting (item drawings use `submit`).
-    pub(crate) fn run_reply(
+    pub fn run_reply(
         &self,
         kind: EvaluationKind,
         callback: &str,
@@ -143,7 +143,7 @@ impl EvaluationPort {
 
     /// Queue an evaluation without waiting. The app's worker poll sends it;
     /// [`Self::reply`] collects the answer on a later frame.
-    pub(crate) fn submit(
+    pub fn submit(
         &self,
         kind: EvaluationKind,
         callback: &str,
@@ -184,7 +184,7 @@ impl EvaluationPort {
     }
 
     /// The answer to a submitted evaluation, once it has come.
-    pub(crate) fn reply(&self, stamp: RequestStamp) -> Result<Option<Reply>, String> {
+    pub fn reply(&self, stamp: RequestStamp) -> Result<Option<Reply>, String> {
         Ok(self
             .callbacks
             .reply_packet(stamp)?
@@ -192,7 +192,7 @@ impl EvaluationPort {
     }
 
     /// Drop a submitted evaluation whose answer is no longer wanted.
-    pub(crate) fn cancel(&self, stamp: RequestStamp) {
+    pub fn cancel(&self, stamp: RequestStamp) {
         self.callbacks.cancel_stamp(stamp);
     }
 }

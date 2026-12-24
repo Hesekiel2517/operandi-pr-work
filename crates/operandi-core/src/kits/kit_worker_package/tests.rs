@@ -250,6 +250,11 @@ image = "{cache}/one_file/frame.png"
 name = "paint"
 label = "Paint"
 
+[[setting]]
+key = "quality"
+label = "Quality"
+kind = "count"
+
 [[importer]]
 label = "One files"
 extensions = ["onefile"]
@@ -287,11 +292,12 @@ fn one_kit_file_holds_every_part_and_needs_no_worker_for_them() {
         m.panels.len(),
         m.views.len(),
         m.materials.len(),
+        m.settings.len(),
         m.importers.len(),
         m.renderers.len(),
         m.permissions.folders.len(),
     ];
-    assert_eq!(counts, [1; 8]);
+    assert_eq!(counts, [1; 9]);
 }
 
 #[test]

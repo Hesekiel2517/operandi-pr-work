@@ -17,8 +17,11 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 - `kit_import.rs` (+ `kit_progress.rs`, `kit_structure.rs`): importers and
   helper protocol 1.
 - `command_query.rs`: the commands there are, kits' ones included, as JSON.
+- `kit_command_needs.rs`: what a command needs before it can run.
 - `kit_commands.rs`, `kit_meshop.rs`, `kit_panel.rs`, `kit_fields.rs`:
   kit API 2 (commands, mesh ops, panels and their values).
+- `kit_settings.rs`, `kit_setting_rows.rs`: what a kit keeps between
+  sessions, and the `[[setting]]` rows of its Preferences page.
 - `kit_render.rs`, `render_snapshot.rs` ("ORS"), `kit_live.rs`,
   `live_delta.rs`, `render_renderer.rs`: kit renderers and helper
   protocol 2.

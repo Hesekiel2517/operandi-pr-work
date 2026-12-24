@@ -108,6 +108,9 @@ pub(crate) struct Field<P> {
     /// An angle whose bare script number is degrees, not the map's usual
     /// radians (Bend's Angle, BN-46); a query still answers in radians.
     pub(crate) script_degrees: bool,
+    /// Greyed on the panel, but a script or macro may still set it (the
+    /// Cube's Radius Segments before its Radius).
+    pub(crate) script_when_greyed: bool,
     /// The field's axis in an X/Y/Z group made by [`vector`]: the group
     /// has one link button on its first row (UIC-56, MN-06b).
     pub(crate) link_axis: Option<usize>,
@@ -134,12 +137,18 @@ impl<P> Field<P> {
             command: None,
             mini: false,
             script_degrees: false,
+            script_when_greyed: false,
             link_axis: None,
         }
     }
     /// BN-46: `tool.attr <tool> <attr> <n>` reads a bare `n` as degrees.
     pub(crate) fn script_degrees(mut self) -> Self {
         self.script_degrees = true;
+        self
+    }
+    /// Scripts may set it while it's greyed.
+    pub(crate) fn script_when_greyed(mut self) -> Self {
+        self.script_when_greyed = true;
         self
     }
     /// MP-02: show this field in Mini Properties as well.
@@ -643,6 +652,7 @@ fn lift_field<P: 'static, Q: 'static>(f: Field<P>, (get, get_mut): Lens<Q, P>) -
         option_thumbs: f.option_thumbs,
         mini: f.mini,
         script_degrees: f.script_degrees,
+        script_when_greyed: f.script_when_greyed,
         link_axis: f.link_axis,
         command: f
             .command
@@ -1119,7 +1129,9 @@ impl Operandi {
         if value == "?" {
             return Some(Ok(Some(script_value(field, &p))));
         }
-        if let Some(why) = &field.disabled_tip {
+        if let Some(why) = &field.disabled_tip
+            && !field.script_when_greyed
+        {
             return Some(Err(format!("{} isn't available: {why}", field.row.label)));
         }
         let label = field.row.label.clone();

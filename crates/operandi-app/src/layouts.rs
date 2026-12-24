@@ -726,7 +726,9 @@ impl Operandi {
         self.layouts = Layouts::read(&shipped(), Some(&folder));
         // The toolbox forms' user copies sit in the same Layouts folder
         // (LAY-87).
-        self.forms = crate::toolbox_form::shipped_store(Some(&folder));
+        let forms = crate::toolbox_form::shipped_store(Some(&folder));
+        let before = std::mem::replace(&mut self.forms, forms);
+        self.forms.keep_kit_forms(before);
         for problem in &self.forms.problems {
             log_ring::log_line!("Forms: {problem}");
         }

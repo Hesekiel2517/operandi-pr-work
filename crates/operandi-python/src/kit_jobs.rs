@@ -109,7 +109,11 @@ pub fn next() -> Option<KitJob> {
 
 /// Whether a job waits.
 pub fn waiting() -> bool {
-    with_jobs(|jobs| !jobs.is_empty())
+    waiting_count() > 0
+}
+
+pub fn waiting_count() -> usize {
+    with_jobs(|jobs| jobs.len())
 }
 
 /// Whether `kit` has yet to hear about earlier changes.
@@ -223,7 +227,22 @@ pub fn answering_job(
     job
 }
 
-/// A [`command_job`]'s code, answering.
+/// [`answering_job`] for a command that only answers: a change it tries is
+/// refused.
+pub fn query_job(
+    kit: &str,
+    command: &str,
+    label: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> KitJob {
+    let mut job = command_job(kit, command, label, args);
+    job.code = job
+        .code
+        .replacen("._kit_command(", "._kit_command_query(", 1);
+    job
+}
+
+/// A [`command_job`]'s code, answering. A query's already does.
 pub fn answering(code: &str) -> String {
     code.replacen("._kit_command(", "._kit_command_answer(", 1)
 }

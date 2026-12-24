@@ -77,7 +77,7 @@ pub(crate) mod built_here {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SettingChange;
+    use crate::{CommandChange, QueryStart, SettingChange};
     use operandi_core::item_put::ItemPut;
     use operandi_core::script_mesh::MeshData;
 
@@ -101,7 +101,7 @@ mod tests {
     fn calls_and_answers_survive_the_pipe() {
         survives(Request::Run("item.name {a b}".into()));
         survives(Request::GroupEnd);
-        survives(Request::MeshGet(Some(u64::MAX)));
+        survives(Request::MeshGet(Some(u64::MAX), true));
         survives(Request::Bridge("item_get".into(), data()));
         survives(Request::Ask(data().into()));
         survives(Request::Settings("a".into(), None));
@@ -111,6 +111,24 @@ mod tests {
         survives(Request::Settings("a".into(), Some(null)));
         let gone = SettingChange::Forget("k".into());
         survives(Request::Settings("a".into(), Some(gone)));
+        survives(Request::CommandState(
+            Some("a".into()),
+            CommandChange::default(),
+        ));
+        survives(Request::CommandState(
+            None,
+            CommandChange {
+                command: "a.go".into(),
+                enabled: Some(false),
+                reason: Some("Connect first".into()),
+                lit: Some(true),
+            },
+        ));
+        survives(Request::QueryBegin(QueryStart {
+            command: "a.count".into(),
+            whole: true,
+        }));
+        survives(Request::QueryEnd);
         survives(Request::MeshSet {
             item: None,
             points: vec![[0.1, -2., f64::MIN_POSITIVE]],
