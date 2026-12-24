@@ -17,6 +17,7 @@ edges.
   only joins outlines that overlap.
 - `axis_slice.rs`: straight cuts along planes.
 - `boolean.rs`: Union, Intersect, Subtract and Add with Manifold.
+- `boolean_uvs.rs`: UVs on the walls when the cutter has none.
 - `drill.rs`: Solid Drill and Axis Drill.
 - `dicer.rs`: cut a closed mesh into closed pieces.
 - `support_edges.rs`: Edge Slice's Add Support Edges.

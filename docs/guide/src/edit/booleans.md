@@ -34,6 +34,10 @@
 
 A polygon that isn't flat is cut into flat pieces, one for each way it faces, so the result keeps the shape and can be cut again. A flat polygon stays one polygon for each piece.
 
+## Texture coordinates
+
+The mesh's own polygons keep their UVs, and a hole's corners get the UVs that belong to their place. The walls of a cut carry the driver's UVs when it has a map of the same name. If it has none, the walls of a hole that goes right through take the UVs of its two rims, so they stretch across the map: give the driver UVs, or map the walls again afterwards.
+
 ## Related
 
 - [Edit tab](index.md)

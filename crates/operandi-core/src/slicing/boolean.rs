@@ -1248,7 +1248,7 @@ impl Editor {
     pub(crate) fn boolean_result(&self, o: &BooleanOptions) -> Result<(u64, Mesh, String)> {
         let what = format!("Boolean {}", o.op.label());
         let g = self.boolean_gather(o, &what)?;
-        let (mesh, message) = boolean_gathered(&g, o.op, &what)?;
+        let (mesh, message) = boolean_with(&g, o.op, &what, true)?;
         Ok((g.target.item, mesh, message))
     }
 
@@ -1268,6 +1268,17 @@ impl Editor {
 /// the user. The direct tool and the Boolean MeshOp share it (tool
 /// families: one engine).
 pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Result<(Mesh, String)> {
+    boolean_with(g, op, what, false)
+}
+
+/// [`boolean_gathered`]; with `rim_uvs`, walls cut by a mesh without UVs
+/// take the UVs of the hole's rims (not with Add, which wasn't measured).
+pub(crate) fn boolean_with(
+    g: &Gathered,
+    op: BooleanOp,
+    what: &str,
+    rim_uvs: bool,
+) -> Result<(Mesh, String)> {
     let o = BooleanOpOnly { op };
     let mut notes = Vec::new();
     let (mut targets, mut dropped) = preflight_targets(g, op)
@@ -1355,8 +1366,11 @@ pub(crate) fn boolean_gathered(g: &Gathered, op: BooleanOp, what: &str) -> Resul
     }
     let mut vertices = g.combined.vertices.clone();
     vertices.extend_from_slice(&points.new);
-    let rebuilt = rebuild(&g.combined, vertices, faces, &copies, what)?;
-    let mut mesh = rebuilt;
+    let sources: Vec<usize> = faces.iter().map(|f| f.template).collect();
+    let mut mesh = rebuild(&g.combined, vertices, faces, &copies, what)?;
+    if rim_uvs && op != BooleanOp::Add {
+        crate::boolean_uvs::walls_take_rim_uvs(&mut mesh, &sources, g);
+    }
     mesh.attributes.extrude_edge_uses.clear();
     if o.op == BooleanOp::Add {
         // Deliberately non-manifold along the crossing line (BOOL-04).

@@ -3,7 +3,9 @@
 //!
 //! Modes:
 //! - **Spring**: every UV edge pulls like a spring (each pass moves a UV
-//!   position half way to its UV neighbours' average). Our own maths.
+//!   position `SPRING_STEP` of the way to its UV neighbours' average). The
+//!   island shrinks and isn't scaled back; Boundary Locked holds its outline
+//!   (UVF-Q02, measured). Our own maths.
 //! - **Conformal / Angle Based**: the island is solved again with
 //!   least-squares conformal maps or angle based flattening (the Blender
 //!   port in `operandi-uv`), fitted back onto where it was (turn, scale,
@@ -33,6 +35,10 @@ use std::collections::{BTreeSet, HashMap};
 /// How much of the way to the solved island one Conformal or Angle Based
 /// iteration goes (UVR-P01, build guess): 10 iterations ≈ 65 %, 50 ≈ 99 %.
 pub const SOLVE_STEP: f64 = 0.1;
+/// How much of the way to its neighbours' average one Spring pass moves a UV
+/// position: chosen so that a strip and a grid shrink about as much as
+/// measured from 10 to 50 passes (UVF-Q02).
+const SPRING_STEP: f64 = 0.25;
 /// UVR-P03 (build guess): Straighten's corners are where the border turns
 /// more than this.
 pub const CORNER_DEGREES: f64 = 30.;
@@ -93,7 +99,7 @@ pub struct RelaxOptions {
     pub iterations: u32,
     /// Conformal and Angle Based only.
     pub seal_holes: bool,
-    /// Not in Spring mode.
+    /// Spring reads Locked only; its others all relax the border too.
     pub boundary: RelaxBoundary,
     /// Straighten only: border points evenly spaced.
     pub uniform_spans: bool,
@@ -398,7 +404,7 @@ pub fn relax_mesh(scene: &Scene, o: &RelaxOptions, weights: Option<&[f64]>) -> R
             }
         }
     }
-    let boundary = if o.mode == RelaxMode::Spring {
+    let boundary = if o.mode == RelaxMode::Spring && o.boundary != RelaxBoundary::Locked {
         RelaxBoundary::Smooth
     } else {
         o.boundary
@@ -436,17 +442,12 @@ pub fn relax_mesh(scene: &Scene, o: &RelaxOptions, weights: Option<&[f64]>) -> R
                     if l.next[x].is_empty() {
                         continue;
                     }
-                    if pin_at.contains_key(&x) {
+                    if pinned(x) {
                         continue;
                     }
                     let avg = l.next[x].iter().map(|&y| before[y]).sum::<DVec2>()
                         / l.next[x].len() as f64;
-                    target[x] = before[x].lerp(avg, 0.5);
-                }
-                // Free borders would shrink the island: keep its size
-                // (not when pins hold it).
-                if pin_at.is_empty() {
-                    keep_size(&l, &before, &mut target);
+                    target[x] = before[x].lerp(avg, SPRING_STEP);
                 }
             }
         }
@@ -560,31 +561,6 @@ pub fn relax_mesh(scene: &Scene, o: &RelaxOptions, weights: Option<&[f64]>) -> R
     }
     out.validate()?;
     Ok(out)
-}
-
-/// Scale each island of `after` about its centre back to the UV area its
-/// positions spanned in `before` (Spring's free borders shrink it).
-fn keep_size(l: &Layout, before: &[DVec2], after: &mut [DVec2]) {
-    for i in 0..l.islands {
-        let members: Vec<usize> = (0..after.len()).filter(|&x| l.island[x] == i).collect();
-        let spread = |p: &[DVec2], c: DVec2| {
-            members
-                .iter()
-                .map(|&x| p[x].distance_squared(c))
-                .sum::<f64>()
-        };
-        let n = members.len().max(1) as f64;
-        let c0 = members.iter().map(|&x| before[x]).sum::<DVec2>() / n;
-        let c1 = members.iter().map(|&x| after[x]).sum::<DVec2>() / n;
-        let (s0, s1) = (spread(before, c0), spread(after, c1));
-        if s1 < 1e-24 {
-            continue;
-        }
-        let k = (s0 / s1).sqrt();
-        for &x in &members {
-            after[x] = c0 + (after[x] - c1) * k;
-        }
-    }
 }
 
 /// Unwrap & Relax (UVS-1 §1.5, UVT-20): the Unwrap engine, then the Relax
