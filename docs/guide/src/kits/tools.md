@@ -166,7 +166,23 @@ those.
   with the kit turned off.
 - **Cancel** puts the mesh back.
 
-SPEED_NOTE
+## How big a mesh stays smooth
+
+Your function's own time decides it. These are plain Python functions on a
+small 4-core computer, from new values to a finished mesh, without drawing:
+
+| The function | Selected | Mesh | Time |
+|---|---|---|---|
+| Moves points | 1,000 polygons | 10,000 polygons | 3 ms |
+| Moves points | 10,000 polygons | 100,000 polygons | 30 ms |
+| Moves points | 100,000 polygons | 1,000,000 polygons | 0.3 s |
+| Adds polygons | 100 polygons | 10,000 polygons | 25 ms |
+| Adds polygons | 1,000 polygons | 10,000 polygons | 0.1 s |
+| Adds polygons | 100 polygons | 1,000,000 polygons | 1.8 s |
+
+Up to about 50 ms feels live. Above that the drag itself stays smooth and
+the result follows behind. To go faster, change `mesh.points` as an array
+([big meshes](mesh-packet.md#big-meshes)) and work out each new point once.
 
 ## Start it from somewhere else
 
