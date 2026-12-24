@@ -270,6 +270,8 @@ mod curve_point_delete;
 mod cycles_outputs;
 #[path = "cylinder_quad_grid.rs"]
 mod cylinder_quad_grid;
+#[path = "damaged_files.rs"]
+mod damaged_files;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
