@@ -19,6 +19,9 @@ mod cache;
 mod carry;
 pub mod clock;
 mod cloth;
+mod cloth_attach;
+#[cfg(test)]
+mod cloth_attach_tests;
 mod cloth_drive;
 #[cfg(feature = "gpu")]
 mod cloth_gpu;
@@ -108,7 +111,7 @@ mod whitewater_field;
 mod whitewater_world;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
-pub use cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
+pub use cloth::{ClothAttachment, ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
 pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};

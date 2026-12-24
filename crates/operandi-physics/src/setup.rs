@@ -742,6 +742,7 @@ impl SimSetup {
         }
         for cloth in &self.cloths {
             crate::cloth::validate_cloth(cloth, pose_ok)?;
+            crate::cloth::validate_attachments(cloth, bodies)?;
         }
         Ok(())
     }

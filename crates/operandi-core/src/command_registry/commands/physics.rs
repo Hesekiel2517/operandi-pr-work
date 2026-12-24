@@ -194,6 +194,26 @@ const CLOTH_PIN_ARGS: &[JsonArg] = &[
     ),
     jopt("pinned", "boolean", "false unpins them; default true."),
 ];
+
+const CLOTH_ATTACH_ARGS: &[JsonArg] = &[
+    jopt(
+        "item",
+        "integer",
+        "The cloth mesh; default the one whose points are selected.",
+    ),
+    jreq("body", "integer", "The rigid body item the points hang on."),
+    jopt(
+        "points",
+        "array",
+        "Point indices; default the selected points. With attached:false and no points, all of them come off.",
+    ),
+    jopt(
+        "map",
+        "string",
+        "The weight map that holds them; default the body's map so far, or \"Attach <body>\".",
+    ),
+    jopt("attached", "boolean", "false takes them off; default true."),
+];
 const SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
@@ -634,6 +654,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.cloth.pin"),
+    script("operandi.physics.cloth.attach", Items, "Attaches the selected points of a cloth to a rigid body: they move with it, and a dynamic body feels their pull.")
+        .on_editor(
+            "Attach (or with attached:false take off) the selected (or given) points of a cloth, rope or soft body to a rigid body item: weight 1 in a weight map the cloth names for that body. The points move with the body; a dynamic body is pulled by them in turn. Attached points stop being pinned, and a point hangs on one body only. One undo step.",
+            CLOTH_ATTACH_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.cloth.attach body:12"),
     script("operandi.physics.cloth.freeze", Items, "Writes the simulated cloth at the current frame into its meshes and ends their cloth.")
         .on_editor(
             "Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.",

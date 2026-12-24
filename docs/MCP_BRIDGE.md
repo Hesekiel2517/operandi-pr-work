@@ -1691,6 +1691,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): The mesh; default the one whose points are selected.
   - `points` (array): Point indices; default the selected points.
   - `pinned` (boolean): false unpins them; default true.
+- **`operandi.physics.cloth.attach`** — Attach (or with attached:false take off) the selected (or given) points of a cloth, rope or soft body to a rigid body item: weight 1 in a weight map the cloth names for that body. The points move with the body; a dynamic body is pulled by them in turn. Attached points stop being pinned, and a point hangs on one body only. One undo step.
+  - `item` (integer): The cloth mesh; default the one whose points are selected.
+  - `body` (integer, required): The rigid body item the points hang on.
+  - `points` (array): Point indices; default the selected points. With attached:false and no points, all of them come off.
+  - `map` (string): The weight map that holds them; default the body's map so far, or "Attach <body>".
+  - `attached` (boolean): false takes them off; default true.
 - **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry or liquid: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
