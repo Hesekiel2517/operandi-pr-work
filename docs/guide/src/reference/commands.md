@@ -807,7 +807,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 
 | Command | What it does | Example |
 |---|---|---|
-| `attr.formPopover form:text [proficiency:text] [pin:bool=true] [lockProficiency:bool=false] [focusFirstField:bool=false] [open:bool]` | Opens a form as a pop-over at the pointer (form:MiniProps is Mini Properties); again closes it. Needs the window. | `attr.formPopover form:MiniProps proficiency:mini lockProficiency:true pin:true` |
+| `attr.formPopover form:text [proficiency:text] [pin:bool=true] [lockProficiency:bool=false] [focusFirstField:bool=false] [open:bool]` | Shows a form in a floating panel (form:MiniProps is Mini Properties, the floating Tool Properties); again hides it. Needs the window. | `attr.formPopover form:MiniProps proficiency:mini lockProficiency:true pin:true` |
 | `curves.setColor [override:bool=true] [color:text]` | Sets the display colour of curves in the viewports: a view setting, not saved in the scene. Needs the window. | `curves.setColor` |
 | `layout.lockDividers [lock:bool]` | Lock Divider Dragging for the current layout: dividers don't resize; bare toggles. Needs the window. | `layout.lockDividers` |
 | `layout.lockThumbs [lock:bool]` | Lock Thumb Dragging, kept for scripts: panels now move only in UI build mode, so the lock has no effect; bare toggles. Needs the window. | `layout.lockThumbs` |

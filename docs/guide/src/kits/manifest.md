@@ -14,7 +14,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | API | Adds | Operandi |
 |---|---|---|
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
-| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[form]]`, `[[keymap]]` (December 2026) | kit commands; the Kits menu, panels and views; Python in kits; mesh operations |
+| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
 | 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
@@ -221,7 +221,8 @@ behaviour is on [mesh operations](mesh-operations.md).
 ## Field kinds
 
 `[[meshop.field]]`, `[[item.field]]`, `[[material.field]]`,
-`[[importer.option]]` and `[[panel.field]]` describe a value the same way:
+`[[importer.option]]`, `[[setting]]` and `[[panel.field]]` describe a value
+the same way:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -229,7 +230,7 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `label` | text | yes | What the person sees. |
 | `kind` | text | yes | See below. |
 | `default` | by kind | no | The kind's own default when left out. |
-| `min`, `max` | integer | no | Only for `count`. Default 0 to 1000. |
+| `min`, `max` | integer | no | Only for `count`. Default 0 to 1000. In `[[setting]]`, for every kind of number. |
 | `choices` | list of text | for `choice` | The names to choose from. |
 | `hint` | text | no | A tooltip. Not on panel fields. |
 
@@ -246,7 +247,24 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `item` | An item's id | mesh operations, items, materials |
 | `items` | A list of item ids | mesh operations, items, materials |
 | `color` | Three numbers | materials |
-| `file` | A path, with a **Browse…** button | panels |
+| `file` | A path, with a **Browse…** button | panels, settings |
+
+## [[setting]]
+
+API 2. One row of the kit's own page in the Preferences window: **Preferences >
+Kits >** the kit's name. How to use it: [A Preferences
+page](ui.md#a-preferences-page). Operandi releases from before this
+table refuse a kit with it (`unknown field`), so set
+[`min_operandi`](#which-operandi-min_operandi).
+
+The keys of [field kinds](#field-kinds), and:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `min`, `max` | number | no | The range, for `count`, `number`, `distance`, `angle` and `percent`, in the unit the value is kept in. Give a default inside it. |
+| `extensions` | list of text | no | `file`: the types **Browse…** offers. |
+| `folder` | true/false | no | `file`: **Browse…** asks for a folder. |
+| `section` | text | no | The foldable section the row sits in. |
 
 ## [[menu]]
 

@@ -322,7 +322,7 @@ Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own
 
 ### `operandi.settings`
 
-What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
+What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. A row of the kit's Preferences page ([[setting]] in kit.toml) is one of them: get() gives its default until it is changed, and set() refuses a value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
 
 ### `operandi.panel_set(panel, key, value)`
 

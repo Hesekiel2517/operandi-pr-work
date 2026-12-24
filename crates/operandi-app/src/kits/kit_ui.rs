@@ -20,6 +20,7 @@ use operandi_core::kit_manifest::{
     KITS_MENU, MenuDecl, PANEL_STATUS, PanelButton, PanelField, PythonDecl,
 };
 use operandi_core::kit_panel::{self, KitPanel};
+use operandi_core::kits::kit_setting_rows;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -54,6 +55,8 @@ pub(crate) struct KitUi {
     /// Panels with a changed value whose `auto` buttons run when the
     /// pointer is let go.
     auto_due: std::collections::BTreeSet<String>,
+    /// Edits on a kit's Preferences page during a press.
+    pub(crate) setting_edits: super::kit_setting_page::Edits,
 }
 
 /// The key of the Browse… button beside file value `key`.
@@ -322,10 +325,12 @@ impl Operandi {
             }
             self.show_kit_panels(&m.kit.id, &m.kit.name, &panels);
             kit_panel::set_kit_views(&m.kit.id, &m.kit.name, &views);
+            kit_setting_rows::set_kit(&m.kit.id, &m.kit.name, &m.settings);
         }
         for kit in self.kit_ui.panel_kits.difference(&on) {
             kit_panel::forget_kit(kit);
             kit_panel::forget_kit_views(kit);
+            kit_setting_rows::forget_kit(kit);
             self.kit_ui
                 .auto_due
                 .retain(|panel| !panel.split_once('.').is_some_and(|(owner, _)| owner == kit));
@@ -433,31 +438,11 @@ impl Operandi {
         let (mut sections, mut values) = panel_sections(&p);
         self.show_button_states(&p, &mut sections);
         let tabs = vec![form::panel::Tab::new(&p.decl.label, sections)];
-        // Folded sections stay folded across restarts (UIC-106).
-        let memory_key = format!("Kit Panel: {panel_id}");
-        let mut state = self.dialog_memory.panel(&memory_key);
-        let changes = form::panel::show(
-            ui,
-            panel_id,
-            &tabs,
-            &mut state,
-            &mut values,
-            &Default::default(),
-        );
-        self.text_editors.extend(changes.text_ids.iter().copied());
-        if changes.state {
-            self.dialog_memory.set_panel(&memory_key, state);
-            if let Err(error) = self
-                .dialog_memory
-                .save(&self.environment.paths().dialog_values())
-            {
-                self.status = format!("Could not keep the panel's folds: {error}");
-            }
-        }
+        let changed = self.kept_form_panel(ui, panel_id, &tabs, &mut values);
         for img in &p.decl.images {
             panel_image(ui, img);
         }
-        for key in changes.keys {
+        for key in changed {
             if let Some(i) = key.strip_prefix("button").and_then(|i| i.parse().ok()) {
                 self.press_kit_panel_button(panel_id, i);
             } else if let Some(field) = key.strip_prefix(BROWSE) {
@@ -496,6 +481,32 @@ impl Operandi {
                 row.tooltip = why;
             }
         }
+    }
+
+    /// Draws `tabs` as a kit's form panel `id`; the rows changed and
+    /// buttons pressed. Folded sections stay folded across restarts
+    /// (UIC-106).
+    pub(crate) fn kept_form_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        tabs: &[form::panel::Tab],
+        values: &mut form::Values,
+    ) -> Vec<String> {
+        let memory_key = format!("Kit Panel: {id}");
+        let mut state = self.dialog_memory.panel(&memory_key);
+        let changes = form::panel::show(ui, id, tabs, &mut state, values, &Default::default());
+        self.text_editors.extend(changes.text_ids.iter().copied());
+        if changes.state {
+            self.dialog_memory.set_panel(&memory_key, state);
+            if let Err(error) = self
+                .dialog_memory
+                .save(&self.environment.paths().dialog_values())
+            {
+                self.status = format!("Could not keep the panel's folds: {error}");
+            }
+        }
+        changes.keys
     }
 
     fn apply_kit_panel(&mut self, panel: &KitPanel, panel_id: &str) {

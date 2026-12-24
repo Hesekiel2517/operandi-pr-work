@@ -158,6 +158,10 @@ pub struct KitManifest {
     /// Keys for command lines (`[[keymap]]`, API 2; `kit_interface`).
     #[serde(default, rename = "keymap")]
     pub keymaps: Vec<crate::kits::kit_interface::KeymapDecl>,
+    /// The kit's page in the Preferences window (`[[setting]]`, API 2;
+    /// `kit_setting_rows`).
+    #[serde(default, rename = "setting")]
+    pub settings: Vec<crate::kits::kit_setting_rows::SettingDecl>,
 }
 
 /// One `[[material]]`: a material kind a kit's renderer draws (an Octane
@@ -1451,10 +1455,11 @@ impl KitManifest {
             || !self.menus.is_empty()
             || !self.panels.is_empty()
             || !self.views.is_empty()
+            || !self.settings.is_empty()
             || !self.permissions.is_empty();
         if api2 && k.api_version < 2 {
             return Err(
-                "[python], [[meshop]], [[menu]], [[panel]], [[view]] and [permissions] need api_version = 2"
+                "[python], [[meshop]], [[menu]], [[panel]], [[view]], [[setting]] and [permissions] need api_version = 2"
                     .into(),
             );
         }
@@ -1470,6 +1475,7 @@ impl KitManifest {
         self.check_panels()?;
         self.check_views()?;
         self.check_interface()?;
+        crate::kits::kit_setting_rows::check_decls(&self.settings)?;
         let mut seen = std::collections::BTreeSet::new();
         for imp in &self.importers {
             if imp.label.trim().is_empty() {
@@ -1721,7 +1727,7 @@ pub(crate) fn check_item_decls(items: &[ItemKindDecl]) -> Result<()> {
 /// Checks `[[meshop.field]]` or `[[importer.option]]` tables: keys are
 /// letters, digits or `_` and unique, kinds are among `kinds`, a choice
 /// has choices, and each default fits its kind. Errors start with `owner`.
-fn check_fields(owner: &str, fields: &[MeshOpField], kinds: &[&str]) -> Result<()> {
+pub(crate) fn check_fields(owner: &str, fields: &[MeshOpField], kinds: &[&str]) -> Result<()> {
     let mut keys = std::collections::BTreeSet::new();
     for field in fields {
         if field.key.is_empty()

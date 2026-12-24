@@ -16,6 +16,7 @@ kept between sessions. On a Mac it is also in the application menu,
 | **Display** | **Colors**, **Tool Handles**, **3D Information Overlays** |
 | **Defaults** | **Application**, **Auto-Save**, **Mesh Items**, **UI**, **Tool Settings**, **Scene Save/Export**, **Default Tools** |
 | Others | **File I/O**, **Node Graph**, **Rendering**, **Images & Painting** |
+| **Kits** | One page for each kit that is on and has settings of its own. The group is missing when no kit has any. |
 
 On the **File I/O** page, **Smooth Shape** decides how exports write smoothed
 meshes. See [Exporting a smoothed mesh](../edit/subdivide.md#exporting-a-smoothed-mesh).

@@ -31,6 +31,7 @@ tutorial closest to what you want.
 | A command that works something out | `[python]`, `[[python.command]]` | 2 | [The Python part](python.md) |
 | Entries in the **Kits** menu, a panel | `[[menu]]`, `[[panel]]` | 2 | [Menus and panels](ui.md) |
 | Buttons in Operandi's own menus, toolbox and pies; keys | `[[form]]`, `[[keymap]]` | 2 | [Forms and keys](forms-and-keys.md) |
+| A page in the Preferences window | `[[setting]]` | 2 | [A Preferences page](ui.md#a-preferences-page) |
 | A pane in the layout with a picture or a stack of layers | `[[view]]` | 2 | [Kit views](views.md) |
 | An operation in the Mesh Stack | `[[meshop]]` | 2 | [Mesh operations](mesh-operations.md) |
 | A link to another program | `[python]`, `[permissions]` | 2 | [Timers and threads](python.md#timers-and-threads) |

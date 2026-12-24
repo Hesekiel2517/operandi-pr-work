@@ -15,6 +15,7 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 - `kit_forms.rs`: kits' own forms in Operandi's menus, toolbox and pies
   (`[[form]]`), and the switch that hides them.
 - `kit_keys.rs`: kits' own keys (`[[keymap]]`) and their Input Map rows.
+- `kit_setting_page.rs`: kits' pages in the Preferences window.
 - `kit_view.rs`: kit views.
 - `kit_widget.rs`: API 4 widget content, input and lifetimes for both surfaces.
 - `kit_item_draw.rs`: asks API 4 workers for kit items' own 3D-view
@@ -29,7 +30,7 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 
 `kit_commands_tests.rs`, `kit_command_run_tests.rs`,
 `kit_manager_tests.rs`, `kit_reference_tests.rs`,
-`kit_interface_tests.rs` (forms and keys).
+`kit_interface_tests.rs` (forms and keys), `kit_setting_page_tests.rs`.
 
 ## Gotchas
 

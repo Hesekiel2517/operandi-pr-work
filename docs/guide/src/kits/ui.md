@@ -137,6 +137,52 @@ kind = "text"
 remember = false            # starts at its default every time
 ```
 
+## A Preferences page
+
+Settings people choose once, such as where a program is installed, belong
+in the Preferences window. Each `[[setting]]` in `kit.toml` is one row of
+the kit's own page, **Preferences > Kits >** the kit's name:
+
+```toml
+[[setting]]
+key = "library"
+label = "Library Folder"
+kind = "file"
+folder = true
+hint = "Where the texture library is"
+
+[[setting]]
+key = "quality"
+label = "Preview Quality"
+kind = "choice"
+choices = ["Draft", "Good", "Best"]
+default = 1
+section = "Preview"
+```
+
+Your Python code reads and sets them by key:
+
+```python
+folder = operandi.settings.get("library")
+operandi.settings.set("quality", "Best")
+```
+
+- `get` gives the default from `kit.toml` until someone changes the row. A
+  choice is its place in the list, counting from 0. `set` takes the place
+  or the name.
+- `set` refuses a value that doesn't fit the row, such as text for a
+  number.
+- Angles are in radians and percentages are fractions (0.5 is 50 %).
+- A script or a key can set a row too: `pref.value kit.my_kit.quality Best`.
+  With `?` in place of the value it answers what the row holds.
+- **Reset Panel** puts the rows back to your defaults. Anything else your
+  kit keeps with `operandi.settings` stays.
+- The page is there while the kit is on. Turning the kit off keeps the
+  values.
+
+The rows and their fields are in the [kit.toml
+reference](manifest.md#setting).
+
 ## Pictures in a panel
 
 A `[[panel.image]]` shows a picture file under the panel's buttons, as

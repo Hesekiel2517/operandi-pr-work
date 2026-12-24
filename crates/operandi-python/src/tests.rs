@@ -1037,6 +1037,38 @@ print(settings.get('none', 5, kit='toy'), settings.get('gone', 5, kit='toy'))",
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// The rows of a kit's Preferences page are its settings too.
+#[test]
+fn a_kits_rows_answer_their_defaults_to_its_code() {
+    use operandi_core::kit_manifest::KitManifest;
+    use operandi_core::kits::kit_setting_rows;
+    let folder = std::env::temp_dir().join(format!("operandi-setting-rows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let kit = KitManifest::parse(
+        "[kit]\nid = \"rows_kit\"\nname = \"R\"\nversion = \"1\"\napi_version = 2\nlicence = \"MIT\"
+[[setting]]\nkey = \"size\"\nlabel = \"Size\"\nkind = \"number\"\ndefault = 2
+[[setting]]\nkey = \"mode\"\nlabel = \"Mode\"\nkind = \"choice\"\nchoices = [\"Fast\", \"Good\"]",
+    )
+    .unwrap();
+    kit_setting_rows::set_kit("rows_kit", "R", &kit.settings);
+    let mut host = KeepingHost(Editor::default(), folder.clone());
+    let mut run = |code: &str| {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let code = format!("from operandi import settings\n{code}");
+        run_blocking(&mut host, Source::file_text(code, "<test>"))
+    };
+    let out = run("print(settings.get('size', 9, kit='rows_kit'))
+settings.set('mode', 'Good', kit='rows_kit')
+print(settings.get('mode', kit='rows_kit'))
+settings.remove('mode', kit='rows_kit')
+print(settings.get('mode', kit='rows_kit'))");
+    assert_eq!(out.output, "2.0\n1\n0\n", "{:?}", out.error);
+    let bad = run("settings.set('size', 'big', kit='rows_kit')");
+    assert!(bad.error.is_some_and(|e| e.contains("size must be")));
+    kit_setting_rows::forget_kit("rows_kit");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn settings_last_for_the_session_without_a_folder() {
     let mut e = Editor::default();
