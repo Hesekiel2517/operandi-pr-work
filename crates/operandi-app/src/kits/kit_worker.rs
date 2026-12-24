@@ -4,6 +4,9 @@ mod approval;
 mod callbacks;
 mod driver_host;
 mod evaluation;
+mod jobs;
+#[cfg(test)]
+mod jobs_tests;
 mod mesh_positions;
 mod surfaces;
 mod tool;
@@ -23,12 +26,14 @@ use operandi_core::kits::kit_worker_package::{
     is_worker_folder,
 };
 use operandi_kit_worker::api::capability::{Capability, Catalog};
-use operandi_kit_worker::api::fixture::{EvaluationKind, Request, Target};
+use operandi_kit_worker::api::fixture::{EvaluationKind, Reply, Request, Target};
 use operandi_kit_worker::api::identity::{
     Document, KitGeneration, Revision, Sequence, Snapshot, SnapshotBasis,
 };
 use operandi_kit_worker::api::interaction::{Input, Modifiers};
-use operandi_kit_worker::{Event, WORKER_ARG, Worker, echo, native::NativeKit, serve_bulk};
+use operandi_kit_worker::{Event, WORKER_ARG, Worker, echo, native::NativeKit, serve_kit};
+use operandi_kit_worker::{Loaded, Outbox};
+use operandi_python::kit_jobs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -53,9 +58,12 @@ pub(crate) struct Workers {
     tool: Option<tool::LiveTool>,
     document: Option<Document>,
     mesh_generations: BTreeSet<KitGeneration>,
+    /// Kits turned off whose `stop()` hasn't run yet.
+    leaving: Vec<jobs::Leaving>,
 }
 
 struct Activation {
+    name: String,
     digest: String,
     interaction: Interaction,
     writes_channels: bool,
@@ -84,6 +92,7 @@ impl Activation {
     /// A kit with no worker yet, or none any more.
     fn idle(state: State) -> Self {
         Self {
+            name: String::new(),
             digest: String::new(),
             interaction: Interaction::default(),
             writes_channels: false,
@@ -98,7 +107,7 @@ impl Activation {
 impl Workers {
     /// Stop kit `id`'s worker and take its item kinds out.
     fn stop(&mut self, id: &str) {
-        self.kits.remove(id);
+        self.retire(id);
         set_worker_item_kinds(id, Vec::new());
     }
 
@@ -176,18 +185,19 @@ impl Workers {
         }) {
             return Ok(format!("Kit {id} worker is already enabled"));
         }
+        self.retire(&id);
         let digest = package.digest.clone();
         let contract = package.contract().clone();
         let drivers = package.drivers().to_vec();
         // Item kinds join the table now, so items keep their Properties
         // while the worker starts; they draw as boxes until it answers.
-        let name = &package.manifest.kit.name;
+        let name = package.manifest.kit.name.clone();
         set_worker_item_kinds(
             &id,
             package
                 .items()
                 .iter()
-                .map(|decl| KitItemKind::new(&id, name, decl))
+                .map(|decl| KitItemKind::new(&id, &name, decl))
                 .collect(),
         );
         let (state, message) = if package.entry == EntryPoint::None {
@@ -206,6 +216,7 @@ impl Workers {
         self.kits.insert(
             id.clone(),
             Activation {
+                name,
                 digest,
                 interaction,
                 writes_channels,
@@ -239,6 +250,7 @@ impl Workers {
     /// One frame of every kit. Returns the kits whose files were read, for
     /// `Operandi::start_checked_workers`.
     pub(crate) fn poll(&mut self, ctx: &egui::Context) -> Vec<(String, Result<WorkerPackage>)> {
+        self.poll_leaving();
         let mut checked = Vec::new();
         for (id, kit) in &mut self.kits {
             let mut active = false;
@@ -280,7 +292,12 @@ impl Workers {
                         let contract = kit.contract.as_ref().expect("probed worker has a contract");
                         transition(&mut kit.state, |worker| {
                             match evaluation::Running::new(worker, contract) {
-                                Ok(running) => State::Running(running),
+                                Ok(running) => {
+                                    if running.abilities.start {
+                                        kit_jobs::push(kit_jobs::start_own_job(id, &kit.name));
+                                    }
+                                    State::Running(running)
+                                }
                                 Err(error) => State::Failed(error),
                             }
                         })
@@ -290,8 +307,9 @@ impl Workers {
                     Err(error) => Some(State::Failed(error.to_string())),
                 },
                 State::Running(running) => match running.poll() {
-                    Ok(pending) => {
+                    Ok((pending, notices)) => {
                         active = pending;
+                        jobs::receive(id, notices);
                         None
                     }
                     Err(error) => Some(State::Failed(error)),
@@ -550,12 +568,24 @@ impl Operandi {
 }
 
 fn start(stage: WorkerStage) -> Result<Worker> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = worker_program().map_err(|e| e.to_string())?;
     let mut command = Command::new(exe);
     command.arg(WORKER_ARG).arg(stage.directory());
-    let mut worker = Worker::spawn(&mut command, STARTUP).map_err(|e| e.to_string())?;
+    let mut worker =
+        Worker::spawn_waking(&mut command, STARTUP, kit_jobs::wake).map_err(|e| e.to_string())?;
     worker.keep_alive(stage);
     Ok(worker)
+}
+
+/// Operandi itself is every kit's program (`run_child_if_requested`).
+fn worker_program() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    // A test program isn't Operandi: `target/debug/deps/..` beside the app.
+    #[cfg(test)]
+    if let Some(app) = jobs_tests::app_program(&exe) {
+        return Ok(app);
+    }
+    Ok(exe)
 }
 
 fn probe_basis() -> SnapshotBasis {
@@ -586,16 +616,16 @@ pub(crate) fn run_child_if_requested(args: &[String]) {
     if args.first().map(String::as_str) != Some(WORKER_ARG) {
         return;
     }
-    let result = serve_bulk(io::stdin().lock(), io::stdout().lock(), || {
+    let result = serve_kit(io::stdin().lock(), io::stdout(), |outbox| {
         let folder = std::env::args_os()
             .nth(2)
             .ok_or("Worker needs its staged kit folder")?;
-        initialize(&PathBuf::from(folder))
+        initialize(&PathBuf::from(folder), outbox)
     });
     std::process::exit(i32::from(result.is_err()));
 }
 
-fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
+fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
     let root = stage.join("kit");
     let package = WorkerPackage::read(&root)?;
     let catalog = catalog(&package)?;
@@ -619,12 +649,14 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
         .collect();
     match &package.entry {
         EntryPoint::None => Err("This kit has no worker".into()),
-        EntryPoint::Echo => Ok(Box::new(|request, packet| {
+        EntryPoint::Echo => Ok(callbacks_only(|request, packet| {
             echo(request).map(|reply| (reply, packet))
         })),
         EntryPoint::Python { path, tag } => {
             let source = package.bytes(path).ok_or("Missing Python entry")?;
-            operandi_python::kit_worker::load(operandi_python::kit_worker::Binding {
+            let binding = operandi_python::kit_worker::Binding {
+                id: &package.manifest.kit.id,
+                name: &package.manifest.kit.name,
                 root: &root,
                 dependencies: &stage.join("deps"),
                 path,
@@ -633,19 +665,32 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
                 catalog: &catalog,
                 evaluations: &evaluations,
                 wheels: &package.dependencies().collect::<Vec<_>>(),
-            })
+            };
+            operandi_python::kit_worker::load(binding, outbox)
         }
         EntryPoint::Native { path } => {
             // SAFETY: this child loads the reviewed local kit with the published API 4 ABI.
             let mut library = unsafe { NativeKit::open(&root.join(path), catalog) }?;
             library.position_callbacks(evaluations.iter().map(|(_, name)| *name))?;
-            Ok(Box::new(move |request, packet| {
+            Ok(callbacks_only(move |request, packet| {
                 if matches!(request.target, Target::Evaluate { .. }) {
                     return library.mesh_positions(request, packet);
                 }
                 echo(request).map(|reply| (reply, packet))
             }))
         }
+    }
+}
+
+/// A kit whose program only answers callbacks.
+fn callbacks_only(
+    callback: impl FnMut(Request, Vec<u8>) -> Result<(Reply, Vec<u8>)> + 'static,
+) -> Loaded {
+    Loaded {
+        callback: Box::new(callback),
+        jobs: None,
+        start: false,
+        stop: false,
     }
 }
 

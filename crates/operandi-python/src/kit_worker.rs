@@ -1,12 +1,21 @@
 //! The API 4 Python binding runs only inside a dedicated kit child.
+//!
+//! The callbacks run on the thread that reads the pipe and only work out
+//! their reply. The kit's jobs (its start and stop, posted work, timers) run
+//! on a thread of their own and may call Operandi through the `operandi`
+//! module, the same one scripts import (kit_worker/jobs.rs).
 
 use operandi_kit_api::capability::Catalog;
-use operandi_kit_api::fixture::{EvaluationKind, Reply, Request};
+use operandi_kit_api::fixture::EvaluationKind;
+use operandi_kit_worker::{Loaded, Outbox};
 use std::path::Path;
 
-pub type Callback = Box<dyn FnMut(Request, Vec<u8>) -> Result<(Reply, Vec<u8>), String>>;
+#[cfg(feature = "python")]
+mod jobs;
 
 pub struct Binding<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
     pub root: &'a Path,
     pub dependencies: &'a Path,
     pub path: &'a str,
@@ -17,14 +26,14 @@ pub struct Binding<'a> {
     pub wheels: &'a [(&'a str, Option<&'a str>)],
 }
 
-pub fn load(binding: Binding<'_>) -> Result<Callback, String> {
+pub fn load(binding: Binding<'_>, outbox: &Outbox) -> Result<Loaded, String> {
     #[cfg(feature = "python")]
     {
-        binding_impl::load(binding)
+        binding_impl::load(binding, outbox)
     }
     #[cfg(not(feature = "python"))]
     {
-        let _ = binding;
+        let _ = (binding, outbox);
         Err("This build has no Python runtime".into())
     }
 }
@@ -32,16 +41,32 @@ pub fn load(binding: Binding<'_>) -> Result<Callback, String> {
 #[cfg(feature = "python")]
 mod binding_impl {
     use super::*;
+    use operandi_kit_api::fixture::{Reply, Request};
+    use operandi_kit_worker::Callback;
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyList, PyModule};
     use std::collections::BTreeMap;
     use std::ffi::CString;
 
-    pub(super) fn load(binding: Binding<'_>) -> Result<Callback, String> {
-        super::super::embed::initialize_interpreter(false)?;
-        let (callback, bulk_callback, evaluations) =
-            Python::attach(|py| initialize(py, binding)).map_err(|e| e.to_string())?;
-        Ok(Box::new(move |request, bytes| {
+    pub(super) fn load(binding: Binding<'_>, outbox: &Outbox) -> Result<Loaded, String> {
+        crate::embed::initialize_kit_process(outbox.clone())?;
+        let entry = Python::attach(|py| initialize(py, binding)).map_err(|e| e.to_string())?;
+        Ok(Loaded {
+            jobs: Some(Box::new(super::jobs::PythonJobs::start(outbox.clone())?)),
+            start: entry.start,
+            stop: entry.stop,
+            callback: callback(entry),
+        })
+    }
+
+    fn callback(entry: EntryPoints) -> Callback {
+        let EntryPoints {
+            callback,
+            bulk: bulk_callback,
+            evaluations,
+            ..
+        } = entry;
+        Box::new(move |request, bytes| {
             if let operandi_kit_api::fixture::Target::Evaluate { kind, callback } = &request.target
             {
                 let callable = evaluations
@@ -79,7 +104,7 @@ mod binding_impl {
             let reply = serde_json::from_str(&body)
                 .map_err(|e| format!("Invalid Python kit reply: {e}"))?;
             Ok((reply, bulk))
-        }))
+        })
     }
 
     fn evaluate(
@@ -136,7 +161,14 @@ mod binding_impl {
     }
 
     type Evaluations = BTreeMap<(EvaluationKind, String), Py<PyAny>>;
-    type EntryPoints = (Option<Py<PyAny>>, Option<Py<PyAny>>, Evaluations);
+
+    struct EntryPoints {
+        callback: Option<Py<PyAny>>,
+        bulk: Option<Py<PyAny>>,
+        evaluations: Evaluations,
+        start: bool,
+        stop: bool,
+    }
 
     fn optional_callable(module: &Bound<'_, PyModule>, name: &str) -> PyResult<Option<Py<PyAny>>> {
         match module.getattr(name) {
@@ -153,6 +185,8 @@ mod binding_impl {
 
     fn initialize(py: Python<'_>, binding: Binding<'_>) -> PyResult<EntryPoints> {
         let Binding {
+            id,
+            name,
             root,
             dependencies,
             path,
@@ -164,7 +198,8 @@ mod binding_impl {
         } = binding;
         let sys = PyModule::import(py, "sys")?;
         check_tags(py, &sys, tag, wheels)?;
-        sys.setattr("stdout", sys.getattr("stderr")?)?;
+        // Printed text goes to the Script Console, never into the pipe.
+        crate::embed::setup(py)?;
         sys.setattr("dont_write_bytecode", true)?;
         let paths = sys.getattr("path")?.cast_into::<PyList>()?;
         install_runtime(py, catalog, wheels)?;
@@ -176,6 +211,13 @@ mod binding_impl {
         let path = root.join(path);
         let filename = CString::new(path.to_string_lossy().as_bytes()).map_err(error)?;
         let module = PyModule::from_code(py, &source, &filename, c"operandi_kit_entry")?;
+        let own_folder = path.parent().unwrap_or(root);
+        PyModule::import(py, "operandi")?.call_method1(
+            "_kit_adopt",
+            (id, name, root.as_os_str(), own_folder.as_os_str(), &module),
+        )?;
+        let start = optional_callable(&module, "start")?.is_some();
+        let stop = optional_callable(&module, "stop")?.is_some();
         let callback = optional_callable(&module, "callback")?;
         if callback.is_none()
             && (evaluations.is_empty()
@@ -195,7 +237,13 @@ mod binding_impl {
             })?;
             resolved.insert((kind, name.to_owned()), function);
         }
-        Ok((callback, bulk, resolved))
+        Ok(EntryPoints {
+            callback,
+            bulk,
+            evaluations: resolved,
+            start,
+            stop,
+        })
     }
 
     fn check_tags(

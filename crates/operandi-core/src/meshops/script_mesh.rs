@@ -26,7 +26,7 @@ use glam::DVec3;
 use serde_json::{Map, Value, json};
 
 /// A mesh's points and polygons, in item space (metres).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MeshData {
     pub points: Vec<[f64; 3]>,
     pub polygons: Vec<Vec<u32>>,

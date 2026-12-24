@@ -77,7 +77,7 @@ impl Operandi {
 
     pub(super) fn start_worker_or_say_why(&mut self, id: &str, package: Result<WorkerPackage>) {
         let workers = &mut self.kit_pythons.workers;
-        workers.kits.remove(id);
+        workers.retire(id);
         if let Err(error) = package.and_then(|package| workers.activate(package)) {
             workers.stop(id);
             workers
@@ -91,20 +91,26 @@ impl Operandi {
     pub(in crate::kits) fn reconcile_worker_kits(&mut self) {
         let kits = self.environment.paths().kits();
         let state = self.kit_state();
-        let mut stopped = false;
-        for (id, activation) in &mut self.kit_pythons.workers.kits {
-            if !activation.checked {
-                continue;
-            }
-            let same = read_allowed(&kits, id, &state)
-                .is_ok_and(|p| p.digest == activation.digest || state.developing.contains(id));
-            if !same {
+        let workers = &mut self.kit_pythons.workers;
+        let stopped: Vec<String> = workers
+            .kits
+            .iter()
+            .filter(|(id, activation)| {
+                activation.checked
+                    && !read_allowed(&kits, id, &state).is_ok_and(|p| {
+                        p.digest == activation.digest || state.developing.contains(*id)
+                    })
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &stopped {
+            if let Some(mut activation) = workers.retire(id) {
                 activation.checked = false;
                 activation.state = State::Failed(CHANGED.into());
-                stopped = true;
+                workers.kits.insert(id.clone(), activation);
             }
         }
-        if stopped {
+        if !stopped.is_empty() {
             self.reload_kits();
         }
     }

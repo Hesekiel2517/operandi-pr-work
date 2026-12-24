@@ -66,7 +66,8 @@ command = "loom.pair"
   needs no `[runtime]` and starts no worker. The Kit Manager shows **On**.
 - `[python]` is refused. Python runs in the worker, named by `[runtime]`.
 - The panel and view id `profile` belongs to the `[interaction]` widget.
-- A command can't call the worker yet: `[[command]]` runs command lines.
+- A `[[command]]` runs command lines. It can't name a function of the
+  worker yet.
 - **Reload** after changing the kit's files turns all of it off until you
   review the kit again, unless you are [developing it](#develop-a-kit).
 
@@ -122,6 +123,48 @@ without `python_tag`. API 4.0 calls `op_kit_open` and checks the returned
 table. The echo probe is supplied by the worker. Native scene callbacks
 require additional table slots.
 
+## Call Operandi from the worker
+
+The entry file can import `operandi`, the module
+[scripts use](../scripting/python-reference.md). Every function in it works
+the same way as in a script: commands, queries, meshes, undo groups, panels,
+`post` and `every`.
+
+```python
+import operandi
+
+def callback(request):
+    return {"kind": "echo", "value": request}
+
+def start(kit):
+    print("Started " + kit.name)
+    operandi.every(2.0, check, "Check")
+
+def check():
+    if operandi.selection()["item"] is None:
+        print("Nothing is selected")
+
+def stop():
+    print("Stopped")
+```
+
+- `start(kit)` runs when the kit is on and its worker is ready. `kit` has
+  `id`, `name`, `folder` and `python_folder`. The folder is a private copy
+  of the kit's files that goes when the worker stops: keep what you save
+  somewhere else.
+- `stop()` runs when the kit is turned off or reloaded. It has ten seconds.
+- `operandi.post(function, label)` asks for a turn, from any thread.
+  `operandi.every(seconds, function, label)` asks for one again and again.
+- `start`, `stop`, posted functions and timers take turns with scripts, one
+  at a time. Each is one undo step, named by its label. **Stop** in the
+  Script Console ends the one that runs.
+- What the kit prints goes to the Script Console.
+- A callback can't call Operandi: it gets its inputs and returns a reply. A
+  call from one, or from a thread the kit started, raises `RuntimeError`.
+  Use `operandi.post` there. Callbacks are answered while a turn is running.
+
+A worker without the Python runtime (native, echo) has no turns.
+
 ## Connect a host adapter
 
 Use `operandi_kit_worker::Worker` from Rust. Set the request stamp from
@@ -133,6 +176,8 @@ The adapter polls its own requests with the current document basis.
 
 Use `Worker::pages()` and `submit_bulk` to send a byte range in one call.
 The worker copies bytes across the pipe with a separate length prefix.
+One callback's packet holds up to 64 MiB each way. Calls from the worker
+into Operandi have no limit.
 Hold a `PageRead` if accepted output must survive a worker stop. Release
 the page handle when a read is finished. Scene adapters still validate
 the meaning of the returned picks, edits, forms and geometry.

@@ -341,11 +341,10 @@ impl Operandi {
     /// Starts the next waiting kit job (kit_jobs.rs) as a script of its
     /// own: its undo step carries the kit's label.
     fn python_next_kit_job(&mut self) {
-        let Some(job) = operandi_python::kit_jobs::next() else {
+        let Some((job, started)) = self.kit_pythons.workers.start_next_job() else {
             return;
         };
-        let source = Source::kit(job.code, &job.kit, job.label.clone());
-        match Script::start(source) {
+        match started {
             Ok(script) => {
                 self.python.running = Some((script, job.label));
                 self.python.kit_job = Some(job.kit);

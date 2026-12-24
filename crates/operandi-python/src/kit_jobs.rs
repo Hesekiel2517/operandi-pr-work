@@ -77,7 +77,8 @@ pub fn set_waker(waker: impl Fn() + Send + Sync + 'static) {
     let _ = WAKER.set(Box::new(waker));
 }
 
-fn wake() {
+/// Tells the app that something waits for its turn.
+pub fn wake() {
     if let Some(w) = WAKER.get() {
         w();
     }
@@ -154,6 +155,18 @@ pub fn start_job(kit: &str, name: &str, kit_dir: &str, python_dir: &str) -> KitJ
             py_str(name),
             py_str(kit_dir),
             py_str(python_dir)
+        ),
+    }
+}
+
+/// [`start_job`] for a kit in its own process, whose entry file is loaded.
+pub fn start_own_job(kit: &str, name: &str) -> KitJob {
+    KitJob {
+        kit: kit.into(),
+        label: format!("Start {name}"),
+        code: format!(
+            "import operandi\noperandi._kit_start_own({})\n",
+            py_str(kit)
         ),
     }
 }
