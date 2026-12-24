@@ -17,12 +17,6 @@ here at a release (`scripts/notes.py whats-new` lists the waiting ones).
   tabs estimate the number of grains, particles or voxels and the memory
   a frame takes. Existing scenes keep their values.
 - Animate > Dynamics is sorted into submenus and has Add Surface Force.
-- A Smoke Domain's **Flame Life** makes a fire's flame last: the air
-  carries it on and it fades over that many seconds, so a thin burning
-  sheet shows as tongues of flame and a burst of fuel as a filled
-  fireball. Heat, smoke and the air move as before. 0 (the default) shows
-  the flame only where fuel burns. Older versions of Operandi can't open
-  scenes that use it.
 
 - Particles read **radius** (their size) and sand reads **cohesion**
   (pascals that hold grains together), so rules can grow particles or
