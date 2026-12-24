@@ -132,8 +132,8 @@ type CutKey = (Vec<bool>, Vec<[u32; 2]>, Arc<ClothRun>);
 
 impl ClothRun {
     /// This cloth without the triangles, lines and pins on a `removed`
-    /// point, and without the triangles and lines on a `torn` spring;
-    /// burnt points stay where they are. Its rest lengths and masses come
+    /// point, and without the triangles and lines on a `torn` spring, and
+    /// without its pressure; burnt points stay where they are. Its rest lengths and masses come
     /// from the rest shape, so it is the same however the cut got there.
     fn cut(&self, removed: &[bool], torn: &[[u32; 2]]) -> Arc<ClothRun> {
         let mut cached = self.cut.lock().unwrap_or_else(|e| e.into_inner());
@@ -149,6 +149,9 @@ impl ClothRun {
         desc.triangles.retain(|t| keep(t));
         desc.lines.retain(|l| keep(l));
         desc.pinned.retain(|&i| !gone(i));
+        // A cut cloth is open: it no longer holds a volume to keep, and
+        // the volume of an open mesh would push it about.
+        desc.pressure = None;
         let mut left = prepare(desc);
         // A point left with no triangle or line keeps its own mass and
         // falls loose; only burnt points stay put.
