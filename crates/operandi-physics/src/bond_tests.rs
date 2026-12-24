@@ -254,6 +254,7 @@ fn wall(speed: f32, break_force: f32) -> SimSetup {
             break_force: Some(break_force),
             break_torque: None,
             collide_connected: false,
+            follows: None,
         };
         setup.constraints.push(constraint);
     };
