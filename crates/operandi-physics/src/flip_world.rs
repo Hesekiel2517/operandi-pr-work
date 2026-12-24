@@ -52,10 +52,10 @@ use crate::flip_grid::{
     liquid_faces, to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, solid_faces_from};
+use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, room_in, solid_faces_from};
 use crate::flip_pressure::{
-    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, project_liquid, volume_targets,
-    with_solid_neighbours,
+    LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, particle_counts, project_liquid,
+    volume_targets, with_solid_neighbours,
 };
 use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
@@ -835,7 +835,9 @@ impl FlipWorld {
         let d = &run.d;
         let desc = &run.desc;
         let points = (particles.positions.as_slice(), deep);
-        let level = liquid_level_on(d, points, liquid, desc.closed_walls, card);
+        let mut level = liquid_level_on(d, points, liquid, desc.closed_walls, card);
+        let count = particle_counts(d, &particles.positions);
+        level.take_in_full(d, &count, &solids.solid, desc.particles_per_cell);
         let unknown = with_solid_neighbours(d, &level.liquid, &solids.solid);
         let mut phi = level.phi;
         let inside = -1.0e-3 * d.dx;
@@ -865,9 +867,9 @@ impl FlipWorld {
         let mut targets = volume_targets(
             d,
             desc,
-            &particles.positions,
-            &level.liquid,
-            &solids.solid,
+            &count,
+            (&level.liquid, &solids.solid),
+            |c| room_in(d, &nodes, c),
             h,
         );
         if desc.narrow_band > 0 {

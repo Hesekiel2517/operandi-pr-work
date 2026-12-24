@@ -239,6 +239,8 @@ mod flip_quality_tests;
 #[cfg(test)]
 mod flip_rest_tests;
 #[cfg(test)]
+mod flip_shallow_tests;
+#[cfg(test)]
 mod flip_solid_cache_tests;
 #[cfg(test)]
 mod flip_take_tests;
