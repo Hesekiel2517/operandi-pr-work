@@ -23,6 +23,9 @@ const LIQUID_BYTES: u64 = 8 + 12 + 12;
 const GRAIN_BYTES: u64 = 4 + 12 + 12 + 36 + 4;
 const MATRIX_BYTES: u64 = 36;
 const VOXEL_BYTES: u64 = 16;
+/// The most voxels the solver works in at once, in boxes round the smoke:
+/// what a frame of a finer domain can hold.
+pub(crate) const MAX_BUSY_VOXELS: u64 = 1 << 24;
 
 /// What a material body or Smoke Domain is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,22 +50,29 @@ impl Estimate {
         self.count > self.limit
     }
 
-    /// "about 64,000 particles, 4.1 MB a frame".
-    pub fn text(&self) -> String {
+    /// "64,000 particles": short enough for a row of a narrow panel.
+    pub fn amount(&self) -> String {
         let unit = match self.unit {
             Unit::Grains => "grains",
             Unit::Particles => "particles",
             Unit::Voxels => "voxels",
         };
-        let count = count_text(self.count);
+        format!("{} {unit}", count_text(self.count))
+    }
+
+    /// "4.2 MB": what a simulated frame takes.
+    pub fn frame_size(&self) -> String {
+        size_text(self.frame_bytes)
+    }
+
+    /// "about 64,000 particles, 4.2 MB a frame".
+    pub fn text(&self) -> String {
+        let amount = self.amount();
         if self.too_many() {
             let limit = count_text(self.limit);
-            return format!("about {count} {unit}, more than the {limit} it may have");
+            return format!("about {amount}, more than the {limit} it may have");
         }
-        format!(
-            "about {count} {unit}, {} a frame",
-            size_text(self.frame_bytes)
-        )
+        format!("about {amount}, {} a frame", self.frame_size())
     }
 }
 
@@ -140,7 +150,8 @@ pub fn material(scene: &Scene, item: &Item) -> Option<Estimate> {
 }
 
 /// The voxels of Smoke Domain `item`'s box and what they take once smoke
-/// fills it; a frame keeps only the part with smoke in it. With Grow the
+/// fills it (or as much of it as the solver holds, [`MAX_BUSY_VOXELS`]); a
+/// frame keeps only the part with smoke in it. With Grow the
 /// smoke may leave the box and take more.
 pub fn smoke(scene: &Scene, item: &Item) -> Option<Estimate> {
     let (scale, ..) = scene
@@ -154,7 +165,7 @@ pub fn smoke(scene: &Scene, item: &Item) -> Option<Estimate> {
         count,
         unit: Unit::Voxels,
         limit: crate::physics_smoke::MAX_VOXELS,
-        frame_bytes: count.saturating_mul(VOXEL_BYTES),
+        frame_bytes: count.min(MAX_BUSY_VOXELS) * VOXEL_BYTES,
     })
 }
 

@@ -271,7 +271,10 @@ pub const MAX_VOXEL_SIZE: f64 = 10.0;
 /// of them together (`operandi_physics::MAX_VOXELS`).
 pub const MAX_VOXELS: u64 = 1 << 33;
 #[cfg(feature = "physics")]
-const _: () = assert!(MAX_VOXELS == operandi_physics::MAX_DOMAIN_VOXELS);
+const _: () = assert!(
+    MAX_VOXELS == operandi_physics::MAX_DOMAIN_VOXELS
+        && crate::physics_estimate::MAX_BUSY_VOXELS == operandi_physics::MAX_VOXELS
+);
 
 /// What a smoke source looks like.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

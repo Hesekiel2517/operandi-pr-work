@@ -37,7 +37,7 @@ const SOURCE_VOXELS: (f64, f64) = (10.0, 20.0);
 const SHELL_VOXELS: f64 = 2.0;
 const BALL_VOXELS: f64 = 5.0;
 /// What the Resolution and Voxel Size rows take.
-const RANGE: (f64, f64) = (0.001, 10.0);
+const RANGE: (f64, f64) = (0.0001, 10.0);
 
 /// `v` to two figures, so a row shows "0.014 m", not "0.013572 m".
 fn two_figures(v: f64) -> f64 {
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(sand(DVec3::splat(f64::NAN)), None);
         assert_eq!(domain(Some(DVec3::ZERO)), SmokeDomain::default());
         // Never outside what the rows take.
-        assert_eq!(sand(DVec3::splat(1.0e-4)).unwrap().0, 0.001);
+        assert_eq!(sand(DVec3::splat(1.0e-4)).unwrap().0, 0.0001);
         assert_eq!(sand(DVec3::splat(1.0e5)).unwrap().0, 10.0);
     }
 }

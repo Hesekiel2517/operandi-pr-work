@@ -332,7 +332,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     stops too. Delete the solver: the buttons are gone. Animate > Dynamics
     > Cancel Simulation is greyed while nothing runs.
 61. Start size and estimate. A 10 cm cube, Animate > Dynamics > Materials >
-    Make Liquid: Resolution reads 1 cm and Estimate about 8,000
+    Make Liquid: Resolution reads 1 cm and Estimate 8,000
     particles (Make Sand: 5 mm, 8,000 grains); it plays as splashing water, not two drops. A 1 m cube
     still gets 5 cm. Type Resolution 1 cm on the 1 m cube: Estimate turns
     red and says it is more than 4 million. A 10 cm cube, Smoke and Fire >

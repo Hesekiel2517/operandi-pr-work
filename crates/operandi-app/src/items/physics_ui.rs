@@ -741,7 +741,10 @@ impl Operandi {
             },
         );
         crate::option_row::value(ui, "Cache", &summary);
-        if let Some(size) = physics_estimate::cache_text(&self.editor.scene, solver) {
+        let size = crate::physics_continua_ui::paced(ui, (solver, "estimated size"), || {
+            physics_estimate::cache_text(&self.editor.scene, solver)
+        });
+        if let Some(size) = size {
             crate::option_row::value(ui, "Estimated Size", &size).on_hover_text(
                 "What the materials and smoke of this solver start with, for its whole \
                  frame range. Smoke usually takes less, unless it grows out of its box",
