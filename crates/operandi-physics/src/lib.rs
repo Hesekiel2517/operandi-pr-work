@@ -20,11 +20,11 @@ mod carry;
 pub mod clock;
 mod cloth;
 mod cloth_drive;
-mod cloth_liquid;
 #[cfg(feature = "gpu")]
 mod cloth_gpu;
 #[cfg(feature = "gpu")]
 mod cloth_gpu_shapes;
+mod cloth_liquid;
 mod cloth_self;
 mod cloth_tear;
 mod cloth_vbd;
@@ -170,6 +170,8 @@ mod cloth_gpu_tests;
 mod cloth_liquid_tests;
 #[cfg(test)]
 mod cloth_rest_tests;
+#[cfg(test)]
+mod cloth_sand_tests;
 #[cfg(test)]
 mod cloth_self_tests;
 #[cfg(test)]

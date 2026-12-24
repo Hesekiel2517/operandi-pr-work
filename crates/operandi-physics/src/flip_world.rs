@@ -349,9 +349,10 @@ impl FlipWorld {
                 .zip(first.positions.iter().copied())
                 .collect();
             let f = particles;
+            let ids = &f.ids;
             before.resettle(
                 &after,
-                (&f.ids, &from),
+                |i| ids.get(i).and_then(|id| from.get(id)).copied(),
                 (&mut f.positions, &mut f.velocities),
             );
         }

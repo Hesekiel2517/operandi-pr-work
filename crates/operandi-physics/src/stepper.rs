@@ -63,6 +63,8 @@ pub(crate) struct Stepper {
     /// The liquids as the frame in hand began, while cloth meets them
     /// (`FlipWorld::resettle`); not kept between frames.
     flip_start: Option<Vec<crate::flip::FlipFrame>>,
+    /// The materials likewise (`MpmWorld::resettle`).
+    mpm_start: Option<Vec<crate::mpm::MpmFrame>>,
     /// Sand, snow, soil and liquid (stage 8), stepped after the
     /// solver, whose bodies it may push; `None` without any.
     pub mpms: Option<MpmWorld>,
@@ -122,6 +124,7 @@ impl Stepper {
             cloths: ClothWorld::new(setup, shapes)?,
             cloth_state: Vec::new(),
             flip_start: None,
+            mpm_start: None,
             mpms: MpmWorld::new(setup, shapes)?,
             mpm_state: Vec::new(),
             smokes: SmokeWorld::new(setup, shapes)?,
@@ -383,6 +386,8 @@ impl Stepper {
         }
         if let Some(w) = &mut self.mpms {
             w.pace(frame);
+            // Where the cloth was left a frame ago (`mpm_cloth.rs`).
+            w.see_cloths(&self.cloth_state);
         }
         if let Some(w) = &mut self.smokes {
             w.pace(frame);
@@ -486,9 +491,13 @@ impl Stepper {
         } else {
             Vec::new()
         };
-        let was = self.flip_start.is_some().then(|| self.cloth_state.clone());
+        let meet = self.flip_start.is_some() || self.mpm_start.is_some();
+        let was = meet.then(|| self.cloth_state.clone());
         if let (Some(flips), Some(cloths)) = (&self.flips, &mut self.cloths) {
             cloths.push_by_liquid(flips.take_cloth_push());
+        }
+        if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
+            cloths.push_by_grains(mpms.take_cloth_grains());
         }
         let Some(world) = &self.cloths else {
             return;
@@ -507,9 +516,13 @@ impl Stepper {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
-        if let (Some(flips), Some(was), Some(start)) = (&self.flips, was, self.flip_start.take()) {
-            flips.resettle(&mut self.flip_state, &start, (&was, &self.cloth_state));
+        if let (Some(flips), Some(was), Some(start)) = (&self.flips, &was, self.flip_start.take()) {
+            flips.resettle(&mut self.flip_state, &start, (was, &self.cloth_state));
             solved.state.flips = self.flip_state.clone();
+        }
+        if let (Some(mpms), Some(was), Some(start)) = (&self.mpms, &was, self.mpm_start.take()) {
+            mpms.resettle(&mut self.mpm_state, &start, (was, &self.cloth_state));
+            solved.state.mpms = self.mpm_state.clone();
         }
         if let Some(h) = &self.hits {
             h.mark_cloths(&mut self.cloth_state, &solved.state);
@@ -540,6 +553,8 @@ impl Stepper {
         } else {
             Vec::new()
         };
+        self.mpm_start =
+            (self.cloths.is_some() && world.meets_cloth()).then(|| self.mpm_state.clone());
         let pushes = world.step(
             &mut self.mpm_state,
             (before, &solved.state),
