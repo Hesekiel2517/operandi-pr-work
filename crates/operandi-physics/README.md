@@ -60,11 +60,13 @@ left unset doesn't change `setup_hash()`.
 
 Stage 9, smoke and fire (`src/smoke_world.rs`, `smoke_advect.rs`,
 `smoke_pressure.rs`, `smoke_multigrid.rs`, `smoke_window.rs`,
-`smoke_islands.rs`): a MAC grid
-stepped after the cloth, after Stam 1999 and Fedkiw, Stam and Jensen
+`smoke_islands.rs`, `smoke_matter.rs`): a MAC grid
+stepped after every other solver, after Stam 1999 and Fedkiw, Stam and Jensen
 2001. MacCormack advection (Selle et al. 2008, clamped), buoyancy,
 vorticity confinement, the setup's forces on each voxel's air, voxels
-inside bodies solid with the body's velocity, and a pressure projection
+inside bodies solid with the body's velocity (and, `smoke_matter.rs`,
+voxels that cloth, big particles or packed points fill; sparse points
+draw the air along), and a pressure projection
 by conjugate gradients preconditioned with a multigrid V-cycle (McAdams,
 Sifakis and Teran 2010; aggregation coarsening, red-black Gauss-Seidel,
 f32). With `SmokeDesc::advection` set to `Reflection`, a step is
