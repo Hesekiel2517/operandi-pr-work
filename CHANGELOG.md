@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- **Smoke** now gets out of the way of **cloth**, **particles**, **sand**,
+  **snow** and **liquids**, not only rigid bodies. A sheet swept through
+  smoke pushes it aside and leaves a wake, a burst of particles drags a
+  swirl behind it, and a splash or a sand slide shoves it along. Spray and
+  loose grains stir the smoke without walling it off. The Smoke Domain's
+  **Collide** turns it off.
+
 - **Mirror**: with **World Axis** ticked in Snapping Options, the centre
   handle now snaps to either axis in the view, or to both where they cross.
   They are the work plane's axes, so they move and turn with it. The tool's
