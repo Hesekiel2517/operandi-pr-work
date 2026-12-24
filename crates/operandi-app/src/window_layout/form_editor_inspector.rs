@@ -571,6 +571,7 @@ impl Operandi {
                 );
             }
         });
+        self.form_dynamic_row(ui, form);
         // Jason, 2026-11-29: keys on the Compact tool bar's buttons.
         let mut keys = form.compact_keys;
         ui.horizontal(|ui| {
