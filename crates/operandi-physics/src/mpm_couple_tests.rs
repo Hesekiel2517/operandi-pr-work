@@ -196,6 +196,7 @@ fn bonded_cubes_are_pushed_as_one() {
         break_force: None,
         break_torque: None,
         collide_connected: false,
+        follows: None,
     });
     let sim = run(s, 12);
     let state = sim.frame(12).unwrap().state;

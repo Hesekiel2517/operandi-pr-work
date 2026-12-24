@@ -30,11 +30,13 @@ struct Checked {
     name: String,
     report: MeshReport,
     part: near_miss::Part,
+    /// The selected UV map's name and layout, with `uvs`.
+    uvs: Option<Value>,
 }
 
-/// The `mesh_check` tool: `items`, `gap`, `all`.
+/// The `mesh_check` tool: `items`, `gap`, `all`, `uvs`.
 pub fn mesh_check(editor: &Editor, args: &Map<String, Value>) -> Result<Value> {
-    crate::commands::check_keys("mesh_check", args, &["items", "gap", "all"])?;
+    crate::commands::check_keys("mesh_check", args, &["items", "gap", "all", "uvs"])?;
     let items = match args.get("items") {
         None | Some(Value::Null) => None,
         Some(Value::Array(a)) => Some(
@@ -55,16 +57,19 @@ pub fn mesh_check(editor: &Editor, args: &Map<String, Value>) -> Result<Value> {
         None | Some(Value::Null) => items.is_some(),
         Some(v) => v.as_bool().ok_or("all is true or false")?,
     };
-    let checked = checked_meshes(editor, items.as_deref())?;
-    Ok(answer(&checked, gap, all))
+    let uvs = match args.get("uvs") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or("uvs is true or false")?,
+    };
+    let checked = checked_meshes(editor, items.as_deref(), uvs)?;
+    Ok(answer(&checked, gap, all || uvs))
 }
 
 /// Every shown mesh item (or the given items and their children), as the
-/// view shows it, references' files included.
-fn checked_meshes(editor: &Editor, items: Option<&[u64]>) -> Result<Vec<Checked>> {
-    let picked = editor.evaluated(operandi_core::evaluate::Purpose::Pick);
-    let expanded = operandi_core::reference_item::expand(&picked);
-    let scene = expanded.as_ref().unwrap_or(&picked);
+/// view shows it, Mesh Stacks applied and references' files included.
+fn checked_meshes(editor: &Editor, items: Option<&[u64]>, uvs: bool) -> Result<Vec<Checked>> {
+    let shown = editor.before_replicators(operandi_core::evaluate::Purpose::Final);
+    let scene: &operandi_core::Scene = &shown;
     let wanted = |item: &operandi_core::Item| {
         let Some(ids) = items else { return true };
         let mut at =
@@ -100,12 +105,30 @@ fn checked_meshes(editor: &Editor, items: Option<&[u64]>) -> Result<Vec<Checked>
             name: item.name.clone(),
             report,
             part,
+            uvs: uvs.then(|| uv_json(mesh)),
         });
     }
     if out.is_empty() {
         return Err("Nothing to check: no shown mesh with polygons".into());
     }
     Ok(out)
+}
+
+/// The selected UV map's layout, or why there is none to report.
+fn uv_json(mesh: &operandi_core::Mesh) -> Value {
+    let Some(map) = operandi_core::uv_maps::current_map(mesh) else {
+        return json!({"map": null});
+    };
+    let r = operandi_core::uv_errors::report(mesh, &map).unwrap_or_default();
+    json!({
+        "map": map,
+        "islands": r.islands,
+        "overlapping": r.overlapping,
+        "flipped": r.flipped,
+        "zero_area": r.zero_area,
+        "outside_tile": r.outside_tile,
+        "without_uvs": r.without_uvs,
+    })
 }
 
 fn answer(checked: &[Checked], gap: Option<f64>, all: bool) -> Value {
@@ -194,6 +217,9 @@ fn mesh_json(c: &Checked) -> Value {
     if r.lines > 0 {
         m["lines"] = json!(r.lines);
     }
+    if let Some(uvs) = &c.uvs {
+        m["uvs"] = uvs.clone();
+    }
     m
 }
 
@@ -247,11 +273,12 @@ fn v3(p: DVec3) -> Value {
 pub fn definition() -> Value {
     json!({
         "name": "mesh_check",
-        "description": "Check meshes for mistakes, changing nothing; no layout needed, so run it after each step. For each shown mesh (or the given items and their children), as the view shows it, in world space: closed (a solid with no open or non-manifold edge), open_edges, nonmanifold_edges (3+ polygons on one edge, or a flipped polygon), pieces (separate parts in one mesh), holes (handles through a closed solid: a ring has 1), volume (m³, closed only), area (m²), bounds, open_at (the middle of the first leaking edge), inside_out (closed but facing inwards) and issues in plain words. meshes lists only meshes with issues unless all is true or items is given. near_misses lists pairs of meshes closer than gap without touching or overlapping (a leg a few mm under a table top, a handle just off its mug), smallest first (near_misses_total counts them all), with gap_mm, the nearest point on each and limit_mm. Each list shows at most 50 entries. The default gap is 2% of the smaller mesh's bounding-box diagonal; gaps are measured from each mesh's points to the other's polygons, so two edges passing close mid-span are not seen. An open mesh can be meant (a floor plane, a cloth): read issues, then decide.",
+        "description": "Check meshes for mistakes, changing nothing; no layout needed, so run it after each step. For each shown mesh (or the given items and their children), as the view shows it with its Mesh Stack applied, in world space: closed (a solid with no open or non-manifold edge), open_edges, nonmanifold_edges (3+ polygons on one edge, or a flipped polygon), pieces (separate parts in one mesh), holes (handles through a closed solid: a ring has 1), volume (m³, closed only), area (m²), bounds, open_at (the middle of the first leaking edge), inside_out (closed but facing inwards) and issues in plain words. meshes lists only meshes with issues unless all is true or items is given. near_misses lists pairs of meshes closer than gap without touching or overlapping (a leg a few mm under a table top, a handle just off its mug), smallest first (near_misses_total counts them all), with gap_mm, the nearest point on each and limit_mm. uvs:true adds each mesh's selected UV map: its islands, and how many polygons overlap, are flipped (mirrored), have zero area, lie outside the 0-1 tile or have no UVs (overlaps between meshes aren't counted). Each list shows at most 50 entries. The default gap is 2% of the smaller mesh's bounding-box diagonal; gaps are measured from each mesh's points to the other's polygons, so two edges passing close mid-span are not seen. An open mesh can be meant (a floor plane, a cloth): read issues, then decide.",
         "inputSchema": {"type": "object", "properties": {
             "items": {"type": "array", "items": {"type": "integer"}, "description": "Item ids to check (an item covers its children, a Reference item its file); default every shown mesh."},
             "gap": {"type": "number", "description": "Near-miss distance in metres, for every pair; default 2% of the smaller mesh's bounding-box diagonal."},
-            "all": {"type": "boolean", "description": "List every checked mesh, not only those with issues (default true when items is given)."}
+            "all": {"type": "boolean", "description": "List every checked mesh, not only those with issues (default true when items or uvs is given)."},
+            "uvs": {"type": "boolean", "description": "Report each mesh's UV layout too (default false)."}
         }, "additionalProperties": false}
     })
 }

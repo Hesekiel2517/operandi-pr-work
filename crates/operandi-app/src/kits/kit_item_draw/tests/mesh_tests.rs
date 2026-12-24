@@ -174,3 +174,62 @@ fn a_mesh_colour_fills_the_points_that_have_none() {
             .all(|c| c.color == egui::Color32::from_rgb(0, 255, 255))
     );
 }
+
+/// How many pixels of the 3D view the graphics card drew in each corner's
+/// colour: mostly red, mostly green, mostly blue. `None` without a card.
+fn corner_pixels(style: crate::view_display::Style, selected: bool) -> Option<[usize; 3]> {
+    let state = crate::performance_tests::headless_gpu()?;
+    let mut rig = Rig::new("meshgpu", false, Box::new(square));
+    let id = rig.add();
+    // Wide enough to show round the test scene's box.
+    rig.a.execute(&format!("item.channel radius 3 item:{id}"));
+    rig.frame();
+    let a = &mut rig.a;
+    a.kit_pythons.item_draws.stand_in = true;
+    a.camera.view = crate::camera::View::Perspective;
+    a.camera.pitch = 0.9;
+    a.viewport_gpu = Some(gpu::ViewportGpu::new(state));
+    a.display.settings.active.style = style;
+    a.display.settings.inactive.style = style;
+    a.editor.scene.select_item(selected.then_some(id));
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for _ in 0..3 {
+        crate::tests::draw(a, &ctx, vec2(800., 800.), vec![]);
+    }
+    let (_, [w, h], rgba) = a.viewport_gpu.as_ref().unwrap().read_views().remove(0);
+    // For a look by eye: OPERANDI_KIT_MESH_DIR=<folder> keeps the pictures.
+    if let Some(dir) = std::env::var_os("OPERANDI_KIT_MESH_DIR") {
+        let file = PathBuf::from(dir).join(format!("kit-mesh-{style:?}-{selected}.png"));
+        let picture = image::RgbaImage::from_raw(w, h, rgba.clone()).unwrap();
+        picture.save(file).unwrap();
+    }
+    let mostly = |c: usize| {
+        let others = [(c + 1) % 3, (c + 2) % 3];
+        rgba.chunks(4)
+            .filter(|p| p[3] == 255 && p[c] > 60)
+            .filter(|p| {
+                others
+                    .iter()
+                    .all(|&o| u32::from(p[c]) > 2 * u32::from(p[o]))
+            })
+            .count()
+    };
+    Some([0, 1, 2].map(mostly))
+}
+
+/// The card's own picture, on whatever graphics the machine has (Metal on
+/// the Mac check).
+#[test]
+fn the_graphics_card_draws_the_mesh_in_its_colours() {
+    use crate::view_display::Style;
+    for style in [Style::Shaded, Style::Texture, Style::Advanced] {
+        let Some(plain) = corner_pixels(style, false) else {
+            return;
+        };
+        assert!(plain.iter().all(|&n| n > 500), "{style:?}: {plain:?}");
+        // Selected, it lights up as a selected mesh does.
+        let lit = corner_pixels(style, true).unwrap();
+        assert_ne!(lit, plain, "{style:?}");
+    }
+}

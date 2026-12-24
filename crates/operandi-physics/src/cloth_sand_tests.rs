@@ -1,0 +1,202 @@
+//! Cloth and sand push each other (`mpm_cloth.rs`, `cloth_grains.rs`).
+
+use crate::cloth_tests::{CLOTH, cloth};
+use crate::mpm_tests::{block, points, run, scene, slab};
+use crate::*;
+
+const FRAMES: i32 = 48;
+
+/// A membrane `y` up across the whole slab domain, held all round, 31 × 7
+/// points, solved with `solver`.
+fn hammock(y: f32, solver: ClothSolver) -> ClothDesc {
+    let (nx, nz) = (31usize, 7usize);
+    let (lo, hi) = ([-1.05, -0.3], [1.05, 0.3]);
+    let at: Vec<Vec3> = (0..nz)
+        .flat_map(|j| {
+            (0..nx).map(move |i| {
+                let u = i as f32 / (nx - 1) as f32;
+                let v = j as f32 / (nz - 1) as f32;
+                [lo[0] + u * (hi[0] - lo[0]), y, lo[1] + v * (hi[1] - lo[1])]
+            })
+        })
+        .collect();
+    let mut triangles = Vec::new();
+    for j in 0..nz - 1 {
+        for i in 0..nx - 1 {
+            let a = (j * nx + i) as u32;
+            let (b, c, d) = (a + 1, a + nx as u32, a + nx as u32 + 1);
+            triangles.push([a, c, b]);
+            triangles.push([b, c, d]);
+        }
+    }
+    let mut desc = ClothDesc::new(ClothId(CLOTH), at, triangles);
+    desc.mass_per_area = 0.3;
+    desc.thickness = 0.01;
+    desc.pinned = (0..nx * nz)
+        .filter(|&p| p % nx == 0 || p % nx == nx - 1 || p / nx == 0 || p / nx == nz - 1)
+        .map(|p| p as u32)
+        .collect();
+    desc.solver = solver;
+    desc.push_bodies = true;
+    desc
+}
+
+/// The slab's sand from `lo` to `hi` and `cloth`, both pushing.
+fn sandy(lo: Vec3, hi: Vec3, cloth: ClothDesc, frames: i32) -> SimSetup {
+    let mut sand = slab(MpmMaterial::sand(), block(lo, hi));
+    sand.push_bodies = true;
+    let mut setup = scene(sand, frames);
+    setup.cloths.push(cloth);
+    setup
+}
+
+fn lowest(sim: &Simulation, f: i32) -> f32 {
+    (cloth(sim, f).positions.iter())
+        .map(|p| p[1])
+        .fold(f32::MAX, f32::min)
+}
+
+fn share_above(sim: &Simulation, f: i32, y: f32) -> f32 {
+    let p = points(sim, f);
+    p.positions.iter().filter(|x| x[1] > y).count() as f32 / p.positions.len().max(1) as f32
+}
+
+fn fastest(v: &[Vec3]) -> f32 {
+    (v.iter())
+        .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
+        .fold(0.0f32, f32::max)
+}
+
+#[test]
+fn sand_poured_into_a_hammock_stays_in_it() {
+    // 13 kg of sand on a 0.4 kg sheet.
+    let setup = sandy(
+        [-0.2, 1.1, -0.05],
+        [0.2, 1.3, 0.05],
+        hammock(1.0, ClothSolver::VBD),
+        FRAMES,
+    );
+    let sim = run(setup.clone(), FRAMES);
+    let mut empty = setup.clone();
+    empty.mpms[0].push_bodies = false;
+    let bare = run(empty, FRAMES);
+    for f in [12, 24, FRAMES] {
+        let share = share_above(&sim, f, 0.5);
+        println!(
+            "frame {f}: {share:.2} held, sheet down to {:.3} (empty {:.3})",
+            lowest(&sim, f),
+            lowest(&bare, f)
+        );
+        assert!(share > 0.98, "frame {f}: only {share} of the sand is held");
+    }
+    // The load pulls the sheet down further than its own weight does.
+    assert!(lowest(&sim, FRAMES) < lowest(&bare, FRAMES) - 0.02);
+    // Without the coupling the sand falls through to the ground.
+    assert!(share_above(&bare, FRAMES, 0.5) < 0.2);
+}
+
+#[test]
+fn a_heap_on_a_sheet_comes_to_rest() {
+    // A heavy load on a light sheet is where a loose coupling shakes: the
+    // sheet thrown about by the heap's weight throws the heap about.
+    let frames = 72;
+    let setup = sandy(
+        [-0.2, 1.02, -0.05],
+        [0.2, 1.12, 0.05],
+        hammock(1.0, ClothSolver::VBD),
+        frames,
+    );
+    let sim = run(setup, frames);
+    let (mut sand, mut sheet) = (0.0f32, 0.0f32);
+    for f in frames - 12..=frames {
+        sand = sand.max(fastest(&points(&sim, f).velocities));
+        sheet = sheet.max(fastest(&cloth(&sim, f).velocities));
+    }
+    println!("at rest: sand {sand:.3} m/s, sheet {sheet:.3} m/s");
+    assert!(sand < 0.15, "the sand still moves at {sand} m/s");
+    assert!(sheet < 0.15, "the sheet still moves at {sheet} m/s");
+}
+
+#[test]
+fn an_xpbd_sheet_holds_a_heap_too() {
+    // XPBD gives under a load a hundred times its points' mass and keeps
+    // shaking (cloth_grains.rs), but the heap stays on it.
+    let setup = sandy(
+        [-0.2, 1.02, -0.05],
+        [0.2, 1.12, 0.05],
+        hammock(1.0, ClothSolver::Xpbd),
+        FRAMES,
+    );
+    let sim = run(setup, FRAMES);
+    for f in [24, FRAMES] {
+        let share = share_above(&sim, f, 0.5);
+        assert!(share > 0.98, "frame {f}: only {share} of the sand is held");
+    }
+}
+
+#[test]
+fn a_sheet_swept_through_sand_pushes_it() {
+    // A held upright sheet across the slab, moved 40 cm along +X in a
+    // second through a low heap.
+    let (ny, nz) = (6usize, 7usize);
+    let at: Vec<Vec3> = (0..nz)
+        .flat_map(|k| (0..ny).map(move |j| [-0.4, -0.05 + 0.06 * j as f32, -0.3 + 0.1 * k as f32]))
+        .collect();
+    let mut triangles = Vec::new();
+    for k in 0..nz - 1 {
+        for j in 0..ny - 1 {
+            let a = (k * ny + j) as u32;
+            let (b, c, d) = (a + 1, a + ny as u32, a + ny as u32 + 1);
+            triangles.push([a, c, b]);
+            triangles.push([b, c, d]);
+        }
+    }
+    let mut desc = ClothDesc::new(ClothId(CLOTH), at, triangles);
+    desc.mass_per_area = 0.3;
+    desc.thickness = 0.01;
+    desc.pinned = (0..(ny * nz) as u32).collect();
+    desc.track = (1..=30)
+        .map(|f| Pose::at([(0.4 * (f - 1) as f32 / 24.0).min(0.4), 0.0, 0.0]))
+        .collect();
+    desc.track_first_frame = 1;
+    desc.push_bodies = true;
+    let setup = sandy([-0.3, 0.0, -0.05], [0.3, 0.15, 0.05], desc, 30);
+    let behind = |sim: &Simulation, f: i32| {
+        let paddle = cloth(sim, f).positions[0][0];
+        let p = points(sim, f);
+        p.positions.iter().filter(|x| x[0] < paddle).count() as f32 / p.positions.len() as f32
+    };
+    let sim = run(setup.clone(), 30);
+    let (start, end) = (behind(&sim, 1), behind(&sim, 30));
+    println!("behind the sheet: {start:.2} at first, {end:.2} at the end");
+    assert!(start < 0.01 && end < 0.05, "{start} then {end}");
+    let mut alone = setup;
+    alone.cloths[0].push_bodies = false;
+    let free = run(alone, 30);
+    assert!(behind(&free, 30) > 0.3, "without, the sand stays put");
+}
+
+#[test]
+fn sand_on_a_sheet_resumes_the_same() {
+    use std::sync::atomic::AtomicBool;
+    let setup = sandy(
+        [-0.2, 1.02, -0.05],
+        [0.2, 1.12, 0.05],
+        hammock(1.0, ClothSolver::VBD),
+        24,
+    );
+    let straight = run(setup.clone(), 24);
+    let mut half = Simulation::new(setup.clone()).unwrap();
+    half.advance_to(12, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    let path = crate::opsim_tests::scratch("cloth-sand-resume").join("c.opsim");
+    half.save(&path, 1).unwrap();
+    let mut loaded = Simulation::load(&path, 1, setup).unwrap();
+    loaded
+        .advance_to(24, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    for f in [13, 24] {
+        assert_eq!(cloth(&straight, f), cloth(&loaded, f), "frame {f}");
+        assert_eq!(points(&straight, f), points(&loaded, f), "frame {f}");
+    }
+}

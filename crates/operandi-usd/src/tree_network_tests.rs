@@ -36,6 +36,7 @@ fn a_tree_surface_is_a_flat_network_of_standard_nodes() {
         width: 2,
         height: 2,
         colorspace: Default::default(),
+        sequence: None,
     });
     let image = Expr::ImageColor(Box::new(ImageLookup::uv(3, Filtering::Bilinear)));
     let p = plain(vec![
