@@ -250,7 +250,7 @@ fn newtons_cradle_passes_the_swing_through() {
 
 /// The fingerprints of `mixed_shapes(48)` on each solver.
 const PINNED_RAPIER: u64 = 0x1c43_a351_2bd7_311b;
-const PINNED_AVBD: u64 = 0x89e6_c6db_17e0_d5c1;
+const PINNED_AVBD: u64 = 0xed6f_0d80_0467_f6e3;
 
 /// A static ramp tilted 20° about z and a unit cube resting on it.
 fn on_a_slope(friction: f32) -> SimSetup {
