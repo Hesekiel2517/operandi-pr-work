@@ -20,7 +20,7 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 
 **When** and **To** are small formulas worked out for every particle or point:
 
-- `@name` reads one of its values: `@heat`, `@sleep`, `@stick`. A value it doesn't have yet is 0 (`stiffness` is 1). `@torn` is 1 on a cloth point whose cloth has torn there.
+- `@name` reads one of its values: `@heat`, `@sleep`, `@stick`. A value it doesn't have yet is 0 (`stiffness` is 1). `@torn` is 1 on a cloth point whose cloth has torn there. `@pushedX`, `@pushedY` and `@pushedZ` are the push another cloth gave a cloth point in the frame before (N·s), which it takes in the next.
 - `@hit` is 1 while the particle or point touches a body at the end of the frame, else 0. `@hitX`, `@hitY`, `@hitZ` are where on the body it touches, `@hitNX`, `@hitNY`, `@hitNZ` the way out of the body there, and `@hitSpeed` how fast it moves against the body. Only a target whose rules read one of them gets them. A touch that starts and ends between two frames is missed.
 - `@x`, `@y`, `@z` are where it is, `@vx`, `@vy`, `@vz` how fast it moves along each axis, `@speed` how fast it moves, `@age` how many seconds a particle has lived, `@id` its number.
 - `frame`, `time` (seconds), `dt` (seconds per frame) and `pi`.

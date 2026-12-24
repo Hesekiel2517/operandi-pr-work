@@ -35,8 +35,13 @@ const TINY: f32 = 1.0e-12;
 /// The material's push on one cloth this frame, per point.
 pub(super) struct Grains {
     push: Vec<Vector>,
-    /// The mass the push holds up for a frame, kg.
+    /// The mass the push would hold up for a frame, kg: the point is
+    /// laden with it.
     pub load: Vec<f32>,
+    /// The mass whose weight is in the push, kg: all of the load for a
+    /// push down (a heap's, which shakes sideways too), none for a push
+    /// from below (a cloth lifting another).
+    weight: Vec<f32>,
 }
 
 impl Grains {
@@ -46,7 +51,7 @@ impl Grains {
     pub fn of(
         all: &[(ClothId, u32, [f32; 3])],
         (id, n): (ClothId, usize),
-        fall: f32,
+        fall: Vector,
         frame_seconds: f32,
     ) -> Option<Grains> {
         let mut push = vec![Vector::ZERO; n];
@@ -60,13 +65,22 @@ impl Grains {
         if !any {
             return None;
         }
-        let per_kg = fall.max(LEAST_FALL) * frame_seconds.max(TINY);
+        let per_kg = fall.length().max(LEAST_FALL) * frame_seconds.max(TINY);
+        let down = fall.normalize_or_zero();
         let load = push.iter().map(|j| j.length() / per_kg).collect();
-        Some(Grains { push, load })
+        let weight = (push.iter())
+            .map(|j| match down == Vector::ZERO {
+                true => j.length() / per_kg,
+                false if j.dot(down) > 0.0 => j.length() / per_kg,
+                false => 0.0,
+            })
+            .collect();
+        Some(Grains { push, load, weight })
     }
 
     /// The velocity change in one of `substeps` substeps on `laden` (the
-    /// cloth with its load): the push's share, less gravity's on the load.
+    /// cloth with its load): the push's share, less gravity's on the
+    /// weight it holds up.
     pub fn apply(&self, laden: &ClothRun, substeps: u32, fall: Vector, dv: &mut [Vector]) {
         let share = 1.0 / substeps.max(1) as f32;
         for (i, d) in dv.iter_mut().enumerate() {
@@ -74,7 +88,7 @@ impl Grains {
             if w <= 0.0 || self.push.get(i).is_none_or(|j| j.length() <= TINY) {
                 continue;
             }
-            *d += (self.push[i] * share - fall * self.load[i]) * w;
+            *d += (self.push[i] * share - fall * self.weight[i]) * w;
         }
     }
 }

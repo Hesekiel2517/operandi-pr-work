@@ -53,6 +53,9 @@ mod grains;
 use crate::cloth_liquid::{LiquidField, LiquidOf, Sheet, wet_cloth};
 use couple::{Press, Reaction};
 use grains::Grains;
+#[path = "cloth_cloth.rs"]
+mod between;
+use between::{Others, take_pushes};
 #[cfg(feature = "gpu")]
 #[path = "cloth_world_gpu.rs"]
 mod gpu;
@@ -62,8 +65,10 @@ mod gpu;
 struct Outside<'a> {
     /// The liquid there and the pressure it gave (`cloth_liquid.rs`).
     liquid: Option<(&'a LiquidField, &'a [Vector])>,
-    /// The material's pushes (`cloth_grains.rs`).
+    /// The material's and the other cloths' pushes (`cloth_grains.rs`).
     grains: Option<&'a Grains>,
+    /// The other cloths (`cloth_cloth.rs`).
+    cloths: Option<&'a Others>,
 }
 
 /// Shorter than this an edge or a distance counts as zero, metres.
@@ -241,6 +246,10 @@ pub(crate) struct ClothWorld {
     /// What sand, snow and the other materials did to the cloth this
     /// frame, per cloth, point and impulse (`push_by_grains`).
     grains: Vec<(ClothId, u32, [f32; 3])>,
+    /// The cloths that meet other cloths (`cloth_cloth.rs`), and what
+    /// they pushed on each other this frame, per cloth, point and impulse.
+    sheets: Vec<crate::flip_cloth::ClothSheet>,
+    between: Mutex<Vec<(ClothId, u32, Vector)>>,
     /// The graphics card, when the solver's Compute setting asks for it
     /// and there is one; each cloth the card can take steps there
     /// (`cloth_world_gpu.rs`).
@@ -304,6 +313,8 @@ impl ClothWorld {
             liquids: LiquidOf::of(&setup.flips),
             pressed: Vec::new(),
             grains: Vec::new(),
+            sheets: crate::flip_cloth::ClothSheet::of(&setup.cloths),
+            between: Mutex::new(Vec::new()),
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "gpu")]
@@ -368,6 +379,8 @@ impl ClothWorld {
         // The next cloth meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
         let field = (!self.liquids.is_empty()).then(|| LiquidField::new(&self.liquids, &now));
+        // Where the frame before left every cloth (`cloth_cloth.rs`).
+        let start = (self.sheets.len() > 1).then(|| state.to_vec());
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
             let removed = cloth.removed();
             let whole = removed.is_empty() && cloth.torn.is_empty();
@@ -379,10 +392,13 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
-            let fall = (self.gravity * run.desc.gravity_scale).length();
+            let fall = self.gravity * run.desc.gravity_scale;
             let n = cloth.positions.len();
-            let grains = (Grains::of(&self.grains, (run.desc.id, n), fall, self.frame_seconds))
+            let mut pushed = take_pushes(cloth);
+            pushed.extend_from_slice(&self.grains);
+            let grains = (Grains::of(&pushed, (run.desc.id, n), fall, self.frame_seconds))
                 .filter(|_| run.desc.push_bodies);
+            let others = start.as_deref().and_then(|s| self.others(run, s));
             let laden = grains.as_ref().map(|g| run.laden(&g.load));
             let run = laden.as_ref().unwrap_or(run);
             let mut afloat = self.carry(&run.desc, cloth, (before, &now), &movers);
@@ -403,6 +419,7 @@ impl ClothWorld {
                         .filter(|_| run.desc.push_bodies)
                         .map(|f| (f, pressed.as_slice())),
                     grains: grains.as_ref(),
+                    cloths: others.as_ref(),
                 };
                 self.step_cloth(
                     run,
@@ -425,6 +442,10 @@ impl ClothWorld {
                 pushes.extend(pushed);
             }
         }
+        if let Some(start) = &start {
+            self.resettle_cloths(start, state);
+        }
+        self.leave_pushes(state);
         pushes
     }
 
@@ -563,6 +584,9 @@ impl ClothWorld {
                 if !afloat.is_empty() {
                     reaction.hand_over(afloat, h, &run.mass, &mut prev);
                 }
+            }
+            if let Some(others) = outside.cloths {
+                self.meet_cloths(run, others, (&mut x, &mut prev), h);
             }
             // Pinned points get their frame's velocity, so a cached frame
             // resumes exactly.
