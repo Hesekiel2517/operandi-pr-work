@@ -231,6 +231,7 @@ mod flip_rest_tests;
 mod flip_solid_cache_tests;
 #[cfg(test)]
 mod flip_source_tests;
+#[cfg(test)]
 mod flip_take_tests;
 #[cfg(test)]
 mod flip_tank_tests;
