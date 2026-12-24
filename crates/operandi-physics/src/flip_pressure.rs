@@ -88,6 +88,9 @@ pub(crate) struct LiquidBoundary<'a> {
     /// The graphics card that solves, when Compute is GPU
     /// (`flip_gpu_pressure.rs`); `None` solves on the CPU.
     pub card: crate::smoke_pressure::Card<'a>,
+    /// Keep the pressure (for cloth across shut faces) even without
+    /// floaters.
+    pub keep: bool,
 }
 
 /// A body the liquid pushes, as the projection sees it.
@@ -560,7 +563,7 @@ pub(crate) fn project_liquid(
     let impulses = (b.floaters.iter())
         .map(|f| f.pull(&p, &sys.unknown).map(|v| v * area))
         .collect();
-    let keep = !b.floaters.is_empty();
+    let keep = !b.floaters.is_empty() || b.keep;
     Projected {
         iterations: taken,
         impulses,
@@ -816,6 +819,7 @@ mod tests {
             *v = 0.3 * ((i * 7 % 11) as f32 / 11.0 - 0.5);
         }
         let b = LiquidBoundary {
+            keep: false,
             liquid: &liquid,
             phi: &phi,
             open: &open,
@@ -877,6 +881,7 @@ mod tests {
         let floaters = [Floater { rows, light }];
         let mut vel = zero.clone();
         let b = LiquidBoundary {
+            keep: false,
             liquid: &liquid,
             phi: &phi,
             open: &open,

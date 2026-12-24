@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 use crate::abort::Abort;
 use crate::carry::Afloat;
 use crate::clock::Clock;
-use crate::cloth::{ClothDesc, ClothFrame, ClothSolver};
+use crate::cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver};
 use crate::cloth_drive::{self, Drive};
 use crate::cloth_tear;
 use crate::error::Result;
@@ -46,11 +46,12 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 
+#[path = "cloth_couple.rs"]
+mod couple;
 #[cfg(feature = "gpu")]
 #[path = "cloth_world_gpu.rs"]
 mod gpu;
-#[path = "cloth_couple.rs"]
-mod couple;
+use crate::cloth_liquid::{LiquidField, LiquidOf, Sheet, wet_cloth};
 use couple::{Press, Reaction};
 
 /// Shorter than this an edge or a distance counts as zero, metres.
@@ -230,6 +231,12 @@ pub(crate) struct ClothWorld {
     /// The colliders' shapes as the card takes them (empty off the card).
     #[cfg(feature = "gpu")]
     card_shapes: crate::cloth_gpu_shapes::CardShapes,
+    /// The liquids that drag and lift cloth that pushes bodies
+    /// (`cloth_liquid.rs`).
+    liquids: Vec<LiquidOf>,
+    /// What the liquids' pressure did to the cloth this frame, per cloth,
+    /// point and impulse (`push_by_liquid`).
+    pressed: Vec<(ClothId, u32, [f32; 3])>,
 }
 
 impl ClothWorld {
@@ -285,7 +292,15 @@ impl ClothWorld {
             used_gpu: Default::default(),
             #[cfg(feature = "gpu")]
             card_shapes,
+            liquids: LiquidOf::of(&setup.flips),
+            pressed: Vec::new(),
         }))
+    }
+
+    /// What the liquids' pressure did to the cloth in the frame about to
+    /// be stepped (the liquid steps first).
+    pub fn push_by_liquid(&mut self, pressed: Vec<(ClothId, u32, [f32; 3])>) {
+        self.pressed = pressed;
     }
 
     /// Every cloth at rest in its start shape.
@@ -330,6 +345,7 @@ impl ClothWorld {
         let mut pushes = Vec::new();
         // The next cloth meets the bodies where this one left them.
         let mut now = std::borrow::Cow::Borrowed(now);
+        let field = (!self.liquids.is_empty()).then(|| LiquidField::new(&self.liquids, &now));
         for (run, cloth) in self.cloths.iter().zip(state.iter_mut()) {
             let removed = cloth.removed();
             let whole = removed.is_empty() && cloth.torn.is_empty();
@@ -343,17 +359,28 @@ impl ClothWorld {
             let run = own.as_ref().unwrap_or(run);
             let mut afloat = self.carry(&run.desc, cloth, (before, &now), &movers);
             let states = (before, now.as_ref());
-            // The card can't tell a body how hard the cloth pushed it, so a
-            // cloth with bodies to push steps on the CPU.
+            let mut pressed = vec![Vector::ZERO; cloth.positions.len()];
+            for (id, p, v) in &self.pressed {
+                if *id == run.desc.id && (*p as usize) < pressed.len() {
+                    pressed[*p as usize] += vector(*v);
+                }
+            }
+            let liquid = field
+                .as_ref()
+                .filter(|_| run.desc.push_bodies)
+                .map(|f| (f, pressed.as_slice()));
+            // The card can't tell a body how hard the cloth pushed it, nor
+            // feel a liquid, so a cloth that meets either steps on the CPU.
             #[cfg(feature = "gpu")]
             let on_card = afloat.carried.is_empty()
+                && liquid.is_none()
                 && self.step_on_gpu(run, drive.as_ref(), cloth, states, frame);
             #[cfg(not(feature = "gpu"))]
             let on_card = false;
             if !on_card {
                 self.step_cloth(
                     run,
-                    drive.as_ref(),
+                    (drive.as_ref(), liquid),
                     cloth,
                     states,
                     (frame, abort),
@@ -378,7 +405,7 @@ impl ClothWorld {
     fn step_cloth(
         &self,
         run: &ClothRun,
-        drive: Option<&Drive>,
+        (drive, liquid): (Option<&Drive>, Option<(&LiquidField, &[Vector])>),
         cloth: &mut ClothFrame,
         (before, now): (&FrameState, &FrameState),
         (frame, abort): (i32, &Abort),
@@ -420,7 +447,7 @@ impl ClothWorld {
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);
             // External velocity changes: gravity, forces, the air.
-            let dv = self.velocity_changes(run, drive, (&x, &v), (frame, t), h);
+            let dv = self.velocity_changes(run, (drive, liquid), (&x, &v), (frame, t), h);
             for i in 0..n {
                 prev[i] = x[i];
                 if run.inv_mass[i] > 0.0 {
@@ -527,7 +554,7 @@ impl ClothWorld {
     fn velocity_changes(
         &self,
         run: &ClothRun,
-        drive: Option<&Drive>,
+        (drive, liquid): (Option<&Drive>, Option<(&LiquidField, &[Vector])>),
         (x, v): (&[Vector], &[Vector]),
         (frame, t): (i32, f32),
         h: f32,
@@ -561,6 +588,17 @@ impl ClothWorld {
         }
         if let Some(pressure) = drive.and_then(|d| d.inflate.as_deref()) {
             cloth_drive::inflate(&d.triangles, pressure, x, &run.inv_mass, h, &mut dv);
+        }
+        if let Some((field, pressed)) = liquid {
+            let sheet = Sheet {
+                triangles: &d.triangles,
+                pressed,
+                substeps: d.substeps,
+                thickness: d.thickness,
+                mass: &run.mass,
+                inv_mass: &run.inv_mass,
+            };
+            wet_cloth(field, &sheet, (x, v), self.gravity, h, &mut dv);
         }
         dv
     }
