@@ -127,7 +127,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     script("operandi.scene.raycast", Items, "Reads the nearest visible polygon a world ray crosses as JSON; null for a miss.")
         .on_editor(
             "Read what a ray hits as JSON, or null: item, face, distance (metres), position and normal (world). It tests the polygons of the visible meshes as modelled: not a Mesh Stack's or a subdivision's result, and hidden polygons don't stop it.",
-            &[jreq("origin", "[x, y, z]", "Where the ray starts, world metres."), jreq("direction", "[x, y, z]", "Which way it goes (any length)."), jopt("near", "number", "Skip hits nearer than this, metres; default 0."), jopt("far", "number", "Skip hits farther than this, metres; default no limit."), jopt("items", "[integer]", "Test only these items.")],
+            &[jreq("origin", "[x, y, z]", "Where the ray starts, world metres."), jreq("direction", "[x, y, z]", "Which way it goes (any length)."), jopt("near", "number", "Skip hits nearer than this, metres; default 0."), jopt("far", "number", "Skip hits farther than this, metres; default no limit."), jopt("items", "array of integers", "Test only these items.")],
             crate::state_query::run,
         )
         .query()

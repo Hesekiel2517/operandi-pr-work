@@ -166,7 +166,9 @@ fn a_ray_hits_the_nearest_visible_polygon() {
         )
         .is_err()
     );
-    assert!(ask(&e, &format!("{down} items:[999]")).is_err());
+    assert_eq!(read(&e, &format!("{down} items:[{id}]")), hit);
+    let missing = ask(&e, &format!("{down} items:[999]"));
+    assert_eq!(missing.unwrap_err(), "No item 999");
 
     e.scene.item_mut(id).unwrap().visible = false;
     assert_eq!(read(&e, down), Value::Null);
