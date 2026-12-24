@@ -176,6 +176,8 @@ Core rules (details, sorted-list rules, icons and fast drags:
   change item state.
 - Every change is a command whose result depends only on the scene and its
   recorded args; ids never reused; new saved data optional and versioned.
+  **Never pick a scene file version**: add a file to
+  `crates/operandi-core/scene-features/`; it gets its number at landing.
 - Preview, commit, undo/redo and save/reopen agree; cancel/errors leave the
   scene unchanged. Buttons, menus, shortcuts and commands share one path.
 - Every new command has a class (UIC-225). Names follow the reference name

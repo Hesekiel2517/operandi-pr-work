@@ -170,6 +170,26 @@ jobs:
           python3 scripts/function-size.py --self-test
           python3 scripts/function-size.py --check --base "$BASE"
 
+      # Scene file versions are given when a feature lands
+      # (crates/operandi-core/scene-features/README.md): a pull request
+      # leaves the list of numbers alone, and on a merge train and on main
+      # every feature has one.
+      - name: Scene file versions
+        if: runner.os == 'Linux'
+        env:
+          HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          python3 scripts/scene-features.py --self-test
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            case "$HEAD_BRANCH" in
+              merge-train/*) python3 scripts/scene-features.py check --base HEAD^1 ;;
+              *) python3 scripts/scene-features.py check --pull-request --base HEAD^1 ;;
+            esac
+          elif [ "$HEAD_BRANCH" = main ] || [ "${HEAD_BRANCH#merge-train/}" != "$HEAD_BRANCH" ]; then
+            git fetch --no-tags --depth=1 origin main
+            python3 scripts/scene-features.py check --base FETCH_HEAD
+          fi
+
       - name: Clippy
         run: cargo clippy --locked $SCOPE --all-targets -- -D warnings
 
