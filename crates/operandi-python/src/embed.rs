@@ -367,7 +367,7 @@ fn text_reply(reply: Reply) -> (bool, Option<String>) {
     match reply {
         Reply::Text(t) => (true, t),
         Reply::Failed(e) => (false, Some(e)),
-        Reply::Mesh(..) => (true, None),
+        Reply::Mesh(..) | Reply::Kit(_) => (true, None),
     }
 }
 
@@ -389,14 +389,19 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(material_set, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_set, m)?)?;
     m.add_function(wrap_pyfunction!(put_items, m)?)?;
+    m.add_function(wrap_pyfunction!(kit_answer, m)?)?;
     m.add_function(wrap_pyfunction!(kit_post, m)?)?;
     Ok(())
 }
 
 /// `call(kind, text)`: run, query, group_begin, group_end, and bridge
 /// (`text` is the call's name, a space, then its arguments as JSON).
+///
+/// Answers `(True, text)`, `(False, refusal)`, or `("kit", json)` when the
+/// line is a kit command that answers: operandi.py then calls the kit's
+/// function in place.
 #[pyfunction]
-fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(bool, Option<String>)> {
+fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<String>)> {
     let request = match kind {
         "run" => Request::Run(text.into()),
         "query" => Request::Query(text.into()),
@@ -409,7 +414,30 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(bool, Option<String
             )));
         }
     };
-    Ok(text_reply(call_host(py, request)?))
+    let (state, text) = match call_host(py, request)? {
+        Reply::Kit(call) => {
+            let json = serde_json::json!({
+                "kit": call.kit,
+                "command": call.command,
+                "args": call.args,
+            });
+            let state = "kit".into_pyobject(py)?.into_any().unbind();
+            return Ok((state, Some(json.to_string())));
+        }
+        reply => text_reply(reply),
+    };
+    let state = state.into_pyobject(py)?.to_owned().into_any().unbind();
+    Ok((state, text))
+}
+
+/// What the kit command this job runs answered, as JSON.
+#[pyfunction]
+fn kit_answer(json: String) {
+    CURRENT.with(|c| {
+        if let Some((msgs, _)) = c.borrow().as_ref() {
+            let _ = msgs.send(Msg::Answer(json));
+        }
+    });
 }
 
 /// A `bridge` call's text: the name, a space, its arguments as a JSON object.
@@ -481,7 +509,7 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
             none(),
             none(),
         )),
-        Reply::Text(_) => Ok((
+        Reply::Text(_) | Reply::Kit(_) => Ok((
             false,
             "No mesh".into_pyobject(py)?.into_any().unbind(),
             none(),

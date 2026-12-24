@@ -545,6 +545,11 @@ pub(crate) fn check_meshop_decls<'a>(
     Ok(())
 }
 
+/// The default of settings that are on unless a kit says otherwise.
+fn yes() -> bool {
+    true
+}
+
 fn default_meshop_folder() -> String {
     "Kits".into()
 }
@@ -581,6 +586,11 @@ pub struct PythonCommandDecl {
     /// The arguments it takes, as `name:value` words (`["mode"]`).
     #[serde(default)]
     pub args: Vec<String>,
+    /// What its function returns is the command's answer: a script that
+    /// runs it waits for it. Without it the returned value is dropped and
+    /// the command runs after the script, as it always has.
+    #[serde(default)]
+    pub answers: bool,
 }
 
 /// `[permissions]`: what the kit says it reaches outside its folder.
@@ -699,6 +709,11 @@ pub struct PanelField {
     /// buttons without one come first, with no bar.
     #[serde(default)]
     pub section: Option<String>,
+    /// Whether the value comes back after a restart (kit_panel.rs
+    /// `kept_values`). `false` for a password, or a value that only means
+    /// something while the kit runs.
+    #[serde(default = "yes")]
+    pub remember: bool,
 }
 
 /// What a `[[panel.field]]` kind may be.

@@ -4,6 +4,7 @@ use crate::mesh_stack_tools::{add, curve_squares};
 use glam::{DVec2, DVec3};
 use operandi_core::*;
 use serde_json::{Value, json};
+use std::f64::consts::FRAC_2_PI;
 
 /// An editor with one mesh item holding `mesh`, and its id.
 fn holding(mesh: Mesh) -> (Editor, u64) {
@@ -130,7 +131,7 @@ fn curve_sweep_makes_uvs_at_the_measured_steps() {
 fn spring_shrinks_the_island_and_locked_keeps_its_outline() {
     use operandi_core::uv_relax::{RelaxBoundary, RelaxMode, RelaxOptions, relax_mesh};
     let (across, along) = (8, 24);
-    let place = |i: usize, j: usize| DVec2::new(j as f64 / 24., i as f64 / 8. * 0.6366);
+    let place = |i: usize, j: usize| DVec2::new(j as f64 / 24., i as f64 / 8. * FRAC_2_PI);
     let mut mesh = Mesh::default();
     for i in 0..=across {
         for j in 0..=along {
@@ -175,7 +176,7 @@ fn spring_shrinks_the_island_and_locked_keeps_its_outline() {
         assert!(s.x > 0.85 && s.x < 1., "{iterations}: {s}");
     }
     let held = size(RelaxBoundary::Locked, 50);
-    assert!(held.distance(DVec2::new(1., 0.6366)) < 1e-9);
+    assert!(held.distance(DVec2::new(1., FRAC_2_PI)) < 1e-9);
 }
 
 /// A 1 m cube whose six faces each have their own quarter of a map, laid

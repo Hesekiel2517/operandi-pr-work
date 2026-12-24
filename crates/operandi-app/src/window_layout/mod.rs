@@ -31,6 +31,9 @@ pub(crate) mod form_icons;
 #[cfg(test)]
 pub(crate) mod form_icons_tests;
 pub(crate) mod haul_panels;
+pub(crate) mod kit_panel_tab;
+#[cfg(test)]
+pub(crate) mod kit_panel_tab_tests;
 pub(crate) mod layout;
 pub(crate) mod layout_keys;
 #[cfg(test)]

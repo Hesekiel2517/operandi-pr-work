@@ -637,6 +637,7 @@ fn moving_a_backdrop_to_another_scene_keeps_its_picture() {
                 width: 1,
                 height: 1,
                 colorspace: Default::default(),
+                sequence: None,
             }],
         })
         .is_err()

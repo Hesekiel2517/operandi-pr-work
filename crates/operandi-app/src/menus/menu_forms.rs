@@ -139,6 +139,16 @@ fn panels(a: &Operandi) -> Vec<ListEntry> {
             on: a.registry_panel_open(panel.kind),
         });
     }
+    // The panels of the kits that are on, by their labels.
+    list.extend(a.kit_panel_kinds().into_iter().map(|kind| ListEntry {
+        label: crate::window_layout::kit_panel_tab::label(kind),
+        line: format!(
+            "operandi.panel.show kind:{{{}}}",
+            crate::panel_registry::panel_type(kind).name
+        ),
+        why: None,
+        on: a.registry_panel_open(kind),
+    }));
     list
 }
 

@@ -363,7 +363,7 @@ pub fn carry_images(from: &Scene, to: &mut Scene) {
 
 impl Scene {
     /// A free image name: `base`, else "base (2)", "base (3)"… (BD-03).
-    fn free_image_name(&self, base: &str) -> String {
+    pub(crate) fn free_image_name(&self, base: &str) -> String {
         let taken = |n: &str| self.images.iter().any(|i| i.name == n);
         if !taken(base) {
             return base.to_owned();
@@ -394,6 +394,7 @@ impl Scene {
             width: pixels.width,
             height: pixels.height,
             colorspace: Default::default(),
+            sequence: None,
         });
         self.paint.buffers.insert(id, Arc::new(pixels));
         Ok(id)
@@ -457,6 +458,14 @@ impl Editor {
             .ok_or("No such image")?;
         if image.path.is_empty() {
             return Err(format!("{} has no pixels or file", image.name));
+        }
+        // Its path is a different file at every frame: strokes would show
+        // on all of them and save over whichever shows then.
+        if image.sequence.is_some() {
+            return Err(format!(
+                "{} is an image sequence; only single images can be painted",
+                image.name
+            ));
         }
         let path = Path::new(&image.path);
         if operandi_paint::FileType::of(path).is_some_and(operandi_paint::FileType::is_psd) {

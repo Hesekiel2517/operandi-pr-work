@@ -100,6 +100,12 @@ impl Host for AppHost<'_> {
     fn editor(&mut self) -> &mut operandi_core::Editor {
         &mut self.0.editor
     }
+    fn kit_call(
+        &mut self,
+        line: &str,
+    ) -> Option<std::result::Result<operandi_python::KitCall, String>> {
+        self.0.kit_call(line)
+    }
     fn query(&mut self, line: &str) -> std::result::Result<String, String> {
         match self.0.app_query(line) {
             Some(answer) => Ok(answer),
@@ -365,6 +371,10 @@ impl Operandi {
                 }
                 let last = tb.trim_end().lines().last().unwrap_or("failed");
                 self.status = format!("Kit {kit}: {last}");
+            } else if let Some(answer) = &outcome.answer {
+                // A typed kit command that answers shows its answer where a
+                // query does.
+                self.status = format!("{label}: {answer}");
             }
             self.python.last = Some(outcome);
             return;
