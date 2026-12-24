@@ -354,7 +354,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     hang still. Put a pinned cloth and a small dynamic box in the plume:
     both are blown up. Set Flow Domain to None: the solver's tab names the
     force. Save, reopen: Type and Flow Domain stay.
-64. A water balloon (plan section 10). Make a 1 m box a Liquid Material
+65. A water balloon (plan section 10). Make a 1 m box a Liquid Material
     Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
     playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's
     Take In rows, set Take In From to the cube and Take In by Value to
