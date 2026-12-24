@@ -76,6 +76,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Commands that run a function of an API 4 worker (`callback`)",
+            Yes,
+            "[[command]]",
+            (
+                "crates/operandi-app/src/kits/kit_command_run.rs",
+                "fn queue_kit_callback",
+            ),
+        ),
+        r(
             "A Python part: commands and timers",
             Yes,
             "[python]",
