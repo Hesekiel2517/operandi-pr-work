@@ -1334,6 +1334,8 @@ mod selection_measured;
 mod selection_mixed_topology;
 #[path = "selection_next_loop.rs"]
 mod selection_next_loop;
+#[path = "selection_query.rs"]
+mod selection_query;
 #[path = "selection_sets.rs"]
 mod selection_sets;
 #[path = "set_material_existing.rs"]

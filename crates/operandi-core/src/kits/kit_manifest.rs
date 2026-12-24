@@ -586,6 +586,11 @@ pub struct PythonCommandDecl {
     /// The arguments it takes, as `name:value` words (`["mode"]`).
     #[serde(default)]
     pub args: Vec<String>,
+    /// What its function returns is the command's answer: a script that
+    /// runs it waits for it. Without it the returned value is dropped and
+    /// the command runs after the script, as it always has.
+    #[serde(default)]
+    pub answers: bool,
 }
 
 /// `[permissions]`: what the kit says it reaches outside its folder.

@@ -186,6 +186,19 @@ pub fn command_job(
     }
 }
 
+/// [`command_job`] for a command that answers: what the function returns
+/// is the job's answer ([`crate::Outcome::answer`]).
+pub fn answering_job(
+    kit: &str,
+    command: &str,
+    label: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> KitJob {
+    let mut job = command_job(kit, command, label, args);
+    job.code = job.code.replace("._kit_command(", "._kit_command_answer(");
+    job
+}
+
 /// Ordinary posts use the kit's queue. Timer retries own their exact tick.
 pub fn posted_job(kit: &str, label: &str, timer: Option<(u64, u64)>) -> KitJob {
     let kit_arg = py_str(kit);

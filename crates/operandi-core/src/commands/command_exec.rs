@@ -2125,6 +2125,10 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     if let Some(answer) = crate::item_query::answer(e, &name, &a) {
         return Some(answer);
     }
+    // What is selected (selection_query.rs), for scripts and kits.
+    if let Some(answer) = crate::selection_query::answer(e, &name, &a) {
+        return Some(answer);
+    }
     // The Shader Tree's layers (shader_tree_query.rs), for scripts and kits.
     if let Some(answer) = crate::materials::shader_tree_query::answer(e, &name, &a) {
         return Some(answer);
