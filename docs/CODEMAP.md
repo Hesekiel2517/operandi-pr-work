@@ -186,7 +186,7 @@ interactive tool normally touches:
   `performance_tests.rs` and `tool_card_view_tests.rs` (they won't compile
   until the tool is in them); `<tool>_tests.rs`.
 - **docs:** a note in `docs/notes/` (its README says how), `COMMAND_NAMES.md`, `<TOOL>_GUI_QA.md`, and
-  `SPECIFICATION_QUESTIONS.md` for gaps.
+  a file in `docs/questions/` for gaps in a spec.
 - **icons:** a studio scene in `tools/icon-studio/icons` (renderer:
   the developer-tool crate `operandi-icon-studio`), its PNGs in
   `operandi-app/assets/rendered-icons` and a line in `icons.txt` there

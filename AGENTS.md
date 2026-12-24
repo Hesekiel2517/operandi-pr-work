@@ -124,7 +124,7 @@ crates/operandi-app/    egui app: panels, viewport, input, rendering
 ../Operandi-specs       private behavior specs + oracle data (cfg `operandi_specs`)
 kits/hydra/             bundled Hydra renderer kit
 tools/icon-studio/      icon studio (all new icons)
-docs/                   notes/, PROGRESS.md, SPECIFICATION_QUESTIONS.md, CODEMAP.md, agents/
+docs/                   notes/, questions/, SPECIFICATION_QUESTIONS.md, CODEMAP.md, agents/
 fixtures/               original test scenes
 development/            local QA builds and output (git-ignored)
 ```
@@ -145,8 +145,8 @@ Find files with [docs/CODEMAP.md](docs/CODEMAP.md) before searching.
 
 Never call a stub or approximation Modo parity.
 **Gaps in a spec:** never guess what the reference does. Log the question
-in `docs/SPECIFICATION_QUESTIONS.md`, ask the maintainer for research, leave
-that part out (today's behaviour stays), and carry on with the parts that
+in its own file in `docs/questions/` ([how](docs/questions/README.md)), ask
+the maintainer for research, leave that part out (today's behaviour stays), and carry on with the parts that
 are measured. (Contributors: record it in the PR under "Decisions I made".)
 **Time box:** blocked ~45 minutes on one problem? Tell the maintainer in
 three lines: what's blocking, what you tried, what needs deciding.

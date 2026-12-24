@@ -19,4 +19,4 @@
 - [ ] `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo test --locked --workspace` pass.
 - [ ] If this adds a new kind of thing (tool, mesh operation, file type, menu, pie or panel, item kind, node, brush, renderer setting), it can be run as a command line, and its row is in the Kit reach table in `docs/KITS.md` (kits can add it: yes, planned or no).
 - [ ] What changed is in one new file in `docs/notes/` ([how](../docs/notes/README.md)); `CHANGELOG.md` and `docs/PROGRESS.md` are untouched.
-- [ ] If this follows a spec, gaps are logged in `docs/SPECIFICATION_QUESTIONS.md` and nothing here guesses at behavior the spec doesn't give.
+- [ ] If this follows a spec, gaps are logged in a file in `docs/questions/` ([how](../docs/questions/README.md)) and nothing here guesses at behavior the spec doesn't give.
