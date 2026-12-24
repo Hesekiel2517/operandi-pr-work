@@ -244,9 +244,9 @@ fn inside_sum(
             continue;
         }
         hits.sort_by(f32::total_cmp);
-        for pair in hits.chunks_exact(2) {
-            let j0 = (pair[0] / dx - 0.5).ceil() as i32;
-            let j1 = (pair[1] / dx - 0.5).floor() as i32;
+        for &[enter, leave] in hits.as_chunks::<2>().0 {
+            let j0 = (enter / dx - 0.5).ceil() as i32;
+            let j1 = (leave / dx - 0.5).floor() as i32;
             sum += (j0..=j1).map(|j| share([i, j, k])).sum::<f32>();
         }
     }
@@ -263,7 +263,7 @@ fn crossing([a, b, c]: [Vector; 3], at: [f32; 2]) -> Option<f32> {
     }
     let u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / det;
     let v = ((b.x - a.x) * (pz - a.z) - (px - a.x) * (b.z - a.z)) / det;
-    (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then(|| a.y + u * (b.y - a.y) + v * (c.y - a.y))
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then_some(a.y + u * (b.y - a.y) + v * (c.y - a.y))
 }
 
 /// The volume the triangles at `x` enclose, positive when they face out.
