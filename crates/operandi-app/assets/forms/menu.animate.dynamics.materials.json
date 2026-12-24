@@ -14,7 +14,6 @@
     { "divider": "" },
     { "command": "operandi.physics.surface.add", "label": "Add Particle Surface" },
     { "command": "operandi.physics.whitewater.add", "label": "Add Whitewater" },
-    { "divider": "" },
     { "command": "operandi.physics.surface.freeze", "label": "Freeze Particle Surface" }
   ]
 }
