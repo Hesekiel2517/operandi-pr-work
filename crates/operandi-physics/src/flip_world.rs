@@ -61,6 +61,7 @@ use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::flip_sheet::keep_sheets;
 use crate::flip_solid_cache::{At, SolidCache};
+use crate::flip_source::{hold_sources, keep_full};
 use crate::flip_viscosity::{ViscousGrid, apply_viscosity};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::blend;
@@ -423,6 +424,15 @@ impl FlipWorld {
             };
             let had = particles.len();
             emit(&run.desc, self.seed, &time, particles);
+            if !run.desc.sources.is_empty() {
+                // New liquid stays out of the bodies where this step ends.
+                let bodies = if run.desc.collide {
+                    self.placed(before, now, t)
+                } else {
+                    Vec::new()
+                };
+                keep_full(&run.desc, &run.d, self.seed, (&time, h), &bodies, particles);
+            }
             if particles.band_volume > 0.0 {
                 let added = (particles.len() - had) as f64;
                 particles.band_volume += added * f64::from(particles.particle_volume);
@@ -658,6 +668,9 @@ impl FlipWorld {
             (&mut placed, afloat),
             (m.h, card.as_ref(), m.walls),
         );
+        if !run.desc.sources.is_empty() {
+            hold_sources(&run.desc, d, m.frame, &mut vel);
+        }
         let mut known = liquid_faces(d, &wet);
         if let Some(solved) = &viscous {
             // The faces in the air beside thick liquid keep what its
