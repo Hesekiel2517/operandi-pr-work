@@ -85,13 +85,19 @@ pub(crate) fn picks_nothing(status: &OpStatus) -> bool {
     matches!(status, OpStatus::Noted(notes)
         if notes.len() == 1 && !notes[0].problem && notes[0].text.contains("picks no "))
 }
+/// Whether a step's status is only the hint that an unwrap had no seam to
+/// open a closed shape at: the UVs are written all the same.
+fn cuts_nothing(status: &OpStatus) -> bool {
+    matches!(status, OpStatus::Noted(notes)
+        if notes.len() == 1 && !notes[0].problem && notes[0].text.contains("no seam to open it"))
+}
 pub(crate) fn ok(e: &Editor, item: u64) -> Mesh {
     let r = e
         .mesh_stack
         .current(&e.scene, e.scene.item(item).unwrap())
         .unwrap();
     assert!(
-        r.statuses.iter().all(|s| *s == OpStatus::Ok),
+        (r.statuses.iter()).all(|s| *s == OpStatus::Ok || cuts_nothing(s)),
         "{:?}",
         r.statuses
     );
@@ -624,6 +630,8 @@ fn uv_unwrap_writes_a_map_pack_and_transform_move_it() {
     let (mut e, id) = with_base(cube());
     add(&mut e, id, "uv.unwrap.item", json!({}));
     let m = ok(&e, id);
+    let steps = e.mesh_stack.current(&e.scene, e.scene.item(id).unwrap());
+    assert!(cuts_nothing(&steps.unwrap().statuses[0]), "the row says so");
     let rows = m.uv_maps.get("Texture").expect("Unwrap writes Texture");
     assert!(
         rows.iter().flatten().all(|uv| uv.is_some()),

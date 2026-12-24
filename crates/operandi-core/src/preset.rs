@@ -596,10 +596,7 @@ fn insert_items(
     }
     let mut image_map = BTreeMap::new();
     for image in images {
-        image_map.insert(
-            image.id,
-            scene.image_for_path(&image.path, image.width, image.height)?,
-        );
+        image_map.insert(image.id, scene.adopt_image(image)?);
     }
     let texture_group = if items.iter().any(|i| i.texture_locator().is_some()) {
         Some(scene.ensure_texture_group(next)?)
@@ -916,7 +913,7 @@ pub fn missing_images(preset: &Preset) -> Vec<String> {
 fn image_map(scene: &mut Scene, images: &[SceneImage]) -> Result<BTreeMap<u64, u64>> {
     images
         .iter()
-        .map(|i| Ok((i.id, scene.image_for_path(&i.path, i.width, i.height)?)))
+        .map(|i| Ok((i.id, scene.adopt_image(i)?)))
         .collect()
 }
 
@@ -1260,7 +1257,13 @@ impl Editor {
         let mut notes = built.notes;
         let folder = path.parent().unwrap_or(std::path::Path::new("."));
         for image in &mut preset.scene.images {
-            let (stored, note) = preset_image_path(folder, &image.path, copy_images);
+            let (stored, note) = preset_image_path(
+                folder,
+                &image.path,
+                // A sequence's path is only the file showing now; its files
+                // stay where they are.
+                copy_images && image.sequence.is_none(),
+            );
             image.path = stored;
             notes.extend(note);
         }

@@ -225,6 +225,15 @@ pub struct PhysicsBody {
     /// Whether the goal turns the body too.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub goal_turn: bool,
+    /// An Instancer's copies joined one to the next (scene feature `replica_links`;
+    /// physics_replica_links.rs): the Dynamics Constraint item whose
+    /// settings every link takes. A chain, a track, a bead string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<u64>,
+    /// The last copy is joined back to the first: a closed loop (a
+    /// tank's track, a necklace).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link_closed: bool,
 }
 
 /// A goal's pull until it is set, 1/s² (about a 1.6 Hz spring).
@@ -275,6 +284,8 @@ impl Default for PhysicsBody {
             goal_stiffness: DEFAULT_GOAL_STIFFNESS,
             goal_damping: DEFAULT_GOAL_DAMPING,
             goal_turn: false,
+            link: None,
+            link_closed: false,
         }
     }
 }
@@ -434,6 +445,9 @@ pub enum BodyEdit {
     GoalStiffness(f64),
     GoalDamping(f64),
     GoalTurn(bool),
+    /// The constraint item that joins an Instancer's copies, or none.
+    Link(Option<u64>),
+    LinkClosed(bool),
 }
 
 impl BodyEdit {
@@ -461,6 +475,8 @@ impl BodyEdit {
             BodyEdit::GoalStiffness(_) => "Goal Strength",
             BodyEdit::GoalDamping(_) => "Goal Damping",
             BodyEdit::GoalTurn(_) => "Goal Turns",
+            BodyEdit::Link(_) => "Link Copies",
+            BodyEdit::LinkClosed(_) => "Close the Loop",
         }
     }
 
@@ -524,6 +540,8 @@ impl BodyEdit {
             BodyEdit::GoalStiffness(v) => body.goal_stiffness = v,
             BodyEdit::GoalDamping(v) => body.goal_damping = v,
             BodyEdit::GoalTurn(v) => body.goal_turn = v,
+            BodyEdit::Link(v) => body.link = v,
+            BodyEdit::LinkClosed(v) => body.link_closed = v,
         }
     }
 }
@@ -822,4 +840,12 @@ impl Scene {
         item.transform = Transform::default();
         Ok(id)
     }
+}
+
+/// Whether an Instancer in `scene` links its copies
+/// (`scene-features/replica_links.feature`).
+pub(crate) fn has_replica_links(scene: &crate::Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_body())
+        .any(|b| b.link.is_some() || b.link_closed)
 }

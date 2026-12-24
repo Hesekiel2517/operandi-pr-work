@@ -65,6 +65,7 @@ pub(crate) type Pair = (u32, u32, f32);
 
 /// Each point's springs: the other point, the rest length and the
 /// stiffness (N/m).
+#[derive(Clone)]
 pub(crate) struct Springs {
     around: Vec<Vec<(u32, f32, f32)>>,
     /// How far each point may move in one Newton step: a share of its

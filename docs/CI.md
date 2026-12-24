@@ -195,12 +195,15 @@ job back to `ubuntu-latest`.
 
 ## Nightly run on the Mac
 
-`scripts/nightly.sh` tests the newest local `main` every night, in its own
+`scripts/nightly.sh` fetches GitHub's `main` and tests it every night, in its own
 detached worktree `~/Developer/Operandi-nightly`, so it never touches a
 checkout someone is working in. It's plain shell and cargo: no Claude.
 It runs fmt, clippy, every test, 2,000 random monkey-user sessions
 (`monkey_tests.rs`), and the Cycles and USD tests when their
-libraries are built in the main checkout's `development/` folder.
+libraries are built in the main checkout's `development/` folder. A
+Cycles library older than main's `OC_ABI_VERSION` is one failed line
+("run scripts/build-cycles.sh in the main checkout") instead of a wall of
+failing Cycles tests.
 
 Results go to `~/Developer/Operandi-Test-Results/`: `latest.md` (one line per
 step, failing tests, and failures that are new since the night before),

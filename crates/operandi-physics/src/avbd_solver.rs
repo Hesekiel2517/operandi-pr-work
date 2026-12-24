@@ -111,6 +111,8 @@ pub struct AvbdSolver {
     gravity: Vector,
     /// Forces and goals (forces.rs).
     field: ForceField,
+    /// Joints that follow other joints (joint_couple.rs).
+    couplings: crate::joint_couple::Couplings,
     /// Simulated time: each frame's step length (slow motion). Joints
     /// keep the stiffness scale of the first step's length.
     clock: Clock,
@@ -162,6 +164,7 @@ impl AvbdSolver {
             h,
             gravity: Vector::from_array(s.gravity),
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
+            couplings: crate::joint_couple::Couplings::new(&setup.constraints, &setup.bodies),
             clock: Clock::new(s),
         })
     }
@@ -173,6 +176,7 @@ impl AvbdSolver {
     /// One substep towards `frame`; `t` is how far through the frame it ends.
     fn substep(&mut self, frame: i32, t: f32) {
         self.apply_forces(frame, t);
+        self.apply_couplings();
         let mut starts = self.start_bodies(frame, t);
         self.start_joints(&starts);
         self.find_contacts(&starts);
@@ -230,6 +234,54 @@ impl AvbdSolver {
             m.still = 0.0;
             m.v += Vector::from_array(push.linear);
             m.w += Vector::from_array(push.angular);
+        }
+    }
+
+    /// Moves coupled joints on together for the coming substep
+    /// (joint_couple.rs).
+    fn apply_couplings(&mut self) {
+        if self.couplings.is_empty() {
+            return;
+        }
+        let ids = self.couplings.bodies();
+        let index: Vec<Option<usize>> = (ids.iter())
+            .map(|&id| self.bodies.binary_search_by_key(&id, |b| b.id).ok())
+            .collect();
+        let seen: Vec<_> = (index.iter())
+            .map(|&i| {
+                let (body, m) = (&self.bodies[i?], &self.motions[i?]);
+                let free = body.kind == BodyKind::Dynamic && body.inertia.determinant() > 0.0;
+                let r = Matrix::from_quat(m.q);
+                Some(crate::joint_couple::CoupledBody {
+                    origin: m.x - m.q * body.com,
+                    rotation: m.q,
+                    com: m.x,
+                    linear: m.v,
+                    angular: m.w,
+                    inv_mass: if free { 1.0 / body.mass } else { 0.0 },
+                    inv_inertia: if free {
+                        r * body.inertia.inverse() * r.transpose()
+                    } else {
+                        Matrix::ZERO
+                    },
+                })
+            })
+            .collect();
+        let changes = self.couplings.velocity_changes(&seen, self.h);
+        for (i, (dv, dw)) in index.into_iter().zip(changes) {
+            let Some(i) = i else {
+                continue;
+            };
+            if self.bodies[i].kind != BodyKind::Dynamic
+                || (dv == Vector::ZERO && dw == Vector::ZERO)
+            {
+                continue;
+            }
+            let m = &mut self.motions[i];
+            m.asleep = false;
+            m.still = 0.0;
+            m.v += dv;
+            m.w += dw;
         }
     }
 
@@ -808,11 +860,14 @@ impl Solver for AvbdSolver {
             let rows = crate::avbd_joints::custom_rows(&self.joints, &self.joint_states);
             bytes.extend(postcard::to_stdvec(&rows).map_err(error)?);
         }
+        self.couplings.seal(&mut bytes)?;
         Ok(bytes)
     }
 
     fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
         let error = |e: postcard::Error| PhysicsError::Solver(format!("restore: {e}"));
+        let mut couplings = self.couplings.clone();
+        let snapshot = couplings.unseal(snapshot)?;
         let (snapshot, rest): (Snapshot, &[u8]) =
             postcard::take_from_bytes(snapshot).map_err(error)?;
         let joint_states = if self.joints.is_empty() {
@@ -859,6 +914,7 @@ impl Solver for AvbdSolver {
         self.motions = snapshot.motions;
         self.pairs = snapshot.pairs;
         self.joint_states = joint_states;
+        self.couplings = couplings;
         Ok(())
     }
 }
