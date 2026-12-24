@@ -29,6 +29,7 @@
 //! Without the `python` feature the crate still builds; every script then
 //! reports that Python isn't in this build.
 use operandi_core::Editor;
+use operandi_core::kit_scene_data;
 use operandi_core::kits::kit_setting_rows;
 use operandi_core::script_mesh::MeshData;
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
@@ -179,6 +180,12 @@ pub enum Request {
         String,
         #[serde(with = "kit_wire::json")] Option<SettingChange>,
     ),
+    /// What a kit keeps in the scene (`operandi.scene_data`): all of it, or
+    /// a change to one key.
+    SceneData(
+        String,
+        #[serde(with = "kit_wire::json")] Option<SettingChange>,
+    ),
     /// The kinds of change a kit wants to hear about from now on
     /// (`operandi.on`); none ends it.
     Listen(String, Vec<String>),
@@ -202,11 +209,21 @@ pub struct CommandChange {
     pub lit: Option<bool>,
 }
 
-/// A change to one setting, by its key.
+/// A change to one value a kit keeps, by its key.
 #[derive(Debug, Deserialize, Serialize)]
 pub enum SettingChange {
     Keep(String, serde_json::Value),
     Forget(String),
+}
+
+impl SettingChange {
+    /// Its key, and the value to keep there.
+    fn parts(self) -> (String, Option<serde_json::Value>) {
+        match self {
+            SettingChange::Keep(key, value) => (key, Some(value)),
+            SettingChange::Forget(key) => (key, None),
+        }
+    }
 }
 
 /// Why a function that hears about changes can't make one: its own edit
@@ -224,7 +241,8 @@ impl Request {
             | Request::AnimSet(..)
             | Request::MeshSet { .. }
             | Request::PutItems(..)
-            | Request::PutEntries(..) => true,
+            | Request::PutEntries(..)
+            | Request::SceneData(_, Some(_)) => true,
             _ => false,
         }
     }
@@ -616,15 +634,26 @@ fn settings_reply(host: &mut dyn Host, kit: &str, change: Option<SettingChange>)
     let answer = match change {
         None => kit_setting_rows::all(&folder, kit).map(serde_json::Value::Object),
         Some(change) => {
-            let (key, value) = match change {
-                SettingChange::Keep(key, value) => (key, Some(value)),
-                SettingChange::Forget(key) => (key, None),
-            };
+            let (key, value) = change.parts();
             kit_setting_rows::set(&folder, kit, &key, value).map(|()| serde_json::Value::Bool(true))
         }
     };
     match answer {
         Ok(answer) => Reply::Text(Some(answer.to_string())),
+        Err(e) => Reply::Failed(e),
+    }
+}
+
+fn scene_data_reply(e: &mut Editor, kit: &str, change: Option<SettingChange>) -> Reply {
+    let Some(change) = change else {
+        let kept = kit_scene_data::all(&e.scene, kit);
+        return Reply::Text(Some(serde_json::Value::Object(kept).to_string()));
+    };
+    let (key, value) = change.parts();
+    let set = operandi_core::kit_manifest::check_id(kit)
+        .and_then(|()| e.set_kit_scene_data(kit, key, value));
+    match set {
+        Ok(()) => Reply::Text(None),
         Err(e) => Reply::Failed(e),
     }
 }
@@ -1121,6 +1150,7 @@ impl Script {
                 Err(e) => Reply::Failed(e),
             },
             Request::Settings(kit, change) => settings_reply(host, &kit, change),
+            Request::SceneData(kit, change) => scene_data_reply(host.editor(), &kit, change),
             Request::Listen(kit, kinds) => done(host.listen(&kit, &kinds)),
             Request::TakeChanges(kit) => {
                 Reply::Text(Some(serde_json::json!(host.take_changes(&kit)).to_string()))

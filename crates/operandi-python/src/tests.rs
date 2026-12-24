@@ -1078,6 +1078,37 @@ fn settings_last_for_the_session_without_a_folder() {
     assert_eq!(ok(&mut e, read), "[1]\n2\n");
 }
 
+#[test]
+fn a_kit_keeps_data_in_the_scene_as_part_of_the_scripts_undo_step() {
+    let mut e = Editor::default();
+    let steps = e.history.undo.len();
+    let out = ok(
+        &mut e,
+        "from operandi import scene_data
+scene_data.set('at', {'x': [1, 2.5]}, kit='toy')
+scene_data.set('none', None, kit='toy')
+scene_data.set('gone', 1, kit='toy')
+scene_data.remove('gone', kit='toy')
+print(scene_data.all(kit='toy'), scene_data.get('at', kit='other'))
+print(scene_data.get('none', 5, kit='toy'), scene_data.get('gone', 5, kit='toy'))",
+    );
+    assert_eq!(out, "{'at': {'x': [1, 2.5]}, 'none': None} None\nNone 5\n");
+    assert_eq!(e.history.undo.len(), steps + 1);
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    let left = "from operandi import scene_data\nprint(scene_data.all(kit='toy'))";
+    assert_eq!(ok(&mut e, left), "{}\n");
+    let bad = run(
+        &mut e,
+        "from operandi import scene_data\nscene_data.set('', 1, kit='toy')",
+    );
+    assert!(bad.error.is_some_and(|e| e.contains("a name")));
+    let bad = run(
+        &mut e,
+        "from operandi import scene_data\nscene_data.set('a', 1, kit='../toy')",
+    );
+    assert!(bad.error.is_some_and(|e| e.contains("Kit id")));
+}
+
 /// The kinds `operandi.on` checks are the ones the app looks for, and a
 /// host that doesn't look says so instead of staying silent.
 #[test]

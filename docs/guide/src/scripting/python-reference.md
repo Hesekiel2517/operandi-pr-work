@@ -328,6 +328,10 @@ Calls fn(event) after something changed, on Operandi's turn; the answer's close(
 
 What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. A row of the kit's Preferences page ([[setting]] in kit.toml) is one of them: get() gives its default until it is changed, and set() refuses a value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
 
+### `operandi.scene_data`
+
+What a kit keeps in the scene. operandi.scene_data.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. They are saved with the scene and undone with it, and stay in it when the kit is off or not installed. Each kit has its own; inside a kit's code kit= is known, a script gives it. For what belongs to the person and not to one scene, use operandi.settings.
+
 ### `operandi.panel_set(panel, key, value)`
 
 Sets a value of a kit's panel ([[panel]] in kit.toml); key "status" sets its status line ("Connected"). panel is "<kit>.<panel>", or just the panel's id inside the kit's own code.
