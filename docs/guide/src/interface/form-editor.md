@@ -102,9 +102,10 @@ Pie…**. See [Pie menus](pie-menus.md).
 ### Dynamic Toolbox
 
 A **Dynamic Toolbox** shows different tools in each selection mode. It
-starts with four groups: **Vertices**, **Edges** and **Polygons** hold the
-standard Vertex, Edge and Polygon tools, and **Items** holds the
-[item tools](#the-items-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
+starts with five groups: **Vertices**, **Edges** and **Polygons** hold the
+standard Vertex, Edge and Polygon tools, **Items** holds the
+[item tools](#the-items-tools), and **Materials** holds the
+[material tools](#the-materials-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
 to Edges mode swaps in the edge tools. The canvas draws every group
 open, with its modes beside its title and a **+ Row** button under it.
 Click a group's title to select it, then change its **In Mode** to share
@@ -156,6 +157,24 @@ without drawing, or pick another tool first, no empty item is left behind. Undo 
 then its empty item. **Shift**-click makes a 1 m shape as a new item straight away
 (a Teapot for **Ellipsoid**, a Plane for **Text**), and **Control**-click
 adds a 1 m shape to the selected mesh.
+
+### The Materials tools
+
+In **Materials** mode a click picks every polygon with the same material, so
+most of these work on a whole material at once:
+
+| Section | What is there |
+|---|---|
+| **Assign** | **Set Material**, **Set Part** and **Assign Selection Set** for the selected polygons |
+| **Click Picks By** | What a click goes by: **Material**, **Part** or **Selection Set** |
+| **Select** | **All**, **None**, **Invert**, and **Outline**, which selects the edges around the selection and switches to **Edges** mode |
+| **Show** | **Hide Selected**, **Hide Unselected** and **Unhide** |
+| **Edit** | **Cut**, **Copy**, **Paste** and **Delete** |
+| **Shape** | **Bevel**, **Extrude**, **Smooth Shift**, **Thicken** and **Flip** |
+
+The other polygon tools work in this mode too; they are on the **Polygon**
+tab. A Dynamic Toolbox without a **Materials** group shows its **Polygons**
+group here instead.
 
 ### Turning a form into a Dynamic Toolbox
 

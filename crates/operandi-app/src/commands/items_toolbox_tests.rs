@@ -7,7 +7,7 @@ use crate::*;
 const WINDOW: Vec2 = vec2(1440., 900.);
 
 /// Each command line under `controls`, held lists included.
-fn lines(controls: &[Control]) -> Vec<String> {
+pub(super) fn lines(controls: &[Control]) -> Vec<String> {
     let mut out = Vec::new();
     for control in controls {
         out.extend(control.command.clone());
