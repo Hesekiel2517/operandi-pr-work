@@ -55,8 +55,8 @@ struct EdgeUse {
 }
 
 /// Checks `mesh` with its points moved by `world` (an item's world matrix,
-/// so volume and area come out in scene units and a mirrored item reads as
-/// it looks).
+/// so volume and area come out in scene units). The view keeps a mirrored
+/// item's polygons facing out, so mirroring alone isn't inside out.
 pub fn report(mesh: &Mesh, world: DMat4) -> MeshReport {
     let points: Vec<DVec3> = mesh
         .vertices
@@ -71,6 +71,9 @@ pub fn report(mesh: &Mesh, world: DMat4) -> MeshReport {
     let mut out = report_polygons(&points, &surfaces);
     out.lines = mesh.faces.len() - surfaces.len();
     out.polygons = mesh.faces.len();
+    if world.determinant() < 0. && out.volume.is_some_and(|v| v > 0.) {
+        out.inside_out = !out.inside_out;
+    }
     out
 }
 
@@ -262,6 +265,19 @@ mod tests {
         let r = check(&points, &polygons);
         assert!(r.closed && r.inside_out);
         assert!((r.volume.unwrap() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mirroring_an_item_does_not_turn_it_inside_out() {
+        let mirror = DMat4::from_scale(DVec3::new(-2.0, 1.0, 1.0));
+        let mut mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 0).unwrap();
+        let r = report(&mesh, mirror);
+        assert!(r.closed && !r.inside_out, "{r:?}");
+        assert!((r.volume.unwrap() - 2.0).abs() < 1e-12);
+        for f in &mut mesh.faces {
+            f.vertices.reverse();
+        }
+        assert!(report(&mesh, mirror).inside_out);
     }
 
     #[test]
