@@ -2109,9 +2109,7 @@ fn native_version(
     preset: Option<&crate::preset::PresetHeader>,
     has_graphs: bool,
 ) -> u32 {
-    if let Some(version) = scene_features::version_needed(scene) {
-        version
-    } else if let Some(version) = native_version_from_96(scene) {
+    if let Some(version) = native_version_from_96(scene) {
         version
     } else if has_stack_row_properties(scene) {
         STACK_ROW_PROPERTIES_VERSION
@@ -2259,8 +2257,8 @@ fn native_version(
 /// Whether a scene holds something a native version introduced.
 type VersionCheck = fn(&Scene) -> bool;
 
-/// The newest version `scene` needs among these features (96 to 203; later
-/// ones are in `scene-features/`).
+/// The newest version `scene` needs among the features on the list of new
+/// ones (`scene-features/`) and these (96 to 203).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
     let checks: [(VersionCheck, u32); 101] = [
         (has_time_scale, TIME_SCALE_VERSION),
@@ -2380,10 +2378,12 @@ fn native_version_from_96(scene: &Scene) -> Option<u32> {
         (has_v101_avbd, CONSTRAINT_VERSION),
         (has_v96_physics, PHYSICS_VERSION),
     ];
-    checks
-        .into_iter()
-        .find(|(has, _)| has(scene))
-        .map(|(_, version)| version)
+    scene_features::version_needed(scene).or_else(|| {
+        checks
+            .into_iter()
+            .find(|(has, _)| has(scene))
+            .map(|(_, version)| version)
+    })
 }
 
 /// [`native_version`] for scenes nothing newer than version 27 needs.
