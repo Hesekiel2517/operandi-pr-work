@@ -6,7 +6,8 @@
 //!
 //! Env: FIRE_VOXEL (m, default 0.01), FIRE_FRAMES (default 48), FIRE_SIZE
 //! (picture height, default 360), FIRE_SAMPLES (default 64), FIRE_MODE
-//! (`ramp`, the viewport's fire, or `blackbody`, physical; default ramp).
+//! (`ramp`, the viewport's fire, or `blackbody`, physical; default ramp),
+//! FIRE_GPU (1: the graphics card; default 0).
 use glam::DVec3;
 use operandi_cycles::volumes::{Fire, RenderVolume, VolumeGrids, VolumeLook};
 use operandi_cycles::{RenderMesh, Settings, View, render, scene_meshes};
@@ -37,6 +38,7 @@ fn setup(voxel: f32, frames: i32) -> SimSetup {
         burn_rate: 6.0,
         heat: 500.0,
         smoke: 0.3,
+        ..FireSettings::default()
     });
     desc.vorticity = 0.6;
     desc.heat_lift = 0.02;
@@ -158,7 +160,7 @@ fn main() {
             View::perspective(eye, right, up, forward, 0.3),
         );
         s.samples = samples;
-        s.gpu = false;
+        s.gpu = env("FIRE_GPU", 0u8) != 0;
         s.denoise = false;
         // A dark room: the fire is the brightest thing in it.
         s.sun_strength = env("FIRE_SUN", 0.15f32);
@@ -166,7 +168,11 @@ fn main() {
         s.volumes = vec![volume(&f, &mode)];
         let t = std::time::Instant::now();
         let image = render(&meshes, &s).unwrap();
-        eprintln!("frame {frame}: rendered in {:.1?}", t.elapsed());
+        eprintln!(
+            "frame {frame}: rendered on {} in {:.1?}",
+            image.device,
+            t.elapsed()
+        );
         let path = out.join(format!("fire-{mode}-{frame:03}.png"));
         let rgba: Vec<u8> = image
             .rgba

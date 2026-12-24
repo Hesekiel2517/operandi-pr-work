@@ -132,6 +132,45 @@ fn smoke_darkens_the_wall_behind_it() {
     );
 }
 
+/// Smoke before the wall, and fire alone in the dark, on the graphics card
+/// and on the processor. Ignored by default: it needs a card, and Cycles
+/// first builds its programs for that card, which takes minutes.
+#[cfg(feature = "cycles")]
+#[test]
+#[ignore = "needs a graphics card; run with --ignored"]
+fn the_graphics_card_renders_volumes_like_the_processor() {
+    assert!(!no_volumes(), "this library can't render volumes");
+    let smoke = VolumeLook {
+        density: 20.0,
+        color: [0.2, 0.2, 0.2],
+        ..VolumeLook::default()
+    };
+    let fire = VolumeLook {
+        density: 2.0,
+        flame_strength: 5.0,
+        flame_color: [1.0, 0.5, 0.1],
+        ..VolumeLook::default()
+    };
+    let before_a_wall = settings(vec![volume(dense(1.0, 0.0, 0.0), smoke)]);
+    let mut in_the_dark = settings(vec![volume(dense(1.0, 0.0, 1.0), fire)]);
+    in_the_dark.sun_strength = 0.0;
+    in_the_dark.world.clear();
+    for (name, meshes, mut s) in [
+        ("smoke", wall(), before_a_wall),
+        ("fire", Vec::new(), in_the_dark),
+    ] {
+        s.samples = 64;
+        let processor = middle(&render(&meshes, &s).unwrap());
+        s.gpu = true;
+        let image = render(&meshes, &s).unwrap();
+        assert!(image.used_gpu, "{name} rendered on {}", image.device);
+        let card = middle(&image);
+        eprintln!("{name}: {} {card:?}, processor {processor:?}", image.device);
+        let (a, b) = (luminance(card), luminance(processor));
+        assert!(b > 0.0 && (a - b).abs() < 0.1 * b, "{name}: {a} vs {b}");
+    }
+}
+
 #[cfg(feature = "cycles")]
 #[test]
 fn heat_and_flame_glow() {
