@@ -848,6 +848,11 @@ fn paint_status(ui: &Ui, at: Pos2, status: Option<ChannelStatus>) {
 /// rows with no left label (checkboxes, buttons; UIC-115/116).
 pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRects, Response) {
     let status = take_status();
+    if super::captions::on() {
+        let rects = super::captions::frame(ui, label.unwrap_or_default());
+        let id = ui.unique_id().with("captioned");
+        return (rects, ui.interact(rects.label, id, Sense::hover()));
+    }
     let width = label.map_or(0., |l| widgets::text_width(ui, l).ceil());
     // #611: a vector's first row keeps its axis letter beside its field.
     let head = label

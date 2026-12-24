@@ -118,6 +118,10 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   uses the preset builder’s height slot, then becomes a Bump layer before
   installation. Explicit format lwo3 otherwise uses
   `lwo_write/modern.rs` for static node surfaces and per-corner normals.
+  A static surface also writes Clearcoat (with Clearcoat Gloss), Sheen,
+  Subsurface and Anisotropic when they are set, as the inverse of
+  `lwo/lwo3/channels.rs`; opacity and the inputs Principled BSDF lacks
+  are named in the export notes.
   Extension-only .lwo and LWS companions still use LWO2.
 - CAD export: `cad.rs` (shared exact surfaces), `step.rs`, `iges.rs`.
 

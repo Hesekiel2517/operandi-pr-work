@@ -227,6 +227,9 @@ A few things that trip up a first pull request from Windows:
    your change makes or breaks one. A departure needs the maintainer's
    OK, but that OK comes in review: build it, say in the pull request
    which rule you departed from and why, and carry on.
+   A new kind of saved data doesn't pick a scene file version: add a small
+   file for it, and it gets its number when it lands
+   ([scene-features/README.md](crates/operandi-core/scene-features/README.md)).
    Anything a user can see or do needs its User Guide page in the same
    pull request (UIC-300; [docs/guide/RULES.md](docs/guide/RULES.md)).
 6. Run the checks with the pinned toolchain:
@@ -285,11 +288,15 @@ A few things that trip up a first pull request from Windows:
    their changes don't clash. Tests check the sorted lists and name any
    entry that's out of place; [AGENTS.md](AGENTS.md) ("Code") lists which
    lists are sorted and which keep a user-visible order.
-9. If an AI coding tool helped, end each commit message with a
+9. Say what changed in one new file in `docs/notes/`
+   ([how to write it](docs/notes/README.md)). Leave `CHANGELOG.md` and
+   `docs/PROGRESS.md` alone: everyone used to edit the same lines there, so
+   pull requests kept clashing.
+10. If an AI coding tool helped, end each commit message with a
    `Co-Authored-By` line for it (for example
    `Co-Authored-By: Claude <noreply@anthropic.com>`) and name the tool in
    the pull request.
-10. Open a pull request and fill in its checklist. Jason reviews and merges;
+11. Open a pull request and fill in its checklist. Jason reviews and merges;
    `main` only changes through pull requests. Pull requests by the
    area owners (below) in their own area don't wait for Jason's review.
 

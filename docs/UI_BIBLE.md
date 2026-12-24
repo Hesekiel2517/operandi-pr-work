@@ -478,6 +478,27 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   exports. A kit may give each primitive its own colour; without one it
   uses the theme role's colour. A selected item always draws in the
   selection colour. [OP] (Jason 2026-12-22.)
+- **UIC-332** Value strip: a drag in a view shows the values it changes in
+  a row at that view's bottom centre, for every tool with number fields
+  and for a Mesh Stack step's own handles: at most three, by name, with any
+  mouse button, whether a handle, a haul or the tool's own drag changes
+  them; Move, Rotate and Scale show X, Y and Z together. It fades in,
+  stays 1 s after the last change or the release, then fades out; while
+  the pointer is on it or a value is open it stays. [ref] The boxes are the
+  tool's own number fields (UIC-51..57) without arrows, each value centred
+  over its name in small text, see-through; dragging a value still changes
+  it. They read short: at most three decimals, one for angles and
+  percentages, metres under one as millimetres (another Default Unit is
+  kept), and never 0 for a value that isn't; an open field shows the whole
+  number. The readout beside the handle writes distances the same way.
+  A group's link still counts, its button stays in the panel. The hint
+  line under it fades out and the handle's readout moves clear. While it
+  shows, **Tab** or **Enter** opens the value just dragged (the first of
+  several), Tab moves on, and Enter gives the keyboard back to the view;
+  once it is gone both keys do their usual job. Channel Haul has its own
+  panel (UIC-66) and shows no strip. (Approved deviations, Jason
+  2026-12-24: every tool and drag shows it, also where the reference shows
+  none; Tab opens the dragged value, where the reference opens the first.)
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -1650,3 +1671,4 @@ UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
 UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
+UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
