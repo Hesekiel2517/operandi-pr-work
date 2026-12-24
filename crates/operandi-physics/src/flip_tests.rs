@@ -271,6 +271,7 @@ fn projected_velocity_is_divergence_free() {
     let mut solids = Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     };
     crate::smoke_world::mark_solids(
         &crate::smoke_world::body_colliders(&setup, &mut ShapeCache::default()),

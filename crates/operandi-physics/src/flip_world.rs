@@ -152,6 +152,9 @@ pub(crate) struct FlipWorld {
     /// What the pressure did to the cloth this frame: per sheet and point,
     /// the impulse (`take_cloth_push`).
     cloth_push: std::sync::Mutex<Vec<(u32, u32, parry3d::math::Vector)>>,
+    /// Sand, snow and the other materials the liquid meets
+    /// (`flip_matter.rs`), as they are after their step this frame.
+    matter: crate::flip_matter::Matter,
 }
 
 /// The bodies and the moment of one step.
@@ -212,6 +215,7 @@ impl FlipWorld {
             sheets: ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             cloth_push: Default::default(),
+            matter: crate::flip_matter::Matter::of(&setup.mpms),
         }))
     }
 
@@ -299,6 +303,12 @@ impl FlipWorld {
             }
         }
         pushes
+    }
+
+    /// Keeps the materials as their step this frame left them (they step
+    /// before the liquid; `flip_matter.rs`).
+    pub fn see_matter(&mut self, frames: &[crate::mpm::MpmFrame]) {
+        self.matter.see(frames);
     }
 
     /// Keeps the cloth as it is before the next step (the liquid steps
@@ -468,9 +478,14 @@ impl FlipWorld {
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
+            matter: Vec::new(),
         };
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solids(&self.colliders, d, m.before, m.now, m.t, &mut solids);
+        }
+        if run.desc.push_bodies && run.desc.collide && self.matter.any() {
+            let back = (1.0 - m.t).max(0.0) * self.frame_seconds;
+            self.matter.mark(d, back, &mut solids);
         }
         solids
     }
@@ -631,6 +646,9 @@ impl FlipWorld {
         fall_freely(&mut vel, &known, &free, &old_known);
         enforce_shut(&mut vel, &faces.open, &faces.velocity);
         self.move_particles(run, particles, (&vel, &old), &placed, (m.h, m.walls));
+        if !solids.matter.is_empty() {
+            crate::flip_matter::keep_out(d, solids, particles);
+        }
         if run.desc.reseed {
             let time = ReseedTime {
                 seed: self.seed,

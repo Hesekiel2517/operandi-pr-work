@@ -80,9 +80,14 @@ pub(crate) struct Wet {
 impl LiquidField {
     /// The liquids `of` from the particles in `now`.
     pub fn new(of: &[LiquidOf], now: &FrameState) -> LiquidField {
+        LiquidField::of_frames(of, &now.flips)
+    }
+
+    /// The liquids `of` from their particles in `flips`.
+    pub fn of_frames(of: &[LiquidOf], flips: &[crate::flip::FlipFrame]) -> LiquidField {
         let liquids = (of.iter())
             .filter_map(|&l| {
-                let frame = now.flips.iter().find(|f| f.flip == l.flip)?;
+                let frame = flips.iter().find(|f| f.flip == l.flip)?;
                 let mut cells: HashMap<[i32; 3], (f32, Vector)> = HashMap::new();
                 for (p, v) in frame.positions.iter().zip(&frame.velocities) {
                     let key = (Vector::from_array(*p) / l.dx)

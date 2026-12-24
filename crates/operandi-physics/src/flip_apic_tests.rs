@@ -146,6 +146,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
     let solids = Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     };
     let moment = Moment {
         before: &state,

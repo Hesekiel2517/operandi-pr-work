@@ -73,6 +73,9 @@ mod group;
 
 #[path = "mpm_cloth.rs"]
 mod cloth;
+
+#[path = "mpm_water.rs"]
+mod water;
 use couple::Carried;
 pub(crate) use couple::{Meeting, find_supports};
 pub use couple::{Mover, Pushed};
@@ -158,6 +161,10 @@ pub(crate) struct MpmWorld {
     /// What the material did to the cloth this frame: per sheet and
     /// point, the impulse (`take_cloth_grains`).
     grains: std::sync::Mutex<Vec<(u32, u32, Vector)>>,
+    /// The liquids the material meets (`mpm_water.rs`), as they are at
+    /// the frame's start (`see_liquids`).
+    liquids: Vec<crate::cloth_liquid::LiquidOf>,
+    water: water::Water,
 }
 
 impl MpmWorld {
@@ -219,6 +226,8 @@ impl MpmWorld {
             sheets: crate::flip_cloth::ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             grains: Default::default(),
+            liquids: crate::cloth_liquid::LiquidOf::of(&setup.flips),
+            water: Default::default(),
         }))
     }
 
@@ -320,6 +329,7 @@ impl MpmWorld {
         if carried.is_empty()
             && points.values.is_empty()
             && !self.meets(run)
+            && !self.wets(run)
             && self.step_on_gpu(run, points, before, now)
         {
             return;
@@ -347,6 +357,7 @@ impl MpmWorld {
             if !self.forces.is_empty() {
                 self.push_with_forces(run, &mut s, frame, t, dt);
             }
+            self.soak(run, &mut s, dt);
             posed.clear();
             if d.collide {
                 self.pose_colliders(before, now, t, &mut posed);

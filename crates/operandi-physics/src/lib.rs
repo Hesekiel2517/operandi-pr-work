@@ -44,6 +44,7 @@ mod flip_curvature;
 mod flip_grid;
 mod flip_islands;
 mod flip_level;
+mod flip_matter;
 mod flip_packed;
 mod flip_pressure;
 mod flip_reseed;
@@ -240,6 +241,8 @@ mod reshape_tests;
 mod rope_tests;
 #[cfg(test)]
 mod rules_tests;
+#[cfg(test)]
+mod sand_water_tests;
 #[cfg(test)]
 mod scene_probes;
 #[cfg(test)]

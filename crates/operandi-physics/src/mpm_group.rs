@@ -208,6 +208,7 @@ impl MpmWorld {
             if !self.forces.is_empty() {
                 self.push_with_forces(r, s, step.frame, step.t, dt);
             }
+            self.soak(r, s, dt);
             // Each body falls by its own gravity, so the nodes get none.
             for v in &mut s.v {
                 *v += gravity * dt;
