@@ -42,7 +42,7 @@ use crate::shape_cache::ShapeCache;
 use crate::smoke::{
     GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource,
 };
-use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
+use crate::smoke_advect::{Ambient, Dims, Velocity, advect, keep_amount, par_map};
 use crate::smoke_islands::{Busy, hull, rebox};
 use crate::smoke_live::{Live, cover};
 use crate::smoke_pressure::{Boundary, face_sides, project};
@@ -749,7 +749,8 @@ fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<
         .collect();
     let sources: Vec<&[f32]> = moving.iter().map(|f| f.as_slice()).collect();
     let moved = advect(&sources, d.n, Dims::node_offset(None), &vel, h, ambient);
-    for (field, values) in moving.iter_mut().zip(moved) {
+    for (field, mut values) in moving.iter_mut().zip(moved) {
+        keep_amount(field, &mut values);
         **field = values;
     }
     let [u, v, w]: [Vec<f32>; 3] = faces.try_into().unwrap_or_default();
@@ -806,12 +807,14 @@ fn advect_grid_gpu(
         return false;
     };
     let mut channel_values = moved.split_off(3);
-    for (&k, values) in moving.iter().zip(channel_values.drain(..)) {
-        match k {
-            0 => grid.density = values,
-            1 => grid.temperature = values,
-            _ => grid.fuel = values,
-        }
+    for (&k, mut values) in moving.iter().zip(channel_values.drain(..)) {
+        let field = match k {
+            0 => &mut grid.density,
+            1 => &mut grid.temperature,
+            _ => &mut grid.fuel,
+        };
+        crate::smoke_advect::keep_amount(field, &mut values);
+        *field = values;
     }
     let [u, v, w]: [Vec<f32>; 3] = match moved.try_into() {
         Ok(faces) => faces,

@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Smoke no longer grows by itself after its source stops: a puff that
+  rolled into a ring gained about a fifth of its smoke in two seconds, and
+  with Vorticity on it still grew. Smoke and fire simulate a little
+  differently than before.
+
 - Big LXO scenes open: a CAD model with thousands of parts, or a scene full
   of a renderer plug-in's materials, used to stop at "Metadata record count
   limit". How big a scene can be now depends on the computer's free memory.

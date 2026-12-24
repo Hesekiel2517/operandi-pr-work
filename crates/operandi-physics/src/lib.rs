@@ -242,6 +242,8 @@ mod scene_probes;
 mod setup_tests;
 #[cfg(test)]
 mod simulation_tests;
+#[cfg(test)]
+mod smoke_amount_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod smoke_gpu_tests;
 #[cfg(test)]
