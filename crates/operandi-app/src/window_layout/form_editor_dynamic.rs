@@ -222,6 +222,7 @@ impl Operandi {
             .filter(|p| p.panel == panel)
         {
             open.pinned = true;
+            open.opened_from = None;
         }
     }
 }

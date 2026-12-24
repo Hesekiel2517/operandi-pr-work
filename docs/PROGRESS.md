@@ -5999,3 +5999,6 @@ Provisional material, lighting and overlay choices are recorded under
 - **Any toolbox form as a Dynamic Toolbox (Jason, 2026-12-24, branch
   form-to-dynamic-toolbox):** a Dynamic Toolbox checkbox in the Form Editor
   (`operandi.form.set attr:dynamic`, `form_editor_dynamic.rs`).
+  UIC-212). A wider one fits more buttons per line (`toolbox_columns.rs`),
+  and it opens as far from the pointer as it was dragged
+  (`popover_offset.rs`).

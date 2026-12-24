@@ -66,6 +66,38 @@ fn the_corner_resizes_the_dynamic_toolbox() {
     assert!(!a.panel_popovers.active.as_ref().unwrap().pinned);
 }
 
+/// Dragged wider, more buttons fit side by side, all one width and in the
+/// same order; at its usual width there is one per line.
+#[test]
+fn a_wider_one_fits_more_buttons_per_line() {
+    let root = data_root();
+    let (mut a, ctx) = open(&root, pos2(400., 100.));
+    a.run(Command::Mode(Mode::Polygon));
+    frames(&mut a, &ctx, 2);
+    // The tool bar behind shows other tools: only the popover draws these.
+    let first = |a: &Operandi| {
+        ["Bevel", "Twist Bevel", "Extrude"].map(|l| crate::toolbox_form_tests::button_by_line(a, l))
+    };
+    let [one, two, three] = first(&a);
+    assert!(one.bottom() <= two.top() && two.bottom() <= three.top());
+    let usual = one.width();
+    drag(&mut a, &ctx, vec2(280., 0.));
+    let panel = rect(&a);
+    let now = first(&a);
+    for pair in now.windows(2) {
+        assert!((pair[0].width() - pair[1].width()).abs() < 1., "{now:?}");
+        let beside = pair[1].left() >= pair[0].right();
+        let below = pair[1].top() >= pair[0].bottom();
+        assert!(beside || below, "in order: {now:?}");
+    }
+    assert!(
+        now.windows(2).any(|p| p[1].left() >= p[0].right()),
+        "{now:?}"
+    );
+    assert!(now[0].width() < usual, "{} then {usual}", now[0].width());
+    assert!(now.iter().all(|b| panel.contains_rect(*b)), "{now:?}");
+}
+
 /// It opens at that size again, also after a restart; another form and
 /// the other popovers keep their own.
 #[test]
