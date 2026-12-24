@@ -71,8 +71,12 @@ Locators** in the view's options (**O**) to see them.
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
-**Esc** with no tool active also clears the selection. Each change to the
-selection is one undo step.
+With no tool active, press **Esc** to clear the selection. In
+**Vertices**, **Edges** or **Polygons**, press it a second time to deselect
+every item and every row in the **Shader Tree** too. If no points, edges
+or polygons are selected, or you are in **Items**, one press does it. The
+pointer can be over the view, the **Items list**, the **Shader Tree** or
+**Properties**. Each change to the selection is one undo step.
 
 In **Items** mode the drags pick whole items, and they reach every item in
 the view, selected or not:

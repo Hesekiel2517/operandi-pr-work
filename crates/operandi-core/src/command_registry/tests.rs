@@ -315,7 +315,8 @@ fn headless_entries_carry_their_arguments() {
     // Fifteen operandi.shot.* commands (the shot list).
     // Six operandi.bake.item.* commands (bake items).
     // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
-    assert_eq!(crate::command_exec::specs().count(), 716);
+    // operandi.physics.cloth.attach (cloth points on rigid bodies, PHYS-Q59).
+    assert_eq!(crate::command_exec::specs().count(), 717);
 }
 
 #[test]

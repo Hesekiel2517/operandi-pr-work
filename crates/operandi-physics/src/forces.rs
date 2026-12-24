@@ -22,6 +22,7 @@ use crate::hooks::{HookBody, HookStep, StepHook};
 use rapier3d::parry::shape::TriMesh;
 
 use crate::setup::{BodyId, Pose, Vec3};
+use crate::values::Values;
 
 /// A force's identity, stable across edits; forces apply in id order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -155,6 +156,12 @@ pub struct ForceDesc {
     /// The mesh a Surface force pulls to, in the force frame's space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<ForceSurface>,
+    /// Scale by Value: the force pushes each particle, cloth point or
+    /// material point by this value of its, held to 0 to 1 (0 where it
+    /// has none), and pushes nothing without values: bodies, liquid and
+    /// smoke (PHYS-Q42, *provisional*).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
 }
 
 /// A triangle mesh for [`ForceKind::Surface`].
@@ -266,7 +273,7 @@ impl ForceField {
     /// The velocity change of every probe for the substep of `h` seconds
     /// that ends `t` (0 to 1) through the step to `frame`.
     pub fn pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32) -> Vec<Push> {
-        let mut pushes = self.force_pushes(probes, frame, t, h, true);
+        let mut pushes = self.force_pushes(probes, None, frame, t, h, true);
         if let Some(hook) = &self.hook {
             add_hook_pushes(hook.as_ref(), probes, &mut pushes, frame, t, h);
         }
@@ -275,12 +282,34 @@ impl ForceField {
 
     /// The forces' velocity change on particles (stage 4): no goals and no
     /// hook. Every probe carries its system's id, which a force's body
-    /// list may name.
-    pub fn pushes_on_points(&self, probes: &[Probe], frame: i32, t: f32, h: f32) -> Vec<Push> {
-        self.force_pushes(probes, frame, t, h, false)
+    /// list may name; `values` are the points' own, in probe order.
+    pub fn pushes_on_points(
+        &self,
+        probes: &[Probe],
+        values: Option<&Values>,
+        frame: i32,
+        t: f32,
+        h: f32,
+    ) -> Vec<Push> {
+        self.force_pushes(probes, values, frame, t, h, false)
     }
 
-    fn force_pushes(&self, probes: &[Probe], frame: i32, t: f32, h: f32, goals: bool) -> Vec<Push> {
+    /// Whether a force scales by a value (so its points stay off the
+    /// graphics card, which doesn't read values).
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    pub fn by_value(&self) -> bool {
+        self.forces.iter().any(|f| f.by_value.is_some())
+    }
+
+    fn force_pushes(
+        &self,
+        probes: &[Probe],
+        values: Option<&Values>,
+        frame: i32,
+        t: f32,
+        h: f32,
+        goals: bool,
+    ) -> Vec<Push> {
         let time = self.clock.elapsed(frame, t);
         let forces: Vec<(&ForceDesc, Pose, f32, Option<&TriMesh>)> = (self.forces.iter())
             .zip(&self.surfaces)
@@ -291,13 +320,21 @@ impl ForceField {
             .collect();
         probes
             .iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(i, p)| {
                 let mut push = Push::default();
                 for (desc, pose, strength, mesh) in &forces {
                     if desc.bodies.as_ref().is_some_and(|b| !b.contains(&p.id)) {
                         continue;
                     }
-                    let (lin, ang) = force_on(desc, (*pose, *mesh), *strength, p, time);
+                    let share = match &desc.by_value {
+                        None => 1.0,
+                        Some(name) => values.map_or(0.0, |v| share_of(v.value(name, i))),
+                    };
+                    if share == 0.0 {
+                        continue;
+                    }
+                    let (lin, ang) = force_on(desc, (*pose, *mesh), *strength * share, p, time);
                     let scale = if desc.per_mass { h } else { h / p.mass };
                     add(&mut push.linear, scale_v(lin, scale));
                     // Angular drag is a rate, never a torque.
@@ -318,6 +355,105 @@ impl ForceField {
             .binary_search_by_key(&id, |g| g.body)
             .ok()
             .map(|i| &self.goals[i])
+    }
+}
+
+/// Words a force takes on the graphics card (`cloth_gpu.wgsl`).
+#[cfg(feature = "gpu")]
+pub(crate) const FORCE_WORDS: usize = 20;
+
+#[cfg(feature = "gpu")]
+impl ForceField {
+    /// The forces that reach `id` in the step to `frame`, as the card's
+    /// words ([`FORCE_WORDS`] each, `force_push` in `cloth_gpu.wgsl`);
+    /// `None` when one can't go there (a Surface force, or a step hook).
+    pub(crate) fn card_words(&self, id: BodyId, frame: i32) -> Option<Vec<u32>> {
+        if self.hook.is_some() || !self.goals.is_empty() {
+            return None;
+        }
+        let f = f32::to_bits;
+        let mut words = Vec::new();
+        for desc in &self.forces {
+            if desc.by_value.is_some() {
+                // The card has no simulation values.
+                return None;
+            }
+            if desc.bodies.as_ref().is_some_and(|b| !b.contains(&id)) {
+                continue;
+            }
+            let (pose, strength) = at_frame(desc, frame);
+            let mut params = [0u32; 5];
+            let kind = match desc.kind {
+                ForceKind::Directional => 0,
+                ForceKind::Wind { speed } => {
+                    params[0] = f(speed);
+                    1
+                }
+                ForceKind::Radial => 2,
+                ForceKind::Newton { softening } => {
+                    params[0] = f(softening);
+                    3
+                }
+                ForceKind::Drag { .. } => 4,
+                ForceKind::Vortex { inward } => {
+                    params[0] = f(inward);
+                    5
+                }
+                ForceKind::Turbulence {
+                    frequency,
+                    octaves,
+                    seed,
+                    speed,
+                } => {
+                    params = [
+                        f(frequency),
+                        octaves,
+                        seed as u32,
+                        (seed >> 32) as u32,
+                        f(speed),
+                    ];
+                    6
+                }
+                ForceKind::Surface { .. } => return None,
+            };
+            let (region, curve, shape) = match desc.falloff {
+                None => (0, 0, [0.0; 3]),
+                Some(fo) => {
+                    let curve = fo.curve as u32 | u32::from(fo.invert) << 8;
+                    match fo.region {
+                        FalloffRegion::Sphere { radius } => (1, curve, [radius, 0.0, 0.0]),
+                        FalloffRegion::Box { half_extents } => (2, curve, half_extents),
+                        FalloffRegion::Cylinder {
+                            radius,
+                            half_height,
+                        } => (3, curve, [radius, half_height, 0.0]),
+                        FalloffRegion::Linear { length } => (4, curve, [length, 0.0, 0.0]),
+                    }
+                }
+            };
+            let [px, py, pz] = pose.position;
+            let [qx, qy, qz, qw] = pose.rotation;
+            words.extend([kind, u32::from(desc.per_mass), region, curve]);
+            words.extend([f(px), f(py), f(pz), f(strength), f(qx), f(qy), f(qz), f(qw)]);
+            words.extend(params);
+            words.extend(shape.map(f));
+        }
+        Some(words)
+    }
+
+    /// Simulated seconds at `t` through the step to `frame` (the noise's
+    /// time).
+    pub(crate) fn elapsed(&self, frame: i32, t: f32) -> f32 {
+        self.clock.elapsed(frame, t)
+    }
+}
+
+/// A value as a force's share: 0 to 1, 0 when it isn't a number.
+fn share_of(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
     }
 }
 

@@ -26,7 +26,8 @@ use crate::opsim::{
     FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, FLIPS_FORMAT_NO_VALUES,
     MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST, MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT,
     PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU, SHAPES_FORMAT, SMOKES_FORMAT, TAG_BODY_VALUES,
-    TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
+    TAG_BROKEN, TAG_CHECKPOINT, TAG_CONSTRAINT_VALUES, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES,
+    VERSION, WHITEWATERS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -149,7 +150,12 @@ impl CacheFile {
             match chunk.tag {
                 TAG_MADE_BY => made_by = decode_made_by(&self.raw(chunk)?.rest()?)?,
                 TAG_SHAPES => decode_shapes(&self.raw(chunk)?.rest()?, cache)?,
-                TAG_BODY_VALUES => decode_body_values(&self.raw(chunk)?.rest()?, cache)?,
+                TAG_BODY_VALUES => {
+                    decode_values(&self.raw(chunk)?.rest()?, cache, |s| &mut s.body_values)?
+                }
+                TAG_CONSTRAINT_VALUES => decode_values(&self.raw(chunk)?.rest()?, cache, |s| {
+                    &mut s.constraint_values
+                })?,
                 TAG_CHECKPOINT if keep.checkpoints => {
                     let mut raw = self.raw(chunk)?;
                     let frame = raw.i32()?;
@@ -405,6 +411,7 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 whitewaters: Vec::new(),
                 shapes: Vec::new(),
                 body_values: Default::default(),
+                constraint_values: Default::default(),
             },
             contacts,
         };
@@ -457,20 +464,24 @@ fn decode_shapes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
 
 /// The body values onto their frames. A format this build doesn't know
 /// leaves the frames without them (the rules give them again).
-fn decode_body_values(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+fn decode_values(
+    raw: &[u8],
+    cache: &mut SimCache,
+    into: impl Fn(&mut crate::results::FrameState) -> &mut crate::values::Values,
+) -> Result<()> {
     let Some((&format, rest)) = raw.split_first() else {
-        return format_error("an empty chunk (body values)");
+        return format_error("an empty chunk (values)");
     };
     if format != BODY_VALUES_FORMAT {
         return Ok(());
     }
     let frames: Vec<(i32, crate::values::Values)> = match postcard::from_bytes(rest) {
         Ok(frames) => frames,
-        Err(e) => return format_error(&format!("the body values don't read: {e}")),
+        Err(e) => return format_error(&format!("the values don't read: {e}")),
     };
     for (frame, values) in frames {
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved_mut().state.body_values = values;
+            *into(&mut cached.solved_mut().state) = values;
         }
     }
     Ok(())
