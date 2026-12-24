@@ -167,6 +167,31 @@ impl Workers {
         self.program = Some(program);
     }
 
+    /// Whether no kit is on its way to running any more.
+    pub fn settled(&self) -> bool {
+        self.kits.values().all(|kit| {
+            matches!(
+                kit.state,
+                State::Running(_) | State::NoWorker | State::Failed(_)
+            )
+        })
+    }
+
+    /// The kits that can't run, and why.
+    pub fn failures(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.kits.iter().filter_map(|(id, kit)| match &kit.state {
+            State::Failed(reason) => Some((id.as_str(), reason.as_str())),
+            _ => None,
+        })
+    }
+
+    /// Turn every kit off; each may still run its `stop()`.
+    pub fn stop_all(&mut self) {
+        for id in self.kits.keys().cloned().collect::<Vec<_>>() {
+            self.stop(&id);
+        }
+    }
+
     pub fn is_known(&self, id: &str) -> bool {
         self.kits.contains_key(id)
     }

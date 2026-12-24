@@ -3,6 +3,7 @@
 //! `operandi-mcp` both use it.
 mod approval;
 mod callbacks;
+mod calls;
 mod catalog;
 mod child;
 mod driver_host;
@@ -12,6 +13,7 @@ mod mesh_positions;
 mod workers;
 
 pub use callbacks::CallbackPort;
+pub use calls::{KitCalls, callback_job};
 pub use catalog::interaction_review;
 pub use child::run_child_if_requested;
 pub use evaluation::EvaluationPort;

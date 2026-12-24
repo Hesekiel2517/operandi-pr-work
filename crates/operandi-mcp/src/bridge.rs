@@ -103,6 +103,8 @@ pub struct Bridge {
     /// Inside the running app (attached): app-only jobs such as frame
     /// renders and playblasts are left for the app to run.
     pub attached: bool,
+    /// The kits that run in their own processes (the app's, or `kits.rs`).
+    pub kits: operandi_kit_host::KitCalls,
 }
 
 /// Which file the headless session is, and the scene as last saved.
@@ -134,6 +136,7 @@ impl Bridge {
             editor,
             document: Document { path: None, saved },
             attached: false,
+            kits: Default::default(),
         }
     }
 
@@ -604,9 +607,13 @@ impl Bridge {
     fn python_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let code = req_str(args, "code")?.to_owned();
         let mut printed = String::new();
+        let kits = self.kits.clone();
         let mut out = self.staged(|e| {
             let outcome = operandi_python::run_blocking(
-                &mut crate::script_host::BridgeHost(e),
+                &mut crate::script_host::BridgeHost {
+                    editor: e,
+                    kits: &kits,
+                },
                 operandi_python::Source::file_text(code, "<bridge>"),
             );
             printed = outcome.output;
@@ -686,6 +693,31 @@ impl Bridge {
         self.staged(|e| (0..count).try_for_each(|_| e.dispatch(cmd.clone())))
     }
 
+    /// `command_run` of a command that a kit's function runs: to its end,
+    /// answering what it returned as `value`.
+    fn kit_function(&mut self, script: operandi_python::Script) -> Result<Value> {
+        let kits = self.kits.clone();
+        let mut outcome = operandi_python::Outcome::default();
+        let mut out = self.staged(|e| {
+            let mut host = crate::script_host::BridgeHost {
+                editor: e,
+                kits: &kits,
+            };
+            outcome = operandi_python::run_to_end(&mut host, script);
+            match outcome.error.take() {
+                None => Ok(()),
+                Some(error) => Err(format!("{}{error}", outcome.output)),
+            }
+        })?;
+        if !outcome.output.is_empty() {
+            out["output"] = json!(outcome.output);
+        }
+        if let Some(answer) = &outcome.answer {
+            out["value"] = serde_json::from_str(answer).map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
+
     fn command_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let given = req_str(args, "command")?;
         let empty = Map::new();
@@ -702,6 +734,12 @@ impl Bridge {
                 .scene
                 .standardize_auto_rig(self.document.path.as_deref(), given_args)?;
             return Ok(json!({ "path": path.to_string_lossy() }));
+        }
+        if let Some(kit) = operandi_core::kit_commands::find(&self.editor, given) {
+            let values = kit.bind_json(given_args)?;
+            if let Some(started) = self.kits.command(&self.editor, &kit, &values) {
+                return self.kit_function(started?);
+            }
         }
         let given_args = script_defaults(given, given_args);
         self.staged(|e| operandi_core::command_exec::run(e, given, &given_args))

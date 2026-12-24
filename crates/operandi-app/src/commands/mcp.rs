@@ -415,6 +415,7 @@ impl Operandi {
                 ..Default::default()
             },
             attached: true,
+            kits: self.kit_pythons.workers.calls(),
         };
         let response = protocol::handle(&mut bridge, &message);
         self.editor = bridge.editor;
@@ -636,6 +637,7 @@ impl Operandi {
         let mut bridge = operandi_mcp::Bridge {
             editor: std::mem::take(&mut self.editor),
             attached: true,
+            kits: self.kit_pythons.workers.calls(),
             ..Default::default()
         };
         let response = protocol::handle(&mut bridge, message);

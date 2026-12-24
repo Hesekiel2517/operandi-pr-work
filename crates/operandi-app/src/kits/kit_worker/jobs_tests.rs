@@ -259,6 +259,12 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     bench.until("the script ended", |app| !app.python.running());
     assert_eq!(bench.labels()[before..], ["Grow", "Script s.py"]);
 
+    // An AI app's `command_run` waits for it too.
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"command_run","arguments":{"command":"jobsKit.count","args":{"of":"us"}}}}"#;
+    let answer = bench.app.mcp_answer(call).unwrap();
+    let value = &answer["result"]["structuredContent"]["value"];
+    assert_eq!(value["of"], "us", "{answer}");
+
     // Its own command while it runs one: refused, not stuck.
     bench.app.execute("jobsKit.twice");
     bench.until("refused", |app| printed(app, "own: False"));
