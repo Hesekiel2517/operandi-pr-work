@@ -241,11 +241,26 @@ impl Operandi {
                     self.reconcile_worker_kits();
                 }
                 self.status = m;
+                if name == "operandi.kit.remove" {
+                    self.forget_removed_kit(name, rest);
+                }
             }
             Err(m) => {
                 self.status = m.clone();
                 self.last_failure = Some(m);
             }
+        }
+    }
+
+    /// `operandi.kit.remove id:<kit>` worked: what its panels kept goes too.
+    fn forget_removed_kit(&mut self, name: &str, rest: &str) {
+        let Ok(tokens) = command::tokens(rest) else {
+            return;
+        };
+        if let Ok(b) = operandi_core::command_args::bind(name, &tokens, &["id"])
+            && let Some(id) = b[0]
+        {
+            self.forget_kit_panel_values(id);
         }
     }
 

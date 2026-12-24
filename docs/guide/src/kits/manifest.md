@@ -158,14 +158,14 @@ API 2. One entry in the Kits menu. Details: [kit menus and panels](ui.md).
 
 ## [[panel]]
 
-API 2. A panel, a window listed under Layout > Windows/Palettes.
+API 2. A panel: a window listed under Layout > Windows/Palettes, which also docks as a tab ([Docking a kit's panel](ui.md#docking-a-kits-panel)).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `id` | text | yes | Letters and digits, starting lower case; unique in the kit. |
 | `label` | text | yes | The window's title. |
 | `status` | text | no | A status line with this text until `operandi.kit.panelSet ... key:status` sets another. |
-| `[[panel.field]]` | tables | no | `key`, `label`, `kind` (`distance`, `angle`, `percent`, `number`, `count`, `choice`, `check`, `text`), `default`, `min`/`max` (count), `choices` (choice). |
+| `[[panel.field]]` | tables | no | `key`, `label`, `kind` (`distance`, `angle`, `percent`, `number`, `count`, `choice`, `check`, `text`), `default`, `min`/`max` (count), `choices` (choice), `remember` (default `true`; `false` starts the value fresh each time, [Kept values](ui.md#kept-values)). |
 | `[[panel.button]]` | tables | no | `label` and `command` (as for `[[menu]]`); the panel's values fill the command's arguments of the same names. |
 
 A panel needs a field, a button or a status.

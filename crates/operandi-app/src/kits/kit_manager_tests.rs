@@ -564,6 +564,7 @@ fn kit_panel_fields_sit_in_their_sections() {
         values: Default::default(),
         status: Some("Idle".into()),
         hidden: Default::default(),
+        waiting: Default::default(),
     };
     let (sections, _) = crate::kit_ui::panel_sections(&p);
     let names: Vec<Option<String>> = sections.iter().map(|s| s.name.clone()).collect();
@@ -585,6 +586,7 @@ fn hidden_kit_panel_values_and_their_empty_sections_go() {
         values: Default::default(),
         status: None,
         hidden: Default::default(),
+        waiting: Default::default(),
     };
     assert_eq!(crate::kit_ui::panel_sections(&p).0.len(), 2);
     p.hidden.insert("b".into());

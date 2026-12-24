@@ -157,6 +157,8 @@ They now live here:
 | `crates/operandi-core/src/kits/kit_manifest.rs` | `kit.toml`, `KIT_API_VERSION`, the checks |
 | `crates/operandi-core/src/kits/kit_folder.rs` | Finding kits, `kits.toml` (on, and seen), packages (`.opkit`), installing, removing |
 | `crates/operandi-core/src/kits/kit_panel.rs` | Kit panels' values (`operandi.kit.panelGet`) |
+| `crates/operandi-app/src/kits/kit_panel_memory.rs` | Kit panels' values across restarts (`kit-panels.json`) |
+| `crates/operandi-app/src/window_layout/kit_panel_tab.rs` | Kit panels as docked tabs |
 | `crates/operandi-core/src/kits/kit_import.rs` | The importer table, helper protocol 1 |
 | `crates/operandi-core/src/kits/kit_reference.rs` | Modo-style kits: index.cfg, imports, conditions, `PART_RULES`, the port report |
 | `crates/operandi-core/src/kits/kit_commands.rs` | `[[command]]` tables, their checks, the kit command table (one per editor, `Editor::added_commands`), running them headless |
@@ -440,6 +442,7 @@ kind = "file"
 extensions = ["cube", "csp"]      # optional: what Browse… offers (any file without)
 save = false                      # optional: Browse… asks where to save a new file
 folder = false                    # optional: Browse… asks for a folder
+remember = true                   # optional: false for a value that isn't kept
 
 [[panel.button]]
 label = "Connect"
@@ -464,8 +467,13 @@ changes (once the pointer is let go), so the panel applies itself.
   `key` is checked and kept but not used yet (shortcuts come from the
   Input Map, and kits can't bind keys there yet).
 - **Panels.** Each panel is a palette listed under Layout >
-  Windows/Palettes while its kit is on (it opens as its own window; it
-  can't be docked into a layout yet). `operandi.panel.popover
+  Windows/Palettes while its kit is on (it opens as its own window, and
+  opens again after a restart). It is also a panel kind like Operandi's
+  own: the "+" of a panel group, the Window menu and the viewport zones
+  offer it, and `operandi.panel.show kind:{Kit Panel <kit>.<id>}` docks
+  it. Layouts save the tab under that name; with the kit off it keeps its
+  place and says so. Code: `operandi-app/src/window_layout/kit_panel_tab.rs`.
+  `operandi.panel.popover
   panel:kit.<kit>.<id>` opens it as a popover near the pointer instead,
   as the Panels pie opens Operandi's own panels: it closes when the
   pointer rolls off unless pinned, and a pinned popover stays when another
@@ -610,12 +618,23 @@ changes (once the pointer is let go), so the panel applies itself.
   `operandi.panel_get(panel, key=None)` read and set the values
   (`"status"` is the status line); inside the kit's own code `panel` may
   be just the panel's id. They run `operandi.kit.panelSet` and the query
-  `operandi.kit.panelGet`. Values start at the defaults when the kit is
-  turned on, survive a reload, and aren't saved. Call them on Operandi's
+  `operandi.kit.panelGet`. Call them on Operandi's
   turn (in a command, a `post` or `every` function), never from your own
   thread.
 
-Not in API 2 yet: docked kit panels, lights and instances in the
+- **Kept values.** Panel values off their default are kept in
+  `kit-panels.json` in the data folder, whether the person or the kit set
+  them, and are back before the kit's Python starts. A choice is kept by
+  name, so one the kit names while it runs (`<key>.choices`) comes back
+  once the kit offers it. `remember = false` on a field starts it at its
+  default each time: use it for passwords (the file is plain text) and for
+  values that only mean something while the kit runs. The status line and
+  `.hidden` always start fresh, `auto` buttons don't run when values come
+  back, and removing a kit forgets its values. An Operandi from before
+  2026-12-24 refuses a kit that uses `remember`; set `min_operandi`. Code:
+  `operandi-app/src/kits/kit_panel_memory.rs`.
+
+Not in API 2 yet: lights and instances in the
 snapshot, change events, `mesh_set` with normals and hard edges.
 
 Kit panels' values from Python: `operandi.panel_set(panel, key, value)` and
@@ -631,7 +650,7 @@ Later steps, each a small merge; API 1, 2 and 3 kits keep working
 through all of them:
 
 - exporters through the same helper route;
-- kit panels docked into layouts, kit entries in Operandi's own menus
+- kit entries in Operandi's own menus
   where the UI bible allows them, keys kits bind themselves;
 - Modo-style kits, step by step, each step flipping rows of `PART_RULES`
   (and the port report) to works: help, script aliases, key mappings and
