@@ -1,6 +1,7 @@
 //! A liquid whose mesh stays full (Keep Full, PHYS-Q61): one undo step per
 //! row, frames refused when not whole, a tap that pours far more than the
-//! same mesh filled once, a tap that opens later starting empty, and saved
+//! same mesh filled once, a tap that opens later starting empty, a tap
+//! with Fill Mesh off filling as it pours, and saved
 //! as its own scene file version (`scene-features/keep_full.feature`) only
 //! when set.
 #![cfg(feature = "physics")]
@@ -135,6 +136,16 @@ fn a_tap_that_opens_later_starts_empty() {
     println!("tap opening on frame 6: {got:?}");
     assert!(got[0] < 10, "nothing before it opens: {got:?}");
     assert!(got[1] > 100, "it pours once open: {got:?}");
+}
+
+#[test]
+fn a_tap_without_fill_mesh_fills_as_it_pours() {
+    let mut e = Editor::default();
+    let id = nozzle(&mut e);
+    set(&mut e, id, "fillMesh value:off");
+    set(&mut e, id, "keepFull value:on");
+    let got = points(&mut e, id, &[12]);
+    assert!(got[0] > 100, "Keep Full pours into the empty mesh: {got:?}");
 }
 
 #[test]
