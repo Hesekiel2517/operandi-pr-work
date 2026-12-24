@@ -48,8 +48,8 @@ pub const KNOWN: [(&str, &str); 7] = [
 pub const LIQUID_KNOWN: [(&str, &str); 1] = [("remove", "Above 0.5 a particle is taken out")];
 
 /// The names a cloth's solver reads, with what they do (PHYS-Q31,
-/// PHYS-Q37).
-pub const CLOTH_KNOWN: [(&str, &str); 6] = [
+/// PHYS-Q37, PHYS-Q62).
+pub const CLOTH_KNOWN: [(&str, &str); 7] = [
     (
         "breakStretch",
         "Above 0: how far a spring on the point may stretch past its length (0.5: half as long again) before it tears",
@@ -71,16 +71,20 @@ pub const CLOTH_KNOWN: [(&str, &str); 6] = [
         "Above 0.5 the point burns away with its triangles",
     ),
     (
+        "restScale",
+        "Times the length of the springs at the point: 1 as modelled, below 1 it pulls in like stretched rubber, above 1 it grows",
+    ),
+    (
         "stiffness",
         "Times the cloth's stiffness on the springs at the point: 1 as set, below 1 softer, 0 none",
     ),
 ];
 
 /// What a value added from the Add Value list starts at: its default in
-/// the solver (1 for stiffness, else 0).
+/// the solver (1 for stiffness and restScale, else 0).
 pub fn start_of(name: &str) -> f64 {
     match name {
-        "stiffness" => 1.0,
+        "restScale" | "stiffness" => 1.0,
         _ => 0.0,
     }
 }

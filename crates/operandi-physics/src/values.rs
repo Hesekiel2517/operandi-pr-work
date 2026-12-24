@@ -30,6 +30,11 @@ pub const INFLATE: &str = "inflate";
 /// stiffness (a spring takes the mean of its two points). 1 by default;
 /// 0 leaves the spring out.
 pub const STIFFNESS: &str = "stiffness";
+/// Cloth: the springs on the point are this many times their rest
+/// length (a spring takes the mean of its two points). 1 by default;
+/// below 1 the cloth pulls in like stretched rubber or shrink film,
+/// above 1 it grows.
+pub const REST_SCALE: &str = "restScale";
 /// Cloth: above 0.5 the point is held. It moves to `pinX/Y/Z` over the
 /// frame on every axis that has one and keeps its place on the others;
 /// the cloth around it hangs from it.
@@ -72,6 +77,10 @@ pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
 /// Cloth: 1 on a point once a spring on it has torn, else 0.
 pub const TORN: &str = "torn";
+/// Cloth (cloth_hold.rs): 1 on the points of a closed cloth that holds
+/// liquid; they keep out of the liquid even once the cloth tears, until
+/// they are out of it and go back to 0.
+pub const HOLDING: &str = "holding";
 /// Cloth: the push (N·s, per axis) other cloths gave the point in the
 /// frame before, which it takes in the next (`cloth_cloth.rs`); only
 /// while one did.
@@ -94,7 +103,7 @@ pub fn is_hit(name: &str) -> bool {
 /// The value an element without the channel has.
 pub fn default_of(name: &str) -> f32 {
     match name {
-        STIFFNESS | ACTIVE => 1.0,
+        STIFFNESS | ACTIVE | REST_SCALE => 1.0,
         _ => 0.0,
     }
 }

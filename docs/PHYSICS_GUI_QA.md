@@ -397,3 +397,20 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Set Take In From to Nothing: Take In by Value greys out and no water
     comes. Undo: the rows come back, one step each. Save, reopen: the
     three rows stay.
+69. Stretched rubber (restScale). Add a 1 m plane with 10 × 10 segments
+    standing upright and make it cloth with its top edge pinned. In the
+    Cloth tab's **Values**, Add Value **restScale**: it starts at 1 and its
+    hover text explains it. Set it to 0.6 and play: the cloth hangs
+    clearly shorter and pulls in at the sides. Set it to 1.4: it hangs
+    lower and folds. Add **breakStretch** 0.5 with restScale 0.5: the cloth
+    tears along the pinned top edge in the first frames. Undo each. Save,
+    reopen: the values are kept.
+70. A water balloon. Add a sphere 8 cm across (24 segments) and make it
+    cloth with Push Bodies on, its top vertices pinned, **restScale** 0.8
+    and **breakStretch** 0.6. Add a slightly smaller sphere inside it and
+    make it a Liquid Material Body with Push Bodies on (Resolution 5 mm).
+    Play: the balloon hangs full and keeps its size, no water runs out.
+    Add a rule on the cloth: When `frame >= 20 && @x > 0.03`, Set
+    `breakStretch`, To `0.01`. Play again: at frame 20 the rubber tears on
+    that side and snaps away, and the water falls out. Key the solver's
+    Time Scale to 0.02 from frame 19 to watch it in slow motion.

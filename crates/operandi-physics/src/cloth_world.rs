@@ -36,6 +36,7 @@ use crate::clock::Clock;
 use crate::cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver};
 use crate::cloth_attach::{self, Attached, Span};
 use crate::cloth_drive::{self, Drive};
+use crate::cloth_hold::{self, Held};
 use crate::cloth_tear;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
@@ -127,6 +128,11 @@ struct ClothRun {
     tethers: Vec<(f32, u32)>,
     /// The start volume (pressure).
     volume: f32,
+    /// Whether the triangles make a closed surface (cloth_hold.rs).
+    closed: bool,
+    /// m³ of liquid the cloth holds this frame and keeps room for; 0 when
+    /// it holds none.
+    hold: f32,
     /// Point pairs that share an edge, skipped by self-collision.
     neighbours: HashSet<(u32, u32)>,
     /// Each point's rest place from the rest shape's centre of mass
@@ -150,8 +156,8 @@ type CutKey = (Vec<bool>, Vec<[u32; 2]>, Arc<ClothRun>);
 
 impl ClothRun {
     /// This cloth without the triangles, lines and pins on a `removed`
-    /// point, and without the triangles and lines on a `torn` spring;
-    /// burnt points stay where they are. Its rest lengths and masses come
+    /// point, and without the triangles and lines on a `torn` spring, and
+    /// without its pressure; burnt points stay where they are. Its rest lengths and masses come
     /// from the rest shape, so it is the same however the cut got there.
     fn cut(&self, removed: &[bool], torn: &[[u32; 2]]) -> Arc<ClothRun> {
         let mut cached = self.cut.lock().unwrap_or_else(|e| e.into_inner());
@@ -167,6 +173,9 @@ impl ClothRun {
         desc.triangles.retain(|t| keep(t));
         desc.lines.retain(|l| keep(l));
         desc.pinned.retain(|&i| !gone(i));
+        // A cut cloth is open: it no longer holds a volume to keep, and
+        // the volume of an open mesh would push it about.
+        desc.pressure = None;
         let mut left = prepare(desc);
         // A point left with no triangle or line keeps its own mass and
         // falls loose; only burnt points stay put.
@@ -186,12 +195,17 @@ impl ClothRun {
 
     /// This cloth for one frame of `drive`: held points get no inverse
     /// mass (so the springs hang from them) and the springs take the
-    /// points' stiffness.
+    /// points' stiffness and rest scale.
     fn driven(&self, drive: &Drive) -> ClothRun {
         let held = drive.held_mask(self.mass.len());
         let inv_mass = (self.inv_mass.iter().zip(&held))
             .map(|(w, h)| if *h { 0.0 } else { *w })
             .collect();
+        let shaped = self.rest_scaled(drive.rest_scale.as_deref());
+        let (edges, bends, tethers, rest) = shaped.unwrap_or_else(|| {
+            let own = (&self.edges, &self.bends, &self.tethers, &self.rest);
+            (own.0.clone(), own.1.clone(), own.2.clone(), own.3.clone())
+        });
         let scales = |pairs: &[Span]| -> Vec<f32> {
             drive.stiffness.as_ref().map_or_else(Vec::new, |s| {
                 (pairs.iter())
@@ -199,38 +213,88 @@ impl ClothRun {
                     .collect()
             })
         };
-        let (edge_scale, bend_scale) = (scales(&self.edges), scales(&self.bends));
+        let (edge_scale, bend_scale) = (scales(&edges), scales(&bends));
         let springs = self.springs.as_ref().map(|_| {
             crate::cloth_vbd::Springs::new(
                 self.mass.len(),
                 &[
-                    (
-                        &self.edges[..],
-                        self.desc.stretch_compliance,
-                        &edge_scale[..],
-                    ),
-                    (&self.bends[..], self.desc.bend_compliance, &bend_scale[..]),
+                    (&edges[..], self.desc.stretch_compliance, &edge_scale[..]),
+                    (&bends[..], self.desc.bend_compliance, &bend_scale[..]),
                 ],
             )
         });
         ClothRun {
-            desc: self.desc.clone(),
             inv_mass,
+            edges,
+            bends,
+            tethers,
+            rest,
+            edge_scale,
+            bend_scale,
+            springs,
+            ..self.frame_copy()
+        }
+    }
+
+    /// A copy of this cloth to change for one frame, without its cut.
+    fn frame_copy(&self) -> ClothRun {
+        ClothRun {
+            desc: self.desc.clone(),
+            inv_mass: self.inv_mass.clone(),
             mass: self.mass.clone(),
             edges: self.edges.clone(),
             bends: self.bends.clone(),
             pins: self.pins.clone(),
             tethers: self.tethers.clone(),
             volume: self.volume,
+            closed: self.closed,
+            hold: self.hold,
             neighbours: self.neighbours.clone(),
             rest: self.rest.clone(),
-            edge_scale,
-            bend_scale,
-            springs,
+            edge_scale: self.edge_scale.clone(),
+            bend_scale: self.bend_scale.clone(),
+            springs: self.springs.clone(),
             cut: Mutex::new(None),
         }
     }
+
+    /// This cloth for a frame in which it holds `held`: the liquid's mass
+    /// rides on its free points, and it keeps room for the liquid.
+    fn holding(&self, held: &Held) -> ClothRun {
+        let mut run = self.frame_copy();
+        for (i, add) in held.mass.iter().enumerate().take(run.mass.len()) {
+            if run.inv_mass[i] > 0.0 {
+                run.mass[i] += add;
+                run.inv_mass[i] = 1.0 / run.mass[i];
+            }
+        }
+        run.hold = held.volume;
+        run
+    }
+
+    /// The stretch, bend and tether lengths and the kept shape of this
+    /// cloth with each point's rest `scale`; `None` without one. The
+    /// start volume stays: what a closed cloth holds doesn't change.
+    fn rest_scaled(&self, scale: Option<&[f32]>) -> Option<RestShape> {
+        let scale = scale?;
+        let at = |i: usize| scale.get(i).copied().unwrap_or(1.0);
+        let tethers = (self.tethers.iter().enumerate())
+            .map(|(i, &(most, pin))| (most * 0.5 * (at(i) + at(pin as usize)), pin))
+            .collect();
+        let rest = (self.rest.iter().enumerate())
+            .map(|(i, r)| *r * at(i))
+            .collect();
+        Some((
+            cloth_drive::scaled_rest(&self.edges, scale),
+            cloth_drive::scaled_rest(&self.bends, scale),
+            tethers,
+            rest,
+        ))
+    }
 }
+
+/// A cloth's stretch pairs, bend pairs, tethers and kept shape.
+type RestShape = (Vec<Span>, Vec<Span>, Vec<(f32, u32)>, Vec<Vector>);
 
 pub(crate) struct ClothWorld {
     cloths: Vec<ClothRun>,
@@ -434,6 +498,14 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
+            let meets = whole && run.closed && run.desc.push_bodies && run.desc.collide;
+            let held = (field.as_ref().filter(|_| meets))
+                .and_then(|f| cloth_hold::held(f, &run.desc.triangles, &x));
+            let holding = held.as_ref().map(|h| run.holding(h));
+            let run = holding.as_ref().unwrap_or(run);
+            if let Some(f) = field.as_ref().filter(|_| run.desc.push_bodies) {
+                cloth_hold::mark(&mut cloth.values, held.is_some(), f, &x);
+            }
             let fall = self.gravity * run.desc.gravity_scale;
             let n = cloth.positions.len();
             let mut pushed = take_pushes(cloth);
@@ -536,6 +608,7 @@ impl ClothWorld {
         // The self-contact pairs, found again only when the cloth has moved
         // far enough (`cloth_self::Near`).
         let mut near = crate::cloth_self::Near::default();
+        let holding = cloth.values.get(crate::values::HOLDING);
         for k in 0..substeps {
             if abort.asked() {
                 return;
@@ -584,11 +657,7 @@ impl ClothWorld {
             if touches {
                 solved.copy_from_slice(&x);
             }
-            if let Some(factor) = d.pressure
-                && run.volume.abs() > TINY
-            {
-                project_volume(run, factor, &mut x);
-            }
+            keep_volume(run, (outside.liquid.map(|l| l.0), holding), &prev, &mut x);
             if !run.rest.is_empty() {
                 // The frame's first substep starts from no turn: give it the
                 // passes to find a large one (a tumbled body), or the goal
@@ -1205,6 +1274,8 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         edge_scale: Vec::new(),
         bend_scale: Vec::new(),
         springs,
+        closed: cloth_hold::closed(&desc.triangles),
+        hold: 0.0,
         desc,
         inv_mass,
         mass,
@@ -1374,11 +1445,33 @@ fn project_tethers(run: &ClothRun, x: &mut [Vector]) {
     }
 }
 
-/// One XPBD projection of the closed volume towards `factor` × the start.
-fn project_volume(run: &ClothRun, factor: f32, x: &mut [Vector]) {
+/// One XPBD projection of the closed volume towards `target` m³.
+/// Keeps the cloth's volume: what Pressure asks for, at least the liquid
+/// it holds (which can't be squeezed), and the points that held liquid
+/// out of it once the cloth tore (`cloth_hold.rs`).
+fn keep_volume(
+    run: &ClothRun,
+    (liquid, holding): (Option<&LiquidField>, Option<&[f32]>),
+    prev: &[Vector],
+    x: &mut [Vector],
+) {
+    if let Some(factor) = run.desc.pressure
+        && run.volume.abs() > TINY
+    {
+        project_volume(run, factor * run.volume, x);
+    }
+    if run.hold > 0.0 && volume_of(x, &run.desc.triangles) < run.hold {
+        project_volume(run, run.hold, x);
+    }
+    if let (true, Some(field), Some(holding)) = (run.hold <= 0.0, liquid, holding) {
+        cloth_hold::keep_out(field, (holding, &run.inv_mass), prev, x);
+    }
+}
+
+fn project_volume(run: &ClothRun, target: f32, x: &mut [Vector]) {
     let tris = &run.desc.triangles;
     let now = volume_of(x, tris);
-    let c = now - factor * run.volume;
+    let c = now - target;
     let mut grad = vec![Vector::ZERO; x.len()];
     for t in tris {
         let [a, b, cc] = t.map(|v| x[v as usize]);
