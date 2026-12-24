@@ -19,11 +19,16 @@ pub(crate) mod kit_manager;
 #[cfg(test)]
 pub(crate) mod kit_manager_tests;
 pub(crate) mod kit_material_ui;
+pub(crate) mod kit_panel_memory;
+#[cfg(test)]
+pub(crate) mod kit_panel_memory_tests;
 pub(crate) mod kit_picture;
 #[cfg(test)]
 pub(crate) mod kit_reference_tests;
 pub(crate) mod kit_shared_frame;
 pub(crate) mod kit_stack;
+#[cfg(test)]
+pub(crate) mod kit_tutorial_tests;
 pub(crate) mod kit_ui;
 pub(crate) mod kit_view;
 pub(crate) mod kit_widget;

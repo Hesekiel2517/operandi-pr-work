@@ -123,7 +123,11 @@ fn value(name: &str, kind: &str, text: &str) -> Result<Value> {
                 .map(|p| integer(p))
                 .collect::<Result<_>>()?,
         ),
-        "array of strings" => Value::Array(list(text).into_iter().map(Value::String).collect()),
+        // JSON as scripts' run() writes it, else a,b,c.
+        "array of strings" => match serde_json::from_str::<Vec<String>>(text.trim()) {
+            Ok(texts) => Value::from(texts),
+            Err(_) => Value::Array(list(text).into_iter().map(Value::String).collect()),
+        },
         // JSON lists and objects (operandi.mesh.setData points:[[0,0,0],...],
         // as scripts' run() writes them); other text stays text.
         "array" | "object" => match serde_json::from_str::<Value>(text.trim()) {

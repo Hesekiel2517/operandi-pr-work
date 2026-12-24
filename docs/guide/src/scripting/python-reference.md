@@ -102,6 +102,38 @@ Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects comp
 
 What is selected, as a dict: mode ("vertex", "edge", "polygon", "item", "center" or "pivot"), tag_mode ("material", "part", "selection_set" or None), item (the active item's id, or None), items (every selected item, the active one first), and the active mesh's vertices [i, ...], edges [[a, b], ...] and faces [i, ...] in the order they were picked. Each mode keeps its own list, also while another mode is on, so read the one that mode names. meshes lists the same three for every active mesh: [{"item", "vertices", "edges", "faces"}, ...]. on_stack is None, or components picked on the active mesh's Mesh Stack result: {"level", "vertices", "edges", "faces"}, whose numbers are that result's and not the mesh's. With item, the lists are that mesh's own. Changes nothing.
 
+### `operandi.tool()`
+
+The open tool as a dict, or None with no tool: name (use this one in code; it stays when the label is reworded), label, preset (a tool preset's id, or None), armed (True while it waits for its first click), error (why it shows no result, or None), values (its settings as {name: value}, or None), falloffs [{"type", "mix", "values"}, ...], and action_center and symmetry as the functions of those names give them. Changes nothing.
+
+### `operandi.action_center()`
+
+The Action Center as a dict: name (as its menu says, or None for a mixed pair), center_mode and axis_mode, center [x, y, z] in world metres, axes (the X, Y and Z axes, each a world direction), and groups [{"item", "center", "axes"}, ...]: one per piece under Local, and one per item in Items mode. With a transform tool open they are that tool's, otherwise the ones Move would start with. With nothing to act on, center and axes are None and reason says why. Changes nothing.
+
+### `operandi.work_plane()`
+
+The work plane as a dict: automatic, center [x, y, z], axes (X and Z lie in the plane, Y is its normal) and normal. While automatic is True each view picks its own plane, and the rest are None.
+
+### `operandi.symmetry()`
+
+The Symmetry setting as a dict: on, axis ("x", "y", "z", "arbitrary" or None), normal and offset (the plane is normal . p = offset in the mesh's own space, metres), work_plane and topology.
+
+### `operandi.falloff_weights(item=None)`
+
+The active falloff's weight for each point of a mesh (default: the active one), in point order, or None with no falloff. Scale an edit by it and the command respects falloff as the tools do.
+
+### `operandi.raycast(origin, direction, near=0.0, far=None, items=None)`
+
+The nearest visible polygon a ray crosses: {"item", "face", "distance", "position", "normal"}, or None for a miss. origin and direction are [x, y, z] in world space (direction can be any length); near and far limit the distance in metres; items tests only those ids. It tests meshes as modelled, not a Mesh Stack's or a subdivision's result, and hidden polygons don't stop the ray.
+
+### `operandi.commands(filter=None)`
+
+Every command's name, or with filter the ones in that area or with that word in their name. Kits' [[command]] ones are in it, their [[python.command]] ones are not.
+
+### `operandi.command_help(name)`
+
+Everything about one command, as a dict: name, area, help, about, usage, example, aliases, args (what a typed line takes), json_args (what it takes without a window), class ("undoable", ...), query (it can answer) and headless (it needs no window). An unknown name raises CommandError.
+
 ### `operandi.selection_op(op, **args)`
 
 Grows, shrinks, loops ... the current component selection, as the MCP bridge's selection_op does (op "grow", "shrink", "loop", ...).
@@ -226,6 +258,22 @@ The evaluated scene for a bridge to an outside renderer, as a dict: time, render
 
 The active 3D view's eye, in the shape scene_snapshot() gives the render camera (world rows, horizontal fov, projection, ortho_width), with the view's aspect, size and name: for a bridge whose renderer follows the viewport. Only the app answers it.
 
+### `operandi.views()`
+
+Every 3D view, as a list of dicts: view_camera()'s for that view, plus id, active and style (its Display button's text). Only the app answers it.
+
+### `operandi.pick(point=None, view=None)`
+
+What is under a point of a 3D view. point is (x, y) in the view, counted from its top left corner as view_camera()'s size is; without it, the pointer's last place over a view. view is an id from views() (default: the active view for a point, any view for the pointer). Returns None outside the views, else {"view", "x", "y", "origin", "direction", "hit"}: the world ray through the point, and None or the nearest polygon {"item", "face", "distance", "position"}. In Items mode face is None, because what is drawn there can differ from the mesh. Only the app answers it.
+
+### `operandi.snapping()`
+
+Snapping as a dict: on, targets {name: ticked} for the selection mode in use, inner_range and outer_range (screen pixels), and fixed_grid (its size in metres, or None). Only the app answers it.
+
+### `operandi.enabled(line)`
+
+Whether a command line can run now: {"enabled", "reason", "lit"}. reason says why it can't (what its greyed button's tooltip says) and lit is True when its button shows as on. An unknown command raises CommandError. Only the app answers it.
+
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
@@ -267,12 +315,15 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `item.channel` | Sets (or with ? reads) one channel of an item or shader layer; one undo step. Channel names are Operandi's own for now. | `item.channel intensity ?` |
 | `operandi.acs.bindMap` | Reads a mesh's bind map as JSON: each joint of the rig and the weight map Bind from Maps would give it. | `operandi.acs.bindMap` |
 | `operandi.acs.query` | Reads the scene's character rigs as JSON: context, options, modules, guides, joints, controllers, the spline spine's items, controller spaces, bound meshes and retargeting. | `operandi.acs.query` |
+| `operandi.actionCenter.query` | Reads the Action Center as JSON: its name, and the centre and axes it gives on this selection. | `operandi.actionCenter.query` |
 | `operandi.anim.query` | Reads the scene's time settings, playback, pending edits, markers and animated channels with their keys and values, as JSON. | `operandi.anim.query frames:0,12,24` |
 | `operandi.bake.item.query` | Reads the bake items with their settings, lists and what is wrong with them, as JSON. | `operandi.bake.item.query` |
 | `operandi.cage.query` | Reads every Cage Deformer step as JSON: its cage, strength and binding. | `operandi.cage.query` |
 | `operandi.channel.state` | Reads keyable channels' values and states (static, animated, key, edited, driven, driver), as JSON: an item's, a shader layer's or the listed ones. | `operandi.channel.state item:3` |
+| `operandi.command.query` | Reads the commands as JSON: every name, those a filter: matches, or everything about one name:. | `operandi.command.query name:poly.flip` |
 | `operandi.curveDeformer.query` | Reads every curve deformer step and where its curve comes from, as JSON. | `operandi.curveDeformer.query` |
 | `operandi.eval.graph` | Reads the scene's evaluation graph (who reads whom: time, channels, fields, transforms, shown meshes) as JSON nodes and edges (the Schematic's data). | `operandi.eval.graph` |
+| `operandi.falloff.weights` | Reads the active falloff's weight for every point of a mesh as JSON; null with no falloff. | `operandi.falloff.weights` |
 | `operandi.graph.canConnect` | Says whether an output port can be wired to an input port, and why not (node graph 1.9, NG-22, NG-34). | `operandi.graph.canConnect from:item:3.pos.X to:piece:7.a` |
 | `operandi.graph.groups` | Reads the rig level's groups and their ports as JSON (node graph, NG-53, NG-54). | `operandi.graph.groups` |
 | `operandi.graph.kinds` | Reads the kinds of node a level's Add menu makes, with their ports and types, as JSON (node graph 1.9, NG-170). | `operandi.graph.kinds level:rig` |
@@ -294,13 +345,17 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.rig.query` | Reads the rig pieces (all, or one item's) with their channels, inputs, outputs and state, and the item's evaluated world, driven channels and pivot, as JSON. | `operandi.rig.query` |
 | `operandi.rig.schematic` | Reads the Schematic's nodes (items and rig pieces), their ports and wires as JSON. | `operandi.rig.schematic` |
 | `operandi.rig.workspaces` | Reads the Schematic workspaces and their node places as JSON. | `operandi.rig.workspaces` |
+| `operandi.scene.raycast` | Reads the nearest visible polygon a world ray crosses as JSON; null for a miss. | `operandi.scene.raycast origin:[0,5,0] direction:[0,-1,0]` |
 | `operandi.scene.sample` | Reads chosen items' world matrices, and cameras' lenses and lights' values, on every frame of a range as JSON, for exporters that bake animation; the document's time doesn't move. | `operandi.scene.sample items:12,14 start:0 end:120` |
 | `operandi.scene.snapshot` | Reads the evaluated scene for a bridge to an outside renderer as JSON: render size, render camera, shown meshes with world matrix and revision, materials by tag, environment, lights, Replicators as scatters, Render Outputs; geometry: adds points, polygons, tags, UVs and normals; maps: all (or map names) adds those meshes' vertex maps. | `operandi.scene.snapshot geometry:all` |
 | `operandi.selection.query` | Reads what is selected as JSON: the mode, the active item, the selected items and each active mesh's vertices, edges and polygons; item: reads one mesh's. | `operandi.selection.query` |
 | `operandi.shader.tree` | Reads the Shader Tree's layers as JSON, top row first: id (layer), parent, depth, name, type, enable, library; a Material Group its tag_type and tag, a kit's material its kit kind. | `operandi.shader.tree` |
 | `operandi.skel.query` | Reads the skeleton's joints as JSON: parent, children, first child, world position, bone length and axes. | `operandi.skel.query` |
 | `operandi.skin.query` | Reads a bound mesh's skin as JSON: channels and joints; with vertex, its weights and deformed position at a time. | `operandi.skin.query vertex:0` |
+| `operandi.symmetry.query` | Reads the Symmetry setting as JSON. | `operandi.symmetry.query` |
+| `operandi.tool.query` | Reads the open tool as JSON: its name, values, falloffs, Action Center and Symmetry; null with no tool. | `operandi.tool.query` |
 | `operandi.weight.query` | Reads weight maps as JSON: the mesh's maps, one map's values, or every map's value at a point. | `operandi.weight.query vertex:0` |
+| `operandi.workPlane.query` | Reads the work plane as JSON: automatic, or its centre and axes. | `operandi.workPlane.query` |
 | `transform.channel` | Sets (or with ? reads) one transform channel: pos.X/Y/Z, rot.X/Y/Z, scl.X/Y/Z, shearXY/XZ/YZ; one undo step. | `transform.channel name:scl.X value:2` |
 
 ## Script commands

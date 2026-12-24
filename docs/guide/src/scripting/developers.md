@@ -17,7 +17,7 @@ code can do too, with the same checks and the same undo steps.
 |---|---|---|
 | Automate something once, or try ideas | A Python script, in the **Script Console** or a `.py` file | [Python scripting](python.md) |
 | Make a shape that rebuilds when its settings change | A **Python Mesh Op** in the Mesh Stack | [Python Mesh Op](python-mesh-op.md) |
-| Add commands, menus, panels, importers, renderers or item kinds that other people install | A **kit** | [Making kits](../kits/README.md), then [Getting started](../kits/getting-started.md) |
+| Add commands, menus, panels, importers, renderers or item kinds that other people install | A **kit** | [Making kits](../kits/README.md), then [Your first kit](../kits/first-kit.md) |
 | Drive Operandi from another program or an AI agent | The test bridge (**Window > MCP Bridge**) | [Scripting and the test bridge](README.md) |
 
 ## The full lists

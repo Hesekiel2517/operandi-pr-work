@@ -39,6 +39,98 @@ turn off
 after a restart: 1 kits: command_macro 1.0.0 (on, commands command_macro.pair macroDemo.namedMesh)
 remove: Removed kit command_macro
 
+== in-repo/examples/key_light
+install: Installed kit key_light, off. Turn it on with operandi.kit.enable id:key_light if you trust it: kits can run programs.
+list: 1 kits: key_light 1.0.0 (off, commands key_light.add)
+turn on
+  said "Kit key_light is on: commands key_light.add" refused false
+  finished true undo steps [] items 1
+problems: []
+command Help: key_light.add [name:text=Key Light] [intensity:number=10] — Adds an area light with a name and an intensity. [undoable, runs without a window, undoable]
+menu Key Light/Add Key Light -> key_light.add
+menu Key Light/Open Panel -> layout.window hash:kit.key_light.light
+panel key_light.light "Key Light" status None
+  value name text "Name" = Some(String("Key Light"))
+  value intensity number "Intensity" = Some(Number(10.0))
+  button "Add Light" -> key_light.add
+  listed as a panel: true
+run key_light.add
+  said "Ready" refused false
+  finished true undo steps ["key_light.add"] items 2
+run layout.window hash:kit.key_light.light
+  said "Key Light opened" refused false
+  finished true undo steps [] items 2
+press key_light.light "Add Light"
+  said "Ready" refused false
+  finished true undo steps ["key_light.add"] items 3
+after use:
+command Help: key_light.add [name:text=Key Light] [intensity:number=10] — Adds an area light with a name and an intensity. [undoable, runs without a window, undoable]
+menu Key Light/Add Key Light -> key_light.add
+menu Key Light/Open Panel -> layout.window hash:kit.key_light.light
+panel key_light.light "Key Light" status None
+  value name text "Name" = Some(String("Key Light"))
+  value intensity number "Intensity" = Some(Number(10.0))
+  button "Add Light" -> key_light.add
+  listed as a panel: true
+turn off
+  said "Kit key_light is off" refused false
+  finished true undo steps [] items 3
+after a restart: 1 kits: key_light 1.0.0 (on, commands key_light.add)
+remove: Removed kit key_light
+
+== in-repo/examples/line_up
+install: Installed kit line_up, off. Turn it on with operandi.kit.enable id:line_up if you trust it: kits can run programs.
+list: 1 kits: line_up 1.0.0 (off, Python, commands line_up.arrange)
+turn on
+  said "Kit line_up is on: commands line_up.arrange" refused false
+  finished true undo steps [] items 1
+problems: []
+python command arrange "Arrange" ["axis", "gap"]
+menu Line Up/Open Panel -> layout.window hash:kit.line_up.row
+panel line_up.row "Line Up" status Some("Select two or more items")
+  value axis choice "Axis" = Some(Number(0))
+  value gap distance "Gap" = Some(Number(1.0))
+  button "Arrange" -> line_up.arrange
+  listed as a panel: true
+run line_up.arrange
+  said "Line Up Arrange…" refused false
+  error Kit line_up (Line Up Arrange): operandi.CommandError: Line Up: select two or more items
+  finished true undo steps [] items 1
+run layout.window hash:kit.line_up.row
+  said "Line Up opened" refused false
+  finished true undo steps [] items 1
+press line_up.row "Arrange"
+  said "Line Up Arrange…" refused false
+  error Kit line_up (Line Up Arrange): operandi.CommandError: Line Up: select two or more items
+  finished true undo steps [] items 1
+after use:
+python command arrange "Arrange" ["axis", "gap"]
+menu Line Up/Open Panel -> layout.window hash:kit.line_up.row
+panel line_up.row "Line Up" status Some("Select two or more items")
+  value axis choice "Axis" = Some(Number(0))
+  value gap distance "Gap" = Some(Number(1.0))
+  button "Arrange" -> line_up.arrange
+  listed as a panel: true
+turn off
+  said "Kit line_up is off" refused false
+  finished true undo steps [] items 1
+after a restart: 1 kits: line_up 1.0.0 (on, Python, commands line_up.arrange)
+remove: Removed kit line_up
+
+== in-repo/examples/mesh_toys
+install: Installed kit mesh_toys, off. Turn it on with operandi.kit.enable id:mesh_toys if you trust it: kits can run programs.
+list: 1 kits: mesh_toys 1.0.0 (off, Python, mesh operations Ripple, Spikes)
+turn on
+  said "Kit mesh_toys is on" refused false
+  finished true undo steps [] items 1
+problems: []
+after use:
+turn off
+  said "Kit mesh_toys is off" refused false
+  finished true undo steps [] items 1
+after a restart: 1 kits: mesh_toys 1.0.0 (on, Python, mesh operations Ripple, Spikes)
+remove: Removed kit mesh_toys
+
 == in-repo/examples/off_import
 install: Installed kit off_import, off. Turn it on with operandi.kit.enable id:off_import if you trust it: kits can run programs.
 list: 1 kits: off_import 1.0.0 (off, imports .off)
@@ -55,6 +147,41 @@ turn off
 after a restart: 1 kits: off_import 1.0.0 (on, imports .off)
 remove: Removed kit off_import
 
+== in-repo/examples/save_reminder
+install: Installed kit save_reminder, off. Turn it on with operandi.kit.enable id:save_reminder if you trust it: kits can run programs.
+list: 1 kits: save_reminder 1.0.0 (off, Python, commands save_reminder.check)
+turn on
+  said "Kit save_reminder is on: commands save_reminder.check" refused false
+  finished true undo steps [] items 1
+problems: []
+python command check "Check Now" []
+menu Save Reminder/Open Panel -> layout.window hash:kit.save_reminder.reminder
+panel save_reminder.reminder "Save Reminder" status Some("Starting")
+  value minutes count "Remind After (Minutes)" = Some(Number(10))
+  button "Check Now" -> save_reminder.check
+  listed as a panel: true
+run save_reminder.check
+  said "Save Reminder Check Now…" refused false
+  finished true undo steps [] items 1
+run layout.window hash:kit.save_reminder.reminder
+  said "Save Reminder opened" refused false
+  finished true undo steps [] items 1
+press save_reminder.reminder "Check Now"
+  said "Save Reminder Check Now…" refused false
+  finished true undo steps [] items 1
+after use:
+python command check "Check Now" []
+menu Save Reminder/Open Panel -> layout.window hash:kit.save_reminder.reminder
+panel save_reminder.reminder "Save Reminder" status Some("Unsaved changes for 0 min")
+  value minutes count "Remind After (Minutes)" = Some(Number(10))
+  button "Check Now" -> save_reminder.check
+  listed as a panel: true
+turn off
+  said "Kit save_reminder is off" refused false
+  finished true undo steps [] items 1
+after a restart: 1 kits: save_reminder 1.0.0 (on, Python, commands save_reminder.check)
+remove: Removed kit save_reminder
+
 == in-repo/examples/snapshot_preview
 install: Installed kit snapshot_preview, off. Turn it on with operandi.kit.enable id:snapshot_preview if you trust it: kits can run programs.
 list: 1 kits: snapshot_preview 1.0.0 (off, renderers snapshot_preview.preview)
@@ -70,6 +197,50 @@ turn off
   finished true undo steps [] items 1
 after a restart: 1 kits: snapshot_preview 1.0.0 (on, renderers snapshot_preview.preview)
 remove: Removed kit snapshot_preview
+
+== in-repo/examples/spawn_points
+install: Installed kit spawn_points, off. Turn it on with operandi.kit.enable id:spawn_points if you trust it: kits can run programs.
+list: 1 kits: spawn_points 1.0.0 (off, Python, commands spawn_points.export)
+turn on
+  said "Kit spawn_points is on: commands spawn_points.export" refused false
+  finished true undo steps [] items 1
+problems: []
+python command export "Export" ["file"]
+menu Spawn Points/Add Spawn Point -> item.create spawn_points.spawn
+menu Spawn Points/Export Panel -> layout.window hash:kit.spawn_points.export
+panel spawn_points.export "Export Spawn Points" status Some("Choose a file")
+  value file file "File" = Some(String(""))
+  button "Export" -> spawn_points.export
+  listed as a panel: true
+item kind "Spawn Point" defaults {"delay":2.0,"team":0}
+run spawn_points.export
+  said "Spawn Points Export…" refused false
+  error Kit spawn_points (Spawn Points Export): operandi.CommandError: Spawn Points: choose a file first
+  finished true undo steps [] items 1
+run item.create spawn_points.spawn
+  said "Ready" refused false
+  finished true undo steps ["New Kit Item"] items 2
+run layout.window hash:kit.spawn_points.export
+  said "Export Spawn Points opened" refused false
+  finished true undo steps [] items 2
+press spawn_points.export "Export"
+  said "Spawn Points Export…" refused false
+  error Kit spawn_points (Spawn Points Export): operandi.CommandError: Spawn Points: choose a file first
+  finished true undo steps [] items 2
+after use:
+python command export "Export" ["file"]
+menu Spawn Points/Add Spawn Point -> item.create spawn_points.spawn
+menu Spawn Points/Export Panel -> layout.window hash:kit.spawn_points.export
+panel spawn_points.export "Export Spawn Points" status Some("Choose a file first")
+  value file file "File" = Some(String(""))
+  button "Export" -> spawn_points.export
+  listed as a panel: true
+item kind "Spawn Point" defaults {"delay":2.0,"team":0}
+turn off
+  said "Kit spawn_points is off" refused false
+  finished true undo steps [] items 2
+after a restart: 1 kits: spawn_points 1.0.0 (on, Python, commands spawn_points.export)
+remove: Removed kit spawn_points
 
 == in-repo/examples/tri_import
 install: Installed kit tri_import, off. Turn it on with operandi.kit.enable id:tri_import if you trust it: kits can run programs.

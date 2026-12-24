@@ -1,9 +1,30 @@
 <!-- help-ids: operandi.kit.edit, operandi.kit.driverStack, operandi.kit.driverWire ; template: concept ; since: 0.1.0 -->
-# API 4 contract preview
+# API 4 worker kits
 
-API 4 runs enabled kits in separate worker processes. This preview supports
-the echo fixture, Python callbacks using the recorded exchange types, and
-native library startup through the API 4.0 table.
+An API 4 kit runs its code in a worker, a program of its own beside
+Operandi. A crash in it can't take Operandi down. API 4 adds things the
+older kits can't do:
+
+| A worker kit can add | Capability it asks for | Read |
+|---|---|---|
+| One viewport tool | `tool.input@1` | [Try a live tool and panel](#try-a-live-tool-and-panel) |
+| One panel it draws from shapes | `ui.widget@1` | [Try a live tool and panel](#try-a-live-tool-and-panel) |
+| Changes to item channels from those | `scene.channels.edit@1` | [Try a document edit](#try-a-document-edit) |
+| Word that the scene changed | `scene.events@1` | [Try a live tool and panel](#try-a-live-tool-and-panel) |
+| Channel drivers and Schematic modifiers | `scene.channels.driver@1` | [Run channel drivers](#run-channel-drivers-in-the-schematic) |
+| Mesh operations that move points and keep UVs and materials | `mesh.positions@1` | [Run a Mesh Stack callback](#run-a-mesh-stack-callback) |
+| Items that draw themselves | `item.draw@1` | [Item kinds](items.md#items-that-draw-themselves-api-4) |
+
+**This part is still changing.** For a kit you want to share widely, use
+API 1 to 3 if they can do the job. Three limits to know first:
+
+- An API 4 `kit.toml` can't also have commands, menus, ordinary panels,
+  importers or renderers.
+- A kit has one tool and one widget at most.
+- Operandi asks the person to approve the kit again each time it starts.
+
+The rest of this page is for people who are comfortable building Operandi
+from its source.
 
 ## Try the echo worker
 
