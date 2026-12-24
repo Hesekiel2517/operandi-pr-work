@@ -216,6 +216,22 @@ const STITCH_VERSION: u32 = 182;
 /// know the texture.
 const STITCH_HOLES_VERSION: u32 = 189;
 
+/// Version 200: a Particle Surface with Point Smoothing or stretched blobs
+/// (physics_surface_kernels.rs, PHYS-Q52). An older build would mesh it
+/// with plain round blobs.
+const SURFACE_BLOBS_VERSION: u32 = 200;
+
+fn has_surface_blobs(scene: &Scene) -> bool {
+    use crate::physics::physics_surface::{BlobShape, DEFAULT_STRETCH};
+    scene.particle_surfaces().any(|item| {
+        item.particle_surface().is_some_and(|s| {
+            s.point_smoothing != 0.0
+                || s.blob_shape != BlobShape::Round
+                || s.stretch != DEFAULT_STRETCH
+        })
+    })
+}
+
 /// Version 203: a Dynamics Solver's Time Scale (slow motion). An older
 /// build would simulate in real time.
 const TIME_SCALE_VERSION: u32 = 203;
@@ -2180,8 +2196,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 95] = [
+    let checks: [(VersionCheck, u32); 96] = [
         (has_time_scale, TIME_SCALE_VERSION),
+        (has_surface_blobs, SURFACE_BLOBS_VERSION),
         (has_constraint_switch, CONSTRAINT_SWITCH_VERSION),
         (has_joint_axes, JOINT_AXES_VERSION),
         (has_cloth_attachments, CLOTH_ATTACH_VERSION),
@@ -3224,6 +3241,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
+    if doc.version < SURFACE_BLOBS_VERSION && has_surface_blobs(&doc.scene) {
+        return Err(format!(
+            "A Particle Surface with Point Smoothing or stretched blobs requires native version {SURFACE_BLOBS_VERSION}"
+        ));
+    }
     if doc.version < TIME_SCALE_VERSION && has_time_scale(&doc.scene) {
         return Err(format!(
             "A Dynamics Solver's Time Scale requires native version {TIME_SCALE_VERSION}"

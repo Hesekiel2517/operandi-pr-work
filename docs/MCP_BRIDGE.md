@@ -1745,8 +1745,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.surface.freeze`** — Freeze the selected (or given) Particle Surfaces: the surface shown at the current frame becomes the item's own mesh and the item stops following the particles. Simulates up to the current frame when it isn't cached. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.surface.set`** — Set one setting of the selected (or given) Particle Surfaces. One undo step.
-  - `attr` (string, required): enable, source, radius, voxelSize, reach, smoothing, useSizes or material.
-  - `value` (any, required): The new value: a number, on/off, an item id (source) or a material name. SI units: radius and voxelSize m; reach is a multiple of the radius (1 to 8); smoothing is a pass count (0 to 50).
+  - `attr` (string, required): enable, source, radius, voxelSize, reach, smoothing, useSizes, material, pointSmoothing, blobShape or stretch.
+  - `value` (any, required): The new value: a number, on/off, an item id (source), a material name or round/stretched (blobShape). SI units: radius and voxelSize m; reach is a multiple of the radius (1 to 8); smoothing is a pass count (0 to 50); pointSmoothing 0 to 1 (how far each particle moves to its neighbours' mean); stretch 1 to 8 (how much longer than wide a stretched blob may get).
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.whitewater.add`** — Add a Whitewater for each selected (or given) liquid (a material body of type Liquid): a new mesh item that shows spray, foam and bubbles as points at every simulated frame. They are made from the liquid's own frames where it traps air, breaks at a wave crest or runs fast, and never act back on the liquid, so changing a Whitewater leaves the liquid's frames as they are and only the whitewater is made again. Each point's member says which kind it is (0 spray, 1 foam, 2 bubble), so a Replicator on the item can show each kind as another mesh. Selects the last one added. One undo step.
   - `item` (integer): The item; default the selected items.

@@ -18,6 +18,8 @@ fn params(radius: f64) -> SurfaceParams {
         voxel_size: radius * 0.25,
         reach: 2.0,
         smoothing: 0,
+        point_smoothing: 0.0,
+        stretch: None,
     }
 }
 
@@ -117,6 +119,8 @@ fn a_packed_block_has_a_flat_top() {
         voxel_size: 0.0125,
         reach: 2.0,
         smoothing: 4,
+        point_smoothing: 0.0,
+        stretch: None,
     };
     let m = mesh_particles(&pts, &[], &p).unwrap();
     assert_closed(&m);
@@ -169,8 +173,7 @@ fn sizes_scale_the_radius_and_bad_settings_are_refused() {
     let fine = SurfaceParams {
         radius: 50.0,
         voxel_size: 0.01,
-        reach: 2.0,
-        smoothing: 0,
+        ..params(50.0)
     };
     assert!(
         mesh_particles(&spread, &[], &fine)
@@ -380,8 +383,8 @@ fn liquid_gets_a_surface_once_simulated_and_freezes() {
     let s = surfaces(&e)[0];
     let settings = e.scene.item(s).unwrap().particle_surface().unwrap().clone();
     assert!(
-        (settings.radius - 0.03).abs() < 1e-12,
-        "0.6 × Resolution 0.05"
+        (settings.radius - 0.045).abs() < 1e-12,
+        "0.9 × Resolution 0.05 for a liquid"
     );
     // Before the simulation there are no particles: an empty surface.
     assert_eq!(shown_faces(&e, s), 0);
@@ -497,6 +500,8 @@ fn surface_speed_probe() {
         voxel_size: 0.0075,
         reach: 2.0,
         smoothing: 4,
+        point_smoothing: 0.0,
+        stretch: None,
     };
     let t = std::time::Instant::now();
     let m = mesh_particles(&pts, &[], &p).unwrap();

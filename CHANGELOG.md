@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A Particle Surface has **Point Smoothing** and a **Blob Shape**: smoothed,
+  stretched blobs make a liquid one smooth body, and thin sheets and
+  pouring streams stay thin instead of breaking into beads. A new surface
+  on a liquid starts with both (native version 200).
+
 - **Particles** can push **Dynamic bodies** now: turn on **Push Bodies** on
   the Particles tab, and a hail of balls knocks a light box over or a
   stream of grit shoves a crate along. Light particles nudge, heavy ones

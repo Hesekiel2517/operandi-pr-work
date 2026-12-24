@@ -85,6 +85,7 @@ pub mod physics_surface;
 pub mod physics_surface_cache;
 pub mod physics_surface_channels;
 pub mod physics_surface_commands;
+pub(crate) mod physics_surface_kernels;
 pub mod physics_surface_mesh;
 pub(crate) mod physics_surface_motion;
 pub(crate) mod physics_surface_near;

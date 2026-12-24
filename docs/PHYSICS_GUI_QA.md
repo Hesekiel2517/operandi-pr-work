@@ -265,3 +265,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Scale at 1 on frame 0 and 6 and at 0.1 on frame 7: it falls normally
     until frame 6, then almost hangs. Time Scale 0 or 1000: the row
     refuses it. Save, reopen: the value and its keys come back.
+52. Particle Surface blobs. A 0.3 m box made a liquid (Animate > Dynamics),
+    simulate to frame 24, Add Particle Surface on it: the Blobs section
+    shows Point Smoothing 0.9 and Blob Shape Stretched, and the water is
+    one smooth body. Set Point Smoothing 0 and Blob Shape Round: the top
+    turns into a heap of balls; back to 0.9 and Stretched: smooth again.
+    Stretch is greyed out while Round. Each change is one undo step.
