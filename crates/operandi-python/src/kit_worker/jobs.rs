@@ -18,6 +18,7 @@ pub(super) struct PythonJobs {
     outbox: Outbox,
     thread: Arc<OnceLock<u64>>,
     running: Arc<AtomicBool>,
+    stopped: Arc<AtomicBool>,
 }
 
 impl PythonJobs {
@@ -44,6 +45,7 @@ impl PythonJobs {
             outbox,
             thread,
             running,
+            stopped: Arc::default(),
         })
     }
 
@@ -66,7 +68,9 @@ impl PythonJobs {
             source: Source::file_text(code, name),
             msgs,
             replies: answers,
+            stopped: self.stopped.clone(),
         };
+        self.stopped.store(false, Ordering::SeqCst);
         self.jobs
             .send(job)
             .map_err(|_| "The kit's Python stopped".into())
@@ -89,10 +93,11 @@ impl JobSide for PythonJobs {
     fn cancel(&mut self) {
         // A job that ended by itself is no longer there to stop; `embed::run`
         // clears a Stop that arrives between two.
-        if self.running.load(Ordering::SeqCst)
-            && let Some(ident) = self.thread.get()
-        {
-            embed::interrupt_thread(*ident);
+        if self.running.load(Ordering::SeqCst) {
+            self.stopped.store(true, Ordering::SeqCst);
+            if let Some(ident) = self.thread.get() {
+                embed::interrupt_thread(*ident);
+            }
         }
     }
 }

@@ -245,6 +245,16 @@ fn stop_interrupts_a_long_script() {
             .error
             .is_some_and(|t| t.contains("KeyboardInterrupt"))
     );
+    // Nor is a Stop lost that comes before the script's first line runs.
+    for _ in 0..50 {
+        let script = Script::start(Source::file_text("while True:\n    pass\n", "<loop>"));
+        let mut script = script.unwrap();
+        script.stop();
+        let end = Instant::now() + Duration::from_secs(10);
+        while script.pump(&mut host, Duration::from_millis(100)).is_none() {
+            assert!(Instant::now() < end, "the script didn't stop");
+        }
+    }
     // The next script isn't hit by a stale Stop.
     drop(_turn);
     assert_eq!(ok(&mut e, "print('next')"), "next\n");

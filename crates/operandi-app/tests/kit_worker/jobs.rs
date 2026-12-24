@@ -220,6 +220,14 @@ fn kit_worker_answers_callbacks_during_a_job_which_stop_ends() {
     let done = finish(script, &mut editor);
     assert!(done.error.unwrap().contains("KeyboardInterrupt"));
 
+    // Nor is a Stop lost that comes before the job's first line runs.
+    for _ in 0..50 {
+        let script = begin(&worker, command("spin"));
+        script.stop();
+        let done = finish(script, &mut editor);
+        assert!(done.error.unwrap().contains("KeyboardInterrupt"));
+    }
+
     // Stop doesn't reach the next job, and a kit that dies ends its job.
     let done = finish(begin(&worker, command("stop")), &mut editor);
     assert_eq!(done.error, None);
