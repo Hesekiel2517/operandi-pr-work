@@ -561,8 +561,12 @@ impl MpmWorld {
                 // What can't give way has the last word.
                 after = lattice.walls(t.at, after, friction);
                 if !fixed.is_empty() {
-                    let at = lattice.position(t.at);
-                    after = lattice.collide_node(at, after, friction, fixed, &self.colliders);
+                    let hold = super::Hold {
+                        friction,
+                        grip: 0.0,
+                        dt,
+                    };
+                    after = lattice.collide_node(t.at, after, (hold, 0.0), fixed, &self.colliders);
                 }
                 let node = &mut nodes[t.index];
                 (node[0], node[1], node[2]) = (after.x, after.y, after.z);
@@ -817,7 +821,8 @@ impl Grid {
                     let at = lattice.on_lattice([i, j, k]);
                     let position = lattice.position(at);
                     let normal = (posed.iter())
-                        .find_map(|p| lattice.node_normal(position, p, &colliders[p.collider]));
+                        .find_map(|p| lattice.node_normal(position, p, &colliders[p.collider]))
+                        .map(|(normal, _)| normal);
                     if let Some(normal) = normal {
                         out.push(Touch {
                             index: node,

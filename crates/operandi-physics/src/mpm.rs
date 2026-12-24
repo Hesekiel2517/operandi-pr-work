@@ -67,6 +67,11 @@ pub enum MpmMaterial {
     /// resists being squeezed, Pa; far below water's real one, so steps
     /// stay affordable) with a viscosity, Pa·s.
     Liquid { bulk_modulus: f32, viscosity: f32 },
+    /// A purely elastic solid (jelly, rubber, fruit flesh): it springs
+    /// back to its shape however far it is pushed, and never gives for
+    /// good. Its softness is Young's modulus; Poisson's ratio near 0.5
+    /// keeps its volume.
+    Elastic,
 }
 
 impl MpmMaterial {
@@ -102,6 +107,21 @@ impl MpmMaterial {
         }
     }
 
+    /// A jelly-like elastic solid.
+    pub fn elastic() -> MpmMaterial {
+        MpmMaterial::Elastic
+    }
+
+    /// The adhesion (Pa) that suits it: snow sticks to what it hits
+    /// (provisional: tuned on a snowball thrown at a wall, so it leaves
+    /// a patch on a wall and the rest breaks away).
+    pub fn adhesion(&self) -> f32 {
+        match self {
+            MpmMaterial::Snow { .. } => SNOW_ADHESION,
+            _ => 0.0,
+        }
+    }
+
     /// Young's modulus (Pa), Poisson's ratio and density (kg/m³) that suit
     /// it.
     pub fn defaults(&self) -> (f32, f32, f32) {
@@ -110,9 +130,15 @@ impl MpmMaterial {
             MpmMaterial::Snow { .. } => (1.4e5, 0.2, 400.0),
             MpmMaterial::Soil { .. } => (5.0e5, 0.3, 1800.0),
             MpmMaterial::Liquid { .. } => (0.0, 0.0, 1000.0),
+            // Firm jelly: soft enough that a drop wobbles, stiff enough
+            // that it keeps its shape under its own weight.
+            MpmMaterial::Elastic => (5.0e4, 0.4, 1050.0),
         }
     }
 }
+
+/// Snow's default adhesion, Pa.
+const SNOW_ADHESION: f32 = 5000.0;
 
 /// Where the material points start.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -179,6 +205,11 @@ pub struct MpmDesc {
     pub push_bodies: bool,
     /// Coulomb friction against walls and bodies (`new` gives liquids 0).
     pub friction: f32,
+    /// Pa: the pull the material's surface holds bodies with once it
+    /// touches them, so it sticks to a wall it was thrown at until its own
+    /// weight or motion tears it off (`new` gives snow some, the rest 0).
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub adhesion: f32,
     /// Rest positions for textures that stay on the material
     /// (`rest.rs`); none when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +294,7 @@ impl MpmDesc {
             } else {
                 0.5
             },
+            adhesion: material.adhesion(),
             rest: None,
             solver: MpmSolver::Mls,
             values: Vec::new(),
@@ -301,6 +333,10 @@ fn is_default_cfl(v: &f32) -> bool {
     *v == default_cfl()
 }
 
+fn is_zero_f32(v: &f32) -> bool {
+    *v == 0.0
+}
+
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
@@ -327,7 +363,7 @@ pub struct MpmFrame {
     /// which only keep a volume ratio) ...
     pub deformation: Vec<[f32; 9]>,
     /// ... and one number: snow's plastic volume ratio, a liquid's volume
-    /// ratio, 1 for sand and soil.
+    /// ratio, 1 for sand, soil and elastic solids.
     pub plastic: Vec<f32>,
     /// With [`MpmDesc::rest`], each point's rest positions, one per layer,
     /// point by point; empty without.
@@ -433,8 +469,12 @@ pub(crate) fn validate_mpm(m: &MpmDesc) -> Result<()> {
     if !finite(&m.initial_velocity)
         || !m.gravity_scale.is_finite()
         || !(m.friction >= 0.0 && m.friction.is_finite())
+        || !(m.adhesion >= 0.0 && m.adhesion.is_finite())
     {
-        return bad(id, "a velocity, gravity scale or friction is out of range");
+        return bad(
+            id,
+            "a velocity, gravity scale, friction or adhesion is out of range",
+        );
     }
     validate_source(m)
 }
@@ -482,6 +522,7 @@ fn validate_material(m: &MpmDesc) -> Result<()> {
                 && viscosity >= 0.0
                 && viscosity.is_finite()
         }
+        MpmMaterial::Elastic => true,
     };
     if !ok {
         return bad(id, "a material setting is out of range");
