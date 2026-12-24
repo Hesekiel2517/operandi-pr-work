@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Big model files (32 MB and up) and kit imports now follow Preferences >
+  Defaults, such as the subdivision levels, as other imports do.
+
 - Big LXO scenes open: a CAD model with thousands of parts, or a scene full
   of a renderer plug-in's materials, used to stop at "Metadata record count
   limit". How big a scene can be now depends on the computer's free memory.
