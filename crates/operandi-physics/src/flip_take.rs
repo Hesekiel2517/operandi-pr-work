@@ -14,7 +14,7 @@
 //! step of the frame. The elements themselves stay: a rule removes them
 //! (`remove`). A torn cloth isn't closed any more and fills nothing.
 //!
-//! Names and the timing are Operandi's own and *provisional*.
+//! Names and the timing are Operandi's own design (PHYS-Q51).
 
 use crate::cloth::{ClothDesc, ClothFrame};
 use crate::flip::{FlipDesc, FlipFrame, FlipTake, is_closed};

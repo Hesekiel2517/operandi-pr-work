@@ -1,3 +1,4 @@
+use super::scene_features;
 use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,11 +18,12 @@ use std::{
 // with a damaged size from being read whole.
 pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
-// Version numbers: renumber here (and in the tests that name them) when
-// branches merge in another order. The physics stack (#698 to #862) took
-// 97 to 106 on its branch and became 101 to 109 when it merged after
-// main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = LIQUID_TAKE_VERSION;
+const CURRENT_VERSION: u32 = scene_features::newest_version(TIME_SCALE_VERSION);
+// Don't add a version here. New saved data is a file in `scene-features/`
+// and gets its number when it lands (scene-features/README.md). The
+// constants below are final: files saved with them exist. 193 and 194 were
+// skipped and stay unused, since builds that read 203 would accept a file
+// that claims them.
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -116,30 +118,6 @@ const GI_ROWS_VERSION: u32 = 175;
 /// (cycles_extras.rs CP-18..CP-20). Older builds refuse the unknown
 /// fields.
 const PERFORMANCE_ROWS_VERSION: u32 = 176;
-
-/// Version 206: a liquid that starts empty (Fill Mesh off) or takes in
-/// other elements (Take In From, physics_continua.rs, PHYS-Q51). An older
-/// build doesn't know the fields.
-const LIQUID_TAKE_VERSION: u32 = 206;
-
-fn has_liquid_takes(scene: &Scene) -> bool {
-    (scene.items.iter()).any(|item| {
-        item.continuum()
-            .is_some_and(|c| !c.fill_mesh || c.take_from.is_some() || !c.take_by.is_empty())
-    })
-}
-
-/// Version 205: a Smoke Flow force, which moves things with a Smoke
-/// Domain's air (physics_forces.rs, PHYS-Q50). An older build doesn't
-/// know the type.
-const FLOW_FORCE_VERSION: u32 = 205;
-
-fn has_flow_forces(scene: &Scene) -> bool {
-    (scene.items.iter()).any(|item| {
-        item.physics_force()
-            .is_some_and(|f| f.kind == crate::physics_forces::ForceType::Flow || f.domain.is_some())
-    })
-}
 
 /// Version 179: the Items list rows folded when the scene was saved
 /// (`Scene::folded_items`). Older builds refuse the unknown field; a scene
@@ -2279,11 +2257,10 @@ fn native_version(
 /// Whether a scene holds something a native version introduced.
 type VersionCheck = fn(&Scene) -> bool;
 
-/// The newest version `scene` needs among these features (96 and later).
+/// The newest version `scene` needs among the features on the list of new
+/// ones (`scene-features/`) and these (96 to 203).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 103] = [
-        (has_liquid_takes, LIQUID_TAKE_VERSION),
-        (has_flow_forces, FLOW_FORCE_VERSION),
+    let checks: [(VersionCheck, u32); 101] = [
         (has_time_scale, TIME_SCALE_VERSION),
         (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
@@ -2401,10 +2378,12 @@ fn native_version_from_96(scene: &Scene) -> Option<u32> {
         (has_v101_avbd, CONSTRAINT_VERSION),
         (has_v96_physics, PHYSICS_VERSION),
     ];
-    checks
-        .into_iter()
-        .find(|(has, _)| has(scene))
-        .map(|(_, version)| version)
+    scene_features::version_needed(scene).or_else(|| {
+        checks
+            .into_iter()
+            .find(|(has, _)| has(scene))
+            .map(|(_, version)| version)
+    })
 }
 
 /// [`native_version`] for scenes nothing newer than version 27 needs.
@@ -2834,6 +2813,7 @@ fn decode_json(
     take_journal_parts(&mut doc, journal_parts)?;
     hold_old_liquids(&mut doc);
     hold_old_cloths(&mut doc);
+    scene_features::check_version(&doc.scene, doc.version)?;
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -3333,16 +3313,6 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
-    if doc.version < LIQUID_TAKE_VERSION && has_liquid_takes(&doc.scene) {
-        return Err(format!(
-            "A liquid that starts empty or takes in elements requires native version {LIQUID_TAKE_VERSION}"
-        ));
-    }
-    if doc.version < FLOW_FORCE_VERSION && has_flow_forces(&doc.scene) {
-        return Err(format!(
-            "A Smoke Flow force requires native version {FLOW_FORCE_VERSION}"
-        ));
-    }
     if doc.version < ELEMENT_EMIT_VERSION && has_element_emitters(&doc.scene) {
         return Err(format!(
             "An emitter that emits from elements requires native version {ELEMENT_EMIT_VERSION}"

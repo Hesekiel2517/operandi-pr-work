@@ -1,8 +1,9 @@
 //! A liquid that takes in other elements, core side (PHYS-Q51): Fill Mesh
 //! off starts it empty, Take In From and Take In by Value turn a cloth
 //! balloon into water on the frame a rule pops it, what it may take in,
-//! the rows as one undo step each, and save and reopen as version 206.
-//! Names are Operandi's own provisional ones.
+//! the rows as one undo step each, and save and reopen as its own scene
+//! file version (`scene-features/liquid_take.feature`). Names are
+//! Operandi's own design.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::evaluate::Purpose;
@@ -132,12 +133,13 @@ fn take_in_from_names_particles_a_cloth_or_a_material_body() {
 }
 
 #[test]
-fn liquid_takes_save_as_version_206_and_older_files_refuse_them() {
+fn liquid_takes_save_as_their_version_and_older_files_refuse_them() {
+    let version = scene_features::version_of("liquid_take").expect("a feature");
     let (mut e, water, skin) = balloon();
     let c = |scene: &Scene| scene.item(water).unwrap().continuum().cloned().unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 206);
+    assert_eq!(doc["version"], version);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(c(&back), c(&e.scene));
     assert_eq!(
@@ -148,13 +150,10 @@ fn liquid_takes_save_as_version_206_and_older_files_refuse_them() {
         ),
         (false, Some(skin), "pop")
     );
-    doc["version"] = 184.into();
+    doc["version"] = (version - 1).into();
     let older = serde_json::to_vec(&doc).unwrap();
     let refused = persistence::decode(&older).unwrap_err();
-    assert!(
-        refused.contains("takes in elements requires native version 206"),
-        "{refused}"
-    );
+    assert!(refused.contains(&version.to_string()), "{refused}");
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(c(&e.scene).take_by, "", "Take In by Value is one undo step");
     assert_eq!(c(&e.scene).take_from, Some(skin));

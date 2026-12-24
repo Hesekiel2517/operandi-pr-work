@@ -50,7 +50,8 @@ pub enum ForceType {
     /// Towards the nearest point of a mesh's surface.
     Surface,
     /// Air moving as a Smoke Domain's air moves; pulls everything in the
-    /// domain to the smoke's speed (native version 205, PHYS-Q50).
+    /// domain to the smoke's speed (`scene-features/flow_force.feature`,
+    /// PHYS-Q50).
     Flow,
 }
 
@@ -248,8 +249,8 @@ pub struct PhysicsForce {
     /// version 190, PHYS-Q42). `None` pushes everything fully.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_value: Option<String>,
-    /// Smoke Flow: the Smoke Domain item whose air it moves with (native
-    /// version 205, PHYS-Q50).
+    /// Smoke Flow: the Smoke Domain item whose air it moves with
+    /// (`scene-features/flow_force.feature`, PHYS-Q50).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain: Option<u64>,
 }
@@ -484,6 +485,16 @@ impl Scene {
         item.common.physics = Some(Box::new(PhysicsData::Force(PhysicsForce::new(kind))));
         Ok(id)
     }
+}
+
+/// Whether a scene has a Smoke Flow force, or a force naming a Smoke
+/// Domain: an older Operandi doesn't know either
+/// (`scene-features/flow_force.feature`).
+pub(crate) fn has_flow_forces(scene: &Scene) -> bool {
+    scene
+        .physics_forces()
+        .filter_map(Item::physics_force)
+        .any(|f| f.kind == ForceType::Flow || f.domain.is_some())
 }
 
 /// What happened, for `Editor::physics_events` (stage 3 events).

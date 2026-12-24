@@ -76,7 +76,7 @@ pub enum ForceKind {
     /// does nothing, and inside it, where no smoke has been yet, the air
     /// is still. Particles, cloth points, material points and liquid
     /// read it where they are each substep; a body reads it once a frame,
-    /// around it (PHYS-Q50, *provisional*).
+    /// around it (PHYS-Q50, our own design).
     Flow { domain: SmokeId },
 }
 

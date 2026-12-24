@@ -275,11 +275,12 @@ pub struct ContinuumSettings {
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
     /// Liquid: starts with its mesh full of liquid. Off, it starts empty
-    /// and the mesh only sets the domain (native version 206).
+    /// and the mesh only sets the domain
+    /// (`scene-features/liquid_take.feature`).
     #[serde(skip_serializing_if = "is_true")]
     pub fill_mesh: bool,
     /// Liquid: the Particles item, Material Body or cloth whose elements
-    /// it takes in (PHYS-Q51, native version 206).
+    /// it takes in (PHYS-Q51, `scene-features/liquid_take.feature`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub take_from: Option<u64>,
     /// Liquid: the value that turns an element of Take In From into
@@ -756,4 +757,14 @@ impl Scene {
         }
         self.dynamics_solvers().next().map(|s| s.id)
     }
+}
+
+/// Whether a scene has a liquid that starts empty (Fill Mesh off) or takes
+/// in other elements: an older Operandi doesn't know the fields
+/// (`scene-features/liquid_take.feature`).
+pub(crate) fn has_liquid_takes(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| !c.fill_mesh || c.take_from.is_some() || !c.take_by.is_empty())
 }

@@ -9,19 +9,19 @@ Smoke belongs to a Dynamics Solver, like [rigid bodies](rigid-body-physics.md), 
 ## Make a fire
 
 1. Model the burner, for example a small box or a log, or add a plain Locator.
-2. Select it and choose **Animate > Dynamics > Make Fire Source** (or **Make Smoke Source** for smoke without flames). If the scene has no Smoke Domain yet, one is added around it, a little below it.
+2. Select it and choose **Animate > Dynamics > Smoke and Fire > Make Fire Source** (or **Make Smoke Source** for smoke without flames). If the scene has no Smoke Domain yet, one is added around it, a little below it. Its box and Voxel Size suit the size of the source: a 1 m box gets a 2 × 3 × 2 m domain with 5 cm voxels, a 10 cm candle one of 40 × 60 × 40 cm with 1 cm voxels.
 3. Play, or click **Simulate**. Before the solver's start frame the domain is empty; after it, the smoke and flames show in the domain.
 
 A mesh source emits from a thin shell around its surface (**Thickness**). A locator emits from a ball (**Radius**). A source can move: animate it and the smoke trails behind.
 
 ## The Smoke Domain
 
-**Animate > Dynamics > Add Smoke Domain** adds one under the selected item, or at the origin. The domain is a **VDB Volume** item, so its **Volume** tab sets how the smoke looks (Density Scale, Self Shadow, Emission for fire, colours). Its **Smoke Domain** tab sets how the smoke moves:
+**Animate > Dynamics > Smoke and Fire > Add Smoke Domain** adds one under the selected item, or at the origin. The domain is a **VDB Volume** item, so its **Volume** tab sets how the smoke looks (Density Scale, Self Shadow, Emission for fire, colours). Its **Smoke Domain** tab sets how the smoke moves:
 
 **Domain**
-- **Voxel Size**: smaller is finer and much slower. Half the size is eight times the voxels. The tab shows how many voxels the box has; a domain may have at most 256 × 256 × 256.
+- **Voxel Size**: smaller is finer and much slower. Half the size is eight times the voxels. The tab shows how many voxels the box has, and **Frame Size** the memory a frame takes once smoke fills it; a domain may have up to 2048 × 2048 × 2048, and the Voxel Size can be as small as 0.1 mm. Only the voxels around the smoke cost time and memory, at most about 256 × 256 × 256 of them at once, so a large, fine domain is fine as long as the smoke in it stays small, like a match flame in a room-sized box. Past that, smoke that reaches the edge of what the solver can hold is gone. A source that needs more than that by itself makes no smoke in such a fine domain; use a larger Voxel Size.
 - **Size**: the box is X and Z wide around the item, and Y high upward from it. Move the item to move the box. Scaling the item makes the box bigger too (Size times the scale) without stretching the smoke; turning the item doesn't turn the box.
-- **Grow**: on, the box is only where the air starts. It grows with the smoke past its open sides, and a source may stand outside it. The box around all the smoke can grow to 256 × 256 × 256 voxels; past that, smoke that reaches its edge is gone. Off, the box stays as it is and smoke that leaves it is gone. Domains from scenes saved before this setting have it off.
+- **Grow**: on, the box is only where the air starts. It grows with the smoke past its open sides, and a source may stand outside it. The boxes around the smoke can hold about 256 × 256 × 256 voxels together; past that, smoke that reaches their edge is gone. Off, the box stays as it is and smoke that leaves it is gone. Domains from scenes saved before this setting have it off.
 - **Substeps**: the fewest steps per frame. The solver takes more on its own when the air moves fast.
 - **Max Substeps** (4 by default): the most steps per frame, however fast the air, from 1 to 64. Fewer is faster; more follows fast smoke more finely.
 - **CFL Number** (4 by default): fast air takes more steps, up to Max Substeps, so that no step moves it further than this many voxels (0.5 to 16). Higher is faster and coarser. Domains from scenes saved before these two settings keep 2 and 64, and with them their look and their speed; set 4 and 4 to make fast fire and smoke up to twice as fast.
@@ -81,7 +81,7 @@ A Smoke Domain's settings (`smokeBuoyancy`, `smokeSwirl`, `smokeBurnRate`…) an
 
 ## Let the smoke push things
 
-Choose **Animate > Dynamics > Add Smoke Flow Force**. It reads the selected Smoke Domain, or the scene's first; pick another in its **Flow Domain** row. Particles, cloth, sand, snow, liquid and dynamic bodies inside the domain then move with its air: sparks rise with a flame, ash drifts off in the smoke, a jet blows a cloth aside. See [forces](rigid-body-physics.md#push-bodies-with-forces) for its settings. The smoke itself doesn't feel what it pushes.
+Choose **Animate > Dynamics > Forces > Add Smoke Flow Force**. It reads the selected Smoke Domain, or the scene's first; pick another in its **Flow Domain** row. Particles, cloth, sand, snow, liquid and dynamic bodies inside the domain then move with its air: sparks rise with a flame, ash drifts off in the smoke, a jet blows a cloth aside. See [forces](rigid-body-physics.md#push-bodies-with-forces) for its settings. The smoke itself doesn't feel what it pushes.
 
 ## Scripts
 
