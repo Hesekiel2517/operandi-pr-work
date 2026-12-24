@@ -6,7 +6,7 @@
 //! takes hold in the next frame.
 //!
 //! Every name and unit is Operandi's own and *provisional* (PHYS-Q37,
-//! PHYS-Q62).
+//! PHYS-Q65).
 
 use rapier3d::math::Vector;
 

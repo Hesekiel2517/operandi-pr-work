@@ -12,4 +12,4 @@
   alike); its own values are that material's defaults, and Rubber and
   Foam are Operandi's own starting points (PHYS-Q20). New saved data:
   `scene-features/jelly.feature`. Test: `physics_jelly.rs`. GUI QA item
-  67, not hand-checked.
+  73, not hand-checked.

@@ -52,7 +52,7 @@ pub const KNOWN: [(&str, &str); 8] = [
 pub const LIQUID_KNOWN: [(&str, &str); 1] = [("remove", "Above 0.5 a particle is taken out")];
 
 /// The names a cloth's solver reads, with what they do (PHYS-Q31,
-/// PHYS-Q37, PHYS-Q62).
+/// PHYS-Q37, PHYS-Q65).
 pub const CLOTH_KNOWN: [(&str, &str); 7] = [
     (
         "breakStretch",

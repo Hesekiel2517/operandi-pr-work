@@ -28,5 +28,5 @@
   blobs sized as made, the popcorn's swollen foam showed as layers of
   small blobs with creases between them. The physics crate's elastic material grows
   and shrinks cleanly but isn't offered in the app yet. Tests:
-  `mpm_swell_tests.rs`, `physics_sim_values.rs`. GUI QA item 67, not
+  `mpm_swell_tests.rs`, `physics_sim_values.rs`. GUI QA item 71, not
   hand-checked.

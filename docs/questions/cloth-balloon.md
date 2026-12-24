@@ -1,6 +1,6 @@
 # Cloth rest length and cloth that holds liquid (the water balloon)
 
-- **PHYS-Q62 (open).** Cloth rest length as a value, beyond the handoff
+- **PHYS-Q65 (open).** Cloth rest length as a value, beyond the handoff
   spec (asked for by Leo, 2026-12-22, as part of rebuilding the water
   balloon clip, where stretched rubber snaps away from the water): a cloth
   point's **restScale** (default 1) scales the rest length of the stretch

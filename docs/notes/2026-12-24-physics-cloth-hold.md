@@ -11,13 +11,13 @@
 
 ## Build log
 
-- Cloth rest length as a value (PHYS-Q62, `docs/questions/cloth-balloon.md`;
+- Cloth rest length as a value (PHYS-Q65, `docs/questions/cloth-balloon.md`;
   Leo, 2026-12-24, branch physics-cloth-hold, plan section 15).
   `cloth_drive.rs` reads `restScale` per point (0.05 to 20, default 1);
   `ClothRun::rest_scaled` scales the stretch, bend and tether lengths and
   the kept shape for that frame, so tearing and the strain limit go by the
   scaled length. Core lists it in `CLOTH_KNOWN`, starting at 1. Tests:
-  `cloth_rest_scale_tests.rs`. GUI QA item 67, not hand-checked.
+  `cloth_rest_scale_tests.rs`. GUI QA item 69, not hand-checked.
 - Cloth that holds liquid (PHYS-Q63, same branch). `cloth_hold.rs`
   measures the liquid a closed, intact cloth encloses (vertical rays
   through the voxel columns, even-odd); `ClothRun::holding` puts its mass
@@ -39,6 +39,6 @@
   water's fastest tenth moved at 0.13 m/s instead of 0.62 (restScale
   0.7), and at 0.26 instead of 0.73 (restScale 0.5). Tests:
   `cloth_hold_tests.rs`,
-  `cloth_tear_tests.rs`, `cloth_liquid_tests.rs`. GUI QA item 68, not
+  `cloth_tear_tests.rs`, `cloth_liquid_tests.rs`. GUI QA item 70, not
   hand-checked. The water balloon clip itself is a scratch probe, not in
   the repo.
