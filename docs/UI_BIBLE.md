@@ -1306,7 +1306,8 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   closes it. While Pick to Add is on, a tab, tool set or panel button opens
   as usual instead of being added. A Dynamic Toolbox has the same button,
   Edit Toolbox, for the group its selection mode shows; its edits stay in
-  it and never change the toolbox tabs it was made from.
+  it and never change the toolbox tabs it was made from. Any toolbox form
+  can be made a Dynamic Toolbox (and back) in the Form Editor.
 - **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find
   on Screen by clicking the UI, one + New for a menu, tool bar, toolbox
   form, pie or group) over three columns. Left, the Library: groups of

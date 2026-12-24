@@ -133,6 +133,17 @@ restart. Press **Esc** while dragging to go back to the size it had.
 **Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way. You can
 edit that one here too.
 
+### Turning a form into a Dynamic Toolbox
+
+Select a toolbox form of your own and tick **Dynamic Toolbox** in the
+Inspector's **Look** section. Every selection mode starts with all the tools
+the form has now, so nothing goes missing; then remove or add tools mode by
+mode. Clear the tick to show the tools in every mode again: modes you
+didn't change become one list, and changed ones stay as separate groups. A
+Workbench can be turned into one too, once its Tool Properties rows are
+deleted. The other way, tick **Customizable Workbench** to make a form a
+workbench.
+
 ### Changing its tools in place
 
 You don't need the Form Editor to change a Dynamic Toolbox:

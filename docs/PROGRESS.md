@@ -5996,3 +5996,6 @@ Provisional material, lighting and overlay choices are recorded under
   tabs and tool sets. Edit Toolbox does the same for a Dynamic Toolbox
   without touching the tabs it links (`window_layout/toolbox_edit.rs`,
   UIC-212).
+- **Any toolbox form as a Dynamic Toolbox (Jason, 2026-12-24, branch
+  form-to-dynamic-toolbox):** a Dynamic Toolbox checkbox in the Form Editor
+  (`operandi.form.set attr:dynamic`, `form_editor_dynamic.rs`).
