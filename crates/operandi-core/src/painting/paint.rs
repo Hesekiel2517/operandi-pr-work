@@ -591,7 +591,7 @@ impl Editor {
             return Ok(());
         }
         let mut candidate = self.scene.clone();
-        candidate.shader_tree = self.scene.render_shader_tree().into_owned();
+        candidate.adopt_render_tree();
         let label: String = match edit {
             PaintEdit::NewImage(_) => unreachable!("handled above"),
             PaintEdit::AddTexture {
@@ -822,7 +822,7 @@ impl Editor {
         let image = self.scene.add_paint_image(&settings)?;
         self.paint.last_image = Some(image);
         let mut candidate = self.scene.clone();
-        candidate.shader_tree = self.scene.render_shader_tree().into_owned();
+        candidate.adopt_render_tree();
         let id = candidate.shader_tree.add(NewLayer::ImageMap, selected)?;
         let tree = &candidate.shader_tree;
         // Where it goes: Color and Displacement at the top of the selected
@@ -955,7 +955,7 @@ impl Editor {
         )?;
         let top = picked[*stack.last().expect("two or more")];
         let mut candidate = self.scene.clone();
-        candidate.shader_tree = tree;
+        candidate.shader_tree = tree.into();
         let image = candidate.add_paint_image(&NewImage {
             name: Some("Flattened".into()),
             resolution: 64,

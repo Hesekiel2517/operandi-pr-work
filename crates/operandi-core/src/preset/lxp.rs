@@ -1501,7 +1501,8 @@ pub fn convert_with(
             next_id: 1,
             outputs: Default::default(),
             node_graphs: Default::default(),
-        },
+        }
+        .into(),
         ..Scene::default()
     };
     let group_name = items
@@ -1612,7 +1613,8 @@ pub fn convert_with(
         next_id: next,
         outputs: Default::default(),
         node_graphs: Default::default(),
-    };
+    }
+    .into();
     // Each layer's own locator, with the preset's projection and size.
     let mut next_item = scene.next_id;
     for (layer, settings, transform) in placements {

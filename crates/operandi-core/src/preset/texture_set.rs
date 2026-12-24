@@ -340,7 +340,8 @@ impl TextureSet {
                 next_id: 1,
                 outputs: Default::default(),
                 node_graphs: Default::default(),
-            },
+            }
+            .into(),
             ..Scene::default()
         };
         let mut notes = Vec::new();
@@ -578,7 +579,8 @@ impl TextureSet {
             next_id: next,
             outputs: Default::default(),
             node_graphs: Default::default(),
-        };
+        }
+        .into();
         // Each image layer gets its Texture Locator (UV Map), as a file
         // read from disk would.
         let mut next_item = scene.next_id;

@@ -613,7 +613,7 @@ fn moving_a_backdrop_to_another_scene_keeps_its_picture() {
     dst.dispatch(Command::InsertItems {
         items: src.scene.branch(id).unwrap(),
         parent: None,
-        images: src.scene.images.clone(),
+        images: src.scene.images.to_owned_value(),
     })
     .unwrap();
     let moved = dst.scene.active().unwrap();

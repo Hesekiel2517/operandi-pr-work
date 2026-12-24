@@ -1862,7 +1862,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
     }
     Ok(WorldMesh {
         smoothing: scene.smoothing.clone(),
-        materials: scene.materials.clone(),
+        materials: scene.materials.to_owned_value(),
         name: item.name.clone(),
         morph_strengths: morph_io::strengths(scene, item.id),
         mesh,

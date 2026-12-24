@@ -1577,7 +1577,8 @@ pub fn surface_preset(
             next_id: 1,
             outputs: Default::default(),
             node_graphs: Default::default(),
-        },
+        }
+        .into(),
         ..Scene::default()
     };
     let mut nodes = vec![node(1, None, &name, NodeKind::Group(GroupMask::default()))];
@@ -1709,7 +1710,8 @@ pub fn surface_preset(
         next_id: next,
         outputs: Default::default(),
         node_graphs: Default::default(),
-    };
+    }
+    .into();
     let mut next_item = scene.next_id;
     scene.give_layers_locators(&mut next_item)?;
     scene.next_id = scene.next_id.max(next_item);
