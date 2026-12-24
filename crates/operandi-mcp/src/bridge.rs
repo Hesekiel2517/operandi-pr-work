@@ -103,6 +103,8 @@ pub struct Bridge {
     /// Inside the running app (attached): app-only jobs such as frame
     /// renders and playblasts are left for the app to run.
     pub attached: bool,
+    /// The kits that run in their own processes (the app's, or `kits.rs`).
+    pub kits: operandi_kit_host::KitCalls,
 }
 
 /// Which file the headless session is, and the scene as last saved.
@@ -127,7 +129,7 @@ fn name_base_mesh_command(why: String) -> String {
         return why;
     }
     format!(
-        "{why}. Here: command_run deformer.selectBaseMesh turns Edit Base Mesh on, and with select false off again"
+        "{why}. Here: command_run deformer.selectBaseMesh turns Edit Base Mesh on, and with select false off again; meshop.create adds a step instead, such as pmodel.materialTag.item (Material Tag) for a material"
     )
 }
 
@@ -194,6 +196,7 @@ impl Bridge {
             editor,
             document: Document { path: None, saved },
             attached: false,
+            kits: Default::default(),
         }
     }
 
@@ -325,7 +328,7 @@ impl Bridge {
             ),
             def(
                 "item_get",
-                "One item's kind (as scene_info names it), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a mesh its counts and mesh_stack, each step with its values, selection rows (command_help with a row's type gives its units), falloffs (the falloff items it uses, bottom row first, with enable, invert and blend) and status (ok, off, failed or notes); for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
+                "One item's kind (as scene_info names it), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a mesh its counts (evaluated: after its mesh_stack; smoothed: with its smoothed polygons refined, as the view draws and renders and smooth exports read it) and mesh_stack, each step with its values, selection rows (command_help with a row's type gives its units), falloffs (the falloff items it uses, bottom row first, with enable, invert and blend) and status (ok, off, failed or notes); for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
                 json!({"type": "object", "properties": {"item": {"type": "integer", "description": "Item id; default the active item."}, "copies": {"type": "boolean", "description": "Instancers: also list the copies the view shows (default false)."}}, "additionalProperties": false}),
             ),
         ]
@@ -502,7 +505,7 @@ impl Bridge {
             ),
             def(
                 "material_set",
-                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). A material tag that has no Material yet gets one (Material Group and Material, as poly.setMaterial makes them) in the same step. An unknown channel is an error listing the right names.",
+                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). A material tag that has no Material yet gets one (Material Group and Material, as poly.setMaterial makes them) in the same step. An unknown channel is an error listing the right names. For glass set transparent_amount and refractive_index 1.5: it starts at 1, which can't be seen.",
                 json!({"type": "object", "properties": {
                     "material": {"type": "string", "description": "Material tag or Material layer name; default \"Default\"."},
                     "layer": {"type": "integer", "description": "Material layer id (instead of material)."},
@@ -512,7 +515,7 @@ impl Bridge {
             ),
             def(
                 "shader_layer_add",
-                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color. Settings are shader_layer_set's.",
+                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
                 {
                     let mut s = layer_settings_schema();
                     let p = s["properties"].as_object_mut().expect("an object");
@@ -674,9 +677,13 @@ impl Bridge {
     fn python_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let code = req_str(args, "code")?.to_owned();
         let mut printed = String::new();
+        let kits = self.kits.clone();
         let mut out = self.staged(|e| {
             let outcome = operandi_python::run_blocking(
-                &mut crate::script_host::BridgeHost(e),
+                &mut crate::script_host::BridgeHost {
+                    editor: e,
+                    kits: &kits,
+                },
                 operandi_python::Source::file_text(code, "<bridge>"),
             );
             printed = outcome.output;
@@ -734,6 +741,7 @@ impl Bridge {
             Ok(())
         })?;
         out["layer"] = json!(id);
+        out["locator"] = crate::shading::locator_of(&self.editor.scene, id);
         Ok(out)
     }
 
@@ -756,6 +764,31 @@ impl Bridge {
         self.staged(|e| (0..count).try_for_each(|_| e.dispatch(cmd.clone())))
     }
 
+    /// `command_run` of a command that a kit's function runs: to its end,
+    /// answering what it returned as `value`.
+    fn kit_function(&mut self, script: operandi_python::Script) -> Result<Value> {
+        let kits = self.kits.clone();
+        let mut outcome = operandi_python::Outcome::default();
+        let mut out = self.staged(|e| {
+            let mut host = crate::script_host::BridgeHost {
+                editor: e,
+                kits: &kits,
+            };
+            outcome = operandi_python::run_to_end(&mut host, script);
+            match outcome.error.take() {
+                None => Ok(()),
+                Some(error) => Err(format!("{}{error}", outcome.output)),
+            }
+        })?;
+        if !outcome.output.is_empty() {
+            out["output"] = json!(outcome.output);
+        }
+        if let Some(answer) = &outcome.answer {
+            out["value"] = serde_json::from_str(answer).map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
+
     fn command_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let given = req_str(args, "command")?;
         let empty = Map::new();
@@ -772,6 +805,12 @@ impl Bridge {
                 .scene
                 .standardize_auto_rig(self.document.path.as_deref(), given_args)?;
             return Ok(json!({ "path": path.to_string_lossy() }));
+        }
+        if let Some(kit) = operandi_core::kit_commands::find(&self.editor, given) {
+            let values = kit.bind_json(given_args)?;
+            if let Some(started) = self.kits.command(&self.editor, &kit, &values) {
+                return self.kit_function(started?);
+            }
         }
         let given_args = script_defaults(given, given_args);
         self.staged(|e| operandi_core::command_exec::run(e, given, &given_args))
@@ -1105,6 +1144,28 @@ pub(crate) fn evaluated_counts(e: &Editor, i: &operandi_core::Item) -> Option<Va
     }))
 }
 
+/// How many polygons `i`'s smoothed polygons bring its finished mesh to, in
+/// the 3D view and in renders and smooth exports. `None` for a mesh without
+/// smoothed polygons, whose own count is the one drawn.
+pub(crate) fn smoothed_counts(e: &Editor, i: &operandi_core::Item) -> Option<Value> {
+    use operandi_core::subdivision;
+    let evaluated = e.mesh_stack.current(&e.scene, i);
+    let mesh = (evaluated.as_ref()).map_or_else(|| i.mesh.open(), |r| &r.mesh);
+    if !subdivision::has_smooth(mesh) {
+        return None;
+    }
+    let view = i.subdivision.clone().unwrap_or_default();
+    let render = subdivision::SubdivisionSettings {
+        subdivision_level: view.subdivision_render_level,
+        catmull_clark_level: view.catmull_clark_render_level,
+        ..view.clone()
+    };
+    Some(json!({
+        "view_faces": subdivision::drawn_polygons(mesh, &view),
+        "render_faces": subdivision::drawn_polygons(mesh, &render),
+    }))
+}
+
 /// Views `view_set` and `viewport_capture` name.
 pub const VIEW_NAMES: [&str; 9] = [
     "perspective",
@@ -1174,11 +1235,12 @@ fn layer_settings_schema() -> Value {
         "effect": {"type": "string", "description": "Texture effect: Diffuse Color, Diffuse Amount, Roughness, Metallic, Bump, Displacement..."},
         "shading_model": {"type": "string"},
         "tag": {"type": "string", "description": "Material Group: polygon material tag, or (all)."},
-        "input": {"type": "string", "description": "Gradient input: Incidence, Slope, Texture Value, Distance to Camera, Texture U..."},
+        "input": {"type": "string", "description": format!("Gradient input: {}.", crate::shading::gradient_inputs())},
         "value_keys": described(&keys, "Gradient/Variation value curve: [{at, value, shape?}]."),
         "color_keys": described(&keys, "Gradient/Variation colour curve: [{at, color [r, g, b], alpha?, shape?}]."),
         "map": {"type": ["object", "null"], "description": "Vertex Map: {name, kind: weight or color}."},
         "source": {"type": "string", "description": "Variation source: Mesh Part, Item, Particle, Texture Particle."},
+        "texture_size": {"type": ["number", "array"], "description": "Textures not placed by UVs: metres one repeat takes, one number or [x, y, z] (a new pattern starts at a tenth of the longest side of the shapes its material is on, a Gradient or Constant at their whole box; 1 m when their Base Mesh is empty). It is the scale of the layer's locator item, whose number the answer and shader_tree_get give as locator; that item's rotation turns the texture."},
         "image": {"type": ["string", "integer", "null"], "description": "Image Map: PNG/JPEG path, scene image id, or null."},
         "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units). A channel can also be given at the top level, e.g. \"roughness\": 0.3."}
     }, "additionalProperties": true})

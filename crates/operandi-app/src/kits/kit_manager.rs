@@ -154,6 +154,31 @@ pub(crate) fn kit_adds(m: &KitManifest) -> Vec<String> {
         let labels: Vec<&str> = m.panels.iter().map(|p| p.label.as_str()).collect();
         adds.push(format!("panels {}", labels.join(", ")));
     }
+    if !m.forms.is_empty() {
+        let names: Vec<String> = m
+            .forms
+            .iter()
+            .map(|f| match &f.tab {
+                Some(tab) => format!("a {tab} toolbox tab"),
+                None => f.file.clone(),
+            })
+            .collect();
+        adds.push(format!(
+            "to Operandi's panels and menus {}",
+            names.join(", ")
+        ));
+    }
+    if !m.keymaps.is_empty() {
+        let keys: Vec<String> = m
+            .keymaps
+            .iter()
+            .map(|k| format!("{} for {}", k.chord, k.line))
+            .collect();
+        adds.push(format!("keys {}", keys.join(", ")));
+    }
+    if !m.settings.is_empty() {
+        adds.push(format!("preferences (Preferences > Kits > {})", m.kit.name));
+    }
     if m.python.is_some() {
         adds.push("a Python part (needs Python scripting)".into());
     }
@@ -178,6 +203,9 @@ pub(crate) fn kit_adds_counted(m: &KitManifest) -> Vec<String> {
         count(m.meshops.len(), "mesh operation", "mesh operations"),
         count(m.menus.len(), "menu entry", "menu entries"),
         count(m.panels.len(), "panel", "panels"),
+        count(m.forms.len(), "form", "forms"),
+        count(m.keymaps.len(), "key", "keys"),
+        count(m.settings.len(), "preference", "preferences"),
     ]
     .into_iter()
     .flatten()
@@ -423,7 +451,7 @@ impl Operandi {
         self.kit_manager.ask = Some(match WorkerPackage::read(folder) {
             Ok(package) => {
                 let mut message = turn_on_message(&package.manifest);
-                match super::kit_worker::interaction_review(&package) {
+                match operandi_kit_host::interaction_review(&package) {
                     Ok(details) => {
                         for detail in details {
                             message.push('\n');
@@ -560,6 +588,9 @@ impl Operandi {
                                 .tip(format!("Adds {}", adds.join("; "))),
                         );
                     }
+                    if on && !(m.forms.is_empty() && m.keymaps.is_empty()) {
+                        rows.push(interface_row(&id, &state));
+                    }
                     if !m.permissions.is_empty() {
                         rows.push(Row::message(&format!(
                             "Reaches: it {}",
@@ -644,6 +675,11 @@ impl Operandi {
                     "develop" if values.bool(key) => self.ask_develop_kit(id),
                     "develop" => self.set_kit_developing(id, false),
                     "tool" => self.execute(&format!("operandi.kit.tool id:{id}")),
+                    INTERFACE => self.execute(&format!(
+                        "{} id:{id} show:{}",
+                        super::kit_forms::SHOW,
+                        values.bool(key)
+                    )),
                     "remove" => self.ask_remove_kit(id),
                     "show" => {
                         let dir = self.environment.paths().kits().join(id);
@@ -656,6 +692,19 @@ impl Operandi {
             }
         }
     }
+}
+
+/// The key of the "Show in Operandi's panels and menus" switch.
+const INTERFACE: &str = "interface";
+
+/// Kit `id`'s switch for what it adds to Operandi's own panels and menus.
+fn interface_row(id: &str, state: &KitState) -> form::Row {
+    form::Row::check(
+        &format!("{id}.{INTERFACE}"),
+        "Show in Operandi's panels and menus",
+        !state.hidden_interface.contains(id),
+    )
+    .tip("Off: the kit stays on and its commands work, without its buttons, tabs and keys")
 }
 
 /// The Downloads folder, where packages usually are.

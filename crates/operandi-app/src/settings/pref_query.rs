@@ -10,6 +10,9 @@ impl Operandi {
     /// The preference `name`; a colour as `#rrggbb`, a percentage as a
     /// fraction and an angle in radians.
     pub(crate) fn pref_answer(&self, name: &str) -> Result<Value, String> {
+        if let Some(answer) = self.kit_pref_read(name) {
+            return answer;
+        }
         if let Some(entry) = color_entry(name) {
             let color = crate::theme::override_of(entry.id).unwrap_or(entry.default);
             return Ok(crate::color_theme::hex(color).into());

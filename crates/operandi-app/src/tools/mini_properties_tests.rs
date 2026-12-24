@@ -1,4 +1,6 @@
-//! Mini Properties' size (MP-03, UIC-66, issue #8).
+//! Mini Properties' key, and the size and typing of the separate window
+//! Channel Haul's panel still uses (MP-03, UIC-66, issue #8). The panel
+//! Space shows: `window_layout/floating_props_tests.rs`.
 use crate::tests::{box_app, draw, pointer};
 use crate::*;
 
@@ -154,9 +156,9 @@ fn the_mini_properties_key_is_remappable() {
         vec![Event::PointerMoved(pos2(600., 500.))],
     );
     tap(&mut a, Key::Space, Modifiers::NONE);
-    assert!(a.mini_properties.is_some(), "Space opens it by default");
+    assert!(a.floating_props_shown(), "Space opens it by default");
     tap(&mut a, Key::Space, Modifiers::NONE);
-    assert!(a.mini_properties.is_none(), "Space again closes it");
+    assert!(!a.floating_props_shown(), "Space again closes it");
 
     // Remapped.
     let mut a = box_app();
@@ -174,7 +176,7 @@ fn the_mini_properties_key_is_remappable() {
         vec![Event::PointerMoved(pos2(600., 500.))],
     );
     tap(&mut a, Key::Space, Modifiers::NONE);
-    assert!(a.mini_properties.is_none(), "Space no longer opens it");
+    assert!(!a.floating_props_shown(), "Space no longer opens it");
     assert_eq!(
         a.editor.scene.selection.mode,
         Mode::Edge,
@@ -187,9 +189,9 @@ fn the_mini_properties_key_is_remappable() {
         "Shift+Space: Toggle Item Mode"
     );
     tap(&mut a, Key::Q, Modifiers::NONE);
-    assert!(a.mini_properties.is_some(), "Q opens it");
+    assert!(a.floating_props_shown(), "Q opens it");
     tap(&mut a, Key::Q, Modifiers::NONE);
-    assert!(a.mini_properties.is_none(), "Q again closes it");
+    assert!(!a.floating_props_shown(), "Q again closes it");
 }
 
 /// Greg via Jason (2026-12-22): a Mini Properties number field opened for

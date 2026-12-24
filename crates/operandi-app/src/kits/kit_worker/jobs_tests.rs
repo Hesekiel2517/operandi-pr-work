@@ -7,25 +7,18 @@ use operandi_core::kits::kit_get::sha256_hex;
 use operandi_core::kits::kit_manifest::this_platform;
 use operandi_core::kits::kit_worker_package::{LOCK_FILE, WorkerPackage};
 use operandi_python::kit_jobs;
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_secs(60);
 
-thread_local! {
-    static USE_APP: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The app program beside the test program `test`, for the tests here. Other
-/// tests rely on the test program failing as a kit's.
-pub(super) fn app_program(test: &Path) -> Option<PathBuf> {
-    USE_APP.get().then(|| {
-        test.parent()
-            .and_then(Path::parent)
-            .expect("a test program is in target/<profile>/deps")
-            .join(format!("operandi-app{}", std::env::consts::EXE_SUFFIX))
-    })
+/// The app program beside this test program.
+fn app_program() -> PathBuf {
+    let test = std::env::current_exe().unwrap();
+    test.parent()
+        .and_then(Path::parent)
+        .expect("a test program is in target/<profile>/deps")
+        .join(format!("operandi-app{}", std::env::consts::EXE_SUFFIX))
 }
 
 struct Bench {
@@ -41,7 +34,6 @@ impl Drop for Bench {
 
 impl Bench {
     fn new(tag: &str) -> Self {
-        USE_APP.set(true);
         kit_jobs::own_queue_on_this_thread();
         let root = std::env::temp_dir().join(format!("operandi-jobs-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -49,6 +41,7 @@ impl Bench {
         std::fs::create_dir_all(&data).unwrap();
         let mut app = Operandi::empty_at(data);
         app.load_palettes();
+        app.kit_pythons.workers.set_program(app_program());
         Self { app, root }
     }
 
@@ -160,7 +153,7 @@ fn a_kits_start_timers_and_stop_take_the_apps_turns_with_the_app_program() {
     bench.until("the kit stopped", |app| printed(app, "stopped"));
     assert_eq!(bench.labels().last().unwrap(), "Stop Jobs");
     bench.until("its process ended", |app| {
-        app.kit_pythons.workers.leaving.is_empty()
+        app.kit_pythons.workers.all_left()
     });
 }
 
@@ -174,6 +167,10 @@ def grow(amount, size, turn, both, kind, name):
 
 def count(of):
     return {'of': of, 'items': len(operandi.items())}
+
+def cheat():
+    operandi.command_state('jobsKit.grow', enabled=False, reason='Cheated')
+    operandi.run('mesh.new')
 
 def twice():
     first = operandi.run('jobsKit.count', of='x', check=False)
@@ -222,6 +219,12 @@ name = "of"
 type = "text"
 
 [[command]]
+name = "jobsKit.cheat"
+help = "Says it only answers."
+callback = "cheat"
+effect = "query"
+
+[[command]]
 name = "jobsKit.twice"
 help = "Calls its own command."
 callback = "twice"
@@ -266,11 +269,32 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     bench.until("the script ended", |app| !app.python.running());
     assert_eq!(bench.labels()[before..], ["Grow", "Script s.py"]);
 
+    // An AI app's `command_run` waits for it too.
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"command_run","arguments":{"command":"jobsKit.count","args":{"of":"us"}}}}"#;
+    let answer = bench.app.mcp_answer(call).unwrap();
+    let value = &answer["result"]["structuredContent"]["value"];
+    assert_eq!(value["of"], "us", "{answer}");
+
     // Its own command while it runs one: refused, not stuck.
     bench.app.execute("jobsKit.twice");
     bench.until("refused", |app| printed(app, "own: False"));
 
-    bench.app.kit_pythons.workers.retire("jobs_commands");
+    // It greys its own button, and a query can't change the scene.
+    let before = (bench.labels(), bench.app.editor.scene.items.len());
+    bench.app.execute("jobsKit.cheat");
+    bench.until("the query was refused", |app| {
+        app.status
+            .contains("is a query, so it can't change the scene")
+    });
+    let after = (bench.labels(), bench.app.editor.scene.items.len());
+    assert_eq!(after, before);
+    assert_eq!(why(&bench.app).as_deref(), Some("Cheated"));
+    bench.app.execute("jobsKit.grow");
+    assert_eq!(bench.app.status, "jobsKit.grow: Cheated");
+    let asked = bench.app.kit_script("jobsKit.grow").map(|run| run.err());
+    assert_eq!(asked, Some(Some("jobsKit.grow: Cheated".into())));
+
+    bench.app.kit_pythons.workers.stop("jobs_commands");
     assert_eq!(why(&bench.app).as_deref(), Some("Kit jobs_commands is off"));
     bench.app.execute("jobsKit.grow");
     assert!(bench.app.status.contains("is off"), "{}", bench.app.status);

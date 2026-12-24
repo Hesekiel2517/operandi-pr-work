@@ -62,17 +62,15 @@ def run(command, check=True, **args):
     run("operandi.time.set", frame=12).
 
     Returns True, or the command's answer text for a line that answers. A
-    kit command that answers (answers = true in its kit.toml) runs at once,
+    kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once,
     as part of this script, and returns its answer as a Python value.
     A command that refuses or fails raises CommandError with its own
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
-    if ok == "answer":
-        return _json.loads(text) if text else None
-    if ok == "kit":
+    if ok in ("answer", "kit"):
         try:
-            return _kit_answer(**_json.loads(text))
+            return _kit_value(ok, text)
         except CommandError:
             if check:
                 raise
@@ -84,11 +82,21 @@ def run(command, check=True, **args):
     return True if text is None else text
 
 
+def _kit_value(how, text):
+    """What a kit's command answers: it ran elsewhere ("answer"), or its
+    function is called here ("kit")."""
+    if how == "answer":
+        return _json.loads(text) if text else None
+    return _kit_answer(**_json.loads(text))
+
+
 def query(command, **args):
     """Runs a query (it changes nothing) and returns its answer: a Python
     value for a JSON answer, else the text. Raises CommandError when the
     line isn't a query or the query fails."""
     ok, text = _operandi.call("query", _line(command, args))
+    if ok in ("answer", "kit"):
+        return _kit_value(ok, text)
     if not ok:
         raise CommandError(text)
     try:
@@ -110,7 +118,7 @@ def undo_group(name="Script"):
         _operandi.call("group_end", "")
 
 
-def mesh_get(item=None, flat=False, data=False):
+def mesh_get(item=None, flat=False, data=False, evaluated=False):
     """A mesh item's points and polygons (item space, metres) as
     {"item", "points", "polygons"}. points is a list of (x, y, z), or with
     flat=True one memoryview of doubles x0, y0, z0, x1, ...
@@ -119,15 +127,19 @@ def mesh_get(item=None, flat=False, data=False):
     materials (a tag per polygon), parts, kinds, uvs ({map name: per
     polygon a list of (u, v) per corner, or None}), weights / colors /
     morphs ({map name: {point index: value}}) and creases. So a script can
-    read a mesh, change part of it and write it back."""
-    ok, found, points, polygons = _operandi.mesh_get(item, flat)
+    read a mesh, change part of it and write it back.
+
+    evaluated=True reads the mesh after its Mesh Operations, as renders and
+    exports do, instead of the Base Mesh. A mesh without operations gives
+    its own points and polygons."""
+    ok, found, points, polygons = _operandi.mesh_get(item, flat, evaluated)
     if not ok:
         raise CommandError(found)
     if flat:
         points = memoryview(points).cast("d")
     out = {"item": found, "points": points, "polygons": polygons}
     if data:
-        ok, text = _operandi.mesh_extra(found)
+        ok, text = _operandi.mesh_extra(found, evaluated)
         if not ok:
             raise CommandError(text)
         extra = _json.loads(text)
@@ -228,7 +240,7 @@ def put_items(entries, label="Put Items", instances=False):
     corner as array("f"), "indices": array("i"), "faces": array("i") face
     id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
     False}, welded into shared points by Operandi; material (every
-    polygon's material tag), tags ({type: value}; "" removes), visible,
+    polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible,
     position, rotation (radians, XYZ order) and scale ([x, y, z] each),
     instance_of (a mesh item's id) or instance_of_entry (an entry's
     index): the item becomes a Mesh Instance showing that mesh;
@@ -277,15 +289,19 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, items=None, local=False, selected=False):
+def export_file(path, format=None, items=None, local=False, selected=False, smooth=None):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
     file's extension). The document keeps its own file name and saved
     state. With items (a list of item ids) only those items are written,
     in that order; local=True writes each in its own coordinates (no
     parent, no placement). selected=True instead writes only the selected
-    items, what is under them and the items above them. Returns the
-    export's notes: a list of what it left out or approximated (empty
+    items, what is under them and the items above them. smooth=True
+    writes smoothed meshes as their smooth shape in formats that hold
+    plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as
+    their rough cage; left out, stl and 3mf are smooth and the others
+    follow the File I/O preference (the cage unless it is on). Returns
+    the export's notes: a list of what it left out or approximated (empty
     when nothing was)."""
     args = {"filename": str(path)}
     if format is not None:
@@ -296,6 +312,8 @@ def export_file(path, format=None, items=None, local=False, selected=False):
         args["local"] = True
     if selected:
         args["selected"] = True
+    if smooth is not None:
+        args["smooth"] = bool(smooth)
     ok, text = _operandi.export(_json.dumps(args))
     if not ok:
         raise CommandError(text)
@@ -868,8 +886,9 @@ def pref(name):
     """A preference's value, by the name pref.value takes ("updates.channel";
     help pref.value lists them): True or False, a number, text or a list.
     Percentages are fractions, angles are radians and colors are "#rrggbb",
-    as pref.value takes them. An unknown name raises CommandError. Only the
-    app answers it."""
+    as pref.value takes them. A kit's Preferences page is there too, while the
+    kit is on: "kit.<kit id>.<key>". An unknown name raises CommandError. Only
+    the app answers it."""
     return query("operandi.pref.query", name=str(name))
 
 
@@ -1372,7 +1391,9 @@ class settings:
     forgets it and all() gives every one as a dict. Values are what JSON
     holds: numbers, text, True, False, None, lists and dicts. Each kit has
     its own, kept in a plain text file, so don't keep passwords there.
-    Inside a kit's code kit= is known; a script gives it. Run without the
+    A row of the kit's Preferences page ([[setting]] in kit.toml) is one of
+    them: get() gives its default until it is changed, and set() refuses a
+    value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the
     app, they last only until Python ends."""
 
     @staticmethod
@@ -1484,6 +1505,27 @@ def panel_get(panel, key=None):
     return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
 
 
+def command_state(command, enabled=None, reason=None, lit=None, kit=None):
+    """Greys or lights every button and menu entry of a kit's own command.
+    enabled=False greys it, with reason as its tooltip, and it can't run
+    until enabled=True; lit=True shows it as on. What you leave out stays
+    as it is. command is "<kit>.<command>", or just the command's name
+    inside the kit's own code. Call it when something changes: Operandi
+    remembers it until the kit stops. Without a window it does nothing."""
+    if reason is not None and enabled is not False:
+        raise ValueError("reason goes with enabled=False")
+    change = {
+        "command": str(command),
+        "enabled": None if enabled is None else bool(enabled),
+        "reason": None if reason is None else str(reason),
+        "lit": None if lit is None else bool(lit),
+    }
+    kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
+    ok, text = _operandi.call("command_state", _json.dumps([kit, change]))
+    if not ok:
+        raise CommandError(text)
+
+
 def _kit_adopt(kit, name, folder, python_folder, mod):
     """This process is the kit's own and mod its entry file."""
     _kit_own[kit] = (mod, _Kit(kit, name, folder, python_folder))
@@ -1564,11 +1606,29 @@ def _kit_command_answer(kit, name, args_json):
     _operandi.kit_answer(_plain(kit, name, value))
 
 
-def _kit_answer(kit, command, args):
+@_contextlib.contextmanager
+def _only_answers(kit, name, whole):
+    """Operandi refuses every change the block tries."""
+    start = {"command": "{}.{}".format(kit, name), "whole": whole}
+    _operandi.call("query_begin", _json.dumps(start))
+    try:
+        yield
+    finally:
+        _operandi.call("query_end", "")
+
+
+def _kit_command_query(kit, name, args_json):
+    with _only_answers(kit, name, True):
+        _kit_command_answer(kit, name, args_json)
+
+
+def _kit_answer(kit, command, args, query):
     """Runs a kit command that answers inside the running script."""
     fn = _kit_function(kit, command)
+    guard = _only_answers(kit, command, False) if query else _contextlib.nullcontext()
     try:
-        value = _as_kit(kit, fn, **args)
+        with guard:
+            value = _as_kit(kit, fn, **args)
     except CommandError:
         raise
     except Exception as e:

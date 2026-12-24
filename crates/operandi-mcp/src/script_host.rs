@@ -80,17 +80,24 @@ pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Val
 
 /// An editor as a script's host with the bridge's calls: what
 /// `python_run` runs scripts on.
-pub struct BridgeHost<'a>(pub &'a mut Editor);
+pub struct BridgeHost<'a> {
+    pub editor: &'a mut Editor,
+    /// The kits whose functions its lines may run.
+    pub kits: &'a operandi_kit_host::KitCalls,
+}
 
 impl operandi_python::Host for BridgeHost<'_> {
     fn run(&mut self, line: &str) -> std::result::Result<Option<String>, String> {
-        operandi_python::EditorHost(self.0).run(line)
+        operandi_python::EditorHost(self.editor).run(line)
     }
     fn editor(&mut self) -> &mut Editor {
-        self.0
+        self.editor
+    }
+    fn kit_script(&mut self, line: &str) -> Option<Result<operandi_python::Script>> {
+        self.kits.line(self.editor, line)
     }
     fn bridge(&mut self, name: &str, args: &Map<String, Value>) -> Result<Value> {
-        call(self.0, name, args)
+        call(self.editor, name, args)
     }
 }
 

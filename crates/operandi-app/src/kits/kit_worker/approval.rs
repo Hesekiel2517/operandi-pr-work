@@ -1,116 +1,25 @@
-//! Which API 4 kits may run: the person's approval of a kit's files, kept
-//! in `kits.toml` (`KitState::approved`) and compared with the installed
-//! files at every start, and the developing switch for a kit's author.
-use super::{Activation, State};
-use crate::{Operandi, Result};
+//! The app's side of a kit's approval: when it is compared, and the
+//! developing switch for a kit's author.
+use crate::Operandi;
 use operandi_core::kits::kit_folder::KitState;
-use operandi_core::kits::kit_worker_package::{WorkerPackage, is_worker_folder};
+use operandi_core::kits::kit_worker_package::WorkerPackage;
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::mpsc::sync_channel;
-
-/// Why a kit stays off after its files changed.
-pub(super) const CHANGED: &str =
-    "Changed since you approved it. Turn it on again to review the new files.";
-
-/// The installed kit `id`, when `state` allows the files it has now.
-pub(super) fn read_allowed(kits: &Path, id: &str, state: &KitState) -> Result<WorkerPackage> {
-    let package = WorkerPackage::read(&kits.join(id))?;
-    if package.manifest.kit.id != id {
-        return Err(format!(
-            "Kit folder must be named {}",
-            package.manifest.kit.id
-        ));
-    }
-    if !state.allows(id, &package.digest) {
-        return Err(CHANGED.into());
-    }
-    Ok(package)
-}
 
 impl Operandi {
     fn kit_state(&self) -> KitState {
         KitState::read(&self.environment.paths().kit_state())
     }
 
-    /// Operandi started: compare every approved kit's files with its
-    /// approval, each on a thread of its own (a kit can hold big programs).
-    /// `Workers::poll` starts the kits that match.
+    /// Operandi started: compare every approved kit's files with its approval.
     pub(in crate::kits) fn check_approved_workers(&mut self) {
-        let state = self.kit_state();
-        let kits = self.environment.paths().kits();
-        for id in state.approved.keys() {
-            if self.kit_pythons.workers.kits.contains_key(id) || !is_worker_folder(&kits.join(id)) {
-                continue;
-            }
-            let (send, receive) = sync_channel(1);
-            let (folder, kit, approvals) = (kits.clone(), id.clone(), state.clone());
-            let started = std::thread::Builder::new()
-                .name(format!("Kit {id} check"))
-                .spawn(move || {
-                    let _ = send.send(read_allowed(&folder, &kit, &approvals));
-                });
-            let state = match started {
-                Ok(_) => State::Checking(receive),
-                Err(error) => State::Failed(error.to_string()),
-            };
-            self.kit_pythons
-                .workers
-                .kits
-                .insert(id.clone(), Activation::idle(state));
-        }
+        let (kits, state) = (self.environment.paths().kits(), self.kit_state());
+        self.kit_pythons.workers.check_approved(&kits, &state);
     }
 
-    /// Start the kits whose files matched their approval.
-    pub(super) fn start_checked_workers(&mut self, checked: Vec<(String, Result<WorkerPackage>)>) {
-        if checked.is_empty() {
-            return;
-        }
-        for (id, package) in checked {
-            self.start_worker_or_say_why(&id, package);
-        }
-        let problems = self.reload_kits();
-        if !problems.is_empty() {
-            self.status = problems.join("; ");
-        }
-    }
-
-    pub(super) fn start_worker_or_say_why(&mut self, id: &str, package: Result<WorkerPackage>) {
-        let workers = &mut self.kit_pythons.workers;
-        workers.retire(id);
-        if let Err(error) = package.and_then(|package| workers.activate(package)) {
-            workers.stop(id);
-            workers
-                .kits
-                .insert(id.into(), Activation::idle(State::Failed(error)));
-        }
-    }
-
-    /// An install may have replaced a kit that is on: stop it when it isn't
-    /// the approved one any more.
+    /// An install may have replaced a kit that is on.
     pub(in crate::kits) fn reconcile_worker_kits(&mut self) {
-        let kits = self.environment.paths().kits();
-        let state = self.kit_state();
-        let workers = &mut self.kit_pythons.workers;
-        let stopped: Vec<String> = workers
-            .kits
-            .iter()
-            .filter(|(id, activation)| {
-                activation.checked
-                    && !read_allowed(&kits, id, &state).is_ok_and(|p| {
-                        p.digest == activation.digest || state.developing.contains(*id)
-                    })
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in &stopped {
-            if let Some(mut activation) = workers.retire(id) {
-                activation.checked = false;
-                activation.state = State::Failed(CHANGED.into());
-                workers.kits.insert(id.clone(), activation);
-            }
-        }
-        if !stopped.is_empty() {
+        let (kits, state) = (self.environment.paths().kits(), self.kit_state());
+        if self.kit_pythons.workers.stop_changed(&kits, &state) {
             self.reload_kits();
         }
     }

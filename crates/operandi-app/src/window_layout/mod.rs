@@ -10,6 +10,9 @@ pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
 pub(crate) mod floating;
 pub(crate) mod floating_level;
+pub(crate) mod floating_props;
+#[cfg(test)]
+pub(crate) mod floating_props_tests;
 pub(crate) mod form;
 pub(crate) mod form_app;
 pub(crate) mod form_editor;

@@ -114,6 +114,16 @@ impl Host for AppHost<'_> {
     fn kit_script(&mut self, line: &str) -> Option<std::result::Result<Script, String>> {
         self.0.kit_script(line)
     }
+    fn is_kit_query(&mut self, line: &str) -> bool {
+        self.0.is_kit_query(line)
+    }
+    fn kit_command_state(
+        &mut self,
+        kit: Option<&str>,
+        change: operandi_python::CommandChange,
+    ) -> std::result::Result<(), String> {
+        self.0.set_kit_command_state(kit, change)
+    }
     fn query(&mut self, line: &str) -> std::result::Result<String, String> {
         if let Some(answer) = self.0.app_query(line) {
             return Ok(answer);

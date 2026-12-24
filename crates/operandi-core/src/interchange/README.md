@@ -22,6 +22,8 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   builds packed meshes directly), `stl.rs`, `ply.rs`, `gltf_*.rs`,
   `fbx.rs` / `fbx_write.rs`, `abc.rs`, `threemf.rs` + `zip.rs`,
   `lwo.rs` / `lwo_write.rs`, `lws.rs`, `geo.rs`, `svg.rs`.
+- `smooth_shape.rs`: smoothed meshes in formats of plain polygons: the
+  smooth shape or the cage, and the note that says which was lost.
 - `morph_io.rs`: morph maps through FBX (blend shapes) and glTF (morph
   targets), both ways (spec SPEC-FBX-GLTF-MORPHS), with Morph Influence
   strength as DeformPercent / weights. `gltf_scene/mesh.rs` and
@@ -143,9 +145,12 @@ folder):
 ## Gotchas
 
 - `lwo_write.rs` names, in one export note per item, the mesh data LWO
-  has no slot for (edge and vertex subdivision weights, polygon and edge
-  selection sets, other vertex maps). Per-polygon weights go out as `VMAD`
-  `WGHT` and come back in.
+  has no slot for (vertex subdivision weights, polygon and edge selection
+  sets, other vertex maps; edge weights in LWO2 and negative ones in
+  LWO3). Per-polygon weights go out as `VMAD` `WGHT` and come back in.
+- `lwo_edge_weight.rs`: LWO3 edge weights, stored as LightWave stores them
+  (a per-polygon map "Edge Weight") and converted by a table measured in
+  Layout. Both the writer and the reader use it.
 - Every imported mesh should go through `finish_mesh` in `mod.rs`. It
   splits keyhole polygons (Operandi meshes never hold them), records
   degenerate polygons and odd edges as notes, and validates the mesh.

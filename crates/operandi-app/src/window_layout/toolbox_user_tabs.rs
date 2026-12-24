@@ -9,7 +9,8 @@
 //! - `operandi.toolbox.removeTab form:<id>` takes it off again; the form
 //!   itself stays.
 //!
-//! A user tab is `Category::User(n)`, the n-th entry here. Saved names
+//! A user tab is `Category::User(n)`, the n-th entry here; the tabs of
+//! the kits that are on count on after them, and aren't saved. Saved names
 //! (tab order, a layout's open tab) write it as `form:<id>`.
 use crate::toolbox::{Category, ToolSet};
 use crate::*;
@@ -48,17 +49,32 @@ pub(crate) fn register(r: &mut crate::commands::command_handlers::Commands) {
 }
 
 impl Operandi {
+    /// The tabs `Category::User` counts: the user's, then the kits'
+    /// (kits/kit_forms.rs), each with its form and tool set.
+    fn added_tabs(&self) -> impl Iterator<Item = (&str, Option<ToolSet>)> {
+        let own = self.layouts.user_tabs.iter();
+        let kits = self.kit_ui.tabs.iter();
+        own.map(|t| (t.form.as_str(), ToolSet::named(&t.set)))
+            .chain(kits.map(|t| (t.form.as_str(), Some(t.set))))
+            .take(MOST)
+    }
+
+    /// Whether an added tab shows: not a kit's tab the user put elsewhere
+    /// as their own, nor one whose kit is off.
+    fn added_tab_shows(&self, at: usize, form: &str) -> bool {
+        let users = at < self.layouts.user_tabs.len();
+        (users || !self.is_user_tab(form))
+            && (!form.starts_with("kit.") || self.forms.get(form).is_some())
+    }
+
     /// `set`'s tabs: its built-in ones, then the user's (in the order
-    /// added).
+    /// added), then the kits'.
     pub(crate) fn set_tabs(&self, set: ToolSet) -> Vec<Category> {
         let mut tabs = set.tabs();
         tabs.extend(
-            self.layouts
-                .user_tabs
-                .iter()
+            self.added_tabs()
                 .enumerate()
-                .take(MOST)
-                .filter(|(_, t)| ToolSet::named(&t.set) == Some(set))
+                .filter(|(i, (form, of))| *of == Some(set) && self.added_tab_shows(*i, form))
                 .map(|(i, _)| Category::User(i as u8)),
         );
         tabs
@@ -76,10 +92,9 @@ impl Operandi {
     pub(crate) fn tab_form(&self, c: Category) -> String {
         match c {
             Category::User(i) => self
-                .layouts
-                .user_tabs
-                .get(usize::from(i))
-                .map(|t| t.form.clone())
+                .added_tabs()
+                .nth(usize::from(i))
+                .map(|(form, _)| form.to_owned())
                 .unwrap_or_default(),
             built_in => crate::toolbox::form_for(built_in).to_owned(),
         }
@@ -98,23 +113,22 @@ impl Operandi {
     pub(crate) fn tab_named(&self, name: &str) -> Option<Category> {
         let name = name.trim();
         if let Some(form) = name.strip_prefix(KEY_PREFIX) {
-            let i = self
-                .layouts
-                .user_tabs
-                .iter()
-                .take(MOST)
-                .position(|t| t.form == form.trim())?;
+            let i = self.added_tabs().position(|(f, _)| f == form.trim())?;
             return Some(Category::User(i as u8));
         }
         Category::named(name)
     }
 
-    /// The tab's name on the strip: a user tab shows its form's name.
+    /// The tab's name on the strip: a user tab shows its form's name, a
+    /// kit's tab the name the kit gave it.
     pub(crate) fn user_tab_label(&self, c: Category) -> Option<String> {
         let Category::User(_) = c else {
             return None;
         };
         let form = self.tab_form(c);
+        if let Some(tab) = self.kit_ui.tabs.iter().find(|t| t.form == form) {
+            return Some(tab.label.clone());
+        }
         Some(
             self.forms
                 .get(&form)
