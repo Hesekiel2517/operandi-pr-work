@@ -39,6 +39,11 @@ pub(crate) fn box_rows(diag: &[f64], link: &[[f64; 3]]) -> Vec<[f32; 4]> {
         .collect()
 }
 
+/// Iterations between two looks at the residual: each look waits for the
+/// card, and the liquid's solve takes tens of iterations.
+#[cfg(feature = "gpu")]
+const CHECK_EVERY: u32 = 8;
+
 /// The most bodies the liquid pushes for which the card still solves:
 /// each costs six more solves.
 #[cfg(feature = "gpu")]
@@ -68,7 +73,8 @@ pub(crate) fn solve_on_card(
 ) -> Option<(Vec<f64>, u32)> {
     let mg = crate::smoke_multigrid::Multigrid::new(n, rows);
     let solve = |b: &[f64]| {
-        let (p, taken) = card.solve_pressure(&mg, b, iterations, tolerance)?;
+        let (p, taken) =
+            card.solve_pressure_checking(&mg, b, iterations, (tolerance, CHECK_EVERY))?;
         p.iter().all(|v| v.is_finite()).then_some((p, taken))
     };
     let (mut p, taken) = solve(rhs)?;

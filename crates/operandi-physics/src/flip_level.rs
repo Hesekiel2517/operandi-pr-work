@@ -88,6 +88,7 @@ pub(crate) struct LiquidLevel {
 /// jitter much more (what jitter is left, `flip_pressure.rs` settles).
 /// Closed walls mirror the particles near them, or the
 /// mean would lean away from every wall.
+#[cfg(test)]
 pub(crate) fn liquid_level(
     d: &Dims,
     positions: &[[f32; 3]],
@@ -95,19 +96,50 @@ pub(crate) fn liquid_level(
     occupied: &[bool],
     closed: [bool; 6],
 ) -> LiquidLevel {
+    liquid_level_on(d, (positions, filled), occupied, closed, None)
+}
+
+/// The step on the graphics card whose particles give the level set, when
+/// Compute is GPU (`flip_gpu.rs`).
+#[cfg(feature = "gpu")]
+pub(crate) type LevelCard<'a, 'b> = Option<&'a crate::flip_gpu::CardStep<'b>>;
+/// Without the `gpu` feature there is never a card.
+#[cfg(not(feature = "gpu"))]
+pub(crate) type LevelCard<'a, 'b> = Option<&'a NoCard<'b>>;
+
+/// What stands for a step on the card without the `gpu` feature: there
+/// never is one.
+#[cfg(not(feature = "gpu"))]
+pub(crate) enum NoCard<'b> {
+    #[allow(dead_code)]
+    Never(std::convert::Infallible, std::marker::PhantomData<&'b ()>),
+}
+
+/// [`liquid_level`], with the surface's values worked out on `card` when
+/// there is one (the CPU when it can't).
+pub(crate) fn liquid_level_on(
+    d: &Dims,
+    (positions, filled): (&[[f32; 3]], Option<&[bool]>),
+    occupied: &[bool],
+    closed: [bool; 6],
+    card: LevelCard,
+) -> LiquidLevel {
     let surface: Vec<bool> = par_map(d.cells(), |c| at_surface(d, occupied, c));
     let band: Vec<bool> = par_map(d.cells(), |c| {
         surface[c] || neighbours(d, c).any(|m| surface[m])
     });
-    let mut phi = raw_phi(
-        d,
-        positions,
-        filled,
-        occupied,
-        &band,
-        closed,
-        AVERAGED_RADIUS,
-    );
+    let on_card = phi_on_card(d, (positions, filled), occupied, &band, closed, card);
+    let mut phi = on_card.unwrap_or_else(|| {
+        raw_phi(
+            d,
+            positions,
+            filled,
+            occupied,
+            &band,
+            closed,
+            AVERAGED_RADIUS,
+        )
+    });
     let liquid: Vec<bool> = (0..d.cells())
         .map(|c| occupied[c] && (!surface[c] || phi[c] < 0.0))
         .collect();
@@ -116,6 +148,48 @@ pub(crate) fn liquid_level(
         *p = if l { p.min(-margin) } else { p.max(margin) };
     }
     LiquidLevel { phi, liquid }
+}
+
+/// [`raw_phi`] on the graphics card, or `None` without one or when it
+/// can't.
+#[cfg(feature = "gpu")]
+fn phi_on_card(
+    d: &Dims,
+    (positions, filled): (&[[f32; 3]], Option<&[bool]>),
+    liquid: &[bool],
+    band: &[bool],
+    closed: [bool; 6],
+    card: LevelCard,
+) -> Option<Vec<f32>> {
+    use crate::flip_gpu::{LEVEL_BAND, LEVEL_FILLED, LEVEL_LIQUID};
+    let card = card.filter(|c| c.len() == positions.len())?;
+    let flags: Vec<u32> = (0..d.cells())
+        .map(|c| {
+            let full = filled.is_some_and(|f| f[c]);
+            [
+                (band[c], LEVEL_BAND),
+                (liquid[c], LEVEL_LIQUID),
+                (full, LEVEL_FILLED),
+            ]
+            .into_iter()
+            .fold(0, |bits, (on, bit)| if on { bits | bit } else { bits })
+        })
+        .collect();
+    card.raw_phi(&flags, closed, AVERAGED_RADIUS)
+}
+
+/// Without the `gpu` feature the CPU always works it out.
+#[cfg(not(feature = "gpu"))]
+fn phi_on_card(
+    _: &Dims,
+    _: (&[[f32; 3]], Option<&[bool]>),
+    _: &[bool],
+    _: &[bool],
+    _: [bool; 6],
+    card: LevelCard,
+) -> Option<Vec<f32>> {
+    let _ = card;
+    None
 }
 
 /// The up to six face neighbours of voxel `c`.

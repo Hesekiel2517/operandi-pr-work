@@ -50,7 +50,7 @@ use crate::flip_grid::{
     liquid_faces, to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, liquid_level, solid_faces};
+use crate::flip_level::{SolidFaces, liquid_level_on, solid_faces};
 use crate::flip_pressure::{
     LiquidBoundary, enforce_shut, liquid_outflow, project_liquid, volume_targets,
     with_solid_neighbours,
@@ -493,7 +493,7 @@ impl FlipWorld {
         } else {
             particles.affine.clear();
         }
-        let mut transfer = self.to_grid(d, particles, apic);
+        let (mut transfer, card) = self.to_grid(d, particles, apic);
         let mut liquid = liquid_cells(d, &particles.positions, &solids.solid);
         let interior = (run.desc.narrow_band > 0).then(|| unpack(d, &particles.interior));
         if let Some(deep) = &interior {
@@ -546,7 +546,7 @@ impl FlipWorld {
             (&liquid, deep),
             solids,
             (&mut placed, afloat),
-            m.h,
+            (m.h, card.as_ref()),
         );
         let mut known = liquid_faces(d, &wet);
         if let Some(solved) = &viscous {
@@ -562,7 +562,10 @@ impl FlipWorld {
         extrapolate(d, &mut vel, &mut known, layers);
         fall_freely(&mut vel, &known, &free, &old_known);
         enforce_shut(&mut vel, &faces.open, &faces.velocity);
-        self.move_particles(run, particles, &vel, &old, &placed, m.h);
+        // The narrow band's deep liquid changed the first grid velocity on
+        // the CPU: the card needs it back for FLIP's change.
+        let card = card.as_ref().map(|c| (c, interior.is_some()));
+        self.move_particles(run, particles, (&vel, &old), &placed, (m.h, card));
         if run.desc.reseed {
             let time = ReseedTime {
                 seed: self.seed,
@@ -603,15 +606,15 @@ impl FlipWorld {
     }
 
     /// Particle to grid (FLIP or APIC), on the graphics card when there is
-    /// one (`flip_gpu.rs`).
-    fn to_grid(&self, d: &Dims, particles: &FlipFrame, apic: bool) -> Transfer {
+    /// one (`flip_gpu.rs`): then the particles stay there for the step.
+    fn to_grid(&self, d: &Dims, particles: &FlipFrame, apic: bool) -> (Transfer, Resident<'_>) {
         #[cfg(feature = "gpu")]
         if let Some(gpu) = &self.gpu
-            && let Some(transfer) = gpu.to_grid(d, particles, apic)
+            && let Some((card, transfer)) = gpu.begin(d, particles, apic)
         {
-            return transfer;
+            return (transfer, Some(card));
         }
-        if apic {
+        let transfer = if apic {
             to_grid_affine(
                 d,
                 &particles.positions,
@@ -620,7 +623,8 @@ impl FlipWorld {
             )
         } else {
             to_grid(d, &particles.positions, &particles.velocities)
-        }
+        };
+        (transfer, None)
     }
 
     /// The pressure projection (`flip_pressure.rs`) with the level set,
@@ -637,11 +641,12 @@ impl FlipWorld {
         (liquid, deep): (&[bool], Option<&[bool]>),
         solids: &Solids,
         (placed, afloat): (&mut [PlacedCollider], &mut Afloat),
-        h: f32,
+        (h, card): (f32, crate::flip_level::LevelCard),
     ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
         let d = &run.d;
         let desc = &run.desc;
-        let level = liquid_level(d, &particles.positions, deep, liquid, desc.closed_walls);
+        let points = (particles.positions.as_slice(), deep);
+        let level = liquid_level_on(d, points, liquid, desc.closed_walls, card);
         let unknown = with_solid_neighbours(d, &level.liquid, &solids.solid);
         let mut phi = level.phi;
         let inside = -1.0e-3 * d.dx;
@@ -713,19 +718,20 @@ impl FlipWorld {
         (faces, level.liquid, residual)
     }
 
-    /// Grid to particle (FLIP/PIC), advection, bodies and walls.
+    /// Grid to particle (FLIP/PIC), advection, bodies and walls, through
+    /// the projected velocity and the one before (`grid`); on the step's
+    /// `card` when there is one (with whether the velocity before changed
+    /// since it went up).
     fn move_particles(
         &self,
         run: &FlipRun,
         particles: &mut FlipFrame,
-        vel: &Faces,
-        old: &Faces,
+        grid: (&Faces, &Faces),
         placed: &[PlacedCollider],
-        h: f32,
+        (h, card): (f32, Option<(&CardStepOf, bool)>),
     ) {
         let apic = run.desc.transfer == FlipTransfer::Apic;
-        let grid = (vel, old);
-        let moved = match self.move_on_card(run, particles, grid, placed, h) {
+        let moved = match move_on_card(run, particles, grid, placed, (h, card)) {
             Some(moved) => moved,
             None => par_map(particles.len(), |i| {
                 move_one(run, particles, i, grid, placed, h)
@@ -748,59 +754,6 @@ impl FlipWorld {
             }
             particles.retain(&keep);
         }
-    }
-
-    /// [`FlipWorld::move_particles`]' moves with the grid part on the
-    /// graphics card (`flip_gpu.rs`): a particle whose hops came near a
-    /// body moves again on the CPU, exactly as without a card; the others
-    /// only meet the walls. `None` without a card or when it can't.
-    #[cfg(feature = "gpu")]
-    fn move_on_card(
-        &self,
-        run: &FlipRun,
-        particles: &FlipFrame,
-        grid: (&Faces, &Faces),
-        placed: &[PlacedCollider],
-        h: f32,
-    ) -> Option<Vec<MovedParticle>> {
-        let desc = &run.desc;
-        let advance = crate::flip_gpu::Advance {
-            ratio: desc.flip_ratio,
-            apic: desc.transfer == FlipTransfer::Apic,
-            h,
-            cfl: desc.cfl,
-        };
-        let card = self
-            .gpu
-            .as_ref()?
-            .advance(&run.d, grid, particles, advance)?;
-        let margin = BODY_REACH * run.d.dx;
-        Some(par_map(particles.len(), |i| {
-            let m = &card[i];
-            if placed.iter().any(|b| near(b, m.lo, m.hi, margin)) {
-                return move_one(run, particles, i, grid, placed, h);
-            }
-            let (mut p, mut v) = (m.position, m.velocity);
-            let keep = hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
-                && p.iter().chain(&v).chain(&m.affine).all(|x| x.is_finite());
-            // A wall changed the velocity: its gradient no longer
-            // describes the particle's neighbourhood.
-            let affine = if v == m.velocity { m.affine } else { [0.0; 9] };
-            (p, v, affine, keep)
-        }))
-    }
-
-    /// Without the `gpu` feature the CPU always moves the particles.
-    #[cfg(not(feature = "gpu"))]
-    fn move_on_card(
-        &self,
-        _: &FlipRun,
-        _: &FlipFrame,
-        _: (&Faces, &Faces),
-        _: &[PlacedCollider],
-        _: f32,
-    ) -> Option<Vec<MovedParticle>> {
-        None
     }
 
     /// The setup's force fields on each liquid voxel's water; each face
@@ -867,6 +820,67 @@ fn near(body: &PlacedCollider, lo: [f32; 3], hi: [f32; 3], margin: f32) -> bool 
     let (bl, bh) = (body.aabb.mins, body.aabb.maxs);
     let (bl, bh) = ([bl.x, bl.y, bl.z], [bh.x, bh.y, bh.z]);
     (0..3).all(|a| hi[a] + margin >= bl[a] && lo[a] - margin <= bh[a])
+}
+
+/// The step on the card, when the liquid runs there (`flip_gpu.rs`).
+#[cfg(feature = "gpu")]
+type CardStepOf<'a> = crate::flip_gpu::CardStep<'a>;
+#[cfg(not(feature = "gpu"))]
+type CardStepOf<'a> = crate::flip_level::NoCard<'a>;
+/// A step's card, if it began on one.
+type Resident<'a> = Option<CardStepOf<'a>>;
+
+/// [`FlipWorld::move_particles`]' moves with the grid part on the step's
+/// card: a particle whose hops came near a body moves again on the CPU,
+/// exactly as without a card; the others only meet the walls. `None`
+/// without a card or when it can't.
+#[cfg(feature = "gpu")]
+fn move_on_card(
+    run: &FlipRun,
+    particles: &FlipFrame,
+    grid: (&Faces, &Faces),
+    placed: &[PlacedCollider],
+    (h, card): (f32, Option<(&CardStepOf, bool)>),
+) -> Option<Vec<MovedParticle>> {
+    let (card, old_changed) = card?;
+    if card.len() != particles.len() {
+        return None;
+    }
+    let desc = &run.desc;
+    let advance = crate::flip_gpu::Advance {
+        ratio: desc.flip_ratio,
+        apic: desc.transfer == FlipTransfer::Apic,
+        h,
+        cfl: desc.cfl,
+    };
+    let old = old_changed.then_some(grid.1);
+    let moved = card.advance(grid.0, old, advance)?;
+    let margin = BODY_REACH * run.d.dx;
+    Some(par_map(particles.len(), |i| {
+        let m = &moved[i];
+        if placed.iter().any(|b| near(b, m.lo, m.hi, margin)) {
+            return move_one(run, particles, i, grid, placed, h);
+        }
+        let (mut p, mut v) = (m.position, m.velocity);
+        let keep = hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v)
+            && p.iter().chain(&v).chain(&m.affine).all(|x| x.is_finite());
+        // A wall changed the velocity: its gradient no longer describes
+        // the particle's neighbourhood.
+        let affine = if v == m.velocity { m.affine } else { [0.0; 9] };
+        (p, v, affine, keep)
+    }))
+}
+
+/// Without the `gpu` feature the CPU always moves the particles.
+#[cfg(not(feature = "gpu"))]
+fn move_on_card(
+    _: &FlipRun,
+    _: &FlipFrame,
+    _: (&Faces, &Faces),
+    _: &[PlacedCollider],
+    _: (f32, Option<(&CardStepOf, bool)>),
+) -> Option<Vec<MovedParticle>> {
+    None
 }
 
 /// Grid to particle (FLIP/PIC or APIC) for particle `i` through the
