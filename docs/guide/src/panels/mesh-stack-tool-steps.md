@@ -79,7 +79,7 @@ picks some).
 |---|---|---|
 | **Curve Extrude** | Polygons or curves, along a curve | Extrudes the chosen polygons along a path, as [Curve Extrude](../duplicate/path-tools.md). With only curves chosen it extrudes those; **Curve Cage** uses the straight lines between the points of a B-Spline or Bezier curve. Pick a mesh in **Path Item** and the polygons follow **every curve** in it, one extrusion each; **Curves** picks some of them by number, counting from 0 (`1`, `0,2`, `0-1`; empty means all). The step stays live: reshape, move or hide that mesh and the extrusion follows. With no **Path Item** it uses the path drawn with the tool. **Start** and **End** keep only part of the curve, measured along its length, and **Slide** moves that part along it (round and round on a closed curve; on an open one the part shortens at the end). **Start at Source** on lays the part's start on the polygons; off, the polygons move onto the curve. **Align to Normal** first turns the polygons to face along the curve. A whole closed curve makes a ring with no caps. A new step starts with **Start at Source** off, **Cap Start** on and **Invert** off, which makes an inside-out tube whichever way the polygons face: tick **Invert** for a normal solid. **Sweep UVs** writes the walls' Texture UVs: **U** (a new step's choice) runs U along the curve and V round the polygons' outline, **V** swaps them, **None** writes none. V is a quarter of the outline per side for a four-sided polygon (each side gets the same share, however long), and the end caps get the edge values too. While **Angle** turns the polygons, no UVs are written. **Angle** turns the polygons about the curve. On a Pen path, **Corner Scale** (on at first) widens the section at each corner so the walls keep their thickness; off, corners pinch. |
 | **Curve Clone**, **Pen Clone** | Polygons, along a curve | Copies the chosen polygons along a path, as [Curve Clone](../duplicate/path-tools.md), with the same **Path Item**, **Curves**, **Start**, **End**, **Slide** and **Align to Normal**. With **Start at Source** off the original stays where it is and every copy sits on the curve. Pen Clone puts one copy on each of the curve's points (with Start or End set, also one where the part starts and ends). Pen Clone's **Corner Scale** (on at first) stretches the copy at each corner across the bend, as Pen extrusions widen; copies at the ends stay as they are. They also have the clone steps' **Vertex Only** and **Scale Pivot** (see [Clone steps](#clone-steps)); here Scale Pivot is also the point of the polygons that sits on the curve, and a step saved before it existed opens with **Bottom**, as path copies were always placed. |
-| **Curve Sweep** | Curves | Puts a round tube of diameter **Size** along each curve. **Steps** sets how many rings follow the curve (or **Auto** adds them where it bends), **Rotation** rolls the tube and **End Caps** closes its ends. **Curve Index** picks curves by their order, for example `0,2`. The curves stay. |
+| **Curve Sweep** | Curves | Puts a round tube of diameter **Size** along each curve. **Steps** sets how many rings follow the curve (or **Auto** adds them where it bends), **Rotation** rolls the tube and **End Caps** closes its ends. A new step has **Flip** on, so the tube's polygons and caps face outward; with it off they face inward. **Scale** and **Twist** change the tube along the curve (see below). **Curve Index** picks curves by their order, for example `0,2`. The curves stay. |
 | **Curve Fill** | Curves | Fills each closed curve with a flat polygon, as [Make Curve Fill](../curve/curve-commands.md). **Delete Source Curve** (on at first) removes the curves; **Flip Source Curves** turns the fills over. |
 | **Curve Boolean** | Curves | Cuts the chosen closed curves against the others: **Slice**, **Union**, **Intersect** or **Subtract**. With nothing selected the curves cut each other. |
 | **Edges to Curves** | Edges | Turns the chosen edges into curves of a **Curve Type** (Polyline, Spline Curve, Bezier Curve or B-Spline Curve, as [Edges To Curves](../edge/edge-commands.md)), joined end to end (**Single Curve**) or one per edge (**Curve Per Edge**). **Bezier Tangent Weight** sets how long a Bezier's handles are: 0% gives straight spans, 100% the roundest. With nothing selected every edge is used. **Delete Geometry** removes the polygons the edges came from. |
@@ -89,6 +89,32 @@ picks some).
 | **Curve Convert** | Curves | Converts curves of one type (**From**) to another (**To**): Curve, Bezier or B-Spline, as [Convert Curves](../curve/offset-convert.md). It starts as Curve to Bezier. |
 | **Curve To Bezier** | One curve | Turns curve number **Curve Index** (counting from 0) into a Bezier whose knots sit on the curve's points, so a straight line becomes a smooth curve through its corners. Each knot's handles are **Tangent Length** long, pointing halfway between the directions to and from its neighbours; **In Tangent Scale** and **Out Tangent Scale** stretch each side. A closed curve wraps round. A **Line** becomes a Bezier with its handles left on the knots. The curve's other curves keep their order and the new Bezier goes last. Curve Convert, by contrast, keeps the curve's shape exactly. |
 | **Curve Winding Aligner** | Curves | Makes every closed curve run the same way round, as [Align Winding](../curve/curve-commands.md). **Merge Curves** first joins open curves that meet end to end; **Reverse** turns them all the other way. |
+
+### Taper or twist a Curve Sweep
+
+**Scale** and **Twist** hold keys along the curve. A new step has one key
+in each, so the tube keeps its size and doesn't turn.
+
+1. On the step's **Properties**, find **Scale**. The strip shows the size
+   along the curve: the start on the left, the end on the right.
+2. Click **Add Key** under it, or middle-click (Ctrl+Alt+click) the strip.
+3. In the key's row, the first number is its place on the curve and the
+   second its value. For a tube that ends in a point, keep the first key at
+   **0 %** and **100 %** and set the second to **100 %** and **0 %**.
+
+- Places are measured along the curve's length. Past the first and last key
+  the value stays the same.
+- **Scale** multiplies **Size**: **100 %** is the step's own size. More than
+  **100 %** swells the tube, and a value below **0 %** turns it through its
+  centre.
+- **Twist** is in turns: **100 %** is one full turn.
+- **Smooth** keys ease from one to the next, **Linear** keys make straight
+  lines, and a **Stepped** key holds the value before it, then jumps to its
+  own.
+- On a closed curve the tube doesn't blend where its end meets its start.
+  Give the first and last key the same value to avoid a jump.
+
+An older Operandi keeps the step in the scene but doesn't run it.
 
 ## UV and vertex map steps
 

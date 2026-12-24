@@ -40,7 +40,12 @@ pub(super) fn import(
     notes: &mut Vec<String>,
     steps: Steps,
 ) -> Result<Scene> {
-    let archive = operandi_alembic::read(path).map_err(|e| format!("Invalid Alembic file: {e}"))?;
+    // In a helper process: a damaged file can crash the library.
+    let archive = operandi_alembic::read_watched(path, &|| steps.canceled());
+    if steps.canceled() {
+        return Err(CANCELED.into());
+    }
+    let archive = archive.map_err(|e| format!("Invalid Alembic file: {e}"))?;
     steps.at(BUILDING_MESHES, "Building the meshes")?;
     let mut builder = Builder {
         scene: Scene::default(),

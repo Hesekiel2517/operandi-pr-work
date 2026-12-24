@@ -19,6 +19,8 @@ use std::io::{BufRead, Write};
 const PROGRAM: &str = "operandi-mcp";
 
 fn main() {
+    // A damaged Alembic file ends the helper this starts, not the session.
+    operandi_core::interchange::serve_alembic_if_asked();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.as_slice() {
         [] => serve(),

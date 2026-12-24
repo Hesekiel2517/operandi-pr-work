@@ -251,7 +251,7 @@ impl Editor {
             let extra = Value::Object(data.clone());
             crate::meshop_python_data::apply_extra(&old, &mut mesh, &extra, !topology)?;
         }
-        mesh.validate()?;
+        mesh.validate_explained()?;
         // Each material tag given gets its Material in the Shader Tree, in
         // the same step, as put_items and poly.setMaterial make them (#1960).
         let tags: std::collections::BTreeSet<String> = if data.contains_key("materials") {

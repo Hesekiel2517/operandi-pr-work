@@ -79,6 +79,12 @@ pub(crate) fn add_falloff(e: &mut Editor, op: OpRef, first: operandi_core::Fallo
     .unwrap();
     f
 }
+/// Whether a step's status is only the note that its Selection picks
+/// nothing: not a failure, and the mesh passes through (PG-04).
+pub(crate) fn picks_nothing(status: &OpStatus) -> bool {
+    matches!(status, OpStatus::Noted(notes)
+        if notes.len() == 1 && !notes[0].problem && notes[0].text.contains("picks no "))
+}
 pub(crate) fn ok(e: &Editor, item: u64) -> Mesh {
     let r = e
         .mesh_stack

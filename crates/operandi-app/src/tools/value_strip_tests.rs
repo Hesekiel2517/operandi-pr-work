@@ -577,3 +577,55 @@ fn the_hint_line_gives_way() {
     draw(&mut a, &ctx, SIZE, vec![]);
     assert_eq!(a.opacity_beside_value_strip(strip), 1.);
 }
+
+/// A drag on the handles of a Mesh Stack step's falloff, whatever the
+/// step: its point shows and can be typed.
+#[test]
+fn a_mesh_stack_falloffs_handle_drag_shows_its_values() {
+    use crate::viewport::meshop_handles::OpHandle;
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for kind in ["linear", "radial", "cylinder"] {
+        let begin = || {
+            let mut a = Operandi::empty();
+            a.run(Command::NewMesh);
+            a.run(Command::MeshOpCreate("xfrm.jitter.item".into()));
+            a.run_command_line(&format!("meshop.falloffAdd type:{kind}"));
+            draw(&mut a, &ctx, SIZE, vec![]);
+            draw(&mut a, &ctx, SIZE, vec![]);
+            a
+        };
+        let probe = begin();
+        let r = probe.viewport_rect;
+        let mut tried = 0;
+        for (n, (p, handle)) in probe.meshop_handles(r).into_iter().enumerate() {
+            assert!(matches!(handle, OpHandle::Falloff(_)));
+            let mut a = begin();
+            let at = a.camera.project(p, r).unwrap().0;
+            let values = |a: &Operandi| a.value_strip_numbers();
+            let before = values(&a);
+            haul(
+                &mut a,
+                &ctx,
+                PointerButton::Primary,
+                at,
+                at + vec2(30., -45.),
+                Modifiers::NONE,
+            );
+            if values(&a) == before {
+                continue;
+            }
+            tried += 1;
+            let keys = a.value_strip_keys();
+            assert!(!keys.is_empty(), "{kind} handle {n}");
+            draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+            assert!(focused(&ctx), "{kind} handle {n}");
+            draw(&mut a, &ctx, SIZE, vec![Event::Text("0.4".into())]);
+            draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+            draw(&mut a, &ctx, SIZE, vec![]);
+            let typed = values(&a).iter().any(|(_, v)| (*v - 0.4).abs() < 1e-9);
+            assert!(typed, "{kind} handle {n}: {:?} {}", values(&a), a.status);
+        }
+        assert!(tried > 1, "{kind}: {tried}");
+    }
+}
