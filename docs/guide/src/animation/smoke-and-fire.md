@@ -2,7 +2,7 @@
 <!-- requires-feature: physics -->
 # Smoke and fire
 
-Operandi simulates smoke and fire in a box of air called a **Smoke Domain**. **Smoke sources** put smoke and heat into it, and **fire sources** add fuel that burns once it is hot enough. Hot air rises, swirls and flows around rigid bodies. Every simulated frame is written as an OpenVDB (`.vdb`) file, the format most other programs use for smoke, and the domain shows it in the viewport.
+Operandi simulates smoke and fire in a box of air called a **Smoke Domain**. **Smoke sources** put smoke and heat into it, and **fire sources** add fuel that burns once it is hot enough. Hot air rises, swirls and flows around rigid bodies, and cloth, particles, sand and liquid moving through it push it aside and stir it. Every simulated frame is written as an OpenVDB (`.vdb`) file, the format most other programs use for smoke, and the domain shows it in the viewport.
 
 Smoke belongs to a Dynamics Solver, like [rigid bodies](rigid-body-physics.md), [particles](particles.md), [cloth](cloth.md) and [sand, snow and liquids](sand-snow-liquids.md). The solver simulates and caches it with everything else.
 
@@ -31,12 +31,15 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 - **Weight**: how much thick smoke sinks.
 - **Fade** and **Cooling**: how much smoke and heat are lost per second.
 - **Swirl**: how many small curls are kept.
-- **Collide**: rigid bodies block the smoke.
+- **Collide**: rigid bodies, cloth, particles, sand and liquid block the smoke and push it as they move. A sheet swept through the smoke leaves a wake, a burst of particles drags a swirl behind it, and packed sand or water shoves it out of the way. Spray and loose grains that don't fill the air stir it without blocking it. Cloth, particles and Material Bodies with their own **Collide** off pass through without touching the smoke, and what a source of this domain emits from (**Emit From**) doesn't block its own smoke.
 - **Closed Floor**: the floor is a wall the smoke spreads along. The other sides are open.
 
 **Fire**
 - **Ignition**: fuel this much hotter than the air catches fire.
-- **Burn Rate**, **Flame Heat** and **Flame Smoke**: how fast fuel burns, how much heat it makes, and how much smoke it leaves.
+- **Burn Mode**: what Burn Rate means. **Share of Fuel** (new domains): Burn Rate is the share of the fuel that burns each second, so rich fuel burns hard and the rest is carried on and fades. The flame then trails off its source and dims towards its tip, the way Burn Rate works in most fire tools. **Fixed Amount**: Burn Rate units of fuel burn each second until none is left. A source that adds less fuel a second than that burns all of it where it starts, so the fire is a glowing ball. Scenes saved before this setting burn this way and keep their look.
+- **Burn Rate**, **Flame Heat** and **Flame Smoke**: how fast fuel burns, how much heat it makes, and how much smoke it leaves. With Share of Fuel, a lower Burn Rate makes a taller flame.
+- **Expansion** (0 by default, up to 50): how much gas each unit of burnt fuel makes. Burning gas then swells: the flame balloons out, pushes the air around it away and folds at its edge, the way a real fire puffs up. 0 burns without swelling, as fires did before this setting. Start low: the gas made grows with **Burn Rate** too, so a fire that burns fast needs a much smaller Expansion, and too much turns a flame into a fireball. Swelling fire moves the air faster, so it takes more steps per frame (up to Max Substeps) and simulates more slowly.
+- **Rich Limit** (0 by default): fuel this thick has no air left to burn with. A rich fire then burns only where the air mixes into its fuel: the flame is a thin, folded sheet around the fuel, the way a real flame looks, instead of a glowing cloud. Set it below the fuel in the fire's core, which is about the source's **Fuel** divided by **Burn Rate**; a smaller limit gives a thinner sheet. Thick fuel travels further before it burns, so the flame also gets taller. Air mixing in cools the fuel as much as it thins it, so if the fire doesn't catch, raise Rich Limit or the source's **Temperature**, or lower **Ignition**. 0 burns fuel wherever it is hot enough, as fires did before this setting.
 
 ## Smoke sources
 
@@ -95,6 +98,6 @@ Choose **Animate > Dynamics > Add Smoke Flow Force**. It reads the selected Smok
 
 - Smoke runs on every core of the CPU and gives the same result every time. With **Compute** set to **Graphics Card** on the Dynamics Solver, the smoke's motion and the air's pressure are worked out on the graphics card; the result then lands very close to the CPU's, and is the same every time on the same machine.
 - The solver works only in a box around the smoke and the sources that are on, and the box grows as the smoke spreads. A big domain with a small fire costs about the time and memory the fire needs, and with **Grow** on you don't have to size it for the plume. Outside that box the air stands still. Fires that stand well apart (about 16 voxels of clear air or more between them) each get a box of their own, so the empty space between them costs nothing; they join one box when their smoke comes close, and only then feel each other's air.
-- The air moves things only through a **Smoke Flow** force; bodies in the smoke don't change how it flows beyond blocking it.
+- Rigid bodies, cloth, particles, sand and liquid move the air, but the air moves them only through a **Smoke Flow** force (see [Let the smoke push things](#let-the-smoke-push-things)).
 - Final renders in Cycles don't include the smoke yet. Export the VDB sequence and render it in another program for now.
 - Names, defaults and ranges are Operandi's own and may still change.

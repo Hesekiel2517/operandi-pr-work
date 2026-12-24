@@ -14,7 +14,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{MAX_TIME_SCALE, MIN_TIME_SCALE};
-use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
+use crate::constraint::{
+    ConstraintDesc, ConstraintId, ConstraintKind, ConstraintTrack, validate_constraint,
+    validate_constraint_tracks,
+};
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceDesc, ForceId, ForceKind, GoalDesc, validate_force, validate_goal};
 use crate::particles::{ParticleSystemDesc, ParticleSystemId, validate_system};
@@ -131,15 +134,17 @@ pub struct SolverSettings {
 
 /// Where a simulation computes what it can. The CPU is the reference; the
 /// graphics card gives the same result on the same machine and driver and
-/// stays within a small tolerance of the CPU elsewhere, so a cache records
-/// which made it (`solver::ComputePath`). Without a usable card, or in a
+/// stays within a small tolerance of the CPU elsewhere (cloth: close, not
+/// within a tolerance, since the card solves it in another order), so a
+/// cache records which made it (`solver::ComputePath`). Without a usable card, or in a
 /// build without the `gpu` feature, everything runs on the CPU.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Compute {
     #[default]
     Cpu,
-    /// Particles on the graphics card; bodies and cloth stay on the CPU.
+    /// Particles, smoke, material bodies and VBD cloth on the graphics
+    /// card where they can; bodies stay on the CPU.
     Gpu,
 }
 
@@ -350,6 +355,10 @@ pub struct SimSetup {
     /// before constraints existed keep their hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<ConstraintDesc>,
+    /// The constraints whose settings are animated (constraint_drive.rs).
+    /// Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraint_tracks: Vec<ConstraintTrack>,
     /// FLIP liquid domains (stage 10), stepped after the smoke each frame.
     /// Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -405,6 +414,7 @@ impl SimSetup {
         self.colliders.sort_by_key(|c| c.body);
         self.kinematic_tracks.sort_by_key(|t| t.body);
         self.constraints.sort_by_key(|c| c.id);
+        self.constraint_tracks.sort_by_key(|t| t.constraint);
         self.flips.sort_by_key(|f| f.id);
         self.forces.sort_by_key(|f| f.id);
         self.goals.sort_by_key(|g| g.body);
@@ -433,6 +443,7 @@ impl SimSetup {
     pub fn static_hash(&self) -> u64 {
         let mut setup = self.clone().normalized();
         setup.kinematic_tracks.clear();
+        setup.constraint_tracks.clear();
         setup.settings.frame_end = setup.settings.frame_start;
         hash_json(&setup)
     }
@@ -492,6 +503,7 @@ impl SimSetup {
         for constraint in &self.constraints {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
+        validate_constraint_tracks(&self.constraint_tracks, &self.constraints)?;
         self.validate_reshapes()?;
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;
@@ -735,6 +747,7 @@ impl SimSetup {
         }
         for cloth in &self.cloths {
             crate::cloth::validate_cloth(cloth, pose_ok)?;
+            crate::cloth::validate_attachments(cloth, bodies)?;
         }
         Ok(())
     }
@@ -760,7 +773,7 @@ impl SimSetup {
             validate_system(system, |s| ids.binary_search(&s).is_ok(), pose_ok)?;
             for e in &system.emitters {
                 if let crate::particles::EmitterSource::Elements { from, .. } = e.source
-                    && !self.has_target(from)
+                    && (!self.has_target(from) || from.is_constraint())
                 {
                     return invalid(format!(
                         "emitter {} emits from elements this setup doesn't have",
@@ -780,7 +793,10 @@ impl SimSetup {
             RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
             RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
             RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
-            RuleTarget::Bodies => true,
+            RuleTarget::Bodies | RuleTarget::Constraints => true,
+            RuleTarget::Constraint(id) => {
+                (self.constraints.iter()).any(|c| c.id == id && c.kind != ConstraintKind::Bond)
+            }
             RuleTarget::Body(id) => {
                 (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
             }

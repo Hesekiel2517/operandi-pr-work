@@ -168,7 +168,13 @@ impl Operandi {
             input::GestureKind::RightFalloff(drag) => {
                 self.right_falloff_drag(*drag, g.start, pos, r)
             }
-            input::GestureKind::Airbrush(stroke) => self.airbrush_drag(pos, r, *stroke),
+            input::GestureKind::Airbrush(stroke) => {
+                // The press laid a dab already, and letting go comes
+                // through here too: a dab only where the pointer went on.
+                if pos != g.last {
+                    self.airbrush_drag(pos, r, *stroke)
+                }
+            }
             input::GestureKind::AirbrushSize { layer, start } => {
                 self.airbrush_size_drag(*layer, *start, g.start, pos)
             }

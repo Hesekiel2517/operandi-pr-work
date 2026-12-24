@@ -13,6 +13,184 @@ Notable changes, newest first. The day-to-day build log is
 - A force can push only some particles, cloth points or grains: its
   **Scale by Value** names a value that a rule sets (native version 190).
 
+- A liquid Material Body has its own **Viscosity** and **Density**: thick
+  liquid like syrup or honey flows slowly, folds and coils, and heavier
+  liquid floats bodies higher. Scenes using them save as native version 202.
+
+- A Smoke Domain's **Rich Limit** lets fire run out of air: fuel thicker
+  than the limit doesn't burn, so a rich fire burns only where the air
+  mixes in, as a thin, folded sheet around its fuel, like a real flame.
+  0 (the default) burns as before. Scenes using it save as native version
+  201.
+
+- A new Smoke Domain's fire burns a **share of its fuel** each second
+  (**Burn Mode** in the Fire section), so its flame rises off the source and
+  fades towards its tip. Before, a fire source with the default settings
+  burned all its fuel where it started and showed only a glowing ball.
+  Older scenes keep burning a fixed amount and look as they did.
+
+- A Smoke Domain's **Expansion** makes fire swell as it burns: the flame
+  balloons out, pushes the air around it away and folds at its edge. 0 (the
+  default) burns as before. Scenes using it save as native version 201.
+
+- A Particle Surface has **Point Smoothing** and a **Blob Shape**: smoothed,
+  stretched blobs make a liquid one smooth body, and thin sheets and
+  pouring streams stay thin instead of breaking into beads. A new surface
+  on a liquid starts with both (native version 200).
+
+- **Particles** can push **Dynamic bodies** now: turn on **Push Bodies** on
+  the Particles tab, and a hail of balls knocks a light box over or a
+  stream of grit shoves a crate along. Light particles nudge, heavy ones
+  shove, and a body much lighter than what hits it is carried along at the
+  particles' speed. Off by default.
+
+- **Smoke** now gets out of the way of **cloth**, **particles**, **sand**,
+  **snow** and **liquids**, not only rigid bodies. A sheet swept through
+  smoke pushes it aside and leaves a wake, a burst of particles drags a
+  swirl behind it, and a splash or a sand slide shoves it along. Spray and
+  loose grains stir the smoke without walling it off. The Smoke Domain's
+  **Collide** turns it off.
+
+- Liquid poured onto bodies that don't move simulates about twice as fast:
+  the bodies are measured once instead of every step.
+
+- Thick liquids (honey, syrup) simulate many times faster: the viscosity
+  solve now works only where the liquid is, not over its whole box. A
+  honey pour went from about 4 s a frame to half a second.
+
+- Smoke no longer grows by itself after its source stops: a puff that
+  rolled into a ring gained about a fifth of its smoke in two seconds, and
+  with Vorticity on it still grew. Smoke and fire simulate a little
+  differently than before.
+
+- Big model files (32 MB and up) and kit imports now follow Preferences >
+  Defaults, such as the subdivision levels, as other imports do.
+
+- Big LXO scenes open: a CAD model with thousands of parts, or a scene full
+  of a renderer plug-in's materials, used to stop at "Metadata record count
+  limit". How big a scene can be now depends on the computer's free memory.
+  When a scene can't open, the message says why in plain words.
+
+- **Mirror**: with **World Axis** ticked in Snapping Options, the centre
+  handle now snaps to either axis in the view, or to both where they cross.
+  They are the work plane's axes, so they move and turn with it. The tool's
+  own Snap to World Axis did nothing useful and is gone. Once the centre is
+  placed, dragging in empty space no longer moves it.
+
+- **Smooth Brush** works gently now: one click takes a tenth of the bumps
+  away in the middle of the brush, and every stroke takes its share of what
+  is left. It used to flatten them almost at once.
+
+- **Smooth** is gentler on shapes and better at bumps: small bumps go, and
+  wide curves keep their form instead of melting. Smooth Brush uses it too.
+  The **Smooth** step in the Mesh Stack works the same way now, also in
+  scenes you saved before, so those can look less melted.
+
+- **Smooth**'s **Preserve Volume** keeps the points on the surface the shape
+  had before, in the tool and in the Mesh Stack. Bumps stay and only the
+  spacing evens out. Scenes you saved with it on change a little too.
+
+- **Smooth** with a falloff moves each point its weight's share of the way:
+  at 50 % half of a bump goes, however many **Iterations** you set. Before,
+  more iterations made the falloff's soft part nearly as smooth as its
+  middle.
+
+- Press **Esc** twice to deselect everything: the first press drops the
+  selected points, edges or polygons, the second every selected item and
+  Shader Tree row. With no points, edges or polygons selected, one press does
+  it. It works with the pointer over the view, the Items list, the Shader
+  Tree or Properties, and **Undo** brings the selection back.
+
+- The **Airbrush** falloff fades in a straight line from its middle to its
+  edge, with every tool, and a single click no longer paints twice.
+
+- An imported **FBX** file's materials show in the **Shader Tree** right
+  away. The list stayed empty until you changed any layer, and importing
+  into a scene whose Shader Tree you had already edited left them out. The
+  same goes for 3MF, LightWave GEO and kit imports.
+
+- **Storm** and the other live renderers show "Starting…" and "stopped" at
+  the bottom centre of the view, as Cycles does, not in the lower-left
+  corner.
+
+- Scenes saved by an earlier build render with the full Specular Amount too,
+  on Traditional, Energy Conserving and Physically Based materials. The
+  viewport already showed it, but renders and exports kept the old, weaker
+  reflection.
+
+- Moving around a scene saved by an earlier build is fast again. When a
+  material now renders differently from how it was saved, Operandi keeps the
+  saved look, and it was copying all of those several times a frame (#2239).
+
+- More buttons change while a key is held. In Create, Shift turns Ellipsoid
+  into Teapot Item. In Topology, Control turns Smooth into the new Smooth
+  Brush: paint over the mesh to smooth it there. In Edge, Option (Alt) turns
+  Edge Subdivide into Options..., with Percent and Segments.
+
+- Hold Option (Alt) and a stacked button changes to its other version:
+  Array reads Instance Array, and changes back when you let go. A click runs
+  what the button showed when you pressed it, so letting go of Option a
+  moment early no longer makes plain copies. Work Plane reads Options the
+  same way.
+
+- In a **Storm** view the wireframe, grid and handles turn with the model
+  when you rotate, pan or zoom. They used to run ahead of Storm's picture
+  and sink into it.
+
+- Selected polygons on a subdivided mesh no longer show square holes in
+  their blue fill in a **Storm** view.
+
+- The Left, Lower and Right Viewports open in single view again when they
+  show a **3D View** or **UV View**: their button lit up but nothing
+  appeared until you went back to quad view. They also stay visible when a
+  side column or the bottom panel row is collapsed, and double-clicking
+  their divider in single view closes them.
+
+- Switching between Vertices, Edges, Polygons, Items and the other modes is
+  an undo step now, so Undo and Redo bring the mode back too. Switching
+  after an Undo clears Redo, like any other step.
+
+- Mirror's first click works anywhere, also on the plane's own centre. The
+  handles show up once the copy is there, and a later click in empty space
+  no longer moves it. Dragged with snapping on, the centre no longer snaps
+  to the copy it is moving.
+
+- An item dropped on a parent in the Items list becomes its first child,
+  not its last.
+
+- Drawing or resizing a Capsule leaves **End Size** as you set it, so one
+  longer than two End Sizes has a straight middle. Drawn with Control it
+  always came out as a sphere. If yours still does, click **Reset** in the
+  tool once: the old size may be remembered.
+
+- Principled materials look the same brightness in the viewport as in a
+  render: the viewport no longer darkens them by Diffuse Amount, which
+  renders ignore on that Shading Model. The setting is hidden there.
+  Physically Based, Traditional and Energy Conserving still show it.
+
+- LXO export writes each material's settings: Shading Model, the diffuse,
+  specular, transparent, luminous and subsurface colors and amounts,
+  Roughness, Metallic, Smoothing and Double Sided, plus the Base Material.
+  Opening such a file in Operandi brings them back. Textures and other
+  settings are still left out, and the export notes name them.
+
+- Principled materials from other programs' LXO scenes and LXP presets no
+  longer come in up to 12 times too shiny, and stay Principled.
+
+- Traditional, Energy Conserving and Physically Based materials reflect
+  their full Specular Amount, in renders and in the viewport: 50% reflects
+  half the light, where it used to reflect 4%. Existing scenes that use
+  them look shinier. Principled materials don't change.
+
+- Opening, importing or recovering a scene while a view looks through a
+  camera or light no longer moves that camera or light.
+
+- LXO export lists what it leaves out by name: cameras and lights were
+  counted as Backdrops, and material settings weren't mentioned.
+
+- Bridge shows up while you drag even when the press alone couldn't make
+  it, such as between two polygons on one flat side.
+
 - Bevel's **Content Browse** shows the folders your saved profiles are in,
   as a list or as thumbnails, with Back, Forward and Parent to move around
   (#2156).

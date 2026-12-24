@@ -767,6 +767,8 @@ pub enum Icon {
     CageDeformer,
     /// Plane Item: the Text button's Shift face (MT5).
     PrimPlane,
+    /// Teapot Item: the Ellipsoid button's Shift face.
+    PrimTeapot,
     /// UV tab: Export UVs (to SVG / EPS).
     UvExport,
     /// UV tab: Peeler.
@@ -1631,6 +1633,7 @@ icon_files! {
     ExportUsdz => "export-usdz",
     CageDeformer => "cage-deformer",
     PrimPlane => "prim-plane",
+    PrimTeapot => "prim-teapot",
     UvExport => "uv-export",
     UvPeeler => "uv-peeler",
     ChannelsAnimatedOnly => "channels-animated-only",

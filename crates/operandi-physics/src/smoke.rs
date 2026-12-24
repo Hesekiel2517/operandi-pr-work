@@ -164,10 +164,21 @@ impl SmokeSource {
     }
 }
 
+/// The most gas a unit of fuel may make: past it a step's swelling
+/// outruns the pressure solve on any grid.
+pub const MAX_EXPANSION: f32 = 50.0;
+
 /// How fuel burns (Nguyen, Fedkiw and Jensen 2002, simplified): in a voxel
-/// at or above the ignition temperature, fuel burns at `burn_rate`; each
-/// unit burned heats the voxel by `heat` and leaves `smoke` density. The
-/// flame channel is the fuel burning per second.
+/// at or above the ignition temperature, fuel burns at `burn_rate` (as
+/// [`BurnMode`] says); each unit burned heats the voxel by `heat` and
+/// leaves `smoke` density. The
+/// flame channel is the fuel burning per second. Burning gas expands
+/// (Nguyen, Fedkiw and Jensen's flame front): each unit of fuel burned a
+/// second makes `expansion` m³ of gas per m³ of the voxel a second, which
+/// the pressure projection pushes outward, so a fireball swells and its
+/// edge folds. Burning takes air: with a `rich_limit`, fuel that thick
+/// has none left and burns only where the air mixes into it, so the flame
+/// is a thin sheet around the fuel, as in a real flame.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FireSettings {
     /// Kelvin above ambient.
@@ -178,6 +189,63 @@ pub struct FireSettings {
     pub heat: f32,
     /// Density made per unit of fuel burned.
     pub smoke: f32,
+    /// Gas made per unit of fuel burned (1/s of divergence per unit of
+    /// fuel burning a second); 0 burns without swelling.
+    #[serde(default)]
+    pub expansion: f32,
+    /// What `burn_rate` means. Unset in setups from before it: fixed.
+    #[serde(default, skip_serializing_if = "BurnMode::is_fixed")]
+    pub burn: BurnMode,
+    /// Fuel this thick has no air left to burn with; the air left falls
+    /// in a straight line from all of it at no fuel. 0: fuel burns
+    /// wherever it is hot enough, as in setups from before it.
+    #[serde(default, skip_serializing_if = "no_rich_limit")]
+    pub rich_limit: f32,
+}
+
+fn no_rich_limit(v: &f32) -> bool {
+    *v == 0.0
+}
+
+impl FireSettings {
+    /// The share of a voxel's burning that its air allows, 0 to 1.
+    pub(crate) fn air(&self, fuel: f32) -> f32 {
+        if self.rich_limit > 0.0 {
+            (1.0 - fuel / self.rich_limit).max(0.0)
+        } else {
+            1.0
+        }
+    }
+}
+
+/// What a fire's `burn_rate` means.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BurnMode {
+    /// `burn_rate` units of fuel a second until none is left, however much
+    /// there is. A source that adds less fuel than that burns all of it
+    /// where it starts, so the fire is a glowing ball.
+    #[default]
+    Fixed,
+    /// `burn_rate` is the share of a voxel's fuel that burns a second:
+    /// rich fuel burns hard, and what is left fades as the air carries it
+    /// on, so the flame trails off its source and dims towards its tip.
+    Proportional,
+}
+
+impl BurnMode {
+    pub fn is_fixed(&self) -> bool {
+        *self == BurnMode::Fixed
+    }
+
+    /// The fuel burned in `h` seconds from `fuel` at `rate`.
+    pub(crate) fn burned(self, fuel: f32, rate: f32, h: f32) -> f32 {
+        match self {
+            BurnMode::Fixed => fuel.min(rate * h),
+            // Exact over the step, however long: e^(-rate·h) of it is left.
+            BurnMode::Proportional => fuel * -(-rate * h).exp_m1(),
+        }
+    }
 }
 
 impl Default for FireSettings {
@@ -187,6 +255,9 @@ impl Default for FireSettings {
             burn_rate: 2.0,
             heat: 400.0,
             smoke: 0.5,
+            expansion: 0.0,
+            burn: BurnMode::Fixed,
+            rich_limit: 0.0,
         }
     }
 }
@@ -232,7 +303,9 @@ pub struct SmokeDesc {
     /// Fuel burns when this is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fire: Option<FireSettings>,
-    /// Rigid bodies block the air (one way: smoke doesn't push them).
+    /// Rigid bodies, cloth, particles, material points and liquid block
+    /// and push the air (`smoke_matter.rs`; one way: smoke doesn't push
+    /// them).
     pub collide: bool,
     /// The domain has no far end: past its open sides the smoke goes on and
     /// the boxes the solver works in follow it (`smoke_islands.rs`); closed
@@ -556,11 +629,20 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
         ));
     }
     if let Some(f) = s.fire {
-        let values = [f.ignition_temperature, f.burn_rate, f.heat, f.smoke];
+        let values = [
+            f.ignition_temperature,
+            f.burn_rate,
+            f.heat,
+            f.smoke,
+            f.expansion,
+            f.rich_limit,
+        ];
         if !values.iter().all(|v| v.is_finite())
             || f.burn_rate <= 0.0
             || f.heat < 0.0
             || f.smoke < 0.0
+            || !(0.0..=MAX_EXPANSION).contains(&f.expansion)
+            || f.rich_limit < 0.0
         {
             return bad(format!("smoke {id} has a fire setting out of range"));
         }

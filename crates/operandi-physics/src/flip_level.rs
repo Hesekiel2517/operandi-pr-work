@@ -10,7 +10,6 @@
 //!   (the face weights of Batty, Bertails and Bridson 2007, "A Fast
 //!   Variational Framework for Accurate Solid-Fluid Coupling"), and the
 //!   bodies' velocity there. Closed walls are shut faces.
-//! * **The surface's curvature**, for surface tension.
 //!
 //! Only the grid points near a body get an exact distance (a body's
 //! distance query is the expensive part); the rest only need to know
@@ -29,7 +28,7 @@ const KERNEL_REACH: f32 = 2.0;
 const AVERAGED_RADIUS: f32 = 0.54;
 /// How far past the surface the level set is worked out, in voxels:
 /// further is just "outside".
-const FAR: f32 = 3.0;
+pub(crate) const FAR: f32 = 3.0;
 /// The level set of a liquid voxel is at most this far inside, and of an
 /// air voxel at least this far outside, in voxels, so the surface between
 /// them never lands on either centre.
@@ -37,9 +36,6 @@ const SIDE_MARGIN: f32 = 1.0e-3;
 /// Faces less open than this share are shut: a sliver of a face would
 /// only add a near-zero weight to the solve.
 const MIN_OPEN: f32 = 0.01;
-/// Curvature is clamped to this many times the voxel's inverse: a sharper
-/// bend than the grid can show is noise.
-const MAX_CURVATURE: f32 = 1.0;
 
 /// Particle indices per voxel, voxel by voxel.
 struct Bins {
@@ -92,6 +88,7 @@ pub(crate) struct LiquidLevel {
 /// jitter much more (what jitter is left, `flip_pressure.rs` settles).
 /// Closed walls mirror the particles near them, or the
 /// mean would lean away from every wall.
+#[cfg(test)]
 pub(crate) fn liquid_level(
     d: &Dims,
     positions: &[[f32; 3]],
@@ -99,19 +96,50 @@ pub(crate) fn liquid_level(
     occupied: &[bool],
     closed: [bool; 6],
 ) -> LiquidLevel {
+    liquid_level_on(d, (positions, filled), occupied, closed, None)
+}
+
+/// The step on the graphics card whose particles give the level set, when
+/// Compute is GPU (`flip_gpu.rs`).
+#[cfg(feature = "gpu")]
+pub(crate) type LevelCard<'a, 'b> = Option<&'a crate::flip_gpu::CardStep<'b>>;
+/// Without the `gpu` feature there is never a card.
+#[cfg(not(feature = "gpu"))]
+pub(crate) type LevelCard<'a, 'b> = Option<&'a NoCard<'b>>;
+
+/// What stands for a step on the card without the `gpu` feature: there
+/// never is one.
+#[cfg(not(feature = "gpu"))]
+pub(crate) enum NoCard<'b> {
+    #[allow(dead_code)]
+    Never(std::convert::Infallible, std::marker::PhantomData<&'b ()>),
+}
+
+/// [`liquid_level`], with the surface's values worked out on `card` when
+/// there is one (the CPU when it can't).
+pub(crate) fn liquid_level_on(
+    d: &Dims,
+    (positions, filled): (&[[f32; 3]], Option<&[bool]>),
+    occupied: &[bool],
+    closed: [bool; 6],
+    card: LevelCard,
+) -> LiquidLevel {
     let surface: Vec<bool> = par_map(d.cells(), |c| at_surface(d, occupied, c));
     let band: Vec<bool> = par_map(d.cells(), |c| {
         surface[c] || neighbours(d, c).any(|m| surface[m])
     });
-    let mut phi = raw_phi(
-        d,
-        positions,
-        filled,
-        occupied,
-        &band,
-        closed,
-        AVERAGED_RADIUS,
-    );
+    let on_card = phi_on_card(d, (positions, filled), occupied, &band, closed, card);
+    let mut phi = on_card.unwrap_or_else(|| {
+        raw_phi(
+            d,
+            positions,
+            filled,
+            occupied,
+            &band,
+            closed,
+            AVERAGED_RADIUS,
+        )
+    });
     let liquid: Vec<bool> = (0..d.cells())
         .map(|c| occupied[c] && (!surface[c] || phi[c] < 0.0))
         .collect();
@@ -120,6 +148,48 @@ pub(crate) fn liquid_level(
         *p = if l { p.min(-margin) } else { p.max(margin) };
     }
     LiquidLevel { phi, liquid }
+}
+
+/// [`raw_phi`] on the graphics card, or `None` without one or when it
+/// can't.
+#[cfg(feature = "gpu")]
+fn phi_on_card(
+    d: &Dims,
+    (positions, filled): (&[[f32; 3]], Option<&[bool]>),
+    liquid: &[bool],
+    band: &[bool],
+    closed: [bool; 6],
+    card: LevelCard,
+) -> Option<Vec<f32>> {
+    use crate::flip_gpu::{LEVEL_BAND, LEVEL_FILLED, LEVEL_LIQUID};
+    let card = card.filter(|c| c.len() == positions.len())?;
+    let flags: Vec<u32> = (0..d.cells())
+        .map(|c| {
+            let full = filled.is_some_and(|f| f[c]);
+            [
+                (band[c], LEVEL_BAND),
+                (liquid[c], LEVEL_LIQUID),
+                (full, LEVEL_FILLED),
+            ]
+            .into_iter()
+            .fold(0, |bits, (on, bit)| if on { bits | bit } else { bits })
+        })
+        .collect();
+    card.raw_phi(&flags, closed, AVERAGED_RADIUS)
+}
+
+/// Without the `gpu` feature the CPU always works it out.
+#[cfg(not(feature = "gpu"))]
+fn phi_on_card(
+    _: &Dims,
+    _: (&[[f32; 3]], Option<&[bool]>),
+    _: &[bool],
+    _: &[bool],
+    _: [bool; 6],
+    card: LevelCard,
+) -> Option<Vec<f32>> {
+    let _ = card;
+    None
 }
 
 /// The up to six face neighbours of voxel `c`.
@@ -206,19 +276,15 @@ fn raw_phi(
                             .is_some_and(|f| f[m])
                             .then(|| {
                                 (0..8).map(move |s| {
-                                    [i, j, k]
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(a, &v)| {
-                                            let sub = ((s >> a) & 1) as f32;
-                                            d.origin[a] + (v as f32 + 0.25 + 0.5 * sub) * d.dx
-                                        })
-                                        .collect::<Vec<f32>>()
+                                    let ijk = [i, j, k];
+                                    std::array::from_fn::<f32, 3, _>(|a| {
+                                        let sub = ((s >> a) & 1) as f32;
+                                        d.origin[a] + (ijk[a] as f32 + 0.25 + 0.5 * sub) * d.dx
+                                    })
                                 })
                             })
                             .into_iter()
-                            .flatten()
-                            .map(|v| [v[0], v[1], v[2]]);
+                            .flatten();
                         for p in own.chain(stand_in) {
                             add(p);
                             for &flips in &flip_sets {
@@ -274,8 +340,8 @@ pub(crate) const NO_BODY: u32 = u32::MAX;
 
 /// A grid point's signed distance to the nearest body (negative inside)
 /// and which body that is.
-#[derive(Clone, Copy)]
-struct NodeDistance {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NodeDistance {
     phi: f32,
     body: Option<u32>,
 }
@@ -286,7 +352,26 @@ fn node_dims(d: &Dims) -> [usize; 3] {
 
 /// Every grid point's distance to the bodies: exact near solid voxels,
 /// just inside or outside elsewhere.
-fn node_distances(d: &Dims, solid: &[bool], bodies: &[PlacedCollider]) -> Vec<NodeDistance> {
+pub(crate) fn node_distances(
+    d: &Dims,
+    solid: &[bool],
+    bodies: &[PlacedCollider],
+) -> Vec<NodeDistance> {
+    node_distances_by(d, solid, !bodies.is_empty(), |ijk| {
+        exact_distance(d, ijk, bodies)
+    })
+}
+
+/// [`node_distances`] with the exact distance of a grid point near a
+/// solid voxel from `exact` (by its place in `d`'s grid points), so a box
+/// can take what its domain already worked out (`flip_solid_cache.rs`).
+/// Which points count as near comes from `solid` alone, as always.
+pub(crate) fn node_distances_by(
+    d: &Dims,
+    solid: &[bool],
+    has_bodies: bool,
+    exact: impl Fn([usize; 3]) -> NodeDistance + Sync,
+) -> Vec<NodeDistance> {
     let nn = node_dims(d);
     let far = FAR * d.dx;
     let any = solid.iter().any(|&s| s);
@@ -319,39 +404,45 @@ fn node_distances(d: &Dims, solid: &[bool], bodies: &[PlacedCollider]) -> Vec<No
             all_solid &= solid[c];
             near_solid |= near[c];
         }
-        if !near_solid || bodies.is_empty() {
+        if !near_solid || !has_bodies {
             return NodeDistance {
                 phi: if any_solid && all_solid { -far } else { far },
                 body: None,
             };
         }
-        let p = [0, 1, 2].map(|a| d.origin[a] + ijk[a] as f32 * d.dx);
-        let mut best = NodeDistance {
-            phi: far,
-            body: None,
-        };
-        for (n, b) in bodies.iter().enumerate() {
-            let (lo, hi) = (b.aabb.mins, b.aabb.maxs);
-            let reach = 2.0 * d.dx;
-            let x = vector(p);
-            if x.x < lo.x - reach || x.y < lo.y - reach || x.z < lo.z - reach {
-                continue;
-            }
-            if x.x > hi.x + reach || x.y > hi.y + reach || x.z > hi.z + reach {
-                continue;
-            }
-            let proj = b.collider.shape.project_point(&b.pose, x, false);
-            let dist = (proj.point - x).length();
-            let phi = if proj.is_inside { -dist } else { dist };
-            if phi < best.phi {
-                best = NodeDistance {
-                    phi,
-                    body: Some(n as u32),
-                };
-            }
-        }
-        best
+        exact(ijk)
     })
+}
+
+/// The signed distance from grid point `ijk` of `d` to the nearest of
+/// `bodies` within two voxels (or the far distance).
+fn exact_distance(d: &Dims, ijk: [usize; 3], bodies: &[PlacedCollider]) -> NodeDistance {
+    let p = [0, 1, 2].map(|a| d.origin[a] + ijk[a] as f32 * d.dx);
+    let mut best = NodeDistance {
+        phi: FAR * d.dx,
+        body: None,
+    };
+    for (n, b) in bodies.iter().enumerate() {
+        let (lo, hi) = (b.aabb.mins, b.aabb.maxs);
+        let reach = 2.0 * d.dx;
+        let x = vector(p);
+        if x.x < lo.x - reach || x.y < lo.y - reach || x.z < lo.z - reach {
+            continue;
+        }
+        if x.x > hi.x + reach || x.y > hi.y + reach || x.z > hi.z + reach {
+            continue;
+        }
+        let proj = b.collider.shape.project_point(&b.pose, x, false);
+        let dist = (proj.point - x).length();
+        let phi = if proj.is_inside { -dist } else { dist };
+        if phi < best.phi {
+            best = NodeDistance {
+                phi,
+                body: Some(n as u32),
+            };
+        }
+    }
+    best
 }
 
 fn face_neighbour_solid(d: &Dims, solid: &[bool], ijk: [usize; 3]) -> bool {
@@ -411,6 +502,18 @@ pub(crate) fn solid_faces(
     bodies: &[PlacedCollider],
 ) -> SolidFaces {
     let nodes = node_distances(d, solid, bodies);
+    solid_faces_from(d, closed, (solid, unknown), cell_velocity, (bodies, &nodes))
+}
+
+/// [`solid_faces`] from the grid points' distances to the bodies, worked
+/// out already ([`node_distances`] or [`node_distances_by`]).
+pub(crate) fn solid_faces_from(
+    d: &Dims,
+    closed: [bool; 6],
+    (solid, unknown): (&[bool], &[bool]),
+    cell_velocity: &[[f32; 3]],
+    (bodies, nodes): (&[PlacedCollider], &[NodeDistance]),
+) -> SolidFaces {
     let nn = node_dims(d);
     let node = |ijk: [usize; 3]| nodes[ijk[0] + nn[0] * (ijk[1] + nn[1] * ijk[2])];
     let mut open: Faces = [0, 1, 2].map(|a| vec![1.0f32; d.face_size(a).iter().product()]);
@@ -523,50 +626,6 @@ fn cell_side_velocity(
         }
     }
     if count > 0.0 { sum / count } else { 0.0 }
-}
-
-/// The surface's mean curvature (the sum of the two principal ones, 1/m,
-/// positive where the liquid bulges out) at each voxel centre, from the
-/// level set; zero where the level set is flat or cut off.
-pub(crate) fn curvature(d: &Dims, phi: &[f32]) -> Vec<f32> {
-    let n = d.n;
-    let stride = [1, n[0], n[0] * n[1]];
-    let far = FAR * d.dx;
-    let normal = par_map(d.cells(), |c| {
-        let ijk = ijk_of(d, c);
-        let mut g = [0f32; 3];
-        for a in 0..3 {
-            let lo = if ijk[a] > 0 { c - stride[a] } else { c };
-            let hi = if ijk[a] + 1 < n[a] { c + stride[a] } else { c };
-            let span = (hi - lo) / stride[a];
-            if span > 0 {
-                g[a] = (phi[hi] - phi[lo]) / (span as f32 * d.dx);
-            }
-        }
-        let len = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
-        if len > 0.0 {
-            g.map(|v| v / len)
-        } else {
-            [0.0; 3]
-        }
-    });
-    let limit = MAX_CURVATURE / d.dx;
-    par_map(d.cells(), |c| {
-        if phi[c].abs() >= far {
-            return 0.0;
-        }
-        let ijk = ijk_of(d, c);
-        let mut div = 0.0;
-        for a in 0..3 {
-            let lo = if ijk[a] > 0 { c - stride[a] } else { c };
-            let hi = if ijk[a] + 1 < n[a] { c + stride[a] } else { c };
-            let span = (hi - lo) / stride[a];
-            if span > 0 {
-                div += (normal[hi][a] - normal[lo][a]) / (span as f32 * d.dx);
-            }
-        }
-        div.clamp(-limit, limit)
-    })
 }
 
 #[cfg(test)]

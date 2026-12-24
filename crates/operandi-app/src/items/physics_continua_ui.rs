@@ -12,7 +12,8 @@ use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_continua::{
     CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
-    ContinuumSettings, MAX_ITERATIONS, MAX_NARROW_BAND, MAX_POISSON_RATIO, MAX_SURFACE_TENSION,
+    ContinuumSettings, MAX_ITERATIONS, MAX_LIQUID_DENSITY, MAX_LIQUID_VISCOSITY, MAX_NARROW_BAND,
+    MAX_POISSON_RATIO, MAX_SURFACE_TENSION, MIN_LIQUID_DENSITY, RESOLUTION_RANGE,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
 use operandi_core::physics_smoke::{MAX_CFL, MAX_SUBSTEPS, MIN_CFL};
@@ -240,7 +241,7 @@ fn material_rows(
         ui,
         "Resolution",
         &mut next.resolution,
-        (0.001, 10.0),
+        RESOLUTION_RANGE,
         "Distance between grains (Liquid: voxel size). Half the size is eight times the points and much slower",
     );
     light(
@@ -545,8 +546,47 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     ui.gated_ui(mpm.then_some(NOT_LIQUID), |ui| liquid_rows(ui, next, light));
 }
 
-/// Keep Swirls, Splashiness, Even Particles, Surface Tension, Narrow
-/// Band, Max Substeps, CFL Number, Sticky Walls, Open Top (Liquid).
+/// The liquid's own Viscosity and Density.
+fn thickness_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
+    let new = ContinuumSettings::default();
+    light(
+        &["continuumLiquidViscosity"],
+        next.liquid_viscosity != new.liquid_viscosity,
+    );
+    crate::option_row::field_row(ui, "Viscosity", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.liquid_viscosity)
+                .speed(0.01)
+                .range(0.0..=MAX_LIQUID_VISCOSITY)
+                .max_decimals(4)
+                .suffix(" Pa·s"),
+        )
+        .on_hover_text(
+            "How thick the liquid is: thick liquid flows slowly, folds and coils. \
+             Water is 0.001, maple syrup about 0.2, honey 2 to 10. 0 is none",
+        );
+    });
+    light(
+        &["continuumLiquidDensity"],
+        next.liquid_density != new.liquid_density,
+    );
+    crate::option_row::field_row(ui, "Density", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.liquid_density)
+                .speed(1.0)
+                .range(MIN_LIQUID_DENSITY..=MAX_LIQUID_DENSITY)
+                .suffix(" kg/m³"),
+        )
+        .on_hover_text(
+            "How heavy the liquid is: the same Viscosity slows a heavier liquid less, \
+             and bodies float higher in it. Water is 1000, syrup about 1330",
+        );
+    });
+}
+
+/// Keep Swirls, Splashiness, Even Particles, Surface Tension, Viscosity,
+/// Density, Narrow Band, Max Substeps, CFL Number, Sticky Walls, Open Top
+/// (Liquid).
 fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     let new = ContinuumSettings::default();
     light(&["continuumKeepSwirls"], next.apic != new.apic);
@@ -586,6 +626,7 @@ fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
         )
         .on_hover_text("Pulls drops round and holds thin streams together; water is 0.073");
     });
+    thickness_rows(ui, next, light);
     light(
         &["continuumNarrowBand"],
         next.narrow_band != new.narrow_band,
@@ -735,6 +776,10 @@ pub(crate) fn continuum_change(
         (old.reseed != new.reseed).then_some(ContinuumEdit::Reseed(new.reseed)),
         (old.surface_tension != new.surface_tension)
             .then_some(ContinuumEdit::SurfaceTension(new.surface_tension)),
+        (old.liquid_viscosity != new.liquid_viscosity)
+            .then_some(ContinuumEdit::LiquidViscosity(new.liquid_viscosity)),
+        (old.liquid_density != new.liquid_density)
+            .then_some(ContinuumEdit::LiquidDensity(new.liquid_density)),
         (old.narrow_band != new.narrow_band).then_some(ContinuumEdit::NarrowBand(new.narrow_band)),
         (old.max_substeps != new.max_substeps)
             .then_some(ContinuumEdit::MaxSubsteps(new.max_substeps)),

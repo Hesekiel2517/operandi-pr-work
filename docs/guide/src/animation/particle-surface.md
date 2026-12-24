@@ -25,17 +25,26 @@ Hide the source if you only want to see the surface. The source keeps simulating
 - **Material**: the material the surface's polygons get.
 
 **Shape**
-- **Particle Radius**: how big one particle's ball is. It starts at the particles' own radius, or a bit more than half of a liquid's **Resolution**, which closes the gaps between its particles.
+- **Particle Radius**: how big one particle's ball is. It starts at the particles' own radius, a bit more than half of sand's or snow's **Resolution**, or 0.9 of a liquid's, which closes the gaps between its particles.
 - **Use Particle Size**: each particle's own size scales its radius.
 - **Voxel Size**: the grid the surface is built on. Smaller is finer and slower: half the size is about eight times the work. Half the radius is a good start.
 - **Reach**: how far each particle pulls the surface, times its radius. More joins particles that are farther apart into one sheet; less keeps single drops round.
 - **Smoothing**: smoothing passes over the finished surface. They round off the grid's stair steps without shrinking the body.
 
+**Blobs**
+- **Point Smoothing**: moves each particle towards its neighbours before the surface is built, from 0 (where they are) to 1 (all the way to the middle of their neighbours). It takes away the grain of single particles, most of all where few particles lie side by side: splash sheets, crowns and thin streams turn smooth instead of following every particle. A lone drop has no neighbours and stays where it is.
+- **Blob Shape**: **Round** gives every particle a ball. **Stretched** shapes each particle's blob like its neighbours spread: flat along a sheet, long along a thread. Thin sheets, crowns and pouring streams then stay thin and smooth instead of breaking into beads.
+- **Stretch**: how much longer than wide a stretched blob may get. 4 suits most liquids; more makes very thin sheets smoother, but single blobs can then stick out like spikes.
+
+A surface on a liquid starts with Point Smoothing 0.9 and Stretched blobs. Surfaces on particles, sand and meshes start Round with no Point Smoothing, so grains keep their look.
+
 **Freeze Surface** turns the surface at the current frame into the item's own polygons. The item then stops following the particles, and you can edit it like any mesh. It is one undo step. If the current frame isn't simulated yet, Freeze simulates up to it first.
 
 ## Tips
 
-- Water looks flat on top when the radius is a little more than the distance between particles. If the surface looks like a heap of balls, raise **Particle Radius** or **Reach**.
+- Water looks flat on top when the radius is a little more than the distance between particles. If the surface looks like a heap of balls, raise **Particle Radius** or **Reach**; if only thin sheets look grainy, raise **Point Smoothing**.
+- If a splash's thin sheet breaks into beads, set **Blob Shape** to **Stretched**.
+- Point Smoothing and Stretched blobs pull a body's surface in a little, up to most of a particle's radius. On a liquid that puts it nearer where the water really ends; if it looks too small, raise **Particle Radius**.
 - If thin streams break into drops, lower **Voxel Size**.
 - Every frame's surface is kept once it is built, so scrubbing or playing over frames you have seen only fetches the finished mesh. While Operandi is otherwise idle it builds the frames after the current one in the background, so playback gets smoother the longer the scene sits. The kept surfaces use up to about 1 GB of memory; past that, the ones shown longest ago are dropped and built again when needed.
 - A hidden surface (its eye off, or hidden in the 3D views) isn't built for the viewport at all. Renders and exports still build it.
@@ -51,11 +60,11 @@ The maps also show in the [Vertex Maps](../panels/vertex-maps.md) list and stay 
 
 ## Animate and wire the settings
 
-**Enable**, **Radius**, **Voxel Size**, **Reach**, **Smoothing** and **Use Particle Size** are channels (`surfaceRadius`, `surfaceReach`…): key them, set them with `item.channel`, or map them on the surface's node in the **Schematic**. The surface is built for each frame you see, so a keyed Radius grows or shrinks it as the animation plays.
+**Enable**, **Radius**, **Voxel Size**, **Reach**, **Smoothing**, **Use Particle Size**, **Point Smoothing**, **Blob Shape** and **Stretch** are channels (`surfaceRadius`, `surfaceReach`…): key them, set them with `item.channel`, or map them on the surface's node in the **Schematic**. The surface is built for each frame you see, so a keyed Radius grows or shrinks it as the animation plays.
 
 ## Scripts
 
-`operandi.physics.surface.add` (on the selected source), `operandi.physics.surface.set attr:<setting> value:<v>` (enable, source, radius, voxelSize, reach, smoothing, useSizes, material) and `operandi.physics.surface.freeze`. `operandi.physics.query` lists the surfaces under `particleSurfaces`.
+`operandi.physics.surface.add` (on the selected source), `operandi.physics.surface.set attr:<setting> value:<v>` (enable, source, radius, voxelSize, reach, smoothing, useSizes, material, pointSmoothing, blobShape `round` or `stretched`, stretch) and `operandi.physics.surface.freeze`. `operandi.physics.query` lists the surfaces under `particleSurfaces`.
 
 ## Good to know
 

@@ -70,7 +70,7 @@ const CLOTH_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, thickness, friction, selfCollide, substeps, shape, massPerLength or value.",
+        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, pushBodies, thickness, friction, selfCollide, substeps, shape, massPerLength or value.",
     ),
     jreq(
         "value",
@@ -92,12 +92,12 @@ const CONTINUUM_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, narrowBand, cfl, maxSubsteps, method, iterations or value.",
+        "enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, narrowBand, cfl, maxSubsteps, method, iterations or value.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s, surfaceTension N/m; splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.",
+        "The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000) (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.",
     ),
     VALUE_NAME,
     ITEM,
@@ -112,12 +112,12 @@ const SURFACE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, source, radius, voxelSize, reach, smoothing, useSizes or material.",
+        "enable, source, radius, voxelSize, reach, smoothing, useSizes, material, pointSmoothing, blobShape or stretch.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, an item id (source) or a material name. SI units: radius and voxelSize m; reach is a multiple of the radius (1 to 8); smoothing is a pass count (0 to 50).",
+        "The new value: a number, on/off, an item id (source), a material name or round/stretched (blobShape). SI units: radius and voxelSize m; reach is a multiple of the radius (1 to 8); smoothing is a pass count (0 to 50); pointSmoothing 0 to 1 (how far each particle moves to its neighbours' mean); stretch 1 to 8 (how much longer than wide a stretched blob may get).",
     ),
     ITEM,
 ];
@@ -151,12 +151,12 @@ const SMOKE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnRate, flameHeat, flameSmoke, substeps, cfl or maxSubsteps.",
+        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, substeps, cfl or maxSubsteps.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.",
+        "The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.",
     ),
     ITEM,
 ];
@@ -194,6 +194,26 @@ const CLOTH_PIN_ARGS: &[JsonArg] = &[
     ),
     jopt("pinned", "boolean", "false unpins them; default true."),
 ];
+
+const CLOTH_ATTACH_ARGS: &[JsonArg] = &[
+    jopt(
+        "item",
+        "integer",
+        "The cloth mesh; default the one whose points are selected.",
+    ),
+    jreq("body", "integer", "The rigid body item the points hang on."),
+    jopt(
+        "points",
+        "array",
+        "Point indices; default the selected points. With attached:false and no points, all of them come off.",
+    ),
+    jopt(
+        "map",
+        "string",
+        "The weight map that holds them; default the body's map so far, or \"Attach <body>\".",
+    ),
+    jopt("attached", "boolean", "false takes them off; default true."),
+];
 const SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
@@ -223,7 +243,7 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "target",
         "integer",
-        "The Particles item, Material Body (liquids too), cloth or dynamic body it changes, or the Dynamics Solver for all its dynamic bodies.",
+        "The Particles item, Material Body (liquids too), cloth, dynamic body or constraint (not a bond) it changes, or the Dynamics Solver for all its dynamic bodies.",
     ),
     jopt(
         "when",
@@ -266,12 +286,12 @@ const SOLVER_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, start, end, substeps, iterations, gravity, seed, checkpoint, method or compute.",
+        "enable, start, end, substeps, iterations, gravity, seed, checkpoint, timeScale, method or compute.",
     ),
     jreq(
         "value",
         "any",
-        "The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², method rapier or avbd, compute cpu or gpu (particles on the graphics card).",
+        "The new value; start and end take a frame or auto (the scene's time range), gravity [x, y, z] in m/s², timeScale the simulated time per frame (1 real time, 0.1 ten times slower; 0.001 to 100), method rapier or avbd, compute cpu or gpu (particles on the graphics card).",
     ),
     jopt(
         "item",
@@ -284,7 +304,7 @@ const CONSTRAINT_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "type",
         "string",
-        "fixed (glue), ball, hinge, slider or spring; default fixed.",
+        "fixed (glue), ball, hinge, slider, spring, bond or custom (each of the six axes set on its own); default fixed.",
     ),
     jopt(
         "bodyA",
@@ -301,7 +321,7 @@ const CONSTRAINT_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque or collide.",
+        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide or enabled; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
     ),
     jreq(
         "value",
@@ -380,7 +400,7 @@ const PARTICLES_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, displaySize, maxParticles, prototypes or seed.",
+        "enable, solver, radius, mass, drag, gravityScale, collide, bounce, friction, roll, dieOnHit, keepApart, pushBodies, displaySize, maxParticles, prototypes or seed.",
     ),
     jreq(
         "value",
@@ -501,7 +521,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.rule.remove index:1"),
     script("operandi.physics.constraint.add", Items, "Adds a Dynamics Constraint between the two selected bodies, or one body and the world.")
         .on_editor(
-            "Add a Dynamics Constraint (fixed, ball, hinge, slider or spring) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.",
+            "Add a Dynamics Constraint (fixed, ball, hinge, slider, spring, bond or custom) joining body A to body B, or to the world when only one body is selected; it is placed between their centres with the world's axes (a hinge turns about its X axis) and selected. One undo step.",
             CONSTRAINT_ADD_ARGS,
             crate::physics_commands::run,
         )
@@ -643,6 +663,15 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.cloth.pin"),
+    script("operandi.physics.cloth.attach", Items, "Attaches the selected points of a cloth to a rigid body: they move with it, and a dynamic body feels their pull.")
+        .on_editor(
+            "Attach (or with attached:false take off) the selected (or given) points of a cloth, rope or soft body to a rigid body item: weight 1 in a weight map the cloth names for that body. The points move with the body; a dynamic body is pulled by them in turn. Attached points stop being pinned, and a point hangs on one body only. One undo step.",
+            CLOTH_ATTACH_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.cloth.attach body:12"),
     script("operandi.physics.cloth.freeze", Items, "Writes the simulated cloth at the current frame into its meshes and ends their cloth.")
         .on_editor(
             "Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.",

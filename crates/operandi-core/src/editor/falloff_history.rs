@@ -110,6 +110,17 @@ impl Editor {
         self.history.falloff_edit = None;
     }
 
+    /// The painted weight of point `v` before the stroke under way.
+    pub fn weight_before_stroke(&self, layer: usize, item: u64, v: usize) -> f64 {
+        self.history
+            .falloff_edit
+            .as_ref()
+            .and_then(|edit| edit.before.stamps.get(&(layer, item)))
+            .and_then(|weights| weights.get(v))
+            .copied()
+            .unwrap_or(0.)
+    }
+
     pub fn falloff_edit_pending(&self) -> bool {
         self.history.falloff_edit.is_some()
     }

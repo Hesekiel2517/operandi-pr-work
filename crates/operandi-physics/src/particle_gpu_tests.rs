@@ -86,6 +86,7 @@ fn fountain(frames: i32) -> SimSetup {
         bodies: vec![ground_body, ball, pole],
         colliders: vec![ground_collider, ball_collider, pole_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),

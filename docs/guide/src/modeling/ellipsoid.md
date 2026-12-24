@@ -38,8 +38,9 @@ A handle that points straight at you is hidden; orbit the view to reach it.
 
 ## Without a drag
 
-- **Shift**-click **Ellipsoid** adds a 1 m ellipsoid as a new mesh item at
-  the scene's origin.
+- Hold **Shift** and the button turns into **Teapot Item**: a click adds a
+  1 m teapot as a new mesh item at the scene's origin. For an ellipsoid as
+  a new item, choose **Item > Primitive > Unit Ellipsoid in New Mesh**.
 - **Control**-click **Ellipsoid** adds a 1 m ellipsoid to the selected mesh, at
   its origin.
 

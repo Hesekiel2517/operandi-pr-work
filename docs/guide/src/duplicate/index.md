@@ -8,7 +8,7 @@ versions:
 | Version | Makes |
 |---|---|
 | Plain (**Clone**, **Array** ...) | Copies of the selected geometry inside the same mesh. |
-| **Instance** (Alt-click, or its own button) | Mesh Instances: new items that share the source item's mesh, so editing one edits them all. |
+| **Instance** (hold Alt, or Option on a Mac, or pick it from the button's list) | Mesh Instances: new items that share the source item's mesh, so editing one edits them all. |
 | **Instancer** | One **Instancer** item with a point per copy, drawn as boxes until shaded. Light on memory for thousands of copies. |
 | **Transform** | No copies: moves the selected *items* onto the places the tool works out, one item per place. |
 

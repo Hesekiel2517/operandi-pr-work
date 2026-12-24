@@ -155,6 +155,12 @@ pub(crate) static SOLVER: &[Channel] = &[
         |v| pick(&SolverMethod::ALL, v).map(SolverEdit::Method)
     ),
     solver!(
+        "solverTimeScale",
+        ChannelType::Float,
+        |s| ChannelValue::Float(s.time_scale),
+        |v| float(v).map(SolverEdit::TimeScale)
+    ),
+    solver!(
         "solverCompute",
         ChannelType::Enum(COMPUTE_WORDS),
         |s| ChannelValue::Enum(index_of(&SolverCompute::ALL, s.compute)),

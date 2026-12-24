@@ -40,6 +40,17 @@ pub enum RuleTarget {
     Bodies,
     /// One dynamic body.
     Body(crate::setup::BodyId),
+    /// Every constraint but bonds (constraint_drive.rs).
+    Constraints,
+    /// One constraint.
+    Constraint(crate::constraint::ConstraintId),
+}
+
+impl RuleTarget {
+    /// Whether this is a constraint, or all of them.
+    pub(crate) fn is_constraint(self) -> bool {
+        matches!(self, RuleTarget::Constraints | RuleTarget::Constraint(_))
+    }
 }
 
 /// A point `near()` measures to: where it is at `first_frame` and every
@@ -498,6 +509,31 @@ impl Rules {
         self.apply(RuleTarget::Bodies, &mut list, frame, fields);
     }
 
+    /// Runs the rules on the constraints (`ids` their ids, in order, at
+    /// `positions`), at the start frame and after each frame's step.
+    pub fn apply_constraints(
+        &self,
+        positions: &[Vec3],
+        ids: Vec<u64>,
+        values: &mut Values,
+        (frame, fields): (i32, &Fields),
+    ) {
+        let mut velocities = vec![[0.0; 3]; positions.len()];
+        let mut list = List {
+            positions,
+            velocities: &mut velocities,
+            ages: None,
+            ids,
+            values,
+        };
+        self.apply(RuleTarget::Constraints, &mut list, frame, fields);
+    }
+
+    /// Whether a rule runs on the constraints.
+    pub fn touch_constraints(&self) -> bool {
+        (self.rules.iter()).any(|r| r.target.is_constraint())
+    }
+
     /// Whether a rule runs on the bodies.
     pub fn touch_bodies(&self) -> bool {
         (self.rules.iter()).any(|r| matches!(r.target, RuleTarget::Bodies | RuleTarget::Body(_)))
@@ -523,11 +559,14 @@ impl Rules {
         let runs = |r: &&Rule| {
             r.every_substep == moment.substep.is_some()
                 && (r.target == target
-                    || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_))))
+                    || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_)))
+                    || (target == RuleTarget::Constraints
+                        && matches!(r.target, RuleTarget::Constraint(_))))
         };
         for rule in self.rules.iter().filter(runs) {
             let only = match rule.target {
                 RuleTarget::Body(b) => Some(b.0),
+                RuleTarget::Constraint(c) => Some(c.0),
                 _ => None,
             };
             let near = |at: &[usize]| -> Vec<Vec3> {

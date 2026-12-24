@@ -24,6 +24,8 @@ view highlights the current mode's selection. For example, select two vertices
 and switch to **Edges** to work on edges. Switch back to **Vertices** to see
 the two selected vertices again.
 
+Switching modes is an undo step. **Undo** goes back to the mode you were in, then to the edit before it, and **Redo** walks forward the same way. If you switch modes after an **Undo**, there is nothing left to redo. An open tool is dropped when you switch.
+
 ### Pick meshes from the keyboard
 
 - **'** (**Swap Active and Background**) selects the visible meshes that aren't selected and drops the selected ones. Press it again to swap back. Hidden meshes are never picked up.
@@ -69,8 +71,12 @@ Locators** in the view's options (**O**) to see them.
 | **Shift+Ctrl**-click a second polygon (**Shift+Cmd** on a Mac) | Select the rectangle of polygons between the two |
 | Click empty space | Clear the selection |
 
-**Esc** with no tool active also clears the selection. Each change to the
-selection is one undo step.
+With no tool active, press **Esc** to clear the selection. In
+**Vertices**, **Edges** or **Polygons**, press it a second time to deselect
+every item and every row in the **Shader Tree** too. If no points, edges
+or polygons are selected, or you are in **Items**, one press does it. The
+pointer can be over the view, the **Items list**, the **Shader Tree** or
+**Properties**. Each change to the selection is one undo step.
 
 In **Items** mode the drags pick whole items, and they reach every item in
 the view, selected or not:

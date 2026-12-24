@@ -47,12 +47,13 @@ pub(crate) use physics::{
 #[allow(unused_imports)]
 pub use physics::{
     physics_bond_strength, physics_cloth, physics_cloth_commands, physics_commands,
-    physics_constraint_commands, physics_constraints, physics_continua, physics_continua_commands,
-    physics_force_commands, physics_forces, physics_items, physics_motion,
-    physics_particle_commands, physics_particles, physics_point_values, physics_replicas,
-    physics_rules, physics_runtime, physics_shatter, physics_shatter_presets, physics_smoke,
-    physics_smoke_commands, physics_surface, physics_surface_cache, physics_surface_commands,
-    physics_surface_mesh, physics_values, physics_whitewater, physics_whitewater_commands,
+    physics_constraint_axes, physics_constraint_commands, physics_constraints, physics_continua,
+    physics_continua_commands, physics_force_commands, physics_forces, physics_items,
+    physics_motion, physics_particle_commands, physics_particles, physics_point_values,
+    physics_replicas, physics_rules, physics_runtime, physics_shatter, physics_shatter_presets,
+    physics_smoke, physics_smoke_commands, physics_surface, physics_surface_cache,
+    physics_surface_commands, physics_surface_mesh, physics_values, physics_whitewater,
+    physics_whitewater_commands,
 };
 mod splats;
 #[allow(unused_imports)]
@@ -118,6 +119,8 @@ pub use meshops::meshop_mdd;
 pub use meshops::meshop_python;
 #[allow(unused_imports)]
 pub use meshops::meshop_python_data;
+pub use meshops::meshop_python_history;
+pub use meshops::{frame_state, history_window};
 // Its own line: the app and tests name WeightMapFalloff (#1376).
 pub use meshops::meshop_weight_map_falloff;
 #[allow(unused_imports)]
@@ -330,8 +333,8 @@ pub use edge_bevel::{
     edge_bevel_geometry, edge_bevel_with,
 };
 pub use edge_commands::{
-    EdgeCommand, edge_bridge, edge_bridge_geometry, edge_command_geometry, edge_delete_geometry,
-    edge_join_symmetric_geometry, edge_subdivide_geometry,
+    EdgeCommand, SUBDIVIDE_PERCENT, edge_bridge, edge_bridge_geometry, edge_command_geometry,
+    edge_delete_geometry, edge_join_symmetric_geometry, edge_subdivide_geometry,
 };
 pub use edge_crease::{edge_crease_geometry, vertex_weight_geometry};
 pub use edge_extend::{
@@ -381,7 +384,7 @@ pub use duplicate::{
     Sweep, UvsAround,
 };
 pub use edge_insert::{EdgeInsertOptions, add_loop, add_loop_ring, add_point, add_point_with};
-pub use mesh_slot::{MeshSlot, MeshView};
+pub use mesh_slot::{MeshSlot, MeshView, PackJob};
 pub use packed_mesh::{MeshRead, PackedBuilder, PackedMesh};
 pub use path_slice::{
     CurveSlice, CutPath, PathCutResult, PathCutter, PenSlice, PrimitiveShape, PrimitiveSlice,
