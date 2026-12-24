@@ -77,6 +77,8 @@ pub struct Outcome {
     pub output: String,
     /// The traceback of the exception that ended it.
     pub error: Option<String>,
+    /// What a kit command that answers returned, as JSON.
+    pub answer: Option<String>,
 }
 
 /// One piece of printed text.
@@ -143,7 +145,19 @@ pub enum Request {
 pub enum Reply {
     Text(Option<String>),
     Mesh(u64, MeshData),
+    /// The line is a kit command that answers: the script calls the kit's
+    /// function itself, now.
+    Kit(KitCall),
     Failed(String),
+}
+
+/// A kit command that answers (`answers = true`), ready to call.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KitCall {
+    pub kit: String,
+    /// The command's name, which is its function's.
+    pub command: String,
+    pub args: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Script → host traffic.
@@ -152,6 +166,8 @@ pub enum Reply {
 pub(crate) enum Msg {
     Request(Request),
     Print(Printed),
+    /// The kit command this job ran answered (JSON).
+    Answer(String),
     Done(Outcome),
 }
 
@@ -162,6 +178,12 @@ pub trait Host {
     fn run(&mut self, line: &str) -> Result<Option<String>, String>;
     /// The editor the line runs on (undo groups, bulk mesh data).
     fn editor(&mut self) -> &mut Editor;
+    /// The kit command `line` names when it is one that answers, with its
+    /// arguments read; `None` for every other line, which [`Host::run`]
+    /// then runs.
+    fn kit_call(&mut self, _line: &str) -> Option<Result<KitCall, String>> {
+        None
+    }
     /// Answers a query line; refuses a line that isn't one.
     fn query(&mut self, line: &str) -> Result<String, String> {
         query_editor(self.editor(), line)
@@ -388,6 +410,7 @@ pub struct Script {
     label: String,
     /// A kit's job: even one step takes `label`.
     kit: bool,
+    answer: Option<String>,
     done: Option<Outcome>,
 }
 
@@ -433,6 +456,7 @@ impl Script {
                 start: None,
                 label,
                 kit,
+                answer: None,
                 done: None,
             })
         }
@@ -475,6 +499,7 @@ impl Script {
                         ok: false,
                         output: String::new(),
                         error: Some("The Python thread stopped".into()),
+                        answer: None,
                     }));
                 }
             }
@@ -487,6 +512,7 @@ impl Script {
                 self.output.push_str(&p.text);
                 self.printed.push(p);
             }
+            Msg::Answer(json) => self.answer = Some(json),
             Msg::Request(r) => {
                 let reply = self.serve(host, r);
                 // The script may have ended meanwhile; nothing to tell.
@@ -513,15 +539,20 @@ impl Script {
     /// (killed mid-block) is folded too.
     fn finish(&mut self, mut outcome: Outcome) -> Outcome {
         outcome.output = std::mem::take(&mut self.output);
+        outcome.answer = self.answer.take();
         self.groups.clear();
         outcome
     }
 
     fn serve(&mut self, host: &mut dyn Host, request: Request) -> Reply {
         match request {
-            Request::Run(line) => match host.run(&line) {
-                Ok(text) => Reply::Text(text),
-                Err(e) => Reply::Failed(e),
+            Request::Run(line) => match host.kit_call(&line) {
+                Some(Ok(call)) => Reply::Kit(call),
+                Some(Err(e)) => Reply::Failed(e),
+                None => match host.run(&line) {
+                    Ok(text) => Reply::Text(text),
+                    Err(e) => Reply::Failed(e),
+                },
             },
             Request::Query(line) => match host.query(&line) {
                 Ok(text) => Reply::Text(Some(text)),
@@ -675,6 +706,7 @@ pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
                     ok: false,
                     output: String::new(),
                     error: Some(e),
+                    answer: None,
                 };
             }
         }

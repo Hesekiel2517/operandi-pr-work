@@ -164,6 +164,10 @@ pub(crate) struct ItemDraws {
     reports: Vec<String>,
     pub(crate) strokes: view::StrokeCache,
     pub(crate) meshes: view::MeshCache,
+    /// A test's stand-in worker answers instead of the running ones: keep
+    /// its drawings through whole window frames.
+    #[cfg(test)]
+    stand_in: bool,
 }
 
 impl ItemDraws {
@@ -457,6 +461,10 @@ impl crate::Operandi {
     /// Collect item drawings and ask for changed ones (each frame, after
     /// the workers are polled).
     pub(crate) fn kit_item_draw_frame(&mut self, ctx: &egui::Context) {
+        #[cfg(test)]
+        if self.kit_pythons.item_draws.stand_in {
+            return;
+        }
         let ports = self.kit_pythons.workers.draw_ports();
         let locators: Vec<bool> = std::iter::once(&self.display)
             .chain(self.displays.values())

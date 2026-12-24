@@ -56,11 +56,20 @@ def run(command, check=True, **args):
     """Runs a command line, e.g. run("operandi.time.set frame:12") or
     run("operandi.time.set", frame=12).
 
-    Returns True, or the command's answer text for a line that answers.
+    Returns True, or the command's answer text for a line that answers. A
+    kit command that answers (answers = true in its kit.toml) runs at once,
+    as part of this script, and returns its answer as a Python value.
     A command that refuses or fails raises CommandError with its own
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
+    if ok == "kit":
+        try:
+            return _kit_answer(**_json.loads(text))
+        except CommandError:
+            if check:
+                raise
+            return False
     if not ok:
         if check:
             raise CommandError(text)
@@ -377,6 +386,23 @@ def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
     active one, so tool_run() works on it."""
     return _bridge("select", {"mode": mode, "item": item, "vertices": vertices,
                               "edges": edges, "faces": faces, "add": add or None})
+
+
+def selection(item=None):
+    """What is selected, as a dict: mode ("vertex", "edge", "polygon",
+    "item", "center" or "pivot"), tag_mode ("material", "part",
+    "selection_set" or None), item (the active item's id, or None), items
+    (every selected item, the active one first), and the active mesh's
+    vertices [i, ...], edges [[a, b], ...] and faces [i, ...] in the order
+    they were picked. Each mode keeps its own list, also while another
+    mode is on, so read the one that mode names.
+    meshes lists the same three for every active mesh: [{"item",
+    "vertices", "edges", "faces"}, ...]. on_stack is None, or components
+    picked on the active mesh's Mesh Stack result: {"level", "vertices",
+    "edges", "faces"}, whose numbers are that result's and not the
+    mesh's. With item, the lists are that mesh's own. Changes nothing."""
+    args = {} if item is None else {"item": int(item)}
+    return query("operandi.selection.query", **args)
 
 
 def selection_op(op, **args):
@@ -888,11 +914,13 @@ def _kit_module(kit):
 
 
 def _as_kit(kit, call, *args, **kw):
+    # A kit's function can run another kit's command that answers.
+    outer = getattr(_kit_local, "kit", None)
     _kit_local.kit = kit
     try:
         return call(*args, **kw)
     finally:
-        _kit_local.kit = None
+        _kit_local.kit = outer
 
 
 def _kit_start(kit, name, folder, python_folder):
@@ -917,12 +945,43 @@ def _kit_stop(kit):
         _as_kit(kit, stop)
 
 
-def _kit_command(kit, name, args_json):
-    mod = _kit_module(kit)
-    fn = getattr(mod, name, None)
+def _kit_function(kit, name):
+    fn = getattr(_kit_module(kit), name, None)
     if fn is None:
         raise CommandError("Kit {} has no function {}".format(kit, name))
-    _as_kit(kit, fn, **_json.loads(args_json))
+    return fn
+
+
+def _kit_command(kit, name, args_json):
+    _as_kit(kit, _kit_function(kit, name), **_json.loads(args_json))
+
+
+def _plain(kit, name, value):
+    """value as JSON text: an answer is plain data, whoever asked."""
+    try:
+        return _json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError) as e:
+        raise CommandError(
+            "{}.{} answers with something that isn't plain data (text, "
+            "numbers, True/False, None, lists, dicts): {}".format(kit, name, e)) from e
+
+
+def _kit_command_answer(kit, name, args_json):
+    value = _as_kit(kit, _kit_function(kit, name), **_json.loads(args_json))
+    _operandi.kit_answer(_plain(kit, name, value))
+
+
+def _kit_answer(kit, command, args):
+    """Runs a kit command that answers inside the running script."""
+    fn = _kit_function(kit, command)
+    try:
+        value = _as_kit(kit, fn, **args)
+    except CommandError:
+        raise
+    except Exception as e:
+        raise CommandError("{}.{}: {}: {}".format(
+            kit, command, type(e).__name__, e)) from e
+    return _json.loads(_plain(kit, command, value))
 
 
 def _kit_run_next(kit):

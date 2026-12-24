@@ -19,7 +19,7 @@
 //! windows have drawn.
 use crate::Operandi;
 use crate::floating::Panel;
-use crate::panel_registry::{self, PanelKind};
+use crate::panel_registry::PanelKind;
 use eframe::egui::{self, Align2, Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
 use operandi_layout::Pane;
 
@@ -46,7 +46,7 @@ impl Operandi {
     /// Close `kind` now (the dock tree must be in `views`, as it is between
     /// frames). Nothing to close is not an error.
     pub(crate) fn close_registry_panel(&mut self, kind: PanelKind) -> Result<(), String> {
-        let name = panel_registry::panel_type(kind).name;
+        let name = crate::window_layout::kit_panel_tab::label(kind);
         if let Some(pane) = self.registry_dock_pane(kind) {
             if self.panel_maximized == Some(pane) {
                 self.panel_maximized = None;
@@ -129,7 +129,7 @@ impl Operandi {
         if matches!(kind, PanelKind::Missing(_)) {
             return;
         }
-        let name = panel_registry::panel_type(kind).name;
+        let name = crate::window_layout::kit_panel_tab::label(kind);
         let id = egui::Id::new(("registry-tab-close", pane));
         let strip = ui.interact(header, id.with("header"), Sense::click());
         strip.context_menu(|ui| {

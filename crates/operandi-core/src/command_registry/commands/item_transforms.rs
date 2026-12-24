@@ -350,6 +350,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.clip.replace image:{uv-grid} filename:{/path/brick.png}"),
+    script("operandi.clip.addSequence", Shading, "Loads numbered picture files as one moving scene image; name any one of them.")
+        .args(&[arg("filename", ArgType::Path, N)])
+        .undo()
+        .operandi()
+        .example("operandi.clip.addSequence filename:{/renders/fire.0001.png}"),
+    script("operandi.clip.sequence", Shading, "Changes an image sequence's settings, for everything showing it; what is left out stays.")
+        .args(&[
+            arg("image", TEXT, N),
+            opt("first", INT, N, None),
+            opt("last", INT, N, None),
+            opt("speed", FLOAT, N, None),
+            opt("start", INT, N, None),
+            opt("end", TEXT, N, None),
+            opt("hold", TEXT, N, None),
+        ])
+        .undo()
+        .operandi()
+        .example("operandi.clip.sequence image:{fire.[####]} start:24 end:repeat"),
     script("operandi.shader.tree", Shading, "Reads the Shader Tree's layers as JSON, top row first: id (layer), parent, depth, name, type, enable, library; a Material Group its tag_type and tag, a kit's material its kit kind.")
         .on_editor(
             "Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag).",

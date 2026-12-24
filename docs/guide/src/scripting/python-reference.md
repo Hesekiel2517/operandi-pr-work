@@ -16,7 +16,7 @@ A command refused or failed; the message is the command's own.
 
 Runs a command line, e.g. run("operandi.time.set frame:12") or run("operandi.time.set", frame=12).
 
-Returns True, or the command's answer text for a line that answers. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
+Returns True, or the command's answer text for a line that answers. A kit command that answers (answers = true in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
 
 ### `operandi.query(command, **args)`
 
@@ -101,6 +101,10 @@ Checks meshes for mistakes, as the MCP bridge's mesh_check does, and changes not
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
 Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
+
+### `operandi.selection(item=None)`
+
+What is selected, as a dict: mode ("vertex", "edge", "polygon", "item", "center" or "pivot"), tag_mode ("material", "part", "selection_set" or None), item (the active item's id, or None), items (every selected item, the active one first), and the active mesh's vertices [i, ...], edges [[a, b], ...] and faces [i, ...] in the order they were picked. Each mode keeps its own list, also while another mode is on, so read the one that mode names. meshes lists the same three for every active mesh: [{"item", "vertices", "edges", "faces"}, ...]. on_stack is None, or components picked on the active mesh's Mesh Stack result: {"level", "vertices", "edges", "faces"}, whose numbers are that result's and not the mesh's. With item, the lists are that mesh's own. Changes nothing.
 
 ### `operandi.selection_op(op, **args)`
 
@@ -296,6 +300,7 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.rig.workspaces` | Reads the Schematic workspaces and their node places as JSON. | `operandi.rig.workspaces` |
 | `operandi.scene.sample` | Reads chosen items' world matrices, and cameras' lenses and lights' values, on every frame of a range as JSON, for exporters that bake animation; the document's time doesn't move. | `operandi.scene.sample items:12,14 start:0 end:120` |
 | `operandi.scene.snapshot` | Reads the evaluated scene for a bridge to an outside renderer as JSON: render size, render camera, shown meshes with world matrix and revision, materials by tag, environment, lights, Replicators as scatters, Render Outputs; geometry: adds points, polygons, tags, UVs and normals; maps: all (or map names) adds those meshes' vertex maps. | `operandi.scene.snapshot geometry:all` |
+| `operandi.selection.query` | Reads what is selected as JSON: the mode, the active item, the selected items and each active mesh's vertices, edges and polygons; item: reads one mesh's. | `operandi.selection.query` |
 | `operandi.shader.tree` | Reads the Shader Tree's layers as JSON, top row first: id (layer), parent, depth, name, type, enable, library; a Material Group its tag_type and tag, a kit's material its kit kind. | `operandi.shader.tree` |
 | `operandi.skel.query` | Reads the skeleton's joints as JSON: parent, children, first child, world position, bone length and axes. | `operandi.skel.query` |
 | `operandi.skin.query` | Reads a bound mesh's skin as JSON: channels and joints; with vertex, its weights and deformed position at a time. | `operandi.skin.query vertex:0` |
