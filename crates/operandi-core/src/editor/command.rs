@@ -216,6 +216,9 @@ pub enum Command {
     /// Put the active primitive back to its Reset values.
     ResetShape,
     ArmCone,
+    /// Pick a primitive tool on a new mesh item of its own
+    /// (new_item_primitive.rs); again on the same one: Drop it.
+    PrimitiveInNewItem(crate::NewItemPrimitive),
     ConfigureCone(crate::ConeParameters),
     InsertUnit {
         tool: Tool,

@@ -6,6 +6,7 @@ pub(crate) mod block_file;
 pub mod clipboard;
 pub mod command_args;
 pub mod command_exec;
+pub(crate) mod command_help_types;
 pub mod command_line;
 pub mod command_names;
 pub mod command_record;

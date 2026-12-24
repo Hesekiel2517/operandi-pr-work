@@ -214,21 +214,7 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
     crate::commands::check_keys("item_get", args, &["item", "copies"])?;
     let scene = &e.scene;
     let i = item(scene, args)?;
-    let kind = if i.camera.is_some() {
-        "camera"
-    } else if i.light.is_some() {
-        "light"
-    } else if i.backdrop.is_some() {
-        "backdrop"
-    } else if i.environment.is_some() {
-        "environment"
-    } else if i.is_group_locator() {
-        "groupLocator"
-    } else if i.is_plain_locator() {
-        "locator"
-    } else {
-        "mesh"
-    };
+    let kind = operandi_core::item_query::kind(i);
     let t = &i.transform;
     let mut out = json!({
         "id": i.id, "name": i.name, "kind": kind, "parent": i.parent, "visible": i.visible,
@@ -279,12 +265,16 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
     if i.environment.is_some() {
         out["environment"] = crate::environment::environment_json(e, i.id)?;
     }
-    if kind == "mesh" {
+    // Gaussian Splats items run Mesh Operations too.
+    if kind == "mesh" || i.mesh_stack.is_some() {
         out["mesh"] = json!({
             "vertices": i.mesh.vertices.len(),
             "edges": i.mesh.edges().len(),
             "faces": i.mesh.faces.len(),
         });
+        if let Some(counts) = crate::bridge::evaluated_counts(e, i) {
+            out["mesh"]["evaluated"] = counts;
+        }
         out["subdivision"] = crate::shading::subdivision_json(i);
         // BRQ-94: the Mesh Operations, bottom (first applied) to top.
         if let Some(stack) = &i.mesh_stack {
@@ -323,6 +313,11 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
                                 row
                             })
                             .collect::<Vec<_>>(),
+                        "falloffs": op
+                            .falloffs
+                            .iter()
+                            .map(|l| falloff_row(scene, l))
+                            .collect::<Vec<_>>(),
                         "status": statuses.get(n).map(crate::bridge::op_status),
                     }))
                     .collect::<Vec<_>>()
@@ -330,6 +325,26 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         }
     }
     Ok(out)
+}
+
+/// One row of a Mesh Operation's Falloffs: the falloff item it links and
+/// the row's own settings, as `meshop.falloffLinkSet` takes them.
+fn falloff_row(
+    scene: &operandi_core::Scene,
+    link: &operandi_core::meshop_tool_chain::ChainLink,
+) -> Value {
+    let item = scene.item(link.falloff);
+    let mut row = json!({
+        "falloff": link.falloff,
+        "name": item.map(|i| i.name.clone()),
+        "enable": link.enable,
+        "invert": link.invert,
+        "blend": link.blend.word(),
+    });
+    if item.is_none() {
+        row["missing"] = json!(true);
+    }
+    row
 }
 
 pub use operandi_core::command_exec::fold_steps;

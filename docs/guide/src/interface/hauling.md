@@ -27,7 +27,7 @@ Your choices last until you quit Operandi, unless you save them as the tool's de
 
 ### Typing the exact number after a drag
 
-While you drag, a small strip at the bottom of the view shows the values the drag is changing, up to three of them. It works for every tool with numbers and for the handles of a Mesh Stack step, on its handles as well as away from them, so you can drag to roughly the right place and then type the exact number without going to the Tool Properties:
+While you drag, a small strip at the bottom of the view shows the values the drag is changing, up to three of them. It works for every tool with numbers and for the handles of a Mesh Stack step and its falloff, on its handles as well as away from them, so you can drag to roughly the right place and then type the exact number without going to the Tool Properties:
 
 1. Drag in the view, then let go.
 2. Press **Tab** (or **Enter**). The value you just dragged opens with its number selected; if the drag changed several, the first of them does.

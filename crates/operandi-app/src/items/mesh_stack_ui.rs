@@ -1980,7 +1980,7 @@ impl Operandi {
             return;
         };
         let values = kind.values();
-        let defaults = def.defaults();
+        let defaults = def.starting_values();
         let lists = self.field_lists(item, &*def);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
@@ -2590,9 +2590,43 @@ fn linked_field_row(
         }
         FieldKind::Items => item_list_rows(ui, label, key, value, tip, meshes, changes),
         FieldKind::Locators => item_list_rows(ui, label, key, value, tip, locators, changes),
+        FieldKind::AlongPath => along_path_row(ui, row, changes),
         FieldKind::Hidden => ui.label(""),
         _ => ui.label(""),
     }
+}
+
+/// Keys along a path (Curve Sweep's Scale and Twist): the row says how many
+/// there are, over the gradient editor's strip and key list.
+fn along_path_row(
+    ui: &mut Ui,
+    row: &FieldRow,
+    changes: &mut serde_json::Map<String, serde_json::Value>,
+) -> egui::Response {
+    use crate::form::rows;
+    let Ok(mut keys) =
+        serde_json::from_value::<operandi_core::gradient::Curve<f64>>(row.value.clone())
+    else {
+        return ui.label("");
+    };
+    rows::status(row.value != row.default);
+    let count = match keys.keys.len() {
+        1 => "1 key".to_owned(),
+        n => format!("{n} keys"),
+    };
+    let r = rows::value(ui, row.label, &count).on_hover_text(row.tip);
+    if rows::take_reset() {
+        changes.insert(row.key.into(), row.default.clone());
+        return r;
+    }
+    let before = keys.clone();
+    crate::gradient_ui::along_path(ui, row.key, &mut keys);
+    if keys != before
+        && let Ok(value) = serde_json::to_value(&keys)
+    {
+        changes.insert(row.key.into(), value);
+    }
+    r
 }
 
 /// A list-of-items field (Items, Locators): one row per linked item

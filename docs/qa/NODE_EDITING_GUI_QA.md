@@ -3,7 +3,7 @@
 Build: the QA app named in the thread (Cycles on). Fresh scene, one box.
 Shading tab. Make a Material Group: Add Layer > Group, drag Base Material
 into it. Right-click the group > Show as Nodes: the Node View panel docks
-under the views (docs/NODE_VIEW_PANEL_GUI_QA.md).
+under the views (docs/qa/NODE_VIEW_PANEL_GUI_QA.md).
 
 1. **Layer boxes.** The window shows Base Material, a locked "Base
    Material Mix" (padlock) and Material Output, wired left to right. The

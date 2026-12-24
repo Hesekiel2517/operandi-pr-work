@@ -127,7 +127,7 @@ fn built_mesh(
         attributes: crate::Shared::new(attributes),
         ..Default::default()
     };
-    mesh.validate()?;
+    mesh.validate_explained()?;
     Ok(mesh)
 }
 

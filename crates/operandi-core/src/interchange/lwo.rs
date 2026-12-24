@@ -1274,6 +1274,22 @@ impl Maps<'_> {
             .collect()
     }
 
+    /// A weight map's VMAD values become per-polygon weights: only the
+    /// corners the file names are set, the rest follow the point weight.
+    fn add_corner_weights(&self, mesh: &mut Mesh, map: &VMap, label: &str) {
+        let rows: Vec<Vec<Option<f64>>> = (self.kept.iter())
+            .map(|(f, corners)| {
+                (corners.iter())
+                    .map(|&v| map.corners.get(&(v, *f)).map(|w| w[0]))
+                    .map(|w| w.filter(|w| w.is_finite()))
+                    .collect()
+            })
+            .collect();
+        if rows.iter().flatten().any(Option::is_some) {
+            (mesh.attributes.corner_weights).insert(label.to_owned(), rows);
+        }
+    }
+
     // A VMAD seam overrides only this polygon's corner. The same handedness
     // change as the positions applies, without translating by the layer pivot.
     fn add_normals(&self, mesh: &mut Mesh, map: &VMap, label: String) {
@@ -1333,7 +1349,9 @@ impl Maps<'_> {
                     }
                 }
                 b"WGHT" | b"MNVW" if map.dim >= 1 => {
-                    if !map.corners.is_empty() {
+                    if kind == b"WGHT" && !map.corners.is_empty() {
+                        self.add_corner_weights(mesh, map, &label);
+                    } else if !map.corners.is_empty() {
                         notes.insert(format!(
                             "{name}: per-polygon values of weight map '{label}' left out"
                         ));
@@ -1348,7 +1366,9 @@ impl Maps<'_> {
                             "{name}: subpatch weight map '{label}' kept as a weight map"
                         ));
                     }
-                    mesh.attributes.point_weights.insert(label, values);
+                    if !values.is_empty() || map.corners.is_empty() {
+                        mesh.attributes.point_weights.insert(label, values);
+                    }
                 }
                 b"PICK" => {
                     let set: BTreeSet<u32> = per_point(map).into_keys().collect();
