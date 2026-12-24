@@ -396,18 +396,29 @@ fn run(job: &mut Job) -> Result<operandi_cycles::Image> {
     Ok(image)
 }
 
+/// Why a render took fewer samples than the call asked for.
+pub fn samples_note(asked: Option<u32>, taken: u32) -> Option<String> {
+    asked.filter(|&n| taken < n).map(|n| {
+        format!(
+            "Took {taken} of {n} samples: the noise threshold ended it early (adaptive_threshold in \
+             render_settings_set; 0 takes them all), or a time limit or Finish did"
+        )
+    })
+}
+
 /// `render`: renders the scene and saves the picture. Returns the answer
 /// and, when asked for, the picture as PNG bytes scaled to `max_size`.
 pub fn render(b: &Bridge, args: &Map<String, Value>) -> Result<(Value, Option<Vec<u8>>)> {
     let request = request(args)?;
     let (mut job, camera) = job(b, &request)?;
     let start = std::time::Instant::now();
+    let asked = request.samples;
     let image = run(&mut job)?;
     let seconds = start.elapsed().as_secs_f64();
     let srgb = operandi_cycles::srgb8(&image.rgba);
     save_png(&request.path, image.width, image.height, &srgb)?;
     let renderer = job.kit.as_ref().map_or("cycles", |(k, _)| k.id.as_str());
-    let answer = json!({
+    let mut answer = json!({
         "path": request.path.to_string_lossy(),
         "renderer": renderer,
         "width": image.width,
@@ -419,6 +430,9 @@ pub fn render(b: &Bridge, args: &Map<String, Value>) -> Result<(Value, Option<Ve
         "camera": camera,
         "notes": job.notes,
     });
+    if let Some(note) = samples_note(asked, image.samples) {
+        answer["samples_note"] = json!(note);
+    }
     let picture = match request.image {
         Some(max) => Some(shrunk_png(&srgb, image.width, image.height, max)?),
         None => None,

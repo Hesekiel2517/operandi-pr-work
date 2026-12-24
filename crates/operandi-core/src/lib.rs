@@ -42,7 +42,7 @@ mod physics;
 pub(crate) use physics::{
     physics_adapter, physics_bake, physics_cloth_adapter, physics_continua_adapter,
     physics_force_adapter, physics_particle_adapter, physics_replica_adapter,
-    physics_smoke_adapter, physics_smoke_output,
+    physics_replica_links, physics_smoke_adapter, physics_smoke_output,
 };
 #[allow(unused_imports)]
 pub use physics::{
@@ -63,8 +63,9 @@ mod uv;
 pub(crate) use uv::corner_uv;
 #[allow(unused_imports)]
 pub use uv::{
-    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_export,
-    uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry, uv_tools,
+    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_errors,
+    uv_export, uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry,
+    uv_tools,
 };
 /// Largest file read whole: interchange imports, Gaussian Splats captures
 /// and VDB files. Text OBJ files of real models can be large;

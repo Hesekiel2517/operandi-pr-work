@@ -102,6 +102,56 @@ entry naming one shows as missing (red, UIC-221) rather than vanishing.
 Which command lines exist, with their arguments, is in `help`,
 `command.list`, and [COMMAND_REGISTRY.md](https://github.com/operandi3d/operandi/blob/main/docs/COMMAND_REGISTRY.md).
 
+## Run a function of the kit
+
+In an API 4 kit with a Python program ([`[runtime]`](api4-contract.md)), a
+command can name a function instead of command lines:
+
+```toml
+[[command]]
+name = "pairKit.add"
+help = "Adds pairs of meshes."
+label = "Add Pairs"
+callback = "add_pairs"
+
+[[command.arg]]
+name = "count"
+type = "integer"
+default = "1"
+```
+
+```python
+import operandi
+
+def add_pairs(count):
+    for _ in range(count):
+        operandi.run("mesh.new")
+        operandi.run("mesh.new")
+    return count * 2
+```
+
+- The function gets every argument by name, as a plain Python value: a
+  number, `True` or `False`, or text. A `distance` arrives in metres, an
+  `angle` in degrees and a `percent` as a fraction (`50%` is `0.5`). A
+  number typed without a unit is taken as metres or degrees. A `choice`
+  arrives spelled as the kit spells it.
+- `effect` says what the command does: `edit` (the default) changes the
+  scene, `ui` changes only the interface, `side_effect` acts outside
+  Operandi, and `query` changes nothing and answers.
+- Typed, or picked from a menu, the command waits for its turn like the
+  kit's other work, and Operandi stays usable. It is one undo step named by
+  `label`. The answer of a `query` shows on the status line.
+- `operandi.run("pairKit.add", count=2)` in a script waits for the function
+  and gets what it returned: text, numbers, `True`, `False`, `None`, lists
+  or dicts. It is part of that script's undo step.
+- A function that fails keeps what it changed before the error, as a script
+  does. Undo takes that back.
+- The command greys while the kit's program isn't running, and says why.
+- It needs the running app for now.
+- A kit's function can't call another function command of the same kit. Call
+  the Python function itself.
+- Another command of the kit may run it, but only as its single `run` line.
+
 ## Names
 
 Kit API 2 commands are named freely, not only after the kit's id
@@ -141,7 +191,8 @@ the command line or a script. None of them is undoable.
 
 - The **Kits** folder is inside Operandi's data folder; QA builds use
   their own (`OPERANDI_DEV_DATA`). Which kits are on is kept in
-  `kits.toml` in the data folder, next to the Kits folder.
+  `kits.toml` in the data folder, next to the Kits folder. For an API 4
+  kit it keeps [the files you approved](api4-contract.md#try-the-echo-worker).
 - Values with spaces go in braces: `path:{/Users/me/My Kits/tri_import}`.
 - Over the MCP bridge, `operandi.kit.check` also runs headless through
   `command_run` (it's a query that needs no window).

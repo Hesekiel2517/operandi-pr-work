@@ -43,7 +43,8 @@ tutorial closest to what you want.
 
 **API** is the `api_version` your `kit.toml` needs. Write the lowest one
 that has everything you use, so the kit runs on more versions of Operandi.
-One kit can mix everything from API 1 to 3. API 4 is separate and still
+One kit can mix everything from API 1 to 3. An API 4 kit can hold all of
+that too, except `[python]`: its Python runs in its worker. API 4 is still
 changing.
 
 ## What a kit can't do yet

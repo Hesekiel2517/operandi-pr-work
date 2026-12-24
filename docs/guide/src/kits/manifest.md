@@ -18,10 +18,10 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
 | 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
-An API 4 kit is a different sort of kit: its code runs in a program of its
-own beside Operandi. Its `kit.toml` takes only the tables on [API 4 worker
-kits](api4-contract.md), so one kit can't have both a panel from this page
-and an API 4 tool. The rest of this page is about API 1 to 3.
+API 4 is a preview: kits whose code runs in its own process
+([API 4 contract preview](api4-contract.md)). An API 4 `kit.toml` takes
+every table on this page except `[python]`, with the same fields and
+checks. Older Operandi releases refuse those tables in an API 4 kit.
 
 - A kit for a **newer** API than the running Operandi is refused with
   "This kit needs kit API N; this Operandi has API M. Update Operandi to
@@ -135,7 +135,10 @@ queries, names) is in [kit commands](commands.md).
 | `help` | text | yes | One line, shown by `help <name>` and in `command.list`. |
 | `example` | text | no | A line that runs it; shown in help. |
 | `undo` | boolean | no | Default `true`: the lines make one undo step. |
-| `run` | list of text | yes | The command lines, in order. Each starts with a command name. |
+| `run` | list of text | yes, or `callback` | The command lines, in order. Each starts with a command name. |
+| `callback` | text | no | API 4, instead of `run`: the function in the kit's Python program that runs it. See [run a function of the kit](commands.md#run-a-function-of-the-kit). |
+| `effect` | text | no | With `callback`: `edit` (default), `ui`, `side_effect` or `query`. Replaces `undo`. |
+| `label` | text | no | With `callback`: the name of its undo step. The command's name when left out. |
 | `[[command.arg]]` | tables | no | The arguments, in order (also the positional order). |
 
 ### [[command.arg]]

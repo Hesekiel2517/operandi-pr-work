@@ -227,12 +227,15 @@ fn broken_shares(break_force: f64) -> (f64, f64) {
 #[cfg(feature = "physics")]
 #[test]
 fn a_landing_breaks_the_first_cuts_before_the_deeper_ones() {
-    // About a third of a tonne-cube's landing force from 3 m: many first
-    // cuts break, the twice-as-strong deeper ones mostly hold.
-    let (first, deeper) = broken_shares(3.0e4);
-    assert!(first > 0.3, "the landing breaks the first cuts: {first}");
+    // A tonne-cube landing corner first from 3 m on bonds of 20 kN: most
+    // first cuts break, fewer of the twice-as-strong deeper ones. (The
+    // hit spreads through every bond it passes, PHYS-Q19: at 30 kN only a
+    // sixth of the first cuts break, and the two kinds differ less than
+    // the earlier rule, which ended a hit three pieces out, made them.)
+    let (first, deeper) = broken_shares(2.0e4);
+    assert!(first > 0.5, "the landing breaks the first cuts: {first}");
     assert!(
-        deeper < first * 0.5,
+        deeper < first * 0.85,
         "deeper bonds hold better: {deeper} / {first}"
     );
 }
