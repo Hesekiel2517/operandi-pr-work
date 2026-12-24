@@ -5986,3 +5986,8 @@ Provisional material, lighting and overlay choices are recorded under
   lxo-big-scene-limits):** the LXO reader has no count limits on chunks,
   records or text any more; the working-memory budget alone bounds a file.
   Timing probe: `lxo_big_scenes::big_cad_scene_timing` (ignored).
+- **Lean outputs for plain meshes (2026-12-24, branch huge-scene-fill-cost):**
+  a slim fill's opaque pass hands its pixels 17 numbers a corner, not 42
+  (`vs_fill_lean`, gpu.rs). A 47M-triangle scene of 1,856 meshes turns at
+  24.7 ms a frame with no wire, was 35.4 (Mac Studio); 67 ms with wires,
+  was 79. Same pictures (`fill_lean_tests`).
