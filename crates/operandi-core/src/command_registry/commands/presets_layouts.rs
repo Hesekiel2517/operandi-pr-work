@@ -271,7 +271,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // Layouts stage 3 (UIC-221/223): a toolbox placeholder for a command
     // Operandi doesn't have yet. Its state answer greys it with that
     // reason, so the button needs no UI-side logic.
-    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon); a form's showWhen names it. Running it says which mode is on.")
+    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon, material); a form's showWhen names it. Running it says which mode is on.")
         .operandi()
         .args(&[arg("modes", TEXT, N)])
         .example("operandi.mode.is vertex edge")

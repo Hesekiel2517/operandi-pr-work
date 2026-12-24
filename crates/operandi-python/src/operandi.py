@@ -118,7 +118,7 @@ def undo_group(name="Script"):
         _operandi.call("group_end", "")
 
 
-def mesh_get(item=None, flat=False, data=False):
+def mesh_get(item=None, flat=False, data=False, evaluated=False):
     """A mesh item's points and polygons (item space, metres) as
     {"item", "points", "polygons"}. points is a list of (x, y, z), or with
     flat=True one memoryview of doubles x0, y0, z0, x1, ...
@@ -127,15 +127,19 @@ def mesh_get(item=None, flat=False, data=False):
     materials (a tag per polygon), parts, kinds, uvs ({map name: per
     polygon a list of (u, v) per corner, or None}), weights / colors /
     morphs ({map name: {point index: value}}) and creases. So a script can
-    read a mesh, change part of it and write it back."""
-    ok, found, points, polygons = _operandi.mesh_get(item, flat)
+    read a mesh, change part of it and write it back.
+
+    evaluated=True reads the mesh after its Mesh Operations, as renders and
+    exports do, instead of the Base Mesh. A mesh without operations gives
+    its own points and polygons."""
+    ok, found, points, polygons = _operandi.mesh_get(item, flat, evaluated)
     if not ok:
         raise CommandError(found)
     if flat:
         points = memoryview(points).cast("d")
     out = {"item": found, "points": points, "polygons": polygons}
     if data:
-        ok, text = _operandi.mesh_extra(found)
+        ok, text = _operandi.mesh_extra(found, evaluated)
         if not ok:
             raise CommandError(text)
         extra = _json.loads(text)
@@ -236,7 +240,7 @@ def put_items(entries, label="Put Items", instances=False):
     corner as array("f"), "indices": array("i"), "faces": array("i") face
     id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
     False}, welded into shared points by Operandi; material (every
-    polygon's material tag), tags ({type: value}; "" removes), visible,
+    polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible,
     position, rotation (radians, XYZ order) and scale ([x, y, z] each),
     instance_of (a mesh item's id) or instance_of_entry (an entry's
     index): the item becomes a Mesh Instance showing that mesh;
@@ -285,15 +289,19 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, items=None, local=False, selected=False):
+def export_file(path, format=None, items=None, local=False, selected=False, smooth=None):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
     file's extension). The document keeps its own file name and saved
     state. With items (a list of item ids) only those items are written,
     in that order; local=True writes each in its own coordinates (no
     parent, no placement). selected=True instead writes only the selected
-    items, what is under them and the items above them. Returns the
-    export's notes: a list of what it left out or approximated (empty
+    items, what is under them and the items above them. smooth=True
+    writes smoothed meshes as their smooth shape in formats that hold
+    plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as
+    their rough cage; left out, stl and 3mf are smooth and the others
+    follow the File I/O preference (the cage unless it is on). Returns
+    the export's notes: a list of what it left out or approximated (empty
     when nothing was)."""
     args = {"filename": str(path)}
     if format is not None:
@@ -304,6 +312,8 @@ def export_file(path, format=None, items=None, local=False, selected=False):
         args["local"] = True
     if selected:
         args["selected"] = True
+    if smooth is not None:
+        args["smooth"] = bool(smooth)
     ok, text = _operandi.export(_json.dumps(args))
     if not ok:
         raise CommandError(text)

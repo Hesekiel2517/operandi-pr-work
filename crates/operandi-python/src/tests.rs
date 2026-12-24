@@ -196,6 +196,32 @@ except operandi.CommandError as err:
     assert_eq!(mesh.faces.len(), 1);
 }
 
+/// `evaluated=True` reads what the Mesh Operations make, as the bridge does.
+#[test]
+fn mesh_get_evaluated_reads_the_finished_mesh() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.mesh_get(evaluated=True) == operandi.mesh_get())
+",
+    );
+    assert_eq!(out, "True\n");
+    // The step adds a cube to the triangle.
+    e.dispatch(operandi_core::Command::MeshOpCreate(
+        "prim.cube.item".into(),
+    ))
+    .unwrap();
+    let out = ok(
+        &mut e,
+        "import operandi
+after = operandi.mesh_get(evaluated=True, data=True)
+print(len(operandi.mesh_get()['polygons']), len(after['polygons']), len(after['materials']))
+",
+    );
+    assert_eq!(out, "1 7 7\n");
+}
+
 #[test]
 fn mesh_get_data_reads_back_what_mesh_set_wrote() {
     let (mut e, _) = triangle();

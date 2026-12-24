@@ -9401,9 +9401,9 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   Per Edge, Bezier Tangent Weight shapes the handles, no Selection uses
   every edge. Bezier always works, per edge too (E2C-Q1, Jason).
 - **MOQ-45b Edges To Curves command, provisional.** Selection afterwards
-  is measured (E2C-40..42). Still open: the dialog's first Curve Type
-  before anything is remembered (E2C-Q2; the form's first row, Polyline,
-  until answered). Branch points are answered (E2C-54, Jason: the
+  is measured (E2C-40..42). The dialog's first Curve Type is answered
+  (E2C-Q2, Jason 2026-12-24): Polyline the first time, then the last pick
+  is remembered. Branch points are answered (E2C-54, Jason: the
   straightest pair joins). A new Curve Mesh made from a mesh under a parent gets
   the source's world place in its points (it is top level, E2C-40).
 - **MOQ-46 Curve Rebuild op, provisional.** Evenly spaced by length along

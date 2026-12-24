@@ -22,8 +22,8 @@ pub(crate) fn kit_cache_root(kits: &std::path::Path) -> std::path::PathBuf {
     kits.parent().unwrap_or(kits).join("Kit Caches")
 }
 
-use super::kit_command_state::Shown;
 use operandi_core::kit_manifest::PythonCommandDecl;
+use operandi_kit_host::Shown;
 use operandi_python::kit_jobs;
 
 /// Kits whose Python part is started (kit API 2): their names and
@@ -31,7 +31,9 @@ use operandi_python::kit_jobs;
 #[derive(Default)]
 pub(crate) struct KitPythons {
     pub(crate) running: BTreeMap<String, RunningKit>,
-    pub(crate) workers: super::kit_worker::Workers,
+    pub(crate) workers: operandi_kit_host::Workers,
+    /// What those kits have in the window.
+    pub(crate) adapters: super::kit_worker::Adapters,
     /// Kit items' own drawings (API 4 `draw`).
     pub(crate) item_draws: super::kit_item_draw::ItemDraws,
 }

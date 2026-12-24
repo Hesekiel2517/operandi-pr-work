@@ -816,7 +816,7 @@ thread_local! {
 pub fn run(e: &mut Editor, kit: &KitCommand, given: &[Option<String>]) -> Result<Option<String>> {
     if kit.decl.callback.is_some() {
         return Err(format!(
-            "{} needs the running app: its kit's own program runs it",
+            "{} needs its kit's program, which isn't running here",
             kit.decl.name
         ));
     }

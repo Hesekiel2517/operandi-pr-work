@@ -181,8 +181,8 @@ fn reach() -> Vec<Reach> {
             Yes,
             "",
             (
-                "crates/operandi-app/src/kits/kit_worker/jobs.rs",
-                "pub(super) struct Leaving",
+                "crates/operandi-kit-host/src/jobs.rs",
+                "pub(crate) struct Leaving",
             ),
         ),
         r(

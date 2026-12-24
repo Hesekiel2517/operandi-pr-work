@@ -122,10 +122,12 @@ pub enum Request {
     GroupBegin(String),
     /// The innermost `undo_group` closed.
     GroupEnd,
-    MeshGet(Option<u64>),
+    /// `operandi.mesh_get`: the item (default the active one), and whether
+    /// to read it after its Mesh Operations.
+    MeshGet(Option<u64>, bool),
     /// `operandi.mesh_get(data=True)`: the mesh's maps and per-polygon
     /// data as JSON (`script_mesh::mesh_extra`).
-    MeshExtra(Option<u64>),
+    MeshExtra(Option<u64>, bool),
     /// A file's meshes, read without importing (interchange/file_meshes.rs).
     FileMeshes(String),
     /// One item's animation (animation/script_anim.rs).
@@ -952,16 +954,16 @@ impl Script {
                 Reply::Text(None)
             }
             Request::GroupEnd => self.end_group(host.editor()),
-            Request::MeshGet(item) => {
+            Request::MeshGet(item, evaluated) => {
                 let e = host.editor();
                 let id = item.or(e.scene.selection.item);
-                match operandi_core::script_mesh::mesh_data(e, id) {
+                match operandi_core::script_mesh::mesh_data(e, id, evaluated) {
                     Ok(d) => Reply::Mesh(id.unwrap_or_default(), d),
                     Err(e) => Reply::Failed(e),
                 }
             }
-            Request::MeshExtra(item) => {
-                match operandi_core::script_mesh::mesh_extra(host.editor(), item) {
+            Request::MeshExtra(item, evaluated) => {
+                match operandi_core::script_mesh::mesh_extra(host.editor(), item, evaluated) {
                     Ok(map) => Reply::Text(Some(serde_json::Value::Object(map).to_string())),
                     Err(e) => Reply::Failed(e),
                 }
@@ -1108,7 +1110,7 @@ fn ids_reply(ids: &[u64]) -> Reply {
 /// runs.
 pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
     let give_up = Instant::now() + Duration::from_secs(60);
-    let mut script = loop {
+    let script = loop {
         match Script::start(source.clone()) {
             Ok(s) => break s,
             Err(e) if e == BUSY && Instant::now() < give_up => {
@@ -1125,6 +1127,11 @@ pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
             }
         }
     };
+    run_to_end(host, script)
+}
+
+/// Runs a started script to its end, answering its calls.
+pub fn run_to_end(host: &mut dyn Host, mut script: Script) -> Outcome {
     loop {
         if let Some(outcome) = script.pump(host, Duration::from_millis(50)) {
             return outcome;

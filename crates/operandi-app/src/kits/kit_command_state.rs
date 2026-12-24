@@ -9,40 +9,8 @@ use crate::*;
 use operandi_core::command_runtime::CommandState;
 use operandi_core::kits::kit_command_needs::Needs;
 use operandi_core::kits::kit_commands::{Effect, KitCommand};
+use operandi_kit_host::Shown;
 use operandi_python::CommandChange;
-use std::collections::BTreeMap;
-
-/// What a running kit said about its commands, by full name. It goes with
-/// the kit's program, so a kit that starts again starts clean.
-#[derive(Default)]
-pub(crate) struct Shown(BTreeMap<String, Look>);
-
-#[derive(Default)]
-struct Look {
-    /// Why it is grey.
-    off: Option<String>,
-    lit: bool,
-}
-
-/// The tooltip of a command greyed without a reason.
-const NO_REASON: &str = "Not available now";
-
-impl Shown {
-    fn change(&mut self, name: String, change: CommandChange) {
-        let look = self.0.entry(name).or_default();
-        match change.enabled {
-            Some(true) => look.off = None,
-            Some(false) => {
-                let reason = change.reason.filter(|r| !r.trim().is_empty());
-                look.off = Some(reason.unwrap_or_else(|| NO_REASON.into()));
-            }
-            None => {}
-        }
-        if let Some(lit) = change.lit {
-            look.lit = lit;
-        }
-    }
-}
 
 impl KitPythons {
     fn shown(&self, kit: &str) -> Option<&Shown> {
@@ -64,7 +32,7 @@ impl Operandi {
         let look = self
             .kit_pythons
             .shown(kit)
-            .and_then(|shown| shown.0.get(name));
+            .and_then(|shown| shown.get(name));
         CommandState {
             unavailable: look
                 .and_then(|look| look.off.clone())

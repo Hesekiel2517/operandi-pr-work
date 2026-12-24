@@ -9,7 +9,7 @@
 //! the flat formats carry item transforms) and writes through a temporary in
 //! the destination folder, so a failed export never leaves a partial file.
 use crate::{Face, Item, Mesh, Result, Scene};
-use glam::{DMat4, DVec2, DVec3};
+use glam::{DMat3, DMat4, DVec2, DVec3};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
@@ -42,6 +42,7 @@ mod import_steps;
 pub mod lw_files;
 pub mod lw_material;
 mod lwo;
+mod lwo_edge_weight;
 pub use lwo::lwo3::lwo3_source_materialx;
 #[cfg(test)]
 mod lwo_tests;
@@ -49,6 +50,9 @@ mod lwo_write;
 pub mod lws;
 #[cfg(test)]
 mod lws_tests;
+mod material_colors;
+#[cfg(test)]
+mod material_colors_tests;
 pub mod mdd;
 mod morph_io;
 #[cfg(test)]
@@ -66,8 +70,14 @@ mod obj_read_tests;
 mod obj_static_tests;
 mod ply;
 mod publish;
+mod smooth_shape;
+#[cfg(test)]
+mod smooth_shape_tests;
 mod step;
 mod stl;
+mod surface_normals;
+#[cfg(test)]
+mod surface_normals_tests;
 mod svg;
 mod svg_read;
 #[cfg(test)]
@@ -750,6 +760,10 @@ pub struct IoOptions {
     pub up_axis: u8,
     /// TL-83: USD export of animation.
     pub usd_animation: UsdAnimation,
+    /// Whether formats of plain polygons get smoothed meshes as their smooth
+    /// shape or their rough cage; `None` = as the format does by default
+    /// (`smooth_shape.rs`).
+    pub smooth_shape: Option<bool>,
 }
 
 /// TL-83: what a USD export writes of the scene's animation.
@@ -805,6 +819,7 @@ impl Default for IoOptions {
             gltf_short_indices: false,
             up_axis: 1,
             usd_animation: UsdAnimation::On,
+            smooth_shape: None,
         }
     }
 }
@@ -883,6 +898,12 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     if format == ExportFormat::Lws {
         return lws::export(path, scene);
     }
+    let (scene, note) = smooth_shape::prepare(scene, format, io_options().smooth_shape)?;
+    export_polygons(path, &scene, format).map(|report| smooth_shape::noted(report, note))
+}
+
+/// [`export`] to a format that holds plain polygons.
+fn export_polygons(path: &Path, scene: &Scene, format: ExportFormat) -> Result<ExportReport> {
     // glTF keeps the hierarchy (gltf_write): items aren't baked.
     if matches!(format, ExportFormat::Gltf | ExportFormat::Glb) {
         let mut notes = Vec::new();
@@ -926,6 +947,9 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     let turns = options.up_axis != 1 && format != ExportFormat::Svg;
     if unit != FileUnit::Meters || turns {
         for m in &mut meshes {
+            if turns {
+                surface_normals::transform_maps(&mut m.mesh, turn);
+            }
             for p in &mut m.mesh.vertices {
                 if turns {
                     *p = turn * *p;
@@ -951,6 +975,17 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
         report
             .notes
             .push(format!("{hidden} hidden item(s) not exported"));
+    }
+    if matches!(
+        format,
+        ExportFormat::Obj | ExportFormat::Fbx | ExportFormat::ThreeMf
+    ) && options.obj_mtl_colors
+        && let Some((materials, notes)) = material_colors::from_shader_tree(scene)
+    {
+        for m in &mut meshes {
+            m.materials.clone_from(&materials);
+        }
+        report.notes.extend(notes);
     }
     let data = match format {
         ExportFormat::Obj => {
@@ -1817,6 +1852,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
         *p = matrix.transform_point3(*p);
     }
     morph_io::to_world(&mut mesh, matrix);
+    surface_normals::transform_maps(&mut mesh, DMat3::from_mat4(matrix));
     let polyline: Vec<bool> = (0..mesh.faces.len()).map(|f| mesh.is_polyline(f)).collect();
     let map = mesh
         .uv_maps
@@ -1849,6 +1885,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
                 uv[1..].reverse();
             }
         }
+        surface_normals::reverse_corners(&mut mesh, &polyline);
         // The mesh's own maps follow, for writers that write every map
         // (FBX's UV sets, VMO-02).
         for rows in mesh.uv_maps.values_mut() {
@@ -1874,12 +1911,6 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
         polyline,
         uvs,
     })
-}
-
-/// Per-corner normals, by the scene's smoothing (SS-02) so an export
-/// shades like the viewport.
-pub(crate) fn corner_normals(m: &WorldMesh) -> Vec<Vec<DVec3>> {
-    crate::shading::mesh_corner_normals(&m.mesh, &m.smoothing)
 }
 
 /// Shortest decimal that reads back as the same f32. Interchange formats
