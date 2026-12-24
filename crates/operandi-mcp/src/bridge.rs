@@ -1240,7 +1240,7 @@ pub(crate) fn selection_json(e: &Editor) -> Value {
     json!({
         "item": s.item,
         "items": e.scene.selected_items(),
-        "mode": mode_name(s.mode),
+        "mode": operandi_core::selection_query::mode_name(s.mode),
         "vertices": &s.vertices,
         "edges": edges,
         "faces": &s.faces,
@@ -1255,17 +1255,6 @@ fn smoothing_json(s: &operandi_core::shading::SmoothingSettings) -> Value {
         "crease_by_angle": s.crease_by_angle,
         "groups": format!("{:?}", s.groups).to_lowercase(),
     })
-}
-
-fn mode_name(m: Mode) -> &'static str {
-    match m {
-        Mode::Vertex => "vertex",
-        Mode::Edge => "edge",
-        Mode::Polygon => "polygon",
-        Mode::Item => "item",
-        Mode::Center => "center",
-        Mode::Pivot => "pivot",
-    }
 }
 
 fn parse_mode(s: &str) -> Result<Mode> {
