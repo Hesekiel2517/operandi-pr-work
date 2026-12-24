@@ -19,6 +19,8 @@
 //! `colors`, `morphs` and `creases`. Given, each replaces what the mesh
 //! had of that kind, so a script builds a finished mesh in one step
 //! instead of a round-trip through an OBJ file.
+pub mod material;
+
 use crate::{Editor, Face, Mesh, MeshSlot, Result};
 use glam::DVec3;
 use serde_json::{Map, Value, json};
@@ -50,6 +52,62 @@ pub fn mesh_data(e: &Editor, item: Option<u64>) -> Result<MeshData> {
         points: mesh.vertices.iter().map(|p| p.to_array()).collect(),
         polygons: mesh.faces.iter().map(|f| f.vertices.clone()).collect(),
     })
+}
+
+/// Everything [`POLYGON_DATA`] names, read from `item` (default the active
+/// item) in the shapes a write takes: `materials` (one tag per polygon),
+/// `parts`, `kinds`, `uvs`, `weights`, `colors`, `morphs` and `creases`.
+/// A script reads a mesh, changes what it needs and writes it back.
+pub fn mesh_extra(e: &Editor, item: Option<u64>) -> Result<Map<String, Value>> {
+    let id = mesh_item(e, item)?;
+    Ok(polygon_data(e.scene.item(id).expect("checked").mesh.open()))
+}
+
+/// [`mesh_extra`] for any mesh, not just one in the open scene.
+pub fn polygon_data(mesh: &Mesh) -> Map<String, Value> {
+    let mut out = crate::meshop_python_data::maps_json(mesh);
+    out.retain(|k, _| POLYGON_DATA.contains(&k.as_str()));
+    out.insert(
+        "materials".into(),
+        json!(mesh.faces.iter().map(|f| &f.material).collect::<Vec<_>>()),
+    );
+    out
+}
+
+/// Reads a file's meshes without importing them, for kit Python that
+/// compares or copies data from a file and leaves the scene alone
+/// (`operandi.file_meshes`).
+/// Every mesh item `path` would import, in import order, as
+/// `{"meshes": [...], "notes": [...]}`. Each mesh has its `name`,
+/// `position` (the item's world position: an LWO layer's pivot), `points`
+/// and `polygons` in item space, and the per-polygon data `mesh_get`
+/// gives with `data=True` (script_mesh.rs). `notes` are the import's own.
+pub fn file_meshes(path: &std::path::Path) -> Result<Value> {
+    let imported = crate::interchange::import(path)?;
+    let scene = &imported.scene;
+    let mut meshes = Vec::new();
+    for item in scene.items.iter().filter(|i| i.is_mesh()) {
+        let mesh = item.mesh.open();
+        let mut entry: Map<String, Value> = polygon_data(mesh);
+        let position = scene.world_matrix(item.id)?.w_axis.truncate();
+        entry.insert("name".into(), json!(item.name));
+        entry.insert("position".into(), json!(position.to_array()));
+        entry.insert(
+            "points".into(),
+            json!(
+                mesh.vertices
+                    .iter()
+                    .map(|p| p.to_array())
+                    .collect::<Vec<_>>()
+            ),
+        );
+        entry.insert(
+            "polygons".into(),
+            json!(mesh.faces.iter().map(|f| &f.vertices).collect::<Vec<_>>()),
+        );
+        meshes.push(Value::Object(entry));
+    }
+    Ok(json!({"meshes": meshes, "notes": imported.notes}))
 }
 
 /// The per-polygon and per-point data a mesh write may carry besides points
@@ -530,4 +588,28 @@ pub fn weld(input: &WeldInput) -> Result<Welded> {
         polygon_groups,
         center,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_an_obj_without_a_scene() {
+        let dir = std::env::temp_dir().join(format!("operandi-file-meshes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tri.obj");
+        std::fs::write(
+            &path,
+            "o Tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Red\nf 1 2 3\n",
+        )
+        .unwrap();
+        let read = file_meshes(&path).unwrap();
+        let mesh = &read["meshes"][0];
+        assert_eq!(mesh["points"].as_array().unwrap().len(), 3);
+        assert_eq!(mesh["polygons"], json!([[0, 1, 2]]));
+        assert_eq!(mesh["materials"], json!(["Red"]));
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(file_meshes(std::path::Path::new("/no/such/file.obj")).is_err());
+    }
 }

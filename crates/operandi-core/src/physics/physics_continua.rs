@@ -455,6 +455,12 @@ pub enum ContinuumEdit {
     Preset(&'static ContinuumPreset),
 }
 
+/// Metres: the finest and coarsest Resolution. A tenth of a millimetre
+/// lets a liquid be as fine as a real milk drop needs (a 4 mm drop is
+/// about 25 voxels across at 0.16 mm); the solvers' own voxel limits
+/// still stop a domain that is too big for it.
+pub const RESOLUTION_RANGE: (f64, f64) = (1.0e-4, 10.0);
+
 /// Poisson's ratio stays under 0.5: at 0.5 the material can't change
 /// volume and the Lamé λ = Eν/((1+ν)(1−2ν)) goes to infinity.
 pub const MAX_POISSON_RATIO: f64 = 0.49;
@@ -520,7 +526,9 @@ impl ContinuumEdit {
     /// Refuses a value out of range, with what is allowed.
     pub fn check(&self) -> Result<()> {
         match self {
-            ContinuumEdit::Resolution(v) => between("Resolution", *v, 0.001, 10.0),
+            ContinuumEdit::Resolution(v) => {
+                between("Resolution", *v, RESOLUTION_RANGE.0, RESOLUTION_RANGE.1)
+            }
             ContinuumEdit::DomainMargin(v) => between("Domain Margin", *v, 0.0, 1.0e3),
             ContinuumEdit::Domain(Some((lo, hi))) => {
                 if lo.is_finite() && hi.is_finite() && lo.cmplt(*hi).all() {

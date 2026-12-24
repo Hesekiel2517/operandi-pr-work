@@ -63,7 +63,10 @@ impl Editor {
             && t.transforms_items()
             && !self.scene.selection.mode.is_item_selection()
         {
-            self.dispatch(Command::Mode(Mode::Item))?;
+            // Part of starting the tool, so not an undo step of its own.
+            self.scene.selection.mode = Mode::Item;
+            self.scene.selection.tag = None;
+            self.uv_tear_off = false;
         }
         // PNM-02..04, PNM-D1: a primitive finds or makes its mesh.
         if t.is_primitive() {
@@ -671,7 +674,11 @@ impl Editor {
         if t == Tool::UvRelax {
             return self.start_relax_controls(params);
         }
-        self.remembered_primitive_settings(t, params)
+        let mut params = self.remembered_primitive_settings(t, params);
+        if let Some(smooth) = self.row_smooth_options(t) {
+            params.smooth = smooth;
+        }
+        params
     }
 
     /// Continue the live tool on a new stage (e.g. Shift-click on caps).
