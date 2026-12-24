@@ -1100,6 +1100,8 @@ mod physics_smoke_emit_from;
 mod physics_smoke_tiles;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
+#[path = "physics_start_size.rs"]
+mod physics_start_size;
 #[path = "physics_surface.rs"]
 mod physics_surface;
 #[path = "physics_surface_blobs.rs"]

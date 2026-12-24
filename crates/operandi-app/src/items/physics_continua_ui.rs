@@ -16,6 +16,7 @@ use operandi_core::physics_continua::{
     MAX_POISSON_RATIO, MAX_SURFACE_TENSION, MIN_LIQUID_DENSITY, RESOLUTION_RANGE,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
+use operandi_core::physics_estimate::{self, Estimate};
 use operandi_core::physics_smoke::{MAX_CFL, MAX_SUBSTEPS, MIN_CFL};
 
 /// The Properties tab of a sand, snow, soil or liquid mesh.
@@ -64,6 +65,8 @@ impl Operandi {
         let mut preset = None;
         crate::form::rows::section(ui, "Material", false, |ui| {
             material_rows(ui, item.id, &mut next, &solvers, &light);
+            let estimate = physics_estimate::material(&self.editor.scene, &item);
+            estimate_row(ui, estimate, "Resolution");
             method_rows(ui, item.id, &mut next, &light);
             preset = preset_row(ui, item.id, &old);
         });
@@ -160,6 +163,23 @@ impl Operandi {
         let (lo, hi) = settings.domain(lo, hi);
         (lo.is_finite() && hi.is_finite()).then_some(([lo, hi], false))
     }
+}
+
+/// How much there will be to simulate, before it is: in the error colour
+/// past what the solver takes, where a larger `setting` helps.
+pub(crate) fn estimate_row(ui: &mut Ui, estimate: Option<Estimate>, setting: &str) {
+    let Some(estimate) = estimate else {
+        return;
+    };
+    if estimate.too_many() {
+        let text = format!("That is {}. Use a larger {setting}", estimate.text());
+        ui.colored_label(ui.visuals().error_fg_color, text);
+        return;
+    }
+    crate::option_row::value(ui, "Estimate", &estimate.text()).on_hover_text(format!(
+        "How much there is at the start, and the memory each simulated frame takes. \
+         Half the {setting} is eight times as much",
+    ));
 }
 
 /// The mesh's world bounds, for the automatic domain shown in the rows.

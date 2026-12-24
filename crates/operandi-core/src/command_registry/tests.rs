@@ -302,6 +302,7 @@ fn headless_entries_carry_their_arguments() {
     // operandi.rig.schematicFlow / schematicDisplay (NG-156, NG-157).
     // operandi.physics.whitewater.add / set (whitewater).
     // operandi.physics.rule.add / set / remove (simulation rules).
+    // operandi.physics.cancel (stops a running Simulate).
     // select.itemInstances / itemSource / itemSourceSelected (instance-select), item.instanceSource,
     // item.instanceToMesh.
     // operandi.morph.apply / setValue / mirror (morph maps).
@@ -316,7 +317,7 @@ fn headless_entries_carry_their_arguments() {
     // Six operandi.bake.item.* commands (bake items).
     // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
     // operandi.physics.cloth.attach (cloth points on rigid bodies, PHYS-Q59).
-    assert_eq!(crate::command_exec::specs().count(), 717);
+    assert_eq!(crate::command_exec::specs().count(), 718);
 }
 
 #[test]
