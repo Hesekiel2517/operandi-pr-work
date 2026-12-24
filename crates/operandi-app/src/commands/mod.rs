@@ -49,6 +49,9 @@ pub(crate) mod monkey_found_bugs_tests;
 pub(crate) mod monkey_replay_tests;
 #[cfg(test)]
 pub(crate) mod monkey_tests;
+pub(crate) mod new_item_primitives;
+#[cfg(test)]
+pub(crate) mod new_item_primitives_tests;
 pub(crate) mod project_query;
 pub(crate) mod python_ui;
 #[cfg(test)]

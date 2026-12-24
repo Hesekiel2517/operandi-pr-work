@@ -37,7 +37,8 @@ main merged in, and main moves only when both halves pass (2026-11-29):
   Those three jobs are advisory; see docs/CI.md. **On a pull request only
   Linux runs, and only for the crates the change can break**
   (`scripts/test-scope.py`); macOS and Windows run on main and nightly
-  (the maintainer, 2026-12-17).
+  (the maintainer, 2026-12-17). Linux also compiles the Cycles and USD
+  code and tests, without running them.
 - **The Mac half**, `scripts/merge-check.sh` on the maintainer's Mac: only
   what the cloud can't run. That's the Cycles and USD extras (they only
   build with `--features cycles` / `usd`, and their libraries are only

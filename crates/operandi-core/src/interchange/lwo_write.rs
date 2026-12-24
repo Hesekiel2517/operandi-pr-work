@@ -416,6 +416,7 @@ impl Job<'_> {
                 modern::normals(out, mesh, &faces, world, self.turn);
             }
             corner_maps(out, mesh, &faces, uv_points, colour_points);
+            corner_weights(out, mesh, &faces);
         }
         (other, long)
     }
@@ -528,6 +529,33 @@ impl Job<'_> {
 
 /// Corner maps (VMAD) of one POLS chunk: the UVs and colours that differ
 /// from their point's value.
+/// Per-polygon weights (`VMAD` `WGHT`), only where a corner differs from
+/// the point's own weight, as the LWO3 spec gives VMAD ("discontinuous
+/// vertex mapping": a value for one polygon's corner of a point).
+fn corner_weights(out: &mut W, mesh: &crate::Mesh, faces: &[usize]) {
+    let a = &mesh.attributes;
+    for (name, rows) in &a.corner_weights {
+        let points = a.point_weights.get(name);
+        let mut v = W::default();
+        v.id(b"WGHT").u16(1).s0(name);
+        let mut any = false;
+        for (i, &f) in faces.iter().enumerate() {
+            for (c, w) in rows.get(f).into_iter().flatten().enumerate() {
+                let point = mesh.faces[f].vertices[c];
+                if let Some(w) = w
+                    && points.and_then(|m| m.get(&point)) != Some(w)
+                {
+                    v.vx(point).vx(i as u32).f32(*w);
+                    any = true;
+                }
+            }
+        }
+        if any {
+            out.chunk(b"VMAD", v);
+        }
+    }
+}
+
 fn corner_maps(
     out: &mut W,
     mesh: &crate::Mesh,
@@ -749,6 +777,7 @@ pub(super) fn write_in(
                 item.name
             ));
         }
+        left_out(&item.name, mesh, &mut notes);
         report.items += 1;
         report.polygons += mesh.faces.len() - other - long;
     }
@@ -769,6 +798,40 @@ pub(super) fn write_in(
     file.id(b"FORM").u32(size);
     file.0.extend(out.0);
     Ok(file.0)
+}
+
+/// Mesh data this writer has no chunk for, so it is named instead of
+/// vanishing. LightWave's subpatch weights (`MNVW`) are the nearest home
+/// for edge and vertex weights, but the format docs don't say what their
+/// values mean, so nothing is converted until that is measured.
+fn left_out(item: &str, mesh: &crate::Mesh, notes: &mut BTreeSet<String>) {
+    let a = &mesh.attributes;
+    let mut lost = Vec::new();
+    if !a.creases.is_empty() {
+        lost.push(format!("{} edge weight(s)", a.creases.len()));
+    }
+    if !a.vertex_weights.is_empty() {
+        lost.push(format!(
+            "{} vertex subdivision weight(s)",
+            a.vertex_weights.len()
+        ));
+    }
+    for (what, names) in [
+        (
+            "polygon selection set",
+            a.polygon_sets.keys().collect::<Vec<_>>(),
+        ),
+        ("edge selection set", a.edge_sets.keys().collect()),
+        ("vertex map", a.typed_maps.keys().collect()),
+    ] {
+        if !names.is_empty() {
+            let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+            lost.push(format!("{what} '{}'", names.join("', '")));
+        }
+    }
+    if !lost.is_empty() {
+        notes.insert(format!("{item}: {} not exported", lost.join(", ")));
+    }
 }
 
 fn surface_name(material: &str) -> String {

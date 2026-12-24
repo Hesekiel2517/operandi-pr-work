@@ -270,6 +270,8 @@ mod curve_point_delete;
 mod cycles_outputs;
 #[path = "cylinder_quad_grid.rs"]
 mod cylinder_quad_grid;
+#[path = "damaged_files.rs"]
+mod damaged_files;
 #[path = "deform_finish.rs"]
 mod deform_finish;
 #[path = "deform_presets.rs"]
@@ -771,6 +773,8 @@ mod meshop_curve_rebuild;
 mod meshop_curve_rebuild_spans;
 #[path = "meshop_curve_sweep.rs"]
 mod meshop_curve_sweep;
+#[path = "meshop_curve_sweep_keys.rs"]
+mod meshop_curve_sweep_keys;
 #[path = "meshop_curve_to_bezier.rs"]
 mod meshop_curve_to_bezier;
 #[path = "meshop_curve_winding.rs"]
@@ -1190,6 +1194,8 @@ mod primitive_falloff;
 mod primitive_falloff_numeric;
 #[path = "primitive_moved_mesh.rs"]
 mod primitive_moved_mesh;
+#[path = "primitive_new_item.rs"]
+mod primitive_new_item;
 #[path = "primitive_no_mesh.rs"]
 mod primitive_no_mesh;
 #[path = "primitive_parity_options.rs"]
