@@ -492,7 +492,7 @@ pub(crate) fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command
             let before = e.scene.clone();
             let mut scene = e.scene.clone();
             // An older file's materials join the tree on its first edit.
-            scene.shader_tree = e.scene.render_shader_tree().into_owned();
+            scene.adopt_render_tree();
             let label = if word == "addEyes" {
                 super::stitch_holes::add(&mut scene, id)?;
                 "Add Stitch Holes"

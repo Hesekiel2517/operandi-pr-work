@@ -1215,7 +1215,7 @@ impl Operandi {
         self.run(Command::InsertItems {
             items: branch,
             parent,
-            images,
+            images: images.into_value(),
         });
         if !self.editor.recorded_since(mark) {
             return; // refused; the status line says why

@@ -1,5 +1,6 @@
 use crate::{Mode, Result, Scene};
 use glam::DVec3;
+use std::sync::Arc;
 
 mod activate;
 mod command;
@@ -247,8 +248,10 @@ pub struct Editor {
     /// data.
     pub primitive_place: [Option<PrimitivePlace>; 3],
     /// Cut/Copy's app-wide clipboard (clipboard.rs); not scene data and
-    /// not undone.
-    pub clipboard: Option<Box<crate::Clipboard>>,
+    /// not undone. Every command runs on a copy of the editor, so this and
+    /// the other clipboards below are held by a shared pointer: a copied
+    /// mesh is never copied again by the commands that follow.
+    pub clipboard: Option<Arc<crate::Clipboard>>,
     /// Memory free for the app now, in bytes (the undo history's budget).
     /// The app sets it; without it (scripts, tests) nothing is checked.
     pub free_memory: FreeMemory,
@@ -262,11 +265,11 @@ pub struct Editor {
     pub added_commands: crate::command_exec::AddedTable,
     /// The UV map clipboard: a whole map copied from the map list (UVE-1
     /// section 1).
-    pub uv_map_clipboard: Option<crate::uv_maps::UvMapClipboard>,
+    pub uv_map_clipboard: Option<Arc<crate::uv_maps::UvMapClipboard>>,
     /// The E7 dialog values plain clicks use (UVT-08, uv_edit.rs).
     pub uv_island_memory: crate::uv_edit::IslandMemory,
     /// The UV clipboard of Copy / Cut / Paste UVs (UVT-90, uv_ops.rs).
-    pub uv_clipboard: Option<crate::uv_ops::UvClipboard>,
+    pub uv_clipboard: Option<Arc<crate::uv_ops::UvClipboard>>,
     /// The Texel Density panel's values (UVT §7.9), kept between uses.
     pub uv_texel: crate::uv_ops::TexelOptions,
     /// The Cut Map popover's UV Seam: the seam map its buttons use (""
@@ -278,7 +281,7 @@ pub struct Editor {
     pub uv_symmetry: crate::uv_symmetry::UvSymmetry,
     /// A remesh the app worked out on a worker thread, used by the next
     /// remesh command when it matches (`remesh::RemeshPrepared`).
-    pub remesh_prepared: Option<Box<crate::remesh::RemeshPrepared>>,
+    pub remesh_prepared: Option<Arc<crate::remesh::RemeshPrepared>>,
     /// What the last successful Boolean wants on the status line.
     pub boolean_note: Option<String>,
     /// Mesh Cleanup counts collected for an interactive run. The app opens

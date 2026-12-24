@@ -29,8 +29,8 @@ language.
 - Commit with a sign-off (`git commit -s`), as every contributor must
   (DCO; see "Signing off your work" in CONTRIBUTING.md). The sign-off is
   the human's name, never the AI tool's. This includes the maintainer's own
-  commits and small fix-ups made while merging (for example a PROGRESS.md
-  touch-up): an unsigned commit on `main` can't be fixed later without
+  commits and small fix-ups made while merging (for example a
+  touch-up to a note in `docs/notes/`): an unsigned commit on `main` can't be fixed later without
   rewriting history.
 - AI-assisted commits end the commit message with a `Co-Authored-By` line
   for the AI tool used, for example

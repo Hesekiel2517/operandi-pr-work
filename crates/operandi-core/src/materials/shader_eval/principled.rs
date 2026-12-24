@@ -583,6 +583,13 @@ impl crate::Scene {
             _ => std::borrow::Cow::Borrowed(&self.shader_tree),
         }
     }
+    /// Makes the tree renders use the scene's own, so an edit starts from
+    /// what they already show. A tree that is already its own stays shared.
+    pub(crate) fn adopt_render_tree(&mut self) {
+        if let Ok(Some(tree)) = self.mapped_default_tree() {
+            self.shader_tree = tree.into();
+        }
+    }
     /// An item's id followed by the ids of the items above it.
     pub fn item_ancestors(&self, item: u64) -> Vec<u64> {
         let mut out = Vec::new();
