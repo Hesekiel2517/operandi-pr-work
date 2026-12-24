@@ -203,14 +203,23 @@ fn mesh_get_evaluated_reads_the_finished_mesh() {
     let out = ok(
         &mut e,
         "import operandi
-before = operandi.mesh_get(evaluated=True)
-operandi.run('meshop.add', type='subdivide')
-after = operandi.mesh_get(evaluated=True, data=True)
-print(before == operandi.mesh_get(), len(operandi.mesh_get()['polygons']))
-print(len(after['polygons']) > 1, len(after['materials']) == len(after['polygons']))
+print(operandi.mesh_get(evaluated=True) == operandi.mesh_get())
 ",
     );
-    assert_eq!(out.lines().collect::<Vec<_>>(), ["True 1", "True True"]);
+    assert_eq!(out, "True\n");
+    // The step adds a cube to the triangle.
+    e.dispatch(operandi_core::Command::MeshOpCreate(
+        "prim.cube.item".into(),
+    ))
+    .unwrap();
+    let out = ok(
+        &mut e,
+        "import operandi
+after = operandi.mesh_get(evaluated=True, data=True)
+print(len(operandi.mesh_get()['polygons']), len(after['polygons']), len(after['materials']))
+",
+    );
+    assert_eq!(out, "1 7 7\n");
 }
 
 #[test]
