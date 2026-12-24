@@ -32,7 +32,13 @@
   `ClothWalls::new` skips triangles on torn springs and burnt points, so
   liquid runs out through a tear, and a cloth wall pushes the liquid only
   with its motion across itself (a sheet sliding along itself dragged water
-  at 0.10 m/s, now 0.009). Tests: `cloth_hold_tests.rs`,
+  at 0.10 m/s, now 0.009). Rubber peeling off the water it held is no
+  wall for it (`cloth_hold::peeling`, `ClothWalls::new`): as a wall moving
+  at the rubber's snapping speed it threw a popped balloon's water into
+  spray. In a slow-motion pop at 2.5 mm voxels, 8 ms after the tear the
+  water's fastest tenth moved at 0.13 m/s instead of 0.62 (restScale
+  0.7), and at 0.26 instead of 0.73 (restScale 0.5). Tests:
+  `cloth_hold_tests.rs`,
   `cloth_tear_tests.rs`, `cloth_liquid_tests.rs`. GUI QA item 68, not
   hand-checked. The water balloon clip itself is a scratch probe, not in
   the repo.

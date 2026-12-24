@@ -6,7 +6,9 @@ use parry3d::math::Vector;
 use crate::cloth_hold::{closed, held, keep_out};
 use crate::cloth_liquid::{LiquidField, LiquidOf};
 use crate::cloth_tests::{CLOTH, cloth, cube, grid, volume};
+use crate::flip_cloth::{ClothSheet, ClothWalls};
 use crate::flip_tests::{liquid, run};
+use crate::values::HOLDING;
 use crate::*;
 
 const FRAMES: i32 = 24;
@@ -348,6 +350,36 @@ fn a_popped_balloon_peels_off_and_leaves_its_water_whole() {
         holding.iter().any(|h| *h > 0.5),
         "the rubber on the water still holds it"
     );
+}
+
+#[test]
+fn rubber_peeling_off_its_water_is_no_wall_for_it() {
+    // A closed cloth that held liquid, its points marked holding. Whole,
+    // it walls the liquid in. Torn, the points still on the water peel
+    // off it and wall nothing; once off the water they are walls again.
+    let (points, triangles) = ball(1);
+    let sheets = [ClothSheet {
+        cloth: ClothId(CLOTH),
+        triangles: triangles.clone(),
+    }];
+    let frame = |torn: bool, holding: f32| {
+        let mut f = ClothFrame {
+            cloth: ClothId(CLOTH),
+            positions: points.clone(),
+            velocities: vec![[0.0; 3]; points.len()],
+            ..ClothFrame::default()
+        };
+        f.values.channel_mut(HOLDING, points.len()).fill(holding);
+        if torn {
+            let [a, b, _] = triangles[0];
+            f.torn = vec![[a.min(b), a.max(b)]];
+        }
+        f
+    };
+    let walls = |f: ClothFrame| !ClothWalls::new(&sheets, &[f], 0.0, 0.01).is_empty();
+    assert!(walls(frame(false, 1.0)), "whole, it holds the water in");
+    assert!(!walls(frame(true, 1.0)), "torn, it peels off the water");
+    assert!(walls(frame(true, 0.0)), "off the water, it is a wall again");
 }
 
 #[test]

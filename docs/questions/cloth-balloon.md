@@ -39,8 +39,11 @@
   out of the liquid every substep as far as it went in over that substep
   (`cloth_hold::keep_out`, `LiquidField::way_out`), so the rubber slides
   off the water instead of squeezing it out of the hole, and a point out of
-  the liquid holds nothing any more. A cloth wall pushes the liquid only
-  with its motion across itself. Every number and choice here is
+  the liquid holds nothing any more. While they peel off, the holding
+  points' triangles are no wall for the liquid (`cloth_hold::peeling`):
+  rubber is about a hundredth of the water's mass, and as a wall moving at
+  the rubber's snapping speed it threw a popped balloon's water into spray.
+  A cloth wall pushes the liquid only with its motion across itself. Every number and choice here is
   Operandi's own; no reference behaviour is measured. Not covered: the
   weight pressed hardest at the bottom (it is spread by area), air in a
   half-full cloth pushing back, a cloth that holds two liquids (the one

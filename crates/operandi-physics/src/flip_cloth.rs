@@ -90,7 +90,8 @@ pub(crate) struct ClothWalls {
 
 impl ClothWalls {
     /// The triangles of `sheets` from `cloths` (but those on a torn
-    /// spring or a burnt point), moved on by `since` seconds along their
+    /// spring, a burnt point or rubber peeling off the liquid it held,
+    /// `cloth_hold::peeling`), moved on by `since` seconds along their
     /// points' velocities, bucketed in voxels of `dx`.
     pub fn new(sheets: &[ClothSheet], cloths: &[ClothFrame], since: f32, dx: f32) -> ClothWalls {
         let mut walls = Vec::new();
@@ -101,10 +102,12 @@ impl ClothWalls {
             let n = frame.positions.len().min(frame.velocities.len());
             let removed = frame.removed();
             let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
+            let peeling = crate::cloth_hold::peeling(frame, &removed);
             for t in &sheet.triangles {
                 // A torn spring or a burnt point opened the cloth there:
-                // the liquid goes through the gap.
-                if t.iter().any(|&i| i as usize >= n || gone(i))
+                // the liquid goes through the gap. Rubber peeling off the
+                // water it held is no wall either.
+                if t.iter().any(|&i| i as usize >= n || gone(i) || peeling(i))
                     || crate::cloth_tear::on_torn(t, &frame.torn)
                 {
                     continue;

@@ -29,6 +29,7 @@ use std::collections::HashMap;
 
 use parry3d::math::Vector;
 
+use crate::cloth::ClothFrame;
 use crate::cloth_liquid::LiquidField;
 use crate::values::{HOLDING, Values};
 
@@ -41,6 +42,8 @@ const NUDGE: [f32; 2] = [0.0137, 0.0071];
 const LEAST_SHARE: f32 = 0.02;
 /// Shorter than this a length counts as none.
 const TINY: f32 = 1.0e-12;
+/// A `holding` value above this marks a point as holding.
+const HOLDS: f32 = 0.5;
 
 /// What a closed cloth holds this frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,6 +111,23 @@ pub(crate) fn held(field: &LiquidField, triangles: &[[u32; 3]], x: &[Vector]) ->
     Some(Held { volume, mass })
 }
 
+/// Whether each point of `frame` is rubber peeling off the liquid it
+/// held: its cloth has torn or burnt (`removed`), and the point still
+/// lies on the liquid (`holding`). Such a point keeps out of the liquid
+/// itself (`keep_out`) and isn't a wall for it: rubber is a hundredth or
+/// so of the water's mass and can't push it. As a wall moving at the
+/// rubber's snapping speed it threw the water of a popped balloon into
+/// spray.
+pub(crate) fn peeling<'a>(frame: &'a ClothFrame, removed: &'a [bool]) -> impl Fn(u32) -> bool + 'a {
+    let cut = !frame.torn.is_empty() || removed.iter().any(|r| *r);
+    let holding = frame.values.get(HOLDING).filter(|_| cut);
+    move |i| {
+        holding
+            .and_then(|h| h.get(i as usize))
+            .is_some_and(|h| *h > HOLDS)
+    }
+}
+
 /// Marks every point of a cloth that `holds` liquid this frame
 /// `holding`; a point that was holding and is out of the liquid now goes
 /// back to 0.
@@ -120,7 +140,7 @@ pub(crate) fn mark(values: &mut Values, holds: bool, field: &LiquidField, x: &[V
         return;
     }
     for (h, p) in values.channel_mut(HOLDING, x.len()).iter_mut().zip(x) {
-        if *h > 0.5 && field.at(*p).share <= 0.0 {
+        if *h > HOLDS && field.at(*p).share <= 0.0 {
             *h = 0.0;
         }
     }
@@ -142,7 +162,7 @@ pub(crate) fn keep_out(
 ) {
     for (i, p) in x.iter_mut().enumerate() {
         let free = inv_mass.get(i).is_some_and(|m| *m > 0.0);
-        if !(free && holding.get(i).is_some_and(|h| *h > 0.5)) {
+        if !(free && holding.get(i).is_some_and(|h| *h > HOLDS)) {
             continue;
         }
         let Some(out) = field.way_out(*p) else {
