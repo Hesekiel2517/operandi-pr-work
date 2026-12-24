@@ -480,7 +480,7 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   selection colour. [OP] (Jason 2026-12-22.)
 - **UIC-332** Value strip: a drag in a view shows the values it changes in
   a row at that view's bottom centre, for every tool with number fields
-  and for a Mesh Stack step's own handles: at most three, by name, with any
+  and for a Mesh Stack step's handles and its falloff's: at most three, by name, with any
   mouse button, whether a handle, a haul or the tool's own drag changes
   them; Move, Rotate and Scale show X, Y and Z together. It fades in,
   stays 1 s after the last change or the release, then fades out; while
