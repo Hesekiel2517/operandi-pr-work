@@ -177,6 +177,8 @@ mod clock_tests;
 #[cfg(test)]
 mod cloth_burn_tests;
 #[cfg(test)]
+mod cloth_cloth_tests;
+#[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_couple_tests;
