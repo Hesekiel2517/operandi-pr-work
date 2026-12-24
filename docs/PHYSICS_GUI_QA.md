@@ -314,3 +314,11 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     rocket rises, bursts into sparks, and each spark bursts again. Clear
     Emit by Value: the solver's tab names the emitter. Save, reopen: the
     emitter keeps its type and rows.
+63. Stretched rubber (restScale). Add a 1 m plane with 10 × 10 segments
+    standing upright and make it cloth with its top edge pinned. In the
+    Cloth tab's **Values**, Add Value **restScale**: it starts at 1 and its
+    hover text explains it. Set it to 0.6 and play: the cloth hangs
+    clearly shorter and pulls in at the sides. Set it to 1.4: it hangs
+    lower and folds. Add **breakStretch** 0.5 with restScale 0.5: the cloth
+    tears along the pinned top edge in the first frames. Undo each. Save,
+    reopen: the values are kept.

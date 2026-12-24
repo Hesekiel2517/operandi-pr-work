@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Cloth reads **restScale** on its points: below 1 the cloth wants to be
+  smaller than modelled and pulls in like stretched rubber or shrink film,
+  above 1 it grows. Tearing goes by the scaled length, so pre-stretched
+  rubber tears and snaps back.
+
 - Particles read **radius** (their size) and sand reads **cohesion**
   (pascals that hold grains together), so rules can grow particles or
   make sand wet.

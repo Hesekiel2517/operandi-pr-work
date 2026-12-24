@@ -184,6 +184,8 @@ mod cloth_gpu_tests;
 #[cfg(test)]
 mod cloth_liquid_tests;
 #[cfg(test)]
+mod cloth_rest_scale_tests;
+#[cfg(test)]
 mod cloth_rest_tests;
 #[cfg(test)]
 mod cloth_self_tests;

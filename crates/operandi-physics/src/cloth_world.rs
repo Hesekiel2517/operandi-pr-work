@@ -168,12 +168,17 @@ impl ClothRun {
 
     /// This cloth for one frame of `drive`: held points get no inverse
     /// mass (so the springs hang from them) and the springs take the
-    /// points' stiffness.
+    /// points' stiffness and rest scale.
     fn driven(&self, drive: &Drive) -> ClothRun {
         let held = drive.held_mask(self.mass.len());
         let inv_mass = (self.inv_mass.iter().zip(&held))
             .map(|(w, h)| if *h { 0.0 } else { *w })
             .collect();
+        let shaped = self.rest_scaled(drive.rest_scale.as_deref());
+        let (edges, bends, tethers, rest) = shaped.unwrap_or_else(|| {
+            let own = (&self.edges, &self.bends, &self.tethers, &self.rest);
+            (own.0.clone(), own.1.clone(), own.2.clone(), own.3.clone())
+        });
         let scales = |pairs: &[Span]| -> Vec<f32> {
             drive.stiffness.as_ref().map_or_else(Vec::new, |s| {
                 (pairs.iter())
@@ -181,17 +186,13 @@ impl ClothRun {
                     .collect()
             })
         };
-        let (edge_scale, bend_scale) = (scales(&self.edges), scales(&self.bends));
+        let (edge_scale, bend_scale) = (scales(&edges), scales(&bends));
         let springs = self.springs.as_ref().map(|_| {
             crate::cloth_vbd::Springs::new(
                 self.mass.len(),
                 &[
-                    (
-                        &self.edges[..],
-                        self.desc.stretch_compliance,
-                        &edge_scale[..],
-                    ),
-                    (&self.bends[..], self.desc.bend_compliance, &bend_scale[..]),
+                    (&edges[..], self.desc.stretch_compliance, &edge_scale[..]),
+                    (&bends[..], self.desc.bend_compliance, &bend_scale[..]),
                 ],
             )
         });
@@ -199,20 +200,43 @@ impl ClothRun {
             desc: self.desc.clone(),
             inv_mass,
             mass: self.mass.clone(),
-            edges: self.edges.clone(),
-            bends: self.bends.clone(),
+            edges,
+            bends,
             pins: self.pins.clone(),
-            tethers: self.tethers.clone(),
+            tethers,
             volume: self.volume,
             neighbours: self.neighbours.clone(),
-            rest: self.rest.clone(),
+            rest,
             edge_scale,
             bend_scale,
             springs,
             cut: Mutex::new(None),
         }
     }
+
+    /// The stretch, bend and tether lengths and the kept shape of this
+    /// cloth with each point's rest `scale`; `None` without one. The
+    /// start volume stays: what a closed cloth holds doesn't change.
+    fn rest_scaled(&self, scale: Option<&[f32]>) -> Option<RestShape> {
+        let scale = scale?;
+        let at = |i: usize| scale.get(i).copied().unwrap_or(1.0);
+        let tethers = (self.tethers.iter().enumerate())
+            .map(|(i, &(most, pin))| (most * 0.5 * (at(i) + at(pin as usize)), pin))
+            .collect();
+        let rest = (self.rest.iter().enumerate())
+            .map(|(i, r)| *r * at(i))
+            .collect();
+        Some((
+            cloth_drive::scaled_rest(&self.edges, scale),
+            cloth_drive::scaled_rest(&self.bends, scale),
+            tethers,
+            rest,
+        ))
+    }
 }
+
+/// A cloth's stretch pairs, bend pairs, tethers and kept shape.
+type RestShape = (Vec<Span>, Vec<Span>, Vec<(f32, u32)>, Vec<Vector>);
 
 pub(crate) struct ClothWorld {
     cloths: Vec<ClothRun>,
