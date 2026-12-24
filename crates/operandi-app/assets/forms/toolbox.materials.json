@@ -121,9 +121,9 @@
             "tooltip": "Hide Selected{andBinding}"
           },
           {
-            "command": "Hide Unselected",
-            "label": "Hide Unselected",
-            "tooltip": "Hide Unselected{andBinding}"
+            "command": "Unhide",
+            "label": "Unhide",
+            "tooltip": "Unhide · show every hidden polygon again{andBinding}"
           }
         ]
       }
@@ -134,9 +134,9 @@
         "icons": "text",
         "controls": [
           {
-            "command": "Unhide",
-            "label": "Unhide",
-            "tooltip": "Unhide · show every hidden polygon again{andBinding}"
+            "command": "Hide Unselected",
+            "label": "Hide Unselected",
+            "tooltip": "Hide Unselected{andBinding}"
           }
         ]
       }

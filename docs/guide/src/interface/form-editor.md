@@ -168,7 +168,7 @@ most of these work on a whole material at once:
 | **Assign** | **Set Material**, **Set Part** and **Assign Selection Set** for the selected polygons |
 | **Click Picks By** | What a click goes by: **Material**, **Part** or **Selection Set** |
 | **Select** | **All**, **None**, **Invert**, and **Outline**, which selects the edges around the selection and switches to **Edges** mode |
-| **Show** | **Hide Selected**, **Hide Unselected** and **Unhide** |
+| **Show** | **Hide Selected**, **Unhide** and **Hide Unselected** |
 | **Edit** | **Cut**, **Copy**, **Paste** and **Delete** |
 | **Shape** | **Bevel**, **Extrude**, **Smooth Shift**, **Thicken** and **Flip** |
 
