@@ -370,7 +370,7 @@ fn wire_cost(b: &Bench, a: &mut Operandi, name: &str) {
     b.frame(a, vec![]);
 }
 
-/// OPERANDI_PERF_FILL: where a turning view's time goes with no wire over
+/// OPERANDI_PERF_SURFACE: where a turning view's time goes with no wire over
 /// the fills. A user's 47M-triangle scene of 1,856 meshes turned at
 /// 35 ms a frame with no wire, where another program took 19 ms
 /// (2026-12-24). Full turns, each changing one thing from the first:
@@ -454,6 +454,12 @@ fn perf_big_scene() {
     };
     let name = std::env::var("OPERANDI_PERF_NAME").unwrap_or_else(|_| "scene".into());
     let only = std::env::var("OPERANDI_PERF_ONLY").unwrap_or_default();
+    // OPERANDI_PERF_FULL_FILL: slim fills hand their pixels everything, as
+    // before the lean outputs (gpu.rs `slim_fill_entry`), for a before.
+    crate::gpu::FULL_FILL_TRIAL.store(
+        std::env::var_os("OPERANDI_PERF_FULL_FILL").is_some(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);
@@ -765,7 +771,7 @@ fn perf_big_scene() {
     if std::env::var_os("OPERANDI_PERF_WIRES").is_some() {
         wire_cost(&b, &mut a, &name);
     }
-    if std::env::var_os("OPERANDI_PERF_FILL").is_some() {
+    if std::env::var_os("OPERANDI_PERF_SURFACE").is_some() {
         fill_cost(&b, &mut a, &name);
     }
     println!("PERF {name}/rss_after_orbit_mb {:.0}", rss_mb());

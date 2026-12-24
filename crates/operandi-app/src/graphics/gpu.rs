@@ -5585,6 +5585,34 @@ fn glassy(program: u32) -> bool {
   out.tint_w = vec4<f32>(0.0); out.tint_d = vec4<f32>(0.0);
   return out;
 }
+// What a slim fill's opaque pass hands its pixels: `FillOut` without what
+// is the same at every corner of such a mesh (no UVs, no tints, no
+// Instancer copy) or follows from the rest (`world`). The card keeps
+// every corner's outputs until its pixels are drawn, and a 47M-triangle
+// scene spent most of its frame on that (2026-12-24).
+struct LeanOut {
+  @builtin(position) position: vec4<f32>,
+  @location(0) color: vec4<f32>,
+  @location(1) normal: vec3<f32>,
+  @location(2) map: vec4<f32>,
+  @location(3) local: vec3<f32>,
+  @location(4) @interpolate(flat) program: u32,
+  @location(5) rel: vec3<f32>,
+};
+@vertex fn vs_fill_lean(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: u32, @location(2) c: vec4<f32>) -> LeanOut {
+  let f = diffuse_vertex(diffuse, p, slim_normal(n), c, look.plain_map, vec2<f32>({no_uv}), 0u);
+  var out: LeanOut; out.position = f.position; out.color = f.color; out.normal = f.normal; out.map = f.map;
+  out.local = f.local; out.program = f.program; out.rel = f.rel;
+  return out;
+}
+// `vs_fill_slim`'s outputs again from `vs_fill_lean`'s.
+fn lean_fill(in: LeanOut) -> FillOut {
+  var f: FillOut; f.position = in.position; f.color = in.color; f.world = in.rel + cam.eye.xyz; f.normal = in.normal;
+  f.map = in.map; f.local = in.local; f.uv = vec2<f32>({no_uv}); f.program = in.program;
+  f.tint_w = vec4<f32>(0.0); f.tint_d = vec4<f32>(0.0); f.rel = in.rel;
+  f.inst_r0 = vec4<f32>(1.0, 0.0, 0.0, 0.0); f.inst_r1 = vec4<f32>(0.0, 1.0, 0.0, 0.0); f.inst_r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+  return f;
+}
 // VM-Q11: the Advanced style moves a corner along its normal by its
 // material's displacement (scene units, the item's own space), evaluated
 // here from the per-pixel list, so it follows every drag. Corners without
@@ -5657,7 +5685,9 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
     OpSp(in.local + dly, in.uv + duy, ln, in.color.rgb + dsy, inc),
   );
 }
-@fragment fn fs_fill(in: FillOut) -> @location(0) vec4<f32> {
+@fragment fn fs_fill(in: FillOut) -> @location(0) vec4<f32> { return fill_pixel(in); }
+@fragment fn fs_fill_lean(in: LeanOut) -> @location(0) vec4<f32> { return fill_pixel(lean_fill(in)); }
+fn fill_pixel(in: FillOut) -> vec4<f32> {
   // Opaque scratch alpha carries effect eligibility until the composite.
   let curvature = look.curvature.y > 0.0 ||
       (look.curvature.y < 0.0 && (op_instances[in.program].w & {material_curvature}u) != 0u);
@@ -6173,6 +6203,21 @@ struct DotOut { @builtin(position) position: vec4<f32>, @location(0) color: vec4
 @fragment fn fs_outline_mask() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
 "#;
 
+/// The vertex entry of a slim fill's opaque pass: `vs_fill_lean`, whose
+/// pixels get only what they need. The tests can pick `vs_fill_slim` as
+/// before (`FULL_FILL_TRIAL`), to compare the two.
+fn slim_fill_entry() -> &'static str {
+    #[cfg(test)]
+    if FULL_FILL_TRIAL.load(std::sync::atomic::Ordering::Relaxed) {
+        return "vs_fill_slim";
+    }
+    "vs_fill_lean"
+}
+/// Graphics made while this is set give slim fills `vs_fill_slim`'s full
+/// outputs, as before `vs_fill_lean` (`slim_fill_entry`).
+#[cfg(test)]
+pub(crate) static FULL_FILL_TRIAL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 /// What every pipeline of the resident shader is made with.
 pub(crate) struct PipelineParts<'a> {
     pub(crate) device: &'a wgpu::Device,
@@ -6482,7 +6527,7 @@ fn world_pipelines(
                 &layout,
                 samples,
                 &shader,
-                ("vs_fill_slim", SLIM_FILL),
+                (slim_fill_entry(), SLIM_FILL),
             ),
             clear: [slim_clear(false), slim_clear(true)],
             outline_mask: mask("vs_fill_slim", SLIM_FILL),
@@ -6705,7 +6750,11 @@ fn fill_pipeline_with(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs_fill"),
+            entry_point: Some(if entry == "vs_fill_lean" {
+                "fs_fill_lean"
+            } else {
+                "fs_fill"
+            }),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba8Unorm,
