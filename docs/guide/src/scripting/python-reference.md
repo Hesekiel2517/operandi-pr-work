@@ -66,9 +66,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None, items=None, local=False, selected=False)`
+### `operandi.export_file(path, format=None, items=None, local=False, selected=False, smooth=None)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. smooth=True writes smoothed meshes as their smooth shape in formats that hold plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as their rough cage; left out, stl and 3mf are smooth and the others follow the File I/O preference (the cage unless it is on). Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
 
 ### `operandi.select_items(ids, mode="set")`
 

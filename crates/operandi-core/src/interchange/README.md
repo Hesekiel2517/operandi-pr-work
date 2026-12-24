@@ -22,6 +22,8 @@ separate [`operandi-usd`](../../../operandi-usd/README.md) crate.
   builds packed meshes directly), `stl.rs`, `ply.rs`, `gltf_*.rs`,
   `fbx.rs` / `fbx_write.rs`, `abc.rs`, `threemf.rs` + `zip.rs`,
   `lwo.rs` / `lwo_write.rs`, `lws.rs`, `geo.rs`, `svg.rs`.
+- `smooth_shape.rs`: smoothed meshes in formats of plain polygons: the
+  smooth shape or the cage, and the note that says which was lost.
 - `morph_io.rs`: morph maps through FBX (blend shapes) and glTF (morph
   targets), both ways (spec SPEC-FBX-GLTF-MORPHS), with Morph Influence
   strength as DeformPercent / weights. `gltf_scene/mesh.rs` and

@@ -45,6 +45,10 @@ Each mesh holds at most 100 million points and 100 million polygons
   items are re-wound so normals stay outward. Hidden items are skipped and
   the status line says so. glTF is the exception (below): it keeps the
   hierarchy.
+- Smoothed (subdivision) meshes: STL and 3MF get the smooth shape at the
+  render level; OBJ, PLY, glTF, FBX, Alembic, GEO and SVG get the cage and a
+  note, unless Smooth Shape (Preferences > File I/O) or `smooth:true` says
+  otherwise (`interchange/smooth_shape.rs`).
 - glTF export (stage 1, 2026-11-28, `interchange/gltf_write.rs`) writes
   every visible mesh item, Group Locator, camera and light the File I/O
   choice covers as a node with its local transform, under the nearest

@@ -17,6 +17,9 @@ kept between sessions. On a Mac it is also in the application menu,
 | **Defaults** | **Application**, **Auto-Save**, **Mesh Items**, **UI**, **Tool Settings**, **Scene Save/Export**, **Default Tools** |
 | Others | **File I/O**, **Node Graph**, **Rendering**, **Images & Painting** |
 
+On the **File I/O** page, **Smooth Shape** decides how exports write smoothed
+meshes. See [Exporting a smoothed mesh](../edit/subdivide.md#exporting-a-smoothed-mesh).
+
 The **Input** page sets **Mouse Navigation** (which mouse gestures orbit,
 pan and zoom; the rows under it show the current ones), opens the **Input
 Map...** to change keys, and sets up a pen tablet.
