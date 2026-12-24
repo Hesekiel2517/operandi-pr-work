@@ -78,6 +78,22 @@ fn registered(a: &Operandi, id: &str, out: &mut String) {
     for m in a.kit_ui.menus.iter().filter(|m| m.kit == id) {
         writeln!(out, "menu {} -> {}", m.decl.path, m.decl.command).unwrap();
     }
+    for f in a.forms.kit_forms().filter(|f| f.kit == id) {
+        let slot = f.form.slot.as_ref().map(|s| s.form.as_str());
+        writeln!(out, "form {} slot {slot:?}", f.form.id).unwrap();
+    }
+    for t in &a.kit_ui.tabs {
+        writeln!(out, "tab {:?} {} -> {}", t.label, t.set.label(), t.form).unwrap();
+    }
+    for (key, state) in a.kit_keys() {
+        let binding = &key.binding;
+        writeln!(
+            out,
+            "key {} -> {}: {state:?}",
+            binding.chord, binding.command
+        )
+        .unwrap();
+    }
     for p in kit_panel::panels().iter().filter(|p| p.kit == id) {
         writeln!(
             out,

@@ -390,7 +390,9 @@ impl Operandi {
         if line.starts_with('@') {
             return Some(CommandState::default());
         }
-        self.commands.state(self, line)
+        self.commands
+            .state(self, line)
+            .or_else(|| self.kit_python_state(line))
     }
 
     /// The line is known and can run now (LAY-85's show-only-when).
@@ -1715,9 +1717,7 @@ impl Operandi {
         if tooltip.contains("{chord}") {
             // As the input map displays it (batch 6: the sculpt brushes).
             let chord = self
-                .bindings
-                .get(line)
-                .filter(|b| !b.is_empty())
+                .shown_chord(line)
                 .map_or_else(|| "Unassigned".to_owned(), |b| input::display_chord(b));
             tooltip = tooltip.replace("{chord}", &chord);
         }
@@ -1889,7 +1889,10 @@ impl Operandi {
         }
         self.workbench_reverted(id);
         self.status = match self.forms.revert(id) {
-            Ok(true) => format!("Form {id} is back to its shipped version"),
+            Ok(true) => match self.forms.kit_form(id) {
+                Some(kit) => format!("Form {id} is back to the {} kit's version", kit.kit_name),
+                None => format!("Form {id} is back to its shipped version"),
+            },
             Ok(false) => format!("Form {id} has no changes to revert"),
             Err(e) => format!("Couldn't revert form {id}: {e}"),
         };

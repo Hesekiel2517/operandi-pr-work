@@ -26,11 +26,12 @@ key = "Ctrl+Shift+P"                  # optional, not used yet
 - `command` is one of the kit's own `[[command]]`s or an Operandi command,
   with arguments. Another kit's commands are refused. The entry is greyed,
   with the reason in its tooltip, when the line can't run now.
-- Kits add to the Kits menu only. A path starting with one of Operandi's
-  own menus (`File/`, `Render/` ...) is refused.
+- `[[menu]]` adds to the Kits menu only. A path starting with one of
+  Operandi's own menus (`File/`, `Render/` ...) is refused; use a
+  [form](forms-and-keys.md) for those.
 - At most three submenus deep; the same path twice is refused.
-- `key` is checked and kept but not used yet: shortcuts come from the
-  Input Map.
+- `key` is checked and kept but not used: a kit's keys come from
+  [`[[keymap]]`](forms-and-keys.md#keys).
 
 ## Panels
 
@@ -225,5 +226,6 @@ to the selected layer, or to all layers if none is selected.
 ## Related
 
 - [Tutorial 1: your first kit](first-kit.md) and [Tutorial 2: a panel with Python behind it](python-panel.md)
+- [Kit forms and keys](forms-and-keys.md)
 - [Kit views](views.md)
 - [kit.toml reference](manifest.md#panel)

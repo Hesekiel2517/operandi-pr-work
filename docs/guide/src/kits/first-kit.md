@@ -140,7 +140,8 @@ command = "key_light.add"
 How it works:
 
 - `path` places the entry: submenus first, then its label. Kits always
-  get the **Kits** menu, never Operandi's own menus.
+  get the **Kits** menu, never Operandi's own menus
+  (a [form](forms-and-keys.md) adds to those).
 - The field's `key` is what connects it to the command. The **Add Light**
   button runs `key_light.add` and fills in `name` and `intensity`,
   because the panel has fields with those keys.

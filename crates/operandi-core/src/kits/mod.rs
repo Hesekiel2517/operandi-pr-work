@@ -12,6 +12,7 @@ pub mod kit_folder;
 pub mod kit_get;
 pub mod kit_hydra;
 pub mod kit_import;
+pub mod kit_interface;
 pub mod kit_item_commands;
 pub mod kit_items;
 pub mod kit_live;

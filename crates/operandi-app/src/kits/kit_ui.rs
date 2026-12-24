@@ -13,6 +13,7 @@
 use crate::app_menu::{Entry, Menu, line_action};
 use crate::menu_forms::Maker;
 use crate::*;
+use operandi_core::command_runtime::CommandState;
 use operandi_core::kit_folder::{FoundKit, KitState};
 use operandi_core::kit_manifest::{
     KITS_MENU, MenuDecl, PANEL_STATUS, PanelButton, PanelField, PythonDecl,
@@ -35,6 +36,12 @@ pub(crate) fn palette_hash(panel_id: &str) -> String {
 pub(crate) struct KitUi {
     pub(crate) widgets: super::kit_widget::Host,
     pub(crate) menus: Vec<KitMenu>,
+    /// The toolbox tabs kits add (kit_forms.rs).
+    pub(crate) tabs: Vec<super::kit_forms::KitTab>,
+    /// The `[[python.command]]`s of the kits that are on, by full name.
+    python_commands: std::collections::BTreeSet<String>,
+    /// The kits' own keys (kit_keys.rs).
+    pub(crate) keys: Vec<super::kit_keys::KitKey>,
     pub(crate) panel_revision: u64,
     /// The kits whose panels this app put in the (process-wide) panel
     /// table, so it takes out only its own.
@@ -69,6 +76,11 @@ fn runs_kit_python(kit: &str, python: Option<&PythonDecl>, command: &str) -> boo
     head.split_once('.').is_some_and(|(ns, name)| {
         ns == kit && python.is_some_and(|p| p.commands.iter().any(|c| c.name == name))
     })
+}
+
+/// Why a kit's Python commands can't run now.
+fn not_running(kit: &str) -> String {
+    format!("Kit {kit} isn't running (its Python part hasn't started)")
 }
 
 /// The kits menu's tree from `entries`: submenus by name, in the order
@@ -279,6 +291,7 @@ impl Operandi {
         self.save_kit_panels();
         let mut menus = Vec::new();
         let mut on = std::collections::BTreeSet::new();
+        let mut python_commands = std::collections::BTreeSet::new();
         for kit in found {
             let Ok(m) = &kit.manifest else {
                 continue;
@@ -287,6 +300,8 @@ impl Operandi {
                 continue;
             }
             on.insert(m.kit.id.clone());
+            let python = m.python.iter().flat_map(|p| &p.commands);
+            python_commands.extend(python.map(|c| format!("{}.{}", m.kit.id, c.name)));
             menus.extend(m.menus.iter().map(|d| KitMenu {
                 kit: m.kit.id.clone(),
                 decl: d.clone(),
@@ -316,6 +331,7 @@ impl Operandi {
         }
         self.kit_ui.panel_kits = on;
         self.kit_ui.menus = menus;
+        self.kit_ui.python_commands = python_commands;
         self.sync_kit_palettes();
         self.kit_manager.stale();
     }
@@ -366,6 +382,19 @@ impl Operandi {
             .sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
     }
 
+    /// Whether `line` is a kit's `[[python.command]]`, which the command
+    /// registry doesn't list, and whether it can run now.
+    pub(crate) fn kit_python_state(&self, line: &str) -> Option<CommandState> {
+        let head = line.split_whitespace().next()?;
+        if !self.kit_ui.python_commands.contains(head) {
+            return None;
+        }
+        let (kit, _) = head.split_once('.')?;
+        let running = self.kit_pythons.running.contains_key(kit);
+        let why = (!running).then(|| not_running(kit));
+        Some(CommandState::unless(why.as_deref()))
+    }
+
     /// Adds the Kits menu before Help when kits that are on add entries.
     pub(crate) fn kit_menus(&self, menus: &mut Vec<Menu>, item: Maker<'_>) {
         let make = |e: &KitMenu, label: &str| {
@@ -374,12 +403,7 @@ impl Operandi {
             // `[[python.command]]` runs only while the kit's Python does.
             let line = e.decl.command.trim();
             let why = if e.python {
-                (!self.kit_pythons.running.contains_key(&e.kit)).then(|| {
-                    format!(
-                        "Kit {} isn't running (its Python part hasn't started)",
-                        e.kit
-                    )
-                })
+                (!self.kit_pythons.running.contains_key(&e.kit)).then(|| not_running(&e.kit))
             } else {
                 match self.line_state(line) {
                     Some(s) => s.unavailable,

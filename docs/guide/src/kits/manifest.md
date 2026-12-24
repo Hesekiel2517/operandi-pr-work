@@ -14,7 +14,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | API | Adds | Operandi |
 |---|---|---|
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
-| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]` | kit commands; the Kits menu, panels and views; Python in kits; mesh operations |
+| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[form]]`, `[[keymap]]` (December 2026) | kit commands; the Kits menu, panels and views; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
 | 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
@@ -235,7 +235,31 @@ API 2. One entry in the Kits menu. Details: [kit menus and panels](ui.md).
 | `path` | text | yes | Submenus and the label, split by `/` (`Kits/Toy/Add Pair`; `Kits/` may be left out). At most 3 submenus; not one of Operandi's own menus. |
 | `command` | text | yes | The line it runs: one of the kit's `[[command]]`s or an Operandi command. |
 | `separator_before` | boolean | no | A separator above the entry. |
-| `key` | text | no | Checked and kept, not used yet. |
+| `key` | text | no | Checked and kept, not used. A key is a [`[[keymap]]`](#keymap). |
+
+## [[form]]
+
+API 2, from December 2026. A form in Operandi's own menus, toolbox, tool bars or pies. Details: [kit forms and keys](forms-and-keys.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | text | yes | A `.json` form file inside the kit folder. Its `id` starts `kit.<kit id>.`; its `slot` says which form it joins. |
+| `tab` | text | no | Makes the form a toolbox tab of this name, up to 24 characters. |
+| `tool_set` | text | no | The tool set the tab is in. Default `Model`. Needs `tab`. |
+
+## [[keymap]]
+
+API 2, from December 2026. A key for a command line. It never takes a key in use. Details: [keys](forms-and-keys.md#keys).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `line` | text | yes | As `command` for `[[menu]]`. |
+| `chord` | text | yes | The key, as the Input Map writes it (`Ctrl+Shift+Alt+N`). |
+| `layout` | text | no | Works only in the layout of this name. |
+| `panel` | text | no | Where the pointer must be: `anywhere` (default), `view`, `itemsList`, `meshStack` or `channelsList`. |
+| `modes` | text | no | Selection modes, split by commas: `vertex`, `edge`, `polygon`, `item`. Default: every mode the command works in. |
+| `tool` | text | no | `any` (default), `idle` (no tool active) or `live`. |
+| `active_tool` | text | no | Works only while this tool is active. |
 
 ## [[panel]]
 

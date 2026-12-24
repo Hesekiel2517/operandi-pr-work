@@ -30,6 +30,7 @@ tutorial closest to what you want.
 | A button that runs a few existing commands | `[[command]]` | 2 | [Kit commands](commands.md) |
 | A command that works something out | `[python]`, `[[python.command]]` | 2 | [The Python part](python.md) |
 | Entries in the **Kits** menu, a panel | `[[menu]]`, `[[panel]]` | 2 | [Menus and panels](ui.md) |
+| Buttons in Operandi's own menus, toolbox and pies; keys | `[[form]]`, `[[keymap]]` | 2 | [Forms and keys](forms-and-keys.md) |
 | A pane in the layout with a picture or a stack of layers | `[[view]]` | 2 | [Kit views](views.md) |
 | An operation in the Mesh Stack | `[[meshop]]` | 2 | [Mesh operations](mesh-operations.md) |
 | A link to another program | `[python]`, `[permissions]` | 2 | [Timers and threads](python.md#timers-and-threads) |
@@ -51,8 +52,8 @@ changing.
 
 Knowing this before you start saves an afternoon:
 
-- add entries to Operandi's own menus, to **File > Export**, or set keys.
-  A person can put a kit's command on any menu or key themselves;
+- add a file type to **File > Export**;
+- bring its own icons;
 - dock a panel into the layout (a view can);
 - open dialogs or show progress bars, except while importing;
 - read which points, edges or polygons are selected from Python. A mesh
@@ -82,6 +83,7 @@ Knowing this before you start saves an afternoon:
 | [`tri_import`](https://github.com/operandi3d/operandi/tree/main/examples/kits/tri_import) | Tutorial 4: a Python helper importer plus a command (API 2). |
 | [`off_import`](https://github.com/operandi3d/operandi/tree/main/examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`command_macro`](https://github.com/operandi3d/operandi/tree/main/examples/kits/command_macro) | Commands only, no helper (API 2). |
+| [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 

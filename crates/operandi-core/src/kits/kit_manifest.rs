@@ -149,6 +149,13 @@ pub struct KitManifest {
     /// kit API 3; `kit_materials`).
     #[serde(default, rename = "material")]
     pub materials: Vec<MaterialKindDecl>,
+    /// Forms the kit adds to Operandi's menus, toolbox, toolbars and pies
+    /// (`[[form]]`, API 2; `kit_interface`).
+    #[serde(default, rename = "form")]
+    pub forms: Vec<crate::kits::kit_interface::FormDecl>,
+    /// Keys for command lines (`[[keymap]]`, API 2; `kit_interface`).
+    #[serde(default, rename = "keymap")]
+    pub keymaps: Vec<crate::kits::kit_interface::KeymapDecl>,
 }
 
 /// One `[[material]]`: a material kind a kit's renderer draws (an Octane
@@ -1090,7 +1097,7 @@ impl KitManifest {
 
     /// A `[[menu]]` command or `[[panel.button]]` line: the kit's own
     /// command (arguments it declares) or an Operandi command.
-    fn check_line(&self, line: &str, what: &str) -> Result<()> {
+    pub(super) fn check_line(&self, line: &str, what: &str) -> Result<()> {
         let head = line
             .split_whitespace()
             .next()
@@ -1435,6 +1442,7 @@ impl KitManifest {
         self.check_menus()?;
         self.check_panels()?;
         self.check_views()?;
+        self.check_interface()?;
         let mut seen = std::collections::BTreeSet::new();
         for imp in &self.importers {
             if imp.label.trim().is_empty() {
