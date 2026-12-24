@@ -252,8 +252,10 @@ fn keys_are_kept_checked_and_optional() {
     let tapered = ok(&e, id);
     assert_ne!(tapered, plain);
     let bytes = persistence::encode(&e.scene).unwrap();
-    let mut reopened = Editor::default();
-    reopened.scene = persistence::decode(&bytes).unwrap();
+    let reopened = Editor {
+        scene: persistence::decode(&bytes).unwrap(),
+        ..Default::default()
+    };
     assert_eq!(ok(&reopened, id), tapered);
     e.dispatch(Command::Undo).unwrap();
     assert_eq!(ok(&e, id), plain);
