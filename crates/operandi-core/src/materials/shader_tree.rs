@@ -645,6 +645,18 @@ impl Default for ShaderTree {
 }
 
 impl ShaderTree {
+    /// A tree of just these layers, `next_id` being the first free id: what
+    /// a preset's own small scene holds.
+    pub(crate) fn of_nodes(nodes: Vec<Node>, next_id: NodeId) -> Self {
+        Self {
+            nodes,
+            next_id,
+            outputs: Default::default(),
+            node_graphs: Default::default(),
+            node_views: Default::default(),
+        }
+    }
+
     /// The default layers. `next_id` doesn't count: a tree that only had
     /// layers added and deleted again saves like a new one. A Material
     /// with the pre-v41 OpenPBR values counts as untouched too: an older
