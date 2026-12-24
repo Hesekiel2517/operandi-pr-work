@@ -236,7 +236,9 @@ impl Request {
     fn edits(&self) -> bool {
         match self {
             Request::Run(line) => line_edits(line),
-            Request::Bridge(name, _) => !(name.ends_with("_get") || name == "mesh_check"),
+            Request::Bridge(name, _) => {
+                !(name.ends_with("_get") || name == "mesh_check" || name == "scene_info")
+            }
             Request::MaterialSet(..)
             | Request::AnimSet(..)
             | Request::MeshSet { .. }

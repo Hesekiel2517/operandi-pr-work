@@ -244,11 +244,37 @@ impl Operandi {
     }
 
     fn kit_pref_answer(&self, name: &str, value: &str) -> Result<String> {
+        let (settings, row) = self.kit_pref_row(name)?;
+        let folder = self.environment.paths().kit_settings();
+        if value == "?" {
+            return Ok(row.text(&settings.values(&folder)?[&row.key]));
+        }
+        kit_setting_rows::set(&folder, &settings.kit, &row.key, Some(row.parse(value)?))?;
+        Ok("Ready".into())
+    }
+
+    /// The value of preference `kit.<kit id>.<key>`, a choice by its name;
+    /// `None` when `name` isn't a kit's.
+    pub(crate) fn kit_pref_read(&self, name: &str) -> Option<Result<Value>> {
+        let ours = name.get(..PREFIX.len())?.eq_ignore_ascii_case(PREFIX);
+        ours.then(|| {
+            let (settings, row) = self.kit_pref_row(&name[PREFIX.len()..])?;
+            let folder = self.environment.paths().kit_settings();
+            let value = settings.values(&folder)?[&row.key].clone();
+            Ok(match row.kind.as_str() {
+                "choice" => row.text(&value).into(),
+                _ => value,
+            })
+        })
+    }
+
+    /// The kit and the row that `<kit id>.<key>` names.
+    fn kit_pref_row(&self, name: &str) -> Result<(KitSettings, SettingDecl)> {
         let (kit, key) = name.split_once('.').unwrap_or((name, ""));
         let settings = kit_setting_rows::kit(&kit.to_ascii_lowercase())
             .filter(|s| self.kit_ui.panel_kits.contains(&s.kit))
             .ok_or_else(|| format!("No kit \"{kit}\" that is on has preferences"))?;
-        let row = settings.row(key).ok_or_else(|| {
+        let row = settings.row(key).cloned().ok_or_else(|| {
             let names: Vec<String> = settings
                 .rows
                 .iter()
@@ -259,12 +285,7 @@ impl Operandi {
                 names.join(", ")
             )
         })?;
-        let folder = self.environment.paths().kit_settings();
-        if value == "?" {
-            return Ok(row.text(&settings.values(&folder)?[&row.key]));
-        }
-        kit_setting_rows::set(&folder, &settings.kit, &row.key, Some(row.parse(value)?))?;
-        Ok("Ready".into())
+        Ok((settings, row))
     }
 
     /// Puts kit `kit`'s page back to the kit's defaults (Reset Panel).
