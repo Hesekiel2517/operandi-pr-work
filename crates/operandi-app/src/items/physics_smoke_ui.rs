@@ -681,7 +681,7 @@ fn source_rows(
 }
 
 /// A frame, or Auto (from the start / to the end).
-fn frame_row(ui: &mut Ui, label: &str, value: &mut Option<i32>) {
+pub(crate) fn frame_row(ui: &mut Ui, label: &str, value: &mut Option<i32>) {
     crate::option_row::field_row(ui, label, |ui| {
         let mut auto = value.is_none();
         if ui.checkbox(&mut auto, "Auto").changed() {

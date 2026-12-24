@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A liquid's **Keep Full** turns its mesh into a tap or a nozzle: the
+  mesh stays full of liquid, and what leaves it at its Start Velocity
+  pours on, from **Keep Full Start** to **Keep Full End** (native version
+  207).
 - Particles read **radius** (their size) and sand reads **cohesion**
   (pascals that hold grains together), so rules can grow particles or
   make sand wet.

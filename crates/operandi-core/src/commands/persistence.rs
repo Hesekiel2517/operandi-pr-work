@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = TIME_SCALE_VERSION;
+const CURRENT_VERSION: u32 = KEEP_FULL_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -247,6 +247,18 @@ const FORCE_BY_VALUE_VERSION: u32 = 190;
 
 fn has_force_by_value(scene: &Scene) -> bool {
     (scene.items.iter()).any(|item| item.physics_force().is_some_and(|f| f.by_value.is_some()))
+}
+
+/// Version 207: a liquid whose mesh stays full (Keep Full, a tap or a
+/// nozzle, PHYS-Q61). An older build would fill it once.
+const KEEP_FULL_VERSION: u32 = 207;
+
+fn has_keep_full(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.continuum().is_some_and(|c| {
+            c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some()
+        })
+    })
 }
 
 /// Version 202: a liquid with its own Viscosity or Density (PHYS-Q54).
@@ -2257,7 +2269,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 101] = [
+    let checks: [(VersionCheck, u32); 102] = [
+        (has_keep_full, KEEP_FULL_VERSION),
         (has_time_scale, TIME_SCALE_VERSION),
         (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
@@ -3307,6 +3320,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
+    if doc.version < KEEP_FULL_VERSION && has_keep_full(&doc.scene) {
+        return Err(format!(
+            "A liquid that keeps its mesh full requires native version {KEEP_FULL_VERSION}"
+        ));
+    }
     if doc.version < ELEMENT_EMIT_VERSION && has_element_emitters(&doc.scene) {
         return Err(format!(
             "An emitter that emits from elements requires native version {ELEMENT_EMIT_VERSION}"

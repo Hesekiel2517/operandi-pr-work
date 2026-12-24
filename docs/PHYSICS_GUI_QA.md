@@ -314,3 +314,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     rocket rises, bursts into sparks, and each spark bursts again. Clear
     Emit by Value: the solver's tab names the emitter. Save, reopen: the
     emitter keeps its type and rows.
+62. A tap (plan section 15). Add a cube 0.1 m wide at y = 0.6 and make it
+    a Liquid Material Body; Domain: Automatic off, Min −0.5, 0, −0.5, Max
+    0.5, 0.8, 0.5; Start Velocity 0, −1, 0. Under Behaviour, Keep Full
+    Start and Keep Full End are grey and say to switch Keep Full on. Switch
+    it on: they light up, both Auto. Play: a square stream pours from the
+    cube and pools on the floor, and the cube stays full. Keep Full Start
+    10: the cube is empty until frame 10, then pours. Keep Full End 30: it
+    stops pouring after frame 30 and the last of it falls. Undo three
+    times: Keep Full is off and the cube only falls. Save, reopen: the rows
+    stay.
