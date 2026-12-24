@@ -128,7 +128,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo(),
     script("tool.drop", Tools, "Drops the active tool, keeping its edit.").undo(),
     // MP-01: opens a form as a pop-over; Space runs it for Mini Properties.
-    script("attr.formPopover", View, "Shows a form in a floating panel (form:MiniProps is Mini Properties, the floating Tool Properties); again hides it. Needs the window.")
+    script("attr.formPopover", View, "Shows a form in a floating panel (form:MiniProps is Mini Properties, the floating Tool Properties); again hides it.")
         .args(&[
             arg("form", TEXT, N),
             opt("proficiency", TEXT, N, None),
