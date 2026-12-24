@@ -1,5 +1,9 @@
 # Specification questions and deferred combinations
 
+New questions go in their own file in [docs/questions](questions/README.md),
+not here. The entries below keep their ids and are corrected or answered in
+place.
+
 - **Colour maps, SPEC-COLOUR-MAPS v1.8 (CLR-xx).** Set Value in Item mode
   isn't measured and is refused with a reason.
 - **Vertex Maps list, SPEC-VMAP-LIST (VML-xx).** VML-Q02: does a map renamed
@@ -13262,6 +13266,14 @@ wait for the actors and actions measurements. Choices are *provisional*.
 - **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
   Ours shows them in the view, and in Tool Properties while no other tool
   is on.
+
+## Polygon Bevel's Thicken (2026-12-24, branch bevel-thicken-parity)
+
+- Built as measured (PBT-01..11). **PBT-Q1 (open, left as they were):**
+  holding Shift in the 3D view, falloffs, subdivision polygons, edges shared
+  by three or more polygons, the back copy's material and maps, Edges set to
+  Outer, and whether the Mesh Stack step's front group includes the back
+  copies (ours does, with Group Polygons on and off).
 
 ## Value strip (UIC-332, 2026-12-24)
 

@@ -2,7 +2,7 @@
 <!-- Written by crates/operandi-app/src/commands/guide_commands_tests.rs from the command registry. Don't edit by hand: run OPERANDI_BLESS_GUIDE=1 scripts/check-fast.sh guide_commands -->
 # Commands
 
-Every button, menu entry, key and script in Operandi runs a command. This page lists all 1700 of them: 1226 script commands (dotted names such as `poly.flip`) and 474 action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
+Every button, menu entry, key and script in Operandi runs a command. This page lists all of them: the script commands (dotted names such as `poly.flip`) and the action phrases (the plain names the **Input Map** and menus use, such as `Grow`). It is made from Operandi's own command list, so it matches the version it came with.
 
 ## How to run a command
 
@@ -830,7 +830,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.form.preview [on:bool] [form:text]` | Shows (or hides) the selected form, or form:, drawn in the Form Editor; bare toggles. Needs the window. | `operandi.form.preview` |
 | `operandi.form.revert form:text` | Puts form: (a toolbox form id, e.g. toolbox.uv) back to its shipped version and drops your copy. Needs the window. | `operandi.form.revert toolbox.uv` |
 | `operandi.form.select form:text [index:int]` | Opens the Form Editor on form: (and its control index:): Show in Form Editor. Needs the window. | `operandi.form.select form:toolbox.uv` |
-| `operandi.form.set attr:text [value:text] [index:int] [form:text]` | Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, showWhen, slot, slotAt, slotSort, columns, group). Needs the window. | `operandi.form.set attr:workbench value:true form:my.tools` |
+| `operandi.form.set attr:text [value:text] [index:int] [form:text]` | Sets property attr: to value: on control index: of form:, or on the form itself without index: (label, style, icons, iconSize, workbench, dynamic, showWhen, slot, slotAt, slotSort, columns, group). Needs the window. | `operandi.form.set attr:workbench value:true form:my.tools` |
 | `operandi.form.setIcon index:int [name:text] [file:path] [form:text]` | Sets control index: of form:'s icon: name: a built-in icon, file: a PNG, JPEG or SVG (copied into the data folder's Layouts/Icons), neither clears it. Needs the window. | `operandi.form.setIcon index:0 name:action-center form:my.pie` |
 | `operandi.form.slot index:int [line:text] [sub:text] [label:text] [form:text]` | Sets slot index: (0 = top, clockwise) of pie form: to run line:, to open sub-pie sub:, or, with neither, to be empty. label: names it. A pie can't open itself, even through its sub-pies. Needs the window. | `operandi.form.slot index:2 line:{View Right} label:Right form:my.pie` |
 | `operandi.form.swap a:int b:int [form:text]` | Swaps slots a: and b: of pie form: (the Form Editor's drag between slots); the other slots stay where they are. Needs the window. | `operandi.form.swap a:0 b:4 form:my.pie` |
