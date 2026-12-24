@@ -154,6 +154,9 @@ fn command(name: &str, args: Value) -> Value {
 #[test]
 fn an_approved_kits_commands_steps_and_drivers_run_without_a_window() {
     let data = data("run", false);
+    // The kit's timer has nothing left to do: its new mesh would take the
+    // selection, and the Mesh Stack step with it.
+    std::fs::write(data.0.join("ticked"), "").unwrap();
     let stack = json!([{
         "kind": "headless_kit.double", "version": 1, "settings": {}, "inputs": [null],
         "outputs": [{"channel": "pos.X", "mix": {"mode": "override"}}],
