@@ -163,3 +163,115 @@ fn a_kits_start_timers_and_stop_take_the_apps_turns_with_the_app_program() {
         app.kit_pythons.workers.leaving.is_empty()
     });
 }
+
+const COMMANDS: &str = r#"
+import operandi
+
+def grow(amount, size, turn, both, kind, name):
+    operandi.run('mesh.new')
+    operandi.run('mesh.new')
+    print(repr((amount, size, turn, both, kind, name)))
+
+def count(of):
+    return {'of': of, 'items': len(operandi.items())}
+
+def twice():
+    first = operandi.run('jobsKit.count', of='x', check=False)
+    print('own: ' + str(first))
+"#;
+
+const TABLES: &str = r#"
+[[command]]
+name = "jobsKit.grow"
+help = "Adds two meshes."
+label = "Grow"
+callback = "grow"
+[[command.arg]]
+name = "amount"
+type = "percent"
+default = "50%"
+[[command.arg]]
+name = "size"
+type = "distance"
+default = "10cm"
+[[command.arg]]
+name = "turn"
+type = "angle"
+default = "30"
+[[command.arg]]
+name = "both"
+type = "boolean"
+default = "on"
+[[command.arg]]
+name = "kind"
+type = "choice"
+choices = ["Soft", "Hard"]
+default = "Soft"
+[[command.arg]]
+name = "name"
+type = "text"
+default = ""
+
+[[command]]
+name = "jobsKit.count"
+help = "Counts the items."
+callback = "count"
+effect = "query"
+[[command.arg]]
+name = "of"
+type = "text"
+
+[[command]]
+name = "jobsKit.twice"
+help = "Calls its own command."
+callback = "twice"
+effect = "side_effect"
+
+[[menu]]
+path = "Jobs/Grow"
+command = "jobsKit.grow"
+"#;
+
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_function_runs_as_a_command_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("commands");
+    bench.turn_on("jobs_commands", TABLES, COMMANDS);
+    let before = bench.labels().len();
+    let why = |app: &Operandi| app.line_state("jobsKit.grow").unwrap().unavailable;
+    assert_eq!(why(&bench.app), None);
+
+    // Typed or from a menu: one undo step, plain values.
+    bench
+        .app
+        .execute("jobsKit.grow size:2m kind:hard name:{a b}");
+    let said = "(0.5, 2.0, 30.0, True, 'Hard', 'a b')";
+    bench.until("grown", |app| printed(app, said) && !app.python.running());
+    assert_eq!(bench.labels()[before..], ["Grow"]);
+    bench.app.execute("jobsKit.grow size:2parsecs");
+    assert!(bench.app.status.contains("size"), "{}", bench.app.status);
+    bench.app.execute("jobsKit.count of:them");
+    bench.until("answered", |app| app.status.contains("\"of\""));
+
+    // A script waits for it, gets its value, and stays one undo step.
+    let items = bench.app.editor.scene.items.len();
+    let code = "operandi.run('mesh.new')\na = operandi.run('jobsKit.grow')\nb = operandi.run('jobsKit.count', of='me')\nprint(str(a) + str(b))\n";
+    let script = operandi_python::Source::file_text(format!("import operandi\n{code}"), "s.py");
+    bench.app.python_start(script);
+    let answer = format!("None{{'of': 'me', 'items': {}}}", items + 3);
+    bench.until("the script has its answers", |app| printed(app, &answer));
+    bench.until("the script ended", |app| !app.python.running());
+    assert_eq!(bench.labels()[before..], ["Grow", "Script s.py"]);
+
+    // Its own command while it runs one: refused, not stuck.
+    bench.app.execute("jobsKit.twice");
+    bench.until("refused", |app| printed(app, "own: False"));
+
+    bench.app.kit_pythons.workers.retire("jobs_commands");
+    assert_eq!(why(&bench.app).as_deref(), Some("Kit jobs_commands is off"));
+    bench.app.execute("jobsKit.grow");
+    assert!(bench.app.status.contains("is off"), "{}", bench.app.status);
+}

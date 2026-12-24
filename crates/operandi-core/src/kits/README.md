@@ -50,7 +50,8 @@ capabilities, `[[meshop]]`) and `kit_worker_package.rs` (the rest).
 API 4 package validation, dependency locks and private staging live in
 `kit_worker_package.rs`. The loaders register an API 4 kit's shared tables
 while its files are approved (`KitState::approved`, `KitState::is_on`), and
-never its worker callbacks.
+never its worker callbacks. A `[[command]]` with a `callback` registers like
+any other; the app runs it in the worker (`kits/kit_command_run.rs`).
 
 `kit_draw_check.rs` checks API 4 draw lists for tools, widgets and kit
 item drawings, each with its own profile (spaces, handles, byte budget).

@@ -23,6 +23,8 @@ pub struct Binding<'a> {
     pub source: &'a [u8],
     pub catalog: &'a Catalog,
     pub evaluations: &'a [(EvaluationKind, &'a str)],
+    /// The functions its commands name.
+    pub commands: &'a [&'a str],
     pub wheels: &'a [(&'a str, Option<&'a str>)],
 }
 
@@ -194,6 +196,7 @@ mod binding_impl {
             source,
             catalog,
             evaluations,
+            commands,
             wheels,
         } = binding;
         let sys = PyModule::import(py, "sys")?;
@@ -220,7 +223,7 @@ mod binding_impl {
         let stop = optional_callable(&module, "stop")?.is_some();
         let callback = optional_callable(&module, "callback")?;
         if callback.is_none()
-            && (evaluations.is_empty()
+            && ((evaluations.is_empty() && commands.is_empty())
                 || ["tool.input", "ui.widget", "scene.events"]
                     .iter()
                     .any(|name| operandi_kit_api::capability::query(catalog, name, 1).is_some()))
@@ -231,11 +234,15 @@ mod binding_impl {
         }
         let bulk = optional_callable(&module, "callback_bulk")?;
         let mut resolved = Evaluations::new();
+        let missing = |name: &str| {
+            pyo3::exceptions::PyTypeError::new_err(format!("Kit entry is missing {name}"))
+        };
         for &(kind, name) in evaluations {
-            let function = optional_callable(&module, name)?.ok_or_else(|| {
-                pyo3::exceptions::PyTypeError::new_err(format!("Kit entry is missing {name}"))
-            })?;
+            let function = optional_callable(&module, name)?.ok_or_else(|| missing(name))?;
             resolved.insert((kind, name.to_owned()), function);
+        }
+        for &name in commands {
+            optional_callable(&module, name)?.ok_or_else(|| missing(name))?;
         }
         Ok(EntryPoints {
             callback,

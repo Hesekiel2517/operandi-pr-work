@@ -4,7 +4,7 @@ mod approval;
 mod callbacks;
 mod driver_host;
 mod evaluation;
-mod jobs;
+pub(super) mod jobs;
 #[cfg(test)]
 mod jobs_tests;
 mod mesh_positions;
@@ -647,6 +647,12 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
                 .filter_map(|item| Some((EvaluationKind::ItemDraw, item.draw.as_deref()?))),
         )
         .collect();
+    let commands: Vec<_> = package
+        .manifest
+        .commands
+        .iter()
+        .filter_map(|command| command.callback.as_deref())
+        .collect();
     match &package.entry {
         EntryPoint::None => Err("This kit has no worker".into()),
         EntryPoint::Echo => Ok(callbacks_only(|request, packet| {
@@ -664,6 +670,7 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
                 source,
                 catalog: &catalog,
                 evaluations: &evaluations,
+                commands: &commands,
                 wheels: &package.dependencies().collect::<Vec<_>>(),
             };
             operandi_python::kit_worker::load(binding, outbox)

@@ -49,6 +49,7 @@ when it has a command: kit commands and Python run any command line.
 |---|---|---|---|
 | File importers | Yes | `[[importer]]` | `kits/kit_import.rs` |
 | Commands made of command lines | Yes | `[[command]]` | `kits/kit_commands.rs` |
+| Commands that run a kit worker's function (API 4) | Yes | `[[command]]` `callback` | `kits/kit_commands.rs`, app `kits/kit_command_run.rs` |
 | A Python part: commands and timers | Yes | `[python]` | `kits/kit_manifest.rs` |
 | Mesh operations | Yes | `[[meshop]]` | `meshops/meshop_types.rs` |
 | Entries in the Kits menu | Yes | `[[menu]]` | `kits/kit_manifest.rs` |

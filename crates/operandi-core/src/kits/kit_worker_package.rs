@@ -171,11 +171,17 @@ impl WorkerPackage {
             || !drivers.is_empty()
             || !contract.meshops.is_empty()
             || contract.asks_capabilities()
-            || items.iter().any(|item| item.draw.is_some());
+            || items.iter().any(|item| item.draw.is_some())
+            || has_callback_command(&parts);
         let (entry, wheels) = entry_point(runtime, needs_worker, &files)?;
         kit_driver_package::check(&contract.kit.id, &entry, &drivers)?;
         check_items(&entry, &items)?;
         let manifest = KitManifest::with_parts(contract.kit.clone(), parts)?;
+        if !matches!(entry, EntryPoint::Python { .. })
+            && manifest.commands.iter().any(|c| c.callback.is_some())
+        {
+            return Err("[[command]] callback needs a Python [runtime]".into());
+        }
         if interaction.widget.is_some() {
             check_widget_id(&manifest)?;
         }
@@ -209,6 +215,12 @@ const SHARED_TABLES: [&str; 9] = [
     "hydra",
     "material",
 ];
+
+/// Whether a `[[command]]` names a function of the kit's program.
+fn has_callback_command(parts: &toml::Table) -> bool {
+    let commands = parts.get("command").and_then(toml::Value::as_array);
+    commands.is_some_and(|all| all.iter().any(|c| c.get("callback").is_some()))
+}
 
 /// Moves the shared tables out of `table`.
 fn take_parts(table: &mut toml::Table) -> Result<toml::Table> {

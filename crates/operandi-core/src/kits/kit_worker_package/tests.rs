@@ -371,3 +371,65 @@ fn an_approval_is_for_the_files_it_was_given_for() {
     state.forget("loom");
     assert_eq!(state, kit_folder::KitState::default());
 }
+
+const CALLBACK: &str = r#"
+[kit]
+id = "cb_kit"
+name = "Callbacks"
+version = "1.0.0"
+api_version = 4
+licence = "MIT"
+
+[runtime]
+python = "entry.py"
+
+[[command]]
+name = "cb_kit.go"
+help = "Goes."
+callback = "go"
+"#;
+
+fn with_program(manifest: &str) -> Result<WorkerPackage> {
+    let entry = b"def go(): pass";
+    let lock = format!(
+        "target = {:?}\npython_tag = \"cpython-314\"\n[[file]]\npath = \"entry.py\"\nsha256 = {:?}\nversion = \"1\"\nlicence = \"MIT\"\n",
+        this_platform(),
+        sha256_hex(entry)
+    );
+    WorkerPackage::from_files(vec![
+        (MANIFEST_FILE.into(), manifest.as_bytes().to_vec(), None),
+        (LOCK_FILE.into(), lock.into_bytes(), None),
+        ("entry.py".into(), entry.to_vec(), None),
+    ])
+}
+
+#[test]
+fn a_callback_command_is_checked_before_anything_runs() {
+    let package = with_program(CALLBACK).unwrap();
+    let command = &package.manifest.commands[0];
+    assert_eq!(command.effect(), crate::kit_commands::Effect::Edit);
+    assert_eq!(command.label(), "cb_kit.go");
+
+    let more = |line: &str| format!("{CALLBACK}{line}\n");
+    let two_lines =
+        "[[command]]\nname = \"cb_kit.two\"\nhelp = \"Two.\"\nrun = [\"cb_kit.go\", \"mesh.new\"]";
+    for (manifest, says) in [
+        (more("run = [\"mesh.new\"]"), "run or callback, not both"),
+        (more("undo = false"), "with effect, not undo"),
+        (more("label = \" \""), "one line of text"),
+        (more("effect = \"magic\""), "magic"),
+        (more(two_lines), "can only be the one line"),
+        (
+            CALLBACK.replace("\"go\"", "\"a.b\""),
+            "must name a function",
+        ),
+    ] {
+        let e = with_program(&manifest).err().unwrap();
+        assert!(e.contains(says), "{says}: {e}");
+    }
+    // Without a Python program there is no function to run.
+    let bare = CALLBACK.replace("[runtime]\npython = \"entry.py\"\n", "");
+    let files = vec![(MANIFEST_FILE.into(), bare.into_bytes(), None)];
+    let e = WorkerPackage::from_files(files).err().unwrap();
+    assert!(e.contains("needs a Python [runtime]"), "{e}");
+}

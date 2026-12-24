@@ -59,6 +59,23 @@ impl Workers {
         Some(activation)
     }
 
+    /// The jobs of kit `id`'s process, or why it can't run one now.
+    pub(crate) fn jobs(&self, id: &str) -> Result<Jobs> {
+        let Some(kit) = self.kits.get(id) else {
+            return Err(format!("Kit {id} is off"));
+        };
+        let name = &kit.name;
+        match &kit.state {
+            State::Running(running) => Ok(running.jobs()),
+            State::Checking(_) | State::Loading(_) | State::Starting(_) | State::Probing(_) => {
+                Err(format!("{name} is still starting"))
+            }
+            State::NoWorker | State::Failed(_) => {
+                Err(format!("{name} stopped: choose Reload in System > Kits…"))
+            }
+        }
+    }
+
     /// Lets go of the kits that have stopped, or take too long.
     pub(super) fn poll_leaving(&mut self) {
         self.leaving.retain(|kit| {
@@ -89,6 +106,6 @@ impl Workers {
     }
 }
 
-fn source(job: &KitJob) -> Source {
+pub(crate) fn source(job: &KitJob) -> Source {
     Source::kit(job.code.clone(), &job.kit, job.label.clone())
 }

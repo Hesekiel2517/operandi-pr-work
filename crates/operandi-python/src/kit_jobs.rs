@@ -208,8 +208,13 @@ pub fn answering_job(
     args: &serde_json::Map<String, serde_json::Value>,
 ) -> KitJob {
     let mut job = command_job(kit, command, label, args);
-    job.code = job.code.replace("._kit_command(", "._kit_command_answer(");
+    job.code = answering(&job.code);
     job
+}
+
+/// A [`command_job`]'s code, answering.
+pub fn answering(code: &str) -> String {
+    code.replacen("._kit_command(", "._kit_command_answer(", 1)
 }
 
 /// Ordinary posts use the kit's queue. Timer retries own their exact tick.

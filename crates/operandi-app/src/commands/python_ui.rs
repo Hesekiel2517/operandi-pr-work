@@ -106,6 +106,9 @@ impl Host for AppHost<'_> {
     ) -> Option<std::result::Result<operandi_python::KitCall, String>> {
         self.0.kit_call(line)
     }
+    fn kit_script(&mut self, line: &str) -> Option<std::result::Result<Script, String>> {
+        self.0.kit_script(line)
+    }
     fn query(&mut self, line: &str) -> std::result::Result<String, String> {
         match self.0.app_query(line) {
             Some(answer) => Ok(answer),

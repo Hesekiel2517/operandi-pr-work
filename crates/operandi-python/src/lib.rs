@@ -211,6 +211,11 @@ pub trait Host {
     fn kit_call(&mut self, _line: &str) -> Option<Result<KitCall, String>> {
         None
     }
+    /// The kit command `line` names when a function in the kit's own process
+    /// runs it, started; `None` for every other line.
+    fn kit_script(&mut self, _line: &str) -> Option<Result<Script, String>> {
+        None
+    }
     /// Answers a query line; refuses a line that isn't one.
     fn query(&mut self, line: &str) -> Result<String, String> {
         query_editor(self.editor(), line)
@@ -687,6 +692,9 @@ impl Script {
 
     /// A command line the script runs; `None` when its answer comes later.
     fn run_line(&mut self, host: &mut dyn Host, line: &str) -> Option<Reply> {
+        if let Some(started) = host.kit_script(line) {
+            return self.run_inside(started);
+        }
         match (host.kit_call(line), &self.link) {
             (Some(Err(e)), _) => Some(Reply::Failed(e)),
             (Some(Ok(call)), Link::Here(_)) => Some(Reply::Kit(call)),

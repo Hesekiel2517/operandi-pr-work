@@ -61,13 +61,14 @@ command = "loom.pair"
 ```
 
 - These parts appear when you turn the kit on and leave when you turn it
-  off. They stay when the kit's worker fails, because they don't need it.
+  off. They stay when the kit's worker fails. Only commands with a
+  `callback` need the worker, and grey out until it runs again.
 - A kit with only these parts (and `[[item]]`s that don't draw themselves)
   needs no `[runtime]` and starts no worker. The Kit Manager shows **On**.
 - `[python]` is refused. Python runs in the worker, named by `[runtime]`.
 - The panel and view id `profile` belongs to the `[interaction]` widget.
-- A `[[command]]` runs command lines. It can't name a function of the
-  worker yet.
+- A `[[command]]` can also run a function in the worker, named by
+  [`callback`](commands.md#run-a-function-of-the-kit).
 - **Reload** after changing the kit's files turns all of it off until you
   review the kit again, unless you are [developing it](#develop-a-kit).
 
@@ -86,7 +87,8 @@ def callback_bulk(request, data):
     return callback(request), data
 ```
 
-The worker calls `callback(request)` for a metadata-only exchange and
+An entry file whose kit only has commands with their own `callback` can
+leave this function out. The worker calls `callback(request)` for a metadata-only exchange and
 `callback_bulk(request, data)` for a request with one bulk packet. `data`
 is immutable Python `bytes`. Return the typed reply body and, for a bulk
 callback, any output bytes. The host supplies the reply stamp. The module

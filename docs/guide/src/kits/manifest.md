@@ -134,7 +134,10 @@ queries, names) is in [kit commands](commands.md).
 | `help` | text | yes | One line, shown by `help <name>` and in `command.list`. |
 | `example` | text | no | A line that runs it; shown in help. |
 | `undo` | boolean | no | Default `true`: the lines make one undo step. |
-| `run` | list of text | yes | The command lines, in order. Each starts with a command name. |
+| `run` | list of text | yes, or `callback` | The command lines, in order. Each starts with a command name. |
+| `callback` | text | no | API 4, instead of `run`: the function in the kit's Python program that runs it. See [run a function of the kit](commands.md#run-a-function-of-the-kit). |
+| `effect` | text | no | With `callback`: `edit` (default), `ui`, `side_effect` or `query`. Replaces `undo`. |
+| `label` | text | no | With `callback`: the name of its undo step. The command's name when left out. |
 | `[[command.arg]]` | tables | no | The arguments, in order (also the positional order). |
 
 ### [[command.arg]]
