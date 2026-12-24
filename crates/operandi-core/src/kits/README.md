@@ -22,6 +22,8 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 - `kit_render.rs`, `render_snapshot.rs` ("ORS"), `kit_live.rs`,
   `live_delta.rs`, `render_renderer.rs`: kit renderers and helper
   protocol 2.
+- `kit_settings.rs`: what a kit keeps between sessions (what it keeps in
+  the scene is `scene_items/kit_scene_data.rs`).
 - `kit_reference.rs`: reading reference-style kit folders and printing a
   port report (`operandi.kit.check`).
 

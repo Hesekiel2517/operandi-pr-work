@@ -754,6 +754,12 @@ changes (once the pointer is let go), so the panel applies itself.
   (`operandi.kit.remove keepSettings:true`). Hosts without a data folder
   (the headless bridge) keep them until Python ends. Code:
   `operandi-core/src/kits/kit_settings.rs`.
+- **Scene data.** `operandi.scene_data` has the same four functions for
+  what belongs to one scene. The values are part of the scene: saved with
+  it, undone with it, and kept as they are while the kit is off or not
+  installed (KIT-1). A change is an undo step, or part of the running
+  script's. Importing a scene into another doesn't bring them. Code:
+  `operandi-core/src/scene_items/kit_scene_data.rs`.
 - **Hearing about changes.** `sub = operandi.on(kind, fn, items=None,
   what=None)` calls `fn(event)` after something changed; `sub.close()` or
   turning the kit off ends it. The kinds and what each event carries are in

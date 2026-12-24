@@ -1377,6 +1377,36 @@ class settings:
             _session_settings.get(kit, {}).pop(key, None)
 
 
+class scene_data:
+    """What a kit keeps in the scene. operandi.scene_data.get(key,
+    default=None) gives a value back, set(key, value) keeps one, remove(key)
+    forgets it and all() gives every one as a dict. Values are what JSON
+    holds: numbers, text, True, False, None, lists and dicts. They are saved
+    with the scene and undone with it, and stay in it when the kit is off or
+    not installed. Each kit has its own; inside a kit's code kit= is known,
+    a script gives it. For what belongs to the person and not to one scene,
+    use operandi.settings."""
+
+    @staticmethod
+    def all(kit=None):
+        return settings._call("scene_data", _current_kit(kit, "scene_data"))
+
+    @staticmethod
+    def get(key, default=None, kit=None):
+        return scene_data.all(kit).get(str(key), default)
+
+    @staticmethod
+    def set(key, value, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps(
+            [kit, str(key), [value]], allow_nan=False))
+
+    @staticmethod
+    def remove(key, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps([kit, str(key), []]))
+
+
 def _panel(panel):
     """A panel's full id: "<kit>.<panel>", or a bare panel id inside a
     kit's own code."""

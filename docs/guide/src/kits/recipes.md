@@ -140,6 +140,20 @@ Values are numbers, text, `True`, `False`, `None`, lists and dicts. They
 are kept in a plain text file, so don't put a password there. Removing the
 kit forgets them, unless the person ticks **Keep Its Settings**.
 
+## Keep a value with the scene
+
+What belongs to one scene goes in `operandi.scene_data`. It is saved in
+the scene file and follows undo:
+
+```python
+seed = operandi.scene_data.get("seed", 1)
+operandi.scene_data.set("seed", seed + 1)
+```
+
+It holds the same kinds of values as `operandi.settings`. It stays in the
+scene when your kit is off or not installed, so a scene that comes back
+still has it.
+
 ## Do something when the scene changes
 
 Ask for the kind of change with `operandi.on`, usually in `start(kit)`:

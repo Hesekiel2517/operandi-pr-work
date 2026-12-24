@@ -470,15 +470,13 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
         "bridge" => bridge_request(text)?,
         "settings" => Request::Settings(text.into(), None),
         "settings_set" => {
-            // The value may be null, so a key to forget is told by its place.
-            let (kit, key, value): (String, String, Vec<serde_json::Value>) =
-                serde_json::from_str(text)
-                    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-            let change = match value.into_iter().next() {
-                Some(value) => SettingChange::Keep(key, value),
-                None => SettingChange::Forget(key),
-            };
+            let (kit, change) = kept_change(text)?;
             Request::Settings(kit, Some(change))
+        }
+        "scene_data" => Request::SceneData(text.into(), None),
+        "scene_data_set" => {
+            let (kit, change) = kept_change(text)?;
+            Request::SceneData(kit, Some(change))
         }
         "listen" => {
             let (kit, kinds) = serde_json::from_str(text)
@@ -524,6 +522,18 @@ fn kit_answer(json: String) {
             let _ = msgs.send(Msg::Answer(json));
         }
     });
+}
+
+/// A change to a value a kit keeps: `[kit, key, [value]]`. The value may be
+/// null, so a key to forget is told by the empty list.
+fn kept_change(text: &str) -> PyResult<(String, SettingChange)> {
+    let (kit, key, value): (String, String, Vec<serde_json::Value>) = serde_json::from_str(text)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let change = match value.into_iter().next() {
+        Some(value) => SettingChange::Keep(key, value),
+        None => SettingChange::Forget(key),
+    };
+    Ok((kit, change))
 }
 
 /// A `bridge` call's text: the name, a space, its arguments as a JSON object.

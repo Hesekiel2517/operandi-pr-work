@@ -105,6 +105,9 @@ mod tests {
         survives(Request::Bridge("item_get".into(), data()));
         survives(Request::Ask(data().into()));
         survives(Request::Settings("a".into(), None));
+        survives(Request::SceneData("a".into(), None));
+        let kept = SettingChange::Keep("k".into(), data().into());
+        survives(Request::SceneData("a".into(), Some(kept)));
         survives(Request::Listen("a".into(), vec!["item_added".into()]));
         survives(Request::TakeChanges("a".into()));
         let null = SettingChange::Keep("k".into(), serde_json::Value::Null);
