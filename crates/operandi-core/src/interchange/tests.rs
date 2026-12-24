@@ -582,6 +582,68 @@ fn fbx_import_bakes_units_transform_uvs_and_material() {
     assert!(mesh.normal(0).normalize().dot(DVec3::Z) > 0.99);
 }
 
+/// The names a scene's Shader Tree holds a material group for.
+fn material_groups(scene: &Scene) -> Vec<String> {
+    use crate::shader_tree::{NodeKind, TagMask};
+    let nodes = scene.shader_tree.nodes.iter();
+    nodes
+        .filter_map(|n| match &n.kind {
+            NodeKind::Group(g) => match &g.tag {
+                TagMask::Name(tag) => Some(tag.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// An FBX file's materials are in the Shader Tree right after the import.
+/// They used to be stored without groups, so the panel stayed empty until
+/// the first edit of any layer.
+#[test]
+fn fbx_materials_are_in_the_shader_tree_after_import() {
+    let dir = scratch("fbx-groups");
+    let path = dir.join("quad.fbx");
+    fs::write(&path, QUAD_FBX).unwrap();
+    let scene = import(&path).unwrap().scene;
+    assert_eq!(material_groups(&scene), ["Red"]);
+    let red = scene.shader_tree.material_for_tag("Red");
+    assert!(red.is_some(), "the group holds its material");
+}
+
+/// Importing the same file into a scene whose tree was already edited
+/// brings the groups too, as one undo step.
+#[test]
+fn fbx_materials_join_an_edited_shader_tree() {
+    let dir = scratch("fbx-groups-into");
+    let path = dir.join("quad.fbx");
+    fs::write(&path, QUAD_FBX).unwrap();
+    let mut other = box_scene();
+    other.map_materials_into_default_tree().unwrap();
+    // The box's own "Red" would stand for the file's: start without it.
+    for node in &mut other.shader_tree.nodes {
+        if let crate::shader_tree::NodeKind::Group(g) = &mut node.kind
+            && g.tag == crate::shader_tree::TagMask::Name("Red".into())
+        {
+            g.tag = crate::shader_tree::TagMask::Name("Green".into());
+        }
+    }
+    let before = material_groups(&other);
+    assert!(!before.contains(&"Red".to_owned()));
+    let mut e = crate::Editor {
+        scene: other,
+        ..Default::default()
+    };
+    let scene = import(&path).unwrap().scene;
+    e.dispatch(crate::Command::ImportScene {
+        scene: Box::new(scene),
+    })
+    .unwrap();
+    assert!(material_groups(&e.scene).contains(&"Red".to_owned()));
+    e.dispatch(crate::Command::Undo).unwrap();
+    assert_eq!(material_groups(&e.scene), before);
+}
+
 #[test]
 fn fbx_refuses_a_broken_file() {
     let dir = scratch("fbx-bad");

@@ -122,9 +122,10 @@ use items::vertex_maps_ui_tests;
 use items::{
     create_utility, duplicate_item_rows, groups_ui, item_common_ui, item_extras_ui, item_list_ui,
     item_transform_ui, items_tree, mesh_stack_falloff_ui, mesh_stack_selection_ui, mesh_stack_ui,
-    meshblend_ui, physics_cloth_ui, physics_constraint_ui, physics_continua_ui, physics_force_ui,
-    physics_particle_ui, physics_smoke_ui, physics_ui, replica_rows, replicator_ui,
-    rich_text_editor_ui, splat_ui, statistics_ui, vertex_normal_ui, volume_ui,
+    meshblend_ui, physics_cloth_ui, physics_constraint_axes_ui, physics_constraint_ui,
+    physics_continua_ui, physics_force_ui, physics_particle_ui, physics_smoke_ui, physics_ui,
+    replica_rows, replicator_ui, rich_text_editor_ui, splat_ui, statistics_ui, vertex_normal_ui,
+    volume_ui,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -495,6 +496,15 @@ struct PanelPopovers {
     active: Option<panel_popover::PanelPopover>,
     /// Pinned popovers placed beside the active one.
     pinned: Vec<panel_popover::PanelPopover>,
+    /// The sizes the user dragged; `None` until read (popover_size.rs).
+    sizes: Option<window_layout::popover_size::PopoverSizes>,
+    /// The popover whose corner is being dragged (popover_size.rs).
+    resizing: Option<window_layout::popover_size::Resizing>,
+    /// How far from the pointer the user dragged them; `None` until read
+    /// (popover_offset.rs).
+    offsets: Option<window_layout::popover_offset::PopoverOffsets>,
+    /// The popover whose title strip is being dragged (popover_offset.rs).
+    moved: Option<panel_popover::PopPanel>,
     /// The tab each toolbox popover showed last (tool_set_popover.rs).
     tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
@@ -552,6 +562,9 @@ operandi_state! {
     /// The Kits menu's entries and kit panels (kit_ui.rs).
     kit_ui: kit_ui::KitUi,
     surface_cache: picking::SurfaceCache,
+    /// Packs editable meshes nobody is editing once the scene is quiet
+    /// (huge-scene E3e, items/idle_packer.rs).
+    idle_packer: crate::items::idle_packer::IdlePacker,
     /// MU-71: the muscles' live wobble in the 3D view (muscle_live_ui.rs).
     muscle_live: muscle_live_ui::MuscleLive,
     /// Decoded Backdrop pictures, by file path (backdrop_ui.rs).
@@ -831,6 +844,8 @@ operandi_state! {
     /// The Alt+Shift+wheel field of view readout: which view, and until
     /// when (egui time) it shows (view_fov.rs).
     fov_readout: Option<(u32, f64)>,
+    /// The dragged values at the bottom of the view (value_strip.rs).
+    value_strip: tools::value_strip::ValueStrip,
     /// The transform drag's per-axis label (drag_readout.rs).
     drag_readout: Option<drag_readout::DragReadout>,
     /// The main window title last sent to the OS (`sync_window_title`).
@@ -2112,7 +2127,17 @@ impl Operandi {
             Command::ActivatePreset(id) => id == operandi_core::tool_preset::BEND_ROW,
             _ => false,
         } && self.is_uv_view(self.active_view);
+        let undo = matches!(c, Command::Undo);
+        let redo = matches!(c, Command::Redo);
         let ok = self.run_ok_inner(c);
+        if ok && (undo || redo) {
+            self.follow_dropped_rows(undo);
+        }
+        // The item a command made active is about to be edited: its mesh
+        // opens now, once, not in the first frame of the edit.
+        if crate::items::idle_packer::enabled() {
+            self.idle_packer.open_active(&mut self.editor);
+        }
         // Bend can preview its remembered angle as soon as it opens. Refit
         // that starting preview here, before the view starts handling drags.
         if ok
@@ -3355,9 +3380,7 @@ impl Operandi {
         // SPEC-BACKGROUND-CONSTRAINT: Esc over a view with no tool edit in
         // progress gets rid of the background constraint.
         if self.escape_clears_background_constraint()
-            && ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| self.viewport_rect.contains(p))
+            && self.escape_acts_here(ctx)
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.toggle_background_constraint();
@@ -3367,9 +3390,7 @@ impl Operandi {
         // FO-02: Esc over a view with no tool edit in progress clears the
         // falloff.
         if self.escape_clears_falloff()
-            && ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| self.viewport_rect.contains(p))
+            && self.escape_acts_here(ctx)
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.run(Command::SpatialFalloff(None));
@@ -3381,9 +3402,7 @@ impl Operandi {
         // (none) and leaves the selection; the next Esc clears the
         // selection.
         if self.escape_clears_action_center()
-            && ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| self.viewport_rect.contains(p))
+            && self.escape_acts_here(ctx)
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.clear_action_center();
@@ -3400,9 +3419,7 @@ impl Operandi {
             .as_ref()
             .is_some_and(|l| l.tool == Tool::VertexCreate);
         if (i2_escape_owner || self.vertex_weld || create_escape_owner)
-            && ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| self.viewport_rect.contains(p))
+            && self.escape_acts_here(ctx)
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
         {
             self.run(if create_escape_owner {
@@ -3419,9 +3436,7 @@ impl Operandi {
         // viewport, as for Weld, so panels keep theirs.
         if self.draw.is_some() || self.utility.is_some() || self.sculpt.brush.is_some() {
             let drop_chord = self.bindings.get("Drop").cloned().unwrap_or_default();
-            let over_view = ctx
-                .pointer_hover_pos()
-                .is_some_and(|p| self.viewport_rect.contains(p));
+            let over_view = self.escape_acts_here(ctx);
             let hit = ctx.input(|i| {
                 i.events.iter().find_map(|event| match event {
                     Event::Key {
@@ -3892,6 +3907,7 @@ impl Operandi {
         }
         overlay_rects.extend(self.channel_panel(ctx));
         overlay_rects.extend(self.mini_properties_window(ctx));
+        overlay_rects.extend(self.value_strip_frame(ctx));
         overlay_rects.extend(self.space_offer_ui(ctx));
         overlay_rects.extend(self.panel_popover_frame(ctx));
         self.overlay_rects = overlay_rects;
@@ -3955,15 +3971,40 @@ impl Operandi {
         self.route_os_file_drop(ctx, self.shading.file_drop);
         self.history_frame(ctx, false);
         self.help_mode_after_compose(ctx);
+        self.pack_and_shed(ctx);
+        self.editor.scene.pack_static();
+        // Big meshes' picking parts, built ahead while nothing changes.
+        self.warm_picking(ctx);
+    }
+    /// The frame's end for packed meshes: the idle packer's turn, then
+    /// what this frame opened of a packed mesh is let go again.
+    fn pack_and_shed(&mut self, ctx: &Context) {
         // What this frame opened of a Static Mesh to build or read it goes
         // back to its packed form (static_mesh.rs, HS-11). Undo steps share
         // the item list, so the copies a read opened are shed from all of
         // them first; packing through the shared list would copy it and
         // leave the steps holding the open meshes.
-        self.editor.shed_open_copies();
-        self.editor.scene.pack_static();
-        // Big meshes' picking parts, built ahead while nothing changes.
-        self.warm_picking(ctx);
+        if crate::items::idle_packer::enabled()
+            && let Some(after) = self.idle_packer.frame(
+                &mut self.editor,
+                std::time::Instant::now(),
+                self.gpu_memory.fill.waiting > 0,
+            )
+        {
+            ctx.request_repaint_after(after);
+        }
+        if self.editor.shed_open_copies() > 0 {
+            // The picking surface keeps the items it was built from: the
+            // same open copies (huge-scene E3e).
+            self.surface_cache.shed_open_copies(&self.editor.scene);
+            // So does the view's copy of the item list (orbit_items.rs).
+            self.resident_cache
+                .orbit_items
+                .shed_open_copies(&self.editor.scene);
+            if crate::items::idle_packer::enabled() {
+                crate::graphics::process_memory::give_back_freed();
+            }
+        }
     }
 }
 impl Operandi {
@@ -4032,6 +4073,8 @@ impl eframe::App for Operandi {
         // A numeric field's Tab moves to the next field (UIC-51); only the
         // rest may become a bound Tab shortcut.
         numeric_tab::take_tab(ctx, input);
+        // With the value strip up, Tab and Enter open it (value_strip.rs).
+        self.value_strip_take_keys(ctx, input);
         // Ctrl+Tab / Ctrl+Shift+Tab page the tool tabs (tool_tab_cycle.rs).
         self.take_tool_tab_keys(ctx, input);
         // Alt+Tab / Alt+Shift+Tab switch tool sets (tool_set_cycle.rs).
@@ -4136,6 +4179,7 @@ impl eframe::App for Operandi {
         self.sync_tool_presets();
         self.remember_component_mode();
         self.settle_topology_pen();
+        self.settle_smooth_brush();
         self.apply_render_preferences();
         self.document_opens.extend(open_documents::take());
         self.open_next_document();

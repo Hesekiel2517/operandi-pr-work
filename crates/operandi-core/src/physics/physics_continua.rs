@@ -213,6 +213,17 @@ pub struct ContinuumSettings {
     /// streams together. 0 is none.
     #[serde(skip_serializing_if = "is_zero_tension")]
     pub surface_tension: f64,
+    /// Pa·s (Liquid; water is 0.001, maple syrup about 0.2, honey 2 to
+    /// 10): thick liquid flows slowly, folds and coils. 0 is none, as in
+    /// files from before it (native version 202). Slurry's is `viscosity`.
+    #[serde(skip_serializing_if = "is_zero_tension")]
+    pub liquid_viscosity: f64,
+    /// kg/m³ (Liquid): how heavy it is (water 1000, syrup about 1330).
+    /// Viscosity and surface tension act on this much mass and bodies
+    /// float against it. Water in files from before it (native version
+    /// 202). The MPM types' is `density`.
+    #[serde(skip_serializing_if = "is_water_density")]
+    pub liquid_density: f64,
     /// Voxels of particles under the surface (Liquid); the liquid deeper
     /// down is kept on the grid, which is far cheaper. 0 is off
     /// (particles everywhere), else 2 to 16.
@@ -281,6 +292,10 @@ fn is_zero_tension(value: &f64) -> bool {
     *value == 0.0
 }
 
+fn is_water_density(value: &f64) -> bool {
+    *value == WATER_DENSITY
+}
+
 fn is_zero_band(value: &u32) -> bool {
     *value == 0
 }
@@ -321,6 +336,8 @@ impl Default for ContinuumSettings {
             apic: true,
             reseed: true,
             surface_tension: 0.0,
+            liquid_viscosity: 0.0,
+            liquid_density: WATER_DENSITY,
             narrow_band: 0,
             cfl: crate::physics_smoke::DEFAULT_CFL,
             max_substeps: crate::physics_smoke::DEFAULT_MAX_SUBSTEPS,
@@ -447,6 +464,8 @@ pub enum ContinuumEdit {
     Apic(bool),
     Reseed(bool),
     SurfaceTension(f64),
+    LiquidViscosity(f64),
+    LiquidDensity(f64),
     NarrowBand(u32),
     /// Liquid: the CFL number.
     Cfl(f64),
@@ -486,6 +505,15 @@ pub const MAX_SURFACE_TENSION: f64 = 10.0;
 /// the solver's setup).
 pub const MAX_NARROW_BAND: u32 = 16;
 
+/// kg/m³: water, a liquid's density unless set. The most viscous liquid
+/// (Pa·s) and the lightest and heaviest one (kg/m³): the solver's own
+/// limits (`operandi_physics::WATER_DENSITY` and its neighbours, checked
+/// where the adapter builds the solver's setup).
+pub const WATER_DENSITY: f64 = 1000.0;
+pub const MAX_LIQUID_VISCOSITY: f64 = 1.0e4;
+pub const MIN_LIQUID_DENSITY: f64 = 1.0;
+pub const MAX_LIQUID_DENSITY: f64 = 25_000.0;
+
 fn between(name: &str, v: f64, lo: f64, hi: f64) -> Result<()> {
     if v.is_finite() && (lo..=hi).contains(&v) {
         Ok(())
@@ -520,6 +548,8 @@ impl ContinuumEdit {
             ContinuumEdit::Apic(_) => "Keep Swirls",
             ContinuumEdit::Reseed(_) => "Even Particles",
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
+            ContinuumEdit::LiquidViscosity(_) => "Liquid Viscosity",
+            ContinuumEdit::LiquidDensity(_) => "Liquid Density",
             ContinuumEdit::NarrowBand(_) => "Narrow Band",
             ContinuumEdit::Cfl(_) => "Liquid CFL Number",
             ContinuumEdit::MaxSubsteps(_) => "Liquid Max Substeps",
@@ -562,6 +592,12 @@ impl ContinuumEdit {
             ContinuumEdit::FlipRatio(v) => between("Splashiness", *v, 0.0, 1.0),
             ContinuumEdit::SurfaceTension(v) => {
                 between("Surface Tension", *v, 0.0, MAX_SURFACE_TENSION)
+            }
+            ContinuumEdit::LiquidViscosity(v) => {
+                between("Liquid Viscosity", *v, 0.0, MAX_LIQUID_VISCOSITY)
+            }
+            ContinuumEdit::LiquidDensity(v) => {
+                between("Liquid Density", *v, MIN_LIQUID_DENSITY, MAX_LIQUID_DENSITY)
             }
             ContinuumEdit::NarrowBand(v) if *v == 1 || *v > MAX_NARROW_BAND => Err(format!(
                 "Narrow Band must be 0 (off) or 2 to {}",
@@ -625,6 +661,8 @@ impl ContinuumEdit {
             ContinuumEdit::Apic(v) => c.apic = *v,
             ContinuumEdit::Reseed(v) => c.reseed = *v,
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
+            ContinuumEdit::LiquidViscosity(v) => c.liquid_viscosity = *v,
+            ContinuumEdit::LiquidDensity(v) => c.liquid_density = *v,
             ContinuumEdit::NarrowBand(v) => c.narrow_band = *v,
             ContinuumEdit::Cfl(v) => c.cfl = *v,
             ContinuumEdit::MaxSubsteps(v) => c.max_substeps = *v,

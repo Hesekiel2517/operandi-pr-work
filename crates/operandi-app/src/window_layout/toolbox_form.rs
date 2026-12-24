@@ -23,6 +23,8 @@ use crate::form::Proficiency;
 use crate::form::command_form::{self as cf, Control, FormStore, IconMode, Item, Look, Variant};
 use crate::toolbox::{ButtonStyle, CommandButton, ToolFace, cell_height, row_height};
 use crate::unavailable::Gate;
+use crate::window_layout::nested_buttons;
+use crate::window_layout::toolbox_columns;
 use crate::window_layout::toolbox_rhythm as rhythm;
 use crate::*;
 use operandi_core::command_runtime::CommandState;
@@ -298,7 +300,7 @@ fn shown_tag(shown: Option<&Variant>) -> Option<&str> {
 }
 
 /// The variant of `control` for exactly the keys `held`, if it has one.
-fn variant_for(control: &Control, held: Mods) -> Option<&Variant> {
+pub(crate) fn variant_for(control: &Control, held: Mods) -> Option<&Variant> {
     let v = &control.variants;
     match held {
         h if h == Mods::SHIFT => v.shift.as_ref(),
@@ -306,6 +308,25 @@ fn variant_for(control: &Control, held: Mods) -> Option<&Variant> {
         h if h == Mods::ALT => v.alt.as_ref(),
         _ => None,
     }
+}
+
+/// Cmd (Ctrl off macOS) is held.
+fn command_key(ui: &Ui) -> bool {
+    ui.input(|i| i.modifiers.command)
+}
+
+/// The line a click runs with `mods` held at the press. Cmd never swaps a
+/// button (MB-Q6), but it still runs an unlabelled Ctrl line, as it does
+/// on buttons with no labelled variant ([`cf::Variants`]).
+fn clicked_line<'c>(control: &'c Control, line: &'c str, mods: Mods, command: bool) -> &'c str {
+    let by_command = || match control.variants.ctrl.as_ref() {
+        Some(Variant::Line(line)) if command && mods == Mods::NONE => Some(line.as_str()),
+        _ => None,
+    };
+    variant_for(control, mods)
+        .map(Variant::line)
+        .or_else(by_command)
+        .unwrap_or(line)
 }
 
 /// A tooltip's `{variants}`: "Shift: Label · Option: Label", each variant
@@ -423,7 +444,14 @@ impl Operandi {
         }
         let mut groups = rhythm::Groups::default();
         let ends = rhythm::group_ends(&items);
-        for (item, last) in items.into_iter().zip(ends) {
+        // A popover fits more buttons per line as it widens.
+        let columns = if open && self.toolbar.drawing_columns {
+            toolbox_columns::columns(ui.available_width())
+        } else {
+            1
+        };
+        let mut items = items.into_iter().zip(ends).peekable();
+        while let Some((item, last)) = items.next() {
             if list && skip == 0 && self.pop_out_item(ui, &item, bar_icons) {
                 continue;
             }
@@ -447,6 +475,13 @@ impl Operandi {
                 self.open_item(ui, item, compact, &mut skip);
                 continue;
             }
+            if columns > 1 {
+                let (line, last) = toolbox_columns::line((item, last), &mut items, columns);
+                let grow = groups.before(ui, &line[0], last);
+                self.toolbar.drawing_commands = groups.commands;
+                self.columns_line(ui, line, columns, grow, &mut skip);
+                continue;
+            }
             let grow = groups.before(ui, &item, last);
             self.toolbar.drawing_commands = groups.commands;
             self.open_grown_item(ui, item, grow, &mut skip);
@@ -460,7 +495,7 @@ impl Operandi {
     /// An Open item whose rows are drawn `grow` taller (a group's edge
     /// row, TBH-05). A row that can't grow (a checkbox, a field) keeps its
     /// height and the extra becomes space round it.
-    fn open_grown_item(
+    pub(crate) fn open_grown_item(
         &mut self,
         ui: &mut Ui,
         item: Item,
@@ -1047,6 +1082,7 @@ impl Operandi {
         } else if response.clicked() {
             self.run_form_line(ui, control, line);
         }
+        self.pick_opener_menu(&response, line);
         let tip = self.button_tooltip(control, line).unwrap_or_default();
         let tip = crate::ui_text::with_cut_text(&response, &tip);
         if !tip.is_empty() {
@@ -1075,10 +1111,14 @@ impl Operandi {
                     ui.gated(why, button)
                 })
             }
-            Place::Row(w) => ui.gated(
-                why,
-                theme::lit::button(Button::new(label).min_size(vec2(w, row_height())), state.on),
-            ),
+            Place::Row(w) => {
+                // A longer variant label is cut, never widening the row (MB).
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let room = w - 2. * ui.spacing().button_padding.x;
+                let text = crate::button_variants::fit_label(ui, label, &font, room);
+                let button = Button::new(text).min_size(vec2(w, row_height()));
+                ui.gated(why, theme::lit::button(button, state.on))
+            }
         };
         self.toolbox_rects.insert(label.to_owned(), response.rect);
         response
@@ -1233,17 +1273,11 @@ impl Operandi {
     /// A labelled-variant button's click runs what it showed at the press
     /// (MB-10/12), its own line when no variant key was held.
     fn run_shown_variant(&mut self, ui: &Ui, control: &Control, line: &str, response: &Response) {
-        let press = Id::new(("form-variant-press", line));
-        if let Some(mods) = self.button_variants.press_on(ui, response.rect) {
-            ui.ctx().data_mut(|d| d.insert_temp(press, mods));
-        }
+        let key = Id::new(("form-variant", line));
+        let mods = self.button_variants.click_mods(ui, key, response);
         if !response.clicked() {
             return;
         }
-        let mods = ui
-            .ctx()
-            .data_mut(|d| d.remove_temp::<Mods>(press))
-            .unwrap_or_else(|| self.button_variants.held());
         // As the MB variant buttons: nothing while a modal, menu,
         // navigation drag or layout gesture owns the input (PM-T08/T09).
         if !self.editor_input_allowed(ui.ctx())
@@ -1252,9 +1286,7 @@ impl Operandi {
         {
             return;
         }
-        let run = variant_for(control, mods)
-            .map_or(line, Variant::line)
-            .to_owned();
+        let run = clicked_line(control, line, mods, command_key(ui)).to_owned();
         self.execute(&run);
     }
 
@@ -1326,16 +1358,23 @@ impl Operandi {
             .data(|d| d.get_temp::<usize>(face_id))
             .unwrap_or(start)
             .min(controls.len() - 1);
-        let (control, line) = (&controls[face], lines[face]);
-        let why = if states.iter().any(|s| s.unavailable.is_none()) {
-            None
-        } else {
-            states.iter().find_map(|s| s.unavailable.clone())
-        };
+        // UIC-27: while its key is held the button is its alternate.
+        let swapped = nested_buttons::shown(&controls[face], self.button_variants.held());
+        let control = swapped.as_ref().unwrap_or(&controls[face]);
+        let line = control.command.as_deref().unwrap_or_default();
+        let state = self.nested_state(&states, swapped.as_ref());
         let mut button = CommandButton {
-            active: states.iter().any(|s| s.on),
-            unavailable: why.as_deref(),
-            ..CommandButton::row(ui, line, label_of(face), flat_style(control, line))
+            active: state.on,
+            unavailable: state.unavailable.as_deref(),
+            // The key hint belongs to what shows (OPS-05).
+            shortcut: Some(line),
+            // Keyed by the face whatever it shows.
+            ..CommandButton::row(
+                ui,
+                lines[face],
+                shown_label(control, line, None),
+                flat_style(control, line),
+            )
         };
         // TMB-14: a Button-Stack in Compact is its face's icon cell, with
         // the same corner marker, hold and pick.
@@ -1371,36 +1410,18 @@ impl Operandi {
         if response.secondary_clicked() {
             open = !open;
         }
+        let mods = self
+            .button_variants
+            .click_mods(ui, Id::new(("form-flyout", key)), &response);
         if response.clicked() {
             if held {
                 // The release ending a hold doesn't also run the face.
                 ui.ctx().data_mut(|d| d.insert_temp(held_id, false));
-            } else if let Some(reason) = &states[face].unavailable {
-                self.status = reason.clone();
             } else {
-                self.run_form_line(ui, control, line);
+                self.run_nested(&controls[face], mods, command_key(ui));
             }
         }
-        // Tooltip names: the label, else the command's name in words.
-        let tip_name = |i: usize| {
-            if controls[i].label.is_empty() {
-                crate::ui_text::command_title(lines[i])
-            } else {
-                controls[i].label.clone()
-            }
-        };
-        let face_tip = if !control.tooltip.is_empty() {
-            self.form_tooltip(&control.tooltip, line)
-        } else if let Some(reason) = &states[face].unavailable {
-            reason.clone()
-        } else {
-            self.line_tooltip(line).unwrap_or_else(|| tip_name(face))
-        };
-        let names: Vec<String> = (0..controls.len()).map(tip_name).collect();
-        let tip = crate::ui_text::with_cut_text(
-            &response,
-            &format!("{face_tip} · hold or right-click for {}", names.join(", ")),
-        );
+        let tip = self.nested_tooltip(controls, face, control, &response);
         let response = response.on_hover_text(crate::ui_text::hover_text(&tip));
         if open {
             let mut picked = None;
@@ -1598,6 +1619,73 @@ impl Operandi {
         };
         let tip = crate::ui_text::with_cut_text(&response, &tip);
         response.on_hover_text(crate::ui_text::hover_text(&tip));
+    }
+
+    /// The lit and greyed state of a nested button: its alternate's own
+    /// while that shows; else lit while any entry is on, and greyed (with
+    /// the first reason) only while none can run (UIC-223).
+    fn nested_state(&self, states: &[CommandState], swapped: Option<&Control>) -> CommandState {
+        if let Some(line) = swapped.and_then(|c| c.command.as_deref()) {
+            return self.line_state(line).unwrap_or_else(|| CommandState {
+                unavailable: Some(format!("Unknown command: {line}")),
+                on: false,
+                title: None,
+            });
+        }
+        let none_can_run = states.iter().all(|s| s.unavailable.is_some());
+        CommandState {
+            unavailable: states
+                .iter()
+                .find_map(|s| s.unavailable.clone())
+                .filter(|_| none_can_run),
+            on: states.iter().any(|s| s.on),
+            title: None,
+        }
+    }
+
+    /// The tooltip of a nested button that wears entry `face` and shows
+    /// `control` (that entry, or its alternate): its own text with the keys
+    /// it answers to (UIC-27), then the names of the entries behind it.
+    fn nested_tooltip(
+        &self,
+        controls: &[Control],
+        face: usize,
+        control: &Control,
+        response: &Response,
+    ) -> String {
+        let line_of = |c: &Control| c.command.clone().unwrap_or_default();
+        // The label, else the command's name in words.
+        let name = |c: &Control| match c.label.as_str() {
+            "" => crate::ui_text::command_title(&line_of(c)),
+            label => label.to_owned(),
+        };
+        let line = line_of(control);
+        let tip = if !control.tooltip.is_empty() {
+            let keys = variant_list(&controls[face], &line_of(&controls[face]));
+            self.form_tooltip(&control.tooltip.replace("{variants}", &keys), &line)
+        } else if let Some(reason) = self.line_state(&line).and_then(|s| s.unavailable) {
+            reason
+        } else {
+            self.line_tooltip(&line).unwrap_or_else(|| name(control))
+        };
+        let names: Vec<String> = controls.iter().map(name).collect();
+        let tip = format!(
+            "{} · hold or right-click for {}",
+            tip.trim_end(),
+            names.join(", ")
+        );
+        crate::ui_text::with_cut_text(response, &tip)
+    }
+
+    /// Runs what a nested button wearing `worn` showed when it was pressed
+    /// with `mods` held (MB-10/12), or says why that can't run.
+    fn run_nested(&mut self, worn: &Control, mods: Mods, command: bool) {
+        let own = worn.command.as_deref().unwrap_or_default();
+        let line = clicked_line(worn, own, mods, command);
+        match self.line_state(line).and_then(|s| s.unavailable) {
+            Some(reason) => self.status = reason,
+            None => self.execute(line),
+        }
     }
 
     /// A tooltip with `{shortcut}` replaced by the line's binding (the

@@ -685,6 +685,8 @@ pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
 }
 
 #[cfg(all(test, feature = "python"))]
+mod meshop_history_tests;
+#[cfg(all(test, feature = "python"))]
 mod meshop_tests;
 #[cfg(all(test, feature = "python"))]
 mod tests;

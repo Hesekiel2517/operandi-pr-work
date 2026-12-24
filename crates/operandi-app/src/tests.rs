@@ -51,6 +51,7 @@ pub(super) fn draw_held(
     crate::controls::dropdown::take_input(ctx, &mut raw);
     // and the one that keeps bound Tab chords.
     crate::numeric_tab::take_tab(ctx, &mut raw);
+    a.value_strip_take_keys(ctx, &mut raw);
     a.take_tool_tab_keys(ctx, &mut raw);
     a.take_tool_set_keys(ctx, &mut raw);
     a.hold_bound_tab(ctx, &mut raw);

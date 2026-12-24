@@ -428,6 +428,7 @@ fn solver_edit(a: &Args) -> Result<SolverEdit> {
         "gravity" => SolverEdit::Gravity(vector(a)?),
         "seed" => SolverEdit::Seed(whole(a)?),
         "checkpoint" => SolverEdit::CheckpointInterval(whole(a)?),
+        "timeScale" => SolverEdit::TimeScale(number(a)?),
         "method" => SolverEdit::Method(
             SolverMethod::from_word(&text(a)?).ok_or("method is rapier or avbd")?,
         ),
@@ -478,6 +479,10 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
                 Some(_) => whole_arg(a, "frame")?,
             };
             e.physics_simulate_headless(to)?;
+            Ok(None)
+        }
+        "operandi.physics.cancel" => {
+            e.physics.ask_cancel()?;
             Ok(None)
         }
         "operandi.physics.clearCache" => {

@@ -1,4 +1,4 @@
-//! The MCP bridge's own calls for Python scripts: `operandi.item_get`,
+//! The MCP bridge's own calls for Python scripts: `operandi.item_get`, `operandi.mesh_check`,
 //! `operandi.select`, `operandi.tool_run`, `operandi.material_set` ... run the same functions the
 //! bridge's tools do, so a script reaches what an MCP client reaches
 //! (transforms, component selection, interactive tools) without leaving
@@ -19,6 +19,7 @@ pub const CALLS: &[&str] = &[
     "light_set",
     "material_get",
     "material_set",
+    "mesh_check",
     "meshop_set",
     "select",
     "selection_op",
@@ -36,6 +37,7 @@ pub const CALLS: &[&str] = &[
 pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
     let changed = match name {
         "item_get" => return crate::properties::item_get(e, args),
+        "mesh_check" => return crate::mesh_check::mesh_check(e, args),
         "material_get" => return crate::shading::material_get(e, args),
         "shader_tree_get" => return crate::shading::tree_get(e, args),
         "environment_set" => {

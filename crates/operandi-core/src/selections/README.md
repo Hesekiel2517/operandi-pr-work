@@ -11,7 +11,8 @@ active meshes, and geometry lock and quick hide.
 - `click_select.rs`: every selection click goes through here.
 - `selection.rs`: selection-only operations.
 - `selection_continuation.rs`, `selection_loop_extend.rs`,
-  `selection_neighbour_loop.rs`, `selection_polygon_loop.rs`: More/Less,
+  `selection_neighbour_loop.rs`, `selection_polygon_loop.rs`,
+  `selection_walk.rs` (More on points and edges): More/Less,
   Between, Fill, growing a loop band, Next Loop, Polygon Loop.
 - `select_tools.rs`, `select_conditional.rs`: the Select tab tools and
   conditional rules.

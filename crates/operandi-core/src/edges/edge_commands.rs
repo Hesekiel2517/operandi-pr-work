@@ -524,10 +524,13 @@ fn subdivide(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>
     edge_subdivide_geometry(mesh, edges, 2, None)
 }
 
+/// The lowest and highest Percent of Edge Subdivide (ESD limits).
+pub const SUBDIVIDE_PERCENT: [f64; 2] = [0.1, 99.9];
+
 /// CMD-B3-01: Subdivide each edge into `count` equal intervals (at least two,
-/// so Counts 1 and 2 both add the midpoint). With Count 1 a `percent` puts
-/// the single point that far from the edge's lower-numbered end. The edge
-/// pieces are returned.
+/// so Counts 1 and 2 both add one point). A `percent` puts that single point
+/// that far from the edge's lower-numbered end, limited to 0.1 % to 99.9 %;
+/// with more intervals it is ignored (ESD-03). The edge pieces are returned.
 pub fn edge_subdivide_geometry(
     mesh: &Mesh,
     edges: &[(u32, u32)],
@@ -538,11 +541,11 @@ pub fn edge_subdivide_geometry(
         return Err("Subdivide Count must be 1–256".into());
     }
     let cuts: Vec<f64> = match percent {
-        Some(p) if count == 1 => {
-            if !(p.is_finite() && p > 0. && p < 100.) {
-                return Err("Subdivide Percent must be between 0 and 100".into());
+        Some(p) if count <= 2 => {
+            if !p.is_finite() {
+                return Err("Subdivide Percent must be a number".into());
             }
-            vec![p / 100.]
+            vec![p.clamp(SUBDIVIDE_PERCENT[0], SUBDIVIDE_PERCENT[1]) / 100.]
         }
         _ => {
             let n = count.max(2);

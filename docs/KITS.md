@@ -351,7 +351,11 @@ flags (`render`: camera, shadows, reflection, refraction).
 Geometry (points, polygons, tag per polygon, UVs and normals per polygon
 corner, subdivision at its render level) comes only for the meshes named,
 so a bridge polling with `operandi.every` asks again only when a
-`revision` changed. `transforms:true` (Python `transforms=True`) answers
+`revision` changed. `maps:all` or map names (Python `maps="all"` or a
+list) adds each geometry mesh's vertex maps (UV, weight and colour) as
+`maps`, in the mesh's map order, per point or per polygon corner and
+following the render subdivision; `null` is a point or corner without a
+value. See [Read every vertex map](guide/src/kits/commands.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
 matrix, cheap enough for a bridge that sends moves on every tick. It always

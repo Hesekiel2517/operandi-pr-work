@@ -20,10 +20,11 @@ use operandi_core::{Command, Editor};
 use serde_json::{Map, Value, json};
 
 /// Notes for agents writing scripts (pymeshop_help): (name, text).
-pub const NOTES: [(&str, &str); 3] = [
+pub const NOTES: [(&str, &str); 4] = [
     ("api", include_str!("pymeshop_notes/api.md")),
     ("channels", include_str!("pymeshop_notes/channels.md")),
     ("lessons", include_str!("pymeshop_notes/lessons.md")),
+    ("motion", include_str!("pymeshop_notes/motion.md")),
 ];
 
 /// The sandbox's rules, for agents.
@@ -94,7 +95,7 @@ pub fn definitions() -> Vec<Value> {
         ),
         def(
             "pymeshop_help",
-            "Notes for writing Python Mesh Op scripts: without arguments the scripting contract (the Mesh object, maps, inputs, selection, falloff, the sandbox) and the list of notes; note gives one note in full (api, channels, lessons); query gives the paragraphs of every note that mention all its words.",
+            "Notes for writing Python Mesh Op scripts: without arguments the scripting contract (the Mesh object, maps, inputs, selection, falloff, the sandbox) and the list of notes; note gives one note in full (api, channels, lessons, motion: history and state for secondary motion); query gives the paragraphs of every note that mention all its words.",
             json!({"type": "object", "properties": {
                 "note": {"type": "string"},
                 "query": {"type": "string"}
@@ -629,7 +630,7 @@ fn help(args: &Map<String, Value>) -> Result<Value> {
         let (n, text) = NOTES
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(name.trim()))
-            .ok_or_else(|| format!("No note “{name}” (notes: api, channels, lessons)"))?;
+            .ok_or_else(|| format!("No note “{name}” (notes: api, channels, lessons, motion)"))?;
         return Ok(json!({"note": n, "text": text}));
     }
     if let Some(query) = args.get("query").and_then(Value::as_str) {

@@ -13,7 +13,7 @@ use crate::physics_continua::{
     ContinuumSettings, continuum_preset,
 };
 use crate::physics_items::PhysicsData;
-use crate::{Command, Editor, Result};
+use crate::{Command, Editor, Result, physics_start_size};
 
 type Args = Map<String, Value>;
 
@@ -66,6 +66,10 @@ impl Editor {
                     self.scene.add_dynamics_solver()?;
                 }
                 for id in items {
+                    // As fine as the mesh is big (physics_start_size.rs).
+                    let start = (self.scene.item(id))
+                        .and_then(|i| self.scene.mesh_world_size(i))
+                        .and_then(|size| physics_start_size::material(kind, size));
                     if let Some(item) = self.scene.item_mut(id) {
                         // Changing kind keeps the body's other settings.
                         let settings = match item.continuum() {
@@ -79,7 +83,14 @@ impl Editor {
                                 },
                                 ..c.clone()
                             },
-                            None => ContinuumSettings::of(kind),
+                            None => {
+                                let mut new = ContinuumSettings::of(kind);
+                                if let Some((resolution, margin)) = start {
+                                    new.resolution = resolution;
+                                    new.domain_margin = margin;
+                                }
+                                new
+                            }
                         };
                         item.common.physics = Some(Box::new(PhysicsData::Continuum(settings)));
                     }
@@ -208,6 +219,8 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "apic" => ContinuumEdit::Apic(boolean(a)?),
         "reseed" => ContinuumEdit::Reseed(boolean(a)?),
         "surfaceTension" => ContinuumEdit::SurfaceTension(number(a)?),
+        "liquidViscosity" => ContinuumEdit::LiquidViscosity(number(a)?),
+        "liquidDensity" => ContinuumEdit::LiquidDensity(number(a)?),
         "narrowBand" => ContinuumEdit::NarrowBand(whole(number(a)?)?),
         "cfl" => ContinuumEdit::Cfl(number(a)?),
         "maxSubsteps" => ContinuumEdit::MaxSubsteps(whole(number(a)?)?),
@@ -317,6 +330,8 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "apic": c.apic,
                 "reseed": c.reseed,
                 "surfaceTension": c.surface_tension,
+                "liquidViscosity": c.liquid_viscosity,
+                "liquidDensity": c.liquid_density,
                 "narrowBand": c.narrow_band,
                 "cfl": c.cfl,
                 "maxSubsteps": c.max_substeps,

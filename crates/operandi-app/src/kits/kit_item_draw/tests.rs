@@ -525,3 +525,5 @@ fn item_drawing_speed_probe() {
 }
 
 use glam::DMat4;
+
+mod mesh_tests;

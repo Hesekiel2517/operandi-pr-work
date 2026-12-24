@@ -25,6 +25,7 @@ pub(crate) mod generator_ui;
 #[cfg(test)]
 pub(crate) mod group_eye_tests;
 pub(crate) mod groups_ui;
+pub(crate) mod idle_packer;
 pub(crate) mod item_common_ui;
 pub(crate) mod item_extras_ui;
 #[cfg(test)]
@@ -75,6 +76,9 @@ pub(crate) mod physics_awake;
 pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;
+pub(crate) mod physics_constraint_axes_ui;
+#[cfg(test)]
+mod physics_constraint_axes_ui_tests;
 pub(crate) mod physics_constraint_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_constraint_ui_tests;
@@ -95,6 +99,9 @@ pub(crate) mod physics_surface_prebuild;
 pub(crate) mod physics_surface_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_surface_ui_tests;
+pub(crate) mod physics_timeline_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_timeline_ui_tests;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;

@@ -109,14 +109,19 @@ impl MaterialLooks {
         self.diffuse.contains_key(tag).then(|| Arc::from(tag))
     }
 
-    /// Texture programs and slots remain valid across a diffuse-only edit.
-    /// Keep them for neighbouring textured meshes, even in a mixed scene.
-    pub(super) fn only_diffuse_edit(&self, old: &Self) -> bool {
+    /// Texture programs and slots remain valid across an edit of material
+    /// values only (a Material layer's colours and amounts, keyed or not:
+    /// an animated Luminous Intensity changes them on every frame of
+    /// playback). Keep them for neighbouring textured meshes, even in a
+    /// mixed scene; a mesh whose surfaces did change is still built again
+    /// (`same_surfaces`). Before, every such edit rebuilt every mesh in a
+    /// scene with any textured material (an office with a flickering light
+    /// line spent ~400 ms a frame on it, 2026-12-22).
+    pub(super) fn only_material_values_edit(&self, old: &Self) -> bool {
         let Some((a, b)) = self.tree.as_ref().zip(old.tree.as_ref()) else {
             return false;
         };
-        self.solid.is_some()
-            && a.nodes != b.nodes
+        a.nodes != b.nodes
             && a.nodes.len() == b.nodes.len()
             && a.node_graphs == b.node_graphs
             && a.node_views == b.node_views
@@ -126,14 +131,11 @@ impl MaterialLooks {
                 if new == old {
                     return true;
                 }
-                let NodeKind::Material(after) = &new.kind else {
+                let (NodeKind::Material(_), NodeKind::Material(_)) = (&new.kind, &old.kind) else {
                     return false;
                 };
                 let mut before = old.clone();
-                let NodeKind::Material(m) = &mut before.kind else {
-                    return false;
-                };
-                m.diffuse_color = after.diffuse_color;
+                before.kind = new.kind.clone();
                 before == *new
             })
     }

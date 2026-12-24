@@ -49,6 +49,7 @@ pub(crate) fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
         bodies: Vec::new(),
         colliders: Vec::new(),
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -187,6 +188,7 @@ pub(crate) fn still_state(setup: &SimSetup) -> FrameState {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     }
 }
 
@@ -327,6 +329,7 @@ fn wind_pushes_the_plume_sideways() {
     // Wind along +X: the force frame's Y axis turned onto X.
     let half = std::f32::consts::FRAC_1_SQRT_2;
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind: ForceKind::Wind { speed: 3.0 },
         frame: Pose {
@@ -362,8 +365,14 @@ fn bad_domains_are_refused() {
     assert!(refused(&|d| d.voxel_size = f32::NAN));
     assert!(refused(&|d| d.domain_max = d.domain_min));
     assert!(refused(&|d| d.domain_max[1] = -1.0));
-    // 300³ voxels is past the cap.
-    assert!(refused(&|d| d.voxel_size = 1.0 / 300.0));
+    // 2100³ voxels is past the cap; 300³ only when the boxes don't
+    // follow the smoke (CFL 0).
+    assert!(refused(&|d| d.voxel_size = 1.0 / 2100.0));
+    assert!(!refused(&|d| d.voxel_size = 1.0 / 300.0));
+    assert!(refused(&|d| {
+        d.voxel_size = 1.0 / 300.0;
+        d.cfl = 0.0;
+    }));
     assert!(refused(
         &|d| d.sources[0].shape = SmokeShape::Sphere { radius: 0.0 }
     ));
@@ -685,7 +694,8 @@ fn a_source_fades_in_over_one_voxel_at_its_edge() {
         &d,
         &shape,
         &crate::rapier_solver::rapier_pose(Pose::at([0.0; 3])),
-    );
+    )
+    .unwrap();
     let mut rim = 0;
     for &(c, w) in &cells {
         let [i, j, k] = d.ijk(c);

@@ -11,7 +11,7 @@ Cloth is part of [rigid-body physics](rigid-body-physics.md): it belongs to a Dy
 ## Make a mesh cloth
 
 1. Model the cloth as an ordinary mesh with polygons, for example a subdivided plane. More points make softer folds and a slower simulation; a few thousand is a good start.
-2. Select it and choose **Animate > Dynamics > Make Cloth**. The scene gets a Dynamics Solver if it has none, and the mesh gets a **Cloth** tab.
+2. Select it and choose **Animate > Dynamics > Cloth > Make Cloth**. The scene gets a Dynamics Solver if it has none, and the mesh gets a **Cloth** tab.
 3. Make the things it should rest on **Colliders** (or Dynamic bodies).
 4. Play, or click **Simulate**. The mesh shows its simulated shape at every simulated frame; your mesh itself doesn't change.
 
@@ -28,7 +28,7 @@ For cables between parts that should stay put after one bake, [Cable Sim](../cur
 A soft body is a closed mesh that keeps its form: it falls, lands, wobbles and tumbles, but doesn't collapse like an empty sack.
 
 1. Select a closed mesh, for example a cube or a sphere.
-2. Choose **Animate > Dynamics > Make Soft Body**. It is cloth with **Keep Shape** at 0.5, a stiffer bend and a little stretch.
+2. Choose **Animate > Dynamics > Cloth > Make Soft Body**. It is cloth with **Keep Shape** at 0.5, a stiffer bend and a little stretch.
 
 **Keep Shape** (0 to 1) is how strongly it pulls back to its start shape each frame: 0 is plain cloth, 1 is almost rigid. Lower values wobble more. For a squashy ball that also stays round, add some **Pressure**.
 
@@ -37,9 +37,22 @@ A soft body is a closed mesh that keeps its form: it falls, lands, wobbles and t
 Pinned points don't fall: they move with the item.
 
 1. Select the points (in Vertex mode) that should hold, for example the top row of a curtain.
-2. Choose **Animate > Dynamics > Pin Selected Points**, or **Pin Selected Points** on the Cloth tab. **Unpin Selected Points** lets them go again.
+2. Choose **Animate > Dynamics > Cloth > Pin Selected Points**, or **Pin Selected Points** on the Cloth tab. **Unpin Selected Points** lets them go again.
 
 The pins are kept in a weight map called **Pin** (weight 1 is pinned), so you can also paint it. Animate the item (move or rotate it) and its pinned points follow while the rest of the cloth trails behind.
+
+
+## Attach points to bodies
+
+Points can also hang on a rigid body: a rope on a crane's hook with a load at its other end, a sail on a mast, a flag on a moving car, a cloth tied to a box.
+
+1. Make the body a rigid body (Dynamic, Kinematic or Collider) on the same Dynamics Solver.
+2. Select the cloth's points to attach.
+3. On the Cloth tab, under **Attachments**, pick the body and choose **Attach Selected Points**.
+
+The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. Ropes, cloth and soft bodies all attach the same way.
+
+The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `attached:false`).
 
 ## Cloth settings
 
@@ -104,7 +117,7 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 
 ## Keep the shape
 
-**Freeze Simulation** on the Cloth tab (or **Animate > Dynamics > Freeze Cloth**) writes the simulated shape at the current frame into the mesh and stops it being cloth: drape a tablecloth, freeze it, and keep modelling. Undo brings the cloth back.
+**Freeze Simulation** on the Cloth tab (or **Animate > Dynamics > Cloth > Freeze Cloth**) writes the simulated shape at the current frame into the mesh and stops it being cloth: drape a tablecloth, freeze it, and keep modelling. Undo brings the cloth back.
 
 **Remove Cloth** takes the cloth settings off and leaves the mesh (and its Pin map) as it is.
 
