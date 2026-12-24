@@ -12,6 +12,11 @@ Notable changes, newest first. The day-to-day build log is
   loose grains stir the smoke without walling it off. The Smoke Domain's
   **Collide** turns it off.
 
+- Big LXO scenes open: a CAD model with thousands of parts, or a scene full
+  of a renderer plug-in's materials, used to stop at "Metadata record count
+  limit". How big a scene can be now depends on the computer's free memory.
+  When a scene can't open, the message says why in plain words.
+
 - **Mirror**: with **World Axis** ticked in Snapping Options, the centre
   handle now snaps to either axis in the view, or to both where they cross.
   They are the work plane's axes, so they move and turn with it. The tool's
@@ -24,6 +29,11 @@ Notable changes, newest first. The day-to-day build log is
 
 - The **Airbrush** falloff fades in a straight line from its middle to its
   edge, with every tool, and a single click no longer paints twice.
+
+- An imported **FBX** file's materials show in the **Shader Tree** right
+  away. The list stayed empty until you changed any layer, and importing
+  into a scene whose Shader Tree you had already edited left them out. The
+  same goes for 3MF, LightWave GEO and kit imports.
 
 - **Storm** and the other live renderers show "Starting…" and "stopped" at
   the bottom centre of the view, as Cycles does, not in the lower-left

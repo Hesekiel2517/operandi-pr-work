@@ -1173,6 +1173,10 @@ impl crate::Scene {
     /// The default tree with the scene's materials mapped in, or `None`
     /// when the tree was edited or saved (it is then used as it is).
     pub(crate) fn mapped_default_tree(&self) -> crate::Result<Option<ShaderTree>> {
+        // Before collecting the names, which visits every mesh.
+        if !self.shader_tree.is_default() {
+            return Ok(None);
+        }
         self.map_names_into_default_tree(self.material_names())
     }
     /// `mapped_default_tree` with only the stored materials mapped in: no
