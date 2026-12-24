@@ -367,7 +367,7 @@ fn text_reply(reply: Reply) -> (bool, Option<String>) {
     match reply {
         Reply::Text(t) => (true, t),
         Reply::Failed(e) => (false, Some(e)),
-        Reply::Mesh(..) | Reply::Kit(_) => (true, None),
+        Reply::Mesh(..) | Reply::Kit(_) | Reply::Waiting => (true, None),
     }
 }
 
@@ -394,8 +394,10 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-/// `call(kind, text)`: run, query, group_begin, group_end, and bridge
-/// (`text` is the call's name, a space, then its arguments as JSON).
+/// `call(kind, text)`: run, query, group_begin, group_end, bridge
+/// (`text` is the call's name, a space, then its arguments as JSON), and
+/// ask (`text` is what to ask as JSON; no answer text means nobody is
+/// there to ask).
 ///
 /// Answers `(True, text)`, `(False, refusal)`, or `("kit", json)` when the
 /// line is a kit command that answers: operandi.py then calls the kit's
@@ -408,6 +410,10 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
         "group_begin" => Request::GroupBegin(text.into()),
         "group_end" => Request::GroupEnd,
         "bridge" => bridge_request(text)?,
+        "ask" => Request::Ask(
+            serde_json::from_str(text)
+                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+        ),
         other => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown call {other}"
@@ -509,7 +515,7 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
             none(),
             none(),
         )),
-        Reply::Text(_) | Reply::Kit(_) => Ok((
+        Reply::Text(_) | Reply::Kit(_) | Reply::Waiting => Ok((
             false,
             "No mesh".into_pyobject(py)?.into_any().unbind(),
             none(),

@@ -859,3 +859,54 @@ print(operandi.command_help('poly.flip')['class'])",
     let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n");
     assert_eq!(out, read);
 }
+
+/// With no window a script still runs to its end: words are printed and
+/// questions take their default.
+#[test]
+fn questions_answer_themselves_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+operandi.message('Saved', kind='warning')
+operandi.status('Halfway')
+print(operandi.ask('Replace?', ('Replace', 'Keep'), default=1))
+print(operandi.ask_values('Scatter', [
+    dict(key='count', kind='count', default=5),
+    dict(key='far_away', kind='distance'),
+    dict(key='name')]))
+print(operandi.pick_file(), operandi.pick_file('folder'))",
+    );
+    assert_eq!(
+        out,
+        "Saved\nHalfway\n1\n{'count': 5, 'far_away': 0.0, 'name': ''}\nNone None\n"
+    );
+    for (bad, why) in [
+        ("message('x', kind='loud')", "kind must be"),
+        ("ask('x', ())", "at least one button"),
+        ("ask('x', ('A',), default=1)", "default must be"),
+        ("ask_values('T', [])", "at least one field"),
+        (
+            "ask_values('T', [dict(key='a', kind='file')])",
+            "kind must be",
+        ),
+        ("ask_values('T', [dict(key='a', hint='b')])", "has no hint"),
+        (
+            "ask_values('T', [dict(key='a', kind='choice')])",
+            "index of one",
+        ),
+        (
+            "ask_values('T', [dict(key='a', kind='count', default=-1)])",
+            "outside",
+        ),
+        ("pick_file('look')", "mode must be"),
+        ("pick_file('save', multiple=True)", "only with mode"),
+    ] {
+        let out = run(&mut e, &format!("import operandi\noperandi.{bad}"));
+        let error = out.error.unwrap_or_default();
+        assert!(
+            error.contains("ValueError") && error.contains(why),
+            "{bad}: {error}"
+        );
+    }
+}

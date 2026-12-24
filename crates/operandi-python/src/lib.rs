@@ -136,6 +136,9 @@ pub enum Request {
     /// One of the MCP bridge's own calls (`item_get`, `select`,
     /// `tool_run` ...) by name, with its arguments as a JSON object.
     Bridge(String, serde_json::Map<String, serde_json::Value>),
+    /// Something to ask or tell the person (`operandi.ask` ...): its
+    /// `kind` and what that needs, as operandi.py checked it.
+    Ask(serde_json::Value),
 }
 
 /// The answer to a [`Request`].
@@ -146,7 +149,21 @@ pub enum Reply {
     /// The line is a kit command that answers: the script calls the kit's
     /// function itself, now.
     Kit(KitCall),
+    /// The person hasn't answered yet: never sent, the script goes on
+    /// waiting until [`Host::asked`] has the answer.
+    Waiting,
     Failed(String),
+}
+
+/// What became of a [`Request::Ask`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Asked {
+    /// Nobody is there to ask: the script takes its headless answer.
+    Nobody,
+    /// It is on screen; [`Host::asked`] gives the answer later.
+    Waiting,
+    /// Answered at once.
+    Answer(serde_json::Value),
 }
 
 /// A kit command that answers (`answers = true`), ready to call.
@@ -198,6 +215,16 @@ pub trait Host {
         Err(format!(
             "{name} isn't available here: run the script through the MCP bridge (python_run) or the app"
         ))
+    }
+    /// Asks or tells the person something. Hosts without a window have
+    /// nobody to ask.
+    fn ask(&mut self, _what: &serde_json::Value) -> Result<Asked, String> {
+        Ok(Asked::Nobody)
+    }
+    /// The answer to the question [`Host::ask`] left waiting; `None` while
+    /// the person is still deciding.
+    fn asked(&mut self) -> Option<Result<serde_json::Value, String>> {
+        Some(Err("Nothing was asked".into()))
     }
 }
 
@@ -409,6 +436,8 @@ pub struct Script {
     /// A kit's job: even one step takes `label`.
     kit: bool,
     answer: Option<String>,
+    /// The script waits for the person ([`Reply::Waiting`]).
+    waiting: bool,
     done: Option<Outcome>,
 }
 
@@ -455,6 +484,7 @@ impl Script {
                 label,
                 kit,
                 answer: None,
+                waiting: false,
                 done: None,
             })
         }
@@ -472,13 +502,19 @@ impl Script {
         embed::interrupt();
     }
 
+    /// Whether it waits for the person to answer something.
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
     /// Printed text since the last call.
     pub fn take_output(&mut self) -> Vec<Printed> {
         std::mem::take(&mut self.printed)
     }
 
     /// Answers the script's calls for up to `budget`, then returns; gives
-    /// the outcome once the script has ended.
+    /// the outcome once the script has ended. Returns at once while the
+    /// script waits for the person ([`Script::waiting`]).
     pub fn pump(&mut self, host: &mut dyn Host, budget: Duration) -> Option<Outcome> {
         let until = Instant::now() + budget;
         if self.start.is_none() {
@@ -487,6 +523,14 @@ impl Script {
         loop {
             if let Some(done) = self.done.take() {
                 return Some(done);
+            }
+            if self.waiting {
+                let reply = match host.asked()? {
+                    Ok(answer) => Reply::Text(Some(answer.to_string())),
+                    Err(e) => Reply::Failed(e),
+                };
+                self.waiting = false;
+                let _ = self.replies.send(reply);
             }
             let wait = until.saturating_duration_since(Instant::now());
             match self.msgs.recv_timeout(wait) {
@@ -513,6 +557,10 @@ impl Script {
             Msg::Answer(json) => self.answer = Some(json),
             Msg::Request(r) => {
                 let reply = self.serve(host, r);
+                if matches!(reply, Reply::Waiting) {
+                    self.waiting = true;
+                    return;
+                }
                 // The script may have ended meanwhile; nothing to tell.
                 let _ = self.replies.send(reply);
             }
@@ -675,6 +723,12 @@ impl Script {
             },
             Request::Bridge(name, args) => match host.bridge(&name, &args) {
                 Ok(answer) => Reply::Text(Some(answer.to_string())),
+                Err(e) => Reply::Failed(e),
+            },
+            Request::Ask(what) => match host.ask(&what) {
+                Ok(Asked::Nobody) => Reply::Text(None),
+                Ok(Asked::Waiting) => Reply::Waiting,
+                Ok(Asked::Answer(answer)) => Reply::Text(Some(answer.to_string())),
                 Err(e) => Reply::Failed(e),
             },
             Request::PutItems(label, puts) => match host.editor().put_prepared(&label, puts) {

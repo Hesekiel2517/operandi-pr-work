@@ -274,6 +274,26 @@ Snapping as a dict: on, targets {name: ticked} for the selection mode in use, in
 
 Whether a command line can run now: {"enabled", "reason", "lit"}. reason says why it can't (what its greyed button's tooltip says) and lit is True when its button shows as on. An unknown command raises CommandError. Only the app answers it.
 
+### `operandi.message(text, title=None, kind="info")`
+
+Shows text in a dialog and waits until it is closed. kind is "info", "warning" or "error"; without a title the dialog is named after the kind, or after the command or script for "info". Without a window (headless, or python_run over the MCP bridge) the text is printed.
+
+### `operandi.ask(text, buttons=("OK", "Cancel"), default=0, title=None)`
+
+Asks a question in a dialog; returns the index of the button pressed. Return presses the first button. Escape, or closing the dialog, presses the one named Cancel, else the last one. Without a window the answer is default.
+
+### `operandi.ask_values(title, fields)`
+
+Asks for values in a dialog; returns {key: value}, or None when it is canceled. fields is a list of dicts written like a kit panel's fields: key, label, kind (distance, angle, percent, number, count, choice, check, text or color), default, min and max for numbers, choices for a choice, and tooltip. Distances are metres, angles degrees, and a choice is the index of its name. The dialog opens with the values last accepted under the same title. Without a window the answer is the defaults. Use pick_file for a path.
+
+### `operandi.pick_file(mode="open", filters=(), start=None, multiple=False, title=None)`
+
+Shows the system's file panel; returns the chosen path, or None when it is canceled. mode is "open", "save" or "folder". filters are the file extensions offered (["exr", "png"]; none offers every file). start is the folder or file to begin at ("~/" is the home folder). With multiple, for "open", the answer is a list of paths. Without a window the answer is None.
+
+### `operandi.status(text)`
+
+Shows text in the status line. It doesn't wait, and a finished script's own message replaces it. Without a window it is printed.
+
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.

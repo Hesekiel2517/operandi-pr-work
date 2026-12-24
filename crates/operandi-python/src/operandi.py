@@ -838,6 +838,171 @@ def enabled(line):
     return query("operandi.command.state", line=str(line))
 
 
+def _ask(kind, headless, **what):
+    """Asks the person through the window: their answer, or headless() where
+    there is no window."""
+    ok, text = _operandi.call("ask", _json.dumps(dict(what, kind=kind)))
+    if not ok:
+        raise CommandError(text)
+    return headless() if text is None else _json.loads(text)
+
+
+_MESSAGE_KINDS = ("info", "warning", "error")
+
+
+def message(text, title=None, kind="info"):
+    """Shows text in a dialog and waits until it is closed. kind is "info",
+    "warning" or "error"; without a title the dialog is named after the
+    kind, or after the command or script for "info". Without a window
+    (headless, or python_run over the MCP bridge) the text is printed."""
+    if kind not in _MESSAGE_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(_MESSAGE_KINDS)}")
+    text = str(text)
+    _ask(
+        "message",
+        lambda: print(text),
+        text=text,
+        title=None if title is None else str(title),
+        level=kind,
+    )
+
+
+def ask(text, buttons=("OK", "Cancel"), default=0, title=None):
+    """Asks a question in a dialog; returns the index of the button
+    pressed. Return presses the first button. Escape, or closing the
+    dialog, presses the one named Cancel, else the last one. Without a
+    window the answer is default."""
+    if isinstance(buttons, str):
+        raise ValueError("buttons must be a list of names")
+    names = [str(b) for b in buttons]
+    if not names or not all(n.strip() for n in names):
+        raise ValueError("Give at least one button, each with a name")
+    default = int(default)
+    if not 0 <= default < len(names):
+        raise ValueError(f"default must be 0 to {len(names) - 1}")
+    return _ask(
+        "ask",
+        lambda: default,
+        text=str(text),
+        buttons=names,
+        title=None if title is None else str(title),
+    )
+
+
+_FIELD_DEFAULTS = {
+    "distance": 0.0,
+    "angle": 0.0,
+    "percent": 0.0,
+    "number": 0.0,
+    "count": 0,
+    "choice": 0,
+    "check": False,
+    "text": "",
+    "color": (0.8, 0.8, 0.8),
+}
+_FIELD_KEYS = {"key", "label", "kind", "default", "min", "max", "choices", "tooltip"}
+
+
+def _ask_field(field):
+    """One field of ask_values, checked and filled in."""
+    f = dict(field)
+    key = f.get("key")
+    if not isinstance(key, str) or not key:
+        raise ValueError("Each field needs a key")
+    unknown = sorted(set(f) - _FIELD_KEYS)
+    if unknown:
+        raise ValueError(f"{key}: a field has no {', '.join(unknown)}")
+    kind = f.setdefault("kind", "text")
+    if kind not in _FIELD_DEFAULTS:
+        raise ValueError(f"{key}: kind must be one of {', '.join(_FIELD_DEFAULTS)}")
+    f["label"] = str(f.get("label") or key.replace("_", " ").title())
+    default = f.get("default")
+    default = _FIELD_DEFAULTS[kind] if default is None else default
+    low, high = f.get("min"), f.get("max")
+    if kind == "count" and low is None:
+        low = 0
+    if kind == "choice":
+        f["choices"] = [str(c) for c in f.get("choices") or ()]
+        default = int(default)
+        if not 0 <= default < len(f["choices"]):
+            raise ValueError(f"{key}: default must be the index of one of its choices")
+    elif kind == "check":
+        default = bool(default)
+    elif kind == "text":
+        default = str(default)
+    elif kind == "color":
+        default = [float(c) for c in default]
+        if len(default) != 3:
+            raise ValueError(f"{key}: a color is three numbers")
+    else:
+        default = int(default) if kind == "count" else float(default)
+        if low is not None and high is not None and low > high:
+            raise ValueError(f"{key}: min is above max")
+        if (low is not None and default < low) or (high is not None and default > high):
+            raise ValueError(f"{key}: default is outside min and max")
+        f["min"], f["max"] = low, high
+    f["default"] = default
+    return f
+
+
+def ask_values(title, fields):
+    """Asks for values in a dialog; returns {key: value}, or None when it is
+    canceled. fields is a list of dicts written like a kit panel's fields:
+    key, label, kind (distance, angle, percent, number, count, choice,
+    check, text or color), default, min and max for numbers, choices for a
+    choice, and tooltip. Distances are metres, angles degrees, and a choice
+    is the index of its name. The dialog opens with the values last
+    accepted under the same title. Without a window the answer is the
+    defaults. Use pick_file for a path."""
+    title = str(title).strip()
+    if not title:
+        raise ValueError("Give the dialog a title")
+    rows = [_ask_field(f) for f in fields]
+    keys = [r["key"] for r in rows]
+    if not rows or len(set(keys)) != len(keys):
+        raise ValueError("Give at least one field, each with its own key")
+    return _ask(
+        "values",
+        lambda: {r["key"]: r["default"] for r in rows},
+        title=title,
+        fields=rows,
+    )
+
+
+_PICK_MODES = ("open", "save", "folder")
+
+
+def pick_file(mode="open", filters=(), start=None, multiple=False, title=None):
+    """Shows the system's file panel; returns the chosen path, or None when
+    it is canceled. mode is "open", "save" or "folder". filters are the
+    file extensions offered (["exr", "png"]; none offers every file). start
+    is the folder or file to begin at ("~/" is the home folder). With
+    multiple, for "open", the answer is a list of paths. Without a window
+    the answer is None."""
+    if mode not in _PICK_MODES:
+        raise ValueError(f"mode must be one of {', '.join(_PICK_MODES)}")
+    if multiple and mode != "open":
+        raise ValueError("multiple works only with mode 'open'")
+    if isinstance(filters, str):
+        filters = (filters,)
+    return _ask(
+        "file",
+        lambda: None,
+        mode=mode,
+        filters=[str(f).removeprefix("*").removeprefix(".") for f in filters],
+        start="" if start is None else str(start),
+        multiple=bool(multiple),
+        title=None if title is None else str(title),
+    )
+
+
+def status(text):
+    """Shows text in the status line. It doesn't wait, and a finished
+    script's own message replaces it. Without a window it is printed."""
+    text = str(text)
+    _ask("status", lambda: print(text), text=text)
+
+
 def project_paths():
     """The active project, read-only, as a dict: name, root and folders
     (renders, cache, sourceimages, exports, ...) as full paths; None
