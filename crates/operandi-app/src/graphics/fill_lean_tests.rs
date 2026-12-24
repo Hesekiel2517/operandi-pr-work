@@ -33,8 +33,8 @@ fn picture(setup: &dyn Fn(&mut Operandi), full: bool) -> Option<Vec<u8>> {
 /// What readies a scene for its picture.
 type Setup = Box<dyn Fn(&mut Operandi)>;
 
-/// Every shading style, the item selected and its polygons selected: the
-/// same picture either way.
+/// Every shading style, with the item selected, with nothing selected and
+/// with its polygons selected: the same picture either way.
 #[test]
 fn lean_outputs_draw_the_same_pictures() {
     use crate::view_display::Style;
@@ -52,6 +52,16 @@ fn lean_outputs_draw_the_same_pictures() {
             Box::new(move |a| {
                 a.display.settings.active.style = style;
                 a.run(Command::Mode(Mode::Item));
+            }),
+        ));
+        // Nothing selected: the mesh draws in the inactive look.
+        scenes.push((
+            format!("{style:?}, nothing selected"),
+            Box::new(move |a| {
+                a.display.settings.active.style = style;
+                a.display.settings.inactive.style = style;
+                a.run(Command::Mode(Mode::Item));
+                a.editor.scene.select_item(None);
             }),
         ));
         scenes.push((
@@ -72,6 +82,12 @@ fn lean_outputs_draw_the_same_pictures() {
             return;
         };
         let most = lean.iter().zip(&full).map(|(p, q)| p.abs_diff(*q)).max();
+        let apart = lean
+            .chunks(4)
+            .zip(full.chunks(4))
+            .filter(|(p, q)| p != q)
+            .count();
+        println!("LEAN {name}: {apart} pixels differ, by at most {most:?}/255");
         // Advanced lights from the world position, which the lean outputs
         // rebuild from the eye-relative one: a float step apart, so a
         // pixel may round one step of 255 the other way.
@@ -82,4 +98,30 @@ fn lean_outputs_draw_the_same_pictures() {
         );
         assert!(full.chunks(4).any(|p| p[3] > 0), "{name}: nothing drawn");
     }
+}
+
+/// A big mesh and a Mesh Instance of it, nothing selected (the scene of
+/// shared_geometry_tests.rs): the same picture either way.
+#[test]
+fn lean_outputs_draw_a_mesh_and_its_instance_the_same() {
+    use crate::graphics::shared_geometry_tests as shared;
+    let draw = |full: bool| {
+        gpu::FULL_FILL_TRIAL.set(full);
+        let made = shared::app(1).map(|(mut a, ctx, ..)| shared::picture(&mut a, &ctx));
+        gpu::FULL_FILL_TRIAL.set(false);
+        made
+    };
+    let (Some(lean), Some(full)) = (draw(false), draw(true)) else {
+        println!("no graphics device");
+        return;
+    };
+    let most = lean.iter().zip(&full).map(|(p, q)| p.abs_diff(*q)).max();
+    let apart = lean
+        .chunks(4)
+        .zip(full.chunks(4))
+        .filter(|(p, q)| p != q)
+        .count();
+    println!("LEAN mesh and instance: {apart} pixels differ, by at most {most:?}/255");
+    assert_eq!(most, Some(0), "{apart} pixels differ");
+    assert!(full.chunks(4).any(|p| p[3] > 0), "nothing drawn");
 }
