@@ -614,10 +614,7 @@ fn built_in_scene_items(
                 (None, Some(children)) => Command::DeleteItems(children),
             }
         }
-        "item.name" if opt_str(a, "item")?.is_some() => Command::MeshOpRename {
-            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
-            name: req_str(a, "name")?.into(),
-        },
+        "item.name" if a.get("item").is_some_and(|v| !v.is_null()) => rename_given(a)?,
         "item.name" => match opt_u64(a, "layer")? {
             None => Command::Rename(req_str(a, "name")?.into()),
             // A shader-tree layer (environment layers too).
@@ -1688,6 +1685,22 @@ pub fn item_id(m: &Map<String, Value>, k: &str) -> Result<Option<u64>> {
             .map(Some)
             .ok_or_else(|| format!("{k} must be an item id (scene_info lists them), not {v}")),
     }
+}
+
+/// `item.name` with `item`: an item id, or an op's reference
+/// (`op:<item>:<op>`, `selop:<id>`).
+fn rename_given(a: &Map<String, Value>) -> Result<Command> {
+    let name = req_str(a, "name")?.into();
+    Ok(match item_id(a, "item") {
+        Ok(Some(id)) => Command::RenameItems {
+            items: vec![id],
+            name,
+        },
+        _ => Command::MeshOpRename {
+            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
+            name,
+        },
+    })
 }
 
 /// `item.create`'s `parent`: `Some(Some(id))` under that item,

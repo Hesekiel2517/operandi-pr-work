@@ -82,7 +82,7 @@ pub const LIGHT_FIELDS: &[(&str, &str)] = &[
     ),
     ("cone_angle", "rad, full cone (Spot)"),
     ("soft_edge", "rad (Spot)"),
-    ("shape", "Rectangular, Elliptical (Area, Portal)"),
+    ("shape", "Rectangle, Ellipse (Area, Portal)"),
     ("width", "m (Area, Portal)"),
     ("height", "m (Area, Portal)"),
     ("length", "m (Cylinder)"),
@@ -549,7 +549,7 @@ pub fn schema(fields: &[(&str, &str)]) -> Value {
 pub const RENDER_FIELDS: &[(&str, &str)] = &[
     (
         "samples",
-        "Maximum Quality: samples per pixel, 1 or more (new scenes 256, older scenes 16)",
+        "Maximum Quality: samples per pixel, 1 or more (new scenes 64, older scenes 16)",
     ),
     (
         "denoise",
@@ -565,11 +565,11 @@ pub const RENDER_FIELDS: &[(&str, &str)] = &[
     ),
     (
         "diffuse_depth",
-        "Diffuse Depth, 0-128 bounces (new scenes 4)",
+        "Diffuse Depth, 0-128 bounces (new scenes 8)",
     ),
     (
         "reflection_depth",
-        "Reflection Depth, 0-128 bounces (new scenes 8)",
+        "Reflection Depth, 0-128 bounces (new scenes 4)",
     ),
     (
         "refraction_depth",
@@ -581,7 +581,7 @@ pub const RENDER_FIELDS: &[(&str, &str)] = &[
     ),
     (
         "caustics",
-        "Indirect Caustics: None, Reflection Only, Refraction Only or Both (default)",
+        "Indirect Caustics: None, Reflection Only, Refraction Only (new scenes) or Both",
     ),
     (
         "direct_caustics",
@@ -624,6 +624,14 @@ pub const RENDER_FIELDS: &[(&str, &str)] = &[
         "Final Color, Photographic control: brightness x ISO/100 (default 100)",
     ),
     ("gamma", "Final Color output gamma (default 1)"),
+    (
+        "tone_mapping",
+        "Final Color output's Tone Mapping: Reinhard RGB (default) or Reinhard Luminance; tone_amount says how much",
+    ),
+    (
+        "tone_amount",
+        "Final Color output's tone mapping amount, 0-1 (default 0 = off): keeps bright parts from burning out",
+    ),
     (
         "resolution",
         "[width, height] px of the render camera's picture (sets its Resolution Override); false turns the override off",
@@ -723,6 +731,8 @@ pub fn render_settings_get(e: &Editor, args: &Map<String, Value>) -> Result<Valu
         "white_level": fc.as_ref().map(|o| o.settings.white_level),
         "iso": fc.as_ref().map(|o| o.settings.iso),
         "gamma": fc.as_ref().map(|o| o.settings.gamma),
+        "tone_mapping": fc.as_ref().map(|o| o.settings.tone_map.label()),
+        "tone_amount": fc.as_ref().map(|o| o.settings.tone_amount),
         "final_color_output": fc.as_ref().map(|o| o.id),
         "resolution": size,
         "render_camera": camera,
@@ -855,11 +865,18 @@ pub fn render_settings_set(e: &mut Editor, args: &Map<String, Value>) -> Result<
     }
     e.dispatch(Command::SetRenderSettings(s))?;
     // Exposure and gamma: the Final Color Render Output's settings.
-    if ["exposure", "white_level", "iso", "gamma"]
-        .iter()
-        .any(|k| get(k).is_some())
+    if [
+        "exposure",
+        "white_level",
+        "iso",
+        "gamma",
+        "tone_mapping",
+        "tone_amount",
+    ]
+    .iter()
+    .any(|k| get(k).is_some())
     {
-        use operandi_core::render_outputs::ExposureControl;
+        use operandi_core::render_outputs::{ExposureControl, ToneMap};
         let o = final_color(&e.scene)
             .ok_or("The shader tree has no enabled Final Color output, which holds exposure")?;
         let mut out = o.settings.clone();
@@ -875,8 +892,14 @@ pub fn render_settings_set(e: &mut Editor, args: &Map<String, Value>) -> Result<
         if let Some(v) = get("gamma") {
             out.gamma = number("gamma", v)?;
         }
+        if let Some(v) = get("tone_mapping") {
+            out.tone_map = pick(ToneMap::ALL, ToneMap::label, "tone_mapping", v)?;
+        }
+        if let Some(v) = get("tone_amount") {
+            out.tone_amount = number("tone_amount", v)?;
+        }
         if !out.valid() {
-            return Err("Exposure, white level, ISO or gamma is out of range".into());
+            return Err("Exposure, white level, ISO, gamma or tone_amount is out of range".into());
         }
         e.dispatch(Command::ShaderTree(
             operandi_core::ShaderTreeEdit::SetOutput {
