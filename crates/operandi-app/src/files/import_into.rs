@@ -258,7 +258,12 @@ mod tests {
     /// fractions) says so and changes nothing, by File > Import and Open.
     #[test]
     fn a_damaged_file_is_a_message_and_changes_nothing() {
-        let file = temp("damaged.gltf");
+        // Its own folder: `temp`'s is cleared by the other tests here while
+        // this one imports the file twice.
+        let base =
+            std::env::temp_dir().join(format!("operandi-import-damaged-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("damaged.gltf");
         std::fs::write(
             &file,
             r#"{"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
@@ -282,6 +287,7 @@ mod tests {
         assert!(told.contains("probably damaged"), "{told}");
         assert!(a.editor.scene == before);
         assert_eq!(a.editor.history.undo.len(), undo);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// PG-07: a scene's items join the current scene in one undo step,
