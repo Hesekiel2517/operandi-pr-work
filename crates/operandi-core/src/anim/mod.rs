@@ -22,5 +22,6 @@ pub mod key_bulk;
 pub mod kit_channels;
 pub mod kit_drivers;
 pub mod layer_channels;
+pub(crate) mod pose_window;
 pub mod time_tick;
 pub mod transform_channel;

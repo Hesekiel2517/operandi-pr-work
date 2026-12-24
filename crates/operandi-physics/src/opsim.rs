@@ -49,6 +49,9 @@ pub(crate) const SHAPES_FORMAT: u8 = 1;
 /// then postcard `Vec<(i32, Values)>`, the frames that have any.
 pub(crate) const TAG_BODY_VALUES: [u8; 4] = *b"BVAL";
 pub(crate) const BODY_VALUES_FORMAT: u8 = 1;
+/// The values of the constraints rules run on (constraint_drive.rs), in
+/// the form of the body values.
+pub(crate) const TAG_CONSTRAINT_VALUES: [u8; 4] = *b"CVAL";
 /// Every frame's particles (stage 4): a format byte, then the frames and
 /// their systems in postcard form; only written when there are particles.
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
@@ -367,13 +370,15 @@ fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Sav
     let cache = &mut block.cache;
     let broken = encode_broken(cache);
     let shapes = encode_shapes(cache);
-    let body_values = encode_body_values(cache);
+    let body_values = encode_values(cache, |s| &s.body_values);
+    let constraint_values = encode_values(cache, |s| &s.constraint_values);
     let has = |kind: &Kind| cache.frames.values().any(|f| f.has(*kind));
     let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(has).collect();
     let chunks = 2
         + u32::from(broken.is_some())
         + u32::from(shapes.is_some())
         + u32::from(body_values.is_some())
+        + u32::from(constraint_values.is_some())
         + kinds.len() as u32
         + cache.checkpoints.len() as u32;
     let mut head = Vec::new();
@@ -398,6 +403,9 @@ fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Sav
     }
     if let Some(raw) = body_values {
         put_chunk(out, TAG_BODY_VALUES, &raw)?;
+    }
+    if let Some(raw) = constraint_values {
+        put_chunk(out, TAG_CONSTRAINT_VALUES, &raw)?;
     }
     for kind in kinds {
         stream_chunk(out, kind.tag(), |chunk| {
@@ -555,10 +563,14 @@ fn encode_shapes(cache: &SimCache) -> Option<Vec<u8>> {
     postcard::to_extend(&frames, vec![SHAPES_FORMAT]).ok()
 }
 
-/// The frames with body values, those values (`TAG_BODY_VALUES`).
-fn encode_body_values(cache: &SimCache) -> Option<Vec<u8>> {
+/// The frames with values of one kind (`TAG_BODY_VALUES`,
+/// `TAG_CONSTRAINT_VALUES`), those values.
+fn encode_values(
+    cache: &SimCache,
+    of: impl Fn(&crate::results::FrameState) -> &crate::values::Values,
+) -> Option<Vec<u8>> {
     let frames: Vec<(i32, &crate::values::Values)> = (cache.frames.iter())
-        .map(|(&frame, f)| (frame, &f.small().state.body_values))
+        .map(|(&frame, f)| (frame, of(&f.small().state)))
         .filter(|(_, values)| !values.is_empty())
         .collect();
     if frames.is_empty() {
