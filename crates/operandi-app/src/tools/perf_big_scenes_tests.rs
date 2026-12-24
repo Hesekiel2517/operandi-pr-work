@@ -456,10 +456,7 @@ fn perf_big_scene() {
     let only = std::env::var("OPERANDI_PERF_ONLY").unwrap_or_default();
     // OPERANDI_PERF_FULL_FILL: slim fills hand their pixels everything, as
     // before the lean outputs (gpu.rs `slim_fill_entry`), for a before.
-    crate::gpu::FULL_FILL_TRIAL.store(
-        std::env::var_os("OPERANDI_PERF_FULL_FILL").is_some(),
-        std::sync::atomic::Ordering::Relaxed,
-    );
+    crate::gpu::FULL_FILL_TRIAL.set(std::env::var_os("OPERANDI_PERF_FULL_FILL").is_some());
     let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);

@@ -6208,16 +6208,21 @@ struct DotOut { @builtin(position) position: vec4<f32>, @location(0) color: vec4
 /// before (`FULL_FILL_TRIAL`), to compare the two.
 fn slim_fill_entry() -> &'static str {
     #[cfg(test)]
-    if FULL_FILL_TRIAL.load(std::sync::atomic::Ordering::Relaxed) {
+    if FULL_FILL_TRIAL.get() {
         return "vs_fill_slim";
     }
     "vs_fill_lean"
 }
-/// Graphics made while this is set give slim fills `vs_fill_slim`'s full
-/// outputs, as before `vs_fill_lean` (`slim_fill_entry`).
 #[cfg(test)]
-pub(crate) static FULL_FILL_TRIAL: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Graphics made on this thread while this is set give slim fills
+    /// `vs_fill_slim`'s full outputs, as before `vs_fill_lean`
+    /// (`slim_fill_entry`). Per thread, so a test that sets it leaves the
+    /// tests running beside it alone: process-wide, another test's view
+    /// was made the old way now and then, and its pictures compared the
+    /// two (2026-12-24, Mac merge check).
+    pub(crate) static FULL_FILL_TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 /// What every pipeline of the resident shader is made with.
 pub(crate) struct PipelineParts<'a> {
     pub(crate) device: &'a wgpu::Device,

@@ -8,9 +8,9 @@ use crate::*;
 /// the full ones.
 fn picture(setup: &dyn Fn(&mut Operandi), full: bool) -> Option<Vec<u8>> {
     let state = crate::performance_tests::headless_gpu()?;
-    gpu::FULL_FILL_TRIAL.store(full, std::sync::atomic::Ordering::Relaxed);
+    gpu::FULL_FILL_TRIAL.set(full);
     let made = gpu::ViewportGpu::new(state);
-    gpu::FULL_FILL_TRIAL.store(false, std::sync::atomic::Ordering::Relaxed);
+    gpu::FULL_FILL_TRIAL.set(false);
     let ctx = Context::default();
     theme::install(&ctx);
     let mut a = Operandi::empty();
