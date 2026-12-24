@@ -31,6 +31,9 @@
 use operandi_core::Editor;
 use operandi_core::kit_scene_data;
 use operandi_core::kits::kit_setting_rows;
+use operandi_core::kits::mesh_packet::item::{
+    MeshRead, PacketWrite, ReadOptions, Written, packet_read,
+};
 use operandi_core::script_mesh::MeshData;
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
 use serde::{Deserialize, Serialize};
@@ -46,6 +49,8 @@ pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
 mod queries;
+#[cfg(feature = "python")]
+mod whole_mesh;
 
 use queries::Queries;
 pub use queries::QueryStart;
@@ -157,6 +162,10 @@ pub enum Request {
         #[serde(with = "kit_wire::json")]
         data: serde_json::Map<String, serde_json::Value>,
     },
+    /// `operandi.mesh_read`: a mesh item (default the active one) whole.
+    PacketRead(Option<u64>, ReadOptions),
+    /// `operandi.mesh_write`.
+    PacketWrite(PacketWrite),
     /// `operandi.put_items`: many items as one undo step (item_put.rs).
     PutItems(
         String,
@@ -242,6 +251,7 @@ impl Request {
             Request::MaterialSet(..)
             | Request::AnimSet(..)
             | Request::MeshSet { .. }
+            | Request::PacketWrite(..)
             | Request::PutItems(..)
             | Request::PutEntries(..)
             | Request::SceneData(_, Some(_)) => true,
@@ -266,6 +276,10 @@ fn line_edits(line: &str) -> bool {
 pub enum Reply {
     Text(Option<String>),
     Mesh(u64, MeshData),
+    /// A whole mesh as a packet (`operandi_core::kits::mesh_packet::item`).
+    Packet(MeshPacket),
+    /// What `operandi.mesh_write` did.
+    Written(Written),
     /// The line is a kit command that answers: the script calls the kit's
     /// function itself, now.
     Kit(KitCall),
@@ -275,6 +289,23 @@ pub enum Reply {
     /// What a kit command that ran elsewhere answered, as JSON.
     Answer(Option<String>),
     Failed(String),
+}
+
+/// A mesh for a script. The app's turn only takes hold of it; whoever sends
+/// or reads it makes the bytes.
+#[derive(Debug)]
+pub enum MeshPacket {
+    Taken(Box<MeshRead>),
+    Bytes(Vec<u8>),
+}
+
+impl MeshPacket {
+    pub fn into_bytes(self) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Taken(mesh) => mesh.encode(),
+            Self::Bytes(bytes) => Ok(bytes),
+        }
+    }
 }
 
 /// What became of a [`Request::Ask`].
@@ -1141,6 +1172,8 @@ impl Script {
                 Ok(()) => Reply::Text(None),
                 Err(e) => Reply::Failed(e),
             },
+            Request::PacketRead(item, options) => packet_reply(host.editor(), item, options),
+            Request::PacketWrite(write) => written_reply(host.editor(), &write),
             Request::Bridge(name, args) => match host.bridge(&name, &args) {
                 Ok(answer) => Reply::Text(Some(answer.to_string())),
                 Err(e) => Reply::Failed(e),
@@ -1205,6 +1238,20 @@ fn history_reply(e: &Editor) -> Reply {
     Reply::Text(Some(v.to_string()))
 }
 
+fn packet_reply(e: &Editor, item: Option<u64>, options: ReadOptions) -> Reply {
+    match packet_read(e, item, options) {
+        Ok(mesh) => Reply::Packet(MeshPacket::Taken(Box::new(mesh))),
+        Err(e) => Reply::Failed(e),
+    }
+}
+
+fn written_reply(e: &mut Editor, write: &PacketWrite) -> Reply {
+    match e.write_mesh_packet(write) {
+        Ok(written) => Reply::Written(written),
+        Err(e) => Reply::Failed(e),
+    }
+}
+
 fn ids_reply(ids: &[u64]) -> Reply {
     Reply::Text(Some(
         ids.iter().map(u64::to_string).collect::<Vec<_>>().join(" "),
@@ -1252,6 +1299,8 @@ mod meshop_history_tests;
 mod meshop_tests;
 #[cfg(all(test, feature = "python"))]
 mod tests;
+#[cfg(all(test, feature = "python"))]
+mod whole_mesh_tests;
 
 #[cfg(test)]
 mod answer_tests {

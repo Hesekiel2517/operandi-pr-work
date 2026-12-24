@@ -1,8 +1,9 @@
 //! What this build offers a kit's program, and what the kit asks of it.
 use crate::Result;
 use operandi_core::kits::kit_driver_package::CAPABILITY as DRIVER_CAPABILITY;
+use operandi_core::kits::kit_meshop_bulk::{Effect, WorkerMeshOp};
 use operandi_core::kits::kit_worker_package::{
-    ECHO_CAPABILITY, EntryPoint, ITEM_DRAW_CAPABILITY, Interaction, WorkerPackage,
+    ECHO_CAPABILITY, EntryPoint, ITEM_DRAW_CAPABILITY, Interaction, MESH_CAPABILITY, WorkerPackage,
 };
 use operandi_kit_worker::api::capability::{Capability, Catalog};
 
@@ -26,13 +27,19 @@ pub(crate) fn catalog(package: &WorkerPackage) -> Result<Catalog> {
             "scene.channels.edit@1",
             DRIVER_CAPABILITY,
             ITEM_DRAW_CAPABILITY,
+            MESH_CAPABILITY,
         ] {
             offer(name);
         }
     }
     let catalog = package.negotiate(&offered)?;
-    if !package.contract().meshops.is_empty() && !has(&catalog, "mesh.positions") {
+    let effects = || package.contract().meshops.iter().map(WorkerMeshOp::effect);
+    if effects().any(|e| e == Effect::Positions) && !has(&catalog, "mesh.positions") {
         return Err("Mesh Stack contributions need mesh.positions@1".into());
+    }
+    // The table says it all; only a program that can't do it is refused.
+    if effects().any(|e| e == Effect::Mesh) && !matches!(package.entry, EntryPoint::Python { .. }) {
+        return Err("Mesh operations with effect = \"mesh\" need a Python entry".into());
     }
     if !package.drivers().is_empty() && !has(&catalog, "scene.channels.driver") {
         return Err(format!(
@@ -71,7 +78,11 @@ pub fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>> {
         details.push(format!("Channel driver: {}", driver.label));
     }
     for op in &package.contract().meshops {
-        details.push(format!("Mesh Stack position callback: {}", op.callback()));
+        let returns = match op.effect() {
+            Effect::Positions => "position",
+            Effect::Mesh => "whole mesh",
+        };
+        details.push(format!("Mesh Stack {returns} callback: {}", op.callback()));
     }
     for item in package.items() {
         details.push(match &item.draw {

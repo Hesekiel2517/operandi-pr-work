@@ -1,6 +1,9 @@
 //! Evaluation calls share the supervised process and ordering of kit UI callbacks.
 use crate::callbacks::{CALLBACK_DEADLINE, CallbackHost, CallbackPort};
-use operandi_core::kits::{kit_contract::KitContract, kit_meshop_bulk::WorkerMeshOps};
+use operandi_core::kits::{
+    kit_contract::KitContract,
+    kit_meshop_bulk::{MeshCall, Runners, WorkerMeshOps},
+};
 use operandi_kit_api::{
     fixture::{EvaluationKind, Reply, Request, Target},
     identity::{Document, KitGeneration, RequestStamp, Revision, Snapshot, SnapshotBasis},
@@ -10,7 +13,7 @@ use operandi_kit_api::{
 use operandi_kit_worker::{Abilities, Jobs, Notice, Worker, pages::PageRead};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(crate) struct Running {
     // Unregister operations before the worker connection is released.
@@ -44,11 +47,12 @@ impl Running {
             active: Arc::new(AtomicBool::new(true)),
         };
         if !contract.meshops.is_empty() {
-            let port = running.port();
-            running.mesh_ops = Some(WorkerMeshOps::register(
-                contract,
-                Box::new(move |call| crate::mesh_positions::run(&port, call)),
-            )?);
+            let (positions, mesh) = (running.port(), running.port());
+            let runners = Runners {
+                positions: Box::new(move |call| crate::mesh_positions::run(&positions, call)),
+                mesh: Box::new(move |call| whole_mesh(&mesh, call)),
+            };
+            running.mesh_ops = Some(WorkerMeshOps::register_all(contract, runners)?);
         }
         Ok(running)
     }
@@ -129,9 +133,9 @@ impl EvaluationPort {
         bytes: Vec<u8>,
     ) -> Result<(Reply, Option<PageRead>), String> {
         let worker = self.worker.upgrade().ok_or("Kit worker is off")?;
-        let (stamp, expires) = self.submit(kind, callback, basis, arguments, bytes)?;
+        let stamp = self.submit(kind, callback, basis, arguments, bytes)?;
         let host = self.callbacks.host()?;
-        let result = wait_for_reply(&worker, &host, &self.callbacks, stamp, expires);
+        let result = wait_for_reply(&worker, &host, &self.callbacks, stamp);
         if result.is_err() {
             self.callbacks.cancel_stamp(stamp);
         }
@@ -150,7 +154,7 @@ impl EvaluationPort {
         basis: Option<SnapshotBasis>,
         arguments: serde_json::Value,
         bytes: Vec<u8>,
-    ) -> Result<(RequestStamp, Instant), String> {
+    ) -> Result<RequestStamp, String> {
         if !self.active.load(Ordering::Acquire) || self.worker.strong_count() == 0 {
             return Err("Kit worker is off".into());
         }
@@ -165,7 +169,7 @@ impl EvaluationPort {
             document: basis.document,
             sequence,
         };
-        let expires = Instant::now() + CALLBACK_DEADLINE;
+        let patience = patience(kind, bytes.len());
         self.callbacks.send_bulk(
             Request {
                 stamp,
@@ -178,9 +182,9 @@ impl EvaluationPort {
                 modifiers: Modifiers::default(),
             },
             bytes,
-            expires,
+            patience,
         )?;
-        Ok((stamp, expires))
+        Ok(stamp)
     }
 
     /// The answer to a submitted evaluation, once it has come.
@@ -197,12 +201,41 @@ impl EvaluationPort {
     }
 }
 
+/// How long an evaluation may take. A whole mesh gets what a Python Mesh Op
+/// gets, and more for a big one: a step that is slow for its size is stopped,
+/// a big scene isn't.
+fn patience(kind: EvaluationKind, bytes: usize) -> Duration {
+    const MESH: Duration = Duration::from_secs(10);
+    const BYTES_PER_SECOND: usize = 4 * 1024 * 1024;
+    if kind == EvaluationKind::Mesh {
+        MESH + Duration::from_secs((bytes / BYTES_PER_SECOND) as u64)
+    } else {
+        CALLBACK_DEADLINE
+    }
+}
+
+/// Runs a step that returns a whole mesh.
+fn whole_mesh(port: &EvaluationPort, call: MeshCall<'_>) -> Result<Box<dyn AsRef<[u8]>>, String> {
+    let arguments = serde_json::json!({ "values": call.values, "seconds": call.time });
+    let (values, bytes) = port.run(
+        EvaluationKind::Mesh,
+        call.callback,
+        None,
+        arguments,
+        call.packet,
+    )?;
+    if !values.is_empty() {
+        return Err("A Mesh Stack callback returned channel values".into());
+    }
+    let bytes = bytes.ok_or("The Mesh Stack callback returned no mesh")?;
+    Ok(Box::new(bytes))
+}
+
 fn wait_for_reply(
     worker: &Mutex<Worker>,
     host: &CallbackHost,
     port: &CallbackPort,
     stamp: RequestStamp,
-    expires: Instant,
 ) -> Result<(Reply, Option<PageRead>), String> {
     // The worker reader owns waiting on the pipe. Poll only while this
     // synchronous evaluation needs its batch and yield between polls.
@@ -211,7 +244,7 @@ fn wait_for_reply(
         if let Some((reply, bytes)) = port.reply_packet(stamp)? {
             return Ok((reply.body, bytes));
         }
-        if Instant::now() >= expires {
+        if port.expired(stamp)? {
             return Err("Kit evaluation timed out".into());
         }
         {

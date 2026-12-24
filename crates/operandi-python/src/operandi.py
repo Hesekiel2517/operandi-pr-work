@@ -18,6 +18,7 @@ import contextlib as _contextlib
 import json as _json
 
 import _operandi
+from operandi_mesh import Mesh  # noqa: F401 (operandi.Mesh)
 
 
 class CommandError(Exception):
@@ -227,6 +228,44 @@ def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds
     ok, text = _operandi.mesh_set(points, polygons, item, encoded)
     if not ok:
         raise CommandError(text)
+
+
+def mesh_read(item=None, evaluated=False, subdivided=False, world=False):
+    """A mesh item (default the active item) whole, as an operandi.Mesh:
+    points, polygons, materials, parts, UVs, weights, colors, morphs and
+    edge weights. Change it and give it to mesh_write.
+
+    evaluated=True gives the result of its Mesh Stack, subdivided=True the
+    smooth surface as displayed (or a level from 0 to 6; `cage_polygons` says
+    which polygon each came from), world=True world positions."""
+    ok, packet = _operandi.packet_read(item, evaluated, subdivided, world)
+    if not ok:
+        raise CommandError(packet)
+    return Mesh._read(packet)
+
+
+def mesh_write(mesh, item=None):
+    """Puts an operandi.Mesh on a mesh item as one undo step: the item it
+    was read from, or `item`. What the kit didn't touch stays as it is,
+    selection sets and normals included. A mesh made from nothing goes to
+    `item`, or the active item.
+
+    Refused when the item changed after the mesh was read. Returns a list
+    of sentences about data that couldn't follow, usually empty."""
+    if not isinstance(mesh, Mesh):
+        raise TypeError("mesh_write takes an operandi.Mesh (mesh_set takes lists)")
+    if item is None:
+        if mesh.item is not None and not mesh._basis:
+            raise CommandError("This mesh isn't the item's own (evaluated, subdivided or in "
+                               "world space): give the item to write it to")
+        item = mesh.item
+    source = mesh.item if mesh._basis else None
+    error, basis, notes = _operandi.packet_write(mesh._write(source is not None), source, item)
+    if error:
+        raise CommandError(error)
+    if source is not None and item == source and basis is not None:
+        mesh._written(basis)
+    return notes
 
 
 def put_items(entries, label="Put Items", instances=False):

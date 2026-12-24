@@ -380,6 +380,17 @@ def cable(mesh, values, time):
     return {"points": [...], "polygons": [...]}
 ```
 
+With `data = "full"`, `mesh` is an `operandi.Mesh` instead: every map,
+material, part, polygon kind and edge weight, the falloff per point, and
+the linked items whole. The function changes it, or returns a mesh; what it
+leaves alone stays. Without the key an op works exactly as above. An API 4
+op says `callback` and `effect = "mesh"` and gets `(mesh, values,
+context)`. Both, and `operandi.mesh_read`/`mesh_write`, use one packet:
+`operandi-kit-api/src/mesh_packet.rs` (bytes), core `kits/mesh_packet.rs`
+(a `Mesh` to a packet) and `kits/mesh_packet/reply.rs` (a kit's packet back
+onto its input), `operandi-python/src/operandi_mesh.py` (Python). Guide:
+[Whole meshes](guide/src/kits/mesh-packet.md).
+
 The function must be pure: it gets data and returns data, and must not
 call Operandi (evaluation runs in the background and at any time). A
 failure makes the op pass its input through with the message, as any op

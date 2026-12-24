@@ -34,6 +34,7 @@ tutorial closest to what you want.
 | A page in the Preferences window | `[[setting]]` | 2 | [A Preferences page](ui.md#a-preferences-page) |
 | A pane in the layout with a picture or a stack of layers | `[[view]]` | 2 | [Kit views](views.md) |
 | An operation in the Mesh Stack | `[[meshop]]` | 2 | [Mesh operations](mesh-operations.md) |
+| To read or change UVs, weights, colors or morphs | `operandi.mesh_read` | 2 | [Whole meshes](mesh-packet.md) |
 | A link to another program | `[python]`, `[permissions]` | 2 | [Timers and threads](python.md#timers-and-threads) |
 | A new file type to import | `[[importer]]` | 1 | [Importers](importers.md) |
 | A way to export | `[python]` and a panel | 2 | [Reading the scene](scene-data.md) |

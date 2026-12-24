@@ -512,9 +512,21 @@ pub struct MeshOpDecl {
     /// Its result depends on the scene time.
     #[serde(default)]
     pub time: bool,
+    /// How much of the mesh the function gets (API 1 to 3). Without it,
+    /// the points and polygons alone.
+    #[serde(default)]
+    pub data: Option<MeshOpData>,
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+}
+
+/// `data = "full"`: the function gets an `operandi.Mesh` with every map,
+/// and what it leaves alone stays (mesh_packet.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MeshOpData {
+    Full,
 }
 
 pub(crate) fn check_meshop_decls<'a>(

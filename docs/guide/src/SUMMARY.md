@@ -264,6 +264,7 @@
         - [Kit forms and keys](kits/forms-and-keys.md)
         - [Kit views](kits/views.md)
         - [Mesh operations](kits/mesh-operations.md)
+            - [Whole meshes](kits/mesh-packet.md)
         - [Item kinds](kits/items.md)
         - [Kit materials](kits/materials.md)
         - [Reading the scene](kits/scene-data.md)

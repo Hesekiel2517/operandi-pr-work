@@ -60,6 +60,18 @@ Sets a mesh item's points, and its polygons when given, as one undo step. points
 
 Per-polygon data, in the same step and the same shapes as a Python Mesh Op's Mesh: materials and parts (one name or None per polygon; None keeps the default material, or no part), kinds ("face", "subdiv", "curve" ... per polygon), uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases ([(a, b, weight), ...]). Each one given replaces what the mesh had of that kind.
 
+### `operandi.mesh_read(item=None, evaluated=False, subdivided=False, world=False)`
+
+A mesh item (default the active item) whole, as an operandi.Mesh: points, polygons, materials, parts, UVs, weights, colors, morphs and edge weights. Change it and give it to mesh_write.
+
+evaluated=True gives the result of its Mesh Stack, subdivided=True the smooth surface as displayed (or a level from 0 to 6; `cage_polygons` says which polygon each came from), world=True world positions.
+
+### `operandi.mesh_write(mesh, item=None)`
+
+Puts an operandi.Mesh on a mesh item as one undo step: the item it was read from, or `item`. What the kit didn't touch stays as it is, selection sets and normals included. A mesh made from nothing goes to `item`, or the active item.
+
+Refused when the item changed after the mesh was read. Returns a list of sentences about data that couldn't follow, usually empty.
+
 ### `operandi.put_items(entries, label="Put Items", instances=False)`
 
 Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.

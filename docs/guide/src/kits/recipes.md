@@ -71,7 +71,8 @@ def flatten():
 ```
 
 `mesh_get()` without an item reads the active mesh. `mesh_set` with only
-points keeps the polygons, UVs and materials as they were.
+points keeps the polygons, UVs and materials as they were. To change those
+too, use [`mesh_read` and `mesh_write`](mesh-packet.md).
 
 ## Undo several changes together in a script
 
