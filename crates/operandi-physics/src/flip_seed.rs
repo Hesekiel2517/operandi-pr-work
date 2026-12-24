@@ -23,7 +23,7 @@ use crate::clock::Clock;
 use crate::flip::{FlipDesc, FlipEmitter, FlipEmitterShape, FlipFrame, FlipShape};
 use crate::particle_world::blend_poses;
 use crate::rapier_solver::rapier_pose;
-use crate::setup::Pose;
+use crate::setup::{Pose, Vec3};
 use crate::smoke_advect::Dims;
 use crate::smoke_world::{SmokeCollider, array, vector};
 
@@ -269,6 +269,23 @@ pub(crate) fn fill(desc: &FlipDesc, d: &Dims, seed: u64, bodies: &[PlacedCollide
         .collect();
     seed_shapes(desc, d, [seed, desc.id.0], &shapes, &blocked, &mut out);
     out
+}
+
+/// Liquid filling the inside of the closed `triangles` (world space),
+/// moving at `velocity`, seeded as a fill is but with `keys`, past the
+/// voxels `skip` turns down.
+pub(crate) fn fill_inside(
+    desc: &FlipDesc,
+    d: &Dims,
+    keys: [u64; 2],
+    (triangles, velocity): (Vec<[Vec3; 3]>, Vec3),
+    skip: &dyn Fn([f32; 3]) -> bool,
+    out: &mut FlipFrame,
+) {
+    let shape = FlipShape::Mesh { triangles };
+    if let Some((inside, lo, hi)) = inside_of(&shape, Pose::IDENTITY, d) {
+        seed_shapes(desc, d, keys, &[(inside, lo, hi, velocity)], skip, out);
+    }
 }
 
 /// Seeds `desc.particles_per_cell` jittered particles in every voxel

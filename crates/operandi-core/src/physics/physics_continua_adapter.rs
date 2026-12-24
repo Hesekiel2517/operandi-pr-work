@@ -54,6 +54,52 @@ pub(crate) fn add_continua(start: &Scene, solver_id: u64, out: &mut SolverSetup)
     Ok(())
 }
 
+/// Each liquid's Take In From (PHYS-Q51), once the particles, cloths and
+/// Material Bodies are in the setup: a liquid whose item names one of
+/// them takes in its elements by Take In by Value. One that names
+/// something else is a problem and takes nothing in.
+pub(crate) fn add_takes(scene: &Scene, solver_id: u64, out: &mut SolverSetup) {
+    for k in 0..out.setup.flips.len() {
+        let id = out.setup.flips[k].id.0;
+        let Some((item, c)) = scene.item(id).and_then(|i| Some((i, i.continuum()?))) else {
+            continue;
+        };
+        let Some(from) = c.take_from else {
+            continue;
+        };
+        match take(scene, solver_id, (from, &c.take_by), &out.setup) {
+            Ok(take) => out.setup.flips[k].takes.push(take),
+            Err(e) => out.problems.push(format!("{}: {e}", item.name)),
+        }
+    }
+}
+
+fn take(
+    scene: &Scene,
+    solver_id: u64,
+    (from, by): (u64, &str),
+    setup: &op::SimSetup,
+) -> Result<op::FlipTake> {
+    use op::rules::RuleTarget;
+    if by.is_empty() {
+        return Err("give Take In by Value the value that turns elements into liquid".into());
+    }
+    let target = crate::physics::physics_rules_adapter::target_of(scene, solver_id, from, setup)?;
+    if !matches!(
+        target,
+        RuleTarget::Particles(_) | RuleTarget::Material(_) | RuleTarget::Cloth(_)
+    ) {
+        let name = scene.item(from).map_or("Take In From", |i| i.name.as_str());
+        return Err(format!(
+            "{name} isn't a Particles item, Material Body or cloth; a liquid takes in only those"
+        ));
+    }
+    Ok(op::FlipTake {
+        from: target,
+        value: by.to_string(),
+    })
+}
+
 /// A mesh's points in world space, its polygons as triangles, and its
 /// world bounds.
 pub(crate) struct WorldShape {
@@ -253,8 +299,9 @@ fn flip_desc(
         .collect();
     let shape = op::FlipShape::Mesh { triangles };
     let velocity = c.velocity.as_vec3().to_array();
-    // A source that starts later leaves the mesh empty until then.
-    if !(c.keep_full && c.keep_full_start.is_some()) {
+    // Fill Mesh off leaves the mesh empty, and so does a source that starts
+    // later, until then.
+    if c.fill_mesh && !(c.keep_full && c.keep_full_start.is_some()) {
         d.fills.push(op::FlipFill {
             shape: shape.clone(),
             frame: op::Pose::IDENTITY,

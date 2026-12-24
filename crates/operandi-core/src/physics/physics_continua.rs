@@ -287,6 +287,19 @@ pub struct ContinuumSettings {
     /// native version 162); sand, snow, soil and slurry only.
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
+    /// Liquid: starts with its mesh full of liquid. Off, it starts empty
+    /// and the mesh only sets the domain
+    /// (`scene-features/liquid_take.feature`).
+    #[serde(skip_serializing_if = "is_true")]
+    pub fill_mesh: bool,
+    /// Liquid: the Particles item, Material Body or cloth whose elements
+    /// it takes in (PHYS-Q51, `scene-features/liquid_take.feature`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub take_from: Option<u64>,
+    /// Liquid: the value that turns an element of Take In From into
+    /// liquid when it is above 0.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub take_by: String,
 }
 
 fn is_mls(value: &ContinuumMethod) -> bool {
@@ -369,6 +382,9 @@ impl Default for ContinuumSettings {
             method: ContinuumMethod::Mls,
             iterations: DEFAULT_ITERATIONS,
             values: GivenValues::new(),
+            fill_mesh: true,
+            take_from: None,
+            take_by: String::new(),
         }
     }
 }
@@ -506,6 +522,12 @@ pub enum ContinuumEdit {
     Iterations(u32),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    /// Liquid: start with the mesh full.
+    FillMesh(bool),
+    /// Liquid: the item whose elements it takes in, or `None`.
+    TakeFrom(Option<u64>),
+    /// Liquid: the value it takes them in by; empty is none.
+    TakeBy(String),
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
@@ -590,6 +612,9 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
             ContinuumEdit::Value(..) => "Material Value",
+            ContinuumEdit::FillMesh(_) => "Fill Mesh",
+            ContinuumEdit::TakeFrom(_) => "Take In From",
+            ContinuumEdit::TakeBy(_) => "Take In by Value",
         }
     }
 
@@ -655,6 +680,10 @@ impl ContinuumEdit {
                 Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
             }
             ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            // A value rules set, as Emit From Elements reads.
+            ContinuumEdit::TakeBy(name) if !name.is_empty() => {
+                crate::physics_values::check(name, None)
+            }
             _ => Ok(()),
         }
     }
@@ -706,6 +735,9 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
             ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ContinuumEdit::FillMesh(v) => c.fill_mesh = *v,
+            ContinuumEdit::TakeFrom(v) => c.take_from = *v,
+            ContinuumEdit::TakeBy(v) => c.take_by = v.clone(),
         }
     }
 }
@@ -766,4 +798,14 @@ pub(crate) fn has_keep_full(scene: &Scene) -> bool {
         .continua()
         .filter_map(Item::continuum)
         .any(|c| c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some())
+}
+
+/// Whether a scene has a liquid that starts empty (Fill Mesh off) or takes
+/// in other elements: an older Operandi doesn't know the fields
+/// (`scene-features/liquid_take.feature`).
+pub(crate) fn has_liquid_takes(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| !c.fill_mesh || c.take_from.is_some() || !c.take_by.is_empty())
 }

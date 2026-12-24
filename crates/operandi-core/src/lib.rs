@@ -85,8 +85,8 @@ pub use align_tools::{
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
     curve_fit, curve_ops, curve_pieces, curves, edges_to_curves, patch, patch_live, path_tools,
-    pen, pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
-    solid_sketch_symmetry, text, topology_pen,
+    pen, pen_interactive, ring_shape, sketch, sketch_extrude, solid_sketch_editor,
+    solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -177,6 +177,7 @@ pub use typeop::{
 };
 mod primitives;
 pub use pen::*;
+pub use primitives::new_item_primitive::NewItemPrimitive;
 #[allow(unused_imports)]
 pub use primitives::{
     cone, cone_editor, ellipsoid, plane_item, primitive, primitive_shapes, shape_falloff, shapes,

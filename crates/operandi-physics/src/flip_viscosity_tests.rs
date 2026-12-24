@@ -321,12 +321,13 @@ fn blob_spin(mu: f32) -> f64 {
         *v = [-rate * z, 0.0, rate * x];
     }
     let before = spin(&particles[0], 0.25);
+    let air = crate::rule_fields::Fields::default();
     for frame in 2..=7 {
         world.step(
             &mut particles,
             (&state, &state),
             Vec::new(),
-            frame,
+            (frame, &air),
             &crate::abort::Abort::never(),
         );
     }

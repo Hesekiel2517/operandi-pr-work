@@ -344,6 +344,25 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
     Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
     Surface force.
+64. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
+    Source at y = 0.3 and give the source Velocity [0, 2, 0]. Add
+    Particles (Point Emitter) at y = 0.8 with Gravity Scale 0, Rate 0,
+    Burst 50, Speed 0. Choose Animate > Dynamics > Forces > Add Smoke Flow Force:
+    the Force tab shows Type Smoke Flow and Flow Domain the fire's domain,
+    and the viewport draws three rising wisps. Play: the particles rise
+    with the flame and spread where it curls; switch the force off: they
+    hang still. Put a pinned cloth and a small dynamic box in the plume:
+    both are blown up. Set Flow Domain to None: the solver's tab names the
+    force. Save, reopen: Type and Flow Domain stay.
+65. A water balloon (plan section 10). Make a 1 m box a Liquid Material
+    Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
+    playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's
+    Take In rows, set Take In From to the cube and Take In by Value to
+    pop. Add a rule on the cube that sets pop to frame == 10. Play: on
+    frame 11 the cube is full of water, which falls out of its shape.
+    Set Take In From to Nothing: Take In by Value greys out and no water
+    comes. Undo: the rows come back, one step each. Save, reopen: the
+    three rows stay.
 66. A tap (plan section 15). Add a cube 0.1 m wide at y = 0.6 and make it
     a Liquid Material Body; Domain: Automatic off, Min −0.5, 0, −0.5, Max
     0.5, 0.8, 0.5; Start Velocity 0, −1, 0. Under Behaviour, Keep Full
