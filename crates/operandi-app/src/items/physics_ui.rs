@@ -18,9 +18,10 @@ use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
+use operandi_core::physics_estimate;
 use operandi_core::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
-    SolverEdit, SolverMethod, solver_range,
+    SolverEdit, SolverMethod, TIME_SCALE_RANGE, solver_range,
 };
 use operandi_core::physics_runtime::{self, FrameStatus, JobEnd, JobPace, JobProgress};
 
@@ -49,6 +50,10 @@ const BUILD_REPAINT: std::time::Duration = std::time::Duration::from_millis(30);
 /// line: every save of a small scene would.
 const SAVE_TOLD: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// What Cancel does, on the solver's tab and at the timeline.
+pub(crate) const CANCEL_TIP: &str = "Stops the simulation; the frames done are kept. A frame that \
+    takes longer than a moment is given up and simulated again later";
+
 /// Why a body row is greyed.
 const MASS_MODE_ONLY: &str = "Only used when Mass Mode says so";
 const LOCATOR_ONLY: &str = "Only used by locators: a mesh's shape comes from its points";
@@ -65,6 +70,7 @@ pub(crate) fn control_command(tab: &str, label: &str) -> Option<&'static str> {
         "Make Collider" => Some("operandi.physics.makeCollider"),
         "Remove Physics" => Some("operandi.physics.remove"),
         "Simulate" => Some("operandi.physics.simulate"),
+        "Cancel" => Some("operandi.physics.cancel"),
         "Clear Cache" => Some("operandi.physics.clearCache"),
         "Bake to Keys" => Some("operandi.physics.bake"),
         "Freeze Simulation" if tab == crate::physics_cloth_ui::CLOTH_TAB => {
@@ -272,6 +278,11 @@ pub(crate) fn physics_answers(r: &mut crate::command_handlers::Commands) {
         })
         .unwrap_or_else(|e| panic!("{e}"));
     }
+    r.answer("operandi.physics.cancel", |a, _| {
+        let idle = !a.editor.physics.simulating();
+        state(built().or(idle.then_some("No simulation is running")))
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// `operandi.physics.simulate` asked for by a line while the window runs
@@ -383,6 +394,11 @@ impl RunningJob {
         self.abort.load(Ordering::Relaxed)
     }
 
+    /// How far it is and how fast it goes, for the progress texts.
+    pub(crate) fn progress(&self) -> (JobProgress, JobPace) {
+        self.progress.lock().map(|p| *p).unwrap_or_default()
+    }
+
     /// The worker's last word: how the run ended. `physics_tick` reads
     /// it and lets the job go.
     pub(crate) fn finish(&self, result: std::result::Result<JobEnd, String>) {
@@ -447,7 +463,12 @@ impl Operandi {
         self.editor.physics.default_cache_budget(cache_budget());
         self.physics_build_on_a_thread();
         self.physics_saves_tick(ctx);
+        // Taken even with nothing running, so it never stops a later one.
+        let cancel = self.editor.physics.take_cancel();
         if let Some(job) = running_job(ctx) {
+            if cancel {
+                self.cancel_simulation(&job);
+            }
             // The simulation Play started stops with playback.
             if job.for_play && self.editor.anim.playing.is_none() && !job.stopping() {
                 job.stop();
@@ -720,6 +741,15 @@ impl Operandi {
             },
         );
         crate::option_row::value(ui, "Cache", &summary);
+        let size = crate::physics_continua_ui::paced(ui, (solver, "estimated size"), || {
+            physics_estimate::cache_text(&self.editor.scene, solver)
+        });
+        if let Some(size) = size {
+            crate::option_row::value(ui, "Estimated Size", &size).on_hover_text(
+                "What the materials and smoke of this solver start with, for its whole \
+                 frame range. Smoke usually takes less, unless it grows out of its box",
+            );
+        }
         if let Some(size) = self.editor.physics.cache_size_text() {
             crate::option_row::value(ui, "Cache Size", &size).on_hover_text(
                 "Past a quarter of the computer's memory, the frames looked at longest ago \
@@ -736,7 +766,7 @@ impl Operandi {
             );
         }
         if let Some(job) = running_job(ui.ctx()) {
-            let (p, pace) = job.progress.lock().map(|p| *p).unwrap_or_default();
+            let (p, pace) = job.progress();
             let stopping = job.stopping();
             let text = match stopping {
                 true => "Stopping…".to_string(),
@@ -745,13 +775,10 @@ impl Operandi {
             crate::option_row::value(ui, "Simulating", &text);
             let why = stopping.then_some("Already stopping");
             let cancel = ui.gated_ui(why, |ui| {
-                crate::option_row::button(ui, "Cancel").on_hover_text(
-                    "Stops the simulation; the frames done are kept. A frame that \
-                     takes longer than a moment is given up and simulated again later",
-                )
+                crate::option_row::button(ui, "Cancel").on_hover_text(CANCEL_TIP)
             });
             if cancel.inner.clicked() {
-                job.stop();
+                self.cancel_simulation(&job);
             }
             self.clear_cache_row(ui, true);
             return;
@@ -771,6 +798,16 @@ impl Operandi {
         {
             self.run_command_line("operandi.physics.bake");
         }
+    }
+
+    /// Cancel: stops `job`, and playback when that started it (play that
+    /// goes on would take the stop back at the next frame).
+    pub(crate) fn cancel_simulation(&mut self, job: &RunningJob) {
+        if job.for_play {
+            self.editor.anim.playing = None;
+            self.editor.anim.play_start = None;
+        }
+        job.stop();
     }
 
     /// Live play: whether playback should hold before `frame` because a
@@ -1075,6 +1112,18 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64),
         &mut next.gravity,
         "m/s². Pulls on everything this solver simulates",
     );
+    light(&["solverTimeScale"], next.time_scale != new.time_scale);
+    crate::option_row::field_row(ui, "Time Scale", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.time_scale)
+                .range(TIME_SCALE_RANGE)
+                .speed(0.01),
+        )
+        .on_hover_text(
+            "Simulated time per frame: 1 is real time, 0.1 ten times slower (slow motion). \
+             Key it to ease in and out",
+        );
+    });
     light(&["solverSeed"], next.seed != new.seed);
     crate::option_row::field_row(ui, "Seed", |ui| {
         ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.0))
@@ -1273,6 +1322,7 @@ fn solver_change(old: &DynamicsSolver, new: &DynamicsSolver) -> Option<SolverEdi
             .then_some(SolverEdit::CheckpointInterval(new.checkpoint_interval)),
         (old.method != new.method).then_some(SolverEdit::Method(new.method)),
         (old.compute != new.compute).then_some(SolverEdit::Compute(new.compute)),
+        (old.time_scale != new.time_scale).then_some(SolverEdit::TimeScale(new.time_scale)),
     ];
     edits.into_iter().flatten().next()
 }

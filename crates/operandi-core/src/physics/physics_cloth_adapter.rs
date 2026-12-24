@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use operandi_physics as op;
 
 use crate::physics_adapter::{SolverSetup, pose};
-use crate::physics_cloth::{ClothSettings, pinned_points};
+use crate::physics_cloth::{ClothSettings, pinned_points, weighted_points};
 use crate::physics_force_adapter::frame_parts;
 use crate::{Item, Result, Scene};
 
@@ -81,7 +81,23 @@ fn cloth_desc(
     }
     let (_, rotation, position) = frame_parts(scene, item.id)?;
     let mut d = op::ClothDesc::new(op::ClothId(item.id), points, triangles);
-    d.pinned = pinned_points(mesh);
+    d.attachments = (c.attachments.iter())
+        .map(|a| op::ClothAttachment {
+            body: op::BodyId(a.body),
+            points: weighted_points(mesh, &a.map),
+        })
+        .filter(|a| !a.points.is_empty())
+        .collect();
+    // An attached point rides on its body, not on the item.
+    let held: std::collections::BTreeSet<u32> = d
+        .attachments
+        .iter()
+        .flat_map(|a| a.points.iter().copied())
+        .collect();
+    d.pinned = pinned_points(mesh)
+        .into_iter()
+        .filter(|p| !held.contains(p))
+        .collect();
     d.frame = pose(position, rotation);
     d.track_first_frame = settings.frame_start;
     d.mass_per_area = c.mass_per_area as f32;

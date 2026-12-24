@@ -23,7 +23,7 @@ The active tool's button is highlighted until the tool is dropped.
 
 | Section | Buttons |
 |---|---|
-| **Tools** | [Topology Pen](../modeling/topology-pen.md), [Pen](../modeling/pen.md), Topology Sketch ([Sketch](../modeling/sketch.md)), [Bridge](../duplicate/bridge.md), Topology Tweak ([Element Move](../deform/element-move.md)), [Edge Slide](../edit/slide.md), [Smooth](../deform/smooth.md), [Edge Slice and Loop Slice](../edit/slice-tools.md), [Add Loop](../edge/add-loop.md), [Contour](contour.md), Retopo Guides ([Retopo Sketch](../edit/retopology.md)) |
+| **Tools** | [Topology Pen](../modeling/topology-pen.md), [Pen](../modeling/pen.md), Topology Sketch ([Sketch](../modeling/sketch.md)), [Bridge](../duplicate/bridge.md), Topology Tweak ([Element Move](../deform/element-move.md)), [Edge Slide](../edit/slide.md), [Smooth](../deform/smooth.md) (hold **Control** for **Smooth Brush**), [Edge Slice and Loop Slice](../edit/slice-tools.md), [Add Loop](../edge/add-loop.md), [Contour](contour.md), Retopo Guides ([Retopo Sketch](../edit/retopology.md)) |
 | **Commands** | [Automatic Retopology](../edit/retopology.md), Convert to Triangles and Convert to Quadrangles ([Triple, Quadruple](../polygon/triangles.md)), [Grow Quads](../edge/quads.md), Subdivide ([SDS Subdivide](../edit/subdivide.md)), [Instance Mirror](../duplicate/mirror.md), [Merge Instance](settings.md) |
 | **Settings** | Toggle Verts ([Show Vertices](../vertex/index-order.md)), [Topology Mode and Constrain to Background](settings.md) |
 | **Modifiers** | Soft Selection (a [soft selection falloff](../deform/soft-selection.md)), [Lazy Select](../selection/select-tab.md) |

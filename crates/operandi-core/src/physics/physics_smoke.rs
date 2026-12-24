@@ -56,7 +56,7 @@ pub struct SmokeDomain {
     pub cooling: f64,
     /// How much small swirls are kept (vorticity confinement).
     pub swirl: f64,
-    /// Rigid bodies block the air.
+    /// Rigid bodies, cloth, particles, sand and liquid block the air.
     pub collide: bool,
     /// The floor of the box is a wall (smoke spreads along it); the other
     /// sides are open.
@@ -73,6 +73,19 @@ pub struct SmokeDomain {
     pub flame_heat: f64,
     /// Smoke made per unit of fuel burned.
     pub flame_smoke: f64,
+    /// Gas made per unit of fuel burned: the fire swells and pushes the
+    /// air around it away (0 doesn't, as before native version 201).
+    #[serde(skip_serializing_if = "is_no_expansion")]
+    pub expansion: f64,
+    /// What Burn Rate means. New domains burn a share of their fuel;
+    /// files from before native version 201 burn a fixed amount.
+    #[serde(default = "fixed_burn", skip_serializing_if = "BurnMode::is_fixed")]
+    pub burn_mode: BurnMode,
+    /// Fuel this thick has no air left to burn with, so a rich fire burns
+    /// only where air mixes in: a thin sheet around its fuel. 0 burns fuel
+    /// wherever it is hot enough, as before native version 201.
+    #[serde(skip_serializing_if = "is_no_rich_limit")]
+    pub rich_limit: f64,
     /// The fewest steps per frame.
     pub substeps: u32,
     /// Faster air takes more steps: none moves it further than this many
@@ -87,6 +100,67 @@ pub struct SmokeDomain {
         skip_serializing_if = "is_old_max_substeps"
     )]
     pub max_substeps: u32,
+}
+
+fn is_no_expansion(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn is_no_rich_limit(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// The thickest fuel a Rich Limit may name.
+pub const MAX_RICH_LIMIT: f64 = 1.0e4;
+
+/// The most gas a unit of fuel may make: the solver's own limit
+/// (`operandi_physics::MAX_SMOKE_EXPANSION`, checked where the adapter
+/// builds the solver's setup).
+pub const MAX_EXPANSION: f64 = 50.0;
+
+/// What a fire's Burn Rate means (`operandi_physics::BurnMode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BurnMode {
+    /// Burn Rate units of fuel a second until none is left: a source that
+    /// adds less than that burns all of it where it starts, a glowing ball.
+    Fixed,
+    /// Burn Rate is the share of the fuel that burns a second: the rest
+    /// is carried on, so the flame trails off its source and dims towards
+    /// its tip.
+    #[default]
+    Proportional,
+}
+
+impl BurnMode {
+    pub const ALL: [BurnMode; 2] = [BurnMode::Proportional, BurnMode::Fixed];
+    pub fn word(self) -> &'static str {
+        match self {
+            BurnMode::Fixed => "fixed",
+            BurnMode::Proportional => "proportional",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            BurnMode::Fixed => "Fixed Amount",
+            BurnMode::Proportional => "Share of Fuel",
+        }
+    }
+    pub fn from_word(word: &str) -> Option<Self> {
+        let word = word.trim();
+        Self::ALL
+            .into_iter()
+            .find(|m| m.word().eq_ignore_ascii_case(word) || m.label().eq_ignore_ascii_case(word))
+    }
+    pub fn is_fixed(&self) -> bool {
+        *self == BurnMode::Fixed
+    }
+}
+
+/// What a file that says nothing about the burn means: a fixed amount, as
+/// every fire burned before native version 201.
+pub(crate) fn fixed_burn() -> BurnMode {
+    BurnMode::Fixed
 }
 
 /// What a file that says nothing about growing means: the domain holds
@@ -150,6 +224,9 @@ impl Default for SmokeDomain {
             burn_rate: 2.0,
             flame_heat: 400.0,
             flame_smoke: 0.5,
+            expansion: 0.0,
+            burn_mode: BurnMode::Proportional,
+            rich_limit: 0.0,
             substeps: 1,
             cfl: DEFAULT_CFL,
             max_substeps: DEFAULT_MAX_SUBSTEPS,
@@ -183,8 +260,21 @@ impl SmokeDomain {
     }
 }
 
-/// The most voxels a domain may have (the solver's limit, 256³).
-pub const MAX_VOXELS: u64 = 1 << 24;
+/// The finest and coarsest Voxel Size, m: a tenth of a millimetre is fine
+/// enough for a match flame in close-up (physics plan section 12).
+pub const MIN_VOXEL_SIZE: f64 = 1.0e-4;
+pub const MAX_VOXEL_SIZE: f64 = 10.0;
+
+/// The most voxels a domain may have: 2048³ (physics plan section 12).
+/// The solver's boxes follow the smoke (the CFL Number is never 0 here),
+/// so only the voxels round the smoke cost memory and time, at most 256³
+/// of them together (`operandi_physics::MAX_VOXELS`).
+pub const MAX_VOXELS: u64 = 1 << 33;
+#[cfg(feature = "physics")]
+const _: () = assert!(
+    MAX_VOXELS == operandi_physics::MAX_DOMAIN_VOXELS
+        && crate::physics_estimate::MAX_BUSY_VOXELS == operandi_physics::MAX_VOXELS
+);
 
 /// What a smoke source looks like.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -307,6 +397,9 @@ pub enum DomainEdit {
     BurnRate(f64),
     FlameHeat(f64),
     FlameSmoke(f64),
+    Expansion(f64),
+    BurnMode(BurnMode),
+    RichLimit(f64),
     Substeps(u32),
     Cfl(f64),
     MaxSubsteps(u32),
@@ -339,6 +432,9 @@ impl DomainEdit {
             DomainEdit::BurnRate(_) => "Burn Rate",
             DomainEdit::FlameHeat(_) => "Flame Heat",
             DomainEdit::FlameSmoke(_) => "Flame Smoke",
+            DomainEdit::Expansion(_) => "Expansion",
+            DomainEdit::BurnMode(_) => "Burn Mode",
+            DomainEdit::RichLimit(_) => "Rich Limit",
             DomainEdit::Substeps(_) => "Smoke Substeps",
             DomainEdit::Cfl(_) => "Smoke CFL Number",
             DomainEdit::MaxSubsteps(_) => "Smoke Max Substeps",
@@ -349,7 +445,7 @@ impl DomainEdit {
     /// change, for the voxel budget.
     pub fn check(&self, current: &SmokeDomain) -> Result<()> {
         match self {
-            DomainEdit::VoxelSize(v) => between("Voxel Size", *v, 0.001, 10.0)?,
+            DomainEdit::VoxelSize(v) => between("Voxel Size", *v, MIN_VOXEL_SIZE, MAX_VOXEL_SIZE)?,
             DomainEdit::Size(v) => {
                 for s in v.to_array() {
                     between("Size", s, 0.01, 1.0e4)?;
@@ -364,6 +460,8 @@ impl DomainEdit {
             DomainEdit::BurnRate(v) => between("Burn Rate", *v, 0.0, 1.0e3)?,
             DomainEdit::FlameHeat(v) => between("Flame Heat", *v, 0.0, 1.0e5)?,
             DomainEdit::FlameSmoke(v) => between("Flame Smoke", *v, 0.0, 1.0e3)?,
+            DomainEdit::Expansion(v) => between("Expansion", *v, 0.0, MAX_EXPANSION)?,
+            DomainEdit::RichLimit(v) => between("Rich Limit", *v, 0.0, MAX_RICH_LIMIT)?,
             DomainEdit::Substeps(v) if !(1..=MAX_SUBSTEPS).contains(v) => {
                 return Err("Substeps must be between 1 and 64".into());
             }
@@ -378,7 +476,7 @@ impl DomainEdit {
         let [x, y, z] = next.dims();
         if x.saturating_mul(y).saturating_mul(z) > MAX_VOXELS {
             return Err(format!(
-                "That is {x} × {y} × {z} voxels; a domain may have at most 256³. Use a larger Voxel Size or a smaller box"
+                "That is {x} × {y} × {z} voxels; a domain may have at most 2048³. Use a larger Voxel Size or a smaller box"
             ));
         }
         Ok(())
@@ -402,6 +500,9 @@ impl DomainEdit {
             DomainEdit::BurnRate(v) => d.burn_rate = *v,
             DomainEdit::FlameHeat(v) => d.flame_heat = *v,
             DomainEdit::FlameSmoke(v) => d.flame_smoke = *v,
+            DomainEdit::Expansion(v) => d.expansion = *v,
+            DomainEdit::BurnMode(v) => d.burn_mode = *v,
+            DomainEdit::RichLimit(v) => d.rich_limit = *v,
             // The fewest steps are never more than the most.
             DomainEdit::Substeps(v) => {
                 d.substeps = *v;
@@ -552,9 +653,13 @@ impl Scene {
     /// Adds a Smoke Domain at `position`: a VDB Volume item with the
     /// domain settings. The selection is left alone.
     pub fn add_smoke_domain(&mut self, position: DVec3) -> Result<u64> {
+        self.add_smoke_domain_of(SmokeDomain::default(), position)
+    }
+
+    /// [`Self::add_smoke_domain`] with the settings `domain`.
+    pub fn add_smoke_domain_of(&mut self, domain: SmokeDomain, position: DVec3) -> Result<u64> {
         let id = self.add_volume(crate::volume::Volume::default())?;
         let name = self.free_name(DOMAIN_NAME);
-        let domain = SmokeDomain::default();
         let (lo, hi) = domain.local_box();
         let item = self.item_mut(id).expect("just added");
         item.name = name;

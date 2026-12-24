@@ -24,7 +24,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhysicsError, Result};
-use crate::setup::{Pose, Vec3};
+use crate::setup::{BodyId, Pose, Vec3};
 use crate::values::Values;
 
 /// A cloth's identity: core derives it from the item, in the same number
@@ -35,6 +35,14 @@ use crate::values::Values;
 )]
 #[serde(transparent)]
 pub struct ClothId(pub u64);
+
+/// Points of a cloth held to a body (cloth_attach.rs): each keeps its
+/// place on the body, and on a dynamic body the pull goes both ways.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ClothAttachment {
+    pub body: BodyId,
+    pub points: Vec<u32>,
+}
 
 /// One piece of cloth.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -105,6 +113,9 @@ pub struct ClothDesc {
     /// body knocks others over. Off: the bodies don't feel the cloth.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub push_bodies: bool,
+    /// Points held to bodies (cloth_attach.rs). Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ClothAttachment>,
     /// Small steps per frame (each one projection).
     pub substeps: u32,
     /// How the springs are solved each substep: XPBD projections (the
@@ -179,6 +190,7 @@ impl ClothDesc {
             friction: 0.3,
             self_collide: false,
             push_bodies: false,
+            attachments: Vec::new(),
             substeps: 20,
             solver: ClothSolver::Xpbd,
             values: Vec::new(),
@@ -241,6 +253,34 @@ fn bad<T>(message: String) -> Result<T> {
 }
 
 /// Checks a cloth.
+/// Every attachment names a body of the setup (`bodies` in order) and
+/// points of the cloth, none of them pinned.
+pub(crate) fn validate_attachments(c: &ClothDesc, bodies: &[BodyId]) -> Result<()> {
+    let id = c.id.0;
+    let n = c.points.len();
+    let mut seen = std::collections::BTreeSet::new();
+    for a in &c.attachments {
+        if let Some(p) = a.points.iter().find(|&&p| !seen.insert(p)) {
+            return bad(format!("point {p} of cloth {id} is attached twice"));
+        }
+        if bodies.binary_search(&a.body).is_err() {
+            return bad(format!(
+                "cloth {id} is attached to missing body {}",
+                a.body.0
+            ));
+        }
+        if let Some(p) = a.points.iter().find(|&&p| p as usize >= n) {
+            return bad(format!("cloth {id} has no point {p} to attach"));
+        }
+        if let Some(p) = a.points.iter().find(|p| c.pinned.contains(p)) {
+            return bad(format!(
+                "point {p} of cloth {id} is both pinned and attached"
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_cloth(c: &ClothDesc, pose_ok: impl Fn(&Pose) -> bool) -> Result<()> {
     let id = c.id.0;
     let n = c.points.len();

@@ -274,11 +274,14 @@ impl ClothWorld {
     pub(super) fn carry(
         &self,
         desc: &ClothDesc,
+        attached: &[crate::cloth_attach::Attached],
         cloth: &ClothFrame,
         (before, now): (&FrameState, &FrameState),
         movers: &[Mover],
     ) -> Afloat {
-        if !(desc.push_bodies && desc.collide) || movers.is_empty() || cloth.positions.is_empty() {
+        let pushes = desc.push_bodies && desc.collide;
+        let tied = |m: &Mover| (attached.iter()).any(|a| a.dynamic && m.members.contains(&a.body));
+        if !(pushes || movers.iter().any(tied)) || movers.is_empty() || cloth.positions.is_empty() {
             return Afloat::default();
         }
         let (mut lo, mut hi) = (Vector::INFINITY, Vector::NEG_INFINITY);
@@ -303,7 +306,8 @@ impl ClothWorld {
                     })
             })
         };
-        let carried: Vec<Carried> = (movers.iter().filter(near))
+        let carried: Vec<Carried> = (movers.iter())
+            .filter(|m| (pushes && near(m)) || tied(m))
             .filter_map(|m| {
                 let wakes_at = self.wakes_at(m);
                 Carried::begin(m.clone(), (before, now), seconds, wakes_at)

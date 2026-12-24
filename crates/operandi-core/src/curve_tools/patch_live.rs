@@ -37,10 +37,16 @@ pub fn is_patch(mesh: &Mesh, f: usize) -> bool {
 
 /// Whether `mesh` has a live patch (reads only the representation list).
 pub fn has_patches(mesh: &Mesh) -> bool {
-    mesh.attributes
+    has_patches_read(mesh)
+}
+
+/// `has_patches` for any form of a mesh, so a packed one isn't opened to
+/// be asked (`MeshSlot::read`).
+pub fn has_patches_read(mesh: &dyn crate::packed_mesh::MeshRead) -> bool {
+    mesh.attributes()
         .representations
         .iter()
-        .take(mesh.faces.len())
+        .take(mesh.polygon_count())
         .any(|r| *r == PolygonRepresentation::Patch)
 }
 

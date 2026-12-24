@@ -324,6 +324,7 @@ fn force(id: u64, kind: ForceKind, strength: f32) -> ForceDesc {
         per_mass: true,
         falloff: None,
         bodies: None,
+        by_value: None,
         track: None,
         surface: None,
     }

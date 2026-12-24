@@ -164,6 +164,8 @@ mod bevel_activation_clean_spec;
 mod bevel_amendment;
 #[path = "bevel_drag_clean_spec.rs"]
 mod bevel_drag_clean_spec;
+#[path = "bevel_thicken.rs"]
+mod bevel_thicken;
 #[path = "bevel_zero_weight_corners.rs"]
 mod bevel_zero_weight_corners;
 #[path = "big_mesh_probe.rs"]
@@ -646,6 +648,8 @@ mod lxo_acs3_rig_read;
 mod lxo_anim_rig_spec;
 #[path = "lxo_animation.rs"]
 mod lxo_animation;
+#[path = "lxo_big_scenes.rs"]
+mod lxo_big_scenes;
 #[path = "lxo_budget_preflight.rs"]
 mod lxo_budget_preflight;
 #[path = "lxo_kept.rs"]
@@ -841,6 +845,8 @@ mod meshop_primitive_bounds;
 mod meshop_primitive_polygon_type;
 #[path = "meshop_python.rs"]
 mod meshop_python;
+#[path = "meshop_python_history.rs"]
+mod meshop_python_history;
 #[path = "meshop_radial_sweep.rs"]
 mod meshop_radial_sweep;
 #[path = "meshop_row_picks.rs"]
@@ -1014,6 +1020,10 @@ mod physics_cache_budget;
 mod physics_channels;
 #[path = "physics_cloth.rs"]
 mod physics_cloth;
+#[path = "physics_cloth_attach.rs"]
+mod physics_cloth_attach;
+#[path = "physics_constraint_axes.rs"]
+mod physics_constraint_axes;
 #[path = "physics_constraints.rs"]
 mod physics_constraints;
 #[path = "physics_continua.rs"]
@@ -1024,8 +1034,16 @@ mod physics_continua_ground;
 mod physics_continua_values;
 #[path = "physics_core.rs"]
 mod physics_core;
+#[path = "physics_element_emit.rs"]
+mod physics_element_emit;
 #[path = "physics_events.rs"]
 mod physics_events;
+#[path = "physics_fire_air.rs"]
+mod physics_fire_air;
+#[path = "physics_fire_burn.rs"]
+mod physics_fire_burn;
+#[path = "physics_fire_expansion.rs"]
+mod physics_fire_expansion;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
@@ -1034,12 +1052,16 @@ mod physics_gpu;
 mod physics_grinder;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_thickness.rs"]
+mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]
 mod physics_motion_blur;
 #[path = "physics_pace.rs"]
 mod physics_pace;
 #[path = "physics_particle_display.rs"]
 mod physics_particle_display;
+#[path = "physics_particle_push.rs"]
+mod physics_particle_push;
 #[path = "physics_particles.rs"]
 mod physics_particles;
 #[path = "physics_point_values.rs"]
@@ -1076,16 +1098,24 @@ mod physics_sim_values;
 mod physics_smoke;
 #[path = "physics_smoke_emit_from.rs"]
 mod physics_smoke_emit_from;
+#[path = "physics_smoke_tiles.rs"]
+mod physics_smoke_tiles;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
+#[path = "physics_start_size.rs"]
+mod physics_start_size;
 #[path = "physics_surface.rs"]
 mod physics_surface;
+#[path = "physics_surface_blobs.rs"]
+mod physics_surface_blobs;
 #[path = "physics_surface_cache.rs"]
 mod physics_surface_cache;
 #[path = "physics_surface_values.rs"]
 mod physics_surface_values;
 #[path = "physics_test_scenes.rs"]
 mod physics_test_scenes;
+#[path = "physics_time_scale.rs"]
+mod physics_time_scale;
 #[path = "physics_whitewater.rs"]
 mod physics_whitewater;
 #[path = "pick_order.rs"]
@@ -1270,6 +1300,8 @@ mod sculpt_brush_engine;
 mod sculpt_feel_cases;
 #[path = "sculpt_selection.rs"]
 mod sculpt_selection;
+#[path = "select_more_walk.rs"]
+mod select_more_walk;
 #[path = "select_ops_keep_tool.rs"]
 mod select_ops_keep_tool;
 #[path = "select_tools.rs"]

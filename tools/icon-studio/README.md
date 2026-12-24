@@ -53,6 +53,11 @@ renders before saving the PNGs and contact sheet; without it the masks
 are ignored. If the framing or geometry changes, update the masks to
 match. The 32 px mask serves both 32 px and 16 px at 2×.
 
+`prim-teapot` is Teapot Item, the Ellipsoid button's Shift face: a
+Modified Utah Teapot (University of Utah), built from the patches in
+`crates/operandi-core/src/primitives/utah_teapot.patches` with a thicker
+spout, handle and knob so it reads at 16 px.
+
 Create → Draw uses the same satin studio. Tag new faces `Mesh Ice`, curve
 strokes `Curve Ice`, and control points `Ivory`. Both ice materials share a
 color but can be edited independently. Use the same artwork on normal and

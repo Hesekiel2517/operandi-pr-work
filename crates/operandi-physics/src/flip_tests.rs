@@ -57,6 +57,7 @@ pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
         bodies: Vec::new(),
         colliders: Vec::new(),
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: vec![desc],
         forces: Vec::new(),
@@ -255,6 +256,7 @@ fn projected_velocity_is_divergence_free() {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let mut particles = world.start(&state);
     for frame in 2..=8 {
@@ -451,6 +453,7 @@ pub(crate) fn busy() -> SimSetup {
     desc.emitters.push(emitter);
     let mut setup = with_block(scene(desc, 12), [0.55, 0.05, 0.125], [0.05, 0.05, 0.2]);
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind: ForceKind::Wind { speed: 1.0 },
         frame: Pose {

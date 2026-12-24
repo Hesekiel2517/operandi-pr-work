@@ -215,8 +215,22 @@ const _: () = assert!(
 );
 
 const _: () = assert!(
+    crate::physics_estimate::MAX_GRAINS == op::MAX_MPM_POINTS as u64
+        && crate::physics_estimate::MAX_LIQUID_PARTICLES == op::MAX_FLIP_PARTICLES as u64,
+    "the estimate's limits are the solvers'"
+);
+
+const _: () = assert!(
     crate::physics_continua::MAX_NARROW_BAND == op::MAX_NARROW_BAND,
     "the settings' narrow band limit is the solver's"
+);
+// f32 to f64 isn't const, but these are whole numbers an f32 holds.
+const _: () = assert!(
+    crate::physics_continua::WATER_DENSITY as f32 == op::WATER_DENSITY
+        && crate::physics_continua::MAX_LIQUID_VISCOSITY as f32 == op::MAX_FLIP_VISCOSITY
+        && crate::physics_continua::MIN_LIQUID_DENSITY as f32 == op::MIN_LIQUID_DENSITY
+        && crate::physics_continua::MAX_LIQUID_DENSITY as f32 == op::MAX_LIQUID_DENSITY,
+    "the settings' liquid limits are the solver's"
 );
 const _: () = assert!(
     crate::physics_smoke::MAX_SUBSTEPS == op::MAX_FLIP_SUBSTEPS
@@ -258,6 +272,8 @@ fn flip_desc(
     d.reseed = c.reseed;
     d.keep_sheets = c.reseed;
     d.surface_tension = c.surface_tension as f32;
+    d.viscosity = c.liquid_viscosity as f32;
+    d.density = c.liquid_density as f32;
     d.narrow_band = c.narrow_band;
     d.cfl = c.cfl as f32;
     d.max_substeps = c.max_substeps.max(d.substeps);

@@ -104,7 +104,13 @@ fn field_text_colour(ui: &Ui) -> Color32 {
 /// The dark inset every field sits on.
 fn paint_field(ui: &Ui, rect: Rect, hovered: bool) {
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(RADIUS), theme::field());
+    // See-through over a view.
+    let fill = if super::captions::on() {
+        ui.visuals().extreme_bg_color
+    } else {
+        theme::field()
+    };
+    painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
     let stroke = if hovered && ui.is_enabled() {
         theme::hover_outline()
     } else {
@@ -263,6 +269,27 @@ pub(super) fn field(
     }
 }
 
+/// The error outline of a field whose typed text was refused.
+fn outline_refused(ui: &Ui, rect: Rect) {
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(RADIUS),
+        Stroke::new(1.0f32, theme::error()),
+        StrokeKind::Inside,
+    );
+}
+
+/// In the value strip a field that isn't open shows fewer digits (UIC-332).
+/// Returns whether `text` was shortened.
+fn shorten(text: &mut String, unit: Unit) -> bool {
+    let short = crate::scrub::short_text(text, unit.scrub());
+    let shortened = short.is_some();
+    if let Some(short) = short {
+        *text = short;
+    }
+    shortened
+}
+
 /// UIC-90: the standard number field, value left-aligned with its unit,
 /// mini-slider arrows at the right (drag them to change the value; Shift
 /// coarser, Option finer, as in Tool Properties).
@@ -280,7 +307,7 @@ fn number(
 ) -> Out {
     let text_id = id.with("text");
     let focused = ui.memory(|m| m.has_focus(text_id));
-    let arrows = Rect::from_min_max(pos2(rect.right() - END, rect.top()), rect.max);
+    let arrows = arrows_cell(rect);
     let text_rect = Rect::from_min_max(rect.min, pos2(arrows.left(), rect.bottom()));
     let hovered = ui.rect_contains_pointer(rect);
     paint_field(ui, rect, hovered);
@@ -293,13 +320,9 @@ fn number(
         None if mixed => MIXED.to_owned(),
         None => unit.format(*value),
     };
+    let short = !(focused || refused || mixed) && shorten(&mut text, unit);
     if refused {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(RADIUS),
-            Stroke::new(1.0f32, theme::error()),
-            StrokeKind::Inside,
-        );
+        outline_refused(ui, rect);
     }
     let edit = ui.put(
         text_rect.shrink2(vec2(INSET, 0.)),
@@ -307,7 +330,7 @@ fn number(
             .id(text_id)
             .frame(false)
             .margin(vec2(0., 2.))
-            .horizontal_align(Align::LEFT)
+            .horizontal_align(crate::scrub::text_align())
             .vertical_align(Align::Center)
             .text_color(field_text_colour(ui)),
     );
@@ -317,12 +340,12 @@ fn number(
         fields.focus = None;
     }
     let mut changed = false;
-    if edit.has_focus() && edit.gained_focus() && !refused && mixed {
+    if edit.has_focus() && edit.gained_focus() && !refused && (mixed || short) {
         text = unit.format(*value);
     }
     // Tab and Shift+Tab move between the form's fields (UIC-51).
     crate::numeric_tab::register(ui, &edit, Some(&text));
-    let shown = if mixed {
+    let shown = if mixed || short {
         unit.format(*value)
     } else {
         text.clone()
@@ -437,8 +460,18 @@ fn number(
     Out { response, changed }
 }
 
+/// The arrows' place at the right end of number field `rect`; empty when
+/// they are off.
+fn arrows_cell(rect: Rect) -> Rect {
+    let width = if crate::scrub::arrows_off() { 0. } else { END };
+    Rect::from_min_max(pos2(rect.right() - width, rect.top()), rect.max)
+}
+
 /// Two small opposed triangles, one each side of the centre.
 fn paint_arrows(ui: &Ui, rect: Rect, color: Color32) {
+    if crate::scrub::arrows_off() {
+        return;
+    }
     let c = rect.center();
     let (w, h, gap) = (3., 3.5, 1.);
     for points in [

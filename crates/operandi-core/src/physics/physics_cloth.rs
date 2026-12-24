@@ -29,6 +29,21 @@ use crate::{Result, TypedMap};
 /// The weight map whose points (weight above one half) are pinned.
 pub const PIN_MAP: &str = "Pin";
 
+/// Points of a cloth held on a rigid body (native version 197): the
+/// points weighted above one half in the mesh's weight map `map` move
+/// with body item `body`, and a dynamic body feels their pull. An
+/// attached point isn't pinned.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClothAttach {
+    pub body: u64,
+    pub map: String,
+}
+
+/// The weight map attaching points to body `body` unless named.
+pub fn attach_map(body: u64) -> String {
+    format!("Attach {body}")
+}
+
 /// A cloth's settings (`PhysicsData::Cloth` on a mesh item). SI units.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -95,6 +110,10 @@ pub struct ClothSettings {
     /// native version 164); `remove` burns a point away.
     #[serde(skip_serializing_if = "crate::physics_values::GivenValues::is_empty")]
     pub values: crate::physics_values::GivenValues,
+    /// Points held on rigid bodies (native version 197). Left out of the
+    /// file while there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<ClothAttach>,
 }
 
 /// How a cloth's springs are solved (`operandi_physics::ClothSolver`).
@@ -197,6 +216,7 @@ impl Default for ClothSettings {
             method: ClothMethod::Xpbd,
             passes: PASSES,
             values: crate::physics_values::GivenValues::new(),
+            attachments: Vec::new(),
         }
     }
 }
@@ -377,7 +397,12 @@ impl Scene {
 
 /// The pinned points of `mesh`: weight above one half in its Pin map.
 pub fn pinned_points(mesh: &crate::Mesh) -> Vec<u32> {
-    let Some(map) = mesh.attributes.typed_maps.get(PIN_MAP) else {
+    weighted_points(mesh, PIN_MAP)
+}
+
+/// The points of `mesh` weighted above one half in weight map `name`.
+pub fn weighted_points(mesh: &crate::Mesh, name: &str) -> Vec<u32> {
+    let Some(map) = mesh.attributes.typed_maps.get(name) else {
         return Vec::new();
     };
     map.points
@@ -392,8 +417,14 @@ pub fn pinned_points(mesh: &crate::Mesh) -> Vec<u32> {
 /// `mesh` with `points` pinned (or unpinned): their weight in the Pin map
 /// set to 1 (or taken out). The map goes when nothing is pinned.
 pub fn set_pins(mesh: &mut crate::Mesh, points: &[u32], pinned: bool) {
+    set_weights(mesh, PIN_MAP, points, pinned);
+}
+
+/// `mesh` with `points` weighted 1 in weight map `name` (or taken out of
+/// it). The map goes when it holds nothing.
+pub fn set_weights(mesh: &mut crate::Mesh, name: &str, points: &[u32], on: bool) {
     let maps = &mut mesh.attributes.typed_maps;
-    let map = maps.entry(PIN_MAP.into()).or_insert_with(|| TypedMap {
+    let map = maps.entry(name.into()).or_insert_with(|| TypedMap {
         kind: "weight1".into(),
         dimension: 1,
         zero_default: true,
@@ -401,14 +432,14 @@ pub fn set_pins(mesh: &mut crate::Mesh, points: &[u32], pinned: bool) {
         corners: Vec::new(),
     });
     for &v in points {
-        if pinned {
+        if on {
             map.points.insert(v, vec![1.0]);
         } else {
             map.points.remove(&v);
         }
     }
     if map.points.is_empty() {
-        maps.remove(PIN_MAP);
+        maps.remove(name);
     }
 }
 

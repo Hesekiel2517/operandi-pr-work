@@ -9,7 +9,7 @@ use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_cloth::{
-    ClothEdit, ClothMethod, ClothSettings, MAX_PASSES, MAX_SUBSTEPS, pinned_points,
+    ClothEdit, ClothMethod, ClothSettings, MAX_PASSES, MAX_SUBSTEPS, pinned_points, weighted_points,
 };
 use operandi_core::physics_cloth_commands::ClothCommand;
 use operandi_core::physics_commands::PhysicsCommand;
@@ -63,6 +63,14 @@ impl Operandi {
                 None,
             );
         });
+        let mut attach = None;
+        crate::form::rows::section(ui, "Attachments", false, |ui| {
+            attach = self.cloth_attachment_rows(ui, &item, &old);
+        });
+        if let Some(line) = attach {
+            self.run_command_line(&line);
+            return;
+        }
         let pins = pinned_points(&item.mesh).len();
         ui.weak(format!("{pins} pinned points (weight map \"Pin\")"));
         if crate::option_row::button(ui, "Pin Selected Points")
@@ -373,4 +381,72 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
         (old.push_bodies != new.push_bodies).then_some(ClothEdit::PushBodies(new.push_bodies)),
     ];
     edits.into_iter().flatten().next()
+}
+
+impl Operandi {
+    /// The Attachments rows: each body the cloth hangs on with its point
+    /// count and Detach, then a rigid body to attach the selected points
+    /// to. The command line to run, when one is asked for.
+    fn cloth_attachment_rows(
+        &self,
+        ui: &mut Ui,
+        item: &operandi_core::Item,
+        c: &ClothSettings,
+    ) -> Option<String> {
+        let scene = &self.editor.scene;
+        let name = |id: u64| {
+            scene
+                .item(id)
+                .map_or_else(|| "(gone)".into(), |i| i.name.clone())
+        };
+        let mut line = None;
+        for a in &c.attachments {
+            ui.horizontal(|ui| {
+                let n = weighted_points(&item.mesh, &a.map).len();
+                ui.label(format!("{}: {n} points", name(a.body)))
+                    .on_hover_text(format!("Weight map \"{}\"", a.map));
+                if ui.small_button("Detach").clicked() {
+                    line = Some(format!(
+                        "operandi.physics.cloth.attach item:{} body:{} attached:false",
+                        item.id, a.body
+                    ));
+                }
+            });
+        }
+        let bodies: Vec<(u64, String)> = (scene.items.iter())
+            .filter(|i| i.physics_body().is_some())
+            .map(|i| (i.id, i.name.clone()))
+            .collect();
+        if bodies.is_empty() {
+            ui.weak("Make a rigid body to attach points to");
+            return line;
+        }
+        let key = ui.id().with(("cloth-attach-body", item.id));
+        let mut body: u64 = ui.data(|d| d.get_temp(key)).unwrap_or(bodies[0].0);
+        if !bodies.iter().any(|b| b.0 == body) {
+            body = bodies[0].0;
+        }
+        ui.horizontal(|ui| {
+            ComboBox::from_id_salt(("cloth-attach-body", item.id))
+                .selected_text(name(body))
+                .width(120.)
+                .show_ui(ui, |ui| {
+                    for (id, label) in &bodies {
+                        ui.selectable_value(&mut body, *id, label);
+                    }
+                });
+            if ui
+                .button("Attach Selected Points")
+                .on_hover_text("The selected points move with this body, and pull a dynamic one")
+                .clicked()
+            {
+                line = Some(format!(
+                    "operandi.physics.cloth.attach item:{} body:{body}",
+                    item.id
+                ));
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(key, body));
+        line
+    }
 }

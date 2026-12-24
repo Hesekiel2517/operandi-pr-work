@@ -1,4 +1,5 @@
-"""An item that draws a ring with spokes, a dashed square and its name.
+"""An item that draws a ring with spokes, a dashed square, its name and a
+shaded pyramid in the middle.
 
 Each call gets the item's values and returns its whole drawing. Points are
 in the item's own space ("item_metres"): Operandi places them with the
@@ -40,4 +41,18 @@ def draw_marker(arguments):
             "closed": True,
             "dashed": True,
         }))
+    if values.get("solid", False):
+        out.append(pyramid(radius / 4))
     return out
+
+
+def pyramid(size):
+    """A shaded four-sided pyramid standing on the item's origin: a preview
+    mesh, coloured per point (sRGB, 0 to 1)."""
+    points = [[-size, 0, -size], [size, 0, -size], [size, 0, size], [-size, 0, size],
+              [0, 2 * size, 0]]
+    triangles = [[0, 1, 2], [0, 2, 3], [0, 4, 1], [1, 4, 2], [2, 4, 3], [3, 4, 0]]
+    colors = [[0.2, 0.4, 0.9]] * 4 + [[0.9, 0.9, 1.0]]
+    return mark("tested", "guide", {
+        "kind": "mesh", "points": points, "triangles": triangles, "colors": colors,
+    })

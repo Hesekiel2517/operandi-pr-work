@@ -885,6 +885,14 @@ fn union(
 }
 /// An item's geometry on the graphics card.
 impl ResidentBuffers {
+    /// The wire's strokes: its records, or six corners a stroke.
+    fn strokes(&self) -> u64 {
+        u64::from(if self.per_stroke {
+            self.edge_count
+        } else {
+            self.edge_count / crate::gpu_scene::STROKE_CORNERS as u32
+        })
+    }
     /// The shared placement a whole item's fill draws through.
     fn fill_kind(&self) -> Shared {
         if self.rollover {
@@ -1045,6 +1053,18 @@ struct FadedWire<'a> {
     pulled: Option<&'a crate::graphics::wire_pull::PullWire>,
 }
 impl FadedWire<'_> {
+    /// The strokes its runs send, and those of them sent as never-fading
+    /// strokes alone (draw_calls.rs `wire`).
+    fn strokes(&self) -> [u64; 2] {
+        use crate::gpu_scene::WireRun;
+        self.runs.iter().fold([0, 0], |[all, kept], run| match run {
+            WireRun::Strokes(r) => [all + u64::from(r.end - r.start), kept],
+            WireRun::Features(r) => {
+                let n = u64::from(r.end - r.start);
+                [all + n, kept + n]
+            }
+        })
+    }
     /// Makes the draw calls, with the pipeline and the groups set.
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         use crate::gpu_scene::WireRun;
@@ -1349,6 +1369,9 @@ pub struct ViewportGpu {
     seam_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     /// Kit items' drawings (`WorldDraw::kit_drawings`), by item.
     kit_draw_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
+    /// Kit items whose preview mesh is resident like a mesh's
+    /// (`retain_kit_drawings`): `retain_resident` keeps them.
+    kit_meshes: operandi_core::fxhash::FxHashSet<u64>,
     /// Instancer box lists (`WorldDraw::replica_boxes`).
     box_buffers: operandi_core::fxhash::FxHashMap<u64, Strokes>,
     placement_layout: wgpu::BindGroupLayout,
@@ -1589,6 +1612,7 @@ impl ViewportGpu {
             edge_arena: Arena::new("Operandi shared wire", EDGE_STRIDE),
             seam_buffers: Default::default(),
             kit_draw_buffers: Default::default(),
+            kit_meshes: Default::default(),
             box_buffers: Default::default(),
             placement_layout,
             identity,
@@ -2509,7 +2533,9 @@ impl ViewportGpu {
         let gone: Vec<u64> = self
             .resident
             .keys()
-            .filter(|id| !items.contains(id) && !self.parked.contains(id))
+            .filter(|id| {
+                !items.contains(id) && !self.parked.contains(id) && !self.kit_meshes.contains(id)
+            })
             .copied()
             .collect();
         if gone.is_empty() && self.dot_buffers.len() + self.seam_buffers.len() == 0 {
@@ -2566,9 +2592,19 @@ impl ViewportGpu {
             copies.buffers.iter().map(move |copies| (geometry, copies))
         })
     }
-    /// Keep only these kit items' drawings (`ItemDraws::drawn`).
-    pub fn retain_kit_drawings(&mut self, items: &operandi_core::fxhash::FxHashSet<u64>) {
+    /// Keep only these kit items' drawings (`ItemDraws::drawn`) and, of
+    /// their preview meshes, only `meshes`' (`ItemDraws::meshed`).
+    pub fn retain_kit_drawings(
+        &mut self,
+        items: &operandi_core::fxhash::FxHashSet<u64>,
+        meshes: &operandi_core::fxhash::FxHashSet<u64>,
+    ) {
         self.kit_draw_buffers.retain(|id, _| items.contains(id));
+        let gone: Vec<u64> = self.kit_meshes.difference(meshes).copied().collect();
+        for id in gone {
+            self.release_mesh_buffers(id);
+        }
+        self.kit_meshes.clone_from(meshes);
     }
     /// Keep only these Instancer box lists (`ReplicaBoxes::ids`).
     pub fn retain_replica_boxes(&mut self, ids: &std::collections::BTreeSet<u64>) {
@@ -3943,6 +3979,8 @@ impl ViewportGpu {
                     let faded = (!over && world.looks[k].fades_small_wire())
                         .then(|| self.faded_wire(b, &world.camera))
                         .flatten();
+                    let [sent, kept] = faded.as_ref().map_or([b.strokes(), 0], FadedWire::strokes);
+                    crate::graphics::draw_calls::wire(sent, kept, faded.is_some());
                     if faded.is_some() || b.per_stroke {
                         std::mem::take(&mut runs).draw(pass, 1, 3);
                         pass.set_bind_group(1, look, &[]);
@@ -4267,12 +4305,9 @@ impl ViewportGpu {
         if crate::gpu_scene::reference_drawing() {
             return None;
         }
-        let strokes = if b.per_stroke {
-            b.edge_count
-        } else {
-            b.edge_count / crate::gpu_scene::STROKE_CORNERS as u32
-        };
-        let runs = wire.cull.runs(camera, b.matrix, strokes, WIRE_FADE_GONE)?;
+        let runs = wire
+            .cull
+            .runs(camera, b.matrix, b.strokes() as u32, WIRE_FADE_GONE)?;
         Some(FadedWire {
             wire,
             chunks,

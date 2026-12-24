@@ -213,3 +213,22 @@ fn a_sheet_on_water_resumes_the_same() {
         assert_eq!(liquid(&straight, f), liquid(&loaded, f), "frame {f}");
     }
 }
+
+/// A sheet denser than water sinks in it and stays up in a liquid that is
+/// denser than the sheet: the lift counts the liquid's own Density.
+#[test]
+fn a_sheet_too_heavy_for_water_floats_in_a_heavier_liquid() {
+    let height = |density: f32| {
+        let pool = vec![block_fill([0.0; 3], [0.6, DEPTH, 0.25])];
+        // 15 kg/m² at 1 cm thick: 1500 kg/m³.
+        let mut heavy = sheet([0.3, DEPTH, 0.125]);
+        heavy.mass_per_area = 15.0;
+        let mut setup = wet_scene(pool, heavy, FRAMES);
+        setup.flips[0].density = density;
+        mean_height(&run(setup, FRAMES), FRAMES)
+    };
+    let (water, brine) = (height(1000.0), height(4000.0));
+    println!("in water {water:.3}, in the heavier liquid {brine:.3}");
+    assert!(water < 0.5 * DEPTH, "it sinks in water: {water}");
+    assert!(brine > 0.7 * DEPTH, "it stays up: {brine}");
+}
