@@ -18,6 +18,14 @@ here at a release (`scripts/notes.py whats-new` lists the waiting ones).
   a frame takes. Existing scenes keep their values.
 - Animate > Dynamics is sorted into submenus and has Add Surface Force.
 
+- AI apps connected to Operandi get the right size and polygon count for
+  parts made of Mesh Operations, see which falloffs a step uses, and are
+  told the full path of a render.
+- A Mesh Stack step whose selection picks nothing now says so in its row's
+  tip, and names a wrong group name in **Select by Previous Operation**.
+- A script's mesh that is refused for a bad polygon says which points the
+  polygon has and what is wrong with them.
+
 - Particles read **radius** (their size) and sand reads **cohesion**
   (pascals that hold grains together), so rules can grow particles or
   make sand wet.
