@@ -92,6 +92,7 @@ fn joint(kind: ConstraintKind, frame: Pose) -> ConstraintDesc {
         break_force: None,
         break_torque: None,
         collide_connected: false,
+        follows: None,
     }
 }
 

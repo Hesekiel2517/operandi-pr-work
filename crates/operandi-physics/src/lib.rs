@@ -64,6 +64,7 @@ mod forces;
 mod hits;
 pub mod hooks;
 pub mod joint_axes;
+pub mod joint_couple;
 mod mpm;
 mod mpm_axes;
 mod mpm_fill;
@@ -131,6 +132,7 @@ pub use forces::{
     ForceTrack, GoalDesc,
 };
 pub use joint_axes::{AxisDrive, AxisMode, JointAxes, JointAxis};
+pub use joint_couple::{Follow, validate_follows};
 pub use mpm::{
     DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
     MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
@@ -243,6 +245,8 @@ mod frame_step_tests;
 mod hits_tests;
 #[cfg(test)]
 mod joint_axes_tests;
+#[cfg(test)]
+mod joint_couple_tests;
 #[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]
