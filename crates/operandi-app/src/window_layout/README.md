@@ -18,7 +18,7 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   drawn from `assets/forms/*.json`; `toolbox_rhythm.rs`: an Open form's
   row gaps, groups, dividers and section headers (TBH-05..07).
 - `panel_registry.rs`, `panels.rs`, `panel_docking.rs`, `panel_dot.rs`,
-  `panel_close.rs`, `panel_popover.rs`, `tool_set_popover.rs` (F2, F3, F4), `panel_maximize.rs`,
+  `panel_close.rs`, `panel_popover.rs`, `popover_size.rs`, `tool_set_popover.rs` (F2, F3, F4), `panel_maximize.rs`,
   `panel_tab_keys.rs`: panels.
 - `workspace.rs`, `views.rs`, `floating.rs`, `floating_level.rs`,
   `window_state.rs`: the main window and its views.

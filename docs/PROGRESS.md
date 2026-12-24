@@ -5986,3 +5986,7 @@ Provisional material, lighting and overlay choices are recorded under
   lxo-big-scene-limits):** the LXO reader has no count limits on chunks,
   records or text any more; the working-memory budget alone bounds a file.
   Timing probe: `lxo_big_scenes::big_cad_scene_timing` (ignored).
+- **Resizable Dynamic Toolbox (Jason, 2026-12-24, branch
+  resizable-dynamic-toolbox):** its bottom-right corner drags to resize it;
+  each toolbox keeps its own size across restarts
+  (`window_layout/popover_size.rs`, UIC-185).

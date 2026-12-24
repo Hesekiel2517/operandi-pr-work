@@ -382,6 +382,10 @@ impl AppPaths {
     pub fn ui_preferences(&self) -> PathBuf {
         self.data_root.join("ui-preferences.json")
     }
+    /// The sizes toolbox popovers were dragged to (popover_size.rs).
+    pub fn popover_sizes(&self) -> PathBuf {
+        self.data_root.join("popover-sizes.json")
+    }
     /// The chosen icon pack (icon_packs.rs).
     pub fn icon_pack_preference(&self) -> PathBuf {
         self.data_root.join("icon-pack.json")
