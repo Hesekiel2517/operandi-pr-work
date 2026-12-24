@@ -144,6 +144,26 @@ compiled against the current SDK. Existing tests also cover the embedded
 Python kit runtime, declarative views, Mesh Stack callbacks, saved kit
 items and materials.
 
+## Published kits
+
+A kit whose files don't change must load, register and answer as it did
+before. `scripts/kit-compat.sh` checks that: it downloads the published kits
+at the commits in `fixtures/kit-corpus/kits.txt`, adds the ones in this
+repository, installs and uses each in a test app without a window, and
+compares the result with `fixtures/kit-corpus/report.txt`. Cloud CI runs it
+on Linux and fails on any difference.
+
+- **It found a difference:** the change breaks somebody's kit. Fix the
+  change, not the report. `--save` is for a difference the maintainer asked
+  for, a new kit, or a kit moved to a newer commit; say which in the pull
+  request.
+- **Adding a kit:** one line in `kits.txt`, then `scripts/kit-compat.sh
+  --save`. The kit has to be in a public `operandi3d` repository.
+- **What it can't see:** what happens once Octane, Plasticity, Arnold or
+  3Delight is running (the kits answer "not running" here), helper programs
+  such as STEP's, and API 4 kits' own programs, which have tests of their
+  own (`kit_manager_tests.rs`, `crates/operandi-app/tests/kit_worker.rs`).
+
 ## Where the old sections went
 
 Code comments and older notes point at sections of this file by name.
