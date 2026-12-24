@@ -241,7 +241,22 @@ impl Editor {
                 } else {
                     faces
                 };
-                item.mesh.validate_extrude_selection(faces)?;
+                // CM-05: curves are swept into strips (checked by the
+                // preview); the faces are checked as before.
+                let polygons = item.mesh.without_curves(faces);
+                let picked = !self.scene.selection.faces.is_empty();
+                let curves = if picked {
+                    item.mesh.curves_in(faces)
+                } else {
+                    (0..item.mesh.faces.len() as u32)
+                        .filter(|&f| item.mesh.is_polyline(f as usize))
+                        .collect()
+                };
+                if !polygons.is_empty() || curves.is_empty() {
+                    item.mesh.validate_extrude_selection(&polygons)?;
+                } else if picked {
+                    crate::extrude_curve_ribbon::check_ribbon_curves(&item.mesh, &curves)?;
+                }
             } else if t.is_bevel() && self.scene.selection.faces.is_empty() {
                 // PB-O-01: with nothing selected Bevel works on every polygon.
                 // Checked per polygon here; a closed mesh grouped as one
