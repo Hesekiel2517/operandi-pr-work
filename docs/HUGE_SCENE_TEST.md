@@ -65,6 +65,16 @@ wire's share of a frame. They are not part of the nightly and have no
 limits; a run with them has a longer `whole_run`, so don't compare that
 one against the limits.
 
+With `OPERANDI_HUGE_FULL_FILL=1` plain meshes are drawn the way they were
+before 2026-12-24 (every corner hands its pixels the full set of values),
+to time a "before" from the same build.
+
+The any-file probe (`perf_big_scene`, `OPERANDI_PERF_FILE=<scene>`) has the
+same switch as `OPERANDI_PERF_FULL_FILL=1`, and `OPERANDI_PERF_SURFACE=1`
+adds turns with no wire that each change one thing (one smoothing sample,
+half the window, the flat style, no outline or grid, no meshes), to see
+where a frame's time goes.
+
 For a held colour drag, set both `OPERANDI_HUGE_ONLY=materials` and
 `OPERANDI_HUGE_SLIDER_DRAG=1` and run scene b. The probe picks the tag
 whose meshes contain the most triangles, drags the Diffuse Color swatch
