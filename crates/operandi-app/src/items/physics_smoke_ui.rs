@@ -12,7 +12,8 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_smoke::{
-    BurnMode, DomainEdit, MAX_CFL, MAX_SUBSTEPS, MIN_CFL, SmokeDomain, SmokeSource, SourceEdit,
+    BurnMode, DomainEdit, MAX_CFL, MAX_SUBSTEPS, MAX_VOXEL_SIZE, MIN_CFL, MIN_VOXEL_SIZE,
+    SmokeDomain, SmokeSource, SourceEdit,
 };
 use operandi_core::physics_smoke_commands::SmokeCommand;
 
@@ -287,7 +288,7 @@ fn domain_rows(
         ui,
         "Voxel Size",
         &mut next.voxel_size,
-        (0.001, 10.0),
+        (MIN_VOXEL_SIZE, MAX_VOXEL_SIZE),
         "Smaller is finer and much slower: half the size is eight times the voxels",
     );
     light(
