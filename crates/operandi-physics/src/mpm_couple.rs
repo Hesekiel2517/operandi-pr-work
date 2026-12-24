@@ -584,6 +584,20 @@ impl MpmWorld {
         own: &[Vec<Posed>],
         dt: f32,
     ) {
+        self.push_out_of_carried(run, s, carried, own, dt);
+        advance_carried(carried, dt);
+    }
+
+    /// Puts points that ended up inside carried bodies back on their
+    /// surface, the bodies taking the momentum.
+    pub(super) fn push_out_of_carried(
+        &self,
+        run: &MpmRun,
+        s: &mut State,
+        carried: &mut [Carried],
+        own: &[Vec<Posed>],
+        dt: f32,
+    ) {
         for (c, posed) in carried.iter_mut().zip(own) {
             let mut touches = Vec::new();
             for (i, x) in s.x.iter_mut().enumerate() {
@@ -607,8 +621,6 @@ impl MpmWorld {
             for (t, v) in touches.iter().zip(after) {
                 s.v[t.index] = v;
             }
-            c.shift += c.dv * dt;
-            c.turn = turned(c.turn, c.dw * dt);
         }
     }
 
@@ -616,6 +628,15 @@ impl MpmWorld {
     /// movers they lean on.
     pub(super) fn pushes(&self, carried: &[Carried], movers: &[Mover]) -> Vec<Pushed> {
         pushes(carried, movers, |m| self.wakes_at(m))
+    }
+}
+
+/// Moves the carried bodies on by what the material gave them this
+/// substep.
+pub(super) fn advance_carried(carried: &mut [Carried], dt: f32) {
+    for c in carried {
+        c.shift += c.dv * dt;
+        c.turn = turned(c.turn, c.dw * dt);
     }
 }
 

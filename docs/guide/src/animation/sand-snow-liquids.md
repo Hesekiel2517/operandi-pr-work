@@ -109,7 +109,7 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 ## Good to know
 
 - Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU, except Position Based material with Compute set to Graphics Card, and give the same result every time.
-- No material mixes with cloth or with other material bodies yet.
+- Material bodies with the MLS method, the same Resolution and overlapping domains push on each other: sand rests on snow, an elastic skin holds what is inside it. Others, and position-based ones, still pass through each other. No material mixes with cloth yet.
 - Liquid sees a body as finely as its voxels: a floating body sits within about a voxel of where its density puts it, and a body smaller than two or three voxels is not held. Around a body that keeps moving, the liquid slowly loses volume: a few percent over some seconds in a small tank with one body, and more with several (four boxes in a 1 m tank took a sixth to a fifth of the water in 4 seconds).
 - The sides of a liquid's domain hold the liquid, not the bodies: put a Collider there (a floor, a tank) for bodies to rest on or bump into.
 - When a frame's steps are capped by Max Substeps, particles still can't pass through a thin body: each one moves in shorter hops and meets the bodies after each.
