@@ -19,14 +19,13 @@
 //! theirs by address (`toolbox.dynamic#1`, form/inline_path.rs).
 use crate::form::command_form::{Control, End, Form, FormRef, IconMode, Style, Width};
 use crate::form::inline_path as ip;
+use crate::form_editor::dynamic::{is_dynamic, mode_group};
 use crate::panel_popover::PopPanel;
 use crate::toolbox::{Category, ToolSet};
 use crate::window_layout::toolbox_columns::MAX_COLUMN;
 use crate::workbench::{TOOLBOX_WORKBENCH, TOP_WORKBENCH, control_name};
 use crate::*;
 
-/// What a mode group's `showWhen` starts with.
-const MODE_LINE: &str = "operandi.mode.is";
 /// The panel an edited workbench opens in sits this far inside the views'
 /// top-left corner, next to the tool bar.
 const BESIDE_TOOL_BAR: Vec2 = vec2(8., 8.);
@@ -48,18 +47,6 @@ pub(crate) fn opens_tools(line: &str) -> bool {
     line.split_whitespace()
         .next()
         .is_some_and(|verb| OPENERS.iter().any(|o| verb.eq_ignore_ascii_case(o)))
-}
-
-/// The mode group a control holds, if it is one.
-fn mode_group(c: &Control) -> Option<&Form> {
-    match c.form.as_ref()? {
-        FormRef::Inline(group) => group
-            .show_when
-            .as_deref()
-            .is_some_and(|l| l.trim_start().starts_with(MODE_LINE))
-            .then_some(group.as_ref()),
-        FormRef::Id(_) => None,
-    }
 }
 
 impl Operandi {
@@ -88,11 +75,7 @@ impl Operandi {
     /// Whether `id` is a Dynamic Toolbox: a toolbox form holding groups
     /// that show by selection mode.
     pub(crate) fn is_mode_toolbox(&self, id: &str) -> bool {
-        self.forms.get(id).is_some_and(|f| {
-            !f.workbench
-                && f.style == Style::Vertical
-                && f.controls.iter().any(|c| mode_group(c).is_some())
-        })
+        self.forms.get(id).is_some_and(is_dynamic)
     }
 
     /// The addresses of the groups of `id` that show in this mode.
