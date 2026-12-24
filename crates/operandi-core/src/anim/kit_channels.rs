@@ -243,9 +243,10 @@ pub(crate) fn set(
     let key = ChannelKey::new(address.item.0, &address.key);
     let value = checked_builtin_number(scene, address, value)?;
     animation::write(scene, &key, value)?;
+    let setup = scene.animation.setup;
     if let Some(entry) = scene.animation.channels.get_mut(&key) {
         entry.rest = value;
-        if !scene.animation.setup && !entry.curve.is_empty() {
+        if !setup && !entry.curve.is_empty() {
             let sampled = entry.curve.value_at(scene.time.current);
             animation::write(scene, &key, sampled)?;
         }
@@ -319,6 +320,7 @@ pub(crate) fn set_key(
         }
         _ => return Err("Kit channel schema does not match the saved package".into()),
     }
+    let setup = scene.animation.setup;
     let entry = scene
         .animation
         .channels
@@ -332,7 +334,7 @@ pub(crate) fn set_key(
         });
     entry.curve.set(time, value);
     if version.is_none() {
-        let posed = if scene.animation.setup {
+        let posed = if setup {
             entry.rest
         } else {
             entry.curve.value_at(scene.time.current)
