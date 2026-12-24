@@ -17,8 +17,9 @@ and stays until its own pull request.
 - **MLF-Q04 (answered).** Refractive Index starts at 1.0 and a fully
   transparent material doesn't show in a render until the index or the
   Specular Amount goes up. Ours matches; the bridge now says why.
-- **MLF-Q05 (answered, to build).** A new procedural texture's locator is one
+- **MLF-Q05 (answered).** A new procedural texture's locator is one
   tenth of the longest side of the box round everything its material covers,
   the same on all axes, centred on that box (item move and scale ignored; set
-  once). Gradient and Constant take the box's full size on each axis. Image
-  Map: 1 m, UV projection. No mesh: 1 m. Ours is always 1 m.
+  once). Gradient and Constant take the box's full size on each axis (1 m
+  on an axis with no thickness) and its centre. Image Map: 1 m, UV
+  projection. No mesh: 1 m. Built.

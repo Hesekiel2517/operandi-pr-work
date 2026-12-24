@@ -940,6 +940,8 @@ mod new_primitives_oracles;
 mod new_primitives_session;
 #[path = "new_scene_clean_spec.rs"]
 mod new_scene_clean_spec;
+#[path = "new_texture_size.rs"]
+mod new_texture_size;
 #[path = "nits_batch_3.rs"]
 mod nits_batch_3;
 #[path = "nits_batch_4.rs"]

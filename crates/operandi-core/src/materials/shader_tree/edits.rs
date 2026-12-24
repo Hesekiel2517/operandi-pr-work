@@ -339,6 +339,7 @@ fn attach_texture_locator(
         if let NodeKind::Texture(t) = &mut candidate.shader_tree.nodes[i].kind {
             t.locator = Some(locator);
         }
+        candidate.size_new_locator(id, locator);
     }
     Ok(())
 }

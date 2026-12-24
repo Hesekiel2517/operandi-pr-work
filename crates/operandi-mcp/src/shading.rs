@@ -628,8 +628,7 @@ pub fn layer_add(e: &mut Editor, args: &Map<String, Value>) -> Result<NodeId> {
         edit_layer(e, id, &settings)?;
     }
     crate::properties::fold_steps(e, start, &format!("Add {}", kind.label()));
-    e.command_note = crate::shading_notes::texture(&e.scene, id)
-        .or_else(|| crate::shading_notes::too_big(&e.scene, id));
+    e.command_note = crate::shading_notes::texture(&e.scene, id);
     Ok(id)
 }
 

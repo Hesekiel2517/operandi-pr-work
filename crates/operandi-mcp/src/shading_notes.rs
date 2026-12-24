@@ -6,10 +6,6 @@ use operandi_core::shader_tree::{
 };
 use operandi_core::{Item, Scene};
 
-/// How much bigger than the parts it's on a new procedural texture is
-/// before the answer says so.
-const TOO_BIG: f64 = 4.;
-
 /// See-through material with Refractive Index 1: light goes straight on, so
 /// nothing of the surface shows.
 pub fn glass(m: &MaterialChannels) -> Option<String> {
@@ -101,27 +97,6 @@ fn no_uvs(scene: &Scene, tree: &ShaderTree, node: &Node, t: &TextureLayer) -> Op
             "The image is placed by UVs and {} has none, so it shows as one flat colour: \
              unwrap it (uv.unwrap), or set the Texture Locator's projection",
             names.join(", ")
-        )
-    })
-}
-
-/// A new texture much bigger than the parts it's on: it shows as one flat
-/// colour.
-pub fn too_big(scene: &Scene, id: NodeId) -> Option<String> {
-    let tree = scene.render_shader_tree();
-    let NodeKind::Texture(t) = &tree.get(id)?.kind else {
-        return None;
-    };
-    if !matches!(t.source, TextureSource::Procedural(_)) {
-        return None;
-    }
-    let size = scene.item(t.locator?)?.transform.scale.max_element();
-    let (_, box_size) = scene.auto_size_box(id, false)?;
-    let parts = box_size.max_element();
-    (parts > 0. && size > parts * TOO_BIG).then(|| {
-        format!(
-            "The texture is {size} m big and the parts it's on at most {parts:.3} m, so little of \
-             it shows: pass texture_size in metres"
         )
     })
 }
