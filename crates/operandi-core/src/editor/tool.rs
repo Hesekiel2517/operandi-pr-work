@@ -174,6 +174,36 @@ impl Tool {
     pub fn is_smooth_shift(self) -> bool {
         matches!(self, Self::SmoothShift | Self::Thicken)
     }
+    /// Its preview can put new points, edges and polygons in the mesh, so
+    /// what other tools know about the old ones no longer holds
+    /// (`identity_editor.rs`).
+    pub(crate) fn replaces_topology(self) -> bool {
+        matches!(
+            self,
+            Self::Box
+                | Self::Sphere
+                | Self::Cylinder
+                | Self::Bevel
+                | Self::TwistBevel
+                | Self::Chamfer
+                | Self::EdgeExtend
+                | Self::EdgeExtrude
+                | Self::EdgeBevel
+                | Self::EdgeChamfer
+                | Self::VertexCreate
+                | Self::VertexBevel
+                | Self::VertexExtrude
+                | Self::VertexMerge
+                | Self::VertexTear
+                | Self::PolyHaul
+                | Self::Inset
+                | Self::Shift
+                | Self::SmartInset
+                | Self::SketchExtrude
+                | Self::SmoothShift
+                | Self::Thicken
+        )
+    }
     /// The bevel family types its distances in the mesh's own units: on an
     /// item scaled by 2, 0.2 looks like 0.4 in the scene (DISTANCE-UNITS,
     /// measured 2026-12-22; Jason, 2026-12-22: match the reference tool by
