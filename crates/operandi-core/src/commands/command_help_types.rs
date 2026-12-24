@@ -95,6 +95,11 @@ fn value_type(kind: &FieldKind) -> String {
         FieldKind::Items => "array of mesh item ids".into(),
         FieldKind::Locators => "array of locator ids".into(),
         FieldKind::AnyItem => "integer, an item's id (0 = none)".into(),
+        FieldKind::AlongPath => {
+            "array of keys along the curve, {at, out, shape}: at is a fraction \
+             of its length, out a fraction (1 = 100%), shape Smooth, Linear or Stepped"
+                .into()
+        }
         FieldKind::Hidden => "not shown".into(),
     }
 }

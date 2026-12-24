@@ -65,6 +65,10 @@ pub enum FieldKind {
     /// An item of any kind, by its id; 0 = none. Its place is read, not
     /// its mesh, so it is not an item link (muscle.rs).
     AnyItem,
+    /// Keys along a path (`gradient::Curve<f64>`): each a position on the
+    /// path and a value, both fractions shown as percentages, and a shape
+    /// (ring_shape.rs).
+    AlongPath,
     /// Saved and loaded as it is, never shown (a value only files use).
     Hidden,
 }

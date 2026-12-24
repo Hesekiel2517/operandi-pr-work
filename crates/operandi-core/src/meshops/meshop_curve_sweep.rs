@@ -1,7 +1,7 @@
 //! Curve Sweep as a Mesh Stack op (`curve.sweep`, TYPE-IDS.md): a tube
 //! along each curve in the mesh. A round profile of diameter Size starts
 //! square to the curve's start and is swept along it by the Curve Extrude
-//! engine (`path_tools::sweep_geometry`, CX-10..16): Steps sections (or
+//! engine (`path_tools::sweep_shaped`, CX-10..16): Steps sections (or
 //! Auto, where the curve bends more than Auto Angle), Align keeping the
 //! profile square to the curve, Rotation rolling it, Flip turning the
 //! polygons inside out and End Caps closing the ends. Curve Index picks
@@ -11,13 +11,15 @@
 //! "shape" with the current shape; preset shapes, Shape Subdiv Tolerance
 //! and the profile's centre aren't built); End Caps lists None, Start,
 //! End, Both; the curves stay. Channels for drawing, caching, start/end
-//! percentages, normal finding and the scale and twist gradients aren't
-//! kept. With Create Polygons off the op passes its input through.
+//! percentages and normal finding aren't kept. Scale and Twist change the
+//! tube along the curve by keys (CSW-70..88, ring_shape.rs). With Create Polygons off the op passes its input through.
 use crate::curves::CurveKind;
+use crate::gradient::Curve;
 use crate::mesh_stack_builtin::{check, choice, count, distance};
 use crate::meshop_curve_common::{chosen_curves, kind_of, points_of};
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
-use crate::path_tools::{PathKind, PathTool, sections, sweep_geometry};
+use crate::path_tools::{PathKind, PathTool, sections, sweep_shaped};
+use crate::ring_shape::{self, RingShape};
 use crate::{Face, Mesh, Result};
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -43,6 +45,18 @@ pub struct CurveSweepOp {
     pub size: f64,
     /// Radians.
     pub rotate: f64,
+    /// The tube's size along the curve, a fraction of Size (CSW-70..78).
+    #[serde(default = "own_size")]
+    pub scale: Curve<f64>,
+    /// Its turn along the curve, in full turns (CSW-85..87).
+    #[serde(default = "no_twist")]
+    pub twist: Curve<f64>,
+}
+fn own_size() -> Curve<f64> {
+    ring_shape::constant(1.)
+}
+fn no_twist() -> Curve<f64> {
+    ring_shape::constant(0.)
 }
 impl Default for CurveSweepOp {
     fn default() -> Self {
@@ -57,6 +71,8 @@ impl Default for CurveSweepOp {
             cap_mode: 0,
             size: 0.25,
             rotate: 0.,
+            scale: own_size(),
+            twist: no_twist(),
         }
     }
 }
@@ -182,6 +198,12 @@ fn join_coincident(mut mesh: Mesh, size: f64) -> Mesh {
 }
 
 impl TypedOp for CurveSweepOp {
+    /// 2: Scale and Twist (2026-12-24). Read from 1 as no change.
+    const VERSION: u32 = 2;
+    fn validate(&self) -> Result<()> {
+        ring_shape::check_keys(&self.scale, "Scale")?;
+        ring_shape::check_keys(&self.twist, "Twist")
+    }
     /// CSW-61, the maintainer's choice (2026-12-24) and an approved
     /// difference from the reference: a newly added step starts with Flip
     /// on, so its tube comes out right side out. What Flip means and its
@@ -211,6 +233,11 @@ impl TypedOp for CurveSweepOp {
         }
         let mut out = ctx.input.clone();
         let first = out.faces.len() as u32;
+        let changes = self.scale != own_size() || self.twist != no_twist();
+        let rings = changes.then_some(RingShape {
+            scale: &self.scale,
+            twist: &self.twist,
+        });
         for f in curves {
             let t = path_of(ctx.input, f, self);
             if !t.has_path() {
@@ -221,7 +248,7 @@ impl TypedOp for CurveSweepOp {
                 continue;
             };
             let shape = profile(start.position, start.tangent, self.size, self.rotate);
-            let mut swept = sweep_geometry(&shape, &[0], &t)?.mesh;
+            let mut swept = sweep_shaped(&shape, &[0], &t, rings.as_ref())?.mesh;
             if t.curve.closed {
                 // The last ring lands on the first: join them (#51).
                 swept = join_coincident(swept, self.size);
@@ -254,6 +281,8 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                 choice("capMode", "End Caps", &["None", "Start", "End", "Both"]),
                 distance("size", "Size"),
                 Field::new("rotate", "Rotation", FieldKind::Angle),
+                Field::new("scale", "Scale", FieldKind::AlongPath),
+                Field::new("twist", "Twist", FieldKind::AlongPath),
             ],
         )
         .with_groups(&[("sweep", "Sweep")]),
