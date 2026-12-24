@@ -99,7 +99,10 @@ impl Operandi {
                 )
             });
             // Min/max labels (an approved change to UIC-90); the row grows.
-            if let Some(limits) = crate::form::range_labels::shown(min, max) {
+            // A field with its name under it has no room for them.
+            let limits =
+                crate::form::range_labels::shown(min, max).filter(|_| !crate::form::captions::on());
+            if let Some(limits) = limits {
                 let cell = response.rect;
                 crate::form::range_labels::paint(ui, cell, Some(*value), limits, |v| {
                     workspace::number_text(v, unit)

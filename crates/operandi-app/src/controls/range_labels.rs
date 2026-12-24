@@ -49,10 +49,9 @@ pub(crate) fn closed(min: f64, max: f64) -> bool {
     min.is_finite() && max.is_finite() && min < max && min.abs() < GUARD && max.abs() < GUARD
 }
 
-/// The limits to label, when the preference is on and both are finite. A
-/// field with its name under it (`form::captions`) has no room for them.
+/// The limits to label, when the preference is on and both are finite.
 pub(crate) fn shown(min: f64, max: f64) -> Option<(f64, f64)> {
-    (on() && closed(min, max) && !crate::form::captions::on()).then_some((min, max))
+    (on() && closed(min, max)).then_some((min, max))
 }
 
 /// The extra row height a field with these limits needs (0 when off).
