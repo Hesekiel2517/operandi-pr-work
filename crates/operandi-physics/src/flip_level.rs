@@ -346,6 +346,18 @@ pub(crate) struct NodeDistance {
     body: Option<u32>,
 }
 
+impl NodeDistance {
+    /// No further than `phi` from `body` (`flip_thin.rs`).
+    pub fn at_most(&mut self, phi: f32, body: u32) {
+        if phi < self.phi {
+            *self = NodeDistance {
+                phi,
+                body: Some(body),
+            };
+        }
+    }
+}
+
 fn node_dims(d: &Dims) -> [usize; 3] {
     d.n.map(|v| v + 1)
 }
@@ -494,6 +506,7 @@ pub(crate) fn square_inside(corners: [f32; 4]) -> f32 {
 /// `unknown` is the voxels that get a pressure (the liquid and the solid
 /// voxels beside it); `cell_velocity` is the solid voxels' velocity, for
 /// faces deep inside a body.
+#[cfg(test)]
 pub(crate) fn solid_faces(
     d: &Dims,
     closed: [bool; 6],

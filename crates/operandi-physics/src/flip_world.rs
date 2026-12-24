@@ -52,7 +52,7 @@ use crate::flip_grid::{
     liquid_faces, to_grid, velocity_at,
 };
 use crate::flip_islands::{boxes, members, rejoin};
-use crate::flip_level::{SolidFaces, liquid_level_on, solid_faces, solid_faces_from};
+use crate::flip_level::{SolidFaces, liquid_level_on, node_distances, solid_faces_from};
 use crate::flip_pressure::{
     LiquidBoundary, enforce_shut, face_impulse, liquid_outflow, project_liquid, volume_targets,
     with_solid_neighbours,
@@ -61,12 +61,13 @@ use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::{PlacedCollider, StepTime, emit, fill};
 use crate::flip_sheet::keep_sheets;
 use crate::flip_solid_cache::{At, SolidCache};
+use crate::flip_thin::{ThinWalls, is_thin, stay_on_side};
 use crate::flip_viscosity::{ViscousGrid, apply_viscosity};
 use crate::forces::{ForceField, Probe};
 use crate::particle_world::blend;
 use crate::rest::{self, RestLayers};
 use crate::results::FrameState;
-use crate::setup::{BodyId, IDENTITY_QUAT, SimSetup};
+use crate::setup::{BodyId, BodyKind, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke_advect::{Dims, par_map};
 use crate::smoke_pressure::for_each_face;
@@ -148,6 +149,9 @@ impl FlipRun {
 pub(crate) struct FlipWorld {
     pub(crate) runs: Vec<FlipRun>,
     colliders: Vec<SmokeCollider>,
+    /// The bodies the simulation moves: their thin colliders are left to
+    /// the particles (`flip_thin.rs`).
+    dynamic: std::collections::HashSet<BodyId>,
     forces: ForceField,
     /// Simulated seconds of the step being taken: set by `pace` before
     /// each step, from `clock`.
@@ -221,6 +225,10 @@ impl FlipWorld {
         Ok(Some(FlipWorld {
             runs,
             colliders: body_colliders(setup, shapes),
+            dynamic: (setup.bodies.iter())
+                .filter(|b| b.kind == BodyKind::Dynamic)
+                .map(|b| b.id)
+                .collect(),
             forces: ForceField::new(&setup.forces, &[], &Clock::new(s)),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             clock: Clock::new(s),
@@ -264,7 +272,7 @@ impl FlipWorld {
             .iter()
             .map(|run| {
                 let placed = if run.desc.collide {
-                    self.placed(bodies, bodies, 1.0)
+                    self.placed(run.d.dx, bodies, bodies, 1.0)
                 } else {
                     Vec::new()
                 };
@@ -282,6 +290,7 @@ impl FlipWorld {
     /// `before` to `now`.
     fn placed<'a>(
         &'a self,
+        dx: f32,
         before: &FrameState,
         now: &FrameState,
         t: f32,
@@ -300,6 +309,8 @@ impl FlipWorld {
                     centre: body_pose.translation,
                     linear: vector(b.velocity.linear),
                     angular: vector(b.velocity.angular),
+                    thin: !self.dynamic.contains(&c.body) && is_thin(&*c.shape, dx),
+                    votes: None,
                 })
             })
             .collect()
@@ -509,7 +520,7 @@ impl FlipWorld {
                 now: m.now,
                 t: m.t,
             };
-            let placed = self.placed(m.before, m.now, m.t);
+            let placed = self.placed(run.d.dx, m.before, m.now, m.t);
             if let Some(still) = self.still.still(&run.walls.d, &run.window, &placed, &at) {
                 return still.solids(&run.window);
             }
@@ -589,6 +600,16 @@ impl FlipWorld {
         afloat: &mut Afloat,
     ) -> StepReport {
         let d = &run.d;
+        let mut placed = if run.desc.collide {
+            self.placed(run.d.dx, m.before, m.now, m.t)
+        } else {
+            Vec::new()
+        };
+        // Bodies without an inside the grid can see (`flip_thin.rs`).
+        let thin = ThinWalls::new(d, particles, &mut placed);
+        let bulk = solids;
+        let with_thin = thin.with(bulk);
+        let solids = with_thin.as_ref().unwrap_or(bulk);
         // Particles from here on are new this step (reseeded, seeded under
         // the band or bridging a sheet): they take their rest layers from
         // their neighbours.
@@ -640,11 +661,6 @@ impl FlipWorld {
             let nu = run.desc.viscosity / run.desc.density;
             viscous = Some(apply_viscosity(&grid, &mut vel, nu, m.h).solved);
         }
-        let mut placed = if run.desc.collide {
-            self.placed(m.before, m.now, m.t)
-        } else {
-            Vec::new()
-        };
         let deep = interior.as_ref().map(|i| i.liquid.as_slice());
         if run.desc.narrow_band > 0 && particles.band_volume <= 0.0 {
             particles.band_volume = particles.volume();
@@ -654,7 +670,7 @@ impl FlipWorld {
             particles,
             &mut vel,
             (&liquid, deep),
-            solids,
+            (solids, &bulk.solid, &thin),
             (&mut placed, afloat),
             (m.h, card.as_ref(), m.walls),
         );
@@ -757,7 +773,7 @@ impl FlipWorld {
         particles: &FlipFrame,
         vel: &mut Faces,
         (liquid, deep): (&[bool], Option<&[bool]>),
-        solids: &Solids,
+        (solids, bulk, thin): (&Solids, &[bool], &ThinWalls),
         (placed, afloat): (&mut [PlacedCollider], &mut Afloat),
         (h, card, walls): (f32, crate::flip_level::LevelCard, Option<&ClothWalls>),
     ) -> (SolidFaces, Vec<bool>, Vec<f64>) {
@@ -776,26 +792,19 @@ impl FlipWorld {
         }
         let kept = || self.still.kept(&run.walls.d, &run.window);
         let still = desc.collide.then(kept).flatten();
-        let mut faces = match still {
-            Some(still) => {
-                let nodes = still.nodes(d, &run.window, &solids.solid);
-                let cells = (&solids.solid[..], &unknown[..]);
-                solid_faces_from(
-                    d,
-                    desc.closed_walls,
-                    cells,
-                    &solids.velocity,
-                    (placed, &nodes),
-                )
-            }
-            None => solid_faces(
-                d,
-                desc.closed_walls,
-                (&solids.solid, &unknown),
-                &solids.velocity,
-                placed,
-            ),
+        let mut nodes = match still {
+            Some(still) => still.nodes(d, &run.window, bulk),
+            None => node_distances(d, bulk, placed),
         };
+        thin.lower(&mut nodes);
+        let mut faces = solid_faces_from(
+            d,
+            desc.closed_walls,
+            (&solids.solid, &unknown),
+            &solids.velocity,
+            (placed, &nodes),
+        );
+        thin.shut(d, placed, &mut faces);
         let shut = walls.map(|w| w.shut(d, &mut faces));
         let floaters = couple::floaters(d, afloat, &faces, placed);
         let mut targets = volume_targets(
@@ -1006,10 +1015,13 @@ fn move_on_card(
     };
     let old = old_changed.then_some(grid.1);
     let moved = card.advance(grid.0, old, advance)?;
-    let margin = BODY_REACH * run.d.dx;
+    // A thin body may have swept over a particle and on.
+    let margins: Vec<f32> = (placed.iter())
+        .map(|b| BODY_REACH * run.d.dx + if b.thin { b.travel(h) } else { 0.0 })
+        .collect();
     Some(par_map(particles.len(), |i| {
         let m = &moved[i];
-        if placed.iter().any(|b| near(b, m.lo, m.hi, margin)) {
+        if (placed.iter().zip(&margins)).any(|(b, &margin)| near(b, m.lo, m.hi, margin)) {
             return move_one(run, particles, i, grid, placed, (h, None));
         }
         let (mut p, mut v) = (m.position, m.velocity);
@@ -1068,6 +1080,7 @@ fn move_one(
     let hop = h / hops as f32;
     let mut p = p;
     let mut room = true;
+    let thin = placed.iter().any(|b| b.thin);
     for n in 0..hops {
         let k1 = if n == 0 {
             pic
@@ -1081,6 +1094,22 @@ fn move_one(
         room = keep_out(placed, desc.no_slip, d.dx, from, &mut p, &mut v);
         if let Some(walls) = walls {
             walls.stop(from, &mut p, &mut v, hop);
+        }
+        if thin {
+            // The bodies stand where the step takes them from the first
+            // hop on.
+            let (mut from, mut moved) = (from, if n == 0 { h } else { 0.0 });
+            for _ in 0..WALL_ROUNDS {
+                stay_on_side(placed, (d.dx, moved), from, &mut p, |body, at, normal| {
+                    stop(body, desc.no_slip, at, normal, &mut v);
+                });
+                // Put back by a wall beside a slope it can land under it.
+                (from, moved) = (p, 0.0);
+                hold_in(&run.walls.d, run.walls.closed, &mut p, &mut v);
+                if p == from {
+                    break;
+                }
+            }
         }
     }
     // A particle squeezed between two bodies that has no room outside
@@ -1179,6 +1208,10 @@ fn hops_for(distance: f32, longest: f32) -> u32 {
 /// bodies one after another: where two meet, the way out of one can lead
 /// into the other.
 const PUSH_ROUNDS: usize = 3;
+
+/// Rounds of keeping a particle on its side of the thin bodies and inside
+/// the walls: where a slope meets a wall one can lead past the other.
+const WALL_ROUNDS: usize = 4;
 
 /// Keeps a particle out of the bodies after a hop from `from`. Mostly it
 /// goes to the nearest surface, as before. When that way out leads to a
@@ -1492,6 +1525,8 @@ mod tests {
             centre: c.offset.translation,
             linear: Vector::ZERO,
             angular: Vector::ZERO,
+            thin: false,
+            votes: None,
         }
     }
 
