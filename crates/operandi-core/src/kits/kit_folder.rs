@@ -15,7 +15,7 @@ use super::kit_worker_package::{self, WorkerPackage};
 use crate::Result;
 use crate::kit_manifest::{self, KitManifest, MANIFEST_FILE};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// A folder found in the Kits folder.
@@ -161,19 +161,30 @@ pub struct KitState {
     /// Bundled kits the user turned off (they are on otherwise).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled: BTreeSet<String>,
-    /// API 4 kits approved for the files they have now. Never read from
-    /// `kits.toml`: `enabled` there says nothing about an API 4 kit.
+    /// API 4 kits the person approved, with the digest of the files they
+    /// approved (`WorkerPackage::digest`). `enabled` says nothing about an
+    /// API 4 kit.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub approved: BTreeMap<String, String>,
+    /// API 4 kits whose author is working on them here: an approval stays
+    /// good when their files change. Set only by a person in the Kit
+    /// Manager, never by a command.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub developing: BTreeSet<String>,
+    /// Approved API 4 kits whose installed files were checked and may run
+    /// now. Filled by the app, never saved.
     #[serde(skip)]
-    pub approved: BTreeSet<String>,
+    pub checked: BTreeSet<String>,
 }
 
 impl KitState {
     /// Whether `kit` is on: a bundled kit unless turned off, an API 4 kit
-    /// while its files are approved, any other kit only once turned on.
+    /// once its files are checked against its approval, any other kit only
+    /// once turned on.
     pub fn is_on(&self, kit: &FoundKit) -> bool {
         let id = kit.id();
         if kit.is_worker() {
-            return self.approved.contains(&id);
+            return self.checked.contains(&id);
         }
         if kit.bundled {
             !self.disabled.contains(&id)
@@ -193,6 +204,13 @@ impl KitState {
         }
     }
 
+    /// Whether API 4 kit `id` may run files with this `digest`.
+    pub fn allows(&self, id: &str, digest: &str) -> bool {
+        self.approved
+            .get(id)
+            .is_some_and(|approved| approved == digest || self.developing.contains(id))
+    }
+
     /// Read `path`; a missing or unreadable file means no kit is on (the
     /// safe answer for a file that says which programs may run).
     pub fn read(path: &Path) -> Self {
@@ -209,10 +227,12 @@ impl KitState {
     pub fn forget(&mut self, id: &str) {
         self.enabled.remove(id);
         self.known.remove(id);
+        self.approved.remove(id);
+        self.developing.remove(id);
     }
     pub fn write(&self, path: &Path) -> Result<()> {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
-        let header = "# Kits that are on (operandi.kit.enable / operandi.kit.disable), and\n# the ones Operandi has seen (installed, or turned on or off once).\n";
+        let header = "# Kits that are on (operandi.kit.enable / operandi.kit.disable), and\n# the ones Operandi has seen (installed, or turned on or off once).\n# approved: API 4 kits, with the files each was approved for.\n";
         operandi_files::write_atomic(path, format!("{header}{text}").as_bytes())
             .map_err(|e| format!("Can't save {}: {e}", path.display()))
     }

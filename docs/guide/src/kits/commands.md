@@ -141,7 +141,8 @@ or from a script. None of them is undoable.
 
 - The **Kits** folder is inside Operandi's data folder; QA builds use
   their own (`OPERANDI_DEV_DATA`). Which kits are on is kept in
-  `kits.toml` in the data folder, next to the Kits folder.
+  `kits.toml` in the data folder, next to the Kits folder. For an API 4
+  kit it keeps [the files you approved](api4-contract.md#try-the-echo-worker).
 - Values with spaces go in braces: `path:{/Users/me/My Kits/tri_import}`.
 - Over the MCP bridge, `operandi.kit.check` also runs headless through
   `command_run` (it's a query that needs no window).

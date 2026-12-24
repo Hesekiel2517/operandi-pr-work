@@ -256,7 +256,7 @@ impl crate::Operandi {
     fn gettable_kits(&self) -> Vec<Gettable> {
         let paths = self.environment.paths();
         let mut state = operandi_core::kit_folder::KitState::read(&paths.kit_state());
-        state.approved = self.kit_pythons.workers.approved();
+        state.checked = self.kit_pythons.workers.checked();
         let found = operandi_core::kit_folder::discover(&paths.kits());
         operandi_core::kits::kit_get::GETTABLE
             .iter()

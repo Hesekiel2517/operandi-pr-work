@@ -18,10 +18,28 @@ native library startup through the API 4.0 table.
 5. Turn **On** off to stop the worker. **Reload** restarts approved workers
    whose installed bytes still match, including workers that failed.
 
-Installing leaves the kit off. Trust lasts for the current app session.
-Review a kit again after replacing it or changing its files. Worker processes
+Installing leaves the kit off. Your approval is for the files you reviewed:
+Operandi keeps their digest and starts the kit again next time without
+asking. When any file differs, the kit stays off and System > Kits… says
+"Changed since you approved it"; turn it on to review the new files.
+Turning the kit off forgets the approval. Worker processes
 run with your account's file, program and network access. The digest checks
 the files you reviewed. The publisher is the one stated by the kit.
+
+## Develop a kit
+
+While you write a kit, every edit would ask for a review. Turn on
+**I Am Developing This Kit** in the kit's section of **System > Kits…** and
+confirm. The kit then stays approved when its files change, and its
+section's title says **Developing**. Edit the files in the Kits folder and
+choose **Reload** to run them.
+
+- Use it only for a kit you write: whatever is in the folder runs.
+- Only you can switch it, in the Kit Manager. There is no command for it.
+- Installing a package over the kit switches it off, so the package is
+  reviewed like any other.
+- Switching it off stops the kit if its files differ from the ones you
+  last reviewed.
 
 ## Add commands, menus and panels
 
@@ -50,7 +68,7 @@ command = "loom.pair"
 - The panel and view id `profile` belongs to the `[interaction]` widget.
 - A command can't call the worker yet: `[[command]]` runs command lines.
 - **Reload** after changing the kit's files turns all of it off until you
-  review the kit again.
+  review the kit again, unless you are [developing it](#develop-a-kit).
 
 ## Bundle a Python callback
 

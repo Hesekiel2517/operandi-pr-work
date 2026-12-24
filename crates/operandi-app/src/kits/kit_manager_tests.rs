@@ -1057,7 +1057,13 @@ fn parts_on(a: &Operandi, id: &str) -> [usize; 3] {
     [
         a.kits.commands.iter().filter(|c| c.kit_id == id).count(),
         a.kit_ui.menus.iter().filter(|m| m.kit == id).count(),
-        kit_panel::panels().iter().filter(|p| p.kit == id).count(),
+        // This app's own list: the panel table is one per process, so an
+        // earlier app's panel may still be in it.
+        a.palettes
+            .list
+            .iter()
+            .filter(|p| p.hash == crate::kits::kit_ui::palette_hash(&format!("{id}.main")))
+            .count(),
     ]
 }
 
@@ -1081,7 +1087,7 @@ fn an_api_4_kit_without_a_worker_adds_its_parts_once_approved() {
     std::fs::write(installed.join("kit.toml"), format!("{text}\n# edited")).unwrap();
     a.execute("operandi.kit.reload");
     assert_eq!(parts_on(&a, id), [0; 3]);
-    assert!(a.kit_pythons.workers.status(id).1.contains("changed"));
+    assert!(a.kit_pythons.workers.status(id).1.contains("Changed since"));
 
     std::fs::write(installed.join("kit.toml"), &text).unwrap();
     let package = operandi_core::kits::kit_worker_package::WorkerPackage::read(&installed).unwrap();
@@ -1109,6 +1115,104 @@ fn an_api_4_kits_parts_outlive_its_failed_worker() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(parts_on(&a, id), [1; 3]);
+}
+
+/// A new app on the same data folder, once its kits' files are checked.
+fn next_start(data: &Path) -> Operandi {
+    let mut a = Operandi::empty_at(data.to_owned());
+    a.load_palettes();
+    a.load_kits();
+    let ctx = Context::default();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    a.kit_worker_frame(&ctx);
+    while a.kit_pythons.workers.checking() {
+        assert!(std::time::Instant::now() < end, "the check never ended");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        a.kit_worker_frame(&ctx);
+    }
+    a
+}
+
+#[test]
+fn an_approval_lasts_until_the_kits_files_change() {
+    let _turn = kit_table_turn();
+    let root = temp("remembered");
+    let (mut a, data) = app(&root);
+    let id = "remembered_test";
+    let text = api_4_parts(id, "");
+    let installed = install_and_approve(&mut a, &root, id, &text);
+    drop(a);
+
+    assert_eq!(parts_on(&next_start(&data), id), [1; 3]);
+    std::fs::write(installed.join("kit.toml"), format!("{text}\n# edited")).unwrap();
+    let mut changed = next_start(&data);
+    assert_eq!(parts_on(&changed, id), [0; 3]);
+    let (on, why) = changed.kit_pythons.workers.status(id);
+    assert!(
+        !on && why.contains("Changed since you approved it"),
+        "{why}"
+    );
+    // The approved files are back: they need no second review.
+    std::fs::write(installed.join("kit.toml"), &text).unwrap();
+    let mut back = next_start(&data);
+    assert_eq!(parts_on(&back, id), [1; 3]);
+    // Off is off at the next start too.
+    back.execute(&format!("operandi.kit.disable id:{id}"));
+    assert_eq!(parts_on(&next_start(&data), id), [0; 3]);
+}
+
+#[test]
+fn a_kit_being_developed_stays_approved_until_an_install_replaces_it() {
+    let _turn = kit_table_turn();
+    let root = temp("developing");
+    let (mut a, data) = app(&root);
+    let id = "developing_test";
+    let text = api_4_parts(id, "");
+    let installed = install_and_approve(&mut a, &root, id, &text);
+    a.ask_develop_kit(id);
+    assert!(
+        a.kit_manager
+            .ask_message()
+            .unwrap()
+            .contains("you write yourself")
+    );
+    a.set_kit_developing(id, true);
+    let edited = format!("{text}\n# edited");
+    std::fs::write(installed.join("kit.toml"), &edited).unwrap();
+    a.execute("operandi.kit.reload");
+    assert_eq!(parts_on(&a, id), [1; 3]);
+    assert_eq!(parts_on(&next_start(&data), id), [1; 3]);
+
+    // Somebody's package over it isn't the author's edit.
+    let other = root.join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("kit.toml"), format!("{text}\n# other")).unwrap();
+    let line = format!(
+        "operandi.kit.install path:{{{}}} replace:true",
+        other.display()
+    );
+    a.execute(&line);
+    assert!(!state(&data).developing.contains(id));
+    assert_eq!(parts_on(&a, id), [0; 3]);
+}
+
+#[test]
+fn switching_developing_off_stops_edits_nobody_reviewed() {
+    let _turn = kit_table_turn();
+    let root = temp("developing-off");
+    let (mut a, _) = app(&root);
+    let id = "developing_off_test";
+    let text = api_4_parts(id, "");
+    let installed = install_and_approve(&mut a, &root, id, &text);
+    a.set_kit_developing(id, true);
+    a.set_kit_developing(id, false);
+    assert_eq!(parts_on(&a, id), [1; 3]);
+    a.set_kit_developing(id, true);
+    std::fs::write(installed.join("kit.toml"), format!("{text}\n# edited")).unwrap();
+    a.execute("operandi.kit.reload");
+    assert_eq!(parts_on(&a, id), [1; 3]);
+    a.set_kit_developing(id, false);
+    assert_eq!(parts_on(&a, id), [0; 3]);
 }
 
 /// `navigate`: the 3D view's own navigation drag (Alt+drag orbits) on the

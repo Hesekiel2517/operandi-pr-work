@@ -341,7 +341,10 @@ fn an_api_4_kit_is_on_only_while_its_files_are_approved() {
     state.enabled.insert("one_file".into());
     assert!(!state.is_on(&found[0]));
     assert!(crate::kit_import::load(&found, &state).importers.is_empty());
-    state.approved.insert("one_file".into());
+    // Nor is an approval, until the installed files were compared with it.
+    state.approved.insert("one_file".into(), "digest".into());
+    assert!(!state.is_on(&found[0]));
+    state.checked.insert("one_file".into());
     assert_eq!(crate::kit_import::load(&found, &state).importers.len(), 1);
     #[cfg(unix)]
     {
@@ -349,4 +352,22 @@ fn an_api_4_kit_is_on_only_while_its_files_are_approved() {
         let helper = kits.join("one_file/bin/helper");
         assert!(fs::metadata(helper).unwrap().permissions().mode() & 0o100 != 0);
     }
+}
+
+#[test]
+fn an_approval_is_for_the_files_it_was_given_for() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("kits.toml");
+    let mut state = kit_folder::KitState::default();
+    state.developing.insert("loom".into());
+    assert!(!state.allows("loom", "a"), "developing isn't approval");
+    state.developing.clear();
+    state.approved.insert("loom".into(), "a".into());
+    state.write(&path).unwrap();
+    let mut state = kit_folder::KitState::read(&path);
+    assert!(state.allows("loom", "a") && !state.allows("loom", "b"));
+    state.developing.insert("loom".into());
+    assert!(state.allows("loom", "b"));
+    state.forget("loom");
+    assert_eq!(state, kit_folder::KitState::default());
 }

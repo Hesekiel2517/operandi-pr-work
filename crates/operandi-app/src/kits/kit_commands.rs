@@ -46,6 +46,7 @@ impl Operandi {
     /// in the import table and their commands in the registry. Says so on the status line when one that's on
     /// can't load.
     pub(crate) fn load_kits(&mut self) {
+        self.check_approved_workers();
         let problems = self.reload_kits();
         let paths = self.environment.paths();
         let found = kit_folder::discover(&paths.kits());
@@ -78,7 +79,7 @@ impl Operandi {
         );
         let found = kit_folder::discover_all(&paths.kits(), paths.bundled_kits().as_deref());
         let mut state = KitState::read(&paths.kit_state());
-        state.approved = self.kit_pythons.workers.approved();
+        state.checked = self.kit_pythons.workers.checked();
         let report = kit_import::load(&found, &state);
         kit_import::replace_kit_importers(&paths.kits(), report.importers);
         let mut problems = report.problems;
@@ -234,11 +235,13 @@ impl Operandi {
 
     /// `operandi.kit.list|install|enable|disable|reload|openFolder`.
     pub(crate) fn kit_command(&mut self, name: &str, rest: &str) {
+        let developing = (name == "operandi.kit.install").then(|| self.developed_digests());
         let worker_result = self.worker_kit_command(name, rest);
         let result = worker_result.unwrap_or_else(|| self.kit_command_result(name, rest));
         match result {
             Ok(m) => {
-                if name == "operandi.kit.install" {
+                if let Some(before) = developing {
+                    self.end_replaced_development(&before);
                     self.reconcile_worker_kits();
                 }
                 self.status = m;
