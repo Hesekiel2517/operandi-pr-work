@@ -20,7 +20,7 @@ that owns the scene is in [`editor/`](../editor/README.md).
   resolves through it.
 - `command_record.rs`: what each run leaves behind (History and Results
   logs, UIC-224..227).
-- `undo_history.rs`, `undo_memory.rs`, `history_policy.rs`,
+- `undo_history.rs`, `undo_memory.rs` (+ `undo_memory/scene_data.rs`), `history_policy.rs`,
   `history_settings.rs`, `history_completion.rs`: the undo history, its
   memory budget and the routing rules.
 - `persistence.rs`: the native `.opscene` reader and writer and its
