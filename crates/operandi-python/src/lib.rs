@@ -609,7 +609,9 @@ fn scene_data_reply(e: &mut Editor, kit: &str, change: Option<SettingChange>) ->
         return Reply::Text(Some(serde_json::Value::Object(kept).to_string()));
     };
     let (key, value) = change.parts();
-    match e.set_kit_scene_data(kit, key, value) {
+    let set = operandi_core::kit_manifest::check_id(kit)
+        .and_then(|()| e.set_kit_scene_data(kit, key, value));
+    match set {
         Ok(()) => Reply::Text(None),
         Err(e) => Reply::Failed(e),
     }

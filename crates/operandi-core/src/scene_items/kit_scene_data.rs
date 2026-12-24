@@ -21,14 +21,14 @@ pub fn all(scene: &Scene, kit: &str) -> Map<String, Value> {
 
 impl Editor {
     /// Keeps `value` under `key` for `kit`, as one undo step; `None`
-    /// forgets the key. Nothing happens when it is that already.
+    /// forgets the key. Nothing happens when it is that already. `kit` must
+    /// be a kit's id (`kit_manifest::check_id`).
     pub fn set_kit_scene_data(
         &mut self,
         kit: &str,
         key: String,
         value: Option<Value>,
     ) -> Result<()> {
-        crate::kit_manifest::check_id(kit)?;
         if key.is_empty() {
             return Err("Give the value a name".into());
         }
@@ -79,9 +79,9 @@ mod tests {
         assert_eq!(all(&read, "toy").len(), 2);
         assert_eq!(all(&read, "other")["seed"], json!([1.5, "a"]));
 
-        e.undo();
+        e.dispatch(crate::Command::Undo).unwrap();
         assert!(all(&e.scene, "other").is_empty());
-        e.redo();
+        e.dispatch(crate::Command::Redo).unwrap();
         assert_eq!(all(&e.scene, "other").len(), 1);
         set(&mut e, "other", "seed", None);
         set(&mut e, "toy", "seed", None);
@@ -90,15 +90,11 @@ mod tests {
     }
 
     #[test]
-    fn a_strange_kit_id_or_an_empty_name_changes_nothing() {
+    fn an_empty_name_changes_nothing() {
         let mut e = Editor::default();
         let steps = e.history.undo.len();
-        let value = Some(json!(1));
-        assert!(
-            e.set_kit_scene_data("../toy", "a".into(), value.clone())
-                .is_err()
-        );
-        assert!(e.set_kit_scene_data("toy", String::new(), value).is_err());
+        let set = e.set_kit_scene_data("toy", String::new(), Some(json!(1)));
+        assert!(set.is_err());
         assert!(!has_kit_scene_data(&e.scene));
         assert_eq!(e.history.undo.len(), steps);
     }
