@@ -90,6 +90,7 @@ mod smoke_gpu;
 mod smoke_gpu_pressure;
 mod smoke_islands;
 mod smoke_live;
+mod smoke_matter;
 mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;
@@ -253,6 +254,8 @@ mod smoke_gpu_tests;
 mod smoke_island_tests;
 #[cfg(test)]
 mod smoke_live_tests;
+#[cfg(test)]
+mod smoke_matter_tests;
 #[cfg(test)]
 mod smoke_reflection_tests;
 #[cfg(test)]
