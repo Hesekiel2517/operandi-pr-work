@@ -207,3 +207,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     **Rich Limit** to 3 (its hover text explains it) and simulate again:
     the flame's core goes dark and it burns as a thin glowing sheet around
     it, rising higher. Undo puts 0 back. Save, reopen: Rich Limit is 3.
+52. A flame that lasts. With the fire from item 51 (Rich Limit 3), set
+    **Flame Life** to 0.05 s in the Fire section (its hover text explains
+    it) and simulate again: the thin sheet now trails tongues of flame
+    upward and the flame looks fuller; the smoke and the way the fire
+    rises don't change. Undo puts 0 back. Save, reopen: Flame Life is
+    0.05 s.

@@ -495,6 +495,16 @@ fn fire_rows(ui: &mut Ui, id: u64, next: &mut SmokeDomain, light: RowLights) {
         "",
         "Fuel this thick has no air left to burn with, so a rich fire burns only where the air mixes in: a thin, folded sheet around its fuel, like a real flame. Set it below the fuel in the fire's core; if the fire doesn't catch, raise it. 0 burns fuel wherever it is hot enough",
     );
+    light(&["smokeFlameLife"], next.flame_life != new.flame_life);
+    number(
+        ui,
+        "Flame Life",
+        &mut next.flame_life,
+        0.005,
+        (0.0, operandi_core::physics_smoke::MAX_FLAME_LIFE),
+        " s",
+        "Seconds the flame lasts once fuel burns: the air carries it on and it fades, so a thin burning sheet shows as tongues and folds of flame. A few hundredths of a second for a match or candle, more for a big fire. 0 shows the flame only where fuel burns",
+    );
 }
 
 /// Enable, Domain, Density, Temperature, Fuel, Velocity, Radius or
@@ -716,6 +726,7 @@ fn domain_change(old: &SmokeDomain, new: &SmokeDomain) -> Option<DomainEdit> {
         (old.expansion != new.expansion).then_some(DomainEdit::Expansion(new.expansion)),
         (old.burn_mode != new.burn_mode).then_some(DomainEdit::BurnMode(new.burn_mode)),
         (old.rich_limit != new.rich_limit).then_some(DomainEdit::RichLimit(new.rich_limit)),
+        (old.flame_life != new.flame_life).then_some(DomainEdit::FlameLife(new.flame_life)),
     ];
     edits.into_iter().flatten().next()
 }

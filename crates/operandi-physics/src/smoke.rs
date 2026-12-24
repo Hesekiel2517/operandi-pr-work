@@ -168,6 +168,10 @@ impl SmokeSource {
 /// outruns the pressure solve on any grid.
 pub const MAX_EXPANSION: f32 = 50.0;
 
+/// The longest a fire's flame may last, in seconds: past a few seconds it
+/// is no longer a flame but glowing smoke.
+pub const MAX_FLAME_LIFE: f32 = 10.0;
+
 /// How fuel burns (Nguyen, Fedkiw and Jensen 2002, simplified): in a voxel
 /// at or above the ignition temperature, fuel burns at `burn_rate` (as
 /// [`BurnMode`] says); each unit burned heats the voxel by `heat` and
@@ -178,7 +182,10 @@ pub const MAX_EXPANSION: f32 = 50.0;
 /// the pressure projection pushes outward, so a fireball swells and its
 /// edge folds. Burning takes air: with a `rich_limit`, fuel that thick
 /// has none left and burns only where the air mixes into it, so the flame
-/// is a thin sheet around the fuel, as in a real flame.
+/// is a thin sheet around the fuel, as in a real flame. With a
+/// `flame_life` the flame outlasts the burning: the air carries it on and
+/// it fades over that many seconds, so a thin burning sheet shows as the
+/// tongues and folds of a flame.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FireSettings {
     /// Kelvin above ambient.
@@ -201,13 +208,26 @@ pub struct FireSettings {
     /// wherever it is hot enough, as in setups from before it.
     #[serde(default, skip_serializing_if = "no_rich_limit")]
     pub rich_limit: f32,
+    /// Seconds the flame lasts once made: the air carries it on and it
+    /// fades to a third (1/e) in that time. 0: the flame is only where
+    /// fuel burns in the step, as in setups from before it.
+    #[serde(default, skip_serializing_if = "no_rich_limit")]
+    pub flame_life: f32,
 }
 
+/// Whether a setting is off (0), so it isn't written and older setups
+/// read and hash unchanged.
 fn no_rich_limit(v: &f32) -> bool {
     *v == 0.0
 }
 
 impl FireSettings {
+    /// How much of the flame is left after `h` seconds, when the flame
+    /// lasts (`flame_life`); `None` when it is only the step's burning.
+    pub(crate) fn flame_kept(&self, h: f32) -> Option<f32> {
+        (self.flame_life > 0.0).then(|| (-h / self.flame_life).exp())
+    }
+
     /// The share of a voxel's burning that its air allows, 0 to 1.
     pub(crate) fn air(&self, fuel: f32) -> f32 {
         if self.rich_limit > 0.0 {
@@ -258,6 +278,7 @@ impl Default for FireSettings {
             expansion: 0.0,
             burn: BurnMode::Fixed,
             rich_limit: 0.0,
+            flame_life: 0.0,
         }
     }
 }
@@ -480,7 +501,8 @@ pub struct SmokeFrame {
     /// Kelvin above ambient.
     pub temperature: Vec<f32>,
     pub fuel: Vec<f32>,
-    /// Fuel burning per second (0 where nothing burns).
+    /// Fuel burning per second (0 where nothing burns), or with a fire's
+    /// `flame_life` the flame that lasts on after it.
     pub flame: Vec<f32>,
     /// The air's velocity at each voxel's centre, m/s; only when the
     /// domain asks for it (`SmokeDesc::output_velocity`).
@@ -634,6 +656,7 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
             f.smoke,
             f.expansion,
             f.rich_limit,
+            f.flame_life,
         ];
         if !values.iter().all(|v| v.is_finite())
             || f.burn_rate <= 0.0
@@ -641,6 +664,7 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
             || f.smoke < 0.0
             || !(0.0..=MAX_EXPANSION).contains(&f.expansion)
             || f.rich_limit < 0.0
+            || !(0.0..=MAX_FLAME_LIFE).contains(&f.flame_life)
         {
             return bad(format!("smoke {id} has a fire setting out of range"));
         }

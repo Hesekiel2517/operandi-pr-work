@@ -14,6 +14,11 @@ const _: () = assert!(
     "the setting's expansion limit is the solver's"
 );
 
+const _: () = assert!(
+    crate::physics_smoke::MAX_FLAME_LIFE as f32 == op::MAX_FLAME_LIFE,
+    "the setting's flame life limit is the solver's"
+);
+
 /// Adds every enabled Smoke Domain of solver `solver_id`, with the sources
 /// that feed it. `start` is the scene at the start frame; `scene` the
 /// scene to animate sources from.
@@ -68,6 +73,7 @@ pub(crate) fn add_smokes(
                     BurnMode::Proportional => op::BurnMode::Proportional,
                 },
                 rich_limit: d.rich_limit as f32,
+                flame_life: d.flame_life as f32,
             });
         }
         out.setup.smokes.push(desc);

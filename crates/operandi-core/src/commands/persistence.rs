@@ -21,7 +21,7 @@ pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 // branches merge in another order. The physics stack (#698 to #862) took
 // 97 to 106 on its branch and became 101 to 109 when it merged after
 // main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = FIRE_EXPANSION_VERSION;
+const CURRENT_VERSION: u32 = FLAME_LIFE_VERSION;
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -225,6 +225,17 @@ fn has_new_fire(scene: &Scene) -> bool {
             d.expansion != 0.0 || d.rich_limit != 0.0 || (fuel && !d.burn_mode.is_fixed())
         })
     })
+}
+
+/// Version 197: a fire whose flame lasts (Flame Life, PHYS-Q57). An older
+/// build would show the flame only where fuel burns.
+const FLAME_LIFE_VERSION: u32 = 197;
+
+fn has_lasting_flame(scene: &Scene) -> bool {
+    // Without fuel nothing burns, so there is no flame to last.
+    let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
+    fuel && (scene.items.iter())
+        .any(|item| item.smoke_domain().is_some_and(|d| d.flame_life != 0.0))
 }
 
 /// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
@@ -2128,7 +2139,8 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 90] = [
+    let checks: [(VersionCheck, u32); 91] = [
+        (has_lasting_flame, FLAME_LIFE_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
@@ -3165,6 +3177,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 120 and later.
 fn check_features_from_120(doc: &Document) -> Result<()> {
+    if doc.version < FLAME_LIFE_VERSION && has_lasting_flame(&doc.scene) {
+        return Err(format!(
+            "A fire with a Flame Life requires native version {FLAME_LIFE_VERSION}"
+        ));
+    }
     if doc.version < FIRE_EXPANSION_VERSION && has_new_fire(&doc.scene) {
         return Err(format!(
             "A fire with Expansion, a Rich Limit or a Share of Fuel burn requires native version \

@@ -5,6 +5,13 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A Smoke Domain's **Flame Life** makes a fire's flame last: the air
+  carries it on and it fades over that many seconds, so a thin burning
+  sheet shows as tongues of flame and a burst of fuel as a filled
+  fireball. Heat, smoke and the air move as before. 0 (the default) shows
+  the flame only where fuel burns. Scenes using it save as native version
+  197.
+
 - A Smoke Domain's **Rich Limit** lets fire run out of air: fuel thicker
   than the limit doesn't burn, so a rich fire burns only where the air
   mixes in, as a thin, folded sheet around its fuel, like a real flame.
