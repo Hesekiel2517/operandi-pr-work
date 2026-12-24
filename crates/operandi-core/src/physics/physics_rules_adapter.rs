@@ -1,9 +1,11 @@
 //! A Dynamics Solver's rules into the physics setup (physics_rules.rs to
 //! operandi-physics' rules.rs): each rule on a Particles item, Material
 //! Body, cloth or dynamic body of this solver (or the solver itself, for
-//! all its dynamic bodies) becomes a `RuleDesc`, and every item a `near()`
-//! names gets a track of its world position for every frame. A rule the
-//! solver can't run is left out and reported.
+//! all its dynamic bodies) becomes a `RuleDesc`, every item a `near()`
+//! names gets a track of its world position for every frame, and every
+//! item a field function (`density()`, `dist()`, ...) names becomes the
+//! smoke domain or body it reads. A rule the solver can't run is left out
+//! and reported.
 use operandi_physics as op;
 
 use crate::physics_adapter::SolverSetup;
@@ -62,12 +64,17 @@ fn desc(
             .map_or("its target".to_string(), |i| i.name.clone());
         return Err(format!("{name} isn't simulated by this solver"));
     };
+    if r.every_substep && !matches!(target, op::rules::RuleTarget::Particles(_)) {
+        return Err("Every Substep works on rules on particles only".into());
+    }
     let mut points = Vec::new();
+    let mut fields = Vec::new();
     for text in [&r.when, &r.to] {
         if text.trim().is_empty() {
             continue;
         }
         let parsed = op::expr::parse(text).map_err(|e| e.to_string())?;
+        add_fields(scene, setup, &parsed, &mut fields)?;
         for name in parsed.points {
             if points.iter().any(|p: &op::rules::RulePoint| p.name == name) {
                 continue;
@@ -83,13 +90,57 @@ fn desc(
         }
     }
     Ok(op::rules::RuleDesc {
+        every_substep: r.every_substep,
         name: label.to_string(),
         target,
         when: r.when.clone(),
         set: r.set.clone(),
         to: r.to.clone(),
         points,
+        fields,
     })
+}
+
+/// Adds the smoke domains and bodies `parsed`'s field functions name to
+/// `out` (each once); refuses an item that isn't one this solver
+/// simulates, and a function that reads the other kind.
+fn add_fields(
+    scene: &Scene,
+    setup: &op::SimSetup,
+    parsed: &op::expr::Parsed,
+    out: &mut Vec<op::rule_fields::RuleField>,
+) -> Result<()> {
+    use op::rule_fields::FieldSource;
+    for (k, read) in parsed.field_reads() {
+        let name = &parsed.fields[k];
+        let call = format!("{}({name})", read.name());
+        let id = (scene.items.iter())
+            .find(|i| i.name == *name)
+            .map(|i| i.id)
+            .ok_or_else(|| format!("{call}: there is no item named {name}"))?;
+        let source = if setup.smokes.iter().any(|s| s.id.0 == id) {
+            FieldSource::Smoke(op::SmokeId(id))
+        } else if setup.bodies.iter().any(|b| b.id.0 == id) {
+            FieldSource::Body(op::BodyId(id))
+        } else {
+            return Err(format!("{call}: {name} isn't simulated by this solver"));
+        };
+        if read.from_smoke() != matches!(source, FieldSource::Smoke(_)) {
+            let wants = if read.from_smoke() {
+                "a Smoke Domain"
+            } else {
+                "a body"
+            };
+            return Err(format!("{call}: {name} isn't {wants}"));
+        }
+        if !out.iter().any(|f| f.name == *name) {
+            out.push(op::rule_fields::RuleField {
+                name: name.clone(),
+                source,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Fills every rule point with the named item's world position, frame by

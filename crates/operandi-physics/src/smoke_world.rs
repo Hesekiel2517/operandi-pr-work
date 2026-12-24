@@ -269,6 +269,22 @@ impl SmokeWorld {
             .collect()
     }
 
+    /// What domain `id`'s field `read` holds at `at` in `grids`: 0
+    /// outside its boxes, and for a domain it doesn't have (rule_fields.rs).
+    pub(crate) fn sample(
+        &self,
+        grids: &[Vec<SmokeGrid>],
+        id: crate::smoke::SmokeId,
+        read: crate::expr::FieldRead,
+        at: crate::setup::Vec3,
+    ) -> f32 {
+        let Some(k) = self.runs.iter().position(|r| r.desc.id == id) else {
+            return 0.0;
+        };
+        let boxes = grids.get(k).map_or(&[][..], |b| &b[..]);
+        crate::rule_fields::sample_boxes(&self.runs[k].d, boxes, read, at)
+    }
+
     /// Every domain empty and still, without a box.
     pub fn start(&self) -> Vec<Vec<SmokeGrid>> {
         self.runs.iter().map(|_| Vec::new()).collect()
@@ -556,7 +572,7 @@ impl SmokeWorld {
                 }
             }
         }
-        let pushes = self.forces.pushes_on_points(&probes, frame, t, h);
+        let pushes = self.forces.pushes_on_points(&probes, None, frame, t, h);
         for (&c, push) in cells.iter().zip(&pushes) {
             for (change, add) in dv[c].iter_mut().zip(push.linear) {
                 *change += add;

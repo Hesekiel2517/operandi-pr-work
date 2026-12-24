@@ -177,6 +177,7 @@ The force's tab in **Properties** has its settings:
 | **Strength** | How hard it pushes. With **Ignore Mass** on (the default) a light and a heavy body get the same push, in m/s²; off, it is a force in newtons and heavy bodies move less. |
 | **Falloff**, **Size**, **Curve**, **Invert** | Where the force reaches: everywhere (None), inside a sphere, box or cylinder, or along Y. It fades towards the edge along the **Curve**; **Invert** pushes outside instead. The shape is drawn dotted, and scaling the item scales it. |
 | **All Dynamic Bodies** | Off, only the bodies switched on below are pushed. |
+| **Scale by Value** | Type a value's name, such as `windy`: the force pushes each particle, cloth point or grain by that value, 0 to 1, so only where a [rule](simulation-rules.md#forces-that-push-only-some) set it. Empty pushes everything. Bodies, liquids and smoke have no such values here, so a force with a name in this row doesn't push them. Script: `operandi.physics.force.set attr:byValue value:windy` (`value:none` clears it). |
 
 ## Animate and wire the settings
 

@@ -306,6 +306,7 @@ impl MpmWorld {
         #[cfg(feature = "gpu")]
         if carried.is_empty()
             && points.values.is_empty()
+            && !self.forces.by_value()
             && self.step_on_gpu(run, points, before, now)
         {
             return;
@@ -331,7 +332,7 @@ impl MpmWorld {
             }
             let t = (k + 1) as f32 / substeps as f32;
             if !self.forces.is_empty() {
-                self.push_with_forces(run, &mut s, frame, t, dt);
+                self.push_with_forces(run, &mut s, &points.values, (frame, t, dt));
             }
             posed.clear();
             if d.collide {
@@ -396,7 +397,13 @@ impl MpmWorld {
     }
 
     /// Forces as velocity changes on every point.
-    fn push_with_forces(&self, run: &MpmRun, s: &mut State, frame: i32, t: f32, dt: f32) {
+    fn push_with_forces(
+        &self,
+        run: &MpmRun,
+        s: &mut State,
+        values: &Values,
+        (frame, t, dt): (i32, f32, f32),
+    ) {
         let probes: Vec<Probe> = (0..s.x.len())
             .map(|i| Probe {
                 id: BodyId(run.desc.id.0),
@@ -409,8 +416,10 @@ impl MpmWorld {
             })
             .collect();
         for (v, push) in
-            s.v.iter_mut()
-                .zip(self.forces.pushes_on_points(&probes, frame, t, dt))
+            s.v.iter_mut().zip(
+                self.forces
+                    .pushes_on_points(&probes, Some(values), frame, t, dt),
+            )
         {
             *v += vector(push.linear);
         }
@@ -534,6 +543,9 @@ struct State {
     f: Vec<Matrix>,
     plastic: Vec<f32>,
     tau: Vec<Matrix>,
+    /// Each point's extra cohesion in pascals (its `cohesion` value);
+    /// empty when no point has one.
+    cohesion: Vec<f32>,
 }
 
 impl State {
@@ -563,6 +575,8 @@ impl State {
             f,
             plastic: p.plastic.clone(),
             tau,
+            cohesion: (p.values.get(crate::values::COHESION))
+                .map_or_else(Vec::new, <[f32]>::to_vec),
         }
     }
 
@@ -1086,6 +1100,7 @@ impl Grid {
     /// G2P: every point's velocity and velocity gradient from the grid;
     /// then it moves and its material advances.
     fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
+        let cohesion = &s.cohesion;
         // Every point reads the grid and writes only itself: all cores.
         (
             &mut s.x[..],
@@ -1096,13 +1111,18 @@ impl Grid {
             &mut s.tau[..],
         )
             .into_par_iter()
+            .enumerate()
             .with_min_len(POINTS_PER_TASK)
-            .for_each(|(x, vel, c, f, plastic, tau)| {
+            .for_each(|(i, (x, vel, c, f, plastic, tau))| {
                 let (v, affine, _) = self.sample(*x);
                 *vel = v;
                 *c = affine;
                 *x += v * dt;
-                let (next_f, next_plastic, next_tau) = run.law.advance(*f, *plastic, affine, dt);
+                let law = match cohesion.get(i) {
+                    Some(&pa) => run.law.with_cohesion(pa),
+                    None => run.law,
+                };
+                let (next_f, next_plastic, next_tau) = law.advance(*f, *plastic, affine, dt);
                 *f = next_f;
                 *plastic = next_plastic;
                 *tau = next_tau;

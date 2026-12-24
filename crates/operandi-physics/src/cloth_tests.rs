@@ -277,6 +277,7 @@ fn a_force_naming_the_cloth_pushes_it() {
     let still = run(scene(desc.clone(), SECOND), SECOND);
     let mut setup = scene(desc, SECOND);
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(400),
         kind: ForceKind::Directional,
         // The axis (local +Y) turned to +Z.

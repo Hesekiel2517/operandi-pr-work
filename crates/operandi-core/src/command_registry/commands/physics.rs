@@ -243,7 +243,7 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "target",
         "integer",
-        "The Particles item, Material Body, cloth, dynamic body or constraint (not a bond) it changes, or the Dynamics Solver for all its dynamic bodies.",
+        "The Particles item, Material Body (liquids too), cloth, dynamic body or constraint (not a bond) it changes, or the Dynamics Solver for all its dynamic bodies.",
     ),
     jopt(
         "when",
@@ -260,15 +260,24 @@ const RULE_ADD_ARGS: &[JsonArg] = &[
         "string",
         "The new value, an expression like the condition (abs, min, max, clamp, sqrt, sin, cos, floor, smoothstep, if(condition, then, else)); default 1.",
     ),
+    jopt(
+        "everySubstep",
+        "any",
+        "on runs the rule after every substep instead of once a frame (rules on particles only); default off.",
+    ),
     RULE_SOLVER,
 ];
 const RULE_SET_ARGS: &[JsonArg] = &[
     RULE_INDEX,
-    jreq("attr", "string", "enable, target, when, set or to."),
+    jreq(
+        "attr",
+        "string",
+        "enable, target, when, set, to or everySubstep.",
+    ),
     jreq(
         "value",
         "any",
-        "The new value: on/off (enable), an item id or none (target), or the text (when, set, to).",
+        "The new value: on/off (enable, everySubstep), an item id or none (target), or the text (when, set, to).",
     ),
     RULE_SOLVER,
 ];
@@ -342,12 +351,12 @@ const FORCE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable or surface.",
+        "type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface or byValue.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface. SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.",
+        "The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.",
     ),
     jopt("item", "integer", "The force; default the selected ones."),
 ];
@@ -494,7 +503,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.rule.add when:\"near(Ember) < 0.05\" set:sleep to:0"),
     script("operandi.physics.rule.set", Items, "Sets one part of a simulation rule.")
         .on_editor(
-            "Set one part of a Dynamics Solver's rule: enable, target, when, set or to. One undo step.",
+            "Set one part of a Dynamics Solver's rule: enable, target, when, set, to or everySubstep. One undo step.",
             RULE_SET_ARGS,
             crate::physics_commands::run,
         )

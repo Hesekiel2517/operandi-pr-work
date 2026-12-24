@@ -283,6 +283,7 @@ fn a_force_or_a_hull_keeps_the_system_on_the_cpu() {
     let with_force = || {
         let mut s = fountain(12);
         s.forces.push(ForceDesc {
+            by_value: None,
             id: ForceId(300),
             kind: ForceKind::Directional,
             frame: Pose::IDENTITY,

@@ -3,8 +3,10 @@
 //! component) on every element of its target where its condition holds.
 //! A rule's expressions ([`crate::expr`]) read the element's values and
 //! state, the frame and time, a random number per element and frame, and
-//! the distance to points that move along a track (`near(Item)`), and
-//! the largest value among an element's neighbours (`around`).
+//! the distance to points that move along a track (`near(Item)`), the
+//! largest value among an element's neighbours (`around`), and what a
+//! smoke domain or a body's surface gives where the element is
+//! (rule_fields.rs).
 //!
 //! Rules run in their order; a later rule sees what an earlier one set.
 //! Particles with rules step on the processor. The design is Operandi's
@@ -17,10 +19,11 @@ use std::collections::HashMap;
 use crate::clock::Clock;
 use crate::cloth::{ClothFrame, ClothId};
 use crate::error::{PhysicsError, Result};
-use crate::expr::{self, Global, OWN, Parsed, Scope, WRITABLE_OWN};
+use crate::expr::{self, FieldRead, Global, OWN, Parsed, Scope, WRITABLE_OWN};
 use crate::flip::{FlipFrame, FlipId};
 use crate::mpm::{MpmFrame, MpmId};
 use crate::particles::{ParticleFrame, ParticleSystemId};
+use crate::rule_fields::{FieldSource, Fields, RuleField};
 use crate::setup::Vec3;
 use crate::values::{Values, valid_name};
 
@@ -67,6 +70,27 @@ pub struct RuleDesc {
     /// The points its expressions' `near()` names.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<RulePoint>,
+    /// The smoke domains and bodies its field functions (`density()`,
+    /// `dist()`, ...) name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<RuleField>,
+    /// Runs after every substep instead of once a frame (particles only,
+    /// PHYS-Q43).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub every_substep: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+/// When a rule pass runs: its time and step for `time` and `dt`, and the
+/// substep (for `rand()`), `None` for the once-a-frame pass.
+#[derive(Clone, Copy, Debug)]
+struct Moment {
+    time: f32,
+    dt: f32,
+    substep: Option<u32>,
 }
 
 /// What a rule writes.
@@ -87,7 +111,12 @@ struct Rule {
     when_points: Vec<usize>,
     to_points: Vec<usize>,
     points: Vec<RulePoint>,
+    /// Indices into `fields` for `when`'s and `to`'s field functions.
+    when_fields: Vec<usize>,
+    to_fields: Vec<usize>,
+    fields: Vec<RuleField>,
     salt: u64,
+    every_substep: bool,
 }
 
 /// The rules of a setup.
@@ -105,7 +134,15 @@ fn refuse<T>(rule: &RuleDesc, what: String) -> Result<T> {
     )))
 }
 
-fn parsed(rule: &RuleDesc, text: &str, which: &str) -> Result<(Parsed, Vec<usize>)> {
+/// An expression parsed for a rule, with where its points and fields are
+/// in the rule's lists.
+struct Ready {
+    parsed: Parsed,
+    points: Vec<usize>,
+    fields: Vec<usize>,
+}
+
+fn parsed(rule: &RuleDesc, text: &str, which: &str) -> Result<Ready> {
     let p = match expr::parse(text) {
         Ok(p) => p,
         Err(e) => return refuse(rule, format!("{which}: {e}")),
@@ -117,7 +154,41 @@ fn parsed(rule: &RuleDesc, text: &str, which: &str) -> Result<(Parsed, Vec<usize
             _ => return refuse(rule, format!("{which}: near({name}) has no track")),
         }
     }
-    Ok((p, at))
+    let fields = field_places(rule, &p, which)?;
+    Ok(Ready {
+        parsed: p,
+        points: at,
+        fields,
+    })
+}
+
+/// Where each item `p`'s field functions name is in the rule's fields;
+/// refuses an item it has no field for, and a function that reads the
+/// wrong kind of item (`dist()` of a smoke domain, `density()` of a body).
+fn field_places(rule: &RuleDesc, p: &Parsed, which: &str) -> Result<Vec<usize>> {
+    let mut at = Vec::new();
+    for name in &p.fields {
+        match rule.fields.iter().position(|f| f.name == *name) {
+            Some(k) => at.push(k),
+            None => return refuse(rule, format!("{which}: {name} has no field to read")),
+        }
+    }
+    for (k, read) in p.field_reads() {
+        let smoke = matches!(rule.fields[at[k]].source, FieldSource::Smoke(_));
+        if read.from_smoke() != smoke {
+            let wants = if read.from_smoke() {
+                "a smoke domain"
+            } else {
+                "a body"
+            };
+            let name = &p.fields[k];
+            return refuse(
+                rule,
+                format!("{which}: {}({name}) reads {wants}", read.name()),
+            );
+        }
+    }
+    Ok(at)
 }
 
 /// Checks a rule and readies it.
@@ -141,7 +212,7 @@ fn compile(rule: &RuleDesc, index: usize) -> Result<Rule> {
         "" => None,
         text => Some(parsed(rule, text, "when")?),
     };
-    let (to, to_points) = parsed(rule, &rule.to, "to")?;
+    let to = parsed(rule, &rule.to, "to")?;
     let bad_point =
         (rule.points.iter()).find(|p| p.positions.iter().flatten().any(|v| !v.is_finite()));
     if let Some(p) = bad_point {
@@ -150,19 +221,23 @@ fn compile(rule: &RuleDesc, index: usize) -> Result<Rule> {
             format!("point {} has a position that isn't finite", p.name),
         );
     }
-    let (when, when_points) = match when {
-        Some((p, at)) => (Some(p), at),
-        None => (None, Vec::new()),
+    let (when, when_points, when_fields) = match when {
+        Some(r) => (Some(r.parsed), r.points, r.fields),
+        None => (None, Vec::new(), Vec::new()),
     };
     Ok(Rule {
         target: rule.target,
         when,
-        to,
+        to: to.parsed,
         write,
         when_points,
-        to_points,
+        to_points: to.points,
         points: rule.points.clone(),
+        when_fields,
+        to_fields: to.fields,
+        fields: rule.fields.clone(),
         salt: (index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+        every_substep: rule.every_substep,
     })
 }
 
@@ -172,6 +247,9 @@ pub(crate) fn validate(rules: &[RuleDesc], has: impl Fn(RuleTarget) -> bool) -> 
     for (n, rule) in rules.iter().enumerate() {
         if !has(rule.target) {
             return refuse(rule, "its target isn't simulated".into());
+        }
+        if rule.every_substep && !matches!(rule.target, RuleTarget::Particles(_)) {
+            return refuse(rule, "only rules on particles run every substep".into());
         }
         compile(rule, n)?;
     }
@@ -188,12 +266,14 @@ struct Element<'a> {
     index: usize,
     names: &'a [String],
     frame: i32,
-    /// Simulated seconds at the end of the frame's step, and its length.
-    time: f32,
-    dt: f32,
+    moment: Moment,
     near: &'a [Vec3],
     /// Per `around()` of the expression, its result for every element.
     arounds: &'a [Vec<f32>],
+    /// Per field item of the expression, its place in `sources`.
+    field_at: &'a [usize],
+    sources: &'a [RuleField],
+    fields: &'a Fields<'a>,
     salt: u64,
 }
 
@@ -221,8 +301,8 @@ impl Scope for Element<'_> {
     fn global(&self, g: Global) -> f32 {
         match g {
             Global::Frame => self.frame as f32,
-            Global::Time => self.time,
-            Global::Dt => self.dt,
+            Global::Time => self.moment.time,
+            Global::Dt => self.moment.dt,
             Global::Pi => std::f32::consts::PI,
         }
     }
@@ -241,8 +321,17 @@ impl Scope for Element<'_> {
         self.arounds[k][self.index]
     }
 
+    fn field(&self, k: usize, read: FieldRead) -> f32 {
+        let source = self.sources[self.field_at[k]].source;
+        self.fields.sample(source, read, self.position)
+    }
+
     fn rand(&self) -> f32 {
-        let mut h = self.id ^ self.salt ^ (self.frame as u64).wrapping_mul(0xD1B5_4A32_D192_ED03);
+        let step = self.moment.substep.map_or(0, |k| u64::from(k) + 1);
+        let mut h = self.id
+            ^ self.salt
+            ^ (self.frame as u64).wrapping_mul(0xD1B5_4A32_D192_ED03)
+            ^ step.wrapping_mul(0x94D0_49BB_1331_11EB);
         h ^= h >> 33;
         h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
         h ^= h >> 33;
@@ -295,8 +384,39 @@ impl Rules {
         (self.rules.iter()).any(|r| r.target == RuleTarget::Particles(id))
     }
 
+    /// Whether a rule runs every substep on particle system `id`.
+    pub fn every_substep(&self, id: ParticleSystemId) -> bool {
+        (self.rules.iter()).any(|r| r.every_substep && r.target == RuleTarget::Particles(id))
+    }
+
+    /// Runs the every-substep rules on one system's particles after
+    /// substep `k` (of `h` seconds, ending `t` through the step into
+    /// `frame`).
+    pub fn apply_particles_substep(
+        &self,
+        p: &mut ParticleFrame,
+        (frame, fields): (i32, &Fields),
+        (k, t, h): (u32, f32, f32),
+    ) {
+        let target = RuleTarget::Particles(p.system);
+        let ids = p.ids.clone();
+        let mut list = List {
+            positions: &p.positions,
+            velocities: &mut p.velocities,
+            ages: Some(&p.ages),
+            ids,
+            values: &mut p.values,
+        };
+        let moment = Moment {
+            time: self.clock.time(frame) - (1.0 - t) * self.clock.step_seconds(frame) as f32,
+            dt: h,
+            substep: Some(k),
+        };
+        self.apply_at(target, &mut list, (frame, fields), moment);
+    }
+
     /// Runs the rules on the particles, at the end of stepping into `frame`.
-    pub fn apply_particles(&self, frames: &mut [ParticleFrame], frame: i32) {
+    pub fn apply_particles(&self, frames: &mut [ParticleFrame], frame: i32, fields: &Fields) {
         for p in frames {
             let target = RuleTarget::Particles(p.system);
             let ids = p.ids.clone();
@@ -307,13 +427,13 @@ impl Rules {
                 ids,
                 values: &mut p.values,
             };
-            self.apply(target, &mut list, frame);
+            self.apply(target, &mut list, frame, fields);
         }
     }
 
     /// Runs the rules on the cloth points, at the end of stepping into
     /// `frame`.
-    pub fn apply_cloths(&self, frames: &mut [ClothFrame], frame: i32) {
+    pub fn apply_cloths(&self, frames: &mut [ClothFrame], frame: i32, fields: &Fields) {
         for c in frames {
             let target = RuleTarget::Cloth(c.cloth);
             let ids = (0..c.positions.len() as u64).collect();
@@ -324,13 +444,13 @@ impl Rules {
                 ids,
                 values: &mut c.values,
             };
-            self.apply(target, &mut list, frame);
+            self.apply(target, &mut list, frame, fields);
         }
     }
 
     /// Runs the rules on the material points, at the end of stepping into
     /// `frame`.
-    pub fn apply_material(&self, frames: &mut [MpmFrame], frame: i32) {
+    pub fn apply_material(&self, frames: &mut [MpmFrame], frame: i32, fields: &Fields) {
         for m in frames {
             let target = RuleTarget::Material(m.mpm);
             let ids = m.ids.iter().map(|&i| u64::from(i)).collect();
@@ -341,13 +461,13 @@ impl Rules {
                 ids,
                 values: &mut m.values,
             };
-            self.apply(target, &mut list, frame);
+            self.apply(target, &mut list, frame, fields);
         }
     }
 
     /// Runs the rules on the liquids' particles, at the start frame and
     /// after each frame's step.
-    pub fn apply_liquids(&self, frames: &mut [FlipFrame], frame: i32) {
+    pub fn apply_liquids(&self, frames: &mut [FlipFrame], frame: i32, fields: &Fields) {
         for f in frames {
             let target = RuleTarget::Liquid(f.flip);
             let mut list = List {
@@ -357,7 +477,7 @@ impl Rules {
                 ids: f.ids.clone(),
                 values: &mut f.values,
             };
-            self.apply(target, &mut list, frame);
+            self.apply(target, &mut list, frame, fields);
         }
     }
 
@@ -370,7 +490,7 @@ impl Rules {
         velocities: &mut [Vec3],
         ids: Vec<u64>,
         values: &mut Values,
-        frame: i32,
+        (frame, fields): (i32, &Fields),
     ) {
         let mut list = List {
             positions,
@@ -379,7 +499,7 @@ impl Rules {
             ids,
             values,
         };
-        self.apply(RuleTarget::Bodies, &mut list, frame);
+        self.apply(RuleTarget::Bodies, &mut list, frame, fields);
     }
 
     /// Runs the rules on the constraints (`ids` their ids, in order, at
@@ -389,7 +509,7 @@ impl Rules {
         positions: &[Vec3],
         ids: Vec<u64>,
         values: &mut Values,
-        frame: i32,
+        (frame, fields): (i32, &Fields),
     ) {
         let mut velocities = vec![[0.0; 3]; positions.len()];
         let mut list = List {
@@ -399,7 +519,7 @@ impl Rules {
             ids,
             values,
         };
-        self.apply(RuleTarget::Constraints, &mut list, frame);
+        self.apply(RuleTarget::Constraints, &mut list, frame, fields);
     }
 
     /// Whether a rule runs on the constraints.
@@ -417,17 +537,29 @@ impl Rules {
         (self.rules.iter()).any(|r| matches!(r.target, RuleTarget::Bodies | RuleTarget::Body(_)))
     }
 
-    fn apply(&self, target: RuleTarget, list: &mut List, frame: i32) {
-        let (time, dt) = (
-            self.clock.time(frame),
-            self.clock.step_seconds(frame) as f32,
-        );
+    fn apply(&self, target: RuleTarget, list: &mut List, frame: i32, fields: &Fields) {
+        let moment = Moment {
+            time: self.clock.time(frame),
+            dt: self.clock.step_seconds(frame) as f32,
+            substep: None,
+        };
+        self.apply_at(target, list, (frame, fields), moment);
+    }
+
+    fn apply_at(
+        &self,
+        target: RuleTarget,
+        list: &mut List,
+        (frame, fields): (i32, &Fields),
+        moment: Moment,
+    ) {
         let len = list.positions.len();
         let runs = |r: &&Rule| {
-            r.target == target
-                || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_)))
-                || (target == RuleTarget::Constraints
-                    && matches!(r.target, RuleTarget::Constraint(_)))
+            r.every_substep == moment.substep.is_some()
+                && (r.target == target
+                    || (target == RuleTarget::Bodies && matches!(r.target, RuleTarget::Body(_)))
+                    || (target == RuleTarget::Constraints
+                        && matches!(r.target, RuleTarget::Constraint(_))))
         };
         for rule in self.rules.iter().filter(runs) {
             let only = match rule.target {
@@ -454,7 +586,7 @@ impl Rules {
                     out.push(None);
                     continue;
                 }
-                let scope = |names, near, arounds| Element {
+                let scope = |names, near, arounds, field_at| Element {
                     position: list.positions[i],
                     velocity: list.velocities[i],
                     age: list.ages.map_or(0.0, |a| a[i]),
@@ -463,17 +595,21 @@ impl Rules {
                     index: i,
                     names,
                     frame,
-                    time,
-                    dt,
+                    moment,
                     near,
                     arounds,
+                    field_at,
+                    sources: &rule.fields,
+                    fields,
                     salt: rule.salt,
                 };
                 let holds = rule.when.as_ref().is_none_or(|w| {
-                    expr::eval(&w.expr, &scope(&w.values, &when_near, &when_around)) != 0.0
+                    let s = scope(&w.values, &when_near, &when_around, &rule.when_fields);
+                    expr::eval(&w.expr, &s) != 0.0
                 });
                 out.push(holds.then(|| {
-                    expr::eval(&rule.to.expr, &scope(&rule.to.values, &to_near, &to_around))
+                    let s = scope(&rule.to.values, &to_near, &to_around, &rule.to_fields);
+                    expr::eval(&rule.to.expr, &s)
                 }));
             }
             write(&rule.write, list, &out);

@@ -216,6 +216,25 @@ const STITCH_VERSION: u32 = 182;
 /// know the texture.
 const STITCH_HOLES_VERSION: u32 = 189;
 
+/// Version 191: a simulation rule that runs every substep
+/// (physics_rules.rs, PHYS-Q43). An older build would run it once a
+/// frame.
+const RULE_SUBSTEPS_VERSION: u32 = 191;
+
+fn has_rule_substeps(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        (item.dynamics_solver()).is_some_and(|s| s.rules.iter().any(|r| r.every_substep))
+    })
+}
+
+/// Version 190: a Dynamics Force's Scale by Value (physics_forces.rs,
+/// PHYS-Q42). An older build would push everything fully.
+const FORCE_BY_VALUE_VERSION: u32 = 190;
+
+fn has_force_by_value(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.physics_force().is_some_and(|f| f.by_value.is_some()))
+}
+
 /// Version 202: a liquid with its own Viscosity or Density (PHYS-Q54).
 /// An older build would simulate it as water.
 const LIQUID_THICKNESS_VERSION: u32 = 202;
@@ -2224,7 +2243,7 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 98] = [
+    let checks: [(VersionCheck, u32); 100] = [
         (has_time_scale, TIME_SCALE_VERSION),
         (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
@@ -2234,6 +2253,8 @@ fn native_version_from_96(scene: &Scene) -> Option<u32> {
         (has_cloth_attachments, CLOTH_ATTACH_VERSION),
         (has_particle_push, PARTICLE_PUSH_VERSION),
         (has_cloth_push, CLOTH_PUSH_VERSION),
+        (has_rule_substeps, RULE_SUBSTEPS_VERSION),
+        (has_force_by_value, FORCE_BY_VALUE_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
         (has_bake_items, BAKE_ITEMS_VERSION),
@@ -3271,6 +3292,16 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
+    if doc.version < RULE_SUBSTEPS_VERSION && has_rule_substeps(&doc.scene) {
+        return Err(format!(
+            "A rule that runs every substep requires native version {RULE_SUBSTEPS_VERSION}"
+        ));
+    }
+    if doc.version < FORCE_BY_VALUE_VERSION && has_force_by_value(&doc.scene) {
+        return Err(format!(
+            "Scale by Value on a force requires native version {FORCE_BY_VALUE_VERSION}"
+        ));
+    }
     if doc.version < LIQUID_THICKNESS_VERSION && has_liquid_thickness(&doc.scene) {
         return Err(format!(
             "A liquid with its own Viscosity or Density requires native version {LIQUID_THICKNESS_VERSION}"

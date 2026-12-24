@@ -216,7 +216,7 @@ impl ParticleWorld {
         (before, now): (&FrameState, &FrameState),
         impacts: &[Impact],
         mut movers: Vec<Mover>,
-        frame: i32,
+        (frame, rules, fields): (i32, &crate::rules::Rules, &crate::rule_fields::Fields),
         abort: &Abort,
     ) -> Vec<Pushed> {
         // Event emitters read the hits and deaths of the step before.
@@ -244,9 +244,12 @@ impl ParticleWorld {
         // read the step before), so each runs all its substeps in turn.
         for (si, system) in self.systems.iter().enumerate() {
             let p = &mut state[si];
+            size_by_radius(system, p);
+            let every_substep = rules.every_substep(system.id);
             let mut afloat = self.carry(system, p, (before, &now), &movers);
             #[cfg(feature = "gpu")]
             if afloat.is_empty()
+                && !every_substep
                 && self.step_on_gpu(si, p, frame, impacts, &last_hits, &colliders, h)
             {
                 continue;
@@ -284,6 +287,9 @@ impl ParticleWorld {
                     retain(p, keep);
                 }
                 age(p, h);
+                if every_substep {
+                    rules.apply_particles_substep(p, (frame, fields), (k, t1, h));
+                }
                 remove_marked(p);
             }
             if afloat.is_empty() {
@@ -514,7 +520,8 @@ impl ParticleWorld {
                     mass: s.mass * p.scales[i].powi(3),
                 })
                 .collect();
-            self.forces.pushes_on_points(&probes, frame, t, h)
+            self.forces
+                .pushes_on_points(&probes, Some(&p.values), frame, t, h)
         };
         let drag = 1.0 / (1.0 + s.drag * h);
         for i in 0..p.len() {
@@ -1053,5 +1060,21 @@ fn normalized(a: Vec3) -> Vec3 {
         scale(a, 1.0 / l)
     } else {
         [0.0; 3]
+    }
+}
+
+/// A particle whose `radius` value is above 0 takes it as its size: its
+/// scale becomes that radius over the system's (PHYS-Q44).
+fn size_by_radius(s: &ParticleSystemDesc, p: &mut ParticleFrame) {
+    let Some(radius) = p.values.get(crate::values::RADIUS) else {
+        return;
+    };
+    if s.radius <= 0.0 {
+        return;
+    }
+    for (scale, r) in p.scales.iter_mut().zip(radius) {
+        if *r > 0.0 && r.is_finite() {
+            *scale = r / s.radius;
+        }
     }
 }

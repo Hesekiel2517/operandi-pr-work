@@ -375,6 +375,7 @@ fn a_force_naming_the_material_pushes_it() {
     let mut setup = scene(slab(MpmMaterial::liquid(), column()), 6);
     let h = std::f32::consts::FRAC_1_SQRT_2;
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(9),
         kind: ForceKind::Directional,
         // Y turned to +x.

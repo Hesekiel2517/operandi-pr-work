@@ -22,6 +22,7 @@ use parry3d::math::{Rotation, Vector};
 use crate::constraint::{ConstraintDesc, ConstraintKind, ConstraintTrack, Motor};
 use crate::joint_axes::{AxisDrive, AxisMode, JointAxes};
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
 use crate::rules::Rules;
 use crate::setup::{SimSetup, Vec3};
 use crate::solver::Solver;
@@ -118,13 +119,18 @@ impl ConstraintRun {
 
     /// The values at the start frame: every constraint's own settings,
     /// then the rules. Empty without rules.
-    pub fn start(&self, rules: &Rules, state: &FrameState, frame: i32) -> Values {
+    pub fn start(
+        &self,
+        rules: &Rules,
+        state: &FrameState,
+        (frame, fields): (i32, &Fields),
+    ) -> Values {
         let mut values = Values::default();
         if !self.ruled {
             return values;
         }
         self.seed(&mut values, frame);
-        self.after_step(rules, state, &mut values, frame);
+        self.after_step(rules, state, &mut values, (frame, fields));
         values
     }
 
@@ -158,7 +164,13 @@ impl ConstraintRun {
 
     /// Runs the rules on the constraints at the end of `frame`, then puts
     /// in what the animated settings change for the next frame.
-    pub fn after_step(&self, rules: &Rules, state: &FrameState, values: &mut Values, frame: i32) {
+    pub fn after_step(
+        &self,
+        rules: &Rules,
+        state: &FrameState,
+        values: &mut Values,
+        (frame, fields): (i32, &Fields),
+    ) {
         if !self.ruled {
             return;
         }
@@ -172,7 +184,7 @@ impl ConstraintRun {
             })
             .collect();
         let ids = self.descs.iter().map(|c| c.id.0).collect();
-        rules.apply_constraints(&positions, ids, values, frame);
+        rules.apply_constraints(&positions, ids, values, (frame, fields));
         let len = self.len();
         for i in 0..len {
             if self.tracks[i].is_none() {

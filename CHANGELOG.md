@@ -5,6 +5,14 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Particles read **radius** (their size) and sand reads **cohesion**
+  (pascals that hold grains together), so rules can grow particles or
+  make sand wet.
+- A rule on particles can run every substep instead of once a frame,
+  so fast particles react at once (native version 191).
+- A force can push only some particles, cloth points or grains: its
+  **Scale by Value** names a value that a rule sets (native version 190).
+
 - A liquid Material Body has its own **Viscosity** and **Density**: thick
   liquid like syrup or honey flows slowly, folds and coils, and heavier
   liquid floats bodies higher. Scenes using them save as native version 202.

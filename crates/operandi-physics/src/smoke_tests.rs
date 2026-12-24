@@ -329,6 +329,7 @@ fn wind_pushes_the_plume_sideways() {
     // Wind along +X: the force frame's Y axis turned onto X.
     let half = std::f32::consts::FRAC_1_SQRT_2;
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind: ForceKind::Wind { speed: 3.0 },
         frame: Pose {

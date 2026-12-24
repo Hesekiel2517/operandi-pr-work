@@ -85,6 +85,7 @@ mod rapier_solver;
 pub mod reshape;
 mod rest;
 mod results;
+pub mod rule_fields;
 pub mod rules;
 pub mod runner;
 mod setup;
@@ -229,6 +230,8 @@ mod flip_values_tests;
 #[cfg(test)]
 mod flip_viscosity_tests;
 #[cfg(test)]
+mod force_value_tests;
+#[cfg(test)]
 mod forces_tests;
 #[cfg(test)]
 mod frame_step_tests;
@@ -265,9 +268,15 @@ mod particle_gpu_tests;
 #[cfg(test)]
 mod particle_tests;
 #[cfg(test)]
+mod radius_cohesion_tests;
+#[cfg(test)]
 mod reshape_tests;
 #[cfg(test)]
 mod rope_tests;
+#[cfg(test)]
+mod rule_fields_tests;
+#[cfg(test)]
+mod rule_substep_tests;
 #[cfg(test)]
 mod rules_tests;
 #[cfg(test)]

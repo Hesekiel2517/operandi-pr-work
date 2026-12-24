@@ -53,6 +53,7 @@ The **Values** section gives every particle the emitter makes a few numbers the 
 - **stick** (0 to 1): at 1 a particle stays where it first touches a body and rides along with it, moving or not. Between 0 and 1 it slides and bounces less.
 - **sleep**: above 0.5 a particle holds still where it was made, until something changes the value.
 - **remove**: above 0.5 the particle is taken out.
+- **radius**: above 0, the particle's radius in metres. It sets the particle's size, so it also weighs more or less and collides at that size. A rule can grow or shrink particles with it.
 
 Two more change only how particles look, never how they fly:
 

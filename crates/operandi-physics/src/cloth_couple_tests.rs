@@ -43,6 +43,7 @@ fn wind() -> ForceDesc {
         per_mass: true,
         falloff: None,
         bodies: Some(vec![BodyId(CLOTH)]),
+        by_value: None,
         track: None,
         surface: None,
     }

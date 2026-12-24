@@ -525,6 +525,10 @@ impl SimSetup {
             crate::rules::RuleTarget::Body(id) => {
                 (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
             }
+        })?;
+        crate::rule_fields::validate(&self.rules, |f| match f {
+            crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),
+            crate::rule_fields::FieldSource::Body(id) => ids.binary_search(&id).is_ok(),
         })
     }
 

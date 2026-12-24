@@ -315,6 +315,7 @@ fn pushed_bar(kind: ForceKind, strength: f32, break_force: f32) -> Simulation {
     let mut setup = bar(4, [-3.0 * HALF, 0.0, 0.0], Some(break_force));
     setup.settings.gravity = [0.0; 3];
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind,
         frame: Pose::IDENTITY,

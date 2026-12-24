@@ -490,7 +490,8 @@ impl ClothWorld {
             // Pinned points ride on their frame.
             let pin_frame = pin_pose(d, frame, t);
             // External velocity changes: gravity, forces, the air.
-            let dv = self.velocity_changes(run, (drive, liquid), (&x, &v), (frame, t), h);
+            let dv =
+                self.velocity_changes(run, (drive, liquid), (&x, &v, &cloth.values), (frame, t), h);
             for i in 0..n {
                 prev[i] = x[i];
                 if run.inv_mass[i] > 0.0 {
@@ -608,7 +609,7 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         (drive, liquid): (Option<&Drive>, Option<(&LiquidField, &[Vector])>),
-        (x, v): (&[Vector], &[Vector]),
+        (x, v, values): (&[Vector], &[Vector], &crate::values::Values),
         (frame, t): (i32, f32),
         h: f32,
     ) -> Vec<Vector> {
@@ -629,7 +630,7 @@ impl ClothWorld {
                 .collect();
             for (i, push) in self
                 .forces
-                .pushes_on_points(&probes, frame, t, h)
+                .pushes_on_points(&probes, Some(values), frame, t, h)
                 .iter()
                 .enumerate()
             {
