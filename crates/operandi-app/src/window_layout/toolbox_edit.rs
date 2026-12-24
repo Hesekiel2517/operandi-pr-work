@@ -28,14 +28,16 @@ use crate::*;
 /// The panel an edited workbench opens in sits this far inside the views'
 /// top-left corner, next to the tool bar.
 const BESIDE_TOOL_BAR: Vec2 = vec2(8., 8.);
-/// Lines that only bring up other tools: Pick to Add runs them. (Adding
-/// one as a button still works, from the Command History or the Form
-/// Editor.)
+/// Lines that only bring up other tools: Pick to Add runs them, and
+/// their right-click menu adds the button itself.
 const OPENERS: [&str; 3] = [
     "operandi.panel.popover",
     "operandi.toolbox.set",
     "operandi.toolbox.tab",
 ];
+
+/// The right-click entry that adds an opening button while picking.
+pub(crate) const ADD_THIS: &str = "Add This Button";
 
 /// Whether `line` only brings up a tab, a tool set or a panel.
 pub(crate) fn opens_tools(line: &str) -> bool {
@@ -45,6 +47,28 @@ pub(crate) fn opens_tools(line: &str) -> bool {
 }
 
 impl Operandi {
+    /// While Pick to Add is on, a click on a button that opens tools opens
+    /// them, so its right-click menu adds the button itself.
+    pub(crate) fn pick_opener_menu(&mut self, response: &Response, line: &str) {
+        if !self.workbench.picking || !opens_tools(line) {
+            return;
+        }
+        let mut add = false;
+        response.context_menu(|ui| {
+            if ui
+                .button(ADD_THIS)
+                .on_hover_text("Add the button itself; a click opens what it holds")
+                .clicked()
+            {
+                add = true;
+                ui.close();
+            }
+        });
+        if add {
+            self.workbench_pick_line(line);
+        }
+    }
+
     /// Whether `id` is a Dynamic Toolbox: a toolbox form holding groups
     /// that show by selection mode.
     pub(crate) fn is_mode_toolbox(&self, id: &str) -> bool {

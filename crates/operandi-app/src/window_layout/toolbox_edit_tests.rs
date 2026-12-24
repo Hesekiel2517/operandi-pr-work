@@ -6,6 +6,7 @@ use crate::layouts_tests::{data_root, frames, launch};
 use crate::panel_popover::PopPanel;
 use crate::tests::{draw, key, pointer};
 use crate::toolbox::{Category, ToolSet};
+use crate::window_layout::toolbox_edit::ADD_THIS;
 use crate::workbench::TOOLBOX_WORKBENCH;
 use crate::*;
 use std::path::Path;
@@ -174,6 +175,57 @@ fn picking_opens_tool_sets_and_adds_tools() {
     assert_eq!(after.len(), before.len() + 1, "{}", a.status);
     assert_eq!(after.last().map(String::as_str), Some("Smooth Shift"));
     assert!(popped(&a, SHIPPED), "it stays open");
+}
+
+/// Right-clicks `at` and picks Add This Button from its menu.
+fn add_this(a: &mut Operandi, ctx: &Context, at: Pos2) {
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(at)]);
+    for pressed in [true, false] {
+        let button = Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        draw(a, ctx, SIZE, vec![button]);
+    }
+    draw(a, ctx, SIZE, vec![]);
+    let out = draw(a, ctx, SIZE, vec![]);
+    let entry = crate::workbench_tests::text_rect(&out, ADD_THIS).expect("the menu shows");
+    click(a, ctx, entry.center());
+}
+
+/// While picking, the right-click menu of a button that opens tools adds
+/// the button itself and opens nothing: a toolbox button and a tool set.
+#[test]
+fn right_click_adds_a_button_that_opens_tools() {
+    let root = data_root();
+    let (mut a, ctx) = app(&root);
+    a.category = Category::Deform;
+    a.execute(&format!("operandi.workbench.edit form:{SHIPPED}"));
+    a.execute("operandi.workbench.pick on:true");
+    step(&mut a, &ctx);
+    let before = commands(&a.own_group(&format!("{SHIPPED}#1")).unwrap());
+    let line = "operandi.toolbox.tab sculpt";
+    let tab = crate::toolbox_form_tests::button_by_line(&a, line).center();
+    add_this(&mut a, &ctx, tab);
+    assert_eq!(a.category, Category::Deform, "not opened");
+    a.layouts.tool_set_rects.clear();
+    step(&mut a, &ctx);
+    let brush = a
+        .layouts
+        .tool_set_rects
+        .iter()
+        .find(|(set, _)| *set == ToolSet::Brush)
+        .expect("the tool set buttons show")
+        .1;
+    add_this(&mut a, &ctx, brush.center());
+    assert_eq!(a.layouts.tool_set, ToolSet::Model, "not opened");
+    let after = commands(&group(&a, 1));
+    assert_eq!(after.len(), before.len() + 2, "{}", a.status);
+    assert_eq!(after[before.len()], line);
+    assert_eq!(after[before.len() + 1], "operandi.toolbox.set Brush");
+    assert!(a.workbench.picking, "picking stays on");
 }
 
 /// Closing the toolbox ends its editing and picking.

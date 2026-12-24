@@ -368,11 +368,16 @@ impl Operandi {
         if own_line(line) || crate::window_layout::toolbox_edit::opens_tools(line) {
             return false;
         }
-        // One click adds one line, even if the button runs several.
+        self.workbench_pick_line(line);
+        true
+    }
+
+    /// Adds the button that runs `line` to the workbench being edited. One
+    /// click adds one line, even if the button runs several.
+    pub(crate) fn workbench_pick_line(&mut self, line: &str) {
         self.workbench.click_now = false;
         let result = self.workbench_add_picked(line);
         self.workbench_report(result);
-        true
     }
 
     /// A Command History line clicked while picking: added (LAY-82).
