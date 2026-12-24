@@ -511,6 +511,12 @@ impl ClothWorld {
         let substeps = d.substeps.max(1);
         let h = self.frame_seconds / substeps as f32;
         let mut x: Vec<Vector> = cloth.positions.iter().map(|p| vector(*p)).collect();
+        // Attached points start the frame on their bodies as the frame
+        // before ended. Another cloth tied to the same body may have moved
+        // it after this one stepped; taken for this cloth's own motion in
+        // the first substep, that move came back as a pull on the body, and
+        // two leaves on one light core spun it up until it blew apart.
+        cloth_attach::snap(attached, None, (before, before), 0.0, &mut x);
         let mut v: Vec<Vector> = cloth.velocities.iter().map(|p| vector(*p)).collect();
         let n = x.len();
         let mut prev = x.clone();
