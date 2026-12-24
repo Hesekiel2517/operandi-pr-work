@@ -84,7 +84,7 @@ const CONTINUUM_MAKE_ARGS: &[JsonArg] = &[
     jopt(
         "type",
         "string",
-        "sand (default), snow, soil, slurry (a thick liquid on the material-point solver) or liquid (the FLIP solver).",
+        "sand (default), snow, soil, slurry (a thick liquid on the material-point solver), liquid (the FLIP solver) or jelly (an elastic solid: jelly, rubber, foam).",
     ),
     ITEM,
 ];
@@ -681,9 +681,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.cloth.freeze"),
-    script("operandi.physics.continuum.make", Items, "Makes the selected closed meshes sand, snow, soil or liquid that the solver fills them with; adds a Dynamics Solver when the scene has none.")
+    script("operandi.physics.continuum.make", Items, "Makes the selected closed meshes sand, snow, soil, liquid or jelly that the solver fills them with; adds a Dynamics Solver when the scene has none.")
         .on_editor(
-            "Make the selected (or given) closed meshes sand, snow, soil, slurry or liquid: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.",
+            "Make the selected (or given) closed meshes sand, snow, soil, slurry, liquid or jelly: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.",
             CONTINUUM_MAKE_ARGS,
             crate::physics_commands::run,
         )

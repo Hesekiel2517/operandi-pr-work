@@ -46,15 +46,19 @@ pub enum ContinuumKind {
     Slurry,
     /// A liquid on the FLIP solver: keeps its volume, splashes.
     Liquid,
+    /// A purely elastic solid (MPM): jelly, rubber, foam. It springs back
+    /// to its shape however far it is pushed and never gives for good.
+    Jelly,
 }
 
 impl ContinuumKind {
-    pub const ALL: [ContinuumKind; 5] = [
+    pub const ALL: [ContinuumKind; 6] = [
         ContinuumKind::Sand,
         ContinuumKind::Snow,
         ContinuumKind::Soil,
         ContinuumKind::Slurry,
         ContinuumKind::Liquid,
+        ContinuumKind::Jelly,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -63,6 +67,7 @@ impl ContinuumKind {
             ContinuumKind::Soil => "soil",
             ContinuumKind::Slurry => "slurry",
             ContinuumKind::Liquid => "liquid",
+            ContinuumKind::Jelly => "jelly",
         }
     }
     pub fn label(self) -> &'static str {
@@ -72,6 +77,7 @@ impl ContinuumKind {
             ContinuumKind::Soil => "Soil",
             ContinuumKind::Slurry => "Slurry",
             ContinuumKind::Liquid => "Liquid",
+            ContinuumKind::Jelly => "Jelly",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -88,12 +94,12 @@ impl ContinuumKind {
     pub fn default_friction_angle(self) -> f64 {
         self.own_values().friction_angle
     }
-    /// Whether it is a solid on the MPM solver (sand, snow, soil): only
-    /// those have a stiffness and a Poisson's ratio.
+    /// Whether it is a solid on the MPM solver (sand, snow, soil, jelly):
+    /// only those have a stiffness and a Poisson's ratio.
     pub fn is_mpm_solid(self) -> bool {
         matches!(
             self,
-            ContinuumKind::Sand | ContinuumKind::Snow | ContinuumKind::Soil
+            ContinuumKind::Sand | ContinuumKind::Snow | ContinuumKind::Soil | ContinuumKind::Jelly
         )
     }
 }
@@ -725,4 +731,13 @@ impl Scene {
         }
         self.dynamics_solvers().next().map(|s| s.id)
     }
+}
+
+/// Whether the scene has a Jelly body (`scene-features/jelly.feature`):
+/// Operandi before it can't read the type.
+pub(crate) fn has_jelly(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| c.kind == ContinuumKind::Jelly)
 }

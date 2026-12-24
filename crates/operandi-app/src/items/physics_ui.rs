@@ -1244,7 +1244,7 @@ fn own_steps_note(uses: operandi_core::physics_items::SolverUses) -> String {
         (uses.cloth, "Cloth"),
         (uses.smoke, "Smoke"),
         (uses.flip, "Liquid"),
-        (uses.mpm, "Sand, Snow, Soil and Slurry"),
+        (uses.mpm, "Sand, Snow, Soil, Slurry and Jelly"),
     ]
     .into_iter()
     .filter_map(|(has, name)| has.then_some(name))

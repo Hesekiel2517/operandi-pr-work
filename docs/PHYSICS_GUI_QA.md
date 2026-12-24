@@ -344,3 +344,10 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
     Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
     Surface force.
+70. Jelly. Make a 0.4 m cube at y = 0.8 and choose Animate > Dynamics >
+    Materials > Make Jelly. On the Material Body tab the Type reads Jelly,
+    Stiffness 50000 Pa, Poisson's Ratio 0.4 and Density 1050 kg/m³;
+    Friction Angle, Cohesion, the snow rows and Bulk Modulus are greyed.
+    Play: the cube drops, squashes as it lands, wobbles and keeps its
+    shape. Preset > Rubber makes it bounce stiffly, Preset > Foam makes it
+    light and soft. Save, reopen: it is still jelly.

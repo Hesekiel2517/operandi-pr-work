@@ -1054,6 +1054,8 @@ mod physics_forces;
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_jelly.rs"]
+mod physics_jelly;
 #[path = "physics_job.rs"]
 mod physics_job;
 #[path = "physics_liquid_thickness.rs"]
