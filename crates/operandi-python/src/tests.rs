@@ -1035,7 +1035,7 @@ print(scene_data.get('none', 5, kit='toy'), scene_data.get('gone', 5, kit='toy')
     );
     assert_eq!(out, "{'at': {'x': [1, 2.5]}, 'none': None} None\nNone 5\n");
     assert_eq!(e.history.undo.len(), steps + 1);
-    e.undo();
+    e.dispatch(operandi_core::Command::Undo).unwrap();
     let left = "from operandi import scene_data\nprint(scene_data.all(kit='toy'))";
     assert_eq!(ok(&mut e, left), "{}\n");
     let bad = run(
@@ -1043,6 +1043,11 @@ print(scene_data.get('none', 5, kit='toy'), scene_data.get('gone', 5, kit='toy')
         "from operandi import scene_data\nscene_data.set('', 1, kit='toy')",
     );
     assert!(bad.error.is_some_and(|e| e.contains("a name")));
+    let bad = run(
+        &mut e,
+        "from operandi import scene_data\nscene_data.set('a', 1, kit='../toy')",
+    );
+    assert!(bad.error.is_some_and(|e| e.contains("Kit id")));
 }
 
 /// The kinds `operandi.on` checks are the ones the app looks for, and a
