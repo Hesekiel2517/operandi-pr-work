@@ -95,7 +95,7 @@ fn dynamic_toolbox_follows_the_selection_mode() {
         "Primitives",
         "Duplicate",
         "Center and Pivot",
-        "Arrange",
+        "Match and Parent",
         "Clean Up",
     ];
     assert_eq!(sections(&a, id), items);

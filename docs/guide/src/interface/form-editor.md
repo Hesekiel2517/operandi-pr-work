@@ -144,8 +144,8 @@ In **Items** mode the Dynamic Toolbox has these, top to bottom:
 | **Add Item** | **New Mesh**, **Locator**, **Camera** and **Light** (hold or right-click **Light** to pick the kind) |
 | **Primitives** | **Cube**, **Sphere**, **Cylinder**, **Cone**, **Torus**, **Capsule**, **Ellipsoid** and **Text**, each made as a new item |
 | **Duplicate** | **Duplicate**, **Instance**, **Mirror** and **Array** |
-| **Center and Pivot** | Move the item's center to the middle or bottom of its mesh, the pivot to the bottom, or the center onto the pivot |
-| **Arrange** | **Quick Align**, **Ground Align**, **Match Position**, **Match Rotation**, **Match Scale** (to the item selected last), and **Parent** |
+| **Center and Pivot** | Move the item's center to the middle or bottom of its mesh, the pivot to the bottom, or the center onto the pivot. The item itself stays put; switch to **Center** or **Pivot** mode to see the change |
+| **Match and Parent** | **Match Position**, **Match Rotation**, **Match Scale** or **Match All**: the items take on those of the item you select last, which stays put. **Parent** puts them under the item selected last, and **Unparent** takes them out again |
 | **Clean Up** | **Freeze** and **Reset** the transform, **Merge** and **Unmerge** meshes |
 
 A primitive here works like the one on the **Create** tab: click it, drag

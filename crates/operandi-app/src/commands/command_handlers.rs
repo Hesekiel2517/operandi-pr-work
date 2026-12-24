@@ -1856,7 +1856,11 @@ fn clipboard_and_curve_phrases(r: &mut Commands) {
         }
     });
     on(r, &["item unmerge", "unmerge mesh"], |a, _| {
-        a.run(Command::UnmergeItem)
+        let steps = a.editor.history.history_serial;
+        if a.run_ok(Command::UnmergeItem) && a.editor.history.history_serial == steps {
+            a.status =
+                "Unmerge: this mesh is one connected piece, so there is nothing to split".into();
+        }
     });
     on(r, &["curve"], |a, _| {
         a.activate_draw(draw_tools::DrawKind::Curve)
