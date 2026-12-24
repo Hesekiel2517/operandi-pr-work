@@ -345,6 +345,7 @@ impl ThinWalls {
         let mut all = Solids {
             solid: solids.solid.clone(),
             velocity: solids.velocity.clone(),
+            matter: solids.matter.clone(),
         };
         for &(c, v) in &self.cells {
             if !all.solid[c] {
