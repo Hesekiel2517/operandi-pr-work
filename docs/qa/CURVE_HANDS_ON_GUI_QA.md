@@ -8,7 +8,7 @@ Q drops a tool, Space drops a tool, Esc cancels.
 
 ## Pen Extrude
 
-Follow docs/PEN_EXTRUDE_GUI_QA.md. New since then: Start at Source is off,
+Follow docs/qa/PEN_EXTRUDE_GUI_QA.md. New since then: Start at Source is off,
 so the walls start from where you click, and Tool Properties > Sweep
 Effector has **Corner Scale** (on): at a bend the middle ring is wider
 across the bend so the walls keep their thickness. Untick it with a
