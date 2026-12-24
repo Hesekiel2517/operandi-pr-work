@@ -101,7 +101,7 @@ mod tests {
     fn calls_and_answers_survive_the_pipe() {
         survives(Request::Run("item.name {a b}".into()));
         survives(Request::GroupEnd);
-        survives(Request::MeshGet(Some(u64::MAX)));
+        survives(Request::MeshGet(Some(u64::MAX), true));
         survives(Request::Bridge("item_get".into(), data()));
         survives(Request::Ask(data().into()));
         survives(Request::Settings("a".into(), None));
