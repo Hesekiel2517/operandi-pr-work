@@ -227,6 +227,9 @@ A few things that trip up a first pull request from Windows:
    your change makes or breaks one. A departure needs the maintainer's
    OK, but that OK comes in review: build it, say in the pull request
    which rule you departed from and why, and carry on.
+   A new kind of saved data doesn't pick a scene file version: add a small
+   file for it, and it gets its number when it lands
+   ([scene-features/README.md](crates/operandi-core/scene-features/README.md)).
    Anything a user can see or do needs its User Guide page in the same
    pull request (UIC-300; [docs/guide/RULES.md](docs/guide/RULES.md)).
 6. Run the checks with the pinned toolchain:
