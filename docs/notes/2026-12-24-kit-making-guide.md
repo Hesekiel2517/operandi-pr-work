@@ -19,4 +19,6 @@
   `mesh_toys`, `save_reminder`, `spawn_points`. Tests: `kit_guide.rs`
   (core: every whole `kit.toml` in the guide loads, tutorials match their
   kits) and `kit_tutorial_tests.rs` (app: each kit used as its tutorial
-  says, Python running).
+  says, Python running). Each app test turns its
+  kit off at the end, also when it fails: a kit's timer outlives its test
+  and set the status line in others.

@@ -26,10 +26,46 @@ fn kit_table_turn() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// An app with one kit on, which turns the kit off when the test ends,
+/// passed or failed. Python and its timers are shared by the whole test
+/// process: a kit left on keeps ticking, and its ticks land in whichever
+/// test draws a frame next.
+struct KitApp {
+    app: Operandi,
+    id: String,
+}
+
+impl std::ops::Deref for KitApp {
+    type Target = Operandi;
+    fn deref(&self) -> &Operandi {
+        &self.app
+    }
+}
+
+impl std::ops::DerefMut for KitApp {
+    fn deref_mut(&mut self) -> &mut Operandi {
+        &mut self.app
+    }
+}
+
+impl Drop for KitApp {
+    fn drop(&mut self) {
+        let line = format!("operandi.kit.disable id:{}", self.id);
+        self.app.execute(&line);
+        // No assert here: a second panic would hide the test's own.
+        if !finish_python(&mut self.app) {
+            eprintln!("kit {}: its Python didn't stop", self.id);
+        }
+    }
+}
+
 /// An app with example kit `id` installed and on, its Python started.
-fn app_with(id: &str) -> Operandi {
+fn app_with(id: &str) -> KitApp {
     kit_jobs::own_queue_on_this_thread();
-    let mut a = Operandi::empty_at(temp(id).join("data"));
+    let mut a = KitApp {
+        app: Operandi::empty_at(temp(id).join("data")),
+        id: id.into(),
+    };
     a.load_palettes();
     let kit = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/kits")
@@ -44,13 +80,35 @@ fn app_with(id: &str) -> Operandi {
 
 /// Runs the kit jobs that wait, as the app's frames do.
 fn run_python(a: &mut Operandi) {
+    assert!(finish_python(a), "the kit's Python didn't finish");
+}
+
+/// [`run_python`] without the assert: whether everything finished in time.
+fn finish_python(a: &mut Operandi) -> bool {
     let ctx = Context::default();
     let end = Instant::now() + PYTHON_WAIT;
     while a.python.running() || kit_jobs::waiting() {
-        assert!(Instant::now() < end, "the kit's Python didn't finish");
+        if Instant::now() >= end {
+            return false;
+        }
         a.python_frame(&ctx);
         std::thread::yield_now();
     }
+    true
+}
+
+/// How many timers the kit has running; with `stop`, stops them too.
+fn kit_timers(a: &mut Operandi, kit: &str, stop: bool) -> String {
+    let each = if stop { "t.stop()" } else { "None" };
+    a.execute(&format!(
+        "operandi.python.run code:{{import operandi; \
+         ts = list(dict(operandi._kit_timers.get('{kit}') or ()).values()); \
+         [{each} for t in ts]; print(len(ts))}}"
+    ));
+    run_python(a);
+    let last = a.python.last.as_ref().expect("the script ran");
+    assert!(last.ok, "{:?}", last.error);
+    last.output.trim().to_owned()
 }
 
 fn panel_value(panel: &str, key: &str) -> serde_json::Value {
@@ -135,6 +193,9 @@ fn line_up_spaces_the_selected_items_and_says_when_it_cant() {
 fn save_reminder_reports_unsaved_changes_without_an_undo_step() {
     let _turn = kit_table_turn();
     let mut a = app_with("save_reminder");
+    // Seen running, then stopped: on a slow machine a tick could come due
+    // during this test and land in another one. The button does its job.
+    assert_eq!(kit_timers(&mut a, "save_reminder", true), "1");
     let undo = a.editor.history.undo.len();
     press(&mut a, "save_reminder.reminder", "Check Now");
     assert_eq!(
@@ -148,6 +209,16 @@ fn save_reminder_reports_unsaved_changes_without_an_undo_step() {
         panel_value("save_reminder.reminder", "status"),
         json!("Unsaved changes for 0 min")
     );
+}
+
+#[test]
+fn turning_a_kit_off_ends_its_timers() {
+    let _turn = kit_table_turn();
+    let mut a = app_with("save_reminder");
+    assert_eq!(kit_timers(&mut a, "save_reminder", false), "1");
+    a.execute("operandi.kit.disable id:save_reminder");
+    run_python(&mut a);
+    assert_eq!(kit_timers(&mut a, "save_reminder", false), "0");
 }
 
 #[test]
