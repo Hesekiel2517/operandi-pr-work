@@ -6,6 +6,10 @@ here at a release (`scripts/notes.py whats-new` lists the waiting ones).
 
 ## Unreleased
 
+- Scenes with a lot of animation or many materials stay quick to edit and
+  use far less memory: undo no longer copies all of it at every step, and
+  the undo memory limit counts it.
+
 - Particles read **radius** (their size) and sand reads **cohesion**
   (pascals that hold grains together), so rules can grow particles or
   make sand wet.
