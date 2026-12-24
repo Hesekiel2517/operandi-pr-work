@@ -475,6 +475,8 @@ mod gaussian_splats;
 mod generator_ops;
 #[path = "gradient.rs"]
 mod gradient;
+#[path = "gradient_fine_detail.rs"]
+mod gradient_fine_detail;
 #[path = "graph_edit.rs"]
 mod graph_edit;
 #[path = "graph_groups.rs"]

@@ -212,7 +212,7 @@ def put_items(entries, label="Put Items", instances=False):
     corner as array("f"), "indices": array("i"), "faces": array("i") face
     id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
     False}, welded into shared points by Operandi; material (every
-    polygon's material tag), tags ({type: value}; "" removes), visible,
+    polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible,
     position, rotation (radians, XYZ order) and scale ([x, y, z] each),
     instance_of (a mesh item's id) or instance_of_entry (an entry's
     index): the item becomes a Mesh Instance showing that mesh;

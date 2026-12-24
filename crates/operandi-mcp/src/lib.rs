@@ -28,6 +28,7 @@ pub mod script_host;
 #[cfg(any(unix, windows))]
 pub mod server;
 pub mod shading;
+mod shading_notes;
 pub mod slices;
 #[cfg(any(unix, windows))]
 pub mod socket_access;

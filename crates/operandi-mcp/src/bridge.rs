@@ -127,7 +127,7 @@ fn name_base_mesh_command(why: String) -> String {
         return why;
     }
     format!(
-        "{why}. Here: command_run deformer.selectBaseMesh turns Edit Base Mesh on, and with select false off again"
+        "{why}. Here: command_run deformer.selectBaseMesh turns Edit Base Mesh on, and with select false off again; meshop.create adds a step instead, such as pmodel.materialTag.item (Material Tag) for a material"
     )
 }
 
@@ -454,7 +454,7 @@ impl Bridge {
             ),
             def(
                 "material_set",
-                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). A material tag that has no Material yet gets one (Material Group and Material, as poly.setMaterial makes them) in the same step. An unknown channel is an error listing the right names.",
+                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). A material tag that has no Material yet gets one (Material Group and Material, as poly.setMaterial makes them) in the same step. An unknown channel is an error listing the right names. For glass set transparent_amount and refractive_index 1.5: it starts at 1, which can't be seen.",
                 json!({"type": "object", "properties": {
                     "material": {"type": "string", "description": "Material tag or Material layer name; default \"Default\"."},
                     "layer": {"type": "integer", "description": "Material layer id (instead of material)."},
@@ -464,7 +464,7 @@ impl Bridge {
             ),
             def(
                 "shader_layer_add",
-                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color. Settings are shader_layer_set's.",
+                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
                 {
                     let mut s = layer_settings_schema();
                     let p = s["properties"].as_object_mut().expect("an object");
@@ -686,6 +686,7 @@ impl Bridge {
             Ok(())
         })?;
         out["layer"] = json!(id);
+        out["locator"] = crate::shading::locator_of(&self.editor.scene, id);
         Ok(out)
     }
 
@@ -1170,11 +1171,12 @@ fn layer_settings_schema() -> Value {
         "effect": {"type": "string", "description": "Texture effect: Diffuse Color, Diffuse Amount, Roughness, Metallic, Bump, Displacement..."},
         "shading_model": {"type": "string"},
         "tag": {"type": "string", "description": "Material Group: polygon material tag, or (all)."},
-        "input": {"type": "string", "description": "Gradient input: Incidence, Slope, Texture Value, Distance to Camera, Texture U..."},
+        "input": {"type": "string", "description": format!("Gradient input: {}.", crate::shading::gradient_inputs())},
         "value_keys": described(&keys, "Gradient/Variation value curve: [{at, value, shape?}]."),
         "color_keys": described(&keys, "Gradient/Variation colour curve: [{at, color [r, g, b], alpha?, shape?}]."),
         "map": {"type": ["object", "null"], "description": "Vertex Map: {name, kind: weight or color}."},
         "source": {"type": "string", "description": "Variation source: Mesh Part, Item, Particle, Texture Particle."},
+        "texture_size": {"type": ["number", "array"], "description": "Textures not placed by UVs: metres one repeat takes, one number or [x, y, z] (a new texture is 1 m). It is the scale of the layer's locator item, whose number the answer and shader_tree_get give as locator; that item's rotation turns the texture."},
         "image": {"type": ["string", "integer", "null"], "description": "Image Map: PNG/JPEG path, scene image id, or null."},
         "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units). A channel can also be given at the top level, e.g. \"roughness\": 0.3."}
     }, "additionalProperties": true})
