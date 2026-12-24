@@ -18,4 +18,4 @@
   (`physics_smoke::has_lasting_flame`). The match clip's flare became a
   filled fireball and its later flame one tongue from the head (scratch
   renders at 0.2 mm). Tests: `flame_life_tests.rs` (physics, 4),
-  `tests/physics_flame_life.rs` (core, 3). GUI QA item 63, not hand-checked.
+  `tests/physics_flame_life.rs` (core, 3). GUI QA item 66, not hand-checked.
