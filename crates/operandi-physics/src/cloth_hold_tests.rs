@@ -301,6 +301,36 @@ fn a_holding_point_goes_back_as_far_as_it_went_into_the_liquid() {
 }
 
 #[test]
+fn a_point_isnt_pushed_out_further_than_it_went_in() {
+    let dx = 0.02;
+    let of = LiquidOf {
+        flip: FlipId(700),
+        dx,
+        per_cell: 8.0,
+        density: 1000.0,
+    };
+    let state = block_state([0.0; 3], [0.2, 0.1, 0.2], dx, 8);
+    let field = LiquidField::new(&[of], &state);
+    let v = |y: f32| Vector::new(0.1, y, 0.1);
+    // 1.5 mm up towards the surface (y = 0.1), from where the liquid
+    // around reads too flat for a way out to where it reads 2 cm deep.
+    let (prev, to) = (v(0.0815), v(0.083));
+    assert!(field.way_out(prev).is_none());
+    let out = field.way_out(to).expect("a way out").length();
+    assert!(out > 0.01, "read {out} m deep");
+    // It went out, not in: it stays. It was pushed 2 cm up in one
+    // substep, flung out of a popped balloon at hundreds of m/s.
+    let mut x = [to];
+    keep_out(&field, (&[1.0], &[1.0]), &[prev], &mut x);
+    assert_eq!(x, [to]);
+    // 1 cm in from the surface, where it reads 2 cm deep: back to the
+    // surface, not 1 cm above it.
+    let mut x = [v(0.09)];
+    keep_out(&field, (&[1.0], &[1.0]), &[v(0.1)], &mut x);
+    assert!((x[0].y - 0.1).abs() < 1e-4, "back to {}", x[0].y);
+}
+
+#[test]
 fn a_popped_balloon_peels_off_and_leaves_its_water_whole() {
     // Popped at frame 12 where it faces +X, filmed at 1/50 speed from
     // there: 8 frames are 7 ms, too short for the water to fall far.

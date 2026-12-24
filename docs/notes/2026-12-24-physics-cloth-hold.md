@@ -23,8 +23,11 @@
   through the voxel columns, even-odd); `ClothRun::holding` puts its mass
   on the cloth's free points for the frame and the substep keeps the
   cloth's volume at least that (one-sided projection). Once torn, points
-  marked `holding` move back out of the liquid as far as they went in
-  (`cloth_hold::keep_out`, `LiquidField::way_out`). Fixes on the way:
+  marked `holding` move back out of the liquid as far as they went in,
+  and no further than they moved inwards (`cloth_hold::keep_out`,
+  `LiquidField::way_out`): the depth read jumps by up to a voxel where the
+  liquid's surface flattens out, and a torn-off point was flung at
+  330 m/s in slow motion. Fixes on the way:
   `ClothRun::cut` drops Pressure (a torn cube with Pressure drifted 31 cm),
   `ClothWalls::new` skips triangles on torn springs and burnt points, so
   liquid runs out through a tear, and a cloth wall pushes the liquid only

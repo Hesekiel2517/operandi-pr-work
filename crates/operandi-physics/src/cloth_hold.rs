@@ -129,7 +129,11 @@ pub(crate) fn mark(values: &mut Values, holds: bool, field: &LiquidField, x: &[V
 /// Moves each free point that is `holding` back out of the liquid as far
 /// as it went in over the substep from `prev`. Only as far: pushed out
 /// all the way, a point dragged the particles stopped on its side along
-/// and was pushed out again, the cloth swelling frame by frame.
+/// and was pushed out again, the cloth swelling frame by frame. And no
+/// further than it moved inwards: the depth read jumps where the
+/// liquid's surface flattens out (none at the start, a whole voxel a
+/// hair further on), and a torn-off point there was pushed a voxel out
+/// in one substep, hundreds of m/s in slow motion.
 pub(crate) fn keep_out(
     field: &LiquidField,
     (holding, inv_mass): (&[f32], &[f32]),
@@ -148,9 +152,11 @@ pub(crate) fn keep_out(
             .get(i)
             .and_then(|q| field.way_out(*q))
             .map_or(0.0, |o| o.length());
-        let deeper = out.length() - before;
+        let way = out.normalize_or_zero();
+        let inwards = prev.get(i).map_or(0.0, |q| (*q - *p).dot(way));
+        let deeper = (out.length() - before).min(inwards);
         if deeper > 0.0 {
-            *p += out.normalize_or_zero() * deeper;
+            *p += way * deeper;
         }
     }
 }
