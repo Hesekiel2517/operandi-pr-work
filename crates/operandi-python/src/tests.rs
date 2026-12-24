@@ -1078,6 +1078,48 @@ fn settings_last_for_the_session_without_a_folder() {
     assert_eq!(ok(&mut e, read), "[1]\n2\n");
 }
 
+/// The kinds `operandi.on` checks are the ones the app looks for, and a
+/// host that doesn't look says so instead of staying silent.
+#[test]
+fn on_knows_every_kind_of_change_and_needs_the_app() {
+    let mut e = Editor::default();
+    let kinds = operandi_core::kits::scene_changes::KINDS;
+    let out = ok(
+        &mut e,
+        "import json, operandi
+print(json.dumps(operandi._CHANGE_KINDS))
+for args in (('weather', print), ('item_added', 3), ('item_added', print)):
+    try:
+        operandi.on(*args, kit='deaf')
+    except (ValueError, TypeError, operandi.CommandError) as err:
+        print(type(err).__name__)
+print(operandi._kit_heard['deaf'])",
+    );
+    let expected = serde_json::to_string(kinds).unwrap().replace(",", ", ");
+    assert_eq!(
+        out,
+        format!("{expected}\nValueError\nTypeError\nCommandError\n[]\n")
+    );
+}
+
+#[test]
+fn a_listener_hears_only_the_items_and_parts_it_asked_for() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+S = operandi._Subscription
+event = {'kind': 'item_changed', 'cause': 'edit', 'items': [
+    {'id': 1, 'what': ['name']}, {'id': 2, 'what': ['mesh', 'transform']}]}
+print([i['id'] for i in S('k', 'item_changed', print, None, None)._wanted(event)['items']])
+print([i['id'] for i in S('k', 'item_changed', print, None, 'transform')._wanted(event)['items']])
+print(S('k', 'item_changed', print, [1], ['mesh'])._wanted(event))
+print(S('k', 'item_added', print, None, None)._wanted(event))
+print(S('k', 'item_added', print, None, None)._wanted({'kind': 'resync', 'cause': 'edit'})['kind'])",
+    );
+    assert_eq!(out, "[1, 2]\n[2]\nNone\nNone\nresync\n");
+}
+
 /// Without a window there is no button to change, so a kit's `start` that
 /// greys one still runs.
 #[test]

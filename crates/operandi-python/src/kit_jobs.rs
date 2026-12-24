@@ -24,6 +24,8 @@ pub struct KitJob {
     pub label: String,
     /// The Python to run (one call into the `operandi` module).
     pub code: String,
+    /// It tells the kit what changed ([`changes_job`]): it can only read.
+    pub changes: bool,
 }
 
 /// Most jobs waiting at once: a kit that posts faster than the app runs
@@ -114,6 +116,11 @@ pub fn waiting_count() -> usize {
     with_jobs(|jobs| jobs.len())
 }
 
+/// Whether `kit` has yet to hear about earlier changes.
+pub fn changes_waiting(kit: &str) -> bool {
+    with_jobs(|jobs| jobs.iter().any(|j| j.changes && j.kit == kit))
+}
+
 /// Drops the waiting jobs of `kit` (it was turned off).
 pub fn forget(kit: &str) {
     with_jobs(|jobs| jobs.retain(|j| j.kit != kit));
@@ -160,6 +167,7 @@ pub fn start_job(kit: &str, name: &str, kit_dir: &str, python_dir: &str) -> KitJ
             py_str(kit_dir),
             py_str(python_dir)
         ),
+        changes: false,
     }
 }
 
@@ -172,6 +180,7 @@ pub fn start_own_job(kit: &str, name: &str) -> KitJob {
             "import operandi\noperandi._kit_start_own({})\n",
             py_str(kit)
         ),
+        changes: false,
     }
 }
 
@@ -181,6 +190,7 @@ pub fn stop_job(kit: &str, name: &str) -> KitJob {
         kit: kit.into(),
         label: format!("Stop {name}"),
         code: format!("import operandi\noperandi._kit_stop({})\n", py_str(kit)),
+        changes: false,
     }
 }
 
@@ -200,6 +210,7 @@ pub fn command_job(
             py_str(command),
             py_str(&serde_json::Value::Object(args.clone()).to_string())
         ),
+        changes: false,
     }
 }
 
@@ -247,6 +258,17 @@ pub fn posted_job(kit: &str, label: &str, timer: Option<(u64, u64)>) -> KitJob {
         kit: kit.into(),
         label: label.into(),
         code: format!("import operandi\noperandi.{call}\n"),
+        changes: false,
+    }
+}
+
+/// The job that hands a kit the changes waiting for it (`operandi.on`).
+pub fn changes_job(kit: &str) -> KitJob {
+    KitJob {
+        kit: kit.into(),
+        label: "React to changes".into(),
+        code: format!("import operandi\noperandi._kit_changes({})\n", py_str(kit)),
+        changes: true,
     }
 }
 

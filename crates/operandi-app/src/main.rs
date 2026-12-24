@@ -2845,6 +2845,7 @@ impl Operandi {
                 self.remember_scene(&path);
                 self.status = "Scene saved".into();
                 self.physics_after_save(&path);
+                self.kit_pythons.changes.saved(&path);
                 self.path = Some(path);
                 self.after_scene_save();
                 true

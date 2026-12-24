@@ -486,6 +486,11 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
             };
             Request::Settings(kit, Some(change))
         }
+        "listen" => {
+            let (kit, kinds) = from_json(text)?;
+            Request::Listen(kit, kinds)
+        }
+        "changes" => Request::TakeChanges(text.into()),
         "ask" => Request::Ask(from_json(text)?),
         other => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(

@@ -51,18 +51,9 @@ impl Queries {
 }
 
 /// Whether a request can change the scene. The rest only read, so they cost
-/// no copy of the editor.
+/// no copy of the editor. Any line counts: it may be a kit's own command.
 fn may_edit(request: &Request) -> bool {
-    matches!(
-        request,
-        Request::Run(_)
-            | Request::AnimSet(..)
-            | Request::MaterialSet(..)
-            | Request::MeshSet { .. }
-            | Request::PutItems(..)
-            | Request::PutEntries(..)
-            | Request::Bridge(..)
-    )
+    matches!(request, Request::Run(_)) || request.edits()
 }
 
 /// Where the undo history stands. Undo and Redo move it too.

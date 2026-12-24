@@ -157,6 +157,7 @@ threads alike.
 | Call | What it does |
 |---|---|
 | `operandi.every(seconds, fn, label)` | Calls `fn` again and again, at most 20 times a second. Returns a timer with `.stop()`. |
+| `operandi.on(kind, fn)` | Calls `fn(event)` after something changed ([recipe](recipes.md#do-something-when-the-scene-changes)). `fn` can read but not edit. Returns a listener with `.close()`. |
 | `operandi.post(fn, label, kit="my_kit")` | Calls `fn` once, as soon as Operandi is free. Any thread may call it. |
 
 - Only code on Operandi's turn may call `operandi`: commands, `start`,
@@ -202,6 +203,6 @@ The list is your promise to the person, so keep it complete.
 - The scene as a renderer sees it: [Reading the
   scene](scene-data.md).
 
-Dialogs, progress bars, and being told when the scene changes aren't
-available. Use a panel's status line for messages, and `operandi.every`
-to look for changes.
+- The person, with a message, a question, a file picker or a progress
+  window: `operandi.message`, `operandi.ask`, `operandi.ask_values`,
+  `operandi.pick_file` and `operandi.progress`.

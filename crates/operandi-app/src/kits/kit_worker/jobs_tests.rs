@@ -369,3 +369,44 @@ fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
     let after = (bench.labels(), bench.app.editor.scene.items.len());
     assert_eq!(after, before);
 }
+
+const HEARS: &str = r#"
+import operandi
+
+def callback(request):
+    return {'kind': 'echo', 'value': request}
+
+def heard(event):
+    print('heard ' + event['kind'] + ' ' + event['cause'])
+    try:
+        operandi.run('mesh.new')
+    except operandi.CommandError as e:
+        print('refused: ' + str('operandi.post' in str(e)))
+
+def start(kit):
+    operandi.on('item_added', heard)
+"#;
+
+/// A kit in its own process hears of changes, can't edit while it does, and
+/// is forgotten once it is off.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kit_in_its_own_process_hears_of_changes_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("hears");
+    bench.turn_on("jobs_hears", "", HEARS);
+    bench.until("it listens", |app| {
+        app.kit_pythons.changes.listens("jobs_hears")
+    });
+    let before = bench.app.editor.scene.items.len();
+    bench.app.execute("mesh.new");
+    bench.until("it heard", |app| printed(app, "heard item_added edit"));
+    bench.until("its edit was refused", |app| printed(app, "refused: True"));
+    assert_eq!(bench.app.editor.scene.items.len(), before + 1);
+    bench.app.execute("operandi.kit.disable id:jobs_hears");
+    bench.until("it is forgotten", |app| {
+        !app.kit_pythons.changes.listens("jobs_hears")
+    });
+}

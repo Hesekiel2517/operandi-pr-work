@@ -59,7 +59,6 @@ Knowing this before you start saves an afternoon:
 - draw its own dialogs. It can ask through Operandi's
   (`operandi.ask_values` and others in the
   [Python reference](../scripting/python-reference.md));
-- be told when something changes in the scene, outside API 4;
 - add compiled plug-ins to Operandi itself. That code goes in a helper
   program.
 
