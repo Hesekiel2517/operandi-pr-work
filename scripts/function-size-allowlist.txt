@@ -123,7 +123,6 @@
 154 crates/operandi-core/src/subdivision/patches.rs new
 194 crates/operandi-core/src/uv/uv_charts.rs charts
 163 crates/operandi-core/src/uv/uv_peel.rs peel_mesh
-204 crates/operandi-core/src/uv/uv_relax.rs relax_mesh
 198 crates/operandi-cycles/src/lib.rs scene_lights
 177 crates/operandi-icon-studio/src/studio.rs dup_layout
 6624 crates/operandi-icon-studio/src/studio.rs sample_mesh
