@@ -144,10 +144,11 @@ impl KitTool {
         let info = self.info();
         let mut all = info.decl.defaults();
         for (key, value) in values {
-            let field = info
-                .decl
-                .field(key)
-                .ok_or_else(|| format!("{} has no value {key}", info.decl.label))?;
+            let field = info.decl.field(key).ok_or_else(|| {
+                let keys: Vec<_> = all.keys().map(String::as_str).collect();
+                let label = &info.decl.label;
+                format!("{label} has no value {key}; it has {}", keys.join(", "))
+            })?;
             check_value(field, value)?;
             all.insert(key.clone(), value.clone());
         }

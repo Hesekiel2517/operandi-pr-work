@@ -231,12 +231,21 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
-            "Interactive tools",
-            No,
-            "",
+            "Modeling tools: a function with values, drags and handles",
+            Yes,
+            "[[tool]]",
             (
-                "crates/operandi-core/src/command_registry/tool_ids.rs",
-                "pub const TOOL_IDS",
+                "crates/operandi-core/src/kits/kit_tool_decl.rs",
+                "pub struct ToolDecl",
+            ),
+        ),
+        r(
+            "One recorded viewport tool per API 4 kit",
+            Yes,
+            "[interaction]",
+            (
+                "crates/operandi-app/src/viewport/kit_tool.rs",
+                "pub(crate) struct ToolInput",
             ),
         ),
         r(

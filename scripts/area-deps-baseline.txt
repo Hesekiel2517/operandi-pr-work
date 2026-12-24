@@ -388,6 +388,7 @@ core/editor -> core/deformers
 core/editor -> core/duplication
 core/editor -> core/edges
 core/editor -> core/geometry
+core/editor -> core/kits
 core/editor -> core/materials
 core/editor -> core/meshblend
 core/editor -> core/meshops

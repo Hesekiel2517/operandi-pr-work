@@ -515,20 +515,37 @@ fn a_kits_modeling_tool_with_the_app_program() {
     assert_eq!(bench.labels().len(), before + 1, "{:?}", bench.labels());
 
     // An AI app runs it in one call.
-    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tool_run","arguments":{"tool":"kit.jobs_tool.press","params":{"width":0.1}}}}"#;
-    let answer = bench.app.mcp_answer(call).unwrap();
-    assert!(answer["error"].is_null(), "{answer}");
-    assert_eq!(faces(&bench.app), 17, "{answer}");
+    let ask = |bench: &mut Bench, name: &str, arguments: serde_json::Value| {
+        let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}});
+        let answer = bench.app.mcp_answer(&call.to_string()).unwrap();
+        assert!(answer["error"].is_null(), "{answer}");
+        assert_ne!(answer["result"]["isError"], true, "{answer}");
+    };
+    let values = serde_json::json!({"width": 0.1});
+    ask(
+        &mut bench,
+        "tool_run",
+        serde_json::json!({"tool": "kit.jobs_tool.press", "params": values}),
+    );
+    assert_eq!(faces(&bench.app), 17);
     bench.app.execute("app.undo");
     assert_eq!(faces(&bench.app), 13);
 
-    // The same function as a Mesh Stack step.
+    // The same function as a Mesh Stack step, on the polygon selected now.
     bench.app.execute("meshop.create type:jobs_tool.press.item");
+    let item = bench.app.editor.scene.item(id).unwrap();
+    let op = item.mesh_stack.as_ref().unwrap().ops.last().unwrap().id;
+    ask(
+        &mut bench,
+        "meshop_set",
+        serde_json::json!({"op": format!("op:{id}:{op}"), "values": values}),
+    );
     let shown = bench
         .app
         .editor
         .evaluated(operandi_core::evaluate::Purpose::Final);
-    assert!(shown.item(id).unwrap().mesh.faces.len() > 13);
+    assert_eq!(shown.item(id).unwrap().mesh.faces.len(), 17);
 
     // Undo and redo work with the kit off.
     bench.app.kit_pythons.workers.stop("jobs_tool");
@@ -539,6 +556,12 @@ fn a_kits_modeling_tool_with_the_app_program() {
         "{}",
         bench.app.status
     );
+    for _ in 0..3 {
+        bench.app.execute("app.undo");
+    }
+    assert_eq!(faces(&bench.app), 9, "{:?}", bench.labels());
+    bench.app.execute("app.redo");
+    assert_eq!((faces(&bench.app), middle(&bench.app).z), (13, 2.));
 }
 
 const HEARS: &str = r#"
