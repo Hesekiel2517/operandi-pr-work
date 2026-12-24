@@ -1,5 +1,9 @@
 # Specification questions and deferred combinations
 
+New questions go in their own file in [docs/questions](questions/README.md),
+not here. The entries below keep their ids and are corrected or answered in
+place.
+
 - **Colour maps, SPEC-COLOUR-MAPS v1.8 (CLR-xx).** Set Value in Item mode
   isn't measured and is refused with a reason.
 - **Vertex Maps list, SPEC-VMAP-LIST (VML-xx).** VML-Q02: does a map renamed
