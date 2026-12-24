@@ -13,6 +13,7 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   them out as a dialog (`dialog.rs`) or a panel (`panel.rs`). Most UI
   work ends up here.
 - `tool_form.rs`: data-driven Tool Properties (the field lists).
+- `nested_buttons.rs`: what a stacked button turns into while Option is held
 - `form/command_form.rs`, `toolbox_form.rs`, `toolbox.rs`: toolbox tabs
   drawn from `assets/forms/*.json`; `toolbox_rhythm.rs`: an Open form's
   row gaps, groups, dividers and section headers (TBH-05..07).

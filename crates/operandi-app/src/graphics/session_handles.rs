@@ -226,8 +226,6 @@ impl Operandi {
                     c.position = position;
                     if let Some((axis, value)) = radius {
                         c.radius[axis] = value;
-                        // The rounded ends can't be longer than the capsule.
-                        c.end_size = c.end_size.min(c.radius[c.axis.min(2)]);
                     }
                 }
                 ShapeParameters::Text(t) => t.position = position,

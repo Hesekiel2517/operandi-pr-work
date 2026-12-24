@@ -48,6 +48,12 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Repeat U** or **UV Rotation** on every selected layer's locator; a
   locator two layers share changes once. The **Locator** field shows the
   last selected layer's locator.
+- **Set how shiny a material is**: change **Specular Amount** in
+  **Properties**. What it means depends on the **Shading Model**: seen
+  straight on, **Principled** reflects 4% of the light at 50% and 8% at
+  100%, like ordinary plastic. **Traditional**, **Energy Conserving** and
+  **Physically Based** reflect the amount itself, so 50% reflects half the
+  light. With **Use Refractive Index** on, the index sets it instead.
 - **Rename a layer or group**: right-click it and choose **Rename…**, or
   select it and press **Enter**. Only
   its label in the tree changes. A material group keeps the same material:
@@ -79,6 +85,10 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   **Transparency** tab of **Properties** and on **Material Ref**, beside
   **Use Refractive Index**; both are the same setting. The arrow next to
   it picks a common value.
+- **Darken a material's colour by a percentage**: set **Shading Model** to
+  **Physically Based**, then lower **Diffuse Amount**. A **Principled**
+  material has no Diffuse Amount: the row is hidden, and layers with that
+  Effect don't change it. Lower **Diffuse Color** instead.
 - **Place a texture**: on its **Texture Locator** tab (in the strip down
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row

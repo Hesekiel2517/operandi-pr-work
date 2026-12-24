@@ -182,3 +182,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     offers "phase (Weight)" before anything is simulated. Pick it,
     simulate, F9 in Cycles: the texture shows on the right blob only. The Vertex Maps list shows phase on
     the surface. Freeze Surface: the frozen mesh keeps the map.
+44. Thin liquid sheets and surface tension. A flat box 0.16 × 0.004 ×
+    0.16 m on a collider floor and a 16 mm sphere 0.32 m above it, both
+    Make Liquid, Surface Tension 0.17, Resolution 1 mm. Play frame by
+    frame: the sphere splashes into the layer, the crown's wall rises and
+    its top edge rolls into a round rim; no flat, ragged collar spreads
+    outward from the top.

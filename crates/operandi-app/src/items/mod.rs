@@ -25,6 +25,7 @@ pub(crate) mod generator_ui;
 #[cfg(test)]
 pub(crate) mod group_eye_tests;
 pub(crate) mod groups_ui;
+pub(crate) mod idle_packer;
 pub(crate) mod item_common_ui;
 pub(crate) mod item_extras_ui;
 #[cfg(test)]

@@ -1452,6 +1452,14 @@ fn armed_uv_tools_start_on_the_press_and_the_drag_drives_them() {
         let ctx = Context::default();
         let mut a = uv_app(&ctx);
         a.click_to_start = true;
+        // Smooth leaves an even grid alone, so its middle starts off centre.
+        let item = a.editor.scene.active_mut().unwrap();
+        let map = item.mesh.uv_maps.get_mut("Texture").unwrap();
+        for uv in map.iter_mut().flatten().flatten() {
+            if *uv == DVec2::splat(0.5) {
+                *uv = DVec2::new(0.6, 0.55);
+            }
+        }
         let points = a.editor.scene.active().unwrap().mesh.vertices.clone();
         a.execute(&format!("tool.set {tool} on"));
         draw(&mut a, &ctx, SIZE, vec![]);

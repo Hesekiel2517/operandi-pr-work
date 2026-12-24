@@ -130,7 +130,14 @@
     {
       "command": "Edge Subdivide",
       "compactIcon": "edge-subdivide",
-      "tooltip": "Edge Subdivide · edge.subdivide{binding}"
+      "tooltip": "Edge Subdivide · edge.subdivide{binding}\n{variants}",
+      "variants": {
+        "alt": {
+          "line": "Edge Subdivide Options",
+          "label": "Options...",
+          "tooltip": "Edge Subdivide options · choose where the new point goes and how many pieces each edge becomes\n{variants}"
+        }
+      }
     }
   ]
 }

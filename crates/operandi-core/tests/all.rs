@@ -648,6 +648,8 @@ mod lxo_acs3_rig_read;
 mod lxo_anim_rig_spec;
 #[path = "lxo_animation.rs"]
 mod lxo_animation;
+#[path = "lxo_big_scenes.rs"]
+mod lxo_big_scenes;
 #[path = "lxo_budget_preflight.rs"]
 mod lxo_budget_preflight;
 #[path = "lxo_kept.rs"]
