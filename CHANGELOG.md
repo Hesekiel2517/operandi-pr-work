@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Thick liquids (honey, syrup) simulate many times faster: the viscosity
+  solve now works only where the liquid is, not over its whole box. A
+  honey pour went from about 4 s a frame to half a second.
+
 - Smoke no longer grows by itself after its source stops: a puff that
   rolled into a ring gained about a fifth of its smoke in two seconds, and
   with Vorticity on it still grew. Smoke and fire simulate a little
