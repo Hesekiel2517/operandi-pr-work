@@ -5,8 +5,7 @@ use super::kit_contract::KitContract;
 use super::kit_driver_package::{self, DriverContribution};
 use super::kit_get::sha256_hex;
 use super::kit_manifest::{
-    ItemKindDecl, KitManifest, MANIFEST_FILE, Permissions, check_inside, check_item_decls,
-    this_platform,
+    ItemKindDecl, KitManifest, MANIFEST_FILE, check_inside, check_item_decls, this_platform,
 };
 use crate::Result;
 use crate::interchange::zip::Entry;
@@ -29,9 +28,17 @@ pub const LOCK_FILE: &str = "runtime.lock";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum EntryPoint {
+    /// No `[runtime]`, and nothing in the manifest that needs one: every
+    /// part is data or a helper program, so no worker starts.
+    None,
     Echo,
-    Python { path: String, tag: String },
-    Native { path: String },
+    Python {
+        path: String,
+        tag: String,
+    },
+    Native {
+        path: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -70,6 +77,10 @@ pub struct Interaction {
 }
 
 impl Interaction {
+    fn is_empty(&self) -> bool {
+        self.tool.is_none() && self.widget.is_none() && !self.events
+    }
+
     fn check(&self) -> Result<()> {
         for label in [&self.tool, &self.widget].into_iter().flatten() {
             if label.trim().is_empty() || label.len() > 128 || label.chars().any(char::is_control) {
@@ -153,13 +164,27 @@ impl WorkerPackage {
         interaction.check()?;
         let drivers: Vec<DriverContribution> =
             take(&mut table, "channel_driver")?.unwrap_or_default();
-        let permissions: Permissions = take(&mut table, "permissions")?.unwrap_or_default();
         let items: Vec<ItemKindDecl> = take(&mut table, "item")?.unwrap_or_default();
+        let parts = take_parts(&mut table)?;
         let contract = KitContract::parse(&toml::to_string(&table).map_err(|e| e.to_string())?)?;
-        let (entry, wheels) = entry_point(runtime, &files)?;
+        let needs_worker = !interaction.is_empty()
+            || !drivers.is_empty()
+            || !contract.meshops.is_empty()
+            || contract.asks_capabilities()
+            || items.iter().any(|item| item.draw.is_some())
+            || has_callback_command(&parts);
+        let (entry, wheels) = entry_point(runtime, needs_worker, &files)?;
         kit_driver_package::check(&contract.kit.id, &entry, &drivers)?;
         check_items(&entry, &items)?;
-        let manifest = summary_manifest(&contract, permissions)?;
+        let manifest = KitManifest::with_parts(contract.kit.clone(), parts)?;
+        if !matches!(entry, EntryPoint::Python { .. })
+            && manifest.commands.iter().any(|c| c.callback.is_some())
+        {
+            return Err("[[command]] callback needs a Python [runtime]".into());
+        }
+        if interaction.widget.is_some() {
+            check_widget_id(&manifest)?;
+        }
         let digest = package_digest(&files);
         Ok(Self {
             manifest,
@@ -173,6 +198,56 @@ impl WorkerPackage {
             wheels,
         })
     }
+}
+
+/// The tables an API 4 manifest shares with API 1-3: the same fields, checks
+/// and loaders ([`KitManifest::with_parts`]). They need no worker. The other
+/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[item]]`,
+/// `[[channel_driver]]`) are API 4's own.
+const SHARED_TABLES: [&str; 9] = [
+    "importer",
+    "command",
+    "permissions",
+    "menu",
+    "panel",
+    "view",
+    "renderer",
+    "hydra",
+    "material",
+];
+
+/// Whether a `[[command]]` names a function of the kit's program.
+fn has_callback_command(parts: &toml::Table) -> bool {
+    let commands = parts.get("command").and_then(toml::Value::as_array);
+    commands.is_some_and(|all| all.iter().any(|c| c.get("callback").is_some()))
+}
+
+/// Moves the shared tables out of `table`.
+fn take_parts(table: &mut toml::Table) -> Result<toml::Table> {
+    if table.contains_key("python") {
+        return Err(
+            "API 4 kits have no [python] part: their Python runs in a worker, named by [runtime]"
+                .into(),
+        );
+    }
+    Ok(SHARED_TABLES
+        .into_iter()
+        .filter_map(|name| Some((name.to_owned(), table.remove(name)?)))
+        .collect())
+}
+
+/// The panel and view an `[interaction]` widget shows in.
+pub const WIDGET_ID: &str = "profile";
+
+fn check_widget_id(manifest: &KitManifest) -> Result<()> {
+    let taken = manifest.panels.iter().any(|p| p.id == WIDGET_ID)
+        || manifest.views.iter().any(|v| v.id == WIDGET_ID);
+    if taken {
+        return Err(format!(
+            "\"{WIDGET_ID}\" is the [interaction] widget's own panel and view; give this one another id"
+        ));
+    }
+    Ok(())
 }
 
 /// API 4 `[[item]]`s: the API 3 checks, and a drawing callback only with a
@@ -234,18 +309,6 @@ fn read_text_limited(path: &Path) -> Result<String> {
     Ok(text)
 }
 
-fn summary_manifest(contract: &KitContract, permissions: Permissions) -> Result<KitManifest> {
-    // The old loaders see metadata and empty contribution tables, never API 4 code.
-    let source = format!(
-        "[kit]\nid = {:?}\nname = \"API 4\"\nversion = \"0\"\nlicence = \"See kit.toml\"\napi_version = 1\n",
-        contract.kit.id,
-    );
-    let mut manifest = KitManifest::parse(&source)?;
-    manifest.kit = contract.kit.clone();
-    manifest.permissions = permissions;
-    Ok(manifest)
-}
-
 fn take<T: serde::de::DeserializeOwned>(table: &mut toml::Table, key: &str) -> Result<Option<T>> {
     table
         .remove(key)
@@ -266,9 +329,13 @@ fn text<'a>(files: &'a [Entry], name: &str) -> Result<&'a str> {
 
 fn entry_point(
     runtime: Option<Runtime>,
+    needs_worker: bool,
     files: &[Entry],
 ) -> Result<(EntryPoint, Vec<wheel::Wheel>)> {
     let Some(runtime) = runtime else {
+        if !needs_worker {
+            return Ok((EntryPoint::None, Vec::new()));
+        }
         if files.len() != 1 {
             return Err("The built-in echo fixture must contain only kit.toml".into());
         }
@@ -349,7 +416,7 @@ fn verify_lock(
         return Err(format!("{LOCK_FILE}: missing file {path}"));
     }
     let path = match entry {
-        EntryPoint::Echo => return Ok(Vec::new()),
+        EntryPoint::None | EntryPoint::Echo => return Ok(Vec::new()),
         EntryPoint::Native { path } | EntryPoint::Python { path, .. } => path,
     };
     if !files.iter().any(|(file, ..)| file == path)

@@ -76,6 +76,7 @@ fn cube_on(position: Vec3, frames: i32, axes: JointAxes, frame: Pose) -> SimSetu
             break_force: None,
             break_torque: None,
             collide_connected: false,
+            follows: None,
         }],
         flips: Vec::new(),
         forces: Vec::new(),
@@ -275,6 +276,7 @@ both_solvers! {
                 break_force: None,
                 break_torque: None,
                 collide_connected: false,
+                follows: None,
             });
             setup.settings.checkpoint_interval = 10;
             setup

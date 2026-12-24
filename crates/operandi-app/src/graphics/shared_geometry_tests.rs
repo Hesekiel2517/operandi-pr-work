@@ -486,7 +486,7 @@ fn the_memory_watch_counts_shared_lists_once() {
 
 /// A view with a real (headless) card, the big mesh and `instances` Mesh
 /// Instances of it turned and moved aside; `None` without a card.
-fn app(instances: usize) -> Option<(Operandi, Context, u64, Vec<u64>)> {
+pub(crate) fn app(instances: usize) -> Option<(Operandi, Context, u64, Vec<u64>)> {
     let state = crate::performance_tests::headless_gpu()?;
     let ctx = Context::default();
     theme::install(&ctx);
@@ -528,7 +528,7 @@ fn instance_of(a: &mut Operandi, source: u64, k: usize) -> u64 {
     new.id
 }
 
-fn picture(a: &mut Operandi, ctx: &Context) -> Vec<u8> {
+pub(crate) fn picture(a: &mut Operandi, ctx: &Context) -> Vec<u8> {
     crate::tests::draw(a, ctx, vec2(900., 600.), vec![]);
     a.viewport_gpu.as_ref().unwrap().read_views().remove(0).2
 }

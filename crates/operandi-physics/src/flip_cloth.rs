@@ -172,6 +172,11 @@ impl ClothWalls {
         all
     }
 
+    /// The voxel size the triangles are bucketed in.
+    pub fn dx(&self) -> f32 {
+        self.dx
+    }
+
     pub fn is_empty(&self) -> bool {
         self.walls.is_empty()
     }
@@ -345,6 +350,40 @@ impl ClothWalls {
             }
         }
         best
+    }
+
+    /// A point that came from `from` and is now within `gap` of a cloth
+    /// triangle on that side goes out to `gap` from it, straight across:
+    /// two cloths kept apart by their thickness (`cloth_cloth.rs`). The
+    /// hit's change is how far it moved.
+    pub fn keep_apart(&self, from: Vector, p: &mut Vector, gap: f32) -> Option<Hit> {
+        if self.walls.is_empty() {
+            return None;
+        }
+        let pad = Vector::splat(gap);
+        if (*p + pad).cmplt(self.lo).any() || (*p - pad).cmpgt(self.hi).any() {
+            return None;
+        }
+        let near = self.nearest(*p, gap)?;
+        let w = &self.walls[near.wall as usize];
+        let side = if near.side { near.normal } else { -near.normal };
+        // Only from the side it was on: one that got through is the
+        // crossing check's.
+        if (from - w.at[0]).dot(side) < 0.0 {
+            return None;
+        }
+        let off = (*p - near.point).dot(side);
+        if off >= gap {
+            return None;
+        }
+        let change = side * (gap - off);
+        *p += change;
+        Some(Hit {
+            sheet: w.sheet,
+            points: w.points,
+            weights: near.weights,
+            change,
+        })
     }
 
     /// A point resting on a cloth triangle, within `band` of it on the

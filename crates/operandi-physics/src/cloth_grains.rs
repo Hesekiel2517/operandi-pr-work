@@ -4,15 +4,16 @@
 //! The material steps first and hands over, per cloth point, the momentum
 //! its points lost stopping at the cloth. The cloth takes it spread over
 //! its substeps. The two take turns slice by slice through the frame
-//! (`stepper_slices.rs`), so "the frame" below is one slice of it. Taken on the cloth's own mass, a frame's weight of a heap
-//! on a light sheet moved the sheet far more than the heap would move,
-//! and the next frame the sheet sprang back through it. So the point is
-//! laden for the frame with the mass the impulse's share along gravity
-//! holds up (at least `LEAST_FALL`): the springs then move the sheet and its load
-//! together, a heap at rest weighs on it as much as it should, and no
-//! push moves a point faster than the material that gave it. Gravity on a
-//! laden point acts on the cloth's own share, since the impulse already
-//! carries the load's weight.
+//! (`stepper_slices.rs`), so "the frame" below is one slice of it. Taken
+//! on the cloth's own mass, a frame's weight of a heap on a light sheet
+//! moved the sheet far more than the heap would move, and the next frame
+//! the sheet sprang back through it. So the point is laden for the frame
+//! with the mass that impulse would hold up against gravity (at least
+//! `LEAST_FALL`): the springs then move the sheet and its load together,
+//! a heap at rest weighs on it as much as it should, and no push moves a
+//! point faster than the material that gave it. Gravity on a laden point
+//! leaves out what the push's share along gravity holds up, since the
+//! impulse already carries that weight.
 //!
 //! Own design, provisional: the material meets the cloth where it was at
 //! the slice's start, and a fast clump that lands loads the point by more
@@ -36,8 +37,13 @@ const TINY: f32 = 1.0e-12;
 /// The material's push on one cloth this frame, per point.
 pub(super) struct Grains {
     push: Vec<Vector>,
-    /// The mass the push holds up for a frame, kg.
+    /// The mass the push would hold up for a frame, kg: the point is
+    /// laden with it.
     pub load: Vec<f32>,
+    /// The mass whose weight is in the push, kg: all of the load for a
+    /// push down (a heap's, which shakes sideways too), none for a push
+    /// from below (a cloth lifting another).
+    weight: Vec<f32>,
 }
 
 impl Grains {
@@ -47,7 +53,7 @@ impl Grains {
     pub fn of(
         all: &[(ClothId, u32, [f32; 3])],
         (id, n): (ClothId, usize),
-        gravity: Vector,
+        fall: Vector,
         frame_seconds: f32,
     ) -> Option<Grains> {
         let mut push = vec![Vector::ZERO; n];
@@ -61,21 +67,25 @@ impl Grains {
         if !any {
             return None;
         }
-        let fall = gravity.length();
-        let per_kg = fall.max(LEAST_FALL) * frame_seconds.max(TINY);
-        // Only the push along gravity holds a load up. Counted whole, a
-        // push across a sloping sheet or up from under it lifted the sheet
-        // as well (`apply` takes gravity off the load), which shook a
-        // hammock apart once the push came every slice.
-        let down = (fall > TINY).then(|| gravity / fall);
-        let load = (push.iter())
-            .map(|j| down.map_or(j.length(), |d| j.dot(d).max(0.0)) / per_kg)
+        let per_kg = fall.length().max(LEAST_FALL) * frame_seconds.max(TINY);
+        let down = fall.normalize_or_zero();
+        let load = push.iter().map(|j| j.length() / per_kg).collect();
+        // Only the push's share along gravity holds the load up. Counted
+        // whole, a push across a sloping sheet lifted it as well (`apply`
+        // takes gravity off the weight), which shook a hammock under a heap
+        // apart once the push came every slice (`stepper_slices.rs`).
+        let weight = (push.iter())
+            .map(|j| match down == Vector::ZERO {
+                true => j.length() / per_kg,
+                false => j.dot(down).max(0.0) / per_kg,
+            })
             .collect();
-        Some(Grains { push, load })
+        Some(Grains { push, load, weight })
     }
 
     /// The velocity change in one of `substeps` substeps on `laden` (the
-    /// cloth with its load): the push's share, less gravity's on the load.
+    /// cloth with its load): the push's share, less gravity's on the
+    /// weight it holds up.
     pub fn apply(&self, laden: &ClothRun, substeps: u32, fall: Vector, dv: &mut [Vector]) {
         let share = 1.0 / substeps.max(1) as f32;
         for (i, d) in dv.iter_mut().enumerate() {
@@ -83,7 +93,7 @@ impl Grains {
             if w <= 0.0 || self.push.get(i).is_none_or(|j| j.length() <= TINY) {
                 continue;
             }
-            *d += (self.push[i] * share - fall * self.load[i]) * w;
+            *d += (self.push[i] * share - fall * self.weight[i]) * w;
         }
     }
 }

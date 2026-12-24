@@ -89,7 +89,7 @@ The proxy moves first, then the item's own deformers. The volume shows unmoved u
 
 ## Tips
 
-- The viewport preview is for placing and judging the volume. Renders don't include VDB Volumes yet.
+- Final renders in Cycles (**F9**, **Render Range**) include VDB Volumes, read from the same frame of the file the viewport shows. **Density**, **Opacity**, **Smoke Color**, **Emission**, **Temp Min**, **Temp Max**, **Blackbody** and **Exposure** carry over; the scene's own lights light the smoke, so the viewport's light, ambient, shadow, step and gamma rows don't. Renders read the voxels smoothly (cubic, not linear), so a thin flame or a coarse grid doesn't show the voxels as stripes. Deformers and the proxy don't bend the volume in renders yet, and the Preview, the Cycles viewport and renderer kits leave VDB Volumes out for now.
 - A volume that looks empty is often in a different unit: try **Unit Scale** 0.01, then press **Shift+A**.
 - Scenes with a VDB Volume save in a format older versions of the app can't open, and scenes with deformers on one in a still newer format.
 - A deformation is followed closely but smoothly: folds much smaller than the volume (about a 30th of its longest side) are rounded off.
