@@ -54,6 +54,9 @@ fn balloon() -> (Editor, u64, u64) {
         &format!("operandi.physics.continuum.make item:{water} type:liquid"),
     );
     set(&mut e, water, "domain value:[-0.5,0,-0.5,0.5,1,0.5]");
+    // Not the start size a 0.2 m box would get: the counts below are for
+    // 0.05 m voxels.
+    set(&mut e, water, "resolution value:0.05");
     set(&mut e, water, "fillMesh value:off");
     let skin = add_box(&mut e, "Balloon", dvec3(0., 0.5, 0.), 0.3);
     ok(&mut e, &format!("operandi.physics.cloth.make item:{skin}"));
