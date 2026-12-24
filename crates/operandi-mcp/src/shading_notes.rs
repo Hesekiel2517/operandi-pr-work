@@ -116,8 +116,8 @@ pub fn too_big(scene: &Scene, id: NodeId) -> Option<String> {
         return None;
     }
     let size = scene.item(t.locator?)?.transform.scale.max_element();
-    let (low, high) = scene.auto_size_box(id, false)?;
-    let parts = (high - low).max_element();
+    let (_, box_size) = scene.auto_size_box(id, false)?;
+    let parts = box_size.max_element();
     (parts > 0. && size > parts * TOO_BIG).then(|| {
         format!(
             "The texture is {size} m big and the parts it's on at most {parts:.3} m, so little of \
