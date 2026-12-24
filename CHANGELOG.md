@@ -5,6 +5,10 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A liquid Material Body has its own **Viscosity** and **Density**: thick
+  liquid like syrup or honey flows slowly, folds and coils, and heavier
+  liquid floats bodies higher. Scenes using them save as native version 202.
+
 - A Smoke Domain's **Rich Limit** lets fire run out of air: fuel thicker
   than the limit doesn't burn, so a rich fire burns only where the air
   mixes in, as a thin, folded sheet around its fuel, like a real flame.

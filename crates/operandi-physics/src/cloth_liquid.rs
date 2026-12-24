@@ -22,8 +22,6 @@ use parry3d::math::Vector;
 use crate::flip::{FlipDesc, FlipId};
 use crate::results::FrameState;
 
-/// kg/m³ of the liquid (a liquid's own density is a later step).
-const LIQUID_DENSITY: f32 = 1000.0;
 /// Drag across the cloth, as for a flat plate.
 const DRAG_ACROSS: f32 = 1.0;
 /// Drag along the cloth (skin friction), much less.
@@ -34,13 +32,14 @@ const SURFACE_SHARE: f32 = 0.5;
 /// Shorter than this a length counts as none.
 const TINY: f32 = 1.0e-12;
 
-/// A liquid that cloth meets: which one, its voxel size and how many
-/// particles fill a voxel.
+/// A liquid that cloth meets: which one, its voxel size, how many
+/// particles fill a voxel and its density, kg/m³.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LiquidOf {
     pub flip: FlipId,
     pub dx: f32,
     pub per_cell: f32,
+    pub density: f32,
 }
 
 impl LiquidOf {
@@ -52,6 +51,7 @@ impl LiquidOf {
                 flip: d.id,
                 dx: d.voxel_size,
                 per_cell: d.particles_per_cell.max(1) as f32,
+                density: d.density,
             })
             .collect()
     }
@@ -70,11 +70,12 @@ pub(crate) struct LiquidField {
 }
 
 /// What the liquid is at a point: how much of it is there (0 dry to 1
-/// under water) and how it moves.
+/// under water), how it moves and its density, kg/m³.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Wet {
     pub share: f32,
     pub velocity: Vector,
+    pub density: f32,
 }
 
 impl LiquidField {
@@ -109,6 +110,7 @@ impl LiquidField {
         let mut best = Wet {
             share: 0.0,
             velocity: Vector::ZERO,
+            density: 0.0,
         };
         for l in &self.liquids {
             let g = x / l.of.dx - Vector::splat(0.5);
@@ -132,6 +134,7 @@ impl LiquidField {
                 best = Wet {
                     share: share.min(1.0),
                     velocity: momentum / count,
+                    density: l.of.density,
                 };
             }
         }
@@ -217,14 +220,14 @@ pub(crate) fn wet_cloth(
         // shares fade over a voxel above the water, and a light sheet
         // floated on that fringe, a voxel too high.
         let under = ((wet.share - SURFACE_SHARE) / (1.0 - SURFACE_SHARE)).clamp(0.0, 1.0);
-        let lift = -gravity * (LIQUID_DENSITY * area[i] * sheet.thickness * under / m);
+        let lift = -gravity * (wet.density * area[i] * sheet.thickness * under / m);
         // Drag on the velocity after this substep's other changes.
         let rel = v[i] + dv[i] + lift * h - wet.velocity;
         let n = normal[i];
         let across = n * rel.dot(n);
         let along = rel - across;
         let drag = |part: Vector, coefficient: f32| {
-            let rate = LIQUID_DENSITY * coefficient * part.length() * area[i] * wet.share / m;
+            let rate = wet.density * coefficient * part.length() * area[i] * wet.share / m;
             // Implicit: the share of the relative velocity it takes away.
             part * (rate * h / (1.0 + rate * h))
         };

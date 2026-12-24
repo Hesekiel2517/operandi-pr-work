@@ -216,6 +216,18 @@ const STITCH_VERSION: u32 = 182;
 /// know the texture.
 const STITCH_HOLES_VERSION: u32 = 189;
 
+/// Version 202: a liquid with its own Viscosity or Density (PHYS-Q54).
+/// An older build would simulate it as water.
+const LIQUID_THICKNESS_VERSION: u32 = 202;
+
+fn has_liquid_thickness(scene: &Scene) -> bool {
+    let water = crate::physics_continua::WATER_DENSITY;
+    (scene.items.iter()).any(|item| {
+        item.continuum()
+            .is_some_and(|c| c.liquid_viscosity != 0.0 || c.liquid_density != water)
+    })
+}
+
 /// Version 201: a Smoke Domain whose fire swells (Expansion, PHYS-Q53),
 /// burns a share of its fuel (Burn Mode, PHYS-Q55) or runs out of air
 /// (Rich Limit, PHYS-Q56). An older build would burn it without swelling,
@@ -2212,8 +2224,9 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 97] = [
+    let checks: [(VersionCheck, u32); 98] = [
         (has_time_scale, TIME_SCALE_VERSION),
+        (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
         (has_surface_blobs, SURFACE_BLOBS_VERSION),
         (has_constraint_switch, CONSTRAINT_SWITCH_VERSION),
@@ -3258,6 +3271,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
+    if doc.version < LIQUID_THICKNESS_VERSION && has_liquid_thickness(&doc.scene) {
+        return Err(format!(
+            "A liquid with its own Viscosity or Density requires native version {LIQUID_THICKNESS_VERSION}"
+        ));
+    }
     if doc.version < FIRE_EXPANSION_VERSION && has_new_fire(&doc.scene) {
         return Err(format!(
             "A fire with Expansion, a Rich Limit or a Share of Fuel burn requires native version \

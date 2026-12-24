@@ -290,3 +290,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     **Rich Limit** to 3 (its hover text explains it) and simulate again:
     the flame's core goes dark and it burns as a thin glowing sheet around
     it, rising higher. Undo puts 0 back. Save, reopen: Rich Limit is 3.
+56. Thick, heavy liquid. Make a cube 0.3 m wide a Liquid Material Body
+    over a ground collider (Resolution 0.02). In Behaviour set
+    **Viscosity** to 5 (its hover text explains it): simulating, the
+    liquid sags and spreads slowly instead of splashing. Set **Density** to
+    4000: it spreads faster again, as if Viscosity were 1.25. Undo each.
+    Save and reopen with both set: they are kept.
