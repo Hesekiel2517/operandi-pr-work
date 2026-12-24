@@ -76,6 +76,7 @@ mod mpm_fill;
 mod mpm_gpu;
 mod mpm_material;
 mod mpm_pb;
+mod mpm_swell;
 mod mpm_world;
 pub mod opsim;
 mod opsim_read;
@@ -285,6 +286,8 @@ mod mpm_group_tests;
 mod mpm_pb_tests;
 #[cfg(test)]
 mod mpm_rest_tests;
+#[cfg(test)]
+mod mpm_swell_tests;
 #[cfg(test)]
 mod mpm_tests;
 #[cfg(test)]
