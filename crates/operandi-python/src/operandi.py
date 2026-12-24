@@ -347,6 +347,17 @@ def copy_set(item, id, offset=None, rotation=None, scale=None, hidden=None, vari
     run("operandi.replicator.set", item=int(item), merge=True, settings=settings)
 
 
+def mesh_check(items=None, gap=None, all=None):
+    """Checks meshes for mistakes, as the MCP bridge's mesh_check does,
+    and changes nothing: for each shown mesh (or `items` and their
+    children) whether it is closed, its open and non-manifold edges,
+    pieces, holes, volume and where it leaks, plus near_misses: pairs of
+    meshes closer than `gap` metres (default 2% of the smaller one's size)
+    without touching. Run it after each step."""
+    return _bridge("mesh_check", {"items": None if items is None else [int(i) for i in items],
+                                  "gap": gap, "all": all})
+
+
 def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
     """Sets the selection mode ("vertex", "edge", "polygon" or "item") and
     selects components of `item` (default the active item) by index:
@@ -632,7 +643,7 @@ def set_tag(item, kind, value):
     run("item.channel", item=item, name="tag:" + kind, value=value)
 
 
-def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None):
+def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matrices=None, maps=None):
     """The evaluated scene for a bridge to an outside renderer, as a dict:
     time, render size, render camera, every mesh (id, name, parent, visible,
     world, revision), materials by tag, lights, Replicators as scatters and
@@ -640,7 +651,11 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
     about it: intensity_unit, dissolve, size, shape, falloff, visibility,
     light_group, links, a mesh light's mesh and use_mesh_transform, a dome
     light's radiance (keys a kind doesn't use are left out). geometry: mesh ids (or "all") whose points, polygons,
-    tags, UVs and normals come too. time: seconds, the scene at that moment
+    tags, UVs and normals come too. maps: "all" or map names; each
+    geometry mesh then also has "maps", its vertex maps in the mesh's order:
+    name, kind ("uv", "weight", "color"), domain ("point" or "corner", in
+    polygons order), values (None where a map has no value) and, for UV
+    maps, selected. Maps it can't send are listed in "notes". time: seconds, the scene at that moment
     (the document doesn't move). lxo: True adds "lxo", the records an LXO
     import kept for kits (plug-in materials, node graphs and settings).
     matrices: which scatters carry their copies' world rows: None or "all"
@@ -656,6 +671,10 @@ def scene_snapshot(geometry=None, time=None, lxo=False, transforms=False, matric
         if not isinstance(geometry, str):
             geometry = ",".join(str(int(g)) for g in geometry)
         args["geometry"] = geometry
+    if maps is not None:
+        if not isinstance(maps, str):
+            maps = ",".join(str(m) for m in maps)
+        args["maps"] = maps
     if time is not None:
         args["time"] = float(time)
     if lxo:

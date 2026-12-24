@@ -6,7 +6,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 
 1. New scene, Add a Cube, move it to Y 3 m. Add a second cube, scale it to
    10 × 0.2 × 10 at Y 0. Properties of the first: no **Physics** tab.
-   Animate > Dynamics > Make Dynamic: the **Physics** tab appears with its
+   Animate > Dynamics > Bodies > Make Dynamic: the **Physics** tab appears with its
    rows and a **Dynamics Solver** item appears in Items. Make the floor a
    Collider. In a build without physics, Animate has no Dynamics menu.
 2. Press play: the cube falls and lands on the floor; the cache bar under
@@ -36,7 +36,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     with Rapier, a stack of eight cubes stands, and undo puts Rapier back.
 12. Constraints (stage 2). Two dynamic cubes side by side at 3 m and a
     collider ceiling just above them. Select the left cube, then the right
-    one, Animate > Dynamics > Add Hinge Constraint: a Constraint item sits
+    one, Animate > Dynamics > Constraints > Add Hinge Constraint: a Constraint item sits
     between them with an axis cross, a long red X axis and dotted lines to
     both cubes; the Dynamics Constraint tab shows Body A Left, Body B Right.
     Ctrl+Z removes it.
@@ -50,7 +50,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     about the item's X axis; Limits on at -45° / 45°: it stops there.
     Save, reopen: the constraint and its settings come back.
 16. Forces (stage 3). Four dynamic cubes on a collider floor. Animate >
-    Dynamics > Add Wind Force: a Force item with an arrow along Y and two
+    Dynamics > Forces > Add Wind Force: a Force item with an arrow along Y and two
     dotted lines; its Dynamics Force tab shows Type Wind, Strength 2 1/s,
     Speed 5 m/s. Rotate it 90° about Z: Simulate, the cubes slide sideways.
     Ctrl+Z removes the force.
@@ -66,7 +66,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 20. Events: drop a cube from 3 m onto the floor: a light tick appears above
     the cache bar where it lands. A breaking glue (step 14) gives a red
     tick. Save, reopen: force, goal and their settings come back.
-21. Particles (stage 4). A collider floor. Animate > Dynamics > Add
+21. Particles (stage 4). A collider floor. Animate > Dynamics > Particles > Add
     Particles (Point Emitter): a Particles item and a Particle Emitter at
     the origin with an arrow up. Lift the emitter 2 m and play: dots
     rise, fall and bounce on the floor; the Particles tab counts them.
@@ -86,7 +86,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
 26. Dynamic Replicator (stage 5). A collider floor, a small rock mesh and
     an Instancer with a Point Source of about 200 points 2 m up and the
     rock as Prototype, Random Rotation 180°. Select the Instancer,
-    Animate > Dynamics > Make Dynamic: it gets a Physics tab (no Goal
+    Animate > Dynamics > Bodies > Make Dynamic: it gets a Physics tab (no Goal
     section). Play: the rocks fall, tumble and pile up on the floor.
 27. Random Scale 50 %: Simulate again; big rocks rest higher than small
     ones and keep their size. Collision Shape Sphere: they roll away.
@@ -98,7 +98,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     the points and the Physics tab back. Save, reopen: the frozen pile.
 30. Cloth (stage 6). A collider box 0.5 m high, and above it a plane
     1.5 m wide with about 30 × 30 segments at y = 1. Select the plane,
-    Animate > Dynamics > Make Cloth: it gets a Cloth tab. Play: it falls,
+    Animate > Dynamics > Cloth > Make Cloth: it gets a Cloth tab. Play: it falls,
     drapes over the box with folds at the corners and stops; nothing
     pokes through. Scrub back to the start: the flat plane.
 31. A vertical plane; in Vertex mode select its top row, Pin Selected
@@ -128,12 +128,12 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     with the Pen (Type Polyline), Make Cloth, pin its first point and
     play: it swings down and hangs at its length. Drop a second rope
     across a collider sphere: it drapes over it. A closed cube with a few
-    subdivisions, Animate > Dynamics > Make Soft Body, dropped onto the
+    subdivisions, Animate > Dynamics > Cloth > Make Soft Body, dropped onto the
     corner of a collider box: it lands, wobbles and tumbles off keeping
     its shape; Keep Shape 0 on the Cloth tab: the same cube slumps. Save,
     reopen: Keep Shape and Mass per Length come back.
 36. Shatter (stage 8). A 1 m cube at y = 3 over a collider floor;
-    Animate > Dynamics > Shatter: it gets a "Pieces" group with 20 piece
+    Animate > Dynamics > Shatter > Shatter: it gets a "Pieces" group with 20 piece
     meshes and a Bonds group, the cube itself hides. Play: it lands and
     breaks apart. Select the Bonds' constraints and set Break Force to
     100000: it lands whole. Shatter (Impact) on a sphere: small pieces in
@@ -144,7 +144,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     stays in bigger chunks. Shatter Preset > Glass on a sphere: many small
     pieces around its middle, light bonds. Switch the solver to AVBD: the
     pieces still hold until the landing.38. Sand, snow, soil and liquids (stages 8 and 10). A 0.5 m cube at y = 1
-    over a collider floor; Animate > Dynamics > Make Sand: it gets a
+    over a collider floor; Animate > Dynamics > Materials > Make Sand: it gets a
     Material Body tab. Play: past the start frame the cube turns into
     points that fall and settle into a pile; frame 0 shows the cube again.
     Type Soil: the pile stands steeper. Type Liquid: the points spread flat
@@ -152,13 +152,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     the Domain section: Min and Max rows show the box it had. Add a
     Replicator with a small sphere on the cube: a sphere on every grain.
     Save, reopen: the type and settings come back, and so does the cache.
-39. Smoke and fire (stage 9). A 0.3 m box at y = 0.3; Animate > Dynamics >
+39. Smoke and fire (stage 9). A 0.3 m box at y = 0.3; Animate > Dynamics > Smoke and Fire >
     Make Fire Source: a Smoke Domain appears around it and the box gets a
     Smoke Source tab. Play: flames rise from the box and turn to smoke
     above them; frame 0 shows an empty domain. Put a collider sphere
     above the box: the smoke flows around it. Make Smoke Source on a
-    Locator instead: grey smoke from a ball. Voxel Size 0.02 on the
-    domain: the tab refuses it past 256³. Export VDB Sequence… into an
+    Locator instead: grey smoke from a ball. Voxel Size 0.0001 on the
+    domain: the tab refuses it past 2048³. Export VDB Sequence… into an
     empty folder: one .vdb per simulated frame; load one into a new VDB
     Volume item: the same smoke. Save, reopen: domain and source settings
     come back.
@@ -304,7 +304,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     fall. Change When to `dist(Ball) < 0.3` with a collider sphere Ball
     off to the side: nothing wakes; move Ball next to them: they fall.
     Type `dist(Steam)`: the solver's tab lists the rule as not a body.
-44. Particles born from elements (plan section 9). Add Particles (Point
+58. Particles born from elements (plan section 9). Add Particles (Point
     Emitter) with Burst 1, Rate 0, Speed 8. Add Particle Emitter for the
     same Particles item, Type Element Values: Elements From, Emit by Value
     and Inherit Values light up, the Event System row stays grey. Elements
@@ -314,3 +314,33 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     rocket rises, bursts into sparks, and each spark bursts again. Clear
     Emit by Value: the solver's tab names the emitter. Save, reopen: the
     emitter keeps its type and rows.
+59. A fine, wide smoke domain (section 12). A Smoke Domain at the origin,
+    Grow off, Size 6, 1, 6, Voxel Size 0.01: the tab shows 600 × 100 ×
+    600 voxels and takes it. Two 0.1 m boxes made Smoke Sources near
+    opposite corners (−2.6, 0.2, −2.6 and 2.6, 0.7, 2.6). Simulate to
+    frame 10: both plumes show, sharp, and memory stays low. Voxel Size
+    0.0005: refused past 2048³. Export VDB Sequence…: the files load into
+    a new VDB Volume item with both plumes. Size 0.05, 0.1, 0.05 and Voxel
+    Size 0.0002 (a match flame's box): taken, 250 × 500 × 250.
+60. Simulation at the timeline. A scene with a dynamic cube, nothing
+    selected: the timeline's button row ends in Simulate and Clear Cache.
+    Simulate: Cancel, Clear Cache and "Simulating 37 of 250, about 2 min
+    left" take their place; hover Cancel for the long text. Cancel: the
+    status line says the frames done are kept. Extended buttons (») on
+    in a narrow window: first the progress, then Clear Cache is left out
+    before it would cover the gear at the right. Play over frames that aren't simulated and Cancel: playback
+    stops too. Delete the solver: the buttons are gone. Animate > Dynamics
+    > Cancel Simulation is greyed while nothing runs.
+61. Start size and estimate. A 10 cm cube, Animate > Dynamics > Materials >
+    Make Liquid: Resolution reads 1 cm and Estimate 8,000
+    particles (Make Sand: 5 mm, 8,000 grains); it plays as splashing water, not two drops. A 1 m cube
+    still gets 5 cm. Type Resolution 1 cm on the 1 m cube: Estimate turns
+    red and says it is more than 4 million. A 10 cm cube, Smoke and Fire >
+    Make Fire Source: a 40 × 60 × 40 cm domain with 1 cm voxels around it,
+    flames of a fitting size. The Dynamics Solver's tab shows Estimated
+    Size for the whole range.
+62. Dynamics menu. Animate > Dynamics has eight submenus (Bodies,
+    Constraints, Shatter, Forces, Particles, Cloth, Materials, Smoke and
+    Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
+    Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
+    Surface force.

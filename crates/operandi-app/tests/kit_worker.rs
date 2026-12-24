@@ -651,7 +651,7 @@ fn kit_worker_runs_an_item_drawing_callback() {
         arguments: json!({
             "item": 5,
             "name": "Ring Marker",
-            "values": { "radius": 2.0, "spokes": 3, "outline": true },
+            "values": { "radius": 2.0, "spokes": 3, "outline": true, "solid": true },
         }),
     };
     worker.submit(request.clone(), WAIT).unwrap();
@@ -663,8 +663,9 @@ fn kit_worker_runs_an_item_drawing_callback() {
         panic!("expected a drawn reply");
     };
     assert_eq!(basis, request.basis);
-    // Ring, centre, label, three spokes and the dashed outline.
-    assert_eq!(draw.len(), 7);
+    // Ring, centre, label, three spokes, the dashed outline and the
+    // shaded pyramid.
+    assert_eq!(draw.len(), 8);
     assert!(draw.iter().all(|mark| mark.space == Space::ItemMetres));
     assert!(matches!(
         draw[0].primitive,
@@ -673,6 +674,11 @@ fn kit_worker_runs_an_item_drawing_callback() {
     assert!(matches!(
         &draw[6].primitive,
         Primitive::Polyline { points, closed: true, dashed: true } if points.len() == 4
+    ));
+    assert!(matches!(
+        &draw[7].primitive,
+        Primitive::Mesh { points, triangles, colors }
+            if points.len() == 5 && triangles.len() == 6 && colors.len() == 5
     ));
     assert_eq!(
         kit_draw_check::check(&draw, &Profile::item(1 << 20)),

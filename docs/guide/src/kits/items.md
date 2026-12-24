@@ -141,7 +141,7 @@ def draw_marker(arguments):
 (every field, with defaults filled in), `size`, `selected`, `active`
 and the kit's `generation`; with `draw_time`, also `time_ticks` and
 `time_seconds`. The sample in `fixtures/kit-api/item-draw` draws a ring
-with spokes, a dashed square and the item's name.
+with spokes, a dashed square, the item's name and a shaded pyramid.
 
 **What an entry can be.** `primitive.kind` is `line` (`start`, `end`),
 `ring` (`center`, `normal`, `radius`), `point` (`position`), `label`
@@ -149,6 +149,25 @@ with spokes, a dashed square and the item's name.
 `closed` and `dashed`). A polyline is one entry however many points it
 has, so a curve or a dashed outline doesn't need hundreds of lines;
 tools and widgets can use it too.
+
+`mesh` (`points`, `triangles`, and optionally `colors`) is a shaded
+preview surface, for item drawings only. `triangles` lists corner
+numbers into `points`, three at a time, counter-clockwise seen from the
+front; `colors` gives every point an sRGB colour from 0 to 1, or is left
+out for the role's colour. It draws shaded and hidden behind geometry
+like a mesh, and a selected item's preview lights up like a selected
+mesh. It isn't a mesh, though: you can't edit it, and renders and
+exports don't see it. A kit that wants it rendered makes a real mesh or
+uses a Mesh Stack step. A mesh entry must be `tested`, and every corner
+number must name a point.
+
+```python
+{"space": "item_metres", "depth": "tested", "role": "guide",
+ "primitive": {"kind": "mesh",
+               "points": [[0, 0, 0], [1, 0, 0], [0, 0, 1]],
+               "triangles": [[0, 2, 1]],
+               "colors": [[0.2, 0.4, 0.9]] * 3}}
+```
 
 - `space`: `item_metres` puts points in the item's own space, so the
   drawing moves, turns and scales with the item and its parents without
@@ -173,12 +192,12 @@ answer arrives, the item shows its box.
 without the kit, and the status line says why once:
 `Kit sample_item_draw: Ring Marker (item 7) draws its box: …`. That
 happens when the list has a number that isn't finite, a label over 256
-bytes, a screen point or a handle, when one item's list is over 1 MiB,
+bytes, a screen point, a handle or a mesh corner number with no point, when one item's list is over 1 MiB,
 or when all of a kit's drawings together are over 192 MiB. A kit that
 is off, failed or doesn't answer also leaves its items as boxes.
 
-Clicking a drawn line, ring, point or polyline in Items mode selects
-the item. Drawings belong to the 3D view only: they aren't saved, and
+Clicking a drawn line, ring, point, polyline or preview mesh in Items
+mode selects the item. Drawings belong to the 3D view only: they aren't saved, and
 renders, exports and the snapshot don't see them.
 
 `operandi.kit.itemDraw item:<id>` asks the kit once, without the 3D
