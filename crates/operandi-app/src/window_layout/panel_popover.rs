@@ -13,7 +13,8 @@
 //! just right of the pointer.
 //! Opening another popover while one is pinned keeps the pinned one, so
 //! several pinned popovers can float together (UIC-185).
-//! Provisional: each panel's size, and that a pinned popover doesn't come
+//! A form popover's corner resizes it (popover_size.rs).
+//! Provisional: each panel's usual size, and that a pinned popover doesn't come
 //! back after a relaunch.
 use crate::command_handlers::Commands;
 use crate::panel_registry::{self, PanelKind};
@@ -34,7 +35,8 @@ const NEAR_POINTER: Vec2 = vec2(14., 12.);
 /// "a dynamic toolbar just to the right of your mouse"): its top-left is
 /// this far right of and up from it.
 const RIGHT_OF_POINTER: Vec2 = vec2(16., -12.);
-/// A form popover's size (provisional): a toolbox column.
+/// A form popover's size until its corner is dragged (provisional): a
+/// toolbox column.
 const FORM_SIZE: Vec2 = vec2(260., 520.);
 /// What a form popover's panel id starts with.
 const FORM_PREFIX: &str = "form.";
@@ -164,8 +166,8 @@ impl PopPanel {
         }
     }
 
-    /// Its size (provisional): narrow lists, wide strips.
-    fn size(&self) -> Vec2 {
+    /// Its usual size (provisional): narrow lists, wide strips.
+    pub(crate) fn size(&self) -> Vec2 {
         match self {
             PopPanel::Toolbox => vec2(260., 600.),
             PopPanel::ToolSet(_) => vec2(300., 760.),
@@ -387,7 +389,7 @@ impl Operandi {
         open: &PanelPopover,
     ) -> (Rect, crate::popup_title::TitleAction) {
         let screen = ctx.content_rect();
-        let size = open.panel.size().min(screen.size() - vec2(16., 16.));
+        let size = self.popover_size(&open.panel, screen);
         let at = open.at.unwrap_or_else(|| {
             ctx.input(|i| i.pointer.latest_pos())
                 .unwrap_or(screen.center())
@@ -444,6 +446,9 @@ impl Operandi {
                         })
                     });
                 });
+                if matches!(open.panel, PopPanel::Form(_)) {
+                    self.popover_corner(ui, ui.min_rect(), &open.panel);
+                }
             });
         (shown.response.rect, title)
     }
@@ -452,6 +457,7 @@ impl Operandi {
     fn open_popover_frame(&mut self, ctx: &Context) -> Option<Rect> {
         let open = self.panel_popovers.active.clone()?;
         let (rect, title) = self.draw_popover(ctx, &open);
+        let resizing = self.panel_popovers.resizing.is_some();
         let Some(p) = self
             .panel_popovers
             .active
@@ -480,6 +486,10 @@ impl Operandi {
         let near = |q: Pos2| rect.expand(ROLL_OFF).contains(q);
         if hover.is_some_and(near) {
             p.entered = true;
+        }
+        // Letting go of the corner past the smallest size isn't leaving.
+        if resizing {
+            p.entered = false;
         }
         if p.pinned {
             return Some(rect);

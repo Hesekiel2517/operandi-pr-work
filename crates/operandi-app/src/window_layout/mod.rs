@@ -75,6 +75,9 @@ pub(crate) mod panel_tab_keys;
 pub(crate) mod panel_tab_keys_tests;
 pub(crate) mod panels;
 pub(crate) mod part_center_menu;
+pub(crate) mod popover_size;
+#[cfg(test)]
+pub(crate) mod popover_size_tests;
 #[cfg(test)]
 pub(crate) mod reset_layout_dock_tests;
 pub(crate) mod selection_toggles;

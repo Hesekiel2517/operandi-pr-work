@@ -496,6 +496,10 @@ struct PanelPopovers {
     active: Option<panel_popover::PanelPopover>,
     /// Pinned popovers placed beside the active one.
     pinned: Vec<panel_popover::PanelPopover>,
+    /// The sizes the user dragged; `None` until read (popover_size.rs).
+    sizes: Option<window_layout::popover_size::PopoverSizes>,
+    /// The popover whose corner is being dragged (popover_size.rs).
+    resizing: Option<window_layout::popover_size::Resizing>,
     /// The tab each toolbox popover showed last (tool_set_popover.rs).
     tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
