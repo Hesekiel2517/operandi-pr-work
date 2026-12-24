@@ -727,6 +727,9 @@ fn run_op(
     };
     // A Selection input that picked nothing: nothing to do (PG-04).
     if selection.as_ref().is_some_and(Vec::is_empty) {
+        notes.push(crate::meshops::meshop_selection_empty::note(
+            &rows, input, element,
+        ));
         return Ok((input.clone(), notes));
     }
     let (clean, groups) = crate::meshop_selection::split_groups(input);
