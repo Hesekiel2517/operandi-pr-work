@@ -32,9 +32,7 @@ A mesh item's points and polygons (item space, metres) as {"item", "points", "po
 
 data=True adds the rest of the mesh in the shapes mesh_set takes: materials (a tag per polygon), parts, kinds, uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases. So a script can read a mesh, change part of it and write it back.
 
-evaluated=True reads the mesh after its Mesh Operations, as renders and
-exports do, instead of the Base Mesh. A mesh without operations gives
-its own points and polygons.
+evaluated=True reads the mesh after its Mesh Operations, as renders and exports do, instead of the Base Mesh. A mesh without operations gives its own points and polygons.
 
 ### `operandi.file_meshes(path)`
 
