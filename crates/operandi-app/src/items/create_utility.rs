@@ -962,24 +962,42 @@ impl Operandi {
     }
 
     /// Dimensions: the measured box as (size, centre, axes), world space.
-    /// Nothing selected measures every point of the active mesh (DIM-03).
+    /// With no component picks, measure the whole target meshes (DIM-03).
     pub(crate) fn dimension_box(&self) -> Option<(DVec3, DVec3, [DVec3; 3])> {
         if !self.dimensions.on {
             return None;
         }
-        let item = self.editor.scene.active().filter(|i| i.is_mesh())?;
-        let world = self.editor.scene.world_matrix(item.id).ok()?;
-        let s = &self.editor.scene.selection;
-        let mesh = &item.mesh;
-        let mut points = s.points(mesh);
-        if points.is_empty() {
-            points = (0..mesh.vertices.len() as u32).collect();
+        let scene = &self.editor.scene;
+        let selection = &scene.selection;
+        let targets = if selection.mode.is_item_selection() {
+            scene.selected_meshes()
+        } else {
+            // Match the component tools: an empty pick measures the whole
+            // mesh only when no active mesh has a component picked.
+            scene
+                .mesh_edit_targets()
+                .unwrap_or_else(|| selection.item.into_iter().collect())
+        };
+        let mut pts = Vec::new();
+        for id in targets {
+            let Some(item) = scene.item(id).filter(|i| i.is_mesh()) else {
+                continue;
+            };
+            let world = scene.world_matrix(id).ok()?;
+            let mesh = &item.mesh;
+            let points = selection.points_of(id, mesh);
+            let to_world = |&p| world.transform_point3(p);
+            if points.is_empty() {
+                pts.extend(mesh.vertices.iter().map(to_world));
+            } else {
+                pts.extend(
+                    points
+                        .into_iter()
+                        .filter_map(|v| mesh.vertices.get(v as usize))
+                        .map(to_world),
+                );
+            }
         }
-        let pts: Vec<DVec3> = points
-            .iter()
-            .filter_map(|&v| mesh.vertices.get(v as usize))
-            .map(|p| world.transform_point3(*p))
-            .collect();
         if pts.is_empty() {
             return None;
         }
