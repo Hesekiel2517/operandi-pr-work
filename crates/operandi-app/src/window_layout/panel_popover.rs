@@ -438,6 +438,9 @@ impl Operandi {
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| self.kit_panel_ui(ui, id));
                             }
+                            PopPanel::Form(id) if self.is_mode_toolbox(id) => {
+                                self.mode_toolbox_ui(ui, id)
+                            }
                             PopPanel::Form(id) => {
                                 egui::ScrollArea::vertical()
                                     .auto_shrink([false, false])

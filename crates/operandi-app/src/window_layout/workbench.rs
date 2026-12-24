@@ -78,8 +78,8 @@ pub(crate) struct State {
     pub(crate) rects: BTreeMap<String, Rect>,
     /// Where each Tool Properties row was drawn, by `<tool>/<key>`.
     pub(crate) property_rects: BTreeMap<String, Rect>,
-    /// The control being dragged, by index, in the form being edited.
-    drag: Option<usize>,
+    /// The control being dragged: its form's id and its index there.
+    drag: Option<(String, usize)>,
     /// Custom icon pictures, by path (`None`: it didn't load).
     icons: HashMap<String, Option<TextureHandle>>,
     /// The control a Custom Icon file panel is choosing for.
@@ -87,6 +87,13 @@ pub(crate) struct State {
     /// A right-click menu text field being typed in: set when it loses
     /// focus or the menu closes, dropped on Esc.
     draft: Option<Draft>,
+}
+
+impl State {
+    /// Forget what a right-click menu's field holds (Esc).
+    pub(crate) fn drop_draft(&mut self) {
+        self.draft = None;
+    }
 }
 
 /// A right-click menu text field's typed value, not yet set.
@@ -121,7 +128,7 @@ pub(crate) fn default_label(c: &Control) -> String {
 
 /// What a right-click menu's Label field starts from: the label shown
 /// now (empty for an icon-only button).
-fn shown_label(c: &Control) -> String {
+pub(crate) fn shown_label(c: &Control) -> String {
     if let Some(text) = &c.divider {
         return text.clone();
     }
@@ -215,6 +222,9 @@ pub(crate) fn control_name(c: &Control) -> String {
     if let Some(p) = &c.property {
         return p.replace('/', " · ");
     }
+    if let Some(text) = &c.heading {
+        return text.clone();
+    }
     // Menus as forms: a live list is one item, named by its source.
     if let Some(source) = &c.list {
         return format!("{} (live)", crate::menu_forms::list_title(source));
@@ -272,6 +282,7 @@ impl Operandi {
     pub(crate) fn workbench_frame_begin(&mut self, ctx: &Context) {
         self.workbench.click_now = ctx.input(|i| i.pointer.primary_clicked());
         self.workbench.rects.clear();
+        self.end_edit_of_closed_toolbox();
         // The Form Editor's Pick (UIC-212, UIC-314) stops the same way.
         self.form_pick_frame_begin(ctx);
         self.form_copy_frame_begin(ctx);
@@ -457,11 +468,15 @@ impl Operandi {
     }
 
     fn workbench_form(&self, id: &str) -> std::result::Result<Form, String> {
+        // A Dynamic Toolbox's group, as its edit rows show it.
+        if let Some(group) = self.own_group(id) {
+            return Ok(group);
+        }
         let form = self
             .forms
             .get(id)
             .ok_or_else(|| format!("No form called {id}"))?;
-        if !form.workbench {
+        if !form.workbench && !self.is_mode_toolbox(id) {
             return Err(format!(
                 "Form {id} isn't a workbench: tick Customizable Workbench in System > Form Editor"
             ));
@@ -476,6 +491,19 @@ impl Operandi {
         id: &str,
         change: impl FnOnce(&mut Form) -> std::result::Result<String, String>,
     ) -> std::result::Result<String, String> {
+        if let Some(group) = self.edited_group(id) {
+            // Edits stay in this toolbox (toolbox_edit.rs).
+            let group = group?;
+            let own = self.workbench_form(&group)?;
+            return self.form_edit(&group, |f| {
+                f.controls = own.controls;
+                let status = change(f)?;
+                // A toolbox row always has its name: a cleared label is
+                // the default one again.
+                f.controls.iter_mut().for_each(|c| c.no_label = false);
+                Ok(status)
+            });
+        }
         self.workbench_form(id)?;
         self.form_edit(id, change)
     }
@@ -528,6 +556,10 @@ impl Operandi {
         control: Control,
     ) -> std::result::Result<String, String> {
         let id = self.workbench_id(form);
+        let mut control = control;
+        if self.is_mode_toolbox(crate::form::inline_path::root(&id)) {
+            Self::fit_mode_toolbox(&mut control)?;
+        }
         let name = control_name(&control);
         self.workbench_edit(&id, |f| {
             f.controls.push(control);
@@ -605,6 +637,9 @@ impl Operandi {
     /// `operandi.workbench.*` (registry, `command_handlers.rs`).
     pub(crate) fn workbench_command(&mut self, name: &str, rest: &str) {
         let result = self.workbench_run(name, rest);
+        if name == "operandi.workbench.edit" {
+            self.keep_edited_toolbox_open();
+        }
         self.workbench_report(result);
     }
 
@@ -923,17 +958,22 @@ impl Operandi {
 
     /// The Edit Workbench button, and while editing the edit tools
     /// (UIC-212).
-    fn workbench_tools(&mut self, ui: &mut Ui, id: &str, editing: bool, top: bool) {
+    pub(crate) fn workbench_tools(&mut self, ui: &mut Ui, id: &str, editing: bool, top: bool) {
+        let by_mode = self.is_mode_toolbox(id);
         let edit_line = format!("operandi.workbench.edit form:{id}");
         let edit_label = if editing {
             "Done"
         } else if top {
             "Edit"
+        } else if by_mode {
+            "Edit Toolbox"
         } else {
             "Edit Workbench"
         };
         let edit_tip = if editing {
-            "Stop editing this workbench"
+            "Stop editing"
+        } else if by_mode {
+            "Edit the tools for this selection mode: Pick to Add, drag to reorder, right-click a tool to rename or delete it (UIC-212)"
         } else {
             "Edit Workbench: Pick to Add, drag to reorder, right-click an item for its properties (UIC-212)"
         };
@@ -941,7 +981,13 @@ impl Operandi {
             self.workbench_tool(ui, edit_label, &edit_line, edit_tip);
             return;
         }
-        let count = self.forms.get(id).map_or(0, |f| f.controls.len());
+        let count = self
+            .edited_group(id)
+            .and_then(|group| self.own_group(&group.ok()?))
+            .or_else(|| self.forms.get(id).cloned())
+            .map_or(0, |f| f.controls.len());
+        // Reverting a toolbox the user made would delete it.
+        let shipped = self.forms.shipped(id).is_some();
         let tools = |ui: &mut Ui, a: &mut Operandi| {
             a.workbench_tool(ui, edit_label, &edit_line, edit_tip);
             a.workbench_tool(
@@ -998,12 +1044,18 @@ impl Operandi {
                 &format!("operandi.workbench.undo form:{id}"),
                 "Take back the last workbench edit (not a scene undo step)",
             );
-            a.workbench_tool(
-                ui,
-                "Revert",
-                &format!("operandi.form.revert {id}"),
-                "Drop your changes: the shipped workbench shows again (LAY-87)",
-            );
+            if shipped {
+                a.workbench_tool(
+                    ui,
+                    "Revert",
+                    &format!("operandi.form.revert {id}"),
+                    if by_mode {
+                        "Drop your changes in every selection mode: the shipped toolbox shows again (LAY-87)"
+                    } else {
+                        "Drop your changes: the shipped workbench shows again (LAY-87)"
+                    },
+                );
+            }
         };
         if top {
             tools(ui, self);
@@ -1324,10 +1376,20 @@ impl Operandi {
     /// While editing: each item one row (one chip along the top), dragged
     /// to reorder, right-clicked for its properties. Labelled dividers are
     /// drawn open and don't fold (LAY-82).
-    fn workbench_edit_items(&mut self, ui: &mut Ui, id: &str, top: bool) {
-        let Some(form) = self.forms.get(id).cloned() else {
+    pub(crate) fn workbench_edit_items(&mut self, ui: &mut Ui, id: &str, top: bool) {
+        let Some(form) = self
+            .own_group(id)
+            .or_else(|| self.forms.get(id).cloned())
+        else {
             return;
         };
+        let by_mode = crate::form::inline_path::is_inline(id);
+        let dragged = self
+            .workbench
+            .drag
+            .as_ref()
+            .filter(|(form, _)| form == id)
+            .map(|(_, index)| *index);
         if form.controls.is_empty() {
             ui.weak("Empty: Pick to Add, then click a button, a Tool Properties row, a preset or a Command History line.");
             return;
@@ -1348,10 +1410,10 @@ impl Operandi {
                 control,
                 rect,
                 &response,
-                self.workbench.drag == Some(index),
+                dragged == Some(index),
             );
             if response.drag_started() {
-                self.workbench.drag = Some(index);
+                self.workbench.drag = Some((id.to_owned(), index));
             }
             if response.drag_stopped() {
                 released = Some(index);
@@ -1367,9 +1429,15 @@ impl Operandi {
             let menu = egui::Popup::default_response_id(&response);
             egui::Popup::context_menu(&response)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| self.workbench_item_menu(ui, menu, id, index, control));
+                .show(|ui| {
+                    if by_mode {
+                        self.toolbox_item_menu(ui, menu, id, index, control)
+                    } else {
+                        self.workbench_item_menu(ui, menu, id, index, control)
+                    }
+                });
         }
-        let Some(from) = self.workbench.drag else {
+        let Some(from) = dragged else {
             return;
         };
         let Some(at) = ui.ctx().pointer_latest_pos() else {
@@ -1515,7 +1583,7 @@ impl Operandi {
     /// the menu, a click elsewhere (in the menu or outside it) or Set sets
     /// it, Esc drops it ([`Draft`]).
     #[allow(clippy::too_many_arguments)]
-    fn menu_text(
+    pub(crate) fn menu_text(
         &mut self,
         ui: &mut Ui,
         menu: Id,
