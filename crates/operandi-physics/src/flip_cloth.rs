@@ -8,7 +8,8 @@
 //! voxel face whose link between the two voxel centres goes through a
 //! cloth triangle is shut in the pressure projection, with the cloth's
 //! velocity there across it, the way a body's faces are: no liquid flows
-//! through, and the cloth's motion pushes the liquid. A particle whose hop
+//! through, and the cloth's motion across itself pushes the liquid (its
+//! motion along itself doesn't). A particle whose hop
 //! would take it through a triangle stops on its own side, with the
 //! cloth's velocity across it. What the liquid does to the cloth is in
 //! `cloth_liquid.rs`.
@@ -98,9 +99,10 @@ pub(crate) struct ClothWalls {
 }
 
 impl ClothWalls {
-    /// The triangles of `sheets` from `cloths`, moved on by
-    /// `since` seconds along their points' velocities, bucketed in voxels
-    /// of `dx`.
+    /// The triangles of `sheets` from `cloths` (but those on a torn
+    /// spring, a burnt point or rubber peeling off the liquid it held,
+    /// `cloth_hold::peeling`), moved on by `since` seconds along their
+    /// points' velocities, bucketed in voxels of `dx`.
     pub fn new(sheets: &[ClothSheet], cloths: &[ClothFrame], since: f32, dx: f32) -> ClothWalls {
         ClothWalls::build(sheets, cloths, Some(since), dx)
     }
@@ -123,8 +125,16 @@ impl ClothWalls {
                 continue;
             };
             let n = frame.positions.len().min(frame.velocities.len());
+            let removed = frame.removed();
+            let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
+            let peeling = crate::cloth_hold::peeling(frame, &removed);
             for t in &sheet.triangles {
-                if t.iter().any(|&i| i as usize >= n) {
+                // A torn spring or a burnt point opened the cloth there:
+                // the liquid goes through the gap. Rubber peeling off the
+                // water it held is no wall either.
+                if t.iter().any(|&i| i as usize >= n || gone(i) || peeling(i))
+                    || crate::cloth_tear::on_torn(t, &frame.torn)
+                {
                     continue;
                 }
                 let velocity = match since {
@@ -651,6 +661,7 @@ fn shut_across(
     if normal[axis].abs() <= TINY {
         return;
     }
+    let across = normal.normalize();
     for jv in v0..=v1 {
         for ju in u0..=u1 {
             let mut start = Vector::ZERO;
@@ -673,7 +684,11 @@ fn shut_across(
             ijk[u] = ju;
             ijk[v] = jv;
             let face = ijk[0] + size[0] * (ijk[1] + size[1] * ijk[2]);
-            let speed: f32 = (0..3).map(|c| w.velocity[c][axis] * weights[c]).sum();
+            // Only the cloth's motion across itself pushes the liquid: a
+            // sheet sliding along its plane (a popped balloon's rubber
+            // peeling back) leaves the liquid be.
+            let moving: Vector = (0..3).map(|c| w.velocity[c] * weights[c]).sum();
+            let speed = moving.dot(across) * across[axis];
             faces.open[axis][face] = 0.0;
             faces.velocity[axis][face] = speed;
             shut.push(ShutFace {

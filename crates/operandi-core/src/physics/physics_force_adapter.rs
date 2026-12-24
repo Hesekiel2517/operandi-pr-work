@@ -27,10 +27,14 @@ pub(crate) fn add_forces_and_goals(
         .filter(|b| b.kind == op::BodyKind::Dynamic)
         .map(|b| b.id.0)
         .collect();
-    // What forces may push: dynamic bodies, particle systems and cloth.
+    // What forces may push: dynamic bodies, particle systems, cloth,
+    // Material Bodies, liquid and smoke (each solver applies them).
     let mut pushed = dynamic.clone();
     pushed.extend(out.setup.particles.iter().map(|p| p.id.0));
     pushed.extend(out.setup.cloths.iter().map(|c| c.id.0));
+    pushed.extend(out.setup.mpms.iter().map(|m| m.id.0));
+    pushed.extend(out.setup.flips.iter().map(|f| f.id.0));
+    pushed.extend(out.setup.smokes.iter().map(|s| s.id.0));
     if pushed.is_empty() {
         return Ok(());
     }
@@ -47,7 +51,7 @@ pub(crate) fn add_forces_and_goals(
         if !f.enabled {
             continue;
         }
-        match force_desc(start, item, f, &pushed, &replicas) {
+        match force_desc(start, item, f, (&pushed, &replicas), &out.setup.smokes) {
             Ok(Some(desc)) => {
                 out.setup.forces.push(desc);
                 animated.push(item.id);
@@ -100,13 +104,14 @@ pub(crate) fn add_forces_and_goals(
 }
 
 /// The crate's force for one item; `None` when it reaches none of this
-/// solver's dynamic bodies and particle systems (`pushed`).
+/// solver's dynamic bodies and particle systems (`pushed`). A Smoke Flow
+/// force reads one of the solver's `smokes`.
 fn force_desc(
     scene: &Scene,
     item: &Item,
     f: &PhysicsForce,
-    pushed: &BTreeSet<u64>,
-    replicas: &BTreeMap<u64, Vec<u64>>,
+    (pushed, replicas): (&BTreeSet<u64>, &BTreeMap<u64, Vec<u64>>),
+    smokes: &[op::SmokeDesc],
 ) -> Result<Option<op::ForceDesc>> {
     let bodies = if f.bodies.is_empty() {
         None
@@ -134,7 +139,7 @@ fn force_desc(
     };
     Ok(Some(op::ForceDesc {
         id: op::ForceId(item.id),
-        kind: kind(f),
+        kind: kind(scene, f, smokes)?,
         frame: pose(position, rotation),
         strength: f.strength as f32,
         per_mass: f.per_mass,
@@ -174,6 +179,23 @@ fn surface(
     })
 }
 
+/// A Smoke Flow force's kind: the Smoke Domain it reads, which must be
+/// one this solver simulates.
+fn flow(scene: &Scene, f: &PhysicsForce, smokes: &[op::SmokeDesc]) -> Result<op::ForceKind> {
+    let id = f
+        .domain
+        .ok_or("a Smoke Flow force needs a Smoke Domain in Flow Domain")?;
+    let name = scene
+        .item(id)
+        .map_or("its Smoke Domain", |i| i.name.as_str());
+    if !smokes.iter().any(|s| s.id.0 == id) {
+        return Err(format!("{name} isn't a Smoke Domain this solver simulates"));
+    }
+    Ok(op::ForceKind::Flow {
+        domain: op::SmokeId(id),
+    })
+}
+
 /// An item's world scale, turn and place; a force item may be flat.
 pub(crate) fn frame_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3)> {
     let (scale, rotation, position) = scene.world_matrix(id)?.to_scale_rotation_translation();
@@ -188,8 +210,8 @@ pub(crate) fn frame_parts(scene: &Scene, id: u64) -> Result<(DVec3, DQuat, DVec3
     Ok((scale.abs(), rotation, position))
 }
 
-fn kind(f: &PhysicsForce) -> op::ForceKind {
-    match f.kind {
+fn kind(scene: &Scene, f: &PhysicsForce, smokes: &[op::SmokeDesc]) -> Result<op::ForceKind> {
+    Ok(match f.kind {
         ForceType::Directional => op::ForceKind::Directional,
         ForceType::Wind => op::ForceKind::Wind {
             speed: f.speed as f32,
@@ -213,7 +235,8 @@ fn kind(f: &PhysicsForce) -> op::ForceKind {
         ForceType::Surface => op::ForceKind::Surface {
             softening: f.softening as f32,
         },
-    }
+        ForceType::Flow => flow(scene, f, smokes)?,
+    })
 }
 
 /// The falloff in world size: the item's scale stretches it.

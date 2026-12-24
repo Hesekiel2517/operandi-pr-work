@@ -1062,14 +1062,22 @@ mod physics_fire_burn;
 mod physics_fire_expansion;
 #[path = "physics_flame_life.rs"]
 mod physics_flame_life;
+#[path = "physics_flow_force.rs"]
+mod physics_flow_force;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_jelly.rs"]
+mod physics_jelly;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_source.rs"]
+mod physics_liquid_source;
+#[path = "physics_liquid_take.rs"]
+mod physics_liquid_take;
 #[path = "physics_liquid_thickness.rs"]
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]
