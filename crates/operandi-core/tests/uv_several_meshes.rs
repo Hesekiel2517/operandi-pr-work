@@ -83,6 +83,12 @@ fn several_selected_meshes_unwrap_and_pack_into_one_square() {
         }
     }
     e.dispatch(Command::Undo).unwrap();
+    // An item's scale doesn't count, only the mesh's own size (UVF-Q01).
+    e.scene.item_mut(small).unwrap().transform.scale = DVec3::splat(4.);
+    e.dispatch(Command::PackUvs(options.clone())).unwrap();
+    let (sa, sb) = (uv_areas(&mesh(&e, small)), uv_areas(&mesh(&e, big)));
+    assert!((sb[0] / sa[0] - 4.).abs() < 1e-6, "{} {}", sa[0], sb[0]);
+    e.dispatch(Command::Undo).unwrap();
     assert_eq!(mesh(&e, small), *before.item(small).unwrap().mesh);
     // Pieces kept at their size in a corner too small for them.
     let tight = PackOptions {

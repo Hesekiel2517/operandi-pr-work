@@ -85,20 +85,18 @@ struct Part {
     mesh: Mesh,
     hidden: Vec<bool>,
     selected: Vec<u32>,
-    /// Item space to world, so Stretch compares sizes as they are seen.
-    world: glam::DMat4,
 }
 
-/// Every part's polygons in one mesh, with the maps the packer reads.
+/// Every part's polygons in one mesh, with the maps the packer reads. Each
+/// keeps its own mesh's units: Stretch doesn't count an item's scale
+/// (UVF-Q01).
 fn joined(parts: &[Part], map: &str) -> (Mesh, Vec<bool>, Vec<u32>) {
     let mut all = Mesh::default();
     let (mut hidden, mut selected, mut rows) = (Vec::new(), Vec::new(), Vec::new());
     for part in parts {
         let first_point = all.vertices.len() as u32;
         let first_face = all.faces.len() as u32;
-        let points = part.mesh.vertices.iter();
-        all.vertices
-            .extend(points.map(|&p| part.world.transform_point3(p)));
+        all.vertices.extend(part.mesh.vertices.iter().copied());
         for f in part.mesh.faces.iter() {
             let mut f = f.clone();
             f.vertices.iter_mut().for_each(|v| *v += first_point);
@@ -252,7 +250,6 @@ impl crate::Editor {
                 } else {
                     Vec::new()
                 },
-                world: self.scene.world_matrix(id)?,
             });
         }
         let packed = if let [part] = parts.as_slice() {
@@ -285,7 +282,7 @@ impl crate::Editor {
     }
 
     /// Pack several meshes' islands into one region, sized against each
-    /// other as they are seen in the scene (UV-Q23).
+    /// other by their meshes' own sizes (UV-Q23, UVF-Q01).
     fn pack_together(
         &self,
         parts: Vec<Part>,

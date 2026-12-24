@@ -136,7 +136,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.uv.atlas angle:0.7854"),
     script("uv.pack", Modeling, "Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected.")
         .headless(
-            "Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected. Every selected mesh that has the map packs into the same square, sized as in the scene. bbox:true packs by each piece's box, much quicker with many pieces. Unnamed attributes keep the last values.",
+            "Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected. Every selected mesh that has the map packs into the same square, sized by the meshes' own units (item scale doesn't count). bbox:true packs by each piece's box, much quicker with many pieces. Unnamed attributes keep the last values.",
             &[
             jopt("pack", "boolean", "Islands may move."),
             jopt(

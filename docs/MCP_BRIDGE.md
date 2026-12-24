@@ -360,7 +360,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `angle` (number): Most a chart bends, radians (default 1.0472, 60°).
   - `gaps` (number): Space around each chart in texels at resolution (default 4).
   - `resolution` (integer): Texture size the gaps are measured at (default 1024).
-- **`uv.pack`** — Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected. Every selected mesh that has the map packs into the same square, sized as in the scene. bbox:true packs by each piece's box, much quicker with many pieces. Unnamed attributes keep the last values.
+- **`uv.pack`** — Pack UVs of the UV map; only the selected polygons' islands move when polygons are selected. Every selected mesh that has the map packs into the same square, sized by the meshes' own units (item scale doesn't count). bbox:true packs by each piece's box, much quicker with many pieces. Unnamed attributes keep the last values.
   - `pack` (boolean): Islands may move.
   - `stretch` (boolean): Match each island's UV area to its 3D area first.
   - `orient` (boolean): Islands may rotate.

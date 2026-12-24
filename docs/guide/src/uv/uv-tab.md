@@ -99,7 +99,7 @@ If a closed shape has no seam, there is nothing to cut it open at, and every pol
 
 ## Pack several items into one square
 
-Select the items, then click **Pack UVs…**. The pieces of every selected mesh that has the UV map are packed together, sized against each other as you see them in the scene, so one texture can cover them all. It is one undo step.
+Select the items, then click **Pack UVs…**. The pieces of every selected mesh that has the UV map are packed together, sized against each other by the size of the meshes themselves, so one texture can cover them all. An item's **Scale** doesn't count: freeze it first if it should. It is one undo step.
 
 - To give each item its own tile instead, set **Pack Region** to **By Item**.
 - With hundreds of pieces, tick **Based on Bounding Box**: it packs by each piece's box and takes no time. Without it, every piece's outline is fitted, which can take a while.

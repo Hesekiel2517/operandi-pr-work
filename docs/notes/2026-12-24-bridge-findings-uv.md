@@ -1,7 +1,7 @@
 ## What's new
 
 - **Pack UVs…** packs the pieces of every selected mesh into one square, sized
-  as they are in the scene. It used to pack only the last one picked.
+  by the meshes' own units. It used to pack only the last one picked.
   **Unwrap…** unwraps every selected mesh.
 - The **Pack UVs** step has **Pack Region**: a UDIM tile, a rectangle, several
   tiles, or one tile for each material or part.
@@ -19,8 +19,8 @@
 
 - AI skills testing, third list, UVs (branch bridge-findings-uv, on top of
   bridge-findings-2). `uv/uv_run.rs` takes Unwrap and Pack as commands out of
-  `uv_tools.rs`; Pack joins the meshes' polygons in world space and splits the
-  result back (UV-Q23). The two Mesh Stack steps pass on the options MOQ-26
+  `uv_tools.rs`; Pack joins the meshes' polygons and splits the result back
+  (UV-Q23); item scale doesn't count (UVF-Q01, measured). The two Mesh Stack steps pass on the options MOQ-26
   kept but didn't use, except Symmetrize and Pack's Direction.
 - `layout_check` and `mesh_check` read `Purpose::Final`, as `scene_info` does.
 - Checked and left as they are: Delete UVs with nothing selected clears every

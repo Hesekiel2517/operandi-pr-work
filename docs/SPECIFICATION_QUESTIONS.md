@@ -5724,7 +5724,7 @@ Operandi built while they're open, plus its own gaps.
   axis. Which way does the reference face each projection?
 - **UV-Q23 Several meshes.** Unwrap runs on every active mesh in one step;
   Pack packs every active mesh's islands together, as the spec does
-  (2026-12-24; sizes compared in the scene, UVF-Q01).
+  (2026-12-24; sizes compared in each mesh's own units, UVF-Q01).
 - **UV-Q24 UV view as a view mode.** View > UV View switches the active
   view between 3D and UV space (a "3D" button in its header switches back),
   so any view of a quad can be the UV view. The reference has a UV layout
