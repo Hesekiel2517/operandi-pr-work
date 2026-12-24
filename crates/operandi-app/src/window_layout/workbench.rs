@@ -991,15 +991,11 @@ impl Operandi {
             "Done"
         } else if top {
             "Edit"
-        } else if by_mode {
-            "Edit Toolbox"
         } else {
             "Edit Workbench"
         };
         let edit_tip = if editing {
             "Stop editing"
-        } else if by_mode {
-            "Edit the tools for this selection mode: Pick to Add, drag to reorder, right-click a tool to rename or delete it (UIC-212)"
         } else {
             "Edit Workbench: Pick to Add, drag to reorder, right-click an item for its properties (UIC-212)"
         };

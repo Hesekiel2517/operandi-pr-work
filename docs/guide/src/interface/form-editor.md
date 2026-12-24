@@ -137,8 +137,9 @@ edit that one here too.
 
 You don't need the Form Editor to change a Dynamic Toolbox:
 
-1. Open it (**Ctrl+`**) and click **Edit Toolbox**. It pins itself and
-   lists the tools for the selection mode you are in.
+1. Open it (**Ctrl+`**) and click the pencil at the left of its title
+   bar (**Edit Toolbox**). It pins itself and lists the tools for the
+   selection mode you are in.
 2. Click **Pick to Add**, then click any tool in the toolbox, a menu entry
    or a Command History line to add it. Clicking a tab or a tool set opens
    it, so you can get to the tools inside. To add a button that opens a tab

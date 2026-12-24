@@ -416,7 +416,13 @@ impl Operandi {
                     ui.set_min_size(inner);
                     ui.set_max_size(inner);
                     ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                    let bar_start = ui.available_rect_before_wrap().min;
                     title = crate::popup_title::title_bar(ui, &name, open.pinned);
+                    if let PopPanel::Form(id) = &open.panel
+                        && self.edits_in_place(id)
+                    {
+                        self.edit_pencil(ui, bar_start, id);
+                    }
                     let body = ui.available_rect_before_wrap();
                     let salt = area;
                     let ctx = ui.ctx().clone();
