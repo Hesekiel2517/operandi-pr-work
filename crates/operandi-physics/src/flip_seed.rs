@@ -70,14 +70,27 @@ impl PlacedCollider<'_> {
 }
 
 /// Whether a world point is inside one fill.
-enum Inside {
-    Box { unturn: RPose, half: [f32; 3] },
-    Sphere { centre: [f32; 3], radius: f32 },
+pub(crate) enum Inside {
+    Box {
+        unturn: RPose,
+        half: [f32; 3],
+    },
+    Sphere {
+        centre: [f32; 3],
+        radius: f32,
+    },
     Mesh(MeshParity),
+    /// What lands in `inner` moving by up to `by` (`flip_source.rs`),
+    /// tested at `samples` + 1 points along the way.
+    Swept {
+        inner: Box<Inside>,
+        by: [f32; 3],
+        samples: u32,
+    },
 }
 
 impl Inside {
-    fn contains(&self, p: [f32; 3]) -> bool {
+    pub(crate) fn contains(&self, p: [f32; 3]) -> bool {
         match self {
             Inside::Box { unturn, half } => {
                 let local = array(*unturn * vector(p));
@@ -88,13 +101,17 @@ impl Inside {
                 d <= radius * radius
             }
             Inside::Mesh(mesh) => mesh.contains(p),
+            Inside::Swept { inner, by, samples } => (0..=*samples).any(|s| {
+                let t = s as f32 / *samples as f32;
+                inner.contains([0, 1, 2].map(|a| p[a] + by[a] * t))
+            }),
         }
     }
 }
 
 /// A closed mesh in world space with its triangles binned by the voxel
 /// rows (along X) their y-z bounds touch.
-struct MeshParity {
+pub(crate) struct MeshParity {
     triangles: Vec<[[f64; 3]; 3]>,
     rows: Vec<Vec<u32>>,
     d: Dims,
@@ -163,7 +180,11 @@ impl MeshParity {
     }
 }
 
-fn inside_of(shape: &FlipShape, frame: Pose, d: &Dims) -> Option<(Inside, [f32; 3], [f32; 3])> {
+pub(crate) fn inside_of(
+    shape: &FlipShape,
+    frame: Pose,
+    d: &Dims,
+) -> Option<(Inside, [f32; 3], [f32; 3])> {
     let pose = rapier_pose(frame);
     let centre = frame.position;
     match shape {
@@ -212,7 +233,7 @@ fn inside_of(shape: &FlipShape, frame: Pose, d: &Dims) -> Option<(Inside, [f32; 
 }
 
 /// A fill's inside test, its world bounds (low, high) and its velocity.
-type FillShape = (Inside, [f32; 3], [f32; 3], [f32; 3]);
+pub(crate) type FillShape = (Inside, [f32; 3], [f32; 3], [f32; 3]);
 
 /// Whether a point is inside the domain's box.
 pub(crate) fn in_domain(d: &Dims, p: [f32; 3]) -> bool {
@@ -274,7 +295,7 @@ pub(crate) fn fill_inside(
 /// Seeds `desc.particles_per_cell` jittered particles in every voxel
 /// that overlaps `shapes`, where a shape holds them and `skip` doesn't
 /// turn them down, up to the cap.
-fn seed_shapes(
+pub(crate) fn seed_shapes(
     desc: &FlipDesc,
     d: &Dims,
     keys: [u64; 2],

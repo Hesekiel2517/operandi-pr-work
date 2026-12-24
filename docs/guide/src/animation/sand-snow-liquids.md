@@ -80,9 +80,10 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **CFL Number** (Liquid, 4 by default): fast liquid takes more steps, up to Max Substeps, so that no step moves it further than this many voxels (0.5 to 16). Higher is faster and coarser. Liquids from scenes saved before these two settings keep 2 and 64, and with them their look and their speed; set 4 and 4 to make them about twice as fast.
 - **Sticky Walls** (Liquid): the liquid clings to bodies instead of sliding along them.
 - **Open Top** (Liquid) lets liquid leave through the top of its domain. It shows with Grow off.
+- **Keep Full** (Liquid) makes the mesh a tap or a nozzle: it stays full of liquid, and what leaves it at its **Start Velocity** pours on, so a nozzle 1 cm² across at 1 m/s pours 0.1 litres a second. **Keep Full Start** and **Keep Full End** are the frames it fills in. With Start on Auto it fills from the solver's start and the mesh starts full; with a frame the mesh stays empty until then. An End before the Start never fills. The domain is the mesh's box by default, so give the liquid room to pour into with Grow, a Margin, or Min and Max. Off (the default), the mesh is filled once, at the start.
 
 **Take In** (Liquid). A liquid can come from other elements, such as ice that melts or a balloon that bursts.
-- **Fill Mesh** (on by default): the liquid starts with its mesh full. Off, it starts empty and the mesh only sets the domain.
+- **Fill Mesh** (on by default): the liquid starts with its mesh full. Off, it starts empty and the mesh only sets the domain; with **Keep Full** on, the mesh still fills up as Keep Full pours.
 - **Take In From**: a Particles item, a cloth or a Material Body that isn't liquid. Its elements turn into this liquid where a value is above 0.
 - **Take In by Value**: the [simulation value](simulation-rules.md) that does it, read at the end of each frame. A particle or material point becomes one drop of liquid where it is, moving as it moved. A closed cloth (a mesh with no open edges or torn springs) fills its inside with liquid, moving with the cloth, where there is no liquid yet.
 
@@ -114,7 +115,7 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 
 ## Scripts
 
-`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `operandi.physics.query` lists the material bodies under `continua`.
+`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `attr:keepFull value:on` and `attr:keepFullStart value:10` make the mesh a tap that opens on frame 10 (`value:auto` for the solver's start or end; channel `continuumKeepFull`). `operandi.physics.query` lists the material bodies under `continua`.
 
 ## Good to know
 

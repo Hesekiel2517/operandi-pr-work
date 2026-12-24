@@ -241,6 +241,9 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "surfaceTension" => ContinuumEdit::SurfaceTension(number(a)?),
         "liquidViscosity" => ContinuumEdit::LiquidViscosity(number(a)?),
         "liquidDensity" => ContinuumEdit::LiquidDensity(number(a)?),
+        "keepFull" => ContinuumEdit::KeepFull(boolean(a)?),
+        "keepFullStart" => ContinuumEdit::KeepFullStart(auto_or_frame(a)?),
+        "keepFullEnd" => ContinuumEdit::KeepFullEnd(auto_or_frame(a)?),
         "narrowBand" => ContinuumEdit::NarrowBand(whole(number(a)?)?),
         "cfl" => ContinuumEdit::Cfl(number(a)?),
         "maxSubsteps" => ContinuumEdit::MaxSubsteps(whole(number(a)?)?),
@@ -279,6 +282,20 @@ fn whole(v: f64) -> Result<u32> {
         Ok(v as u32)
     } else {
         Err(format!("{v} is not a whole number"))
+    }
+}
+
+/// `value:auto` (the solver's own) or a whole frame.
+fn auto_or_frame(a: &Args) -> Result<Option<i32>> {
+    if text(a).is_ok_and(|t| t.eq_ignore_ascii_case("auto")) {
+        return Ok(None);
+    }
+    let frame = number(a)
+        .ok()
+        .filter(|v| v.fract() == 0.0 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(v));
+    match frame {
+        Some(v) => Ok(Some(v as i32)),
+        None => Err("value is a frame, or auto".into()),
     }
 }
 
@@ -337,6 +354,17 @@ pub fn query(e: &Editor) -> Vec<Value> {
             let c = item.continuum().expect("filtered");
             // The values the solver uses, the type's own filled in.
             let v = c.material_values();
+            // On its own: one json! with every key passes the macro's
+            // recursion limit.
+            let material = json!({
+                "youngsModulus": v.youngs_modulus,
+                "poissonRatio": v.poisson_ratio,
+                "density": v.density,
+                "criticalCompression": v.critical_compression,
+                "criticalStretch": v.critical_stretch,
+                "hardening": v.hardening,
+                "bulkModulus": v.bulk_modulus,
+            });
             let mut row = json!({
                 "item": item.id,
                 "name": item.name,
@@ -365,21 +393,16 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "surfaceTension": c.surface_tension,
                 "liquidViscosity": c.liquid_viscosity,
                 "liquidDensity": c.liquid_density,
+                "keepFull": c.keep_full,
+                "keepFullStart": c.keep_full_start,
+                "keepFullEnd": c.keep_full_end,
                 "narrowBand": c.narrow_band,
                 "cfl": c.cfl,
                 "maxSubsteps": c.max_substeps,
                 "method": c.method.word(),
                 "iterations": c.iterations,
                 "values": c.values,
-                "material": {
-                    "youngsModulus": v.youngs_modulus,
-                    "poissonRatio": v.poisson_ratio,
-                    "density": v.density,
-                    "criticalCompression": v.critical_compression,
-                    "criticalStretch": v.critical_stretch,
-                    "hardening": v.hardening,
-                    "bulkModulus": v.bulk_modulus,
-                },
+                "material": material,
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
             });
             // Apart: one json! this long passes the macro's recursion limit.

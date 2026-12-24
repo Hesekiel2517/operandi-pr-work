@@ -292,17 +292,24 @@ fn flip_desc(
 ) -> op::FlipDesc {
     let mut d = op::FlipDesc::new(op::FlipId(id), dmin, dmax, c.resolution as f32);
     d.values = crate::physics_values::to_physics(&c.values);
-    if c.fill_mesh {
-        let triangles = shape
-            .triangles
-            .iter()
-            .map(|t| t.map(|i| shape.points[i as usize]))
-            .collect();
+    let triangles = shape
+        .triangles
+        .iter()
+        .map(|t| t.map(|i| shape.points[i as usize]))
+        .collect();
+    let shape = op::FlipShape::Mesh { triangles };
+    let velocity = c.velocity.as_vec3().to_array();
+    // Fill Mesh off leaves the mesh empty, and so does a source that starts
+    // later, until then.
+    if c.fill_mesh && !(c.keep_full && c.keep_full_start.is_some()) {
         d.fills.push(op::FlipFill {
-            shape: op::FlipShape::Mesh { triangles },
+            shape: shape.clone(),
             frame: op::Pose::IDENTITY,
-            velocity: c.velocity.as_vec3().to_array(),
+            velocity,
         });
+    }
+    if let Some(source) = keep_full_source(c, shape, velocity) {
+        d.sources.push(source);
     }
     d.flip_ratio = c.flip_ratio as f32;
     d.gravity_scale = c.gravity_scale as f32;
@@ -326,6 +333,23 @@ fn flip_desc(
     d.cfl = c.cfl as f32;
     d.max_substeps = c.max_substeps.max(d.substeps);
     d
+}
+
+/// The liquid's mesh as a source (Keep Full), if it is one and fills
+/// any frame: an End before its Start never fills.
+fn keep_full_source(
+    c: &ContinuumSettings,
+    shape: op::FlipShape,
+    velocity: op::Vec3,
+) -> Option<op::FlipSource> {
+    if !c.keep_full {
+        return None;
+    }
+    let mut source = op::FlipSource::new(shape, op::Pose::IDENTITY);
+    source.velocity = velocity;
+    source.start = c.keep_full_start.unwrap_or(i32::MIN);
+    source.end = c.keep_full_end.unwrap_or(i32::MAX);
+    (source.start <= source.end).then_some(source)
 }
 
 #[cfg(test)]

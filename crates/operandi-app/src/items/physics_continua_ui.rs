@@ -29,6 +29,7 @@ const NOT_SOLID: &str = "Liquids have no stiffness";
 const NOT_SLURRY: &str = "Only slurry has these";
 const NOT_LIQUID: &str = "Only Liquid (FLIP) has these";
 const KEEPS_SWIRLS: &str = "Switch Keep Swirls off first";
+const NOT_KEPT_FULL: &str = "Switch Keep Full on first";
 const NOT_SNOW: &str = "Only snow has these";
 const NOT_MPM: &str = "Liquid (FLIP) has no material values yet";
 const FLIP_HAS_NO_METHOD: &str = "Liquid (FLIP) has its own solver";
@@ -641,11 +642,25 @@ fn thickness_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     });
 }
 
-/// Keep Swirls, Splashiness, Even Particles, Surface Tension, Viscosity,
-/// Density, Narrow Band, Max Substeps, CFL Number, Sticky Walls, Open Top
-/// (Liquid).
+/// Keep Full and the frames it fills in (Liquid): the mesh as a tap.
+fn source_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
+    light(&["continuumKeepFull"], next.keep_full);
+    crate::option_row::check(ui, "Keep Full", &mut next.keep_full).on_hover_text(
+        "The mesh stays full of liquid, and what leaves it at Start Velocity pours on: \
+         a tap or a nozzle. Off fills it once, at the start",
+    );
+    ui.gated_ui((!next.keep_full).then_some(NOT_KEPT_FULL), |ui| {
+        crate::physics_smoke_ui::frame_row(ui, "Keep Full Start", &mut next.keep_full_start);
+        crate::physics_smoke_ui::frame_row(ui, "Keep Full End", &mut next.keep_full_end);
+    });
+}
+
+/// Keep Full, Keep Swirls, Splashiness, Even Particles, Surface Tension,
+/// Viscosity, Density, Narrow Band, Max Substeps, CFL Number, Sticky
+/// Walls, Open Top (Liquid).
 fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     let new = ContinuumSettings::default();
+    source_rows(ui, next, light);
     light(&["continuumKeepSwirls"], next.apic != new.apic);
     crate::option_row::check(ui, "Keep Swirls", &mut next.apic).on_hover_text(
         "Carries the liquid's turning between particles and grid (APIC): \
@@ -837,6 +852,11 @@ pub(crate) fn continuum_change(
             .then_some(ContinuumEdit::LiquidViscosity(new.liquid_viscosity)),
         (old.liquid_density != new.liquid_density)
             .then_some(ContinuumEdit::LiquidDensity(new.liquid_density)),
+        (old.keep_full != new.keep_full).then_some(ContinuumEdit::KeepFull(new.keep_full)),
+        (old.keep_full_start != new.keep_full_start)
+            .then_some(ContinuumEdit::KeepFullStart(new.keep_full_start)),
+        (old.keep_full_end != new.keep_full_end)
+            .then_some(ContinuumEdit::KeepFullEnd(new.keep_full_end)),
         (old.narrow_band != new.narrow_band).then_some(ContinuumEdit::NarrowBand(new.narrow_band)),
         (old.max_substeps != new.max_substeps)
             .then_some(ContinuumEdit::MaxSubsteps(new.max_substeps)),

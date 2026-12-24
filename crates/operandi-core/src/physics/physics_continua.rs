@@ -224,6 +224,19 @@ pub struct ContinuumSettings {
     /// 202). The MPM types' is `density`.
     #[serde(skip_serializing_if = "is_water_density")]
     pub liquid_density: f64,
+    /// Liquid: the mesh is a source, kept full of liquid from Keep Full
+    /// Start to Keep Full End, and what leaves it at Velocity pours on: a
+    /// tap or a nozzle (PHYS-Q61, `scene-features/keep_full.feature`). Off
+    /// fills the mesh once, at the start.
+    #[serde(skip_serializing_if = "is_false")]
+    pub keep_full: bool,
+    /// The first frame the source fills (`None`: the solver's start, and
+    /// the mesh starts full). With a frame, the mesh starts empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_full_start: Option<i32>,
+    /// The last frame it fills (`None`: to the solver's end).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_full_end: Option<i32>,
     /// Voxels of particles under the surface (Liquid); the liquid deeper
     /// down is kept on the grid, which is far cheaper. 0 is off
     /// (particles everywhere), else 2 to 16.
@@ -309,6 +322,10 @@ fn is_water_density(value: &f64) -> bool {
     *value == WATER_DENSITY
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 fn is_zero_band(value: &u32) -> bool {
     *value == 0
 }
@@ -351,6 +368,9 @@ impl Default for ContinuumSettings {
             surface_tension: 0.0,
             liquid_viscosity: 0.0,
             liquid_density: WATER_DENSITY,
+            keep_full: false,
+            keep_full_start: None,
+            keep_full_end: None,
             narrow_band: 0,
             cfl: crate::physics_smoke::DEFAULT_CFL,
             max_substeps: crate::physics_smoke::DEFAULT_MAX_SUBSTEPS,
@@ -482,6 +502,11 @@ pub enum ContinuumEdit {
     SurfaceTension(f64),
     LiquidViscosity(f64),
     LiquidDensity(f64),
+    /// Liquid: the mesh is a source that stays full.
+    KeepFull(bool),
+    /// Liquid: the source's first and last frame (`None`: the solver's).
+    KeepFullStart(Option<i32>),
+    KeepFullEnd(Option<i32>),
     NarrowBand(u32),
     /// Liquid: the CFL number.
     Cfl(f64),
@@ -572,6 +597,9 @@ impl ContinuumEdit {
             ContinuumEdit::SurfaceTension(_) => "Surface Tension",
             ContinuumEdit::LiquidViscosity(_) => "Liquid Viscosity",
             ContinuumEdit::LiquidDensity(_) => "Liquid Density",
+            ContinuumEdit::KeepFull(_) => "Keep Full",
+            ContinuumEdit::KeepFullStart(_) => "Keep Full Start",
+            ContinuumEdit::KeepFullEnd(_) => "Keep Full End",
             ContinuumEdit::NarrowBand(_) => "Narrow Band",
             ContinuumEdit::Cfl(_) => "Liquid CFL Number",
             ContinuumEdit::MaxSubsteps(_) => "Liquid Max Substeps",
@@ -692,6 +720,9 @@ impl ContinuumEdit {
             ContinuumEdit::SurfaceTension(v) => c.surface_tension = *v,
             ContinuumEdit::LiquidViscosity(v) => c.liquid_viscosity = *v,
             ContinuumEdit::LiquidDensity(v) => c.liquid_density = *v,
+            ContinuumEdit::KeepFull(v) => c.keep_full = *v,
+            ContinuumEdit::KeepFullStart(v) => c.keep_full_start = *v,
+            ContinuumEdit::KeepFullEnd(v) => c.keep_full_end = *v,
             ContinuumEdit::NarrowBand(v) => c.narrow_band = *v,
             ContinuumEdit::Cfl(v) => c.cfl = *v,
             ContinuumEdit::MaxSubsteps(v) => c.max_substeps = *v,
@@ -757,6 +788,16 @@ impl Scene {
         }
         self.dynamics_solvers().next().map(|s| s.id)
     }
+}
+
+/// Whether a scene has a liquid whose mesh stays full (Keep Full, or its
+/// frames): an older Operandi would fill it once
+/// (`scene-features/keep_full.feature`).
+pub(crate) fn has_keep_full(scene: &Scene) -> bool {
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some())
 }
 
 /// Whether a scene has a liquid that starts empty (Fill Mesh off) or takes
