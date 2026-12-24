@@ -340,8 +340,8 @@ pub(crate) const NO_BODY: u32 = u32::MAX;
 
 /// A grid point's signed distance to the nearest body (negative inside)
 /// and which body that is.
-#[derive(Clone, Copy)]
-struct NodeDistance {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NodeDistance {
     phi: f32,
     body: Option<u32>,
 }
@@ -352,7 +352,26 @@ fn node_dims(d: &Dims) -> [usize; 3] {
 
 /// Every grid point's distance to the bodies: exact near solid voxels,
 /// just inside or outside elsewhere.
-fn node_distances(d: &Dims, solid: &[bool], bodies: &[PlacedCollider]) -> Vec<NodeDistance> {
+pub(crate) fn node_distances(
+    d: &Dims,
+    solid: &[bool],
+    bodies: &[PlacedCollider],
+) -> Vec<NodeDistance> {
+    node_distances_by(d, solid, !bodies.is_empty(), |ijk| {
+        exact_distance(d, ijk, bodies)
+    })
+}
+
+/// [`node_distances`] with the exact distance of a grid point near a
+/// solid voxel from `exact` (by its place in `d`'s grid points), so a box
+/// can take what its domain already worked out (`flip_solid_cache.rs`).
+/// Which points count as near comes from `solid` alone, as always.
+pub(crate) fn node_distances_by(
+    d: &Dims,
+    solid: &[bool],
+    has_bodies: bool,
+    exact: impl Fn([usize; 3]) -> NodeDistance + Sync,
+) -> Vec<NodeDistance> {
     let nn = node_dims(d);
     let far = FAR * d.dx;
     let any = solid.iter().any(|&s| s);
@@ -385,39 +404,45 @@ fn node_distances(d: &Dims, solid: &[bool], bodies: &[PlacedCollider]) -> Vec<No
             all_solid &= solid[c];
             near_solid |= near[c];
         }
-        if !near_solid || bodies.is_empty() {
+        if !near_solid || !has_bodies {
             return NodeDistance {
                 phi: if any_solid && all_solid { -far } else { far },
                 body: None,
             };
         }
-        let p = [0, 1, 2].map(|a| d.origin[a] + ijk[a] as f32 * d.dx);
-        let mut best = NodeDistance {
-            phi: far,
-            body: None,
-        };
-        for (n, b) in bodies.iter().enumerate() {
-            let (lo, hi) = (b.aabb.mins, b.aabb.maxs);
-            let reach = 2.0 * d.dx;
-            let x = vector(p);
-            if x.x < lo.x - reach || x.y < lo.y - reach || x.z < lo.z - reach {
-                continue;
-            }
-            if x.x > hi.x + reach || x.y > hi.y + reach || x.z > hi.z + reach {
-                continue;
-            }
-            let proj = b.collider.shape.project_point(&b.pose, x, false);
-            let dist = (proj.point - x).length();
-            let phi = if proj.is_inside { -dist } else { dist };
-            if phi < best.phi {
-                best = NodeDistance {
-                    phi,
-                    body: Some(n as u32),
-                };
-            }
-        }
-        best
+        exact(ijk)
     })
+}
+
+/// The signed distance from grid point `ijk` of `d` to the nearest of
+/// `bodies` within two voxels (or the far distance).
+fn exact_distance(d: &Dims, ijk: [usize; 3], bodies: &[PlacedCollider]) -> NodeDistance {
+    let p = [0, 1, 2].map(|a| d.origin[a] + ijk[a] as f32 * d.dx);
+    let mut best = NodeDistance {
+        phi: FAR * d.dx,
+        body: None,
+    };
+    for (n, b) in bodies.iter().enumerate() {
+        let (lo, hi) = (b.aabb.mins, b.aabb.maxs);
+        let reach = 2.0 * d.dx;
+        let x = vector(p);
+        if x.x < lo.x - reach || x.y < lo.y - reach || x.z < lo.z - reach {
+            continue;
+        }
+        if x.x > hi.x + reach || x.y > hi.y + reach || x.z > hi.z + reach {
+            continue;
+        }
+        let proj = b.collider.shape.project_point(&b.pose, x, false);
+        let dist = (proj.point - x).length();
+        let phi = if proj.is_inside { -dist } else { dist };
+        if phi < best.phi {
+            best = NodeDistance {
+                phi,
+                body: Some(n as u32),
+            };
+        }
+    }
+    best
 }
 
 fn face_neighbour_solid(d: &Dims, solid: &[bool], ijk: [usize; 3]) -> bool {
@@ -477,6 +502,18 @@ pub(crate) fn solid_faces(
     bodies: &[PlacedCollider],
 ) -> SolidFaces {
     let nodes = node_distances(d, solid, bodies);
+    solid_faces_from(d, closed, (solid, unknown), cell_velocity, (bodies, &nodes))
+}
+
+/// [`solid_faces`] from the grid points' distances to the bodies, worked
+/// out already ([`node_distances`] or [`node_distances_by`]).
+pub(crate) fn solid_faces_from(
+    d: &Dims,
+    closed: [bool; 6],
+    (solid, unknown): (&[bool], &[bool]),
+    cell_velocity: &[[f32; 3]],
+    (bodies, nodes): (&[PlacedCollider], &[NodeDistance]),
+) -> SolidFaces {
     let nn = node_dims(d);
     let node = |ijk: [usize; 3]| nodes[ijk[0] + nn[0] * (ijk[1] + nn[1] * ijk[2])];
     let mut open: Faces = [0, 1, 2].map(|a| vec![1.0f32; d.face_size(a).iter().product()]);

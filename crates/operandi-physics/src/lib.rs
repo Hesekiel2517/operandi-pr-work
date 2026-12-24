@@ -49,6 +49,7 @@ mod flip_pressure;
 mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
+mod flip_solid_cache;
 mod flip_values;
 mod flip_viscosity;
 mod flip_world;
@@ -190,6 +191,8 @@ mod flip_island_tests;
 mod flip_quality_tests;
 #[cfg(test)]
 mod flip_rest_tests;
+#[cfg(test)]
+mod flip_solid_cache_tests;
 #[cfg(test)]
 mod flip_tank_tests;
 #[cfg(test)]

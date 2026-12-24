@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Liquid poured onto bodies that don't move simulates about twice as fast:
+  the bodies are measured once instead of every step.
+
 - Thick liquids (honey, syrup) simulate many times faster: the viscosity
   solve now works only where the liquid is, not over its whole box. A
   honey pour went from about 4 s a frame to half a second.
