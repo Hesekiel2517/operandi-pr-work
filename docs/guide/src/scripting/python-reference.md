@@ -258,6 +258,22 @@ The evaluated scene for a bridge to an outside renderer, as a dict: time, render
 
 The active 3D view's eye, in the shape scene_snapshot() gives the render camera (world rows, horizontal fov, projection, ortho_width), with the view's aspect, size and name: for a bridge whose renderer follows the viewport. Only the app answers it.
 
+### `operandi.views()`
+
+Every 3D view, as a list of dicts: view_camera()'s for that view, plus id, active and style (its Display button's text). Only the app answers it.
+
+### `operandi.pick(point=None, view=None)`
+
+What is under a point of a 3D view. point is (x, y) in the view, counted from its top left corner as view_camera()'s size is; without it, the pointer's last place over a view. view is an id from views() (default: the active view for a point, any view for the pointer). Returns None outside the views, else {"view", "x", "y", "origin", "direction", "hit"}: the world ray through the point, and None or the nearest polygon {"item", "face", "distance", "position"}. In Items mode face is None, because what is drawn there can differ from the mesh. Only the app answers it.
+
+### `operandi.snapping()`
+
+Snapping as a dict: on, targets {name: ticked} for the selection mode in use, inner_range and outer_range (screen pixels), and fixed_grid (its size in metres, or None). Only the app answers it.
+
+### `operandi.enabled(line)`
+
+Whether a command line can run now: {"enabled", "reason", "lit"}. reason says why it can't (what its greyed button's tooltip says) and lit is True when its button shows as on. An unknown command raises CommandError. Only the app answers it.
+
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.

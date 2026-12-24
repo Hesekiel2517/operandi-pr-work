@@ -409,6 +409,13 @@ write them back. Without `lxo:true` a scene that has them answers only
 kit asks for the records again only when that changes. The Octane Live Bridge kit (its own repository) uses it. Code:
 `operandi-core/src/command_registry/scene_snapshot.rs`.
 
+**What only the window knows.** `operandi.views()` answers every 3D view,
+`pick(point, view)` what is under a point of one (or under the pointer),
+`snapping()` the snap targets in use, and `enabled(line)` whether a
+command line can run now, with the reason when it can't. Only the app
+answers these (`operandi.view.list`, `operandi.view.pick`,
+`operandi.snapping.query`, `operandi.command.state`).
+
 **Following the viewport.** `operandi.view.camera`, in Python
 `operandi.view_camera()`, answers the active 3D view's eye in the same
 shape as the snapshot's camera (world rows, horizontal field of view,

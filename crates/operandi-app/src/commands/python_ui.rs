@@ -84,6 +84,9 @@ impl Host for AppHost<'_> {
         if let Some(answer) = self.0.app_query(line) {
             return Ok(Some(answer));
         }
+        if let Some(answer) = self.0.window_query(line) {
+            return answer.map(|v| Some(v.to_string()));
+        }
         if let Some(answer) = operandi_python::answer_editor(&self.0.editor, line) {
             return answer.map(Some);
         }
@@ -107,8 +110,11 @@ impl Host for AppHost<'_> {
         self.0.kit_call(line)
     }
     fn query(&mut self, line: &str) -> std::result::Result<String, String> {
-        match self.0.app_query(line) {
-            Some(answer) => Ok(answer),
+        if let Some(answer) = self.0.app_query(line) {
+            return Ok(answer);
+        }
+        match self.0.window_query(line) {
+            Some(answer) => answer.map(|v| v.to_string()),
             None => operandi_python::query_editor(&self.0.editor, line),
         }
     }
@@ -135,7 +141,7 @@ const OPEN_ARGS: &[table::Arg] = &[table::opt(
 )];
 
 /// `key:value` words of a host command's arguments.
-fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
+pub(crate) fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
     let words = operandi_core::command_line::tokens(rest).map_err(str::to_owned)?;
     words
         .into_iter()
@@ -150,6 +156,7 @@ fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
 pub(crate) fn register(r: &mut Commands) {
     crate::project_query::register(r);
     crate::view_camera::register(r);
+    crate::window_query::register(r);
     r.add_host_command(
         table::script(
             "operandi.python.console",
@@ -252,7 +259,7 @@ fn source_of(words: &[(String, String)]) -> std::result::Result<Source, String> 
 
 impl Operandi {
     /// A refusal: the status line and the line's record both say it.
-    fn refuse(&mut self, message: &str) {
+    pub(crate) fn refuse(&mut self, message: &str) {
         self.status = message.into();
         self.last_failure = Some(message.into());
     }
