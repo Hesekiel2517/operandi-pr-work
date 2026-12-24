@@ -77,6 +77,7 @@ pub(crate) mod built_here {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SettingChange;
     use operandi_core::item_put::ItemPut;
     use operandi_core::script_mesh::MeshData;
 
@@ -103,6 +104,11 @@ mod tests {
         survives(Request::MeshGet(Some(u64::MAX)));
         survives(Request::Bridge("item_get".into(), data()));
         survives(Request::Ask(data().into()));
+        survives(Request::Settings("a".into(), None));
+        let null = SettingChange::Keep("k".into(), serde_json::Value::Null);
+        survives(Request::Settings("a".into(), Some(null)));
+        let gone = SettingChange::Forget("k".into());
+        survives(Request::Settings("a".into(), Some(gone)));
         survives(Request::MeshSet {
             item: None,
             points: vec![[0.1, -2., f64::MIN_POSITIVE]],

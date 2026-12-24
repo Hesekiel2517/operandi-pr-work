@@ -29,6 +29,7 @@
 //! Without the `python` feature the crate still builds; every script then
 //! reports that Python isn't in this build.
 use operandi_core::Editor;
+use operandi_core::kits::kit_settings;
 use operandi_core::script_mesh::MeshData;
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
 use serde::{Deserialize, Serialize};
@@ -166,6 +167,19 @@ pub enum Request {
     /// Something to ask or tell the person (`operandi.ask` ...): its
     /// `kind` and what that needs, as operandi.py checked it.
     Ask(#[serde(with = "kit_wire::json")] serde_json::Value),
+    /// What a kit keeps between sessions (`operandi.settings`): all of it,
+    /// or a change to one key.
+    Settings(
+        String,
+        #[serde(with = "kit_wire::json")] Option<SettingChange>,
+    ),
+}
+
+/// A change to one setting, by its key.
+#[derive(Debug, Deserialize, Serialize)]
+pub enum SettingChange {
+    Keep(String, serde_json::Value),
+    Forget(String),
 }
 
 /// The answer to a [`Request`].
@@ -266,6 +280,11 @@ pub trait Host {
     /// nobody to ask.
     fn ask(&mut self, _what: &serde_json::Value) -> Result<Asked, String> {
         Ok(Asked::Nobody)
+    }
+    /// The folder kits' settings are kept in. Without one a script keeps
+    /// them only while Python runs.
+    fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
+        None
     }
     /// The answer to the question [`Host::ask`] left waiting; `None` while
     /// the person is still deciding.
@@ -489,6 +508,27 @@ pub struct Script {
     waiting: bool,
     rewind: Rewind,
     done: Option<Outcome>,
+}
+
+/// Reads or changes what a kit keeps; no text says there is no folder.
+fn settings_reply(host: &mut dyn Host, kit: &str, change: Option<SettingChange>) -> Reply {
+    let Some(folder) = host.kit_settings_folder() else {
+        return Reply::Text(None);
+    };
+    let answer = match change {
+        None => kit_settings::all(&folder, kit).map(serde_json::Value::Object),
+        Some(change) => {
+            let (key, value) = match change {
+                SettingChange::Keep(key, value) => (key, Some(value)),
+                SettingChange::Forget(key) => (key, None),
+            };
+            kit_settings::set(&folder, kit, &key, value).map(|()| serde_json::Value::Bool(true))
+        }
+    };
+    match answer {
+        Ok(answer) => Reply::Text(Some(answer.to_string())),
+        Err(e) => Reply::Failed(e),
+    }
 }
 
 /// What a canceled script needs to take back what it did.
@@ -992,6 +1032,7 @@ impl Script {
                 Ok(Asked::Answer(answer)) => Reply::Text(Some(answer.to_string())),
                 Err(e) => Reply::Failed(e),
             },
+            Request::Settings(kit, change) => settings_reply(host, &kit, change),
             Request::PutItems(label, puts) => match host.editor().put_prepared(&label, puts) {
                 Ok(ids) => ids_reply(&ids),
                 Err(e) => Reply::Failed(e),

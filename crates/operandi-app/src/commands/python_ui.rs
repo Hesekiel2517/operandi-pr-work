@@ -138,6 +138,9 @@ impl Host for AppHost<'_> {
     ) -> std::result::Result<operandi_python::Asked, String> {
         self.0.script_asks(what)
     }
+    fn kit_settings_folder(&mut self) -> Option<PathBuf> {
+        Some(self.0.environment.paths().kit_settings())
+    }
     fn asked(&mut self) -> Option<std::result::Result<serde_json::Value, String>> {
         self.0.python.ask.take_answer()
     }

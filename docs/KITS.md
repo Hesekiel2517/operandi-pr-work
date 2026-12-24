@@ -745,6 +745,15 @@ changes (once the pointer is let go), so the panel applies itself.
   back, and removing a kit forgets its values. An Operandi from before
   2026-12-24 refuses a kit that uses `remember`; set `min_operandi`. Code:
   `operandi-app/src/kits/kit_panel_memory.rs`.
+- **Settings.** `operandi.settings.get(key, default)`, `.set(key, value)`,
+  `.remove(key)` and `.all()` keep what isn't a panel value between
+  sessions: JSON values in `kit-settings/<kit id>.json` in the data folder,
+  written whole each time. The folder is beside the Kits folder, not in it,
+  because every folder in there is a kit. Removing a kit forgets its
+  settings; the Remove dialog offers Keep Its Settings when there are any
+  (`operandi.kit.remove keepSettings:true`). Hosts without a data folder
+  (the headless bridge) keep them until Python ends. Code:
+  `operandi-core/src/kits/kit_settings.rs`.
 
 Not in API 2 yet: lights and instances in the
 snapshot, change events, `mesh_set` with normals and hard edges.

@@ -963,3 +963,58 @@ with operandi.progress('Bake', total=2) as bar:
     );
     assert_eq!(out, "False\n");
 }
+
+/// A host with a folder for kits' settings.
+struct KeepingHost(Editor, std::path::PathBuf);
+
+impl Host for KeepingHost {
+    fn run(&mut self, line: &str) -> Result<Option<String>, String> {
+        EditorHost(&mut self.0).run(line)
+    }
+    fn editor(&mut self) -> &mut Editor {
+        &mut self.0
+    }
+    fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
+        Some(self.1.clone())
+    }
+}
+
+#[test]
+fn a_kit_keeps_settings_between_runs() {
+    let folder = std::env::temp_dir().join(format!("operandi-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut host = KeepingHost(Editor::default(), folder.clone());
+    let mut run = |code: &str| {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let code = format!("from operandi import settings\n{code}");
+        run_blocking(&mut host, Source::file_text(code, "<test>"))
+    };
+    let out = run("settings.set('at', {'x': [1, 2.5], 'on': True}, kit='toy')
+settings.set('none', None, kit='toy')
+settings.set('gone', 1, kit='toy')
+settings.remove('gone', kit='toy')");
+    assert!(out.ok, "{:?}", out.error);
+    let out = run(
+        "print(settings.all(kit='toy'), settings.get('at', kit='other'))
+print(settings.get('none', 5, kit='toy'), settings.get('gone', 5, kit='toy'))",
+    );
+    assert_eq!(
+        out.output, "{'at': {'on': True, 'x': [1, 2.5]}, 'none': None} None\nNone 5\n",
+        "{:?}",
+        out.error
+    );
+    let bad = run("settings.set('a', 1)");
+    assert!(bad.error.is_some_and(|e| e.contains("settings needs kit=")));
+    let bad = run("settings.set('a', 1, kit='../toy')");
+    assert!(bad.error.is_some_and(|e| e.contains("Kit id")));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn settings_last_for_the_session_without_a_folder() {
+    let mut e = Editor::default();
+    let set = "from operandi import settings\nsettings.set('a', [1], kit='session_toy')";
+    ok(&mut e, set);
+    let read = "from operandi import settings\nprint(settings.get('a', kit='session_toy'))\nsettings.remove('a', kit='session_toy')\nprint(settings.get('a', 2, kit='session_toy'))";
+    assert_eq!(ok(&mut e, read), "[1]\n2\n");
+}

@@ -1138,10 +1138,10 @@ class _Kit:
         return "Kit({!r})".format(self.id)
 
 
-def _current_kit(kit):
+def _current_kit(kit, call="post()"):
     kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
     if not kit:
-        raise CommandError("post() needs kit= outside a kit's own code")
+        raise CommandError(f"{call} needs kit= outside a kit's own code")
     return kit
 
 
@@ -1223,6 +1223,53 @@ def every(seconds, fn, label="Kit", kit=None):
         _kit_timers.setdefault(kit, {})[t._id] = t
     t._thread.start()
     return t
+
+
+_session_settings = {}
+
+
+class settings:
+    """What a kit remembers between sessions. operandi.settings.get(key,
+    default=None) gives a value back, set(key, value) keeps one, remove(key)
+    forgets it and all() gives every one as a dict. Values are what JSON
+    holds: numbers, text, True, False, None, lists and dicts. Each kit has
+    its own, kept in a plain text file, so don't keep passwords there.
+    Inside a kit's code kit= is known; a script gives it. Run without the
+    app, they last only until Python ends."""
+
+    @staticmethod
+    def _call(call, text):
+        ok, answer = _operandi.call(call, text)
+        if not ok:
+            raise CommandError(answer)
+        return None if answer is None else _json.loads(answer)
+
+    @staticmethod
+    def all(kit=None):
+        kit = _current_kit(kit, "settings")
+        kept = settings._call("settings", kit)
+        if kept is None:
+            kept = _json.loads(_json.dumps(_session_settings.get(kit, {})))
+        return kept
+
+    @staticmethod
+    def get(key, default=None, kit=None):
+        return settings.all(kit).get(str(key), default)
+
+    @staticmethod
+    def set(key, value, kit=None):
+        kit, key = _current_kit(kit, "settings"), str(key)
+        if not key:
+            raise ValueError("Give the setting a name")
+        text = _json.dumps([kit, key, [value]], allow_nan=False)
+        if settings._call("settings_set", text) is None:
+            _session_settings.setdefault(kit, {})[key] = _json.loads(text)[2][0]
+
+    @staticmethod
+    def remove(key, kit=None):
+        kit, key = _current_kit(kit, "settings"), str(key)
+        if settings._call("settings_set", _json.dumps([kit, key, []])) is None:
+            _session_settings.get(kit, {}).pop(key, None)
 
 
 def _panel(panel):

@@ -274,6 +274,11 @@ impl AppPaths {
         }
         bundled_kits_for_exe(&std::env::current_exe().ok()?)
     }
+    /// What kits remember (`operandi.settings`), a file per kit. Beside
+    /// the Kits folder, where every folder is a kit.
+    pub fn kit_settings(&self) -> PathBuf {
+        self.data_root.join("kit-settings")
+    }
     /// Which kits are on.
     pub fn kit_state(&self) -> PathBuf {
         self.data_root.join("kits.toml")

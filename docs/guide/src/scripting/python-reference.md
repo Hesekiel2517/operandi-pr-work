@@ -318,6 +318,10 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 
 Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off.
 
+### `operandi.settings`
+
+What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
+
 ### `operandi.panel_set(panel, key, value)`
 
 Sets a value of a kit's panel ([[panel]] in kit.toml); key "status" sets its status line ("Connected"). panel is "<kit>.<panel>", or just the panel's id inside the kit's own code.
