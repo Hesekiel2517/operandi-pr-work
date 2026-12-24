@@ -460,11 +460,19 @@ const VOLUME_RATE: f32 = 0.1;
 const VOLUME_SLACK: f32 = 0.25;
 /// The most extra share one voxel is corrected for.
 const MAX_EXCESS: f32 = 1.0;
+/// The same beside a body. A body pressing into the liquid stacks the
+/// particles it sweeps up against its face, many times a voxel's share,
+/// and a correction capped at [`MAX_EXCESS`] can't spread them out again
+/// as fast as they come: the liquid packs ever tighter there and loses
+/// its volume (a dropped box sinking in a tank that drains away).
+const MAX_EXCESS_BY_BODY: f32 = 8.0;
 
 /// The volume correction's outflow targets, m/s: voxels deep inside the
 /// liquid (every neighbour liquid, solid or a closed wall) holding more
 /// than their share of particles (past [`VOLUME_SLACK`]) aim to push the
-/// extra out over several steps; every other voxel aims for none.
+/// extra out over several steps; every other voxel aims for none. Solid
+/// voxels count too: particles crowd into the sliver of one a body's face
+/// cuts through, and only its own target pushes them out of there.
 pub(crate) fn volume_targets(
     d: &Dims,
     desc: &FlipDesc,
@@ -482,14 +490,19 @@ pub(crate) fn volume_targets(
     let share = desc.particles_per_cell as f32;
     let closed = desc.closed_walls;
     par_map(d.cells(), |c| {
-        if !liquid[c] || h <= 0.0 {
-            return 0.0;
-        }
-        let excess = (count[c] as f32 / share - 1.0 - VOLUME_SLACK).min(MAX_EXCESS);
-        if excess <= 0.0 {
+        if !(liquid[c] || solid[c]) || h <= 0.0 {
             return 0.0;
         }
         let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+        let cap = if beside_solid(n, solid, c) {
+            MAX_EXCESS_BY_BODY
+        } else {
+            MAX_EXCESS
+        };
+        let excess = (count[c] as f32 / share - 1.0 - VOLUME_SLACK).min(cap);
+        if excess <= 0.0 {
+            return 0.0;
+        }
         let deep = (0..3).all(|a| {
             let below = if ijk[a] > 0 {
                 liquid[c - stride[a]] || solid[c - stride[a]]
@@ -509,6 +522,17 @@ pub(crate) fn volume_targets(
             0.0
         }
     })
+}
+
+/// Whether voxel `c` of a grid of `n` is solid or has a solid face
+/// neighbour.
+fn beside_solid(n: [usize; 3], solid: &[bool], c: usize) -> bool {
+    let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+    let stride = [1, n[0], n[0] * n[1]];
+    solid[c]
+        || (0..3).any(|a| {
+            (ijk[a] > 0 && solid[c - stride[a]]) || (ijk[a] + 1 < n[a] && solid[c + stride[a]])
+        })
 }
 
 /// Makes the liquid's velocity divergence-free (up to the volume
