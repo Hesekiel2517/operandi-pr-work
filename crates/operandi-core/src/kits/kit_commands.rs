@@ -109,7 +109,7 @@ pub struct ArgDecl {
     /// The values a `choice` takes.
     #[serde(default)]
     pub choices: Option<Vec<String>>,
-    /// Shown in help (and in dialogs, later).
+    /// Shown in help and in the command's dialog.
     #[serde(default)]
     pub label: Option<String>,
 }
@@ -548,6 +548,18 @@ impl KitCommand {
                 .or_else(|| a.default.clone())
                 .is_some_and(|v| v.trim() == "?")
         })
+    }
+
+    /// Whether an argument without a default is left out.
+    pub fn lacks_argument(&self, given: &[Option<String>]) -> bool {
+        let mut args = self.decl.args.iter().enumerate();
+        args.any(|(i, arg)| arg.default.is_none() && !matches!(given.get(i), Some(Some(_))))
+    }
+
+    /// `text` as a plain value of `arg`, one of this command's arguments:
+    /// metres, degrees, fractions, true or false.
+    pub fn typed(&self, arg: &ArgDecl, text: &str) -> Result<Value> {
+        typed_value(&self.decl.name, arg, text)
     }
 
     /// The value of argument `i`, its default filled in.

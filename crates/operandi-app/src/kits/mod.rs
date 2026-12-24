@@ -5,6 +5,9 @@
 pub(crate) mod kit_changes;
 #[cfg(test)]
 pub(crate) mod kit_changes_tests;
+pub(crate) mod kit_command_dialog;
+#[cfg(test)]
+pub(crate) mod kit_command_dialog_tests;
 pub(crate) mod kit_command_run;
 #[cfg(test)]
 pub(crate) mod kit_command_run_tests;

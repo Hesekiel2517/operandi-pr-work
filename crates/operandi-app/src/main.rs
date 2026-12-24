@@ -3148,6 +3148,7 @@ impl Operandi {
             (self.file_error.is_some(), "file error"),
             (self.unify.is_some(), "Unify dialog"),
             (self.flip_it.is_some(), "Flip It dialog"),
+            (self.kits.asking.is_some(), "kit command's dialog"),
             (self.python.ask.on_screen(), "script's question"),
             (self.python.ask.progress_on_screen(), "script's progress"),
             (self.report_bug.is_modal(), "Report Bug or Idea dialog"),
@@ -3941,6 +3942,7 @@ impl Operandi {
         self.obj_import_dialog(ctx);
         self.export_selected_dialog(ctx);
         self.flip_it_dialog(ctx);
+        self.kit_args_dialog(ctx);
         self.script_ask_dialog(ctx);
         self.script_progress_window(ctx);
         self.report_bug_frame(ctx);
