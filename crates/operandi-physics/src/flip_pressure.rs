@@ -85,6 +85,9 @@ pub(crate) struct LiquidBoundary<'a> {
     /// The bodies the liquid pushes; their velocity in `solid_velocity`
     /// is the one before the pressure acts.
     pub floaters: &'a [Floater],
+    /// The graphics card that solves, when Compute is GPU
+    /// (`flip_gpu_pressure.rs`); `None` solves on the CPU.
+    pub card: crate::smoke_pressure::Card<'a>,
 }
 
 /// A body the liquid pushes, as the projection sees it.
@@ -522,14 +525,10 @@ pub(crate) fn project_liquid(
     enforce_shut(vel, b.open, b.solid_velocity);
     let mut sys = System::new(d, vel, b);
     relax_pockets(&mut sys);
-    let (packed, cells) = sys.pack();
-    let rhs: Vec<f64> = cells.iter().map(|&c| sys.rhs[c as usize]).collect();
-    let mut solved = vec![0.0f64; packed.len()];
-    let taken = packed.solve(&rhs, &mut solved, iterations, f64::from(tolerance));
-    let mut p = vec![0.0f64; d.cells()];
-    for (&c, v) in cells.iter().zip(&solved) {
-        p[c as usize] = *v;
-    }
+    let (p, taken) = match solve_on_card(d, b, &sys, iterations, tolerance) {
+        Some(solved) => solved,
+        None => solve_packed(d, &sys, iterations, tolerance),
+    };
     subtract_gradient(d, vel, b, &sys.unknown, &p);
     // Folded pressure times density is pressure times the step; times a
     // face's area it is an impulse.
@@ -544,6 +543,87 @@ pub(crate) fn project_liquid(
         pressure: if keep { p } else { Vec::new() },
         unknown: if keep { sys.unknown } else { Vec::new() },
     }
+}
+
+/// The pressure per voxel and the iterations, by MIC(0) conjugate
+/// gradients over the unknowns only (`flip_packed.rs`).
+fn solve_packed(d: &Dims, sys: &System, iterations: u32, tolerance: f32) -> (Vec<f64>, u32) {
+    let (packed, cells) = sys.pack();
+    let rhs: Vec<f64> = cells.iter().map(|&c| sys.rhs[c as usize]).collect();
+    let mut solved = vec![0.0f64; packed.len()];
+    let taken = packed.solve(&rhs, &mut solved, iterations, f64::from(tolerance));
+    let mut p = vec![0.0f64; d.cells()];
+    for (&c, v) in cells.iter().zip(&solved) {
+        p[c as usize] = *v;
+    }
+    (p, taken)
+}
+
+/// The same on the graphics card (`flip_gpu_pressure.rs`), when there is
+/// one; floaters that give way go in as a low-rank correction. `None`
+/// without a card, with too many such floaters, or when one touches a
+/// piece of liquid with no air (the matrix alone can't be solved there).
+#[cfg(feature = "gpu")]
+fn solve_on_card(
+    d: &Dims,
+    b: &LiquidBoundary,
+    sys: &System,
+    iterations: u32,
+    tolerance: f32,
+) -> Option<(Vec<f64>, u32)> {
+    use crate::flip_gpu_pressure::{LowRank, MAX_CARD_FLOATERS};
+    let card = b.card?;
+    let gives_way = |f: &&Floater| f.light.iter().flatten().any(|l| *l != 0.0);
+    let floaters: Vec<&Floater> = b.floaters.iter().filter(gives_way).collect();
+    if floaters.len() > MAX_CARD_FLOATERS {
+        return None;
+    }
+    if !floaters.is_empty() {
+        let (piece, count) = sys.pieces();
+        let mut open = vec![false; count];
+        for (c, &p) in piece.iter().enumerate() {
+            if p != NO_PIECE {
+                open[p] |= sys.pins[c];
+            }
+        }
+        let shut = |c: u32| {
+            let p = piece[c as usize];
+            p != NO_PIECE && !open[p]
+        };
+        if floaters
+            .iter()
+            .any(|f| f.rows.iter().any(|(c, _)| shut(*c)))
+        {
+            return None;
+        }
+    }
+    let low: Vec<LowRank> = floaters
+        .iter()
+        .map(|f| LowRank {
+            rows: (f.rows.iter())
+                .filter(|(c, _)| sys.unknown[*c as usize])
+                .copied()
+                .collect(),
+            light: f.light.map(|row| row.map(|l| l * sys.voxel_mass)),
+        })
+        .collect();
+    let rows = crate::flip_gpu_pressure::box_rows(&sys.diag, &sys.link);
+    let tolerance = f64::from(tolerance);
+    let solve = crate::flip_gpu_pressure::solve_on_card;
+    solve(card, d.n, rows, (&sys.rhs, &low), iterations, tolerance)
+}
+
+/// Without the `gpu` feature the CPU always solves.
+#[cfg(not(feature = "gpu"))]
+fn solve_on_card(
+    _: &Dims,
+    b: &LiquidBoundary,
+    _: &System,
+    _: u32,
+    _: f32,
+) -> Option<(Vec<f64>, u32)> {
+    let _ = b.card;
+    None
 }
 
 /// Makes every piece of liquid that touches no air solvable. Its pressure
@@ -720,6 +800,7 @@ mod tests {
             surface_pressure: None,
             target: None,
             floaters: &[],
+            card: None,
         };
         project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         let worst = liquid_outflow(&d, &vel, &b)
@@ -780,6 +861,7 @@ mod tests {
             surface_pressure: None,
             target: None,
             floaters: &floaters,
+            card: None,
         };
         let done = project_liquid(&d, &mut vel, &b, 500, 1.0e-9);
         assert!(done.iterations < 100, "{}", done.iterations);
