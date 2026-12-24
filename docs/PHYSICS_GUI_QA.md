@@ -344,3 +344,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
     Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
     Surface force.
+63. Liquid on a ground without thickness. A one-polygon 4 m plane made a
+    Collider, a 40 cm cube 1 m above it made Liquid, Simulate to frame 60:
+    the water splashes and spreads on the plane, none shows under it. Turn
+    the plane 180° about X: the same. A sphere with its top half deleted,
+    made a Collider, and a smaller cube of Liquid in it: the bowl holds
+    the water.
