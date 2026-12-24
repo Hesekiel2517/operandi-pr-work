@@ -17,5 +17,5 @@
   In by Value on liquids (saved data: `scene-features/liquid_take.feature`,
   `physics_continua::has_liquid_takes`). App: the Material Body tab's Take
   In section. Tests: `flip_take_tests.rs` (physics, 6),
-  `tests/physics_liquid_take.rs` (core, 3). GUI QA item 65, not
+  `tests/physics_liquid_take.rs` (core, 3). GUI QA item 68, not
   hand-checked.
