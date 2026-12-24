@@ -75,8 +75,12 @@ fn a_texture_that_cannot_show_says_why() {
         args["material"] = json!("Paint");
         call(b, "shader_layer_add", args)
     };
-    let big = add(&mut b, json!({"type": "wood"}));
-    assert!(note(&big).contains("pass texture_size"), "{big}");
+    // A new texture sizes itself to the 0.1 m box.
+    let fitted = add(&mut b, json!({"type": "wood"}));
+    assert_eq!(note(&fitted), "");
+    let id = fitted["locator"].as_u64().unwrap();
+    let size = b.editor.scene.item(id).unwrap().transform.scale;
+    assert!(size.distance(glam::DVec3::splat(0.01)) < 1e-9, "{size}");
     let sized = add(&mut b, json!({"type": "wood", "texture_size": 0.05}));
     assert_eq!(note(&sized), "");
     let id = sized["locator"].as_u64().expect("the locator's id");
@@ -115,23 +119,6 @@ fn a_texture_that_cannot_show_says_why() {
         json!({"layer": layer, "opacity": 0.5}),
     );
     assert_eq!(note(&placed), "");
-}
-
-/// The part's size counts, not where its points lie.
-#[test]
-fn a_big_texture_is_noticed_on_a_part_far_from_the_middle() {
-    let mut b = Bridge::new();
-    painted_box(&mut b, 0.1);
-    for item in b.editor.scene.items.iter_mut().filter(|i| i.is_mesh()) {
-        let mut mesh = (*item.mesh).clone();
-        for p in &mut mesh.vertices {
-            p.x += 50.;
-        }
-        item.mesh = mesh.into();
-    }
-    let args = json!({"type": "wood", "material": "Paint"});
-    let big = call(&mut b, "shader_layer_add", args);
-    assert!(note(&big).contains("pass texture_size"), "{big}");
 }
 
 /// A new layer with a size is one undo step.
