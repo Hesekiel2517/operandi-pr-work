@@ -170,5 +170,6 @@ Behaviour comes from behaviour specs (one folder per tool or system,
 admitted under the [clean-room protocol](CLEAN_ROOM.md)), kept in a private
 repository next to this one. Unanswered
 questions go in [SPECIFICATION_QUESTIONS.md](SPECIFICATION_QUESTIONS.md);
-[PROGRESS.md](PROGRESS.md) is the running build log and [STATUS.md](STATUS.md)
+[PROGRESS.md](PROGRESS.md) and the newer files in [notes](notes/README.md)
+are the running build log and [STATUS.md](STATUS.md)
 the summary of what's built.

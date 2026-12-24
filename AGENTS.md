@@ -124,7 +124,7 @@ crates/operandi-app/    egui app: panels, viewport, input, rendering
 ../Operandi-specs       private behavior specs + oracle data (cfg `operandi_specs`)
 kits/hydra/             bundled Hydra renderer kit
 tools/icon-studio/      icon studio (all new icons)
-docs/                   PROGRESS.md, SPECIFICATION_QUESTIONS.md, CODEMAP.md, agents/
+docs/                   notes/, PROGRESS.md, SPECIFICATION_QUESTIONS.md, CODEMAP.md, agents/
 fixtures/               original test scenes
 development/            local QA builds and output (git-ignored)
 ```
@@ -139,7 +139,9 @@ Find files with [docs/CODEMAP.md](docs/CODEMAP.md) before searching.
    command. No unreachable functions, no buttons with nothing behind them.
 3. One focused test per criterion; bugs become regression tests.
 4. Run the checks. 5. Add the main gesture to the GUI checklist.
-6. Short status entry (a line or two). 7. Move on.
+6. One note file for the PR in `docs/notes/`
+   ([how](docs/notes/README.md)); never edit `PROGRESS.md` or `CHANGELOG.md`.
+7. Move on.
 
 Never call a stub or approximation Modo parity.
 **Gaps in a spec:** never guess what the reference does. Log the question

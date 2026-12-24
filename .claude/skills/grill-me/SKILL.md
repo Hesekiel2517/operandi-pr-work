@@ -29,7 +29,7 @@ Word each question so "yes" accepts your recommended answer.
 
 Each round the answers reshape the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round.
 
-Finding _facts_ is your job, never the maintainer's. When a question needs a fact from the repository (what exists, what a tool does today, which area owns it, what `docs/PROGRESS.md` or `docs/SPECIFICATION_QUESTIONS.md` already say), look it up, or have a sub-agent with a fresh context look it up. The _decisions_ are the maintainer's: put each to them and wait.
+Finding _facts_ is your job, never the maintainer's. When a question needs a fact from the repository (what exists, what a tool does today, which area owns it, what `docs/PROGRESS.md`, `docs/notes/` or `docs/SPECIFICATION_QUESTIONS.md` already say), look it up, or have a sub-agent with a fresh context look it up. The _decisions_ are the maintainer's: put each to them and wait.
 
 ## Operandi rules for a grilling
 
