@@ -2,7 +2,7 @@
 <!-- requires-feature: physics -->
 # Smoke and fire
 
-Operandi simulates smoke and fire in a box of air called a **Smoke Domain**. **Smoke sources** put smoke and heat into it, and **fire sources** add fuel that burns once it is hot enough. Hot air rises, swirls and flows around rigid bodies. Every simulated frame is written as an OpenVDB (`.vdb`) file, the format most other programs use for smoke, and the domain shows it in the viewport.
+Operandi simulates smoke and fire in a box of air called a **Smoke Domain**. **Smoke sources** put smoke and heat into it, and **fire sources** add fuel that burns once it is hot enough. Hot air rises, swirls and flows around rigid bodies, and cloth, particles, sand and liquid moving through it push it aside and stir it. Every simulated frame is written as an OpenVDB (`.vdb`) file, the format most other programs use for smoke, and the domain shows it in the viewport.
 
 Smoke belongs to a Dynamics Solver, like [rigid bodies](rigid-body-physics.md), [particles](particles.md), [cloth](cloth.md) and [sand, snow and liquids](sand-snow-liquids.md). The solver simulates and caches it with everything else.
 
@@ -31,7 +31,7 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 - **Weight**: how much thick smoke sinks.
 - **Fade** and **Cooling**: how much smoke and heat are lost per second.
 - **Swirl**: how many small curls are kept.
-- **Collide**: rigid bodies block the smoke.
+- **Collide**: rigid bodies, cloth, particles, sand and liquid block the smoke and push it as they move. A sheet swept through the smoke leaves a wake, a burst of particles drags a swirl behind it, and packed sand or water shoves it out of the way. Spray and loose grains that don't fill the air stir it without blocking it. Cloth, particles and Material Bodies with their own **Collide** off pass through without touching the smoke, and what a source of this domain emits from (**Emit From**) doesn't block its own smoke.
 - **Closed Floor**: the floor is a wall the smoke spreads along. The other sides are open.
 
 **Fire**
@@ -91,6 +91,6 @@ A Smoke Domain's settings (`smokeBuoyancy`, `smokeSwirl`, `smokeBurnRate`…) an
 
 - Smoke runs on every core of the CPU and gives the same result every time. With **Compute** set to **Graphics Card** on the Dynamics Solver, the smoke's motion and the air's pressure are worked out on the graphics card; the result then lands very close to the CPU's, and is the same every time on the same machine.
 - The solver works only in a box around the smoke and the sources that are on, and the box grows as the smoke spreads. A big domain with a small fire costs about the time and memory the fire needs, and with **Grow** on you don't have to size it for the plume. Outside that box the air stands still. Fires that stand well apart (about 16 voxels of clear air or more between them) each get a box of their own, so the empty space between them costs nothing; they join one box when their smoke comes close, and only then feel each other's air.
-- Smoke doesn't push rigid bodies, and particles and cloth don't feel the air yet.
+- Smoke doesn't push rigid bodies, cloth, particles, sand or liquid back: they move the air, but the air doesn't move them.
 - Final renders in Cycles don't include the smoke yet. Export the VDB sequence and render it in another program for now.
 - Names, defaults and ranges are Operandi's own and may still change.

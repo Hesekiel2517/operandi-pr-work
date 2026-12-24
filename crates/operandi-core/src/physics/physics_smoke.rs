@@ -56,7 +56,7 @@ pub struct SmokeDomain {
     pub cooling: f64,
     /// How much small swirls are kept (vorticity confinement).
     pub swirl: f64,
-    /// Rigid bodies block the air.
+    /// Rigid bodies, cloth, particles, sand and liquid block the air.
     pub collide: bool,
     /// The floor of the box is a wall (smoke spreads along it); the other
     /// sides are open.

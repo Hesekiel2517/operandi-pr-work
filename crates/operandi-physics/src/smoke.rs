@@ -232,7 +232,9 @@ pub struct SmokeDesc {
     /// Fuel burns when this is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fire: Option<FireSettings>,
-    /// Rigid bodies block the air (one way: smoke doesn't push them).
+    /// Rigid bodies, cloth, particles, material points and liquid block
+    /// and push the air (`smoke_matter.rs`; one way: smoke doesn't push
+    /// them).
     pub collide: bool,
     /// The domain has no far end: past its open sides the smoke goes on and
     /// the boxes the solver works in follow it (`smoke_islands.rs`); closed

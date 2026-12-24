@@ -1,13 +1,16 @@
 //! Stepping smoke and fire (stage 9). [`crate::Simulation`] runs it after
-//! the cloth each frame, against the rigid bodies of the frame before and
-//! now (blended per step, so moving bodies push the air).
+//! every other solver each frame, against the rigid bodies of the frame
+//! before and now (blended per step, so moving bodies push the air), and
+//! against the cloth, particles, material points and liquid of the frame
+//! (`smoke_matter.rs`), which push and stir it too.
 //!
 //! Each step, after Stam 1999 and Fedkiw, Stam and Jensen 2001:
 //!
 //! 1. the velocity, density, temperature and fuel move with the air
 //!    (MacCormack-corrected semi-Lagrangian advection, `smoke_advect.rs`);
-//! 2. voxels whose centres are inside a body turn solid, with the body's
-//!    velocity, and lose what was in them;
+//! 2. voxels whose centres are inside a body, a cloth or packed points
+//!    turn solid, with their velocity, and lose what was in them; air
+//!    that sparse points move through is drawn along with them;
 //! 3. sources add density, heat and fuel and may blow;
 //! 4. hot enough fuel burns into heat, smoke and flame;
 //! 5. density and heat fade;
@@ -45,6 +48,7 @@ use crate::smoke::{
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
 use crate::smoke_islands::{Busy, hull, rebox};
 use crate::smoke_live::{Live, cover};
+use crate::smoke_matter::{Matter, Stir, stir};
 use crate::smoke_pressure::{Boundary, face_sides, project};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
 
@@ -136,6 +140,9 @@ pub(crate) fn body_colliders(setup: &SimSetup, shapes: &mut ShapeCache) -> Vec<S
 pub(crate) struct SmokeRun {
     pub desc: SmokeDesc,
     pub d: Dims,
+    /// Cloth, particles, material points and liquid, which move the air
+    /// too (`smoke_matter.rs`).
+    matter: Matter,
     /// Against gravity (+Y without any).
     up: [f32; 3],
 }
@@ -174,6 +181,8 @@ struct StepBox<'a> {
     d: &'a Dims,
     closed: [bool; 6],
     solids: &'a Solids,
+    /// Air that points move through without filling it.
+    stirs: &'a [Stir],
     at: &'a Moment<'a>,
 }
 
@@ -229,7 +238,13 @@ impl SmokeWorld {
                 let d = desc.lattice().ok_or_else(|| {
                     PhysicsError::InvalidSetup(format!("smoke {} has a bad grid", desc.id.0))
                 })?;
-                Ok(SmokeRun { desc, d, up })
+                let matter = Matter::new(setup, &desc);
+                Ok(SmokeRun {
+                    desc,
+                    d,
+                    matter,
+                    up,
+                })
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(SmokeWorld {
@@ -343,11 +358,18 @@ impl SmokeWorld {
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solid_shells(&self.colliders, d, at.before, at.now, at.t, &mut solids);
         }
+        let stirs = if run.desc.collide && !run.matter.is_empty() {
+            let back = (1.0 - at.t) * self.frame_seconds;
+            run.matter.mark(d, at.now, back, &mut solids)
+        } else {
+            Vec::new()
+        };
         let box_ = StepBox {
             run,
             d,
             closed,
             solids: &solids,
+            stirs: &stirs,
             at,
         };
         match run.desc.advection {
@@ -386,13 +408,18 @@ impl SmokeWorld {
     }
 
     /// What happens in a step besides moving and projecting, over `h`
-    /// seconds: bodies empty their voxels, sources add, fuel burns, smoke
-    /// and heat fade, and the forces push.
+    /// seconds: bodies and other matter empty their voxels, points stir
+    /// the air, sources add, fuel burns, smoke and heat fade, and the
+    /// forces push.
     fn act(&self, b: &StepBox, grid: &mut SmokeGrid, h: f32) {
         for (c, _) in b.solids.solid.iter().enumerate().filter(|(_, s)| **s) {
             grid.density[c] = 0.0;
             grid.temperature[c] = 0.0;
             grid.fuel[c] = 0.0;
+        }
+        if !b.stirs.is_empty() {
+            let faces = [&mut grid.u, &mut grid.v, &mut grid.w];
+            stir(b.d, b.stirs, &b.solids.solid, h, faces);
         }
         let (frame, t) = (b.at.frame, b.at.t);
         let at = Moment { h, ..*b.at };
