@@ -249,7 +249,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     light, Undo takes back one row at a time, save and reopen keeps the
     axes. Change Type to Hinge: the axis sections go and Limits and
     Motor comes back.
-46. Constraints that change while they simulate. A ground collider, a
+50. Constraints that change while they simulate. A ground collider, a
     1 m box at 2 m, Make Dynamic, Add Hinge Constraint, Motor on, Motor
     Strength 100000. At frame 1 set Motor Speed 0° and key it, at frame
     24 set 360° and key it; simulate: the box hangs still, then starts
@@ -259,3 +259,9 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     as Target, When frame > 60, Set motorSpeed, To 0, on a copy with
     Enabled on: the turning stops at frame 60. Save and reopen with
     Enabled off: it stays off.
+51. Slow motion. A 0.5 m cube at y = 5 made Dynamic, nothing below it.
+    On the Dynamics Solver tab set Time Scale to 0.25: Play, the cube
+    falls much slower (a sixteenth as far by frame 12 as at 1). Key Time
+    Scale at 1 on frame 0 and 6 and at 0.1 on frame 7: it falls normally
+    until frame 6, then almost hangs. Time Scale 0 or 1000: the row
+    refuses it. Save, reopen: the value and its keys come back.

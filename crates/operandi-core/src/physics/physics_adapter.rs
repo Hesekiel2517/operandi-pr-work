@@ -74,6 +74,8 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
         Some(keyed) => solver_settings(&start, keyed)?,
         None => range,
     };
+    let mut settings = settings;
+    add_time_scale_track(scene, solver_id, &mut settings);
     let mut out = SolverSetup {
         setup: op::SimSetup {
             settings,
@@ -269,8 +271,50 @@ fn solver_settings(scene: &Scene, solver: &DynamicsSolver) -> Result<op::SolverS
             crate::physics_items::SolverCompute::Cpu => op::Compute::Cpu,
             crate::physics_items::SolverCompute::Gpu => op::Compute::Gpu,
         },
-        time_scale: Vec::new(),
+        time_scale: steady_time_scale(solver.time_scale),
     })
+}
+
+/// A Time Scale that doesn't change: none at real time, so the setup
+/// (and its hash) is what it was before slow motion.
+fn steady_time_scale(scale: f64) -> Vec<f32> {
+    if scale == 1.0 {
+        Vec::new()
+    } else {
+        vec![clamp_time_scale(scale)]
+    }
+}
+
+/// Keys may overshoot between them; the solver takes only the range.
+fn clamp_time_scale(scale: f64) -> f32 {
+    let range = crate::physics_items::TIME_SCALE_RANGE;
+    scale.clamp(*range.start(), *range.end()) as f32
+}
+
+/// A keyed Time Scale (physics_channels.rs) is read on every frame, so a
+/// run can ease into slow motion and out: one value per step, the first
+/// for the step into the frame after the start. Unkeyed it stays as
+/// `solver_settings` set it.
+fn add_time_scale_track(scene: &Scene, solver_id: u64, settings: &mut op::SolverSettings) {
+    let key = crate::animation::ChannelKey::new(solver_id, "solverTimeScale");
+    if !scene.animation.channels.contains_key(&key) {
+        return;
+    }
+    let rate = scene.time.rate;
+    let scales: Vec<f32> = (settings.frame_start + 1..=settings.frame_end)
+        .map(|frame| {
+            let posed = crate::animation::evaluate_at(scene, rate.tick_of(frame.into()));
+            let solver = posed.item(solver_id).and_then(Item::dynamics_solver);
+            clamp_time_scale(solver.map_or(1.0, |s| s.time_scale))
+        })
+        .collect();
+    settings.time_scale = if scales.iter().all(|&v| v == 1.0) {
+        Vec::new()
+    } else if scales.windows(2).all(|w| w[0] == w[1]) {
+        scales[..1].to_vec()
+    } else {
+        scales
+    };
 }
 
 /// An item's world placement split into scale, turn and position.
