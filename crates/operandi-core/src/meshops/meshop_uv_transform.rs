@@ -200,10 +200,22 @@ impl TypedOp for UvTransformOp {
             return Err("UV Transform needs a Scale above 0%".into());
         }
         // TB-43: no Target or map leaves the mesh as it is.
+        let idle = |text: &str| {
+            ctx.note(crate::meshop_types::OpNote {
+                item: 0,
+                text: text.into(),
+                problem: true,
+            });
+        };
         let Some(source) = ctx.sources()?.into_iter().next() else {
+            idle(
+                "Pick a Target mesh: nothing moves without one (Transform UV Map moves UVs, this \
+                 step moves points)",
+            );
             return Ok(ctx.input.clone());
         };
         if self.target_uv_map.trim().is_empty() {
+            idle("Name the Target's UV map in Target UV Map: nothing moves without it");
             return Ok(ctx.input.clone());
         }
         let Some(index) = UvIndex::new(&source.mesh, &self.target_uv_map) else {

@@ -1319,6 +1319,13 @@ fn check_keys(tool: &str, args: &Value, known: &[&str]) -> std::result::Result<(
     }
 }
 
+/// The samples the last render was set to take, kept with its picture in the
+/// render history.
+fn samples_asked(render: &crate::render_ui::RenderState) -> Option<u32> {
+    let slot = render.picture.as_ref()?.slot?;
+    Some(render.history.get(slot)?.stats.samples_total)
+}
+
 /// The last render as an MCP result.
 fn render_outcome(render: &crate::render_ui::RenderState) -> std::result::Result<Value, String> {
     match &render.last {
@@ -1328,6 +1335,7 @@ fn render_outcome(render: &crate::render_ui::RenderState) -> std::result::Result
             "width": done.width,
             "height": done.height,
             "samples": done.samples,
+            "samples_note": operandi_mcp::render::samples_note(samples_asked(render), done.samples),
             "seconds": done.seconds,
             "device": done.device,
             "denoised": done.denoised,
