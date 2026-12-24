@@ -3907,6 +3907,9 @@ item transform kept. Only a transform with no inverse is refused.
   on both sides (open borders keep their rule). Unclear: should a triangle
   beside a quad (a fan in a quad grid) also start a perimeter walk? Left
   out so the existing fan behaviour (stop at the pole) stays.
+  Update (2026-12-24): confirmed for Select Loop on 5-, 6- and 8-sided rims.
+  Select More no longer uses this rule but SMR-03 (`selection_walk.rs`).
+  Still unknown: Select Loop's rule where an odd number of edges meet.
 
 ## Corner Pan/Rotate/Zoom drag feel (Jason, 2026-11-07)
 
