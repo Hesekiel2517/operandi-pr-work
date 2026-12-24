@@ -675,6 +675,12 @@ fn kit_worker_runs_an_item_drawing_callback() {
         &draw[6].primitive,
         Primitive::Polyline { points, closed: true, dashed: true } if points.len() == 4
     ));
+    assert_eq!(
+        draw[6].color,
+        Some([1., 0.5, 0.]),
+        "the outline's own colour"
+    );
+    assert_eq!(draw[0].color, None, "the ring keeps the theme's");
     assert!(matches!(
         &draw[7].primitive,
         Primitive::Mesh { points, triangles, colors }
