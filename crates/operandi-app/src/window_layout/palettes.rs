@@ -270,7 +270,7 @@ impl Palettes {
 
     /// Kit `kit` was removed: none of its panels wait for it.
     pub fn forget_kit(&mut self, kit: &str) {
-        let own = crate::kit_ui::palette_hash(&format!("{kit}."));
+        let own = format!("{KIT_PANEL}{kit}.");
         self.waiting.retain(|hash| !hash.starts_with(&own));
     }
 
