@@ -111,11 +111,9 @@ fn editor() -> (Editor, u64) {
         .unwrap()
         .unwrap();
     let id = e.scene.selection.item.unwrap();
-    let mut mesh = Mesh::default();
-    mesh.vertices = vec![glam::DVec3::ZERO, glam::DVec3::X, glam::DVec3::Y];
     e.set_mesh_data(
         None,
-        mesh.vertices.iter().map(|p| p.to_array()).collect(),
+        vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
         Some(vec![vec![0, 1, 2]]),
     )
     .unwrap();

@@ -349,11 +349,7 @@ fn a_kits_whole_mesh_step_and_command_with_the_app_program() {
     let tent = shown(&bench.app);
     assert_eq!((tent.vertices.len(), tent.faces.len()), (5, 4));
     assert_eq!(tent.vertices[4].y, 2.0);
-    assert!(
-        tent.faces
-            .iter()
-            .all(|f| f.material.to_string() == "Canvas")
-    );
+    assert!(tent.faces.iter().all(|f| f.material == "Canvas"));
     assert_eq!(tent.attributes.vertex_sets["Pegs"], [0, 1].into());
 
     // Its command reads and writes the item from its own program.

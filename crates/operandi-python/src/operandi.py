@@ -215,7 +215,7 @@ def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds
 
 def mesh_read(item=None, evaluated=False, subdivided=False, world=False):
     """A mesh item (default the active item) whole, as an operandi.Mesh:
-    points, polygons, materials, parts, UVs, weights, colours, morphs and
+    points, polygons, materials, parts, UVs, weights, colors, morphs and
     edge weights. Change it and give it to mesh_write.
 
     evaluated=True gives the result of its Mesh Stack, subdivided=True the

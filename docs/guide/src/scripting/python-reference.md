@@ -56,7 +56,7 @@ Per-polygon data, in the same step and the same shapes as a Python Mesh Op's Mes
 
 ### `operandi.mesh_read(item=None, evaluated=False, subdivided=False, world=False)`
 
-A mesh item (default the active item) whole, as an operandi.Mesh: points, polygons, materials, parts, UVs, weights, colours, morphs and edge weights. Change it and give it to mesh_write.
+A mesh item (default the active item) whole, as an operandi.Mesh: points, polygons, materials, parts, UVs, weights, colors, morphs and edge weights. Change it and give it to mesh_write.
 
 evaluated=True gives the result of its Mesh Stack, subdivided=True the smooth surface as displayed (or a level from 0 to 6; `cage_polygons` says which polygon each came from), world=True world positions.
 

@@ -266,13 +266,13 @@ fn data_follows_renumbered_points_and_polygons() {
                 }
                 assert_eq!(face, mesh.faces[f], "seed {seed}");
                 for (name, rows) in &mesh.uv_maps {
-                    for c in 0..corners {
-                        assert_eq!(out.mesh.uv_maps[name][new][corner(c)], rows[f][c]);
+                    for (c, uv) in rows[f].iter().enumerate() {
+                        assert_eq!(out.mesh.uv_maps[name][new][corner(c)], *uv);
                     }
                 }
                 for (name, rows) in &a.corner_normals {
-                    for c in 0..corners {
-                        assert_eq!(b.corner_normals[name][new][corner(c)], rows[f][c]);
+                    for (c, normal) in rows[f].iter().enumerate() {
+                        assert_eq!(b.corner_normals[name][new][corner(c)], *normal);
                     }
                 }
                 for (name, set) in &a.polygon_sets {
