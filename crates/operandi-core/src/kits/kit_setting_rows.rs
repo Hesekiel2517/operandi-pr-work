@@ -305,10 +305,15 @@ impl KitSettings {
     }
 
     /// Puts every row back to its default; what else the kit keeps stays.
-    pub fn reset(&self, folder: &Path) -> Result<()> {
-        self.rows
-            .iter()
-            .try_for_each(|r| set(folder, &self.kit, &r.key, None))
+    /// The rows that weren't at theirs.
+    pub fn reset(&self, folder: &Path) -> Result<Vec<String>> {
+        let mut changed = Vec::new();
+        for row in &self.rows {
+            if set(folder, &self.kit, &row.key, None)? {
+                changed.push(row.key.clone());
+            }
+        }
+        Ok(changed)
     }
 }
 
@@ -357,7 +362,9 @@ pub fn all(folder: &Path, kit_id: &str) -> Result<Map<String, Value>> {
 /// puts a row back to its default. A value that doesn't fit its row is
 /// refused; a key that isn't a row takes anything. Every change goes
 /// through here: the page, Reset Panel, `pref.value` and the kit's code.
-pub fn set(folder: &Path, kit_id: &str, key: &str, value: Option<Value>) -> Result<()> {
+/// Whether it changed anything; the app then tells the kit
+/// (`settings_changed`).
+pub fn set(folder: &Path, kit_id: &str, key: &str, value: Option<Value>) -> Result<bool> {
     let settings = kit(kit_id);
     let row = settings
         .as_ref()

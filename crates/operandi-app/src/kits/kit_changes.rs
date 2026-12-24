@@ -8,7 +8,7 @@
 //! instead of a growing queue. A look on either side of a kit's own job
 //! tells its edits from the person's.
 use crate::Operandi;
-use operandi_core::kits::scene_changes::{Change, KINDS, Watcher};
+use operandi_core::kits::scene_changes::{Cause, Change, KINDS, Watcher};
 use operandi_python::kit_jobs;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,6 +30,8 @@ pub(crate) struct KitChanges {
     renders: u64,
     /// Told by the app itself since the last look.
     told: Vec<Change>,
+    /// The settings that changed since the last look, by kit.
+    settings: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl KitChanges {
@@ -43,9 +45,18 @@ impl KitChanges {
         }
     }
 
+    /// The setting `key` of `kit` has another value now. Only `kit` hears.
+    pub(crate) fn setting_changed(&mut self, kit: &str, key: &str) {
+        if self.kits.contains_key(kit) {
+            let keys = self.settings.entry(kit.to_owned()).or_default();
+            keys.insert(key.to_owned());
+        }
+    }
+
     /// `kit` was turned off: it hears nothing more.
     pub(crate) fn forget(&mut self, kit: &str) {
         self.kits.remove(kit);
+        self.settings.remove(kit);
         self.waiting.remove(kit);
         if self.kits.is_empty() {
             *self = Self::default();
@@ -64,8 +75,15 @@ impl KitChanges {
 
     /// Puts `changes` on the list of every kit that asked for them.
     fn hand_out(&mut self, cause: &str, changes: &[Change]) {
-        for (kit, kinds) in &self.kits {
-            let waiting = self.waiting.entry(kit.clone()).or_default();
+        for kit in self.kits.keys().cloned().collect::<Vec<_>>() {
+            self.hand_to(&kit, cause, changes);
+        }
+    }
+
+    /// Puts `changes` on `kit`'s list, those it asked for.
+    fn hand_to(&mut self, kit: &str, cause: &str, changes: &[Change]) {
+        if let Some(kinds) = self.kits.get(kit) {
+            let waiting = self.waiting.entry(kit.to_owned()).or_default();
             for change in changes.iter().filter(|c| kinds.contains(c.kind)) {
                 let mut event = change.data.clone();
                 event["kind"] = change.kind.into();
@@ -151,9 +169,16 @@ impl Operandi {
         let changes = &mut self.kit_pythons.changes;
         changes.seen = Some(seen);
         found.append(&mut changes.told);
+        let by = by.map(|kit| format!("kit:{kit}"));
+        for (kit, keys) in std::mem::take(&mut changes.settings) {
+            // Nothing in the scene: not an undo, whatever else happened.
+            let cause = by.as_deref().unwrap_or(Cause::Edit.name());
+            let data = json!({"keys": keys});
+            let kind = "settings_changed";
+            changes.hand_to(&kit, cause, &[Change { kind, data }]);
+        }
         if !found.is_empty() {
-            let cause = by.map_or_else(|| cause.name().to_owned(), |kit| format!("kit:{kit}"));
-            changes.hand_out(&cause, &found);
+            changes.hand_out(by.as_deref().unwrap_or(cause.name()), &found);
         }
     }
 
@@ -200,6 +225,21 @@ impl Operandi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_kit_whose_setting_changed_hears_of_it() {
+        let mut changes = KitChanges::default();
+        changes.setting_changed("deaf", "size");
+        assert!(changes.settings.is_empty());
+        for kit in ["one", "two"] {
+            let kinds = BTreeSet::from(["settings_changed".to_owned()]);
+            changes.kits.insert(kit.into(), kinds);
+        }
+        changes.setting_changed("one", "size");
+        assert_eq!(changes.settings.keys().collect::<Vec<_>>(), ["one"]);
+        changes.forget("one");
+        assert!(changes.settings.is_empty());
+    }
 
     #[test]
     fn waiting_changes_stay_few_and_end_in_a_resync() {
