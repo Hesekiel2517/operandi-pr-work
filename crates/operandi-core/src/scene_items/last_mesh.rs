@@ -142,6 +142,7 @@ impl crate::Editor {
                 | Command::SelectItems(_)
                 | Command::Select { .. }
                 | Command::ClearSelection
+                | Command::DropItems { .. }
                 | Command::EndSelection { .. }
         ) || item_level(cmd)
             || self.scene.selection.item.is_some()

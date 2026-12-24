@@ -167,7 +167,8 @@ fn has_gi_rows(scene: &Scene) -> bool {
 const VERTEX_WEIGHTS_VERSION: u32 = 177;
 
 fn has_vertex_weights(scene: &Scene) -> bool {
-    (scene.items.iter()).any(|i| !i.mesh.attributes.vertex_weights.is_empty())
+    // Read without opening: saving must not unpack a packed mesh.
+    (scene.items.iter()).any(|i| !i.mesh.read_attributes().vertex_weights.is_empty())
 }
 
 /// Version 178: absolute morph maps (`MeshAttributes::absolute_morphs`,
@@ -211,11 +212,60 @@ fn has_rgba_colors(scene: &Scene) -> bool {
 /// builds don't know the kind.
 const STITCH_VERSION: u32 = 182;
 
-/// Version 196: a Smoke Domain whose fire swells (Expansion, PHYS-Q53),
+/// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
+/// know the texture.
+const STITCH_HOLES_VERSION: u32 = 189;
+
+/// Version 192: a Particle Emitter that emits from elements by a value
+/// (physics_particles.rs, PHYS-Q49). An older build doesn't know the type.
+const ELEMENT_EMIT_VERSION: u32 = 192;
+
+fn has_element_emitters(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter().is_some_and(|e| {
+            e.shape == crate::physics_particles::EmitterShape::Elements
+                || e.by_value.is_some()
+                || !e.inherit_values
+        })
+    })
+}
+
+/// Version 191: a simulation rule that runs every substep
+/// (physics_rules.rs, PHYS-Q43). An older build would run it once a
+/// frame.
+const RULE_SUBSTEPS_VERSION: u32 = 191;
+
+fn has_rule_substeps(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        (item.dynamics_solver()).is_some_and(|s| s.rules.iter().any(|r| r.every_substep))
+    })
+}
+
+/// Version 190: a Dynamics Force's Scale by Value (physics_forces.rs,
+/// PHYS-Q42). An older build would push everything fully.
+const FORCE_BY_VALUE_VERSION: u32 = 190;
+
+fn has_force_by_value(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.physics_force().is_some_and(|f| f.by_value.is_some()))
+}
+
+/// Version 202: a liquid with its own Viscosity or Density (PHYS-Q54).
+/// An older build would simulate it as water.
+const LIQUID_THICKNESS_VERSION: u32 = 202;
+
+fn has_liquid_thickness(scene: &Scene) -> bool {
+    let water = crate::physics_continua::WATER_DENSITY;
+    (scene.items.iter()).any(|item| {
+        item.continuum()
+            .is_some_and(|c| c.liquid_viscosity != 0.0 || c.liquid_density != water)
+    })
+}
+
+/// Version 201: a Smoke Domain whose fire swells (Expansion, PHYS-Q53),
 /// burns a share of its fuel (Burn Mode, PHYS-Q55) or runs out of air
 /// (Rich Limit, PHYS-Q56). An older build would burn it without swelling,
 /// a fixed amount a second, wherever it is hot.
-const FIRE_EXPANSION_VERSION: u32 = 196;
+const FIRE_EXPANSION_VERSION: u32 = 201;
 
 fn has_new_fire(scene: &Scene) -> bool {
     // Without fuel nothing burns, so smoke alone opens in older builds.
@@ -227,9 +277,9 @@ fn has_new_fire(scene: &Scene) -> bool {
     })
 }
 
-/// Version 197: a fire whose flame lasts (Flame Life, PHYS-Q57). An older
+/// Version 204: a fire whose flame lasts (Flame Life, PHYS-Q60). An older
 /// build would show the flame only where fuel burns.
-const FLAME_LIFE_VERSION: u32 = 197;
+const FLAME_LIFE_VERSION: u32 = 204;
 
 fn has_lasting_flame(scene: &Scene) -> bool {
     // Without fuel nothing burns, so there is no flame to last.
@@ -238,9 +288,90 @@ fn has_lasting_flame(scene: &Scene) -> bool {
         .any(|item| item.smoke_domain().is_some_and(|d| d.flame_life != 0.0))
 }
 
-/// Version 189: Stitch Holes texture layers (STM-14). Older builds don't
-/// know the texture.
-const STITCH_HOLES_VERSION: u32 = 189;
+/// Version 200: a Particle Surface with Point Smoothing or stretched blobs
+/// (physics_surface_kernels.rs, PHYS-Q52). An older build would mesh it
+/// with plain round blobs.
+const SURFACE_BLOBS_VERSION: u32 = 200;
+
+fn has_surface_blobs(scene: &Scene) -> bool {
+    use crate::physics::physics_surface::{BlobShape, DEFAULT_STRETCH};
+    scene.particle_surfaces().any(|item| {
+        item.particle_surface().is_some_and(|s| {
+            s.point_smoothing != 0.0
+                || s.blob_shape != BlobShape::Round
+                || s.stretch != DEFAULT_STRETCH
+        })
+    })
+}
+
+/// Version 203: a Dynamics Solver's Time Scale (slow motion). An older
+/// build would simulate in real time.
+const TIME_SCALE_VERSION: u32 = 203;
+
+fn has_time_scale(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.dynamics_solver().is_some_and(|s| s.time_scale != 1.0))
+}
+
+/// Version 199: a constraint can be off (`enabled`), keyed or set by
+/// rules while it simulates. Older builds would read an off constraint
+/// as on.
+const CONSTRAINT_SWITCH_VERSION: u32 = 199;
+
+fn has_constraint_switch(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_constraint())
+        .any(|c| !c.enabled)
+}
+
+/// Version 198: Custom (six-axis) constraints and their axes
+/// (physics_constraint_axes.rs). Older builds refuse the unknown type and
+/// field.
+const JOINT_AXES_VERSION: u32 = 198;
+
+fn has_joint_axes(scene: &Scene) -> bool {
+    use crate::physics_constraint_axes::is_default_axes;
+    use crate::physics_constraints::ConstraintType;
+    (scene.items.iter())
+        .filter_map(|i| i.physics_constraint())
+        .any(|c| c.kind == ConstraintType::Custom || !is_default_axes(&c.axes))
+}
+
+/// Version 195: a Cloth's Push Bodies (physics_cloth.rs). A v194 build
+/// would leave the rigid bodies alone. It is on for a new cloth, so a
+/// cloth from an older file is taken as off ([`hold_old_cloths`]): it
+/// leaves the bodies alone, as it did when it was saved.
+const CLOTH_PUSH_VERSION: u32 = 195;
+
+/// Version 196: Particles' Push Bodies (physics_particles.rs). A v195
+/// build would leave the rigid bodies alone.
+const PARTICLE_PUSH_VERSION: u32 = 196;
+
+fn has_particle_push(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.particles().is_some_and(|s| s.push_bodies))
+}
+
+/// Cloth points attached to rigid bodies (`ClothSettings::attachments`).
+const CLOTH_ATTACH_VERSION: u32 = 197;
+
+fn has_cloth_attachments(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.cloth().is_some_and(|c| !c.attachments.is_empty()))
+}
+
+fn has_cloth_push(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| item.cloth().is_some_and(|c| c.push_bodies))
+}
+
+/// A cloth from before version 195 leaves the bodies alone.
+fn hold_old_cloths(doc: &mut Document) {
+    if doc.version >= CLOTH_PUSH_VERSION {
+        return;
+    }
+    for item in &mut doc.scene.items {
+        if let Some(c) = item.cloth_mut() {
+            c.push_bodies = false;
+        }
+    }
+}
 
 fn has_stitch_holes(scene: &Scene) -> bool {
     !crate::duplication::stitch_holes::layers(&scene.shader_tree).is_empty()
@@ -562,7 +693,8 @@ fn has_map_order(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| !i.mesh.attributes.map_order.is_empty())
+        // Read without opening: saving must not unpack a packed mesh.
+        .any(|i| !i.mesh.read_attributes().map_order.is_empty())
 }
 
 /// Version 143: Layout Repeat and Reset can take effect at the last
@@ -1098,7 +1230,7 @@ fn has_v93_packed_normals(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| crate::mesh_pack::mesh_packs_normals(&i.mesh))
+        .any(|i| crate::mesh_pack::attributes_pack_normals(i.mesh.read_attributes()))
 }
 /// Version 92: Tight Conversion on Mesh Stack selection rows
 /// (`SelLink::tight`, GitHub #502). A v91 build would refuse the unknown
@@ -1443,7 +1575,7 @@ fn has_v57_patches(scene: &Scene) -> bool {
         i.subdivision
             .as_ref()
             .is_some_and(|s| s.patch_subdivisions != crate::patch_live::DEFAULT_CELLS)
-            || (!i.mesh.is_packed() && crate::patch_live::has_patches(&i.mesh))
+            || crate::patch_live::has_patches_read(i.mesh.read().as_read())
     })
 }
 /// Version 56: Material Groups' node views (free MaterialX nodes, wires,
@@ -1553,7 +1685,7 @@ fn has_v47_current_uv_map(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| i.mesh.attributes.current_uv_map.is_some())
+        .any(|i| i.mesh.read_attributes().current_uv_map.is_some())
 }
 /// Version 46: the Render item's Direct Caustics section
 /// (`RenderSettings::direct_caustics`). Files leave it out while it holds
@@ -1568,7 +1700,7 @@ fn has_v45_solid_sketch(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| i.mesh.attributes.solid_sketch.is_some())
+        .any(|i| i.mesh.read_attributes().solid_sketch.is_some())
 }
 /// Version 44: rotation order XYZ turns X first (Rz·Ry·Rx on column
 /// vectors, the measured IT-O-H3 matrix, ETL-Q01); it turned Z first
@@ -1685,10 +1817,7 @@ fn has_v35_eyes(scene: &Scene) -> bool {
 /// accept the packed and array forms at any version.
 const PACKED_MESH_VERSION: u32 = 34;
 fn has_v34_packed(scene: &Scene) -> bool {
-    scene
-        .items
-        .iter()
-        .any(|i| crate::mesh_pack::mesh_packs(&i.mesh))
+    scene.items.iter().any(|i| i.mesh.writes_packed_arrays())
 }
 /// Version 33: Environment items (`Item::environment`, environment.rs).
 /// A scene with cameras or lights is written at 33 even without an
@@ -2139,9 +2268,20 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 91] = [
+    let checks: [(VersionCheck, u32); 102] = [
         (has_lasting_flame, FLAME_LIFE_VERSION),
+        (has_time_scale, TIME_SCALE_VERSION),
+        (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
+        (has_surface_blobs, SURFACE_BLOBS_VERSION),
+        (has_constraint_switch, CONSTRAINT_SWITCH_VERSION),
+        (has_joint_axes, JOINT_AXES_VERSION),
+        (has_cloth_attachments, CLOTH_ATTACH_VERSION),
+        (has_particle_push, PARTICLE_PUSH_VERSION),
+        (has_cloth_push, CLOTH_PUSH_VERSION),
+        (has_element_emitters, ELEMENT_EMIT_VERSION),
+        (has_rule_substeps, RULE_SUBSTEPS_VERSION),
+        (has_force_by_value, FORCE_BY_VALUE_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
         (has_texture_bakes, TEXTURE_BAKES_VERSION),
         (has_bake_items, BAKE_ITEMS_VERSION),
@@ -2359,7 +2499,8 @@ pub(super) fn check_for_save(scene: &Scene) -> Result<()> {
         return Err("Layout reset value must be finite".into());
     }
     for item in &scene.items {
-        item.elements.validate_locked(&item.mesh)?;
+        item.elements
+            .validate_locked(item.mesh.point_count(), item.mesh.polygon_count())?;
     }
     Ok(())
 }
@@ -2678,6 +2819,7 @@ fn decode_json(
     }
     take_journal_parts(&mut doc, journal_parts)?;
     hold_old_liquids(&mut doc);
+    hold_old_cloths(&mut doc);
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -3175,17 +3317,73 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
     Ok(())
 }
 
-/// [`check_newer_features`] for versions 120 and later.
-fn check_features_from_120(doc: &Document) -> Result<()> {
+/// [`check_newer_features`] for versions 190 and later.
+fn check_features_from_190(doc: &Document) -> Result<()> {
     if doc.version < FLAME_LIFE_VERSION && has_lasting_flame(&doc.scene) {
         return Err(format!(
             "A fire with a Flame Life requires native version {FLAME_LIFE_VERSION}"
+        ));
+    }
+    if doc.version < ELEMENT_EMIT_VERSION && has_element_emitters(&doc.scene) {
+        return Err(format!(
+            "An emitter that emits from elements requires native version {ELEMENT_EMIT_VERSION}"
+        ));
+    }
+    if doc.version < RULE_SUBSTEPS_VERSION && has_rule_substeps(&doc.scene) {
+        return Err(format!(
+            "A rule that runs every substep requires native version {RULE_SUBSTEPS_VERSION}"
+        ));
+    }
+    if doc.version < FORCE_BY_VALUE_VERSION && has_force_by_value(&doc.scene) {
+        return Err(format!(
+            "Scale by Value on a force requires native version {FORCE_BY_VALUE_VERSION}"
+        ));
+    }
+    if doc.version < LIQUID_THICKNESS_VERSION && has_liquid_thickness(&doc.scene) {
+        return Err(format!(
+            "A liquid with its own Viscosity or Density requires native version {LIQUID_THICKNESS_VERSION}"
         ));
     }
     if doc.version < FIRE_EXPANSION_VERSION && has_new_fire(&doc.scene) {
         return Err(format!(
             "A fire with Expansion, a Rich Limit or a Share of Fuel burn requires native version \
              {FIRE_EXPANSION_VERSION}"
+        ));
+    }
+    if doc.version < SURFACE_BLOBS_VERSION && has_surface_blobs(&doc.scene) {
+        return Err(format!(
+            "A Particle Surface with Point Smoothing or stretched blobs requires native version {SURFACE_BLOBS_VERSION}"
+        ));
+    }
+    if doc.version < TIME_SCALE_VERSION && has_time_scale(&doc.scene) {
+        return Err(format!(
+            "A Dynamics Solver's Time Scale requires native version {TIME_SCALE_VERSION}"
+        ));
+    }
+    if doc.version < CONSTRAINT_SWITCH_VERSION && has_constraint_switch(&doc.scene) {
+        return Err(format!(
+            "Constraints that are off require native version {CONSTRAINT_SWITCH_VERSION}"
+        ));
+    }
+    if doc.version < JOINT_AXES_VERSION && has_joint_axes(&doc.scene) {
+        return Err(format!(
+            "Custom constraints require native version {JOINT_AXES_VERSION}"
+        ));
+    }
+    if doc.version < CLOTH_ATTACH_VERSION && has_cloth_attachments(&doc.scene) {
+        return Err(format!(
+            "Cloth attached to bodies requires native version {CLOTH_ATTACH_VERSION}"
+        ));
+    }
+    Ok(())
+}
+
+/// [`check_newer_features`] for versions 120 and later.
+fn check_features_from_120(doc: &Document) -> Result<()> {
+    check_features_from_190(doc)?;
+    if doc.version < CLOTH_PUSH_VERSION && has_cloth_push(&doc.scene) {
+        return Err(format!(
+            "Cloth that pushes bodies requires native version {CLOTH_PUSH_VERSION}"
         ));
     }
     if doc.version < STITCH_HOLES_VERSION && has_stitch_holes(&doc.scene) {
@@ -3332,6 +3530,11 @@ fn check_features_from_120(doc: &Document) -> Result<()> {
 /// [`check_newer_features`] for versions 178 and later, kept apart so
 /// `check_newer_features` stays under the function size limit.
 fn check_features_from_178(doc: &Document) -> Result<()> {
+    if doc.version < PARTICLE_PUSH_VERSION && has_particle_push(&doc.scene) {
+        return Err(format!(
+            "Particles that push bodies require native version {PARTICLE_PUSH_VERSION}"
+        ));
+    }
     if doc.version < TEXTURE_BAKES_VERSION && has_texture_bakes(&doc.scene) {
         return Err(format!(
             "Texture bakes require native version {TEXTURE_BAKES_VERSION}"

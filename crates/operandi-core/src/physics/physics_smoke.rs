@@ -56,7 +56,7 @@ pub struct SmokeDomain {
     pub cooling: f64,
     /// How much small swirls are kept (vorticity confinement).
     pub swirl: f64,
-    /// Rigid bodies block the air.
+    /// Rigid bodies, cloth, particles, sand and liquid block the air.
     pub collide: bool,
     /// The floor of the box is a wall (smoke spreads along it); the other
     /// sides are open.
@@ -74,21 +74,21 @@ pub struct SmokeDomain {
     /// Smoke made per unit of fuel burned.
     pub flame_smoke: f64,
     /// Gas made per unit of fuel burned: the fire swells and pushes the
-    /// air around it away (0 doesn't, as before native version 196).
+    /// air around it away (0 doesn't, as before native version 201).
     #[serde(skip_serializing_if = "is_no_expansion")]
     pub expansion: f64,
     /// What Burn Rate means. New domains burn a share of their fuel;
-    /// files from before native version 196 burn a fixed amount.
+    /// files from before native version 201 burn a fixed amount.
     #[serde(default = "fixed_burn", skip_serializing_if = "BurnMode::is_fixed")]
     pub burn_mode: BurnMode,
     /// Fuel this thick has no air left to burn with, so a rich fire burns
     /// only where air mixes in: a thin sheet around its fuel. 0 burns fuel
-    /// wherever it is hot enough, as before native version 196.
+    /// wherever it is hot enough, as before native version 201.
     #[serde(skip_serializing_if = "is_no_rich_limit")]
     pub rich_limit: f64,
     /// Seconds the flame lasts once fuel burns: the air carries it on and
     /// it fades, so a thin burning sheet shows as tongues of flame. 0: the
-    /// flame is only where fuel burns, as before native version 197.
+    /// flame is only where fuel burns, as before native version 204.
     #[serde(skip_serializing_if = "is_no_rich_limit")]
     pub flame_life: f64,
     /// The fewest steps per frame.
@@ -168,7 +168,7 @@ impl BurnMode {
 }
 
 /// What a file that says nothing about the burn means: a fixed amount, as
-/// every fire burned before native version 196.
+/// every fire burned before native version 201.
 pub(crate) fn fixed_burn() -> BurnMode {
     BurnMode::Fixed
 }

@@ -1,7 +1,7 @@
 //! A Smoke Domain's Burn Mode (PHYS-Q55): new fires burn a share of their
 //! fuel a second, files from before burn a fixed amount. The setting is
 //! one undo step, a channel and a command attr, it reaches the solver, and
-//! a burning share saves as native version 196 (smoke alone doesn't need
+//! a burning share saves as native version 201 (smoke alone doesn't need
 //! it).
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
@@ -86,12 +86,12 @@ fn forget_burn_mode(v: &mut Value) {
 }
 
 #[test]
-fn a_share_saves_as_version_196_and_older_files_burn_fixed() {
+fn a_share_saves_as_version_201_and_older_files_burn_fixed() {
     let mut e = Editor::default();
     let d = source(&mut e, "fire");
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 196);
+    assert_eq!(doc["version"], 201);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(d).unwrap().smoke_domain().unwrap().burn_mode,
@@ -100,7 +100,7 @@ fn a_share_saves_as_version_196_and_older_files_burn_fixed() {
     let mut older = doc.clone();
     older["version"] = 195.into();
     let refused = persistence::decode(&serde_json::to_vec(&older).unwrap()).unwrap_err();
-    assert!(refused.contains("196"), "{refused}");
+    assert!(refused.contains("201"), "{refused}");
     // A file from before the setting: no key, a fixed burn.
     forget_burn_mode(&mut doc);
     doc["version"] = 189.into();
@@ -111,7 +111,7 @@ fn a_share_saves_as_version_196_and_older_files_burn_fixed() {
     );
     // ...which saves as it was: no key, no newer version.
     let again: Value = serde_json::from_slice(&persistence::encode(&old).unwrap()).unwrap();
-    assert!(again["version"].as_u64().unwrap() < 196);
+    assert!(again["version"].as_u64().unwrap() < 201);
     assert!(!again.to_string().contains("burnMode"));
 }
 
@@ -121,7 +121,7 @@ fn smoke_without_fuel_needs_no_newer_version() {
     let d = source(&mut e, "smoke");
     assert_eq!(mode(&e, d), BurnMode::Proportional);
     let doc: Value = serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
-    assert!(doc["version"].as_u64().unwrap() < 196, "nothing burns");
+    assert!(doc["version"].as_u64().unwrap() < 201, "nothing burns");
 }
 
 /// The bytes of frame `to`'s VDB file, simulated with `mode`.

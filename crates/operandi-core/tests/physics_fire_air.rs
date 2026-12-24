@@ -1,7 +1,7 @@
 //! A Smoke Domain's Rich Limit (PHYS-Q56): fuel that thick has no air
 //! left to burn with. The setting is one undo step, a channel and a
 //! command attr, refused out of range, it reaches the solver, and it saves
-//! as native version 196.
+//! as native version 201.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::physics_smoke::MAX_RICH_LIMIT;
@@ -100,16 +100,16 @@ fn a_rich_limit_reaches_the_solver() {
 }
 
 #[test]
-fn rich_limit_saves_as_version_196_and_older_files_refuse_it() {
+fn rich_limit_saves_as_version_201_and_older_files_refuse_it() {
     let mut e = Editor::default();
     let d = fire(&mut e);
-    // A share-of-fuel burn needs 196 too (physics_fire_burn.rs).
+    // A share-of-fuel burn needs 201 too (physics_fire_burn.rs).
     ok(
         &mut e,
         &format!("operandi.physics.smoke.set item:{d} attr:burnMode value:fixed"),
     );
     let plain: Value = serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
-    assert!(plain["version"].as_u64().unwrap() < 196);
+    assert!(plain["version"].as_u64().unwrap() < 201);
     assert!(!plain.to_string().contains("richLimit"), "0 isn't written");
     ok(
         &mut e,
@@ -117,7 +117,7 @@ fn rich_limit_saves_as_version_196_and_older_files_refuse_it() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 196);
+    assert_eq!(doc["version"], 201);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(d).unwrap().smoke_domain(),
@@ -125,5 +125,5 @@ fn rich_limit_saves_as_version_196_and_older_files_refuse_it() {
     );
     doc["version"] = 195.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("196"));
+    assert!(persistence::decode(&older).unwrap_err().contains("201"));
 }

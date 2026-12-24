@@ -329,12 +329,12 @@ fn fire_burns_and_exports_a_sequence() {
 #[test]
 fn smoke_saves_and_reopens() {
     let (mut e, d, source) = simulated("fire");
-    // A new fire burns a share of its fuel, which needs version 196
+    // A new fire burns a share of its fuel, which needs version 201
     // (physics_fire_burn.rs); burning a fixed amount, its other settings
     // decide.
     let bytes = persistence::encode(&e.scene).unwrap();
     let doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 196);
+    assert_eq!(doc["version"], 201);
     ok(
         &mut e,
         &format!("operandi.physics.smoke.set item:{d} attr:burnMode value:fixed"),

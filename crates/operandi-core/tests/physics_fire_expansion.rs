@@ -1,6 +1,6 @@
 //! A Smoke Domain's Expansion (PHYS-Q53): burning gas swells. The
 //! setting is one undo step and refused out of range, it reaches the
-//! solver, and it saves as native version 196.
+//! solver, and it saves as native version 201.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::*;
@@ -95,23 +95,23 @@ fn a_swelling_fire_simulates_differently_and_zero_as_before() {
 }
 
 #[test]
-fn expansion_saves_as_version_196_and_older_files_refuse_it() {
+fn expansion_saves_as_version_201_and_older_files_refuse_it() {
     let mut e = Editor::default();
     let d = fire(&mut e);
-    // A share-of-fuel burn needs 196 too (physics_fire_burn.rs).
+    // A share-of-fuel burn needs 201 too (physics_fire_burn.rs).
     ok(
         &mut e,
         &format!("operandi.physics.smoke.set item:{d} attr:burnMode value:fixed"),
     );
     let plain: Value = serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
-    assert!(plain["version"].as_u64().unwrap() < 196);
+    assert!(plain["version"].as_u64().unwrap() < 201);
     ok(
         &mut e,
         &format!("operandi.physics.smoke.set item:{d} attr:expansion value:2.5"),
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 196);
+    assert_eq!(doc["version"], 201);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(d).unwrap().smoke_domain(),
@@ -119,5 +119,5 @@ fn expansion_saves_as_version_196_and_older_files_refuse_it() {
     );
     doc["version"] = 195.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("196"));
+    assert!(persistence::decode(&older).unwrap_err().contains("201"));
 }

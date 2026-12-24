@@ -674,7 +674,11 @@ impl Editor {
         if t == Tool::UvRelax {
             return self.start_relax_controls(params);
         }
-        self.remembered_primitive_settings(t, params)
+        let mut params = self.remembered_primitive_settings(t, params);
+        if let Some(smooth) = self.row_smooth_options(t) {
+            params.smooth = smooth;
+        }
+        params
     }
 
     /// Continue the live tool on a new stage (e.g. Shift-click on caps).

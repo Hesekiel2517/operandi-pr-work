@@ -406,8 +406,9 @@ fn air_rows(ui: &mut Ui, next: &mut SmokeDomain, light: RowLights) {
         "How much small curls are kept",
     );
     light(&["smokeCollide"], next.collide != new.collide);
-    crate::option_row::check(ui, "Collide", &mut next.collide)
-        .on_hover_text("Rigid bodies block the smoke");
+    crate::option_row::check(ui, "Collide", &mut next.collide).on_hover_text(
+        "Rigid bodies, cloth, particles, sand and liquid block the smoke and push it",
+    );
     light(&["smokeClosedFloor"], next.closed_floor != new.closed_floor);
     crate::option_row::check(ui, "Closed Floor", &mut next.closed_floor)
         .on_hover_text("The floor is a wall the smoke spreads along; the other sides are open");

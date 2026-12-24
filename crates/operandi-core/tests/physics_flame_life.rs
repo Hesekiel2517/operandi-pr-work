@@ -1,7 +1,7 @@
-//! A Smoke Domain's Flame Life (PHYS-Q57): seconds the flame lasts once
+//! A Smoke Domain's Flame Life (PHYS-Q60): seconds the flame lasts once
 //! fuel burns. The setting is one undo step, a channel and a command attr,
 //! refused out of range, it reaches the solver, and it saves as native
-//! version 197.
+//! version 204.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::physics_smoke::MAX_FLAME_LIFE;
@@ -100,11 +100,11 @@ fn a_flame_life_reaches_the_solver() {
 }
 
 #[test]
-fn flame_life_saves_as_version_197_and_older_files_refuse_it() {
+fn flame_life_saves_as_version_204_and_older_files_refuse_it() {
     let mut e = Editor::default();
     let d = fire(&mut e);
     let plain: Value = serde_json::from_slice(&persistence::encode(&e.scene).unwrap()).unwrap();
-    assert!(plain["version"].as_u64().unwrap() < 197);
+    assert!(plain["version"].as_u64().unwrap() < 204);
     assert!(!plain.to_string().contains("flameLife"), "0 isn't written");
     ok(
         &mut e,
@@ -112,7 +112,7 @@ fn flame_life_saves_as_version_197_and_older_files_refuse_it() {
     );
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 197);
+    assert_eq!(doc["version"], 204);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(
         back.item(d).unwrap().smoke_domain(),
@@ -120,5 +120,5 @@ fn flame_life_saves_as_version_197_and_older_files_refuse_it() {
     );
     doc["version"] = 196.into();
     let older = serde_json::to_vec(&doc).unwrap();
-    assert!(persistence::decode(&older).unwrap_err().contains("197"));
+    assert!(persistence::decode(&older).unwrap_err().contains("204"));
 }

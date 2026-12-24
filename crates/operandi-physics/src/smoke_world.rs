@@ -1,13 +1,16 @@
 //! Stepping smoke and fire (stage 9). [`crate::Simulation`] runs it after
-//! the cloth each frame, against the rigid bodies of the frame before and
-//! now (blended per step, so moving bodies push the air).
+//! every other solver each frame, against the rigid bodies of the frame
+//! before and now (blended per step, so moving bodies push the air), and
+//! against the cloth, particles, material points and liquid of the frame
+//! (`smoke_matter.rs`), which push and stir it too.
 //!
 //! Each step, after Stam 1999 and Fedkiw, Stam and Jensen 2001:
 //!
 //! 1. the velocity, density, temperature and fuel move with the air
 //!    (MacCormack-corrected semi-Lagrangian advection, `smoke_advect.rs`);
-//! 2. voxels whose centres are inside a body turn solid, with the body's
-//!    velocity, and lose what was in them;
+//! 2. voxels whose centres are inside a body, a cloth or packed points
+//!    turn solid, with their velocity, and lose what was in them; air
+//!    that sparse points move through is drawn along with them;
 //! 3. sources add density, heat and fuel and may blow;
 //! 4. hot enough fuel burns into heat, smoke and flame;
 //! 5. density and heat fade;
@@ -42,9 +45,10 @@ use crate::shape_cache::ShapeCache;
 use crate::smoke::{
     GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource,
 };
-use crate::smoke_advect::{Ambient, Dims, Velocity, advect, par_map};
+use crate::smoke_advect::{Ambient, Dims, Velocity, advect, keep_amount, par_map};
 use crate::smoke_islands::{Busy, hull, rebox};
 use crate::smoke_live::{Live, cover};
+use crate::smoke_matter::{Matter, Stir, stir};
 use crate::smoke_pressure::{Boundary, face_sides, project_expanding};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
 
@@ -136,6 +140,9 @@ pub(crate) fn body_colliders(setup: &SimSetup, shapes: &mut ShapeCache) -> Vec<S
 pub(crate) struct SmokeRun {
     pub desc: SmokeDesc,
     pub d: Dims,
+    /// Cloth, particles, material points and liquid, which move the air
+    /// too (`smoke_matter.rs`).
+    matter: Matter,
     /// Against gravity (+Y without any).
     up: [f32; 3],
 }
@@ -174,6 +181,8 @@ struct StepBox<'a> {
     d: &'a Dims,
     closed: [bool; 6],
     solids: &'a Solids,
+    /// Air that points move through without filling it.
+    stirs: &'a [Stir],
     at: &'a Moment<'a>,
 }
 
@@ -229,7 +238,13 @@ impl SmokeWorld {
                 let d = desc.lattice().ok_or_else(|| {
                     PhysicsError::InvalidSetup(format!("smoke {} has a bad grid", desc.id.0))
                 })?;
-                Ok(SmokeRun { desc, d, up })
+                let matter = Matter::new(setup, &desc);
+                Ok(SmokeRun {
+                    desc,
+                    d,
+                    matter,
+                    up,
+                })
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(SmokeWorld {
@@ -252,6 +267,22 @@ impl SmokeWorld {
         (self.runs.iter().zip(grids))
             .map(|(run, boxes)| steps_for(run, boxes, self.frame_seconds).0)
             .collect()
+    }
+
+    /// What domain `id`'s field `read` holds at `at` in `grids`: 0
+    /// outside its boxes, and for a domain it doesn't have (rule_fields.rs).
+    pub(crate) fn sample(
+        &self,
+        grids: &[Vec<SmokeGrid>],
+        id: crate::smoke::SmokeId,
+        read: crate::expr::FieldRead,
+        at: crate::setup::Vec3,
+    ) -> f32 {
+        let Some(k) = self.runs.iter().position(|r| r.desc.id == id) else {
+            return 0.0;
+        };
+        let boxes = grids.get(k).map_or(&[][..], |b| &b[..]);
+        crate::rule_fields::sample_boxes(&self.runs[k].d, boxes, read, at)
     }
 
     /// Every domain empty and still, without a box.
@@ -343,11 +374,18 @@ impl SmokeWorld {
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solid_shells(&self.colliders, d, at.before, at.now, at.t, &mut solids);
         }
+        let stirs = if run.desc.collide && !run.matter.is_empty() {
+            let back = (1.0 - at.t) * self.frame_seconds;
+            run.matter.mark(d, at.now, back, &mut solids)
+        } else {
+            Vec::new()
+        };
         let box_ = StepBox {
             run,
             d,
             closed,
             solids: &solids,
+            stirs: &stirs,
             at,
         };
         match run.desc.advection {
@@ -387,14 +425,19 @@ impl SmokeWorld {
     }
 
     /// What happens in a step besides moving and projecting, over `h`
-    /// seconds: bodies empty their voxels, sources add, fuel burns, smoke
-    /// and heat fade, and the forces push. Returns the fuel burned a second
-    /// in each voxel (empty without a fire), for the projection.
+    /// seconds: bodies and other matter empty their voxels, points stir
+    /// the air, sources add, fuel burns, smoke and heat fade, and the
+    /// forces push. Returns the fuel burned a second in each voxel (empty
+    /// without a fire), for the projection.
     fn act(&self, b: &StepBox, grid: &mut SmokeGrid, h: f32) -> Vec<f32> {
         for (c, _) in b.solids.solid.iter().enumerate().filter(|(_, s)| **s) {
             grid.density[c] = 0.0;
             grid.temperature[c] = 0.0;
             grid.fuel[c] = 0.0;
+        }
+        if !b.stirs.is_empty() {
+            let faces = [&mut grid.u, &mut grid.v, &mut grid.w];
+            stir(b.d, b.stirs, &b.solids.solid, h, faces);
         }
         let (frame, t) = (b.at.frame, b.at.t);
         let at = Moment { h, ..*b.at };
@@ -532,7 +575,7 @@ impl SmokeWorld {
                 }
             }
         }
-        let pushes = self.forces.pushes_on_points(&probes, frame, t, h);
+        let pushes = self.forces.pushes_on_points(&probes, None, frame, t, h);
         for (&c, push) in cells.iter().zip(&pushes) {
             for (change, add) in dv[c].iter_mut().zip(push.linear) {
                 *change += add;
@@ -772,7 +815,8 @@ fn advect_grid(
         .collect();
     let sources: Vec<&[f32]> = moving.iter().map(|f| f.as_slice()).collect();
     let moved = advect(&sources, d.n, Dims::node_offset(None), &vel, h, ambient);
-    for (field, values) in moving.iter_mut().zip(moved) {
+    for (field, mut values) in moving.iter_mut().zip(moved) {
+        keep_amount(field, &mut values);
         **field = values;
     }
     let [u, v, w]: [Vec<f32>; 3] = faces.try_into().unwrap_or_default();
@@ -831,13 +875,15 @@ fn advect_grid_gpu(
         return false;
     };
     let mut channel_values = moved.split_off(3);
-    for (&k, values) in moving.iter().zip(channel_values.drain(..)) {
-        match k {
-            0 => grid.density = values,
-            1 => grid.temperature = values,
-            2 => grid.fuel = values,
-            _ => grid.flame = values,
-        }
+    for (&k, mut values) in moving.iter().zip(channel_values.drain(..)) {
+        let field = match k {
+            0 => &mut grid.density,
+            1 => &mut grid.temperature,
+            2 => &mut grid.fuel,
+            _ => &mut grid.flame,
+        };
+        crate::smoke_advect::keep_amount(field, &mut values);
+        *field = values;
     }
     let [u, v, w]: [Vec<f32>; 3] = match moved.try_into() {
         Ok(faces) => faces,

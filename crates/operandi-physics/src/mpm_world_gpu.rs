@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
 use super::{
-    Lattice, MpmCollider, MpmRun, MpmWorld, Posed, TINY, WALL_CELLS, array, surface_contact, vector,
+    Lattice, MpmCollider, MpmRun, MpmWorld, Posed, THIN_DEPTH_CELLS, TINY, WALL_CELLS, array,
+    surface_contact, vector,
 };
 use crate::mpm::{MAX_MPM_GRID_NODES, MpmFrame, MpmSolver};
 use crate::mpm_axes::Axis;
@@ -54,6 +55,7 @@ impl MpmWorld {
             dx,
             open: [false; 6],
             axes: &axes,
+            still: None,
         };
         let mut posed = Vec::new();
         let contacts: Vec<Vec<NodeContact>> = (0..substeps)
@@ -87,6 +89,7 @@ impl MpmWorld {
                 gravity: array(gravity * (dt * dt / dx)),
                 law_a,
                 law_b,
+                grip: d.adhesion * dx * dx * dt / (d.density * dx * dx * dx) * (dt / dx),
             },
             substeps,
             iterations,
@@ -119,7 +122,8 @@ impl MpmWorld {
         let mut found: BTreeMap<u32, (NodeContact, usize)> = BTreeMap::new();
         for p in posed {
             let collider = &self.colliders[p.collider];
-            let aabb = p.aabb.loosened(GAP_CELLS * lattice.dx);
+            let behind = super::behind(collider, THIN_DEPTH_CELLS * lattice.dx);
+            let aabb = p.aabb.loosened((GAP_CELLS * lattice.dx).max(behind));
             let first = (aabb.mins - lattice.origin) / lattice.dx;
             let last = (aabb.maxs - lattice.origin) / lattice.dx;
             let range = |a: usize| {
@@ -237,7 +241,12 @@ fn node_gap(
     collider: &MpmCollider,
 ) -> Option<(Vector, f32)> {
     let dx = lattice.dx;
-    if !p.aabb.loosened(GAP_CELLS * dx).contains_local_point(at) {
+    let behind = super::behind(collider, THIN_DEPTH_CELLS * dx);
+    if !p
+        .aabb
+        .loosened((GAP_CELLS * dx).max(behind))
+        .contains_local_point(at)
+    {
         return None;
     }
     if collider.thin {
@@ -268,6 +277,7 @@ fn law_numbers(law: &Law) -> (u32, f32, f32) {
         Law::DruckerPrager {
             alpha, cohesion, ..
         } => (2, alpha, cohesion),
+        Law::Elastic { .. } => (3, 0.0, 0.0),
     }
 }
 

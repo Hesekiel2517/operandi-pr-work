@@ -168,6 +168,7 @@ const DEFORM_PRESETS: &[&str] = &[
     "SoftSelectionRotate",
     "SoftSelectionScale",
     "SoftSelectionTransform",
+    "SmoothBrush",
 ];
 
 type StateHandler = operandi_core::command_runtime::StateHandler<Operandi>;
@@ -883,6 +884,7 @@ fn build() -> Commands {
     });
     tables(&mut r);
     tool_preset_lines(&mut r);
+    edge_subdivide_options(&mut r);
     workbench(&mut r);
     form_editor(&mut r);
     menu_commands(&mut r);
@@ -2080,9 +2082,7 @@ fn selection_phrases(r: &mut Commands) {
     on(r, &["select all"], |a, _| {
         a.run(Command::Selection(SelectionOperation::All))
     });
-    on(r, &["drop selection"], |a, _| {
-        a.run(Command::ClearSelection)
-    });
+    on(r, &["drop selection"], |a, _| a.drop_selection_layer());
     on(r, &["invert"], |a, _| {
         a.run(Command::Selection(SelectionOperation::Invert))
     });
@@ -2524,6 +2524,13 @@ fn tool_preset_lines(r: &mut Commands) {
         ],
         |a, c| a.tool_preset_command(&c.entry.name.to_ascii_lowercase(), c.rest),
     );
+}
+
+/// Edge Subdivide with Option held (edges/edge_subdivide_ui.rs).
+fn edge_subdivide_options(r: &mut Commands) {
+    on(r, &[edges::edge_subdivide_ui::COMMAND], |a, _| {
+        a.open_edge_subdivide_options();
+    });
 }
 
 /// Phrases that come from the app's own tables (tool names, deform

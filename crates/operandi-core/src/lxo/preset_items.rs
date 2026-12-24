@@ -86,11 +86,6 @@ pub struct PresetItems {
     pub skipped: BTreeMap<String, usize>,
 }
 
-/// Biggest item count a preset may hold.
-const ITEM_LIMIT: usize = 100_000;
-/// Biggest key count one envelope may hold.
-const KEY_LIMIT: usize = 4096;
-
 /// Read a preset's items from the whole file's bytes.
 pub fn read(bytes: &[u8]) -> Result<PresetItems> {
     let mut go = |_: &str| true;
@@ -118,7 +113,7 @@ pub fn read(bytes: &[u8]) -> Result<PresetItems> {
         let mut r = Reader::new(ch.data, ch.offset);
         let n = r.u32()? as usize;
         if n > r.data.len() / 2 {
-            return Err(r.error("resource_limit", "CHNM count exceeds its payload"));
+            return Err(r.error("truncated_payload", "CHNM count exceeds its payload"));
         }
         for _ in 0..n {
             names.push(r.string(&mut c)?);
@@ -129,9 +124,7 @@ pub fn read(bytes: &[u8]) -> Result<PresetItems> {
         match &ch.id {
             b"CHNM" => {}
             b"ITEM" => {
-                if out.items.len() >= ITEM_LIMIT {
-                    return Err(Error::new("resource_limit", ch.offset, "Item count"));
-                }
+                c.charge(size_of::<PresetItem>() * 2)?;
                 let item = item(ch, &names, &mut out.skipped, &mut c)?;
                 // A repeated id keeps the first item (older presets write
                 // some items twice).
@@ -345,9 +338,7 @@ fn envelope(
         let mut s = Reader::new(sub.data, sub.offset);
         match &sub.id {
             b"KEY " => {
-                if env.keys.len() >= KEY_LIMIT {
-                    return Err(s.error("resource_limit", "Envelope key count"));
-                }
+                c.charge(size_of::<(f64, f64)>() * 2)?;
                 let time = s.f32()?;
                 let value = s.f32()?;
                 env.keys.push((time, value));

@@ -885,6 +885,14 @@ fn union(
 }
 /// An item's geometry on the graphics card.
 impl ResidentBuffers {
+    /// The wire's strokes: its records, or six corners a stroke.
+    fn strokes(&self) -> u64 {
+        u64::from(if self.per_stroke {
+            self.edge_count
+        } else {
+            self.edge_count / crate::gpu_scene::STROKE_CORNERS as u32
+        })
+    }
     /// The shared placement a whole item's fill draws through.
     fn fill_kind(&self) -> Shared {
         if self.rollover {
@@ -1045,6 +1053,18 @@ struct FadedWire<'a> {
     pulled: Option<&'a crate::graphics::wire_pull::PullWire>,
 }
 impl FadedWire<'_> {
+    /// The strokes its runs send, and those of them sent as never-fading
+    /// strokes alone (draw_calls.rs `wire`).
+    fn strokes(&self) -> [u64; 2] {
+        use crate::gpu_scene::WireRun;
+        self.runs.iter().fold([0, 0], |[all, kept], run| match run {
+            WireRun::Strokes(r) => [all + u64::from(r.end - r.start), kept],
+            WireRun::Features(r) => {
+                let n = u64::from(r.end - r.start);
+                [all + n, kept + n]
+            }
+        })
+    }
     /// Makes the draw calls, with the pipeline and the groups set.
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         use crate::gpu_scene::WireRun;
@@ -3943,6 +3963,8 @@ impl ViewportGpu {
                     let faded = (!over && world.looks[k].fades_small_wire())
                         .then(|| self.faded_wire(b, &world.camera))
                         .flatten();
+                    let [sent, kept] = faded.as_ref().map_or([b.strokes(), 0], FadedWire::strokes);
+                    crate::graphics::draw_calls::wire(sent, kept, faded.is_some());
                     if faded.is_some() || b.per_stroke {
                         std::mem::take(&mut runs).draw(pass, 1, 3);
                         pass.set_bind_group(1, look, &[]);
@@ -4267,12 +4289,9 @@ impl ViewportGpu {
         if crate::gpu_scene::reference_drawing() {
             return None;
         }
-        let strokes = if b.per_stroke {
-            b.edge_count
-        } else {
-            b.edge_count / crate::gpu_scene::STROKE_CORNERS as u32
-        };
-        let runs = wire.cull.runs(camera, b.matrix, strokes, WIRE_FADE_GONE)?;
+        let runs = wire
+            .cull
+            .runs(camera, b.matrix, b.strokes() as u32, WIRE_FADE_GONE)?;
         Some(FadedWire {
             wire,
             chunks,
