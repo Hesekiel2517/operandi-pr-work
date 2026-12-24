@@ -203,11 +203,7 @@ impl AppPaths {
         windows: bool,
         has_documents: bool,
     ) -> Self {
-        let data_base = if windows {
-            local_data.unwrap_or_else(|| home.join("AppData").join("Local"))
-        } else {
-            home.join("Library").join("Application Support")
-        };
+        let default_root = operandi_files::data_folder(&home, local_data, windows);
         let document_dir = if has_documents {
             home.join("Documents")
         } else {
@@ -217,9 +213,7 @@ impl AppPaths {
         if !open_dialog.ends_with(std::path::MAIN_SEPARATOR) {
             open_dialog.push(std::path::MAIN_SEPARATOR);
         }
-        let data_root = data_override
-            .map(PathBuf::from)
-            .unwrap_or_else(|| data_base.join("Operandi-milestone1"));
+        let data_root = data_override.map(PathBuf::from).unwrap_or(default_root);
         Self {
             library: data_root.join("Library"),
             data_root,

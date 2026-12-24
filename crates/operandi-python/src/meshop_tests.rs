@@ -271,6 +271,10 @@ fn a_script_that_loops_for_ever_is_stopped() {
     meshop::set_time_limit(std::time::Duration::from_secs(10));
     assert!(failed(&status).contains("ran too long"), "{status:?}");
     assert_eq!(mesh.vertices.len(), 8);
+    // Asking again doesn't run it again: the failure is kept.
+    let runs = e.mesh_stack.op_runs();
+    assert!(failed(&evaluate(&e, r).1).contains("ran too long"));
+    assert_eq!(e.mesh_stack.op_runs(), runs);
     // The thread is free again for the next script.
     set(&mut e, r, py::preset("Pyramid").unwrap().code, true);
     assert!(matches!(evaluate(&e, r).1, OpStatus::Ok));

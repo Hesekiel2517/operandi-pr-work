@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub mod command_query;
+pub mod kit_command_needs;
 pub mod kit_commands;
 pub mod kit_contract;
 pub mod kit_draw_check;
@@ -12,6 +13,7 @@ pub mod kit_folder;
 pub mod kit_get;
 pub mod kit_hydra;
 pub mod kit_import;
+pub mod kit_interface;
 pub mod kit_item_commands;
 pub mod kit_items;
 pub mod kit_live;
@@ -23,6 +25,7 @@ pub mod kit_panel;
 pub mod kit_progress;
 pub mod kit_reference;
 pub mod kit_render;
+pub mod kit_setting_rows;
 pub mod kit_settings;
 pub mod kit_structure;
 pub mod kit_worker_package;

@@ -707,27 +707,29 @@ fn cv03_space_opens_mini_properties_and_keeps_the_curve_tool() {
     press_key(&mut a, &ctx, Key::Space);
     // MP-01/05: open (and still open after the release), the tool as it was.
     assert_eq!(a.draw, before, "Space leaves the curve tool as it was");
-    assert_eq!(a.mini_properties.map(|m| m.at), Some(over));
-    assert!(a.mini_shows_tool(), "the curve tool's short view");
+    frame(&mut a, &ctx, vec![]);
+    let place = a.toolbar.popout_rect.expect("the floating Tool Properties");
+    assert_eq!(a.floating_props_title(), "Curve", "headed by the tool");
     // MP-07: it stays put when the pointer moves away (opened pinned).
-    let away = spot(&a, -300., -200.);
+    let away = spot(&a, 100., -200.);
+    assert!(!place.contains(away));
     frame(&mut a, &ctx, vec![Event::PointerMoved(away)]);
-    assert_eq!(a.mini_properties.map(|m| m.at), Some(over));
+    assert_eq!(a.toolbar.popout_rect, Some(place));
     // MP-06: a click outside goes to the tool (adds a point) and the
     // pop-over stays.
     let points = curves(&a)[0].0.len();
     click(&mut a, &ctx, away);
     assert_eq!(curves(&a)[0].0.len(), points + 1);
-    assert!(a.mini_properties.is_some());
+    assert!(a.floating_props_shown());
     // MP-04: Esc drops the tool; the pop-over stays, now on the item.
     frame(&mut a, &ctx, vec![Event::PointerMoved(over)]);
     press_key(&mut a, &ctx, Key::Escape);
     assert!(a.draw.is_none());
-    assert!(a.mini_properties.is_some());
-    assert!(!a.mini_shows_tool());
+    assert!(a.floating_props_shown());
+    assert_ne!(a.floating_props_title(), "Curve");
     // MP-06: Space again closes it.
     press_key(&mut a, &ctx, Key::Space);
-    assert!(a.mini_properties.is_none());
+    assert!(!a.floating_props_shown());
 }
 
 #[test]
@@ -750,7 +752,7 @@ fn n03_presses_on_the_mini_properties_title_bar_skip_the_tool() {
     // The title bar: a click there is the pop-over's, not a new point.
     click(&mut a, &ctx, rect.center_top() + vec2(-40., 12.));
     assert_eq!(curves(&a)[0].0.len(), points);
-    assert!(a.mini_properties.is_some());
+    assert!(a.floating_props_shown());
     // Closed, nothing is held back any more.
     press_key(&mut a, &ctx, Key::Space);
     frame(&mut a, &ctx, vec![]);
