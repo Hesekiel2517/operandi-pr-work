@@ -13,6 +13,7 @@ mod avbd_joints;
 mod avbd_math;
 mod avbd_restitution;
 mod avbd_solver;
+mod avbd_substeps;
 pub mod bake;
 mod body_rules;
 mod cache;
@@ -260,6 +261,8 @@ mod hits_tests;
 mod joint_axes_tests;
 #[cfg(test)]
 mod joint_couple_tests;
+#[cfg(test)]
+mod mesh_container_tests;
 #[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]

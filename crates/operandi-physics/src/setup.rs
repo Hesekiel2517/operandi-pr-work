@@ -278,6 +278,15 @@ impl ColliderShape {
         }
     }
 
+    /// Whether the shape is made of many parts (triangles or hulls), which
+    /// a body can slide from one to the next of.
+    pub(crate) fn is_composite(&self) -> bool {
+        matches!(
+            self,
+            ColliderShape::TriMesh { .. } | ColliderShape::ConvexDecomposition { .. }
+        )
+    }
+
     /// Whether only a body that never moves by itself may carry it.
     pub fn needs_unmoved_body(&self) -> bool {
         matches!(self, ColliderShape::TriMesh { .. })
