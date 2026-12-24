@@ -311,6 +311,65 @@ fn instancing_stats(a: &Operandi, name: &str) {
     );
 }
 
+/// OPERANDI_PERF_WIRES: what the wire over the fills costs a turning view
+/// of this scene, and how much of it the card is sent. Three full turns:
+/// as the scene is shown, with Fade Wireframe on Small Polygons off, and
+/// with no wire; each with the wire strokes sent a frame (all, those of
+/// meshes whose wire the view cut down first, and of those the
+/// never-fading ones sent alone) and the draw calls. A
+/// user's 47M-triangle scene of over a thousand meshes turned at 13
+/// frames a second with its wire on and the fade ticked (2026-12-23).
+fn wire_cost(b: &Bench, a: &mut Operandi, name: &str) {
+    use crate::graphics::draw_calls;
+    let turn = |a: &mut Operandi, what: &str| {
+        // The switch's own frame is not the turn's.
+        b.frame(a, vec![]);
+        let (sent, calls) = (draw_calls::wire_sent(), draw_calls::total());
+        let mut frames = Vec::new();
+        for _ in 0..120 {
+            a.camera.yaw += std::f64::consts::TAU / 120.;
+            frames.push(b.frame(a, vec![]));
+        }
+        frames.sort_by(f64::total_cmp);
+        let n = frames.len() as u64;
+        let now = draw_calls::wire_sent();
+        println!(
+            "PERF {name}/wire_{what} median_ms={:.1} p95_ms={:.1} max_ms={:.1} strokes_sent={} of_cut_wires={} never_fading_alone={} draws={}",
+            frames[frames.len() / 2],
+            frames[frames.len() * 95 / 100],
+            frames[frames.len() - 1],
+            (now[0] - sent[0]) / n,
+            (now[1] - sent[1]) / n,
+            (now[2] - sent[2]) / n,
+            (draw_calls::total() - calls) / n,
+        );
+    };
+    turn(a, "as_shown");
+    let fade = a.viewport_preferences.fade_small_wire;
+    a.viewport_preferences.fade_small_wire = false;
+    turn(a, "no_fade");
+    a.viewport_preferences.fade_small_wire = fade;
+    let shown = a.display.settings;
+    a.display.settings.active.overlay = crate::view_display::Overlay::None;
+    a.display.settings.inactive.overlay = crate::view_display::Overlay::None;
+    // Item mode's wire is this switch, whatever the overlay (VS-6).
+    a.display.settings.drawing.item_mode_wireframe = false;
+    turn(a, "no_wire");
+    a.display.settings = shown;
+    // OPERANDI_PERF_ZOOM=<factor>: the scene as shown again from that many
+    // times nearer (below 1: further), where the fade leaves less or more.
+    if let Some(zoom) = std::env::var("OPERANDI_PERF_ZOOM")
+        .ok()
+        .and_then(|z| z.parse::<f64>().ok())
+    {
+        let distance = a.camera.distance;
+        a.camera.distance = distance / zoom;
+        turn(a, &format!("as_shown_zoomed_{zoom}"));
+        a.camera.distance = distance;
+    }
+    b.frame(a, vec![]);
+}
+
 #[test]
 #[ignore = "opt-in big-scene measurement (OPERANDI_PERF_FILE)"]
 fn perf_big_scene() {
@@ -627,6 +686,9 @@ fn perf_big_scene() {
         a.camera.distance = distance / zoom;
         orbit_split(&b, &mut a, &format!("{name}/orbit_zoomed_{zoom}"), 120);
         a.camera.distance = distance;
+    }
+    if std::env::var_os("OPERANDI_PERF_WIRES").is_some() {
+        wire_cost(&b, &mut a, &name);
     }
     println!("PERF {name}/rss_after_orbit_mb {:.0}", rss_mb());
     println!("{}", memory_line(&name, "orbit", &card));

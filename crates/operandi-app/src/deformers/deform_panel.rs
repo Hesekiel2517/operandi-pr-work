@@ -57,6 +57,11 @@ impl Operandi {
                     "{} · drag an element up or down to push it along its normal",
                     row.label
                 )
+            } else if row.falloff_kind() == Some(K::Airbrush) {
+                format!(
+                    "{} · drag over the mesh to paint; right-drag sizes the brush",
+                    row.label
+                )
             } else {
                 format!(
                     "{} · drag the handle; the falloff handles reshape the effect",

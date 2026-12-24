@@ -948,10 +948,11 @@ mod tests {
         a.fields.insert("delta0".into(), "0.125 m".into());
         a.run(Command::Mode(Mode::Edge));
         assert_ne!(a.editor.scene, before.scene);
-        // The confirmed Move is dropped as its own step, then Edge mode.
+        // The confirmed Move is dropped as its own step, then Edge mode is
+        // another (UDM-01).
         assert!(a.editor.session.live.is_none());
         assert_eq!(a.editor.scene.selection.mode, Mode::Edge);
-        assert_eq!(a.editor.history.undo.len(), before.history.undo.len() + 1);
+        assert_eq!(a.editor.history.undo.len(), before.history.undo.len() + 2);
     }
     #[test]
     fn mode_availability_native_readiness_checks_and_remapping() {

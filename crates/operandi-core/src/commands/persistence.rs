@@ -167,7 +167,8 @@ fn has_gi_rows(scene: &Scene) -> bool {
 const VERTEX_WEIGHTS_VERSION: u32 = 177;
 
 fn has_vertex_weights(scene: &Scene) -> bool {
-    (scene.items.iter()).any(|i| !i.mesh.attributes.vertex_weights.is_empty())
+    // Read without opening: saving must not unpack a packed mesh.
+    (scene.items.iter()).any(|i| !i.mesh.read_attributes().vertex_weights.is_empty())
 }
 
 /// Version 178: absolute morph maps (`MeshAttributes::absolute_morphs`,
@@ -565,7 +566,8 @@ fn has_map_order(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| !i.mesh.attributes.map_order.is_empty())
+        // Read without opening: saving must not unpack a packed mesh.
+        .any(|i| !i.mesh.read_attributes().map_order.is_empty())
 }
 
 /// Version 143: Layout Repeat and Reset can take effect at the last
@@ -1101,7 +1103,7 @@ fn has_v93_packed_normals(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| crate::mesh_pack::mesh_packs_normals(&i.mesh))
+        .any(|i| crate::mesh_pack::attributes_pack_normals(i.mesh.read_attributes()))
 }
 /// Version 92: Tight Conversion on Mesh Stack selection rows
 /// (`SelLink::tight`, GitHub #502). A v91 build would refuse the unknown
@@ -1446,7 +1448,7 @@ fn has_v57_patches(scene: &Scene) -> bool {
         i.subdivision
             .as_ref()
             .is_some_and(|s| s.patch_subdivisions != crate::patch_live::DEFAULT_CELLS)
-            || (!i.mesh.is_packed() && crate::patch_live::has_patches(&i.mesh))
+            || crate::patch_live::has_patches_read(i.mesh.read().as_read())
     })
 }
 /// Version 56: Material Groups' node views (free MaterialX nodes, wires,
@@ -1556,7 +1558,7 @@ fn has_v47_current_uv_map(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| i.mesh.attributes.current_uv_map.is_some())
+        .any(|i| i.mesh.read_attributes().current_uv_map.is_some())
 }
 /// Version 46: the Render item's Direct Caustics section
 /// (`RenderSettings::direct_caustics`). Files leave it out while it holds
@@ -1571,7 +1573,7 @@ fn has_v45_solid_sketch(scene: &Scene) -> bool {
     scene
         .items
         .iter()
-        .any(|i| i.mesh.attributes.solid_sketch.is_some())
+        .any(|i| i.mesh.read_attributes().solid_sketch.is_some())
 }
 /// Version 44: rotation order XYZ turns X first (Rz·Ry·Rx on column
 /// vectors, the measured IT-O-H3 matrix, ETL-Q01); it turned Z first
@@ -1688,10 +1690,7 @@ fn has_v35_eyes(scene: &Scene) -> bool {
 /// accept the packed and array forms at any version.
 const PACKED_MESH_VERSION: u32 = 34;
 fn has_v34_packed(scene: &Scene) -> bool {
-    scene
-        .items
-        .iter()
-        .any(|i| crate::mesh_pack::mesh_packs(&i.mesh))
+    scene.items.iter().any(|i| i.mesh.writes_packed_arrays())
 }
 /// Version 33: Environment items (`Item::environment`, environment.rs).
 /// A scene with cameras or lights is written at 33 even without an
@@ -2362,7 +2361,8 @@ pub(super) fn check_for_save(scene: &Scene) -> Result<()> {
         return Err("Layout reset value must be finite".into());
     }
     for item in &scene.items {
-        item.elements.validate_locked(&item.mesh)?;
+        item.elements
+            .validate_locked(item.mesh.point_count(), item.mesh.polygon_count())?;
     }
     Ok(())
 }

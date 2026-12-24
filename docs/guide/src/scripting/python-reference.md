@@ -26,9 +26,27 @@ Runs a query (it changes nothing) and returns its answer: a Python value for a J
 
 Every undo step the block makes becomes one, named name. Groups nest: only the outermost one makes the step.
 
-### `operandi.mesh_get(item=None, flat=False)`
+### `operandi.mesh_get(item=None, flat=False, data=False)`
 
 A mesh item's points and polygons (item space, metres) as {"item", "points", "polygons"}. points is a list of (x, y, z), or with flat=True one memoryview of doubles x0, y0, z0, x1, ...
+
+data=True adds the rest of the mesh in the shapes mesh_set takes: materials (a tag per polygon), parts, kinds, uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases. So a script can read a mesh, change part of it and write it back.
+
+### `operandi.file_meshes(path)`
+
+Reads the meshes of an interchange file without importing it: the scene, its materials and the undo history stay as they are. Returns {"meshes": [...], "notes": [...]}: per mesh, in the order File > Import would add them, its name, position (the item's world position; an LWO layer's pivot), points, polygons and the data mesh_get(data=True) gives. notes are what an import would report.
+
+### `operandi.material_group(tag)`
+
+The material tag's Material Group and every layer in it, as the scene file saves them: {"group", "layers", "images", "locators"}. images gives the path of each image its texture layers use (by image id); locators each Texture Locator's settings and transform (by item id). Change values and give them back to set_material_group.
+
+### `operandi.set_material_group(tag, data)`
+
+Writes layers back into the material tag's group as one undo step: data holds "group" and/or "layers" in the shape material_group gives. Each layer must already be in that material and keeps its place, kind, image and locator; only its settings change.
+
+### `operandi.file_materials(path)`
+
+Reads the materials of an interchange file without importing it: {"materials": {tag: as material_group gives it}, "notes": [...]}. The scene stays as it is.
 
 ### `operandi.mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds=None, uvs=None, weights=None, colors=None, morphs=None, creases=None)`
 
@@ -48,9 +66,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None, selected=False)`
+### `operandi.export_file(path, format=None, items=None, local=False, selected=False)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). selected=True writes only the selected items, what is under them and the items above them. The document keeps its own file name and saved state.
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
 
 ### `operandi.select_items(ids, mode="set")`
 
@@ -136,6 +154,26 @@ Subdivision levels and polygon kinds, as the bridge's subdivision_set does (one 
 
 Adds an item of `type` (a key from command_help item.create, e.g. "mesh", "locator", "camera", "light.area") and returns its id, as one undo step: named `name`, under `parent` (an item id; None: the scene root) and with its local position (m), rotation (radians, XYZ) and scale given as (x, y, z). The new item is selected, as Add Item leaves it.
 
+### `operandi.anim_get(item)`
+
+An item's animation, as the scene file saves it: {"item", "joint", "transform", "pivot", "channels", "rig", "time"}. channels maps a channel name (pos.X ... scl.Z, or another animated channel) to {"curve": {"keys": [...]}, "rest"}; each key has a "time" in whole ticks and a "value" (angles in radians), plus its slopes when they aren't the default. rig lists the constraint pieces that drive the item. time gives the scene's "rate" ([num, den] frames per second), "start", "end", "current" and "ticks_per_second".
+
+### `operandi.anim_set(item, channels=None, remove_rig=None, transform=None, pivot=None)`
+
+Replaces whole channels of an item as one undo step and poses the scene at the current time: channels maps a channel name to {"curve", "rest"} in the shape anim_get gives, or None to remove that channel's keys. remove_rig lists ids of rig pieces (from anim_get's "rig") that drive this item, to remove with their settings. Keys must be in time order, one per time. transform and pivot replace the item's own values, in the shapes anim_get gives; animated channels still pose it.
+
+### `operandi.file_axes()`
+
+How Import turns a Y-up file into the scene (File Import's up axis preference): the three columns of the turn, each [x, y, z].
+
+### `operandi.file_items(path)`
+
+Every item a file would import, read without importing anything: {"items": [...], "notes": [...]}. Each item has the id, name, kind, parent and tags items() gives and the fields anim_get gives. The ids are the file's own and name no item in the scene.
+
+### `operandi.history()`
+
+The undo history: {"mark", "undo", "redo"}. undo lists the steps Edit > Undo would take back, oldest first, and redo the steps Edit > Redo would bring back, next first; each is {"label", "mark"}. mark goes up by one every time a step is recorded (undo and redo leave it alone), and a step's mark is the history's mark when it was recorded, so comparing marks tells whether anything was recorded since. A script's or kit command's steps become one when it ends; that step keeps the mark of the first of them.
+
 ### `operandi.undo(steps=1)`
 
 Undoes the last step (or `steps` steps), as Edit > Undo does. Returns True; raises CommandError when there is nothing to undo.
@@ -162,7 +200,7 @@ Every item as a dict: id, name, kind, parent, visible, selected, tags. With tag,
 
 ### `operandi.tag(item, kind)`
 
-The item's tag of type kind ("" when it has none).
+The item's tag of type kind ("" when it has none), as the text stored: a JSON value comes back as its text, not decoded.
 
 ### `operandi.tags(item)`
 
