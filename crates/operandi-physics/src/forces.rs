@@ -321,6 +321,92 @@ impl ForceField {
     }
 }
 
+/// Words a force takes on the graphics card (`cloth_gpu.wgsl`).
+#[cfg(feature = "gpu")]
+pub(crate) const FORCE_WORDS: usize = 20;
+
+#[cfg(feature = "gpu")]
+impl ForceField {
+    /// The forces that reach `id` in the step to `frame`, as the card's
+    /// words ([`FORCE_WORDS`] each, `force_push` in `cloth_gpu.wgsl`);
+    /// `None` when one can't go there (a Surface force, or a step hook).
+    pub(crate) fn card_words(&self, id: BodyId, frame: i32) -> Option<Vec<u32>> {
+        if self.hook.is_some() || !self.goals.is_empty() {
+            return None;
+        }
+        let f = f32::to_bits;
+        let mut words = Vec::new();
+        for desc in &self.forces {
+            if desc.bodies.as_ref().is_some_and(|b| !b.contains(&id)) {
+                continue;
+            }
+            let (pose, strength) = at_frame(desc, frame);
+            let mut params = [0u32; 5];
+            let kind = match desc.kind {
+                ForceKind::Directional => 0,
+                ForceKind::Wind { speed } => {
+                    params[0] = f(speed);
+                    1
+                }
+                ForceKind::Radial => 2,
+                ForceKind::Newton { softening } => {
+                    params[0] = f(softening);
+                    3
+                }
+                ForceKind::Drag { .. } => 4,
+                ForceKind::Vortex { inward } => {
+                    params[0] = f(inward);
+                    5
+                }
+                ForceKind::Turbulence {
+                    frequency,
+                    octaves,
+                    seed,
+                    speed,
+                } => {
+                    params = [
+                        f(frequency),
+                        octaves,
+                        seed as u32,
+                        (seed >> 32) as u32,
+                        f(speed),
+                    ];
+                    6
+                }
+                ForceKind::Surface { .. } => return None,
+            };
+            let (region, curve, shape) = match desc.falloff {
+                None => (0, 0, [0.0; 3]),
+                Some(fo) => {
+                    let curve = fo.curve as u32 | u32::from(fo.invert) << 8;
+                    match fo.region {
+                        FalloffRegion::Sphere { radius } => (1, curve, [radius, 0.0, 0.0]),
+                        FalloffRegion::Box { half_extents } => (2, curve, half_extents),
+                        FalloffRegion::Cylinder {
+                            radius,
+                            half_height,
+                        } => (3, curve, [radius, half_height, 0.0]),
+                        FalloffRegion::Linear { length } => (4, curve, [length, 0.0, 0.0]),
+                    }
+                }
+            };
+            let [px, py, pz] = pose.position;
+            let [qx, qy, qz, qw] = pose.rotation;
+            words.extend([kind, u32::from(desc.per_mass), region, curve]);
+            words.extend([f(px), f(py), f(pz), f(strength), f(qx), f(qy), f(qz), f(qw)]);
+            words.extend(params);
+            words.extend(shape.map(f));
+        }
+        Some(words)
+    }
+
+    /// Simulated seconds at `t` through the step to `frame` (the noise's
+    /// time).
+    pub(crate) fn elapsed(&self, frame: i32, t: f32) -> f32 {
+        self.clock.elapsed(frame, t)
+    }
+}
+
 /// Adds what the hook asks for to `pushes` (one per probe, same order).
 fn add_hook_pushes(
     hook: &dyn StepHook,

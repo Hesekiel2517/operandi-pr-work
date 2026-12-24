@@ -18,10 +18,11 @@
 //! than that) are left alone, since the cloth is meant to have them
 //! there; separate pieces, such as two layers, always keep apart.
 //!
-//! A spatial hash over the substep's swept boxes finds the pairs, on all
-//! cores; they are then projected one after another in a fixed order
-//! (Gauss-Seidel), so the same input gives the same bits on any thread
-//! count. Friction between layers is not there yet.
+//! A spatial hash over the swept boxes finds the pairs, on all cores, and
+//! they are kept until a point has moved far enough to meet new ones
+//! ([`Near`]); each substep they are projected one after another in a
+//! fixed order (Gauss-Seidel), so the same input gives the same bits on
+//! any thread count.
 //!
 //! Operandi's own code, written from the paper's geometry.
 
@@ -34,8 +35,9 @@ const TINY: f32 = 1.0e-9;
 /// in a substep) isn't hashed but tried against everything.
 const MAX_CELLS_PER_ELEMENT: i64 = 64;
 
-/// Grid cells are this many mean edge lengths wide (fastest in a speed
-/// probe of a 60 × 60 sheet falling in a heap: 1 and 3 were slower).
+/// Grid cells are this many mean edge lengths wide, plus the reach of
+/// [`Pairs`] on both sides (fastest in a speed probe of a 60 × 60 sheet
+/// falling in a heap: 1 and 3 were slower).
 const CELL_EDGES: f32 = 2.0;
 /// Elements a task of the parallel pair search takes at least.
 const PER_TASK: usize = 256;
@@ -173,19 +175,17 @@ fn overlap(a: Aabb, b: Aabb) -> bool {
     a.0.cmple(b.1).all() && b.0.cmple(a.1).all()
 }
 
-/// A grid cell [`CELL_EDGES`] mean edges wide, and never smaller than the
-/// gap.
-fn cell_size(c: &SelfContact, x: &[Vector]) -> f32 {
+/// The cloth's mean edge length now.
+fn mean_edge(c: &SelfContact, x: &[Vector]) -> f32 {
     let mut sum = 0.0f64;
     for &(a, b, _) in c.edges {
         sum += f64::from((x[a as usize] - x[b as usize]).length());
     }
-    let mean = if c.edges.is_empty() {
+    if c.edges.is_empty() {
         0.0
     } else {
         (sum / c.edges.len() as f64) as f32
-    };
-    (CELL_EDGES * mean).max(c.gap).max(TINY)
+    }
 }
 
 /// Per point, the lowest point of the connected piece of cloth it is in,
@@ -208,26 +208,245 @@ pub(crate) fn pieces(n: usize, edges: &[(u32, u32, f32)]) -> Vec<u32> {
     (0..n as u32).map(|i| root(&mut parent, i)).collect()
 }
 
+/// The pairs that may touch, found for a stretch of substeps (a Verlet
+/// list): each element's swept box is grown by `reach` more, so as long as
+/// no point has gone further than `reach` from where it was when they were
+/// found, every pair whose boxes overlap now is among them. Each substep
+/// then only tests the pairs on the list against the boxes of the moment,
+/// which leaves exactly the pairs a search from scratch would find, in the
+/// same order: the result is the same bit for bit, the spatial hash just
+/// isn't built every substep.
+#[derive(Default)]
+struct Pairs {
+    /// Where the points were when the list was made; empty before.
+    anchor: Vec<Vector>,
+    reach: f32,
+    /// The share of [`REACH_EDGES`] the list was made with, and the
+    /// substeps it has held since.
+    share: f32,
+    age: u32,
+    /// Per element, the others that may touch it (`near` from `start[e]`
+    /// to `start[e + 1]`).
+    start: Vec<u32>,
+    near: Vec<u32>,
+}
+
+impl Pairs {
+    /// Whether the list still holds: every point now and at the
+    /// substep's start within `reach` of its anchor, after the whole cloth
+    /// is moved back by one shift (boxes overlap the same way wherever
+    /// both are moved together, so a cloth falling as one keeps its
+    /// list). The shift is the middle of the points' moves on each axis.
+    fn holds(&self, x: &[Vector], prev: &[Vector]) -> bool {
+        if self.anchor.len() != x.len() || x.is_empty() {
+            return false;
+        }
+        let mut lo = Vector::splat(f32::INFINITY);
+        let mut hi = Vector::splat(f32::NEG_INFINITY);
+        for ((a, p), q) in self.anchor.iter().zip(x).zip(prev) {
+            for d in [*p - *a, *q - *a] {
+                lo = lo.min(d);
+                hi = hi.max(d);
+            }
+        }
+        let shift = (lo + hi) * 0.5;
+        let r2 = self.reach * self.reach;
+        (self.anchor.iter().zip(x).zip(prev)).all(|((a, p), q)| {
+            (*p - *a - shift).length_squared() <= r2 && (*q - *a - shift).length_squared() <= r2
+        })
+    }
+
+    /// The share of [`REACH_EDGES`] to make the next list with. A list
+    /// that broke within a few substeps (a fine cloth folding fast) cost
+    /// more than it saved, since its grown boxes find many more pairs:
+    /// the reach halves, down to none, which is a search from scratch
+    /// every substep. One that held long grows back. Every
+    /// [`RETRY_AFTER`] substeps without a reach it is tried again.
+    fn next_share(&self) -> f32 {
+        if self.anchor.is_empty() {
+            return FIRST_SHARE;
+        }
+        if self.share == 0.0 {
+            return if self.age >= RETRY_AFTER {
+                MIN_SHARE
+            } else {
+                0.0
+            };
+        }
+        if self.age < SHORT_LIFE {
+            let half = 0.5 * self.share;
+            if half < MIN_SHARE { 0.0 } else { half }
+        } else if self.age >= LONG_LIFE {
+            (2.0 * self.share).min(1.0)
+        } else {
+            self.share
+        }
+    }
+
+    /// What the next list's age starts at: lists made without a reach
+    /// break every substep, so they count on toward [`RETRY_AFTER`].
+    fn idle_age(&self) -> u32 {
+        if self.share == 0.0 && self.age < RETRY_AFTER {
+            self.age + 1
+        } else {
+            0
+        }
+    }
+
+    fn of(&self, e: usize) -> &[u32] {
+        &self.near[self.start[e] as usize..self.start[e + 1] as usize]
+    }
+}
+
+/// The pairs of both passes, carried from one substep to the next.
+#[derive(Default)]
+pub(crate) struct Near {
+    /// Per triangle, the points that may touch it.
+    triangles: Pairs,
+    /// Per edge, the later edges that may touch it.
+    edges: Pairs,
+}
+
+/// A list that holds fewer substeps than this gets a shorter reach next
+/// time, one that holds this many a longer one; the shortest reach before
+/// none ([`Pairs::next_share`]). Provisional.
+const SHORT_LIFE: u32 = 3;
+const LONG_LIFE: u32 = 8;
+const MIN_SHARE: f32 = 0.125;
+/// The share each frame starts with: a quarter, since a whole one cost a
+/// fine sheet folding fast more than it saved before it shrank, and a
+/// coarse one grows it back within a frame.
+const FIRST_SHARE: f32 = 0.25;
+/// Substeps without a reach before one is tried again.
+const RETRY_AFTER: u32 = 20;
+
+/// How far a point may move before [`Pairs`] are found again at most, in
+/// mean edge lengths (fastest in the 25 × 25 speed probe of
+/// `cloth_self_tests.rs`; 0.25 and 1 were slower). Provisional.
+const REACH_EDGES: f32 = 0.5;
+
 /// Both passes for one substep: `x` now, `prev` at the substep's start.
 /// `still` gathers, per point, how far it was moved only to undo an overlap
 /// it already had at the substep's start ([`hold_still`]): the caller
-/// takes that out of the point's velocity.
+/// takes that out of the point's velocity. `near` carries the pairs from
+/// one substep to the next; start each frame with a new one.
 pub(crate) fn collide_surfaces(
     c: &SelfContact,
     x: &mut [Vector],
     prev: &[Vector],
     still: &mut [Vector],
+    near: &mut Near,
 ) {
     if c.gap <= TINY {
         return;
     }
-    let size = cell_size(c, x);
+    let pad = 0.5 * c.gap;
     if !c.triangles.is_empty() {
-        points_against_triangles(c, x, prev, still, size);
+        if near.triangles.holds(x, prev) {
+            near.triangles.age += 1;
+        } else {
+            let (share, idle) = (near.triangles.next_share(), near.triangles.idle_age());
+            near.triangles = near_triangles(c, x, prev, share);
+            near.triangles.age = idle;
+        }
+        points_against_triangles(c, x, prev, still, &near.triangles, pad);
     }
     if !c.edges.is_empty() {
-        edges_against_edges(c, x, prev, still, size);
+        if near.edges.holds(x, prev) {
+            near.edges.age += 1;
+        } else {
+            let (share, idle) = (near.edges.next_share(), near.edges.idle_age());
+            near.edges = near_edges(c, x, prev, share);
+            near.edges.age = idle;
+        }
+        edges_against_edges(c, x, prev, still, &near.edges, pad);
     }
+}
+
+/// Flattens per-element lists into starts and entries.
+fn flatten(lists: Vec<Vec<u32>>) -> (Vec<u32>, Vec<u32>) {
+    let mut start = Vec::with_capacity(lists.len() + 1);
+    let mut all = Vec::new();
+    start.push(0);
+    for l in lists {
+        all.extend(l);
+        start.push(all.len() as u32);
+    }
+    (start, all)
+}
+
+/// An empty list holding from `x`, and how far its boxes are grown.
+/// The grid's cells are [`CELL_EDGES`] mean edges wide plus the boxes'
+/// growth on both sides, and never smaller than the gap.
+fn anchored(c: &SelfContact, x: &[Vector], share: f32) -> (Pairs, f32, f32) {
+    let mean = mean_edge(c, x);
+    let reach = share * REACH_EDGES * mean;
+    let size = (CELL_EDGES * mean + 2.0 * reach).max(c.gap).max(TINY);
+    let pairs = Pairs {
+        anchor: x.to_vec(),
+        reach,
+        share,
+        ..Pairs::default()
+    };
+    (pairs, size, 0.5 * c.gap + reach)
+}
+
+/// Per triangle, the points within the gap plus the reach of it.
+fn near_triangles(c: &SelfContact, x: &[Vector], prev: &[Vector], share: f32) -> Pairs {
+    let (mut pairs, size, pad) = anchored(c, x, share);
+    let paths: Vec<Aabb> = (0..x.len() as u32)
+        .map(|p| swept(&[p], x, prev, pad))
+        .collect();
+    let hash = Hash::new(size, &paths);
+    let found: Vec<Vec<u32>> = (0..c.triangles.len())
+        .into_par_iter()
+        .with_min_len(PER_TASK)
+        .map_init(Vec::new, |cells, t| {
+            let tri = c.triangles[t];
+            let around = swept(&tri, x, prev, pad);
+            let mut near = Vec::new();
+            hash.each_near(around, cells, |p| {
+                if !tri.contains(&p) && overlap(paths[p as usize], around) {
+                    near.push(p);
+                }
+            });
+            near.sort_unstable();
+            near.dedup();
+            near
+        })
+        .collect();
+    (pairs.start, pairs.near) = flatten(found);
+    pairs
+}
+
+/// Per edge, the later edges, sharing no point with it, within the gap
+/// plus the reach of it.
+fn near_edges(c: &SelfContact, x: &[Vector], prev: &[Vector], share: f32) -> Pairs {
+    let (mut pairs, size, pad) = anchored(c, x, share);
+    let boxes: Vec<Aabb> = (c.edges.iter())
+        .map(|&(a, b, _)| swept(&[a, b], x, prev, pad))
+        .collect();
+    let hash = Hash::new(size, &boxes);
+    let found: Vec<Vec<u32>> = (0..c.edges.len())
+        .into_par_iter()
+        .with_min_len(PER_TASK)
+        .map_init(Vec::new, |cells, e| {
+            let (a, b, _) = c.edges[e];
+            let mut near = Vec::new();
+            hash.each_near(boxes[e], cells, |f| {
+                let (p, q, _) = c.edges[f as usize];
+                let shares = p == a || p == b || q == a || q == b;
+                if f as usize > e && !shares && overlap(boxes[f as usize], boxes[e]) {
+                    near.push(f);
+                }
+            });
+            near.sort_unstable();
+            near.dedup();
+            near
+        })
+        .collect();
+    (pairs.start, pairs.near) = flatten(found);
+    pairs
 }
 
 /// The closest point to `p` on triangle `t`, as barycentric weights.
@@ -374,39 +593,24 @@ fn points_against_triangles(
     x: &mut [Vector],
     prev: &[Vector],
     still: &mut [Vector],
-    size: f32,
+    near: &Pairs,
+    pad: f32,
 ) {
     // Each point's path over the substep and each triangle's swept box,
     // both grown by half the gap: a pair that comes within the gap
-    // overlaps.
-    let pad = 0.5 * c.gap;
+    // overlaps. The boxes are taken before any point is moved, then the
+    // pairs are held apart one after another.
     let paths: Vec<Aabb> = (0..x.len() as u32)
         .map(|p| swept(&[p], x, prev, pad))
         .collect();
-    let hash = Hash::new(size, &paths);
-    // The pairs are found on all cores from the positions before any is
-    // moved, each triangle's in a fixed order, then held apart one after
-    // another.
-    let found: Vec<Vec<u32>> = (0..c.triangles.len())
-        .into_par_iter()
-        .with_min_len(PER_TASK)
-        .map_init(Vec::new, |cells, t| {
-            let tri = c.triangles[t];
-            let around = swept(&tri, x, prev, pad);
-            let mut near = Vec::new();
-            hash.each_near(around, cells, |p| {
-                if !tri.contains(&p) && overlap(paths[p as usize], around) {
-                    near.push(p);
-                }
-            });
-            near.sort_unstable();
-            near.dedup();
-            near
-        })
+    let around: Vec<Aabb> = (c.triangles.iter())
+        .map(|tri| swept(tri, x, prev, pad))
         .collect();
-    for (tri, near) in c.triangles.iter().zip(&found) {
-        for &p in near {
-            point_triangle(c, (x, still), prev, p, *tri);
+    for (t, tri) in c.triangles.iter().enumerate() {
+        for &p in near.of(t) {
+            if overlap(paths[p as usize], around[t]) {
+                point_triangle(c, (x, still), prev, p, *tri);
+            }
         }
     }
 }
@@ -486,35 +690,18 @@ fn edges_against_edges(
     x: &mut [Vector],
     prev: &[Vector],
     still: &mut [Vector],
-    size: f32,
+    near: &Pairs,
+    pad: f32,
 ) {
-    let pad = 0.5 * c.gap;
     let boxes: Vec<Aabb> = (c.edges.iter())
         .map(|&(a, b, _)| swept(&[a, b], x, prev, pad))
         .collect();
-    let hash = Hash::new(size, &boxes);
-    let found: Vec<Vec<u32>> = (0..c.edges.len())
-        .into_par_iter()
-        .with_min_len(PER_TASK)
-        .map_init(Vec::new, |cells, e| {
-            let (a, b, _) = c.edges[e];
-            let mut near = Vec::new();
-            hash.each_near(boxes[e], cells, |f| {
+    for (e, &(a, b, _)) in c.edges.iter().enumerate() {
+        for &f in near.of(e) {
+            if overlap(boxes[f as usize], boxes[e]) {
                 let (p, q, _) = c.edges[f as usize];
-                let shares = p == a || p == b || q == a || q == b;
-                if f as usize > e && !shares && overlap(boxes[f as usize], boxes[e]) {
-                    near.push(f);
-                }
-            });
-            near.sort_unstable();
-            near.dedup();
-            near
-        })
-        .collect();
-    for (&(a, b, _), near) in c.edges.iter().zip(&found) {
-        for &f in near {
-            let (p, q, _) = c.edges[f as usize];
-            edge_edge(c, (x, still), prev, [a, b], [p, q]);
+                edge_edge(c, (x, still), prev, [a, b], [p, q]);
+            }
         }
     }
 }
@@ -616,7 +803,7 @@ mod tests {
         let mut x = prev.clone();
         x[3] = Vector::new(0.2, -0.05, 0.2);
         let mut still = vec![Vector::ZERO; 4];
-        collide_surfaces(&c, &mut x, &prev, &mut still);
+        collide_surfaces(&c, &mut x, &prev, &mut still, &mut Near::default());
         assert!((x[3].y - 0.01).abs() < 1e-5, "{:?}", x[3]);
     }
 }

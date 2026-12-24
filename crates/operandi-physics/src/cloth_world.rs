@@ -18,7 +18,7 @@
 //! Chentanez and Macklin 2016, "A Robust Method to Extract the Rotational
 //! Part of Deformations").
 
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 
 use parry3d::math::{Matrix, Rotation};
 use rapier3d::math::{Pose as RPose, Vector};
@@ -42,8 +42,15 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 
+#[cfg(feature = "gpu")]
+#[path = "cloth_world_gpu.rs"]
+mod gpu;
+
 /// Shorter than this an edge or a distance counts as zero, metres.
 const TINY: f32 = 1.0e-9;
+/// A point this share of the thickness further from a body than the
+/// thickness still touches it, for friction.
+const TOUCH_SLACK: f32 = 0.01;
 /// VBD looks for bodies this many thicknesses around each point.
 const CONTACT_REACH: f32 = 2.0;
 /// Passes of the strain limit per substep (a few converge the cap).
@@ -51,6 +58,22 @@ const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
 /// substep's, so a few suffice).
 const ROTATION_PASSES: usize = 8;
+/// The same at a frame's first substep, which starts from no turn so a
+/// resumed frame gives the same result; the iteration stops early once
+/// it has converged.
+const FIRST_ROTATION_PASSES: usize = 64;
+
+/// Where the points were at a substep's start, and where they would be
+/// now with nothing holding them.
+#[derive(Clone, Copy)]
+struct Moves<'a> {
+    prev: &'a [Vector],
+    predicted: &'a [Vector],
+    /// Where the springs' solve left them, before self-collision.
+    solved: &'a [Vector],
+    /// VBD's contact planes (empty for XPBD).
+    planes: &'a [Option<crate::cloth_vbd::Plane>],
+}
 
 /// One body collider as cloth sees it.
 struct ClothCollider {
@@ -189,6 +212,17 @@ pub(crate) struct ClothWorld {
     /// each step, from `clock`.
     frame_seconds: f32,
     clock: Clock,
+    /// The graphics card, when the solver's Compute setting asks for it
+    /// and there is one; each cloth the card can take steps there
+    /// (`cloth_world_gpu.rs`).
+    #[cfg(feature = "gpu")]
+    gpu: Option<std::sync::Arc<crate::cloth_gpu::ClothGpu>>,
+    /// Whether the card stepped any frame.
+    #[cfg(feature = "gpu")]
+    used_gpu: std::sync::atomic::AtomicBool,
+    /// The colliders' shapes as the card takes them (empty off the card).
+    #[cfg(feature = "gpu")]
+    card_shapes: crate::cloth_gpu_shapes::CardShapes,
 }
 
 impl ClothWorld {
@@ -205,7 +239,7 @@ impl ClothWorld {
         }
         let mut descs = setup.cloths.clone();
         descs.sort_by_key(|c| c.id);
-        let colliders = setup
+        let colliders: Vec<ClothCollider> = setup
             .colliders
             .iter()
             .filter_map(|c| {
@@ -218,6 +252,19 @@ impl ClothWorld {
             })
             .collect();
         let s = &setup.settings;
+        #[cfg(feature = "gpu")]
+        let gpu = (s.compute == crate::setup::Compute::Gpu)
+            .then(crate::cloth_gpu::cloth_gpu)
+            .flatten();
+        #[cfg(feature = "gpu")]
+        let card_shapes = match gpu {
+            Some(_) => crate::cloth_gpu_shapes::CardShapes::of(
+                colliders
+                    .iter()
+                    .map(|c: &ClothCollider| &*c.shape as &dyn rapier3d::parry::shape::Shape),
+            ),
+            None => Default::default(),
+        };
         Ok(Some(ClothWorld {
             cloths: descs.into_iter().map(prepare).collect(),
             colliders,
@@ -225,6 +272,12 @@ impl ClothWorld {
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             clock: Clock::new(s),
+            #[cfg(feature = "gpu")]
+            gpu,
+            #[cfg(feature = "gpu")]
+            used_gpu: Default::default(),
+            #[cfg(feature = "gpu")]
+            card_shapes,
         }))
     }
 
@@ -271,7 +324,13 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
-            self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+            #[cfg(feature = "gpu")]
+            let on_card = self.step_on_gpu(run, drive.as_ref(), cloth, (before, now), frame);
+            #[cfg(not(feature = "gpu"))]
+            let on_card = false;
+            if !on_card {
+                self.step_cloth(run, drive.as_ref(), cloth, (before, now), frame, abort);
+            }
             if !abort.asked() {
                 cloth_tear::tear(&run.edges, cloth);
             }
@@ -301,6 +360,10 @@ impl ClothWorld {
         } else {
             (Vec::new(), Vec::new())
         };
+        // Where each point would be this substep with nothing holding it
+        // (after the forces, before the springs and the bodies).
+        let mut predicted = x.clone();
+        let mut solved = x.clone();
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -309,6 +372,9 @@ impl ClothWorld {
         // so a resumed frame gives the same result.
         let mut turn = Rotation::IDENTITY;
         let mut colliders = Vec::new();
+        // The self-contact pairs, found again only when the cloth has moved
+        // far enough (`cloth_self::Near`).
+        let mut near = crate::cloth_self::Near::default();
         for k in 0..substeps {
             if abort.asked() {
                 return;
@@ -360,6 +426,7 @@ impl ClothWorld {
             }
             let touches = d.collide && !self.colliders.is_empty();
             if touches {
+                predicted.copy_from_slice(&x);
                 self.collider_poses(before, now, t, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
@@ -368,13 +435,24 @@ impl ClothWorld {
                 Vec::new()
             };
             solve_springs(run, &mut x, h, &planes);
+            if touches {
+                solved.copy_from_slice(&x);
+            }
             if let Some(factor) = d.pressure
                 && run.volume.abs() > TINY
             {
                 project_volume(run, factor, &mut x);
             }
             if !run.rest.is_empty() {
-                keep_shape(run, shape_share, &mut turn, &mut x);
+                // The frame's first substep starts from no turn: give it the
+                // passes to find a large one (a tumbled body), or the goal
+                // shape jumps and throws the body.
+                let passes = if k == 0 {
+                    FIRST_ROTATION_PASSES
+                } else {
+                    ROTATION_PASSES
+                };
+                keep_shape(run, (shape_share, passes), &mut turn, &mut x);
             }
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
@@ -400,13 +478,19 @@ impl ClothWorld {
                 };
                 let before = x.clone();
                 let mut still = vec![Vector::ZERO; x.len()];
-                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still);
+                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still, &mut near);
                 for i in 0..x.len() {
                     prev[i] += held_share(x[i] - before[i], still[i]);
                 }
             }
             if touches {
-                self.collide(run, &mut x, &prev, &colliders, h);
+                let moves = Moves {
+                    prev: &prev,
+                    predicted: &predicted,
+                    solved: &solved,
+                    planes: &planes,
+                };
+                self.collide(run, &mut x, moves, &colliders, h);
             }
             // Pinned points get their frame's velocity, so a cached frame
             // resumes exactly.
@@ -451,12 +535,16 @@ impl ClothWorld {
         &self,
         run: &ClothRun,
         x: &mut [Vector],
-        prev: &[Vector],
+        moves: Moves,
         colliders: &[PosedCollider],
         h: f32,
     ) {
         let d = &run.desc;
         let r = d.thickness;
+        let prev = moves.prev;
+        // Resting points sit right at the thickness (VBD's contact planes
+        // put them there): just past it they still touch.
+        let reach = r * (1.0 + TOUCH_SLACK);
         for i in 0..x.len() {
             if run.inv_mass[i] <= 0.0 {
                 continue;
@@ -474,20 +562,37 @@ impl ClothWorld {
                         continue;
                     }
                     (-offset / distance, r + distance)
-                } else if distance < r && distance > TINY {
-                    (offset / distance, r - distance)
+                } else if distance < reach && distance > TINY {
+                    (offset / distance, (r - distance).max(0.0))
                 } else {
                     continue;
                 };
                 x[i] += normal * depth;
                 // Friction: the slide relative to the body's surface this
-                // substep shrinks by friction × how far it was pushed out.
+                // substep shrinks by friction × how far the body held the
+                // point back this substep: pushed out here, or how far the
+                // point was headed into it (its fall), which VBD's contact
+                // planes already stopped in the springs' solve and left
+                // nothing to push out. Counting only the push out, VBD
+                // cloth slid on almost unbraked. Other pushes (the springs,
+                // self-collision) don't count: they aren't the body's.
+                let into = (-normal.dot(moves.predicted[i] - prev[i])).max(0.0);
+                // Under a loaded spot (the bottom edge of a standing sheet)
+                // VBD's contact plane carried the weight of the cloth above
+                // too: its penalty force, as the distance it would move the
+                // point in a substep (CONTACT × how far the solve left the
+                // point inside the plane). Without it a standing sheet
+                // braked by one point's own weight and slid off sideways.
+                let carried = moves.planes.get(i).copied().flatten().map_or(0.0, |p| {
+                    crate::cloth_vbd::CONTACT * (-p.gap(moves.solved[i])).max(0.0)
+                });
+                let held = into.max(depth).max(carried);
                 let surface = (*lin + ang.cross(proj.point - pose.translation)) * h;
                 let moved = x[i] - prev[i] - surface;
                 let slide = moved - normal * moved.dot(normal);
                 let slide_len = slide.length();
                 if slide_len > TINY {
-                    let stop = (d.friction * depth).min(slide_len);
+                    let stop = (d.friction * held).min(slide_len);
                     x[i] -= slide * (stop / slide_len);
                 }
             }
@@ -628,7 +733,15 @@ fn span_contact(
     r: f32,
 ) -> Option<(Vector, Vector, f32)> {
     let c = query::contact(&RPose::IDENTITY, element, pose, shape, r).ok()??;
-    let depth = r - c.dist;
+    // How far the place on the element really is from the body. Parry's
+    // own distance can be far off for an element lying flat along a
+    // face: a triangle resting 1 cm over the ground came out 19 cm deep,
+    // and the push threw the cloth 20 m up. Trust the place, measure the
+    // depth again.
+    let proj = shape.project_point(pose, c.point1, false);
+    let apart = (c.point1 - proj.point).length();
+    let dist = if proj.is_inside { -apart } else { apart };
+    let depth = r - dist;
     (depth > 0.0).then_some((c.point1, -c.normal1, depth))
 }
 
@@ -863,27 +976,56 @@ fn solve_springs(
             crate::cloth_vbd::descend(springs, &step, x);
         }
         _ => {
+            // The stretch pairs go forward and then back, around the bend
+            // pairs. Gauss-Seidel in one order only is not symmetric: on a
+            // stiff sheet some motions grew a little every substep, so a
+            // sheet in free fall shook itself up to 20 m/s within a second
+            // from float rounding alone, and worse at more substeps.
             let (edges, bends) = (&run.edges, &run.bends);
             let w = &run.inv_mass;
-            project_pairs(edges, d.stretch_compliance, &run.edge_scale, h, w, x);
-            project_pairs(bends, d.bend_compliance, &run.bend_scale, h, w, x);
+            let stretch = |order, x: &mut [Vector]| {
+                let c = d.stretch_compliance;
+                project_pairs(edges, c, &run.edge_scale, (h, order), w, x);
+            };
+            stretch(Sweep::Forward, x);
+            let bend = (h, Sweep::Once);
+            project_pairs(bends, d.bend_compliance, &run.bend_scale, bend, w, x);
+            stretch(Sweep::Back, x);
         }
     }
 }
 
+/// How [`project_pairs`] goes through its pairs.
+#[derive(Clone, Copy, PartialEq)]
+enum Sweep {
+    /// In order, the whole correction.
+    Once,
+    /// In order, then (`Back`) in reverse: each pass takes the share of
+    /// the correction that leaves, after both, what one pass would.
+    Forward,
+    Back,
+}
+
 /// One XPBD projection of distance constraints of `compliance` over a
-/// substep of `h` seconds, in order. A pair's `scale` (1 when the list
-/// is empty) changes its compliance (`cloth_drive::scaled_compliance`);
-/// at 0 the pair is left out.
+/// substep of `h` seconds, in `sweep`'s order. A pair's `scale` (1 when
+/// the list is empty) changes its compliance
+/// (`cloth_drive::scaled_compliance`); at 0 the pair is left out.
 fn project_pairs(
     pairs: &[(u32, u32, f32)],
     compliance: f32,
     scale: &[f32],
-    h: f32,
+    (h, sweep): (f32, Sweep),
     w: &[f32],
     x: &mut [Vector],
 ) {
-    for (k, &(i, j, rest)) in pairs.iter().enumerate() {
+    let n = pairs.len();
+    for step in 0..n {
+        let k = if sweep == Sweep::Back {
+            n - 1 - step
+        } else {
+            step
+        };
+        let (i, j, rest) = pairs[k];
         let (i, j) = (i as usize, j as usize);
         let c = match scale.get(k) {
             None => compliance,
@@ -892,8 +1034,15 @@ fn project_pairs(
                 None => continue,
             },
         };
-        let alpha = c / (h * h);
-        let ws = w[i] + w[j] + alpha;
+        let mut alpha = c / (h * h);
+        let wij = w[i] + w[j];
+        if sweep != Sweep::Once && alpha > 0.0 && wij > TINY {
+            // One pass leaves alpha / (w + alpha) of the error; two leave
+            // that if each leaves its square root.
+            let left = (alpha / (wij + alpha)).sqrt();
+            alpha = wij * left / (1.0 - left);
+        }
+        let ws = wij + alpha;
         if ws <= TINY {
             continue;
         }
@@ -984,14 +1133,19 @@ fn centre_of(x: &[Vector], mass: &[f32]) -> Vector {
 /// Shape matching: moves each free point `share` of the way to its rest
 /// place, turned by the rest shape's best-fitting rotation (`turn`, kept
 /// from substep to substep) about the cloth's centre of mass now.
-fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector]) {
+fn keep_shape(
+    run: &ClothRun,
+    (share, passes): (f32, usize),
+    turn: &mut Rotation,
+    x: &mut [Vector],
+) {
     let centre = centre_of(x, &run.mass);
     let mut a = Matrix::ZERO;
     for ((p, r), m) in x.iter().zip(&run.rest).zip(&run.mass) {
         let d = (*p - centre) * *m;
         a += Matrix::from_cols(d * r.x, d * r.y, d * r.z);
     }
-    *turn = rotation_of(a, *turn);
+    *turn = rotation_of(a, *turn, passes);
     for (i, r) in run.rest.iter().enumerate() {
         if run.inv_mass[i] > 0.0 {
             let goal = centre + *turn * *r;
@@ -1001,8 +1155,8 @@ fn keep_shape(run: &ClothRun, share: f32, turn: &mut Rotation, x: &mut [Vector])
 }
 
 /// The rotation part of `a`, by Müller et al.'s iteration from `q`.
-fn rotation_of(a: Matrix, mut q: Rotation) -> Rotation {
-    for _ in 0..ROTATION_PASSES {
+fn rotation_of(a: Matrix, mut q: Rotation, passes: usize) -> Rotation {
+    for _ in 0..passes {
         let r = Matrix::from_quat(q);
         let omega = (r.x_axis.cross(a.x_axis)
             + r.y_axis.cross(a.y_axis)
@@ -1052,6 +1206,66 @@ fn aerodynamics(d: &ClothDesc, x: &[Vector], v: &[Vector], w: &[f32], h: f32, dv
 
 /// Points closer than twice the thickness that share no edge are pushed
 /// apart (spatial hash, cells two thicknesses wide).
+/// A cell of [`self_collide`]'s grid.
+type Cell = (i64, i64, i64);
+
+/// The occupied cells of a grid with where their points start and end in
+/// a list sorted by cell, in open addressing: [`self_collide`] looks up 27
+/// cells around every occupied one each substep, and a general map's
+/// hashing was most of the pass's time.
+struct Cells {
+    slots: Vec<(Cell, u32, u32)>,
+    mask: usize,
+}
+
+/// Marks an empty slot of [`Cells`] (no point reaches it).
+const NO_CELL: Cell = (i64::MIN, i64::MIN, i64::MIN);
+
+impl Cells {
+    fn slot(&self, k: Cell) -> usize {
+        let h = (k.0.wrapping_mul(92_837_111))
+            ^ (k.1.wrapping_mul(689_287_499))
+            ^ (k.2.wrapping_mul(283_923_481));
+        (h as u64 as usize) & self.mask
+    }
+
+    /// `sorted` must be sorted by cell.
+    fn new(sorted: &[(Cell, u32)]) -> Cells {
+        let size = (2 * sorted.len()).next_power_of_two().max(2);
+        let mut cells = Cells {
+            slots: vec![(NO_CELL, 0, 0); size],
+            mask: size - 1,
+        };
+        let mut first = 0;
+        while first < sorted.len() {
+            let k = sorted[first].0;
+            let last = first + sorted[first..].partition_point(|e| e.0 == k);
+            let mut s = cells.slot(k);
+            while cells.slots[s].0 != NO_CELL {
+                s = (s + 1) & cells.mask;
+            }
+            cells.slots[s] = (k, first as u32, last as u32);
+            first = last;
+        }
+        cells
+    }
+
+    /// Where cell `k`'s points start and end in the sorted list.
+    fn get(&self, k: Cell) -> std::ops::Range<usize> {
+        let mut s = self.slot(k);
+        loop {
+            let (key, from, to) = self.slots[s];
+            if key == k {
+                return from as usize..to as usize;
+            }
+            if key == NO_CELL {
+                return 0..0;
+            }
+            s = (s + 1) & self.mask;
+        }
+    }
+}
+
 fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]) {
     let r = run.desc.thickness;
     let cell = 2.0 * r;
@@ -1062,50 +1276,58 @@ fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]
             (p.z / cell).floor() as i64,
         )
     };
-    let mut grid: HashMap<(i64, i64, i64), Vec<u32>> = HashMap::new();
-    for (i, p) in x.iter().enumerate() {
-        grid.entry(key(*p)).or_default().push(i as u32);
-    }
-    // Cells in a fixed order, so the result never depends on hashing.
-    let mut cells: Vec<(i64, i64, i64)> = grid.keys().copied().collect();
-    cells.sort_unstable();
+    // The points sorted by cell, each cell's in index order: the cells go
+    // in a fixed order, so the result never depends on hashing.
+    let mut sorted: Vec<(Cell, u32)> = (x.iter().enumerate())
+        .map(|(i, p)| (key(*p), i as u32))
+        .collect();
+    sorted.sort_unstable();
+    let cells = Cells::new(&sorted);
     let w = &run.inv_mass;
-    for k in cells {
-        let members = grid[&k].clone();
-        for &a in &members {
-            for dx in -1..=1 {
-                for dy in -1..=1 {
-                    for dz in -1..=1 {
-                        let Some(others) = grid.get(&(k.0 + dx, k.1 + dy, k.2 + dz)) else {
-                            continue;
-                        };
-                        for &b in others {
-                            if b <= a || run.neighbours.contains(&(a, b)) {
-                                continue;
-                            }
-                            let (ia, ib) = (a as usize, b as usize);
-                            // Nearer than that in the rest shape of one
-                            // piece: meant to be (a fine mesh's further
-                            // neighbours).
-                            if piece[ia] == piece[ib] && (rest[ia] - rest[ib]).length() < cell {
-                                continue;
-                            }
-                            let ws = w[ia] + w[ib];
-                            if ws <= TINY {
-                                continue;
-                            }
-                            let d = x[ia] - x[ib];
-                            let dist = d.length();
-                            if dist < cell && dist > TINY {
-                                let push = d / dist * (cell - dist);
-                                x[ia] += push * (w[ia] / ws);
-                                x[ib] -= push * (w[ib] / ws);
-                            }
-                        }
+    let mut around = Vec::with_capacity(27);
+    let mut first = 0;
+    while first < sorted.len() {
+        let k = sorted[first].0;
+        let here = cells.get(k);
+        around.clear();
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let others = cells.get((k.0 + dx, k.1 + dy, k.2 + dz));
+                    if !others.is_empty() {
+                        around.push(others);
                     }
                 }
             }
         }
+        for m in here.clone() {
+            let a = sorted[m].1;
+            for others in &around {
+                for &(_, b) in &sorted[others.clone()] {
+                    if b <= a || run.neighbours.contains(&(a, b)) {
+                        continue;
+                    }
+                    let (ia, ib) = (a as usize, b as usize);
+                    // Nearer than that in the rest shape of one piece:
+                    // meant to be (a fine mesh's further neighbours).
+                    if piece[ia] == piece[ib] && (rest[ia] - rest[ib]).length() < cell {
+                        continue;
+                    }
+                    let ws = w[ia] + w[ib];
+                    if ws <= TINY {
+                        continue;
+                    }
+                    let d = x[ia] - x[ib];
+                    let dist = d.length();
+                    if dist < cell && dist > TINY {
+                        let push = d / dist * (cell - dist);
+                        x[ia] += push * (w[ia] / ws);
+                        x[ib] -= push * (w[ib] / ws);
+                    }
+                }
+            }
+        }
+        first = here.end;
     }
 }
 
@@ -1159,4 +1381,53 @@ fn held_share(moved: Vector, still: Vector) -> Vector {
         return Vector::ZERO;
     }
     moved * (still.dot(moved) / len2).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod span_tests {
+    use super::*;
+    use rapier3d::parry::shape::Cuboid;
+
+    #[test]
+    fn a_triangle_lying_on_the_ground_is_not_deep_in_it() {
+        // Taken from a sheet that flew up: 1 cm over the top of a ground
+        // box (top at y = 0), Parry put it 19 cm deep.
+        let ground = Cuboid::new(Vector::new(20.0, 0.5, 20.0));
+        let pose = RPose::from_translation(Vector::new(0.0, -0.5, 0.0));
+        let tri = Triangle::new(
+            Vector::new(0.32971886, 0.010000001, -0.35635585),
+            Vector::new(0.33033293, 0.010081769, -0.3981203),
+            Vector::new(0.37138185, 0.01, -0.35563743),
+        );
+        let found = span_contact(&tri, &pose, &ground, 0.01);
+        let depth = found.map_or(0.0, |(_, _, depth)| depth);
+        assert!(depth < 1.0e-3, "taken for {depth} m deep");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_turn_is_found_from_no_turn() {
+        // A soft body that tumbled 150° and is squashed as it lands: the
+        // frame's first substep searches for its turn from no turn.
+        let axis = Vector::new(1.0, 1.0, 0.3).normalize();
+        let turned = Rotation::from_axis_angle(axis, 150f32.to_radians());
+        let squashed = Matrix::from_diagonal(Vector::new(2.5, 0.3, 1.0));
+        let a = Matrix::from_quat(turned) * squashed;
+        let exact = rotation_of(a, turned, 200);
+        let found = rotation_of(a, Rotation::IDENTITY, FIRST_ROTATION_PASSES);
+        assert!(
+            found.angle_between(exact) < 1.0e-3,
+            "off by {}",
+            found.angle_between(exact)
+        );
+        // The few passes that do from the last substep's turn are off by
+        // most of a radian from here: the goal shape jumped and threw
+        // the body (a soft cube tumbling off a box hopped 0.4 m).
+        let few = rotation_of(a, Rotation::IDENTITY, ROTATION_PASSES);
+        assert!(few.angle_between(exact) > 0.5);
+    }
 }
