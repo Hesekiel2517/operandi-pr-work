@@ -1072,6 +1072,8 @@ mod physics_gpu;
 mod physics_grinder;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_take.rs"]
+mod physics_liquid_take;
 #[path = "physics_liquid_thickness.rs"]
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]

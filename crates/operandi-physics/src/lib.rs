@@ -58,6 +58,7 @@ mod flip_reseed;
 mod flip_seed;
 mod flip_sheet;
 mod flip_solid_cache;
+mod flip_take;
 mod flip_thin;
 mod flip_values;
 mod flip_viscosity;
@@ -127,9 +128,9 @@ pub use constraint::{
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
-    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTransfer,
-    InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VISCOSITY, MAX_FLIP_VOXELS,
-    MAX_LIQUID_DENSITY, MAX_NARROW_BAND, MIN_LIQUID_DENSITY, WATER_DENSITY,
+    FlipDesc, FlipEmitter, FlipEmitterShape, FlipFill, FlipFrame, FlipId, FlipShape, FlipTake,
+    FlipTransfer, InteriorCell, MAX_FLIP_PARTICLES, MAX_FLIP_SUBSTEPS, MAX_FLIP_VISCOSITY,
+    MAX_FLIP_VOXELS, MAX_LIQUID_DENSITY, MAX_NARROW_BAND, MIN_LIQUID_DENSITY, WATER_DENSITY,
 };
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
@@ -239,6 +240,8 @@ mod flip_quality_tests;
 mod flip_rest_tests;
 #[cfg(test)]
 mod flip_solid_cache_tests;
+#[cfg(test)]
+mod flip_take_tests;
 #[cfg(test)]
 mod flip_tank_tests;
 #[cfg(test)]

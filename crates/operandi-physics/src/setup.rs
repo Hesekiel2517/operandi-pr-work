@@ -613,6 +613,38 @@ impl SimSetup {
         }
         for flip in &self.flips {
             crate::flip::validate_flip(flip, pose_ok)?;
+            for take in &flip.takes {
+                self.validate_take(flip.id, take)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A liquid takes in particles, material points or a cloth this setup
+    /// has, by a value's name.
+    fn validate_take(&self, id: crate::flip::FlipId, take: &crate::flip::FlipTake) -> Result<()> {
+        use crate::rules::RuleTarget;
+        if !crate::values::valid_name(&take.value) {
+            return invalid(format!(
+                "liquid {}: takes in by value {:?}, which needs a name of letters, digits and _",
+                id.0, take.value
+            ));
+        }
+        let kind_ok = matches!(
+            take.from,
+            RuleTarget::Particles(_) | RuleTarget::Material(_) | RuleTarget::Cloth(_)
+        );
+        if !kind_ok {
+            return invalid(format!(
+                "liquid {}: a liquid takes in particles, material points or a cloth",
+                id.0
+            ));
+        }
+        if !self.has_target(take.from) {
+            return invalid(format!(
+                "liquid {} takes in elements this setup doesn't have",
+                id.0
+            ));
         }
         Ok(())
     }

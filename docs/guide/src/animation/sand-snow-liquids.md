@@ -81,6 +81,13 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Sticky Walls** (Liquid): the liquid clings to bodies instead of sliding along them.
 - **Open Top** (Liquid) lets liquid leave through the top of its domain. It shows with Grow off.
 
+**Take In** (Liquid). A liquid can come from other elements, such as ice that melts or a balloon that bursts.
+- **Fill Mesh** (on by default): the liquid starts with its mesh full. Off, it starts empty and the mesh only sets the domain.
+- **Take In From**: a Particles item, a cloth or a Material Body that isn't liquid. Its elements turn into this liquid where a value is above 0.
+- **Take In by Value**: the [simulation value](simulation-rules.md) that does it, read at the end of each frame. A particle or material point becomes one drop of liquid where it is, moving as it moved. A closed cloth (a mesh with no open edges or torn springs) fills its inside with liquid, moving with the cloth, where there is no liquid yet.
+
+The elements themselves stay; a rule that sets **remove** takes them away. For a water balloon: give the liquid Fill Mesh off, Take In From the balloon's cloth and Take In by Value **pop**, then add a rule on the cloth that sets `pop` to `frame == 30` and **breakStretch** to a low number from frame 30 on. On frame 31 the balloon is water of its shape, and its skin tears open around it.
+
 The liquid's surface sits between its particles at sub-voxel precision, and the solver treats sloped and curved bodies by how much of each voxel face is open, so liquid slides down a slope instead of catching on stair steps.
 
 ### Values
@@ -112,7 +119,7 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 ## Good to know
 
 - Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time, except Position Based material and liquid with Compute set to Graphics Card.
-- Material bodies with the MLS method, the same Resolution and overlapping domains push on each other: sand rests on snow, an elastic skin holds what is inside it. Others, and position-based ones, still pass through each other. No material mixes with cloth yet.
+- Material bodies with the MLS method, the same Resolution and overlapping domains push on each other: sand rests on snow, an elastic skin holds what is inside it. Others, and position-based ones, still pass through each other. No material mixes with cloth yet. A liquid can take particles, a closed cloth or another material body in (Take In), turning them into liquid.
 - Liquid sees a body as finely as its voxels: a floating body sits within about a voxel of where its density puts it, and a body smaller than two or three voxels is not held. Around a body that keeps moving, the liquid slowly loses volume: a few percent over some seconds in a small tank with one body, and more with several (four boxes in a 1 m tank took a sixth to a fifth of the water in 4 seconds).
 - A ground, bowl or plate without thickness holds liquid as a **Collider** or Kinematic body, whichever way its polygons face. A thin Dynamic body doesn't.
 - The sides of a liquid's domain hold the liquid, not the bodies: put a Collider there (a floor, a tank) for bodies to rest on or bump into.

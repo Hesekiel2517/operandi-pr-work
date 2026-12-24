@@ -359,6 +359,22 @@ impl FlipWorld {
         pushes
     }
 
+    /// Puts what each liquid takes in this frame (flip_take.rs, in the
+    /// liquids' order) into its particles, before the frame's first step.
+    pub fn take_in(&self, state: &mut [FlipFrame], takes: &[crate::flip_take::Taken], frame: i32) {
+        for ((run, particles), taken) in self.runs.iter().zip(state.iter_mut()).zip(takes) {
+            if taken.is_empty() {
+                continue;
+            }
+            let had = particles.len();
+            crate::flip_take::take_in((&run.desc, &run.d), (self.seed, frame), taken, particles);
+            if particles.band_volume > 0.0 {
+                let added = (particles.len() - had) as f64;
+                particles.band_volume += added * f64::from(particles.particle_volume);
+            }
+        }
+    }
+
     /// Keeps the materials as their step this frame left them (they step
     /// before the liquid; `flip_matter.rs`).
     pub fn see_matter(&mut self, frames: &[crate::mpm::MpmFrame]) {

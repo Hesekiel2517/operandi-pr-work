@@ -455,6 +455,7 @@ impl Stepper {
         // Before anything moves: the elements that emit read the frame
         // before.
         let parents = self.element_parents(before, frame);
+        let takes = self.liquid_takes(setup);
         self.give_bodies_air();
         self.give_points_air();
         let mut solved = self.solver.step_frame(frame)?;
@@ -464,12 +465,27 @@ impl Stepper {
         // First: it may push the bodies, and the others meet them where
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
-        self.step_flips(&mut solved, before, frame, abort);
+        self.step_flips(&mut solved, (before, &takes), frame, abort);
         self.step_particles(setup, &mut solved, (before, &parents), frame, abort);
         self.step_cloths(&mut solved, before, frame, abort);
         self.step_smokes(&mut solved, before, frame, abort);
         self.step_whitewaters(&mut solved, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
+    }
+
+    /// What each liquid takes in this frame (flip_take.rs): the lists as
+    /// the frame before left them.
+    fn liquid_takes(&self, setup: &SimSetup) -> Vec<crate::flip_take::Taken> {
+        let Some(world) = &self.flips else {
+            return Vec::new();
+        };
+        let sources = crate::flip_take::Sources {
+            particles: &self.particle_state,
+            cloths: &self.cloth_state,
+            mpms: &self.mpm_state,
+            setup,
+        };
+        crate::flip_take::gather(world.runs.iter().map(|r| &r.desc), sources)
     }
 
     /// Flow forces push cloth, particles, material points and liquid with
@@ -851,7 +867,7 @@ impl Stepper {
     fn step_flips(
         &mut self,
         solved: &mut SolvedFrame,
-        before: Option<&SolvedFrame>,
+        (before, takes): (Option<&SolvedFrame>, &[crate::flip_take::Taken]),
         frame: i32,
         abort: &Abort,
     ) {
@@ -876,6 +892,9 @@ impl Stepper {
         let taken: Vec<_> = (self.flip_state.iter_mut())
             .map(crate::flip_values::take)
             .collect();
+        // After the values are put aside: what comes in starts at the
+        // liquid's own.
+        world.take_in(&mut self.flip_state, takes, frame);
         let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state)
             .with_free_air(self.free_air.as_ref());
         let pushes = world.step(

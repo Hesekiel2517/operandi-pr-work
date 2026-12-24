@@ -388,3 +388,12 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     hang still. Put a pinned cloth and a small dynamic box in the plume:
     both are blown up. Set Flow Domain to None: the solver's tab names the
     force. Save, reopen: Type and Flow Domain stay.
+68. A water balloon (plan section 10). Make a 1 m box a Liquid Material
+    Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
+    playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's
+    Take In rows, set Take In From to the cube and Take In by Value to
+    pop. Add a rule on the cube that sets pop to frame == 10. Play: on
+    frame 11 the cube is full of water, which falls out of its shape.
+    Set Take In From to Nothing: Take In by Value greys out and no water
+    comes. Undo: the rows come back, one step each. Save, reopen: the
+    three rows stay.
