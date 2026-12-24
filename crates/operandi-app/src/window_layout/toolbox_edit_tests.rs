@@ -6,7 +6,7 @@ use crate::layouts_tests::{data_root, frames, launch};
 use crate::panel_popover::PopPanel;
 use crate::tests::{draw, key, pointer};
 use crate::toolbox::{Category, ToolSet};
-use crate::window_layout::toolbox_edit::ADD_THIS;
+use crate::window_layout::toolbox_edit::{ADD_THIS, EDIT_PENCIL};
 use crate::workbench::TOOLBOX_WORKBENCH;
 use crate::*;
 use std::path::Path;
@@ -62,7 +62,7 @@ fn popped(a: &Operandi, id: &str) -> bool {
     a.panel_popover_open(&PopPanel::Form(id.into()))
 }
 
-/// Edit Toolbox pins it and shows a row per tool of the current mode; just
+/// The title strip's pencil sits opposite the pin circle, pins the toolbox and shows a row per tool of the current mode; just
 /// looking changes nothing.
 #[test]
 fn edit_toolbox_lists_the_current_modes_tools() {
@@ -70,7 +70,9 @@ fn edit_toolbox_lists_the_current_modes_tools() {
     let (mut a, ctx) = app(&root);
     a.execute(OPEN_LINE);
     step(&mut a, &ctx);
-    let button = a.toolbox_rects["Edit Toolbox"].center();
+    let button = a.toolbox_rects[EDIT_PENCIL].center();
+    let panel = a.panel_popovers.active.as_ref().unwrap().rect.unwrap();
+    assert!(button.x < panel.left() + 24. && button.y < panel.top() + 24.);
     click(&mut a, &ctx, button);
     assert_eq!(a.workbench.editing.as_deref(), Some(SHIPPED));
     assert!(a.panel_popovers.active.as_ref().unwrap().pinned);
@@ -89,6 +91,10 @@ fn edit_toolbox_lists_the_current_modes_tools() {
     assert_eq!(rows(&a, 1), 0, "the rows follow the mode");
     assert!(rows(&a, 0) > 0);
     assert!(!a.forms.is_changed(SHIPPED), "looking changes nothing");
+    let button = a.toolbox_rects[EDIT_PENCIL].center();
+    click(&mut a, &ctx, button);
+    assert!(a.workbench.editing.is_none(), "a second click stops");
+    assert!(popped(&a, SHIPPED), "and leaves it open");
 }
 
 /// Every kind of edit stays in the toolbox: the tabs it links, and its

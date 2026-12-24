@@ -5,7 +5,7 @@
 //! bar, which goes back to its tools, so there is something to pick from.
 //! While picking, a tab or a tool set opens instead of being added.
 //!
-//! A Dynamic Toolbox's Edit Toolbox button turns its popover into the
+//! The pencil in a Dynamic Toolbox's title strip turns its popover into the
 //! workbench's edit rows for the selection mode's group: Pick to Add,
 //! drag to reorder, right-click for an item's properties.
 //!
@@ -36,6 +36,8 @@ const OPENERS: [&str; 3] = [
     "operandi.toolbox.tab",
 ];
 
+/// What the title strip's pencil is called in `toolbox_rects`.
+pub(crate) const EDIT_PENCIL: &str = "Edit pencil";
 /// The right-click entry that adds an opening button while picking.
 pub(crate) const ADD_THIS: &str = "Add This Button";
 
@@ -169,7 +171,7 @@ impl Operandi {
         Ok(())
     }
 
-    /// Whether `id`'s popover has the edit button: a workbench or a
+    /// Whether `id`'s popover has the edit pencil: a workbench or a
     /// Dynamic Toolbox.
     pub(crate) fn edits_in_place(&self, id: &str) -> bool {
         self.forms.get(id).is_some_and(|f| f.workbench) || self.is_mode_toolbox(id)
@@ -237,11 +239,35 @@ impl Operandi {
         }
     }
 
-    /// A workbench or Dynamic Toolbox in its popover: the edit button (or
-    /// the edit tools) over its tools (or its edit rows).
+    /// The pencil in the title strip of `id`'s popover: starts editing it,
+    /// and is lit until editing stops.
+    pub(crate) fn edit_pencil(&mut self, ui: &Ui, bar_start: Pos2, id: &str) {
+        let editing = self.workbench.editing.as_deref() == Some(id);
+        let response = crate::popup_title::edit_pencil(ui, bar_start, editing);
+        let name = if self.is_mode_toolbox(id) {
+            "Edit Toolbox"
+        } else {
+            "Edit Workbench"
+        };
+        let tip = if editing {
+            format!("{name}: on. Click to stop editing")
+        } else {
+            format!("{name}: add, reorder, rename or delete its tools")
+        };
+        self.toolbox_rects.insert(EDIT_PENCIL.into(), response.rect);
+        if response.clicked() {
+            self.execute(&format!("operandi.workbench.edit form:{id}"));
+        }
+        response.on_hover_text(tip);
+    }
+
+    /// A workbench or Dynamic Toolbox in its popover: its tools, or while
+    /// it is edited the edit tools over its edit rows.
     pub(crate) fn edited_toolbox_ui(&mut self, ui: &mut Ui, id: &str) {
         let editing = self.workbench.editing.as_deref() == Some(id);
-        self.workbench_tools(ui, id, editing, false);
+        if editing {
+            self.workbench_tools(ui, id, editing, false);
+        }
         let by_mode = self.is_mode_toolbox(id);
         ScrollArea::vertical()
             .auto_shrink([false, false])
