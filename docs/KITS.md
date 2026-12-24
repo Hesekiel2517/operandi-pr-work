@@ -27,7 +27,7 @@ The installed-kit loader supports API 1–3 contributions and API 4 worker packa
 [Try a headless document edit](guide/src/kits/api4-contract.md#try-a-document-edit) to see how packages are saved.
 [Run a channel driver](guide/src/kits/api4-contract.md#run-channel-drivers-in-the-schematic) to wire two typed outputs in the Schematic.
 Run the first viewport proof from the [recorded viewport tool guide](guide/src/kits/api4-viewport.md).
-The [Loom widget proof](guide/src/kits/ui.md#loom-widget-proof) exercises host-drawn API 4 input through the panel and view renderers.
+The [Loom widget test](guide/src/kits/api4-viewport.md#the-widget-test) exercises host-drawn API 4 input through the panel and view renderers.
 
 A kit that needs something from a later Operandi release without a new
 kit API (a command, a panel feature) says so with `min_operandi = "0.2.0"`
@@ -83,8 +83,11 @@ operandi3d.org/guide/ under **Scripting and the test bridge > Making
 kits** ([guide/src/kits/](guide/src/kits/README.md)). The web pages call
 Modo "the reference app", as the whole User Guide does.
 
-1. **[Getting started](guide/src/kits/getting-started.md)**: build a kit end to
-   end, an importer and a command, in about half an hour.
+1. **Six tutorials**, starting with [Your first
+   kit](guide/src/kits/first-kit.md). Each shows a kit from
+   `examples/kits` word for word: change both together. `kit_guide.rs`
+   (core) compares them, and `kit_tutorial_tests.rs` (app) uses each kit
+   as its tutorial says.
 2. **[kit.toml reference](guide/src/kits/manifest.md)**: every table and field,
    which API brought it, and the checks.
 3. **[Importers and helper protocol 1](guide/src/kits/importers.md)**: how
@@ -108,6 +111,11 @@ Modo "the reference app", as the whole User Guide does.
 
 | Folder | Shows |
 |---|---|
+| [`examples/kits/key_light`](../examples/kits/key_light) | Tutorial 1: a command, a menu entry and a panel, no code (API 2). |
+| [`examples/kits/line_up`](../examples/kits/line_up) | Tutorial 2: a panel with Python behind it (API 2). |
+| [`examples/kits/mesh_toys`](../examples/kits/mesh_toys) | Tutorial 3: two mesh operations (API 2). |
+| [`examples/kits/save_reminder`](../examples/kits/save_reminder) | Tutorial 5: start, stop and a timer (API 2). |
+| [`examples/kits/spawn_points`](../examples/kits/spawn_points) | Tutorial 6: an item kind and an exporter (API 3). |
 | [`examples/kits/tri_import`](../examples/kits/tri_import) | The tutorial's kit: a Python helper importer plus a command (API 2). |
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
@@ -136,6 +144,26 @@ compiled against the current SDK. Existing tests also cover the embedded
 Python kit runtime, declarative views, Mesh Stack callbacks, saved kit
 items and materials.
 
+## Published kits
+
+A kit whose files don't change must load, register and answer as it did
+before. `scripts/kit-compat.sh` checks that: it downloads the published kits
+at the commits in `fixtures/kit-corpus/kits.txt`, adds the ones in this
+repository, installs and uses each in a test app without a window, and
+compares the result with `fixtures/kit-corpus/report.txt`. Cloud CI runs it
+on Linux and fails on any difference.
+
+- **It found a difference:** the change breaks somebody's kit. Fix the
+  change, not the report. `--save` is for a difference the maintainer asked
+  for, a new kit, or a kit moved to a newer commit; say which in the pull
+  request.
+- **Adding a kit:** one line in `kits.txt`, then `scripts/kit-compat.sh
+  --save`. The kit has to be in a public `operandi3d` repository.
+- **What it can't see:** what happens once Octane, Plasticity, Arnold or
+  3Delight is running (the kits answer "not running" here), helper programs
+  such as STEP's, and API 4 kits' own programs, which have tests of their
+  own (`kit_manager_tests.rs`, `crates/operandi-app/tests/kit_worker.rs`).
+
 ## Where the old sections went
 
 Code comments and older notes point at sections of this file by name.
@@ -157,6 +185,8 @@ They now live here:
 | `crates/operandi-core/src/kits/kit_manifest.rs` | `kit.toml`, `KIT_API_VERSION`, the checks |
 | `crates/operandi-core/src/kits/kit_folder.rs` | Finding kits, `kits.toml` (on, and seen), packages (`.opkit`), installing, removing |
 | `crates/operandi-core/src/kits/kit_panel.rs` | Kit panels' values (`operandi.kit.panelGet`) |
+| `crates/operandi-app/src/kits/kit_panel_memory.rs` | Kit panels' values across restarts (`kit-panels.json`) |
+| `crates/operandi-app/src/window_layout/kit_panel_tab.rs` | Kit panels as docked tabs |
 | `crates/operandi-core/src/kits/kit_import.rs` | The importer table, helper protocol 1 |
 | `crates/operandi-core/src/kits/kit_reference.rs` | Modo-style kits: index.cfg, imports, conditions, `PART_RULES`, the port report |
 | `crates/operandi-core/src/kits/kit_commands.rs` | `[[command]]` tables, their checks, the kit command table (one per editor, `Editor::added_commands`), running them headless |
@@ -363,7 +393,7 @@ outside renderer (KIT-2, KIT-3) reads it with the query
 (world rows, horizontal field of view, lens shift, depth of field),
 materials by tag (main values and image files), the top visible environment
 (its image or its material, including gradient exponents, sun light ID,
-sun direction and daylight settings as described in the [kit command guide](guide/src/kits/commands.md)),
+sun direction and daylight settings as described in [Reading the scene](guide/src/kits/scene-data.md)),
 every light that renders (kind, world rows, intensity, colour, sizes and
 angles, and the render snapshot's own light keys: unit, Dissolve, scaled
 area size and shape, falloff, ray visibility, light group, linking, a mesh
@@ -384,7 +414,7 @@ so a bridge polling with `operandi.every` asks again only when a
 list) adds each geometry mesh's vertex maps (UV, weight and colour) as
 `maps`, in the mesh's map order, per point or per polygon corner and
 following the render subdivision; `null` is a point or corner without a
-value. See [Read every vertex map](guide/src/kits/commands.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
+value. See [Read every vertex map](guide/src/kits/scene-data.md#read-every-vertex-map-from-a-scene-snapshot). `transforms:true` (Python `transforms=True`) answers
 only where things are, without evaluating materials, geometry or the
 environment: the camera, the lights and each mesh's id, visible and world
 matrix, cheap enough for a bridge that sends moves on every tick. It always
@@ -522,11 +552,12 @@ kind = "file"
 extensions = ["cube", "csp"]      # optional: what Browse… offers (any file without)
 save = false                      # optional: Browse… asks where to save a new file
 folder = false                    # optional: Browse… asks for a folder
+remember = true                   # optional: false for a value that isn't kept
 
 [[panel.button]]
 label = "Connect"
 command = "plasticity_link.connect"
-icon = "icons/plug_on.svg"        # optional, an .svg or .png in the kit's folder
+icon = "duplicate-item"           # optional, a built-in icon by its icon-grid name
 section = "Link"                  # optional: buttons with one section share a row
 
 [[panel.image]]                   # a picture from a file (a renderer's frame)
@@ -546,8 +577,13 @@ changes (once the pointer is let go), so the panel applies itself.
   `key` is checked and kept but not used yet (shortcuts come from the
   Input Map, and kits can't bind keys there yet).
 - **Panels.** Each panel is a palette listed under Layout >
-  Windows/Palettes while its kit is on (it opens as its own window; it
-  can't be docked into a layout yet). `operandi.panel.popover
+  Windows/Palettes while its kit is on (it opens as its own window, and
+  opens again after a restart). It is also a panel kind like Operandi's
+  own: the "+" of a panel group, the Window menu and the viewport zones
+  offer it, and `operandi.panel.show kind:{Kit Panel <kit>.<id>}` docks
+  it. Layouts save the tab under that name; with the kit off it keeps its
+  place and says so. Code: `operandi-app/src/window_layout/kit_panel_tab.rs`.
+  `operandi.panel.popover
   panel:kit.<kit>.<id>` opens it as a popover near the pointer instead,
   as the Panels pie opens Operandi's own panels: it closes when the
   pointer rolls off unless pinned, and a pinned popover stays when another
@@ -692,12 +728,23 @@ changes (once the pointer is let go), so the panel applies itself.
   `operandi.panel_get(panel, key=None)` read and set the values
   (`"status"` is the status line); inside the kit's own code `panel` may
   be just the panel's id. They run `operandi.kit.panelSet` and the query
-  `operandi.kit.panelGet`. Values start at the defaults when the kit is
-  turned on, survive a reload, and aren't saved. Call them on Operandi's
+  `operandi.kit.panelGet`. Call them on Operandi's
   turn (in a command, a `post` or `every` function), never from your own
   thread.
 
-Not in API 2 yet: docked kit panels, lights and instances in the
+- **Kept values.** Panel values off their default are kept in
+  `kit-panels.json` in the data folder, whether the person or the kit set
+  them, and are back before the kit's Python starts. A choice is kept by
+  name, so one the kit names while it runs (`<key>.choices`) comes back
+  once the kit offers it. `remember = false` on a field starts it at its
+  default each time: use it for passwords (the file is plain text) and for
+  values that only mean something while the kit runs. The status line and
+  `.hidden` always start fresh, `auto` buttons don't run when values come
+  back, and removing a kit forgets its values. An Operandi from before
+  2026-12-24 refuses a kit that uses `remember`; set `min_operandi`. Code:
+  `operandi-app/src/kits/kit_panel_memory.rs`.
+
+Not in API 2 yet: lights and instances in the
 snapshot, change events, `mesh_set` with normals and hard edges.
 
 Kit panels' values from Python: `operandi.panel_set(panel, key, value)` and
@@ -713,7 +760,7 @@ Later steps, each a small merge; API 1, 2 and 3 kits keep working
 through all of them:
 
 - exporters through the same helper route;
-- kit panels docked into layouts, kit entries in Operandi's own menus
+- kit entries in Operandi's own menus
   where the UI bible allows them, keys kits bind themselves;
 - Modo-style kits, step by step, each step flipping rows of `PART_RULES`
   (and the port report) to works: help, script aliases, key mappings and

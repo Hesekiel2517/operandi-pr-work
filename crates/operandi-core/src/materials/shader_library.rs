@@ -297,10 +297,11 @@ impl Scene {
     /// The shader tree as renders and the viewport use it: older files'
     /// materials mapped in, the Library left out and references resolved.
     pub fn shading_tree(&self) -> Cow<'_, ShaderTree> {
-        match self.render_shader_tree() {
+        let tree = match self.render_shader_tree() {
             Cow::Borrowed(t) => t.resolved(),
             Cow::Owned(t) => Cow::Owned(t.resolved().into_owned()),
-        }
+        };
+        self.with_shown_images(tree)
     }
 
     /// References ▸ De-Reference (§4): each reference of `ids` becomes a

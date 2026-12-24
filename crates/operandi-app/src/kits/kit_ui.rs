@@ -38,7 +38,9 @@ pub(crate) struct KitUi {
     pub(crate) panel_revision: u64,
     /// The kits whose panels this app put in the (process-wide) panel
     /// table, so it takes out only its own.
-    panel_kits: std::collections::BTreeSet<String>,
+    pub(crate) panel_kits: std::collections::BTreeSet<String>,
+    /// The panels' values across restarts (kit_panel_memory.rs).
+    pub(crate) memory: super::kit_panel_memory::KitPanelMemory,
     /// The panel and file value a Browse… panel is open for.
     pub(crate) browsing: Option<(String, String)>,
     /// Panels with a changed value whose `auto` buttons run when the
@@ -273,6 +275,8 @@ impl Operandi {
     /// The kits that are on: their menu entries and panels, after the Kits
     /// folder was read (KIT-4).
     pub(crate) fn sync_kit_ui(&mut self, found: &[FoundKit], state: &KitState) {
+        // Before panels go: a kit turned on again gets its values back.
+        self.save_kit_panels();
         let mut menus = Vec::new();
         let mut on = std::collections::BTreeSet::new();
         for kit in found {
@@ -295,7 +299,7 @@ impl Operandi {
             for v in &mut views {
                 resolve_icons(&kit.dir, &mut v.buttons);
             }
-            kit_panel::set_kit_panels(&m.kit.id, &m.kit.name, &panels);
+            self.show_kit_panels(&m.kit.id, &m.kit.name, &panels);
             kit_panel::set_kit_views(&m.kit.id, &m.kit.name, &views);
         }
         for kit in self.kit_ui.panel_kits.difference(&on) {
@@ -312,7 +316,8 @@ impl Operandi {
     }
 
     /// The palettes of kit panels match the panels shown: new ones are
-    /// listed, those of kits that went off close and leave the list.
+    /// listed, those of kits that went off close and leave the list. One
+    /// that was open opens again when its kit is back (UIC-73).
     pub(crate) fn sync_kit_palettes(&mut self) {
         // Only this app's kits: the table is one per process (tests run
         // several apps at once).
@@ -342,11 +347,14 @@ impl Operandi {
             .map(|p| p.hash.clone())
             .collect();
         for hash in &gone {
-            self.palettes.open.remove(hash);
+            self.palettes.kit_panel_gone(hash);
         }
         self.palettes
             .list
             .retain(|p| !matches!(p.content, crate::palettes::Content::KitPanel(_)));
+        for palette in &wanted {
+            self.palettes.kit_panel_back(&palette.hash);
+        }
         self.palettes.list.extend(wanted);
         self.palettes
             .list

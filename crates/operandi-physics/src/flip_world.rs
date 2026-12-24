@@ -725,6 +725,8 @@ impl FlipWorld {
         apic: bool,
         on_card: bool,
     ) -> (Transfer, Resident<'_>) {
+        #[cfg(not(feature = "gpu"))]
+        let _ = on_card;
         #[cfg(feature = "gpu")]
         if on_card
             && let Some(gpu) = &self.gpu
