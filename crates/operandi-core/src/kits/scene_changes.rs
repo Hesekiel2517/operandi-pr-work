@@ -492,4 +492,52 @@ mod tests {
     fn the_kinds_are_sorted() {
         assert!(KINDS.is_sorted());
     }
+
+    /// What a listening kit costs a frame in a scene of 100,000 items:
+    /// `cargo test --release -p operandi-core --lib -- --ignored --nocapture look_speed_probe`
+    #[test]
+    #[ignore = "speed probe"]
+    fn look_speed_probe() {
+        const ITEMS: u64 = 100_000;
+        const LOOKS: usize = 101;
+        let mut e = Editor::default();
+        e.dispatch(Command::NewMesh).unwrap();
+        let first = e.scene.active().unwrap().clone();
+        let next = e.scene.next_id;
+        for id in next..next + ITEMS - 1 {
+            let mut item = first.clone();
+            item.id = id;
+            e.scene.items.push(item);
+        }
+        e.scene.next_id = next + ITEMS;
+        e.dispatch(Command::Mode(Mode::Item)).unwrap();
+        let mut w = Watcher::new(&mut e);
+        let mut middle = |what: &str, step: &mut dyn FnMut(&mut Editor, usize)| {
+            let mut times: Vec<f64> = (0..LOOKS)
+                .map(|i| {
+                    step(&mut e, i);
+                    let at = std::time::Instant::now();
+                    std::hint::black_box(w.look(&mut e, true));
+                    at.elapsed().as_secs_f64() * 1000.
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            let (mid, most) = (times[LOOKS / 2], times[LOOKS - 1]);
+            println!("LOOK {what}: middle {mid:.4} ms, most {most:.4} ms");
+        };
+        middle("idle", &mut |_, _| {});
+        middle("after moving one item", &mut |e, i| {
+            let mut transform = first.transform.clone();
+            transform.translation.x = i as f64 + 1.;
+            e.scene.item_mut(first.id).unwrap().transform = transform;
+        });
+        middle("while dragging an item with Move", &mut |e, i| {
+            if i == 0 {
+                e.dispatch(Command::Activate(crate::Tool::Move)).unwrap();
+            }
+            let mut p = e.session.live.as_ref().unwrap().params.clone();
+            p.delta.x = i as f64 + 1.;
+            e.dispatch(Command::Preview(p)).unwrap();
+        });
+    }
 }
