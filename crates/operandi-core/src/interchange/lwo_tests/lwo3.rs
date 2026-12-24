@@ -855,19 +855,22 @@ fn coat_sheen_subsurface_and_anisotropy_reach_a_new_principled_graph() {
     let path = scratch("principled_layers").join("object.lwo");
     let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
     assert!(
-        report.notes.iter().any(|n| n.contains("Alpha omitted")),
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("Alpha") && n.contains("omitted, LightWave")),
         "{:?}",
         report.notes
     );
     let read = import(&path).unwrap().scene;
-    for (input, want) in [
+    for (key, want) in [
         (Input::CoatWeight, 0.6),
         (Input::CoatRoughness, 0.25),
         (Input::SheenWeight, 0.4),
         (Input::SubsurfaceWeight, 0.3),
         (Input::Anisotropic, 0.5),
     ] {
-        let got = input(&read, input);
-        assert!((got - want).abs() < 1e-5, "{input:?}: {got}");
+        let got = input(&read, key);
+        assert!((got - want).abs() < 1e-5, "{key:?}: {got}");
     }
 }
