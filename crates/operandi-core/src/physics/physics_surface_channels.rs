@@ -7,11 +7,11 @@
 //! Left out: the source (an item reference) and the material (a name).
 //! Names are Operandi's own and *provisional* (PHYS-Q24), prefixed
 //! `surface`.
-use super::physics_channels::{boolean, float, item_id, whole};
+use super::physics_channels::{boolean, float, index_of, item_id, pick, whole};
 use crate::channels::{Channel, ChannelType, ChannelValue, Result, Target};
 use crate::physics::physics_surface_commands::SurfaceCommand;
 use crate::physics_commands::PhysicsCommand;
-use crate::physics_surface::{ParticleSurface, SurfaceEdit};
+use crate::physics_surface::{BlobShape, ParticleSurface, SurfaceEdit};
 use crate::{Command, Scene};
 
 /// A Particle Surface channel: how it reads the settings (`|x| ...`) and the
@@ -66,7 +66,28 @@ pub(crate) static SURFACE: &[Channel] = &[
         |x| ChannelValue::Bool(x.use_sizes),
         |v| boolean(v).map(SurfaceEdit::UseSizes)
     ),
+    surface!(
+        "surfacePointSmoothing",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.point_smoothing),
+        |v| float(v).map(SurfaceEdit::PointSmoothing)
+    ),
+    surface!(
+        "surfaceBlobShape",
+        ChannelType::Enum(BLOB_SHAPE_WORDS),
+        |x| ChannelValue::Enum(index_of(&BlobShape::ALL, x.blob_shape)),
+        |v| pick(&BlobShape::ALL, v).map(SurfaceEdit::BlobShape)
+    ),
+    surface!(
+        "surfaceStretch",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.stretch),
+        |v| float(v).map(SurfaceEdit::Stretch)
+    ),
 ];
+
+/// Blob Shape's words, in `BlobShape::ALL` order.
+const BLOB_SHAPE_WORDS: &[&str] = &["round", "stretched"];
 
 /// Applies a Particle Surface edit straight to `items` with no undo step
 /// (posing keys); refuses what the undoable edit refuses.

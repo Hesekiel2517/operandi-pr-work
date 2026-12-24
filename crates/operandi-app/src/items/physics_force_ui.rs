@@ -95,6 +95,13 @@ impl Operandi {
         crate::form::rows::section(ui, "Bodies", false, |ui| {
             body_rows(ui, &mut next, &bodies);
         });
+        // PHYS-Q42: a typed name, committed on Enter like a rule's text.
+        let by_value = next.by_value.clone().unwrap_or_default();
+        let key = (item.id, 0, "Scale by Value");
+        if let Some(t) = self.rule_text(ui, key, &by_value, "a value's name; empty pushes all") {
+            let t = t.trim().to_string();
+            next.by_value = (!t.is_empty()).then_some(t);
+        }
         if let Some(edit) = force_change(&old, &next) {
             self.run(Command::Physics(PhysicsCommand::Force(
                 ForceCommand::Edit {
@@ -621,6 +628,7 @@ fn force_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
         (old.invert != new.invert).then_some(ForceEdit::Invert(new.invert)),
         (old.bodies != new.bodies).then_some(ForceEdit::Bodies(new.bodies.clone())),
         (old.surface != new.surface).then_some(ForceEdit::Surface(new.surface)),
+        (old.by_value != new.by_value).then_some(ForceEdit::ByValue(new.by_value.clone())),
     ];
     edits.into_iter().flatten().next()
 }
