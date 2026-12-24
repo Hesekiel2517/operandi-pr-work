@@ -15,6 +15,9 @@ use operandi_core::{Parameters, Tool};
 /// How long the label takes to fade out after the drag stops, in seconds.
 pub const FADE_SECONDS: f64 = 1.0;
 
+/// Between the label and the value strip under it, points.
+const STRIP_GAP: f32 = 6.;
+
 /// The label of the current or last transform drag.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DragReadout {
@@ -117,7 +120,13 @@ impl Operandi {
         let mut corner = at + vec2(24., 24.);
         corner.x = corner.x.min(r.right() - size.x - 8.).max(r.left() + 8.);
         corner.y = corner.y.min(r.bottom() - size.y - 8.).max(r.top() + 8.);
-        let back = Rect::from_min_size(corner, size).expand2(vec2(6., 3.));
+        let mut back = Rect::from_min_size(corner, size).expand2(vec2(6., 3.));
+        // Clear of the value strip, which shows the same values (UIC-332).
+        if let Some(strip) = self.value_strip_over(back) {
+            let up = back.bottom() + STRIP_GAP - strip.top();
+            corner.y -= up;
+            back = back.translate(vec2(0., -up));
+        }
         painter.rect_filled(back, 3., Color32::from_black_alpha((150. * alpha) as u8));
         painter.galley(corner, galley, text_colour);
         if readout.released.is_some() {

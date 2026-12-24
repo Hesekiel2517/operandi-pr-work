@@ -13250,7 +13250,8 @@ wait for the actors and actions measurements. Choices are *provisional*.
 
 - VST-Q1, VST-Q2 (answered, measured by hand 2026-12-24): the strip stays
   1.0 s after the last change or the release, then fades over 0.7 s; while
-  it shows, fading included, Tab or Enter opens the first value.
+  it shows, fading included, Tab or Enter opens the first value (ours: the
+  one dragged, VST-Q6).
 - VST-Q3 (answered, MH-30): the values the drag changes; Move, Rotate,
   Scale and Transform show X, Y and Z together. *Deliberate difference:* the
   reference shows it for some drags only; ours shows it for every drag that
@@ -13259,11 +13260,12 @@ wait for the actors and actions measurements. Choices are *provisional*.
   in, one row; ours shrinks its fields in a narrow view.
 - VST-Q5 (open): when a drag changes more than three values, which three.
   Ours keeps the short view's values.
-- VST-Q6 (open): Tab opens the first value, as measured (MH-10), even after
-  a drag along Z. Opening the dragged axis instead is the maintainer's call
-  (MH-32).
-- VST-Q7 (open): middle and right drags weren't measured; ours treats them
-  like left drags.
+- VST-Q6 (answered, the maintainer, 2026-12-24): Tab opens the value just
+  dragged. *Deliberate difference:* the reference opens the first (MH-10).
+- VST-Q7 (answered, the maintainer, 2026-12-24): middle and right drags
+  show what they change, like left drags. Not measured in the reference.
 - VST-Q8 (difference, not changed): Polygon Bevel's drag in empty space
   changes one value, the direction it starts in; ours changes Inset and
   Shift together, so the strip shows both.
+- VST-Q9 (gap): a drag on the handles of a Mesh Stack step's own falloff
+  shows no strip; the step's own handles do.

@@ -486,19 +486,7 @@ impl<P> ToolForm<P> {
         fn walk<P>(items: &mut [Item<P>], group: &mut Option<String>) {
             for item in items {
                 match item {
-                    Item::Field(f) => {
-                        let label = &mut f.row.label;
-                        if let Some(name) = label.strip_suffix(" X") {
-                            *group = Some(name.to_owned());
-                        } else if matches!(label.as_str(), "Y" | "Z")
-                            && let Some(group) = group
-                        {
-                            *label = format!("{group} {label}");
-                        }
-                        for note in [" (offset)", " (degrees)"] {
-                            *label = label.replace(note, "");
-                        }
-                    }
+                    Item::Field(f) => f.row.label = label_alone(&f.row.label, group),
                     Item::Section { items, .. } => walk(items, group),
                     _ => {}
                 }
@@ -720,6 +708,19 @@ pub(crate) fn count<P>(
     // Its limits, for the min/max labels (form::range_labels).
     field.row = field.row.range(lo, hi);
     field
+}
+
+/// `label` as a row that stands alone is named; `group` carries the name of
+/// the X/Y/Z group from its "X" row to the next ones.
+pub(crate) fn label_alone(label: &str, group: &mut Option<String>) -> String {
+    if let Some(name) = label.strip_suffix(" X") {
+        *group = Some(name.to_owned());
+    }
+    let full = match group {
+        Some(group) if matches!(label, "Y" | "Z") => format!("{group} {label}"),
+        _ => label.to_owned(),
+    };
+    full.replace(" (offset)", "").replace(" (degrees)", "")
 }
 
 /// Three number fields for a vector: "Position X", then "Y", "Z"
@@ -1459,7 +1460,7 @@ impl Operandi {
             ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
                 ui.set_width(width);
                 crate::form::rows::scope(ui, &format!("value-strip-{key}"), |ui| {
-                    crate::form::captions::with(|| self.draw_field(ui, field, &p, &mut out))
+                    crate::form::captions::with(ui, |ui| self.draw_field(ui, field, &p, &mut out))
                 });
             });
             match in_panel {

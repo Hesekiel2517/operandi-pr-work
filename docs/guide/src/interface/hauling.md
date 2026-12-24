@@ -27,13 +27,13 @@ Your choices last until you quit Operandi, unless you save them as the tool's de
 
 ### Typing the exact number after a drag
 
-While you drag, a small strip at the bottom of the view shows the values the drag is changing, up to three of them. It works for every tool with numbers, on its handles as well as away from them, so you can drag to roughly the right place and then type the exact number without going to the Tool Properties:
+While you drag, a small strip at the bottom of the view shows the values the drag is changing, up to three of them. It works for every tool with numbers and for the handles of a Mesh Stack step, on its handles as well as away from them, so you can drag to roughly the right place and then type the exact number without going to the Tool Properties:
 
 1. Drag in the view, then let go.
-2. Press **Tab** (or **Enter**). The first value in the strip opens with its number selected.
+2. Press **Tab** (or **Enter**). The value you just dragged opens with its number selected; if the drag changed several, the first of them does.
 3. Type the number. **Tab** accepts it and opens the next value; **Enter** accepts it and gives the keyboard back to the view; **Esc** puts the old number back.
 
-You can also click a value to type in it, or drag it sideways. The strip fades away about a second after the last change, but stays while the pointer is on it or you are typing. Once it is gone, **Tab** turns subdivision on and off again as usual.
+You can also click a value to type in it, or drag it sideways to change it. The strip fades away about a second after the last change, but stays while the pointer is on it or you are typing. Once it is gone, **Tab** turns subdivision on and off again as usual.
 
 ### Tools that keep the left button
 

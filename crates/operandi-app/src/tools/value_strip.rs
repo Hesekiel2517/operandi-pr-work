@@ -10,6 +10,9 @@
 //! (`Operandi::tool_strip_fields`), so typing, limits, links, undo and
 //! refusals are exactly the panel's.
 //!
+//! With no tool on, a drag on a Mesh Stack step's own handles shows that
+//! step's values the same way.
+//!
 //! Channel Haul has its own panel and shows none (OH-32).
 use crate::form::Kind;
 use crate::haul_view::Panel;
@@ -17,6 +20,7 @@ use crate::numeric_tab;
 use crate::panels::ToolPanel;
 use crate::tool_form::{Bind, ToolFields};
 use crate::*;
+use operandi_core::mesh_stack_editor::OpRef;
 use std::collections::HashMap;
 
 /// The most values shown (OH-12).
@@ -26,19 +30,36 @@ const MAX_VALUES: usize = 3;
 pub(crate) const HOLD_SECONDS: f64 = 1.;
 /// How long it then takes to fade out, seconds (MH-02).
 pub(crate) const FADE_SECONDS: f64 = 0.7;
-/// One value's width: a field with its arrows, points.
-const CELL_WIDTH: f32 = 130.;
+/// How long it takes to fade in, seconds.
+const FADE_IN_SECONDS: f64 = 0.15;
+/// How much of the panel's fill is left behind the values, so the view
+/// shows through.
+const FILL: f32 = 0.45;
+/// One value's width, points.
+const CELL_WIDTH: f32 = 110.;
 /// The narrowest a field gets in a narrow view, points.
 const MIN_CELL_WIDTH: f32 = 60.;
 /// Between two values, points.
 const CELL_GAP: f32 = 10.;
 /// From the view's bottom edge to the strip, points.
 const BOTTOM_GAP: f32 = 14.;
+/// The panel's corners and the room inside its edge, points.
+const PANEL_RADIUS: f32 = 6.;
+const PANEL_MARGIN: egui::Margin = egui::Margin::symmetric(8, 6);
 /// How far the pointer goes before a press is a drag, points.
 const DRAG_START: f32 = 3.;
 /// The keys that open the first value from the view while the strip shows,
 /// fading included (MH-10).
 const OPEN_KEYS: [Key; 2] = [Key::Tab, Key::Enter];
+
+/// The form a value is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Home {
+    /// The active tool's, its falloff's or its background constraint's.
+    Tool(Panel),
+    /// The selected Mesh Stack step's, with no tool on.
+    Step(OpRef),
+}
 
 /// One number field of the active tool.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +72,15 @@ pub(crate) struct StripNumber {
 }
 
 impl StripNumber {
+    pub(crate) fn new(key: &str, label: String, value: f64) -> Self {
+        Self {
+            key: key.to_owned(),
+            label,
+            value,
+            axis: None,
+        }
+    }
+
     /// The key its X, Y and Z rows share, less the axis.
     fn group(&self) -> Option<&str> {
         let axis = self.axis?;
@@ -59,10 +89,10 @@ impl StripNumber {
 }
 
 /// A value the drag changed: the form it is on and how many frames of the
-/// drag changed it.
+/// drag changed it (0: shown for the rest of its X/Y/Z group only).
 #[derive(Clone, Debug, PartialEq)]
 struct Dragged {
-    panel: Panel,
+    home: Home,
     key: String,
     label: String,
     frames: u32,
@@ -78,16 +108,27 @@ struct Watch {
     pressed: Option<Pos2>,
     moved: bool,
     /// Each number as the last frame left it.
-    last: Vec<(Panel, StripNumber)>,
+    last: Vec<(Home, StripNumber)>,
     dragged: Vec<Dragged>,
+}
+
+/// A value to show; `dragged` when the drag changed it itself, not only
+/// another axis of its group.
+#[derive(Clone, Debug, PartialEq)]
+struct Pick {
+    home: Home,
+    key: String,
+    dragged: bool,
 }
 
 /// The values shown, left to right.
 #[derive(Debug)]
 struct Shown {
     view: u32,
-    values: Vec<(Panel, String)>,
-    /// When it was last in use (egui time); it fades from then on.
+    values: Vec<Pick>,
+    /// When it came up and when it was last in use (egui time); it fades
+    /// in from the first and out from the second.
+    born: f64,
     used: f64,
 }
 
@@ -95,24 +136,29 @@ struct Shown {
 pub(crate) struct ValueStrip {
     watch: Option<Watch>,
     shown: Option<Shown>,
-    /// The first field as last drawn, while Tab and Enter may open it.
-    first: Option<Id>,
-    /// The view it is in and where it was last drawn.
-    drawn: Option<(u32, Rect)>,
+    /// The field Tab and Enter open, as last drawn.
+    opens: Option<Id>,
+    /// The view it is in, where it was last drawn and how opaque.
+    drawn: Option<(u32, Rect, f32)>,
 }
 
-/// How opaque the strip is `idle` seconds after its last use.
-fn opacity(idle: f64) -> f32 {
-    (1. - (idle - HOLD_SECONDS) / FADE_SECONDS).clamp(0., 1.) as f32
+/// How opaque the strip is `age` seconds after it came up and `idle`
+/// seconds after its last use.
+fn opacity(age: f64, idle: f64) -> f32 {
+    let fade_in = (age / FADE_IN_SECONDS).clamp(0., 1.);
+    let fade_out = (1. - (idle - HOLD_SECONDS) / FADE_SECONDS).clamp(0., 1.);
+    fade_in.min(fade_out) as f32
 }
 
 /// Which of the drag's values to show: at most [`MAX_VALUES`], by name
 /// (OH-12). A value that changed in one frame only, beside others that
 /// went on changing, was reset as the drag began, not dragged. When more
 /// than fit are left, only `main` values (the short view's) stay, if any.
-fn pick(dragged: &[Dragged], main: impl Fn(&Dragged) -> bool) -> Vec<(Panel, String)> {
+fn pick(dragged: &[Dragged], main: impl Fn(&Dragged) -> bool) -> Vec<Pick> {
     let steady = dragged.iter().any(|d| d.frames > 1);
-    let mut picked: Vec<&Dragged> = dragged.iter().filter(|d| !steady || d.frames > 1).collect();
+    let mut picked: Vec<&Dragged> = (dragged.iter())
+        .filter(|d| !steady || d.frames != 1)
+        .collect();
     if picked.len() > MAX_VALUES {
         if picked.iter().any(|d| main(d)) {
             picked.retain(|d| main(d));
@@ -120,7 +166,17 @@ fn pick(dragged: &[Dragged], main: impl Fn(&Dragged) -> bool) -> Vec<(Panel, Str
         picked.truncate(MAX_VALUES);
     }
     picked.sort_by(|a, b| (&a.label, &a.key).cmp(&(&b.label, &b.key)));
-    picked.iter().map(|d| (d.panel, d.key.clone())).collect()
+    // Two forms (a tool and its falloff) each keep their values together.
+    if let Some(first) = picked.first().map(|d| d.home) {
+        picked.sort_by_key(|d| d.home != first);
+    }
+    (picked.iter())
+        .map(|d| Pick {
+            home: d.home,
+            key: d.key.clone(),
+            dragged: d.frames > 0,
+        })
+        .collect()
 }
 
 /// The numbers on `T`'s form now.
@@ -146,8 +202,9 @@ pub(crate) fn numbers<T: ToolFields>(app: &Operandi) -> Vec<StripNumber> {
 
 impl Operandi {
     /// The forms whose numbers a view drag may change: the active tool's,
-    /// then the falloff's and Constrain to Background's sections.
-    fn strip_panels(&self) -> Vec<Panel> {
+    /// then the falloff's and Constrain to Background's sections; with no
+    /// tool on, the Mesh Stack step's whose handles the view shows.
+    fn strip_homes(&self) -> Vec<Home> {
         let own = match self.tool_panel_kind() {
             ToolPanel::Utility => Some(Panel::Utility),
             ToolPanel::Sculpt => Some(Panel::Sculpt),
@@ -171,16 +228,20 @@ impl Operandi {
         own.into_iter()
             .chain(falloff.then_some(Panel::Falloff))
             .chain(background.then_some(Panel::Background))
+            .map(Home::Tool)
+            .chain(self.selected_primitive_op().map(|(op, _)| Home::Step(op)))
             .collect()
     }
 
-    fn strip_numbers(&self) -> Vec<(Panel, StripNumber)> {
-        self.strip_panels()
+    fn strip_numbers(&self) -> Vec<(Home, StripNumber)> {
+        self.strip_homes()
             .into_iter()
-            .flat_map(|panel| {
-                self.panel_numbers(panel)
-                    .into_iter()
-                    .map(move |n| (panel, n))
+            .flat_map(|home| {
+                let numbers = match home {
+                    Home::Tool(panel) => self.panel_numbers(panel),
+                    Home::Step(op) => self.step_numbers(op),
+                };
+                numbers.into_iter().map(move |n| (home, n))
             })
             .collect()
     }
@@ -208,7 +269,6 @@ impl Operandi {
         }
         let numbers = self.strip_numbers();
         let Some(mut watch) = self.value_strip.watch.take() else {
-            self.value_strip.shown = None;
             self.value_strip.watch = Some(Watch {
                 view: self.active_view,
                 pressed: pointer,
@@ -225,12 +285,23 @@ impl Operandi {
         if changed {
             let main = |d: &Dragged| self.mini_lists(&d.key);
             let values = pick(&watch.dragged, main);
+            // Taking over from a strip still up, it goes on from there.
+            let born = (self.value_strip.shown.as_ref())
+                .filter(|s| s.view == watch.view)
+                .map_or(now, |s| {
+                    let up = f64::from(opacity(now - s.born, now - s.used));
+                    now - up * FADE_IN_SECONDS
+                });
             self.value_strip.shown = Some(Shown {
                 view: watch.view,
                 values,
+                born,
                 used: now,
             });
-        } else if !dragging && let Some(shown) = &mut self.value_strip.shown {
+        } else if !dragging
+            && !watch.dragged.is_empty()
+            && let Some(shown) = &mut self.value_strip.shown
+        {
             // The release starts the time again while the strip still
             // shows; holding the button still doesn't keep it up, and a
             // faded strip doesn't come back (MH-03, MH-28).
@@ -244,15 +315,16 @@ impl Operandi {
     /// Once a frame, over the views: follow the drag and draw the strip.
     /// Returns where it was drawn, so presses on it stay off the view.
     pub(crate) fn value_strip_frame(&mut self, ctx: &Context) -> Option<Rect> {
-        self.value_strip.first = None;
+        self.value_strip.opens = None;
         self.value_strip.drawn = None;
         let now = ctx.input(|i| i.time);
         self.watch_drag(now, ctx.input(|i| i.pointer.latest_pos()));
-        let panels = self.strip_panels();
+        let homes = self.strip_homes();
         let shown = self.value_strip.shown.as_ref()?;
-        let alpha = opacity(now - shown.used);
+        let alpha = opacity(now - shown.born, now - shown.used);
         // Its tool was dropped or changed, its view closed, or it faded.
-        let gone = alpha <= 0. || shown.values.iter().any(|(p, _)| !panels.contains(p));
+        let faded = now - shown.used >= HOLD_SECONDS + FADE_SECONDS;
+        let gone = faded || shown.values.iter().any(|v| !homes.contains(&v.home));
         let shown_view = shown.view;
         let view = self.view_rects.get(&shown_view).copied();
         let (false, Some(view)) = (gone || self.playblasting(), view) else {
@@ -267,7 +339,7 @@ impl Operandi {
             .memory(|m| m.focused())
             .is_some_and(|id| fields.contains(&id));
         let scrubbing =
-            (self.scrub.as_ref()).is_some_and(|s| values.iter().any(|(_, key)| *key == s.key));
+            (self.scrub.as_ref()).is_some_and(|s| values.iter().any(|v| v.key == s.key));
         let pointed = !dragging
             && ctx
                 .pointer_hover_pos()
@@ -278,9 +350,11 @@ impl Operandi {
             shown.used = now;
         }
         if !dragging {
-            self.value_strip.first = fields.first().copied();
+            // The value the drag changed; the first of several.
+            let main = values.iter().position(|v| v.dragged).unwrap_or(0);
+            self.value_strip.opens = fields.get(main).or(fields.first()).copied();
         }
-        self.value_strip.drawn = Some((shown_view, area.rect));
+        self.value_strip.drawn = Some((shown_view, area.rect, alpha));
         ctx.request_repaint();
         Some(area.rect)
     }
@@ -288,28 +362,37 @@ impl Operandi {
     /// The pointer when it rests on the strip of the view being drawn: the
     /// wheel there still zooms that view (MH-26).
     pub(crate) fn pointer_on_value_strip(&self, ctx: &Context) -> Option<Pos2> {
-        let (view, rect) = self.value_strip.drawn?;
+        let (view, rect, _) = self.value_strip.drawn?;
         ctx.pointer_hover_pos()
             .filter(|p| view == self.drawing_view && rect.contains(*p))
+    }
+
+    /// The strip in the view being drawn, when it stands on `area`.
+    pub(crate) fn value_strip_over(&self, area: Rect) -> Option<Rect> {
+        let (view, rect, _) = self.value_strip.drawn?;
+        (view == self.drawing_view && rect.intersects(area)).then_some(rect)
+    }
+
+    /// How opaque something drawn in the view at `area` stays: it fades
+    /// out as the strip on it fades in, and back.
+    pub(crate) fn opacity_beside_value_strip(&self, area: Rect) -> f32 {
+        let strip = self.value_strip.drawn.map_or(0., |(_, _, alpha)| alpha);
+        self.value_strip_over(area).map_or(1., |_| 1. - strip)
     }
 
     fn draw_value_strip(
         &mut self,
         ctx: &Context,
         view: Rect,
-        values: &[(Panel, String)],
+        values: &[Pick],
         alpha: f32,
         interactable: bool,
     ) -> Response {
-        // Each form draws its own values; a strip of two forms (a tool and
-        // its falloff) keeps each form's together.
-        let mut by_panel: Vec<(Panel, Vec<String>)> = Vec::new();
-        for (panel, key) in values {
-            match by_panel.iter_mut().find(|(p, _)| p == panel) {
-                Some((_, keys)) => keys.push(key.clone()),
-                None => by_panel.push((*panel, vec![key.clone()])),
-            }
-        }
+        // Each form draws its own values.
+        let by_home: Vec<(Home, Vec<String>)> = values
+            .chunk_by(|a, b| a.home == b.home)
+            .map(|c| (c[0].home, c.iter().map(|v| v.key.clone()).collect()))
+            .collect();
         // A narrow view gets narrower fields.
         let count = values.len() as f32;
         let room = (view.width() - 40. - CELL_GAP * (count - 1.)) / count;
@@ -322,13 +405,20 @@ impl Operandi {
             .fixed_pos(view.center_bottom() - vec2(0., BOTTOM_GAP))
             .show(ctx, |ui| {
                 ui.multiply_opacity(alpha);
-                egui::Frame::popup(&ctx.style())
-                    .fill(theme::popup_fill())
+                egui::Frame::new()
+                    .fill(theme::popup_fill().gamma_multiply(FILL))
+                    .corner_radius(PANEL_RADIUS)
+                    .inner_margin(PANEL_MARGIN)
                     .show(ui, |ui| {
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = CELL_GAP;
-                            for (panel, keys) in by_panel {
-                                self.panel_strip_fields(panel, ui, &keys, cell);
+                            for (home, keys) in by_home {
+                                match home {
+                                    Home::Tool(panel) => {
+                                        self.panel_strip_fields(panel, ui, &keys, cell)
+                                    }
+                                    Home::Step(op) => self.step_strip_fields(op, ui, &keys, cell),
+                                }
                             }
                         });
                     });
@@ -337,9 +427,10 @@ impl Operandi {
     }
 
     /// Raw input: while the strip shows and nothing is being typed, a plain
-    /// Tab or Enter opens its first value instead of its usual job (OH-13).
+    /// Tab or Enter opens the value just dragged instead of its usual job
+    /// (OH-13; Jason, 2026-12-24).
     pub(crate) fn value_strip_take_keys(&mut self, ctx: &Context, input: &mut RawInput) {
-        let Some(first) = self.value_strip.first else {
+        let Some(opens) = self.value_strip.opens else {
             return;
         };
         if self.text_editor_focused(ctx)
@@ -363,7 +454,7 @@ impl Operandi {
             _ => true,
         });
         if open {
-            numeric_tab::open_next_pass(ctx, first);
+            numeric_tab::open_next_pass(ctx, opens);
         }
     }
 
@@ -371,7 +462,7 @@ impl Operandi {
     #[cfg(test)]
     pub(crate) fn value_strip_keys(&self) -> Vec<String> {
         self.value_strip.shown.as_ref().map_or_else(Vec::new, |s| {
-            s.values.iter().map(|(_, key)| key.clone()).collect()
+            s.values.iter().map(|v| v.key.clone()).collect()
         })
     }
 }
@@ -379,13 +470,13 @@ impl Operandi {
 /// Counts the numbers that differ from the last frame's in `watch` and
 /// keeps this frame's. True when any did, in a drag. With `whole_groups`, a change on
 /// one axis counts for its X, Y and Z.
-fn note_changes(watch: &mut Watch, numbers: Vec<(Panel, StripNumber)>, whole_groups: bool) -> bool {
-    let before: HashMap<(Panel, &str), f64> = watch
+fn note_changes(watch: &mut Watch, numbers: Vec<(Home, StripNumber)>, whole_groups: bool) -> bool {
+    let before: HashMap<(Home, &str), f64> = watch
         .last
         .iter()
         .map(|(p, n)| ((*p, n.key.as_str()), n.value))
         .collect();
-    let moved: Vec<&(Panel, StripNumber)> = numbers
+    let moved: Vec<&(Home, StripNumber)> = numbers
         .iter()
         .filter(|(panel, n)| {
             before
@@ -397,27 +488,29 @@ fn note_changes(watch: &mut Watch, numbers: Vec<(Panel, StripNumber)>, whole_gro
         watch.last = numbers;
         return false;
     }
-    let in_moved_group = |panel: Panel, n: &StripNumber| {
+    let in_moved_group = |home: Home, n: &StripNumber| {
         n.group().is_some_and(|group| {
             moved
                 .iter()
-                .any(|(p, m)| *p == panel && m.group() == Some(group))
+                .any(|(h, m)| *h == home && m.group() == Some(group))
         })
     };
-    let dragged: Vec<&(Panel, StripNumber)> = numbers
+    let dragged: Vec<&(Home, StripNumber)> = numbers
         .iter()
         .filter(|number| {
             moved.contains(number) || (whole_groups && in_moved_group(number.0, &number.1))
         })
         .collect();
-    for (panel, n) in dragged {
-        match (watch.dragged.iter_mut()).find(|d| d.panel == *panel && d.key == n.key) {
-            Some(d) => d.frames += 1,
+    for number in dragged {
+        let (home, n) = number;
+        let step = u32::from(moved.contains(&number));
+        match (watch.dragged.iter_mut()).find(|d| d.home == *home && d.key == n.key) {
+            Some(d) => d.frames += step,
             None => watch.dragged.push(Dragged {
-                panel: *panel,
+                home: *home,
                 key: n.key.clone(),
                 label: n.label.clone(),
-                frames: 1,
+                frames: step,
             }),
         }
     }
@@ -461,7 +554,7 @@ mod tests {
 
     fn dragged(label: &str, frames: u32) -> Dragged {
         Dragged {
-            panel: Panel::Live,
+            home: Home::Tool(Panel::Live),
             key: label.to_lowercase(),
             label: label.into(),
             frames,
@@ -471,7 +564,7 @@ mod tests {
     fn keys(dragged: &[Dragged], main: &[&str]) -> Vec<String> {
         pick(dragged, |d| main.contains(&d.key.as_str()))
             .into_iter()
-            .map(|(_, key)| key)
+            .map(|v| v.key)
             .collect()
     }
 
@@ -495,9 +588,11 @@ mod tests {
     }
 
     #[test]
-    fn it_holds_then_fades() {
-        assert_eq!(opacity(HOLD_SECONDS), 1.);
-        assert!((opacity(HOLD_SECONDS + FADE_SECONDS / 2.) - 0.5).abs() < 1e-6);
-        assert_eq!(opacity(HOLD_SECONDS + FADE_SECONDS), 0.);
+    fn it_fades_in_holds_then_fades_out() {
+        assert_eq!(opacity(0., 0.), 0.);
+        assert!((opacity(FADE_IN_SECONDS / 2., 0.) - 0.5).abs() < 1e-6);
+        assert_eq!(opacity(9., HOLD_SECONDS), 1.);
+        assert!((opacity(9., HOLD_SECONDS + FADE_SECONDS / 2.) - 0.5).abs() < 1e-6);
+        assert_eq!(opacity(9., HOLD_SECONDS + FADE_SECONDS), 0.);
     }
 }

@@ -94,15 +94,12 @@ impl Operandi {
                     field_rect,
                     // UIC-90: the value reads from the left, unit after it.
                     crate::controls::field_edit::singleline(text)
-                        .horizontal_align(Align::LEFT)
+                        .horizontal_align(scrub::text_align())
                         .id_salt(key),
                 )
             });
             // Min/max labels (an approved change to UIC-90); the row grows.
-            // A field with its name under it has no room for them.
-            let limits =
-                crate::form::range_labels::shown(min, max).filter(|_| !crate::form::captions::on());
-            if let Some(limits) = limits {
+            if let Some(limits) = crate::form::range_labels::shown(min, max) {
                 let cell = response.rect;
                 crate::form::range_labels::paint(ui, cell, Some(*value), limits, |v| {
                     workspace::number_text(v, unit)

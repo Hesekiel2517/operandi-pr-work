@@ -104,7 +104,13 @@ fn field_text_colour(ui: &Ui) -> Color32 {
 /// The dark inset every field sits on.
 fn paint_field(ui: &Ui, rect: Rect, hovered: bool) {
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(RADIUS), theme::field());
+    // See-through over a view.
+    let fill = if super::captions::on() {
+        ui.visuals().extreme_bg_color
+    } else {
+        theme::field()
+    };
+    painter.rect_filled(rect, CornerRadius::same(RADIUS), fill);
     let stroke = if hovered && ui.is_enabled() {
         theme::hover_outline()
     } else {
@@ -280,7 +286,7 @@ fn number(
 ) -> Out {
     let text_id = id.with("text");
     let focused = ui.memory(|m| m.has_focus(text_id));
-    let arrows = Rect::from_min_max(pos2(rect.right() - END, rect.top()), rect.max);
+    let arrows = arrows_cell(rect);
     let text_rect = Rect::from_min_max(rect.min, pos2(arrows.left(), rect.bottom()));
     let hovered = ui.rect_contains_pointer(rect);
     paint_field(ui, rect, hovered);
@@ -307,7 +313,7 @@ fn number(
             .id(text_id)
             .frame(false)
             .margin(vec2(0., 2.))
-            .horizontal_align(Align::LEFT)
+            .horizontal_align(crate::scrub::text_align())
             .vertical_align(Align::Center)
             .text_color(field_text_colour(ui)),
     );
@@ -437,8 +443,18 @@ fn number(
     Out { response, changed }
 }
 
+/// The arrows' place at the right end of number field `rect`; empty when
+/// they are off.
+fn arrows_cell(rect: Rect) -> Rect {
+    let width = if crate::scrub::arrows_off() { 0. } else { END };
+    Rect::from_min_max(pos2(rect.right() - width, rect.top()), rect.max)
+}
+
 /// Two small opposed triangles, one each side of the centre.
 fn paint_arrows(ui: &Ui, rect: Rect, color: Color32) {
+    if crate::scrub::arrows_off() {
+        return;
+    }
     let c = rect.center();
     let (w, h, gap) = (3., 3.5, 1.);
     for points in [

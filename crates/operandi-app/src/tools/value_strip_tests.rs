@@ -314,3 +314,180 @@ fn a_click_shows_nothing_and_the_panel_keeps_its_field() {
     draw(&mut a, &ctx, SIZE, vec![press(false)]);
     assert!(a.value_strip_keys().is_empty());
 }
+
+/// A left drag on every handle each tool shows: when it changes any of the
+/// tool's settings, the strip shows.
+#[test]
+fn every_handle_drag_shows_its_values() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut silent = Vec::new();
+    let mut shown = Vec::new();
+    for tool in Tool::ALL {
+        let begin = |warm: bool| {
+            let mut a = started(|a| a.activate(tool)).unwrap();
+            draw(&mut a, &ctx, SIZE, vec![]);
+            if warm {
+                let from = open_space(&a);
+                let to = from + vec2(30., -24.);
+                haul(
+                    &mut a,
+                    &ctx,
+                    PointerButton::Primary,
+                    from,
+                    to,
+                    Modifiers::NONE,
+                );
+            }
+            draw(&mut a, &ctx, SIZE, vec![]);
+            a
+        };
+        let mut probe = begin(false);
+        let mut warm = false;
+        if probe.handles(probe.viewport_rect).is_empty() {
+            // A shape that isn't drawn yet has none.
+            warm = true;
+            probe = begin(true);
+        }
+        for (id, _, at, name) in probe.handles(probe.viewport_rect) {
+            let mut a = begin(warm);
+            if !a.viewport_rect.contains(at) {
+                continue;
+            }
+            let params = |a: &Operandi| a.editor.session.live.as_ref().map(|l| l.params.clone());
+            let before = params(&a);
+            haul(
+                &mut a,
+                &ctx,
+                PointerButton::Primary,
+                at,
+                at + vec2(35., -28.),
+                Modifiers::NONE,
+            );
+            let row = format!("{tool:?} #{id} {name}");
+            let labels = a.value_strip_labels();
+            if !labels.is_empty() {
+                shown.push(format!("{row}: {}", labels.join(", ")));
+            } else if params(&a) != before {
+                silent.push(row);
+            }
+        }
+    }
+    println!("SHOWN {}\n{}", shown.len(), shown.join("\n"));
+    assert!(silent.is_empty(), "no strip: {silent:#?}");
+}
+
+/// Jason, 2026-12-24: after a drag along Z, Tab opens Z, then goes on.
+#[test]
+fn tab_opens_the_axis_just_dragged() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = started(|a| a.activate(Tool::Move)).unwrap();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let handles = a.handles(a.viewport_rect);
+    let (from, at) = handles
+        .iter()
+        .find(|h| h.0 == 2)
+        .map(|h| (h.1, h.2))
+        .expect("the Z arrow");
+    let to = at + (at - from).normalized() * 40.;
+    haul(
+        &mut a,
+        &ctx,
+        PointerButton::Primary,
+        at,
+        to,
+        Modifiers::NONE,
+    );
+    assert_eq!(a.value_strip_keys(), ["delta0", "delta1", "delta2"]);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+    draw(&mut a, &ctx, SIZE, vec![Event::Text("0.75".into())]);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let numbers = a.value_strip_numbers();
+    let value = |axis| {
+        let name = format!("delta{axis}");
+        let found = numbers.iter().find(|(k, _)| k.contains(&name));
+        found.unwrap_or_else(|| panic!("{name} in {numbers:?}")).1
+    };
+    assert_eq!([0, 1, 2].map(value), [0., 0., 0.75], "{}", a.status);
+}
+
+/// A drag on a Mesh Stack step's own handles, no tool on: its values show
+/// and can be typed.
+#[test]
+fn a_mesh_stack_steps_handle_drag_shows_its_values() {
+    use crate::viewport::meshop_handles::OpHandle;
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut a = Operandi::empty();
+    a.run(Command::NewMesh);
+    a.run(Command::MeshOpCreate("prim.cylinder.item".into()));
+    draw(&mut a, &ctx, SIZE, vec![]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let r = a.viewport_rect;
+    let at = |a: &Operandi, handle| {
+        let handles = a.meshop_handles(r);
+        let (p, _) = handles.iter().find(|h| h.1 == handle).unwrap();
+        a.camera.project(*p, r).unwrap().0
+    };
+    let size = at(&a, OpHandle::Size(1));
+    haul(
+        &mut a,
+        &ctx,
+        PointerButton::Primary,
+        size,
+        size - vec2(0., 40.),
+        Modifiers::NONE,
+    );
+    assert_eq!(a.value_strip_keys(), ["sizeY"], "{}", a.status);
+    assert_eq!(a.value_strip_labels(), ["Radius Y"]);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+    assert!(focused(&ctx));
+    draw(&mut a, &ctx, SIZE, vec![Event::Text("0.4".into())]);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let (_, values) = a.selected_primitive_op().unwrap();
+    assert_eq!(values["sizeY"].as_f64(), Some(0.4));
+}
+
+/// Cone, Ellipsoid, Torus and Capsule: drawing one shows its numbers.
+#[test]
+fn drawing_a_session_shape_shows_its_values() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for tool in ["Cone", "Ellipsoid", "Torus", "Capsule"] {
+        let mut a = Operandi::empty();
+        a.run(Command::NewMesh);
+        a.execute(tool);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let from = a.viewport_rect.center();
+        let to = from + vec2(80., 60.);
+        haul(
+            &mut a,
+            &ctx,
+            PointerButton::Primary,
+            from,
+            to,
+            Modifiers::NONE,
+        );
+        println!("{tool}: {:?}", a.value_strip_labels());
+        assert!(!a.value_strip_keys().is_empty(), "{tool}: {}", a.status);
+    }
+}
+
+/// The hint line gives way to the strip and comes back.
+#[test]
+fn the_hint_line_gives_way() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    let strip = *a.overlay_rects.last().expect("the strip is drawn");
+    a.drawing_view = a.active_view;
+    assert!(a.opacity_beside_value_strip(strip) < 1.);
+    let away = strip.translate(vec2(0., -200.));
+    assert_eq!(a.opacity_beside_value_strip(away), 1.);
+    a.age_value_strip(HOLD_SECONDS + FADE_SECONDS + 0.1);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.opacity_beside_value_strip(strip), 1.);
+}
