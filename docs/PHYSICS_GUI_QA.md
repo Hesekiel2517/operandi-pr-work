@@ -322,3 +322,12 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     lower and folds. Add **breakStretch** 0.5 with restScale 0.5: the cloth
     tears along the pinned top edge in the first frames. Undo each. Save,
     reopen: the values are kept.
+64. A water balloon. Add a sphere 8 cm across (24 segments) and make it
+    cloth with Push Bodies on, its top vertices pinned, **restScale** 0.8
+    and **breakStretch** 0.6. Add a slightly smaller sphere inside it and
+    make it a Liquid Material Body with Push Bodies on (Resolution 5 mm).
+    Play: the balloon hangs full and keeps its size, no water runs out.
+    Add a rule on the cloth: When `frame >= 20 && @x > 0.03`, Set
+    `breakStretch`, To `0.01`. Play again: at frame 20 the rubber tears on
+    that side and snaps away, and the water falls out. Key the solver's
+    Time Scale to 0.02 from frame 19 to watch it in slow motion.

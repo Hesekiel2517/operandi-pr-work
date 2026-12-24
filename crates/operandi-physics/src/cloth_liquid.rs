@@ -104,6 +104,12 @@ impl LiquidField {
         self.liquids.is_empty()
     }
 
+    /// Each liquid with its particles per voxel: how many and their summed
+    /// velocity.
+    pub fn counted(&self) -> impl Iterator<Item = (LiquidOf, &HashMap<[i32; 3], (f32, Vector)>)> {
+        self.liquids.iter().map(|l| (l.of, &l.cells))
+    }
+
     /// The liquid at `x`, trilinear between voxel centres; the wettest of
     /// the liquids there.
     pub fn at(&self, x: Vector) -> Wet {

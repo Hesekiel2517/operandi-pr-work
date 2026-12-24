@@ -107,11 +107,16 @@ fn a_torn_cloth_is_open_and_stops_keeping_its_volume() {
         fields: Vec::new(),
     }];
     let sim = run(setup, 36);
-    let torn_at = (12..36).find(|&f| !cloth(&sim, f).torn.is_empty()).expect("it tears");
+    let torn_at = (12..36)
+        .find(|&f| !cloth(&sim, f).torn.is_empty())
+        .expect("it tears");
     let (then, later) = (cloth(&sim, torn_at), cloth(&sim, 36));
     let (a, b) = (centre(&then), centre(&later));
     let moved = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
-    assert!(moved < 0.05, "an open cloth isn't pushed anywhere: it moved {moved} m");
+    assert!(
+        moved < 0.05,
+        "an open cloth isn't pushed anywhere: it moved {moved} m"
+    );
     let swollen = volume(&later.positions, &triangles) / volume(&then.positions, &triangles);
     assert!(swollen < 1.2, "nothing blows it up: {swollen}");
 }

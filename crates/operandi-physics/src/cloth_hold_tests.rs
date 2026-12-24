@@ -1,0 +1,255 @@
+//! Liquid a closed cloth holds (cloth_hold.rs): a water balloon keeps its
+//! water and its size, and lets it go once it tears.
+
+use parry3d::math::Vector;
+
+use crate::cloth_hold::{closed, held};
+use crate::cloth_liquid::{LiquidField, LiquidOf};
+use crate::cloth_tests::{CLOTH, cloth, cube, grid, volume};
+use crate::flip_tests::{liquid, run};
+use crate::*;
+
+const FRAMES: i32 = 24;
+/// The balloon's radius and centre, metres.
+const R: f32 = 0.04;
+const CENTRE: Vec3 = [0.1, 0.12, 0.1];
+
+#[test]
+fn a_closed_surface_is_told_from_an_open_one() {
+    let (_, box_triangles) = cube(1.0, [0.0; 3]);
+    assert!(closed(&box_triangles));
+    assert!(!closed(&box_triangles[1..]), "a missing triangle opens it");
+    let (_, sheet) = grid(4, 1.0, [0.0; 3], false);
+    assert!(!closed(&sheet));
+    assert!(!closed(&[]));
+}
+
+/// A block of liquid points filling `lo` to `hi` at `per` per voxel of
+/// `dx`, as a frame's state.
+fn block_state(lo: Vec3, hi: Vec3, dx: f32, per: u32) -> FrameState {
+    let mut positions = Vec::new();
+    let steps = (per as f32).cbrt().round().max(1.0) as i32;
+    let n = [0, 1, 2].map(|a| ((hi[a] - lo[a]) / dx).round() as i32 * steps);
+    for i in 0..n[0] {
+        for j in 0..n[1] {
+            for k in 0..n[2] {
+                let at = |a: usize, c: i32| lo[a] + (c as f32 + 0.5) * dx / steps as f32;
+                positions.push([at(0, i), at(1, j), at(2, k)]);
+            }
+        }
+    }
+    let velocities = vec![[0.0; 3]; positions.len()];
+    let mut state = Simulation::new(crate::flip_tests::scene(
+        FlipDesc::new(FlipId(700), [0.0; 3], [1.0; 3], dx),
+        2,
+    ))
+    .unwrap()
+    .frame(1)
+    .unwrap()
+    .state
+    .clone();
+    state.flips = vec![FlipFrame {
+        flip: FlipId(700),
+        ids: (0..positions.len() as u64).collect(),
+        positions,
+        velocities,
+        ..FlipFrame::default()
+    }];
+    state
+}
+
+#[test]
+fn the_liquid_inside_a_closed_cloth_is_measured_and_its_mass_shared() {
+    let dx = 0.02;
+    let of = LiquidOf {
+        flip: FlipId(700),
+        dx,
+        per_cell: 8.0,
+        density: 1000.0,
+    };
+    // Liquid fills a 0.2 m cube's lower half; the cloth is that cube.
+    let state = block_state([0.0; 3], [0.2, 0.1, 0.2], dx, 8);
+    let field = LiquidField::new(&[of], &state);
+    let (points, triangles) = cube(0.2, [0.1, 0.1, 0.1]);
+    let x: Vec<Vector> = points.iter().map(|p| Vector::from_array(*p)).collect();
+    let h = held(&field, &triangles, &x).expect("it holds the liquid");
+    assert!(
+        (h.volume - 0.004).abs() < 0.0004,
+        "half the cube: {} m³",
+        h.volume
+    );
+    let mass: f32 = h.mass.iter().sum();
+    assert!(
+        (mass - 1000.0 * h.volume).abs() < 1e-3,
+        "all of it rides on the cloth: {mass}"
+    );
+    // A cloth beside the liquid holds none.
+    let away: Vec<Vector> = x.iter().map(|p| *p + Vector::new(1.0, 0.0, 0.0)).collect();
+    assert!(held(&field, &triangles, &away).is_none());
+}
+
+/// An icosphere of `level` subdivisions, triangles facing out.
+fn ball(level: u32) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+    let g = (1.0 + 5f32.sqrt()) / 2.0;
+    let mut p: Vec<[f32; 3]> = vec![
+        [-1.0, g, 0.0],
+        [1.0, g, 0.0],
+        [-1.0, -g, 0.0],
+        [1.0, -g, 0.0],
+        [0.0, -1.0, g],
+        [0.0, 1.0, g],
+        [0.0, -1.0, -g],
+        [0.0, 1.0, -g],
+        [g, 0.0, -1.0],
+        [g, 0.0, 1.0],
+        [-g, 0.0, -1.0],
+        [-g, 0.0, 1.0],
+    ];
+    let mut t: Vec<[u32; 3]> = vec![
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
+    ];
+    for _ in 0..level {
+        let mut mid = std::collections::HashMap::new();
+        let mut next = Vec::new();
+        for tri in &t {
+            let mut m = [0u32; 3];
+            for k in 0..3 {
+                let (a, b) = (tri[k], tri[(k + 1) % 3]);
+                m[k] = *mid.entry((a.min(b), a.max(b))).or_insert_with(|| {
+                    let (pa, pb) = (p[a as usize], p[b as usize]);
+                    p.push([0, 1, 2].map(|c| (pa[c] + pb[c]) / 2.0));
+                    p.len() as u32 - 1
+                });
+            }
+            next.extend([
+                [tri[0], m[0], m[2]],
+                [tri[1], m[1], m[0]],
+                [tri[2], m[2], m[1]],
+                m,
+            ]);
+        }
+        t = next;
+    }
+    let p = (p.iter())
+        .map(|q| {
+            let l = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt();
+            [0, 1, 2].map(|c| CENTRE[c] + R * q[c] / l)
+        })
+        .collect();
+    (p, t)
+}
+
+/// A water balloon: light rubber pulling in (restScale 0.8), tied at the
+/// top, filled with water; it tears where `tear` says from `from` on.
+fn balloon(tear: Option<(&str, i32)>) -> SimSetup {
+    let (points, triangles) = ball(3);
+    let top = CENTRE[1] + R;
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles);
+    desc.mass_per_area = 0.3;
+    desc.stretch_compliance = 5.0e-3;
+    desc.bend_compliance = 1.0;
+    desc.thickness = 0.003;
+    desc.push_bodies = true;
+    desc.pinned = (0..points.len() as u32)
+        .filter(|&i| points[i as usize][1] > top - 0.01)
+        .collect();
+    desc.values = vec![("restScale".into(), 0.8), ("breakStretch".into(), 0.6)];
+    let dx = 0.005;
+    let mut flip = FlipDesc::new(FlipId(700), [0.0; 3], [0.2, 0.2, 0.2], dx);
+    flip.fills = vec![FlipFill {
+        shape: FlipShape::Sphere {
+            radius: R - desc.thickness - 0.5 * dx,
+        },
+        frame: Pose::at(CENTRE),
+        velocity: [0.0; 3],
+    }];
+    flip.push_bodies = true;
+    let mut setup = crate::flip_tests::scene(flip, FRAMES);
+    setup.cloths.push(desc);
+    if let Some((near, from)) = tear {
+        setup.rules = vec![crate::rules::RuleDesc {
+            every_substep: false,
+            name: "pop".into(),
+            target: crate::rules::RuleTarget::Cloth(ClothId(CLOTH)),
+            when: format!("frame >= {from} && {near}"),
+            set: "breakStretch".into(),
+            to: "0.01".into(),
+            points: Vec::new(),
+            fields: Vec::new(),
+        }];
+    }
+    setup
+}
+
+/// The share of the liquid's particles within `reach` of the balloon's
+/// centre.
+fn kept(sim: &Simulation, frame: i32, reach: f32) -> f32 {
+    let w = liquid(sim, frame);
+    let inside = (w.positions.iter())
+        .filter(|p| {
+            (0..3)
+                .map(|a| (p[a] - CENTRE[a]).powi(2))
+                .sum::<f32>()
+                .sqrt()
+                < reach
+        })
+        .count();
+    inside as f32 / w.positions.len().max(1) as f32
+}
+
+#[test]
+fn a_water_balloon_holds_its_water_and_its_size() {
+    let sim = run(balloon(None), FRAMES);
+    let (_, triangles) = ball(3);
+    let start = volume(&cloth(&sim, 1).positions, &triangles);
+    for f in [12, FRAMES] {
+        let c = cloth(&sim, f);
+        assert!(c.torn.is_empty(), "frame {f}: it holds together");
+        // The water fills 0.58 of it; the rubber alone pulls in to 0.51.
+        let size = volume(&c.positions, &triangles) / start;
+        assert!(size > 0.55, "frame {f}: the water holds it out: {size}");
+        let share = kept(&sim, f, 1.2 * R);
+        assert!(
+            share > 0.95,
+            "frame {f}: {share} of the water is still in it"
+        );
+    }
+}
+
+#[test]
+fn a_torn_balloon_lets_its_water_go() {
+    // From frame 12 the rubber gives where it faces +X.
+    let near = format!("@x > {}", CENTRE[0] + 0.7 * R);
+    let sim = run(balloon(Some((&near, 12))), FRAMES);
+    let c = cloth(&sim, FRAMES);
+    assert!(!c.torn.is_empty(), "it tore");
+    let share = kept(&sim, FRAMES, 1.2 * R);
+    assert!(share < 0.8, "the water falls out: {share} is still there");
+}
+
+#[test]
+fn a_water_balloon_is_the_same_every_run() {
+    let a = run(balloon(None), 6);
+    let b = run(balloon(None), 6);
+    assert_eq!(cloth(&a, 6), cloth(&b, 6));
+    assert_eq!(liquid(&a, 6), liquid(&b, 6));
+}

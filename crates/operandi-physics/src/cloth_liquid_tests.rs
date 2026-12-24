@@ -67,9 +67,8 @@ fn a_light_sheet_dropped_on_water_floats() {
     assert!(mean_height(&free, FRAMES) < 0.0);
 }
 
-#[test]
-fn a_hammock_holds_the_water_poured_into_it() {
-    // A membrane across the whole tank, held at the walls, 15 cm up.
+/// A membrane across the whole tank, held at the walls, 15 cm up.
+fn hammock() -> ClothDesc {
     let (nx, nz) = (25usize, 11usize);
     let (lo, hi) = ([-0.05, -0.05], [0.65, 0.3]);
     let points: Vec<Vec3> = (0..nz)
@@ -104,7 +103,18 @@ fn a_hammock_holds_the_water_poured_into_it() {
         })
         .map(|p| p as u32)
         .collect();
-    let water = vec![block_fill([0.23, 0.17, 0.055], [0.37, 0.27, 0.195])];
+    desc
+}
+
+/// The water poured into the hammock.
+fn hammock_water() -> Vec<FlipFill> {
+    vec![block_fill([0.23, 0.17, 0.055], [0.37, 0.27, 0.195])]
+}
+
+#[test]
+fn a_hammock_holds_the_water_poured_into_it() {
+    let desc = hammock();
+    let water = hammock_water();
     let sim = run(wet_scene(water, desc, FRAMES), FRAMES);
     let held = |f: i32| {
         let w = liquid(&sim, f);
@@ -141,6 +151,36 @@ fn a_hammock_holds_the_water_poured_into_it() {
     assert!(
         (above as f32) < 0.2 * w.positions.len() as f32,
         "{above} held without"
+    );
+}
+
+#[test]
+fn a_hammock_torn_open_lets_the_water_through() {
+    // From frame 20 the middle of the hammock tears: its springs give at
+    // any stretch.
+    let mut setup = wet_scene(hammock_water(), hammock(), FRAMES);
+    setup.rules = vec![crate::rules::RuleDesc {
+        every_substep: false,
+        name: "tear".into(),
+        target: crate::rules::RuleTarget::Cloth(ClothId(CLOTH)),
+        when: "frame >= 20 && abs(@x - 0.3) < 0.08 && abs(@z - 0.125) < 0.06".into(),
+        set: crate::values::BREAK_STRETCH.into(),
+        to: "0.0001".into(),
+        points: Vec::new(),
+        fields: Vec::new(),
+    }];
+    let sim = run(setup, FRAMES);
+    assert!(!cloth(&sim, FRAMES).torn.is_empty(), "it tore");
+    let above = |f: i32| {
+        let w = liquid(&sim, f);
+        w.positions.iter().filter(|p| p[1] > 0.08).count() as f32 / w.positions.len().max(1) as f32
+    };
+    assert!(above(19) > 0.9, "held before the tear: {}", above(19));
+    // Torn triangles walled it in still: 0.78 stayed.
+    assert!(
+        above(FRAMES) < 0.7,
+        "it runs out through the hole: {}",
+        above(FRAMES)
     );
 }
 

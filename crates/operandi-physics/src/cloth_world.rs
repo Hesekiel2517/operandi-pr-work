@@ -36,6 +36,7 @@ use crate::clock::Clock;
 use crate::cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver};
 use crate::cloth_attach::{self, Attached, Span};
 use crate::cloth_drive::{self, Drive};
+use crate::cloth_hold::{self, Held};
 use crate::cloth_tear;
 use crate::error::Result;
 use crate::forces::{ForceField, Probe};
@@ -109,6 +110,11 @@ struct ClothRun {
     tethers: Vec<(f32, u32)>,
     /// The start volume (pressure).
     volume: f32,
+    /// Whether the triangles make a closed surface (cloth_hold.rs).
+    closed: bool,
+    /// m³ of liquid the cloth holds this frame and keeps room for; 0 when
+    /// it holds none.
+    hold: f32,
     /// Point pairs that share an edge, skipped by self-collision.
     neighbours: HashSet<(u32, u32)>,
     /// Each point's rest place from the rest shape's centre of mass
@@ -200,21 +206,52 @@ impl ClothRun {
             )
         });
         ClothRun {
-            desc: self.desc.clone(),
             inv_mass,
-            mass: self.mass.clone(),
             edges,
             bends,
-            pins: self.pins.clone(),
             tethers,
-            volume: self.volume,
-            neighbours: self.neighbours.clone(),
             rest,
             edge_scale,
             bend_scale,
             springs,
+            ..self.frame_copy()
+        }
+    }
+
+    /// A copy of this cloth to change for one frame, without its cut.
+    fn frame_copy(&self) -> ClothRun {
+        ClothRun {
+            desc: self.desc.clone(),
+            inv_mass: self.inv_mass.clone(),
+            mass: self.mass.clone(),
+            edges: self.edges.clone(),
+            bends: self.bends.clone(),
+            pins: self.pins.clone(),
+            tethers: self.tethers.clone(),
+            volume: self.volume,
+            closed: self.closed,
+            hold: self.hold,
+            neighbours: self.neighbours.clone(),
+            rest: self.rest.clone(),
+            edge_scale: self.edge_scale.clone(),
+            bend_scale: self.bend_scale.clone(),
+            springs: self.springs.clone(),
             cut: Mutex::new(None),
         }
+    }
+
+    /// This cloth for a frame in which it holds `held`: the liquid's mass
+    /// rides on its free points, and it keeps room for the liquid.
+    fn holding(&self, held: &Held) -> ClothRun {
+        let mut run = self.frame_copy();
+        for (i, add) in held.mass.iter().enumerate().take(run.mass.len()) {
+            if run.inv_mass[i] > 0.0 {
+                run.mass[i] += add;
+                run.inv_mass[i] = 1.0 / run.mass[i];
+            }
+        }
+        run.hold = held.volume;
+        run
     }
 
     /// The stretch, bend and tether lengths and the kept shape of this
@@ -425,6 +462,11 @@ impl ClothWorld {
                 .filter(|d| d.reshapes())
                 .map(|d| run.driven(d));
             let run = own.as_ref().unwrap_or(run);
+            let meets = whole && run.closed && run.desc.push_bodies && run.desc.collide;
+            let held = (field.as_ref().filter(|_| meets))
+                .and_then(|f| cloth_hold::held(f, &run.desc.triangles, &x));
+            let holding = held.as_ref().map(|h| run.holding(h));
+            let run = holding.as_ref().unwrap_or(run);
             let mut afloat = self.carry(&run.desc, attached, cloth, (before, &now), &movers);
             let states = (before, now.as_ref());
             let mut pressed = vec![Vector::ZERO; cloth.positions.len()];
@@ -555,7 +597,11 @@ impl ClothWorld {
             if let Some(factor) = d.pressure
                 && run.volume.abs() > TINY
             {
-                project_volume(run, factor, &mut x);
+                project_volume(run, factor * run.volume, &mut x);
+            }
+            // The liquid it holds can't be squeezed.
+            if run.hold > 0.0 && volume_of(&x, &d.triangles) < run.hold {
+                project_volume(run, run.hold, &mut x);
             }
             if !run.rest.is_empty() {
                 // The frame's first substep starts from no turn: give it the
@@ -1167,6 +1213,8 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         edge_scale: Vec::new(),
         bend_scale: Vec::new(),
         springs,
+        closed: cloth_hold::closed(&desc.triangles),
+        hold: 0.0,
         desc,
         inv_mass,
         mass,
@@ -1336,11 +1384,11 @@ fn project_tethers(run: &ClothRun, x: &mut [Vector]) {
     }
 }
 
-/// One XPBD projection of the closed volume towards `factor` × the start.
-fn project_volume(run: &ClothRun, factor: f32, x: &mut [Vector]) {
+/// One XPBD projection of the closed volume towards `target` m³.
+fn project_volume(run: &ClothRun, target: f32, x: &mut [Vector]) {
     let tris = &run.desc.triangles;
     let now = volume_of(x, tris);
-    let c = now - factor * run.volume;
+    let c = now - target;
     let mut grad = vec![Vector::ZERO; x.len()];
     for t in tris {
         let [a, b, cc] = t.map(|v| x[v as usize]);

@@ -5,6 +5,11 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A closed cloth holds the liquid inside it: a water balloon keeps its
+  water and its size and lets the water go when it tears. Liquid now
+  runs out through a cloth's tears and burnt holes, and a torn cloth with
+  Pressure stops being blown up.
+
 - Cloth reads **restScale** on its points: below 1 the cloth wants to be
   smaller than modelled and pulls in like stretched rubber or shrink film,
   above 1 it grows. Tearing goes by the scaled length, so pre-stretched

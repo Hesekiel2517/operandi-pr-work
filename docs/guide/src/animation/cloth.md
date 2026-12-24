@@ -114,7 +114,7 @@ A few things you can build with them:
 - A cloth that traces a shape and falls: **goalY** on a height, **goal** going from 1 to 0 over a second.
 - An air mattress that bursts: **inflate** rising with `time * 10` and **breakStretch** 0.3. Once a point reads `@torn`, a rule can let the pressure out: **When** `around(@torn, 0.5) > 0`, **Set** `inflate`, **To** `@inflate * 0.97`.
 
-- A water balloon that pops: a closed sphere as cloth with **restScale** 0.8, so the rubber is stretched and pulls in, and a slightly smaller sphere of liquid inside it that holds it out. Give the cloth **breakStretch** 0.5, then let a hot tip tear it: **When** `near(Tip) < 0.005`, **Set** `breakStretch`, **To** `0.01`. The tear runs on by itself, because the stretched rubber pulls the gap open, and the water stays in the balloon's shape for a moment as the skin snaps away. Slow it down with the solver's **Time Scale**.
+- A water balloon that pops: a closed sphere as cloth with **restScale** 0.8, so the rubber is stretched and pulls in, and a slightly smaller sphere of liquid inside it that holds it out (**Push Bodies** on both). Give the cloth **breakStretch** 0.5, then let a hot tip tear it: **When** `near(Tip) < 0.005`, **Set** `breakStretch`, **To** `0.01`. The tear runs on by itself, because the stretched rubber pulls the gap open, and the water stays in the balloon's shape for a moment as the skin snaps away. Slow it down with the solver's **Time Scale**.
 
 A tear checks the cloth at the end of each frame and opens a gap one polygon wide, not a clean cut.
 
@@ -128,6 +128,7 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 
 - With **Push Bodies** off, cloth pushes nothing: bodies move it, it doesn't move bodies, and liquid runs through it.
 - With liquid, the cloth meets the water as it was a frame before: a sheet that moves fast against water can let a few drops through. The cloth's own buoyancy comes from its Thickness. Ropes don't meet liquid yet.
+- A closed cloth with liquid inside (**Push Bodies** on both) holds it: the liquid can't be squeezed, so the cloth keeps room for it, and the liquid's weight hangs on whatever holds the cloth. A water balloon tied at the top keeps its water and its size. Once the cloth tears or burns open, the liquid runs out through the gap. The weight is spread over the whole cloth, not pressed hardest at the bottom, and air in a half-full cloth doesn't push back.
 - A pinned point doesn't push: only the cloth that moves freely does. Cloth pushes bodies but not liquid, sand or smoke yet.
 - In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.

@@ -88,9 +88,9 @@ pub(crate) struct ClothWalls {
 }
 
 impl ClothWalls {
-    /// The triangles of `sheets` from `cloths`, moved on by
-    /// `since` seconds along their points' velocities, bucketed in voxels
-    /// of `dx`.
+    /// The triangles of `sheets` from `cloths` (but those on a torn
+    /// spring or a burnt point), moved on by `since` seconds along their
+    /// points' velocities, bucketed in voxels of `dx`.
     pub fn new(sheets: &[ClothSheet], cloths: &[ClothFrame], since: f32, dx: f32) -> ClothWalls {
         let mut walls = Vec::new();
         for (s, sheet) in sheets.iter().enumerate() {
@@ -98,8 +98,14 @@ impl ClothWalls {
                 continue;
             };
             let n = frame.positions.len().min(frame.velocities.len());
+            let removed = frame.removed();
+            let gone = |i: u32| removed.get(i as usize).copied().unwrap_or(false);
             for t in &sheet.triangles {
-                if t.iter().any(|&i| i as usize >= n) {
+                // A torn spring or a burnt point opened the cloth there:
+                // the liquid goes through the gap.
+                if t.iter().any(|&i| i as usize >= n || gone(i))
+                    || crate::cloth_tear::on_torn(t, &frame.torn)
+                {
                     continue;
                 }
                 let velocity = t.map(|i| Vector::from_array(frame.velocities[i as usize]));
