@@ -5,6 +5,67 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Particles read **radius** (their size) and sand reads **cohesion**
+  (pascals that hold grains together), so rules can grow particles or
+  make sand wet.
+- A rule on particles can run every substep instead of once a frame,
+  so fast particles react at once (native version 191).
+- A force can push only some particles, cloth points or grains: its
+  **Scale by Value** names a value that a rule sets (native version 190).
+
+- A liquid Material Body has its own **Viscosity** and **Density**: thick
+  liquid like syrup or honey flows slowly, folds and coils, and heavier
+  liquid floats bodies higher. Scenes using them save as native version 202.
+
+- A Smoke Domain's **Rich Limit** lets fire run out of air: fuel thicker
+  than the limit doesn't burn, so a rich fire burns only where the air
+  mixes in, as a thin, folded sheet around its fuel, like a real flame.
+  0 (the default) burns as before. Scenes using it save as native version
+  201.
+
+- A new Smoke Domain's fire burns a **share of its fuel** each second
+  (**Burn Mode** in the Fire section), so its flame rises off the source and
+  fades towards its tip. Before, a fire source with the default settings
+  burned all its fuel where it started and showed only a glowing ball.
+  Older scenes keep burning a fixed amount and look as they did.
+
+- A Smoke Domain's **Expansion** makes fire swell as it burns: the flame
+  balloons out, pushes the air around it away and folds at its edge. 0 (the
+  default) burns as before. Scenes using it save as native version 201.
+
+- A Particle Surface has **Point Smoothing** and a **Blob Shape**: smoothed,
+  stretched blobs make a liquid one smooth body, and thin sheets and
+  pouring streams stay thin instead of breaking into beads. A new surface
+  on a liquid starts with both (native version 200).
+
+- **Particles** can push **Dynamic bodies** now: turn on **Push Bodies** on
+  the Particles tab, and a hail of balls knocks a light box over or a
+  stream of grit shoves a crate along. Light particles nudge, heavy ones
+  shove, and a body much lighter than what hits it is carried along at the
+  particles' speed. Off by default.
+
+- **Smoke** now gets out of the way of **cloth**, **particles**, **sand**,
+  **snow** and **liquids**, not only rigid bodies. A sheet swept through
+  smoke pushes it aside and leaves a wake, a burst of particles drags a
+  swirl behind it, and a splash or a sand slide shoves it along. Spray and
+  loose grains stir the smoke without walling it off. The Smoke Domain's
+  **Collide** turns it off.
+
+- Liquid poured onto bodies that don't move simulates about twice as fast:
+  the bodies are measured once instead of every step.
+
+- Thick liquids (honey, syrup) simulate many times faster: the viscosity
+  solve now works only where the liquid is, not over its whole box. A
+  honey pour went from about 4 s a frame to half a second.
+
+- Smoke no longer grows by itself after its source stops: a puff that
+  rolled into a ring gained about a fifth of its smoke in two seconds, and
+  with Vorticity on it still grew. Smoke and fire simulate a little
+  differently than before.
+
+- Big model files (32 MB and up) and kit imports now follow Preferences >
+  Defaults, such as the subdivision levels, as other imports do.
+
 - Big LXO scenes open: a CAD model with thousands of parts, or a scene full
   of a renderer plug-in's materials, used to stop at "Metadata record count
   limit". How big a scene can be now depends on the computer's free memory.
@@ -33,6 +94,12 @@ Notable changes, newest first. The day-to-day build log is
   at 50 % half of a bump goes, however many **Iterations** you set. Before,
   more iterations made the falloff's soft part nearly as smooth as its
   middle.
+
+- Press **Esc** twice to deselect everything: the first press drops the
+  selected points, edges or polygons, the second every selected item and
+  Shader Tree row. With no points, edges or polygons selected, one press does
+  it. It works with the pointer over the view, the Items list, the Shader
+  Tree or Properties, and **Undo** brings the selection back.
 
 - The **Airbrush** falloff fades in a straight line from its middle to its
   edge, with every tool, and a single click no longer paints twice.

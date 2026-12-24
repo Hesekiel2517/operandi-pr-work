@@ -57,6 +57,72 @@ fn drag_then_tab_types_the_exact_number() {
     assert!((live.params.shift - shift).abs() < 1e-3);
 }
 
+/// The texts drawn on the strip, top to bottom.
+fn strip_texts(out: &FullOutput, strip: Rect) -> Vec<String> {
+    fn walk(shape: &Shape, strip: Rect, found: &mut Vec<String>) {
+        match shape {
+            Shape::Text(t) if strip.contains(t.pos + t.galley.rect.center().to_vec2()) => {
+                found.push(t.galley.text().to_owned());
+            }
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, strip, found)),
+            _ => {}
+        }
+    }
+    let mut found = vec![];
+    for c in &out.shapes {
+        walk(&c.shape, strip, &mut found);
+    }
+    found
+}
+
+/// Few digits while it shows, the whole number once open; opening a value
+/// and leaving it alone doesn't round it.
+#[test]
+fn values_read_short_and_open_in_full() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    let live = a.editor.session.live.as_mut().unwrap();
+    live.params.inset = 0.12345;
+    live.params.shift = 1.23456;
+    a.fields.insert("inset".into(), "0.12345 m".into());
+    a.fields.insert("shift".into(), "1.23456 m".into());
+    a.confirmed_fields.clone_from(&a.fields);
+    let out = draw(&mut a, &ctx, SIZE, vec![]);
+    let strip = *a.overlay_rects.last().expect("the strip is drawn");
+    let shown = strip_texts(&out, strip);
+    assert!(shown.contains(&"123 mm".into()), "{shown:?}");
+    assert!(shown.contains(&"1.235 m".into()), "{shown:?}");
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+    let out = draw(&mut a, &ctx, SIZE, vec![]);
+    let shown = strip_texts(&out, strip);
+    assert!(shown.contains(&"0.12345 m".into()), "{shown:?}");
+    assert!(shown.contains(&"1.235 m".into()), "{shown:?}");
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!((inset(&a) - 0.12345).abs() < 1e-9, "{}", inset(&a));
+}
+
+/// Angles and percentages read to one decimal, and nothing reads as 0
+/// unless it is.
+#[test]
+fn short_text_keeps_the_unit_and_small_values() {
+    use crate::scrub::{Kind, short_text, without_arrows};
+    assert_eq!(short_text("1.23456 m", Kind::Distance), None, "only here");
+    without_arrows(|| {
+        for (text, kind, short) in [
+            ("45.27314 °", Kind::Angle, "45.3 °"),
+            ("0.0312 °", Kind::Angle, "0.031 °"),
+            ("33.33333 %", Kind::Scalar, "33.3 %"),
+            ("1.23456", Kind::Scalar, "1.235"),
+            ("12", Kind::Count, "12"),
+            ("0 m", Kind::Distance, "0 m"),
+        ] {
+            assert_eq!(short_text(text, kind).as_deref(), Some(short), "{text}");
+        }
+        assert_eq!(short_text("(mixed)", Kind::Scalar), None);
+    });
+}
+
 /// OH-13: Enter opens it too, and Esc puts the value back.
 #[test]
 fn enter_opens_it_and_esc_keeps_the_value() {
@@ -442,6 +508,26 @@ fn a_mesh_stack_steps_handle_drag_shows_its_values() {
     );
     assert_eq!(a.value_strip_keys(), ["sizeY"], "{}", a.status);
     assert_eq!(a.value_strip_labels(), ["Radius Y"]);
+    // A click opens the whole number, not the short one shown.
+    let size_y = |a: &Operandi| a.selected_primitive_op().unwrap().1["sizeY"].as_f64();
+    let dragged = size_y(&a).unwrap();
+    let strip = *a.overlay_rects.last().expect("the strip is drawn");
+    let value = strip.center() - vec2(0., 6.);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(value)]);
+    for pressed in [true, false] {
+        let press = Event::PointerButton {
+            pos: value,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        draw(&mut a, &ctx, SIZE, vec![press]);
+    }
+    assert!(focused(&ctx), "the click opened it");
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let kept = size_y(&a).unwrap();
+    assert!((kept - dragged).abs() < 1e-5, "{dragged} became {kept}");
     draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
     assert!(focused(&ctx));
     draw(&mut a, &ctx, SIZE, vec![Event::Text("0.4".into())]);

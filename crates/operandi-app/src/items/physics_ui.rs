@@ -20,7 +20,7 @@ use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_items::{
     BodyEdit, BodyRole, ColliderChoice, DynamicsSolver, MassMode, PhysicsBody, SolverCompute,
-    SolverEdit, SolverMethod, solver_range,
+    SolverEdit, SolverMethod, TIME_SCALE_RANGE, solver_range,
 };
 use operandi_core::physics_runtime::{self, FrameStatus, JobEnd, JobPace, JobProgress};
 
@@ -1075,6 +1075,18 @@ fn solver_rows(ui: &mut Ui, next: &mut DynamicsSolver, (start, end): (i64, i64),
         &mut next.gravity,
         "m/s². Pulls on everything this solver simulates",
     );
+    light(&["solverTimeScale"], next.time_scale != new.time_scale);
+    crate::option_row::field_row(ui, "Time Scale", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.time_scale)
+                .range(TIME_SCALE_RANGE)
+                .speed(0.01),
+        )
+        .on_hover_text(
+            "Simulated time per frame: 1 is real time, 0.1 ten times slower (slow motion). \
+             Key it to ease in and out",
+        );
+    });
     light(&["solverSeed"], next.seed != new.seed);
     crate::option_row::field_row(ui, "Seed", |ui| {
         ui.add(crate::numeric_tab::DragValue::new(&mut next.seed).speed(1.0))
@@ -1273,6 +1285,7 @@ fn solver_change(old: &DynamicsSolver, new: &DynamicsSolver) -> Option<SolverEdi
             .then_some(SolverEdit::CheckpointInterval(new.checkpoint_interval)),
         (old.method != new.method).then_some(SolverEdit::Method(new.method)),
         (old.compute != new.compute).then_some(SolverEdit::Compute(new.compute)),
+        (old.time_scale != new.time_scale).then_some(SolverEdit::TimeScale(new.time_scale)),
     ];
     edits.into_iter().flatten().next()
 }

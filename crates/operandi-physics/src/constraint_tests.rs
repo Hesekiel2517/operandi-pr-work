@@ -66,6 +66,7 @@ fn one_cube(position: Vec3, frames: i32, constraint: ConstraintDesc) -> SimSetup
         bodies: vec![b],
         colliders: vec![c],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: vec![constraint],
         flips: Vec::new(),
         forces: Vec::new(),
@@ -261,6 +262,7 @@ both_solvers! {
             bodies: vec![a, b],
             colliders: vec![ca, cb],
             kinematic_tracks: Vec::new(),
+            constraint_tracks: Vec::new(),
             constraints: vec![glue],
             flips: Vec::new(),
             forces: Vec::new(),
@@ -350,6 +352,7 @@ both_solvers! {
                 bodies: vec![a, b],
                 colliders: vec![ca, cb],
                 kinematic_tracks: Vec::new(),
+                constraint_tracks: Vec::new(),
                 constraints: vec![ConstraintDesc {
                     body_b: Some(BodyId(OTHER)),
                     collide_connected: collide,
@@ -391,6 +394,7 @@ both_solvers! {
                 bodies: vec![a, b],
                 colliders: vec![ca, cb],
                 kinematic_tracks: Vec::new(),
+                constraint_tracks: Vec::new(),
                 constraints: vec![
                     joint(ConstraintKind::Ball, Pose::at([0.5, 0.0, 0.0])),
                     ConstraintDesc {

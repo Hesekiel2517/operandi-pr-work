@@ -26,6 +26,7 @@ the op fade the move.
 | `creases` | `{(a, b): weight}` edge weights (subdivision creases), `a < b` |
 | `rotations` | `{point: (x, y, z)}` per-point rotation for a Replicator (XYZ angles, radians, as item rotations) |
 | `scales` | `{point: (x, y, z)}` per-point scale for a Replicator |
+| `members` | `{point: index}` which of a Replicator's variants (or its prototype group's members) the copy on that point shows, 0 = the first; with the Replicator's Pick set to Point Map |
 | `selected` | the polygons the op's Selection picked, or `None` (whole mesh); read only |
 | `falloff` | a weight 0-1 per point from the op's Falloffs, or `None`; read only |
 
@@ -47,6 +48,10 @@ point).
   so `inputs[0].copy()` is a whole copy.
 - `scene_time`: the scene time in seconds (an op that reads it re-runs when
   the time changes).
+- `history`: the scene at earlier frames (this item and watched items or
+  channels), from a `# history:` / `# watch:` header; `None` without one.
+- `state`, `state_reset`: a dict kept from the frame before, and whether
+  it starts empty this frame. See the `motion` note.
 - `print()`: shows on the op's row (`pymeshop_get` → `printed`).
 - `math` is there without importing it.
 
@@ -67,7 +72,10 @@ so the copies follow when the script or a channel changes:
             out.scales[p] = (1.0, 1.0 + i * 0.1, 1.0)
         return out
 
-A point without an entry keeps no turn and size 1. From a plain Python
+A point without an entry keeps no turn and size 1. To choose what each
+copy shows, give the Replicator several variants, set its Pick to Point
+Map and write `out.members[p] = k` (variant k, 0 = the first in use);
+points without an entry pick at random. From a plain Python
 script (not a Mesh Op), `operandi.cloud_set` writes the same maps.
 
 A map you leave as it was keeps the mesh's own data; one you change

@@ -7,9 +7,9 @@
 //! top of the view and takes no input, like the field of view readout
 //! (view_fov.rs). New viewport feedback [OP]: not in the UI bible yet.
 use crate::Operandi;
-use crate::workspace::number_text;
 use eframe::egui::{Color32, FontId, Painter, Rect, vec2};
 use glam::DVec3;
+use operandi_core::units::format_distance_short;
 use operandi_core::{Parameters, Tool};
 
 /// How long the label takes to fade out after the drag stops, in seconds.
@@ -46,7 +46,7 @@ pub fn readout_text(tool: Tool, family: usize, params: &Parameters) -> Option<St
         _ => return None,
     };
     let axis = |name: &str, v: f64| match kind {
-        0 => format!("{name} {}", number_text(v, " m")),
+        0 => format!("{name} {}", format_distance_short(v)),
         1 => format!("{name} {v:.1}°"),
         _ => format!("{name} {:.1} %", v * 100.),
     };
@@ -221,7 +221,7 @@ mod tests {
         assert!(
             readout_text(Tool::Move, 0, &p)
                 .unwrap()
-                .starts_with("X 0.25 m")
+                .starts_with("X 250 mm")
         );
     }
 

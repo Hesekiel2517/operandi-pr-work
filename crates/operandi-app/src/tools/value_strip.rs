@@ -36,7 +36,7 @@ const FADE_IN_SECONDS: f64 = 0.15;
 /// shows through.
 const FILL: f32 = 0.45;
 /// One value's width, points.
-const CELL_WIDTH: f32 = 110.;
+const CELL_WIDTH: f32 = 80.;
 /// The narrowest a field gets in a narrow view, points.
 const MIN_CELL_WIDTH: f32 = 60.;
 /// Between two values, points.
