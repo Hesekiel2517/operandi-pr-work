@@ -34,6 +34,7 @@ mod cloth_vbd;
 mod cloth_world;
 mod collider_mesh;
 mod constraint;
+pub mod constraint_drive;
 mod debug_draw;
 mod error;
 mod events;
@@ -113,7 +114,9 @@ mod whitewater_world;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothAttachment, ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};
-pub use constraint::{ConstraintDesc, ConstraintId, ConstraintKind, Motor, touching_pairs};
+pub use constraint::{
+    ConstraintDesc, ConstraintId, ConstraintKind, ConstraintTrack, Motor, touching_pairs,
+};
 pub use error::{PhysicsError, Result};
 pub use events::{SimEvent, events_between};
 pub use flip::{
@@ -188,6 +191,8 @@ mod cloth_tear_tests;
 mod cloth_tests;
 #[cfg(test)]
 mod cloth_vbd_tests;
+#[cfg(test)]
+mod constraint_drive_tests;
 #[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]

@@ -69,6 +69,7 @@ fn shot_at_the_box(density: f32, frames: i32) -> SimSetup {
         colliders: vec![collider(BOX, shape)],
         kinematic_tracks: Vec::new(),
         constraints: Vec::new(),
+        constraint_tracks: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
         goals: Vec::new(),

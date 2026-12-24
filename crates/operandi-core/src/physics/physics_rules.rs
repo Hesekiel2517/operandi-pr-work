@@ -116,6 +116,8 @@ pub fn can_target(scene: &Scene, id: u64) -> bool {
             || i.is_cloth()
             || i.is_dynamics_solver()
             || (i.physics_body()).is_some_and(|b| b.role == BodyRole::Dynamic)
+            || (i.physics_constraint())
+                .is_some_and(|c| c.kind != crate::physics_constraints::ConstraintType::Bond)
     })
 }
 
@@ -140,7 +142,7 @@ fn target_arg(scene: &Scene, a: &Args) -> Result<Option<u64>> {
     .ok_or("target is an item id")?;
     if !can_target(scene, id) {
         return Err(
-            "A rule's target is a Particles item, a Material Body, a cloth, a dynamic body or the Dynamics Solver"
+            "A rule's target is a Particles item, a Material Body, a cloth, a dynamic body, a constraint or the Dynamics Solver"
                 .into(),
         );
     }

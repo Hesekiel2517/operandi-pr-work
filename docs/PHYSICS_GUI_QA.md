@@ -249,3 +249,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     light, Undo takes back one row at a time, save and reopen keeps the
     axes. Change Type to Hinge: the axis sections go and Limits and
     Motor comes back.
+46. Constraints that change while they simulate. A ground collider, a
+    1 m box at 2 m, Make Dynamic, Add Hinge Constraint, Motor on, Motor
+    Strength 100000. At frame 1 set Motor Speed 0° and key it, at frame
+    24 set 360° and key it; simulate: the box hangs still, then starts
+    to turn at frame 24. Untick Enabled at frame 48 and key it: the box
+    falls from frame 48. Change the frame 24 key to 180°: the frames
+    before 23 stay, the rest simulate again. Add a rule with the hinge
+    as Target, When frame > 60, Set motorSpeed, To 0, on a copy with
+    Enabled on: the turning stops at frame 60. Save and reopen with
+    Enabled off: it stays off.

@@ -70,6 +70,7 @@ fn bar(count: u64, start: Vec3, break_force: Option<f32>) -> SimSetup {
         bodies,
         colliders,
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints,
         flips: Vec::new(),
         forces: Vec::new(),

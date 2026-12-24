@@ -368,6 +368,7 @@ impl RapierSolver {
             whitewaters: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
+            constraint_values: Default::default(),
         }
     }
 
@@ -714,6 +715,24 @@ impl Solver for RapierSolver {
 
     fn reshape(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
         self.reshape_body(body, points)
+    }
+
+    fn set_constraint(
+        &mut self,
+        desc: &crate::constraint::ConstraintDesc,
+        enabled: bool,
+        wake: bool,
+    ) {
+        let Ok(i) = self.joints.binary_search_by_key(&desc.id, |s| s.id) else {
+            return;
+        };
+        crate::rapier_joints::reset_joint(
+            &mut self.world,
+            &mut self.joints[i],
+            desc,
+            enabled,
+            wake,
+        );
     }
 
     fn set_active(&mut self, body: BodyId, active: bool) {

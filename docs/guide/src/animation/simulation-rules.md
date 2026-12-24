@@ -1,17 +1,17 @@
-<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41. -->
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q58. -->
 <!-- requires-feature: physics -->
 # Simulation rules
 
-A **rule** changes particles, the points of a Material Body, the points of a cloth or dynamic bodies while the simulation runs. Once a frame, on every particle or point where its condition holds, it sets one value. With rules and [values](particles.md#values), one setup can wake grains where a glowing tip passes, push hot particles up, count how long something has burned, or take particles out when they fall too far.
+A **rule** changes particles, the points of a Material Body, the points of a cloth, dynamic bodies or constraints while the simulation runs. Once a frame, on every particle or point where its condition holds, it sets one value. With rules and [values](particles.md#values), one setup can wake grains where a glowing tip passes, push hot particles up, count how long something has burned, or take particles out when they fall too far.
 
 Rules belong to a Dynamics Solver. Select the solver; its **Rules** section lists them. Click **Add Rule** to add one.
 
 | Row | What it does |
 |---|---|
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
-| **Target** | The Particles item, the Material Body (liquids too), the cloth or the dynamic body it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
+| **Target** | The Particles item, the Material Body (liquids too), the cloth, the dynamic body or the constraint it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
 | **When** | The condition. Empty means everywhere. |
-| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
 
 Type in **When** or **To** and press Enter. Rules run in their order, so a later rule sees what an earlier one set. A rule the solver can't run (no target, a name `near()` can't find) is listed on the solver's tab and left out.
@@ -31,13 +31,27 @@ Type in **When** or **To** and press Enter. Rules run in their order, so a later
 - `+ - * / % ^`, brackets, and `abs`, `min`, `max`, `clamp(x, low, high)`, `sqrt`, `sin`, `cos`, `floor`, `smoothstep(low, high, x)`, `if(condition, then, otherwise)`.
 - Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=` give 1 or 0; join them with `&&` (and), `||` (or), `!` (not).
 
-## Examples
+## Rules on constraints
+
+A rule whose **Target** is a constraint changes that constraint's settings from the next frame on. It sees the constraint where its pivot is on Body A (`@x`, `@y`, `@z`, and `near()` from there), and these values, which start as the constraint's own settings:
+
+| Value | What it is |
+|---|---|
+| `enabled` | 1 while the constraint holds, 0 while it is off. |
+| `motorSpeed`, `motorStrength` | The motor's speed (radians or metres per second) and its most torque or force. Above 0 strength the motor drives; 0 switches it off. |
+| `target`, `stiffness`, `damping` | A spring's rest length, or the target of a Custom axis's spring, and how hard it pulls and how quickly it settles. |
+| `lower`, `upper` | The limits. Both have to be numbers for a limit; a constraint without limits starts at minus and plus infinity. |
+
+The values act on the constraint's moving axis: a hinge's turn, a slider's slide, a spring's length, and on a Custom constraint the first axis with a drive (or the first one that isn't locked). Radians and metres, not degrees. A keyed setting that changes from one frame to the next replaces the rule's value on that frame. Values that aren't numbers, and limits upside down, leave the setting as it was. Bonds can't be the target.
+
 
 - Sleeping grains fall where a glowing tip passes: give the emitter `sleep` 1, then **When** `near(Tip) < 0.02`, **Set** `sleep`, **To** `0`.
 - Hot particles rise: **When** `@heat > 0.5`, **Set** `vy`, **To** `2`.
 - A burn timer: **Set** `burnt`, **To** `@burnt + dt`. Then a second rule takes the particles out after two seconds: **When** `@burnt > 2`, **Set** `remove`, **To** `1`.
 - Count how often grains land: **When** `@hit > 0 && @was == 0`, **Set** `landings`, **To** `@landings + 1`, followed by **Set** `was`, **To** `@hit`.
 - Some particles stick, at random: **When** `rand() < 0.3 && @age < dt`, **Set** `stick`, **To** `1`.
+- A crane lets go of its load over the drop point: target the rope's last constraint, **When** `near(Drop) < 0.5`, **Set** `enabled`, **To** `0`.
+- A motor brakes after three seconds: target the hinge, **When** `time > 3`, **Set** `motorSpeed`, **To** `@motorSpeed * 0.9`.
 - Fire spreads along a cloth: **Set** `burn`, **To** `max(@burn, around(@burn, 0.05))`, after a first rule that lights one point. [Cloth](cloth.md#values-and-burning) shows a whole burning flag.
 
 Particles a rule changes are simulated on the processor, not the graphics card. A liquid takes rules too: they run on its particles after each frame, `remove` takes particles out, and a rule's `vx`, `vy`, `vz` go into the liquid's flow. A particle the liquid adds between frames starts with the liquid's given values. On a cloth, `@age` is 0 and `@id` is the point's number in the mesh.

@@ -72,6 +72,7 @@ fn state(linear: [f32; 3]) -> FrameState {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     }
 }
 

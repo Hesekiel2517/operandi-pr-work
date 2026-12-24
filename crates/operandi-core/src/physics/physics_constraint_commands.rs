@@ -330,6 +330,7 @@ fn constraint_edit(a: &Args) -> Result<ConstraintEdit> {
         "breakForce" => ConstraintEdit::BreakForce(optional_number(a, true)?),
         "breakTorque" => ConstraintEdit::BreakTorque(optional_number(a, true)?),
         "collide" => ConstraintEdit::Collide(boolean(a)?),
+        "enabled" => ConstraintEdit::Enabled(boolean(a)?),
         other => return Err(format!("Unknown constraint setting {other}")),
     })
 }
@@ -426,6 +427,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "breakForce": c.break_force,
                 "breakTorque": c.break_torque,
                 "collide": c.collide,
+                "enabled": c.enabled,
                 "axes": axes_query(c),
                 "broken": broken.contains(&item.id),
             })

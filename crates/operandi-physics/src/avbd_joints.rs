@@ -91,7 +91,7 @@ pub(crate) struct CustomRows {
 }
 
 /// What kind of rows a joint has.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Rows {
     Fixed,
     Ball,
@@ -129,6 +129,8 @@ pub(crate) struct Joint {
     break_torque: f32,
     /// Whether the two bodies may not collide.
     pub keeps_apart: bool,
+    /// Whether it acts (constraint_drive.rs); off, it holds nothing.
+    on: bool,
 }
 
 /// A body as a joint sees it at its start: centre of mass, turn, reach
@@ -158,6 +160,27 @@ fn point(p: Vec3) -> Vector {
     Vector::from_array(p)
 }
 
+/// The rows a joint of `kind` has.
+fn rows_of(kind: &ConstraintKind) -> Rows {
+    match *kind {
+        ConstraintKind::Fixed | ConstraintKind::Bond => Rows::Fixed,
+        ConstraintKind::Ball => Rows::Ball,
+        ConstraintKind::Hinge { limits, motor } => Rows::Hinge { limits, motor },
+        ConstraintKind::Slider { limits, motor } => Rows::Slider { limits, motor },
+        ConstraintKind::Spring {
+            rest_length,
+            stiffness,
+            damping,
+            ..
+        } => Rows::Spring {
+            rest: rest_length,
+            stiffness,
+            damping,
+        },
+        ConstraintKind::Custom { axes } => Rows::Custom(axes),
+    }
+}
+
 impl Joint {
     /// The joint for `c`; `body` finds a body's index and start.
     pub fn new(
@@ -181,23 +204,7 @@ impl Joint {
         };
         let (ra, fa) = local(&a, anchor_b);
         let (rb, fb) = local(&b, frame_p);
-        let rows = match c.kind {
-            ConstraintKind::Fixed | ConstraintKind::Bond => Rows::Fixed,
-            ConstraintKind::Ball => Rows::Ball,
-            ConstraintKind::Hinge { limits, motor } => Rows::Hinge { limits, motor },
-            ConstraintKind::Slider { limits, motor } => Rows::Slider { limits, motor },
-            ConstraintKind::Spring {
-                rest_length,
-                stiffness,
-                damping,
-                ..
-            } => Rows::Spring {
-                rest: rest_length,
-                stiffness,
-                damping,
-            },
-            ConstraintKind::Custom { axes } => Rows::Custom(axes),
-        };
+        let rows = rows_of(&c.kind);
         let reach = |side: &Option<(u32, JointBody)>| side.as_ref().map_or(0.0, |s| s.1.radius);
         let lighter = [&a, &b]
             .iter()
@@ -216,7 +223,19 @@ impl Joint {
             break_force,
             break_torque,
             keeps_apart: !c.collide_connected && c.body_b.is_some(),
+            on: true,
         }
+    }
+
+    /// Gives the joint the settings of `c` (its bodies and frame stay) and
+    /// turns it on or off. Whether anything changed.
+    pub fn reset(&mut self, c: &ConstraintDesc, on: bool) -> bool {
+        let rows = rows_of(&c.kind);
+        if rows == self.rows && on == self.on {
+            return false;
+        }
+        (self.rows, self.on) = (rows, on);
+        true
     }
 
     fn views(&self, bodies: &[BodyView]) -> [BodyView; 2] {
@@ -309,7 +328,7 @@ impl Joint {
     /// eq. 19).
     pub fn start_step(&self, state: &mut JointState, bodies: &[BodyView], h: f32) {
         use tuning::*;
-        if state.broken {
+        if state.broken || !self.on {
             return;
         }
         if let Rows::Spring { .. } = self.rows {
@@ -351,7 +370,7 @@ impl Joint {
         sys: &mut System6,
         rhs: &mut [Vector; 2],
     ) {
-        if state.broken {
+        if state.broken || !self.on {
             return;
         }
         let which = usize::from(self.bodies[0] != Some(body));
@@ -415,7 +434,7 @@ impl Joint {
     /// when its force or torque passes the limit.
     pub fn update(&self, state: &mut JointState, bodies: &[BodyView], h: f32) {
         use tuning::*;
-        if state.broken || matches!(self.rows, Rows::Spring { .. }) {
+        if state.broken || !self.on || matches!(self.rows, Rows::Spring { .. }) {
             return;
         }
         let (beta, hi) = (BETA * self.scale, PENALTY_MAX * self.scale);

@@ -53,6 +53,9 @@ fn desc(
         op::rules::RuleTarget::Cloth(op::ClothId(id))
     } else if setup.flips.iter().any(|f| f.id.0 == id) {
         op::rules::RuleTarget::Liquid(op::FlipId(id))
+    } else if (setup.constraints.iter()).any(|c| c.id.0 == id && c.kind != op::ConstraintKind::Bond)
+    {
+        op::rules::RuleTarget::Constraint(op::ConstraintId(id))
     } else {
         let name = scene
             .item(id)
