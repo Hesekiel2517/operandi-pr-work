@@ -160,11 +160,9 @@ impl AxisOrientation {
             Self::Local => "Local",
         }
     }
-    /// The axes under `scene`. Automatic's and (none)'s rule (`World`,
-    /// the sheet's A-AUTO and A-NONE) follows the work plane when it has
-    /// been set off the world's ground plane (`Scene::workplane_axes`);
-    /// every other rule is [`AxisOrientation::basis`], and `Origin` is the
-    /// World axes always (ACR-Q38, Jason 2026-11-30).
+    /// Automatic's and (none)'s axes follow the fixed work plane's full
+    /// orientation (ACR-Q38, issue #2306). Origin follows the same axes
+    /// under ACR-Q49.
     pub fn basis_in(self, scene: &Scene) -> Result<DMat3> {
         match self {
             Self::World => Ok(scene.workplane_axes().unwrap_or(DMat3::IDENTITY)),
@@ -196,16 +194,11 @@ pub struct ActionContext {
     pub axis: AxisOrientation,
 }
 impl Scene {
-    /// The work plane's axes when it has been set off the world's ground
-    /// plane: fixed to YZ or XY (Work Plane > Plane). The frame is that
-    /// plane's (`AxisOrientation::Workplane`): its normal on Y, as World's
-    /// Y is the ground's. `None` for the automatic work plane (picked per
-    /// view) and for one fixed to XZ, whose axes are the World's.
+    /// The fixed work plane's axes, with its normal on Y. `None` when the
+    /// plane is automatic or its axes already match the world's.
     pub fn workplane_axes(&self) -> Option<DMat3> {
-        let plane = &self.workplane;
-        (plane.fixed && matches!(plane.plane, 1 | 2))
-            .then(|| AxisOrientation::Workplane(plane.plane).basis().ok())
-            .flatten()
+        let axes = self.workplane_origin_axes();
+        (axes != DMat3::IDENTITY).then_some(axes)
     }
     /// Where the Origin centre (C-ORIGIN) sits: the work plane's centre
     /// once the work plane is fixed (Work Plane > Plane, or aligned to a

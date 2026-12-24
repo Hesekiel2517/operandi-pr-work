@@ -46,6 +46,81 @@ fn assert_frame(f: DMat3) {
     assert!((f.determinant() - 1.).abs() < 1e-9, "right-handed {f}");
 }
 
+fn editor_on_slanted_polygon() -> Editor {
+    let mut e = box_editor(Mode::Polygon);
+    let face = face_facing(&e, DVec3::Y);
+    // The face stays closest to XZ, but its normal and in-plane axes turn.
+    let turn = DQuat::from_rotation_z(0.3);
+    for point in e.scene.active_mut().unwrap().mesh.vertices.iter_mut() {
+        *point = turn * *point;
+    }
+    e.scene.selection.faces = vec![face].into();
+    let plane = fit_workplane(&e.scene, 0);
+    assert!(plane.fixed && plane.rotation.is_some());
+    assert_eq!(plane.plane, 0);
+    e.dispatch(Command::Workplane(plane)).unwrap();
+    e
+}
+
+#[test]
+fn aligned_workplane_orients_move() {
+    let mut e = editor_on_slanted_polygon();
+    let axes = e.scene.workplane.frame();
+    let face = e.scene.selection.faces[0] as usize;
+    let selected = mesh(&e).faces[face].vertices[0] as usize;
+    let before = mesh(&e).vertices[selected];
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    assert!(e.handle_frame().unwrap().basis.abs_diff_eq(axes, 1e-9));
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    params.delta = DVec3::Y;
+    e.dispatch(Command::Preview(params)).unwrap();
+    assert!(close(mesh(&e).vertices[selected], before + axes.y_axis));
+    e.dispatch(Command::Drop).unwrap();
+    assert!(close(mesh(&e).vertices[selected], before + axes.y_axis));
+}
+
+#[test]
+fn aligned_workplane_orients_new_items() {
+    use operandi_core::item_list::AddItemKind;
+
+    let mut e = editor_on_slanted_polygon();
+    let axes = e.scene.workplane.frame();
+    e.dispatch(Command::NewMesh).unwrap();
+    let parent = e.scene.selection.item.unwrap();
+    let world = e.scene.world_matrix(parent).unwrap();
+    assert!(DMat3::from_mat4(world).abs_diff_eq(axes, 1e-9));
+    assert_eq!(world.w_axis.truncate(), DVec3::ZERO);
+
+    let parent_at = DVec3::new(1., 2., 3.);
+    let transform = &mut e.scene.item_mut(parent).unwrap().transform;
+    transform.translation = parent_at;
+    transform.rotation = DVec3::new(0.2, 0.4, 0.6);
+    e.dispatch(Command::AddItem(AddItemKind::Locator)).unwrap();
+    let id = e.scene.selection.item.unwrap();
+    assert!(DMat3::from_mat4(e.scene.world_matrix(id).unwrap()).abs_diff_eq(axes, 1e-9));
+
+    e.dispatch(Command::AddItemUnder {
+        kind: "locator".into(),
+        parent: Some(parent),
+    })
+    .unwrap();
+    let child = e.scene.selection.item.unwrap();
+    assert_eq!(e.scene.item(child).unwrap().parent, Some(parent));
+    let child_world = e.scene.world_matrix(child).unwrap();
+    assert!(DMat3::from_mat4(child_world).abs_diff_eq(axes, 1e-9));
+    assert!(close(child_world.w_axis.truncate(), parent_at));
+    e.dispatch(Command::Undo).unwrap();
+    assert!(e.scene.item(child).is_none());
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(e.scene.world_matrix(child).unwrap(), child_world);
+
+    e.dispatch(Command::Workplane(Workplane::default()))
+        .unwrap();
+    e.dispatch(Command::NewMesh).unwrap();
+    let id = e.scene.selection.item.unwrap();
+    assert!(DMat3::from_mat4(e.scene.world_matrix(id).unwrap()).abs_diff_eq(DMat3::IDENTITY, 1e-9));
+}
+
 #[test]
 fn wp20_one_polygon_its_centre_its_normal_z_along_its_longest_edge() {
     for normal in [

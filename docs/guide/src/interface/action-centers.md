@@ -46,11 +46,11 @@ The **Center** and **Axis** submenus change one half of an Action Center and kee
 
 ### Automatic axes follow the work plane
 
-**Automatic** axes, which **(none)**, **Automatic** and **Selection Center Auto Axis** use, are the World axes until you set the work plane to an upright plane. Open **Work Plane…** in the **Mode bar** and set **Plane** to **YZ** or **XY**: the handle turns to that plane, with its green Y arrow along the plane's normal, the way Y stands on the ground normally. On **YZ** the green arrow points along world X; on **XY** it points along world Z. Values you type are measured along those arrows. **Reset / Automatic** in the same settings, or **Plane** set to **XZ**, gives the World axes back.
+**(none)**, **Automatic** and **Selection Center Auto Axis** use the fixed work plane's axes. Align the work plane to a slanted polygon with **Shift+Home** and the Move handle turns with it. The green Y arrow points along the plane's normal. Values you type are measured along the handle's arrows. **Reset / Automatic** returns the handle to the world axes.
 
 **Origin** follows the work plane once you fix it or align it to a selection: its center is the work plane's center and its axes are the work plane's, tilted with it. With the automatic work plane, Origin is the world origin with the World axes. Align the work plane to a part (a tuft of hair on a head, say) and choose **Origin** to turn and scale about the base of that part, along its own directions.
 
-In **Items** mode the same holds: with the work plane set to **YZ** or **XY**, **(none)** moves, turns and scales each item along the plane's axes instead of writing the values straight into the item's own channels.
+In **Items** mode, **(none)** moves, turns and scales each item along the fixed work plane's axes when the plane is turned away from the world axes.
 
 **Element** in either list makes a press in the view pick: choose **Center > Element** and each press moves the center to what you pressed and keeps your axes; choose **Axis > Element** and each press takes its axes from what you pressed and keeps your center.
 

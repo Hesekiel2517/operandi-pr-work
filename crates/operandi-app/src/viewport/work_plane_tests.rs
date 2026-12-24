@@ -18,7 +18,11 @@ fn setup_set_matches_a_locator_to_the_selection_work_plane() {
     a.run(Command::Mode(Mode::Item));
     a.execute("operandi.toolbox.set Setup");
     let id = a.editor.scene.selection.item.unwrap();
-    assert!(a.editor.scene.item(id).unwrap().locator.is_some());
+    let locator = a.editor.scene.item_mut(id).unwrap();
+    assert!(locator.locator.is_some());
+    // A new locator already follows the work plane. Turn it away so
+    // Match Rotation has a change to make as well as Match Position.
+    locator.transform.rotation = DVec3::ZERO;
 
     let history = a.editor.history.undo.len();
     for line in [
