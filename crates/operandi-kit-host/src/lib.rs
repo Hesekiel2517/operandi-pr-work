@@ -10,6 +10,7 @@ mod driver_host;
 mod evaluation;
 mod jobs;
 mod mesh_positions;
+mod shown;
 mod tool_meshes;
 mod workers;
 
@@ -19,6 +20,7 @@ pub use catalog::interaction_review;
 pub use child::run_child_if_requested;
 pub use evaluation::EvaluationPort;
 pub use jobs::source;
+pub use shown::Shown;
 pub use workers::{Polled, RunningKit, Workers};
 
 pub(crate) type Result<T> = std::result::Result<T, String>;

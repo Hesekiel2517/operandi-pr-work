@@ -462,7 +462,9 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
 /// ask (`text` is what to ask as JSON; no answer text means nobody is
 /// there to ask), settings (`text` is the kit) and settings_set (`text` is
 /// `[kit, key, [value]]` as JSON, `[kit, key, []]` to forget the key); no answer text for these
-/// means that there is nowhere to keep them.
+/// means that there is nowhere to keep them. command_state (`text` is
+/// `[kit or null, change]` as JSON), query_begin (its [`crate::QueryStart`]
+/// as JSON) and query_end answer nothing.
 ///
 /// Answers `(True, text)`, `(False, refusal)`, or `("kit", json)` when the
 /// line is a kit command that answers: operandi.py then calls the kit's
@@ -476,22 +478,28 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
         "group_begin" => Request::GroupBegin(text.into()),
         "group_end" => Request::GroupEnd,
         "bridge" => bridge_request(text)?,
+        "query_begin" => Request::QueryBegin(from_json(text)?),
+        "query_end" => Request::QueryEnd,
+        "command_state" => {
+            let (kit, change) = from_json(text)?;
+            Request::CommandState(kit, change)
+        }
         "settings" => Request::Settings(text.into(), None),
         "settings_set" => {
-            // The value may be null, so a key to forget is told by its place.
-            let (kit, key, value): (String, String, Vec<serde_json::Value>) =
-                serde_json::from_str(text)
-                    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-            let change = match value.into_iter().next() {
-                Some(value) => SettingChange::Keep(key, value),
-                None => SettingChange::Forget(key),
-            };
+            let (kit, change) = kept_change(text)?;
             Request::Settings(kit, Some(change))
         }
-        "ask" => Request::Ask(
-            serde_json::from_str(text)
-                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
-        ),
+        "scene_data" => Request::SceneData(text.into(), None),
+        "scene_data_set" => {
+            let (kit, change) = kept_change(text)?;
+            Request::SceneData(kit, Some(change))
+        }
+        "listen" => {
+            let (kit, kinds) = from_json(text)?;
+            Request::Listen(kit, kinds)
+        }
+        "changes" => Request::TakeChanges(text.into()),
+        "ask" => Request::Ask(from_json(text)?),
         other => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "unknown call {other}"
@@ -504,6 +512,7 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
                 "kit": call.kit,
                 "command": call.command,
                 "args": call.args,
+                "query": call.query,
             });
             let state = "kit".into_pyobject(py)?.into_any().unbind();
             return Ok((state, Some(json.to_string())));
@@ -518,6 +527,10 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
     Ok((state, text))
 }
 
+fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> PyResult<T> {
+    serde_json::from_str(text).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))
+}
+
 /// What the kit command this job runs answered, as JSON.
 #[pyfunction]
 fn kit_answer(json: String) {
@@ -526,6 +539,17 @@ fn kit_answer(json: String) {
             let _ = msgs.send(Msg::Answer(json));
         }
     });
+}
+
+/// A change to a value a kit keeps: `[kit, key, [value]]`. The value may be
+/// null, so a key to forget is told by the empty list.
+fn kept_change(text: &str) -> PyResult<(String, SettingChange)> {
+    let (kit, key, value): (String, String, Vec<serde_json::Value>) = from_json(text)?;
+    let change = match value.into_iter().next() {
+        Some(value) => SettingChange::Keep(key, value),
+        None => SettingChange::Forget(key),
+    };
+    Ok((kit, change))
 }
 
 /// A `bridge` call's text: the name, a space, its arguments as a JSON object.

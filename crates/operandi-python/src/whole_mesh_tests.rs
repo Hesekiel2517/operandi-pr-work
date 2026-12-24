@@ -566,3 +566,19 @@ fn the_panel_press_example_makes_a_border_and_a_middle() {
     assert_eq!(corners, expected.map(|(x, y)| (x, y, 0.5)));
     assert!(made.faces[2..].iter().all(|f| f.material == "Trim"));
 }
+
+/// A function that hears of changes may look at a mesh, not write one.
+#[test]
+fn a_listener_reads_a_mesh_but_cannot_write_it() {
+    let (mut e, id) = quads();
+    let (before, steps) = (mesh(&e, id), e.history.undo.len());
+    let mut listener = Source::file_text(
+        "import operandi\nm = operandi.mesh_read()\nprint(len(m.points))\noperandi.mesh_write(m)",
+        "t.py",
+    );
+    listener.reads_only = true;
+    let out = run_blocking(&mut EditorHost(&mut e), listener);
+    assert_eq!(out.output.trim(), "6");
+    assert!(out.error.unwrap().contains("can only read"));
+    assert_eq!((mesh(&e, id), e.history.undo.len()), (before, steps));
+}

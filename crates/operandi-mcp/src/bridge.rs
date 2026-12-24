@@ -133,6 +133,54 @@ fn name_base_mesh_command(why: String) -> String {
     )
 }
 
+/// `scene_info` before the document fields, which the app fills from
+/// its own document. Scripts get this.
+pub(crate) fn scene_info_of(e: &Editor) -> Value {
+    let bounds = crate::item_bounds::world_bounds(e);
+    let items: Vec<Value> = e
+        .scene
+        .items
+        .iter()
+        .map(|i| {
+            let mut entry = json!({
+                "id": i.id,
+                "name": i.name,
+                "kind": operandi_core::item_query::kind(i),
+                "parent": i.parent,
+                "visible": i.visible,
+                "shown": e.scene.shows(i),
+                "display_visible": i.common.display.visible.label(),
+                "bounds": bounds.get(&i.id).map(|b| b.json()),
+                "transform": {
+                    "translation": v3(i.transform.translation),
+                    "rotation": v3(i.transform.rotation),
+                    "scale": v3(i.transform.scale),
+                    "shear": v3(i.transform.shear),
+                },
+                "vertices": i.mesh.vertices.len(),
+                "edges": i.mesh.edges().len(),
+                "faces": i.mesh.faces.len(),
+            });
+            if let Some(counts) = evaluated_counts(e, i) {
+                entry["evaluated"] = counts;
+            }
+            entry
+        })
+        .collect();
+    json!({
+        "revision": e.revision,
+        "items": items,
+        "selection": selection_json(e),
+        "live_tool": e.session.live.as_ref().map(|l| l.tool.label()),
+        "symmetry": {"axis": e.symmetry.axis, "offset": e.symmetry.offset},
+        "undo": e.history.undo.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+        "redo": e.history.redo.iter().rev().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+        // Old steps the undo memory budget dropped this session (#1964).
+        "undo_dropped": e.history.memory_dropped,
+        "references": crate::references::references_json(&e.scene),
+    })
+}
+
 impl Bridge {
     /// A new scene with one empty mesh, like File > New.
     pub fn new() -> Self {
@@ -897,53 +945,9 @@ impl Bridge {
         info
     }
 
-    /// `scene_info` before the document fields, which the app fills from
-    /// its own document.
+    /// [`scene_info_of`] this bridge's editor.
     pub fn scene_info_without_document(&self) -> Value {
-        let e = &self.editor;
-        let bounds = crate::item_bounds::world_bounds(e);
-        let items: Vec<Value> = e
-            .scene
-            .items
-            .iter()
-            .map(|i| {
-                let mut entry = json!({
-                    "id": i.id,
-                    "name": i.name,
-                    "kind": operandi_core::item_query::kind(i),
-                    "parent": i.parent,
-                    "visible": i.visible,
-                    "shown": e.scene.shows(i),
-                    "display_visible": i.common.display.visible.label(),
-                    "bounds": bounds.get(&i.id).map(|b| b.json()),
-                    "transform": {
-                        "translation": v3(i.transform.translation),
-                        "rotation": v3(i.transform.rotation),
-                        "scale": v3(i.transform.scale),
-                        "shear": v3(i.transform.shear),
-                    },
-                    "vertices": i.mesh.vertices.len(),
-                    "edges": i.mesh.edges().len(),
-                    "faces": i.mesh.faces.len(),
-                });
-                if let Some(counts) = evaluated_counts(e, i) {
-                    entry["evaluated"] = counts;
-                }
-                entry
-            })
-            .collect();
-        json!({
-            "revision": e.revision,
-            "items": items,
-            "selection": selection_json(e),
-            "live_tool": e.session.live.as_ref().map(|l| l.tool.label()),
-            "symmetry": {"axis": e.symmetry.axis, "offset": e.symmetry.offset},
-            "undo": e.history.undo.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
-            "redo": e.history.redo.iter().rev().map(|c| c.label.as_str()).collect::<Vec<_>>(),
-            // Old steps the undo memory budget dropped this session (#1964).
-            "undo_dropped": e.history.memory_dropped,
-            "references": crate::references::references_json(&e.scene),
-        })
+        scene_info_of(&self.editor)
     }
 
     fn mesh_get(&self, args: &Map<String, Value>) -> Result<Value> {

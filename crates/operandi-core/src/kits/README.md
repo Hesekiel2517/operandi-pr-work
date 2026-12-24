@@ -17,6 +17,7 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 - `kit_import.rs` (+ `kit_progress.rs`, `kit_structure.rs`): importers and
   helper protocol 1.
 - `command_query.rs`: the commands there are, kits' ones included, as JSON.
+- `kit_command_needs.rs`: what a command needs before it can run.
 - `kit_commands.rs`, `kit_meshop.rs`, `kit_panel.rs`, `kit_fields.rs`:
   kit API 2 (commands, mesh ops, panels and their values).
 - `kit_settings.rs`, `kit_setting_rows.rs`: what a kit keeps between
@@ -24,6 +25,8 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 - `kit_render.rs`, `render_snapshot.rs` ("ORS"), `kit_live.rs`,
   `live_delta.rs`, `render_renderer.rs`: kit renderers and helper
   protocol 2.
+- `kit_settings.rs`: what a kit keeps between sessions (what it keeps in
+  the scene is `scene_items/kit_scene_data.rs`).
 - `kit_reference.rs`: reading reference-style kit folders and printing a
   port report (`operandi.kit.check`).
 

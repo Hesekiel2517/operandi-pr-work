@@ -654,8 +654,7 @@ impl Operandi {
         let binding = button
             .shortcut
             .filter(|_| keys)
-            .and_then(|action| self.bindings.get(action))
-            .filter(|b| !b.is_empty());
+            .and_then(|action| self.shown_chord(action));
         match button.style {
             ButtonStyle::Cell(icon) => {
                 paint_icon(

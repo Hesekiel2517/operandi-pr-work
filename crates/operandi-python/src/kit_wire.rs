@@ -96,7 +96,7 @@ pub(crate) mod built_here {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SettingChange;
+    use crate::{CommandChange, QueryStart, SettingChange};
     use operandi_core::item_put::ItemPut;
     use operandi_core::kits::mesh_packet::item::{
         PacketWrite, ReadOptions, Subdivided, Written, packet_read,
@@ -127,10 +127,33 @@ mod tests {
         survives(Request::Bridge("item_get".into(), data()));
         survives(Request::Ask(data().into()));
         survives(Request::Settings("a".into(), None));
+        survives(Request::SceneData("a".into(), None));
+        let kept = SettingChange::Keep("k".into(), data().into());
+        survives(Request::SceneData("a".into(), Some(kept)));
+        survives(Request::Listen("a".into(), vec!["item_added".into()]));
+        survives(Request::TakeChanges("a".into()));
         let null = SettingChange::Keep("k".into(), serde_json::Value::Null);
         survives(Request::Settings("a".into(), Some(null)));
         let gone = SettingChange::Forget("k".into());
         survives(Request::Settings("a".into(), Some(gone)));
+        survives(Request::CommandState(
+            Some("a".into()),
+            CommandChange::default(),
+        ));
+        survives(Request::CommandState(
+            None,
+            CommandChange {
+                command: "a.go".into(),
+                enabled: Some(false),
+                reason: Some("Connect first".into()),
+                lit: Some(true),
+            },
+        ));
+        survives(Request::QueryBegin(QueryStart {
+            command: "a.count".into(),
+            whole: true,
+        }));
+        survives(Request::QueryEnd);
         survives(Request::MeshSet {
             item: None,
             points: vec![[0.1, -2., f64::MIN_POSITIVE]],

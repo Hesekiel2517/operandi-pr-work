@@ -169,6 +169,10 @@ def grow(amount, size, turn, both, kind, name):
 def count(of):
     return {'of': of, 'items': len(operandi.items())}
 
+def cheat():
+    operandi.command_state('jobsKit.grow', enabled=False, reason='Cheated')
+    operandi.run('mesh.new')
+
 def twice():
     first = operandi.run('jobsKit.count', of='x', check=False)
     print('own: ' + str(first))
@@ -214,6 +218,12 @@ effect = "query"
 [[command.arg]]
 name = "of"
 type = "text"
+
+[[command]]
+name = "jobsKit.cheat"
+help = "Says it only answers."
+callback = "cheat"
+effect = "query"
 
 [[command]]
 name = "jobsKit.twice"
@@ -269,6 +279,21 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     // Its own command while it runs one: refused, not stuck.
     bench.app.execute("jobsKit.twice");
     bench.until("refused", |app| printed(app, "own: False"));
+
+    // It greys its own button, and a query can't change the scene.
+    let before = (bench.labels(), bench.app.editor.scene.items.len());
+    bench.app.execute("jobsKit.cheat");
+    bench.until("the query was refused", |app| {
+        app.status
+            .contains("is a query, so it can't change the scene")
+    });
+    let after = (bench.labels(), bench.app.editor.scene.items.len());
+    assert_eq!(after, before);
+    assert_eq!(why(&bench.app).as_deref(), Some("Cheated"));
+    bench.app.execute("jobsKit.grow");
+    assert_eq!(bench.app.status, "jobsKit.grow: Cheated");
+    let asked = bench.app.kit_script("jobsKit.grow").map(|run| run.err());
+    assert_eq!(asked, Some(Some("jobsKit.grow: Cheated".into())));
 
     bench.app.kit_pythons.workers.stop("jobs_commands");
     assert_eq!(why(&bench.app).as_deref(), Some("Kit jobs_commands is off"));
@@ -514,4 +539,45 @@ fn a_kits_modeling_tool_with_the_app_program() {
         "{}",
         bench.app.status
     );
+}
+
+const HEARS: &str = r#"
+import operandi
+
+def callback(request):
+    return {'kind': 'echo', 'value': request}
+
+def heard(event):
+    print('heard ' + event['kind'] + ' ' + event['cause'])
+    try:
+        operandi.run('mesh.new')
+    except operandi.CommandError as e:
+        print('refused: ' + str('operandi.post' in str(e)))
+
+def start(kit):
+    operandi.on('item_added', heard)
+"#;
+
+/// A kit in its own process hears of changes, can't edit while it does, and
+/// is forgotten once it is off.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kit_in_its_own_process_hears_of_changes_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("hears");
+    bench.turn_on("jobs_hears", "", HEARS);
+    bench.until("it listens", |app| {
+        app.kit_pythons.changes.listens("jobs_hears")
+    });
+    let before = bench.app.editor.scene.items.len();
+    bench.app.execute("mesh.new");
+    bench.until("it heard", |app| printed(app, "heard item_added edit"));
+    bench.until("its edit was refused", |app| printed(app, "refused: True"));
+    assert_eq!(bench.app.editor.scene.items.len(), before + 1);
+    bench.app.execute("operandi.kit.disable id:jobs_hears");
+    bench.until("it is forgotten", |app| {
+        !app.kit_pythons.changes.listens("jobs_hears")
+    });
 }

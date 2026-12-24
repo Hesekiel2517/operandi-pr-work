@@ -26,11 +26,12 @@ key = "Ctrl+Shift+P"                  # optional, not used yet
 - `command` is one of the kit's own `[[command]]`s or an Operandi command,
   with arguments. Another kit's commands are refused. The entry is greyed,
   with the reason in its tooltip, when the line can't run now.
-- Kits add to the Kits menu only. A path starting with one of Operandi's
-  own menus (`File/`, `Render/` ...) is refused.
+- `[[menu]]` adds to the Kits menu only. A path starting with one of
+  Operandi's own menus (`File/`, `Render/` ...) is refused; use a
+  [form](forms-and-keys.md) for those.
 - At most three submenus deep; the same path twice is refused.
-- `key` is checked and kept but not used yet: shortcuts come from the
-  Input Map.
+- `key` is checked and kept but not used: a kit's keys come from
+  [`[[keymap]]`](forms-and-keys.md#keys).
 
 ## Panels
 
@@ -77,6 +78,9 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   button that fills in the path. Add `extensions` to filter by file type,
   `save = true` to pick a new file, or `folder = true` to pick a folder.
   A field can't be called `status`.
+- A button that runs one of the kit's own commands is grey while the
+  command can't run, with the reason in its tooltip. The kit decides when:
+  see [Grey out or light a button](python.md#grey-out-or-light-a-button).
 - A panel needs a field, a button or a status.
 - **Sections:** a value or button with `section` sits in that foldable
   section, its values above its buttons; rows without one come first,
@@ -271,5 +275,6 @@ to the selected layer, or to all layers if none is selected.
 ## Related
 
 - [Tutorial 1: your first kit](first-kit.md) and [Tutorial 2: a panel with Python behind it](python-panel.md)
+- [Kit forms and keys](forms-and-keys.md)
 - [Kit views](views.md)
 - [kit.toml reference](manifest.md#panel)
