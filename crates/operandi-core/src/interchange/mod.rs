@@ -1026,7 +1026,7 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
     // Group Locators aren't written (LXO export has no empty items yet):
     // their children move up to the locator's own parent in place, so
     // they keep their world placement (GL-08, provisional).
-    let locators: Vec<u64> = model
+    let locators: std::collections::BTreeSet<u64> = model
         .items
         .iter()
         .filter(|i| i.is_transform_locator())
@@ -1034,6 +1034,9 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
         .collect();
     if !locators.is_empty() {
         let ids: Vec<u64> = model.items.iter().map(|i| i.id).collect();
+        // `set_parent` looks through every item for Instancers whose copies
+        // must stay. Asked once here, not again for each item moved up.
+        let instancers = model.items.iter().any(|i| i.replicator.is_some());
         for id in ids {
             let up = |scene: &Scene, mut p: Option<u64>| {
                 while let Some(at) = p.filter(|at| locators.contains(at)) {
@@ -1044,7 +1047,12 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
             let parent = model.item(id).and_then(|i| i.parent);
             if parent.is_some_and(|p| locators.contains(&p)) {
                 let target = up(&model, parent);
-                model.set_parent(id, target, true).map_err(|e| {
+                let moved = if instancers {
+                    model.set_parent(id, target, true)
+                } else {
+                    model.reparent(id, target, true)
+                };
+                moved.map_err(|e| {
                     format!("LXO export leaves Group Locators out, and an item under one can't keep its place: {e}")
                 })?;
             }
