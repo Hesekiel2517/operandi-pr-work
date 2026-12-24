@@ -47,7 +47,7 @@
 220 crates/operandi-app/src/window_layout/layouts_edit.rs layout_command
 152 crates/operandi-app/src/window_layout/panel_registry.rs group_tabs
 176 crates/operandi-app/src/window_layout/panels.rs dialogs
-217 crates/operandi-app/src/window_layout/workbench.rs workbench_run
+186 crates/operandi-app/src/window_layout/workbench.rs workbench_run
 279 crates/operandi-core/src/cable/cable_build.rs build
 253 crates/operandi-core/src/cable/cable_bundle.rs expand
 215 crates/operandi-core/src/cable/cable_sim_bake.rs bake
@@ -75,7 +75,6 @@
 154 crates/operandi-core/src/materials/shader_eval/placement.rs of
 163 crates/operandi-core/src/materials/shader_tree/channels.rs channels
 166 crates/operandi-core/src/materialx/export.rs chain
-188 crates/operandi-core/src/materialx/import.rs surface_preset
 194 crates/operandi-core/src/materialx/tree_standard.rs document_with
 155 crates/operandi-core/src/meshblend/corpus/mod.rs all
 173 crates/operandi-core/src/meshblend/evaluate.rs evaluate
@@ -91,7 +90,6 @@
 367 crates/operandi-core/src/nodes/graph_view.rs build
 224 crates/operandi-core/src/nodes/node_graph.rs flatten
 164 crates/operandi-core/src/nodes/node_graph.rs props
-158 crates/operandi-core/src/painting/paint.rs edit_paint
 152 crates/operandi-core/src/painting/paint_geometry_brush.rs geometry_to_brush
 202 crates/operandi-core/src/polygons/bevel_editor.rs dispatch_bevel
 214 crates/operandi-core/src/polygons/bevel_weld.rs plan
@@ -99,12 +97,9 @@
 192 crates/operandi-core/src/polygons/reduction.rs reduce_planar_disk
 200 crates/operandi-core/src/polygons/smooth_shift.rs transfer
 245 crates/operandi-core/src/polygons/vertex_commands.rs bevel_cap
-165 crates/operandi-core/src/preset.rs preset_candidate
 167 crates/operandi-core/src/preset/convert.rs analyse
 161 crates/operandi-core/src/preset/library.rs list_folder
 178 crates/operandi-core/src/preset/lxp.rs advanced_values
-230 crates/operandi-core/src/preset/lxp.rs convert_with
-252 crates/operandi-core/src/preset/texture_set.rs material_preset
 217 crates/operandi-core/src/primitives/shapes.rs capsule_geometry
 166 crates/operandi-core/src/rigging/acs3_spline_spine.rs build
 301 crates/operandi-core/src/rigging/ik_body.rs run

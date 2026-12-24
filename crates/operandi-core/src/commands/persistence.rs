@@ -1,3 +1,4 @@
+use super::scene_features;
 use crate::{Result, Scene};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,11 +18,12 @@ use std::{
 // with a damaged size from being read whole.
 pub(super) const MAX_LOAD_BYTES: u64 = 256 << 30;
 /// Newest native version this build reads and writes.
-// Version numbers: renumber here (and in the tests that name them) when
-// branches merge in another order. The physics stack (#698 to #862) took
-// 97 to 106 on its branch and became 101 to 109 when it merged after
-// main's 97 (stack rows), 99 (generators) and 100.
-const CURRENT_VERSION: u32 = FLAME_LIFE_VERSION;
+const CURRENT_VERSION: u32 = scene_features::newest_version(TIME_SCALE_VERSION);
+// Don't add a version here. New saved data is a file in `scene-features/`
+// and gets its number when it lands (scene-features/README.md). The
+// constants below are final: files saved with them exist. 193 and 194 were
+// skipped and stay unused, since builds that read 203 would accept a file
+// that claims them.
 
 /// Version 180:
 /// an item's pivot as rows of its transform stack (item_pivot.rs, #1074).
@@ -275,17 +277,6 @@ fn has_new_fire(scene: &Scene) -> bool {
             d.expansion != 0.0 || d.rich_limit != 0.0 || (fuel && !d.burn_mode.is_fixed())
         })
     })
-}
-
-/// Version 204: a fire whose flame lasts (Flame Life, PHYS-Q60). An older
-/// build would show the flame only where fuel burns.
-const FLAME_LIFE_VERSION: u32 = 204;
-
-fn has_lasting_flame(scene: &Scene) -> bool {
-    // Without fuel nothing burns, so there is no flame to last.
-    let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
-    fuel && (scene.items.iter())
-        .any(|item| item.smoke_domain().is_some_and(|d| d.flame_life != 0.0))
 }
 
 /// Version 200: a Particle Surface with Point Smoothing or stretched blobs
@@ -2266,10 +2257,10 @@ fn native_version(
 /// Whether a scene holds something a native version introduced.
 type VersionCheck = fn(&Scene) -> bool;
 
-/// The newest version `scene` needs among these features (96 and later).
+/// The newest version `scene` needs among the features on the list of new
+/// ones (`scene-features/`) and these (96 to 203).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 102] = [
-        (has_lasting_flame, FLAME_LIFE_VERSION),
+    let checks: [(VersionCheck, u32); 101] = [
         (has_time_scale, TIME_SCALE_VERSION),
         (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
@@ -2387,10 +2378,12 @@ fn native_version_from_96(scene: &Scene) -> Option<u32> {
         (has_v101_avbd, CONSTRAINT_VERSION),
         (has_v96_physics, PHYSICS_VERSION),
     ];
-    checks
-        .into_iter()
-        .find(|(has, _)| has(scene))
-        .map(|(_, version)| version)
+    scene_features::version_needed(scene).or_else(|| {
+        checks
+            .into_iter()
+            .find(|(has, _)| has(scene))
+            .map(|(_, version)| version)
+    })
 }
 
 /// [`native_version`] for scenes nothing newer than version 27 needs.
@@ -2820,6 +2813,7 @@ fn decode_json(
     take_journal_parts(&mut doc, journal_parts)?;
     hold_old_liquids(&mut doc);
     hold_old_cloths(&mut doc);
+    scene_features::check_version(&doc.scene, doc.version)?;
     check_newer_features(&doc)?;
     check_features_from_28(&doc)?;
     for item in &doc.scene.items {
@@ -3319,11 +3313,6 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
-    if doc.version < FLAME_LIFE_VERSION && has_lasting_flame(&doc.scene) {
-        return Err(format!(
-            "A fire with a Flame Life requires native version {FLAME_LIFE_VERSION}"
-        ));
-    }
     if doc.version < ELEMENT_EMIT_VERSION && has_element_emitters(&doc.scene) {
         return Err(format!(
             "An emitter that emits from elements requires native version {ELEMENT_EMIT_VERSION}"

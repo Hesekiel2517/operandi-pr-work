@@ -24,6 +24,7 @@ use crate::form::command_form::{self as cf, Control, FormStore, IconMode, Item, 
 use crate::toolbox::{ButtonStyle, CommandButton, ToolFace, cell_height, row_height};
 use crate::unavailable::Gate;
 use crate::window_layout::nested_buttons;
+use crate::window_layout::toolbox_columns;
 use crate::window_layout::toolbox_rhythm as rhythm;
 use crate::*;
 use operandi_core::command_runtime::CommandState;
@@ -443,7 +444,14 @@ impl Operandi {
         }
         let mut groups = rhythm::Groups::default();
         let ends = rhythm::group_ends(&items);
-        for (item, last) in items.into_iter().zip(ends) {
+        // A popover fits more buttons per line as it widens.
+        let columns = if open && self.toolbar.drawing_columns {
+            toolbox_columns::columns(ui.available_width())
+        } else {
+            1
+        };
+        let mut items = items.into_iter().zip(ends).peekable();
+        while let Some((item, last)) = items.next() {
             if list && skip == 0 && self.pop_out_item(ui, &item, bar_icons) {
                 continue;
             }
@@ -467,6 +475,13 @@ impl Operandi {
                 self.open_item(ui, item, compact, &mut skip);
                 continue;
             }
+            if columns > 1 {
+                let (line, last) = toolbox_columns::line((item, last), &mut items, columns);
+                let grow = groups.before(ui, &line[0], last);
+                self.toolbar.drawing_commands = groups.commands;
+                self.columns_line(ui, line, columns, grow, &mut skip);
+                continue;
+            }
             let grow = groups.before(ui, &item, last);
             self.toolbar.drawing_commands = groups.commands;
             self.open_grown_item(ui, item, grow, &mut skip);
@@ -480,7 +495,7 @@ impl Operandi {
     /// An Open item whose rows are drawn `grow` taller (a group's edge
     /// row, TBH-05). A row that can't grow (a checkbox, a field) keeps its
     /// height and the extra becomes space round it.
-    fn open_grown_item(
+    pub(crate) fn open_grown_item(
         &mut self,
         ui: &mut Ui,
         item: Item,
@@ -1067,6 +1082,7 @@ impl Operandi {
         } else if response.clicked() {
             self.run_form_line(ui, control, line);
         }
+        self.pick_opener_menu(&response, line);
         let tip = self.button_tooltip(control, line).unwrap_or_default();
         let tip = crate::ui_text::with_cut_text(&response, &tip);
         if !tip.is_empty() {

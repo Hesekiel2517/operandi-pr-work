@@ -36,7 +36,7 @@ Setup, sent by core (`src/setup.rs`):
 | `EmitterDesc` | stage 4: where particles start (point, sphere, box, disc, surface triangles, body impacts, particle hits or deaths), its frame and track, rate and burst, speed, spread, lifetime, size, spin, random rotation |
 | `ClothDesc` | stage 6: a triangle mesh in world space (also its rest shape), pinned points riding on a frame and its track, mass per area, stretch and bend compliance, strain limit, tethers, pressure, air drag, damping, collisions with thickness and friction, `push_bodies` (the cloth pushes the dynamic bodies back, `src/cloth_couple.rs`, carried through the frame as by liquid, `src/carry.rs`), self-collision, substeps, and the solver (`ClothSolver`: XPBD, or Vertex Block Descent after Chen et al. 2024 in `src/cloth_vbd.rs`, with contacts as penalty planes inside its sweeps); stage 6b: rope lines with a mass per length, and a keep-shape stiffness that makes a closed mesh a soft body (`src/cloth.rs`) |
 | `MpmDesc` | stage 8: sand, snow, soil or liquid (`MpmMaterial`, `#[non_exhaustive]`) as material points from given points or a filled closed mesh (`MpmSource`) at a spacing, in a grid of `cell_size` over a domain box (its faces are walls, or with `open_sides` the grid follows the points past them, `src/mpm_axes.rs`); stiffness, density, friction, substeps (fixed, or from a CFL number), initial velocity, MLS or position-based solving (`MpmSolver`); collides with the bodies and, with `push_bodies`, pushes the dynamic ones back (`src/mpm.rs`, solver `src/mpm_world.rs`, coupling `src/mpm_couple.rs`) |
-| `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, `grow` (the solver follows the smoke past the open ones), collisions with bodies, substeps, CFL and `max_substeps` (the most steps a frame takes, however fast the smoke; 64 unless set), pressure iterations (`src/smoke.rs`) |
+| `SmokeDesc` | stage 9: a smoke and fire domain (an axis-aligned box of voxels, at most `MAX_DOMAIN_VOXELS` = 2048³ when its boxes follow the smoke (CFL above 0), else `MAX_VOXELS` = 256³), its sources (sphere, box, mesh surface shell or points, on a frame with a track; density and fuel per second, temperature, a push, frame range), buoyancy, fading, vorticity confinement, fire (ignition, burn rate, heat, smoke), closed or open walls, `grow` (the solver follows the smoke past the open ones), collisions with bodies, substeps, CFL and `max_substeps` (the most steps a frame takes, however fast the smoke; 64 unless set), pressure iterations (`src/smoke.rs`) |
 | `FlipDesc` | stage 10: a FLIP liquid domain (an axis-aligned box of voxels, at most `MAX_FLIP_VOXELS` = 256³), particles per voxel (8, jittered from the seed), starting liquid (`FlipFill`: box, sphere, closed triangle mesh filled by ray parity, or points as given, with a velocity), emitters (`FlipEmitter`: sphere or box on a frame with a track, m³ per second, velocity, frame range), FLIP ratio (0.95), gravity scale, collide, `push_bodies` (the liquid pushes the dynamic bodies back: their velocity is solved with the pressure, `src/flip_couple.rs`), no-slip, closed walls per side, `grow` (the solver follows the liquid past the open ones), substeps, CFL and `max_substeps` (the most steps a frame takes; particles then move in hops no longer than the CFL number, so they can't skip a thin body), pressure iterations and tolerance, a particle cap (at most `MAX_FLIP_PARTICLES` = 4 million) (`src/flip.rs`) |
 | `SimSetup` | all of the above, `validate()`, `setup_hash()`; `hook_key` names an attached `StepHook` |
 
@@ -83,10 +83,14 @@ separate places gets a box each (`smoke_islands.rs`): busy voxels are
 gathered in 8³ tiles, tiles whose boxes would meet share one, and boxes
 join or part as the smoke does. Plumes in separate boxes don't feel each
 other's air. Only the boxes are stored, so memory too follows the smoke
-(`OPSMOKE3` checkpoints). Advection,
+(`OPSMOKE3` checkpoints). The boxes together hold at most `MAX_VOXELS`
+(256³); the domain itself can be up to 2048³, and a frame whose box round
+all the smoke would pass 256³ keeps only its busy 8³ tiles
+(`SmokeFrame::tiles`, `smoke_frame_tiles.rs`). Advection,
 forces and the pressure solve run on every core in fixed blocks, so
 reruns, resumes and thread counts give the same bits. The `.opsim` file
-keeps the frames' voxels in a `SMOK` chunk; the dense state is appended
+keeps the frames' voxels in a `SMOK` chunk (format 2 with tiles; format 1
+still reads); the dense state is appended
 to each solver checkpoint.
 Per frame on `smoke_tests::smoke_big_domain_probe` (a small fire in a
 2 × 3 × 2 m domain, 48 frames, 4-core cloud machine): 32 voxels a metre

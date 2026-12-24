@@ -11,7 +11,7 @@ Shatter is part of [rigid-body physics](rigid-body-physics.md): the pieces are o
 ## Shatter a mesh
 
 1. Model or pick a **closed** mesh (one that holds a volume, like a box, a sphere or a vase with thickness).
-2. Select it and choose **Animate > Dynamics > Shatter**. For small pieces where it gets hit choose **Shatter (Impact)** instead, or pick a material from **Shatter Preset**.
+2. Select it and choose **Animate > Dynamics > Shatter > Shatter**. For small pieces where it gets hit choose **Shatter (Impact)** instead, or pick a material from **Shatter Preset**.
 3. Make the ground a **Collider**, and play or click **Simulate**.
 
 You get a group named after the mesh with one mesh item per piece (each a Dynamic body), and inside it a **Bonds** group with the bonds. Your mesh is hidden, not deleted: Undo, or delete the group and show the mesh again, to start over.
@@ -44,7 +44,7 @@ The hit is found once, when you shatter. If you change what strikes the mesh lat
 
 ## Secondary Shatter
 
-With **levels** 2 or 3 every piece is itself broken again into smaller pieces, which are bonded to each other. Choose **Animate > Dynamics > Shatter (Secondary)** for two levels, or run for example `operandi.physics.shatter pieces:10 levels:2 subPieces:6`.
+With **levels** 2 or 3 every piece is itself broken again into smaller pieces, which are bonded to each other. Choose **Animate > Dynamics > Shatter > Shatter (Secondary)** for two levels, or run for example `operandi.physics.shatter pieces:10 levels:2 subPieces:6`.
 
 The bonds inside a piece are stronger than the ones between pieces: twice the Break Force for each level deeper. A moderate hit knocks the large pieces apart; a hard hit, or a large piece hitting the ground again, breaks it into its smaller pieces. The bonds of each level keep their own Break Force on their tab, so you can change them afterwards.
 
@@ -58,13 +58,13 @@ The pieces themselves stay pieces: the smallest ones don't turn wholly into grai
 
 ## Bond strength
 
-To make one part of a shattered mesh break more easily than the rest, set up a falloff (Linear, Radial, Cylinder or Noise) over that part, select the shattered group, and choose **Animate > Dynamics > Weaken Bonds (Falloff)** or **Strengthen Bonds (Falloff)**. They halve or double the Break Force (and Break Torque) of every bond as much as the falloff weighs it: a bond at full weight gets the whole change, one outside the falloff keeps its strength. With no falloff every bond changes. Run `operandi.physics.constraint.strength factor:0.2` for another factor. Selecting some pieces changes only the bonds that join them.
+To make one part of a shattered mesh break more easily than the rest, set up a falloff (Linear, Radial, Cylinder or Noise) over that part, select the shattered group, and choose **Animate > Dynamics > Shatter > Weaken Bonds (Falloff)** or **Strengthen Bonds (Falloff)**. They halve or double the Break Force (and Break Torque) of every bond as much as the falloff weighs it: a bond at full weight gets the whole change, one outside the falloff keeps its strength. With no falloff every bond changes. Run `operandi.physics.constraint.strength factor:0.2` for another factor. Selecting some pieces changes only the bonds that join them.
 
 In the viewport, bonds whose strength differs within their group are drawn from red (the weakest) to blue (the strongest), so you can see where a mesh will crack first. A bond disappears once it breaks (it is drawn dark grey while selected), and an unbroken bond moves along with its pieces. Bonds that are all equally strong keep the usual colour.
 
 ## Presets
 
-**Animate > Dynamics > Shatter Preset** offers starting points for common materials. Each sets the number of pieces, the pattern, the bonds' Break Force and the pieces' density:
+**Animate > Dynamics > Shatter > Shatter Preset** offers starting points for common materials. Each sets the number of pieces, the pattern, the bonds' Break Force and the pieces' density:
 
 | Preset | Pieces | Pattern | Break Force | Density |
 |---|---|---|---|---|

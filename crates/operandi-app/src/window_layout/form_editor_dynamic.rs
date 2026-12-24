@@ -20,6 +20,9 @@ pub(crate) const SHIPPED: &str = "toolbox.dynamic";
 /// The line Ctrl+` runs: the shipped Dynamic Toolbox beside the pointer.
 pub(crate) const OPEN_LINE: &str = "operandi.panel.popover panel:form.toolbox.dynamic";
 
+/// What a mode group's `showWhen` starts with.
+const MODE_LINE: &str = "operandi.mode.is";
+
 /// Each group's name, its mode word and the shipped tab it starts with.
 const MODES: [(&str, &str, Option<&str>); 4] = [
     ("Vertices", "vertex", Some("toolbox.vertex")),
@@ -41,7 +44,7 @@ pub(crate) fn controls() -> Vec<Control> {
                 icons: IconMode::default(),
                 icon_size: IconSize::default(),
                 exported: false,
-                show_when: Some(format!("operandi.mode.is {mode}")),
+                show_when: Some(format!("{MODE_LINE} {mode}")),
                 slot: None,
                 columns: None,
                 workbench: false,
@@ -62,7 +65,105 @@ pub(crate) fn controls() -> Vec<Control> {
         .collect()
 }
 
+/// The mode group a control holds, if it is one.
+pub(crate) fn mode_group(c: &Control) -> Option<&Form> {
+    match c.form.as_ref()? {
+        FormRef::Inline(group) => group
+            .show_when
+            .as_deref()
+            .is_some_and(|l| l.trim_start().starts_with(MODE_LINE))
+            .then_some(group.as_ref()),
+        FormRef::Id(_) => None,
+    }
+}
+
+/// Whether `f` is a Dynamic Toolbox: a toolbox form holding groups that
+/// show by selection mode.
+pub(crate) fn is_dynamic(f: &Form) -> bool {
+    !f.workbench && f.style == Style::Vertical && f.controls.iter().any(|c| mode_group(c).is_some())
+}
+
+/// `operandi.form.set attr:dynamic` (Jason, 2026-12-24: "turn a form into
+/// a dynamic toolbar"). On, the form gets a group per selection mode, each
+/// starting with every tool it has now, so nothing goes missing and each
+/// mode can then be changed on its own. Off, the tools show in every mode
+/// again: groups that still match become one list, others stay as groups.
+pub(crate) fn set_dynamic(f: &mut Form, on: bool) -> std::result::Result<(), String> {
+    if is_dynamic(f) == on {
+        return Ok(());
+    }
+    if !on {
+        let mut kept: Vec<Control> = Vec::new();
+        for mut control in std::mem::take(&mut f.controls) {
+            if mode_group(&control).is_some()
+                && let Some(FormRef::Inline(group)) = &mut control.form
+            {
+                group.show_when = None;
+                let tools = &group.controls;
+                let same = |c: &Control| matches!(&c.form, Some(FormRef::Inline(g)) if &g.controls == tools);
+                if tools.is_empty() || kept.iter().any(same) {
+                    continue;
+                }
+            }
+            kept.push(control);
+        }
+        // One list for every mode: no group round it.
+        if let [
+            Control {
+                form: Some(FormRef::Inline(group)),
+                ..
+            },
+        ] = kept.as_mut_slice()
+        {
+            kept = std::mem::take(&mut group.controls);
+        }
+        f.controls = kept;
+        return Ok(());
+    }
+    if f.style != Style::Vertical {
+        return Err("Only a toolbox form (Style: vertical) can be a Dynamic Toolbox".into());
+    }
+    if f.controls.iter().any(|c| c.property.is_some()) {
+        return Err(
+            "A Dynamic Toolbox holds buttons only: delete this form's Tool Properties rows first"
+                .into(),
+        );
+    }
+    let tools = std::mem::take(&mut f.controls);
+    f.controls = controls();
+    for control in &mut f.controls {
+        if let Some(FormRef::Inline(group)) = &mut control.form {
+            group.icons = f.icons;
+            group.controls = tools.clone();
+        }
+    }
+    f.workbench = false;
+    Ok(())
+}
+
 impl Operandi {
+    /// The Inspector's Dynamic Toolbox checkbox, beside Customizable
+    /// Workbench.
+    pub(super) fn form_dynamic_row(&mut self, ui: &mut Ui, form: &Form) {
+        if form.style != Style::Vertical {
+            return;
+        }
+        let mut on = is_dynamic(form);
+        ui.horizontal(|ui| {
+            ui.add_space(100.);
+            if ui
+                .checkbox(&mut on, "Dynamic Toolbox")
+                .on_hover_text(
+                    "Its tools follow the selection mode. Each mode starts with the tools it has now; then change them mode by mode.",
+                )
+                .changed()
+            {
+                let value = if on { "true" } else { "false" };
+                self.form_set(&form.id, None, "dynamic", value);
+            }
+        });
+    }
+
     /// The Inspector's Use It section (Jason, 2026-12-22: "load it into a
     /// tab on the tool bar OR float it"): add the form as a toolbox tab of
     /// a tool set or take it off, or float it beside the pointer.
@@ -121,6 +222,7 @@ impl Operandi {
             .filter(|p| p.panel == panel)
         {
             open.pinned = true;
+            open.opened_from = None;
         }
     }
 }

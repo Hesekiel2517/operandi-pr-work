@@ -164,6 +164,8 @@ mod bevel_activation_clean_spec;
 mod bevel_amendment;
 #[path = "bevel_drag_clean_spec.rs"]
 mod bevel_drag_clean_spec;
+#[path = "bevel_thicken.rs"]
+mod bevel_thicken;
 #[path = "bevel_zero_weight_corners.rs"]
 mod bevel_zero_weight_corners;
 #[path = "big_mesh_probe.rs"]
@@ -1098,8 +1100,12 @@ mod physics_sim_values;
 mod physics_smoke;
 #[path = "physics_smoke_emit_from.rs"]
 mod physics_smoke_emit_from;
+#[path = "physics_smoke_tiles.rs"]
+mod physics_smoke_tiles;
 #[path = "physics_solver_uses.rs"]
 mod physics_solver_uses;
+#[path = "physics_start_size.rs"]
+mod physics_start_size;
 #[path = "physics_surface.rs"]
 mod physics_surface;
 #[path = "physics_surface_blobs.rs"]

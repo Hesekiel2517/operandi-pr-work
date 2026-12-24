@@ -28,7 +28,7 @@ use operandi_core::kits::kit_draw_check::{self, DrawError, Profile};
 use operandi_core::kits::kit_items::{self, KitItemKind};
 use operandi_kit_api::fixture::{EvaluationKind, Reply};
 use operandi_kit_api::identity::{KitGeneration, RequestStamp, SnapshotBasis};
-use operandi_kit_api::interaction::DrawPrimitive;
+use operandi_kit_api::interaction::{DrawPrimitive, Primitive};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -66,6 +66,15 @@ pub(crate) struct Drawing {
     pub(crate) bytes: usize,
     /// App-wide and never reused: GPU stroke lists key on it.
     pub(crate) id: u64,
+}
+
+impl Drawing {
+    /// Whether the list has a preview mesh (drawn as a mesh, A2).
+    pub(crate) fn has_mesh(&self) -> bool {
+        self.list
+            .iter()
+            .any(|draw| matches!(draw.primitive, Primitive::Mesh { .. }))
+    }
 }
 
 /// The worker side of item drawings, so tests can stand in for a worker.
@@ -154,6 +163,7 @@ pub(crate) struct ItemDraws {
     /// New diagnostics for the status line, taken by the app.
     reports: Vec<String>,
     pub(crate) strokes: view::StrokeCache,
+    pub(crate) meshes: view::MeshCache,
 }
 
 impl ItemDraws {
@@ -198,6 +208,12 @@ impl ItemDraws {
             .keys()
             .copied()
             .filter(|id| self.drawing(*id).is_some())
+    }
+
+    /// The drawn items whose drawing has a preview mesh.
+    pub(crate) fn meshed(&self) -> impl Iterator<Item = u64> + '_ {
+        self.drawn()
+            .filter(|id| self.drawing(*id).is_some_and(|d| d.has_mesh()))
     }
 
     /// Diagnostics given since the last call, for the status line.
@@ -376,6 +392,7 @@ impl ItemDraws {
             keep
         });
         self.strokes.retain(|id| seen.contains(&id));
+        self.meshes.retain(|id| seen.contains(&id));
         complete
     }
 
@@ -464,7 +481,8 @@ impl crate::Operandi {
             self.status = line;
         }
         if let Some(gpu) = &mut self.viewport_gpu {
-            gpu.retain_kit_drawings(&self.kit_pythons.item_draws.drawn().collect());
+            let draws = &self.kit_pythons.item_draws;
+            gpu.retain_kit_drawings(&draws.drawn().collect(), &draws.meshed().collect());
         }
         if waiting {
             ctx.request_repaint();

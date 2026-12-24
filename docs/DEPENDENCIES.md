@@ -56,6 +56,12 @@ XInput2 raw events. No new crate. The Windows and Linux pen support follows
 the approach of TextureCraft's pen input (github.com/storytold/texturecraft,
 MIT OR Apache-2.0); no code was copied.
 
+Mesh checks for agents (2026-12-19, `geometry/mesh_report.rs`,
+`geometry/near_miss.rs`, the MCP tool `mesh_check`) follow the approach of
+Bob's per-part checks and its warning for parts that almost touch (Bob,
+github.com/bndrwe/bob, MIT, Copyright (c) 2026 Andrew); no code was copied.
+No new crate.
+
 Keypad keys on Linux and Windows (2026-11-07): egui-winit 0.33.3 (MIT OR
 Apache-2.0, Emil Ernerfeldt and the egui contributors) is vendored in
 `vendor/egui-winit` with a small patch (`operandi.patch`, explained in

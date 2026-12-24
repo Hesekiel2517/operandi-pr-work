@@ -88,7 +88,7 @@ pub struct SmokeDomain {
     pub rich_limit: f64,
     /// Seconds the flame lasts once fuel burns: the air carries it on and
     /// it fades, so a thin burning sheet shows as tongues of flame. 0: the
-    /// flame is only where fuel burns, as before native version 204.
+    /// flame is only where fuel burns, as in files from before it.
     #[serde(skip_serializing_if = "is_no_rich_limit")]
     pub flame_life: f64,
     /// The fewest steps per frame.
@@ -271,8 +271,21 @@ impl SmokeDomain {
     }
 }
 
-/// The most voxels a domain may have (the solver's limit, 256³).
-pub const MAX_VOXELS: u64 = 1 << 24;
+/// The finest and coarsest Voxel Size, m: a tenth of a millimetre is fine
+/// enough for a match flame in close-up (physics plan section 12).
+pub const MIN_VOXEL_SIZE: f64 = 1.0e-4;
+pub const MAX_VOXEL_SIZE: f64 = 10.0;
+
+/// The most voxels a domain may have: 2048³ (physics plan section 12).
+/// The solver's boxes follow the smoke (the CFL Number is never 0 here),
+/// so only the voxels round the smoke cost memory and time, at most 256³
+/// of them together (`operandi_physics::MAX_VOXELS`).
+pub const MAX_VOXELS: u64 = 1 << 33;
+#[cfg(feature = "physics")]
+const _: () = assert!(
+    MAX_VOXELS == operandi_physics::MAX_DOMAIN_VOXELS
+        && crate::physics_estimate::MAX_BUSY_VOXELS == operandi_physics::MAX_VOXELS
+);
 
 /// What a smoke source looks like.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -445,7 +458,7 @@ impl DomainEdit {
     /// change, for the voxel budget.
     pub fn check(&self, current: &SmokeDomain) -> Result<()> {
         match self {
-            DomainEdit::VoxelSize(v) => between("Voxel Size", *v, 0.001, 10.0)?,
+            DomainEdit::VoxelSize(v) => between("Voxel Size", *v, MIN_VOXEL_SIZE, MAX_VOXEL_SIZE)?,
             DomainEdit::Size(v) => {
                 for s in v.to_array() {
                     between("Size", s, 0.01, 1.0e4)?;
@@ -477,7 +490,7 @@ impl DomainEdit {
         let [x, y, z] = next.dims();
         if x.saturating_mul(y).saturating_mul(z) > MAX_VOXELS {
             return Err(format!(
-                "That is {x} × {y} × {z} voxels; a domain may have at most 256³. Use a larger Voxel Size or a smaller box"
+                "That is {x} × {y} × {z} voxels; a domain may have at most 2048³. Use a larger Voxel Size or a smaller box"
             ));
         }
         Ok(())
@@ -655,9 +668,13 @@ impl Scene {
     /// Adds a Smoke Domain at `position`: a VDB Volume item with the
     /// domain settings. The selection is left alone.
     pub fn add_smoke_domain(&mut self, position: DVec3) -> Result<u64> {
+        self.add_smoke_domain_of(SmokeDomain::default(), position)
+    }
+
+    /// [`Self::add_smoke_domain`] with the settings `domain`.
+    pub fn add_smoke_domain_of(&mut self, domain: SmokeDomain, position: DVec3) -> Result<u64> {
         let id = self.add_volume(crate::volume::Volume::default())?;
         let name = self.free_name(DOMAIN_NAME);
-        let domain = SmokeDomain::default();
         let (lo, hi) = domain.local_box();
         let item = self.item_mut(id).expect("just added");
         item.name = name;
@@ -669,6 +686,15 @@ impl Scene {
         item.common.physics = Some(Box::new(PhysicsData::SmokeDomain(domain)));
         Ok(id)
     }
+}
+
+/// Whether `scene` has a fire whose flame lasts (Flame Life, PHYS-Q60),
+/// which an older build would show only where fuel burns
+/// (`scene-features/flame_life.feature`).
+pub(crate) fn has_lasting_flame(scene: &Scene) -> bool {
+    // Without fuel nothing burns, so there is no flame to last.
+    let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
+    fuel && (scene.smoke_domains()).any(|i| i.smoke_domain().is_some_and(|d| d.flame_life != 0.0))
 }
 
 /// The written `.vdb` file of each domain at the current time

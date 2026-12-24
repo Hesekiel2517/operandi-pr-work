@@ -36,6 +36,10 @@ possible.
   packs an open mesh on another thread, once for every copy of its
   content (undo steps too); `Editor::shed_open_copies` then frees the open
   form everywhere the editor keeps it.
+- `mesh_report.rs`, `near_miss.rs`: checks for agents (the MCP tool
+  `mesh_check`): is a mesh a closed solid, its open and non-manifold
+  edges, pieces, holes, volume and where it leaks; and pairs of meshes
+  that almost touch without being joined. They read the mesh only.
 - `mesh_carry.rs`: `MeshCarry`, the one place that carries a mesh's extra
   data (UV maps, weights, normals, sets, labels) through polygon changes.
   Every field of `Mesh` and `MeshAttributes` is named there with no `..`,

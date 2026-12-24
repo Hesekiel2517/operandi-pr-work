@@ -1,16 +1,29 @@
 # Changelog
 
-Notable changes, newest first. The day-to-day build log is
-[docs/PROGRESS.md](docs/PROGRESS.md).
+Notable changes, newest first. Don't add lines here: each pull request's
+changes are one file in [docs/notes](docs/notes/README.md), and they move
+here at a release (`scripts/notes.py whats-new` lists the waiting ones).
 
 ## Unreleased
 
+- Scenes with a lot of animation or many materials stay quick to edit and
+  use far less memory: undo no longer copies all of it at every step, and
+  the undo memory limit counts it.
+- Simulate, Cancel and Clear Cache are in the timeline's button row while
+  the scene has a Dynamics Solver, with the frames done and the time
+  left. Cancel is also a command, `operandi.physics.cancel`.
+- New sand, snow, soil, slurry, liquid and smoke start with a resolution
+  that suits the size of their mesh instead of always 5 cm, and their
+  tabs estimate the number of grains, particles or voxels and the memory
+  a frame takes. Existing scenes keep their values.
+- Animate > Dynamics is sorted into submenus and has Add Surface Force.
 - A Smoke Domain's **Flame Life** makes a fire's flame last: the air
   carries it on and it fades over that many seconds, so a thin burning
   sheet shows as tongues of flame and a burst of fuel as a filled
   fireball. Heat, smoke and the air move as before. 0 (the default) shows
-  the flame only where fuel burns. Scenes using it save as native version
-  204.
+  the flame only where fuel burns. Older versions of Operandi can't open
+  scenes that use it.
+
 - Particles read **radius** (their size) and sand reads **cohesion**
   (pascals that hold grains together), so rules can grow particles or
   make sand wet.
@@ -71,6 +84,11 @@ Notable changes, newest first. The day-to-day build log is
 
 - Big model files (32 MB and up) and kit imports now follow Preferences >
   Defaults, such as the subdivision levels, as other imports do.
+
+- Bevel's **Thicken Polygon** makes a back side for polygons that only touch
+  the rest of the mesh at a corner, and never makes part of one when some
+  connected polygons were left out. With **Group Polygons** off, only the
+  raised polygons stay selected, so a second bevel moves just those (#2193).
 
 - Big LXO scenes open: a CAD model with thousands of parts, or a scene full
   of a renderer plug-in's materials, used to stop at "Metadata record count
