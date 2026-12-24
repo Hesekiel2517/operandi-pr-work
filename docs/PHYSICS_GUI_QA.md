@@ -344,7 +344,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
     Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
     Surface force.
-63. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
+64. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
     Source at y = 0.3 and give the source Velocity [0, 2, 0]. Add
     Particles (Point Emitter) at y = 0.8 with Gravity Scale 0, Rate 0,
     Burst 50, Speed 0. Choose Animate > Dynamics > Forces > Add Smoke Flow Force:
