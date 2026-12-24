@@ -46,8 +46,11 @@ pub struct Info {
 /// out as `&'static str`, and there are as many as kits were changed.
 static KNOWN: RwLock<Vec<&'static Info>> = RwLock::new(Vec::new());
 
+/// A tool whose kit is on, and how to ask the kit.
+type Registered = (KitTool, Arc<Binding>);
+
 /// The tools of the kits that are on, in the order kits came on.
-static ON: LazyLock<RwLock<Vec<(KitTool, Arc<Binding>)>>> = LazyLock::new(Default::default);
+static ON: LazyLock<RwLock<Vec<Registered>>> = LazyLock::new(Default::default);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
