@@ -280,7 +280,7 @@ impl Bridge {
             ),
             def(
                 "item_get",
-                "One item's kind (as scene_info names it), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a mesh its counts and mesh_stack, each step with its values, selection rows (command_help with a row's type gives its units), falloffs (the falloff items it uses, bottom row first, with enable, invert and blend) and status (ok, off, failed or notes); for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
+                "One item's kind (as scene_info names it), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a mesh its counts (evaluated: after its mesh_stack; smoothed: with its smoothed polygons refined, as the view draws and renders and smooth exports read it) and mesh_stack, each step with its values, selection rows (command_help with a row's type gives its units), falloffs (the falloff items it uses, bottom row first, with enable, invert and blend) and status (ok, off, failed or notes); for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
                 json!({"type": "object", "properties": {"item": {"type": "integer", "description": "Item id; default the active item."}, "copies": {"type": "boolean", "description": "Instancers: also list the copies the view shows (default false)."}}, "additionalProperties": false}),
             ),
         ]
@@ -1137,6 +1137,28 @@ pub(crate) fn evaluated_counts(e: &Editor, i: &operandi_core::Item) -> Option<Va
         "vertices": result.mesh.vertices.len(),
         "edges": result.mesh.edges().len(),
         "faces": result.mesh.faces.len(),
+    }))
+}
+
+/// How many polygons `i`'s smoothed polygons bring its finished mesh to, in
+/// the 3D view and in renders and smooth exports. `None` for a mesh without
+/// smoothed polygons, whose own count is the one drawn.
+pub(crate) fn smoothed_counts(e: &Editor, i: &operandi_core::Item) -> Option<Value> {
+    use operandi_core::subdivision;
+    let evaluated = e.mesh_stack.current(&e.scene, i);
+    let mesh = (evaluated.as_ref()).map_or_else(|| i.mesh.open(), |r| &r.mesh);
+    if !subdivision::has_smooth(mesh) {
+        return None;
+    }
+    let view = i.subdivision.clone().unwrap_or_default();
+    let render = subdivision::SubdivisionSettings {
+        subdivision_level: view.subdivision_render_level,
+        catmull_clark_level: view.catmull_clark_render_level,
+        ..view.clone()
+    };
+    Some(json!({
+        "view_faces": subdivision::drawn_polygons(mesh, &view),
+        "render_faces": subdivision::drawn_polygons(mesh, &render),
     }))
 }
 

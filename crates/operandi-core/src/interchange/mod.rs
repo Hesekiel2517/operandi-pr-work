@@ -50,6 +50,9 @@ mod lwo_write;
 pub mod lws;
 #[cfg(test)]
 mod lws_tests;
+mod material_colors;
+#[cfg(test)]
+mod material_colors_tests;
 pub mod mdd;
 mod morph_io;
 #[cfg(test)]
@@ -966,6 +969,17 @@ fn export_polygons(path: &Path, scene: &Scene, format: ExportFormat) -> Result<E
         report
             .notes
             .push(format!("{hidden} hidden item(s) not exported"));
+    }
+    if matches!(
+        format,
+        ExportFormat::Obj | ExportFormat::Fbx | ExportFormat::ThreeMf
+    ) && options.obj_mtl_colors
+        && let Some((materials, notes)) = material_colors::from_shader_tree(scene)
+    {
+        for m in &mut meshes {
+            m.materials.clone_from(&materials);
+        }
+        report.notes.extend(notes);
     }
     let data = match format {
         ExportFormat::Obj => {

@@ -110,7 +110,7 @@ def undo_group(name="Script"):
         _operandi.call("group_end", "")
 
 
-def mesh_get(item=None, flat=False, data=False):
+def mesh_get(item=None, flat=False, data=False, evaluated=False):
     """A mesh item's points and polygons (item space, metres) as
     {"item", "points", "polygons"}. points is a list of (x, y, z), or with
     flat=True one memoryview of doubles x0, y0, z0, x1, ...
@@ -119,15 +119,19 @@ def mesh_get(item=None, flat=False, data=False):
     materials (a tag per polygon), parts, kinds, uvs ({map name: per
     polygon a list of (u, v) per corner, or None}), weights / colors /
     morphs ({map name: {point index: value}}) and creases. So a script can
-    read a mesh, change part of it and write it back."""
-    ok, found, points, polygons = _operandi.mesh_get(item, flat)
+    read a mesh, change part of it and write it back.
+
+    evaluated=True reads the mesh after its Mesh Operations, as renders and
+    exports do, instead of the Base Mesh. A mesh without operations gives
+    its own points and polygons."""
+    ok, found, points, polygons = _operandi.mesh_get(item, flat, evaluated)
     if not ok:
         raise CommandError(found)
     if flat:
         points = memoryview(points).cast("d")
     out = {"item": found, "points": points, "polygons": polygons}
     if data:
-        ok, text = _operandi.mesh_extra(found)
+        ok, text = _operandi.mesh_extra(found, evaluated)
         if not ok:
             raise CommandError(text)
         extra = _json.loads(text)

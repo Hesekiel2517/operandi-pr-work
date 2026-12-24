@@ -36,7 +36,7 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt(
                 "items",
                 "string",
-                "Export only these item ids (comma-separated), in this order. An item whose parent is left out keeps its world place.",
+                "Export only these item ids (comma-separated), in this order; a group brings everything inside it. An item whose parent is left out keeps its world place.",
             ),
             jopt(
                 "local",

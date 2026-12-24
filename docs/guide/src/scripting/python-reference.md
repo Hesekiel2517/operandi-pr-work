@@ -30,11 +30,13 @@ Runs a query (it changes nothing) and returns its answer: a Python value for a J
 
 Every undo step the block makes becomes one, named name. Groups nest: only the outermost one makes the step.
 
-### `operandi.mesh_get(item=None, flat=False, data=False)`
+### `operandi.mesh_get(item=None, flat=False, data=False, evaluated=False)`
 
 A mesh item's points and polygons (item space, metres) as {"item", "points", "polygons"}. points is a list of (x, y, z), or with flat=True one memoryview of doubles x0, y0, z0, x1, ...
 
 data=True adds the rest of the mesh in the shapes mesh_set takes: materials (a tag per polygon), parts, kinds, uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases. So a script can read a mesh, change part of it and write it back.
+
+evaluated=True reads the mesh after its Mesh Operations, as renders and exports do, instead of the Base Mesh. A mesh without operations gives its own points and polygons.
 
 ### `operandi.file_meshes(path)`
 

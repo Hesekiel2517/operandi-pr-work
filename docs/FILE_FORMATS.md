@@ -151,7 +151,10 @@ Each mesh holds at most 100 million points and 100 million polygons
   the base colour and Specular as KHR_materials_specular, no longer
   Color × Diffuse and an IOR) and Operandi's exact settings in `extras`; a
   glTF material from elsewhere imports as a shader tree group (above).
-  LXO and OBJ keep only the tag names for now (MAT-Q06, MAT-Q07).
+  LXO keeps only the tag names for now (MAT-Q06). OBJ, FBX and 3MF carry
+  one plain colour per material, read from the Shader Tree
+  (`interchange/material_colors.rs`); a picture or pattern becomes its
+  average, with a note.
 - Non-manifold or mismatched-winding edges import as protected exceptions
   (tools refuse to edit them) and zero-area polygons as recorded degenerate
   faces, instead of failing the import.

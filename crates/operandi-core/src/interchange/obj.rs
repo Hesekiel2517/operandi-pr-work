@@ -101,6 +101,16 @@ pub(super) fn write(
         point_base += m.mesh.vertices.len();
         uv_base += written;
     }
+    let more_uvs: Vec<&str> = (meshes.iter())
+        .filter(|m| m.mesh.uv_maps.len() > 1)
+        .map(|m| m.name.as_str())
+        .collect();
+    if !more_uvs.is_empty() {
+        notes.push(format!(
+            "OBJ holds one UV map per mesh; only the first is written for: {}",
+            more_uvs.join(", ")
+        ));
+    }
     if lines > 0 {
         notes.push(format!("{lines} polyline(s) written as OBJ lines"));
     }
