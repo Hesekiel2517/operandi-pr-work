@@ -51,6 +51,7 @@ mod flip_gpu_pressure;
 mod flip_grid;
 mod flip_islands;
 mod flip_level;
+mod flip_matter;
 mod flip_packed;
 mod flip_pressure;
 mod flip_reseed;
@@ -59,6 +60,7 @@ mod flip_sheet;
 mod flip_solid_cache;
 mod flip_source;
 mod flip_take;
+mod flip_thin;
 mod flip_values;
 mod flip_viscosity;
 mod flip_world;
@@ -66,6 +68,7 @@ mod forces;
 mod hits;
 pub mod hooks;
 pub mod joint_axes;
+pub mod joint_couple;
 mod mpm;
 mod mpm_axes;
 mod mpm_fill;
@@ -80,6 +83,7 @@ mod opsim_read;
 mod particle_gpu;
 mod particle_world;
 mod particles;
+mod rapier_bond_stress;
 mod rapier_bonds;
 mod rapier_joints;
 mod rapier_sleep;
@@ -135,6 +139,7 @@ pub use forces::{
     ForceTrack, GoalDesc,
 };
 pub use joint_axes::{AxisDrive, AxisMode, JointAxes, JointAxis};
+pub use joint_couple::{Follow, validate_follows};
 pub use mpm::{
     DEFAULT_PB_ITERATIONS, MAX_MPM_GRID_NODES, MAX_MPM_POINTS, MAX_PB_ITERATIONS, MpmDesc,
     MpmFrame, MpmId, MpmMaterial, MpmSolver, MpmSource,
@@ -155,9 +160,9 @@ pub use setup::{
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     BurnMode, FRAME_TILE, FRAME_TILE_VOXELS, FireSettings, MAX_DOMAIN_VOXELS,
-    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS, MAX_VOXELS,
-    SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId, SmokeShape,
-    SmokeSource,
+    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS,
+    MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId,
+    SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
@@ -165,6 +170,8 @@ pub use whitewater::{
     WhitewaterId, WhitewaterKind, WhitewaterWorld, whitewater_step,
 };
 
+#[cfg(test)]
+mod avbd_fast_tests;
 #[cfg(test)]
 mod avbd_tests;
 #[cfg(test)]
@@ -180,6 +187,8 @@ mod clock_tests;
 #[cfg(test)]
 mod cloth_burn_tests;
 #[cfg(test)]
+mod cloth_cloth_tests;
+#[cfg(test)]
 mod cloth_contact_tests;
 #[cfg(test)]
 mod cloth_couple_tests;
@@ -191,6 +200,8 @@ mod cloth_gpu_tests;
 mod cloth_liquid_tests;
 #[cfg(test)]
 mod cloth_rest_tests;
+#[cfg(test)]
+mod cloth_sand_tests;
 #[cfg(test)]
 mod cloth_self_tests;
 #[cfg(test)]
@@ -213,6 +224,8 @@ mod fire_air_tests;
 mod fire_burn_tests;
 #[cfg(test)]
 mod fire_expansion_tests;
+#[cfg(test)]
+mod flame_life_tests;
 #[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
@@ -238,6 +251,8 @@ mod flip_tank_tests;
 #[cfg(test)]
 mod flip_tests;
 #[cfg(test)]
+mod flip_thin_tests;
+#[cfg(test)]
 mod flip_values_tests;
 #[cfg(test)]
 mod flip_viscosity_tests;
@@ -253,6 +268,8 @@ mod frame_step_tests;
 mod hits_tests;
 #[cfg(test)]
 mod joint_axes_tests;
+#[cfg(test)]
+mod joint_couple_tests;
 #[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]
@@ -294,6 +311,8 @@ mod rule_substep_tests;
 #[cfg(test)]
 mod rules_tests;
 #[cfg(test)]
+mod sand_water_tests;
+#[cfg(test)]
 mod scene_probes;
 #[cfg(test)]
 mod setup_tests;
@@ -327,6 +346,8 @@ mod start_contact_tests;
 mod step_cap_tests;
 #[cfg(test)]
 mod test_scenes;
+#[cfg(test)]
+mod track_tests;
 #[cfg(test)]
 mod values_tests;
 #[cfg(test)]

@@ -151,12 +151,12 @@ const SMOKE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, substeps, cfl or maxSubsteps.",
+        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, flameLife, substeps, cfl or maxSubsteps.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.",
+        "The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; flameLife seconds the flame lasts, 0 (only where fuel burns) to 10; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.",
     ),
     ITEM,
 ];
@@ -321,7 +321,7 @@ const CONSTRAINT_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide or enabled; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
+        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide, enabled, follow (a constraint item to follow, or none) or followRatio; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
     ),
     jreq(
         "value",

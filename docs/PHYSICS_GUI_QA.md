@@ -344,7 +344,41 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
     Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
     Surface force.
-64. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
+63. Liquid on a ground without thickness. A one-polygon 4 m plane made a
+    Collider, a 40 cm cube 1 m above it made Liquid, Simulate to frame 60:
+    the water splashes and spreads on the plane, none shows under it. Turn
+    the plane 180° about X: the same. A sphere with its top half deleted,
+    made a Collider, and a smaller cube of Liquid in it: the bowl holds
+    the water.
+64. Coupled constraints. Two 1 m boxes 0.2 m thick standing apart on
+    edge, each made Dynamic with a Hinge to the world through its
+    centre, hinge axes along Z. On the first hinge switch the Motor on
+    (2 rad/s). On the second, under Follow, pick the first and set Ratio
+    to -0.5. Play: the second box turns the other way at half the speed,
+    and after several turns still keeps the ratio. Set Ratio to -2: it
+    turns twice as fast. Make a third box with a Slider (X axis
+    sideways) and let it follow the first hinge with Ratio 0.1: it slides
+    back and forth as a rack would. Two loads on vertical sliders, one
+    twice as heavy, the second following the first with -1: the heavy one
+    sinks, the light one rises as far. Pick Nothing under Follows: the
+    Ratio row greys out. Save, reopen: Follows and Ratio are kept.
+65. Linked copies. A floor collider and a thin box ridge 1 m up. An
+    Instancer puts a 0.2 m cube on eight points in a row 0.25 m apart
+    above the ridge; make it Dynamic. Under Link Copies choose Add Link
+    Constraint: a Ball constraint appears and Link With names it. Play:
+    the row drapes over the ridge as one chain and its ends hang down;
+    pick Nothing and play again: the cubes fall apart. Change the
+    pattern to a Hinge, turned so its X axis is the cubes' Z: the chain
+    only folds about Z. Put the points on a ring and switch Closed Loop
+    on: the ring stays closed. Save, reopen: Link With and Closed Loop
+    are kept.
+66. A flame that lasts. With the fire from item 51 (Rich Limit 3), set
+    **Flame Life** to 0.05 s in the Fire section (its hover text explains
+    it) and simulate again: the thin sheet now trails tongues of flame
+    upward and the flame looks fuller; the smoke and the way the fire
+    rises don't change. Undo puts 0 back. Save, reopen: Flame Life is
+    0.05 s.
+67. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
     Source at y = 0.3 and give the source Velocity [0, 2, 0]. Add
     Particles (Point Emitter) at y = 0.8 with Gravity Scale 0, Rate 0,
     Burst 50, Speed 0. Choose Animate > Dynamics > Forces > Add Smoke Flow Force:
@@ -354,7 +388,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     hang still. Put a pinned cloth and a small dynamic box in the plume:
     both are blown up. Set Flow Domain to None: the solver's tab names the
     force. Save, reopen: Type and Flow Domain stay.
-65. A water balloon (plan section 10). Make a 1 m box a Liquid Material
+68. A water balloon (plan section 10). Make a 1 m box a Liquid Material
     Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
     playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's
     Take In rows, set Take In From to the cube and Take In by Value to
@@ -363,7 +397,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Set Take In From to Nothing: Take In by Value greys out and no water
     comes. Undo: the rows come back, one step each. Save, reopen: the
     three rows stay.
-66. A tap (plan section 15). Add a cube 0.1 m wide at y = 0.6 and make it
+69. A tap (plan section 15). Add a cube 0.1 m wide at y = 0.6 and make it
     a Liquid Material Body; Domain: Automatic off, Min −0.5, 0, −0.5, Max
     0.5, 0.8, 0.5; Start Velocity 0, −1, 0. Under Behaviour, Keep Full
     Start and Keep Full End are grey and say to switch Keep Full on. Switch

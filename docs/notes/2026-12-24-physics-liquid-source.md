@@ -18,4 +18,4 @@
   `scene-features/keep_full.feature`, `physics_continua::has_keep_full`;
   channel `continuumKeepFull`). App: the three rows under Behaviour. Tests:
   `flip_source_tests.rs` (physics, 7), `tests/physics_liquid_source.rs`
-  (core, 4). GUI QA item 66, not hand-checked.
+  (core, 4). GUI QA item 69, not hand-checked.

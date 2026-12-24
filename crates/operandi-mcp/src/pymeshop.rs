@@ -512,17 +512,22 @@ fn set_code(b: &mut Bridge, args: &Map<String, Value>) -> Result<Value> {
     Ok(out)
 }
 
+/// The list `args` gives for `key` (none when left out); anything else is
+/// an error, so a wrong shape isn't silently ignored.
+fn rows<'a>(args: &'a Map<String, Value>, key: &str, shape: &str) -> Result<&'a [Value]> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(list)) => Ok(list),
+        Some(_) => Err(format!("{key} is {shape}")),
+    }
+}
+
 fn channels(b: &mut Bridge, args: &Map<String, Value>) -> Result<Value> {
     let r = resolve(&b.editor, args, false)?.ok_or("no Python Mesh Op")?;
     let mut v = op_values(&b.editor, r)?;
     let mut changed = Vec::new();
     let mut removed = Vec::new();
-    for row in args
-        .get("set")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for row in rows(args, "set", "a list of {name, type, value, label}")? {
         let row = row.as_object().ok_or("each set row is an object")?;
         let name = req_str(row, "name")?;
         py::check_name(name)?;
@@ -561,12 +566,7 @@ fn channels(b: &mut Bridge, args: &Map<String, Value>) -> Result<Value> {
         }
         changed.push(name.to_owned());
     }
-    for name in args
-        .get("remove")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for name in rows(args, "remove", "a list of channel names")? {
         let name = name.as_str().ok_or("remove takes channel names")?;
         let before = v.channels.len();
         v.channels.retain(|c| c.name != name);
