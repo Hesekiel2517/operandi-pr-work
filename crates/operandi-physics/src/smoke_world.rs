@@ -55,7 +55,7 @@ use crate::smoke_pressure::{Boundary, face_sides, project_expanding};
 use crate::smoke_window::{MARGIN, Window, copy_shared};
 
 /// Density or fuel below this is nothing, so the active box stays tight.
-const AMOUNT_CUTOFF: f32 = 1.0e-5;
+pub(crate) const AMOUNT_CUTOFF: f32 = 1.0e-5;
 /// Kelvin closer to ambient than this is ambient.
 const HEAT_CUTOFF: f32 = 1.0e-3;
 /// kg/m³ of air: a force in newtons acts on a voxel's worth of it.
@@ -411,18 +411,18 @@ impl SmokeWorld {
             SmokeAdvection::Reflection => {
                 let half = 0.5 * at.h;
                 self.advect_box(&box_, grid, None, half);
-                self.act(&box_, grid, half);
+                let burning = self.act(&box_, grid, half);
                 let carried = [grid.u.clone(), grid.v.clone(), grid.w.clone()];
-                self.project_box(&box_, grid);
+                self.project_box(&box_, grid, &burning);
                 let reflected = reflect(&carried, [&grid.u, &grid.v, &grid.w]);
                 self.advect_box(&box_, grid, Some(&reflected), half);
-                self.act(&box_, grid, half);
-                self.project_box(&box_, grid);
+                let burning = self.act(&box_, grid, half);
+                self.project_box(&box_, grid, &burning);
             }
             _ => {
                 self.advect_box(&box_, grid, None, at.h);
-                self.act(&box_, grid, at.h);
-                self.project_box(&box_, grid);
+                let burning = self.act(&box_, grid, at.h);
+                self.project_box(&box_, grid, &burning);
             }
         }
     }
@@ -434,19 +434,21 @@ impl SmokeWorld {
         let on_card = self
             .gpu
             .as_ref()
-            .is_some_and(|gpu| advect_grid_gpu(gpu, b.d, b.closed, grid, faces, h));
+            .is_some_and(|gpu| advect_grid_gpu(gpu, b, grid, faces, h));
         #[cfg(not(feature = "gpu"))]
         let on_card = false;
         if !on_card {
-            advect_grid(b.d, b.closed, grid, faces, h);
+            let carry_flame = b.run.desc.fire.is_some_and(|f| f.flame_life > 0.0);
+            advect_grid(b.d, b.closed, grid, (faces, carry_flame), h);
         }
     }
 
     /// What happens in a step besides moving and projecting, over `h`
     /// seconds: bodies and other matter empty their voxels, points stir
     /// the air, sources add, fuel burns, smoke and heat fade, and the
-    /// forces push.
-    fn act(&self, b: &StepBox, grid: &mut SmokeGrid, h: f32) {
+    /// forces push. Returns the fuel burned a second in each voxel (empty
+    /// without a fire), for the projection.
+    fn act(&self, b: &StepBox, grid: &mut SmokeGrid, h: f32) -> Vec<f32> {
         for (c, _) in b.solids.solid.iter().enumerate().filter(|(_, s)| **s) {
             grid.density[c] = 0.0;
             grid.temperature[c] = 0.0;
@@ -461,15 +463,16 @@ impl SmokeWorld {
         for source in &b.run.desc.sources {
             emit(b.d, source, grid, &b.solids.solid, &self.live, &at);
         }
-        burn(b.run, grid, h);
+        let burning = burn(b.run, grid, h);
         fade(b.run, grid, h);
         self.add_forces(b.run, b.d, grid, &b.solids.solid, frame, t, h);
+        burning
     }
 
     /// The pressure projection: the velocity becomes divergence-free, or,
     /// where fuel burns with an expansion, spreads out as much as the
-    /// burning makes gas.
-    fn project_box(&self, b: &StepBox, grid: &mut SmokeGrid) {
+    /// `burning` makes gas (the step's, not the lasting flame).
+    fn project_box(&self, b: &StepBox, grid: &mut SmokeGrid, burning: &[f32]) {
         let boundary = Boundary {
             solid: &b.solids.solid,
             solid_velocity: &b.solids.velocity,
@@ -477,7 +480,7 @@ impl SmokeWorld {
             liquid: None,
         };
         let expansion = (b.run.desc.fire).filter(|f| f.expansion > 0.0).map(|f| {
-            grid.flame
+            burning
                 .iter()
                 .map(|&burning| burning * f.expansion)
                 .collect::<Vec<f32>>()
@@ -799,7 +802,14 @@ fn reach_of(run: &SmokeRun, boxes: &[SmokeGrid], h: f32) -> usize {
 /// Moves the channels and `faces` (the grid's own velocity when `None`)
 /// along the grid's velocity for `h` seconds; the moved faces become the
 /// grid's velocity.
-fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<&Faces>, h: f32) {
+/// `carry_flame`: the flame lasts (a fire's `flame_life`) and moves too.
+fn advect_grid(
+    d: &Dims,
+    closed: [bool; 6],
+    grid: &mut SmokeGrid,
+    (faces, carry_flame): (Option<&Faces>, bool),
+    h: f32,
+) {
     let vel = Velocity {
         u: &grid.u,
         v: &grid.v,
@@ -830,8 +840,10 @@ fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<
         })
         .collect();
     // Only channels with something in them need moving.
+    let flame = carry_flame.then_some(&mut grid.flame);
     let mut moving: Vec<&mut Vec<f32>> = [&mut grid.density, &mut grid.temperature, &mut grid.fuel]
         .into_iter()
+        .chain(flame)
         .filter(|f| f.iter().any(|&v| v != 0.0))
         .collect();
     let sources: Vec<&[f32]> = moving.iter().map(|f| f.as_slice()).collect();
@@ -851,13 +863,14 @@ fn advect_grid(d: &Dims, closed: [bool; 6], grid: &mut SmokeGrid, faces: Option<
 #[cfg(feature = "gpu")]
 fn advect_grid_gpu(
     gpu: &crate::smoke_gpu::SmokeGpu,
-    d: &Dims,
-    closed: [bool; 6],
+    b: &StepBox,
     grid: &mut SmokeGrid,
     faces: Option<&Faces>,
     h: f32,
 ) -> bool {
     use crate::smoke_gpu::GpuField;
+    let (d, closed) = (b.d, b.closed);
+    let carry_flame = b.run.desc.fire.is_some_and(|f| f.flame_life > 0.0);
     let still = [&grid.u, &grid.v, &grid.w]
         .iter()
         .all(|f| f.iter().all(|&v| v == 0.0));
@@ -878,8 +891,9 @@ fn advect_grid_gpu(
         })
         .collect();
     // Only channels with something in them need moving.
-    let channels = [&grid.density, &grid.temperature, &grid.fuel];
-    let moving: Vec<usize> = (0..3)
+    let channels = [&grid.density, &grid.temperature, &grid.fuel, &grid.flame];
+    let count = if carry_flame { 4 } else { 3 };
+    let moving: Vec<usize> = (0..count)
         .filter(|&k| channels[k].iter().any(|&v| v != 0.0))
         .collect();
     for &k in &moving {
@@ -898,7 +912,8 @@ fn advect_grid_gpu(
         let field = match k {
             0 => &mut grid.density,
             1 => &mut grid.temperature,
-            _ => &mut grid.fuel,
+            2 => &mut grid.fuel,
+            _ => &mut grid.flame,
         };
         crate::smoke_advect::keep_amount(field, &mut values);
         *field = values;
@@ -1061,23 +1076,40 @@ pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Option<Vec<
     Some(cells)
 }
 
-/// Hot enough fuel burns into heat, smoke and flame.
-fn burn(run: &SmokeRun, grid: &mut SmokeGrid, h: f32) {
+/// Hot enough fuel burns into heat, smoke and flame. Returns the fuel
+/// burned a second in each voxel (empty without a fire). The flame is
+/// that burning, or, with a `flame_life`, what is left of the flame
+/// carried here plus the burning's share of a step: a voxel that keeps
+/// burning at one rate comes to a flame of that rate.
+fn burn(run: &SmokeRun, grid: &mut SmokeGrid, h: f32) -> Vec<f32> {
     let Some(fire) = run.desc.fire else {
-        return;
+        return Vec::new();
     };
-    for c in 0..grid.fuel.len() {
+    let kept = fire.flame_kept(h);
+    let mut burning = vec![0.0; grid.fuel.len()];
+    for (c, rate) in burning.iter_mut().enumerate() {
         let fuel = grid.fuel[c];
         if fuel > 0.0 && grid.temperature[c] >= fire.ignition_temperature {
             let burned = fire.burn.burned(fuel, fire.burn_rate * fire.air(fuel), h);
             grid.fuel[c] = fuel - burned;
             grid.temperature[c] += fire.heat * burned;
             grid.density[c] += fire.smoke * burned;
-            grid.flame[c] = burned / h;
-        } else {
-            grid.flame[c] = 0.0;
+            *rate = burned / h;
         }
+        grid.flame[c] = match kept {
+            Some(kept) => lasting_flame(grid.flame[c], *rate, kept),
+            None => *rate,
+        };
     }
+    burning
+}
+
+/// A lasting flame after a step: `kept` of the flame carried here (none
+/// below zero, which the carrying can leave), and `1 - kept` of the step's
+/// `burning`; gone once too faint to see.
+pub(crate) fn lasting_flame(flame: f32, burning: f32, kept: f32) -> f32 {
+    let flame = flame.max(0.0) * kept + burning * (1.0 - kept);
+    if flame < AMOUNT_CUTOFF { 0.0 } else { flame }
 }
 
 /// Density and heat fade; what is left below the cut-offs is gone.

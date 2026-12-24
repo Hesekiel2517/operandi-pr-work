@@ -156,9 +156,9 @@ pub use setup::{
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     BurnMode, FRAME_TILE, FRAME_TILE_VOXELS, FireSettings, MAX_DOMAIN_VOXELS,
-    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS, MAX_VOXELS,
-    SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId, SmokeShape,
-    SmokeSource,
+    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS,
+    MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId,
+    SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
@@ -220,6 +220,8 @@ mod fire_air_tests;
 mod fire_burn_tests;
 #[cfg(test)]
 mod fire_expansion_tests;
+#[cfg(test)]
+mod flame_life_tests;
 #[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]

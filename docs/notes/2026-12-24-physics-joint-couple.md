@@ -21,7 +21,7 @@
   `joint_couple_tests.rs` (gears keep the ratio over many turns, a gear
   train, a rack and pinion, a pulley sinking at g/3, resume, bad
   couplings), core `tests/physics_constraint_follow.rs`. Not hand-checked:
-  docs/PHYSICS_GUI_QA.md item 63.
+  docs/PHYSICS_GUI_QA.md item 64.
 - **An Instancer's copies joined one to the next: chains, tracks, bead
   strings (PHYS-Q61).** Core `physics_replica_links.rs`: a Dynamic
   Instancer with a Link constraint (`PhysicsBody::link`, `link_closed`;
@@ -32,7 +32,7 @@
   Link Copies section with Add Link Constraint. Tests:
   `tests/physics_replica_links.rs` (a chain drapes over a ridge without
   stretching while unlinked copies fall apart, a closed ring, save and
-  reopen). Not hand-checked: docs/PHYSICS_GUI_QA.md item 64.
+  reopen). Not hand-checked: docs/PHYSICS_GUI_QA.md item 65.
 - Tracks from ordinary parts: `operandi-physics/src/track_tests.rs` builds
   a closed loop of hinged links around two wheels (friction only, no
   teeth). It runs with its drive wheel without slipping, and two loops on a
