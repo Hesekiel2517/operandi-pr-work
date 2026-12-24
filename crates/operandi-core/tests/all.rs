@@ -583,6 +583,8 @@ mod kit_api_contract;
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
 mod kit_compatibility;
+#[path = "kit_guide.rs"]
+mod kit_guide;
 #[path = "kit_hydra.rs"]
 mod kit_hydra;
 #[path = "kit_item_kinds.rs"]

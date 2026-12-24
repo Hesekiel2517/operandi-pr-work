@@ -14,11 +14,14 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | API | Adds | Operandi |
 |---|---|---|
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
-| 2 | `[[command]]` and `[[command.arg]]`; `[[menu]]`, `[[panel]]`, `[[panel.field]]`, `[[panel.button]]` | kit commands; the Kits menu and kit panels |
+| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]` | kit commands; the Kits menu, panels and views; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
+| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
-API 4 is reserved. Use the [API 4 contract preview](api4-contract.md)
-for SDK preflight and fixture work. The installed-kit loader supports API 1–3.
+An API 4 kit is a different sort of kit: its code runs in a program of its
+own beside Operandi. Its `kit.toml` takes only the tables on [API 4 worker
+kits](api4-contract.md), so one kit can't have both a panel from this page
+and an API 4 tool. The rest of this page is about API 1 to 3.
 
 - A kit for a **newer** API than the running Operandi is refused with
   "This kit needs kit API N; this Operandi has API M. Update Operandi to
@@ -145,6 +148,81 @@ queries, names) is in [kit commands](commands.md).
 | `label` | text | no | Shown in help. |
 | `choices` | list of text | only for `choice` | The allowed values; any case when typed. Refused on other types. |
 
+## [python]
+
+API 2, once. The kit has a Python part. The full behaviour is on [the
+Python part of a kit](python.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `path` | text | no | The folder inside the kit that holds the module named like the kit's id. Default `python`. |
+| `[[python.command]]` | tables | no | Commands that call the module's functions. |
+
+### [[python.command]]
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | text | yes | Letters and digits, starting lower case. The command is `<kit id>.<name>`, and it calls the function `<name>`. |
+| `label` | text | yes | Shown in the undo list and the status line. |
+| `description` | text | no | One sentence. |
+| `args` | list of text | no | The names of the values it takes. |
+
+## [permissions]
+
+API 2, once. What the kit's Python reaches outside the kit. The person
+sees it before turning the kit on ([permissions](python.md#permissions)).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `network` | list of text | no | `localhost`, `127.0.0.1` or `[::1]` with a port (`"localhost:8980"`). |
+| `folders` | list of text | no | Folders starting with `{cache}`, `{data}`, `{documents}`, `{home}` or `{temp}`. |
+| `programs` | list of text | no | Programs it starts, by name. |
+
+## [[meshop]]
+
+API 2. One table per Mesh Stack operation; needs `[python]`. The full
+behaviour is on [mesh operations](mesh-operations.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | text | yes | Letters and digits, starting lower case; the type is `<kit id>.<name>.item`. |
+| `label` | text | yes | Its name in Add Operator. |
+| `folder` | text | no | Its folder in Add Operator, subfolders split by `/`. Default `Kits`. |
+| `function` | text | no | The Python function; default the name. |
+| `selection` | true/false | no | It has a Selection input for polygons. |
+| `time` | true/false | no | The result depends on the scene time. |
+| `[[meshop.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
+
+## Field kinds
+
+`[[meshop.field]]`, `[[item.field]]`, `[[material.field]]`,
+`[[importer.option]]` and `[[panel.field]]` describe a value the same way:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `key` | text | yes | The value's name in code and in saved scenes. Don't change it once people use the kit. |
+| `label` | text | yes | What the person sees. |
+| `kind` | text | yes | See below. |
+| `default` | by kind | no | The kind's own default when left out. |
+| `min`, `max` | integer | no | Only for `count`. Default 0 to 1000. |
+| `choices` | list of text | for `choice` | The names to choose from. |
+| `hint` | text | no | A tooltip. Not on panel fields. |
+
+| Kind | Holds | Where |
+|---|---|---|
+| `distance` | A length in meters | everywhere |
+| `angle` | An angle: degrees in a panel, radians in the others | everywhere |
+| `percent` | A percentage: as shown in a panel (50), a fraction in the others (0.5) | everywhere |
+| `number` | Any number | everywhere |
+| `count` | A whole number | everywhere |
+| `choice` | The place in `choices`, counting from 0 | everywhere |
+| `check` | `true` or `false` | everywhere |
+| `text` | Text | everywhere |
+| `item` | An item's id | mesh operations, items, materials |
+| `items` | A list of item ids | mesh operations, items, materials |
+| `color` | Three numbers | materials |
+| `file` | A path, with a **Browse…** button | panels |
+
 ## [[menu]]
 
 API 2. One entry in the Kits menu. Details: [kit menus and panels](ui.md).
@@ -158,17 +236,51 @@ API 2. One entry in the Kits menu. Details: [kit menus and panels](ui.md).
 
 ## [[panel]]
 
-API 2. A panel, a window listed under Layout > Windows/Palettes.
+API 2. A panel, a window listed under Layout > Windows/Palettes. Details:
+[kit menus and panels](ui.md).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `id` | text | yes | Letters and digits, starting lower case; unique in the kit. |
 | `label` | text | yes | The window's title. |
 | `status` | text | no | A status line with this text until `operandi.kit.panelSet ... key:status` sets another. |
-| `[[panel.field]]` | tables | no | `key`, `label`, `kind` (`distance`, `angle`, `percent`, `number`, `count`, `choice`, `check`, `text`), `default`, `min`/`max` (count), `choices` (choice). |
-| `[[panel.button]]` | tables | no | `label` and `command` (as for `[[menu]]`); the panel's values fill the command's arguments of the same names. |
+| `sections` | list of text | no | The order of the foldable sections. It then names every section used. |
 
-A panel needs a field, a button or a status.
+A panel needs a field, a button or a status. Its other tables:
+
+### [[panel.field]]
+
+The keys of [field kinds](#field-kinds), and:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `section` | text | no | The foldable section it sits in. |
+| `extensions` | list of text | no | `file`: the types **Browse…** offers. |
+| `save` | true/false | no | `file`: **Browse…** asks where to save a new file. |
+| `folder` | true/false | no | `file`: **Browse…** asks for a folder. |
+
+### [[panel.button]]
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `label` | text | yes | The button's text. |
+| `command` | text | yes | As for `[[menu]]`. The panel's values fill the command's arguments of the same names. |
+| `icon` | text | no | A built-in icon by its icon-grid name. |
+| `section` | text | no | The foldable section it sits in. |
+| `auto` | true/false | no | The button isn't shown; it runs when a value changes. |
+
+### [[panel.image]]
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `path` | text | yes | A picture file inside a folder listed in `[permissions]`. |
+| `label` | text | no | A caption above it. |
+
+## [[view]]
+
+API 2. A pane for the layout that shows a picture or a stack. All its
+fields, with `[[view.button]]` and `[[view.choice]]`, are on [kit
+views](views.md).
 
 ## [[renderer]]
 
@@ -200,7 +312,7 @@ tables last. The full behaviour is on [item kinds](items.md).
 | `label` | text | yes | The new item's name and its Properties tab heading. |
 | `version` | integer | no | Default 1; saved on each item. |
 | `size` | three numbers | no | Its box in metres, centred on its origin; default `[1.0, 1.0, 1.0]`. |
-| `[[item.field]]` | tables | no | As `[[meshop.field]]`. |
+| `[[item.field]]` | tables | no | See [field kinds](#field-kinds). |
 
 ## [[material]]
 
@@ -214,7 +326,7 @@ materials](materials.md).
 | `label` | text | yes | The new layer's name and its Properties heading. |
 | `version` | integer | no | Default 1; saved on each layer. |
 | `color` | three numbers | no | The stand-in colour Cycles shows, linear RGB 0 to 1; default `[0.5, 0.5, 0.5]`. |
-| `[[material.field]]` | tables | no | As `[[meshop.field]]`. |
+| `[[material.field]]` | tables | no | See [field kinds](#field-kinds). |
 
 ## [hydra]
 
