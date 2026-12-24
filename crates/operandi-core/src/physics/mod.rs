@@ -53,6 +53,8 @@ pub mod physics_particles_channels;
 pub mod physics_point_values;
 #[cfg(feature = "physics")]
 pub mod physics_replica_adapter;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_replica_links;
 pub mod physics_replicas;
 #[cfg(feature = "physics")]
 pub mod physics_reshape;

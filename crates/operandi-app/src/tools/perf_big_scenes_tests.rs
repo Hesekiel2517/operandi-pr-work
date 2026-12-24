@@ -370,6 +370,81 @@ fn wire_cost(b: &Bench, a: &mut Operandi, name: &str) {
     b.frame(a, vec![]);
 }
 
+/// OPERANDI_PERF_SURFACE: where a turning view's time goes with no wire over
+/// the fills. A user's 47M-triangle scene of 1,856 meshes turned at
+/// 35 ms a frame with no wire, where another program took 19 ms
+/// (2026-12-24). Full turns, each changing one thing from the first:
+/// no wire; no smoothing (one sample a pixel); half the view each way;
+/// the flat unlit style; no outline of the selection and no grid; and no
+/// meshes at all (what the rest of the window costs). Each with the time
+/// the frame took to hand to the card (`cpu_ms`) beside the whole.
+fn fill_cost(b: &Bench, a: &mut Operandi, name: &str) {
+    use crate::graphics::draw_calls;
+    let turn = |b: &Bench, a: &mut Operandi, what: &str| {
+        b.frame(a, vec![]);
+        b.frame(a, vec![]);
+        let calls = draw_calls::total();
+        let (mut whole, mut cpu) = (Vec::new(), Vec::new());
+        for _ in 0..120 {
+            a.camera.yaw += std::f64::consts::TAU / 120.;
+            let t = Instant::now();
+            std::hint::black_box(crate::tests::draw(a, &b.ctx, b.size, vec![]));
+            cpu.push(ms(t));
+            let _ = b
+                .device
+                .poll(egui_wgpu::wgpu::PollType::wait_indefinitely());
+            whole.push(ms(t));
+        }
+        whole.sort_by(f64::total_cmp);
+        cpu.sort_by(f64::total_cmp);
+        println!(
+            "PERF {name}/fill_{what} median_ms={:.1} p95_ms={:.1} cpu_ms={:.1} draws={} view={}x{}",
+            whole[60],
+            whole[114],
+            cpu[60],
+            (draw_calls::total() - calls) / 120,
+            b.size.x,
+            b.size.y,
+        );
+    };
+    let shown = a.display.settings;
+    a.display.settings.active.overlay = crate::view_display::Overlay::None;
+    a.display.settings.inactive.overlay = crate::view_display::Overlay::None;
+    a.display.settings.drawing.item_mode_wireframe = false;
+    let no_wire = a.display.settings;
+    println!(
+        "PERF {name}/fill_styles active={:?} inactive={:?}",
+        no_wire.active.style, no_wire.inactive.style
+    );
+    turn(b, a, "no_wire");
+    if let Some(gpu) = a.viewport_gpu.as_mut() {
+        let samples = gpu.set_system_samples(1);
+        turn(b, a, &format!("one_sample_was_{samples}"));
+        if let Some(gpu) = a.viewport_gpu.as_mut() {
+            gpu.set_system_samples(samples);
+        }
+    }
+    let half = Bench {
+        ctx: b.ctx.clone(),
+        device: b.device.clone(),
+        size: b.size * 0.5,
+        budget: b.budget,
+    };
+    turn(&half, a, "half_view");
+    a.display.settings.active.style = crate::view_display::Style::Solid;
+    a.display.settings.inactive.style = crate::view_display::Style::Solid;
+    turn(b, a, "flat_style");
+    a.display.settings = no_wire;
+    a.display.settings.drawing.selected_outline = false;
+    a.display.settings.drawing.grid = false;
+    turn(b, a, "no_outline_no_grid");
+    a.display.settings = no_wire;
+    a.display.settings.drawing.meshes = false;
+    turn(b, a, "no_meshes");
+    a.display.settings = shown;
+    b.frame(a, vec![]);
+}
+
 #[test]
 #[ignore = "opt-in big-scene measurement (OPERANDI_PERF_FILE)"]
 fn perf_big_scene() {
@@ -379,6 +454,14 @@ fn perf_big_scene() {
     };
     let name = std::env::var("OPERANDI_PERF_NAME").unwrap_or_else(|_| "scene".into());
     let only = std::env::var("OPERANDI_PERF_ONLY").unwrap_or_default();
+    // OPERANDI_PERF_FULL_FILL: fills hand their pixels everything, as
+    // before the lean outputs (gpu.rs `fill_entry`), for a before.
+    crate::gpu::FULL_FILL_TRIAL.set(std::env::var_os("OPERANDI_PERF_FULL_FILL").is_some());
+    // OPERANDI_PERF_FULL_CORNERS: plain meshes keep full corners, as a
+    // mesh with UVs has them, to time the full fill on any scene.
+    crate::graphics::fill_slim::set_full_only(
+        std::env::var_os("OPERANDI_PERF_FULL_CORNERS").is_some(),
+    );
     let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);
@@ -689,6 +772,9 @@ fn perf_big_scene() {
     }
     if std::env::var_os("OPERANDI_PERF_WIRES").is_some() {
         wire_cost(&b, &mut a, &name);
+    }
+    if std::env::var_os("OPERANDI_PERF_SURFACE").is_some() {
+        fill_cost(&b, &mut a, &name);
     }
     println!("PERF {name}/rss_after_orbit_mb {:.0}", rss_mb());
     println!("{}", memory_line(&name, "orbit", &card));

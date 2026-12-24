@@ -163,6 +163,31 @@ pub struct PhysicsConstraint {
     /// they are as new.
     #[serde(default = "boxed_axes", skip_serializing_if = "is_default_axes")]
     pub axes: Box<Axes>,
+    /// The constraint item whose motion this one follows (scene feature
+    /// `constraint_follow`; operandi-physics joint_couple.rs): gears, racks, pulleys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow: Option<u64>,
+    /// Its motion per unit of the one it follows. Left out of the file
+    /// at its default.
+    #[serde(
+        default = "default_follow_ratio",
+        skip_serializing_if = "is_default_follow_ratio"
+    )]
+    pub follow_ratio: f64,
+}
+
+/// A follower turns the other way at the same rate unless set: two gears
+/// of one size.
+pub const DEFAULT_FOLLOW_RATIO: f64 = -1.0;
+/// The largest ratio either way.
+pub const FOLLOW_RATIO_LIMIT: f64 = 1.0e4;
+
+fn default_follow_ratio() -> f64 {
+    DEFAULT_FOLLOW_RATIO
+}
+
+fn is_default_follow_ratio(v: &f64) -> bool {
+    *v == DEFAULT_FOLLOW_RATIO
 }
 
 impl Default for PhysicsConstraint {
@@ -186,6 +211,8 @@ impl Default for PhysicsConstraint {
             collide: false,
             enabled: true,
             axes: boxed_axes(),
+            follow: None,
+            follow_ratio: DEFAULT_FOLLOW_RATIO,
         }
     }
 }
@@ -212,6 +239,9 @@ pub enum ConstraintEdit {
     Enabled(bool),
     /// One axis of a Custom constraint.
     Axis(usize, AxisEdit),
+    /// The constraint item it follows, or none.
+    Follow(Option<u64>),
+    FollowRatio(f64),
 }
 
 impl ConstraintEdit {
@@ -235,6 +265,8 @@ impl ConstraintEdit {
             ConstraintEdit::Collide(_) => "Collide Connected",
             ConstraintEdit::Enabled(_) => "Constraint Enabled",
             ConstraintEdit::Axis(_, e) => e.label(),
+            ConstraintEdit::Follow(_) => "Constraint Follows",
+            ConstraintEdit::FollowRatio(_) => "Follow Ratio",
         }
     }
 
@@ -287,6 +319,8 @@ impl ConstraintEdit {
                 Err(format!("A constraint has {AXIS_COUNT} axes"))
             }
             ConstraintEdit::Axis(_, e) => e.check(),
+            ConstraintEdit::FollowRatio(v) if *v == 0.0 => Err("Follow Ratio can't be 0".into()),
+            ConstraintEdit::FollowRatio(v) => within("Follow Ratio", *v, FOLLOW_RATIO_LIMIT),
             _ => Ok(()),
         }
     }
@@ -315,6 +349,8 @@ impl ConstraintEdit {
                     e.apply(axis);
                 }
             }
+            ConstraintEdit::Follow(v) => c.follow = v,
+            ConstraintEdit::FollowRatio(v) => c.follow_ratio = v,
         }
     }
 }
@@ -370,4 +406,12 @@ impl Scene {
         })));
         Ok(id)
     }
+}
+
+/// Whether a constraint in `scene` follows another one
+/// (`scene-features/constraint_follow.feature`).
+pub(crate) fn has_constraint_follow(scene: &Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_constraint())
+        .any(|c| c.follow.is_some())
 }

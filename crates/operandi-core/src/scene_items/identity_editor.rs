@@ -118,6 +118,15 @@ impl Editor {
         // what the command touches is then known against the scene as it
         // was here, which is the one its undo step starts from and the one
         // the identities last saw (stamped_items.rs, huge-scene D3).
+        // A primitive's new item, still empty when another tool is picked,
+        // goes first; if that tool refuses, nothing has changed.
+        if self.session.dispatch_depth == 0
+            && let Some(mut staged) = self.without_empty_new_item(&cmd)
+        {
+            staged.dispatch_transaction(cmd, report)?;
+            *self = *staged;
+            return Ok(());
+        }
         if self.session.dispatch_depth == 0 {
             self.cancel_channel_haul_drag();
             self.scene.items.rebase();

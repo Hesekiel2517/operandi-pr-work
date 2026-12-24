@@ -35,6 +35,9 @@ impl ClothWorld {
             && d.lines.is_empty()
             && !d.triangles.is_empty()
             && (!d.collide || self.card_shapes.shapes.iter().all(Option::is_some))
+            // Pushing bodies and meeting liquid or sand need the CPU's
+            // contact passes (cloth_couple.rs, cloth_liquid.rs).
+            && !(d.push_bodies && d.collide)
     }
 
     /// Steps `run` into the next frame on the graphics card. False (and

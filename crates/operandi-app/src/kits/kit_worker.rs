@@ -1,8 +1,12 @@
 //! Kit Manager activation of one supervised API 4 process per kit.
 
+mod approval;
 mod callbacks;
 mod driver_host;
 mod evaluation;
+pub(super) mod jobs;
+#[cfg(test)]
+mod jobs_tests;
 mod mesh_positions;
 mod surfaces;
 mod tool;
@@ -22,18 +26,21 @@ use operandi_core::kits::kit_worker_package::{
     is_worker_folder,
 };
 use operandi_kit_worker::api::capability::{Capability, Catalog};
-use operandi_kit_worker::api::fixture::{EvaluationKind, Request, Target};
+use operandi_kit_worker::api::fixture::{EvaluationKind, Reply, Request, Target};
 use operandi_kit_worker::api::identity::{
     Document, KitGeneration, Revision, Sequence, Snapshot, SnapshotBasis,
 };
 use operandi_kit_worker::api::interaction::{Input, Modifiers};
-use operandi_kit_worker::{Event, WORKER_ARG, Worker, echo, native::NativeKit, serve_bulk};
+use operandi_kit_worker::{Event, WORKER_ARG, Worker, echo, native::NativeKit, serve_kit};
+use operandi_kit_worker::{Loaded, Outbox};
+use operandi_python::kit_jobs;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::Duration;
+pub(super) use surfaces::widget_surfaces;
 
 /// Startup includes the runtime and the kit's top-level imports.
 const STARTUP: Duration = Duration::from_secs(5);
@@ -51,18 +58,29 @@ pub(crate) struct Workers {
     tool: Option<tool::LiveTool>,
     document: Option<Document>,
     mesh_generations: BTreeSet<KitGeneration>,
+    /// Kits turned off whose `stop()` hasn't run yet.
+    leaving: Vec<jobs::Leaving>,
 }
 
 struct Activation {
+    name: String,
     digest: String,
     interaction: Interaction,
     writes_channels: bool,
     contract: Option<KitContract>,
     drivers: Vec<DriverContribution>,
+    /// The installed files are checked against the approval, so the parts of the kit
+    /// that need no worker (menus, panels, importers...) are on. They stay
+    /// on when its worker fails.
+    checked: bool,
     state: State,
 }
 
 enum State {
+    /// Reading the installed files to compare them with the approval.
+    Checking(Receiver<Result<WorkerPackage>>),
+    /// The kit has no program of its own to run.
+    NoWorker,
     Loading(Receiver<Result<WorkerStage>>),
     Starting(Worker),
     Probing(Worker),
@@ -70,7 +88,46 @@ enum State {
     Failed(String),
 }
 
+impl Activation {
+    /// A kit with no worker yet, or none any more.
+    fn idle(state: State) -> Self {
+        Self {
+            name: String::new(),
+            digest: String::new(),
+            interaction: Interaction::default(),
+            writes_channels: false,
+            contract: None,
+            drivers: Vec::new(),
+            checked: false,
+            state,
+        }
+    }
+}
+
 impl Workers {
+    /// Stop kit `id`'s worker and take its item kinds out.
+    fn stop(&mut self, id: &str) {
+        self.retire(id);
+        set_worker_item_kinds(id, Vec::new());
+    }
+
+    /// Whether a kit's files are still being compared with its approval.
+    #[cfg(test)]
+    pub(super) fn checking(&self) -> bool {
+        self.kits
+            .values()
+            .any(|kit| matches!(kit.state, State::Checking(_)))
+    }
+
+    /// The kits whose installed files may run (`KitState::checked`).
+    pub(super) fn checked(&self) -> BTreeSet<String> {
+        self.kits
+            .iter()
+            .filter(|(_, kit)| kit.checked)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     pub(super) fn tool_label(&self, id: &str) -> Option<&str> {
         let activation = self.kits.get(id)?;
         matches!(activation.state, State::Running(..)).then_some(())?;
@@ -107,6 +164,8 @@ impl Workers {
             return (true, "Worker on");
         }
         match self.kits.get(id).map(|kit| &kit.state) {
+            Some(State::NoWorker) => (true, "On"),
+            Some(State::Checking(_)) => (true, "Checking its files…"),
             Some(State::Starting(_) | State::Loading(_) | State::Probing(_)) => {
                 (true, "Starting worker…")
             }
@@ -126,39 +185,48 @@ impl Workers {
         }) {
             return Ok(format!("Kit {id} worker is already enabled"));
         }
+        self.retire(&id);
         let digest = package.digest.clone();
         let contract = package.contract().clone();
         let drivers = package.drivers().to_vec();
         // Item kinds join the table now, so items keep their Properties
         // while the worker starts; they draw as boxes until it answers.
-        let name = &package.manifest.kit.name;
+        let name = package.manifest.kit.name.clone();
         set_worker_item_kinds(
             &id,
             package
                 .items()
                 .iter()
-                .map(|decl| KitItemKind::new(&id, name, decl))
+                .map(|decl| KitItemKind::new(&id, &name, decl))
                 .collect(),
         );
-        let (send, receive) = sync_channel(1);
-        std::thread::Builder::new()
-            .name(format!("Kit {id} startup"))
-            .spawn(move || {
-                let _ = send.send(package.stage());
-            })
-            .map_err(|e| e.to_string())?;
+        let (state, message) = if package.entry == EntryPoint::None {
+            (State::NoWorker, format!("Kit {id} is on"))
+        } else {
+            let (send, receive) = sync_channel(1);
+            std::thread::Builder::new()
+                .name(format!("Kit {id} startup"))
+                .spawn(move || {
+                    let _ = send.send(package.stage());
+                })
+                .map_err(|e| e.to_string())?;
+            let message = format!("Starting Kit {id} worker");
+            (State::Loading(receive), message)
+        };
         self.kits.insert(
             id.clone(),
             Activation {
+                name,
                 digest,
                 interaction,
                 writes_channels,
                 contract: Some(contract),
                 drivers,
-                state: State::Loading(receive),
+                checked: true,
+                state,
             },
         );
-        Ok(format!("Starting Kit {id} worker"))
+        Ok(message)
     }
 
     fn mesh_ops_changed(&mut self) -> bool {
@@ -179,10 +247,24 @@ impl Workers {
         changed
     }
 
-    pub(crate) fn poll(&mut self, ctx: &egui::Context) {
-        for kit in self.kits.values_mut() {
+    /// One frame of every kit. Returns the kits whose files were read, for
+    /// `Operandi::start_checked_workers`.
+    pub(crate) fn poll(&mut self, ctx: &egui::Context) -> Vec<(String, Result<WorkerPackage>)> {
+        self.poll_leaving();
+        let mut checked = Vec::new();
+        for (id, kit) in &mut self.kits {
             let mut active = false;
             let next = match &mut kit.state {
+                State::Checking(receiver) => {
+                    match receiver.try_recv() {
+                        Ok(package) => checked.push((id.clone(), package)),
+                        Err(TryRecvError::Empty) => {}
+                        Err(TryRecvError::Disconnected) => {
+                            checked.push((id.clone(), Err("The file check stopped".into())));
+                        }
+                    }
+                    None
+                }
                 State::Loading(receiver) => match receiver.try_recv() {
                     Ok(Ok(stage)) => Some(match start(stage) {
                         Ok(worker) => State::Starting(worker),
@@ -210,7 +292,12 @@ impl Workers {
                         let contract = kit.contract.as_ref().expect("probed worker has a contract");
                         transition(&mut kit.state, |worker| {
                             match evaluation::Running::new(worker, contract) {
-                                Ok(running) => State::Running(running),
+                                Ok(running) => {
+                                    if running.abilities.start {
+                                        kit_jobs::push(kit_jobs::start_own_job(id, &kit.name));
+                                    }
+                                    State::Running(running)
+                                }
                                 Err(error) => State::Failed(error),
                             }
                         })
@@ -220,24 +307,26 @@ impl Workers {
                     Err(error) => Some(State::Failed(error.to_string())),
                 },
                 State::Running(running) => match running.poll() {
-                    Ok(pending) => {
+                    Ok((pending, notices)) => {
                         active = pending;
+                        jobs::receive(id, notices);
                         None
                     }
                     Err(error) => Some(State::Failed(error)),
                 },
-                State::Failed(_) => None,
+                State::Failed(_) | State::NoWorker => None,
             };
             if let Some(next) = next {
                 kit.state = next;
             }
             match kit.state {
-                State::Failed(_) => {}
+                State::Failed(_) | State::NoWorker => {}
                 State::Running(..) if active => ctx.request_repaint_after(POLL),
                 State::Running(..) => ctx.request_repaint_after(IDLE_POLL),
                 _ => ctx.request_repaint_after(POLL),
             }
         }
+        checked
     }
 }
 
@@ -251,7 +340,8 @@ fn transition(state: &mut State, next: impl FnOnce(Worker) -> State) -> Option<S
 impl Operandi {
     /// A contribution becomes live only after the installed worker has passed its probe.
     pub(crate) fn kit_worker_frame(&mut self, ctx: &egui::Context) {
-        self.kit_pythons.workers.poll(ctx);
+        let checked = self.kit_pythons.workers.poll(ctx);
+        self.start_checked_workers(checked);
         if self.kit_pythons.workers.mesh_ops_changed() {
             self.editor.mesh_stack.forget_results();
             self.kit_manager.stale();
@@ -353,7 +443,7 @@ impl Operandi {
         self.kit_pythons.workers.reviewed = None;
     }
 
-    /// API 4 grants are tied to the reviewed bytes and live in this session.
+    /// API 4 grants are tied to the reviewed bytes and kept in `kits.toml`.
     /// The old command implementation retains API 1–3 behaviours.
     pub(super) fn worker_kit_command(&mut self, name: &str, rest: &str) -> Option<Result<String>> {
         if name == "operandi.kit.tool" {
@@ -383,13 +473,19 @@ impl Operandi {
             return None;
         }
         if name == "operandi.kit.remove" {
-            self.kit_pythons.workers.kits.remove(id);
-            set_worker_item_kinds(id, Vec::new());
+            self.kit_pythons.workers.stop(id);
             return None;
         }
         if name == "operandi.kit.disable" {
-            self.kit_pythons.workers.kits.remove(id);
-            set_worker_item_kinds(id, Vec::new());
+            self.kit_pythons.workers.stop(id);
+            let path = paths.kit_state();
+            let mut state = KitState::read(&path);
+            if state.approved.remove(id).is_some()
+                && let Err(error) = state.write(&path)
+            {
+                return Some(Err(error));
+            }
+            self.reload_kits();
             return Some(Ok(format!("Kit {id} worker is off")));
         }
         let grant = self.kit_pythons.workers.reviewed.take();
@@ -410,9 +506,14 @@ impl Operandi {
             let mut state = KitState::read(&path);
             state.enabled.remove(id);
             state.known.insert(id.into());
-            state.write(&path)?;
-            self.reload_kits();
-            self.kit_pythons.workers.activate(package)
+            state.approved.insert(id.into(), package.digest.clone());
+            let message = self.kit_pythons.workers.activate(package)?;
+            if let Err(error) = state.write(&path) {
+                self.kit_pythons.workers.stop(id);
+                return Err(error);
+            }
+            let problems = self.reload_kits();
+            Ok(super::kit_commands::with_problems(message, &problems))
         });
         Some(result)
     }
@@ -453,58 +554,38 @@ impl Operandi {
         Ok(format!("{label}: click or drag on an editable mesh"))
     }
 
-    pub(super) fn reconcile_worker_kits(&mut self) {
-        let kits = self.environment.paths().kits();
-        for (id, activation) in &mut self.kit_pythons.workers.kits {
-            if !WorkerPackage::read(&kits.join(id))
-                .is_ok_and(|package| package.digest == activation.digest)
-            {
-                activation.state = State::Failed(
-                    "Kit files changed. Review the kit before enabling it again".into(),
-                );
-            }
-        }
-    }
-
+    /// Reload: start every worker again with the files the kit has now, if
+    /// they are allowed.
     fn restart_worker_kits(&mut self) {
-        let mut old = std::mem::take(&mut self.kit_pythons.workers.kits);
-        for (id, kit) in &mut old {
-            kit.state = State::Failed("Reloading worker".into());
-            let result = WorkerPackage::read(&self.environment.paths().kits().join(id)).and_then(
-                |package| {
-                    if package.digest != kit.digest || package.manifest.kit.id != *id {
-                        return Err(
-                            "Kit files changed. Review the kit before enabling it again".into()
-                        );
-                    }
-                    self.kit_pythons.workers.activate(package)
-                },
-            );
-            if let Err(error) = result {
-                set_worker_item_kinds(id, Vec::new());
-                self.kit_pythons.workers.kits.insert(
-                    id.clone(),
-                    Activation {
-                        digest: kit.digest.clone(),
-                        interaction: Default::default(),
-                        writes_channels: false,
-                        contract: None,
-                        drivers: Vec::new(),
-                        state: State::Failed(error),
-                    },
-                );
-            }
+        let kits = self.environment.paths().kits();
+        let state = KitState::read(&self.environment.paths().kit_state());
+        let ids: Vec<String> = self.kit_pythons.workers.kits.keys().cloned().collect();
+        for id in ids {
+            let package = approval::read_allowed(&kits, &id, &state);
+            self.start_worker_or_say_why(&id, package);
         }
     }
 }
 
 fn start(stage: WorkerStage) -> Result<Worker> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = worker_program().map_err(|e| e.to_string())?;
     let mut command = Command::new(exe);
     command.arg(WORKER_ARG).arg(stage.directory());
-    let mut worker = Worker::spawn(&mut command, STARTUP).map_err(|e| e.to_string())?;
+    let mut worker =
+        Worker::spawn_waking(&mut command, STARTUP, kit_jobs::wake).map_err(|e| e.to_string())?;
     worker.keep_alive(stage);
     Ok(worker)
+}
+
+/// Operandi itself is every kit's program (`run_child_if_requested`).
+fn worker_program() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    // A test program isn't Operandi: `target/debug/deps/..` beside the app.
+    #[cfg(test)]
+    if let Some(app) = jobs_tests::app_program(&exe) {
+        return Ok(app);
+    }
+    Ok(exe)
 }
 
 fn probe_basis() -> SnapshotBasis {
@@ -535,16 +616,16 @@ pub(crate) fn run_child_if_requested(args: &[String]) {
     if args.first().map(String::as_str) != Some(WORKER_ARG) {
         return;
     }
-    let result = serve_bulk(io::stdin().lock(), io::stdout().lock(), || {
+    let result = serve_kit(io::stdin().lock(), io::stdout(), |outbox| {
         let folder = std::env::args_os()
             .nth(2)
             .ok_or("Worker needs its staged kit folder")?;
-        initialize(&PathBuf::from(folder))
+        initialize(&PathBuf::from(folder), outbox)
     });
     std::process::exit(i32::from(result.is_err()));
 }
 
-fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
+fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
     let root = stage.join("kit");
     let package = WorkerPackage::read(&root)?;
     let catalog = catalog(&package)?;
@@ -566,13 +647,22 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
                 .filter_map(|item| Some((EvaluationKind::ItemDraw, item.draw.as_deref()?))),
         )
         .collect();
+    let commands: Vec<_> = package
+        .manifest
+        .commands
+        .iter()
+        .filter_map(|command| command.callback.as_deref())
+        .collect();
     match &package.entry {
-        EntryPoint::Echo => Ok(Box::new(|request, packet| {
+        EntryPoint::None => Err("This kit has no worker".into()),
+        EntryPoint::Echo => Ok(callbacks_only(|request, packet| {
             echo(request).map(|reply| (reply, packet))
         })),
         EntryPoint::Python { path, tag } => {
             let source = package.bytes(path).ok_or("Missing Python entry")?;
-            operandi_python::kit_worker::load(operandi_python::kit_worker::Binding {
+            let binding = operandi_python::kit_worker::Binding {
+                id: &package.manifest.kit.id,
+                name: &package.manifest.kit.name,
                 root: &root,
                 dependencies: &stage.join("deps"),
                 path,
@@ -580,20 +670,34 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
                 source,
                 catalog: &catalog,
                 evaluations: &evaluations,
+                commands: &commands,
                 wheels: &package.dependencies().collect::<Vec<_>>(),
-            })
+            };
+            operandi_python::kit_worker::load(binding, outbox)
         }
         EntryPoint::Native { path } => {
             // SAFETY: this child loads the reviewed local kit with the published API 4 ABI.
             let mut library = unsafe { NativeKit::open(&root.join(path), catalog) }?;
             library.position_callbacks(evaluations.iter().map(|(_, name)| *name))?;
-            Ok(Box::new(move |request, packet| {
+            Ok(callbacks_only(move |request, packet| {
                 if matches!(request.target, Target::Evaluate { .. }) {
                     return library.mesh_positions(request, packet);
                 }
                 echo(request).map(|reply| (reply, packet))
             }))
         }
+    }
+}
+
+/// A kit whose program only answers callbacks.
+fn callbacks_only(
+    callback: impl FnMut(Request, Vec<u8>) -> Result<(Reply, Vec<u8>)> + 'static,
+) -> Loaded {
+    Loaded {
+        callback: Box::new(callback),
+        jobs: None,
+        start: false,
+        stop: false,
     }
 }
 
@@ -606,7 +710,7 @@ fn catalog(package: &WorkerPackage) -> Result<Catalog> {
         );
     };
     offer(ECHO_CAPABILITY);
-    if !matches!(package.entry, EntryPoint::Echo) {
+    if !matches!(package.entry, EntryPoint::None | EntryPoint::Echo) {
         offer("mesh.positions@1");
     }
     if matches!(package.entry, EntryPoint::Python { .. }) {

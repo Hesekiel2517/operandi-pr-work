@@ -132,6 +132,7 @@ impl Editor {
             Command::ConfigureShape(p) => self.configure_shape(p)?,
             Command::ResetShape => self.reset_shape()?,
             Command::ArmCone => self.arm_cone()?,
+            Command::PrimitiveInNewItem(shape) => self.primitive_in_new_item(shape)?,
             Command::ConfigureCone(p) => self.configure_cone(p)?,
             Command::InsertUnit { tool, destination } => self.insert_unit(tool, destination)?,
             Command::ActionContext(context) => self.handle_action_context(context)?,

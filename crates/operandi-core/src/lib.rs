@@ -42,7 +42,7 @@ mod physics;
 pub(crate) use physics::{
     physics_adapter, physics_bake, physics_cloth_adapter, physics_continua_adapter,
     physics_force_adapter, physics_particle_adapter, physics_replica_adapter,
-    physics_smoke_adapter, physics_smoke_output,
+    physics_replica_links, physics_smoke_adapter, physics_smoke_output,
 };
 #[allow(unused_imports)]
 pub use physics::{
@@ -63,8 +63,9 @@ mod uv;
 pub(crate) use uv::corner_uv;
 #[allow(unused_imports)]
 pub use uv::{
-    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_export,
-    uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry, uv_tools,
+    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_errors,
+    uv_export, uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry,
+    uv_tools,
 };
 /// Largest file read whole: interchange imports, Gaussian Splats captures
 /// and VDB files. Text OBJ files of real models can be large;
@@ -85,8 +86,8 @@ pub use align_tools::{
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
     curve_fit, curve_ops, curve_pieces, curves, edges_to_curves, patch, patch_live, path_tools,
-    pen, pen_interactive, sketch, sketch_extrude, solid_sketch_editor, solid_sketch_store,
-    solid_sketch_symmetry, text, topology_pen,
+    pen, pen_interactive, ring_shape, sketch, sketch_extrude, solid_sketch_editor,
+    solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -177,6 +178,7 @@ pub use typeop::{
 };
 mod primitives;
 pub use pen::*;
+pub use primitives::new_item_primitive::NewItemPrimitive;
 #[allow(unused_imports)]
 pub use primitives::{
     cone, cone_editor, ellipsoid, plane_item, primitive, primitive_shapes, shape_falloff, shapes,
@@ -192,8 +194,8 @@ pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
-    physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
+    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
 pub mod shots;
 mod tools;
@@ -299,13 +301,13 @@ pub mod duplication;
 #[allow(unused_imports)]
 pub use duplication::best_fit;
 #[allow(unused_imports)]
-pub(crate) use duplication::duplicate_hierarchy;
-#[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
     replicator, transform_duplicate,
 };
+#[allow(unused_imports)]
+pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
 pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;
@@ -326,6 +328,7 @@ pub use absolute_scaling::*;
 pub use command_registry::scene_sample;
 #[allow(unused_imports)]
 pub use command_registry::scene_snapshot;
+pub use command_registry::{selection_query, state_query};
 pub use detriangulate::{DetriangulateOptions, DetriangulatePreset};
 pub use edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelOptions, EdgeBevelPreset, EdgeBevelResult,
@@ -372,8 +375,8 @@ pub use kits::kit_progress;
 pub use kits::kit_structure;
 #[allow(unused_imports)]
 pub use kits::{
-    kit_commands, kit_folder, kit_import, kit_live, kit_manifest, kit_reference, kit_render,
-    live_delta, render_renderer, render_snapshot,
+    command_query, kit_commands, kit_folder, kit_import, kit_live, kit_manifest, kit_reference,
+    kit_render, live_delta, render_renderer, render_snapshot,
 };
 pub mod meshblend;
 pub use axis_slice::{AxisSlice, AxisSliceMode, axis_slice_bounds, axis_slice_planes};
