@@ -7,9 +7,11 @@
 //! open and holds nothing: the liquid is let go.
 //!
 //! The liquid steps first, so the cloth meets the liquid as this frame
-//! leaves it, counted per voxel (`cloth_liquid.rs`). Which voxels are
-//! inside comes from a vertical ray through each column of voxel
-//! centres, crossing the cloth's triangles (even-odd).
+//! leaves it, counted per voxel (`cloth_liquid.rs`) by its particles:
+//! liquid squeezed into fewer voxels still counts in full, so the cloth
+//! can't squeeze it further frame by frame. Which voxels are inside comes
+//! from a vertical ray through each column of voxel centres, crossing the
+//! cloth's triangles (even-odd).
 //!
 //! Its points are marked `holding`. Once the cloth tore, those keep out
 //! of the liquid: it can't be squeezed. So a popped water balloon's
@@ -81,7 +83,10 @@ pub(crate) fn held(field: &LiquidField, triangles: &[[u32; 3]], x: &[Vector]) ->
     let (volume, density) = (field.counted())
         .map(|(of, cells)| {
             let per_cell = of.per_cell.max(1.0);
-            let share = |key: [i32; 3]| cells.get(&key).map_or(0.0, |c| (c.0 / per_cell).min(1.0));
+            // Not capped at a full voxel: squeezed liquid counts in full.
+            // Capped, a hanging teardrop balloon (2.5 mm voxels) lost a
+            // fifth of its volume in 8 frames and burst its water out.
+            let share = |key: [i32; 3]| cells.get(&key).map_or(0.0, |c| c.0 / per_cell);
             (
                 inside_sum(triangles, x, of.dx, share) * of.dx.powi(3),
                 of.density,

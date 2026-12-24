@@ -88,6 +88,32 @@ fn the_liquid_inside_a_closed_cloth_is_measured_and_its_mass_shared() {
     assert!(held(&field, &triangles, &away).is_none());
 }
 
+#[test]
+fn squeezed_liquid_counts_in_full() {
+    // Capped at one voxel's worth per voxel, liquid the cloth had squeezed
+    // counted less each frame, so the cloth squeezed it further: a hanging
+    // teardrop balloon lost a fifth of its volume in 8 frames and burst.
+    let dx = 0.02;
+    let of = LiquidOf {
+        flip: FlipId(700),
+        dx,
+        per_cell: 8.0,
+        density: 1000.0,
+    };
+    // 27 particles in each voxel where 8 fill one: squeezed to 8/27.
+    let state = block_state([0.0; 3], [0.2, 0.1, 0.2], dx, 27);
+    let field = LiquidField::new(&[of], &state);
+    let (points, triangles) = cube(0.2, [0.1, 0.1, 0.1]);
+    let x: Vec<Vector> = points.iter().map(|p| Vector::from_array(*p)).collect();
+    let h = held(&field, &triangles, &x).expect("it holds the liquid");
+    let full = 0.004 * 27.0 / 8.0;
+    assert!(
+        (h.volume - full).abs() < 0.1 * full,
+        "the liquid's own volume, {full} m³: {} m³",
+        h.volume
+    );
+}
+
 /// An icosphere of `level` subdivisions, triangles facing out.
 fn ball(level: u32) -> (Vec<Vec3>, Vec<[u32; 3]>) {
     let g = (1.0 + 5f32.sqrt()) / 2.0;
