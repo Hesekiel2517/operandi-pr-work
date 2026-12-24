@@ -10,8 +10,8 @@
 //! (`Operandi::tool_strip_fields`), so typing, limits, links, undo and
 //! refusals are exactly the panel's.
 //!
-//! With no tool on, a drag on a Mesh Stack step's own handles shows that
-//! step's values the same way.
+//! With no tool on, a drag on a Mesh Stack step's own handles, or on its
+//! falloff's, shows the values it changes the same way.
 //!
 //! Channel Haul has its own panel and shows none (OH-32).
 use crate::form::Kind;
@@ -59,6 +59,8 @@ pub(crate) enum Home {
     Tool(Panel),
     /// The selected Mesh Stack step's, with no tool on.
     Step(OpRef),
+    /// That step's falloff item's.
+    StepFalloff(u64),
 }
 
 /// One number field of the active tool.
@@ -224,12 +226,15 @@ impl Operandi {
             ToolPanel::ChannelHaul | ToolPanel::None => None,
         };
         let falloff = self.editor.spatial_falloff.is_some();
+        let step = self.selected_primitive_op().map(|(op, _)| op);
+        let step_falloff = step.and_then(|op| self.op_falloff(op));
         let background = self.editor.background_constraint.is_some();
         own.into_iter()
             .chain(falloff.then_some(Panel::Falloff))
             .chain(background.then_some(Panel::Background))
             .map(Home::Tool)
-            .chain(self.selected_primitive_op().map(|(op, _)| Home::Step(op)))
+            .chain(step.map(Home::Step))
+            .chain(step_falloff.map(|f| Home::StepFalloff(f.item)))
             .collect()
     }
 
@@ -240,6 +245,7 @@ impl Operandi {
                 let numbers = match home {
                     Home::Tool(panel) => self.panel_numbers(panel),
                     Home::Step(op) => self.step_numbers(op),
+                    Home::StepFalloff(item) => self.falloff_numbers(item),
                 };
                 numbers.into_iter().map(move |n| (home, n))
             })
@@ -418,6 +424,9 @@ impl Operandi {
                                         self.panel_strip_fields(panel, ui, &keys, cell)
                                     }
                                     Home::Step(op) => self.step_strip_fields(op, ui, &keys, cell),
+                                    Home::StepFalloff(item) => {
+                                        self.falloff_strip_fields(item, ui, &keys, cell)
+                                    }
                                 }
                             }
                         });

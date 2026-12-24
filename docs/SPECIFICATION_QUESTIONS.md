@@ -13267,5 +13267,3 @@ wait for the actors and actions measurements. Choices are *provisional*.
 - VST-Q8 (difference, not changed): Polygon Bevel's drag in empty space
   changes one value, the direction it starts in; ours changes Inset and
   Shift together, so the strip shows both.
-- VST-Q9 (gap): a drag on the handles of a Mesh Stack step's own falloff
-  shows no strip; the step's own handles do.
