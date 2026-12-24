@@ -58,19 +58,27 @@ pub fn kind_name(r: &PolygonRepresentation) -> String {
     }
 }
 
-/// The kind a script name means.
+/// The kinds, for errors and help.
+pub const KIND_NAMES: &str = "face, subdiv, catmull_clark, patch, line, curve, bspline or bezier; the line kinds also as closed_...";
+
+/// The kind a script name means, `mesh_get`'s own spellings
+/// (`subdivision`, `catmullClark`, `polyline`) included.
 pub fn kind_from_name(name: &str) -> Option<PolygonRepresentation> {
     let (closed, base) = match name.strip_prefix("closed_") {
         Some(b) => (true, b),
         None => (false, name),
     };
     let curve = match base {
-        "face" | "subdiv" | "catmull_clark" | "patch" if closed => return None,
+        "face" | "subdiv" | "subdivision" | "catmull_clark" | "catmullClark" | "patch"
+            if closed =>
+        {
+            return None;
+        }
         "face" => return Some(PolygonRepresentation::Face),
-        "subdiv" => return Some(PolygonRepresentation::Subdivs),
-        "catmull_clark" => return Some(PolygonRepresentation::CatmullClark),
+        "subdiv" | "subdivision" => return Some(PolygonRepresentation::Subdivs),
+        "catmull_clark" | "catmullClark" => return Some(PolygonRepresentation::CatmullClark),
         "patch" => return Some(PolygonRepresentation::Patch),
-        "line" => CurveKind::Line,
+        "line" | "polyline" => CurveKind::Line,
         "curve" => CurveKind::Curve {
             start_control: false,
             end_control: false,
@@ -362,8 +370,9 @@ pub fn apply_extra(input: &Mesh, out: &mut Mesh, extra: &Value, same: bool) -> R
             let r = match old.get(f) {
                 // Same polygon, same kind: keep its details (curve controls).
                 Some(r) if same && kind_name(r) == name => *r,
-                _ => kind_from_name(name)
-                    .ok_or_else(|| format!("polygon {f}: “{name}” isn't a polygon kind"))?,
+                _ => kind_from_name(name).ok_or_else(|| {
+                    format!("polygon {f}: “{name}” isn't a polygon kind (use {KIND_NAMES})")
+                })?,
             };
             reps.push(r);
         }

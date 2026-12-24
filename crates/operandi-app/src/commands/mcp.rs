@@ -321,7 +321,7 @@ impl Operandi {
                     "status": "rendering",
                     "path": self.render.rendering_to,
                     "progress": self.render_progress(),
-                    "note": "still rendering; render_status reports it when done",
+                    "note": "Still rendering: the wait ended, not the render. The file at path isn't this picture until render_status says rendering is false (an older file there is still the old one). Don't start it again; call render_status, or give render a longer timeout next time",
                 }))),
                 Wait::Stroke if !self.mcp_stroke_running() => Some(Ok(self.mcp_stroke_answer())),
                 Wait::Simulate { .. }
@@ -474,13 +474,29 @@ impl Operandi {
                     "New scene (MCP)".into()
                 };
                 let mut reply = self.mcp_scene_reply(&message);
-                reply["result"]["structuredContent"]["discarded_unsaved_changes"] =
-                    json!(discarded);
-                let text = reply["result"]["structuredContent"].to_string();
-                reply["result"]["content"][0]["text"] = json!(text);
+                say_discarded(&mut reply, discarded);
                 Now(Some(reply))
             }
-            "scene_load" => Now(Some(self.mcp_scene_load(&message, args))),
+            "scene_load" => {
+                let mut dirty = self.dirty_exactly();
+                if let Some(path) = args.get("path").and_then(Value::as_str)
+                    && !self
+                        .path
+                        .as_deref()
+                        .is_some_and(|p| same_file(p, path.as_ref()))
+                    && self
+                        .parked_tab_with(|p| same_file(p, path.as_ref()))
+                        .is_some()
+                {
+                    // Going to another scene tab leaves this one's changes.
+                    dirty = false;
+                }
+                let mut reply = self.mcp_scene_load(&message, args);
+                if reply["result"]["isError"] != true {
+                    say_discarded(&mut reply, dirty);
+                }
+                Now(Some(reply))
+            }
             "scene_save" if args.get("copy").and_then(Value::as_bool) != Some(true) => {
                 Now(Some(self.mcp_save(&message, args)))
             }
@@ -725,13 +741,13 @@ impl Operandi {
         {
             return Some("A tool is active in Operandi; drop or cancel it in the app first".into());
         }
-        // scene_new with discard:true throws unsaved changes away; only
+        // scene_new and scene_load with discard:true throw unsaved changes away; only
         // when asked, never by itself.
-        let discard =
-            tool == "scene_new" && args.get("discard").and_then(Value::as_bool) == Some(true);
+        let discard = matches!(tool, "scene_new" | "scene_load")
+            && args.get("discard").and_then(Value::as_bool) == Some(true);
         if matches!(tool, "scene_new" | "scene_load") && !discard && self.dirty_exactly() {
             return Some(
-                "Operandi has unsaved changes; scene_save or scene_revert first (or save or revert in the app), or scene_new with discard:true to throw them away"
+                "Operandi has unsaved changes; scene_save or scene_revert first (or save or revert in the app), or give discard:true to throw them away"
                     .into(),
             );
         }
@@ -986,6 +1002,7 @@ impl Operandi {
                 "max_size",
                 "frame_item",
                 "full_copies",
+                "clean",
             ],
         )?;
         if !self.corner.areas.contains_key(&self.active_view) && !self.corner.areas.is_empty() {
@@ -1141,6 +1158,14 @@ impl Operandi {
         }
         String::new()
     }
+}
+
+/// Adds to a tool's answer whether unsaved changes were thrown away.
+#[cfg(any(unix, windows))]
+fn say_discarded(reply: &mut Value, discarded: bool) {
+    let result = &mut reply["result"];
+    result["structuredContent"]["discarded_unsaved_changes"] = json!(discarded);
+    result["content"][0]["text"] = json!(result["structuredContent"].to_string());
 }
 
 #[cfg(any(unix, windows))]
@@ -1590,6 +1615,64 @@ mod tests {
         assert_eq!(a.path.as_deref(), Some(path.as_path()));
         assert!(!a.dirty());
         assert!(call(&mut a, "scene_load", json!({"path": "x.lxo"})).is_err());
+    }
+
+    /// scene_load takes discard as scene_new does: refused without it,
+    /// and the answer says that unsaved changes went.
+    #[test]
+    fn scene_load_throws_changes_away_only_when_told() {
+        let mut a = app();
+        call(&mut a, "primitive_add", json!({"shape": "cube"})).unwrap();
+        let path = a
+            .environment
+            .paths()
+            .data_root()
+            .join("mcp-discard.opscene");
+        call(&mut a, "scene_save", json!({"path": path})).unwrap();
+        call(&mut a, "primitive_add", json!({"shape": "sphere"})).unwrap();
+        assert!(a.dirty_exactly());
+        let refused = call(&mut a, "scene_load", json!({"path": path})).unwrap_err();
+        assert!(refused.contains("discard:true"), "says how: {refused}");
+        let load = json!({"path": path, "discard": true});
+        // The open file again, then the same file from another scene.
+        let back = call(&mut a, "scene_load", load.clone()).unwrap();
+        assert_eq!(back["discarded_unsaved_changes"], true, "{back}");
+        assert_eq!(back["active"]["faces"], 6, "{back}");
+        call(&mut a, "scene_new", json!({})).unwrap();
+        call(&mut a, "primitive_add", json!({"shape": "sphere"})).unwrap();
+        let back = call(&mut a, "scene_load", load.clone()).unwrap();
+        assert_eq!(back["discarded_unsaved_changes"], true, "{back}");
+        assert_eq!(back["active"]["faces"], 6, "{back}");
+        assert!(!a.dirty_exactly());
+        let again = call(&mut a, "scene_load", load).unwrap();
+        assert_eq!(again["discarded_unsaved_changes"], false, "{again}");
+    }
+
+    /// A view setting given a value it doesn't take is an error on the
+    /// bridge too, not a normal answer, and changes nothing.
+    #[test]
+    fn a_wrong_view_setting_value_is_an_error() {
+        let mut a = app();
+        let before = a.display.settings;
+        for line in [
+            "view3d.showGrid sometimes",
+            "view3d.showWorkPlane 7x",
+            "view3d.showGrid",
+            "operandi.view3d.toggle setting:noSuchThing",
+            "operandi.view3d.matcap name:noSuchMatcap",
+            "operandi.view3d.advancedPreset nonsense",
+        ] {
+            let answer = call(&mut a, "app_command", json!({"line": line}));
+            assert!(answer.is_err(), "{line}: {answer:?}");
+        }
+        assert_eq!(a.display.settings, before);
+        call(
+            &mut a,
+            "app_command",
+            json!({"line": "view3d.showGrid never"}),
+        )
+        .unwrap();
+        assert!(!a.display.settings.drawing.grid);
     }
 
     /// Hero-render gap 3: scene_load of the file already open read nothing
