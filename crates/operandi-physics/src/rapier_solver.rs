@@ -7,6 +7,7 @@
 //! serialised world, so a restored run carries on exactly.
 
 use rapier3d::math::{Matrix, Pose as RPose, Rotation, Vector};
+use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
 use rapier3d::prelude::{
     Collider, ColliderBuilder, ColliderHandle, Group, InteractionGroups, InteractionTestMode,
     PairContacts, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle, SharedShape,
@@ -367,6 +368,7 @@ impl RapierSolver {
             whitewaters: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
+            constraint_values: Default::default(),
         }
     }
 
@@ -461,14 +463,16 @@ impl RapierSolver {
     }
 }
 
-impl Solver for RapierSolver {
-    fn name(&self) -> &'static str {
-        "rapier"
+impl RapierSolver {
+    /// The substeps the next step to `frame` would take.
+    #[cfg(test)]
+    pub(crate) fn frame_substeps(&self, frame: i32) -> u32 {
+        let seconds = self.clock.step_seconds(frame) as f32;
+        fast_body_substeps(&self.world, &self.bodies, seconds, self.substeps)
     }
 
-    fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
-        self.world.integration_parameters.dt =
-            (self.clock.step_seconds(frame) / f64::from(self.substeps)) as f32;
+    /// Steps `self.substeps` substeps of the current step length to `frame`.
+    fn step_substeps(&mut self, frame: i32) -> Result<SolvedFrame> {
         // Rapier keeps a pair's contacts while the pair has moved less than
         // its recycle distance (5 cm at its default scale). A pair whose
         // first contacts came out empty (a vertex exactly on a face, as a
@@ -497,6 +501,139 @@ impl Solver for RapierSolver {
             }
         }
         Ok(self.current(frame))
+    }
+}
+
+/// The most substeps a frame may take for fast bodies, as a multiple of
+/// the setup's substeps: past it a fast body may still step through.
+const MAX_FAST_SUBSTEP_FACTOR: u32 = 64;
+/// A body is fast when it moves more than this share of its thinnest
+/// extent (half size, as Parry gives it) in a substep: Rapier's own test.
+const FAST_BODY_SHARE: f32 = 0.5;
+/// Two moving bodies may close in on each other at most this share of
+/// their thinnest half sizes together in one substep: short of their
+/// middles passing (1), with some room. At Rapier's 0.5 a 5 cm piece
+/// falling at 1.6 m/s onto still rollers (a mesh, no thickness) already
+/// took more substeps, and the extra substeps cracked the bonds of a
+/// block the rollers should hold.
+const CLOSING_SHARE: f32 = 0.75;
+
+/// The substeps for a frame of `frame_seconds`: the setup's `set`, or
+/// more when two moving bodies (dynamic or kinematic) whose paths meet in
+/// the frame would close in on each other in a substep further than half
+/// their thinnest half sizes together. A mesh counts as no thickness, so
+/// a fast body near a moving mesh is held to its own half size.
+///
+/// Rapier's own continuous collision detection sweeps a fast body against
+/// the fixed bodies, and a body marked as a bullet also against moving
+/// ones, but never a bullet against another bullet: two kernels flying at
+/// each other would still pass through each other. Shorter substeps catch
+/// that, and they are only taken in a frame where it can happen, so slow
+/// scenes step exactly as before. Worked out from the bodies at the
+/// frame's start, so a resumed run takes the same substeps as a straight
+/// one. Gravity's gain over the frame is left out: counting it, bodies
+/// resting on a support (still, but pulled down) passed for fast, and a
+/// still pile took extra substeps that cracked its bonds.
+fn fast_body_substeps(
+    world: &PhysicsWorld,
+    bodies: &[BodySlot],
+    frame_seconds: f32,
+    set: u32,
+) -> u32 {
+    // Each moving body: its handle, its swept box over the frame, its
+    // fastest point's speed and its thinnest extent.
+    let mut moving = Vec::new();
+    for slot in bodies {
+        let Some(body) = world.bodies.get(slot.handle) else {
+            continue;
+        };
+        if body.is_fixed() || body.is_sleeping() {
+            continue;
+        }
+        // A compound's pieces share one body: count it once.
+        if moving.iter().any(|m: &Moving| m.handle == slot.handle) {
+            continue;
+        }
+        let extent = body.mass_properties().max_extent();
+        let spin = body.angvel().length() * extent;
+        let speed = body.linvel().length() + spin;
+        let mut thickness = f32::MAX;
+        let mut swept: Option<Aabb> = None;
+        for &c in body.colliders() {
+            let Some(collider) = world.colliders.get(c) else {
+                continue;
+            };
+            thickness = thickness.min(collider.shape().ccd_thickness());
+            let aabb = collider.compute_aabb();
+            swept = Some(swept.map_or(aabb, |s| s.merged(&aabb)));
+        }
+        let Some(swept) = swept else { continue };
+        moving.push(Moving {
+            handle: slot.handle,
+            swept: swept.loosened(speed * frame_seconds),
+            speed,
+            linvel: body.linvel(),
+            spin,
+            thickness,
+        });
+    }
+    // Only a body that is fast on its own (Rapier's test) can need more: pairs of slow
+    // bodies are never looked at, so many resting bodies cost little.
+    let step = frame_seconds / set as f32;
+    let fast = moving
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.speed * step > FAST_BODY_SHARE * m.thickness);
+    let mut needed = set;
+    for (i, a) in fast {
+        for (j, b) in moving.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            // How fast they can close in: their relative velocity and both
+            // spins. (Not their speeds added up: the pieces of a bonded
+            // block falling together aren't closing in at all.)
+            let closing = ((a.linvel - b.linvel).length() + a.spin + b.spin) * frame_seconds;
+            // Most of the thinnest half size of each, together: further
+            // than their sum in one substep and the two may be found past
+            // each other's middles, or not overlapping at all.
+            let depth = CLOSING_SHARE * (a.thickness + b.thickness);
+            if depth <= 0.0 || closing <= depth * set as f32 || !a.swept.intersects(&b.swept) {
+                continue;
+            }
+            let want = (closing / depth).ceil();
+            needed = needed.max(want.min(u32::MAX as f32) as u32);
+        }
+    }
+    needed.min(set.saturating_mul(MAX_FAST_SUBSTEP_FACTOR))
+}
+
+/// One moving body, for [`fast_body_substeps`].
+struct Moving {
+    handle: RigidBodyHandle,
+    swept: Aabb,
+    speed: f32,
+    linvel: Vector,
+    /// Its fastest point's speed from turning.
+    spin: f32,
+    thickness: f32,
+}
+
+impl Solver for RapierSolver {
+    fn name(&self) -> &'static str {
+        "rapier"
+    }
+
+    fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
+        let frame_seconds = self.clock.step_seconds(frame);
+        let set = self.substeps;
+        // For this frame only: more substeps when fast bodies would
+        // otherwise step through each other (`fast_body_substeps`).
+        self.substeps = fast_body_substeps(&self.world, &self.bodies, frame_seconds as f32, set);
+        self.world.integration_parameters.dt = (frame_seconds / f64::from(self.substeps)) as f32;
+        let stepped = self.step_substeps(frame);
+        self.substeps = set;
+        stepped
     }
 
     fn movers(&self) -> Vec<Mover> {
@@ -610,6 +747,24 @@ impl Solver for RapierSolver {
 
     fn reshape(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
         self.reshape_body(body, points)
+    }
+
+    fn set_constraint(
+        &mut self,
+        desc: &crate::constraint::ConstraintDesc,
+        enabled: bool,
+        wake: bool,
+    ) {
+        let Ok(i) = self.joints.binary_search_by_key(&desc.id, |s| s.id) else {
+            return;
+        };
+        crate::rapier_joints::reset_joint(
+            &mut self.world,
+            &mut self.joints[i],
+            desc,
+            enabled,
+            wake,
+        );
     }
 
     fn set_active(&mut self, body: BodyId, active: bool) {

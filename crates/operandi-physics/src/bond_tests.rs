@@ -70,6 +70,7 @@ fn bar(count: u64, start: Vec3, break_force: Option<f32>) -> SimSetup {
         bodies,
         colliders,
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints,
         flips: Vec::new(),
         forces: Vec::new(),
@@ -122,6 +123,28 @@ both_solvers! {
         let sim = run(with_ground(bar(6, [0.0, HALF, 0.0], Some(50.0))), 48);
         assert!(broken(&sim, 48).is_empty(), "{:?}", broken(&sim, 48));
         assert!(torn(&sim, 6, 48).is_empty());
+    }
+
+    fn a_bar_glued_to_the_ground_holds_its_own_weight() {
+        // Six pieces (920 N in all) bonded to each other and each to the
+        // ground with 400 N bonds: together they hold the weight easily,
+        // though one alone could not. Rapier once put the whole weight on
+        // one ground bond, which broke, then the next, and so on.
+        let mut setup = with_ground(bar(6, [0.0, HALF, 0.0], None));
+        for i in 0..6 {
+            setup.constraints.push(ConstraintDesc {
+                id: ConstraintId(100 + i),
+                body_a: BodyId(FIRST + i),
+                body_b: Some(GROUND_ID),
+                frame: Pose::at([2.0 * HALF * i as f32, 0.0, 0.0]),
+                kind: ConstraintKind::Bond,
+                break_force: Some(400.0),
+                break_torque: None,
+                collide_connected: false,
+            });
+        }
+        let sim = run(setup, 48);
+        assert!(broken(&sim, 48).is_empty(), "{:?}", broken(&sim, 48));
     }
 
     fn bonds_to_the_world_hold_like_glue() {

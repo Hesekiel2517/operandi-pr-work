@@ -1567,30 +1567,50 @@ impl From<Shared<Mesh>> for MeshRef {
 /// against it, and holding the open copy here kept that copy alive for
 /// as long as the item was drawn: the packed store saved nothing, and a
 /// view of the mesh opened it again every frame.
-#[derive(Clone, PartialEq)]
+///
+/// An open key also carries the slot's `MeshSlot::content_id`, so a mesh
+/// the idle packer packed (huge-scene E3e) keeps its geometry: the open key
+/// it was built under and the packed key it has now name the same content.
+/// `Resident::reused` then swaps the stored key for the packed one, which
+/// lets go of the open copy.
+#[derive(Clone)]
 enum KeyMesh {
-    Open(MeshRef),
+    Open(MeshRef, usize),
     Packed(usize),
+}
+impl PartialEq for KeyMesh {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Open(a, _), Self::Open(b, _)) => a == b,
+            (Self::Packed(a), Self::Packed(b)) => a == b,
+            (Self::Open(_, a), Self::Packed(b)) | (Self::Packed(b), Self::Open(_, a)) => a == b,
+        }
+    }
 }
 impl KeyMesh {
     fn of(item: &Item) -> Self {
         if item.mesh.has_packed() {
             Self::Packed(item.mesh.cache_id())
         } else {
-            Self::Open(MeshRef(item.mesh.shared().clone()))
+            Self::Open(MeshRef(item.mesh.shared().clone()), item.mesh.content_id())
         }
+    }
+    /// An open key met by the same content packed: the packed key, which
+    /// holds no open copy.
+    fn packed_instead(&self, now: &Self) -> bool {
+        matches!((self, now), (Self::Open(..), Self::Packed(_)))
     }
     /// The open mesh an edit is patched against, for an editable mesh.
     fn open(&self) -> Option<&Shared<Mesh>> {
         match self {
-            Self::Open(mesh) => Some(&mesh.0),
+            Self::Open(mesh, _) => Some(&mesh.0),
             Self::Packed(_) => None,
         }
     }
     /// `MeshSlot::cache_id` of the mesh the key was made from.
     fn cache_id(&self) -> usize {
         match self {
-            Self::Open(mesh) => mesh.0.addr(),
+            Self::Open(mesh, _) => mesh.0.addr(),
             Self::Packed(id) => *id,
         }
     }
@@ -4825,7 +4845,11 @@ impl Resident {
     /// The cached geometry when nothing it depends on changed: as it is,
     /// or, when only its placement did, through a matrix (`delta`).
     fn reused(&mut self, item: &Item, key: &Key, matrix: DMat4, live: bool) -> Option<Drawn> {
-        let entry = self.items.get(&item.id).filter(|e| e.key == *key)?;
+        let entry = self.items.get_mut(&item.id).filter(|e| e.key == *key)?;
+        if entry.key.mesh.packed_instead(&key.mesh) {
+            entry.key.mesh = key.mesh.clone();
+        }
+        let entry = &*entry;
         if let Some(d) = delta(matrix, entry.matrix, live) {
             return Some((entry.geometry.clone(), entry.generation, None, d));
         }

@@ -467,8 +467,10 @@ fn mb_q8_primitives_carry_item_and_unit_variants() {
     for name in PRIMITIVES {
         let (label, tip) = a.form_button_for_test(toolbox_form::CREATE_FORM, name);
         assert_eq!(label, name);
+        // OPS Shift table: Ellipsoid's is a teapot.
+        let item = if name == "Ellipsoid" { "Teapot" } else { name };
         assert!(
-            tip.contains(&format!("Shift: {name} Item · Ctrl: Unit {name}")),
+            tip.contains(&format!("Shift: {item} Item · Ctrl: Unit {name}")),
             "{tip}"
         );
     }
@@ -562,7 +564,7 @@ fn mb_q8_primitive_keys_are_read_at_press_and_labels_swap_while_typing() {
     // texts are there either way).
     let plain = texts(&frame(&mut a, &ctx, Modifiers::NONE, vec![]), "Item");
     let out = frame(&mut a, &ctx, Modifiers::SHIFT, vec![]);
-    // Eight since Text gained its Plane Item variant (missing-tools-g2).
+    // Seven primitives (Ellipsoid's is the teapot) and Text's Plane Item.
     assert_eq!(texts(&out, "Item") - plain, 8);
     let (label, tip) = a.form_button_for_test(toolbox_form::CREATE_FORM, "Cone");
     assert_eq!(label, "Cone Item");

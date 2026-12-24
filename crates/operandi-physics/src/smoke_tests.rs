@@ -49,6 +49,7 @@ pub(crate) fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
         bodies: Vec::new(),
         colliders: Vec::new(),
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -187,6 +188,7 @@ pub(crate) fn still_state(setup: &SimSetup) -> FrameState {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     }
 }
 

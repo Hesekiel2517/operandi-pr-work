@@ -18,4 +18,4 @@
 - [ ] The code follows "Code style" in [CONTRIBUTING.md](../CONTRIBUTING.md#code-style): functions of at most 150 code lines (`python3 scripts/function-size.py --check`; a function that reads best whole needs a reviewed `function-size: allow` comment with a reason), named constants instead of bare numbers, one job per function. If it edits a function on `scripts/function-size-allowlist.txt`, that function was split first in its own PR ("split when touched").
 - [ ] `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `cargo test --locked --workspace` pass.
 - [ ] If this adds a new kind of thing (tool, mesh operation, file type, menu, pie or panel, item kind, node, brush, renderer setting), it can be run as a command line, and its row is in the Kit reach table in `docs/KITS.md` (kits can add it: yes, planned or no).
-- [ ] If this follows a spec, gaps are logged in `docs/SPECIFICATION_QUESTIONS.md` and the code is marked *provisional* where it guesses.
+- [ ] If this follows a spec, gaps are logged in `docs/SPECIFICATION_QUESTIONS.md` and nothing here guesses at behavior the spec doesn't give.

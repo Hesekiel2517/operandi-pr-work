@@ -17,6 +17,9 @@
 //! - `rotations`, `scales`: {point: [x, y, z]}, the replica maps a
 //!   Replicator reads from a point cloud (rotation as XYZ angles in
 //!   radians, as item rotations); {} when the mesh has none
+//! - `members`: {point: index}, which of a Replicator's variants (or its
+//!   prototype group's members) the copy on that point shows; {} when the
+//!   mesh has none
 //! - in only: `selected` (polygon indices, or null for the whole mesh),
 //!   `falloff` (a weight per point, or null), `inputs` ([{item, name,
 //!   points, polygons, materials} plus the maps above] in this item's
@@ -25,7 +28,7 @@
 //! On the way back a map the script left as it was keeps the input's own
 //! data untouched (identities, records); one it changed replaces the
 //! input's map of that kind and name; one it dropped is removed.
-use crate::duplication::replicator::{ROTATION_MAP, SCALE_MAP};
+use crate::duplication::replicator::{MEMBER_MAP, ROTATION_MAP, SCALE_MAP};
 use crate::meshop_types::OpContext;
 use crate::{CurveKind, Mesh, MeshCrease, PolygonRepresentation, Result, TypedMap};
 use glam::{DVec2, DVec3, DVec4};
@@ -101,7 +104,7 @@ fn sparse<T>(maps: &BTreeMap<String, BTreeMap<u32, T>>, value: impl Fn(&T) -> Va
 }
 
 /// The maps of `m` as the script sees them.
-fn maps_json(m: &Mesh) -> Map<String, Value> {
+pub(crate) fn maps_json(m: &Mesh) -> Map<String, Value> {
     let a = &m.attributes;
     let mut out = Map::new();
     out.insert("weights".into(), sparse(&a.point_weights, |w| json!(w)));
@@ -151,7 +154,25 @@ fn maps_json(m: &Mesh) -> Map<String, Value> {
     out.insert("kinds".into(), kinds_json(m));
     out.insert("rotations".into(), replica_json(m, ROTATION_MAP));
     out.insert("scales".into(), replica_json(m, SCALE_MAP));
+    out.insert("members".into(), members_json(m));
     out
+}
+
+/// The member map (one whole number per point) as {point: index}; {}
+/// when the mesh has none.
+fn members_json(m: &Mesh) -> Value {
+    let Some(t) = m.attributes.typed_maps.get(MEMBER_MAP) else {
+        return json!({});
+    };
+    Value::Object(
+        t.points
+            .iter()
+            .filter_map(|(p, v)| {
+                let i = *v.first()?;
+                (i.is_finite() && i >= 0.).then(|| (p.to_string(), json!(i as u64)))
+            })
+            .collect(),
+    )
 }
 
 /// A replica map (three numbers per point) as {point: [x, y, z]}; {} when
@@ -404,6 +425,9 @@ pub fn apply_extra(input: &Mesh, out: &mut Mesh, extra: &Value, same: bool) -> R
             replica_back(&mut a.typed_maps, v, points, map)?;
         }
     }
+    if let Some(v) = changed("members") {
+        members_back(&mut a.typed_maps, v, points)?;
+    }
     if let Some(v) = changed("parts") {
         let list = v.as_array().ok_or("parts is a list, one per polygon")?;
         for (f, face) in out.faces.iter_mut().enumerate() {
@@ -415,6 +439,34 @@ pub fn apply_extra(input: &Mesh, out: &mut Mesh, extra: &Value, same: bool) -> R
         }
     }
     out.attributes = crate::Shared::new(a);
+    Ok(())
+}
+
+/// Writes a script's {point: index} member map back as the typed map
+/// the Replicator's Point Map pick reads; an empty dict removes it.
+fn members_back(maps: &mut BTreeMap<String, TypedMap>, v: &Value, count: usize) -> Result<()> {
+    let points = v.as_object().ok_or("members are a dict of point: index")?;
+    if points.is_empty() {
+        maps.remove(MEMBER_MAP);
+        return Ok(());
+    }
+    let mut values = BTreeMap::new();
+    for (p, x) in points {
+        let i = x
+            .as_u64()
+            .ok_or_else(|| format!("member of point {p}: {x} isn't a whole number from 0 up"))?;
+        values.insert(index(p, count, "member", MEMBER_MAP)?, vec![i as f64]);
+    }
+    maps.insert(
+        MEMBER_MAP.into(),
+        TypedMap {
+            kind: "weight1".into(),
+            dimension: 1,
+            zero_default: false,
+            points: values,
+            corners: Vec::new(),
+        },
+    );
     Ok(())
 }
 

@@ -61,6 +61,9 @@ pub(crate) struct Stepper {
     pub cloths: Option<ClothWorld>,
     /// The cloth where the solver is now (`at`).
     pub cloth_state: Vec<ClothFrame>,
+    /// The liquids as the frame in hand began, while cloth meets them
+    /// (`FlipWorld::resettle`); not kept between frames.
+    flip_start: Option<Vec<crate::flip::FlipFrame>>,
     /// Sand, snow, soil and liquid (stage 8), stepped after the
     /// solver, whose bodies it may push; `None` without any.
     pub mpms: Option<MpmWorld>,
@@ -99,6 +102,11 @@ pub(crate) struct Stepper {
     /// Their values where the solver is now (`at`); a cached frame holds
     /// them.
     pub body_values: crate::values::Values,
+    /// The constraints whose settings change during the run
+    /// (constraint_drive.rs); `None` when none does.
+    constraints: Option<crate::constraint_drive::ConstraintRun>,
+    /// Their rule values where the solver is now (`at`).
+    pub constraint_values: crate::values::Values,
     /// The shape hook (reshape.rs) that gives reshaping bodies their next
     /// shape; without it they keep theirs.
     pub shape_hook: Option<Arc<dyn ShapeHook>>,
@@ -115,6 +123,7 @@ impl Stepper {
         let rules = Rules::new(&setup.rules, &Clock::new(&setup.settings))?;
         let hits = crate::hits::HitRun::new(setup, shapes, &rules);
         let bodies = crate::body_rules::BodyRun::new(setup, &rules);
+        let constraints = crate::constraint_drive::ConstraintRun::new(setup, &rules);
         let field_shapes = FieldShapes::new(setup, shapes);
         Ok(Stepper {
             solver: new_solver_reusing(setup, shapes)?,
@@ -123,6 +132,7 @@ impl Stepper {
             particle_state: Vec::new(),
             cloths: ClothWorld::new(setup, shapes)?,
             cloth_state: Vec::new(),
+            flip_start: None,
             mpms: MpmWorld::new(setup, shapes)?,
             mpm_state: Vec::new(),
             smokes: SmokeWorld::new(setup, shapes)?,
@@ -136,6 +146,8 @@ impl Stepper {
             bodies,
             field_shapes,
             body_values: crate::values::Values::default(),
+            constraints,
+            constraint_values: crate::values::Values::default(),
             shape_hook: None,
             start_shapes: (setup.bodies.iter())
                 .filter_map(|b| {
@@ -181,6 +193,22 @@ impl Stepper {
             self.body_values = run.start(&self.rules, &solved.state, (start, &fields));
             run.hold(&self.body_values, self.solver.as_mut());
             solved.state.body_values = self.body_values.clone();
+        }
+        if let Some(run) = &self.constraints {
+            let fields = Fields::new(
+                self.smokes.as_ref(),
+                &self.smoke_state,
+                self.field_shapes.as_ref(),
+                &solved.state,
+            );
+            self.constraint_values = run.start(&self.rules, &solved.state, (start, &fields));
+            run.drive(
+                &self.constraint_values,
+                self.solver.as_mut(),
+                start + 1,
+                true,
+            );
+            solved.state.constraint_values = self.constraint_values.clone();
         }
         self.particle_state = self.particles.as_ref().map_or_else(Vec::new, |w| w.start());
         if let Some(h) = &self.hits {
@@ -254,6 +282,27 @@ impl Stepper {
         }
     }
 
+    /// The constraint values a cached frame (`frame`) holds, when they fit
+    /// this setup's constraints; else their settings at that frame.
+    pub fn constraint_values_in(
+        &self,
+        state: Option<&FrameState>,
+        frame: i32,
+    ) -> crate::values::Values {
+        match &self.constraints {
+            Some(run) => run.values_in(state.map(|s| &s.constraint_values), frame),
+            None => crate::values::Values::default(),
+        }
+    }
+
+    /// Gives the solver the constraints' settings for the step after `at`
+    /// again, after a restore: nothing wakes.
+    pub fn redrive(&mut self, at: i32) {
+        if let Some(run) = &self.constraints {
+            run.drive(&self.constraint_values, self.solver.as_mut(), at + 1, false);
+        }
+    }
+
     /// The reshaping bodies a cached frame's `state` holds, when they are
     /// this setup's; else their start shapes.
     pub fn shapes_in(&self, state: Option<&FrameState>) -> Vec<ShapeFrame> {
@@ -320,6 +369,14 @@ impl Stepper {
         }
         #[cfg(feature = "gpu")]
         if let Some(path) = self.mpms.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.cloths.as_ref().and_then(|w| w.compute_path()) {
+            return path;
+        }
+        #[cfg(feature = "gpu")]
+        if let Some(path) = self.flips.as_ref().and_then(|w| w.compute_path()) {
             return path;
         }
         self.solver.compute_path()
@@ -391,6 +448,7 @@ impl Stepper {
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
         self.step_body_rules(&mut solved, frame);
+        self.step_constraint_rules(&mut solved, frame);
         // First: it may push the bodies, and the others meet them where
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
@@ -448,6 +506,8 @@ impl Stepper {
         }
         if let Some(w) = &mut self.flips {
             w.pace(frame);
+            // Where the cloth was left a frame ago (`flip_cloth.rs`).
+            w.see_cloths(&self.cloth_state);
         }
     }
 
@@ -471,8 +531,34 @@ impl Stepper {
         solved.state.body_values = self.body_values.clone();
     }
 
+    /// Runs the rules on the constraints at the end of `frame` and gives
+    /// the solver their settings for the next step.
+    fn step_constraint_rules(&mut self, solved: &mut SolvedFrame, frame: i32) {
+        let Some(run) = &self.constraints else {
+            return;
+        };
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
+        run.after_step(
+            &self.rules,
+            &solved.state,
+            &mut self.constraint_values,
+            (frame, &fields),
+        );
+        run.drive(
+            &self.constraint_values,
+            self.solver.as_mut(),
+            frame + 1,
+            true,
+        );
+        solved.state.constraint_values = self.constraint_values.clone();
+    }
+
     /// Steps the particles into `frame` against the bodies of the frame
-    /// before and of `solved`, and puts them in `solved`.
     /// The elements Element Values emitters emit from in the step into
     /// `frame`: the lists where the stepper is now, the frame before's
     /// bodies.
@@ -495,6 +581,8 @@ impl Stepper {
         world.parents(lists, frame)
     }
 
+    /// before and of `solved`, and puts them in `solved`, with the bodies
+    /// where the particles pushed them.
     fn step_particles(
         &mut self,
         setup: &SimSetup,
@@ -541,26 +629,44 @@ impl Stepper {
             self.field_shapes.as_ref(),
             &solved.state,
         );
-        world.step(
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(
             &mut self.particle_state,
             (before_state, &solved.state),
             (&impacts, parents),
+            movers,
             (frame, &self.rules, &fields),
             abort,
         );
         if abort.gave_up() {
             return;
         }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
         if let Some(h) = &self.hits {
             h.mark_particles(&mut self.particle_state, &solved.state);
         }
+        // Made again: the particles may have pushed the bodies.
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            &solved.state,
+        );
         self.rules
             .apply_particles(&mut self.particle_state, frame, &fields);
         solved.state.particles = self.particle_state.clone();
     }
 
     /// Steps the cloth into `frame` against the bodies of the frame before
-    /// and of `solved`, and puts it in `solved`.
+    /// and of `solved`, and puts it in `solved`, with the bodies where the
+    /// cloth pushed them.
     fn step_cloths(
         &mut self,
         solved: &mut SolvedFrame,
@@ -575,15 +681,36 @@ impl Stepper {
             return;
         }
         let before = before.map_or(&solved.state, |b| &b.state);
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let was = self.flip_start.is_some().then(|| self.cloth_state.clone());
+        if let (Some(flips), Some(cloths)) = (&self.flips, &mut self.cloths) {
+            cloths.push_by_liquid(flips.take_cloth_push());
+        }
+        let Some(world) = &self.cloths else {
+            return;
+        };
         let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state);
-        world.step(
+        let pushes = world.step(
             &mut self.cloth_state,
             (before, &solved.state),
+            movers,
             (frame, &air),
             abort,
         );
         if abort.gave_up() {
             return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        if let (Some(flips), Some(was), Some(start)) = (&self.flips, was, self.flip_start.take()) {
+            flips.resettle(&mut self.flip_state, &start, (&was, &self.cloth_state));
+            solved.state.flips = self.flip_state.clone();
         }
         if let Some(h) = &self.hits {
             h.mark_cloths(&mut self.cloth_state, &solved.state);
@@ -696,6 +823,8 @@ impl Stepper {
         } else {
             Vec::new()
         };
+        self.flip_start =
+            (self.cloths.is_some() && world.meets_cloth()).then(|| self.flip_state.clone());
         let taken: Vec<_> = (self.flip_state.iter_mut())
             .map(crate::flip_values::take)
             .collect();
@@ -780,6 +909,7 @@ pub(crate) fn bodies_of(frame: &SolvedFrame) -> SolvedFrame {
             whitewaters: Vec::new(),
             shapes: Vec::new(),
             body_values: Default::default(),
+            constraint_values: Default::default(),
         },
         contacts: frame.contacts.clone(),
     }

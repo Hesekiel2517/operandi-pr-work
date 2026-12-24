@@ -555,7 +555,7 @@ fn system_rows(
     whole(ui, "Seed", &mut next.seed, 1.0, (0, u32::MAX));
 }
 
-/// Collide, Bounce, Friction, Roll, Die on Hit, Keep Apart.
+/// Collide, Bounce, Friction, Roll, Die on Hit, Push Bodies, Keep Apart.
 fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem, light: RowLights) {
     let new = ParticleSystem::default();
     light(&["particlesCollide"], next.collide != new.collide);
@@ -572,6 +572,14 @@ fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem, light: RowLights) {
         light(&["particlesDieOnHit"], next.die_on_hit != new.die_on_hit);
         crate::option_row::check(ui, "Die on Hit", &mut next.die_on_hit)
             .on_hover_text("A particle dies the moment it hits a body");
+        light(
+            &["particlesPushBodies"],
+            next.push_bodies != new.push_bodies,
+        );
+        crate::option_row::check(ui, "Push Bodies", &mut next.push_bodies).on_hover_text(
+            "Particles push the Dynamic bodies they hit: a hail of balls knocks a light box \
+             over, a stream of grit shoves a crate along",
+        );
     });
     light(&["particlesKeepApart"], next.keep_apart != new.keep_apart);
     crate::option_row::check(ui, "Keep Apart", &mut next.keep_apart)
@@ -918,6 +926,7 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.roll != new.roll).then_some(SystemEdit::Roll(new.roll)),
         (old.die_on_hit != new.die_on_hit).then_some(SystemEdit::DieOnHit(new.die_on_hit)),
         (old.keep_apart != new.keep_apart).then_some(SystemEdit::KeepApart(new.keep_apart)),
+        (old.push_bodies != new.push_bodies).then_some(SystemEdit::PushBodies(new.push_bodies)),
         (old.display_size != new.display_size).then_some(SystemEdit::DisplaySize(new.display_size)),
         (old.max_particles != new.max_particles)
             .then_some(SystemEdit::MaxParticles(new.max_particles)),

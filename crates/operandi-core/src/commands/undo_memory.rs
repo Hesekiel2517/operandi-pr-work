@@ -322,8 +322,7 @@ impl<'a> Tally<'a> {
                 }
             }
             MeshView::Open(_) => {
-                // Open already: `shared()` doesn't open anything here.
-                let open = slot.shared();
+                let open = slot.open_handle().expect("an open view has an open form");
                 let mut bytes = 0;
                 if self.shared.insert(open.addr()) {
                     bytes += open.vertices.capacity() * size_of::<glam::DVec3>()

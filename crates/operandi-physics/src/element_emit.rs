@@ -111,6 +111,8 @@ impl<'a> Elements<'a> {
                     &f.values,
                 )
             }
+            // A constraint has no elements (`SimSetup::validate` refuses it).
+            RuleTarget::Constraints | RuleTarget::Constraint(_) => return None,
             RuleTarget::Bodies | RuleTarget::Body(_) => {
                 let frame = lists.bodies?;
                 let states: Vec<Option<&BodyState>> =

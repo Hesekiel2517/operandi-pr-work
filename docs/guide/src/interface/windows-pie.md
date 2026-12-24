@@ -3,7 +3,7 @@
 
 Around the views are three **viewport zones**: the **Left Viewport**, the **Right Viewport** and the **Lower Viewport**. Each one opens and closes on its own and shows what you choose for it, such as the live Preview, the Mesh Stack or the Schematic. When a zone closes, the views get back exactly the room they had.
 
-You can open or close a zone while working in a maximised view. The main view stays maximised, and you can restore the quad view with the zone still open.
+You can open or close a zone while working in a maximised view. The main view stays maximised, and you can restore the quad view with the zone still open. This works whatever the zone shows, a **3D View** or **UV View** included. Collapsing a side column or the bottom panel row doesn't hide a zone either: zones only open and close on their own.
 
 ## Open and close a zone
 

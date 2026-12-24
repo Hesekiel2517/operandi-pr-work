@@ -47,3 +47,29 @@ pub(super) fn absolute_has_corners(mesh: &Mesh, name: &str) -> bool {
             m.kind == ABSOLUTE_KIND && m.corners.iter().flatten().any(Option::is_some)
         })
 }
+
+/// The UV maps, named in file order, that don't fit on one mesh: a mesh
+/// holds `MAX_UV_MAPS`, one of them always "Texture". They are left out
+/// with a note, so the rest of the scene still opens.
+pub(super) fn uv_maps_past_the_limit<'a>(
+    names: impl Iterator<Item = &'a str>,
+) -> std::collections::BTreeSet<String> {
+    let mut kept = std::collections::BTreeSet::from(["Texture"]);
+    let mut extra = std::collections::BTreeSet::new();
+    for name in names {
+        if kept.len() < crate::mesh::MAX_UV_MAPS {
+            kept.insert(name);
+        } else if !kept.contains(name) {
+            extra.insert(name.to_owned());
+        }
+    }
+    extra
+}
+
+/// The import report's note for them.
+pub(super) fn extra_uv_maps_note(mesh: &str, extra: usize) -> String {
+    format!(
+        "{mesh}: {extra} UV map(s) left out (a mesh holds at most {})",
+        crate::mesh::MAX_UV_MAPS
+    )
+}

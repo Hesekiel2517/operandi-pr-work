@@ -50,7 +50,7 @@ pub enum ForceType {
     /// Towards the nearest point of a mesh's surface.
     Surface,
     /// Air moving as a Smoke Domain's air moves; pulls everything in the
-    /// domain to the smoke's speed (native version 193, PHYS-Q50).
+    /// domain to the smoke's speed (native version 205, PHYS-Q50).
     Flow,
 }
 
@@ -249,7 +249,7 @@ pub struct PhysicsForce {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_value: Option<String>,
     /// Smoke Flow: the Smoke Domain item whose air it moves with (native
-    /// version 193, PHYS-Q50).
+    /// version 205, PHYS-Q50).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domain: Option<u64>,
 }

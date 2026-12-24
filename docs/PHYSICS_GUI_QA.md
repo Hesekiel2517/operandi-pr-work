@@ -107,7 +107,11 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     the bottom trails and swings. Tethers on, Stretch 0.01: it sags less.
 32. A closed subdivided cube made cloth, Gravity Scale 0, Pressure 1.5:
     it puffs up round. Self Collision on a cloth falling onto itself in
-    folds: the layers stay apart. A Wind Force listing the cloth in
+    folds: the layers stay apart, also where the points of one layer
+    don't sit over the points of the other, and with a coarse mesh
+    (10 × 10) dropped from 1 m. Two such cloths laid on a tilted
+    board with Friction 0.6: the top one stays on the bottom one; with
+    Friction 0 it slides off. A Wind Force listing the cloth in
     Bodies: it flutters.
 33. At the last frame, Freeze Simulation on the Cloth tab: the draped
     shape stays and the Cloth tab is gone; Ctrl+Z brings both back.
@@ -188,7 +192,111 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     frame: the sphere splashes into the layer, the crown's wall rises and
     its top edge rolls into a round rim; no flat, ragged collar spreads
     outward from the top.
-43. Rules that read fields (plan section 8). Sleeping particles at
+45. VBD cloth on the graphics card. A 100 × 100 plane (Cloth, Solver
+    VBD, Self Collision on, Thickness 4 mm) 1 m over a collider sphere on
+    a collider floor. Simulate on the CPU and note how long it takes. Set
+    the Dynamics Solver's Compute to Graphics Card: the cache turns out of
+    date; Simulate again: faster, and the cloth drapes over the sphere
+    and folds on the floor without going through itself (side by side it
+    looks close to the CPU run, not the same). Add a Wind force across
+    the cloth: it blows on the card as on the CPU. Swap the sphere for a
+    cone with Collision Shape Convex Hull, then Mesh, then Convex
+    Decomposition: each time the cloth drapes over the tip and the tip
+    stays under it. Switch the solver to XPBD: it still works (that cloth
+    runs on the CPU).
+46. Cloth pushes bodies. A collider floor, a Dynamic box 0.3 m with
+    Density 50 on it, and 1 m above it a 1 m subdivided plane (16 × 16)
+    made cloth with Mass 2. The Cloth tab shows Push Bodies on (hover
+    text names Dynamic bodies). Play: the sheet drapes over the box and
+    the box stays where it is, not sunk into the floor. Move the sheet
+    0.4 m to one side and play again: the falling sheet catches one edge
+    of the box and tips or slides it. Turn Push Bodies off: the box stays
+    put whatever lands on it. Undo brings it back on. Make a closed
+    subdivided cube a soft body (Keep Shape 0.5) and drop it onto a stack
+    of three light boxes: the stack falls over. Save, reopen: Push Bodies
+    keeps its state.
+47. Particles push bodies. Gravity off on the Dynamics Solver, a Dynamic
+    box 0.4 m with Density 100 at the origin, and a Particles item whose
+    point emitter sits 0.8 m to its left aimed at it (Speed 4, Rate 0,
+    Burst 60, Radius 0.03, Mass 0.05). The Particles tab shows Push
+    Bodies off (hover text names Dynamic bodies). Play: the particles
+    bounce off and the box stays. Turn Push Bodies on and play again:
+    the box drifts off along the shot and keeps going. With Density 1
+    the box is carried off at about the particles' speed, not thrown
+    faster. Undo turns it off again. Save, reopen: Push Bodies keeps its
+    state; the file is version 196.
+48. Attach points to bodies. A kinematic box 0.2 m at y = 5 and a 2 m
+    polyline of 20 segments hanging from it, made cloth; a Dynamic box
+    0.5 m, Mass 20, under its lower end. Select the top point, pick the
+    kinematic box under Attachments and Attach Selected Points; the
+    lower point to the Dynamic box the same way. The list shows both
+    bodies with 1 point each. Play: the load hangs about 2 m under the
+    hook, doesn't fall through or fly up. Give the load a sideways start
+    velocity: it swings on the rope. Key the kinematic box moving 2 m to
+    one side: the rope and load follow and swing. Detach the load: it
+    falls. Undo brings it back. Make a sheet with one edge attached to a
+    Dynamic box on a collider floor and the far edge pinned to an
+    animated item: the box is dragged. Save, reopen: the attachments
+    and their weight maps are kept.
+49. Custom constraints. A ground collider and a 1 m box at 2 m, Make
+    Dynamic. Select the box, Animate > Dynamics > Add Custom Constraint:
+    the tab shows six sections, Axis: Move X ... Turn Z, every Mode
+    Locked; simulate: the box hangs still. In Move Y set Mode Limited,
+    Lower -0.5 m, Drive Spring, Stiffness 20000, Damping 2000; simulate:
+    the box sinks a little and settles like a car on its springs. In
+    Turn X set Mode Free, Drive Motor, Motor Speed 90°/s, Motor Strength
+    10000: the box spins about X while it bobs. Each row shows its key
+    light, Undo takes back one row at a time, save and reopen keeps the
+    axes. Change Type to Hinge: the axis sections go and Limits and
+    Motor comes back.
+50. Constraints that change while they simulate. A ground collider, a
+    1 m box at 2 m, Make Dynamic, Add Hinge Constraint, Motor on, Motor
+    Strength 100000. At frame 1 set Motor Speed 0° and key it, at frame
+    24 set 360° and key it; simulate: the box hangs still, then starts
+    to turn at frame 24. Untick Enabled at frame 48 and key it: the box
+    falls from frame 48. Change the frame 24 key to 180°: the frames
+    before 23 stay, the rest simulate again. Add a rule with the hinge
+    as Target, When frame > 60, Set motorSpeed, To 0, on a copy with
+    Enabled on: the turning stops at frame 60. Save and reopen with
+    Enabled off: it stays off.
+51. Slow motion. A 0.5 m cube at y = 5 made Dynamic, nothing below it.
+    On the Dynamics Solver tab set Time Scale to 0.25: Play, the cube
+    falls much slower (a sixteenth as far by frame 12 as at 1). Key Time
+    Scale at 1 on frame 0 and 6 and at 0.1 on frame 7: it falls normally
+    until frame 6, then almost hangs. Time Scale 0 or 1000: the row
+    refuses it. Save, reopen: the value and its keys come back.
+52. Particle Surface blobs. A 0.3 m box made a liquid (Animate > Dynamics),
+    simulate to frame 24, Add Particle Surface on it: the Blobs section
+    shows Point Smoothing 0.9 and Blob Shape Stretched, and the water is
+    one smooth body. Set Point Smoothing 0 and Blob Shape Round: the top
+    turns into a heap of balls; back to 0.9 and Stretched: smooth again.
+    Stretch is greyed out while Round. Each change is one undo step.
+53. Fire that swells. Add a cube 0.2 m wide, Smoke Source type fire on
+    it, and in the Smoke Domain set Voxel Size 0.03 m. Simulate 30 frames
+    and look at the flame from the side. Set **Expansion** to 4 in the Fire
+    section (its hover text explains it) and simulate again: the flame is
+    wider, rounder at the top and its edge folds into curls. Undo puts 0
+    back. Save, reopen: Expansion is still 4.
+54. Fire that rises. Add a cube 0.2 m wide and make it a Smoke Source of
+    type fire. In the new Smoke Domain's Fire section, **Burn Mode** reads
+    Share of Fuel. Simulate 48 frames: the flame rises well above the cube
+    and fades towards its top. Set Burn Mode to Fixed Amount and simulate
+    again: only the cube's own box glows. Undo puts Share of Fuel back.
+    Raise Burn Rate to 6: the flame gets shorter. Save, reopen: the mode
+    is kept.
+55. Fire that burns where the air is. Add a cube 0.2 m wide and make it a
+    Smoke Source of type fire with **Fuel** 20. Simulate 30 frames: the
+    flame glows as a filled cloud. In the Smoke Domain's Fire section set
+    **Rich Limit** to 3 (its hover text explains it) and simulate again:
+    the flame's core goes dark and it burns as a thin glowing sheet around
+    it, rising higher. Undo puts 0 back. Save, reopen: Rich Limit is 3.
+56. Thick, heavy liquid. Make a cube 0.3 m wide a Liquid Material Body
+    over a ground collider (Resolution 0.02). In Behaviour set
+    **Viscosity** to 5 (its hover text explains it): simulating, the
+    liquid sags and spreads slowly instead of splashing. Set **Density** to
+    4000: it spreads faster again, as if Viscosity were 1.25. Undo each.
+    Save and reopen with both set: they are kept.
+57. Rules that read fields (plan section 8). Sleeping particles at
     y = 1 (an emitter with the value sleep 1) and a 0.3 m Fire Source box
     at y = 0.3 below them; rename its Smoke Domain to Steam. Add a rule on
     the particles: When `temperature(Steam) > 1`, Set `sleep`, To `0`.
@@ -206,7 +314,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     rocket rises, bursts into sparks, and each spark bursts again. Clear
     Emit by Value: the solver's tab names the emitter. Save, reopen: the
     emitter keeps its type and rows.
-45. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
+59. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
     Source at y = 0.3 and give the source Velocity [0, 2, 0]. Add
     Particles (Point Emitter) at y = 0.8 with Gravity Scale 0, Rate 0,
     Burst 50, Speed 0. Choose Animate > Dynamics > Add Smoke Flow Force:
@@ -216,7 +324,7 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     hang still. Put a pinned cloth and a small dynamic box in the plume:
     both are blown up. Set Flow Domain to None: the solver's tab names the
     force. Save, reopen: Type and Flow Domain stay.
-46. A water balloon (plan section 10). Make a 1 m box a Liquid Material
+60. A water balloon (plan section 10). Make a 1 m box a Liquid Material
     Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
     playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's
     Take In rows, set Take In From to the cube and Take In by Value to

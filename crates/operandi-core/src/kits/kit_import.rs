@@ -317,7 +317,7 @@ pub fn run_watched(
     let scratch = scratch_dir()?;
     let result = run_in(importer, input, &options, &scratch, watch);
     let _ = std::fs::remove_dir_all(&scratch);
-    result
+    result?.with_material_groups()
 }
 
 /// The tree of `input` from an importer with `structure = true`

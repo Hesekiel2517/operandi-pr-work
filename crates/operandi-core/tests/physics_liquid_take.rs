@@ -1,7 +1,7 @@
 //! A liquid that takes in other elements, core side (PHYS-Q51): Fill Mesh
 //! off starts it empty, Take In From and Take In by Value turn a cloth
 //! balloon into water on the frame a rule pops it, what it may take in,
-//! the rows as one undo step each, and save and reopen as version 194.
+//! the rows as one undo step each, and save and reopen as version 206.
 //! Names are Operandi's own provisional ones.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
@@ -132,12 +132,12 @@ fn take_in_from_names_particles_a_cloth_or_a_material_body() {
 }
 
 #[test]
-fn liquid_takes_save_as_version_194_and_older_files_refuse_them() {
+fn liquid_takes_save_as_version_206_and_older_files_refuse_them() {
     let (mut e, water, skin) = balloon();
     let c = |scene: &Scene| scene.item(water).unwrap().continuum().cloned().unwrap();
     let bytes = persistence::encode(&e.scene).unwrap();
     let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(doc["version"], 194);
+    assert_eq!(doc["version"], 206);
     let back = persistence::decode(&bytes).unwrap();
     assert_eq!(c(&back), c(&e.scene));
     assert_eq!(
@@ -152,7 +152,7 @@ fn liquid_takes_save_as_version_194_and_older_files_refuse_them() {
     let older = serde_json::to_vec(&doc).unwrap();
     let refused = persistence::decode(&older).unwrap_err();
     assert!(
-        refused.contains("takes in elements requires native version 194"),
+        refused.contains("takes in elements requires native version 206"),
         "{refused}"
     );
     e.dispatch(Command::Undo).unwrap();

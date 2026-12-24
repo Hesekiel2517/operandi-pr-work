@@ -42,7 +42,14 @@ fn desc(
 ) -> Result<op::rules::RuleDesc> {
     let id = r.target.ok_or("pick a Target")?;
     let setup = &out.setup;
-    let target = target_of(scene, solver, id, setup)?;
+    // Only a rule can name a constraint; it has no elements to emit from.
+    let joint =
+        (setup.constraints.iter()).any(|c| c.id.0 == id && c.kind != op::ConstraintKind::Bond);
+    let target = if joint {
+        op::rules::RuleTarget::Constraint(op::ConstraintId(id))
+    } else {
+        target_of(scene, solver, id, setup)?
+    };
     if r.every_substep && !matches!(target, op::rules::RuleTarget::Particles(_)) {
         return Err("Every Substep works on rules on particles only".into());
     }

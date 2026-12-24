@@ -237,6 +237,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .modo("edge.subdivide")
         .args(&[opt("count", INT, N, None), opt("percent", FLOAT, N, None)])
         .undo(),
+    action("Edge Subdivide Options", Modeling, "Opens Edge Subdivide's options: Percent and Segments, for the selected edges.")
+        .operandi().undo(),
     action("Grow Quads", Modeling, "Grows a row of quads from the selected border edges, with Auto Offset on.")
         .modo("edge.growQuads auto:true").undo(),
     action("Fill Quads", Modeling, "Fills the hole inside the selected border edges (opens its options).")
