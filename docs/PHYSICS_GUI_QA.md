@@ -344,3 +344,10 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Fire) and below them Add Dynamics Solver, Simulate, Cancel Simulation,
     Clear Cache and Bake to Keys. Forces > Add Surface Force adds a
     Surface force.
+69. Swelling sand. Make a 0.4 m cube at y = 0.2 a Sand Material Body and
+    add the value **swell** from the Values list: it starts at 1. Set it
+    to 1.5 and play: over the first frame the sand grows and its grains
+    push apart, so the pile ends wider than the same sand without swell.
+    Add a rule on the body: When `frame >= 10`, Set `swell`, To `0.7`.
+    The sand doesn't pull back together. Try to add a value named
+    **swollen**: it is refused, the solver writes it.

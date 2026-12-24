@@ -16,7 +16,7 @@ pub type GivenValues = BTreeMap<String, f64>;
 
 /// The names the solvers and the shown points read, with what they do
 /// (the Values rows' hover text).
-pub const KNOWN: [(&str, &str); 7] = [
+pub const KNOWN: [(&str, &str); 8] = [
     (
         "stick",
         "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
@@ -33,6 +33,10 @@ pub const KNOWN: [(&str, &str); 7] = [
     (
         "cohesion",
         "Sand and soil: pascals that hold the grains together, on top of the material's own",
+    ),
+    (
+        "swell",
+        "Sand, snow and soil: times its size as made the point grows to over a frame (1 as made, 0.2 to 5); its mass stays. Swollen grains push apart; below 1 they don't pull together",
     ),
     (
         "scale",
@@ -77,18 +81,18 @@ pub const CLOTH_KNOWN: [(&str, &str); 6] = [
 ];
 
 /// What a value added from the Add Value list starts at: its default in
-/// the solver (1 for stiffness, else 0).
+/// the solver (1 for stiffness and swell, else 0).
 pub fn start_of(name: &str) -> f64 {
     match name {
-        "stiffness" => 1.0,
+        "stiffness" | "swell" => 1.0,
         _ => 0.0,
     }
 }
 
 /// Names the solver writes itself.
-const WRITTEN: [&str; 13] = [
+const WRITTEN: [&str; 14] = [
     "hit", "hitNX", "hitNY", "hitNZ", "hitSpeed", "hitX", "hitY", "hitZ", "stuck", "stuckX",
-    "stuckY", "stuckZ", "torn",
+    "stuckY", "stuckZ", "swollen", "torn",
 ];
 
 /// Refuses a name the solver can't take or a value that isn't finite.
