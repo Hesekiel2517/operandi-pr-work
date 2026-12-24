@@ -1229,6 +1229,8 @@ mod rig_phase4;
 mod rig_phase5_milestones;
 #[path = "rig_phase6_milestones.rs"]
 mod rig_phase6_milestones;
+#[path = "rig_python.rs"]
+mod rig_python;
 #[path = "rig_schematic.rs"]
 mod rig_schematic;
 #[path = "rig_setup.rs"]

@@ -548,6 +548,36 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.rig.modifierSet piece:7 inputs:B=4:pos.Y"),
+    script("operandi.rig.pythonAdd", Items, "Adds a Python Expression: a modifier whose output a Python script computes from its inputs and the time, with history and state between frames.")
+        .on_editor(
+            "Add a Python Expression, one undo step. code the script (default: return input A), output item:channel it drives, inputs name=item:channel,... (up to 16). It doesn't run until approved on this computer: trust takes an approval token, which the Schematic's script window or the bridge's pyexpress_set make.",
+            &[
+            jopt("code", "string", "The Python script: run(inputs) returns the output value."),
+            jopt("output", "string", "The driven channel, item:name."),
+            jopt("inputs", "string", "Inputs, name=item:channel, comma separated."),
+            jopt("trust", "string", "An approval token for code."),
+            jopt("item", "integer", "Item it belongs to before its output is wired. Defaults to the selected item."),
+        ],
+            crate::rig_python_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.rig.pythonAdd output:3:rot.Z inputs:A=4:pos.X"),
+    script("operandi.rig.pythonSet", Items, "Edits a Python Expression: its script, approval token, output or inputs.")
+        .on_editor(
+            "Edit a Python Expression, one undo step: code (new code without trust is no longer approved), trust, output item:channel, inputs name=item:channel,... (name= unwires). Loops are refused.",
+            &[
+            jreq("piece", "integer", "The Python Expression's id."),
+            jopt("code", "string", "The Python script."),
+            jopt("trust", "string", "An approval token for code."),
+            jopt("output", "string", "The driven channel, item:name."),
+            jopt("inputs", "string", "Inputs, name=item:channel, comma separated."),
+        ],
+            crate::rig_python_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.rig.pythonSet piece:7 inputs:A=4:pos.Y"),
     script("operandi.rig.bake", Items, "Bake Selected (§8): the evaluated world transform as plain keys per frame, rig pieces disabled.")
         .on_editor(
             "Bake items (default the selection) over the current range (or start..end frames): their evaluated transforms become keys on every frame and their rig pieces are disabled, not deleted. One undo step.",

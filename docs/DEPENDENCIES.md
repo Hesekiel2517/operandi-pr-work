@@ -1535,6 +1535,21 @@ Operandi's own `run(mesh, channels)` API. The MCP tools (`pymeshop_*`,
 MIT text is in `LICENSES/MIT-pyMop.txt` and at the top of
 `meshop_runtime.py`. No new crate.
 
+## Python Expression from pyMop's PyExpress (2026-12-24, `operandi-core/src/rigging/rig_python.rs`)
+
+The Python Expression rig modifier follows the idea of PyExpress, the
+Python channel modifier in pyMop (`py_nodes/py_express`; Copyright (c)
+2020 ShawnFrueh; MIT; https://github.com/Pixel-Fondue/modini): a script
+reads channels and computes a channel. It is rebuilt on Operandi's own rig
+(a modifier piece with wired inputs and one output, evaluated in the
+channel stage) and runs on the Python Mesh Op's engine and sandbox; its
+`run(inputs)` API, history and state are Operandi's. `remap()` in
+`operandi-python/src/meshop_runtime.py` keeps PyExpress's argument order
+and arithmetic. Nothing of PyExpress's Modo modifier, package, schematic
+graph, editor or utilities is used. The MIT text is in
+`LICENSES/MIT-pyMop.txt` (the same licence and holder) and at the top of
+`meshop_runtime.py`. No new crate.
+
 ## Convert to Instancer from h3d_propagate_tools (2026-11-30, `operandi-core/src/duplication/best_fit.rs`)
 
 `best_fit.rs` (the best-fit rigid transform with one uniform scale, the

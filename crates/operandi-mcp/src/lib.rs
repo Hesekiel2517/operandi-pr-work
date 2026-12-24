@@ -18,6 +18,7 @@ pub mod layout_tags;
 pub mod primitives;
 pub mod properties;
 pub mod protocol;
+pub mod pyexpress;
 pub mod pymeshop;
 pub mod references;
 pub mod render;

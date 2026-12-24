@@ -79,6 +79,9 @@ pub(crate) mod schematic_pin_ui;
 pub(crate) mod schematic_pin_ui_tests;
 #[cfg(test)]
 pub(crate) mod schematic_port_hover_tests;
+pub(crate) mod schematic_python_ui;
+#[cfg(test)]
+pub(crate) mod schematic_python_ui_tests;
 pub(crate) mod schematic_replace_wire;
 #[cfg(test)]
 pub(crate) mod schematic_replace_wire_tests;

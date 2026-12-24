@@ -851,7 +851,7 @@ fn channels_stage(
         let Some(out) = output(p) else {
             continue;
         };
-        let Some(v) = channel_value(&working, p) else {
+        let Some(v) = channel_value(&working, scene, p) else {
             continue;
         };
         if crate::animation::write(&mut working, &out, v).is_ok() {
@@ -861,8 +861,9 @@ fn channels_stage(
     (Some(working), driven)
 }
 
-/// A channel piece's output value from `scene` (inputs already driven).
-fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
+/// A channel piece's output value from `scene` (inputs already driven);
+/// `doc` is the scene the rig works on, before any of it.
+fn channel_value(scene: &Scene, doc: &Scene, p: &Piece) -> Option<f64> {
     match p.kind.as_str() {
         "link" => {
             let v = crate::animation::read(scene, inputs(p).first()?)?;
@@ -877,6 +878,7 @@ fn channel_value(scene: &Scene, p: &Piece) -> Option<f64> {
                 _ => Some(v),
             }
         }
+        crate::rig_python::KIND => crate::rig_python::value(doc, scene, p),
         k if k.starts_with("mod.") => {
             let inputs = crate::rig::modifier_inputs(p);
             let value = |name: &str| -> Option<f64> {

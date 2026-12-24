@@ -50,6 +50,10 @@ pyMop, Python Mesh Operator for Modo (version 2.7.2)
 Copyright (c) 2020 ShawnFrueh. MIT licence (LICENSES/MIT-pyMop.txt).
 The Python Mesh Op's sandbox
 (crates/operandi-python/src/meshop_runtime.py) follows its sandbox.py.
+The Python Expression rig modifier (crates/operandi-core/src/rigging/
+rig_python.rs, run_expression in meshop_runtime.py) follows the idea of
+its PyExpress channel modifier (py_nodes/py_express), and its remap()
+keeps PyExpress's argument order and arithmetic.
 
 aisPhysics 0.23.9 (Modo kit, Python)
 Copyright (c) 2026 Leonard Billeke. MIT licence

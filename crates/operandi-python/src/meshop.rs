@@ -40,7 +40,10 @@ pub(crate) fn set_time_limit(limit: Duration) {
 /// How long to wait after the interrupt before giving up on a run.
 const GRACE: Duration = Duration::from_secs(2);
 
-enum Job {
+/// Work a [`Job::Call`] does with the runtime module.
+pub(crate) type Work = Box<dyn FnOnce(&Bound<'_, PyModule>) + Send>;
+
+pub(crate) enum Job {
     Run {
         id: u64,
         code: String,
@@ -52,6 +55,9 @@ enum Job {
         code: String,
         reply: Sender<Result<CheckReport, String>>,
     },
+    /// Another kind of script (a Python Expression, expression.rs): runs
+    /// with the runtime module on this thread, under the same time limit.
+    Call { id: u64, work: Work },
 }
 
 struct Thread {
@@ -116,7 +122,7 @@ fn spawn() -> Result<Thread, String> {
 fn serve(module: &Py<PyModule>, job: Job, running: &AtomicU64) {
     Python::attach(|py| {
         let id = match &job {
-            Job::Run { id, .. } | Job::Check { id, .. } => *id,
+            Job::Run { id, .. } | Job::Check { id, .. } | Job::Call { id, .. } => *id,
         };
         running.store(id, Ordering::SeqCst);
         // An interrupt meant for an earlier run mustn't hit this one.
@@ -134,8 +140,9 @@ fn serve(module: &Py<PyModule>, job: Job, running: &AtomicU64) {
                 let _ = reply.send(run_in(m, &code, &input));
             }
             Job::Check { code, reply, .. } => {
-                let _ = reply.send(check_in(m, &code));
+                let _ = reply.send(check_in(m, &code, "mesh"));
             }
+            Job::Call { work, .. } => work(m),
         }
         running.store(0, Ordering::SeqCst);
     });
@@ -235,10 +242,16 @@ fn run_in(m: &Bound<'_, PyModule>, code: &str, input: &ScriptInput) -> ScriptRun
     }
 }
 
-fn check_in(m: &Bound<'_, PyModule>, code: &str) -> Result<CheckReport, String> {
+/// The runtime's check of `code` as a `kind` script ("mesh" or
+/// "expression").
+pub(crate) fn check_in(
+    m: &Bound<'_, PyModule>,
+    code: &str,
+    kind: &str,
+) -> Result<CheckReport, String> {
     type Checked = (Vec<(String, u32, String)>, Vec<String>);
     let (issues, used) = m
-        .call_method1("check", (code,))
+        .call_method1("check", (code, kind))
         .and_then(|r| r.extract::<Checked>())
         .map_err(|e| format!("the mesh op runtime failed: {e}"))?;
     Ok(CheckReport {
@@ -256,7 +269,7 @@ fn check_in(m: &Bound<'_, PyModule>, code: &str) -> Result<CheckReport, String> 
 
 /// Sends `job` (made with its id) and waits for its answer within the
 /// time limit, interrupting it past that.
-fn ask<T>(make: impl FnOnce(u64, Sender<T>) -> Job) -> Result<T, String> {
+pub(crate) fn ask<T>(make: impl FnOnce(u64, Sender<T>) -> Job) -> Result<T, String> {
     let t = thread()?;
     let id = t.next.fetch_add(1, Ordering::SeqCst);
     let (tx, rx): (Sender<T>, Receiver<T>) = mpsc::channel();

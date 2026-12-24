@@ -1707,6 +1707,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String, String>
                     "names": p.names,
                     "error": p.names.get("expr").and_then(|x| crate::rig_expression::Expr::parse(x).err()).map(|err| json!({"position": err.position, "message": err.message})),
                     "value": crate::rig_eval::evaluate(&e.scene).driven.iter().rev().find(|(k, _)| k.item == p.item && p.names.get("driven") == Some(&k.channel)).map(|(_, v)| *v),
+                    "script": if p.kind == crate::rig_python::KIND { json!({"approved": crate::rig_python::approved(p), "last": crate::rig_python::outcome_json(p.id)}) } else { Value::Null },
                     "curve": p.curve.as_ref().map(|c| c.keys.iter().map(|k| [k.time.seconds(), k.value]).collect::<Vec<_>>()),
                     "inputs": p.targets.iter().chain(p.refs.values()).collect::<Vec<_>>(),
                     "outputs": [p.item],

@@ -115,6 +115,14 @@ fn world(scene: &Scene, item: u64) -> DMat4 {
 /// Without a request only the head (item, frame ticks, fps, 0), which is
 /// all a step that keeps state between frames needs.
 pub fn reads(scene: &Scene, item: u64, request: Option<&Request>) -> Vec<f64> {
+    reads_from(scene, pose_window::document(scene).0, item, request)
+}
+
+/// [`reads`] with the earlier times posed from `doc` and now read from
+/// `scene`: a rig modifier reads now from the scene its rig is working on
+/// (earlier modifiers' outputs written), while earlier times come from
+/// the document, the one other steps pose too (rig_python.rs).
+pub fn reads_from(scene: &Scene, doc: &Scene, item: u64, request: Option<&Request>) -> Vec<f64> {
     let rate = scene.time.rate;
     let fps = rate.as_f64();
     let valid = rate.is_valid() && fps.is_finite() && fps > 0.;
@@ -130,8 +138,14 @@ pub fn reads(scene: &Scene, item: u64, request: Option<&Request>) -> Vec<f64> {
         0
     };
     let earlier = pose_window::times_before(current, Tick(frame), steps);
-    let (doc, shared) = pose_window::document(scene);
-    let posed: Vec<Arc<Scene>> = if pose_window::animated(doc) {
+    let shared = scene
+        .animation
+        .rig
+        .source
+        .as_ref()
+        .filter(|s| std::ptr::eq(Arc::as_ptr(s), doc));
+    // A window of now alone poses nothing (and leaves the memo alone).
+    let posed: Vec<Arc<Scene>> = if steps > 0 && pose_window::animated(doc) {
         let generation = pose_window::generation(doc, shared);
         pose_window::poses(doc, &earlier, generation)
     } else {

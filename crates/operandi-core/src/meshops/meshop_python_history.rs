@@ -64,6 +64,8 @@ pub(crate) fn keyword(body: &str) -> Option<&'static str> {
     match word.as_str() {
         "channels" if rest.is_empty() => Some("channels"),
         "watch" if rest.is_empty() => Some("watch"),
+        // A Python Expression's input ports (rig_python.rs).
+        "inputs" if !rest.is_empty() && !rest.contains('=') => Some("inputs"),
         "history" if rest.is_empty() || rest.parse::<f64>().is_ok() => Some("history"),
         _ => None,
     }

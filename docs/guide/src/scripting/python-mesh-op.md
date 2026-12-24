@@ -303,5 +303,7 @@ the result and fix the script.
 
 ## Related
 
+- [Python Expression](python-expression.md): a script that drives a rig
+  channel, with the same history and state.
 - [Python scripting](python.md)
 - [Mesh Stack selections](../panels/mesh-stack-selections.md)

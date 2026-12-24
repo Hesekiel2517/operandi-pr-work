@@ -160,6 +160,8 @@ pub(crate) struct SchematicView {
     naming: Option<(Option<u64>, String)>,
     /// An Expression modifier's formula being typed (#1194).
     pub(crate) expression_edit: Option<ExpressionEdit>,
+    /// A Python Expression's script being written (schematic_python_ui.rs).
+    pub(crate) script_edit: Option<super::schematic_python_ui::ScriptEdit>,
     /// Lines that need the workspace a page save just made: `{ws}` in
     /// them is replaced by its id.
     pub(crate) after_save: Vec<String>,
@@ -174,7 +176,7 @@ pub(crate) struct SchematicView {
     pub(crate) note: Option<String>,
     /// A modifier just added from Add ▾: it is put on the page in the
     /// middle of the view once it exists.
-    place_new_piece: bool,
+    pub(super) place_new_piece: bool,
     /// Lines being folded into one undo step: the history mark before
     /// the first and the step's name (`schematic_select::folded`).
     fold: Option<(u64, String)>,
@@ -633,6 +635,7 @@ impl Operandi {
                     ui.close();
                 }
             }
+            self.schematic_add_python(ui, item, lines);
         });
         let selected: Vec<String> = self
             .editor
@@ -778,13 +781,14 @@ impl Operandi {
         let pieces = self.editor.scene.animation.rig.pieces.len();
         self.schematic_execute_counted(l);
         // A modifier from Add ▾: onto this page, mid-view.
-        if l.starts_with("operandi.rig.modifierAdd")
+        if (l.starts_with("operandi.rig.modifierAdd") || l.starts_with("operandi.rig.pythonAdd"))
             && std::mem::take(&mut self.schematic.place_new_piece)
             && self.editor.scene.animation.rig.pieces.len() > pieces
             && let Some(p) = self.editor.scene.animation.rig.pieces.last()
         {
             let key = format!("piece:{}", p.id);
             let new_expression = (p.kind == "mod.expression").then_some(p.id);
+            let new_script = (p.kind == operandi_core::rig_python::KIND).then_some(p.id);
             let page = self.schematic.page;
             let view = page.map(|p| self.schematic_page(p)).unwrap_or_default();
             let mut more = Vec::new();
@@ -793,6 +797,9 @@ impl Operandi {
             // #1194: a new Expression asks for its formula straight away.
             if let Some(id) = new_expression {
                 self.open_expression_edit(id);
+            }
+            if let Some(id) = new_script {
+                self.open_script_edit(id);
             }
             for m in more {
                 self.schematic_run_one(&m);
@@ -823,6 +830,7 @@ impl Operandi {
         self.schematic_port_choice(ui, view, page, lines);
         self.schematic_workspace_prompt(ui, lines);
         self.schematic_expression_prompt(ui, lines);
+        self.schematic_script_prompt(ui);
     }
 
     fn schematic_context_menu(
@@ -847,6 +855,7 @@ impl Operandi {
                         if let Some(id) = key.strip_prefix("piece:") {
                             if self.schematic_math_menu(ui, id, lines)
                                 || self.schematic_expression_menu(ui, id)
+                                || self.schematic_script_menu(ui, id)
                             {
                                 close = true;
                             }

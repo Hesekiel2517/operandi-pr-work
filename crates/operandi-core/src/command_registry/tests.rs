@@ -315,7 +315,8 @@ fn headless_entries_carry_their_arguments() {
     // Fifteen operandi.shot.* commands (the shot list).
     // Six operandi.bake.item.* commands (bake items).
     // operandi.replicator.pickCopies (single copies in the view, RP2-Q13).
-    assert_eq!(crate::command_exec::specs().count(), 716);
+    // operandi.rig.pythonAdd / pythonSet (Python Expression).
+    assert_eq!(crate::command_exec::specs().count(), 718);
 }
 
 #[test]

@@ -276,6 +276,7 @@ impl Bridge {
         .chain(crate::render_outputs::definitions())
         .chain(crate::graph::definitions())
         .chain(crate::pymeshop::definitions())
+        .chain(crate::pyexpress::definitions())
         .collect()
     }
 
@@ -770,6 +771,7 @@ impl Bridge {
             "subdivision_set" => self.staged(|e| crate::shading::subdivision_set(e, args)),
             "render" => crate::render::render(self, args).map(|(answer, _)| answer),
             py if py.starts_with("pymeshop_") => crate::pymeshop::call(self, py, args),
+            py if py.starts_with("pyexpress_") => crate::pyexpress::call(self, py, args),
             app if APP_TOOLS.contains(&app) => Err(format!("{app} {APP_ONLY}")),
             "undo" | "redo" => self.undo_redo(name, args),
             _ => Err(format!("Unknown tool {name}")),

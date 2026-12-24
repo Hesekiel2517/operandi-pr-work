@@ -1185,6 +1185,18 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `inputs` (string): Inputs, name=item:channel, comma separated.
   - `expr` (string): Expression text.
   - `op` (string): Math operation.
+- **`operandi.rig.pythonAdd`** — Add a Python Expression, one undo step. code the script (default: return input A), output item:channel it drives, inputs name=item:channel,... (up to 16). It doesn't run until approved on this computer: trust takes an approval token, which the Schematic's script window or the bridge's pyexpress_set make.
+  - `code` (string): The Python script: run(inputs) returns the output value.
+  - `output` (string): The driven channel, item:name.
+  - `inputs` (string): Inputs, name=item:channel, comma separated.
+  - `trust` (string): An approval token for code.
+  - `item` (integer): Item it belongs to before its output is wired. Defaults to the selected item.
+- **`operandi.rig.pythonSet`** — Edit a Python Expression, one undo step: code (new code without trust is no longer approved), trust, output item:channel, inputs name=item:channel,... (name= unwires). Loops are refused.
+  - `piece` (integer, required): The Python Expression's id.
+  - `code` (string): The Python script.
+  - `trust` (string): An approval token for code.
+  - `output` (string): The driven channel, item:name.
+  - `inputs` (string): Inputs, name=item:channel, comma separated.
 - **`operandi.rig.bake`** — Bake items (default the selection) over the current range (or start..end frames): their evaluated transforms become keys on every frame and their rig pieces are disabled, not deleted. One undo step.
   - `items` (string): Item ids, comma separated.
   - `start` (number): First frame (default the current range's).

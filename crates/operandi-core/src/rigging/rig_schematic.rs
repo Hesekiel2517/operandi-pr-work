@@ -221,6 +221,7 @@ fn build_rig(scene: &Scene) -> Schematic {
             let named: Vec<String> = match rig::modifier(&p.kind) {
                 Some(node) if node.more == MoreInputs::Formula => rig::expression_inputs(p),
                 Some(node) => node.inputs.iter().map(|i| i.name.to_owned()).collect(),
+                None if p.kind == crate::rig_python::KIND => crate::rig_python::input_names(p),
                 None => Vec::new(),
             };
             for n in &named {

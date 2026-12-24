@@ -143,12 +143,15 @@ pub(crate) fn generation(doc: &Scene, shared: Option<&Arc<Scene>>) -> u64 {
     m.generation
 }
 
-/// `doc` as it stands at `time`, rig applied.
+/// `doc` as it stands at `time`, rig applied. The rig sees the pose as
+/// one made for a look back (`Rig::looking_back`), so a scripted modifier
+/// in it doesn't pose the window again from inside this one.
 fn pose(doc: &Scene, time: Tick) -> Arc<Scene> {
-    let posed = crate::animation::evaluate_at(doc, time);
+    let mut posed = crate::animation::evaluate_at(doc, time);
     Arc::new(if posed.animation.rig.pieces.is_empty() {
         posed.into_owned()
     } else {
+        posed.to_mut().animation.rig.looking_back = true;
         crate::rig_eval::baked_scene(&posed)
     })
 }

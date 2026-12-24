@@ -76,6 +76,11 @@ pub struct Rig {
     /// (UsdSkel, §7).
     #[serde(skip)]
     pub skin_bases: BTreeMap<u64, crate::MeshSlot>,
+    /// On a copy posed at another time for a step that looks back over
+    /// earlier frames (pose_window.rs): scripted modifiers there neither
+    /// look back again nor keep state (rig_python.rs). Never saved.
+    #[serde(skip)]
+    pub looking_back: bool,
 }
 
 /// A user channel's value type (RG-53).
@@ -341,6 +346,7 @@ pub const KINDS: &[&str] = &[
     "mod.math",
     "mod.clamp",
     "mod.switch",
+    super::rig_python::KIND,
     // The Auto Rig's aim stretch (acs3_aim.rs); not in the menus.
     "aimStretch",
     // The Auto Rig's Isolate Orientation (acs3_isolate.rs); not in the menus.
@@ -419,6 +425,7 @@ pub fn label(kind: &str) -> String {
         "dynamicParent" => "Dynamic Parent".into(),
         "link" => "Channel Link".into(),
         k if modifier(k).is_some() => modifier(k).map_or("", |n| n.name).into(),
+        super::rig_python::KIND => super::rig_python::LABEL.into(),
         "orientSpace" => "Orientation Space".into(),
         "aimStretch" => "Aim Stretch".into(),
         "twist" => "Twist Constraint".into(),
@@ -525,7 +532,7 @@ pub fn channel_names(piece: &Piece) -> Vec<String> {
             out.extend(axes("offset.scl."));
             return out;
         }
-        "link" => return out,
+        "link" | super::rig_python::KIND => return out,
         k if modifier(k).is_some() => {
             let settings = modifier(k).map_or(&[][..], |node| node.settings);
             out.extend(settings.iter().map(|s| s.name.to_owned()));

@@ -13,7 +13,9 @@ The sandbox's design -- an explicit namespace, restricted builtins, a
 guarded __import__ with an allow list, static refusal of dunder attribute
 access -- and its module and builtin lists follow pyMop's sandbox.py
 (Python Mesh Operator for Modo, version 2.7.2), rewritten here for
-Operandi without any of its Modo API:
+Operandi without any of its Modo API. The Python Expression's run
+(run_expression) follows the idea of pyMop's PyExpress channel modifier,
+and its remap() keeps PyExpress's argument order and arithmetic:
 
     MIT License
 
@@ -526,9 +528,19 @@ def _issue(severity, line, message):
     return (severity, line or 0, message)
 
 
-def check(code):
+# What run() takes in each kind of script: (positional arguments, how it
+# is called).
+_RUN_SIGNATURES = {
+    "mesh": (2, "run(mesh, channels)"),
+    "expression": (1, "run(inputs)"),
+}
+
+
+def check(code, kind="mesh"):
     """(issues, channels_used): issues are (severity, line, message) with
-    severity 'error' or 'warning'; line 0 = the whole script."""
+    severity 'error' or 'warning'; line 0 = the whole script. kind is
+    "mesh" (a Python Mesh Op) or "expression" (a Python Expression)."""
+    arity, called = _RUN_SIGNATURES[kind]
     issues = []
     used = []
     try:
@@ -587,7 +599,7 @@ def check(code):
                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == "run"]
     if not run_defs:
         issues.append(_issue("error", 0,
-            "the script defines no run(mesh, channels) function at its top level"))
+            "the script defines no %s function at its top level" % called))
     else:
         f = run_defs[-1]
         if isinstance(f, ast.AsyncFunctionDef):
@@ -595,12 +607,13 @@ def check(code):
         a = f.args
         positional = len(a.posonlyargs) + len(a.args)
         required = positional - len(a.defaults)
-        if a.vararg is None and positional < 2:
+        if a.vararg is None and positional < arity:
             issues.append(_issue("error", f.lineno,
-                "run takes two arguments: run(mesh, channels)"))
-        elif required > 2:
+                "run takes %s: %s" % ("two arguments" if arity == 2 else "one argument",
+                                      called)))
+        elif required > arity:
             issues.append(_issue("error", f.lineno,
-                "run needs more than two arguments; it is called as run(mesh, channels)"))
+                "run needs more arguments than it gets; it is called as %s" % called))
     seen = set()
     used = [n for n in used if not (n in seen or seen.add(n))]
     return (issues, used)
@@ -729,3 +742,96 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
     except BaseException as e:  # noqa: B902 - a script's SystemExit is its error too
         return (False, None, None, None, None, "".join(printed), _script_traceback(e, code),
                 None, 0)
+
+
+# --------------------------------------------------------------------------
+#  Python Expression (operandi-core rig_python.rs)
+# --------------------------------------------------------------------------
+class Inputs(dict):
+    """A Python Expression's inputs: name -> number."""
+
+    def __missing__(self, name):
+        raise KeyError(
+            "no input %r: declare it in the script's '# inputs:' line and wire it "
+            "(have: %s)" % (name, ", ".join(sorted(self)) or "none"))
+
+
+def remap(value, to_min, to_max, from_min, from_max, clamp=False, invert=False):
+    """value moved from the range from_min..from_max to to_min..to_max;
+    invert flips it within the new range, clamp keeps it inside. The
+    argument order is PyExpress's."""
+    v = (to_max - to_min) * (value - from_min) / (from_max - from_min) + to_min
+    if invert:
+        v = (to_min - v) + to_max
+    if clamp:
+        v = max(min(v, to_max), to_min)
+    return v
+
+
+def _expression_value(result):
+    if result is None:
+        return None
+    if isinstance(result, bool):
+        return 1.0 if result else 0.0
+    try:
+        return float(result)
+    except (TypeError, ValueError):
+        raise TypeError("run must return a number (or None to leave the channel), not %s"
+                        % type(result).__name__)
+
+
+def run_expression(code, inputs_json, scene_time, frame, fps, history_json,
+                   keeps_state, state_start=None):
+    """Runs a Python Expression's run(inputs). Returns (ok, value, printed,
+    error, state, state_bytes); value None leaves the channel, state is
+    None unless keeps_state."""
+    printed = []
+    size = [0]
+
+    def printer(*args, sep=" ", end="\n", file=None, flush=False):
+        text = sep.join(str(a) for a in args) + end
+        if size[0] < MAX_PRINTED:
+            printed.append(text)
+            size[0] += len(text)
+
+    try:
+        issues, _used = check(code, "expression")
+        errors = [i for i in issues if i[0] == "error"]
+        if errors:
+            text = "".join(
+                ("line %d: %s\n" % (line, msg)) if line else (msg + "\n")
+                for _s, line, msg in errors)
+            return (False, None, "", text, None, 0)
+        history = _json.loads(history_json) if history_json else None
+        if keeps_state and state_start is not None:
+            state, state_reset = _copy_state(state_start), False
+        else:
+            state, state_reset = {}, True
+        namespace = {
+            "__builtins__": _safe_builtins(printer),
+            "__name__": "operandi_expression",
+            "Pose": Pose,
+            "math": _math,
+            "remap": remap,
+            "scene_time": float(scene_time),
+            "frame": float(frame),
+            "fps": float(fps),
+            "history": History(history) if history else None,
+            "state": state,
+            "state_reset": state_reset,
+        }
+        exec(compile(code, SCRIPT_FILE, "exec"), namespace)
+        inputs = Inputs({k: float(v) for k, v in _json.loads(inputs_json).items()})
+        value = _expression_value(namespace["run"](inputs))
+        kept, kept_bytes = None, 0
+        if keeps_state:
+            kept = namespace.get("state")
+            if not isinstance(kept, dict):
+                raise StateError("state must stay a dict, not %s" % type(kept).__name__)
+            kept_bytes = _state_bytes(kept, "state")
+        return (True, value, "".join(printed), None, kept, kept_bytes)
+    except KeyboardInterrupt:
+        return (False, None, "".join(printed), "the script ran too long and was stopped",
+                None, 0)
+    except BaseException as e:  # noqa: B902 - a script's SystemExit is its error too
+        return (False, None, "".join(printed), _script_traceback(e, code), None, 0)
