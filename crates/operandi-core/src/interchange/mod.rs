@@ -42,6 +42,7 @@ mod import_steps;
 pub mod lw_files;
 pub mod lw_material;
 mod lwo;
+mod lwo_edge_weight;
 pub use lwo::lwo3::lwo3_source_materialx;
 #[cfg(test)]
 mod lwo_tests;

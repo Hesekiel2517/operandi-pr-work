@@ -143,9 +143,12 @@ folder):
 ## Gotchas
 
 - `lwo_write.rs` names, in one export note per item, the mesh data LWO
-  has no slot for (edge and vertex subdivision weights, polygon and edge
-  selection sets, other vertex maps). Per-polygon weights go out as `VMAD`
-  `WGHT` and come back in.
+  has no slot for (vertex subdivision weights, polygon and edge selection
+  sets, other vertex maps; edge weights in LWO2 and negative ones in
+  LWO3). Per-polygon weights go out as `VMAD` `WGHT` and come back in.
+- `lwo_edge_weight.rs`: LWO3 edge weights, stored as LightWave stores them
+  (a per-polygon map "Edge Weight") and converted by a table measured in
+  Layout. Both the writer and the reader use it.
 - Every imported mesh should go through `finish_mesh` in `mod.rs`. It
   splits keyhole polygons (Operandi meshes never hold them), records
   degenerate polygons and odd edges as notes, and validates the mesh.
