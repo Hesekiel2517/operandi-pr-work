@@ -11,7 +11,7 @@ use std::ffi::{CString, c_long};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The `operandi` module's Python half.
 const OPERANDI_PY: &str = include_str!("operandi.py");
@@ -20,6 +20,8 @@ pub(crate) struct Job {
     pub(crate) source: Source,
     pub(crate) msgs: Sender<Msg>,
     pub(crate) replies: Receiver<Reply>,
+    /// Set by a Stop, which may come before the script's first line runs.
+    pub(crate) stopped: Arc<AtomicBool>,
 }
 
 struct Worker {
@@ -27,6 +29,7 @@ struct Worker {
     /// The Python thread's id (`PyThread_get_thread_ident`), for Stop.
     ident: AtomicU64,
     busy: AtomicBool,
+    stopped: Arc<AtomicBool>,
     version: String,
 }
 
@@ -69,7 +72,9 @@ pub(crate) fn start(source: Source) -> Result<(Receiver<Msg>, Sender<Reply>), St
         source,
         msgs: msgs_tx,
         replies: replies_rx,
+        stopped: w.stopped.clone(),
     };
+    w.stopped.store(false, Ordering::SeqCst);
     let sent = w.jobs.lock().unwrap_or_else(|e| e.into_inner()).send(job);
     if sent.is_err() {
         w.busy.store(false, Ordering::SeqCst);
@@ -85,6 +90,7 @@ pub(crate) fn interrupt() {
     if !w.busy.load(Ordering::SeqCst) {
         return;
     }
+    w.stopped.store(true, Ordering::SeqCst);
     interrupt_thread(w.ident.load(Ordering::SeqCst));
 }
 
@@ -240,6 +246,7 @@ fn spawn() -> Result<Worker, String> {
         jobs: Mutex::new(jobs_tx),
         ident: AtomicU64::new(ident),
         busy: AtomicBool::new(false),
+        stopped: Arc::default(),
         version,
     })
 }
@@ -292,6 +299,7 @@ pub(crate) fn run(job: Job) -> Outcome {
         source,
         msgs,
         replies,
+        stopped,
     } = job;
     CURRENT.with(|c| *c.borrow_mut() = Some((msgs, Some(replies))));
     let outcome = Python::attach(|py| {
@@ -302,7 +310,13 @@ pub(crate) fn run(job: Job) -> Outcome {
             let ident = pyo3::ffi::PyThread_get_thread_ident() as c_long;
             pyo3::ffi::PyThreadState_SetAsyncExc(ident, std::ptr::null_mut());
         }
-        match execute(py, &source) {
+        // One for this script that came before the line above went with it.
+        let ran = if stopped.load(Ordering::SeqCst) {
+            Err(pyo3::exceptions::PyKeyboardInterrupt::new_err(()))
+        } else {
+            execute(py, &source)
+        };
+        match ran {
             Ok(()) => Outcome {
                 ok: true,
                 ..Default::default()

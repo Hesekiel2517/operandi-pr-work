@@ -168,6 +168,15 @@ fn reach() -> Vec<Reach> {
         include!("kit_reach/worker_runtime.rs"),
         include!("kit_reach/channel_driver.rs"),
         r(
+            "API 4 workers calling Operandi (`start`, `stop`, `post`, `every`)",
+            Yes,
+            "",
+            (
+                "crates/operandi-app/src/kits/kit_worker/jobs.rs",
+                "pub(super) struct Leaving",
+            ),
+        ),
+        r(
             "API 4 worker callbacks",
             Planned,
             "",

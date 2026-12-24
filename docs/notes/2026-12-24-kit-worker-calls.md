@@ -4,6 +4,7 @@
   everything a script can: run commands, read and change meshes, set its
   panels, run timers, and tidy up when it is turned off. What it prints
   shows in the Script Console.
+- **Scripts:** pressing **Stop** right as a script starts now always stops it.
 
 ## Build log
 
