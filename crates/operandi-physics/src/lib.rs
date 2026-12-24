@@ -322,6 +322,8 @@ mod step_cap_tests;
 #[cfg(test)]
 mod test_scenes;
 #[cfg(test)]
+mod track_tests;
+#[cfg(test)]
 mod values_tests;
 #[cfg(test)]
 mod whitewater_sim_tests;

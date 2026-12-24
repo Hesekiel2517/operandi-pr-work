@@ -33,3 +33,8 @@
   `tests/physics_replica_links.rs` (a chain drapes over a ridge without
   stretching while unlinked copies fall apart, a closed ring, save and
   reopen). Not hand-checked: docs/PHYSICS_GUI_QA.md item 64.
+- Tracks from ordinary parts: `operandi-physics/src/track_tests.rs` builds
+  a closed loop of hinged links around two wheels (friction only, no
+  teeth). It runs with its drive wheel without slipping, and two loops on a
+  chassis drive it over the ground at 0.8 to 1.1 times the track speed,
+  upright and straight, on both solvers.
