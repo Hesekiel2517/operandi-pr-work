@@ -14,8 +14,10 @@
   cloth points, material points and liquid towards a Smoke Domain's air of
   the frame before (`Fields::flow`, `SmokeWorld::flow`), exactly over each
   substep so it never overshoots; dynamic bodies read the air around them
-  once a frame (`Solver::read_air`, `SmokeWorld::air_around`); what a Flow
-  force pushes doesn't wall off its domain's air (`smoke_matter.rs`). Core:
+  once a frame (`Solver::read_air`, `SmokeWorld::air_around`); with
+  Collide on, a point in a voxel that cloth, particles, material or liquid
+  fill reads the air past them (`smoke_free_air.rs`, Leo's choice on PR
+  2197). Core:
   force type Smoke Flow with Flow Domain (saved data:
   `scene-features/flow_force.feature`, `physics_forces::has_flow_forces`),
   Add Smoke Flow Force reads the picked or first Smoke Domain; forces now
