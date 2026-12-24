@@ -150,15 +150,21 @@ impl ClothRun {
         desc.lines.retain(|l| keep(l));
         desc.pinned.retain(|&i| !gone(i));
         let mut left = prepare(desc);
-        // A point left with no triangle or line keeps its own mass and
-        // falls loose; only burnt points stay put.
-        for i in 0..left.mass.len() {
-            if !removed.get(i).copied().unwrap_or(false)
-                && left.inv_mass[i] == 0.0
-                && self.inv_mass[i] > 0.0
-            {
-                left.mass[i] = self.mass[i];
-                left.inv_mass[i] = self.inv_mass[i];
+        // A tear splits the cloth but loses none of it: a point on a tear
+        // keeps the mass it had before (the gap's triangles belong to the
+        // sides). Left with only a sliver's mass, a stretched point would
+        // snap back far faster than the cloth can (hundreds of m/s in a
+        // slow-motion substep). A point left with no triangle or line
+        // keeps its own mass and falls loose; burnt points stay put.
+        let unburnt = point_masses(&self.desc, |p| !p.iter().any(|&i| gone(i)));
+        for (i, &kept) in unburnt.iter().enumerate() {
+            if gone(i as u32) || self.inv_mass[i] == 0.0 {
+                continue;
+            }
+            let mass = if kept > TINY { kept } else { self.mass[i] };
+            if left.inv_mass[i] == 0.0 || mass > left.mass[i] {
+                left.mass[i] = mass;
+                left.inv_mass[i] = 1.0 / mass;
             }
         }
         let run = Arc::new(left);
@@ -554,7 +560,9 @@ impl ClothWorld {
                 }
             }
             if d.self_collide && d.thickness > 0.0 {
-                self_collide(run, &rest_points, &piece, &mut x);
+                let before = x.clone();
+                let mut still = vec![Vector::ZERO; x.len()];
+                self_collide(run, (&rest_points, &piece), (&prev, &mut still), &mut x);
                 let contact = crate::cloth_self::SelfContact {
                     triangles: &run.desc.triangles,
                     edges: &run.edges,
@@ -564,8 +572,6 @@ impl ClothWorld {
                     gap: 2.0 * d.thickness,
                     friction: d.friction,
                 };
-                let before = x.clone();
-                let mut still = vec![Vector::ZERO; x.len()];
                 crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still, &mut near);
                 for i in 0..x.len() {
                     prev[i] += held_share(x[i] - before[i], still[i]);
@@ -1024,33 +1030,45 @@ fn push_out(ids: &[usize], weights: &[f32], shift: Vector, w: &[f32], x: &mut [V
     }
 }
 
-/// The topology, masses, pins and tethers of a cloth.
-fn prepare(desc: ClothDesc) -> ClothRun {
-    let n = desc.points.len();
+/// Each point's mass from the triangles and lines of `desc` that `keep`
+/// takes: a triangle's mass goes in thirds to its corners, a line's in
+/// halves to its ends (a line listed twice counts once).
+fn point_masses(desc: &ClothDesc, keep: impl Fn(&[u32]) -> bool) -> Vec<f32> {
     let p: Vec<Vector> = desc.points.iter().map(|q| vector(*q)).collect();
-    // Each triangle's mass goes in thirds to its corners.
-    let mut mass = vec![0.0f32; n];
-    let mut edge_tris: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
-    for (t, tri) in desc.triangles.iter().enumerate() {
+    let mut mass = vec![0.0f32; p.len()];
+    for tri in desc.triangles.iter().filter(|t| keep(&t[..])) {
         let [a, b, c] = tri.map(|v| p[v as usize]);
         let area = 0.5 * (b - a).cross(c - a).length();
         for &v in tri {
             mass[v as usize] += area * desc.mass_per_area / 3.0;
         }
-        for (i, j) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
-            edge_tris.entry((i.min(j), i.max(j))).or_default().push(t);
-        }
     }
-    // Each line's mass goes in halves to its ends; a point joining two
-    // lines bends between its neighbours.
-    let mut line_set: BTreeSet<(u32, u32)> = BTreeSet::new();
-    for &[i, j] in &desc.lines {
-        if line_set.insert((i.min(j), i.max(j))) {
+    let mut lines: BTreeSet<(u32, u32)> = BTreeSet::new();
+    for &[i, j] in desc.lines.iter().filter(|l| keep(&l[..])) {
+        if lines.insert((i.min(j), i.max(j))) {
             let half = 0.5 * (p[i as usize] - p[j as usize]).length() * desc.mass_per_length;
             mass[i as usize] += half;
             mass[j as usize] += half;
         }
     }
+    mass
+}
+
+/// The topology, masses, pins and tethers of a cloth.
+fn prepare(desc: ClothDesc) -> ClothRun {
+    let n = desc.points.len();
+    let p: Vec<Vector> = desc.points.iter().map(|q| vector(*q)).collect();
+    let mass = point_masses(&desc, |_| true);
+    let mut edge_tris: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
+    for (t, tri) in desc.triangles.iter().enumerate() {
+        for (i, j) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
+            edge_tris.entry((i.min(j), i.max(j))).or_default().push(t);
+        }
+    }
+    // A point joining two lines bends between its neighbours.
+    let line_set: BTreeSet<(u32, u32)> = (desc.lines.iter())
+        .map(|&[i, j]| (i.min(j), i.max(j)))
+        .collect();
     let mut along: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for &(i, j) in &line_set {
         along.entry(i).or_default().push(j);
@@ -1480,7 +1498,18 @@ impl Cells {
     }
 }
 
-fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]) {
+/// Holds the cloth's points twice its thickness apart. The part
+/// of a push that only undoes an overlap the pair already had at the
+/// substep's start (at `prev`) is gathered in `still`, as the surface
+/// passes do (`cloth_self.rs`), so it adds no speed: a point a tear had
+/// just cut loose beside its old neighbours was pushed out of them in one
+/// substep, and in slow motion flew off at hundreds of m/s.
+fn self_collide(
+    run: &ClothRun,
+    (rest, piece): (&[Vector], &[u32]),
+    (prev, still): (&[Vector], &mut [Vector]),
+    x: &mut [Vector],
+) {
     let r = run.desc.thickness;
     let cell = 2.0 * r;
     let key = |p: Vector| {
@@ -1534,9 +1563,14 @@ fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]
                     let d = x[ia] - x[ib];
                     let dist = d.length();
                     if dist < cell && dist > TINY {
-                        let push = d / dist * (cell - dist);
-                        x[ia] += push * (w[ia] / ws);
-                        x[ib] -= push * (w[ib] / ws);
+                        let depth = cell - dist;
+                        let n = d / dist;
+                        x[ia] += n * (depth * w[ia] / ws);
+                        x[ib] -= n * (depth * w[ib] / ws);
+                        let had = cell - (prev[ia] - prev[ib]).length();
+                        let held = had.clamp(0.0, depth);
+                        still[ia] += n * (held * w[ia] / ws);
+                        still[ib] -= n * (held * w[ib] / ws);
                     }
                 }
             }
@@ -1643,5 +1677,48 @@ mod tests {
         // the body (a soft cube tumbling off a box hopped 0.4 m).
         let few = rotation_of(a, Rotation::IDENTITY, ROTATION_PASSES);
         assert!(few.angle_between(exact) > 0.5);
+    }
+
+    /// A flat 4 × 4 sheet, 0.3 m across, its 18 triangles each 0.005 m².
+    fn sheet() -> ClothRun {
+        let (points, triangles) = crate::cloth_tests::grid(4, 0.3, [0.0; 3], false);
+        prepare(ClothDesc::new(ClothId(1), points, triangles))
+    }
+
+    #[test]
+    fn a_tear_keeps_every_points_mass() {
+        // Tear the sheet across its middle row of squares: the six
+        // triangles there go, the sheet falls in two, and no point gets
+        // lighter. Before, the points along the tear kept only their
+        // remaining triangles' mass, and a stretched sliver snapped back
+        // at hundreds of m/s in a slow-motion substep.
+        let whole = sheet();
+        let mut torn: Vec<[u32; 2]> = (0..4).map(|i| [4 + i, 8 + i]).collect();
+        torn.extend((0..3).map(|i| [5 + i, 8 + i]));
+        torn.sort_unstable();
+        let cut = whole.cut(&[], &torn);
+        assert_eq!(cut.desc.triangles.len(), 12, "the middle row went");
+        assert_eq!(cut.mass, whole.mass);
+        assert_eq!(cut.inv_mass, whole.inv_mass);
+    }
+
+    #[test]
+    fn a_burnt_point_takes_its_triangles_mass_with_it() {
+        // Point 5 burns: the six triangles around it go with their mass,
+        // and nothing else changes.
+        let whole = sheet();
+        let mut removed = vec![false; 16];
+        removed[5] = true;
+        let cut = whole.cut(&removed, &[]);
+        assert_eq!(cut.desc.triangles.len(), 12);
+        let triangle = 0.5 * 0.1 * 0.1 * cut.desc.mass_per_area;
+        let left: f32 = (cut.mass.iter().enumerate())
+            .filter(|(i, _)| *i != 5)
+            .map(|(_, m)| m)
+            .sum();
+        assert!((left - 12.0 * triangle).abs() < 1.0e-6, "{left}");
+        assert_eq!(cut.inv_mass[5], 0.0, "a burnt point stays put");
+        // Points no burnt triangle touched keep their mass exactly.
+        assert_eq!(cut.mass[15], whole.mass[15]);
     }
 }
