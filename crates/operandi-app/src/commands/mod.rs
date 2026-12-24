@@ -49,6 +49,9 @@ pub(crate) mod monkey_found_bugs_tests;
 pub(crate) mod monkey_replay_tests;
 #[cfg(test)]
 pub(crate) mod monkey_tests;
+pub(crate) mod new_item_primitives;
+#[cfg(test)]
+pub(crate) mod new_item_primitives_tests;
 pub(crate) mod project_query;
 pub(crate) mod python_ui;
 #[cfg(test)]
@@ -63,6 +66,9 @@ pub(crate) mod undo_dropped_notice;
 #[cfg(test)]
 pub(crate) mod uv_with_tool_tests;
 pub(crate) mod view_camera;
+pub(crate) mod window_query;
+#[cfg(test)]
+mod window_query_tests;
 #[cfg(test)]
 pub(crate) mod wiring_sweep_tests;
 pub(crate) mod work_plane_commands;

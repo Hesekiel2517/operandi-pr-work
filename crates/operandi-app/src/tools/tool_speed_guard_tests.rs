@@ -1263,6 +1263,7 @@ fn image_layer_drags_compile_and_upload_nothing() {
             width: 64,
             height: 64,
             colorspace: Default::default(),
+            sequence: None,
         });
         a.force_resident = true;
         a.camera.view = crate::camera::View::Perspective;

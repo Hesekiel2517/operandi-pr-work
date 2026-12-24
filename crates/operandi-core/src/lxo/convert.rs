@@ -1778,13 +1778,6 @@ fn layer_items(
                 name: source.name.clone(),
                 source_id: Some(id),
                 source_display_name: source.visible_name.clone(),
-                subdivision: None,
-                backdrop: None,
-                camera: None,
-                light: None,
-                texture: None,
-                locator: None,
-                environment: None,
                 // Editor Color: the COLR item tag (IC-Q1); missing, "none" or
                 // an unknown name is none.
                 common: crate::item_common::ItemCommon {
@@ -1795,25 +1788,12 @@ fn layer_items(
                         .and_then(|t| crate::EditorColor::from_name(&t.value)),
                     ..Default::default()
                 },
-                elements: Default::default(),
                 hides_children,
-                mesh_stack: None,
-                kit: None,
-                volume: None,
-                splats: None,
-                instance_of: None,
-                replicator: None,
-                falloff: None,
-                multires: None,
-                usd_origin: None,
-                reference: None,
-                generator: None,
-                push_apart: None,
                 visible,
                 parent: parents.get(&id).map(|p| u64::from(*p) + 1),
                 transform: tr,
-                transform_stack: None,
                 mesh: l.mesh.into(),
+                ..Default::default()
             }
             .into(),
         );
@@ -1891,38 +1871,13 @@ fn loose_items(
         items.push(crate::ItemData {
             id: next,
             name,
-            source_id: None,
-            source_display_name: None,
-            subdivision: None,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            generator: None,
-            push_apart: None,
             visible: true,
-            parent: None,
-            transform_stack: None,
             transform: Transform {
                 zxy: true,
                 ..Default::default()
             },
             mesh: l.mesh.into(),
+            ..Default::default()
         });
         next += 1;
     }

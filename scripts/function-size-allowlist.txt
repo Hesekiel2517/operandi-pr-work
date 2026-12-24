@@ -45,7 +45,6 @@
 164 crates/operandi-app/src/window_layout/layout.rs layout_input
 212 crates/operandi-app/src/window_layout/layouts_edit.rs content_menu
 220 crates/operandi-app/src/window_layout/layouts_edit.rs layout_command
-152 crates/operandi-app/src/window_layout/panel_registry.rs group_tabs
 176 crates/operandi-app/src/window_layout/panels.rs dialogs
 186 crates/operandi-app/src/window_layout/workbench.rs workbench_run
 279 crates/operandi-core/src/cable/cable_build.rs build
@@ -110,7 +109,6 @@
 156 crates/operandi-core/src/rigging/skeleton.rs run
 279 crates/operandi-core/src/rigging/skin_weights.rs run
 272 crates/operandi-core/src/scene_items/identity_editor.rs dispatch_selected
-160 crates/operandi-core/src/scene_items/item_put.rs put_prepared
 162 crates/operandi-core/src/scene_items/statistics.rs build_topology
 169 crates/operandi-core/src/scene_items/statistics.rs count_mesh
 166 crates/operandi-core/src/scene_items/volume_bricks.rs bake

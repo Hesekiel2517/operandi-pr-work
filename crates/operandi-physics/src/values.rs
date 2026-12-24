@@ -81,6 +81,10 @@ pub const TORN: &str = "torn";
 /// liquid; they keep out of the liquid even once the cloth tears, until
 /// they are out of it and go back to 0.
 pub const HOLDING: &str = "holding";
+/// Cloth: the push (N·s, per axis) other cloths gave the point in the
+/// frame before, which it takes in the next (`cloth_cloth.rs`); only
+/// while one did.
+pub const PUSHED_AT: [&str; 3] = ["pushedX", "pushedY", "pushedZ"];
 /// Particles, material points, cloth points (hits.rs): 1 while the
 /// element touches a body at the end of a frame, else 0; where on the
 /// body (`hitX/Y/Z`), the way out of it there (`hitNX/NY/NZ`) and how fast
@@ -202,7 +206,7 @@ pub(crate) fn validate_given(given: &[(String, f32)], what: &str) -> crate::erro
     });
     match bad {
         Some((_, (name, _))) => Err(crate::error::PhysicsError::InvalidSetup(format!(
-            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z, torn or a hit name) and a finite number"
+            "{what}: value {name:?} needs a name of letters, digits and _ (given once, not stuck, stuckX/Y/Z, torn, pushedX/Y/Z or a hit name) and a finite number"
         ))),
         None => Ok(()),
     }
@@ -216,5 +220,6 @@ pub fn valid_name(name: &str) -> bool {
         && name != TORN
         && !is_hit(name)
         && !STUCK_AT.contains(&name)
+        && !PUSHED_AT.contains(&name)
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

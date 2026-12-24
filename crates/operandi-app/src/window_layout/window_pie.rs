@@ -212,6 +212,15 @@ impl Content {
             },
         }
     }
+    /// The name people see: a kit panel's label, else [`Self::name`].
+    pub(crate) fn label(self) -> String {
+        match self {
+            Content::Panel(kind @ PanelKind::Kit(_)) => {
+                crate::window_layout::kit_panel_tab::label(kind)
+            }
+            content => content.name().to_owned(),
+        }
+    }
     /// The content called `name`: one of the strip's, or any registered
     /// panel (#1454: a zone shows any panel, as a normal viewport does).
     pub fn named(name: &str) -> Option<Content> {
@@ -226,6 +235,7 @@ impl Content {
                     .find(|t| t.name.eq_ignore_ascii_case(name))
                     .map(|t| Content::Panel(t.kind))
             })
+            .or_else(|| crate::window_layout::kit_panel_tab::kind_named(name).map(Content::Panel))
     }
     /// One of the strip's quick contents (the zone's presets).
     pub fn quick(self) -> bool {
@@ -510,7 +520,7 @@ impl Operandi {
                     if group.tabs.len() < 2 {
                         return Err(format!(
                             "{} is its group's only tab",
-                            panel_registry::panel_type(kind).name
+                            crate::window_layout::kit_panel_tab::label(kind)
                         ));
                     }
                     let front = group.front() == Some(kind);
@@ -808,7 +818,7 @@ impl Operandi {
             }
         }
         self.status = if on {
-            format!("{} shows {}", zone.title(), content.name())
+            format!("{} shows {}", zone.title(), content.label())
         } else {
             format!("{} closed", zone.title())
         };

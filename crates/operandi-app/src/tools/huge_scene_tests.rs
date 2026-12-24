@@ -960,6 +960,14 @@ fn huge_scene_actions() {
     let scratch = dir.join(format!("scratch-{}", std::process::id()));
     std::fs::create_dir_all(&scratch).unwrap();
 
+    // OPERANDI_HUGE_FULL_FILL: meshes hand their pixels everything,
+    // as before the lean outputs (gpu.rs `fill_entry`), for a before.
+    crate::gpu::FULL_FILL_TRIAL.set(std::env::var_os("OPERANDI_HUGE_FULL_FILL").is_some());
+    // OPERANDI_HUGE_FULL_CORNERS: plain meshes keep full corners, as a
+    // mesh with UVs has them, to time the full fill on these scenes.
+    crate::graphics::fill_slim::set_full_only(
+        std::env::var_os("OPERANDI_HUGE_FULL_CORNERS").is_some(),
+    );
     let state = crate::performance_tests::headless_gpu().expect("graphics device");
     println!(
         "HUGE {} machine os={} cpus={} ram_mb={:.0} memory_figure={} {}",

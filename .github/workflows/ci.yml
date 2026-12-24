@@ -1,8 +1,9 @@
 # Runs the same checks AGENTS.md asks for (fmt, clippy, tests) on every
 # pull request and every push to main, on macOS, Linux and Windows.
 #
-# Cycles is NOT built here: operandi-cycles only links it with the `cycles`
-# feature, which nothing turns on by default, so tests run without it.
+# Cycles and USD are NOT built here: their features link libraries that only
+# the Mac check has, and nothing turns them on by default, so tests run
+# without them. The Linux job does compile their code and tests (below).
 #
 # Machines (2026-12-08): the repo is public, so GitHub's machines cost no
 # minutes. macOS and Windows run on GitHub's machines. The macOS job used
@@ -198,6 +199,24 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked $SCOPE --all-targets -- -D warnings
 
+      # Compiles the code and tests behind the `cycles` and `usd` features,
+      # so a change that breaks them fails here and not first in the Mac
+      # merge check (2026-12-24, #2303). Clippy never links, so an empty
+      # folder stands in for the libraries; the tests themselves run on the
+      # Mac. They are the app's features: without the app in the scope,
+      # nothing here can have changed them (as in scripts/merge-check.sh).
+      - name: Clippy with Cycles and USD
+        if: runner.os == 'Linux'
+        run: |
+          case " $SCOPE " in
+            *" --workspace "* | *" -p operandi-app "*) ;;
+            *) echo "The app isn't in this scope ($SCOPE): nothing to compile."; exit 0 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/no-libraries"
+          export OPERANDI_CYCLES_LIB_DIR="$RUNNER_TEMP/no-libraries"
+          export OPERANDI_USD_LIB_DIR="$RUNNER_TEMP/no-libraries"
+          cargo clippy --locked $SCOPE --all-targets --features operandi-app/cycles,operandi-app/usd -- -D warnings
+
       # Jason's Linux runner hides its graphics card from the tests, so GPU
       # tests skip there as on GitHub's machine: they're tuned to Apple's
       # GPUs and run on the Mac job (docs/CI.md).
@@ -205,6 +224,19 @@ jobs:
         env:
           OPERANDI_TEST_GPU: ${{ runner.os == 'Linux' && runner.environment == 'self-hosted' && 'off' || '' }}
         run: cargo test --locked $SCOPE
+
+      # The published kits (Leo's and ours) at fixed commits: what each one
+      # registers and answers must match the saved report (docs/KITS.md,
+      # "Published kits"). The kits are parts of the app: without the app in
+      # the scope, nothing here can have changed them.
+      - name: Published kits
+        if: runner.os == 'Linux'
+        run: |
+          case " $SCOPE " in
+            *" --workspace "* | *" -p operandi-app "*) ;;
+            *) echo "The app isn't in this scope ($SCOPE): no kit can have changed."; exit 0 ;;
+          esac
+          KIT_COMPAT_SCOPE="$SCOPE" scripts/kit-compat.sh
 
   # Windows on GitHub's machine, with painting, physics and the same
   # pinned Python as the release build. No Cycles or USD. Advisory for now
