@@ -168,11 +168,12 @@ both_solvers! {
         let sim = run(setup, 24);
         let top = pose_of(&sim, 24, 111).position[1];
         let sank = half[1] * 23.0 - top;
-        // Rapier's contacts are springs, and a stack still settles about
-        // 1 mm a brick into itself (it was 4 mm with Rapier's own tuning).
+        // Rapier's contacts are soft springs (30 Hz by default), so its
+        // stack still settles about 4 mm a brick. That is Rapier's own
+        // tuning, kept on purpose; this only guards it from getting worse.
         let most = match sim.setup().settings.method {
             SolverMethod::Avbd => 0.002,
-            _ => 0.02,
+            _ => 0.06,
         };
         assert!(sank < most, "the top brick sank {sank} m");
     }
@@ -275,7 +276,7 @@ fn newtons_cradle_passes_the_swing_through() {
 }
 
 /// The fingerprints of `mixed_shapes(48)` on each solver.
-const PINNED_RAPIER: u64 = 0x1d92_5995_4011_ff4a;
+const PINNED_RAPIER: u64 = 0x1c43_a351_2bd7_311b;
 const PINNED_AVBD: u64 = 0x9dec_16ba_6827_f2b7;
 
 /// A static ramp tilted 20° about z and a unit cube resting on it.
