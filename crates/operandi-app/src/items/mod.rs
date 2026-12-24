@@ -7,6 +7,7 @@ pub(crate) mod add_item_key;
 pub(crate) mod add_item_key_tests;
 #[cfg(test)]
 mod along_path_row_tests;
+pub(crate) mod array_generator_ui;
 pub(crate) mod cable_sim_ui;
 pub(crate) mod cage_ui;
 pub(crate) mod color_map_forms;
@@ -111,6 +112,7 @@ pub(crate) mod physics_values_ui;
 pub(crate) mod physics_whitewater_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_whitewater_ui_tests;
+pub(crate) mod point_op_ui;
 pub(crate) mod push_apart_ui;
 pub(crate) mod python_meshop_ui;
 pub(crate) mod replica_rows;

@@ -44,6 +44,12 @@ pub enum AddItemKind {
     CurveGenerator,
     /// A Push Apart point operator (push_apart.rs) with no input yet.
     PushApart,
+    /// An Array Generator (generator.rs, array_generator.rs).
+    ArrayGenerator,
+    /// A Point Transform operator (point_op.rs) with no input yet.
+    PointTransform,
+    /// A Point Shade operator (point_op.rs) with no input yet.
+    PointShade,
     /// A Stitch Generator with its Instancer (stitch_item.rs), nothing
     /// picked yet.
     StitchGenerator,
@@ -51,7 +57,7 @@ pub enum AddItemKind {
 
 impl AddItemKind {
     /// Every kind, for scripts and tests.
-    pub const ALL: [AddItemKind; 23] = [
+    pub const ALL: [AddItemKind; 26] = [
         AddItemKind::Backdrop,
         AddItemKind::Camera,
         AddItemKind::Environment,
@@ -74,6 +80,9 @@ impl AddItemKind {
         AddItemKind::SurfaceGenerator,
         AddItemKind::CurveGenerator,
         AddItemKind::PushApart,
+        AddItemKind::ArrayGenerator,
+        AddItemKind::PointTransform,
+        AddItemKind::PointShade,
         AddItemKind::StitchGenerator,
     ];
     /// The menu entry, which is also the new item's name (IL-03 point 2).
@@ -97,6 +106,11 @@ impl AddItemKind {
                 crate::duplication::generator::GeneratorKind::Curve.name()
             }
             AddItemKind::PushApart => crate::duplication::push_apart::PUSH_APART_NAME,
+            AddItemKind::ArrayGenerator => {
+                crate::duplication::generator::GeneratorKind::Array.name()
+            }
+            AddItemKind::PointTransform => crate::duplication::point_op::TRANSFORM_NAME,
+            AddItemKind::PointShade => crate::duplication::point_op::SHADE_NAME,
             AddItemKind::StitchGenerator => {
                 crate::duplication::generator::GeneratorKind::Stitch.name()
             }
@@ -134,6 +148,10 @@ impl AddItemKind {
             AddItemKind::CurveGenerator => "generator.curve",
             // Provisional (RP2-Q07).
             AddItemKind::PushApart => "operator.pushApart",
+            // Provisional (Particles & Replicator concept).
+            AddItemKind::ArrayGenerator => "generator.array",
+            AddItemKind::PointTransform => "operator.transform",
+            AddItemKind::PointShade => "operator.shade",
             AddItemKind::StitchGenerator => "generator.stitch",
         }
     }

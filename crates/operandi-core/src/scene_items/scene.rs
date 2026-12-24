@@ -414,6 +414,11 @@ pub struct ItemData {
     /// Native version 99.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_apart: Option<Box<crate::duplication::push_apart::PushApart>>,
+    /// Set for a point operator item (point_op.rs, Particles & Replicator
+    /// concept step 3): Point Transform or Point Shade between a point
+    /// source and an Instancer; its mesh stays empty. Native version 180.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point_op: Option<Box<crate::duplication::point_op::PointOp>>,
     /// Set for a falloff item (meshop_tool_chain.rs, MSF-03): a falloff
     /// that Mesh Stack operations link into their Tool Chain; its mesh
     /// stays empty. Native version 69.
@@ -466,6 +471,7 @@ impl Default for ItemData {
             replicator: None,
             generator: None,
             push_apart: None,
+            point_op: None,
             falloff: None,
             usd_origin: None,
             reference: None,
@@ -1048,6 +1054,18 @@ impl Scene {
             push.validate()?;
             if !i.mesh.vertices.is_empty() || i.mesh_stack.is_some() || i.generator.is_some() {
                 return Err("A Push Apart holds no mesh, Mesh Stack or generator".into());
+            }
+        }
+        if let Some(op) = &i.point_op {
+            op.validate()?;
+            if !i.mesh.vertices.is_empty()
+                || i.mesh_stack.is_some()
+                || i.generator.is_some()
+                || i.push_apart.is_some()
+            {
+                return Err(
+                    "A point operator holds no mesh, Mesh Stack, generator or Push Apart".into(),
+                );
             }
         }
         if let Some(volume) = &i.volume {

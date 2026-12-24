@@ -23,14 +23,17 @@ drag), mesh instances and Replicators.
 - `replica_carry.rs`: where an Instancer's own transform puts its copies,
   and what carries the kept ones along while it is dragged in the view.
 - `generator.rs`, `push_apart.rs`: generated point sources and overlap
-  removal before placement.
+  removal before placement; `array_generator.rs`: the Array Generator's
+  grid, circle and line.
 - `stitch.rs`, `stitch_item.rs`, `stitch_shapes.rs`: Stitch Mesh: a
   generator that rests stitches on a second mesh along curves or edges, its
   commands, and the built-in stitches. `stitch_holes.rs`: the texture layer
   that presses a dot in at both ends of every stitch.
 - `point_set.rs`: the point stream every source hands an Instancer, with
-  named attributes; `instance_set.rs`: an Instancer's copies with every
-  value a consumer reads.
+  named attributes; `point_op.rs`: Point Transform / Point Shade and the
+  Instancer's Operators stack; `point_freeze.rs`: Freeze Points;
+  `instance_set.rs`: an Instancer's copies with every value a consumer
+  reads.
 - `instance_override.rs`, `instancer_commands.rs`: per-copy edits, Detach
   Selected and the headless command arguments.
 - `best_fit.rs`, `merge_instance.rs`: Convert to Instancer support and
@@ -42,7 +45,7 @@ drag), mesh instances and Replicators.
 - `tests/duplicate_tools.rs`, `duplicate_instances.rs`,
   `duplicate_hierarchy.rs`, `duplicate_transform.rs`, `transform_duplicate.rs`,
   `replicator.rs`, `merge_instance_spec.rs`, `stitch.rs`,
-  `point_attributes.rs`.
+  `point_attributes.rs`, `point_stream.rs`.
 - `scripts/check-fast.sh duplicate`.
 
 ## Gotchas

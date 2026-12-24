@@ -291,6 +291,7 @@ instance-to-mesh InstanceToMesh
 isolate-curve IsolateCurve
 isolate-weights IsolateWeights
 item-list-area-light ListAreaLight
+item-list-array-generator ListArrayGenerator
 item-list-backdrop ListBackdrop
 item-list-bake ListBake
 item-list-bake-textures ListBakeTextures
@@ -312,6 +313,8 @@ item-list-mesh-stack ListMeshStack
 item-list-muscle ListMuscle
 item-list-photometric-light ListPhotometricLight
 item-list-point-light ListPointLight
+item-list-point-shade ListPointShade
+item-list-point-transform ListPointTransform
 item-list-portal ListPortal
 item-list-push-apart ListPushApart
 item-list-spot-light ListSpotLight

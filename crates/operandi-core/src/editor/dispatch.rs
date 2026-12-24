@@ -380,6 +380,17 @@ impl Editor {
                 self.pick_instance_copies(item, ids, add)
             }
             Command::SetPushApart { item, settings } => self.set_push_apart(item, *settings),
+            Command::SetPointOp { item, settings } => self.set_point_op(item, *settings),
+            Command::AddInstancerOperator { item, kind } => {
+                self.add_instancer_operator(item, *kind).map(|_| ())
+            }
+            Command::RemovePointOp { item } => self.remove_point_op(item),
+            Command::MovePointOp {
+                instancer,
+                item,
+                to,
+            } => self.move_point_op(instancer, item, to),
+            Command::FreezePoints { item } => self.freeze_points(item).map(|_| ()),
             other => return Err(Box::new(other)),
         })
     }

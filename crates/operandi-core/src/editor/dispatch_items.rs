@@ -214,6 +214,19 @@ impl Editor {
             AddItemKind::PushApart => {
                 self.scene.add_push_apart()?;
             }
+            AddItemKind::ArrayGenerator => {
+                self.scene
+                    .add_generator(crate::duplication::generator::GeneratorKind::Array)?;
+            }
+            AddItemKind::PointTransform => {
+                use crate::duplication::point_op::{OpKind, TransformOp};
+                self.scene
+                    .add_point_op(OpKind::Transform(TransformOp::default()))?;
+            }
+            AddItemKind::PointShade => {
+                use crate::duplication::point_op::{OpKind, ShadeOp};
+                self.scene.add_point_op(OpKind::Shade(ShadeOp::default()))?;
+            }
             AddItemKind::StitchGenerator => {
                 self.scene.add_stitches()?;
             }
@@ -242,6 +255,9 @@ impl Editor {
             AddItemKind::SurfaceGenerator => "New Surface Generator",
             AddItemKind::CurveGenerator => "New Curve Generator",
             AddItemKind::PushApart => "New Push Apart",
+            AddItemKind::ArrayGenerator => "New Array Generator",
+            AddItemKind::PointTransform => "New Point Transform",
+            AddItemKind::PointShade => "New Point Shade",
             AddItemKind::StitchGenerator => "New Stitch Generator",
         })
     }

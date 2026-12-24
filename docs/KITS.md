@@ -72,6 +72,7 @@ when it has a command: kit commands and Python run any command line.
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
 | Bake items | No | - | `render/bake_items/mod.rs` |
+| Point operator kinds | No | - | `duplication/point_op.rs` |
 
 Paths are under `crates/operandi-core/src/` unless they say app
 (`crates/operandi-app/src/`).

@@ -14,7 +14,7 @@
 //! besides those columns a set carries any number of **named
 //! attributes** ([`attr`] names the shared ones). A cloud's vertex maps
 //! other than the Replica maps come in as attributes under their own
-//! names, later point operators can read and write them by name, and the Instancer
+//! names, point operators read and write them by name, and the Instancer
 //! reads `visible`, `time_offset`, `time_scale` and `color` per copy
 //! (instance_set.rs). The Replica Member values stay their own column
 //! (`variant`), as before.
@@ -370,6 +370,9 @@ pub fn of_item(scene: &Scene, source: u64, limit: usize) -> Option<PointSet> {
     if item.push_apart.is_some() {
         return super::push_apart::pushed(scene, source, limit);
     }
+    if item.point_op.is_some() {
+        return super::point_op::operated(scene, source, limit);
+    }
     if !item.is_mesh() {
         return None;
     }
@@ -380,9 +383,9 @@ pub fn of_item(scene: &Scene, source: u64, limit: usize) -> Option<PointSet> {
 
 impl crate::Item {
     /// Whether this item makes points for an Instancer without being a
-    /// mesh: a generator or a point operator (Push Apart).
+    /// mesh: a generator or a point operator (Push Apart, point_op.rs).
     pub fn makes_points(&self) -> bool {
-        self.generator.is_some() || self.push_apart.is_some()
+        self.generator.is_some() || self.push_apart.is_some() || self.point_op.is_some()
     }
 }
 
@@ -392,9 +395,10 @@ fn root(scene: &Scene, source: u64) -> Option<&crate::Item> {
     let mut at = source;
     for _ in 0..=scene.items.len() {
         let item = scene.item(at)?;
-        match item.push_apart.as_deref() {
-            Some(p) => at = p.input,
-            None => return Some(item),
+        match (item.push_apart.as_deref(), item.point_op.as_deref()) {
+            (Some(p), _) => at = p.input,
+            (None, Some(op)) => at = op.input,
+            (None, None) => return Some(item),
         }
     }
     None
@@ -404,7 +408,13 @@ fn root(scene: &Scene, source: u64) -> Option<&crate::Item> {
 /// mesh itself, a generator's source mesh, an operator's input's.
 pub(crate) fn origin(scene: &Scene, source: u64) -> Option<u64> {
     let item = root(scene, source)?;
-    Some(item.generator.as_ref().map_or(item.id, |g| g.source))
+    Some(item.generator.as_ref().map_or(item.id, |g| {
+        if g.kind == super::generator::GeneratorKind::Array {
+            item.id
+        } else {
+            g.source
+        }
+    }))
 }
 
 /// Whether item `source`'s points carry stable instance ids: a generator's

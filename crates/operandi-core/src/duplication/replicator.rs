@@ -1646,6 +1646,7 @@ fn blank(template: &Item, id: u64, name: String) -> crate::Item {
     i.replicator = None;
     i.generator = None;
     i.push_apart = None;
+    i.point_op = None;
     i
 }
 
@@ -1878,7 +1879,7 @@ pub(crate) fn freeze(
                         .generator
                         .as_ref()
                         .is_some_and(|g| g.inputs().any(|i| i == c.id))
-                        || other.push_apart.as_ref().is_some_and(|p| p.input == c.id)
+                        || other.points_input() == Some(c.id)
                         || other.parent == Some(c.id)
                         || other.instance_of == Some(c.id))
             })
