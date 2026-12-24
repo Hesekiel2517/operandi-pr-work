@@ -544,6 +544,12 @@ fn memo_key(input: &PointSet, bodies: &[Option<Body>], s: &PushApart) -> u64 {
         hash_vec(&mut h, *n);
     }
     input.normals.len().hash(&mut h);
+    // Named attributes ride through the solve, so a cached result is
+    // only good for the same ones.
+    for (name, column) in &input.attributes {
+        name.hash(&mut h);
+        column.hash_into(&mut h);
+    }
     for b in bodies {
         match b {
             Some(b) => b.hash(&mut h),

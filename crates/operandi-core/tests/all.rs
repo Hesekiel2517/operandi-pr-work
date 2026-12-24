@@ -1124,6 +1124,8 @@ mod physics_time_scale;
 mod physics_whitewater;
 #[path = "pick_order.rs"]
 mod pick_order;
+#[path = "point_attributes.rs"]
+mod point_attributes;
 #[cfg(operandi_specs)]
 #[path = "poly_flip_clean_spec.rs"]
 mod poly_flip_clean_spec;

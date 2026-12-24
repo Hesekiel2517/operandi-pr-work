@@ -28,6 +28,9 @@ drag), mesh instances and Replicators.
   generator that rests stitches on a second mesh along curves or edges, its
   commands, and the built-in stitches. `stitch_holes.rs`: the texture layer
   that presses a dot in at both ends of every stitch.
+- `point_set.rs`: the point stream every source hands an Instancer, with
+  named attributes; `instance_set.rs`: an Instancer's copies with every
+  value a consumer reads.
 - `instance_override.rs`, `instancer_commands.rs`: per-copy edits, Detach
   Selected and the headless command arguments.
 - `best_fit.rs`, `merge_instance.rs`: Convert to Instancer support and
@@ -38,7 +41,8 @@ drag), mesh instances and Replicators.
 
 - `tests/duplicate_tools.rs`, `duplicate_instances.rs`,
   `duplicate_hierarchy.rs`, `duplicate_transform.rs`, `transform_duplicate.rs`,
-  `replicator.rs`, `merge_instance_spec.rs`, `stitch.rs`.
+  `replicator.rs`, `merge_instance_spec.rs`, `stitch.rs`,
+  `point_attributes.rs`.
 - `scripts/check-fast.sh duplicate`.
 
 ## Gotchas

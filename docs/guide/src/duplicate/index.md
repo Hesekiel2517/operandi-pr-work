@@ -63,6 +63,10 @@ More on the **Instancer** tab:
   **Padding** keeps extra room. The result depends only on the points and
   settings, so it's the same every time, and moving or animating the
   source moves the copies as one.
+- Points carry values by name: a vertex map on a point-cloud mesh comes
+  along under its own name. A value named `visible` under 0.5 hides that
+  copy, and `time_offset` (seconds) and `time_scale` shift and speed up
+  an animated copy's time.
 - **Edit Points** shows the hidden point cloud and selects it, so you can
   move, add or delete copies' points (with a Surface or Curve
   Generator, **Select Generator** selects it).
