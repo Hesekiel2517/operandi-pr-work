@@ -41,7 +41,11 @@
       "form": {
         "label": "Items",
         "showWhen": "operandi.mode.is item",
-        "controls": []
+        "controls": [
+          {
+            "form": "toolbox.items"
+          }
+        ]
       }
     }
   ]

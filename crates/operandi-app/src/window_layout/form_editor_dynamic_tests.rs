@@ -54,7 +54,7 @@ fn new_dynamic_toolbox_has_a_group_per_mode() {
             ("Vertices".to_owned(), when("vertex"), 1),
             ("Edges".to_owned(), when("edge"), 1),
             ("Polygons".to_owned(), when("polygon"), 1),
-            ("Items".to_owned(), when("item"), 0),
+            ("Items".to_owned(), when("item"), 1),
         ]
     );
     assert_eq!(
@@ -64,7 +64,7 @@ fn new_dynamic_toolbox_has_a_group_per_mode() {
 }
 
 /// Its tools follow the selection mode: Edge mode shows the Edge tab's
-/// tools only, Polygon mode the Polygon tab's, Item mode nothing yet.
+/// tools only, Polygon mode the Polygon tab's, Item mode the item tools.
 #[test]
 fn dynamic_toolbox_follows_the_selection_mode() {
     let root = data_root();
@@ -90,7 +90,15 @@ fn dynamic_toolbox_follows_the_selection_mode() {
     assert!(shown.contains(&poly) && !shown.contains(&edge), "{shown:?}");
     a.run(Command::Mode(Mode::Item));
     frames(&mut a, &ctx, 1);
-    assert!(sections(&a, id).is_empty());
+    let items = [
+        "Add Item",
+        "Primitives",
+        "Duplicate",
+        "Center and Pivot",
+        "Arrange",
+        "Clean Up",
+    ];
+    assert_eq!(sections(&a, id), items);
 }
 
 /// An unknown preset is refused and makes nothing.

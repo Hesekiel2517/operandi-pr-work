@@ -2,7 +2,8 @@
 //! a toolbox form whose tools follow the selection mode. It starts with
 //! one group per mode, each shown only in its mode (`operandi.mode.is`):
 //! Vertices, Edges and Polygons hold the shipped Vertex, Edge and Polygon
-//! tabs; Items starts empty for the user to fill. Each group is an
+//! tabs, and Items holds the shipped item tools (`toolbox.items`, Jason,
+//! 2026-12-24), which isn't a tab of its own. Each group is an
 //! ordinary inline form, so the canvas, the In Mode picker and every edit
 //! work on it as on any other; nothing here is special at run time.
 //!
@@ -23,19 +24,19 @@ pub(crate) const OPEN_LINE: &str = "operandi.panel.popover panel:form.toolbox.dy
 /// What a mode group's `showWhen` starts with.
 const MODE_LINE: &str = "operandi.mode.is";
 
-/// Each group's name, its mode word and the shipped tab it starts with.
-const MODES: [(&str, &str, Option<&str>); 4] = [
-    ("Vertices", "vertex", Some("toolbox.vertex")),
-    ("Edges", "edge", Some("toolbox.edge")),
-    ("Polygons", "polygon", Some("toolbox.polygon")),
-    ("Items", "item", None),
+/// Each group's name, its mode word and the shipped form it starts with.
+const MODES: [(&str, &str, &str); 4] = [
+    ("Vertices", "vertex", "toolbox.vertex"),
+    ("Edges", "edge", "toolbox.edge"),
+    ("Polygons", "polygon", "toolbox.polygon"),
+    ("Items", "item", "toolbox.items"),
 ];
 
 /// A new Dynamic Toolbox's controls: one group per selection mode.
 pub(crate) fn controls() -> Vec<Control> {
     MODES
         .iter()
-        .map(|(label, mode, tab)| {
+        .map(|(label, mode, tools)| {
             let group = Form {
                 version: cf::FORM_VERSION,
                 id: String::new(),
@@ -49,13 +50,10 @@ pub(crate) fn controls() -> Vec<Control> {
                 columns: None,
                 workbench: false,
                 compact_keys: false,
-                controls: tab
-                    .map(|t| Control {
-                        form: Some(FormRef::Id(t.to_owned())),
-                        ..Default::default()
-                    })
-                    .into_iter()
-                    .collect(),
+                controls: vec![Control {
+                    form: Some(FormRef::Id((*tools).to_owned())),
+                    ..Default::default()
+                }],
             };
             Control {
                 form: Some(FormRef::Inline(Box::new(group))),

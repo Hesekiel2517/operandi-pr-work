@@ -19,6 +19,9 @@ pub(crate) mod ellipsoid_panel;
 pub(crate) mod guides_ui;
 #[cfg(test)]
 pub(crate) mod leftover_parity_options_tests;
+pub(crate) mod new_item_primitives;
+#[cfg(test)]
+pub(crate) mod new_item_primitives_tests;
 pub(crate) mod patch_curves;
 #[cfg(test)]
 pub(crate) mod patch_curves_tests;

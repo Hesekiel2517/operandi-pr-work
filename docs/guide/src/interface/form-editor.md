@@ -103,13 +103,13 @@ Pie…**. See [Pie menus](pie-menus.md).
 
 A **Dynamic Toolbox** shows different tools in each selection mode. It
 starts with four groups: **Vertices**, **Edges** and **Polygons** hold the
-standard Vertex, Edge and Polygon tools, and **Items** starts empty. Each
-group shows only in its own mode (its **In Mode** setting), so switching
+standard Vertex, Edge and Polygon tools, and **Items** holds the
+[item tools](#the-items-tools). Each group shows only in its own mode (its **In Mode** setting), so switching
 to Edges mode swaps in the edge tools. The canvas draws every group
 open, with its modes beside its title and a **+ Row** button under it.
 Click a group's title to select it, then change its **In Mode** to share
-it between modes. The standard Vertex, Edge and Polygon tabs
-sit in their groups as links. A link is shared: changing what is inside
+it between modes. The standard Vertex, Edge and Polygon tabs and the item
+tools sit in their groups as links. A link is shared: changing what is inside
 it changes the toolbox's own tab everywhere it shows, and the canvas says
 so while one is open. Select a link and press **Make My Own Copy** in the
 Inspector to put a copy of the tab there instead, which you can change
@@ -134,6 +134,28 @@ restart. Press **Esc** while dragging to go back to the size it had.
 
 **Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way. You can
 edit that one here too.
+
+### The Items tools
+
+In **Items** mode the Dynamic Toolbox has these, top to bottom:
+
+| Section | What is there |
+|---|---|
+| **Add Item** | **New Mesh**, **Locator**, **Camera** and **Light** (hold or right-click **Light** to pick the kind) |
+| **Primitives** | **Cube**, **Sphere**, **Cylinder**, **Cone**, **Torus**, **Capsule**, **Ellipsoid** and **Text**, each made as a new item |
+| **Duplicate** | **Duplicate**, **Instance**, **Mirror** and **Array** |
+| **Center and Pivot** | Move the item's center to the middle or bottom of its mesh, the pivot to the bottom, or the center onto the pivot |
+| **Arrange** | **Quick Align**, **Ground Align**, **Match Position**, **Match Rotation**, **Match Scale** (to the item selected last), and **Parent** |
+| **Clean Up** | **Freeze** and **Reset** the transform, **Merge** and **Unmerge** meshes |
+
+A primitive here works like the one on the **Create** tab: click it, drag
+in the 3D view to draw it, adjust it, and click it again to drop the tool.
+The difference is where it goes: the shape becomes a new item with its own
+name, and the mesh you had selected isn't touched. If you drop the tool
+without drawing, or pick another tool first, no empty item is left behind. Undo takes back the shape first,
+then its empty item. **Shift**-click makes a 1 m shape as a new item straight away
+(a Teapot for **Ellipsoid**, a Plane for **Text**), and **Control**-click
+adds a 1 m shape to the selected mesh.
 
 ### Turning a form into a Dynamic Toolbox
 
