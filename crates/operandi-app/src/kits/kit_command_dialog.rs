@@ -23,6 +23,18 @@ fn memory_key(kit: &KitCommand) -> String {
     format!("{}command:{}", memory_prefix(&kit.kit_id), kit.decl.name)
 }
 
+/// The dialog's title (UIC-81): the command's label, else the last part of
+/// its name in words ("bevelKit.insetFlip": "Inset Flip").
+fn title(kit: &KitCommand) -> String {
+    match &kit.decl.label {
+        Some(label) => label.trim_end_matches('…').to_owned(),
+        None => {
+            let name = kit.decl.name.rsplit('.').next().unwrap_or_default();
+            crate::channels_list_ui::title_case(name)
+        }
+    }
+}
+
 fn label(arg: &ArgDecl) -> &str {
     arg.label.as_deref().unwrap_or(&arg.name)
 }
@@ -98,7 +110,7 @@ impl Operandi {
         }
         self.kits.asking = Some(Box::new(KitArgsAsk {
             kit: kit.clone(),
-            form: form::Dialog::new(kit.decl.label().trim_end_matches('…'), rows, values),
+            form: form::Dialog::new(&title(kit), rows, values),
         }));
         Ok(true)
     }
@@ -120,7 +132,7 @@ impl Operandi {
                 self.execute(&format!("{} {}", ask.kit.decl.name, words.join(" ")));
             }
             form::Outcome::Cancel | form::Outcome::No => {
-                self.status = format!("{} canceled", ask.kit.decl.label());
+                self.status = format!("{} canceled", ask.form.title);
             }
             _ => self.kits.asking = Some(ask),
         }

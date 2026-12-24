@@ -12,8 +12,7 @@ api_version = 2
 licence = "GPL-3.0-or-later"
 
 [[command]]
-name = "argsKit.make"
-label = "Make…"
+name = "argsKit.makeOne"
 help = "Adds an empty mesh."
 run = ["mesh.new name:{name}"]
 [[command.arg]]
@@ -49,7 +48,7 @@ default = "quite hard"
 [[command]]
 name = "argsKit.outer"
 help = "Runs make without its name."
-run = ["argsKit.make"]
+run = ["argsKit.makeOne"]
 "#;
 
 fn app(tag: &str) -> KitApp {
@@ -85,11 +84,11 @@ fn a_missing_argument_is_asked_for_and_remembered() {
     let _turn = kit_table_turn();
     let mut a = app("args-asked");
     let count = a.editor.scene.items.len();
-    a.execute("argsKit.make size:2m");
+    a.execute("argsKit.makeOne size:2m");
     assert_eq!(a.open_dialog(), Some("kit command's dialog"));
     assert_eq!(a.editor.scene.items.len(), count);
     let form = &mut a.kits.asking.as_mut().unwrap().form;
-    assert_eq!(form.title, "Make");
+    assert_eq!(form.title, "Make One");
     assert_eq!(form.values.number("size"), 2.);
     assert_eq!(form.values.number("part"), 25.);
     assert_eq!(form.values.number("turn"), 30.);
@@ -104,7 +103,7 @@ fn a_missing_argument_is_asked_for_and_remembered() {
     assert_eq!(a.editor.scene.items.len(), count + 1);
 
     // It opens at what was used last; Escape changes nothing.
-    a.execute("argsKit.make");
+    a.execute("argsKit.makeOne");
     let form = &a.kits.asking.as_ref().unwrap().form;
     assert_eq!(form.values.text("name"), name);
     assert_eq!(form.values.number("size"), 2.);
@@ -118,7 +117,7 @@ fn only_a_person_is_asked() {
     let _turn = kit_table_turn();
     let mut a = app("args-refused");
     let count = a.editor.scene.items.len();
-    a.execute("argsKit.make name:Given");
+    a.execute("argsKit.makeOne name:Given");
     assert_eq!((a.open_dialog(), last_name(&a)), (None, "Given"));
     a.execute("argsKit.outer");
     assert_eq!(a.open_dialog(), None);
@@ -128,7 +127,7 @@ fn only_a_person_is_asked() {
         a.status
     );
     a.python.ask.running = true;
-    a.execute("argsKit.make");
+    a.execute("argsKit.makeOne");
     a.python.ask.running = false;
     assert_eq!(a.open_dialog(), None);
     assert!(
@@ -136,7 +135,7 @@ fn only_a_person_is_asked() {
         "{}",
         a.status
     );
-    a.execute("argsKit.make size:wide");
+    a.execute("argsKit.makeOne size:wide");
     assert_eq!(a.open_dialog(), None);
     assert!(a.status.contains("size"), "{}", a.status);
     assert_eq!(a.editor.scene.items.len(), count + 1);
