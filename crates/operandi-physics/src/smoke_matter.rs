@@ -23,7 +23,10 @@
 //!
 //! What one of the domain's own sources follows (`SmokeFrom`) is left
 //! out: the smoke comes from it, and the source's `inherit` says how much
-//! of its motion the air takes.
+//! of its motion the air takes. So is what a Smoke Flow force reading the
+//! domain may push (`ForceKind::Flow`, PHYS-Q50): the air moves it, one
+//! way, and it reads the free air where it is instead of a wall moving
+//! with itself.
 //!
 //! The smoke doesn't push back on any of them (smoke is far lighter than
 //! what it meets). Own design. One thread, points in order: the same input gives the
@@ -32,10 +35,11 @@
 use crate::cloth::{ClothFrame, ClothId};
 use crate::cloth_tear::on_torn;
 use crate::flip::FlipId;
+use crate::forces::ForceKind;
 use crate::mpm::MpmId;
 use crate::particles::ParticleSystemId;
 use crate::results::FrameState;
-use crate::setup::{SimSetup, Vec3};
+use crate::setup::{BodyId, SimSetup, Vec3};
 use crate::smoke::{SmokeDesc, SmokeFrom};
 use crate::smoke_advect::Dims;
 use crate::smoke_world::{Solids, cell_range, for_cells};
@@ -84,6 +88,14 @@ pub(crate) struct Stir {
     pub velocity: [f32; 3],
 }
 
+/// Whether a Smoke Flow force reading `domain` may push element `id`.
+fn blown_by(setup: &SimSetup, domain: &SmokeDesc, id: u64) -> bool {
+    (setup.forces.iter()).any(|f| {
+        matches!(f.kind, ForceKind::Flow { domain: d } if d == domain.id)
+            && (f.bodies.as_ref()).is_none_or(|b| b.contains(&BodyId(id)))
+    })
+}
+
 /// Where a point was `back` seconds before its frame.
 fn back_at(p: Vec3, v: Vec3, back: f32) -> [f32; 3] {
     [0, 1, 2].map(|a| p[a] - v[a] * back)
@@ -92,13 +104,14 @@ fn back_at(p: Vec3, v: Vec3, back: f32) -> [f32; 3] {
 impl Matter {
     /// What of `setup` moves the air of domain `domain`: cloth, particles
     /// and material points that collide, and the liquids, less what the
-    /// domain's sources follow.
+    /// domain's sources follow and what its Smoke Flow forces may push.
     pub fn new(setup: &SimSetup, domain: &SmokeDesc) -> Matter {
         let followed = |is: &dyn Fn(&SmokeFrom) -> bool| {
             (domain.sources.iter()).any(|s| s.from.as_ref().is_some_and(is))
         };
+        let blown = |id: u64| blown_by(setup, domain, id);
         let sheets = (setup.cloths.iter())
-            .filter(|c| c.collide)
+            .filter(|c| c.collide && !blown(c.id.0))
             .filter(|c| {
                 !followed(&|f| matches!(f, SmokeFrom::Cloth { cloth, .. } if *cloth == c.id))
             })
@@ -110,14 +123,14 @@ impl Matter {
             })
             .collect();
         let particles = (setup.particles.iter())
-            .filter(|s| s.collide)
+            .filter(|s| s.collide && !blown(s.id.0))
             .filter(|s| {
                 !followed(&|f| matches!(f, SmokeFrom::Particles { system, .. } if *system == s.id))
             })
             .map(|s| (s.id, s.radius.max(0.0)))
             .collect();
         let mpms = (setup.mpms.iter())
-            .filter(|m| m.collide)
+            .filter(|m| m.collide && !blown(m.id.0))
             .filter(|m| {
                 !followed(&|f| matches!(f, SmokeFrom::Material { mpm, .. } if *mpm == m.id))
             })
@@ -125,6 +138,7 @@ impl Matter {
             .collect();
         let flips = (setup.flips.iter())
             .map(|f| f.id)
+            .filter(|id| !blown(id.0))
             .filter(|&id| {
                 !followed(&|f| matches!(f, SmokeFrom::Liquid { flip, .. } if *flip == id))
             })
