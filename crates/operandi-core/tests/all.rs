@@ -258,6 +258,8 @@ mod curve_deformer_items;
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_extrude_bridge_1868.rs"]
+mod curve_extrude_bridge_1868;
 #[path = "curve_extrude_carry.rs"]
 mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]

@@ -85,9 +85,9 @@ pub use align_tools::{
 #[allow(unused_imports)]
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
-    curve_fit, curve_ops, curve_pieces, curves, edges_to_curves, patch, patch_live, path_tools,
-    pen, pen_interactive, ring_shape, sketch, sketch_extrude, solid_sketch_editor,
-    solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
+    curve_fit, curve_ops, curve_pieces, curve_tool_samples, curves, edges_to_curves, patch,
+    patch_live, path_tools, pen, pen_interactive, ring_shape, sketch, sketch_extrude,
+    solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -232,12 +232,12 @@ pub use geometry::{
 pub mod polygons;
 #[allow(unused_imports)]
 pub use polygons::{
-    auto_part, bevel, correspondence, detriangulate, extrude, fix_black_dots, inset, keyholes,
-    live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops, polygon, polygon_collapse,
-    polygon_make, polygon_material, polygon_merge, polygon_part, polygon_remove, polygon_subdivide,
-    polygon_tags, polygon_triple, polygon_unify, reduction, skeleton_tool, smart_inset,
-    smooth_shift, spike, straight_skeleton, topology_cleanup, twist_bevel, vertex_commands,
-    vertex_map_texture, vertex_normals,
+    auto_part, bevel, correspondence, detriangulate, extrude, extrude_curve_ribbon, fix_black_dots,
+    inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops, polygon,
+    polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part, polygon_remove,
+    polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction, skeleton_tool,
+    smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup, twist_bevel,
+    vertex_commands, vertex_map_texture, vertex_normals,
 };
 #[allow(unused_imports)]
 pub(crate) use polygons::{
