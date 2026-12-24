@@ -79,6 +79,18 @@ pub struct Outcome {
     pub error: Option<String>,
     /// What a kit command that answers returned, as JSON.
     pub answer: Option<String>,
+    /// It ended with `operandi.Cancelled`, or was stopped after Cancel in
+    /// its progress window.
+    pub canceled: Option<Canceled>,
+}
+
+/// What became of a canceled script's changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Canceled {
+    /// All of them are undone.
+    Undone,
+    /// Undo no longer reached back to its start, so some may remain.
+    SomeRemain,
 }
 
 /// One piece of printed text.
@@ -438,7 +450,53 @@ pub struct Script {
     answer: Option<String>,
     /// The script waits for the person ([`Reply::Waiting`]).
     waiting: bool,
+    rewind: Rewind,
     done: Option<Outcome>,
+}
+
+/// What a canceled script needs to take back what it did.
+#[derive(Default)]
+struct Rewind {
+    /// Stopped after Cancel.
+    canceled: bool,
+    /// The newest undo step before the script's first.
+    before: Option<u64>,
+    /// `History::memory_dropped` when it started.
+    dropped: usize,
+    /// Undo no longer reaches back to its start.
+    lost: bool,
+}
+
+impl Rewind {
+    /// Notes whether the history still holds every step since `mark`: the
+    /// oldest go first, so it does while it holds the one before them.
+    fn look(&mut self, e: &Editor, mark: u64) {
+        let history = &e.history;
+        self.lost |= match self.before {
+            Some(before) => !history.undo.iter().any(|step| step.mark == before),
+            None => {
+                history.memory_dropped != self.dropped
+                    || history.steps_since(mark) >= history.settings.max_undo_level.max(1)
+            }
+        };
+    }
+
+    /// Undoes every step since `mark` and forgets them, so Redo doesn't
+    /// bring a canceled job back. `false` when some changes may remain.
+    fn undo(&mut self, host: &mut dyn Host, mark: u64) -> bool {
+        self.look(host.editor(), mark);
+        loop {
+            let left = host.editor().steps_since(mark);
+            if left == 0 {
+                break;
+            }
+            if host.run("app.undo").is_err() || host.editor().steps_since(mark) >= left {
+                return false;
+            }
+        }
+        host.editor().history.redo.retain(|step| step.mark <= mark);
+        !self.lost
+    }
 }
 
 /// The undo label of a script: the file's name, or the console line.
@@ -485,6 +543,7 @@ impl Script {
                 kit,
                 answer: None,
                 waiting: false,
+                rewind: Rewind::default(),
                 done: None,
             })
         }
@@ -500,6 +559,12 @@ impl Script {
     pub fn stop(&self) {
         #[cfg(feature = "python")]
         embed::interrupt();
+    }
+
+    /// Stop after Cancel: ends the script and takes back what it did.
+    pub fn cancel(&mut self) {
+        self.rewind.canceled = true;
+        self.stop();
     }
 
     /// Whether it waits for the person to answer something.
@@ -518,7 +583,10 @@ impl Script {
     pub fn pump(&mut self, host: &mut dyn Host, budget: Duration) -> Option<Outcome> {
         let until = Instant::now() + budget;
         if self.start.is_none() {
-            self.start = Some(host.editor().history_mark());
+            let e = host.editor();
+            self.start = Some(e.history_mark());
+            self.rewind.before = e.undo_step_mark();
+            self.rewind.dropped = e.history.memory_dropped;
         }
         loop {
             if let Some(done) = self.done.take() {
@@ -542,6 +610,7 @@ impl Script {
                         output: String::new(),
                         error: Some("The Python thread stopped".into()),
                         answer: None,
+                        canceled: None,
                     }));
                 }
             }
@@ -565,7 +634,17 @@ impl Script {
                 let _ = self.replies.send(reply);
             }
             Msg::Done(outcome) => {
-                let finished = self.finish(outcome);
+                let mut finished = self.finish(outcome);
+                if finished.canceled.is_some() || (self.rewind.canceled && !finished.ok) {
+                    let undone = self.start.is_none_or(|mark| self.rewind.undo(host, mark));
+                    finished.canceled = Some(if undone {
+                        Canceled::Undone
+                    } else {
+                        Canceled::SomeRemain
+                    });
+                    self.done = Some(finished);
+                    return;
+                }
                 // UIC-227: the script is one undo step. One step already
                 // (a single command or group) keeps its own name.
                 let e = host.editor();
@@ -579,6 +658,23 @@ impl Script {
                 self.done = Some(finished);
             }
         }
+    }
+
+    /// Passes a question on. A report of progress also joins the steps so
+    /// far into one, so a long job doesn't push its own beginning out of
+    /// the undo history before Cancel needs it.
+    fn ask(&mut self, host: &mut dyn Host, what: &serde_json::Value) -> Result<Asked, String> {
+        if what["kind"] == "progress"
+            && let Some(mark) = self.start
+        {
+            let e = host.editor();
+            self.rewind.look(e, mark);
+            // An open tool counts its own steps, and so does an open group.
+            if self.groups.is_empty() && e.history.tool_steps.is_none() && e.steps_since(mark) > 1 {
+                operandi_core::command_exec::fold_steps(e, mark, &self.label);
+            }
+        }
+        host.ask(what)
     }
 
     /// The outcome with everything printed. A group the script left open
@@ -725,7 +821,7 @@ impl Script {
                 Ok(answer) => Reply::Text(Some(answer.to_string())),
                 Err(e) => Reply::Failed(e),
             },
-            Request::Ask(what) => match host.ask(&what) {
+            Request::Ask(what) => match self.ask(host, &what) {
                 Ok(Asked::Nobody) => Reply::Text(None),
                 Ok(Asked::Waiting) => Reply::Waiting,
                 Ok(Asked::Answer(answer)) => Reply::Text(Some(answer.to_string())),
@@ -759,6 +855,7 @@ pub fn run_blocking(host: &mut dyn Host, source: Source) -> Outcome {
                     output: String::new(),
                     error: Some(e),
                     answer: None,
+                    canceled: None,
                 };
             }
         }

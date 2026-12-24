@@ -440,6 +440,28 @@ bridge's `python_run`), `message` and `status` print, `ask` answers
 `default`, `ask_values` the fields' defaults and `pick_file` `None`. Code:
 `operandi-app/src/commands/script_ask.rs`.
 
+**Progress and Cancel.**
+
+```python
+with operandi.progress("Bake Frames", total=len(frames)) as bar:
+    for frame in frames:
+        if bar.cancelled:
+            raise operandi.Cancelled
+        bake(frame)
+        bar.step(f"Frame {frame}")
+```
+
+This shows a window with a bar and Cancel once the job has run for half a
+second; `bar.step(text)` counts a step, `bar.set(done, text)` says how
+many are done, and without a `total` the bar only moves. `bar.cancelled`
+turns True after Cancel. `raise operandi.Cancelled` then ends the job and
+undoes everything it did; finishing normally keeps it. Report progress
+from the start of a long job: that also keeps all of it within reach of
+Undo. A script that doesn't look at `cancelled` can be stopped from the
+same window two seconds later, which undoes it too. Any other error keeps
+what the script did so far, as one undo step. Without a window there is no
+bar and `cancelled` stays False.
+
 **Following the viewport.** `operandi.view.camera`, in Python
 `operandi.view_camera()`, answers the active 3D view's eye in the same
 shape as the snapshot's camera (world rows, horizontal field of view,

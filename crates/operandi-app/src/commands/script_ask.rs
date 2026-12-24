@@ -1,5 +1,6 @@
 //! What a running script asks the person (kit platform design, step 2):
-//! `operandi.message`, `ask`, `ask_values`, `pick_file` and `status`.
+//! `operandi.message`, `ask`, `ask_values`, `pick_file`, `status` and
+//! `progress`.
 //!
 //! The script waits on its own thread while the question is up, and the
 //! window stays live. Every dialog is the shared form component (UIC-98):
@@ -10,6 +11,12 @@ use crate::file_chooser::{AllChosen, Choose, Purpose};
 use crate::*;
 use operandi_python::Asked;
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+/// How long a job runs before its progress shows.
+const PROGRESS_AFTER: Duration = Duration::from_millis(500);
+/// How long a script gets to answer Cancel before it can be stopped.
+const STOP_AFTER: Duration = Duration::from_secs(2);
 
 type Answer = std::result::Result<Value, String>;
 
@@ -20,6 +27,25 @@ pub(crate) struct ScriptAsk {
     /// without a title of their own.
     pub(crate) asker: String,
     state: State,
+    /// Its open progress bars, the one inside the others last.
+    bars: Vec<Bar>,
+    /// When Cancel was pressed.
+    canceled: Option<Instant>,
+    /// The progress window was drawn in the last frame.
+    bar_shown: bool,
+    /// The script's own commands run now: they don't count its progress
+    /// window as an open dialog.
+    pub(crate) running: bool,
+}
+
+/// One `operandi.progress`.
+struct Bar {
+    id: u64,
+    title: String,
+    /// Done and total; without a total the bar only moves.
+    fraction: Option<f32>,
+    text: String,
+    since: Instant,
 }
 
 #[derive(Default)]
@@ -46,6 +72,50 @@ impl ScriptAsk {
     /// Its dialog is open (an open file panel is `Operandi::choosing`).
     pub(crate) fn on_screen(&self) -> bool {
         matches!(self.state, State::Dialog(_))
+    }
+    /// Its progress window is up.
+    pub(crate) fn progress_on_screen(&self) -> bool {
+        self.bar_shown && !self.running
+    }
+    /// The script's turn to run is over; `dialog` says that a command of
+    /// its opened one, which takes the progress window's place.
+    pub(crate) fn ran(&mut self, dialog: bool) {
+        self.running = false;
+        self.bar_shown &= !dialog;
+    }
+    /// Opens, moves or closes a bar; whether Cancel was pressed.
+    fn report(&mut self, what: &Value) -> bool {
+        let id = what["id"].as_u64().unwrap_or(0);
+        let canceled = self.canceled.is_some();
+        if what["close"] == true {
+            self.bars.retain(|b| b.id != id);
+            if self.bars.is_empty() {
+                self.bar_shown = false;
+                self.canceled = None;
+            }
+            return canceled;
+        }
+        let at = match self.bars.iter().position(|b| b.id == id) {
+            Some(at) => at,
+            None => {
+                self.bars.push(Bar {
+                    id,
+                    title: text(what, "title").to_owned(),
+                    fraction: None,
+                    text: String::new(),
+                    since: Instant::now(),
+                });
+                self.bars.len() - 1
+            }
+        };
+        let done = what["done"].as_f64().unwrap_or(0.);
+        let bar = &mut self.bars[at];
+        bar.fraction = what["total"]
+            .as_f64()
+            .filter(|total| *total > 0.)
+            .map(|total| (done / total).clamp(0., 1.) as f32);
+        bar.text = text(what, "text").to_owned();
+        canceled
     }
     /// It needs another frame: to be shown, or for the script to get the
     /// answer.
@@ -173,6 +243,7 @@ impl Operandi {
                 self.status = text(what, "text").to_owned();
                 Ok(Asked::Answer(Value::Null))
             }
+            "progress" => Ok(Asked::Answer(json!(self.python.ask.report(what)))),
             "message" | "ask" | "values" | "file" => {
                 self.python.ask.state = State::Asked(what.clone());
                 Ok(Asked::Waiting)
@@ -222,6 +293,53 @@ impl Operandi {
         };
         self.python.ask.state = State::Answered(Ok(answer));
         ctx.request_repaint();
+    }
+
+    /// Once a frame: the script's progress, once it has run a while and
+    /// while nothing else is asked.
+    pub(crate) fn script_progress_window(&mut self, ctx: &Context) {
+        let ask = &mut self.python.ask;
+        ask.bar_shown = false;
+        let idle = matches!(ask.state, State::Idle);
+        let due = ask.bars.first().map(|b| b.since.elapsed());
+        if !idle || due.is_none_or(|d| d < PROGRESS_AFTER) || self.has_modal() {
+            return;
+        }
+        self.modal_owned_input = true;
+        self.editor_owned_input = true;
+        let ask = &mut self.python.ask;
+        ask.bar_shown = true;
+        let Some(bar) = ask.bars.last() else {
+            return;
+        };
+        let waited = ask.canceled.map(|at| at.elapsed());
+        let window = crate::dialog_place::Progress {
+            title: &bar.title,
+            fraction: bar.fraction,
+            stage: match waited {
+                Some(_) => "Canceling…",
+                None if bar.text.is_empty() => "Working…",
+                None => &bar.text,
+            },
+            note: &format!("{} s", bar.since.elapsed().as_secs()),
+            button: if waited.is_some_and(|w| w >= STOP_AFTER) {
+                "Stop Now"
+            } else {
+                "Cancel"
+            },
+            escape: waited.is_none(),
+            no_cancel: waited
+                .filter(|w| *w < STOP_AFTER)
+                .map(|_| "The script is already stopping"),
+        };
+        if !crate::dialog_place::progress(ctx, Id::new("Script progress"), &window) {
+            return;
+        }
+        if waited.is_none() {
+            ask.canceled = Some(Instant::now());
+        } else {
+            self.python_cancel();
+        }
     }
 
     fn script_dialog(&self, what: Value) -> Open {

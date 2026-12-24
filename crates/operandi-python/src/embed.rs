@@ -279,6 +279,7 @@ fn run_job(job: Job) {
             Err(e) => Outcome {
                 ok: false,
                 error: Some(traceback(py, &e)),
+                canceled: is_canceled(py, &e).then_some(crate::Canceled::Undone),
                 ..Default::default()
             },
         }
@@ -314,6 +315,13 @@ fn execute(py: Python<'_>, source: &Source) -> PyResult<()> {
     };
     builtins.call_method1("exec", (compiled, globals))?;
     Ok(())
+}
+
+/// Whether a script ended itself with `operandi.Cancelled`.
+fn is_canceled(py: Python<'_>, e: &PyErr) -> bool {
+    py.import("operandi")
+        .and_then(|m| m.getattr("Cancelled"))
+        .is_ok_and(|kind| e.matches(py, kind).unwrap_or(false))
 }
 
 /// The exception as Python prints it.
