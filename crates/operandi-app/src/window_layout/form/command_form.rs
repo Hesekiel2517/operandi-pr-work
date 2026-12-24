@@ -73,7 +73,7 @@
 //! in [`WIDGETS`], so they can be retired.
 use super::Proficiency;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The form file format's version. A file of another version is ignored
@@ -749,10 +749,24 @@ pub(crate) fn file_name(id: &str) -> String {
     format!("{safe}.json")
 }
 
+/// A form a kit adds (`[[form]]`), with the kit it came from.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KitForm {
+    pub kit: String,
+    pub kit_name: String,
+    pub form: Form,
+}
+
 /// Every form the app knows: shipped and the user's, user winning.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FormStore {
     shipped: BTreeMap<String, Form>,
+    /// The forms of the kits that are on (kits/kit_forms.rs): over the
+    /// shipped ones, under the user's copies. Read only like the shipped.
+    kit: BTreeMap<String, KitForm>,
+    /// Kits the user keeps out of Operandi's panels and menus: a copy of
+    /// one of their forms fills no slot either.
+    hidden_kits: BTreeSet<String>,
     user: BTreeMap<String, Form>,
     /// The user's forms folder, when there is one.
     folder: Option<PathBuf>,
@@ -805,17 +819,43 @@ impl FormStore {
         store
     }
 
-    /// The form that shows for `id`: the user's copy, else the shipped one.
+    /// Replaces the kits' layer with `forms`.
+    pub(crate) fn set_kit_forms(&mut self, forms: Vec<KitForm>, hidden: BTreeSet<String>) {
+        self.kit = forms.into_iter().map(|f| (f.form.id.clone(), f)).collect();
+        self.hidden_kits = hidden;
+    }
+    /// Takes the kits' layer over from `old`, when the forms are read again.
+    pub(crate) fn keep_kit_forms(&mut self, old: FormStore) {
+        self.kit = old.kit;
+        self.hidden_kits = old.hidden_kits;
+    }
+    /// The kit form `id` (or an inline form inside one) belongs to.
+    pub(crate) fn kit_form(&self, id: &str) -> Option<&KitForm> {
+        self.kit.get(super::inline_path::root(id))
+    }
+    pub(crate) fn kit_forms(&self) -> impl Iterator<Item = &KitForm> {
+        self.kit.values()
+    }
+    /// Whether `id` is a form Operandi ships.
+    pub(crate) fn is_operandis(&self, id: &str) -> bool {
+        self.shipped.contains_key(id)
+    }
+
+    /// The form that shows for `id`: the user's copy, else the kit's, else
+    /// the shipped one.
     /// An inline form's address (`toolbox.create#1`, inline_path.rs) is
     /// the form written inside it.
     pub(crate) fn get(&self, id: &str) -> Option<&Form> {
         let (root, places) = super::inline_path::split(id)?;
-        let form = self.user.get(root).or_else(|| self.shipped.get(root))?;
+        let form = self.user.get(root).or_else(|| self.shipped(root))?;
         super::inline_path::walk(form, &places)
     }
-    /// The shipped form `id` belongs to (an inline form's outer form).
+    /// The form `id` belongs to (an inline form's outer form) as it came,
+    /// with Operandi or with a kit.
     pub(crate) fn shipped(&self, id: &str) -> Option<&Form> {
-        self.shipped.get(super::inline_path::root(id))
+        let root = super::inline_path::root(id);
+        let kit = self.kit.get(root).map(|k| &k.form);
+        kit.or_else(|| self.shipped.get(root))
     }
     /// The user has their own copy of `id`'s form (Revert would drop it).
     pub(crate) fn is_changed(&self, id: &str) -> bool {
@@ -826,11 +866,12 @@ impl FormStore {
     pub(crate) fn user_forms(&self) -> impl Iterator<Item = &Form> {
         self.user.values()
     }
-    /// Every form id, shipped and the user's.
+    /// Every form id: shipped, kits' and the user's.
     pub(crate) fn ids(&self) -> Vec<&str> {
         let mut ids: Vec<&str> = self
             .shipped
             .keys()
+            .chain(self.kit.keys())
             .chain(self.user.keys())
             .map(String::as_str)
             .collect();
@@ -844,7 +885,7 @@ impl FormStore {
     /// change, so its file goes.
     pub(crate) fn save(&mut self, form: Form) -> Result<(), String> {
         form.check()?;
-        if self.shipped.get(&form.id) == Some(&form) {
+        if self.shipped(&form.id) == Some(&form) {
             self.revert(&form.id)?;
             return Ok(());
         }
@@ -871,12 +912,23 @@ impl FormStore {
         Ok(had)
     }
 
+    /// The forms that put themselves in another's slot. A copy of a hidden
+    /// kit's form is left out with the kit.
+    pub(crate) fn with_slots(&self) -> impl Iterator<Item = &Form> {
+        self.ids()
+            .into_iter()
+            .filter_map(|id| self.get(id))
+            .filter(|f| f.slot.is_some())
+            .filter(|f| {
+                let kit = f.id.strip_prefix("kit.").and_then(|id| id.split_once('.'));
+                !kit.is_some_and(|(kit, _)| self.hidden_kits.contains(kit))
+            })
+    }
+
     /// Forms placed in `target`'s head or tail slot, in order (LAY-84).
     pub(crate) fn slotted(&self, target: &str, at: End) -> Vec<&Form> {
         let mut forms: Vec<&Form> = self
-            .ids()
-            .into_iter()
-            .filter_map(|id| self.get(id))
+            .with_slots()
             .filter(|f| {
                 f.slot
                     .as_ref()

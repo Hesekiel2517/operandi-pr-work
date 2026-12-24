@@ -171,6 +171,14 @@ pub struct KitState {
     /// Manager, never by a command.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub developing: BTreeSet<String>,
+    /// Kits whose forms and keys the person keeps out of Operandi's own
+    /// panels and menus (Kit Manager, "Show in Operandi's panels and
+    /// menus"). Their commands still work.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_interface: BTreeSet<String>,
+    /// Command lines of kits' own keys the person turned off, by kit.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys_off: BTreeMap<String, BTreeSet<String>>,
     /// Approved API 4 kits whose installed files were checked and may run
     /// now. Filled by the app, never saved.
     #[serde(skip)]
@@ -229,6 +237,8 @@ impl KitState {
         self.known.remove(id);
         self.approved.remove(id);
         self.developing.remove(id);
+        self.hidden_interface.remove(id);
+        self.keys_off.remove(id);
     }
     pub fn write(&self, path: &Path) -> Result<()> {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;

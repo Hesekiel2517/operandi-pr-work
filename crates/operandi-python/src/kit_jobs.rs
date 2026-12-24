@@ -216,7 +216,22 @@ pub fn answering_job(
     job
 }
 
-/// A [`command_job`]'s code, answering.
+/// [`answering_job`] for a command that only answers: a change it tries is
+/// refused.
+pub fn query_job(
+    kit: &str,
+    command: &str,
+    label: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> KitJob {
+    let mut job = command_job(kit, command, label, args);
+    job.code = job
+        .code
+        .replacen("._kit_command(", "._kit_command_query(", 1);
+    job
+}
+
+/// A [`command_job`]'s code, answering. A query's already does.
 pub fn answering(code: &str) -> String {
     code.replacen("._kit_command(", "._kit_command_answer(", 1)
 }

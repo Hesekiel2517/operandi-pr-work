@@ -65,8 +65,8 @@ when it has a command: kit commands and Python run any command line.
 | API 4 workers calling Operandi (`start`, `stop`, `post`, `every`) | Yes | - | `operandi-kit-host/src/jobs.rs`, `operandi-python/src/kit_worker/jobs.rs` |
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
-| Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
-| Key bindings | Planned | - | app `window_layout/layout_keys.rs` |
+| Entries in Operandi's own menus, pies and toolbars | Yes | `[[form]]` | app `kits/kit_forms.rs` |
+| Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
 | Interactive tools | No | - | `command_registry/tool_ids.rs` |
 | Falloff kinds | No | - | `deformers/falloff.rs` |
@@ -121,6 +121,7 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/tri_import`](../examples/kits/tri_import) | The tutorial's kit: a Python helper importer plus a command (API 2). |
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
+| [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`kits/hydra`](../kits/hydra) | The bundled Hydra renderer (Storm): a C++ helper on OpenUSD, Apache-2.0, built by `scripts/build-hydra-helper.sh` (API 3). |
 | [`fixtures/kits/reference_demo`](../fixtures/kits/reference_demo) | A hand-written Modo-style kit for `operandi.kit.check`. |
@@ -201,6 +202,7 @@ They now live here:
 | `crates/operandi-cycles/src/kit_renderer.rs`, `kit_outputs.rs` | Running a kit renderer, its pictures back into Render Outputs |
 | `crates/operandi-app/src/kits/kit_commands.rs` | `operandi.kit.*`, loading kits at start-up |
 | `crates/operandi-app/src/kits/kit_command_run.rs` | Kit commands in the app's registry, running their lines |
+| `crates/operandi-app/src/kits/kit_forms.rs`, `kit_keys.rs` | Kits' own forms and keys |
 | `crates/operandi-app/src/kits/kit_manager.rs` | The install dialog, the Kit Manager, new kits |
 | `crates/operandi-app/src/kits/kit_ui.rs` | The Kits menu, kit panels as palettes |
 | `crates/operandi-app/src/kits/kit_view.rs` | Kit views (`[[view]]`) in view areas |
@@ -292,6 +294,20 @@ step, and gets the value back (plain data: text, numbers, `True`/`False`,
 line shows the answer on the status line. (`[[command]]` tables are the
 command-line commands above; a kit may have both, as long as the names
 differ.)
+
+`effect = "query"` marks a command that only answers: it answers like
+`answers = true`, also to `operandi.query`, adds no undo step, and every
+change its function tries is refused (`operandi-python/src/queries.rs`).
+
+**Grey and lit buttons.** `needs = { modes = ["edge"], selection = 1,
+item_kinds = ["mesh"] }`, on a `[[python.command]]` or a `[[command]]`, is
+checked from the scene alone (`kit_command_needs.rs`).
+`operandi.command_state(name, enabled=, reason=, lit=)` is the kit's own
+word, kept until its program stops (`kit_command_state.rs`). Both grey the
+kit's buttons and menu entries (UIC-223), and refuse the command from a
+key, a typed line or a script with the same reason. A kit that uses neither
+sees no change, and buttons that run Operandi's own commands stay as they
+were.
 
 **Jobs: the kit's own threads.** A kit may run threads (a socket, a
 watcher). Only Operandi's turn may call Operandi, so a thread hands work
@@ -576,8 +592,8 @@ path = "{cache}/OctaneRender/qkLiveBridge/out/frame.png"   # inside [permissions
   commands is greyed, saying why, while the kit's Python isn't running. A `[[panel.button]]`
 with `auto = true` is not shown and runs whenever a value of the panel
 changes (once the pointer is let go), so the panel applies itself.
-  `key` is checked and kept but not used yet (shortcuts come from the
-  Input Map, and kits can't bind keys there yet).
+  `key` is checked and kept but not used, so kits that already write one
+  don't start taking keys; a kit's keys are `[[keymap]]`s.
 - **Panels.** Each panel is a palette listed under Layout >
   Windows/Palettes while its kit is on (it opens as its own window, and
   opens again after a restart). It is also a panel kind like Operandi's
@@ -768,6 +784,34 @@ changes (once the pointer is let go), so the panel applies itself.
   `operandi-core/src/kits/kit_setting_rows.rs`,
   `operandi-app/src/kits/kit_setting_page.rs`.
 
+## Forms and keys: `[[form]]` and `[[keymap]]` (API 2)
+
+A kit's own entries in Operandi's menus, toolbox, tool bars and pies, and
+its keys. For kit authors:
+[Kit forms and keys](guide/src/kits/forms-and-keys.md). The manifest names
+form files and lines (`operandi-core/src/kits/kit_interface.rs`); the app
+does the rest.
+
+- **Forms** (`operandi-app/src/kits/kit_forms.rs`). The form store
+  (`command_form.rs`) has a kit layer over the shipped forms and under the
+  person's copies. Reading the Kits folder fills the whole layer again
+  from the kits that are on, so a kit that goes off leaves nothing behind.
+  Ids start `kit.<kit id>.`. A slot names a shipped form or one of the
+  kit's own (UIC-214). The person's copy (UIC-216) outlives the kit, its
+  lines then unknown (UIC-221).
+- **Pies**: kit entries fill empty places only (UIC-309), and only when the
+  pie opens: the Form Editor draws the pie without them.
+- **Toolbox tabs** count on after the person's own (`Category::User`) and
+  aren't saved.
+- **Keys** (`operandi-app/src/kits/kit_keys.rs`) are looked at only when no
+  other binding answers a key press. Whether one works is worked out from
+  the live key map each time: any binding with the same chord and an
+  overlapping scope turns it off, more specific or not.
+- **Hidden**: `kits.toml` holds `hidden_interface` (the Kit Manager's
+  switch) and `keys_off`. Both go with the kit when it is removed.
+- A form or key that can't be used is a problem of the kit in the Kit
+  Manager; the rest of the kit loads.
+
 Not in API 2 yet: lights and instances in the
 snapshot, change events, `mesh_set` with normals and hard edges.
 
@@ -784,8 +828,7 @@ Later steps, each a small merge; API 1, 2 and 3 kits keep working
 through all of them:
 
 - exporters through the same helper route;
-- kit entries in Operandi's own menus
-  where the UI bible allows them, keys kits bind themselves;
+- kits' own sections in Properties, buttons on the bars, and icons;
 - Modo-style kits, step by step, each step flipping rows of `PART_RULES`
   (and the port report) to works: help, script aliases, key mappings and
   icons (step 3), forms such as menus, toolbars and pies (step 4), Python

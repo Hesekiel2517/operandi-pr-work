@@ -774,6 +774,7 @@ impl Host for AnsweringHost<'_> {
             .collect();
         Some(Ok(KitCall {
             kit: "answer_toy".into(),
+            query: command.starts_with("ask"),
             command,
             args,
         }))
@@ -1075,4 +1076,19 @@ fn settings_last_for_the_session_without_a_folder() {
     ok(&mut e, set);
     let read = "from operandi import settings\nprint(settings.get('a', kit='session_toy'))\nsettings.remove('a', kit='session_toy')\nprint(settings.get('a', 2, kit='session_toy'))";
     assert_eq!(ok(&mut e, read), "[1]\n2\n");
+}
+
+/// Without a window there is no button to change, so a kit's `start` that
+/// greys one still runs.
+#[test]
+fn command_state_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.command_state('toy.go', enabled=False, reason='Connect first', lit=True))
+print(operandi.command_state('go', enabled=True, kit='toy'))",
+    );
+    assert_eq!(out, "None\nNone\n");
+    assert!(e.history.undo.is_empty());
 }

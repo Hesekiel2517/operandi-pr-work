@@ -23,6 +23,7 @@ pub(crate) fn kit_cache_root(kits: &std::path::Path) -> std::path::PathBuf {
 }
 
 use operandi_core::kit_manifest::PythonCommandDecl;
+use operandi_kit_host::Shown;
 use operandi_python::kit_jobs;
 
 /// Kits whose Python part is started (kit API 2): their names and
@@ -42,6 +43,8 @@ pub(crate) struct RunningKit {
     pub(crate) commands: Vec<PythonCommandDecl>,
     /// It adds mesh operations.
     pub(crate) meshops: bool,
+    /// How it shows its commands' buttons.
+    pub(super) shown: Shown,
 }
 
 /// A line naming a kit's Python command, read and checked.
@@ -51,6 +54,7 @@ struct KitPythonLine {
     /// The undo step's name.
     label: String,
     answers: bool,
+    query: bool,
     args: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -153,6 +157,10 @@ impl Operandi {
         problems.extend(renderers.problems);
         problems.extend(self.load_kit_commands(&found, &state));
         self.sync_kit_ui(&found, &state);
+        let mut added = self.sync_kit_forms(&found, &state);
+        added.extend(self.sync_kit_keys(&found, &state));
+        problems.extend(added.iter().map(|(id, why)| format!("Kit {id}: {why}")));
+        self.kits.problems.extend(added);
         problems.extend(self.sync_kit_pythons(&found, &state, restart));
         problems
     }
@@ -216,6 +224,7 @@ impl Operandi {
                         .map(|p| p.commands.clone())
                         .unwrap_or_default(),
                     meshops: !m.meshops.is_empty(),
+                    shown: Shown::default(),
                 },
             );
         }
@@ -242,12 +251,12 @@ impl Operandi {
         let Some(read) = self.read_kit_python_line(text) else {
             return false;
         };
-        match read {
+        match read.and_then(|line| self.allow_kit_python(line)) {
             Ok(line) => {
-                let job = if line.answers {
-                    kit_jobs::answering_job
-                } else {
-                    kit_jobs::command_job
+                let job = match (line.query, line.answers) {
+                    (true, _) => kit_jobs::query_job,
+                    (false, true) => kit_jobs::answering_job,
+                    (false, false) => kit_jobs::command_job,
                 };
                 kit_jobs::push(job(&line.kit, &line.command, &line.label, &line.args));
                 self.status = format!("{}…", line.label);
@@ -270,13 +279,25 @@ impl Operandi {
             .get(kit)?
             .commands
             .iter()
-            .find(|c| c.name == name && c.answers)?;
-        let read = self.read_kit_python_line(line)?;
+            .find(|c| c.name == name && c.answers())?;
+        let read = self
+            .read_kit_python_line(line)?
+            .and_then(|line| self.allow_kit_python(line));
         Some(read.map(|l| operandi_python::KitCall {
             kit: l.kit,
             command: l.command,
             args: l.args,
+            query: l.query,
         }))
+    }
+
+    /// Refuses a command whose button is grey, with the same reason.
+    fn allow_kit_python(&self, line: KitPythonLine) -> Result<KitPythonLine> {
+        let name = format!("{}.{}", line.kit, line.command);
+        match self.kit_python_state(&name).and_then(|s| s.unavailable) {
+            Some(why) => Err(format!("{name}: {why}")),
+            None => Ok(line),
+        }
     }
 
     /// Reads a line naming a running kit's Python command; `None` when it
@@ -293,7 +314,8 @@ impl Operandi {
             kit: kit.to_owned(),
             command: name.to_owned(),
             label: format!("{} {}", running.name, decl.label),
-            answers: decl.answers,
+            answers: decl.answers(),
+            query: decl.is_query(),
             args,
         }))
     }

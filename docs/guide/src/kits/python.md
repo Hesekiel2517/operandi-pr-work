@@ -65,6 +65,8 @@ function of the same name.
 | `description` | no | One sentence about it. |
 | `args` | no | The names of the values it takes. |
 | `answers` | no | `true` hands the function's return value to the script that ran the command. |
+| `effect` | no | `edit` (the default), or `query` for a command that only [answers](#commands-that-only-answer). |
+| `needs` | no | When the command can run. Its buttons are grey otherwise: see [Grey out a button](#grey-out-or-light-a-button). |
 
 - Give values by name: `my_kit.tidy keep:Camera`. Values by position
   aren't read.
@@ -78,6 +80,65 @@ function of the same name.
 - What the function returns is not used, unless the command says
   `answers = true`. Then a script that runs it with `operandi.run` gets
   the returned value back.
+
+### Commands that only answer
+
+`effect = "query"` says the command looks something up and changes
+nothing:
+
+```toml
+[[python.command]]
+name = "status"
+label = "Status"
+effect = "query"
+```
+
+- `operandi.query("my_kit.status")` and `operandi.run` both return what the
+  function returned, so `answers` isn't needed. Typed, its answer shows on
+  the status line.
+- It never adds an undo step.
+- Operandi refuses any change it tries to make to the scene, and the
+  function gets a `CommandError`.
+
+### Grey out or light a button
+
+Say in `kit.toml` what a command needs, and Operandi greys its buttons and
+menu entries until the scene fits. The kit's code isn't asked:
+
+```toml
+[[python.command]]
+name = "bridge"
+label = "Bridge"
+needs = { modes = ["edge"], selection = 2 }
+```
+
+The tooltip then says what is missing, such as "Needs Edge mode" or
+"Select at least 2 edges first". The parts of `needs` are in the
+[reference](manifest.md#needs).
+
+For anything else, such as a connection that is off, call
+`operandi.command_state` when it changes:
+
+```python
+def start(kit):
+    operandi.command_state("sync", enabled=False, reason="Turn on Link first")
+
+def link(on="true"):
+    linked = on == "true"
+    operandi.command_state("link", lit=linked)
+    operandi.command_state("sync", enabled=linked,
+                           reason=None if linked else "Turn on Link first")
+```
+
+- `enabled=False` greys the command, with `reason` as the tooltip.
+  `enabled=True` clears it. `lit=True` shows the button as on, and ticks
+  the menu entry. What you leave out stays as it was.
+- A grey command doesn't run from a key, a typed line or a script either.
+  They get the same reason.
+- Operandi remembers what you said until the kit stops or is reloaded, so
+  set the starting state in `start`.
+- A kit can only change its own commands.
+- Buttons that run one of Operandi's own commands don't change.
 
 ### Errors
 

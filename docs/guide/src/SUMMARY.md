@@ -261,6 +261,7 @@
         - [Kit commands](kits/commands.md)
         - [The Python part of a kit](kits/python.md)
         - [Kit menus and panels](kits/ui.md)
+        - [Kit forms and keys](kits/forms-and-keys.md)
         - [Kit views](kits/views.md)
         - [Mesh operations](kits/mesh-operations.md)
         - [Item kinds](kits/items.md)

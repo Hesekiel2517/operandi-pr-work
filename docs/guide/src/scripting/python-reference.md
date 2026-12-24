@@ -20,7 +20,7 @@ Raise it to end the script or kit job and undo everything it did, usually when a
 
 Runs a command line, e.g. run("operandi.time.set frame:12") or run("operandi.time.set", frame=12).
 
-Returns True, or the command's answer text for a line that answers. A kit command that answers (answers = true in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
+Returns True, or the command's answer text for a line that answers. A kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
 
 ### `operandi.query(command, **args)`
 
@@ -339,6 +339,10 @@ Shows every value of a kit's panel but the ones in the list keys (a renderer's s
 ### `operandi.panel_get(panel, key=None)`
 
 A value of a kit's panel (a number, True/False, a choice's index or text); "status" is its status line. Without key, every value as a dict.
+
+### `operandi.command_state(command, enabled=None, reason=None, lit=None, kit=None)`
+
+Greys or lights every button and menu entry of a kit's own command. enabled=False greys it, with reason as its tooltip, and it can't run until enabled=True; lit=True shows it as on. What you leave out stays as it is. command is "<kit>.<command>", or just the command's name inside the kit's own code. Call it when something changes: Operandi remembers it until the kit stops. Without a window it does nothing.
 
 ## Queries
 

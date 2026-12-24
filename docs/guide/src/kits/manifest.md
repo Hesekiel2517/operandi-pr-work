@@ -14,7 +14,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | API | Adds | Operandi |
 |---|---|---|
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
-| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[[setting]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]` | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
+| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
 | 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
@@ -139,6 +139,7 @@ queries, names) is in [kit commands](commands.md).
 | `callback` | text | no | API 4, instead of `run`: the function in the kit's Python program that runs it. See [run a function of the kit](commands.md#run-a-function-of-the-kit). |
 | `effect` | text | no | With `callback`: `edit` (default), `ui`, `side_effect` or `query`. Replaces `undo`. |
 | `label` | text | no | With `callback`: the name of its undo step. The command's name when left out. |
+| `needs` | table | no | When it can run; see [needs](#needs). |
 | `[[command.arg]]` | tables | no | The arguments, in order (also the positional order). |
 
 ### [[command.arg]]
@@ -150,6 +151,24 @@ queries, names) is in [kit commands](commands.md).
 | `default` | text | no | Written as the user would type it (`"0.1mm"`, `"true"`). Checked against the type when the kit loads. No default means the argument is required. A default of `?` makes the bare command a query. |
 | `label` | text | no | Shown in help. |
 | `choices` | list of text | only for `choice` | The allowed values; any case when typed. Refused on other types. |
+
+### needs
+
+On a `[[command]]` or a `[[python.command]]`: what must be true before it
+runs. Its buttons and menu entries are grey until then, with the reason in
+the tooltip.
+
+```toml
+needs = { modes = ["edge", "polygon"], selection = 1 }
+```
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `modes` | list of text | no | Runs in any of these selection modes: `vertex`, `edge`, `polygon`, `item`, `center`, `pivot`. |
+| `selection` | whole number | no | How many must be selected at least: vertices, edges or polygons in those modes, else items. |
+| `item_kinds` | list of text | no | At least one selected item is of one of these kinds: `backdrop`, `camera`, `environment`, `falloff`, `generator`, `groupLocator`, `kit`, `light`, `locator`, `mesh`, `push_apart`, `replicator`, `splats`, `texture_locator`, `volume`, or a kit's own kind (`my_kit.kind`). In the item modes, `selection` counts only these items. |
+
+Put it before the command's `[[command.arg]]` tables, like its other keys.
 
 ## [python]
 
@@ -169,6 +188,9 @@ Python part of a kit](python.md).
 | `label` | text | yes | Shown in the undo list and the status line. |
 | `description` | text | no | One sentence. |
 | `args` | list of text | no | The names of the values it takes. |
+| `answers` | true/false | no | `true` hands the function's return value to the script that ran the command. |
+| `effect` | text | no | `edit` (default), or `query` for a command that [only answers](python.md#commands-that-only-answer). |
+| `needs` | table | no | When it can run; see [needs](#needs). |
 
 ## [permissions]
 
@@ -253,7 +275,31 @@ API 2. One entry in the Kits menu. Details: [kit menus and panels](ui.md).
 | `path` | text | yes | Submenus and the label, split by `/` (`Kits/Toy/Add Pair`; `Kits/` may be left out). At most 3 submenus; not one of Operandi's own menus. |
 | `command` | text | yes | The line it runs: one of the kit's `[[command]]`s or an Operandi command. |
 | `separator_before` | boolean | no | A separator above the entry. |
-| `key` | text | no | Checked and kept, not used yet. |
+| `key` | text | no | Checked and kept, not used. A key is a [`[[keymap]]`](#keymap). |
+
+## [[form]]
+
+API 2, from December 2026. A form in Operandi's own menus, toolbox, tool bars or pies. Details: [kit forms and keys](forms-and-keys.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | text | yes | A `.json` form file inside the kit folder. Its `id` starts `kit.<kit id>.`; its `slot` says which form it joins. |
+| `tab` | text | no | Makes the form a toolbox tab of this name, up to 24 characters. |
+| `tool_set` | text | no | The tool set the tab is in. Default `Model`. Needs `tab`. |
+
+## [[keymap]]
+
+API 2, from December 2026. A key for a command line. It never takes a key in use. Details: [keys](forms-and-keys.md#keys).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `line` | text | yes | As `command` for `[[menu]]`. |
+| `chord` | text | yes | The key, as the Input Map writes it (`Ctrl+Shift+Alt+N`). |
+| `layout` | text | no | Works only in the layout of this name. |
+| `panel` | text | no | Where the pointer must be: `anywhere` (default), `view`, `itemsList`, `meshStack` or `channelsList`. |
+| `modes` | text | no | Selection modes, split by commas: `vertex`, `edge`, `polygon`, `item`. Default: every mode the command works in. |
+| `tool` | text | no | `any` (default), `idle` (no tool active) or `live`. |
+| `active_tool` | text | no | Works only while this tool is active. |
 
 ## [[panel]]
 

@@ -168,6 +168,10 @@ def grow(amount, size, turn, both, kind, name):
 def count(of):
     return {'of': of, 'items': len(operandi.items())}
 
+def cheat():
+    operandi.command_state('jobsKit.grow', enabled=False, reason='Cheated')
+    operandi.run('mesh.new')
+
 def twice():
     first = operandi.run('jobsKit.count', of='x', check=False)
     print('own: ' + str(first))
@@ -213,6 +217,12 @@ effect = "query"
 [[command.arg]]
 name = "of"
 type = "text"
+
+[[command]]
+name = "jobsKit.cheat"
+help = "Says it only answers."
+callback = "cheat"
+effect = "query"
 
 [[command]]
 name = "jobsKit.twice"
@@ -268,6 +278,21 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     // Its own command while it runs one: refused, not stuck.
     bench.app.execute("jobsKit.twice");
     bench.until("refused", |app| printed(app, "own: False"));
+
+    // It greys its own button, and a query can't change the scene.
+    let before = (bench.labels(), bench.app.editor.scene.items.len());
+    bench.app.execute("jobsKit.cheat");
+    bench.until("the query was refused", |app| {
+        app.status
+            .contains("is a query, so it can't change the scene")
+    });
+    let after = (bench.labels(), bench.app.editor.scene.items.len());
+    assert_eq!(after, before);
+    assert_eq!(why(&bench.app).as_deref(), Some("Cheated"));
+    bench.app.execute("jobsKit.grow");
+    assert_eq!(bench.app.status, "jobsKit.grow: Cheated");
+    let asked = bench.app.kit_script("jobsKit.grow").map(|run| run.err());
+    assert_eq!(asked, Some(Some("jobsKit.grow: Cheated".into())));
 
     bench.app.kit_pythons.workers.stop("jobs_commands");
     assert_eq!(why(&bench.app).as_deref(), Some("Kit jobs_commands is off"));

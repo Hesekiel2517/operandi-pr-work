@@ -23,6 +23,7 @@ use crate::command_exec::AddedTable;
 use crate::command_registry::{self, Area, Arg, ArgType, Entry, JsonArg, Kind, Unit};
 use crate::command_runtime;
 use crate::kit_folder::{FoundKit, KitState};
+use crate::kits::kit_command_needs::Needs;
 use crate::numeric::Quantity;
 use crate::{Editor, Result};
 use serde::{Deserialize, Deserializer};
@@ -63,6 +64,9 @@ pub struct CommandDecl {
     /// name when left out.
     #[serde(default)]
     pub label: Option<String>,
+    /// When it can run; its buttons are grey otherwise.
+    #[serde(default)]
+    pub needs: Needs,
 }
 
 impl CommandDecl {
@@ -161,6 +165,7 @@ pub fn check_decls(api_version: u32, decls: &[CommandDecl]) -> Result<()> {
         if c.help.trim().is_empty() || c.help.contains('\n') {
             return Err(format!("Command {} needs one line of help", c.name));
         }
+        c.needs.check(&c.name)?;
         let mut arg_names = BTreeSet::new();
         for a in &c.args {
             check_arg(&c.name, a)?;
@@ -820,6 +825,9 @@ pub fn run(e: &mut Editor, kit: &KitCommand, given: &[Option<String>]) -> Result
         return answer_line(e, &lines[0])
             .unwrap_or_else(|| Err(format!("{} isn't a query", kit.decl.name)))
             .map(Some);
+    }
+    if let Some(why) = kit.decl.needs.unmet(&e.scene) {
+        return Err(format!("{}: {why}", kit.decl.name));
     }
     let depth = DEPTH.with(|d| d.get());
     if depth >= MAX_DEPTH {
