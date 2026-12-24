@@ -454,9 +454,14 @@ fn perf_big_scene() {
     };
     let name = std::env::var("OPERANDI_PERF_NAME").unwrap_or_else(|_| "scene".into());
     let only = std::env::var("OPERANDI_PERF_ONLY").unwrap_or_default();
-    // OPERANDI_PERF_FULL_FILL: slim fills hand their pixels everything, as
-    // before the lean outputs (gpu.rs `slim_fill_entry`), for a before.
+    // OPERANDI_PERF_FULL_FILL: fills hand their pixels everything, as
+    // before the lean outputs (gpu.rs `fill_entry`), for a before.
     crate::gpu::FULL_FILL_TRIAL.set(std::env::var_os("OPERANDI_PERF_FULL_FILL").is_some());
+    // OPERANDI_PERF_FULL_CORNERS: plain meshes keep full corners, as a
+    // mesh with UVs has them, to time the full fill on any scene.
+    crate::graphics::fill_slim::set_full_only(
+        std::env::var_os("OPERANDI_PERF_FULL_CORNERS").is_some(),
+    );
     let state = crate::performance_tests::headless_gpu().expect("graphics device");
     let ctx = Context::default();
     theme::install(&ctx);

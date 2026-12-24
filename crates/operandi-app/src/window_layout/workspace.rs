@@ -286,12 +286,13 @@ impl Operandi {
                 .values()
                 .filter_map(|slot| layouts::kind_named(&slot.kind))
                 .collect();
+            let kits = self.kit_panel_kinds();
             let group = if lower {
                 &mut self.lower_frame
             } else {
                 &mut self.upper_frame
             };
-            let (tabs, mut action) = Operandi::group_tabs(group, ui, &other, &detached);
+            let (tabs, mut action) = Operandi::group_tabs(group, ui, &other, &detached, &kits);
             self.dock_panel_tab_row(ui, float, header);
             for (kind, tab) in tabs {
                 self.track_tab_drag(
@@ -320,7 +321,7 @@ impl Operandi {
                     } else {
                         self.status = format!(
                             "{} is the other group's only tab",
-                            panel_registry::panel_type(kind).name
+                            crate::window_layout::kit_panel_tab::label(kind)
                         );
                     }
                 }
@@ -365,7 +366,9 @@ impl Operandi {
             crate::input_devices::key_dispatch::note_properties_rect(ui.ctx(), area);
         }
         // UIC-20 / D-12: only a drawn list may take scene-list focus.
-        if kind != PanelKind::Properties && !matches!(kind, PanelKind::Missing(_)) {
+        if kind != PanelKind::Properties
+            && !matches!(kind, PanelKind::Missing(_) | PanelKind::Kit(_))
+        {
             let first_list = self.visible_scene_lists.is_empty();
             self.visible_scene_lists.insert(kind, area);
             if first_list {
@@ -388,7 +391,7 @@ impl Operandi {
             || !self.docked_while_popped(ui, body, crate::panel_popover::PopPanel::Kind(kind))
         {
             let mut inner = ui.new_child(UiBuilder::new().max_rect(body));
-            (panel_registry::panel_type(kind).draw)(self, &mut inner, body);
+            kind.draw(self, &mut inner, body);
         }
     }
 

@@ -50,7 +50,7 @@ size = [1.0, 0.6, 0.2]
   choices = ["Rectangle", "Disc"]
 
 [[menu]]
-label = "Add Softbox"
+path = "Studio/Add Softbox"
 command = "item.create studio.softbox"
 ```
 
@@ -82,7 +82,8 @@ mesh operations.
 
 `values` has every value the kind declares: one the item doesn't have
 yet (the kit added a field after the scene was saved) comes with its
-default. `world` is the item's world matrix by rows, as for meshes.
+default. `world` is the item's world matrix by rows, as for
+meshes: the last row starts with its position.
 
 ## Items that draw themselves (API 4)
 

@@ -3709,6 +3709,7 @@ pub(super) fn load_journal_document(path: &Path, read: PartReader) -> Result<Sce
         return Err("This is an Operandi preset, not a recovery journal".into());
     }
     crate::project_paths::resolve(&mut scene, path);
+    crate::render::image_sequence::refresh(&mut scene);
     scene.pack_static();
     Ok(scene)
 }
@@ -3721,6 +3722,7 @@ pub fn load(path: &Path) -> Result<Scene> {
         (_, Some(_)) => return Err(PRESET_NOT_SCENE.into()),
     };
     crate::project_paths::resolve(&mut scene, path);
+    crate::render::image_sequence::refresh(&mut scene);
     scene.pack_static();
     Ok(scene)
 }
@@ -3734,6 +3736,7 @@ pub fn load_keeping_broken_polygons(path: &Path) -> Result<Scene> {
         return Err("This is an Operandi preset, not a scene".into());
     }
     crate::project_paths::resolve(&mut scene, path);
+    crate::render::image_sequence::refresh(&mut scene);
     Ok(scene)
 }
 /// `load`, and when that refuses the file, `load_keeping_broken_polygons`
@@ -3820,6 +3823,7 @@ pub fn load_preset(path: &Path) -> Result<crate::preset::Preset> {
                     }
                 }
             }
+            crate::render::image_sequence::refresh(&mut scene);
             Ok(crate::preset::Preset { header, scene })
         }
         (_, None) => Err("That's a scene file, not a preset; open it with File > Open…".into()),

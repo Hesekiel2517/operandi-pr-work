@@ -90,9 +90,9 @@ pub fn start_of(name: &str) -> f64 {
 }
 
 /// Names the solver writes itself.
-const WRITTEN: [&str; 14] = [
-    "hit", "hitNX", "hitNY", "hitNZ", "hitSpeed", "hitX", "hitY", "hitZ", "stuck", "stuckX",
-    "stuckY", "stuckZ", "swollen", "torn",
+const WRITTEN: [&str; 17] = [
+    "hit", "hitNX", "hitNY", "hitNZ", "hitSpeed", "hitX", "hitY", "hitZ", "pushedX", "pushedY",
+    "pushedZ", "stuck", "stuckX", "stuckY", "stuckZ", "swollen", "torn",
 ];
 
 /// Refuses a name the solver can't take or a value that isn't finite.

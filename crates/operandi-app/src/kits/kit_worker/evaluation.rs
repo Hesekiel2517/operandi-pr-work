@@ -7,7 +7,7 @@ use operandi_kit_api::{
     interaction::{Input, Modifiers},
     value::Value,
 };
-use operandi_kit_worker::{Worker, pages::PageRead};
+use operandi_kit_worker::{Abilities, Jobs, Notice, Worker, pages::PageRead};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ pub(super) struct Running {
     pub(super) callbacks: CallbackHost,
     pub(super) generation: KitGeneration,
     active: Arc<AtomicBool>,
+    jobs: Jobs,
+    pub(super) abilities: Abilities,
 }
 
 #[derive(Clone)]
@@ -34,6 +36,8 @@ impl Running {
         let generation = worker.generation();
         let mut running = Self {
             mesh_ops: None,
+            jobs: worker.jobs(),
+            abilities: worker.abilities(),
             worker: Arc::new(Mutex::new(worker)),
             callbacks: CallbackHost::default(),
             generation,
@@ -62,10 +66,23 @@ impl Running {
         self.mesh_ops.is_some()
     }
 
-    pub(super) fn poll(&self) -> Result<bool, String> {
+    pub(super) fn jobs(&self) -> Jobs {
+        self.jobs.clone()
+    }
+
+    /// The process alone, for a kit that is going (jobs.rs).
+    pub(super) fn worker(&self) -> Arc<Mutex<Worker>> {
+        self.worker.clone()
+    }
+
+    /// Whether callbacks wait, and what the kit sent by itself.
+    pub(super) fn poll(&self) -> Result<(bool, Vec<Notice>), String> {
         match self.worker.try_lock() {
-            Ok(mut worker) => self.callbacks.poll(&mut worker),
-            Err(TryLockError::WouldBlock) => Ok(true),
+            Ok(mut worker) => {
+                let waiting = self.callbacks.poll(&mut worker)?;
+                Ok((waiting, worker.take_notices()))
+            }
+            Err(TryLockError::WouldBlock) => Ok((true, Vec::new())),
             Err(TryLockError::Poisoned(_)) => Err("Kit worker is unavailable".into()),
         }
     }

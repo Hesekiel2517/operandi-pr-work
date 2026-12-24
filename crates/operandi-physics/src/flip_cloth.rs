@@ -63,6 +63,16 @@ pub(crate) struct ShutFace {
     weights: [f32; 3],
 }
 
+/// A hop a cloth triangle stopped: the sheet (in [`ClothWalls::new`]'s
+/// order), the triangle's points, where on it (barycentric weights) and
+/// the velocity change the stop gave.
+pub(crate) struct Hit {
+    pub sheet: u32,
+    pub points: [u32; 3],
+    pub weights: [f32; 3],
+    pub change: Vector,
+}
+
 /// One cloth triangle where it is at the start of a step, and how its
 /// corners move.
 #[derive(Clone, Copy)]
@@ -92,6 +102,21 @@ impl ClothWalls {
     /// `since` seconds along their points' velocities, bucketed in voxels
     /// of `dx`.
     pub fn new(sheets: &[ClothSheet], cloths: &[ClothFrame], since: f32, dx: f32) -> ClothWalls {
+        ClothWalls::build(sheets, cloths, Some(since), dx)
+    }
+
+    /// The triangles of `sheets` where `cloths` has them, standing still.
+    pub fn still(sheets: &[ClothSheet], cloths: &[ClothFrame], dx: f32) -> ClothWalls {
+        ClothWalls::build(sheets, cloths, None, dx)
+    }
+
+    /// `since`: how far on to move them, `None` to hold them still.
+    fn build(
+        sheets: &[ClothSheet],
+        cloths: &[ClothFrame],
+        since: Option<f32>,
+        dx: f32,
+    ) -> ClothWalls {
         let mut walls = Vec::new();
         for (s, sheet) in sheets.iter().enumerate() {
             let Some(frame) = cloths.iter().find(|c| c.cloth == sheet.cloth) else {
@@ -102,9 +127,13 @@ impl ClothWalls {
                 if t.iter().any(|&i| i as usize >= n) {
                     continue;
                 }
-                let velocity = t.map(|i| Vector::from_array(frame.velocities[i as usize]));
+                let velocity = match since {
+                    Some(_) => t.map(|i| Vector::from_array(frame.velocities[i as usize])),
+                    None => [Vector::ZERO; 3],
+                };
+                let ahead = since.unwrap_or(0.0);
                 let at = [0, 1, 2].map(|c| {
-                    Vector::from_array(frame.positions[t[c] as usize]) + velocity[c] * since
+                    Vector::from_array(frame.positions[t[c] as usize]) + velocity[c] * ahead
                 });
                 if !at.iter().chain(&velocity).all(|v| v.is_finite()) {
                     continue;
@@ -141,6 +170,11 @@ impl ClothWalls {
             }
         }
         all
+    }
+
+    /// The voxel size the triangles are bucketed in.
+    pub fn dx(&self) -> f32 {
+        self.dx
     }
 
     pub fn is_empty(&self) -> bool {
@@ -204,21 +238,36 @@ impl ClothWalls {
     /// its own side, `MARGIN` of a voxel off, and its velocity across the
     /// triangle becomes the triangle's. Whether it was stopped.
     pub fn stop(&self, from: [f32; 3], p: &mut [f32; 3], v: &mut [f32; 3], hop: f32) -> bool {
+        let (mut x, mut vel) = (Vector::from_array(*p), Vector::from_array(*v));
+        let hit = self.stop_with(Vector::from_array(from), (&mut x, &mut vel), hop, 0.0);
+        *p = x.to_array();
+        *v = vel.to_array();
+        hit.is_some()
+    }
+
+    /// [`Self::stop`] with Coulomb `friction` against the cloth along it;
+    /// says which triangle stopped the hop, where on it and the velocity
+    /// change it gave (`mpm_cloth.rs` hands that to the cloth).
+    pub fn stop_with(
+        &self,
+        a: Vector,
+        (p, v): (&mut Vector, &mut Vector),
+        hop: f32,
+        friction: f32,
+    ) -> Option<Hit> {
         if self.walls.is_empty() {
-            return false;
+            return None;
         }
-        let (a, b) = (Vector::from_array(from), Vector::from_array(*p));
+        let b = *p;
         let margin = MARGIN * self.dx;
         let (lo, hi) = (
             a.min(b) - Vector::splat(margin),
             a.max(b) + Vector::splat(margin),
         );
         if hi.cmplt(self.lo).any() || lo.cmpgt(self.hi).any() {
-            return false;
+            return None;
         }
-        let Some((n, _, weights)) = self.first_hit(a, b, hop, lo, hi) else {
-            return false;
-        };
+        let (n, _, weights) = self.first_hit(a, b, hop, lo, hi)?;
         let w = &self.walls[n as usize];
         let at = |t: f32| {
             (0..3)
@@ -238,11 +287,26 @@ impl ClothWalls {
         // Where the triangle gets to by the hop's end: the particle rides
         // along on its side for the rest of the hop.
         let place = at(hop) + side * margin;
-        let mut vel = Vector::from_array(*v);
-        vel += side * (surface - vel).dot(side);
-        *p = place.to_array();
-        *v = vel.to_array();
-        true
+        let was = *v;
+        let into = (surface - was).dot(side);
+        let mut vel = was + side * into;
+        if friction > 0.0 {
+            // Coulomb: the slip along the cloth loses at most `friction`
+            // times what the stop took across it.
+            let slip = (vel - surface) - side * (vel - surface).dot(side);
+            let size = slip.length();
+            if size > TINY {
+                vel -= slip * ((friction * into.abs()).min(size) / size);
+            }
+        }
+        *p = place;
+        *v = vel;
+        Some(Hit {
+            sheet: w.sheet,
+            points: w.points,
+            weights,
+            change: vel - was,
+        })
     }
 
     /// The first triangle the hop from `a` to `b` goes through, seen from
@@ -287,6 +351,89 @@ impl ClothWalls {
         }
         best
     }
+
+    /// A point that came from `from` and is now within `gap` of a cloth
+    /// triangle on that side goes out to `gap` from it, straight across:
+    /// two cloths kept apart by their thickness (`cloth_cloth.rs`). The
+    /// hit's change is how far it moved.
+    pub fn keep_apart(&self, from: Vector, p: &mut Vector, gap: f32) -> Option<Hit> {
+        if self.walls.is_empty() {
+            return None;
+        }
+        let pad = Vector::splat(gap);
+        if (*p + pad).cmplt(self.lo).any() || (*p - pad).cmpgt(self.hi).any() {
+            return None;
+        }
+        let near = self.nearest(*p, gap)?;
+        let w = &self.walls[near.wall as usize];
+        let side = if near.side { near.normal } else { -near.normal };
+        // Only from the side it was on: one that got through is the
+        // crossing check's.
+        if (from - w.at[0]).dot(side) < 0.0 {
+            return None;
+        }
+        let off = (*p - near.point).dot(side);
+        if off >= gap {
+            return None;
+        }
+        let change = side * (gap - off);
+        *p += change;
+        Some(Hit {
+            sheet: w.sheet,
+            points: w.points,
+            weights: near.weights,
+            change,
+        })
+    }
+
+    /// A point resting on a cloth triangle, within `band` of it on the
+    /// side it came from (`from`), and moving into it, loses that motion
+    /// (with Coulomb `friction` along it). A heap at rest on cloth then
+    /// leans on it every substep, not only on the substeps a point gets
+    /// through the margin, which shook the sheet.
+    pub fn touch(
+        &self,
+        from: Vector,
+        (p, v): (&mut Vector, &mut Vector),
+        (hop, band, friction): (f32, f32, f32),
+    ) -> Option<Hit> {
+        if self.walls.is_empty() {
+            return None;
+        }
+        let pad = Vector::splat(band);
+        if (*p + pad).cmplt(self.lo).any() || (*p - pad).cmpgt(self.hi).any() {
+            return None;
+        }
+        let near = self.nearest(*p, band)?;
+        let w = &self.walls[near.wall as usize];
+        // Where the triangle has got to by the hop's end.
+        let surface: Vector = (0..3).map(|c| w.velocity[c] * near.weights[c]).sum();
+        let side = if near.side { near.normal } else { -near.normal };
+        if (from - (near.point - surface * hop)).dot(side) < 0.0 && (from - w.at[0]).dot(side) < 0.0
+        {
+            return None;
+        }
+        let was = *v;
+        let into = (surface - was).dot(side);
+        if into <= 0.0 {
+            return None;
+        }
+        let mut vel = was + side * into;
+        if friction > 0.0 {
+            let slip = (vel - surface) - side * (vel - surface).dot(side);
+            let size = slip.length();
+            if size > TINY {
+                vel -= slip * ((friction * into).min(size) / size);
+            }
+        }
+        *v = vel;
+        Some(Hit {
+            sheet: w.sheet,
+            points: w.points,
+            weights: near.weights,
+            change: vel - was,
+        })
+    }
 }
 
 impl ClothWalls {
@@ -301,7 +448,7 @@ impl ClothWalls {
     pub fn resettle(
         &self,
         after: &ClothWalls,
-        (ids, from): (&[u64], &HashMap<u64, [f32; 3]>),
+        start: impl Fn(usize) -> Option<[f32; 3]>,
         (positions, velocities): (&mut [[f32; 3]], &mut [[f32; 3]]),
     ) {
         if self.walls.len() != after.walls.len() || self.walls.is_empty() {
@@ -311,19 +458,15 @@ impl ClothWalls {
         let band = self.dx;
         let pad = Vector::splat(band);
         let (lo, hi) = (self.lo.min(after.lo) - pad, self.hi.max(after.hi) + pad);
-        for ((id, p), v) in ids
-            .iter()
-            .zip(positions.iter_mut())
-            .zip(velocities.iter_mut())
-        {
+        for (i, (p, v)) in positions.iter_mut().zip(velocities.iter_mut()).enumerate() {
             let b = Vector::from_array(*p);
             if b.cmplt(lo).any() || b.cmpgt(hi).any() {
                 continue;
             }
-            let Some(&start) = from.get(id) else {
+            let Some(first) = start(i) else {
                 continue;
             };
-            let a = Vector::from_array(start);
+            let a = Vector::from_array(first);
             let Some(now) = self.moved_through(after, a, b, band) else {
                 continue;
             };
