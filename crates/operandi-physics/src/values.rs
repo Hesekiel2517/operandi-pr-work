@@ -77,6 +77,10 @@ pub const STUCK: &str = "stuck";
 pub const STUCK_AT: [&str; 3] = ["stuckX", "stuckY", "stuckZ"];
 /// Cloth: 1 on a point once a spring on it has torn, else 0.
 pub const TORN: &str = "torn";
+/// Cloth (cloth_hold.rs): 1 on the points of a closed cloth that holds
+/// liquid; they keep out of the liquid even once the cloth tears, until
+/// they are out of it and go back to 0.
+pub const HOLDING: &str = "holding";
 /// Particles, material points, cloth points (hits.rs): 1 while the
 /// element touches a body at the end of a frame, else 0; where on the
 /// body (`hitX/Y/Z`), the way out of it there (`hitNX/NY/NZ`) and how fast

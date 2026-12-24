@@ -3,7 +3,7 @@
 
 use parry3d::math::Vector;
 
-use crate::cloth_hold::{closed, held};
+use crate::cloth_hold::{closed, held, keep_out};
 use crate::cloth_liquid::{LiquidField, LiquidOf};
 use crate::cloth_tests::{CLOTH, cloth, cube, grid, volume};
 use crate::flip_tests::{liquid, run};
@@ -244,6 +244,54 @@ fn a_torn_balloon_lets_its_water_go() {
     assert!(!c.torn.is_empty(), "it tore");
     let share = kept(&sim, FRAMES, 1.2 * R);
     assert!(share < 0.8, "the water falls out: {share} is still there");
+}
+
+#[test]
+fn a_holding_point_goes_back_as_far_as_it_went_into_the_liquid() {
+    let dx = 0.02;
+    let of = LiquidOf {
+        flip: FlipId(700),
+        dx,
+        per_cell: 8.0,
+        density: 1000.0,
+    };
+    // Liquid fills the lower 0.1 m: its surface is y = 0.1.
+    let state = block_state([0.0; 3], [0.2, 0.1, 0.2], dx, 8);
+    let field = LiquidField::new(&[of], &state);
+    let v = |x: f32, y: f32| Vector::new(x, y, 0.1);
+    // On the surface before; then 5 mm in, 5 mm in but not holding, along
+    // the surface, and above it.
+    let prev = [v(0.1, 0.1), v(0.1, 0.1), v(0.1, 0.1), v(0.1, 0.12)];
+    let mut x = [v(0.1, 0.095), v(0.1, 0.095), v(0.13, 0.1), v(0.1, 0.15)];
+    let moved = x;
+    keep_out(&field, (&[1.0, 0.0, 1.0, 1.0], &[1.0; 4]), &prev, &mut x);
+    assert!(x[0].y > 0.099, "back out to the surface: {}", x[0].y);
+    assert!((x[0].x - 0.1).abs() < 1e-4, "straight out: {}", x[0]);
+    assert_eq!(&x[1..], &moved[1..], "the rest stay where they went");
+    // One that was 5 mm in already and stays there isn't pushed out.
+    let mut deep = [v(0.1, 0.095)];
+    keep_out(&field, (&[1.0], &[1.0]), &deep.clone(), &mut deep);
+    assert_eq!(deep, [v(0.1, 0.095)]);
+}
+
+#[test]
+fn a_popped_balloon_peels_off_and_leaves_its_water_whole() {
+    // Popped at frame 12 where it faces +X, filmed at 1/50 speed from
+    // there: 8 frames are 7 ms, too short for the water to fall far.
+    let near = format!("@x > {}", CENTRE[0] + 0.7 * R);
+    let mut setup = balloon(Some((&near, 12)));
+    let slow = |f: i32| if f < 12 { 1.0 } else { 0.02 };
+    setup.settings.time_scale = (1..=FRAMES).map(slow).collect();
+    let sim = run(setup, 20);
+    let c = cloth(&sim, 20);
+    assert!(c.torn.len() > 10, "it tore: {} springs", c.torn.len());
+    let share = kept(&sim, 20, 1.1 * R);
+    assert!(share > 0.97, "the water keeps its shape: {share} of it");
+    let holding = c.values.get(crate::values::HOLDING).expect("marked");
+    assert!(
+        holding.iter().any(|h| *h > 0.5),
+        "the rubber on the water still holds it"
+    );
 }
 
 #[test]

@@ -8,7 +8,8 @@
 //! voxel face whose link between the two voxel centres goes through a
 //! cloth triangle is shut in the pressure projection, with the cloth's
 //! velocity there across it, the way a body's faces are: no liquid flows
-//! through, and the cloth's motion pushes the liquid. A particle whose hop
+//! through, and the cloth's motion across itself pushes the liquid (its
+//! motion along itself doesn't). A particle whose hop
 //! would take it through a triangle stops on its own side, with the
 //! cloth's velocity across it. What the liquid does to the cloth is in
 //! `cloth_liquid.rs`.
@@ -514,6 +515,7 @@ fn shut_across(
     if normal[axis].abs() <= TINY {
         return;
     }
+    let across = normal.normalize();
     for jv in v0..=v1 {
         for ju in u0..=u1 {
             let mut start = Vector::ZERO;
@@ -536,7 +538,11 @@ fn shut_across(
             ijk[u] = ju;
             ijk[v] = jv;
             let face = ijk[0] + size[0] * (ijk[1] + size[1] * ijk[2]);
-            let speed: f32 = (0..3).map(|c| w.velocity[c][axis] * weights[c]).sum();
+            // Only the cloth's motion across itself pushes the liquid: a
+            // sheet sliding along its plane (a popped balloon's rubber
+            // peeling back) leaves the liquid be.
+            let moving: Vector = (0..3).map(|c| w.velocity[c] * weights[c]).sum();
+            let speed = moving.dot(across) * across[axis];
             faces.open[axis][face] = 0.0;
             faces.velocity[axis][face] = speed;
             shut.push(ShutFace {

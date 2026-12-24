@@ -467,6 +467,9 @@ impl ClothWorld {
                 .and_then(|f| cloth_hold::held(f, &run.desc.triangles, &x));
             let holding = held.as_ref().map(|h| run.holding(h));
             let run = holding.as_ref().unwrap_or(run);
+            if let Some(f) = field.as_ref().filter(|_| run.desc.push_bodies) {
+                cloth_hold::mark(&mut cloth.values, held.is_some(), f, &x);
+            }
             let mut afloat = self.carry(&run.desc, attached, cloth, (before, &now), &movers);
             let states = (before, now.as_ref());
             let mut pressed = vec![Vector::ZERO; cloth.positions.len()];
@@ -551,6 +554,7 @@ impl ClothWorld {
         // The self-contact pairs, found again only when the cloth has moved
         // far enough (`cloth_self::Near`).
         let mut near = crate::cloth_self::Near::default();
+        let holding = cloth.values.get(crate::values::HOLDING);
         for k in 0..substeps {
             if abort.asked() {
                 return;
@@ -599,9 +603,13 @@ impl ClothWorld {
             {
                 project_volume(run, factor * run.volume, &mut x);
             }
-            // The liquid it holds can't be squeezed.
+            // The liquid it holds can't be squeezed, nor pushed into once
+            // the cloth tore.
             if run.hold > 0.0 && volume_of(&x, &d.triangles) < run.hold {
                 project_volume(run, run.hold, &mut x);
+            }
+            if let (true, Some((field, _)), Some(holding)) = (run.hold <= 0.0, liquid, holding) {
+                cloth_hold::keep_out(field, (holding, &run.inv_mass), &prev, &mut x);
             }
             if !run.rest.is_empty() {
                 // The frame's first substep starts from no turn: give it the

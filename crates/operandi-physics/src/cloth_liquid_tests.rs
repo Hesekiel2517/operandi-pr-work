@@ -234,6 +234,63 @@ fn a_sheet_swept_through_the_tank_pushes_the_water() {
 }
 
 #[test]
+fn a_sheet_sliding_along_itself_leaves_the_water_be() {
+    // A sheet standing in the water, turned 45° about Y, held all over and
+    // slid 6 cm along its own plane over two frames (0.7 m/s).
+    let along = [
+        std::f32::consts::FRAC_1_SQRT_2,
+        0.0,
+        std::f32::consts::FRAC_1_SQRT_2,
+    ];
+    let (nu, ny) = (6usize, 9usize);
+    let points: Vec<Vec3> = (0..ny)
+        .flat_map(|j| {
+            (0..nu).map(move |i| {
+                let s = 0.03 * i as f32;
+                [
+                    0.15 + s * along[0],
+                    -0.02 + 0.06 * j as f32,
+                    0.03 + s * along[2],
+                ]
+            })
+        })
+        .collect();
+    let mut triangles = Vec::new();
+    for j in 0..ny - 1 {
+        for i in 0..nu - 1 {
+            let a = (j * nu + i) as u32;
+            let (b, c, d) = (a + 1, a + nu as u32, a + nu as u32 + 1);
+            triangles.push([a, b, c]);
+            triangles.push([b, d, c]);
+        }
+    }
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.mass_per_area = 0.3;
+    desc.thickness = 0.01;
+    desc.pinned = (0..(nu * ny) as u32).collect();
+    let slid = |f: i32| 0.06 * ((f - 1) as f32 / 2.0).min(1.0);
+    desc.track = (1..=24)
+        .map(|f| Pose::at(along.map(|a| a * slid(f))))
+        .collect();
+    desc.track_first_frame = 1;
+    let water = vec![block_fill([0.0; 3], [0.6, 0.15, 0.25])];
+    let sim = run(wet_scene(water, desc, 24), 3);
+    let w = liquid(&sim, 3);
+    // The water within two voxels of the sheet, at its speed along it.
+    let at = cloth(&sim, 3).positions[0];
+    let near = |p: &Vec3| ((p[0] - at[0]) * along[0] - (p[2] - at[2]) * along[2]).abs() < 0.04;
+    let (sum, n) = (w.positions.iter().zip(&w.velocities))
+        .filter(|(p, _)| near(p))
+        .fold((0.0f32, 0usize), |(s, n), (_, v)| {
+            (s + (v[0] * along[0] + v[2] * along[2]).abs(), n + 1)
+        });
+    let swept = sum / n.max(1) as f32;
+    // Shut with the sheet's whole velocity along the face, the faces it
+    // crossed swept the water beside it along at 0.10 m/s.
+    assert!(swept < 0.03, "the water stays put: {swept} m/s");
+}
+
+#[test]
 fn a_sheet_on_water_resumes_the_same() {
     use std::sync::atomic::AtomicBool;
     let water = vec![block_fill([0.0; 3], [0.6, DEPTH, 0.25])];

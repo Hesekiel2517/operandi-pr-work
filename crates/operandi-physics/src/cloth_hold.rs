@@ -11,14 +11,24 @@
 //! inside comes from a vertical ray through each column of voxel
 //! centres, crossing the cloth's triangles (even-odd).
 //!
+//! Its points are marked `holding`. Once the cloth tore, those keep out
+//! of the liquid: it can't be squeezed. So a popped water balloon's
+//! rubber, pulled in by its stretch, can't press the water out of the
+//! hole; it slides back along the water and leaves it whole, to fall as
+//! a ball. A point out of the liquid holds nothing any more. (While it is
+//! whole the volume it keeps does that job: the liquid it meets is the
+//! frame's start, and a sagging balloon's points, held out of where the
+//! water was, tore it at the knot.)
+//!
 //! Own design. Columns in order, triangles in cloth order: the same input
-//! gives the same bits. *Provisional* (PHYS-Q63).
+//! gives the same bits (PHYS-Q63).
 
 use std::collections::HashMap;
 
 use parry3d::math::Vector;
 
 use crate::cloth_liquid::LiquidField;
+use crate::values::{HOLDING, Values};
 
 /// The columns' rays are nudged off the voxel centres by these shares of
 /// a voxel, so that on a regular mesh they don't run along an edge
@@ -91,6 +101,53 @@ pub(crate) fn held(field: &LiquidField, triangles: &[[u32; 3]], x: &[Vector]) ->
     }
     let mass = area.iter().map(|a| density * volume * a / total).collect();
     Some(Held { volume, mass })
+}
+
+/// Marks every point of a cloth that `holds` liquid this frame
+/// `holding`; a point that was holding and is out of the liquid now goes
+/// back to 0.
+pub(crate) fn mark(values: &mut Values, holds: bool, field: &LiquidField, x: &[Vector]) {
+    if holds {
+        values.channel_mut(HOLDING, x.len()).fill(1.0);
+        return;
+    }
+    if values.get(HOLDING).is_none() {
+        return;
+    }
+    for (h, p) in values.channel_mut(HOLDING, x.len()).iter_mut().zip(x) {
+        if *h > 0.5 && field.at(*p).share <= 0.0 {
+            *h = 0.0;
+        }
+    }
+}
+
+/// Moves each free point that is `holding` back out of the liquid as far
+/// as it went in over the substep from `prev`. Only as far: pushed out
+/// all the way, a point dragged the particles stopped on its side along
+/// and was pushed out again, the cloth swelling frame by frame.
+pub(crate) fn keep_out(
+    field: &LiquidField,
+    (holding, inv_mass): (&[f32], &[f32]),
+    prev: &[Vector],
+    x: &mut [Vector],
+) {
+    for (i, p) in x.iter_mut().enumerate() {
+        let free = inv_mass.get(i).is_some_and(|m| *m > 0.0);
+        if !(free && holding.get(i).is_some_and(|h| *h > 0.5)) {
+            continue;
+        }
+        let Some(out) = field.way_out(*p) else {
+            continue;
+        };
+        let before = prev
+            .get(i)
+            .and_then(|q| field.way_out(*q))
+            .map_or(0.0, |o| o.length());
+        let deeper = out.length() - before;
+        if deeper > 0.0 {
+            *p += out.normalize_or_zero() * deeper;
+        }
+    }
 }
 
 /// The sum of `share` over the voxels (of size `dx`) whose centres the
