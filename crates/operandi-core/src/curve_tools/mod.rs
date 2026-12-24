@@ -21,6 +21,7 @@ pub mod pen;
 pub mod pen_interactive;
 pub(crate) mod pen_merge;
 pub(crate) mod pen_uvs;
+pub mod ring_shape;
 pub mod sketch;
 pub mod sketch_extrude;
 pub mod solid_sketch_editor;
