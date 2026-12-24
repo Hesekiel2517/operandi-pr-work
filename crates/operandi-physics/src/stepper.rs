@@ -399,7 +399,8 @@ impl Stepper {
     }
 
     /// Steps the particles into `frame` against the bodies of the frame
-    /// before and of `solved`, and puts them in `solved`.
+    /// before and of `solved`, and puts them in `solved`, with the bodies
+    /// where the particles pushed them.
     fn step_particles(
         &mut self,
         setup: &SimSetup,
@@ -437,15 +438,25 @@ impl Stepper {
             })
             .collect();
         let before_state = before.map_or(&solved.state, |b| b.state);
-        world.step(
+        let movers = if world.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let pushes = world.step(
             &mut self.particle_state,
             (before_state, &solved.state),
             &impacts,
+            movers,
             frame,
             abort,
         );
         if abort.gave_up() {
             return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
         }
         if let Some(h) = &self.hits {
             h.mark_particles(&mut self.particle_state, &solved.state);

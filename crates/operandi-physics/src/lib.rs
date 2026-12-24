@@ -214,6 +214,8 @@ mod opsim_stream_tests;
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
+#[cfg(test)]
+mod particle_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod particle_gpu_tests;
 #[cfg(test)]

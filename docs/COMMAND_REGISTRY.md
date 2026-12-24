@@ -499,8 +499,9 @@ every one of them holds keys. Keyed values are read at the solver's start
 frame, except a Particle Surface's, which are read on the shown frame.
 
 - **Particles:** `particlesEnable`, `particlesCollide`, `particlesRoll`,
-  `particlesDieOnHit`, `particlesKeepApart` (bool), `particlesRadius`
-  (distance), `particlesMass`, `particlesDrag`, `particlesGravityScale`,
+  `particlesDieOnHit`, `particlesKeepApart`, `particlesPushBodies` (bool),
+  `particlesRadius` (distance), `particlesMass`, `particlesDrag`,
+  `particlesGravityScale`,
   `particlesFriction` (float), `particlesBounce` (percent),
   `particlesMaxCount`, `particlesPrototypes`, `particlesSeed` (int).
 - **Constraint:** `constraintType` (enum fixed | ball | hinge | slider |

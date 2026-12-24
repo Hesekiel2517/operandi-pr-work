@@ -73,6 +73,7 @@ fn system_desc(id: u64, s: &ParticleSystem) -> op::ParticleSystemDesc {
         prototypes: s.prototypes.max(1),
         seed: u64::from(s.seed),
         keep_apart: s.keep_apart,
+        push_bodies: s.push_bodies,
     }
 }
 

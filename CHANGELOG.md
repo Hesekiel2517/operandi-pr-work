@@ -5,6 +5,12 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- **Particles** can push **Dynamic bodies** now: turn on **Push Bodies** on
+  the Particles tab, and a hail of balls knocks a light box over or a
+  stream of grit shoves a crate along. Light particles nudge, heavy ones
+  shove, and a body much lighter than what hits it is carried along at the
+  particles' speed. Off by default.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 
