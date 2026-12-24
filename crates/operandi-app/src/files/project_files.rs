@@ -154,6 +154,7 @@ impl crate::Operandi {
             Purpose::ShaderImage(_)
             | Purpose::ClipLoad
             | Purpose::ClipReplace(_)
+            | Purpose::ClipSequence
             | Purpose::EnvironmentImage(_)
             | Purpose::LightLayerImage(_)
             | Purpose::Photometry(_) => SOURCE_IMAGES,

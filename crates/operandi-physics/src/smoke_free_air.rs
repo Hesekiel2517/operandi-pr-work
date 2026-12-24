@@ -56,6 +56,7 @@ impl SmokeWorld {
                             let mut solids = Solids {
                                 solid: vec![false; d.cells()],
                                 velocity: vec![[0.0; 3]; d.cells()],
+                                matter: Vec::new(),
                             };
                             run.matter.mark(&d, now, 0.0, &mut solids);
                             Filled {

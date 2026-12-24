@@ -504,6 +504,7 @@ impl SimSetup {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
         validate_constraint_tracks(&self.constraint_tracks, &self.constraints)?;
+        crate::joint_couple::validate_follows(&self.constraints)?;
         self.validate_reshapes()?;
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;

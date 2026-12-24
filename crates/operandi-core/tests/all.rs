@@ -544,6 +544,8 @@ mod inset_clean_spec;
 mod inset_shift_tools;
 #[path = "instance_lod.rs"]
 mod instance_lod;
+#[path = "instance_mesh_stack.rs"]
+mod instance_mesh_stack;
 #[path = "instance_override.rs"]
 mod instance_override;
 #[path = "instance_select.rs"]
@@ -583,6 +585,8 @@ mod kit_api_contract;
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
 mod kit_compatibility;
+#[path = "kit_guide.rs"]
+mod kit_guide;
 #[path = "kit_hydra.rs"]
 mod kit_hydra;
 #[path = "kit_item_kinds.rs"]
@@ -1028,6 +1032,8 @@ mod physics_cloth;
 mod physics_cloth_attach;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
+#[path = "physics_constraint_follow.rs"]
+mod physics_constraint_follow;
 #[path = "physics_constraints.rs"]
 mod physics_constraints;
 #[path = "physics_continua.rs"]
@@ -1048,6 +1054,8 @@ mod physics_fire_air;
 mod physics_fire_burn;
 #[path = "physics_fire_expansion.rs"]
 mod physics_fire_expansion;
+#[path = "physics_flame_life.rs"]
+mod physics_flame_life;
 #[path = "physics_flow_force.rs"]
 mod physics_flow_force;
 #[path = "physics_forces.rs"]
@@ -1072,6 +1080,8 @@ mod physics_particle_push;
 mod physics_particles;
 #[path = "physics_point_values.rs"]
 mod physics_point_values;
+#[path = "physics_replica_links.rs"]
+mod physics_replica_links;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
@@ -1334,6 +1344,8 @@ mod selection_measured;
 mod selection_mixed_topology;
 #[path = "selection_next_loop.rs"]
 mod selection_next_loop;
+#[path = "selection_query.rs"]
+mod selection_query;
 #[path = "selection_sets.rs"]
 mod selection_sets;
 #[path = "set_material_existing.rs"]
@@ -1414,6 +1426,8 @@ mod stack_level;
 mod stack_steps;
 #[path = "stack_unfold.rs"]
 mod stack_unfold;
+#[path = "state_query.rs"]
+mod state_query;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]
@@ -1549,6 +1563,8 @@ mod uv_ops;
 mod uv_project_relax;
 #[path = "uv_seams_symmetry.rs"]
 mod uv_seams_symmetry;
+#[path = "uv_several_meshes.rs"]
+mod uv_several_meshes;
 #[path = "uv_straighten.rs"]
 mod uv_straighten;
 #[path = "uv_tools_spec.rs"]

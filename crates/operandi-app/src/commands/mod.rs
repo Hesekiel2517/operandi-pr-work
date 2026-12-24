@@ -66,6 +66,9 @@ pub(crate) mod undo_dropped_notice;
 #[cfg(test)]
 pub(crate) mod uv_with_tool_tests;
 pub(crate) mod view_camera;
+pub(crate) mod window_query;
+#[cfg(test)]
+mod window_query_tests;
 #[cfg(test)]
 pub(crate) mod wiring_sweep_tests;
 pub(crate) mod work_plane_commands;

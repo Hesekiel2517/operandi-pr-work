@@ -3543,8 +3543,11 @@ dependencies = [
  "glam 0.30.10",
  "operandi-core",
  "operandi-kit-api",
+ "operandi-kit-worker",
+ "postcard",
  "pyo3",
  "pyo3-build-config",
+ "serde",
  "serde_json",
 ]
 

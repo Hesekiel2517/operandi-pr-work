@@ -1164,7 +1164,9 @@ impl Scene {
             else {
                 return None;
             };
-            let image = self.image(*id).filter(|i| !i.path.is_empty())?;
+            let image = self
+                .image(*id)
+                .filter(|i| !i.path.is_empty() && !i.is_blank())?;
             let light_probe = t
                 .locator
                 .and_then(|l| self.texture_locator(l))

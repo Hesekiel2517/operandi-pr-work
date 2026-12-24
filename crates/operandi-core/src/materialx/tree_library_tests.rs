@@ -530,6 +530,7 @@ fn implementations_match_the_tree_at_shading_points() {
         width: 8,
         height: 8,
         colorspace: Default::default(),
+        sequence: None,
     });
     let mut seen = std::collections::BTreeSet::new();
     for e in cases() {
