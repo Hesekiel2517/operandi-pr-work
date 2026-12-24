@@ -843,6 +843,8 @@ mod meshop_primitive_bounds;
 mod meshop_primitive_polygon_type;
 #[path = "meshop_python.rs"]
 mod meshop_python;
+#[path = "meshop_python_history.rs"]
+mod meshop_python_history;
 #[path = "meshop_radial_sweep.rs"]
 mod meshop_radial_sweep;
 #[path = "meshop_row_picks.rs"]

@@ -168,11 +168,94 @@ operation's own numbers) has a key light and a haul cell at its left,
 so you can key it, or pick it for [Channel Haul](../animation/channel-haul.md)
 and drag it in a 3D view.
 
+## Secondary motion
+
+Two extras let a script react to motion, for jiggle, lag and
+follow-through: `history` shows the scene at earlier frames, and `state`
+carries values from one frame to the next. Write the motion as a formula
+with channels; the operation then plays it on its own, for any
+animation.
+
+### Looking back: history
+
+Ask for history in the script's header, next to `# channels:`:
+
+```python
+# history: 1.0
+# watch:
+#   arm: item = "Arm"
+#   bend: channel = "Arm:rot.Z"
+```
+
+- `# history:` says how many seconds back to look: 0 to 4, 0.5 when only
+  `# watch:` is given.
+- Under `# watch:`, each line names a value: an item, by name or by its
+  number (`arm: item = 12`), or one of an item's channels, written
+  `item:channel` as in `operandi.rig.linkAdd` (`pos.X`, `rot.Z`, a user
+  channel).
+
+The script then reads:
+
+- `history.times`: the times in seconds, one frame apart, oldest first;
+  the last is `scene_time`. `history.fps` is frames a second.
+- `history.self`: where this item was at each time, as a **pose**.
+- `history["arm"]`: a watched item's poses; `history["bend"]`: a watched
+  channel's values (radians for rotations, metres for positions).
+- A pose has `.position` (world x, y, z), `.matrix` (the world matrix,
+  four rows of four, position in the last column), `.transform(p)` (a
+  point from the item's space into the world), `.inverse_transform(p)`
+  (the other way) and `.local(other)` (this pose seen from another).
+- `history.velocity("arm")` is how fast it moves now, per second.
+
+Without either header line, `history` is `None`. The operation runs
+again whenever a watched value changes anywhere in the window, so it
+follows a keyed arm as you edit its keys. A name that isn't in the scene
+turns the row red and names the watch line; if two items share a name,
+watch it by its number.
+
+```python
+# watch:
+#   arm: item = "Arm"
+def run(mesh, channels):
+    # Lean the mesh by how fast the arm moves.
+    vx, vy, vz = history.velocity("arm")
+    mesh.points = [(x + vx * 0.02 * y, y, z) for (x, y, z) in mesh.points]
+```
+
+### Carrying on: state
+
+`state` is a dict: whatever the script leaves in it is there again on
+the next frame. `state_reset` is `True` when it starts empty:
+
+```python
+def run(mesh, channels):
+    if state_reset:
+        state["count"] = 0
+    state["count"] += 1
+    print("frames since the start:", state["count"])
+```
+
+Operandi keeps a copy of the state after every frame, in memory only (it
+isn't saved with the scene). A frame starts from the frame before it, so
+playing from the start builds up the motion, and going back to a frame
+you've played gives exactly the same result. Jumping to a frame whose
+previous frame hasn't been played starts empty: use `history` to work
+the motion out there instead. The **Jiggle Follow** preset does both.
+
+The state starts over when the script, a channel, the history header or
+the mesh's polygons change (moving points doesn't). It can hold numbers,
+text, `True`/`False`, `None`, lists, tuples, dicts and numpy arrays. The
+copies share about 256 MB; past that the oldest frames are dropped, and
+going back to one starts over from `state_reset`.
+
+**File > MDD Point Cache > Export Cache** runs the frames in order, so it
+bakes a state script correctly from its first frame.
+
 ## Examples
 
 **Load Preset** has these: **Color Gradient**, **Curve Deform**,
-**Falloff Weight**, **Fish Scales**, **Flip Poly**, **Jitter**,
-**Matrix**, **Pyramid**, **Rail Curve**, **Replicator Merge**,
+**Falloff Weight**, **Fish Scales**, **Flip Poly**, **Jiggle Follow**,
+**Jitter**, **Matrix**, **Pyramid**, **Rail Curve**, **Replicator Merge**,
 **Spikes**, **Triangle**, **Vertex Maps** and **Wave**. Curve Deform,
 Rail Curve and Replicator Merge need an item under **Inputs**.
 
@@ -206,7 +289,8 @@ row says *Python isn't in this build*.
 The test bridge (**Window > MCP Bridge**) has tools for writing these
 operations live: `pymeshop_list`, `pymeshop_get`, `pymeshop_validate`,
 `pymeshop_set_code`, `pymeshop_channels`, `pymeshop_presets` and
-`pymeshop_help` (the scripting notes).
+`pymeshop_help` (the scripting notes; its `motion` note covers history
+and state).
 `pymeshop_set_code` checks a script, adds its channels, approves it, runs
 it and answers with the error or the result's point and polygon counts,
 all as one undo step. With `viewport_capture` an assistant can look at
