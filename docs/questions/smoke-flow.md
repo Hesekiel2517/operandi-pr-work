@@ -16,11 +16,17 @@
   beyond its reach on either side along each axis when the domain's air
   goes round bodies (`collide`, the default: the voxels inside a body move
   with it), at its centre of mass otherwise. The smoke isn't pushed by its
-  own air, and isn't pushed back by what it moves (one way): cloth,
-  particles, material and liquid a domain's Flow force may push (its body
-  list, or all) don't turn that domain's voxels solid or stir them
-  (`smoke_matter.rs`), so they read the free air instead of a wall that
-  moves with themselves. Elements with a Flow force step on the processor.
+  own air, and isn't pushed back by what it moves (one way). With the
+  domain's Collide on, cloth, particles, material and liquid fill its
+  voxels and move them at their own speed (`smoke_matter.rs`), so a point
+  in a voxel they fill reads the air past them instead, as a body does:
+  along each axis, on either side, the first voxel within 4 the matter
+  doesn't fill, read one voxel further out; the mean of what it finds,
+  and no wind for a point with no free voxel that near (deep inside a
+  liquid). The voxels are those the matter filled at the end of the frame
+  before (`smoke_free_air.rs`). Leo chose this over the air as it was
+  before the matter was put in (2026-12-24, PR 2197). Elements with a
+  Flow force step on the processor.
   Falloff, body lists and Scale by Value work as for every force. It needs
   its own scene file version (`scene-features/flow_force.feature`). Code in
   `operandi-physics/src/forces.rs` (`ForceKind::Flow`), `smoke_world.rs`

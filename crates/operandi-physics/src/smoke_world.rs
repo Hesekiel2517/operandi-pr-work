@@ -144,7 +144,7 @@ pub(crate) struct SmokeRun {
     pub d: Dims,
     /// Cloth, particles, material points and liquid, which move the air
     /// too (`smoke_matter.rs`).
-    matter: Matter,
+    pub(crate) matter: Matter,
     /// Against gravity (+Y without any).
     up: [f32; 3],
 }

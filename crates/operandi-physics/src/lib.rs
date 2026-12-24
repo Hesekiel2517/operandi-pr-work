@@ -94,6 +94,7 @@ mod simulation;
 mod smoke;
 mod smoke_advect;
 mod smoke_frame_tiles;
+mod smoke_free_air;
 #[cfg(feature = "gpu")]
 mod smoke_gpu;
 #[cfg(feature = "gpu")]
