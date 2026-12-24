@@ -115,6 +115,10 @@ pub struct ConstraintDesc {
     /// Whether the two bodies still collide with each other.
     #[serde(default)]
     pub collide_connected: bool,
+    /// Its motion follows another joint's by a factor (joint_couple.rs):
+    /// gears, racks, pulleys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<crate::joint_couple::Follow>,
 }
 
 impl ConstraintDesc {

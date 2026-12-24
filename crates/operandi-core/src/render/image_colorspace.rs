@@ -201,6 +201,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: ImageColorspace::Default,
+            sequence: None,
         });
         e.scene.next_id = e.scene.next_id.max(901);
         let layer = e.scene.shader_tree.add(NewLayer::ImageMap, None).unwrap();

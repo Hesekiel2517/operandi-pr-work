@@ -86,6 +86,8 @@ fn placed(colliders: &[SmokeCollider], linear: [f32; 3]) -> Vec<PlacedCollider<'
             centre: c.offset.translation,
             linear: vector(linear),
             angular: Vector::ZERO,
+            thin: false,
+            votes: None,
         })
         .collect()
 }
@@ -106,6 +108,8 @@ fn blended<'a>(colliders: &'a [SmokeCollider], s: &FrameState, t: f32) -> Vec<Pl
                 centre: body_pose.translation,
                 linear: Vector::ZERO,
                 angular: Vector::ZERO,
+                thin: false,
+                votes: None,
             }
         })
         .collect()
@@ -116,6 +120,7 @@ fn worked_out(d: &Dims, colliders: &[SmokeCollider], s: &FrameState) -> Solids {
     let mut solids = Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     };
     mark_solids(colliders, d, s, s, 1.0, &mut solids);
     solids

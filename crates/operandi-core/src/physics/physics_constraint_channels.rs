@@ -144,6 +144,12 @@ pub(crate) static CONSTRAINT: &[Channel] = &[
         |x| ChannelValue::Bool(x.enabled),
         |v| boolean(v).map(ConstraintEdit::Enabled)
     ),
+    constraint!(
+        "constraintFollowRatio",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.follow_ratio),
+        |v| float(v).map(ConstraintEdit::FollowRatio)
+    ),
 ];
 
 /// Applies a constraint edit straight to `items` with no undo step

@@ -314,7 +314,7 @@ impl Operandi {
                     match operandi_core::command_args::boolean("all", v) {
                         Ok(on) => all = on,
                         Err(e) => {
-                            self.status = e;
+                            self.refuse_view3d(e);
                             return true;
                         }
                     }
@@ -323,13 +323,13 @@ impl Operandi {
                 Some((k, v)) if k.eq_ignore_ascii_case("image") => image = Some(v.to_owned()),
                 None if name.is_none() => name = Some(arg.clone()),
                 _ => {
-                    self.status = usage;
+                    self.refuse_view3d(usage);
                     return true;
                 }
             }
         }
         let Some(name) = name else {
-            self.status = usage;
+            self.refuse_view3d(usage);
             return true;
         };
         let current = self.display.settings.drawing.matcap;
@@ -348,7 +348,7 @@ impl Operandi {
                 Some(path) => {
                     let path = std::path::PathBuf::from(path);
                     if !path.is_file() {
-                        self.status = format!("No image at {}", path.display());
+                        self.refuse_view3d(format!("No image at {}", path.display()));
                         return true;
                     }
                     self.set_matcap(Choice::custom(&path), all);
@@ -373,13 +373,21 @@ impl Operandi {
             Some(i) => self.set_matcap(Choice::BuiltIn(i as u8), all),
             None => {
                 let names: Vec<&str> = BUILT_IN.iter().map(|(k, ..)| *k).collect();
-                self.status = format!(
+                self.refuse_view3d(format!(
                     "No matcap {name}: use custom or one of {}",
                     names.join(", ")
-                );
+                ));
             }
         }
         true
+    }
+
+    /// The line named a view setting but changed nothing: `why` is its
+    /// status line and its outcome, so a script or the bridge gets an error
+    /// instead of a silent success.
+    pub(super) fn refuse_view3d(&mut self, why: String) {
+        self.last_failure = Some(why.clone());
+        self.status = why;
     }
 
     /// `operandi.view3d.toggle setting:<name> [bgmesh:0|1]` (OST-03):
@@ -410,17 +418,18 @@ impl Operandi {
                 }
                 None if name.is_none() => name = Some(arg.as_str()),
                 _ => {
-                    self.status = usage;
+                    self.refuse_view3d(usage);
                     return true;
                 }
             }
         }
         let Some(name) = name else {
-            self.status = usage;
+            self.refuse_view3d(usage);
             return true;
         };
         match self.flip_view3d_row(name, inactive) {
-            Ok(status) | Err(status) => self.status = status,
+            Ok(status) => self.status = status,
+            Err(why) => self.refuse_view3d(why),
         }
         true
     }
@@ -527,13 +536,13 @@ impl Operandi {
                 Some((_, v)) if value.is_none() => value = Some(v),
                 None if value.is_none() => value = Some(arg.as_str()),
                 _ => {
-                    self.status = format!("Use {command} <value|?> [bgmesh:0|1]");
+                    self.refuse_view3d(format!("Use {command} <value|?> [bgmesh:0|1]"));
                     return true;
                 }
             }
         }
         let Some(value) = value else {
-            self.status = format!("Use {command} <value|?> [bgmesh:0|1]");
+            self.refuse_view3d(format!("Use {command} <value|?> [bgmesh:0|1]"));
             return true;
         };
         let k = if GROUPED.contains(&row_name) {
@@ -545,7 +554,7 @@ impl Operandi {
             camera_light_ui::view_camera(&self.editor.scene).is_some() || self.camera.through;
         let rows = view3d_rows();
         let Some(row) = rows.iter().find(|r| r.key == k) else {
-            self.status = format!("{command} has no such setting here");
+            self.refuse_view3d(format!("{command} has no such setting here"));
             return true;
         };
         let view = (!self.camera.through).then_some(self.camera.view);
@@ -565,7 +574,7 @@ impl Operandi {
                 }
                 self.status = "Ready".into();
             }
-            Err(e) => self.status = e,
+            Err(e) => self.refuse_view3d(e),
         }
         true
     }

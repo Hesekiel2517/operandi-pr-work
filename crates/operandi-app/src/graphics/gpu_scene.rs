@@ -1789,7 +1789,9 @@ impl MaterialLooks {
                 tree
             }
             // The Library left out, references resolved (layer menu §4).
-            _ => scene.shader_tree.resolved().into_owned(),
+            _ => scene
+                .with_shown_images(scene.shader_tree.resolved())
+                .into_owned(),
         });
         looks.mapped &= untouched;
         looks.untextured_tree = looks.tree.as_ref().and_then(untextured_tree);
@@ -1820,6 +1822,7 @@ impl MaterialLooks {
                     width: 0,
                     height: 0,
                     colorspace: Default::default(),
+                    sequence: None,
                 };
                 looks.images.insert(id, image(&picture));
                 looks.graph_images.insert(path, id);
@@ -3919,6 +3922,11 @@ impl Resident {
         drop(table);
         self.gpu_materials = Some((ptr, version, m.clone()));
         Some(m)
+    }
+    /// The average colour of scene image `id` as the viewport reads it now.
+    #[cfg(test)]
+    pub(crate) fn shown_average(&self, id: u64) -> Option<[f64; 4]> {
+        self.materials.images.get(&id)?.as_ref()?.average
     }
     /// `set_materials` for the viewport: folds `scene`'s shader tree again
     /// only when the tree, the stored materials, the item hierarchy or the
@@ -9864,6 +9872,7 @@ mod tests {
             width: 1,
             height: 1,
             colorspace: Default::default(),
+            sequence: None,
         });
         let green_image = Arc::new(ImageData::new(1, 1, vec![0, 255, 0, 255]));
         let green = |_: &operandi_core::backdrop::SceneImage| Some(green_image.clone());
@@ -9919,6 +9928,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: Default::default(),
+            sequence: None,
         });
         scene
     }

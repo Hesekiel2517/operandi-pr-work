@@ -84,6 +84,9 @@ impl Host for AppHost<'_> {
         if let Some(answer) = self.0.app_query(line) {
             return Ok(Some(answer));
         }
+        if let Some(answer) = self.0.window_query(line) {
+            return answer.map(|v| Some(v.to_string()));
+        }
         if let Some(answer) = operandi_python::answer_editor(&self.0.editor, line) {
             return answer.map(Some);
         }
@@ -100,9 +103,21 @@ impl Host for AppHost<'_> {
     fn editor(&mut self) -> &mut operandi_core::Editor {
         &mut self.0.editor
     }
+    fn kit_call(
+        &mut self,
+        line: &str,
+    ) -> Option<std::result::Result<operandi_python::KitCall, String>> {
+        self.0.kit_call(line)
+    }
+    fn kit_script(&mut self, line: &str) -> Option<std::result::Result<Script, String>> {
+        self.0.kit_script(line)
+    }
     fn query(&mut self, line: &str) -> std::result::Result<String, String> {
-        match self.0.app_query(line) {
-            Some(answer) => Ok(answer),
+        if let Some(answer) = self.0.app_query(line) {
+            return Ok(answer);
+        }
+        match self.0.window_query(line) {
+            Some(answer) => answer.map(|v| v.to_string()),
             None => operandi_python::query_editor(&self.0.editor, line),
         }
     }
@@ -129,7 +144,7 @@ const OPEN_ARGS: &[table::Arg] = &[table::opt(
 )];
 
 /// `key:value` words of a host command's arguments.
-fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
+pub(crate) fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
     let words = operandi_core::command_line::tokens(rest).map_err(str::to_owned)?;
     words
         .into_iter()
@@ -144,6 +159,7 @@ fn words(rest: &str) -> std::result::Result<Vec<(String, String)>, String> {
 pub(crate) fn register(r: &mut Commands) {
     crate::project_query::register(r);
     crate::view_camera::register(r);
+    crate::window_query::register(r);
     r.add_host_command(
         table::script(
             "operandi.python.console",
@@ -246,7 +262,7 @@ fn source_of(words: &[(String, String)]) -> std::result::Result<Source, String> 
 
 impl Operandi {
     /// A refusal: the status line and the line's record both say it.
-    fn refuse(&mut self, message: &str) {
+    pub(crate) fn refuse(&mut self, message: &str) {
         self.status = message.into();
         self.last_failure = Some(message.into());
     }
@@ -335,11 +351,10 @@ impl Operandi {
     /// Starts the next waiting kit job (kit_jobs.rs) as a script of its
     /// own: its undo step carries the kit's label.
     fn python_next_kit_job(&mut self) {
-        let Some(job) = operandi_python::kit_jobs::next() else {
+        let Some((job, started)) = self.kit_pythons.workers.start_next_job() else {
             return;
         };
-        let source = Source::kit(job.code, &job.kit, job.label.clone());
-        match Script::start(source) {
+        match started {
             Ok(script) => {
                 self.python.running = Some((script, job.label));
                 self.python.kit_job = Some(job.kit);
@@ -365,6 +380,10 @@ impl Operandi {
                 }
                 let last = tb.trim_end().lines().last().unwrap_or("failed");
                 self.status = format!("Kit {kit}: {last}");
+            } else if let Some(answer) = &outcome.answer {
+                // A typed kit command that answers shows its answer where a
+                // query does.
+                self.status = format!("{label}: {answer}");
             }
             self.python.last = Some(outcome);
             return;
