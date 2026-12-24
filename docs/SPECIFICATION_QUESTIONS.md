@@ -9414,7 +9414,10 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   kept. Mesh space.
 - **MOQ-48 Curve Sweep op profile, provisional.** 8-sided round profile,
   diameter Size; End Caps None/Start/End/Both; curves stay. Preset shapes,
-  start/end percent, normal finding and gradients not built or kept.
+  start/end percent and normal finding not built or kept. Scale and Twist
+  gradients are measured and built (CSW-70..88, 2026-12-24).
+  *Decided (Jason, 2026-12-24, CSW-61): a newly added step starts with
+  Flip on, unlike the reference; Flip's meaning doesn't change.*
 - **MOQ-49 Text op choice order, provisional.** Location Top/Middle/Bottom,
   Justification Left/Center/Right by position; Operandi's font default.
 - **MOQ-50 Arc op channels, provisional.** From the help table, not
