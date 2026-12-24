@@ -3469,7 +3469,7 @@ impl Operandi {
             }
         }
         // CV-03 / MP-01 / UIC-66: the Mini Properties key (Space by default,
-        // remappable) opens it at the pointer; the same key again closes it.
+        // remappable) shows and hides the floating Tool Properties panel.
         let mini_chord = self
             .bindings
             .get(mini_properties::ACTION)
@@ -3910,6 +3910,7 @@ impl Operandi {
         }
         overlay_rects.extend(self.channel_panel(ctx));
         overlay_rects.extend(self.mini_properties_window(ctx));
+        overlay_rects.extend(self.floating_props_frame(ctx));
         overlay_rects.extend(self.value_strip_frame(ctx));
         overlay_rects.extend(self.space_offer_ui(ctx));
         overlay_rects.extend(self.panel_popover_frame(ctx));

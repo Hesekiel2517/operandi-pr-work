@@ -1033,11 +1033,8 @@ impl Operandi {
         } else {
             compact_here.then_some(panel.width().max(crate::toolbar_mode::PROPS_MIN_BAR))
         };
-        match popout_width.filter(|_| popover && !props_away) {
-            Some(width) => {
-                self.tool_properties_popout(ui, column, width);
-            }
-            None => self.toolbar.popout_rect = None,
+        if let Some(width) = popout_width.filter(|_| popover && !props_away) {
+            self.tool_properties_popout(ui, column, width);
         }
         if combined {
             for (pane, rect) in [
@@ -1180,7 +1177,6 @@ impl Operandi {
             return false;
         }
         self.toolbar.strip_rect = None;
-        self.toolbar.popout_rect = None;
         if !self.toolbar.collapsed_column {
             self.collapsed_toolbar(ui);
         }
