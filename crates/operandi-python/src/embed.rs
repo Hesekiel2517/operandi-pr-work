@@ -449,10 +449,15 @@ fn kit_post(kit: &str, label: &str, timer: Option<(u64, u64)>) {
 type MeshAnswer = (bool, Py<PyAny>, Py<PyAny>, Py<PyAny>);
 
 #[pyfunction]
-#[pyo3(signature = (item=None, flat=false))]
-fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswer> {
+#[pyo3(signature = (item=None, flat=false, evaluated=false))]
+fn mesh_get(
+    py: Python<'_>,
+    item: Option<u64>,
+    flat: bool,
+    evaluated: bool,
+) -> PyResult<MeshAnswer> {
     let none = || py.None();
-    match call_host(py, Request::MeshGet(item))? {
+    match call_host(py, Request::MeshGet(item, evaluated))? {
         Reply::Mesh(id, data) => {
             let points: Py<PyAny> = if flat {
                 let bytes: Vec<u8> = data
@@ -492,9 +497,9 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
 
 /// The mesh's maps and per-polygon data as JSON text, or the refusal.
 #[pyfunction]
-#[pyo3(signature = (item=None))]
-fn mesh_extra(py: Python<'_>, item: Option<u64>) -> PyResult<(bool, String)> {
-    Ok(match call_host(py, Request::MeshExtra(item))? {
+#[pyo3(signature = (item=None, evaluated=false))]
+fn mesh_extra(py: Python<'_>, item: Option<u64>, evaluated: bool) -> PyResult<(bool, String)> {
+    Ok(match call_host(py, Request::MeshExtra(item, evaluated))? {
         Reply::Text(Some(json)) => (true, json),
         Reply::Failed(e) => (false, e),
         _ => (false, "No mesh".into()),

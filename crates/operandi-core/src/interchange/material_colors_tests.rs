@@ -39,7 +39,13 @@ fn fbx_and_3mf_materials_have_the_shader_trees_colours() {
         let read = import(&path).unwrap().scene;
         for (name, want) in [("Red", [0.8, 0.1, 0.05]), ("Blue", [0.1, 0.2, 0.9])] {
             let m = &read.materials[name];
-            for (got, want) in m.diffuse_color().iter().zip(want) {
+            // A 3MF import keeps the file's colour as the material's own.
+            let got = if format == ExportFormat::Fbx {
+                m.diffuse_color()
+            } else {
+                m.color
+            };
+            for (got, want) in got.iter().zip(want) {
                 // 3MF holds eight bits per channel.
                 assert!((got - want).abs() < 0.01, "{format:?} {name}: {got} {want}");
             }
@@ -66,4 +72,75 @@ fn a_pattern_on_the_colour_is_noted() {
     let report = export(&dir.path().join("out.obj"), &scene, ExportFormat::Obj).unwrap();
     let said = report.notes.join(" ");
     assert!(said.contains("average colour: "), "{said}");
+}
+
+/// Vertex colours a script puts on points go out like an import's corner
+/// colours; points without one are white.
+#[test]
+fn point_colours_reach_a_glb() {
+    let (dir, mut scene) = painted();
+    let red = glam::DVec4::new(1., 0., 0., 1.);
+    let item = scene.items.iter_mut().find(|i| i.is_mesh()).unwrap();
+    let id = item.id;
+    let map = std::collections::BTreeMap::from([(0u32, red)]);
+    item.mesh
+        .attributes
+        .point_colors
+        .insert("Paint".into(), map);
+    let path = dir.path().join("out.glb");
+    export(&path, &scene, ExportFormat::Glb).unwrap();
+    let read = import(&path).unwrap().scene;
+    assert!(scene.item(id).is_some());
+    let mesh = &read.items.iter().find(|i| i.is_mesh()).unwrap().mesh;
+    let rows = &mesh.attributes.corner_colors["Color"];
+    let all: Vec<_> = rows.iter().flatten().flatten().collect();
+    assert_eq!(all.iter().filter(|c| c.distance(red) < 1e-2).count(), 1);
+    let white = |c: &&&glam::DVec4| c.distance(glam::DVec4::ONE) < 1e-2;
+    assert_eq!(all.iter().filter(white).count(), 5);
+}
+
+/// A pattern sits differently on each part; the file has one average
+/// colour for them all, so one material.
+#[test]
+fn a_pattern_on_two_parts_is_one_glb_material() {
+    let (dir, mut scene) = painted();
+    let mut next = scene.next_id;
+    let red = (scene.shader_tree.nodes.iter())
+        .find(|n| matches!(n.kind, NodeKind::Material(_)) && n.parent.is_some())
+        .unwrap()
+        .id;
+    let noise = crate::shader_tree::NewLayer::Procedural(crate::procedural::ProceduralKind::Noise);
+    scene.shader_tree.add(noise, Some(red)).unwrap();
+    scene.give_layers_locators(&mut next).unwrap();
+    let part = scene.items.iter().find(|i| i.is_mesh()).unwrap().clone();
+    for x in [3., 6.] {
+        let mut copy = part.clone();
+        copy.id = next;
+        next += 1;
+        copy.transform.translation.x = x;
+        scene.items.push(copy);
+    }
+    let path = dir.path().join("out.gltf");
+    export(&path, &scene, ExportFormat::Gltf).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let names: Vec<&str> = (json["materials"].as_array().unwrap().iter())
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Red", "Blue"]);
+}
+
+#[test]
+fn a_second_uv_map_is_noted_in_an_obj() {
+    let (dir, mut scene) = painted();
+    let item = scene.items.iter_mut().find(|i| i.is_mesh()).unwrap();
+    let rows = vec![vec![Some(glam::DVec2::ZERO); 3]; 2];
+    for name in ["Texture", "Second"] {
+        item.mesh.uv_maps.insert(name.into(), rows.clone());
+    }
+    let report = export(&dir.path().join("out.obj"), &scene, ExportFormat::Obj).unwrap();
+    assert_eq!(
+        report.notes,
+        ["OBJ holds one UV map per mesh; only the first is written for: Body"]
+    );
 }

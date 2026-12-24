@@ -44,11 +44,30 @@ pub(crate) fn mesh_item(e: &Editor, item: Option<u64>) -> Result<u64> {
     }
 }
 
-/// The points and polygons of `item` (default the active item).
-pub fn mesh_data(e: &Editor, item: Option<u64>) -> Result<MeshData> {
-    let id = mesh_item(e, item)?;
-    let mesh = e.scene.item(id).expect("checked").mesh.open();
-    Ok(MeshData {
+/// Runs `read` on the mesh of `item` (default the active item): the Base
+/// Mesh, or with `evaluated` what its Mesh Operations make of it (the Base
+/// Mesh when it has none).
+fn read_mesh<T>(
+    e: &Editor,
+    item: Option<u64>,
+    evaluated: bool,
+    read: impl FnOnce(&Mesh) -> T,
+) -> Result<T> {
+    let item = (e.scene.item(mesh_item(e, item)?)).expect("checked");
+    if !evaluated || item.mesh_stack.is_none() {
+        return Ok(read(item.mesh.open()));
+    }
+    let result = e
+        .mesh_stack
+        .current(&e.scene, item)
+        .ok_or("The Mesh Operations could not be evaluated")?;
+    Ok(read(&result.mesh))
+}
+
+/// The points and polygons of `item` (default the active item);
+/// `evaluated` reads them after its Mesh Operations.
+pub fn mesh_data(e: &Editor, item: Option<u64>, evaluated: bool) -> Result<MeshData> {
+    read_mesh(e, item, evaluated, |mesh| MeshData {
         points: mesh.vertices.iter().map(|p| p.to_array()).collect(),
         polygons: mesh.faces.iter().map(|f| f.vertices.clone()).collect(),
     })
@@ -58,9 +77,9 @@ pub fn mesh_data(e: &Editor, item: Option<u64>) -> Result<MeshData> {
 /// item) in the shapes a write takes: `materials` (one tag per polygon),
 /// `parts`, `kinds`, `uvs`, `weights`, `colors`, `morphs` and `creases`.
 /// A script reads a mesh, changes what it needs and writes it back.
-pub fn mesh_extra(e: &Editor, item: Option<u64>) -> Result<Map<String, Value>> {
-    let id = mesh_item(e, item)?;
-    Ok(polygon_data(e.scene.item(id).expect("checked").mesh.open()))
+/// `evaluated` reads it after the item's Mesh Operations.
+pub fn mesh_extra(e: &Editor, item: Option<u64>, evaluated: bool) -> Result<Map<String, Value>> {
+    read_mesh(e, item, evaluated, polygon_data)
 }
 
 /// [`mesh_extra`] for any mesh, not just one in the open scene.
@@ -359,7 +378,7 @@ pub fn run(e: &mut Editor, _name: &str, a: &Map<String, Value>) -> Result<Option
 /// The mesh as JSON (`{"item", "points", "polygons"}`), for scripts.
 pub fn to_json(e: &Editor, item: Option<u64>) -> Result<Value> {
     let id = mesh_item(e, item)?;
-    let d = mesh_data(e, Some(id))?;
+    let d = mesh_data(e, Some(id), false)?;
     Ok(json!({"item": id, "points": d.points, "polygons": d.polygons}))
 }
 

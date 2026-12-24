@@ -275,6 +275,9 @@ pub fn item_get(e: &Editor, args: &Map<String, Value>) -> Result<Value> {
         if let Some(counts) = crate::bridge::evaluated_counts(e, i) {
             out["mesh"]["evaluated"] = counts;
         }
+        if let Some(counts) = crate::bridge::smoothed_counts(e, i) {
+            out["mesh"]["smoothed"] = counts;
+        }
         out["subdivision"] = crate::shading::subdivision_json(i);
         // BRQ-94: the Mesh Operations, bottom (first applied) to top.
         if let Some(stack) = &i.mesh_stack {

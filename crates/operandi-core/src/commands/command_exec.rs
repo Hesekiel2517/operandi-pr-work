@@ -1635,7 +1635,8 @@ fn built_in_maps_and_scene(
             })
         }
         "scene.saveAs" => {
-            export_scene(e, a)?;
+            let notes = export_notes(e, a)?;
+            e.command_note = (!notes.is_empty()).then(|| notes.join(". "));
             return Ok(None);
         }
         "item.channel" => {
@@ -1969,17 +1970,31 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
     })
 }
 
-/// scene.saveAs without a window: File > Export's writer on the scene as
-/// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
-/// the document's own file name and saved state are the caller's and stay.
-/// A plain .opscene save, or no filename (the save panel), is refused.
 /// `scene.saveAs`'s export (filename, format, items, local, animation)
 /// without touching the document, giving the export's notes: what it
 /// left out or approximated. Kit Python's `export_file` uses it.
 pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
-    export_scene(e, a).map(|report| report.notes)
+    let mut notes = export_scene(e, a)?.notes;
+    if let Some(saved) = opt_str(a, "filename")?.and_then(relative_file) {
+        notes.push(format!("Saved to {}", saved.display()));
+    }
+    Ok(notes)
 }
 
+/// Where a file name without a full path was saved: in the folder the app
+/// runs in, which nobody can guess. `None` for a full path.
+fn relative_file(name: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(name);
+    if path.is_absolute() {
+        return None;
+    }
+    std::path::absolute(path).ok()
+}
+
+/// scene.saveAs without a window: File > Export's writer on the scene as
+/// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
+/// the document's own file name and saved state are the caller's and stay.
+/// A plain .opscene save, or no filename (the save panel), is refused.
 fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange::ExportReport> {
     use crate::interchange;
     let path = opt_str(a, "filename")?

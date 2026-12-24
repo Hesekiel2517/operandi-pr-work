@@ -222,6 +222,12 @@ pub fn drawn_triangles(mesh: &Mesh, settings: &SubdivisionSettings) -> u64 {
     drawn_count(mesh, settings, |n| n.saturating_sub(2), 2)
 }
 
+/// Polygons `mesh` is drawn with at `settings`' levels: each smoothed one
+/// counts the quads it refines into, each plain one itself.
+pub fn drawn_polygons(mesh: &Mesh, settings: &SubdivisionSettings) -> u64 {
+    drawn_count(mesh, settings, |_| 1, 1)
+}
+
 /// Sum over the drawn polygons: `plain(n)` for an n-sided polygon drawn as
 /// it is, `per_quad` for each quad a smooth one refines into.
 fn drawn_count(

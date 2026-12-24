@@ -196,6 +196,23 @@ except operandi.CommandError as err:
     assert_eq!(mesh.faces.len(), 1);
 }
 
+/// `evaluated=True` reads what the Mesh Operations make, as the bridge does.
+#[test]
+fn mesh_get_evaluated_reads_the_finished_mesh() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+before = operandi.mesh_get(evaluated=True)
+operandi.run('meshop.add', type='subdivide')
+after = operandi.mesh_get(evaluated=True, data=True)
+print(before == operandi.mesh_get(), len(operandi.mesh_get()['polygons']))
+print(len(after['polygons']) > 1, len(after['materials']) == len(after['polygons']))
+",
+    );
+    assert_eq!(out.lines().collect::<Vec<_>>(), ["True 1", "True True"]);
+}
+
 #[test]
 fn mesh_get_data_reads_back_what_mesh_set_wrote() {
     let (mut e, _) = triangle();
