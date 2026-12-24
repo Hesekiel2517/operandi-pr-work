@@ -42,7 +42,7 @@ fn label(tool: KitTool, handle: &ToolHandle) -> String {
 }
 
 /// What the handle's tooltip says (MN-09.1).
-pub(super) fn tooltip(tool: KitTool, id: usize) -> String {
+pub(crate) fn tooltip(tool: KitTool, id: usize) -> String {
     let info = tool.info();
     let Some(handle) = handle(tool, id) else {
         return info.decl.label.clone();

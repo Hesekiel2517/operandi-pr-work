@@ -45,7 +45,7 @@ fn plain(text: &str) -> String {
 impl Operandi {
     /// The Kits menu's entries: the kits' own, then a line for each tool
     /// they don't start.
-    pub(super) fn kit_menu_entries(&self) -> Vec<KitMenu> {
+    pub(crate) fn kit_menu_entries(&self) -> Vec<KitMenu> {
         let written = &self.kit_ui.menus;
         let running = self.kit_pythons.workers.running();
         let tools = running.flat_map(|kit| menu_entries(&kit, written));

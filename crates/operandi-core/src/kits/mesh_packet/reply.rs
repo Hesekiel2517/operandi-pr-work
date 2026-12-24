@@ -67,7 +67,7 @@ impl Picked {
 impl Applied {
     /// What is selected on the mesh: what the kit says, else what came from
     /// `before`, the selection on its input. `None` leaves it as it was.
-    pub(crate) fn selection(&self, before: Option<&Picked>) -> Result<Option<Picked>> {
+    pub fn selection(&self, before: Option<&Picked>) -> Result<Option<Picked>> {
         if let Some(picked) = self.picked.clone()? {
             return Ok(Some(picked));
         }

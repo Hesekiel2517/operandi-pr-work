@@ -438,3 +438,80 @@ fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
     let after = (bench.labels(), bench.app.editor.scene.items.len());
     assert_eq!(after, before);
 }
+
+/// The example kit's tool: started from the menu's line, changed, dropped
+/// and undone, with its own process making every mesh.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_modeling_tool_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/panel_press/kit.toml");
+    const PRESS: &str = include_str!("../../../../../examples/kits/panel_press/press.py");
+    let (_, tables) = MANIFEST.split_once("python = \"press.py\"").unwrap();
+    let mut bench = Bench::new("tool");
+    bench.turn_on("jobs_tool", tables, PRESS);
+    let entries = bench.app.kit_menu_entries();
+    let made: Vec<_> = entries
+        .iter()
+        .map(|e| (e.decl.path.as_str(), e.decl.command.as_str()))
+        .collect();
+    let line = "tool.set kit.jobs_tool.press on";
+    assert_eq!(made, [("Kits/Jobs/Panel Press", line)]);
+
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    editor.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    editor.scene.selection.faces = vec![4].into();
+    let before = bench.labels().len();
+    let faces = |app: &Operandi| app.editor.scene.item(id).unwrap().mesh.faces.len();
+    bench.app.execute(line);
+    // One frame never waits for the kit: the values show later.
+    bench
+        .app
+        .execute("tool.attr kit.jobs_tool.press width 20cm");
+    bench.app.execute("tool.attr kit.jobs_tool.press depth 1m");
+    let middle = |app: &Operandi| {
+        let mesh = app.editor.scene.item(id).unwrap().mesh.open();
+        mesh.vertices[mesh.faces[4].vertices[0] as usize]
+    };
+    let there = DVec3::new(1.2, 1.2, 1.);
+    bench.until("the newest values", |app| {
+        middle(app).distance(there) < 1e-9
+    });
+    // Drop straight after a change keeps that change.
+    bench.app.execute("tool.attr kit.jobs_tool.press depth 2m");
+    bench.app.execute("tool.set kit.jobs_tool.press off");
+    assert_eq!(middle(&bench.app).z, 2.);
+    assert_eq!(*bench.app.editor.scene.selection.faces, [4]);
+    assert_eq!(bench.labels().len(), before + 1, "{:?}", bench.labels());
+
+    // An AI app runs it in one call.
+    let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tool_run","arguments":{"tool":"kit.jobs_tool.press","params":{"width":0.1}}}}"#;
+    let answer = bench.app.mcp_answer(call).unwrap();
+    assert!(answer["error"].is_null(), "{answer}");
+    assert_eq!(faces(&bench.app), 17, "{answer}");
+    bench.app.execute("app.undo");
+    assert_eq!(faces(&bench.app), 13);
+
+    // The same function as a Mesh Stack step.
+    bench.app.execute("meshop.create type:jobs_tool.press.item");
+    let shown = bench
+        .app
+        .editor
+        .evaluated(operandi_core::evaluate::Purpose::Final);
+    assert!(shown.item(id).unwrap().mesh.faces.len() > 13);
+
+    // Undo and redo work with the kit off.
+    bench.app.kit_pythons.workers.stop("jobs_tool");
+    assert!(bench.app.kit_menu_entries().is_empty());
+    bench.app.execute(line);
+    assert!(
+        bench.app.status.contains("No kit that is on"),
+        "{}",
+        bench.app.status
+    );
+}
