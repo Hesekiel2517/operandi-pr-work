@@ -11,6 +11,7 @@ mod mesh_positions;
 mod surfaces;
 mod tool;
 
+use super::kit_command_state::Shown;
 use crate::{Operandi, Result, command};
 use eframe::egui;
 pub(crate) use evaluation::EvaluationPort;
@@ -74,6 +75,8 @@ struct Activation {
     /// on when its worker fails.
     checked: bool,
     state: State,
+    /// How it shows its commands' buttons, until its program ends.
+    shown: Shown,
 }
 
 enum State {
@@ -100,6 +103,7 @@ impl Activation {
             drivers: Vec::new(),
             checked: false,
             state,
+            shown: Shown::default(),
         }
     }
 }
@@ -132,6 +136,14 @@ impl Workers {
         let activation = self.kits.get(id)?;
         matches!(activation.state, State::Running(..)).then_some(())?;
         activation.interaction.tool.as_deref()
+    }
+
+    pub(super) fn shown(&self, id: &str) -> Option<&Shown> {
+        self.kits.get(id).map(|kit| &kit.shown)
+    }
+
+    pub(super) fn shown_mut(&mut self, id: &str) -> Option<&mut Shown> {
+        self.kits.get_mut(id).map(|kit| &mut kit.shown)
     }
 
     pub(super) fn has_widget(&self, id: &str) -> bool {
@@ -224,6 +236,7 @@ impl Workers {
                 drivers,
                 checked: true,
                 state,
+                shown: Shown::default(),
             },
         );
         Ok(message)

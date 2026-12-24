@@ -62,17 +62,15 @@ def run(command, check=True, **args):
     run("operandi.time.set", frame=12).
 
     Returns True, or the command's answer text for a line that answers. A
-    kit command that answers (answers = true in its kit.toml) runs at once,
+    kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once,
     as part of this script, and returns its answer as a Python value.
     A command that refuses or fails raises CommandError with its own
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
-    if ok == "answer":
-        return _json.loads(text) if text else None
-    if ok == "kit":
+    if ok in ("answer", "kit"):
         try:
-            return _kit_answer(**_json.loads(text))
+            return _kit_value(ok, text)
         except CommandError:
             if check:
                 raise
@@ -84,11 +82,21 @@ def run(command, check=True, **args):
     return True if text is None else text
 
 
+def _kit_value(how, text):
+    """What a kit's command answers: it ran elsewhere ("answer"), or its
+    function is called here ("kit")."""
+    if how == "answer":
+        return _json.loads(text) if text else None
+    return _kit_answer(**_json.loads(text))
+
+
 def query(command, **args):
     """Runs a query (it changes nothing) and returns its answer: a Python
     value for a JSON answer, else the text. Raises CommandError when the
     line isn't a query or the query fails."""
     ok, text = _operandi.call("query", _line(command, args))
+    if ok in ("answer", "kit"):
+        return _kit_value(ok, text)
     if not ok:
         raise CommandError(text)
     try:
@@ -1310,6 +1318,27 @@ def panel_get(panel, key=None):
     return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
 
 
+def command_state(command, enabled=None, reason=None, lit=None, kit=None):
+    """Greys or lights every button and menu entry of a kit's own command.
+    enabled=False greys it, with reason as its tooltip, and it can't run
+    until enabled=True; lit=True shows it as on. What you leave out stays
+    as it is. command is "<kit>.<command>", or just the command's name
+    inside the kit's own code. Call it when something changes: Operandi
+    remembers it until the kit stops. Without a window it does nothing."""
+    if reason is not None and enabled is not False:
+        raise ValueError("reason goes with enabled=False")
+    change = {
+        "command": str(command),
+        "enabled": None if enabled is None else bool(enabled),
+        "reason": None if reason is None else str(reason),
+        "lit": None if lit is None else bool(lit),
+    }
+    kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
+    ok, text = _operandi.call("command_state", _json.dumps([kit, change]))
+    if not ok:
+        raise CommandError(text)
+
+
 def _kit_adopt(kit, name, folder, python_folder, mod):
     """This process is the kit's own and mod its entry file."""
     _kit_own[kit] = (mod, _Kit(kit, name, folder, python_folder))
@@ -1389,11 +1418,29 @@ def _kit_command_answer(kit, name, args_json):
     _operandi.kit_answer(_plain(kit, name, value))
 
 
-def _kit_answer(kit, command, args):
+@_contextlib.contextmanager
+def _only_answers(kit, name, whole):
+    """Operandi refuses every change the block tries."""
+    start = {"command": "{}.{}".format(kit, name), "whole": whole}
+    _operandi.call("query_begin", _json.dumps(start))
+    try:
+        yield
+    finally:
+        _operandi.call("query_end", "")
+
+
+def _kit_command_query(kit, name, args_json):
+    with _only_answers(kit, name, True):
+        _kit_command_answer(kit, name, args_json)
+
+
+def _kit_answer(kit, command, args, query):
     """Runs a kit command that answers inside the running script."""
     fn = _kit_function(kit, command)
+    guard = _only_answers(kit, command, False) if query else _contextlib.nullcontext()
     try:
-        value = _as_kit(kit, fn, **args)
+        with guard:
+            value = _as_kit(kit, fn, **args)
     except CommandError:
         raise
     except Exception as e:

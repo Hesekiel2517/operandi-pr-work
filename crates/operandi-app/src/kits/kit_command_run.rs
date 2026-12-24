@@ -59,13 +59,9 @@ impl Operandi {
             }
             for kit in load.commands {
                 let name = kit.entry.name;
-                let calls_back = kit.decl.callback.is_some();
                 let added = registry
                     .register_kit(&kit.kit_id, kit.entry, Some(run_registered_kit))
-                    .and_then(|()| match calls_back {
-                        true => registry.answer(name, callback_state),
-                        false => Ok(()),
-                    });
+                    .and_then(|()| registry.answer(name, kit_state));
                 match added {
                     Ok(()) => kept.push(kit),
                     Err(e) => problems.push((kit.kit_id.clone(), e)),
@@ -130,6 +126,9 @@ impl Operandi {
             return self.queue_kit_callback(kit, &given);
         }
         let lines = kit.lines(&given)?;
+        if !kit.asks(&given) {
+            self.allow_kit_command(kit)?;
+        }
         if self.kits.depth >= MAX_DEPTH {
             return Err(format!("{}: kit commands nested too deep", kit.decl.name));
         }
@@ -143,6 +142,7 @@ impl Operandi {
     /// turn like the kit's other work, so the window stays live.
     fn queue_kit_callback(&mut self, kit: &KitCommand, given: &[Option<String>]) -> Result<()> {
         self.kit_pythons.workers.jobs(&kit.kit_id)?;
+        self.allow_kit_command(kit)?;
         kit_jobs::push(callback_job(kit, given)?);
         self.status = format!("{}…", kit.decl.label());
         Ok(())
@@ -165,6 +165,7 @@ impl Operandi {
         let mut job = callback_job(kit, &given)?;
         job.code = kit_jobs::answering(&job.code);
         let jobs = self.kit_pythons.workers.jobs(&kit.kit_id)?;
+        self.allow_kit_command(kit)?;
         Script::start_in(&jobs, kit_worker::jobs::source(&job))
             .map_err(|e| format!("{}: {e}", kit.decl.name))
     }
@@ -227,21 +228,26 @@ impl Operandi {
 fn callback_job(kit: &KitCommand, given: &[Option<String>]) -> Result<kit_jobs::KitJob> {
     let function = kit.decl.callback.as_deref().unwrap_or_default();
     let make = match kit.decl.effect() {
-        Effect::Query => kit_jobs::answering_job,
+        Effect::Query => kit_jobs::query_job,
         Effect::Edit | Effect::Ui | Effect::SideEffect => kit_jobs::command_job,
     };
     let args = kit.values(given)?;
     Ok(make(&kit.kit_id, function, kit.decl.label(), &args))
 }
 
-/// A callback command greys, and says why, while its kit's program isn't
-/// running (UIC-223).
-fn callback_state(app: &Operandi, call: &Call<'_>) -> CommandState {
-    let kit = app.kit_command_named(call.entry.name);
-    CommandState {
-        unavailable: kit.and_then(|kit| app.kit_pythons.workers.jobs(&kit.kit_id).err()),
-        ..Default::default()
+/// A kit command's button (UIC-223): a callback command greys, and says why,
+/// while its kit's program isn't running; the rest is kit_command_state.rs.
+fn kit_state(app: &Operandi, call: &Call<'_>) -> CommandState {
+    let Some(kit) = app.kit_command_named(call.entry.name) else {
+        return CommandState::default();
+    };
+    let mut state = app.kit_command_shown(&kit.kit_id, &kit.decl.name, &kit.decl.needs);
+    if kit.decl.callback.is_some()
+        && let Err(why) = app.kit_pythons.workers.jobs(&kit.kit_id)
+    {
+        state.unavailable = Some(why);
     }
+    state
 }
 
 /// The registry's handler for every kit command. `execute` reaches kit

@@ -147,6 +147,8 @@ def add_pairs(count):
 - A function that fails keeps what it changed before the error, as a script
   does. Undo takes that back.
 - The command greys while the kit's program isn't running, and says why.
+  `needs` and `operandi.command_state` grey it too: see
+  [Grey out or light a button](python.md#grey-out-or-light-a-button).
 - It needs the running app for now.
 - A kit's function can't call another function command of the same kit. Call
   the Python function itself.

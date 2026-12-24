@@ -77,6 +77,9 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   button that fills in the path. Add `extensions` to filter by file type,
   `save = true` to pick a new file, or `folder = true` to pick a folder.
   A field can't be called `status`.
+- A button that runs one of the kit's own commands is grey while the
+  command can't run, with the reason in its tooltip. The kit decides when:
+  see [Grey out or light a button](python.md#grey-out-or-light-a-button).
 - A panel needs a field, a button or a status.
 - **Sections:** a value or button with `section` sits in that foldable
   section, its values above its buttons; rows without one come first,

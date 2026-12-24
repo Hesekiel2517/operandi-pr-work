@@ -44,6 +44,10 @@ mod kit_wire;
 pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
+mod queries;
+
+use queries::Queries;
+pub use queries::QueryStart;
 
 /// Makes this build's Python the engine Python Mesh Ops run on
 /// (operandi-core `meshop_python.rs`). Without the `python` feature it
@@ -173,6 +177,22 @@ pub enum Request {
         String,
         #[serde(with = "kit_wire::json")] Option<SettingChange>,
     ),
+    /// How a kit's command shows from now on (`operandi.command_state`),
+    /// from the kit named, if the caller is one.
+    CommandState(Option<String>, CommandChange),
+    /// A command that only answers begins or ends (queries.rs).
+    QueryBegin(QueryStart),
+    QueryEnd,
+}
+
+/// What `operandi.command_state` changes; `None` leaves that part as it is.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct CommandChange {
+    pub command: String,
+    pub enabled: Option<bool>,
+    /// Why it is off.
+    pub reason: Option<String>,
+    pub lit: Option<bool>,
 }
 
 /// A change to one setting, by its key.
@@ -217,13 +237,19 @@ pub struct KitCall {
     pub command: String,
     #[serde(with = "kit_wire::json")]
     pub args: serde_json::Map<String, serde_json::Value>,
+    /// It only answers: a change it tries is refused.
+    pub query: bool,
 }
 
 impl KitCall {
     /// The call as a job of its own.
     fn source(&self) -> Source {
         let label = format!("{}.{}", self.kit, self.command);
-        let job = kit_jobs::answering_job(&self.kit, &self.command, &label, &self.args);
+        let make = match self.query {
+            true => kit_jobs::query_job,
+            false => kit_jobs::answering_job,
+        };
+        let job = make(&self.kit, &self.command, &label, &self.args);
         Source::kit(job.code, &self.kit, label)
     }
 }
@@ -258,6 +284,20 @@ pub trait Host {
     /// runs it, started; `None` for every other line.
     fn kit_script(&mut self, _line: &str) -> Option<Result<Script, String>> {
         None
+    }
+    /// Whether `line` names a kit command that only answers
+    /// (`effect = "query"`), which `operandi.query` may then run.
+    fn is_kit_query(&mut self, _line: &str) -> bool {
+        false
+    }
+    /// Shows a kit's command as `change` says (`operandi.command_state`).
+    /// Hosts without a window have no button to change.
+    fn kit_command_state(
+        &mut self,
+        _kit: Option<&str>,
+        _change: CommandChange,
+    ) -> Result<(), String> {
+        Ok(())
     }
     /// Answers a query line; refuses a line that isn't one.
     fn query(&mut self, line: &str) -> Result<String, String> {
@@ -507,6 +547,7 @@ pub struct Script {
     /// The script waits for the person ([`Reply::Waiting`]).
     waiting: bool,
     rewind: Rewind,
+    queries: Queries,
     done: Option<Outcome>,
 }
 
@@ -682,6 +723,7 @@ impl Script {
             answer: None,
             waiting: false,
             rewind: Rewind::default(),
+            queries: Queries::default(),
             done: None,
         }
     }
@@ -797,7 +839,8 @@ impl Script {
     /// when it started, and the answer follows.
     fn run_inside(&mut self, started: Result<Script, String>) -> Option<Reply> {
         match started {
-            Ok(script) => {
+            Ok(mut script) => {
+                script.queries = self.queries.for_inner();
                 self.inner = Some(Box::new(script));
                 None
             }
@@ -811,10 +854,7 @@ impl Script {
             Msg::Refuse(e) => self.link.answer(Reply::Failed(e)),
             Msg::Answer(json) => self.answer = Some(json),
             Msg::Request(r) => {
-                let reply = match r {
-                    Request::Run(line) => self.run_line(host, &line),
-                    other => Some(self.serve(host, other)),
-                };
+                let reply = self.answer_request(host, r);
                 match reply {
                     Some(Reply::Waiting) => self.waiting = true,
                     Some(reply) => self.link.answer(reply),
@@ -839,6 +879,7 @@ impl Script {
                 // A kit's job always carries the kit's label.
                 let least = if self.kit { 0 } else { 1 };
                 if let Some(mark) = self.start
+                    && !self.queries.whole()
                     && e.steps_since(mark) > least
                 {
                     operandi_core::command_exec::fold_steps(e, mark, &self.label);
@@ -910,19 +951,7 @@ impl Script {
                 self.groups.push((from, name));
                 Reply::Text(None)
             }
-            Request::GroupEnd => {
-                let Some((from, name)) = self.groups.pop() else {
-                    return Reply::Failed("No undo group is open".into());
-                };
-                // Only the outermost group folds; inner ones are part of it.
-                if self.groups.is_empty() {
-                    let e = host.editor();
-                    if e.steps_since(from) > 0 {
-                        operandi_core::command_exec::fold_steps(e, from, &name);
-                    }
-                }
-                Reply::Text(None)
-            }
+            Request::GroupEnd => self.end_group(host.editor()),
             Request::MeshGet(item) => {
                 let e = host.editor();
                 let id = item.or(e.scene.selection.item);
@@ -994,16 +1023,7 @@ impl Script {
                 let cols = [m.x_axis, m.y_axis, m.z_axis].map(|c| [c.x, c.y, c.z]);
                 Reply::Text(Some(serde_json::json!(cols).to_string()))
             }
-            Request::History => {
-                let e = host.editor();
-                let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
-                let v = serde_json::json!({
-                    "mark": e.history_mark(),
-                    "undo": e.history.undo.iter().map(step).collect::<Vec<_>>(),
-                    "redo": e.history.redo.iter().rev().map(step).collect::<Vec<_>>(),
-                });
-                Reply::Text(Some(v.to_string()))
-            }
+            Request::History => history_reply(host.editor()),
             Request::FileMeshes(path) => {
                 match operandi_core::script_mesh::file_meshes(std::path::Path::new(&path)) {
                     Ok(v) => Reply::Text(Some(v.to_string())),
@@ -1033,12 +1053,47 @@ impl Script {
                 Err(e) => Reply::Failed(e),
             },
             Request::Settings(kit, change) => settings_reply(host, &kit, change),
+            Request::CommandState(kit, change) => {
+                match host.kit_command_state(kit.as_deref(), change) {
+                    Ok(()) => Reply::Text(None),
+                    Err(e) => Reply::Failed(e),
+                }
+            }
+            Request::QueryBegin(start) => {
+                self.queries.begin(start);
+                Reply::Text(None)
+            }
+            Request::QueryEnd => {
+                self.queries.end();
+                Reply::Text(None)
+            }
             Request::PutItems(label, puts) => match host.editor().put_prepared(&label, puts) {
                 Ok(ids) => ids_reply(&ids),
                 Err(e) => Reply::Failed(e),
             },
         }
     }
+
+    fn end_group(&mut self, e: &mut Editor) -> Reply {
+        let Some((from, name)) = self.groups.pop() else {
+            return Reply::Failed("No undo group is open".into());
+        };
+        // Only the outermost group folds; inner ones are part of it.
+        if self.groups.is_empty() && e.steps_since(from) > 0 {
+            operandi_core::command_exec::fold_steps(e, from, &name);
+        }
+        Reply::Text(None)
+    }
+}
+
+fn history_reply(e: &Editor) -> Reply {
+    let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
+    let v = serde_json::json!({
+        "mark": e.history_mark(),
+        "undo": e.history.undo.iter().map(step).collect::<Vec<_>>(),
+        "redo": e.history.redo.iter().rev().map(step).collect::<Vec<_>>(),
+    });
+    Reply::Text(Some(v.to_string()))
 }
 
 fn ids_reply(ids: &[u64]) -> Reply {

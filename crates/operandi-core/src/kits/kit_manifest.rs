@@ -20,6 +20,8 @@
 //! nothing. A kit written for a newer contract is refused with a message
 //! saying which Operandi it needs, never half-loaded.
 use crate::Result;
+use crate::kits::kit_command_needs::Needs;
+use crate::kits::kit_commands::Effect;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -591,6 +593,24 @@ pub struct PythonCommandDecl {
     /// the command runs after the script, as it always has.
     #[serde(default)]
     pub answers: bool,
+    /// `edit` when left out. `query` answers and changes nothing: a change
+    /// it tries is refused, so it never adds an undo step.
+    #[serde(default)]
+    pub effect: Option<Effect>,
+    /// When it can run; its buttons are grey otherwise.
+    #[serde(default)]
+    pub needs: Needs,
+}
+
+impl PythonCommandDecl {
+    pub fn is_query(&self) -> bool {
+        self.effect == Some(Effect::Query)
+    }
+
+    /// Its function's value reaches who ran it.
+    pub fn answers(&self) -> bool {
+        self.answers || self.is_query()
+    }
 }
 
 /// `[permissions]`: what the kit says it reaches outside its folder.
@@ -1145,6 +1165,13 @@ impl KitManifest {
             if c.label.trim().is_empty() {
                 return Err(format!("Command {} needs a label", c.name));
             }
+            if matches!(c.effect, Some(Effect::Ui | Effect::SideEffect)) {
+                return Err(format!(
+                    "Command {}: effect is \"edit\" or \"query\" here",
+                    c.name
+                ));
+            }
+            c.needs.check(&c.name)?;
             for a in &c.args {
                 if a.is_empty() || !a.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
                     return Err(format!(

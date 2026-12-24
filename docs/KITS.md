@@ -293,6 +293,20 @@ line shows the answer on the status line. (`[[command]]` tables are the
 command-line commands above; a kit may have both, as long as the names
 differ.)
 
+`effect = "query"` marks a command that only answers: it answers like
+`answers = true`, also to `operandi.query`, adds no undo step, and every
+change its function tries is refused (`operandi-python/src/queries.rs`).
+
+**Grey and lit buttons.** `needs = { modes = ["edge"], selection = 1,
+item_kinds = ["mesh"] }`, on a `[[python.command]]` or a `[[command]]`, is
+checked from the scene alone (`kit_command_needs.rs`).
+`operandi.command_state(name, enabled=, reason=, lit=)` is the kit's own
+word, kept until its program stops (`kit_command_state.rs`). Both grey the
+kit's buttons and menu entries (UIC-223), and refuse the command from a
+key, a typed line or a script with the same reason. A kit that uses neither
+sees no change, and buttons that run Operandi's own commands stay as they
+were.
+
 **Jobs: the kit's own threads.** A kit may run threads (a socket, a
 watcher). Only Operandi's turn may call Operandi, so a thread hands work
 over:
