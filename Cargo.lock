@@ -3361,6 +3361,7 @@ dependencies = [
  "operandi-cycles",
  "operandi-files",
  "operandi-kit-api",
+ "operandi-kit-host",
  "operandi-kit-worker",
  "operandi-layout",
  "operandi-mcp",
@@ -3462,6 +3463,17 @@ name = "operandi-kit-api"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "operandi-kit-host"
+version = "0.1.0"
+dependencies = [
+ "operandi-core",
+ "operandi-kit-api",
+ "operandi-kit-worker",
+ "operandi-python",
  "serde_json",
 ]
 

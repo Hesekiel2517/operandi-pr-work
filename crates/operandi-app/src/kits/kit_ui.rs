@@ -295,7 +295,7 @@ impl Operandi {
             for v in &mut views {
                 resolve_icons(&kit.dir, &mut v.buttons);
             }
-            if self.kit_pythons.workers.has_widget(&m.kit.id) {
+            if self.kit_pythons.adapters.has_widget(&m.kit.id) {
                 let (widget, view) = super::kit_worker::widget_surfaces(&m.kit.id);
                 panels.extend(widget);
                 views.extend(view);
@@ -325,7 +325,7 @@ impl Operandi {
             .into_iter()
             .filter(|p| {
                 self.kit_ui.panel_kits.contains(&p.kit)
-                    || self.kit_pythons.workers.has_widget(&p.kit)
+                    || self.kit_pythons.adapters.has_widget(&p.kit)
             })
             .collect();
         let wanted: Vec<crate::palettes::Palette> = panels

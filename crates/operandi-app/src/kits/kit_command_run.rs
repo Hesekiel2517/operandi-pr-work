@@ -10,7 +10,6 @@
 //! own kit command table (`Editor::added_commands`, core's
 //! `kit_commands`) for the MCP bridge and headless scripts: per app, so
 //! two apps in one process (tests) never see each other's kits.
-use super::kit_worker;
 use crate::*;
 use operandi_core::command_runtime::{Call, CommandState, Origin};
 use operandi_core::kit_commands::{self, Effect, KitCommand};
@@ -165,7 +164,7 @@ impl Operandi {
         let mut job = callback_job(kit, &given)?;
         job.code = kit_jobs::answering(&job.code);
         let jobs = self.kit_pythons.workers.jobs(&kit.kit_id)?;
-        Script::start_in(&jobs, kit_worker::jobs::source(&job))
+        Script::start_in(&jobs, operandi_kit_host::source(&job))
             .map_err(|e| format!("{}: {e}", kit.decl.name))
     }
 

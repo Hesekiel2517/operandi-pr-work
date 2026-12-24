@@ -20,7 +20,6 @@
 //! renders or exports, the same rule as tool guides.
 pub(crate) mod view;
 
-use crate::kits::kit_worker::EvaluationPort;
 use eframe::egui;
 use operandi_core::Item;
 use operandi_core::fxhash::FxHashMap;
@@ -29,6 +28,7 @@ use operandi_core::kits::kit_items::{self, KitItemKind};
 use operandi_kit_api::fixture::{EvaluationKind, Reply};
 use operandi_kit_api::identity::{KitGeneration, RequestStamp, SnapshotBasis};
 use operandi_kit_api::interaction::{DrawPrimitive, Primitive};
+use operandi_kit_host::EvaluationPort;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -457,7 +457,17 @@ impl crate::Operandi {
     /// Collect item drawings and ask for changed ones (each frame, after
     /// the workers are polled).
     pub(crate) fn kit_item_draw_frame(&mut self, ctx: &egui::Context) {
-        let ports = self.kit_pythons.workers.draw_ports();
+        let ports = self
+            .kit_pythons
+            .workers
+            .running()
+            .map(|kit| {
+                (
+                    kit.id.to_owned(),
+                    Box::new(kit.evaluation) as Box<dyn DrawPort>,
+                )
+            })
+            .collect();
         let locators: Vec<bool> = std::iter::once(&self.display)
             .chain(self.displays.values())
             .map(|display| display.settings.drawing.locators)
