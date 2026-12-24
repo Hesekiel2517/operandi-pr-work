@@ -320,8 +320,9 @@ fn method_of(word: &str) -> Result<ContinuumMethod> {
 }
 
 fn kind_of(word: &str) -> Result<ContinuumKind> {
-    ContinuumKind::from_word(word)
-        .ok_or_else(|| format!("Unknown material {word}: sand, snow, soil, slurry or liquid"))
+    ContinuumKind::from_word(word).ok_or_else(|| {
+        format!("Unknown material {word}: sand, snow, soil, slurry, liquid or jelly")
+    })
 }
 
 /// The handler of `operandi.physics.continuum.*`.

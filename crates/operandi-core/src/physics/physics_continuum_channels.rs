@@ -20,7 +20,7 @@ use crate::physics_continua_commands::ContinuumCommand;
 
 /// The type and method words, in the order of each `ALL` (checked by a
 /// test).
-pub(crate) const KIND_WORDS: &[&str] = &["sand", "snow", "soil", "slurry", "liquid"];
+pub(crate) const KIND_WORDS: &[&str] = &["sand", "snow", "soil", "slurry", "liquid", "jelly"];
 pub(crate) const METHOD_WORDS: &[&str] = &["mls", "positionBased"];
 
 /// A Material Body channel: how it reads the settings (`|x| ...`) and the

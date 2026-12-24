@@ -211,6 +211,7 @@ fn mpm_material(c: &ContinuumSettings) -> op::MpmMaterial {
             bulk_modulus: v.bulk_modulus as f32,
             viscosity: v.viscosity as f32,
         },
+        ContinuumKind::Jelly => op::MpmMaterial::Elastic,
     }
 }
 
@@ -377,6 +378,7 @@ mod tests {
             (ContinuumKind::Snow, op::MpmMaterial::snow()),
             (ContinuumKind::Soil, op::MpmMaterial::soil()),
             (ContinuumKind::Slurry, op::MpmMaterial::liquid()),
+            (ContinuumKind::Jelly, op::MpmMaterial::elastic()),
         ] {
             let own = kind.own_values();
             let (e, nu, rho) = material.defaults();
@@ -418,6 +420,7 @@ mod tests {
                     bulk_modulus: 2.0e5,
                     viscosity: c.viscosity as f32,
                 },
+                ContinuumKind::Jelly => op::MpmMaterial::Elastic,
             };
             assert_eq!(mpm_material(&c), before, "{kind:?}");
         }

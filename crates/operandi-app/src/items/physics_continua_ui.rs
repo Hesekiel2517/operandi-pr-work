@@ -292,7 +292,7 @@ fn material_rows(
     )
     .response
     .on_hover_text(
-        "Sand, Snow, Soil and Slurry run on the material-point solver; Liquid on the FLIP solver",
+        "Sand, Snow, Soil, Slurry and Jelly run on the material-point solver; Liquid on the FLIP solver",
     );
     light(&["continuumResolution"], next.resolution != new.resolution);
     distance(

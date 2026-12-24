@@ -1734,8 +1734,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attached` (boolean): false takes them off; default true.
 - **`operandi.physics.cloth.freeze`** — Freeze Simulation on the selected (or given) cloth meshes: their points take the simulated shape at the current frame and the meshes stop being cloth. One undo step.
   - `item` (integer): The item; default the selected items.
-- **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry or liquid: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
-  - `type` (string): sand (default), snow, soil, slurry (a thick liquid on the material-point solver) or liquid (the FLIP solver).
+- **`operandi.physics.continuum.make`** — Make the selected (or given) closed meshes sand, snow, soil, slurry, liquid or jelly: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.
+  - `type` (string): sand (default), snow, soil, slurry (a thick liquid on the material-point solver), liquid (the FLIP solver) or jelly (an elastic solid: jelly, rubber, foam).
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.continuum.remove`** — Take the material settings off the selected (or given) meshes. One undo step.
   - `item` (integer): The item; default the selected items.

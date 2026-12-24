@@ -431,3 +431,10 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     stops pouring after frame 30 and the last of it falls. Undo three
     times: Keep Full is off and the cube only falls. Save, reopen: the rows
     stay.
+73. Jelly. Make a 0.4 m cube at y = 0.8 and choose Animate > Dynamics >
+    Materials > Make Jelly. On the Material Body tab the Type reads Jelly,
+    Stiffness 50000 Pa, Poisson's Ratio 0.4 and Density 1050 kg/m³;
+    Friction Angle, Cohesion, the snow rows and Bulk Modulus are greyed.
+    Play: the cube drops, squashes as it lands, wobbles and keeps its
+    shape. Preset > Rubber makes it bounce stiffly, Preset > Foam makes it
+    light and soft. Save, reopen: it is still jelly.

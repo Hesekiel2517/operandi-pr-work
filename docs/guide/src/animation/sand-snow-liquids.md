@@ -2,7 +2,7 @@
 <!-- requires-feature: physics -->
 # Sand, snow, soil and liquids
 
-A closed mesh can become a body of **material** that the physics solver fills with grains or liquid. Use it for a sandcastle that collapses, snow that drops off a roof, a pile of earth, mud that oozes, or a block of water that splashes into a tank.
+A closed mesh can become a body of **material** that the physics solver fills with grains or liquid. Use it for a sandcastle that collapses, snow that drops off a roof, a pile of earth, mud that oozes, a block of water that splashes into a tank, or a jelly that wobbles.
 
 The mesh only says where the material starts. At the solver's start frame its inside fills with thousands of small points. From then on they fall, pile, flow and bounce off the rigid bodies, and the mesh shows those points instead of its polygons.
 
@@ -17,6 +17,7 @@ Material bodies belong to a Dynamics Solver, like [rigid bodies](rigid-body-phys
    - **Make Soil** for damp earth that holds together.
    - **Make Slurry** for a thick liquid such as mud or honey.
    - **Make Liquid** for water that keeps its volume and splashes.
+   - **Make Jelly** for an elastic solid such as jelly, rubber or foam: it wobbles, bounces and springs back to its shape.
 
    The scene gets a Dynamics Solver if it has none, and the mesh gets a **Material Body** tab.
 3. Make the things it should land on **Colliders**, or Dynamic bodies.
@@ -34,7 +35,7 @@ Material needs no box of its own. With **Grow** on (the default) it moves freely
 
 Turn **Grow** off to hold the material in a box called the **domain**. The box's sides are walls, so a liquid sloshes against them like the sides of a tank. With **Automatic** on, the box is the mesh's bounds grown by **Margin** on every side (1 m by default), and it reaches down to the highest Collider or Kinematic body under the material. Turn Automatic off to type the box's corners. A bigger box costs memory and time even where it is empty. Materials from scenes saved before this setting have Grow off.
 
-A material that spreads too far for the solver's grid is held where it is (sand, snow, soil and slurry), or the liquid outside its starting box is taken away.
+A material that spreads too far for the solver's grid is held where it is (sand, snow, soil, slurry and jelly), or the liquid outside its starting box is taken away.
 
 While the material body is selected, the view shows its domain as a box: with Grow on the box around the material, which moves with it, and with Grow off the one it is simulated in. A dashed box means nothing is simulated, for example because the domain is too big; the tab says why. **Show Locators** off hides it.
 
@@ -43,7 +44,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 **Material**
 - **Enable**: off leaves the mesh as it is.
 - **Solver**: the Dynamics Solver it belongs to.
-- **Type**: Sand, Snow, Soil, Slurry or Liquid. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
+- **Type**: Sand, Snow, Soil, Slurry, Liquid or Jelly. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
 - **Preset**: fills in the type and every material value for a common material, as a starting point. It shows the preset's name while the values match it, and **Custom** once you change one.
 - **Resolution**: the distance between grains, or the voxel size for Liquid, from 0.1 mm to 10 m. Smaller is finer and much slower: half the distance makes eight times the points. Close-ups need very fine values: a 4 mm milk drop wants about 0.16 mm, and then the domain has to stay small (a few centimetres). A new material starts with a value that suits the size of its mesh, about 20 grains along the side of a cube, or 10 to 20 voxels for Liquid: 5 cm for a 1 m cube, 5 mm for a 10 cm heap of sand, 1 cm for a 10 cm glass of water. After that it stays as it is, also when you scale the mesh. **Estimate** below it says about how many grains or particles that makes, and **Frame Size** how much memory each simulated frame takes; a red line says so when it is more than the solver takes.
 - **Start Velocity**: how fast the material moves at the start, in m/s.
@@ -55,8 +56,8 @@ While the material body is selected, the view shows its domain as a box: with Gr
 
 **Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
 - **Density** (all but Liquid): mass per cubic metre, in kg/m³. A liquid's own Density is under Behaviour.
-- **Stiffness** (sand, snow, soil, MLS): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
-- **Poisson's Ratio** (sand, snow, soil): how much it bulges sideways when squeezed, from 0 to 0.49.
+- **Stiffness** (sand, snow, soil and jelly, MLS): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
+- **Poisson's Ratio** (sand, snow, soil and jelly): how much it bulges sideways when squeezed, from 0 to 0.49.
 - **Friction Angle** (sand and soil): how steep a pile can stand, in degrees.
 - **Cohesion** (soil): how much it holds together, in Pa.
 - **Critical Compression** and **Critical Stretch** (snow): how far snow can be squeezed or pulled, as a share of its size, before it packs or breaks for good. Smaller values make it crumble sooner.
@@ -104,6 +105,7 @@ The **Values** section gives every point of the body numbers the solver reads, t
 | Soil | Damp Soil, Wet Sand, Clay |
 | Slurry | Slurry, Mud, Honey |
 | Liquid | Water |
+| Jelly | Jelly, Rubber, Foam |
 
 The first preset of each type holds the type's own values. Changing the type alone keeps values you set yourself and uses the new type's own values for the rest.
 
@@ -115,11 +117,12 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 
 ## Scripts
 
-`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `attr:keepFull value:on` and `attr:keepFullStart value:10` make the mesh a tap that opens on frame 10 (`value:auto` for the solver's start or end; channel `continuumKeepFull`). `operandi.physics.query` lists the material bodies under `continua`.
+`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid, jelly), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `attr:keepFull value:on` and `attr:keepFullStart value:10` make the mesh a tap that opens on frame 10 (`value:auto` for the solver's start or end; channel `continuumKeepFull`). `operandi.physics.query` lists the material bodies under `continua`.
 
 ## Good to know
 
-- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time, except Position Based material and liquid with Compute set to Graphics Card.
+- Sand, snow, soil, slurry and jelly run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time, except Position Based material and liquid with Compute set to Graphics Card.
+- Jelly never gives for good: however far it is squashed or stretched, it springs back to its shape. It has no damping of its own, so a dropped block bounces a few times before it comes to rest. Stiffer jelly (Rubber) takes more steps per frame, so it simulates more slowly.
 - Material bodies with the MLS method, the same Resolution and overlapping domains push on each other: sand rests on snow, an elastic skin holds what is inside it. Others, and position-based ones, still pass through each other. No material mixes with cloth yet. A liquid can take particles, a closed cloth or another material body in (Take In), turning them into liquid.
 - Liquid sees a body as finely as its voxels: a floating body sits within about a voxel of where its density puts it, and a body smaller than two or three voxels is not held. Around a body that keeps moving, the liquid slowly loses volume: a few percent over some seconds in a small tank with one body, and more with several (four boxes in a 1 m tank took a sixth to a fifth of the water in 4 seconds).
 - A ground, bowl or plate without thickness holds liquid as a **Collider** or Kinematic body, whichever way its polygons face. A thin Dynamic body doesn't.
