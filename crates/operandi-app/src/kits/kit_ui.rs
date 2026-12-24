@@ -18,6 +18,7 @@ use operandi_core::kit_manifest::{
     KITS_MENU, MenuDecl, PANEL_STATUS, PanelButton, PanelField, PythonDecl,
 };
 use operandi_core::kit_panel::{self, KitPanel};
+use operandi_core::kits::kit_setting_rows;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -46,6 +47,8 @@ pub(crate) struct KitUi {
     /// Panels with a changed value whose `auto` buttons run when the
     /// pointer is let go.
     auto_due: std::collections::BTreeSet<String>,
+    /// Edits on a kit's Preferences page during a press.
+    pub(crate) setting_edits: super::kit_setting_page::Edits,
 }
 
 /// The key of the Browse… button beside file value `key`.
@@ -299,17 +302,19 @@ impl Operandi {
             for v in &mut views {
                 resolve_icons(&kit.dir, &mut v.buttons);
             }
-            if self.kit_pythons.workers.has_widget(&m.kit.id) {
+            if self.kit_pythons.adapters.has_widget(&m.kit.id) {
                 let (widget, view) = super::kit_worker::widget_surfaces(&m.kit.id);
                 panels.extend(widget);
                 views.extend(view);
             }
             self.show_kit_panels(&m.kit.id, &m.kit.name, &panels);
             kit_panel::set_kit_views(&m.kit.id, &m.kit.name, &views);
+            kit_setting_rows::set_kit(&m.kit.id, &m.kit.name, &m.settings);
         }
         for kit in self.kit_ui.panel_kits.difference(&on) {
             kit_panel::forget_kit(kit);
             kit_panel::forget_kit_views(kit);
+            kit_setting_rows::forget_kit(kit);
             self.kit_ui
                 .auto_due
                 .retain(|panel| !panel.split_once('.').is_some_and(|(owner, _)| owner == kit));
@@ -330,7 +335,7 @@ impl Operandi {
             .into_iter()
             .filter(|p| {
                 self.kit_ui.panel_kits.contains(&p.kit)
-                    || self.kit_pythons.workers.has_widget(&p.kit)
+                    || self.kit_pythons.adapters.has_widget(&p.kit)
             })
             .collect();
         let wanted: Vec<crate::palettes::Palette> = panels
@@ -394,9 +399,7 @@ impl Operandi {
                 String::new(),
             )
         };
-        let mut entries = self.kit_ui.menus.clone();
-        entries.extend(self.kit_pythons.workers.tool_menus(&self.kit_ui.menus));
-        if let Some(menu) = kits_menu(&entries, &make) {
+        if let Some(menu) = kits_menu(&self.kit_menu_entries(), &make) {
             let at = menus
                 .iter()
                 .position(|m| m.id == "menu.help")
@@ -419,31 +422,11 @@ impl Operandi {
         self.kit_widget_ui(ui, super::kit_widget::Surface::Panel, panel_id);
         let (sections, mut values) = panel_sections(&p);
         let tabs = vec![form::panel::Tab::new(&p.decl.label, sections)];
-        // Folded sections stay folded across restarts (UIC-106).
-        let memory_key = format!("Kit Panel: {panel_id}");
-        let mut state = self.dialog_memory.panel(&memory_key);
-        let changes = form::panel::show(
-            ui,
-            panel_id,
-            &tabs,
-            &mut state,
-            &mut values,
-            &Default::default(),
-        );
-        self.text_editors.extend(changes.text_ids.iter().copied());
-        if changes.state {
-            self.dialog_memory.set_panel(&memory_key, state);
-            if let Err(error) = self
-                .dialog_memory
-                .save(&self.environment.paths().dialog_values())
-            {
-                self.status = format!("Could not keep the panel's folds: {error}");
-            }
-        }
+        let changed = self.kept_form_panel(ui, panel_id, &tabs, &mut values);
         for img in &p.decl.images {
             panel_image(ui, img);
         }
-        for key in changes.keys {
+        for key in changed {
             if let Some(i) = key.strip_prefix("button").and_then(|i| i.parse().ok()) {
                 self.press_kit_panel_button(panel_id, i);
             } else if let Some(field) = key.strip_prefix(BROWSE) {
@@ -463,6 +446,32 @@ impl Operandi {
         if !ui.input(|i| i.pointer.any_down()) && self.kit_ui.auto_due.remove(panel_id) {
             self.apply_kit_panel(&p, panel_id);
         }
+    }
+
+    /// Draws `tabs` as a kit's form panel `id`; the rows changed and
+    /// buttons pressed. Folded sections stay folded across restarts
+    /// (UIC-106).
+    pub(crate) fn kept_form_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        tabs: &[form::panel::Tab],
+        values: &mut form::Values,
+    ) -> Vec<String> {
+        let memory_key = format!("Kit Panel: {id}");
+        let mut state = self.dialog_memory.panel(&memory_key);
+        let changes = form::panel::show(ui, id, tabs, &mut state, values, &Default::default());
+        self.text_editors.extend(changes.text_ids.iter().copied());
+        if changes.state {
+            self.dialog_memory.set_panel(&memory_key, state);
+            if let Err(error) = self
+                .dialog_memory
+                .save(&self.environment.paths().dialog_values())
+            {
+                self.status = format!("Could not keep the panel's folds: {error}");
+            }
+        }
+        changes.keys
     }
 
     fn apply_kit_panel(&mut self, panel: &KitPanel, panel_id: &str) {
@@ -519,16 +528,7 @@ impl Operandi {
             return;
         };
         let current = p.values.get(key).and_then(Value::as_str).unwrap_or("");
-        // A kit's default may start at the home folder ("~/Documents/…").
-        let current = match (current.strip_prefix("~/"), crate::backdrop_ui::dirs_home()) {
-            (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
-            _ => current.to_owned(),
-        };
-        let (folder, name) = crate::file_chooser::split(&current);
-        let folder = Some(folder)
-            .filter(|f| f.is_dir())
-            .or_else(crate::backdrop_ui::dirs_home)
-            .unwrap_or_default();
+        let (folder, name) = crate::file_chooser::panel_start(current);
         let request = crate::file_chooser::Choose::KitFile {
             folder,
             name,

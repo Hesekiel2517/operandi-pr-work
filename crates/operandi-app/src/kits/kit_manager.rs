@@ -17,6 +17,7 @@
 use crate::*;
 use operandi_core::kit_folder::{self, FoundKit, KitState, Package};
 use operandi_core::kit_manifest::KitManifest;
+use operandi_core::kits::kit_settings;
 use operandi_core::kits::kit_worker_package::{WorkerPackage, is_worker_folder};
 use operandi_kit_worker::api::MANIFEST_API;
 
@@ -45,6 +46,9 @@ struct InstallAsk {
 }
 
 /// The Kit Manager's other questions.
+/// The Remove dialog's checkbox row.
+const KEEP_SETTINGS: &str = "keep-settings";
+
 enum Ask {
     /// Turn kit `0` on: its trust summary (UIC-97).
     TurnOn(String, form::Dialog),
@@ -58,6 +62,14 @@ enum Ask {
 }
 
 impl KitManager {
+    /// Tests: the open Remove Kit dialog.
+    #[cfg(test)]
+    pub(crate) fn remove_dialog(&mut self) -> Option<&mut form::Dialog> {
+        match &mut self.ask {
+            Some(Ask::Remove(_, d)) => Some(d),
+            _ => None,
+        }
+    }
     /// Whether a kit dialog is open (the app's modal list).
     pub(crate) fn dialog_open(&self) -> bool {
         self.install.is_some() || self.ask.is_some()
@@ -142,6 +154,9 @@ pub(crate) fn kit_adds(m: &KitManifest) -> Vec<String> {
         let labels: Vec<&str> = m.panels.iter().map(|p| p.label.as_str()).collect();
         adds.push(format!("panels {}", labels.join(", ")));
     }
+    if !m.settings.is_empty() {
+        adds.push(format!("preferences (Preferences > Kits > {})", m.kit.name));
+    }
     if m.python.is_some() {
         adds.push("a Python part (needs Python scripting)".into());
     }
@@ -166,6 +181,7 @@ pub(crate) fn kit_adds_counted(m: &KitManifest) -> Vec<String> {
         count(m.meshops.len(), "mesh operation", "mesh operations"),
         count(m.menus.len(), "menu entry", "menu entries"),
         count(m.panels.len(), "panel", "panels"),
+        count(m.settings.len(), "preference", "preferences"),
     ]
     .into_iter()
     .flatten()
@@ -368,7 +384,14 @@ impl Operandi {
                 _ => self.status = format!("Kit {id} asks again when its files change"),
             },
             Ask::Remove(id, mut d) => match self.show_form(ctx, &mut d) {
-                form::Outcome::Ok => self.execute(&format!("operandi.kit.remove id:{id}")),
+                form::Outcome::Ok => {
+                    let keep = if d.values.bool(KEEP_SETTINGS) {
+                        " keepSettings:true"
+                    } else {
+                        ""
+                    };
+                    self.execute(&format!("operandi.kit.remove id:{id}{keep}"));
+                }
                 form::Outcome::Open => self.kit_manager.ask = Some(Ask::Remove(id, d)),
                 _ => self.status = format!("Kit {id} kept"),
             },
@@ -404,7 +427,7 @@ impl Operandi {
         self.kit_manager.ask = Some(match WorkerPackage::read(folder) {
             Ok(package) => {
                 let mut message = turn_on_message(&package.manifest);
-                match super::kit_worker::interaction_review(&package) {
+                match operandi_kit_host::interaction_review(&package) {
                     Ok(details) => {
                         for detail in details {
                             message.push('\n');
@@ -449,7 +472,14 @@ impl Operandi {
             "Remove kit {id}? Its folder is deleted:\n{}\nScenes that use it still open; its parts show as missing.",
             folder.display()
         );
-        let d = form::Dialog::confirm("Remove Kit", &message).ok_label("Remove");
+        let mut rows = vec![form::Row::message(&message)];
+        if kit_settings::has_any(&self.environment.paths().kit_settings(), id) {
+            rows.push(
+                form::Row::check(KEEP_SETTINGS, "Keep Its Settings", false)
+                    .tip("The kit finds them again if you install it later"),
+            );
+        }
+        let d = form::Dialog::with_defaults("Remove Kit", rows).ok_label("Remove");
         self.kit_manager.ask = Some(Ask::Remove(id.to_owned(), d));
     }
 

@@ -62,12 +62,12 @@ when it has a command: kit commands and Python run any command line.
 | Material board nodes and port types | Yes | `[[material]]` | `nodes/kit_links.rs` |
 | Worker runtimes | Yes | `[runtime]` | `kits/kit_worker_package.rs` |
 | Channel drivers and Schematic channel modifiers | Yes | `[[channel_driver]]` | `kits/kit_driver_package.rs` |
-| API 4 workers calling Operandi (`start`, `stop`, `post`, `every`) | Yes | - | app `kits/kit_worker/jobs.rs`, `operandi-python/src/kit_worker/jobs.rs` |
+| API 4 workers calling Operandi (`start`, `stop`, `post`, `every`) | Yes | - | `operandi-kit-host/src/jobs.rs`, `operandi-python/src/kit_worker/jobs.rs` |
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
 | Key bindings | Planned | - | app `window_layout/layout_keys.rs` |
-| Preferences of its own | No | - | app `settings/prefs_commands.rs` |
+| Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
 | Interactive tools | No | - | `command_registry/tool_ids.rs` |
 | Falloff kinds | No | - | `deformers/falloff.rs` |
 | Other Shader Tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
@@ -459,6 +459,52 @@ command line can run now, with the reason when it can't. Only the app
 answers these (`operandi.view.list`, `operandi.view.pick`,
 `operandi.snapping.query`, `operandi.command.state`).
 
+**Asking the person.** A kit's command, timer or `post`ed job, and any
+script, can stop to ask. The dialogs are Operandi's own, so a kit gives
+words and values and never draws one:
+
+| Call | Shows | Answer |
+|---|---|---|
+| `message(text, title, kind)` | the text and OK | none |
+| `ask(text, buttons, default, title)` | the text and the buttons | the index of the one pressed |
+| `ask_values(title, fields)` | one row per field, as last accepted | `{key: value}`, `None` when canceled |
+| `pick_file(mode, filters, start, multiple, title)` | the system's file panel (`open`, `save`, `folder`) | a path, a list with `multiple`, `None` when canceled |
+| `status(text)` | the status line, without waiting | none |
+
+`ask` presses its first button for Return, and for Escape the one named
+Cancel, else the last, so put the harmless answer last. `ask_values`
+takes a `[[panel.field]]`'s `key`, `label`, `kind`, `default`, `min`,
+`max` and `choices`, plus `tooltip`; `color` is a kind too and `file`
+isn't (use `pick_file`). Its accepted values are kept under the kit and
+the title. The window stays live while a question is up, but no other
+script or kit job runs until it is answered, so a timer shouldn't ask.
+Where there is no window to ask in (the headless bridge, and the MCP
+bridge's `python_run`), `message` and `status` print, `ask` answers
+`default`, `ask_values` the fields' defaults and `pick_file` `None`. Code:
+`operandi-app/src/commands/script_ask.rs`.
+
+**Progress and Cancel.**
+
+```python
+with operandi.progress("Bake Frames", total=len(frames)) as bar:
+    for frame in frames:
+        if bar.cancelled:
+            raise operandi.Cancelled
+        bake(frame)
+        bar.step(f"Frame {frame}")
+```
+
+This shows a window with a bar and Cancel once the job has run for half a
+second; `bar.step(text)` counts a step, `bar.set(done, text)` says how
+many are done, and without a `total` the bar only moves. `bar.cancelled`
+turns True after Cancel. `raise operandi.Cancelled` then ends the job and
+undoes everything it did; finishing normally keeps it. Report progress
+from the start of a long job: that also keeps all of it within reach of
+Undo. A script that doesn't look at `cancelled` can be stopped from the
+same window two seconds later, which undoes it too. Any other error keeps
+what the script did so far, as one undo step. Without a window there is no
+bar and `cancelled` stays False.
+
 **Following the viewport.** `operandi.view.camera`, in Python
 `operandi.view_camera()`, answers the active 3D view's eye in the same
 shape as the snapshot's camera (world rows, horizontal field of view,
@@ -710,6 +756,28 @@ changes (once the pointer is let go), so the panel applies itself.
   back, and removing a kit forgets its values. An Operandi from before
   2026-12-24 refuses a kit that uses `remember`; set `min_operandi`. Code:
   `operandi-app/src/kits/kit_panel_memory.rs`.
+- **Settings.** `operandi.settings.get(key, default)`, `.set(key, value)`,
+  `.remove(key)` and `.all()` keep what isn't a panel value between
+  sessions: JSON values in `kit-settings/<kit id>.json` in the data folder,
+  written whole each time. The folder is beside the Kits folder, not in it,
+  because every folder in there is a kit. Removing a kit forgets its
+  settings; the Remove dialog offers Keep Its Settings when there are any
+  (`operandi.kit.remove keepSettings:true`). Hosts without a data folder
+  (the headless bridge) keep them until Python ends. Code:
+  `operandi-core/src/kits/kit_settings.rs`.
+- **A Preferences page.** `[[setting]]` rows (`key`, `label`, `kind`,
+  `default`, `min`/`max`, `choices`, `extensions`, `folder`, `hint`,
+  `section`) make the page Preferences > Kits > <kit name> while the kit is
+  on. They are the kit's settings above: `operandi.settings.get(key)` gives
+  a row's value, its default until someone changes it, and `.set` refuses a
+  value that doesn't fit the row. `pref.value kit.<kit id>.<key>` sets or
+  reads one. Values are metres, radians and fractions, as in every table
+  but `[[panel.field]]`. The file holds only values off their default, and
+  a choice by its name. Reset Panel and Reset Preferences put the rows back
+  and leave the kit's other settings alone. An Operandi from before
+  `[[setting]]` refuses the kit; set `min_operandi`. Code:
+  `operandi-core/src/kits/kit_setting_rows.rs`,
+  `operandi-app/src/kits/kit_setting_page.rs`.
 
 Not in API 2 yet: lights and instances in the
 snapshot, change events, `mesh_set` with normals and hard edges.

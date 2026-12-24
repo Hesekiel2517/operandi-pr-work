@@ -605,6 +605,7 @@ impl Operandi {
             // A query's answer; nothing changed.
             Some(Ok(Some(answer))) => self.status = answer,
             Some(Ok(None)) => {
+                let steps = self.editor.history.history_serial;
                 self.editor = staged;
                 // Numeric field drafts describe the scene before the line.
                 self.clear_fields();
@@ -615,6 +616,7 @@ impl Operandi {
                     .editor
                     .command_note
                     .take()
+                    .or_else(|| self.frame_move_note(text, steps))
                     .unwrap_or_else(|| "Ready".into());
             }
             // A refusal is the line's failure: scripts and kit commands

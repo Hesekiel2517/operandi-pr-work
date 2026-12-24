@@ -3625,9 +3625,7 @@ impl ViewportGpu {
         let looks = &self.looks[&view];
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
         pass.set_bind_group(2, scene, &[]);
-        let fill_pipeline = self
-            .material_fill_pipelines()
-            .map_or(&self.raster.world.fill, |set| &set.fill);
+        let fill_pipeline = self.full_fill_pipeline(world);
         // Full fills, then slim ones (fill_slim.rs) with their own pipeline.
         let mut runs = [Runs::default(), Runs::default()];
         for (id, _, geometry, _, group, _) in &world.items {
@@ -3714,6 +3712,20 @@ impl ViewportGpu {
         }
     }
 
+    /// The opaque pipeline of full fills in `world`'s view: the one whose
+    /// corners hand on no tints, unless one of its looks shows a tint.
+    fn full_fill_pipeline(&self, world: &WorldDraw) -> &wgpu::RenderPipeline {
+        let set = self.material_fill_pipelines();
+        if world
+            .looks
+            .iter()
+            .any(|look| look.weights || look.distortion)
+        {
+            set.map_or(&self.raster.world.fill, |set| &set.fill)
+        } else {
+            set.map_or(&self.raster.world.fill_untinted, |set| &set.fill_untinted)
+        }
+    }
     /// Grid and live-render compositing both replace the fill bindings.
     fn bind_world_fills(&self, pass: &mut wgpu::RenderPass<'_>, view: u32) {
         pass.set_bind_group(0, &self.cameras[&view].1, &[]);
@@ -5672,6 +5684,37 @@ fn trim_fill(in: TrimOut) -> FillOut {
   f.inst_r0 = vec4<f32>(1.0, 0.0, 0.0, 0.0); f.inst_r1 = vec4<f32>(0.0, 1.0, 0.0, 0.0); f.inst_r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
   return f;
 }
+// A full fill's opaque pass in a view that shows no tint (Show Weight
+// Maps and Show UV Distortion off: `op_tint` then reads neither): `TrimOut`
+// without the tints, the UVs riding in the spare fourth numbers of the
+// normal and the item's own point. As many outputs as `LeanOut`, two
+// numbers more. A 47M-triangle model kept in full corners drew in 25.7 ms
+// with `LeanOut`'s six outputs and 35.1 ms with `TrimOut`'s nine
+// (M1 Max, 2026-12-24): the outputs cost, not the corners.
+struct UvOut {
+  @builtin(position) @invariant position: vec4<f32>,
+  @location(0) color: vec4<f32>,
+  @location(1) normal_u: vec4<f32>,
+  @location(2) map: vec4<f32>,
+  @location(3) local_v: vec4<f32>,
+  @location(4) @interpolate(flat) program: u32,
+  @location(5) rel: vec3<f32>,
+};
+@vertex fn vs_fill_uv(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> UvOut {
+  let f = diffuse_vertex(diffuse, p, n, c, m, uv, program);
+  var out: UvOut; out.position = f.position; out.color = f.color; out.normal_u = vec4<f32>(f.normal, f.uv.x); out.map = f.map;
+  out.local_v = vec4<f32>(f.local, f.uv.y); out.program = f.program; out.rel = f.rel;
+  if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
+  return out;
+}
+// `vs_fill`'s outputs again from `vs_fill_uv`'s, with no tints.
+fn uv_fill(in: UvOut) -> FillOut {
+  var f: FillOut; f.position = in.position; f.color = in.color; f.world = in.rel + cam.eye.xyz; f.normal = in.normal_u.xyz;
+  f.map = in.map; f.local = in.local_v.xyz; f.uv = vec2<f32>(in.normal_u.w, in.local_v.w); f.program = in.program;
+  f.tint_w = vec4<f32>(0.0); f.tint_d = vec4<f32>(0.0); f.rel = in.rel;
+  f.inst_r0 = vec4<f32>(1.0, 0.0, 0.0, 0.0); f.inst_r1 = vec4<f32>(0.0, 1.0, 0.0, 0.0); f.inst_r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+  return f;
+}
 // What a slim fill's Instancer copies hand their pixels: `LeanOut` and
 // the copy's rows, which material programs read normals with.
 struct LeanCopyOut {
@@ -5777,6 +5820,7 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
 @fragment fn fs_fill(in: FillOut) -> @location(0) vec4<f32> { return fill_pixel(in); }
 @fragment fn fs_fill_lean(in: LeanOut) -> @location(0) vec4<f32> { return fill_pixel(lean_fill(in)); }
 @fragment fn fs_fill_trim(in: TrimOut) -> @location(0) vec4<f32> { return fill_pixel(trim_fill(in)); }
+@fragment fn fs_fill_uv(in: UvOut) -> @location(0) vec4<f32> { return fill_pixel(uv_fill(in)); }
 @fragment fn fs_fill_copy(in: LeanCopyOut) -> @location(0) vec4<f32> { return fill_pixel(copy_fill(in)); }
 fn fill_pixel(in: FillOut) -> vec4<f32> {
   // Opaque scratch alpha carries effect eligibility until the composite.
@@ -6314,6 +6358,7 @@ fn fill_pixel_entry(entry: &str) -> &'static str {
     match entry {
         "vs_fill_lean" => "fs_fill_lean",
         "vs_fill_trim" => "fs_fill_trim",
+        "vs_fill_uv" => "fs_fill_uv",
         "vs_fill_copy_inst" => "fs_fill_copy",
         _ => "fs_fill",
     }
@@ -6554,6 +6599,7 @@ fn world_pipelines(
         make_with(entry, stride, attributes, cull, depth_write, false, false)
     };
     let fill = fill_pipeline(device, &layout, samples, &shader);
+    let fill_untinted = untinted_fill_pipeline(device, &layout, samples, &shader);
     let overlay = make("vs_fill", FILL_STRIDE, &fill_attributes, true, false);
     let edges = make("vs_edge", EDGE_STRIDE, &edge_attributes, false, false);
     let strokes = StrokePipelines {
@@ -6617,6 +6663,7 @@ fn world_pipelines(
         wire_marks,
         instanced,
         fill,
+        fill_untinted,
         overlay,
         edges,
         dots,
@@ -6814,6 +6861,22 @@ fn fill_pipeline(
         samples,
         shader,
         (fill_entry("vs_fill_trim", "vs_fill"), FULL_FILL),
+    )
+}
+/// `fill_pipeline` for views that show no tint (`Look::tints`): the
+/// corners hand their pixels no tints (`vs_fill_uv`).
+fn untinted_fill_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    samples: u32,
+    shader: &wgpu::ShaderModule,
+) -> wgpu::RenderPipeline {
+    fill_pipeline_for(
+        device,
+        layout,
+        samples,
+        shader,
+        (fill_entry("vs_fill_uv", "vs_fill"), FULL_FILL),
     )
 }
 /// `fill_pipeline` for Instancer copies drawn by instancing
@@ -7138,6 +7201,7 @@ fn compile_fill_pipelines(
         samples,
         fill_inst: fill_inst_pipeline(device, layout, samples, shader),
         fill: fill_pipeline(device, layout, samples, shader),
+        fill_untinted: untinted_fill_pipeline(device, layout, samples, shader),
         glass: glass_pipelines(device, layout, samples, shader),
     }
 }
@@ -7278,6 +7342,8 @@ struct StrokePipelines {
 /// The resident-mesh pipelines (`world_pipelines`).
 struct WorldPipelines {
     fill: wgpu::RenderPipeline,
+    /// `fill` for views that show no tint (`untinted_fill_pipeline`).
+    fill_untinted: wgpu::RenderPipeline,
     overlay: wgpu::RenderPipeline,
     edges: wgpu::RenderPipeline,
     dots: wgpu::RenderPipeline,

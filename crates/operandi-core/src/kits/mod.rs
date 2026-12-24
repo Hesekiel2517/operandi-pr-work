@@ -23,6 +23,8 @@ pub mod kit_panel;
 pub mod kit_progress;
 pub mod kit_reference;
 pub mod kit_render;
+pub mod kit_setting_rows;
+pub mod kit_settings;
 pub mod kit_structure;
 pub mod kit_tool_background;
 pub mod kit_tool_decl;

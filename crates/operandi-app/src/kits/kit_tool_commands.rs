@@ -5,20 +5,19 @@ use super::kit_ui::KitMenu;
 use crate::*;
 use operandi_core::kit_manifest::{KITS_MENU, MenuDecl};
 use operandi_core::kit_tools;
-use operandi_core::kits::kit_contract::KitContract;
+use operandi_kit_host::RunningKit;
 
 /// The menu entries of the kit's tools that none of the `written`
 /// `[[menu]]` lines starts: Kits > the kit > the tool.
-pub(super) fn menu_entries(contract: &KitContract, written: &[KitMenu]) -> Vec<KitMenu> {
-    let kit = &contract.kit;
-    let tools = contract.tools.iter();
+fn menu_entries(kit: &RunningKit<'_>, written: &[KitMenu]) -> Vec<KitMenu> {
+    let tools = kit.tools.iter();
     tools
-        .map(|tool| (tool, kit_tools::name(&kit.id, &tool.id)))
+        .map(|tool| (tool, kit_tools::name(kit.id, &tool.id)))
         .filter(|(_, name)| !written.iter().any(|menu| starts(&menu.decl.command, name)))
         .map(|(tool, name)| KitMenu {
-            kit: kit.id.clone(),
+            kit: kit.id.to_owned(),
             decl: MenuDecl {
-                path: format!("{KITS_MENU}/{}/{}", plain(&kit.name), plain(&tool.label)),
+                path: format!("{KITS_MENU}/{}/{}", plain(kit.name), plain(&tool.label)),
                 command: format!("tool.set {name} on"),
                 key: None,
                 separator_before: false,
@@ -44,6 +43,15 @@ fn plain(text: &str) -> String {
 }
 
 impl Operandi {
+    /// The Kits menu's entries: the kits' own, then a line for each tool
+    /// they don't start.
+    pub(super) fn kit_menu_entries(&self) -> Vec<KitMenu> {
+        let written = &self.kit_ui.menus;
+        let running = self.kit_pythons.workers.running();
+        let tools = running.flat_map(|kit| menu_entries(&kit, written));
+        written.iter().cloned().chain(tools).collect()
+    }
+
     /// `tool.set kit.<kit id>.<tool id> on|off|?`.
     pub(crate) fn kit_tool_set(&mut self, name: &str, mode: &str) {
         let Some(tool) = kit_tools::named(name) else {

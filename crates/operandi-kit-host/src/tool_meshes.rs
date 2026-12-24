@@ -2,12 +2,12 @@
 //!
 //! While a live tool's values change its mesh doesn't, so the worker gets
 //! it once and keeps it until Operandi says it is done with it.
-use super::evaluation::EvaluationPort;
+use crate::evaluation::EvaluationPort;
 use operandi_core::kit_tools::{Call, Input};
 use serde_json::json;
 use std::sync::{Mutex, MutexGuard, PoisonError, Weak};
 
-pub(super) struct ToolMeshes {
+pub(crate) struct ToolMeshes {
     port: EvaluationPort,
     sent: Mutex<Vec<Sent>>,
 }
@@ -24,7 +24,7 @@ struct Sent {
 }
 
 impl ToolMeshes {
-    pub(super) fn new(port: EvaluationPort) -> Self {
+    pub(crate) fn new(port: EvaluationPort) -> Self {
         Self {
             port,
             sent: Mutex::default(),
@@ -36,7 +36,7 @@ impl ToolMeshes {
     }
 
     /// Runs the tool's function and waits for its mesh.
-    pub(super) fn run(&self, call: &Call) -> Result<Box<dyn AsRef<[u8]>>, String> {
+    pub(crate) fn run(&self, call: &Call) -> Result<Box<dyn AsRef<[u8]>>, String> {
         let basis = call.input.basis;
         let known = self
             .sent()
@@ -71,7 +71,7 @@ impl ToolMeshes {
     }
 
     /// Lets the worker drop what no preview needs. Never waits.
-    pub(super) fn release(&self) {
+    pub(crate) fn release(&self) {
         let mut sent = self.sent();
         let done: Vec<Sent> = sent
             .extract_if(.., |sent| sent.input.strong_count() == 0)

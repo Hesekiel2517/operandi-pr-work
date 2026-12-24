@@ -64,6 +64,7 @@ function of the same name.
 | `label` | yes | Its name in the undo list, after the kit's name. |
 | `description` | no | One sentence about it. |
 | `args` | no | The names of the values it takes. |
+| `answers` | no | `true` hands the function's return value to the script that ran the command. |
 
 - Give values by name: `my_kit.tidy keep:Camera`. Values by position
   aren't read.
@@ -74,8 +75,9 @@ function of the same name.
   code runs.
 - The command waits its turn and then runs as one undo step, named after
   the kit and the label. If it changes nothing, there is no undo step.
-- What the function returns is not used. Show a result on a panel's status
-  line, or `print` it.
+- What the function returns is not used, unless the command says
+  `answers = true`. Then a script that runs it with `operandi.run` gets
+  the returned value back.
 
 ### Errors
 
@@ -135,8 +137,8 @@ The list is your promise to the person, so keep it complete.
 - Items, channels, tags, meshes, materials, lights, cameras and
   animation, with the functions on the
   [Python reference](../scripting/python-reference.md).
-- Which items are selected: `selected` in `operandi.items()`. The
-  functions don't tell you which points, edges or polygons are selected.
+- Which items are selected: `selected` in `operandi.items()`. Which points,
+  edges or polygons are: `operandi.selection()`.
 - The scene as a renderer sees it: [Reading the
   scene](scene-data.md).
 

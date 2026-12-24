@@ -103,7 +103,7 @@ pub(super) const COMMANDS: &[Entry] = &[
                 "integer",
                 "The Mesh Light's item id; default the active item.",
             ),
-            jreq("mesh", "string", "The mesh item id, or \"none\"."),
+            jreq("mesh", "string", "The mesh item id, or \"none\". A Mesh Light that renders replaces this mesh in the render, so hiding the light from the camera hides the mesh too: give it a copy to keep the part."),
         ],
         )
         .example("light.mesh mesh:none"),
@@ -266,7 +266,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .undo()
         .headless(
-            "Set the smooth-shading rule (one for every mesh: the default material's smoothing). Fields not given keep their value. Viewport, exports and renders all use it.",
+            "Set the smooth-shading rule (one for every mesh: the default material's smoothing). Fields not given keep their value. Viewport, exports and renders all use it; a material's own smoothing and smoothing_angle are kept but not used yet.",
             &[
             jopt(
                 "amount",
