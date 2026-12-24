@@ -144,6 +144,16 @@ pub(crate) fn kit_importer_for_path(path: &Path) -> Option<KitImporter> {
     operandi_core::kit_import::kit_importer_for(&ext)
 }
 
+/// The bar of the import and update progress windows. Work that reports no
+/// fraction gets a moving bar; one that does still shows motion between
+/// its reports (a step of a big import can take seconds).
+pub(crate) fn progress_bar(fraction: Option<f32>) -> egui::ProgressBar {
+    match fraction {
+        Some(f) => egui::ProgressBar::new(f).show_percentage().animate(true),
+        None => egui::ProgressBar::new(0.).animate(true),
+    }
+}
+
 impl Operandi {
     /// File > Import (the menu or the file panel) of `path`: a file type a
     /// kit adds asks its options and imports in the background, as does a
@@ -349,14 +359,7 @@ impl Operandi {
             crate::dialog_place::modal(ctx, Id::new("Kit import progress")).show(ctx, |ui| {
                 ui.set_max_width(360.);
                 ui.label(RichText::new(format!("{what} {name}")).strong());
-                // A helper that reports no fraction gets a moving bar;
-                // one that does still shows motion between its reports
-                // (a step of a big import can take seconds).
-                let bar = match progress.fraction {
-                    Some(f) => egui::ProgressBar::new(f).show_percentage().animate(true),
-                    None => egui::ProgressBar::new(0.).animate(true),
-                };
-                ui.add(bar);
+                ui.add(progress_bar(progress.fraction));
                 let stage = if canceling {
                     "Canceling…".to_owned()
                 } else if progress.text.is_empty() {
