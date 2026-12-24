@@ -22,6 +22,7 @@
 //! `hierarchy`); reference files store them as links and a tag (BOP-01,
 //! MM-02/03), which the LXO reader and writer translate.
 use crate::boolean::{BooleanOp, Gathered, Input, boolean_with};
+use crate::boolean_smoothing::Kinds;
 use crate::meshop_types::{
     Field, FieldKind, OpContext, OpDef, Source, Typed, TypedOp, field_links,
 };
@@ -81,7 +82,7 @@ impl TypedOp for BooleanMeshOp {
             return Ok(ctx.input.clone());
         };
         // Union All's UVs weren't measured.
-        Ok(boolean_with(&g, op, &what, self.mode != 4)?.0)
+        Ok(boolean_with(&g, op, &what, self.mode != 4, Kinds::Join)?.0)
     }
 }
 

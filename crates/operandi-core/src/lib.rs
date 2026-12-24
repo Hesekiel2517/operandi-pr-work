@@ -107,7 +107,7 @@ pub use slicing::{
     axis_slice, boolean, dicer, drill, multi_slice, path_slice, point_loop, slice, slice_solid,
 };
 #[allow(unused_imports)]
-pub(crate) use slicing::{boolean_uvs, support_edges};
+pub(crate) use slicing::{boolean_smoothing, boolean_uvs, support_edges};
 mod meshops;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_geometry;
