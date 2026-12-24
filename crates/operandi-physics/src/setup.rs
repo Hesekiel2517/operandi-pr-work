@@ -19,7 +19,7 @@ use crate::constraint::{
     validate_constraint_tracks,
 };
 use crate::error::{PhysicsError, Result};
-use crate::forces::{ForceDesc, ForceId, GoalDesc, validate_force, validate_goal};
+use crate::forces::{ForceDesc, ForceId, ForceKind, GoalDesc, validate_force, validate_goal};
 use crate::particles::{ParticleSystemDesc, ParticleSystemId, validate_system};
 
 /// A point or direction in metres, metres per second or radians per second.
@@ -836,6 +836,14 @@ impl SimSetup {
                     || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
             })?;
+            if let ForceKind::Flow { domain } = force.kind
+                && smokes.binary_search(&domain).is_err()
+            {
+                return invalid(format!(
+                    "force {} reads smoke domain {}, which the setup doesn't have",
+                    force.id.0, domain.0
+                ));
+            }
         }
         let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();
         goal_bodies.sort();

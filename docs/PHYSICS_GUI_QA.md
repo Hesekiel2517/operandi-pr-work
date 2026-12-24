@@ -378,3 +378,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     upward and the flame looks fuller; the smoke and the way the fire
     rises don't change. Undo puts 0 back. Save, reopen: Flame Life is
     0.05 s.
+67. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
+    Source at y = 0.3 and give the source Velocity [0, 2, 0]. Add
+    Particles (Point Emitter) at y = 0.8 with Gravity Scale 0, Rate 0,
+    Burst 50, Speed 0. Choose Animate > Dynamics > Forces > Add Smoke Flow Force:
+    the Force tab shows Type Smoke Flow and Flow Domain the fire's domain,
+    and the viewport draws three rising wisps. Play: the particles rise
+    with the flame and spread where it curls; switch the force off: they
+    hang still. Put a pinned cloth and a small dynamic box in the plume:
+    both are blown up. Set Flow Domain to None: the solver's tab names the
+    force. Save, reopen: Type and Flow Domain stay.

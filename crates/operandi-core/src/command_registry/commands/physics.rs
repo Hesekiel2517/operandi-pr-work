@@ -339,7 +339,7 @@ const FORCE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "type",
         "string",
-        "directional, wind, radial, newton, drag, vortex, turbulence or surface; default directional.",
+        "directional, wind, radial, newton, drag, vortex, turbulence, surface or flow (a Smoke Domain's air); default directional.",
     ),
     jopt(
         "position",
@@ -351,12 +351,12 @@ const FORCE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface or byValue.",
+        "type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface, domain or byValue.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.",
+        "The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a Smoke Domain item id (or none) for domain, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind and flow 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.",
     ),
     jopt("item", "integer", "The force; default the selected ones."),
 ];
@@ -555,7 +555,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.glue"),
-    script("operandi.physics.force.add", Items, "Adds a Dynamics Force (directional, wind, radial, newton, drag, vortex, turbulence or surface) and selects it.")
+    script("operandi.physics.force.add", Items, "Adds a Dynamics Force (directional, wind, radial, newton, drag, vortex, turbulence, surface or flow) and selects it.")
         .on_editor(
             "Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.",
             FORCE_ADD_ARGS,

@@ -246,7 +246,7 @@ impl MpmWorld {
         state: &mut [MpmFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
-        frame: i32,
+        (frame, air): (i32, &crate::rule_fields::Fields),
         abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
@@ -260,11 +260,17 @@ impl MpmWorld {
             let carried = if let [only] = &mut points[..] {
                 let run = &self.runs[g.members[0]];
                 let mut carried = self.carry(run, only, (before, &now), &movers);
-                self.step_run(run, only, (before, &now), (frame, abort), &mut carried);
+                self.step_run(run, only, (before, &now), (frame, air, abort), &mut carried);
                 carried
             } else {
                 let mut carried = self.carry_group(g, &points, (before, &now), &movers);
-                self.step_group(g, &mut points, (before, &now), (frame, abort), &mut carried);
+                self.step_group(
+                    g,
+                    &mut points,
+                    (before, &now),
+                    (frame, air, abort),
+                    &mut carried,
+                );
                 carried
             };
             if abort.gave_up() {
@@ -319,7 +325,7 @@ impl MpmWorld {
         run: &MpmRun,
         points: &mut MpmFrame,
         (before, now): (&FrameState, &FrameState),
-        (frame, abort): (i32, &Abort),
+        (frame, air, abort): (i32, &crate::rule_fields::Fields, &Abort),
         carried: &mut [Carried],
     ) {
         if abort.asked() {
@@ -329,6 +335,7 @@ impl MpmWorld {
         if carried.is_empty()
             && points.values.is_empty()
             && !self.forces.by_value()
+            && !self.forces.reads_smoke()
             && !self.meets(run)
             && !self.wets(run)
             && self.step_on_gpu(run, points, before, now)
@@ -356,7 +363,7 @@ impl MpmWorld {
             }
             let t = (k + 1) as f32 / substeps as f32;
             if !self.forces.is_empty() {
-                self.push_with_forces(run, &mut s, &points.values, (frame, t, dt));
+                self.push_with_forces(run, &mut s, (&points.values, air), (frame, t, dt));
             }
             self.soak(run, &mut s, dt);
             posed.clear();
@@ -431,7 +438,7 @@ impl MpmWorld {
         &self,
         run: &MpmRun,
         s: &mut State,
-        values: &Values,
+        (values, air): (&Values, &crate::rule_fields::Fields),
         (frame, t, dt): (i32, f32, f32),
     ) {
         let probes: Vec<Probe> = (0..s.x.len())
@@ -445,12 +452,13 @@ impl MpmWorld {
                 mass: run.mass,
             })
             .collect();
-        for (v, push) in
-            s.v.iter_mut().zip(
-                self.forces
-                    .pushes_on_points(&probes, Some(values), frame, t, dt),
-            )
-        {
+        for (v, push) in s.v.iter_mut().zip(self.forces.pushes_on_points(
+            &probes,
+            (Some(values), air),
+            frame,
+            t,
+            dt,
+        )) {
             *v += vector(push.linear);
         }
     }

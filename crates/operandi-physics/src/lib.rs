@@ -98,6 +98,7 @@ mod simulation;
 mod smoke;
 mod smoke_advect;
 mod smoke_frame_tiles;
+mod smoke_free_air;
 #[cfg(feature = "gpu")]
 mod smoke_gpu;
 #[cfg(feature = "gpu")]
@@ -248,6 +249,8 @@ mod flip_thin_tests;
 mod flip_values_tests;
 #[cfg(test)]
 mod flip_viscosity_tests;
+#[cfg(test)]
+mod flow_force_tests;
 #[cfg(test)]
 mod force_value_tests;
 #[cfg(test)]

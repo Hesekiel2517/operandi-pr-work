@@ -44,6 +44,7 @@ use crate::mpm_world::{Mover, Pushed};
 use crate::particle_world::{blend, blend_poses};
 use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 
@@ -412,7 +413,7 @@ impl ClothWorld {
         state: &mut [ClothFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
-        frame: i32,
+        (frame, air): (i32, &Fields),
         abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
@@ -475,7 +476,7 @@ impl ClothWorld {
                     (drive.as_ref(), outside),
                     cloth,
                     states,
-                    (frame, abort),
+                    (frame, air, abort),
                     &mut afloat,
                 );
             }
@@ -504,7 +505,7 @@ impl ClothWorld {
         (drive, outside): (Option<&Drive>, Outside),
         cloth: &mut ClothFrame,
         (before, now): (&FrameState, &FrameState),
-        (frame, abort): (i32, &Abort),
+        (frame, air, abort): (i32, &Fields, &Abort),
         afloat: &mut Afloat,
     ) {
         let d = &run.desc;
@@ -547,7 +548,7 @@ impl ClothWorld {
                 run,
                 (drive, outside),
                 (&x, &v, &cloth.values),
-                (frame, t),
+                (frame, t, air),
                 h,
             );
             for i in 0..n {
@@ -671,7 +672,7 @@ impl ClothWorld {
         run: &ClothRun,
         (drive, outside): (Option<&Drive>, Outside),
         (x, v, values): (&[Vector], &[Vector], &crate::values::Values),
-        (frame, t): (i32, f32),
+        (frame, t, air): (i32, f32, &Fields),
         h: f32,
     ) -> Vec<Vector> {
         let d = &run.desc;
@@ -691,7 +692,7 @@ impl ClothWorld {
                 .collect();
             for (i, push) in self
                 .forces
-                .pushes_on_points(&probes, Some(values), frame, t, h)
+                .pushes_on_points(&probes, (Some(values), air), frame, t, h)
                 .iter()
                 .enumerate()
             {
