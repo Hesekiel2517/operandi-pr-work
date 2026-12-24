@@ -575,10 +575,14 @@ fn mode_slide(a: &Operandi) -> Option<Tool> {
     }
 }
 
-/// `operandi.mode.is`'s modes are on now.
+/// `operandi.mode.is`'s modes are on now. Materials mode is Polygons mode
+/// with a whole-region click, so there both `polygon` and `material` are.
 fn mode_is(a: &Operandi, modes: &str) -> bool {
     let mode = a.editor.scene.selection.mode;
     modes.split_whitespace().any(|w| {
+        if w.eq_ignore_ascii_case("material") {
+            return a.tag_mode_active();
+        }
         let named = match w.to_ascii_lowercase().as_str() {
             "item" => Some(Mode::Item),
             "center" => Some(Mode::Center),

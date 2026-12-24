@@ -954,6 +954,11 @@ pub(crate) enum Item {
     Property(Box<Control>),
 }
 
+/// The condition of a group that shows by selection mode.
+const MODE_LINE: &str = "operandi.mode.is ";
+/// On while Materials mode is.
+const MATERIAL_MODE: &str = "operandi.mode.is material";
+
 /// Flattens form `id` into draw items. `enabled` answers whether a
 /// command line is enabled now (UIC-223); `level` is the panel's
 /// proficiency (LAY-86). Sub-forms nest at most 8 deep, so a form that
@@ -1040,6 +1045,31 @@ fn pop_up_item(
     })
 }
 
+/// Whether `group` hides because a neighbour in `form` is made for
+/// Materials mode, which is on: that mode is Polygons mode too, so a plain
+/// Polygons group would show beside it. With no such neighbour the
+/// Polygons group shows, as in toolboxes made before 2026-12-24.
+pub(crate) fn gives_way(form: &Form, group: &Form, enabled: &dyn Fn(&str) -> bool) -> bool {
+    let names_material = |g: &Form| {
+        g.show_when.as_deref().is_some_and(|l| {
+            l.strip_prefix(MODE_LINE)
+                .is_some_and(|modes| modes.split_whitespace().any(|m| m == "material"))
+        })
+    };
+    let is_mode_group = |g: &Form| {
+        g.show_when
+            .as_deref()
+            .is_some_and(|l| l.starts_with(MODE_LINE))
+    };
+    is_mode_group(group)
+        && !names_material(group)
+        && enabled(MATERIAL_MODE)
+        && form
+            .controls
+            .iter()
+            .any(|c| matches!(&c.form, Some(FormRef::Inline(other)) if names_material(other)))
+}
+
 fn add_form(
     store: &FormStore,
     form: &Form,
@@ -1124,7 +1154,7 @@ fn add_form(
                     }
                 } else if matches!(inner.style, Style::Flyout | Style::Menu) {
                     out.extend(pop_up_item(c, inner, level, enabled));
-                } else {
+                } else if !gives_way(form, inner, enabled) {
                     add_form(store, inner, level, enabled, depth + 1, out);
                 }
             }
