@@ -131,6 +131,7 @@ fn a_surface_force_gathers_particles_on_a_mesh() {
     setup.particles[0].emitters[0].speed = 1.0;
     setup.particles[0].emitters[0].spread = std::f32::consts::PI;
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(300),
         kind: ForceKind::Surface { softening: 0.1 },
         frame: Pose::at([0.0, 0.0, 0.0]),

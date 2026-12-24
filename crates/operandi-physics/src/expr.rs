@@ -4,9 +4,13 @@
 //! arithmetic, comparisons (1 true, 0 false), `&&`, `||`, `!`, and a few
 //! functions (`abs`, `min`, `max`, `clamp`, `sqrt`, `sin`, `cos`,
 //! `floor`, `smoothstep`, `if`, `rand()`, `near(Item)`, `posx(Item)`,
-//! `posy(Item)`, `posz(Item)` (where the item is), and
+//! `posy(Item)`, `posz(Item)` (where the item is),
 //! `around(@name, radius)`: the largest `@name` of the other elements of
-//! the same list within `radius` metres, which is how a value spreads).
+//! the same list within `radius` metres, which is how a value spreads,
+//! and what a field holds where the element is: `density(Smoke)`,
+//! `temperature(Smoke)`, `fuel(Smoke)`, `flowx(Smoke)`, `flowy(Smoke)`,
+//! `flowz(Smoke)` from a smoke domain, and `dist(Item)`, the distance to
+//! a body's surface (below 0 inside it)).
 //!
 //! The language is Operandi's own and *provisional* (PHYS-Q30).
 
@@ -40,10 +44,62 @@ pub enum Expr {
     Pos(usize, usize),
     /// `around(@name, radius)`, by its index in [`Parsed::arounds`].
     Around(usize),
+    /// `density(Item)`, `dist(Item)`, ...: what the item's field holds
+    /// where the element is, by the item's index in [`Parsed::fields`].
+    Field(usize, FieldRead),
     Rand,
     Unary(Op1, Box<Expr>),
     Binary(Op2, Box<Expr>, Box<Expr>),
     Call(Func, Vec<Expr>),
+}
+
+/// What a field function reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldRead {
+    /// A smoke domain's density.
+    Density,
+    /// A smoke domain's temperature, kelvin above ambient.
+    Temperature,
+    /// A smoke domain's unburnt fuel.
+    Fuel,
+    /// A smoke domain's air velocity along an axis (0 x, 1 y, 2 z), m/s.
+    Flow(usize),
+    /// The distance to a body's surface, metres; below 0 inside.
+    Distance,
+}
+
+impl FieldRead {
+    /// The function that reads it, by its name.
+    pub fn of(name: &str) -> Option<FieldRead> {
+        Some(match name {
+            "density" => FieldRead::Density,
+            "temperature" => FieldRead::Temperature,
+            "fuel" => FieldRead::Fuel,
+            "flowx" => FieldRead::Flow(0),
+            "flowy" => FieldRead::Flow(1),
+            "flowz" => FieldRead::Flow(2),
+            "dist" => FieldRead::Distance,
+            _ => return None,
+        })
+    }
+
+    /// The function's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            FieldRead::Density => "density",
+            FieldRead::Temperature => "temperature",
+            FieldRead::Fuel => "fuel",
+            FieldRead::Flow(0) => "flowx",
+            FieldRead::Flow(1) => "flowy",
+            FieldRead::Flow(_) => "flowz",
+            FieldRead::Distance => "dist",
+        }
+    }
+
+    /// Whether it reads a smoke domain (else a body).
+    pub fn from_smoke(self) -> bool {
+        self != FieldRead::Distance
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,6 +177,31 @@ pub struct Parsed {
     pub points: Vec<String>,
     /// The values and radii `around()` reads, each pair once.
     pub arounds: Vec<(String, f32)>,
+    /// The items the field functions name, each once.
+    pub fields: Vec<String>,
+}
+
+impl Parsed {
+    /// Every field function's item (its index in `fields`) with what it
+    /// reads there, each pair once.
+    pub fn field_reads(&self) -> Vec<(usize, FieldRead)> {
+        let mut out = Vec::new();
+        reads_in(&self.expr, &mut out);
+        out
+    }
+}
+
+fn reads_in(e: &Expr, out: &mut Vec<(usize, FieldRead)>) {
+    match e {
+        Expr::Field(k, r) if !out.contains(&(*k, *r)) => out.push((*k, *r)),
+        Expr::Unary(_, a) => reads_in(a, out),
+        Expr::Binary(_, a, b) => {
+            reads_in(a, out);
+            reads_in(b, out);
+        }
+        Expr::Call(_, args) => args.iter().for_each(|a| reads_in(a, out)),
+        _ => {}
+    }
 }
 
 /// Why a text isn't an expression, with where.
@@ -228,6 +309,7 @@ struct Parser {
     values: Vec<String>,
     points: Vec<String>,
     arounds: Vec<(String, f32)>,
+    fields: Vec<String>,
     depth: usize,
 }
 
@@ -246,6 +328,7 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
         values: Vec::new(),
         points: Vec::new(),
         arounds: Vec::new(),
+        fields: Vec::new(),
         depth: 0,
     };
     if p.tokens.is_empty() {
@@ -263,6 +346,7 @@ pub fn parse(text: &str) -> Result<Parsed, ParseError> {
         values: p.values,
         points: p.points,
         arounds: p.arounds,
+        fields: p.fields,
     })
 }
 
@@ -424,12 +508,7 @@ impl Parser {
                 Ok(Expr::Rand)
             }
             "near" | "posx" | "posy" | "posz" => {
-                let item = match self.peek().cloned() {
-                    Some(Token::Name(n) | Token::Text(n)) if !n.is_empty() => n,
-                    _ => return Err(self.error(&format!("{name}( ) takes an item's name"))),
-                };
-                self.at += 1;
-                self.expect(")")?;
+                let item = self.item(name)?;
                 let k = index_of(&mut self.points, &item);
                 Ok(match name {
                     "posx" => Expr::Pos(k, 0),
@@ -440,6 +519,10 @@ impl Parser {
             }
             "around" => self.around(),
             _ => {
+                if let Some(read) = FieldRead::of(name) {
+                    let item = self.item(name)?;
+                    return Ok(Expr::Field(index_of(&mut self.fields, &item), read));
+                }
                 let (func, count) = Func::of(name).ok_or(unknown)?;
                 let mut args = Vec::new();
                 loop {
@@ -459,6 +542,18 @@ impl Parser {
 }
 
 impl Parser {
+    /// The rest of `name(Item)` after its `(`: the item's name, bare or
+    /// in quotes.
+    fn item(&mut self, name: &str) -> Result<String, ParseError> {
+        let item = match self.peek().cloned() {
+            Some(Token::Name(n) | Token::Text(n)) if !n.is_empty() => n,
+            _ => return Err(self.error(&format!("{name}( ) takes an item's name"))),
+        };
+        self.at += 1;
+        self.expect(")")?;
+        Ok(item)
+    }
+
     /// The rest of `around(@name, radius)` after its `(`: the radius is a
     /// number above 0, so the neighbours can be found once for all.
     fn around(&mut self) -> Result<Expr, ParseError> {
@@ -511,6 +606,9 @@ pub trait Scope {
     fn pos(&self, k: usize, axis: usize) -> f32;
     fn around(&self, k: usize) -> f32;
     fn rand(&self) -> f32;
+    /// What field `k` (its index in [`Parsed::fields`]) holds where the
+    /// element is.
+    fn field(&self, k: usize, read: FieldRead) -> f32;
 }
 
 fn truth(b: bool) -> f32 {
@@ -528,6 +626,7 @@ pub fn eval(e: &Expr, scope: &dyn Scope) -> f32 {
         Expr::Near(k) => scope.near(*k),
         Expr::Pos(k, axis) => scope.pos(*k, *axis),
         Expr::Around(k) => scope.around(*k),
+        Expr::Field(k, read) => scope.field(*k, *read),
         Expr::Rand => scope.rand(),
         Expr::Unary(Op1::Neg, a) => -eval(a, scope),
         Expr::Unary(Op1::Not, a) => truth(eval(a, scope) == 0.0),
