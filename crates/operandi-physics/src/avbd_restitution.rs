@@ -37,8 +37,11 @@ use crate::avbd_contacts::Pair;
 const STOP_ABOVE: f32 = 1.0;
 
 /// Most passes over the bouncing points in one substep: enough for a
-/// row of this many touching bodies in the worst order.
-const MAX_PASSES: usize = 16;
+/// row of this many touching bodies in the worst order, and for a hull
+/// stopping on eight corners at once (16 passes left a hull stopped from
+/// 1000 m/s at 32 substeps spinning, and it came off the sheet again).
+/// The passes end early once nothing changes.
+const MAX_PASSES: usize = 64;
 /// A change of speed below this (m/s) doesn't need another pass.
 const SETTLED: f32 = 1.0e-4;
 
