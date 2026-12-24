@@ -77,7 +77,8 @@ impl Operandi {
             crate::kits::kit_library_preferences::load_folders(paths),
         );
         let found = kit_folder::discover_all(&paths.kits(), paths.bundled_kits().as_deref());
-        let state = KitState::read(&paths.kit_state());
+        let mut state = KitState::read(&paths.kit_state());
+        state.approved = self.kit_pythons.workers.approved();
         let report = kit_import::load(&found, &state);
         kit_import::replace_kit_importers(&paths.kits(), report.importers);
         let mut problems = report.problems;
@@ -510,7 +511,7 @@ fn describe(kit: &FoundKit, state: &KitState, problems: &[(String, String)]) -> 
     }
 }
 
-fn with_problems(message: String, problems: &[String]) -> String {
+pub(super) fn with_problems(message: String, problems: &[String]) -> String {
     if problems.is_empty() {
         message
     } else {

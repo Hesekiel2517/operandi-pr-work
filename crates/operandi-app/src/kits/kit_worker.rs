@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::time::Duration;
+pub(super) use surfaces::widget_surfaces;
 
 /// Startup includes the runtime and the kit's top-level imports.
 const STARTUP: Duration = Duration::from_secs(5);
@@ -59,10 +60,16 @@ struct Activation {
     writes_channels: bool,
     contract: Option<KitContract>,
     drivers: Vec<DriverContribution>,
+    /// The installed files are the approved ones, so the parts of the kit
+    /// that need no worker (menus, panels, importers...) are on. They stay
+    /// on when its worker fails.
+    approved: bool,
     state: State,
 }
 
 enum State {
+    /// The kit has no program of its own to run.
+    NoWorker,
     Loading(Receiver<Result<WorkerStage>>),
     Starting(Worker),
     Probing(Worker),
@@ -71,6 +78,15 @@ enum State {
 }
 
 impl Workers {
+    /// The kits whose installed files are approved (`KitState::approved`).
+    pub(super) fn approved(&self) -> BTreeSet<String> {
+        self.kits
+            .iter()
+            .filter(|(_, kit)| kit.approved)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
     pub(super) fn tool_label(&self, id: &str) -> Option<&str> {
         let activation = self.kits.get(id)?;
         matches!(activation.state, State::Running(..)).then_some(())?;
@@ -107,6 +123,7 @@ impl Workers {
             return (true, "Worker on");
         }
         match self.kits.get(id).map(|kit| &kit.state) {
+            Some(State::NoWorker) => (true, "On"),
             Some(State::Starting(_) | State::Loading(_) | State::Probing(_)) => {
                 (true, "Starting worker…")
             }
@@ -140,13 +157,19 @@ impl Workers {
                 .map(|decl| KitItemKind::new(&id, name, decl))
                 .collect(),
         );
-        let (send, receive) = sync_channel(1);
-        std::thread::Builder::new()
-            .name(format!("Kit {id} startup"))
-            .spawn(move || {
-                let _ = send.send(package.stage());
-            })
-            .map_err(|e| e.to_string())?;
+        let (state, message) = if package.entry == EntryPoint::None {
+            (State::NoWorker, format!("Kit {id} is on"))
+        } else {
+            let (send, receive) = sync_channel(1);
+            std::thread::Builder::new()
+                .name(format!("Kit {id} startup"))
+                .spawn(move || {
+                    let _ = send.send(package.stage());
+                })
+                .map_err(|e| e.to_string())?;
+            let message = format!("Starting Kit {id} worker");
+            (State::Loading(receive), message)
+        };
         self.kits.insert(
             id.clone(),
             Activation {
@@ -155,10 +178,11 @@ impl Workers {
                 writes_channels,
                 contract: Some(contract),
                 drivers,
-                state: State::Loading(receive),
+                approved: true,
+                state,
             },
         );
-        Ok(format!("Starting Kit {id} worker"))
+        Ok(message)
     }
 
     fn mesh_ops_changed(&mut self) -> bool {
@@ -226,13 +250,13 @@ impl Workers {
                     }
                     Err(error) => Some(State::Failed(error)),
                 },
-                State::Failed(_) => None,
+                State::Failed(_) | State::NoWorker => None,
             };
             if let Some(next) = next {
                 kit.state = next;
             }
             match kit.state {
-                State::Failed(_) => {}
+                State::Failed(_) | State::NoWorker => {}
                 State::Running(..) if active => ctx.request_repaint_after(POLL),
                 State::Running(..) => ctx.request_repaint_after(IDLE_POLL),
                 _ => ctx.request_repaint_after(POLL),
@@ -390,6 +414,7 @@ impl Operandi {
         if name == "operandi.kit.disable" {
             self.kit_pythons.workers.kits.remove(id);
             set_worker_item_kinds(id, Vec::new());
+            self.reload_kits();
             return Some(Ok(format!("Kit {id} worker is off")));
         }
         let grant = self.kit_pythons.workers.reviewed.take();
@@ -411,8 +436,9 @@ impl Operandi {
             state.enabled.remove(id);
             state.known.insert(id.into());
             state.write(&path)?;
-            self.reload_kits();
-            self.kit_pythons.workers.activate(package)
+            let message = self.kit_pythons.workers.activate(package)?;
+            let problems = self.reload_kits();
+            Ok(super::kit_commands::with_problems(message, &problems))
         });
         Some(result)
     }
@@ -455,14 +481,20 @@ impl Operandi {
 
     pub(super) fn reconcile_worker_kits(&mut self) {
         let kits = self.environment.paths().kits();
+        let mut changed = false;
         for (id, activation) in &mut self.kit_pythons.workers.kits {
             if !WorkerPackage::read(&kits.join(id))
                 .is_ok_and(|package| package.digest == activation.digest)
             {
+                changed |= activation.approved;
+                activation.approved = false;
                 activation.state = State::Failed(
                     "Kit files changed. Review the kit before enabling it again".into(),
                 );
             }
+        }
+        if changed {
+            self.reload_kits();
         }
     }
 
@@ -490,6 +522,7 @@ impl Operandi {
                         writes_channels: false,
                         contract: None,
                         drivers: Vec::new(),
+                        approved: false,
                         state: State::Failed(error),
                     },
                 );
@@ -567,6 +600,7 @@ fn initialize(stage: &Path) -> Result<operandi_python::kit_worker::Callback> {
         )
         .collect();
     match &package.entry {
+        EntryPoint::None => Err("This kit has no worker".into()),
         EntryPoint::Echo => Ok(Box::new(|request, packet| {
             echo(request).map(|reply| (reply, packet))
         })),
@@ -606,7 +640,7 @@ fn catalog(package: &WorkerPackage) -> Result<Catalog> {
         );
     };
     offer(ECHO_CAPABILITY);
-    if !matches!(package.entry, EntryPoint::Echo) {
+    if !matches!(package.entry, EntryPoint::None | EntryPoint::Echo) {
         offer("mesh.positions@1");
     }
     if matches!(package.entry, EntryPoint::Python { .. }) {

@@ -23,6 +23,35 @@ Review a kit again after replacing it or changing its files. Worker processes
 run with your account's file, program and network access. The digest checks
 the files you reviewed. The publisher is the one stated by the kit.
 
+## Add commands, menus and panels
+
+An API 4 `kit.toml` holds every part of the kit. Next to the worker's own
+tables it takes `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`,
+`[[importer]]`, `[[renderer]]`, `[hydra]`, `[[material]]` and
+`[permissions]`. Fields and checks are those of the
+[kit.toml reference](manifest.md).
+
+```toml
+[[command]]
+name = "loom.pair"
+help = "Adds two empty meshes."
+run = ["mesh.new name:A", "mesh.new name:B"]
+
+[[menu]]
+path = "Loom/Add Pair"
+command = "loom.pair"
+```
+
+- These parts appear when you turn the kit on and leave when you turn it
+  off. They stay when the kit's worker fails, because they don't need it.
+- A kit with only these parts (and `[[item]]`s that don't draw themselves)
+  needs no `[runtime]` and starts no worker. The Kit Manager shows **On**.
+- `[python]` is refused. Python runs in the worker, named by `[runtime]`.
+- The panel and view id `profile` belongs to the `[interaction]` widget.
+- A command can't call the worker yet: `[[command]]` runs command lines.
+- **Reload** after changing the kit's files turns all of it off until you
+  review the kit again.
+
 ## Bundle a Python callback
 
 Add `[runtime]` to the example manifest and set `python = "entry.py"`.

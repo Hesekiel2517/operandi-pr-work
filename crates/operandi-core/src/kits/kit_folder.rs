@@ -33,6 +33,13 @@ pub struct FoundKit {
 }
 
 impl FoundKit {
+    /// An API 4 kit: turned on by approving its files (`KitState::approved`).
+    pub fn is_worker(&self) -> bool {
+        self.manifest
+            .as_ref()
+            .is_ok_and(|m| m.kit.api_version == operandi_kit_api::MANIFEST_API)
+    }
+
     /// The kit's id, else its folder name.
     pub fn id(&self) -> String {
         match &self.manifest {
@@ -154,13 +161,20 @@ pub struct KitState {
     /// Bundled kits the user turned off (they are on otherwise).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub disabled: BTreeSet<String>,
+    /// API 4 kits approved for the files they have now. Never read from
+    /// `kits.toml`: `enabled` there says nothing about an API 4 kit.
+    #[serde(skip)]
+    pub approved: BTreeSet<String>,
 }
 
 impl KitState {
-    /// Whether `kit` is on: a bundled kit unless turned off, any other
-    /// kit only once turned on.
+    /// Whether `kit` is on: a bundled kit unless turned off, an API 4 kit
+    /// while its files are approved, any other kit only once turned on.
     pub fn is_on(&self, kit: &FoundKit) -> bool {
         let id = kit.id();
+        if kit.is_worker() {
+            return self.approved.contains(&id);
+        }
         if kit.bundled {
             !self.disabled.contains(&id)
         } else {
@@ -286,6 +300,19 @@ impl Package {
         Self { manifest, files }
     }
 
+    /// Entries made on Windows, or zipped without modes, carry none: the
+    /// declared helpers (importers' and renderers') are always runnable.
+    fn make_helpers_runnable(&self, dir: &Path) -> Result<()> {
+        let m = &self.manifest;
+        let helpers = m.importers.iter().map(|i| &i.helper);
+        for table in helpers.chain(m.renderers.iter().map(|r| &r.helper)) {
+            for helper in table.values() {
+                make_runnable(&dir.join(helper))?;
+            }
+        }
+        Ok(())
+    }
+
     /// The kit's id.
     pub fn id(&self) -> &str {
         &self.manifest.kit.id
@@ -302,7 +329,9 @@ impl Package {
             ));
         }
         if self.manifest.kit.api_version == operandi_kit_api::MANIFEST_API {
-            return kit_worker_package::install(kits_dir, &id, &self.files, replace);
+            kit_worker_package::install(kits_dir, &id, &self.files, replace)?;
+            self.make_helpers_runnable(&kits_dir.join(&id))?;
+            return Ok(id);
         }
         // Write beside the destination, then swap it in, so a failed install
         // leaves the old kit as it was.
@@ -322,17 +351,7 @@ impl Package {
                     make_runnable(&path)?;
                 }
             }
-            // Entries made on Windows, or zipped without modes, carry none:
-            // the declared helpers (importers' and renderers') are always
-            // runnable.
-            let m = &self.manifest;
-            let helpers = m.importers.iter().map(|i| &i.helper);
-            for table in helpers.chain(m.renderers.iter().map(|r| &r.helper)) {
-                for helper in table.values() {
-                    make_runnable(&staging.join(helper))?;
-                }
-            }
-            Ok(())
+            self.make_helpers_runnable(&staging)
         })();
         if let Err(e) = written {
             let _ = std::fs::remove_dir_all(&staging);

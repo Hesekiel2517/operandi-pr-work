@@ -279,7 +279,7 @@ impl Operandi {
             let Ok(m) = &kit.manifest else {
                 continue;
             };
-            if !state.enabled.contains(&m.kit.id) {
+            if kit.bundled || !state.is_on(kit) {
                 continue;
             }
             on.insert(m.kit.id.clone());
@@ -290,10 +290,15 @@ impl Operandi {
             }));
             // Button icons as files on this computer (the manifest holds
             // them relative to the kit folder).
-            let panels = m.panels.clone();
+            let mut panels = m.panels.clone();
             let mut views = m.views.clone();
             for v in &mut views {
                 resolve_icons(&kit.dir, &mut v.buttons);
+            }
+            if self.kit_pythons.workers.has_widget(&m.kit.id) {
+                let (widget, view) = super::kit_worker::widget_surfaces(&m.kit.id);
+                panels.extend(widget);
+                views.extend(view);
             }
             kit_panel::set_kit_panels(&m.kit.id, &m.kit.name, &panels);
             kit_panel::set_kit_views(&m.kit.id, &m.kit.name, &views);
