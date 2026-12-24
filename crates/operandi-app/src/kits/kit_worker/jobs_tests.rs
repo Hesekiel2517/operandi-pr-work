@@ -313,11 +313,11 @@ fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
         .unwrap_or_else(|e| e.into_inner());
     let mut bench = Bench::new("asks");
     bench.turn_on("jobs_asks", ASKS_TABLES, ASKS);
-    let code = "import operandi\nprint('picked', operandi.run('jobsKit.pick'))\n";
+    let code = "import operandi\nprint('picked ' + str(operandi.run('jobsKit.pick')))\n";
     let script = operandi_python::Source::file_text(code, "s.py");
     bench.app.python_start(script);
     let ctx = Context::default();
-    let mut frame = |app: &mut Operandi, events: Vec<Event>| {
+    let frame = |app: &mut Operandi, events: Vec<Event>| {
         let _ = crate::tests::draw(app, &ctx, egui::vec2(1400., 900.), events);
     };
     bench.until("the question is up", |app| app.python.ask.needs_frame());
