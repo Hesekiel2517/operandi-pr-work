@@ -394,7 +394,9 @@ fn solve(
 
 /// Makes the velocity divergence-free in the open voxels: sets the
 /// blocked faces, solves for the pressure and subtracts its gradient.
-/// Returns the pressure iterations taken.
+/// Returns the pressure iterations taken. The solver itself calls
+/// [`project_expanding`]; tests reach the plain solve here.
+#[cfg(test)]
 pub(crate) fn project(
     d: &Dims,
     vel: [&mut [f32]; 3],
@@ -403,11 +405,35 @@ pub(crate) fn project(
     tolerance: f32,
     card: Card,
 ) -> u32 {
+    project_expanding(d, vel, b, None, (iterations, tolerance), card)
+}
+
+/// Makes the velocity divergence-free in the open voxels as `project`
+/// does, but where `expansion` (1/s per voxel) is given the
+/// velocity is left spreading out by that much instead of none: burning
+/// gas swells and pushes the air around it away.
+pub(crate) fn project_expanding(
+    d: &Dims,
+    vel: [&mut [f32]; 3],
+    b: &Boundary,
+    expansion: Option<&[f32]>,
+    (iterations, tolerance): (u32, f32),
+    card: Card,
+) -> u32 {
     let [u, v, w] = vel;
     enforce(d, [&mut *u, &mut *v, &mut *w], b);
     let sys = System::new(d, b);
-    let flow = outflow(d, [&*u, &*v, &*w], b.solid);
+    let mut flow = outflow(d, [&*u, &*v, &*w], b.solid);
     let dx = f64::from(d.dx);
+    if let Some(made) = expansion {
+        // Outflow is divergence × voxel size: the target outflow is taken
+        // off, so the solve leaves that much.
+        for ((f, &e), &k) in flow.iter_mut().zip(made).zip(&sys.unknown) {
+            if k {
+                *f -= e * d.dx;
+            }
+        }
+    }
     let mut rhs: Vec<f64> = flow
         .iter()
         .zip(&sys.unknown)

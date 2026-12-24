@@ -23,14 +23,20 @@
 //! and the liquid slides.
 //!
 //! The system is symmetric positive definite and solved matrix-free by
-//! conjugate gradients with a diagonal preconditioner, in `f64`. Every
-//! pass gathers per face or per sample through `par_map`, and the dot
-//! products add fixed-size chunks in order, so the result doesn't depend
-//! on the thread count.
+//! conjugate gradients with a diagonal preconditioner, in `f64`, over the
+//! unknown faces and the liquid's samples alone (`flip_viscosity_compact.rs`),
+//! so a thin rope in a tall window costs what the rope does. Every pass
+//! gathers per face or per sample through `par_map`, and the dot products
+//! add fixed-size chunks in order, so the result doesn't depend on the
+//! thread count.
 
 use crate::flip_grid::Faces;
 use crate::smoke_advect::{Dims, par_map};
 use crate::smoke_world::Solids;
+
+#[path = "flip_viscosity_compact.rs"]
+mod compact;
+use compact::Compact;
 
 /// The solve stops once its residual is this far below where it started.
 const TOLERANCE: f64 = 1.0e-5;
@@ -107,7 +113,7 @@ pub(crate) fn apply_viscosity(g: &ViscousGrid, vel: &mut Faces, nu: f32, h: f32)
     let u0: [Vec<f64>; 3] = [0, 1, 2].map(|a| vel[a].iter().map(|&v| f64::from(v)).collect());
     // The starting guess: the velocity as it is, bodies and walls at
     // theirs.
-    let mut x: [Vec<f64>; 3] = [0, 1, 2].map(|a| {
+    let x: [Vec<f64>; 3] = [0, 1, 2].map(|a| {
         u0[a]
             .iter()
             .zip(&layout.fixed[a])
@@ -117,7 +123,7 @@ pub(crate) fn apply_viscosity(g: &ViscousGrid, vel: &mut Faces, nu: f32, h: f32)
     // r = m u0 − (m x + k L x) over the unknowns; with x = u0 there, that
     // is −k L x, the fixed faces' pull included.
     let lx = stress(d, &layout, &x);
-    let mut r: [Vec<f64>; 3] = [0, 1, 2].map(|a| {
+    let r: [Vec<f64>; 3] = [0, 1, 2].map(|a| {
         (0..x[a].len())
             .map(|f| {
                 if layout.unknown[a][f] {
@@ -129,13 +135,15 @@ pub(crate) fn apply_viscosity(g: &ViscousGrid, vel: &mut Faces, nu: f32, h: f32)
             .collect()
     });
     let diag = diagonal(d, &layout, k);
-    let precondition = |r: &[Vec<f64>; 3]| -> [Vec<f64>; 3] {
-        [0, 1, 2].map(|a| {
-            r[a].iter()
-                .zip(&diag[a])
-                .map(|(&r, &dg)| if dg > 0.0 { r / dg } else { 0.0 })
-                .collect()
-        })
+    let compact = Compact::new(d, &layout);
+    let mut xc = compact.take(&x);
+    let mut r = compact.take(&r);
+    let diag = compact.take(&diag);
+    let precondition = |r: &[f64]| -> Vec<f64> {
+        r.iter()
+            .zip(&diag)
+            .map(|(&r, &dg)| if dg > 0.0 { r / dg } else { 0.0 })
+            .collect()
     };
     let start = dot(&r, &r).sqrt();
     let mut report = ViscousReport::default();
@@ -144,16 +152,14 @@ pub(crate) fn apply_viscosity(g: &ViscousGrid, vel: &mut Faces, nu: f32, h: f32)
         let mut p = z.clone();
         let mut rz = dot(&r, &z);
         for it in 1..=MAX_ITERATIONS {
-            let ap = operator(d, &layout, &p, k);
+            let ap = compact.apply(&p, k);
             let pap = dot(&p, &ap);
             if pap <= 0.0 {
                 break;
             }
             let alpha = rz / pap;
-            for a in 0..3 {
-                axpy(&mut x[a], alpha, &p[a], &layout.unknown[a]);
-                axpy(&mut r[a], -alpha, &ap[a], &layout.unknown[a]);
-            }
+            axpy(&mut xc, alpha, &p);
+            axpy(&mut r, -alpha, &ap);
             report.iterations = it;
             report.residual = dot(&r, &r).sqrt() / start;
             if report.residual <= TOLERANCE {
@@ -163,53 +169,42 @@ pub(crate) fn apply_viscosity(g: &ViscousGrid, vel: &mut Faces, nu: f32, h: f32)
             let rz_next = dot(&r, &z);
             let beta = rz_next / rz;
             rz = rz_next;
-            for a in 0..3 {
-                for (pi, &zi) in p[a].iter_mut().zip(&z[a]) {
-                    *pi = zi + beta * *pi;
-                }
+            for (pi, &zi) in p.iter_mut().zip(&z) {
+                *pi = zi + beta * *pi;
             }
         }
     }
-    for a in 0..3 {
-        for (f, v) in vel[a].iter_mut().enumerate() {
-            if layout.unknown[a][f] {
-                *v = x[a][f] as f32;
-            }
-        }
+    for (&(a, f), &v) in compact.faces.iter().zip(&xc) {
+        vel[a][f] = v as f32;
     }
     report.solved = layout.unknown;
     report
 }
 
-/// `x += alpha y` on the unknown faces.
-fn axpy(x: &mut [f64], alpha: f64, y: &[f64], unknown: &[bool]) {
-    for ((xi, &yi), &u) in x.iter_mut().zip(y).zip(unknown) {
-        if u {
-            *xi += alpha * yi;
-        }
+/// `x += alpha y`.
+fn axpy(x: &mut [f64], alpha: f64, y: &[f64]) {
+    for (xi, &yi) in x.iter_mut().zip(y) {
+        *xi += alpha * yi;
     }
 }
 
 /// The dot product over all three axes, in a fixed order.
-fn dot(a: &[Vec<f64>; 3], b: &[Vec<f64>; 3]) -> f64 {
-    let mut sum = 0.0;
-    for axis in 0..3 {
-        let (x, y) = (&a[axis], &b[axis]);
-        let chunks = x.len().div_ceil(DOT_CHUNK);
-        let parts = par_map(chunks, |c| {
-            let range = c * DOT_CHUNK..((c + 1) * DOT_CHUNK).min(x.len());
-            x[range.clone()]
-                .iter()
-                .zip(&y[range])
-                .map(|(p, q)| p * q)
-                .sum::<f64>()
-        });
-        sum += parts.iter().sum::<f64>();
-    }
-    sum
+fn dot(x: &[f64], y: &[f64]) -> f64 {
+    let chunks = x.len().div_ceil(DOT_CHUNK);
+    let parts = par_map(chunks, |c| {
+        let range = c * DOT_CHUNK..((c + 1) * DOT_CHUNK).min(x.len());
+        x[range.clone()]
+            .iter()
+            .zip(&y[range])
+            .map(|(p, q)| p * q)
+            .sum::<f64>()
+    });
+    parts.iter().sum()
 }
 
-/// `m p + k L p` on the unknown faces, the fixed faces at zero.
+/// `m p + k L p` on the unknown faces, the fixed faces at zero, over the
+/// whole grid: what the compact operator must match.
+#[cfg(test)]
 fn operator(d: &Dims, layout: &Layout, p: &[Vec<f64>; 3], k: f64) -> [Vec<f64>; 3] {
     let lp = stress_masked(d, layout, p, true);
     [0, 1, 2].map(|a| {
@@ -574,7 +569,38 @@ pub(crate) fn symmetry_check(g: &ViscousGrid, p: &Faces, q: &Faces, k: f64) -> (
         })
     };
     let (p, q) = (masked(p), masked(q));
-    let ap = operator(g.d, &layout, &p, k);
-    let aq = operator(g.d, &layout, &q, k);
+    let compact = Compact::new(g.d, &layout);
+    let (p, q) = (compact.take(&p), compact.take(&q));
+    let (ap, aq) = (compact.apply(&p, k), compact.apply(&q, k));
     (dot(&ap, &q), dot(&p, &aq))
+}
+
+/// The compact operator against the whole-grid one for `p` on `g` with
+/// `k`: the largest difference on any unknown face, and the largest value.
+#[cfg(test)]
+pub(crate) fn compact_check(g: &ViscousGrid, p: &Faces, k: f64) -> (f64, f64) {
+    let layout = layout(g, k);
+    let full: [Vec<f64>; 3] = [0, 1, 2].map(|a| {
+        p[a].iter()
+            .zip(&layout.unknown[a])
+            .map(|(&x, &u)| if u { f64::from(x) } else { 0.0 })
+            .collect()
+    });
+    let whole = operator(g.d, &layout, &full, k);
+    let compact = Compact::new(g.d, &layout);
+    let short = compact.apply(&compact.take(&full), k);
+    let mut worst: (f64, f64) = (0.0, 0.0);
+    for (&(a, f), &v) in compact.faces.iter().zip(&short) {
+        worst.0 = worst.0.max((v - whole[a][f]).abs());
+        worst.1 = worst.1.max(whole[a][f].abs());
+    }
+    // Every face off the compact list is zero on the whole grid too.
+    for (unknown, whole) in layout.unknown.iter().zip(&whole) {
+        for (&u, &v) in unknown.iter().zip(whole) {
+            if !u {
+                worst.0 = worst.0.max(v.abs());
+            }
+        }
+    }
+    (worst.0, worst.1)
 }

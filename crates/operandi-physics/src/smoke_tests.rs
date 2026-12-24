@@ -49,6 +49,7 @@ pub(crate) fn scene(desc: SmokeDesc, frames: i32) -> SimSetup {
         bodies: Vec::new(),
         colliders: Vec::new(),
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -187,6 +188,7 @@ pub(crate) fn still_state(setup: &SimSetup) -> FrameState {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     }
 }
 
@@ -327,6 +329,7 @@ fn wind_pushes_the_plume_sideways() {
     // Wind along +X: the force frame's Y axis turned onto X.
     let half = std::f32::consts::FRAC_1_SQRT_2;
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind: ForceKind::Wind { speed: 3.0 },
         frame: Pose {
