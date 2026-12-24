@@ -475,9 +475,9 @@ fn rebuild(
 /// Two polygons turned further than this from each other (the cosine of
 /// about 145°) fold back over one another; a rounded strip never does.
 const FOLD_COS: f64 = -0.8;
-/// Polygons smaller than this share of a strip width squared are slivers,
-/// whose facing says nothing about the shape.
-const SLIVER_SHARE: f64 = 0.02;
+/// Polygons smaller than this share of a strip width squared are slivers: a
+/// fold that small can't be seen, and a plain cube and cylinder have one.
+const SLIVER_SHARE: f64 = 0.1;
 
 /// Whether a strip polygon folds back over a neighbour.
 fn folds_back(mesh: &Mesh, origin: &[(Origin, bool)], width: f64) -> bool {
