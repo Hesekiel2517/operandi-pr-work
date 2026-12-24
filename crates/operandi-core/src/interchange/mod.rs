@@ -9,7 +9,7 @@
 //! the flat formats carry item transforms) and writes through a temporary in
 //! the destination folder, so a failed export never leaves a partial file.
 use crate::{Face, Item, Mesh, Result, Scene};
-use glam::{DMat4, DVec2, DVec3};
+use glam::{DMat3, DMat4, DVec2, DVec3};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::OpenOptions;
@@ -75,6 +75,9 @@ mod smooth_shape;
 mod smooth_shape_tests;
 mod step;
 mod stl;
+mod surface_normals;
+#[cfg(test)]
+mod surface_normals_tests;
 mod svg;
 mod svg_read;
 #[cfg(test)]
@@ -944,6 +947,9 @@ fn export_polygons(path: &Path, scene: &Scene, format: ExportFormat) -> Result<E
     let turns = options.up_axis != 1 && format != ExportFormat::Svg;
     if unit != FileUnit::Meters || turns {
         for m in &mut meshes {
+            if turns {
+                surface_normals::transform_maps(&mut m.mesh, turn);
+            }
             for p in &mut m.mesh.vertices {
                 if turns {
                     *p = turn * *p;
@@ -1846,6 +1852,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
         *p = matrix.transform_point3(*p);
     }
     morph_io::to_world(&mut mesh, matrix);
+    surface_normals::transform_maps(&mut mesh, DMat3::from_mat4(matrix));
     let polyline: Vec<bool> = (0..mesh.faces.len()).map(|f| mesh.is_polyline(f)).collect();
     let map = mesh
         .uv_maps
@@ -1878,6 +1885,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
                 uv[1..].reverse();
             }
         }
+        surface_normals::reverse_corners(&mut mesh, &polyline);
         // The mesh's own maps follow, for writers that write every map
         // (FBX's UV sets, VMO-02).
         for rows in mesh.uv_maps.values_mut() {
@@ -1903,12 +1911,6 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
         polyline,
         uvs,
     })
-}
-
-/// Per-corner normals, by the scene's smoothing (SS-02) so an export
-/// shades like the viewport.
-pub(crate) fn corner_normals(m: &WorldMesh) -> Vec<Vec<DVec3>> {
-    crate::shading::mesh_corner_normals(&m.mesh, &m.smoothing)
 }
 
 /// Shortest decimal that reads back as the same f32. Interchange formats
