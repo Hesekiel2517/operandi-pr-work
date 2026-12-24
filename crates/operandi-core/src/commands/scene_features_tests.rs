@@ -116,24 +116,31 @@ mod list {
         assert_eq!(numbered.len(), super::FEATURES.len());
     }
 
+    /// How many versions `persistence.rs` names. The set is closed.
+    const FIXED_VERSIONS: usize = 183;
+
     /// A pull request written before the list, or by habit, would claim a
-    /// number in `persistence.rs` that another feature gets.
+    /// number in `persistence.rs` that another feature has or gets.
     #[test]
     fn no_new_version_numbers_in_persistence() {
         let source = include_str!("persistence.rs");
-        let numbers: Vec<(&str, u32)> = source
-            .lines()
-            .filter_map(|line| line.split_once("_VERSION: u32 = "))
-            .filter_map(|(name, value)| Some((name, value.strip_suffix(';')?.parse().ok()?)))
-            .collect();
-        assert!(numbers.len() > 150, "the constants moved; fix this test");
-        for (name, number) in numbers {
-            assert!(
-                number <= LAST_FIXED_VERSION && ![193, 194].contains(&number),
-                "{name}_VERSION = {number}: don't pick a number, add a file to \
-                 crates/operandi-core/scene-features (see its README.md)"
-            );
+        let mut seen = std::collections::BTreeMap::new();
+        let advice = "don't pick a number, add a file to \
+                      crates/operandi-core/scene-features (see its README.md)";
+        for line in source.lines() {
+            let Some((name, value)) = line.split_once("_VERSION: u32 = ") else {
+                continue;
+            };
+            let Some(Ok(number)) = value.strip_suffix(';').map(str::parse::<u32>) else {
+                continue;
+            };
+            let free = number <= LAST_FIXED_VERSION && ![193, 194].contains(&number);
+            assert!(free, "{name}_VERSION = {number}: {advice}");
+            if let Some(other) = seen.insert(number, name) {
+                panic!("{name}_VERSION and {other}_VERSION are both {number}: {advice}");
+            }
         }
+        assert_eq!(seen.len(), FIXED_VERSIONS, "{advice}");
     }
 }
 
