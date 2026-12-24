@@ -167,6 +167,9 @@ pub(crate) struct FlipWorld {
     /// What the pressure did to the cloth this frame: per sheet and point,
     /// the impulse (`take_cloth_push`).
     cloth_push: std::sync::Mutex<Vec<(u32, u32, parry3d::math::Vector)>>,
+    /// Sand, snow and the other materials the liquid meets
+    /// (`flip_matter.rs`), as they are after their step this frame.
+    matter: crate::flip_matter::Matter,
 }
 
 /// The bodies and the moment of one step.
@@ -233,6 +236,7 @@ impl FlipWorld {
             sheets: ClothSheet::of(&setup.cloths),
             cloths: Vec::new(),
             cloth_push: Default::default(),
+            matter: crate::flip_matter::Matter::of(&setup.mpms),
         }))
     }
 
@@ -334,6 +338,12 @@ impl FlipWorld {
             }
         }
         pushes
+    }
+
+    /// Keeps the materials as their step this frame left them (they step
+    /// before the liquid; `flip_matter.rs`).
+    pub fn see_matter(&mut self, frames: &[crate::mpm::MpmFrame]) {
+        self.matter.see(frames);
     }
 
     /// Keeps the cloth as it is before the next step (the liquid steps
@@ -512,15 +522,28 @@ impl FlipWorld {
             };
             let placed = self.placed(m.before, m.now, m.t);
             if let Some(still) = self.still.still(&run.walls.d, &run.window, &placed, &at) {
-                return still.solids(&run.window);
+                return self.with_matter(run, m, still.solids(&run.window));
             }
         }
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
+            matter: Vec::new(),
         };
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solids(&self.colliders, d, m.before, m.now, m.t, &mut solids);
+        }
+        self.with_matter(run, m, solids)
+    }
+
+    /// `solids` with the sand, snow and other material the liquid meets
+    /// (`flip_matter.rs`) marked in: it moves, so the still bodies' cache
+    /// never holds it.
+    fn with_matter(&self, run: &FlipRun, m: &Moment, mut solids: Solids) -> Solids {
+        let d = &run.d;
+        if run.desc.push_bodies && run.desc.collide && self.matter.any() {
+            let back = (1.0 - m.t).max(0.0) * self.frame_seconds;
+            self.matter.mark(d, back, &mut solids);
         }
         solids
     }
@@ -602,8 +625,9 @@ impl FlipWorld {
         } else {
             particles.affine.clear();
         }
-        // The card knows no cloth: a step that meets one runs on the CPU.
-        let on_card = m.walls.is_none();
+        // The card knows no cloth and can't keep particles out of sand
+        // (`flip_matter.rs`): a step that meets either runs on the CPU.
+        let on_card = m.walls.is_none() && solids.matter.is_empty();
         let (mut transfer, card) = self.to_grid(d, particles, apic, on_card);
         let mut liquid = liquid_cells(d, &particles.positions, &solids.solid);
         let interior = (run.desc.narrow_band > 0).then(|| unpack(d, &particles.interior));
@@ -677,6 +701,9 @@ impl FlipWorld {
         // the CPU: the card needs it back for FLIP's change.
         let card = card.as_ref().map(|c| (c, interior.is_some()));
         self.move_particles(run, particles, (&vel, &old), &placed, (m.h, card, m.walls));
+        if !solids.matter.is_empty() {
+            crate::flip_matter::keep_out(d, solids, particles);
+        }
         if run.desc.reseed {
             let time = ReseedTime {
                 seed: self.seed,

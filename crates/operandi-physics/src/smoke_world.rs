@@ -208,6 +208,9 @@ fn reflect(carried: &Faces, projected: [&Vec<f32>; 3]) -> Faces {
 pub(crate) struct Solids {
     pub solid: Vec<bool>,
     pub velocity: Vec<[f32; 3]>,
+    /// Which voxels sand, snow or another material fills (empty when
+    /// none does; `flip_matter.rs`).
+    pub matter: Vec<bool>,
 }
 
 impl SmokeWorld {
@@ -385,6 +388,7 @@ impl SmokeWorld {
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
+            matter: Vec::new(),
         };
         if run.desc.collide && !self.colliders.is_empty() {
             mark_solid_shells(&self.colliders, d, at.before, at.now, at.t, &mut solids);

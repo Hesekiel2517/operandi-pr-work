@@ -475,6 +475,8 @@ impl Stepper {
             w.pace(frame);
             // Where the cloth was left a frame ago (`mpm_cloth.rs`).
             w.see_cloths(&self.cloth_state);
+            // And the liquid (`mpm_water.rs`).
+            w.see_liquids(&self.flip_state);
         }
         if let Some(w) = &mut self.smokes {
             w.pace(frame);
@@ -793,6 +795,10 @@ impl Stepper {
         frame: i32,
         abort: &Abort,
     ) {
+        if let Some(w) = &mut self.flips {
+            // The material as its step left it (`flip_matter.rs`).
+            w.see_matter(&self.mpm_state);
+        }
         let Some(world) = &self.flips else {
             return;
         };
