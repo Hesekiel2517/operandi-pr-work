@@ -8,12 +8,15 @@
 //! Value, and its Start and End frames (each can be "none"). Names are
 //! Operandi's own and *provisional* (PHYS-Q24), prefixed `smoke` (domain)
 //! and `smokeSource`.
-use super::physics_channels::{boolean, float, item_id, whole};
+use super::physics_channels::{boolean, float, index_of, item_id, pick, whole};
 use crate::channels::{Channel, ChannelType, ChannelValue, Result, Target};
 use crate::physics_commands::PhysicsCommand;
-use crate::physics_smoke::{DomainEdit, SmokeDomain, SmokeSource, SourceEdit};
+use crate::physics_smoke::{BurnMode, DomainEdit, SmokeDomain, SmokeSource, SourceEdit};
 use crate::physics_smoke_commands::SmokeCommand;
 use crate::{Command, Scene};
+
+/// The Burn Mode channel's words, in `BurnMode::ALL` order.
+pub(crate) const BURN_WORDS: &[&str] = &["proportional", "fixed"];
 
 /// A Smoke Domain channel: how it reads the domain (`|x| ...`) and the
 /// edit a value makes (`|v| ...`, the same edit as the Properties row).
@@ -153,6 +156,24 @@ pub(crate) static DOMAIN: &[Channel] = &[
         ChannelType::Float,
         |x| ChannelValue::Float(x.flame_smoke),
         |v| float(v).map(DomainEdit::FlameSmoke)
+    ),
+    domain!(
+        "smokeExpansion",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.expansion),
+        |v| float(v).map(DomainEdit::Expansion)
+    ),
+    domain!(
+        "smokeBurnMode",
+        ChannelType::Enum(BURN_WORDS),
+        |x| ChannelValue::Enum(index_of(&BurnMode::ALL, x.burn_mode)),
+        |v| pick(&BurnMode::ALL, v).map(DomainEdit::BurnMode)
+    ),
+    domain!(
+        "smokeRichLimit",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.rich_limit),
+        |v| float(v).map(DomainEdit::RichLimit)
     ),
     domain!(
         "smokeSubsteps",

@@ -142,6 +142,7 @@ fn force_desc(
         bodies,
         track: None,
         surface,
+        by_value: f.by_value.clone(),
     }))
 }
 

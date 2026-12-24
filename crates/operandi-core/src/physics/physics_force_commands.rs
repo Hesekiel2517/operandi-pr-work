@@ -162,6 +162,12 @@ fn force_edit(a: &Args) -> Result<ForceEdit> {
             Some(Value::String(s)) if s.eq_ignore_ascii_case("none") => None,
             _ => id_arg(a, "value")?,
         }),
+        "byValue" => ForceEdit::ByValue(match a.get("value") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.trim().is_empty() || s.eq_ignore_ascii_case("none") => None,
+            Some(Value::String(s)) => Some(s.trim().to_string()),
+            _ => return Err("byValue is a value's name, or none".into()),
+        }),
         other => return Err(format!("Unknown force setting {other}")),
     })
 }
@@ -235,6 +241,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "invert": f.invert,
                 "bodies": f.bodies,
                 "surface": f.surface,
+                "byValue": f.by_value,
             })
         })
         .collect()
