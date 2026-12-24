@@ -191,7 +191,7 @@ pub(crate) fn button_of(button: PointerButton) -> Option<Button> {
 }
 
 /// Which panel serves the owner's fields (`ToolFields::HAUL_PANEL`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Panel {
     Live,
     Primitive,

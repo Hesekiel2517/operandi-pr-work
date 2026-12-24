@@ -1022,16 +1022,29 @@ fn apply_quietly(scene: &mut Scene, command: crate::Command) -> Result<()> {
 /// Writes every animated channel's value at `time` into its field
 /// (dropping pending edits, TK-40). Rest values are never touched.
 pub fn pose(scene: &mut Scene, time: Tick) {
-    if scene.animation.channels.is_empty() {
-        return;
-    }
-    // SK-01: in Setup mode every animated channel shows its setup value.
+    pose_items(scene, time, |_| true);
+}
+
+/// `pose` for the channels of the items `keep` names only (an Instancer's
+/// copies read just their prototypes at their own times, instance_time.rs).
+pub fn pose_items(scene: &mut Scene, time: Tick, keep: impl Fn(u64) -> bool) {
+    let values = pose_values(scene, time, keep);
+    write_values(scene, values);
+}
+
+/// The value at `time` of each animated channel of the items `keep` names
+/// (their setup values in Setup mode, SK-01), for `write_values`.
+pub fn pose_values(
+    scene: &Scene,
+    time: Tick,
+    keep: impl Fn(u64) -> bool,
+) -> Vec<(ChannelKey, f64)> {
     let setup = scene.animation.setup;
-    let values: Vec<(ChannelKey, f64)> = scene
+    scene
         .animation
         .channels
         .iter()
-        .filter(|(_, c)| !c.curve.is_empty())
+        .filter(|(k, c)| !c.curve.is_empty() && keep(k.item))
         .map(|(k, c)| {
             (
                 k.clone(),
@@ -1042,8 +1055,17 @@ pub fn pose(scene: &mut Scene, time: Tick) {
                 },
             )
         })
-        .collect();
+        .collect()
+}
+
+/// Writes channel values into their fields (`pose_values`).
+pub fn write_values(scene: &mut Scene, values: Vec<(ChannelKey, f64)>) {
     for (k, v) in values {
+        // A value the scene already holds is left alone: writing it would
+        // still copy the item's shared data.
+        if read(scene, &k) == Some(v) {
+            continue;
+        }
         // A channel whose item went away (or can't be posed) is skipped.
         let _ = write(scene, &k, v);
     }
@@ -1569,7 +1591,7 @@ impl crate::Editor {
                     }
                     let c = anim.channels.entry(k).or_insert_with(|| AnimChannel {
                         curve: Curve {
-                            keys: Vec::new(),
+                            keys: Default::default(),
                             stepped,
                             ..Default::default()
                         },

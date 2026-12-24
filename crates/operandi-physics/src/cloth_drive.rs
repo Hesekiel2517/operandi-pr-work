@@ -15,7 +15,7 @@ use crate::values::{GOAL, GOAL_AT, INFLATE, PIN, PIN_AT, REST_SCALE, STIFFNESS, 
 /// A pin value above this holds the point.
 const HELD: f32 = 0.5;
 /// The range a point's `restScale` is held to: a spring can shrink to a
-/// twentieth of its length or grow twentyfold. Provisional.
+/// twentieth of its length or grow twentyfold (our own choice).
 pub const MIN_REST_SCALE: f32 = 0.05;
 pub const MAX_REST_SCALE: f32 = 20.0;
 /// The compliance (m/N) a spring of a cloth that doesn't stretch gets at

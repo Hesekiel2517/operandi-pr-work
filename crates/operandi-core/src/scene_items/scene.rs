@@ -556,7 +556,7 @@ pub struct Scene {
     pub import_source: Option<ImportSource>,
     /// Still images the scene's Backdrops refer to (BD-03).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<crate::backdrop::SceneImage>,
+    pub images: crate::Shared<Vec<crate::backdrop::SceneImage>>,
     /// Paintable images' pixels (paint.rs); saved as image files of their
     /// own, never in the scene file.
     #[serde(skip)]
@@ -573,7 +573,7 @@ pub struct Scene {
     /// Material settings by polygon tag name (material.rs). `Default` is
     /// the material of untagged polygons.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub materials: std::collections::BTreeMap<String, crate::Material>,
+    pub materials: crate::Shared<std::collections::BTreeMap<String, crate::Material>>,
     /// The camera chosen to render through; `Scene::render_camera` falls
     /// back to the first camera when this is unset or stale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -584,7 +584,7 @@ pub struct Scene {
         default,
         skip_serializing_if = "crate::shader_tree::ShaderTree::is_default"
     )]
-    pub shader_tree: crate::shader_tree::ShaderTree,
+    pub shader_tree: crate::Shared<crate::shader_tree::ShaderTree>,
     /// Named item groups (item_groups.rs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<crate::item_groups::ItemGroup>,
@@ -625,7 +625,9 @@ pub struct Scene {
         default,
         skip_serializing_if = "crate::animation::Animation::is_default"
     )]
-    pub animation: crate::animation::Animation,
+    /// Shared, so a command that doesn't touch the animation doesn't copy
+    /// it; the keys are shared once more, per channel (`Curve::keys`).
+    pub animation: crate::Shared<crate::animation::Animation>,
     /// G9 GD-3: the scene's guides (guides.rs). Saved only when changed;
     /// native version 59.
     #[serde(default, skip_serializing_if = "crate::guides::Guides::is_default")]
@@ -725,7 +727,7 @@ impl Default for Scene {
             workplane: Workplane::default(),
             tool_curve_stack: None,
             import_source: None,
-            images: Vec::new(),
+            images: Default::default(),
             paint: Default::default(),
             smoothing: Default::default(),
             render: Default::default(),

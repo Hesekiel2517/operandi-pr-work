@@ -217,6 +217,10 @@ fn set_form_attr(f: &mut Form, attr: &str, value: &str) -> std::result::Result<S
         }
         // LAY-Q53: the "Customizable Workbench" setting.
         "workbench" => f.workbench = operandi_core::command_args::boolean("workbench", text)?,
+        // Jason, 2026-12-24: any toolbox form can follow the selection mode.
+        "dynamic" => {
+            dynamic::set_dynamic(f, operandi_core::command_args::boolean("dynamic", text)?)?
+        }
         "exported" => f.exported = operandi_core::command_args::boolean("exported", text)?,
         "compactkeys" => {
             f.compact_keys = operandi_core::command_args::boolean("compactKeys", text)?
@@ -262,7 +266,7 @@ fn set_form_attr(f: &mut Form, attr: &str, value: &str) -> std::result::Result<S
         }
         other => {
             return Err(format!(
-                "No form attr \"{other}\" (label, style, icons, iconSize, workbench, compactKeys, exported, showWhen, slot, slotAt, slotSort, columns, group)"
+                "No form attr \"{other}\" (label, style, icons, iconSize, workbench, dynamic, compactKeys, exported, showWhen, slot, slotAt, slotSort, columns, group)"
             ));
         }
     }
