@@ -8,6 +8,7 @@
 //! Filter header button yet (MO-25), no Defer/Pause (MO-29). Ghosted view
 //! and Hide: MSS-102 (stack_ghost.rs draws the ghost).
 use crate::meshblend_ui::sections as blend_sections;
+use crate::tools::value_strip::StripNumber;
 use crate::tree_list::{
     Cell, ClickHow, Column, DropAt, Heading, RowIcon, Selected, TreeEvent, TreeHooks, TreeRow,
     TreeSpec,
@@ -2061,6 +2062,91 @@ impl Operandi {
                 blend_dragged,
             },
         );
+    }
+
+    /// The numbers on step `r`'s form (the value strip watches them).
+    pub(crate) fn step_numbers(&self, r: OpRef) -> Vec<StripNumber> {
+        let Some((kind, _)) = self.step_kind(r) else {
+            return Vec::new();
+        };
+        let Some(def) = kind.def() else {
+            return Vec::new();
+        };
+        let values = kind.values();
+        let mut group = None;
+        def.fields()
+            .iter()
+            .filter(|f| is_number_field(&f.kind))
+            .filter_map(|f| {
+                let label = crate::tool_form::label_alone(&f.label, &mut group);
+                let value = values.get(&*f.key)?.as_f64()?;
+                Some(StripNumber::new(&f.key, label, value))
+            })
+            .collect()
+    }
+
+    /// Step `r`'s kind and name in its list.
+    fn step_kind(&self, r: OpRef) -> Option<(OpKind, String)> {
+        let stack = self.editor.scene.item(r.item)?.mesh_stack.as_ref()?;
+        let index = stack.index_of(r.op)?;
+        let name = operandi_core::mesh_stack::op_labels(&stack.ops)[index].clone();
+        Some((stack.ops[index].kind.revived().into_owned(), name))
+    }
+
+    /// Fields `keys` of step `r`'s form side by side, each `width` wide
+    /// (the value strip). Edits go the same way as the Properties rows'.
+    pub(crate) fn step_strip_fields(&mut self, r: OpRef, ui: &mut Ui, keys: &[String], width: f32) {
+        let Some((kind, name)) = self.step_kind(r) else {
+            return;
+        };
+        let Some(def) = kind.def() else {
+            return;
+        };
+        let (values, defaults) = (kind.values(), def.defaults());
+        let mut changes = serde_json::Map::new();
+        let mut dragged = false;
+        for n in self
+            .step_numbers(r)
+            .iter()
+            .filter(|n| keys.contains(&n.key))
+        {
+            let fields = def.fields();
+            let Some(f) = fields.iter().find(|f| *f.key == *n.key) else {
+                continue;
+            };
+            let value = values.get(&n.key).cloned().unwrap_or_default();
+            let default = defaults.get(&n.key).cloned().unwrap_or_default();
+            let row = FieldRow {
+                key: &n.key,
+                label: &n.label,
+                value: &value,
+                default: &default,
+                tip: "",
+            };
+            let size = vec2(width, crate::option_row::ROW_HEIGHT);
+            let why = def.field_unavailable(&n.key, &values);
+            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                crate::form::rows::scope(ui, &format!("value-strip-{}", n.key), |ui| {
+                    crate::form::captions::with(ui, |ui| {
+                        let drawn = ui.gated_ui(why.as_deref(), |ui| {
+                            plain_field_row(ui, &f.kind, &row, &mut changes)
+                        });
+                        dragged |= drawn.inner.dragged();
+                    });
+                });
+            });
+        }
+        let edits = OpEdits {
+            changes,
+            dragged,
+            picked_row: None,
+            selop_open: None,
+            open_editor: None,
+            blend_commands: Vec::new(),
+            blend_dragged: false,
+        };
+        self.apply_op_edits(ui, r, &name, edits);
     }
 
     /// The scene lists `def`'s link and font rows need.

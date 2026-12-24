@@ -1,7 +1,8 @@
 # Changelog
 
-Notable changes, newest first. The day-to-day build log is
-[docs/PROGRESS.md](docs/PROGRESS.md).
+Notable changes, newest first. Don't add lines here: each pull request's
+changes are one file in [docs/notes](docs/notes/README.md), and they move
+here at a release (`scripts/notes.py whats-new` lists the waiting ones).
 
 ## Unreleased
 

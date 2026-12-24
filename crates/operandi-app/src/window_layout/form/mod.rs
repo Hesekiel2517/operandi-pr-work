@@ -13,6 +13,7 @@
 //! Callers never lay out a row by hand. They build `Row`s, keep the
 //! `Values`, and read the values back when the user presses OK (or, in a
 //! panel, when a row reports a change).
+pub(crate) mod captions;
 pub(crate) mod command_form;
 mod dialog;
 pub(crate) mod inline_path;

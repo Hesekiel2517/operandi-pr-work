@@ -24,7 +24,7 @@ that owns the scene is in [`editor/`](../editor/README.md).
   `history_settings.rs`, `history_completion.rs`: the undo history, its
   memory budget and the routing rules.
 - `persistence.rs`: the native `.opscene` reader and writer and its
-  version numbers.
+  version numbers up to 203; `scene_features.rs`: the later ones.
 - `block_file.rs`: the layout of a scene file whose big lists lie outside
   its JSON as raw blocks (version 94); `journal_parts.rs`: the recovery
   journal kept as a small file plus a file per big mesh.
@@ -51,12 +51,12 @@ typed line / MCP / button → command_names (resolve) → registry row
 
 ## Gotchas
 
-- **File versions.** `persistence.rs` keeps one constant per native
-  version (`CURRENT_VERSION`, now 86). A new saved field gets a new
-  version, but a scene that doesn't use the field keeps its older number
-  so older builds can still open it. Each version has a `has_vNN_...`
-  check. Two branches that both bump the version have to renumber when
-  they merge.
+- **File versions.** A new saved field gets a new version, but a scene
+  that doesn't use the field keeps its older number so older builds can
+  still open it. Don't pick the number: add a file to
+  [scene-features](../../scene-features/README.md) and it gets one when it
+  lands (`scene_features.rs`). `persistence.rs` keeps the versions up to
+  203 as constants, each with a `has_...` check; those are final.
 - `command_names.rs` lists are sorted and tested; add one line in sorted
   place.
 - `document_state.rs` names every `Editor` field with no `..`, so adding a
