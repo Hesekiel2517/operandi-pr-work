@@ -5,6 +5,116 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- Big LXO scenes open: a CAD model with thousands of parts, or a scene full
+  of a renderer plug-in's materials, used to stop at "Metadata record count
+  limit". How big a scene can be now depends on the computer's free memory.
+  When a scene can't open, the message says why in plain words.
+
+- **Mirror**: with **World Axis** ticked in Snapping Options, the centre
+  handle now snaps to either axis in the view, or to both where they cross.
+  They are the work plane's axes, so they move and turn with it. The tool's
+  own Snap to World Axis did nothing useful and is gone. Once the centre is
+  placed, dragging in empty space no longer moves it.
+
+- **Smooth Brush** works gently now: one click takes a tenth of the bumps
+  away in the middle of the brush, and every stroke takes its share of what
+  is left. It used to flatten them almost at once.
+
+- **Smooth** is gentler on shapes and better at bumps: small bumps go, and
+  wide curves keep their form instead of melting. Smooth Brush uses it too.
+  The **Smooth** step in the Mesh Stack works the same way now, also in
+  scenes you saved before, so those can look less melted.
+
+- **Smooth**'s **Preserve Volume** keeps the points on the surface the shape
+  had before, in the tool and in the Mesh Stack. Bumps stay and only the
+  spacing evens out. Scenes you saved with it on change a little too.
+
+- **Smooth** with a falloff moves each point its weight's share of the way:
+  at 50 % half of a bump goes, however many **Iterations** you set. Before,
+  more iterations made the falloff's soft part nearly as smooth as its
+  middle.
+
+- The **Airbrush** falloff fades in a straight line from its middle to its
+  edge, with every tool, and a single click no longer paints twice.
+
+- An imported **FBX** file's materials show in the **Shader Tree** right
+  away. The list stayed empty until you changed any layer, and importing
+  into a scene whose Shader Tree you had already edited left them out. The
+  same goes for 3MF, LightWave GEO and kit imports.
+
+- **Storm** and the other live renderers show "Starting…" and "stopped" at
+  the bottom centre of the view, as Cycles does, not in the lower-left
+  corner.
+
+- Scenes saved by an earlier build render with the full Specular Amount too,
+  on Traditional, Energy Conserving and Physically Based materials. The
+  viewport already showed it, but renders and exports kept the old, weaker
+  reflection.
+
+- Moving around a scene saved by an earlier build is fast again. When a
+  material now renders differently from how it was saved, Operandi keeps the
+  saved look, and it was copying all of those several times a frame (#2239).
+
+- More buttons change while a key is held. In Create, Shift turns Ellipsoid
+  into Teapot Item. In Topology, Control turns Smooth into the new Smooth
+  Brush: paint over the mesh to smooth it there. In Edge, Option (Alt) turns
+  Edge Subdivide into Options..., with Percent and Segments.
+
+- Hold Option (Alt) and a stacked button changes to its other version:
+  Array reads Instance Array, and changes back when you let go. A click runs
+  what the button showed when you pressed it, so letting go of Option a
+  moment early no longer makes plain copies. Work Plane reads Options the
+  same way.
+
+- In a **Storm** view the wireframe, grid and handles turn with the model
+  when you rotate, pan or zoom. They used to run ahead of Storm's picture
+  and sink into it.
+
+- Selected polygons on a subdivided mesh no longer show square holes in
+  their blue fill in a **Storm** view.
+
+- The Left, Lower and Right Viewports open in single view again when they
+  show a **3D View** or **UV View**: their button lit up but nothing
+  appeared until you went back to quad view. They also stay visible when a
+  side column or the bottom panel row is collapsed, and double-clicking
+  their divider in single view closes them.
+
+- Switching between Vertices, Edges, Polygons, Items and the other modes is
+  an undo step now, so Undo and Redo bring the mode back too. Switching
+  after an Undo clears Redo, like any other step.
+
+- Mirror's first click works anywhere, also on the plane's own centre. The
+  handles show up once the copy is there, and a later click in empty space
+  no longer moves it. Dragged with snapping on, the centre no longer snaps
+  to the copy it is moving.
+
+- An item dropped on a parent in the Items list becomes its first child,
+  not its last.
+
+- Drawing or resizing a Capsule leaves **End Size** as you set it, so one
+  longer than two End Sizes has a straight middle. Drawn with Control it
+  always came out as a sphere. If yours still does, click **Reset** in the
+  tool once: the old size may be remembered.
+
+- Principled materials look the same brightness in the viewport as in a
+  render: the viewport no longer darkens them by Diffuse Amount, which
+  renders ignore on that Shading Model. The setting is hidden there.
+  Physically Based, Traditional and Energy Conserving still show it.
+
+- LXO export writes each material's settings: Shading Model, the diffuse,
+  specular, transparent, luminous and subsurface colors and amounts,
+  Roughness, Metallic, Smoothing and Double Sided, plus the Base Material.
+  Opening such a file in Operandi brings them back. Textures and other
+  settings are still left out, and the export notes name them.
+
+- Principled materials from other programs' LXO scenes and LXP presets no
+  longer come in up to 12 times too shiny, and stay Principled.
+
+- Traditional, Energy Conserving and Physically Based materials reflect
+  their full Specular Amount, in renders and in the viewport: 50% reflects
+  half the light, where it used to reflect 4%. Existing scenes that use
+  them look shinier. Principled materials don't change.
+
 - Opening, importing or recovering a scene while a view looks through a
   camera or light no longer moves that camera or light.
 

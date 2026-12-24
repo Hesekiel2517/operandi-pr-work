@@ -512,7 +512,7 @@ impl LayerGeometry<'_> {
             counts.polys += 1;
             counts.corners += n;
             if counts.polys > super::MAX_FILE_POINTS || counts.corners > super::MAX_FILE_CORNERS {
-                return Err(r.error("resource_limit", "Polygon/corner budget"));
+                return Err(r.error("scene_size_limit", "Too many polygons"));
             }
             c.charge(256 + n * 64)?;
             let mut vertices = Vec::new();
@@ -613,7 +613,7 @@ impl LayerGeometry<'_> {
             // OLD-02: map entries are geometry, not metadata.
             counts.maps += 1;
             if counts.maps > super::MAX_FILE_CORNERS {
-                return Err(r.error("resource_limit", "Map entry budget"));
+                return Err(r.error("scene_size_limit", "Too many vertex map entries"));
             }
             c.charge(512)?;
             let a = r.vx()?;
@@ -812,16 +812,16 @@ fn validate_layer_maps(
     report: &mut Report,
     c: &mut Control<'_>,
 ) -> Result<()> {
-    let map_names = maps
-        .iter()
-        .map(|m| (m.kind, m.name.as_str()))
-        .collect::<BTreeSet<_>>();
-    // A fitted character can have a weight map for every bind joint.
-    // Entries already count toward the work and allocation budgets.
-    const LEGACY_MAP_LIMIT: usize = 256;
-    let limit = if legacy { LEGACY_MAP_LIMIT } else { 64 };
-    if map_names.len() > limit {
-        return Err(err("resource_limit", &format!("{limit} maps per mesh")));
+    // Weight, morph and other maps have no limit of their own (a fitted
+    // character can have a weight map for every joint); UV maps have the
+    // mesh's.
+    let uvs = maps.iter().filter(|m| m.kind == *b"TXUV");
+    let extra = super::vmap_storage::uv_maps_past_the_limit(uvs.map(|m| m.name.as_str()));
+    if !extra.is_empty() {
+        maps.retain(|m| m.kind != *b"TXUV" || !extra.contains(&m.name));
+        report
+            .notes
+            .push(super::vmap_storage::extra_uv_maps_note(name, extra.len()));
     }
     if legacy {
         // A map that refers to missing points or polygons is left out.
@@ -2055,13 +2055,6 @@ pub fn convert(mut raw: Raw<'_>, c: &mut Control<'_>, preset: bool) -> Result<Ca
     c.check("native persistence preflight")?;
     crate::persistence::encode(&scene).map_err(|e| err("native_persistence_limit", &e))?;
     c.check("ready to commit")?;
-    // OLD-03: records past the metadata limit were left out, not the file.
-    if c.cut_short > 0 {
-        report.notes.push(format!(
-            "this file has over a million item and action settings; the rest of {} record group(s) was left out",
-            c.cut_short
-        ));
-    }
     Ok(Candidate { scene, report })
 }
 

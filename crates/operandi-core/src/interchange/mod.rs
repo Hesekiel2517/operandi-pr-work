@@ -21,9 +21,11 @@ mod bvh;
 mod cad;
 #[cfg(test)]
 mod cad_tests;
+pub mod export_items;
 pub mod export_selected;
 mod fbx;
 mod fbx_write;
+pub mod file_items;
 mod geo;
 mod gltf_io;
 mod gltf_material;
@@ -411,6 +413,16 @@ pub struct Imported {
     pub scene: Scene,
     pub notes: Vec<String>,
 }
+impl Imported {
+    /// Gives every material its group in the Shader Tree, when the reader
+    /// (FBX, STL, 3MF...) made only tags and stored materials. Renders work
+    /// those groups out by themselves, but the Shader Tree panel and an
+    /// import into another scene only see groups that are really there.
+    pub(crate) fn with_material_groups(mut self) -> Result<Self> {
+        self.scene.map_materials_into_default_tree()?;
+        Ok(self)
+    }
+}
 
 /// Read an interchange file into a new scene. Nothing is published on error.
 /// USD files use the default import options.
@@ -429,6 +441,11 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
 /// they say the person canceled (import_steps.rs). USD files and file
 /// types a kit adds report only that they started.
 pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
+    read_file(path, usd, steps)?.with_material_groups()
+}
+
+/// The reader for `path`'s type; [`import_watched`] finishes what it made.
+fn read_file(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
     use import_steps::{BUILDING_MESHES, READING_CONTENTS, READING_FILE};
     steps.at(READING_FILE, "Reading the file")?;
     if is_usd(path) {
@@ -1068,8 +1085,8 @@ fn export_lxo(path: &Path, scene: &Scene) -> Result<ExportReport> {
 }
 
 /// What LXO export leaves out of `scene`, one line per kind: items that
-/// aren't in the written `model` (Locators have their own line), and
-/// Material Groups, of which LXO gets only the polygons' material names.
+/// aren't in the written `model`. Locators have their own line, and so
+/// does what the Shader Tree loses (`lxo/materials_own.rs`).
 fn lxo_left_out(scene: &Scene, model: &Scene) -> Vec<String> {
     let kept: std::collections::BTreeSet<u64> = model.items.iter().map(|i| i.id).collect();
     let mut kinds = std::collections::BTreeMap::<&str, usize>::new();
@@ -1092,33 +1109,10 @@ fn lxo_left_out(scene: &Scene, model: &Scene) -> Vec<String> {
         };
         *kinds.entry(kind).or_default() += 1;
     }
-    let mut notes: Vec<String> = kinds
+    kinds
         .into_iter()
         .map(|(kind, n)| format!("{n} {kind} not exported"))
-        .collect();
-    let materials: Vec<&str> = scene
-        .shader_tree
-        .nodes
-        .iter()
-        .filter_map(|n| match &n.kind {
-            crate::shader_tree::NodeKind::Group(g)
-                if g.tag_type == crate::shader_tree::TagType::Material =>
-            {
-                match &g.tag {
-                    crate::shader_tree::TagMask::Name(tag) => Some(tag.as_str()),
-                    _ => None,
-                }
-            }
-            _ => None,
-        })
-        .collect();
-    if !materials.is_empty() {
-        notes.push(format!(
-            "Material settings not exported, only the material names on polygons: {}",
-            materials.join(", ")
-        ));
-    }
-    notes
+        .collect()
 }
 
 /// Same-folder create-new temporary, sync, rename: the destination is either

@@ -456,9 +456,28 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
 - EBC-B3-02: Round Level L gives 2·L segments (0 → 1, 1–4 → 2, 4, 6, 8),
   not 2^L. Levels above 4 follow the same rule (provisional), up to 32.
 - CMD-B3-01: Edge Subdivide Count n makes n intervals (n − 1 points), at
-  least two; Count 1 with a Percent puts one point that far along. The panel
-  row is Count 2; other counts are on the command line
-  (`edge subdivide <count> [percent]`) until the panel gets a field.
+  least two; Count 1 or 2 with a Percent puts one point that far along
+  (ESD-03, 2026-12-23). The button is Count 2; Option on it opens Percent
+  and Segments. Differences still open: with nothing selected, and in
+  Vertices, Polygons and Items mode, the reference works on other edges
+  (ESD limits table) while ours needs Edges mode; Percent counts from the
+  lower-numbered point, not the end picked first (ESD-04). After Cancel
+  our dialog opens with the values last used (UIC-95); the reference goes
+  back to 50 % and 2 (ESD-12). Our Percent field corrects itself to the
+  limits; the reference's doesn't (ESD-13).
+- Smooth follows the measured step (STP-01..06, `smooth_step.rs`) and blends
+  its falloff once after all iterations (SMF-01..04), Smooth Brush too
+  (2026-12-23). Open: open borders bent strongly out of the surface come out
+  different (up to millimetres on a 10 cm bend); how the dabs in one Smooth
+  Brush stroke are spaced, and what middle-drag changes there. Strength past 200 % is split into passes.
+  The Mesh Stack's Smooth step follows the same rule, to 100 % Strength
+  (SMO-01..08), and gives the same result every time.
+- Smooth's Preserve Volume follows SPV-01..12 (`smooth_preserve.rs`,
+  2026-12-23), but corrects every point, where the reference now and then
+  misses a few (SPV-10). Not measured, our choice: polygons with more than
+  six corners are cut by the same rule, a corner that only touches a cut
+  blocks it, and an outline that can't be cut
+  counts as it is drawn.
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff
@@ -2014,8 +2033,12 @@ first version, all *provisional* ("close enough and sane"):
 - ST-Q27 Match Specular off: Reflection Amount still splits by Reflection
   Fresnel into Metallic and the Coat (the earlier G-02 mapping; Reflection
   Color unused). What does the reference do with Match Specular off?
-- ST-Q28 Shading Model Traditional and Energy Conserving render exactly as
-  Principled. How do they differ in the reference?
+- ST-Q28 (partly answered 2026-12-23, SPA-01..06) Traditional, Energy
+  Conserving and Physically Based reflect Specular Amount itself straight
+  on, Principled 0.08 of it: built. Still different from the reference:
+  Traditional doesn't dim its diffuse part by the reflection (ours does,
+  as Cycles' principled surface), and Principled ignores Specular Color
+  (ours tints by it).
 - ST-Q29 Not covered by the translation map, kept as they were: glTF export
   and reading pre-version-15 files still use the old Specular curve
   (`material::specular_reflectance`); a Material layer's Shading Model and
@@ -2904,9 +2927,7 @@ STARTING-VALUES.md. Readings of my own, for Jason to confirm:
   message instead of switching modes.
 - **DF-Q5 Smooth starts applied.** Smooth works as soon as it starts, at
   Strength 1; fields and the drag rework that one result from the start.
-  A left/right drag changes Strength by 1 per 200 px. Strength above 1 is
-  split into more passes of at most 1 (SM-Q1 open). Preserve Volume is a
-  Taubin inflate step after each pass (SM-Q1). Lock Sharp Edges compares
+  A left/right drag changes Strength by 1 per 200 px. Lock Sharp Edges compares
   the angle between the two polygons' normals with Sharp Angle.
 - **DF-Q6 Push drag.** Up pushes out, down pulls in, at the move arrow's
   scale. Selected normals outside Polygon mode behave like Averaged. Points
@@ -5801,6 +5822,14 @@ EEVEE maths). Built readings, all *provisional*:
   Advanced uses Diffuse Color alone (the render's base colour); the other
   styles keep Diffuse × Amount. A textured Amount stays multiplied in
   Advanced too. **Decided (Jason, 2026-11-11): keep as built.**
+  **Changed for Principled (Jason, 2026-12-23, "match Modo"; measured,
+  DFA-01):** every style draws Diffuse Color alone, layers on Diffuse
+  Amount don't count, and Properties hides the row (a departure from
+  UIC-92). The other Shading Models keep the rule above.
+- **DFA-Q01 Diffuse on Traditional.** The reference's Traditional render
+  multiplies Diffuse Color by Diffuse Amount; ours doesn't yet (ST-Q28),
+  so its viewport is darker than its render below 100 %. Renders were to
+  stay as they are, so this waits for a decision.
 - **VM-Q02 Highlight of smooth surfaces.** The key light is a point, so a
   mirror would show no highlight; the highlight uses Roughness of at least
   10 %. Should the view light have a size?
@@ -12765,8 +12794,16 @@ Not built; each waits for research (no guessed behaviour):
   grips places the centre (MR-30 kept it put) and the centre grip follows
   the pointer on the work plane (MR-31 slid it along the plane's facing).
   Built to MS-01/02; the old tests now check the new rules.
-- **MS-Q2 (open, unchanged):** what Snap to World Axis does for Mirror.
-  MR-33 is kept as it was, and only applies when no target snapped.
+- **MIC-01..06 (measured 2026-12-23) narrow MS-01:** only the first press
+  places the centre, wherever it is, and no handle shows before it. Later
+  clicks and drags in empty space change nothing (MIC-10).
+- **MIC-11/12 (measured 2026-12-23) replace MS-04 and MR-33:** World Axis
+  in the snapping options decides, and the centre handle jumps to either
+  world axis seen in the view. A point target in range still wins.
+- **MS-Q2 (answered, MIC-14..20):** the first press doesn't snap to an axis;
+  near the crossing both axes catch; the axes are the work plane's own;
+  Mirror's own Snap to World Axis does nothing, so it's out of the panel and
+  only kept in files. Not built: Mode Three Points (MIC-18).
 - **MS-Q1 (open, not built):** modifier-constrained centre drags, Free
   Rotation and Three Points handles, Left/Up handle snapping.
 

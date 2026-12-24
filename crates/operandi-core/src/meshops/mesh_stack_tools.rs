@@ -2129,7 +2129,8 @@ impl TypedOp for SmoothOp {
         )?;
         let o = crate::deform::SmoothOptions {
             method: crate::deform::SmoothMethod::Average,
-            strength: self.strn,
+            // SMO-06: the step stops at 100 %, the tool doesn't.
+            strength: self.strn.min(1.),
             iterations: self.iter,
             lock_boundary: self.lock_bound,
             lock_corner: self.lock_corner,

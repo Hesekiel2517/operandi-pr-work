@@ -153,7 +153,7 @@ pub(super) fn read(
 ) -> Result<Candidate> {
     let (layers, mut items, mut extras, mut report) = gather(chunks, c)?;
     // ACS3 rigs are rebuilt as Auto Rigs, not copied (spec lxo-acs3-rigs).
-    let acs3 = super::acs3_import::plan(bytes, &mut items, &mut report, false);
+    let acs3 = super::acs3_import::plan(bytes, &mut items, &mut report, false, c);
     let shaders = if preset {
         None
     } else {
@@ -245,6 +245,9 @@ pub(super) fn keyed_curves(
 
 type Gathered = (Vec<Layer>, BTreeMap<u32, RawItem>, Extras, Report);
 
+/// Working memory charged for one channel an item keeps, besides its name.
+const CHANNEL_COST: usize = 96;
+
 /// One `ITEM` chunk, header (type, name, reference ID) and sub-chunks,
 /// as a [`RawItem`]; channel links go to `extras.clinks`.
 /// Split out of [`gather`] with no change in behaviour (split when
@@ -308,6 +311,7 @@ fn read_item(
                 let index = s.vx()? as usize;
                 let kind = s.u16()?;
                 if let (Some(name), Some(v)) = (names.get(index), value(&mut s, kind, c)?) {
+                    c.charge(name.len() + CHANNEL_COST)?;
                     item.channels.insert(name.clone(), v);
                 }
             }
@@ -383,14 +387,13 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             }
             b"TAGS" => {
                 while !r.done() {
-                    c.record(true)?;
                     tags.push(r.string(c)?);
                 }
             }
             b"CHNM" => {
                 let n = r.u32()? as usize;
                 if n > r.data.len() / 2 {
-                    return Err(r.error("resource_limit", "CHNM count exceeds its payload"));
+                    return Err(r.error("truncated_payload", "CHNM count exceeds its payload"));
                 }
                 for _ in 0..n {
                     names.push(r.string(c)?);
@@ -398,8 +401,9 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             }
             b"LAYR" => {
                 if layers.len() >= crate::MAX_SCENE_ITEMS {
-                    return Err(r.error("resource_limit", "Mesh layer count"));
+                    return Err(r.error("scene_size_limit", "Too many meshes"));
                 }
+                c.charge(size_of::<Layer>() * 2)?;
                 let _index = r.u16()?;
                 let _flags = r.u16()?;
                 let pivot = DVec3::new(r.f32()?, r.f32()?, r.f32()?);
@@ -436,8 +440,9 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
             }
             b"ITEM" => {
                 if items.len() >= 4 * crate::MAX_SCENE_ITEMS {
-                    return Err(r.error("resource_limit", "Item count"));
+                    return Err(r.error("scene_size_limit", "Too many items"));
                 }
+                c.charge(size_of::<RawItem>() * 2)?;
                 let mut item = read_item(&mut r, &names, &mut extras, &mut skipped_records, c)?;
                 item.order = items.len();
                 let id = item.id;
@@ -1443,7 +1448,12 @@ fn build_mesh(
     let mut maps: BTreeSet<String> = layer.point_uvs.keys().cloned().collect();
     maps.extend(layer.corner_uvs.keys().cloned());
     maps.insert("Texture".into());
-    for name in maps {
+    let uvs = file_order.iter().filter(|(kind, _)| *kind == MapKind::Uv);
+    let extra = super::vmap_storage::uv_maps_past_the_limit(uvs.map(|(_, name)| name.as_str()));
+    if !extra.is_empty() {
+        notes.push(super::vmap_storage::extra_uv_maps_note(name, extra.len()));
+    }
+    for name in maps.difference(&extra).cloned() {
         let points = layer.point_uvs.get(&name);
         let corners = layer.corner_uvs.get(&name);
         let rows = mesh
