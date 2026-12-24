@@ -90,6 +90,10 @@ Picks an Instancer's copies by instance id, as a double-click in the view does: 
 
 Changes one copy's override (offset m and rotation degrees in its point's frame, scale factors, hidden, variant item id); what isn't given keeps its value. One undo step.
 
+### `operandi.mesh_check(items=None, gap=None, all=None)`
+
+Checks meshes for mistakes, as the MCP bridge's mesh_check does, and changes nothing: for each shown mesh (or `items` and their children) whether it is closed, its open and non-manifold edges, pieces, holes, volume and where it leaks, plus near_misses: pairs of meshes closer than `gap` metres (default 2% of the smaller one's size) without touching. Run it after each step.
+
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
 Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
