@@ -59,6 +59,11 @@ pub const COHESION: &str = "cohesion";
 /// (PHYS-Q44).
 pub const RADIUS: &str = "radius";
 
+/// How many times a particle's line was born from an element: an
+/// emitter that emits from elements (element_emit.rs) gives each new
+/// particle its element's generation plus one (PHYS-Q49).
+pub const GENERATION: &str = "generation";
+
 /// Names the solvers write; set from outside they are overwritten.
 /// `stuck`: 1 + the index of the collider a stuck particle rides, 0 when
 /// free. `stuckX`, `stuckY`, `stuckZ`: where on that collider, in its own

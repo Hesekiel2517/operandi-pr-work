@@ -42,27 +42,13 @@ fn desc(
 ) -> Result<op::rules::RuleDesc> {
     let id = r.target.ok_or("pick a Target")?;
     let setup = &out.setup;
-    let dynamic = |b: &&op::BodyDesc| b.id.0 == id && b.kind == op::BodyKind::Dynamic;
-    let target = if id == solver {
-        op::rules::RuleTarget::Bodies
-    } else if setup.bodies.iter().any(|b| dynamic(&b)) {
-        op::rules::RuleTarget::Body(op::BodyId(id))
-    } else if setup.particles.iter().any(|p| p.id.0 == id) {
-        op::rules::RuleTarget::Particles(op::ParticleSystemId(id))
-    } else if setup.mpms.iter().any(|m| m.id.0 == id) {
-        op::rules::RuleTarget::Material(op::MpmId(id))
-    } else if setup.cloths.iter().any(|c| c.id.0 == id) {
-        op::rules::RuleTarget::Cloth(op::ClothId(id))
-    } else if setup.flips.iter().any(|f| f.id.0 == id) {
-        op::rules::RuleTarget::Liquid(op::FlipId(id))
-    } else if (setup.constraints.iter()).any(|c| c.id.0 == id && c.kind != op::ConstraintKind::Bond)
-    {
+    // Only a rule can name a constraint; it has no elements to emit from.
+    let joint =
+        (setup.constraints.iter()).any(|c| c.id.0 == id && c.kind != op::ConstraintKind::Bond);
+    let target = if joint {
         op::rules::RuleTarget::Constraint(op::ConstraintId(id))
     } else {
-        let name = scene
-            .item(id)
-            .map_or("its target".to_string(), |i| i.name.clone());
-        return Err(format!("{name} isn't simulated by this solver"));
+        target_of(scene, solver, id, setup)?
     };
     if r.every_substep && !matches!(target, op::rules::RuleTarget::Particles(_)) {
         return Err("Every Substep works on rules on particles only".into());
@@ -141,6 +127,35 @@ fn add_fields(
         }
     }
     Ok(())
+}
+
+/// The elements of item `id` in `setup` (a rule's target or what an
+/// emitter emits from): the dynamic bodies for the solver itself.
+pub(crate) fn target_of(
+    scene: &Scene,
+    solver: u64,
+    id: u64,
+    setup: &op::SimSetup,
+) -> Result<op::rules::RuleTarget> {
+    let dynamic = |b: &&op::BodyDesc| b.id.0 == id && b.kind == op::BodyKind::Dynamic;
+    Ok(if id == solver {
+        op::rules::RuleTarget::Bodies
+    } else if setup.bodies.iter().any(|b| dynamic(&b)) {
+        op::rules::RuleTarget::Body(op::BodyId(id))
+    } else if setup.particles.iter().any(|p| p.id.0 == id) {
+        op::rules::RuleTarget::Particles(op::ParticleSystemId(id))
+    } else if setup.mpms.iter().any(|m| m.id.0 == id) {
+        op::rules::RuleTarget::Material(op::MpmId(id))
+    } else if setup.cloths.iter().any(|c| c.id.0 == id) {
+        op::rules::RuleTarget::Cloth(op::ClothId(id))
+    } else if setup.flips.iter().any(|f| f.id.0 == id) {
+        op::rules::RuleTarget::Liquid(op::FlipId(id))
+    } else {
+        let name = scene
+            .item(id)
+            .map_or("its target".to_string(), |i| i.name.clone());
+        return Err(format!("{name} isn't simulated by this solver"));
+    })
 }
 
 /// Fills every rule point with the named item's world position, frame by

@@ -198,6 +198,8 @@ mod constraint_drive_tests;
 #[cfg(test)]
 mod constraint_tests;
 #[cfg(test)]
+mod element_emit_tests;
+#[cfg(test)]
 mod expr_tests;
 #[cfg(test)]
 mod fire_air_tests;

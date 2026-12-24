@@ -216,6 +216,20 @@ const STITCH_VERSION: u32 = 182;
 /// know the texture.
 const STITCH_HOLES_VERSION: u32 = 189;
 
+/// Version 192: a Particle Emitter that emits from elements by a value
+/// (physics_particles.rs, PHYS-Q49). An older build doesn't know the type.
+const ELEMENT_EMIT_VERSION: u32 = 192;
+
+fn has_element_emitters(scene: &Scene) -> bool {
+    (scene.items.iter()).any(|item| {
+        item.particle_emitter().is_some_and(|e| {
+            e.shape == crate::physics_particles::EmitterShape::Elements
+                || e.by_value.is_some()
+                || !e.inherit_values
+        })
+    })
+}
+
 /// Version 191: a simulation rule that runs every substep
 /// (physics_rules.rs, PHYS-Q43). An older build would run it once a
 /// frame.
@@ -2243,7 +2257,7 @@ type VersionCheck = fn(&Scene) -> bool;
 
 /// The newest version `scene` needs among these features (96 and later).
 fn native_version_from_96(scene: &Scene) -> Option<u32> {
-    let checks: [(VersionCheck, u32); 100] = [
+    let checks: [(VersionCheck, u32); 101] = [
         (has_time_scale, TIME_SCALE_VERSION),
         (has_liquid_thickness, LIQUID_THICKNESS_VERSION),
         (has_new_fire, FIRE_EXPANSION_VERSION),
@@ -2253,6 +2267,7 @@ fn native_version_from_96(scene: &Scene) -> Option<u32> {
         (has_cloth_attachments, CLOTH_ATTACH_VERSION),
         (has_particle_push, PARTICLE_PUSH_VERSION),
         (has_cloth_push, CLOTH_PUSH_VERSION),
+        (has_element_emitters, ELEMENT_EMIT_VERSION),
         (has_rule_substeps, RULE_SUBSTEPS_VERSION),
         (has_force_by_value, FORCE_BY_VALUE_VERSION),
         (has_stitch_holes, STITCH_HOLES_VERSION),
@@ -3292,6 +3307,11 @@ fn check_graph_page_features(doc: &Document) -> Result<()> {
 
 /// [`check_newer_features`] for versions 190 and later.
 fn check_features_from_190(doc: &Document) -> Result<()> {
+    if doc.version < ELEMENT_EMIT_VERSION && has_element_emitters(&doc.scene) {
+        return Err(format!(
+            "An emitter that emits from elements requires native version {ELEMENT_EMIT_VERSION}"
+        ));
+    }
     if doc.version < RULE_SUBSTEPS_VERSION && has_rule_substeps(&doc.scene) {
         return Err(format!(
             "A rule that runs every substep requires native version {RULE_SUBSTEPS_VERSION}"

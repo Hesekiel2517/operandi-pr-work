@@ -440,6 +440,9 @@ impl Stepper {
         if let Some(run) = &self.bodies {
             run.hold(&self.body_values, self.solver.as_mut());
         }
+        // Before anything moves: the elements that emit read the frame
+        // before.
+        let parents = self.element_parents(before, frame);
         let mut solved = self.solver.step_frame(frame)?;
         self.step_shapes(&mut solved, frame)?;
         self.step_body_rules(&mut solved, frame);
@@ -448,7 +451,7 @@ impl Stepper {
         // they end up.
         self.step_mpms(&mut solved, before, frame, abort);
         self.step_flips(&mut solved, before, frame, abort);
-        self.step_particles(setup, &mut solved, before, frame, abort);
+        self.step_particles(setup, &mut solved, (before, &parents), frame, abort);
         self.step_cloths(&mut solved, before, frame, abort);
         self.step_smokes(&mut solved, before, frame, abort);
         self.step_whitewaters(&mut solved, frame, abort);
@@ -526,13 +529,38 @@ impl Stepper {
     }
 
     /// Steps the particles into `frame` against the bodies of the frame
+    /// The elements Element Values emitters emit from in the step into
+    /// `frame`: the lists where the stepper is now, the frame before's
+    /// bodies.
+    fn element_parents(
+        &self,
+        before: Option<&SolvedFrame>,
+        frame: i32,
+    ) -> crate::particle_world::element_emit::Parents {
+        let Some(world) = &self.particles else {
+            return Default::default();
+        };
+        let lists = crate::particle_world::element_emit::Lists {
+            particles: &self.particle_state,
+            cloths: &self.cloth_state,
+            mpms: &self.mpm_state,
+            flips: &self.flip_state,
+            bodies: before.map(|b| &b.state),
+            body_values: &self.body_values,
+        };
+        world.parents(lists, frame)
+    }
+
     /// before and of `solved`, and puts them in `solved`, with the bodies
     /// where the particles pushed them.
     fn step_particles(
         &mut self,
         setup: &SimSetup,
         solved: &mut SolvedFrame,
-        before: Option<&SolvedFrame>,
+        (before, parents): (
+            Option<&SolvedFrame>,
+            &crate::particle_world::element_emit::Parents,
+        ),
         frame: i32,
         abort: &Abort,
     ) {
@@ -579,7 +607,7 @@ impl Stepper {
         let pushes = world.step(
             &mut self.particle_state,
             (before_state, &solved.state),
-            &impacts,
+            (&impacts, parents),
             movers,
             (frame, &self.rules, &fields),
             abort,

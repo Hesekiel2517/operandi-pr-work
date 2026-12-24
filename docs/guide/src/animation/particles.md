@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Particles (physics stage 4). Provisional names: PHYS-Q13. -->
+<!-- Operandi User Guide: Particles (physics stage 4). Provisional names: PHYS-Q13, PHYS-Q49. -->
 <!-- requires-feature: physics -->
 # Particles
 
@@ -29,12 +29,13 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 | **Body Impacts** | Where two rigid bodies hit each other at least **Min Impulse** hard: dust where a crate lands. |
 | **Particle Hits**, **Particle Deaths** | Where particles of a system (**Event System**, its own by default) hit a body or die: sparks that spray where rain lands. |
 | **Bond Breaks** | Where a Dynamics Constraint breaks, such as a [shattered](shatter.md) object's bonds: crumbs and dust where it cracks. **Rate** is particles per break; they start with the broken piece's motion times **Inherit Motion**. |
+| **Element Values** | Where particles, cloth points, material points or bodies have a value a [rule](simulation-rules.md) sets: sparks that burst from sparks, ash that falls from a burning flag, steam that leaves a popping kernel. See [Particles born from elements](#particles-born-from-elements). |
 
 ## Emitter settings
 
 | Row | What it does |
 |---|---|
-| **Rate** | Particles per second; for impact, hit and death emitters, particles per event. |
+| **Rate** | Particles per second; for impact, hit and death emitters, particles per event; for Element Values, particles per element and unit of its value. |
 | **Burst** | Extra particles all at once on the first frame it emits. |
 | **Start Frame**, **End Frame** | When it emits; by default the solver's whole range. |
 | **Lifetime**, **Lifetime Random** | Seconds a particle lives (0: until the end), and how much that varies. |
@@ -61,6 +62,26 @@ Two more change only how particles look, never how they fly:
 - **member**: which of an Instancer's meshes the particle shows: 0 the first, 1 the second, and so on (rounded; past the last mesh it shows the last). A rule can pick it from a value, for example `if(@temp > 500, 1, 0)` to swap a kernel for popped corn.
 
 Pick one with **Add Value**, or type a name of your own in **New Value** and press Enter; your own values travel with the particles for [rules](simulation-rules.md) to read and change. The ✕ takes a value away. Particles with values are simulated on the processor, not the graphics card. In scripts: `operandi.physics.emitter.set attr:value name:stick value:1` (and `value:none` to take it away).
+
+## Particles born from elements
+
+An **Element Values** emitter makes new particles where other elements have a value above 0. A rule sets the value, so the rule decides when and where:
+
+- **Elements From** picks what emits: a Particles item (**Its Own** is the one the emitter feeds), a cloth, a Material Body (sand, snow, soil or liquid), a rigid body, or **All Bodies** of a Dynamics Solver.
+- **Emit by Value** names the value. Each element emits **Rate** particles per unit of it each frame: a rule that sets `burst` to 1 for one frame makes Rate particles there once; a value of 0.25 makes one every fourth frame on average, the same every time you simulate.
+- New particles start where the element was at the end of the frame before, with the emitter's **Speed** and **Spread** around its Y axis, plus the element's own motion times **Inherit Motion**. A Spread of 180 sprays every way.
+- **Inherit Values** (on by default): new particles take their element's values, except the one that made them emit and `remove`. The emitter's own **Values** come on top.
+- Every new particle's `generation` is its element's plus one, so a rule can tell a rocket (0) from its sparks (1) and their sparks (2).
+
+A firework in three stages, all in one Particles item:
+
+1. The Particles item's first emitter makes one rocket: **Burst** 1, **Rate** 0, **Speed** 8.
+2. Add an Element Values emitter for the same Particles item: **Elements From** Its Own, **Emit by Value** `burst`, **Rate** 30, **Speed** 4, **Spread** 180.
+3. On the Dynamics Solver, add two rules on the Particles item: **Set** `burst`, **To** `@age > 1 && @generation < 2`; then **Set** `remove`, **To** `@burst`.
+
+The rocket rises for a second and bursts into 30 sparks; each of them bursts into 30 more a second later.
+
+Element Values emitters run on the processor. In scripts: `operandi.physics.emitter.set attr:type value:elements`, `attr:eventSystem value:<item>` (Elements From), `attr:byValue value:burst`, `attr:inheritValues value:off`.
 
 ## Particles settings
 

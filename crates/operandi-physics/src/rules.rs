@@ -46,6 +46,13 @@ pub enum RuleTarget {
     Constraint(crate::constraint::ConstraintId),
 }
 
+impl RuleTarget {
+    /// Whether this is a constraint, or all of them.
+    pub(crate) fn is_constraint(self) -> bool {
+        matches!(self, RuleTarget::Constraints | RuleTarget::Constraint(_))
+    }
+}
+
 /// A point `near()` measures to: where it is at `first_frame` and every
 /// frame after (the last one holds).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -524,12 +531,7 @@ impl Rules {
 
     /// Whether a rule runs on the constraints.
     pub fn touch_constraints(&self) -> bool {
-        (self.rules.iter()).any(|r| {
-            matches!(
-                r.target,
-                RuleTarget::Constraints | RuleTarget::Constraint(_)
-            )
-        })
+        (self.rules.iter()).any(|r| r.target.is_constraint())
     }
 
     /// Whether a rule runs on the bodies.

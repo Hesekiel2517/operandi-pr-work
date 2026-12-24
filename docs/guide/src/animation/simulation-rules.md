@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q42, PHYS-Q43, PHYS-Q44, PHYS-Q48, PHYS-Q58. -->
+<!-- Operandi User Guide: Simulation rules. Provisional names: PHYS-Q30, PHYS-Q40, PHYS-Q41, PHYS-Q42, PHYS-Q43, PHYS-Q44, PHYS-Q48, PHYS-Q49, PHYS-Q58. -->
 <!-- requires-feature: physics -->
 # Simulation rules
 
@@ -72,6 +72,14 @@ Examples:
 - Embers drift with the smoke: **Set** `vx`, **To** `@vx + flowx(Smoke) * dt * 4`, and the same for `vy` and `vz`.
 - Kernels heat up on a hot pan: target the solver, **Set** `heat`, **To** `@heat + dt * (dist(Pan) < 0.004)`.
 - Grains near a wall glow: **Set** `glow`, **To** `1 - smoothstep(0, 0.05, dist(Wall))`.
+
+## Making new particles
+
+A rule can't make elements itself, but it can set a value that an **Element Values** emitter reads: the emitter makes new particles where that value is above 0, and they can take the element's values (see [Particles born from elements](particles.md#particles-born-from-elements)). Rules read `@generation` to tell new particles from the ones they came from. Examples:
+
+- Sparks where particles land: **Set** `burst`, **To** `@hit`.
+- Ash from a burning flag: on the cloth, **Set** `ash`, **To** `@burning * 0.2`.
+- Steam from a kernel that pops: on the body, **Set** `steam`, **To** `@popped`.
 
 ## Every substep
 
