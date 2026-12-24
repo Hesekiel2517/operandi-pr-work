@@ -43,10 +43,12 @@ use crate::results::FrameState;
 use crate::setup::{BodyId, IDENTITY_QUAT, Pose, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::{
-    GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape, SmokeSource,
+    FRAME_TILE, GROW_REACH, MAX_VOXELS, SmokeAdvection, SmokeDesc, SmokeFrame, SmokeShape,
+    SmokeSource,
 };
 use crate::smoke_advect::{Ambient, Dims, Velocity, advect, keep_amount, par_map};
-use crate::smoke_islands::{Busy, hull, rebox};
+use crate::smoke_frame_tiles::{DENSE_FRAME_VOXELS, fill_tiles};
+use crate::smoke_islands::{Busy, rebox, together};
 use crate::smoke_live::{Live, cover};
 use crate::smoke_matter::{Matter, Stir, stir};
 use crate::smoke_pressure::{Boundary, face_sides, project_expanding};
@@ -294,6 +296,19 @@ impl SmokeWorld {
     #[cfg(feature = "gpu")]
     pub fn compute_path(&self) -> Option<crate::solver::ComputePath> {
         self.gpu.as_ref().map(|g| g.path())
+    }
+
+    /// [`Self::frames`] with a frame whose box holds more than
+    /// `dense_most` voxels kept in tiles.
+    #[cfg(test)]
+    pub(crate) fn frames_within(
+        &self,
+        grids: &[Vec<SmokeGrid>],
+        dense_most: usize,
+    ) -> Vec<SmokeFrame> {
+        (self.runs.iter().zip(grids))
+            .map(|(run, grid)| frame_within(run, grid, dense_most))
+            .collect()
     }
 
     /// What core sees of each domain.
@@ -606,20 +621,34 @@ fn windows(
         busy.add_grid(grid);
     }
     let on = |s: &&SmokeSource| frame >= s.start && frame <= s.end;
+    let mut fits = true;
     for source in run.desc.sources.iter().filter(on) {
-        for (c, _) in cover(d, source, live, at).cells {
+        let cover = cover(d, source, live, at);
+        fits &= !cover.too_wide;
+        for (c, _) in cover.cells {
             busy.add(d.ijk(c));
         }
     }
-    let next = busy.windows(d, MARGIN + reach);
-    if !run.desc.grow || hull(&next) as u64 <= MAX_VOXELS {
-        return next;
+    if fits {
+        let next = busy.windows(d, MARGIN + reach);
+        if together(&next) as u64 <= MAX_VOXELS {
+            return next;
+        }
     }
     // Too big: the boxes stay, and what reaches their edge leaves there.
-    if boxes.is_empty() {
-        vec![start_box(run)]
+    if !boxes.is_empty() {
+        return boxes.iter().map(|b| b.window).collect();
+    }
+    // Nothing yet, so the domain's own box, if that isn't too big as well.
+    let start = if run.desc.grow {
+        start_box(run)
     } else {
-        boxes.iter().map(|b| b.window).collect()
+        Window::whole(d)
+    };
+    if start.cells() as u64 <= MAX_VOXELS {
+        vec![start]
+    } else {
+        Vec::new()
     }
 }
 
@@ -943,15 +972,25 @@ pub(crate) fn fill(d: &Dims, depth: f32) -> f32 {
 /// of it the shape fills (0–1): a voxel whose centre lies on the shape's
 /// edge is half filled, one a voxel further in fully. The soft rim keeps a
 /// source from stamping a hard, blocky edge into the heat (#977).
-pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize, f32)> {
+///
+/// None when one part of the shape reaches more than [`MAX_VOXELS`]: no
+/// box can hold it, and listing its voxels could use up the memory.
+pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Option<Vec<(usize, f32)>> {
     let mut cells = Vec::new();
+    let mut too_wide = false;
+    let mut cell_range = |lo, hi| {
+        let range = cell_range(d, lo, hi)?;
+        let voxels: u64 = range.iter().map(|r| (r.1 - r.0 + 1) as u64).product();
+        too_wide |= voxels > MAX_VOXELS;
+        (voxels <= MAX_VOXELS).then_some(range)
+    };
     let centre = pose.translation;
     let half = 0.5 * d.dx;
     let fill = |depth: f32| fill(d, depth);
-    let ball = |cells: &mut Vec<(usize, f32)>, at: Vector, r: f32| {
+    let mut ball = |cells: &mut Vec<(usize, f32)>, at: Vector, r: f32| {
         let c = array(at);
         let reach = r + half;
-        if let Some(range) = cell_range(d, c.map(|v| v - reach), c.map(|v| v + reach)) {
+        if let Some(range) = cell_range(c.map(|v| v - reach), c.map(|v| v + reach)) {
             for_cells(d, range, |cell, p| {
                 let w = fill(r - (vector(p) - at).length());
                 if w > 0.0 {
@@ -970,7 +1009,7 @@ pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize,
             let lo = [0, 1, 2].map(|a| c[a] - reach[a]);
             let hi = [0, 1, 2].map(|a| c[a] + reach[a]);
             let unturn = pose.rotation.inverse();
-            if let Some(range) = cell_range(d, lo, hi) {
+            if let Some(range) = cell_range(lo, hi) {
                 for_cells(d, range, |cell, p| {
                     let local = unturn * (vector(p) - centre);
                     let depth = (0..3)
@@ -997,7 +1036,7 @@ pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize,
                 let lo = array(a.min(b).min(c)).map(|v| v - thickness - half);
                 let hi = array(a.max(b).max(c)).map(|v| v + thickness + half);
                 let triangle = Triangle::new(a, b, c);
-                if let Some(range) = cell_range(d, lo, hi) {
+                if let Some(range) = cell_range(lo, hi) {
                     for_cells(d, range, |cell, p| {
                         let w =
                             fill(*thickness - triangle.distance_to_local_point(vector(p), true));
@@ -1009,10 +1048,13 @@ pub(crate) fn covered(d: &Dims, shape: &SmokeShape, pose: &RPose) -> Vec<(usize,
             }
         }
     }
+    if too_wide {
+        return None;
+    }
     // Where shapes overlap, the fuller wins.
     cells.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
     cells.dedup_by_key(|c| c.0);
-    cells
+    Some(cells)
 }
 
 /// Hot enough fuel burns into heat, smoke and flame.
@@ -1173,8 +1215,15 @@ pub(crate) fn for_cells(
 }
 
 /// The box around the voxels with anything in them, and the channels
-/// over it.
+/// over it; in tiles when that box holds more than
+/// [`DENSE_FRAME_VOXELS`] (`smoke_frame_tiles.rs`).
 fn frame_of(run: &SmokeRun, boxes: &[SmokeGrid]) -> SmokeFrame {
+    frame_within(run, boxes, DENSE_FRAME_VOXELS)
+}
+
+/// [`frame_of`] with a frame whose box holds more than `dense_most`
+/// voxels kept in tiles.
+fn frame_within(run: &SmokeRun, boxes: &[SmokeGrid], dense_most: usize) -> SmokeFrame {
     let d = &run.d;
     let mut busy = Busy::default();
     for grid in boxes {
@@ -1191,12 +1240,18 @@ fn frame_of(run: &SmokeRun, boxes: &[SmokeGrid]) -> SmokeFrame {
         voxel_size: d.dx,
         active_min: min.map(|v| v as u32),
         active_max: max.map(|v| v as u32),
-        density: vec![0.0; cells],
-        temperature: vec![0.0; cells],
-        fuel: vec![0.0; cells],
-        flame: vec![0.0; cells],
-        velocity: vec![[0.0; 3]; if velocity { cells } else { 0 }],
+        ..SmokeFrame::default()
     };
+    if cells > dense_most {
+        let near = busy.tiles().map(|t| t.map(|v| (v as u32) * FRAME_TILE));
+        fill_tiles(&mut frame, d, boxes, near.collect(), velocity);
+        return frame;
+    }
+    frame.density = vec![0.0; cells];
+    frame.temperature = vec![0.0; cells];
+    frame.fuel = vec![0.0; cells];
+    frame.flame = vec![0.0; cells];
+    frame.velocity = vec![[0.0; 3]; if velocity { cells } else { 0 }];
     let to = (min, n);
     for grid in boxes {
         let from = (grid.window.lo, grid.window.n);

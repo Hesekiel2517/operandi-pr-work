@@ -9,7 +9,7 @@ The surface is a mesh item of its own. It follows its source frame by frame, and
 ## Add a surface
 
 1. Simulate some [liquid, sand, snow or soil](sand-snow-liquids.md), or a [Particles](particles.md) item.
-2. Select it and click **Add Particle Surface** on its tab, or choose **Animate > Dynamics > Add Particle Surface**.
+2. Select it and click **Add Particle Surface** on its tab, or choose **Animate > Dynamics > Materials > Add Particle Surface**.
 
 A new mesh item named after the source (for example "Water Surface") appears and is selected. Its polygons take the source mesh's material, so it renders straight away. Before the simulation starts there are no particles, so the surface is empty there.
 

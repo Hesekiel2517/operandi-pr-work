@@ -33,11 +33,23 @@ use crate::setup::{BodyId, Pose, Vec3};
 #[serde(transparent)]
 pub struct SmokeId(pub u64);
 
-/// The most voxels one domain may have: 16 777 216 (256³). A dense
-/// channel of that grid is 64 MB, and the solver keeps about twenty of
-/// them (velocity, scratch, the pressure solve in f64), so this is about
-/// as far as a desktop goes without a sparse grid.
+/// The most voxels the solver works on at once: 16 777 216 (256³). A
+/// dense channel of that many is 64 MB, and the solver keeps about twenty
+/// of them (velocity, scratch, the pressure solve in f64), so this is
+/// about as far as a desktop goes. It bounds the boxes the solver keeps
+/// round the smoke (`smoke_islands.rs`) together, and a whole domain
+/// whose boxes don't follow the smoke (CFL Number 0).
 pub const MAX_VOXELS: u64 = 1 << 24;
+/// The most voxels a domain may have when its boxes follow the smoke
+/// (CFL Number above 0): 2048³. Only the boxes round the smoke cost
+/// memory and time, so a domain can be fine and wide as long as the smoke
+/// in it stays within [`MAX_VOXELS`]; a frame that spreads too wide for
+/// one dense box is kept in tiles ([`SmokeFrame::tiles`]).
+pub const MAX_DOMAIN_VOXELS: u64 = 1 << 33;
+/// Voxels along a side of a [`SmokeFrame`]'s tiles (OpenVDB's leaf).
+pub const FRAME_TILE: u32 = 8;
+/// Voxels in one tile.
+pub const FRAME_TILE_VOXELS: usize = (FRAME_TILE * FRAME_TILE * FRAME_TILE) as usize;
 /// The most steps the solver may take for one frame.
 pub const MAX_SUBSTEPS: u32 = 64;
 /// The most pressure iterations a step may ask for.
@@ -309,8 +321,8 @@ pub struct SmokeDesc {
     pub collide: bool,
     /// The domain has no far end: past its open sides the smoke goes on and
     /// the boxes the solver works in follow it (`smoke_islands.rs`); closed
-    /// walls stay where they are. It stops growing where the box around
-    /// all the smoke would pass [`MAX_VOXELS`].
+    /// walls stay where they are. It stops growing where the boxes round
+    /// the smoke would together pass [`MAX_VOXELS`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub grow: bool,
     /// Which domain walls are closed (air can't pass), in the order −X,
@@ -386,8 +398,18 @@ impl SmokeDesc {
         ))
     }
 
+    /// The most voxels this domain may have: [`MAX_DOMAIN_VOXELS`] when its
+    /// boxes follow the smoke, else [`MAX_VOXELS`].
+    pub fn max_voxels(&self) -> u64 {
+        if self.cfl > 0.0 {
+            MAX_DOMAIN_VOXELS
+        } else {
+            MAX_VOXELS
+        }
+    }
+
     /// Voxels along x, y and z, or `None` when the domain is empty, the
-    /// voxel size isn't positive, or the grid is past [`MAX_VOXELS`].
+    /// voxel size isn't positive, or the grid is past [`Self::max_voxels`].
     pub fn dims(&self) -> Option<[usize; 3]> {
         let size = self.voxel_size;
         if !(size > 0.0 && size.is_finite()) {
@@ -401,13 +423,13 @@ impl SmokeDesc {
                 return None;
             }
             let n = (span / size).ceil().max(1.0);
-            if n > MAX_VOXELS as f32 {
+            if n > self.max_voxels() as f32 {
                 return None;
             }
             *dim = n as usize;
             total = total.checked_mul(n as u64)?;
         }
-        (total <= MAX_VOXELS).then_some(dims)
+        (total <= self.max_voxels()).then_some(dims)
     }
 }
 
@@ -468,6 +490,12 @@ pub enum SmokeChannel {
 /// with anything in them is kept (`active_min..active_max`, voxel indices,
 /// the far end excluded); the channels are dense over that box, x fastest,
 /// then y, then z. Everything outside it is zero.
+///
+/// When that box would hold more than [`MAX_VOXELS`] (smoke spread wide in
+/// a fine domain), the frame is kept in tiles instead: [`Self::tiles`]
+/// lists the [`FRAME_TILE`]³ tiles with anything in them, and each channel
+/// holds [`FRAME_TILE_VOXELS`] values per tile, tile after tile, x fastest
+/// within one. The box is still the one around them all.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SmokeFrame {
     pub smoke: SmokeId,
@@ -485,12 +513,32 @@ pub struct SmokeFrame {
     /// Fuel burning per second (0 where nothing burns).
     pub flame: Vec<f32>,
     /// The air's velocity at each voxel's centre, m/s; only when the
-    /// domain asks for it (`SmokeDesc::output_velocity`).
+    /// domain asks for it (`SmokeDesc::output_velocity`). A tiled frame
+    /// keeps it in its tiles only, where there is smoke.
     #[serde(default)]
     pub velocity: Vec<Vec3>,
+    /// A tiled frame's tiles, each by its near voxel (a multiple of
+    /// [`FRAME_TILE`] on every axis), in voxel order (z slowest); empty
+    /// for a frame dense over its box.
+    #[serde(default)]
+    pub tiles: Vec<[u32; 3]>,
 }
 
 impl SmokeFrame {
+    /// Whether the frame is kept in tiles, not dense over its box.
+    pub fn is_tiled(&self) -> bool {
+        !self.tiles.is_empty()
+    }
+
+    /// Voxels each channel holds: one per active voxel, or per tile voxel.
+    fn stored_len(&self) -> usize {
+        if self.is_tiled() {
+            self.tiles.len() * FRAME_TILE_VOXELS
+        } else {
+            self.active_len()
+        }
+    }
+
     /// Voxels along each side of the active box.
     pub fn active_dims(&self) -> [u32; 3] {
         [0, 1, 2].map(|a| self.active_max[a].saturating_sub(self.active_min[a]))
@@ -501,9 +549,20 @@ impl SmokeFrame {
         self.active_dims().iter().map(|&n| n as usize).product()
     }
 
-    /// Whether every channel has one value per active voxel.
+    /// Whether every channel has one value per active (or tile) voxel,
+    /// and the tiles are on the tile lattice, inside the box and in order.
     pub(crate) fn is_consistent(&self) -> bool {
-        let n = self.active_len();
+        let n = self.stored_len();
+        let tiles_fit = self.tiles.iter().all(|t| {
+            (0..3).all(|a| {
+                t[a] % FRAME_TILE == 0
+                    && t[a] + FRAME_TILE > self.active_min[a]
+                    && t[a] < self.active_max[a]
+            })
+        }) && self
+            .tiles
+            .windows(2)
+            .all(|w| tile_order(w[0]) < tile_order(w[1]));
         [&self.density, &self.temperature, &self.fuel, &self.flame]
             .iter()
             .all(|c| c.len() == n)
@@ -511,9 +570,11 @@ impl SmokeFrame {
             && (0..3).all(|a| {
                 self.active_min[a] <= self.active_max[a] && self.active_max[a] <= self.dims[a]
             })
+            && tiles_fit
     }
 
-    /// The values of one channel over the active box.
+    /// The values of one channel over the active box, or tile after tile
+    /// for a tiled frame.
     pub fn channel(&self, channel: SmokeChannel) -> &[f32] {
         match channel {
             SmokeChannel::Density => &self.density,
@@ -529,6 +590,14 @@ impl SmokeFrame {
             .map_or(0.0, |i| self.channel(channel)[i])
     }
 
+    /// A voxel's air velocity, m/s: zero outside the active box, the
+    /// tiles or the domain, or when the frame has no velocities.
+    pub fn velocity_at(&self, voxel: [u32; 3]) -> Vec3 {
+        (self.active_index(voxel))
+            .and_then(|i| self.velocity.get(i).copied())
+            .unwrap_or_default()
+    }
+
     fn active_index(&self, voxel: [u32; 3]) -> Option<usize> {
         let d = self.active_dims();
         let mut local = [0usize; 3];
@@ -537,6 +606,13 @@ impl SmokeFrame {
                 return None;
             }
             local[a] = (voxel[a] - self.active_min[a]) as usize;
+        }
+        if self.is_tiled() {
+            let near = voxel.map(|v| v - v % FRAME_TILE);
+            let tile = (self.tiles)
+                .binary_search_by_key(&tile_order(near), |t| tile_order(*t))
+                .ok()?;
+            return Some(tile * FRAME_TILE_VOXELS + in_tile(voxel));
         }
         Some(local[0] + d[0] as usize * (local[1] + d[1] as usize * local[2]))
     }
@@ -547,7 +623,7 @@ impl SmokeFrame {
     }
 
     /// Every voxel of a channel that isn't zero, with its index in the
-    /// whole domain, x fastest. This is what a VDB writer needs.
+    /// whole domain: x fastest over the box, or tile after tile.
     pub fn voxels(&self, channel: SmokeChannel) -> impl Iterator<Item = ([u32; 3], f32)> + '_ {
         let d = self.active_dims();
         let min = self.active_min;
@@ -555,19 +631,44 @@ impl SmokeFrame {
             .iter()
             .enumerate()
             .filter(|(_, v)| **v != 0.0)
-            .map(move |(i, &v)| {
-                let i = i as u32;
-                let x = i % d[0];
-                let y = (i / d[0]) % d[1];
-                let z = i / (d[0] * d[1]);
-                ([min[0] + x, min[1] + y, min[2] + z], v)
-            })
+            .map(move |(i, &v)| (self.voxel_at(i, d, min), v))
+    }
+
+    /// The voxel stored at `i` of a channel.
+    fn voxel_at(&self, i: usize, d: [u32; 3], min: [u32; 3]) -> [u32; 3] {
+        let (i, d, near) = if self.is_tiled() {
+            let t = FRAME_TILE;
+            (
+                i % FRAME_TILE_VOXELS,
+                [t; 3],
+                self.tiles[i / FRAME_TILE_VOXELS],
+            )
+        } else {
+            (i, d, min)
+        };
+        let i = i as u32;
+        let x = i % d[0];
+        let y = (i / d[0]) % d[1];
+        let z = i / (d[0] * d[1]);
+        [near[0] + x, near[1] + y, near[2] + z]
     }
 
     /// The sum of a channel over the domain.
     pub fn total(&self, channel: SmokeChannel) -> f64 {
         self.channel(channel).iter().map(|&v| f64::from(v)).sum()
     }
+}
+
+/// A tile's place in voxel order (z slowest, x fastest).
+pub(crate) fn tile_order(near: [u32; 3]) -> [u32; 3] {
+    [near[2], near[1], near[0]]
+}
+
+/// Where `voxel` sits in its tile's values, x fastest.
+pub(crate) fn in_tile(voxel: [u32; 3]) -> usize {
+    let [x, y, z] = voxel.map(|v| (v % FRAME_TILE) as usize);
+    let t = FRAME_TILE as usize;
+    x + t * (y + t * z)
 }
 
 fn bad<T>(message: String) -> Result<T> {
@@ -590,7 +691,8 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
     }
     if s.dims().is_none() {
         return bad(format!(
-            "smoke {id}: the domain has more than {MAX_VOXELS} voxels; use bigger voxels"
+            "smoke {id}: the domain has more than {} voxels; use bigger voxels",
+            s.max_voxels()
         ));
     }
     let numbers = [

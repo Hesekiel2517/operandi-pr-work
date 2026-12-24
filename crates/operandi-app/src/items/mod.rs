@@ -101,6 +101,9 @@ pub(crate) mod physics_surface_prebuild;
 pub(crate) mod physics_surface_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_surface_ui_tests;
+pub(crate) mod physics_timeline_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_timeline_ui_tests;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;

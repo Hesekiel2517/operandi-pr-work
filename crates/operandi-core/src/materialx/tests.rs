@@ -373,7 +373,8 @@ fn exports_list_layers_they_cannot_write() {
                 next_id: 2,
                 outputs: Default::default(),
                 node_graphs: Default::default(),
-            },
+            }
+            .into(),
             ..Scene::default()
         },
     });
@@ -685,7 +686,8 @@ fn openpbr_constants_round_trip_through_a_file() {
             next_id: 3,
             outputs: Default::default(),
             node_graphs: Default::default(),
-        },
+        }
+        .into(),
         ..Scene::default()
     };
     let (xml, losses) = export::material_x(&s, 1, Path::new("/x")).unwrap();
