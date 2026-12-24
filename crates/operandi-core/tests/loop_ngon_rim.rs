@@ -117,63 +117,6 @@ fn loop_ngon_01_select_loop_on_either_rim() {
 }
 
 #[test]
-fn select_more_follows_ngon_perimeter() {
-    let (mut e, _) = cylinder(1, Caps::Ngon);
-    let more = Command::Selection(SelectionOperation::More);
-    // Continue around the cap in pick order, including across the seam.
-    e.scene.selection.edges = vec![(6, 7), (0, 7)].into();
-    e.dispatch(more.clone()).unwrap();
-    e.dispatch(more.clone()).unwrap();
-    assert_eq!(
-        e.scene.selection.edges,
-        vec![(6, 7), (0, 7), (0, 1), (1, 2)]
-    );
-
-    e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![1, 0].into();
-    e.dispatch(more.clone()).unwrap();
-    e.dispatch(more.clone()).unwrap();
-    assert_eq!(e.scene.selection.vertices, vec![1, 0, 7, 6]);
-
-    // A skipped vertex keeps being skipped along the same perimeter.
-    e.scene.selection.vertices = vec![0, 2].into();
-    e.dispatch(more.clone()).unwrap();
-    assert_eq!(e.scene.selection.vertices, vec![0, 2, 4]);
-    e.dispatch(Command::Selection(SelectionOperation::Less))
-        .unwrap();
-    assert_eq!(e.scene.selection.vertices, vec![0, 2]);
-
-    // Equal strides in both directions still refuse an ambiguous pair.
-    e.scene.selection.vertices = vec![0, 4].into();
-    let before = e.scene.clone();
-    assert!(e.dispatch(more).is_err());
-    assert_eq!(e.scene, before);
-}
-
-#[test]
-fn select_more_follows_ngon_perimeter_on_open_mesh() {
-    let mut e = Editor::default();
-    e.dispatch(Command::NewMesh).unwrap();
-    let mesh = &mut e.scene.active_mut().unwrap().mesh;
-    for i in 0..6 {
-        let a = i as f64 * std::f64::consts::TAU / 6.;
-        mesh.vertices.push(DVec3::new(a.cos(), a.sin(), 0.));
-    }
-    mesh.faces.push(face((0..6).collect()));
-    e.scene.selection.mode = Mode::Edge;
-    e.scene.selection.edges = vec![(0, 1), (1, 2)].into();
-    e.dispatch(Command::Selection(SelectionOperation::More))
-        .unwrap();
-    assert_eq!(e.scene.selection.edges, vec![(0, 1), (1, 2), (2, 3)]);
-
-    e.scene.selection.mode = Mode::Vertex;
-    e.scene.selection.vertices = vec![2, 1].into();
-    e.dispatch(Command::Selection(SelectionOperation::More))
-        .unwrap();
-    assert_eq!(e.scene.selection.vertices, vec![2, 1, 0]);
-}
-
-#[test]
 fn loop_ngon_01_several_seeds_join_both_rims() {
     let (mut e, _) = cylinder(2, Caps::Ngon);
     e.scene.selection.edges = vec![(17, 18), (0, 1)].into();

@@ -25,8 +25,6 @@ The **Select** tool tab holds every command that changes the selection. Each but
 
 **More** follows an **Edge Slice** cut through points inside the original polygon when only two edges meet at each point.
 
-In Vertex and Edge modes, **More** can follow the perimeter of an n-gon, such as the cap of a cylinder, when the straight loop reaches the perimeter.
-
 **Connected**, **Grow**, **More** and **Loop** also work on polygon geometry in a mesh layer that contains separate curves. These commands require the selected piece to be disconnected from the curves.
 
 The selection buttons and their keys (**Grow** and **Shrink** with **Shift+Up Arrow** and **Shift+Down Arrow**, **Select More**, **Select Less**, **Loop**, **Ring**, **Select All**, **Invert**, the Convert buttons and the rest) also work while **Move**, **Rotate**, **Scale** or **Transform** is active: the tool stays on, its handle moves to the new selection, and the next drag moves the new selection. With any other tool on they work too, from the buttons, the menus and their keys, and so do Lock, Hide, **Symmetrical** and the Symmetry menu's Symmetrize commands: what the tool has done so far is kept as its own undo step, and the tool starts again on the new selection.
