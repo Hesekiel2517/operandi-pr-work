@@ -649,42 +649,31 @@ impl Stepper {
         frame: i32,
         abort: &Abort,
     ) {
-        let Some(world) = &self.cloths else {
-            return;
-        };
-        if abort.asked() {
+        if self.cloths.is_none() || abort.asked() {
             return;
         }
-        let before = before.map_or(&solved.state, |b| &b.state);
-        let movers = if world.pushes_bodies() {
-            self.solver.movers()
-        } else {
-            Vec::new()
+        // The first frame has no frame before: the bodies stand still.
+        let still;
+        let before = match before {
+            Some(b) => &b.state,
+            None => {
+                still = solved.state.clone();
+                &still
+            }
         };
         let meet = self.flip_start.is_some() || self.mpm_start.is_some();
-        let was = meet.then(|| self.cloth_state.clone());
-        if let (Some(flips), Some(cloths)) = (&self.flips, &mut self.cloths) {
-            cloths.push_by_liquid(flips.take_cloth_push());
+        let turns = self.takes_turns();
+        let was = (meet || turns).then(|| self.cloth_state.clone());
+        if turns {
+            self.step_in_turns(solved, before, frame, abort);
+        } else {
+            self.step_cloth_world(solved, before, frame, abort);
         }
-        if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
-            cloths.push_by_grains(mpms.take_cloth_grains());
-        }
-        let Some(world) = &self.cloths else {
-            return;
-        };
-        let pushes = world.step(
-            &mut self.cloth_state,
-            (before, &solved.state),
-            movers,
-            frame,
-            abort,
-        );
         if abort.gave_up() {
             return;
         }
-        if !pushes.is_empty() {
-            self.solver.push(&pushes);
-            solved.state.bodies = self.solver.current(frame).state.bodies;
+        if turns {
+            self.finish_mpms(solved, frame);
         }
         if let (Some(flips), Some(was), Some(start)) = (&self.flips, &was, self.flip_start.take()) {
             flips.resettle(&mut self.flip_state, &start, (was, &self.cloth_state));
@@ -708,6 +697,44 @@ impl Stepper {
         solved.state.cloths = self.cloth_state.clone();
     }
 
+    /// The cloth's own step into `frame`, after the liquid and the
+    /// material, with what they did to it.
+    fn step_cloth_world(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: &FrameState,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let movers = match &self.cloths {
+            Some(w) if w.pushes_bodies() => self.solver.movers(),
+            _ => Vec::new(),
+        };
+        if let (Some(flips), Some(cloths)) = (&self.flips, &mut self.cloths) {
+            cloths.push_by_liquid(flips.take_cloth_push());
+        }
+        if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
+            cloths.push_by_grains(mpms.take_cloth_grains());
+        }
+        let Some(world) = &self.cloths else {
+            return;
+        };
+        let pushes = world.step(
+            &mut self.cloth_state,
+            (before, &solved.state),
+            movers,
+            frame,
+            abort,
+        );
+        if abort.gave_up() {
+            return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+    }
+
     /// Steps the material bodies into `frame` against the bodies of the
     /// frame before and of `solved`, and puts them in `solved`, with the
     /// bodies where the material pushed them.
@@ -722,6 +749,10 @@ impl Stepper {
             return;
         };
         if abort.asked() {
+            return;
+        }
+        if self.takes_turns() {
+            // Stepped with the cloth (`stepper_slices.rs`).
             return;
         }
         let before = before.map_or(&solved.state, |b| &b.state);
@@ -746,6 +777,12 @@ impl Stepper {
             self.solver.push(&pushes);
             solved.state.bodies = self.solver.current(frame).state.bodies;
         }
+        self.finish_mpms(solved, frame);
+    }
+
+    /// The material's hits and rules after its step into `frame`, and the
+    /// material in `solved`.
+    fn finish_mpms(&mut self, solved: &mut SolvedFrame, frame: i32) {
         if let Some(h) = &self.hits {
             h.mark_material(&mut self.mpm_state, &solved.state);
         }

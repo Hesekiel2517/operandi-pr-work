@@ -233,7 +233,7 @@ impl MpmWorld {
             1.0,
         );
         for (r, s) in step.runs.iter().zip(states.iter_mut()) {
-            let walls = self.cloth_walls(r);
+            let walls = self.cloth_walls(r, step.t * self.frame_seconds - dt);
             let from = cloth::from_of(walls.as_ref(), s);
             grid.gather(r, s, dt);
             self.keep_out_of_bodies(r, s, step.posed, &grid.lattice());

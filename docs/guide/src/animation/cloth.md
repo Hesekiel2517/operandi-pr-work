@@ -126,7 +126,7 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 - With **Push Bodies** off, cloth pushes nothing: bodies move it, it doesn't move bodies, and liquid and sand run through it.
 - With liquid, the cloth meets the water as it was a frame before: a sheet that moves fast against water can let a few drops through. The cloth's own buoyancy comes from its Thickness. Ropes don't meet liquid or sand yet.
 - A pinned point doesn't push: only the cloth that moves freely does. Cloth doesn't push smoke yet.
-- For a heap much heavier than the cloth, use the **VBD** solver: an XPBD sheet holds the sand but keeps shaking under it. A clump that falls fast onto cloth stops on it more softly than it should.
+- For a heap much heavier than the cloth, use the **VBD** solver: an XPBD sheet holds the sand but keeps shaking under it. A clump that falls fast onto cloth stops on it more softly than it should, and a heap far heavier than a sheet held only at its corners keeps bouncing up and down with it for a while.
 - In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.
