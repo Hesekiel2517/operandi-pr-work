@@ -3,6 +3,7 @@
 //! `crate::<module>` paths still work.
 
 pub mod component_modes;
+pub(crate) mod face_reason;
 pub mod fxhash;
 pub mod heat_geodesic;
 pub mod kit_raycast;

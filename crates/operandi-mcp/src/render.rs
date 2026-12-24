@@ -73,7 +73,7 @@ pub fn request(args: &Map<String, Value>) -> Result<Request> {
         _ => return Err("Give both width and height, or neither".into()),
     };
     let path = match args.get("path").filter(|v| !v.is_null()) {
-        Some(v) => PathBuf::from(v.as_str().ok_or("path is a file path")?),
+        Some(v) => absolute_path(Path::new(v.as_str().ok_or("path is a file path")?))?,
         None => default_path(),
     };
     if !path
@@ -118,6 +118,12 @@ pub fn request(args: &Map<String, Value>) -> Result<Request> {
         renderer,
         image: include.then_some(max_size),
     })
+}
+
+/// `path` in full, so the answer says where a relative one was saved: it
+/// starts from the folder the program runs in, which a client can't see.
+pub fn absolute_path(path: &Path) -> Result<PathBuf> {
+    std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// A new file in the system's temporary folder: `operandi-render-<process>-<n>.png`.
