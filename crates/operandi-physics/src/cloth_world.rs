@@ -295,6 +295,12 @@ impl ClothWorld {
         let n = x.len();
         let mut prev = x.clone();
         let start = x.clone();
+        let (rest_points, piece): (Vec<Vector>, Vec<u32>) = if d.self_collide {
+            let rest = d.points.iter().map(|p| vector(*p)).collect();
+            (rest, crate::cloth_self::pieces(n, &run.edges))
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let g = self.gravity * d.gravity_scale;
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
@@ -382,7 +388,22 @@ impl ClothWorld {
                 }
             }
             if d.self_collide && d.thickness > 0.0 {
-                self_collide(run, &mut x);
+                self_collide(run, &rest_points, &piece, &mut x);
+                let contact = crate::cloth_self::SelfContact {
+                    triangles: &run.desc.triangles,
+                    edges: &run.edges,
+                    inv_mass: &run.inv_mass,
+                    rest: &rest_points,
+                    piece: &piece,
+                    gap: 2.0 * d.thickness,
+                    friction: d.friction,
+                };
+                let before = x.clone();
+                let mut still = vec![Vector::ZERO; x.len()];
+                crate::cloth_self::collide_surfaces(&contact, &mut x, &prev, &mut still);
+                for i in 0..x.len() {
+                    prev[i] += held_share(x[i] - before[i], still[i]);
+                }
             }
             if touches {
                 self.collide(run, &mut x, &prev, &colliders, h);
@@ -1031,7 +1052,7 @@ fn aerodynamics(d: &ClothDesc, x: &[Vector], v: &[Vector], w: &[f32], h: f32, dv
 
 /// Points closer than twice the thickness that share no edge are pushed
 /// apart (spatial hash, cells two thicknesses wide).
-fn self_collide(run: &ClothRun, x: &mut [Vector]) {
+fn self_collide(run: &ClothRun, rest: &[Vector], piece: &[u32], x: &mut [Vector]) {
     let r = run.desc.thickness;
     let cell = 2.0 * r;
     let key = |p: Vector| {
@@ -1063,6 +1084,12 @@ fn self_collide(run: &ClothRun, x: &mut [Vector]) {
                                 continue;
                             }
                             let (ia, ib) = (a as usize, b as usize);
+                            // Nearer than that in the rest shape of one
+                            // piece: meant to be (a fine mesh's further
+                            // neighbours).
+                            if piece[ia] == piece[ib] && (rest[ia] - rest[ib]).length() < cell {
+                                continue;
+                            }
                             let ws = w[ia] + w[ib];
                             if ws <= TINY {
                                 continue;
@@ -1120,4 +1147,16 @@ fn vector(v: [f32; 3]) -> Vector {
 
 fn array(v: Vector) -> [f32; 3] {
     [v.x, v.y, v.z]
+}
+
+/// The part of a point's self-contact push `moved` that only undid an
+/// overlap it already had (`still`, gathered pair by pair): never more
+/// than the push itself and only along it, so pairs that pushed a point
+/// both ways can't move its start further than the point moved.
+fn held_share(moved: Vector, still: Vector) -> Vector {
+    let len2 = moved.length_squared();
+    if len2 <= 1e-20 {
+        return Vector::ZERO;
+    }
+    moved * (still.dot(moved) / len2).clamp(0.0, 1.0)
 }
