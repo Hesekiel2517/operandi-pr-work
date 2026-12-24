@@ -193,8 +193,8 @@ pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
-    physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
+    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
 pub mod shots;
 mod tools;
@@ -300,13 +300,13 @@ pub mod duplication;
 #[allow(unused_imports)]
 pub use duplication::best_fit;
 #[allow(unused_imports)]
-pub(crate) use duplication::duplicate_hierarchy;
-#[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
     replicator, transform_duplicate,
 };
+#[allow(unused_imports)]
+pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
 pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;
@@ -327,6 +327,7 @@ pub use absolute_scaling::*;
 pub use command_registry::scene_sample;
 #[allow(unused_imports)]
 pub use command_registry::scene_snapshot;
+pub use command_registry::selection_query;
 pub use detriangulate::{DetriangulateOptions, DetriangulatePreset};
 pub use edge_bevel::{
     CornerPattern, EdgeBevelMode, EdgeBevelOptions, EdgeBevelPreset, EdgeBevelResult,

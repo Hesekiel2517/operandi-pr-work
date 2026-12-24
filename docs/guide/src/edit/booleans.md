@@ -32,6 +32,8 @@
 
 **Subtract** and **Intersect** can cut separate closed islands in the active mesh even when those islands overlap or touch. Each island stays independent through the cut.
 
+A polygon that isn't flat is cut into flat pieces, one for each way it faces, so the result keeps the shape and can be cut again. A flat polygon stays one polygon for each piece.
+
 ## Related
 
 - [Edit tab](index.md)

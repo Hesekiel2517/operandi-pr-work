@@ -1259,7 +1259,7 @@ fn built_in_lights_and_images(
                     .iter()
                     .find(|i| i.name == want || i.path == want)
                     .ok_or(format!("No scene image {want}"))?;
-                Some((i.path.clone(), i.width, i.height))
+                Some((i.pick_text(), i.width, i.height))
             };
             Command::ShaderTree(crate::shader_tree::ShaderTreeEdit::SetImage { node, image })
         }
@@ -2129,6 +2129,10 @@ pub fn answer(e: &Editor, given: &str, given_args: &Map<String, Value>) -> Optio
     }
     // Every item with its tags (item_query.rs), for scripts and kits.
     if let Some(answer) = crate::item_query::answer(e, &name, &a) {
+        return Some(answer);
+    }
+    // What is selected (selection_query.rs), for scripts and kits.
+    if let Some(answer) = crate::selection_query::answer(e, &name, &a) {
         return Some(answer);
     }
     // The Shader Tree's layers (shader_tree_query.rs), for scripts and kits.

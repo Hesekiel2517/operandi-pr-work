@@ -1581,6 +1581,31 @@ const CLONE_GROUPS: &[(&str, &str)] = &[
     ("clone4", "Clone 4"),
 ];
 
+/// The ops that turn round a typed direction (`vecX`, `vecY`, `vecZ`) and
+/// have an `axis` choice to point it along X, Y or Z.
+const TURNS_ROUND_DIRECTION: [&str; 2] = ["radial.array.item", "radial.sweep.item"];
+
+/// LT-32, as in the tools' panels: picking an Axis points the direction
+/// along it, unless the same change also gives a direction.
+pub(crate) fn direction_follows_axis(
+    type_id: &str,
+    changes: &serde_json::Map<String, serde_json::Value>,
+    values: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    const DIRECTION: [&str; 3] = ["vecX", "vecY", "vecZ"];
+    let Some(axis) = changes.get("axis").and_then(serde_json::Value::as_u64) else {
+        return;
+    };
+    if !TURNS_ROUND_DIRECTION.contains(&type_id)
+        || DIRECTION.iter().any(|k| changes.contains_key(*k))
+    {
+        return;
+    }
+    for (n, key) in (0..).zip(DIRECTION) {
+        values.insert(key.into(), f64::from(u8::from(n == axis)).into());
+    }
+}
+
 pub(crate) fn duplicate_entries() -> Vec<Arc<dyn OpDef>> {
     let effector = crate::mesh_stack_builtin::effector_fields;
     let mut radial = vec![

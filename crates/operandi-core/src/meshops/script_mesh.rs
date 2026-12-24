@@ -21,7 +21,7 @@
 //! instead of a round-trip through an OBJ file.
 pub mod material;
 
-use crate::{Editor, Face, Mesh, MeshSlot, Result};
+use crate::{Editor, Face, Mesh, MeshSlot, PolygonRepresentation, Result};
 use glam::DVec3;
 use serde_json::{Map, Value, json};
 
@@ -172,6 +172,18 @@ fn check_polygon_lists(data: &Map<String, Value>, faces: usize) -> Result<()> {
     Ok(())
 }
 
+/// Subdivision Surface or Catmull-Clark when every polygon of `mesh` is
+/// that kind.
+fn shared_subdivision(mesh: &Mesh) -> Option<PolygonRepresentation> {
+    use PolygonRepresentation::{CatmullClark, Subdivs};
+    let kinds = &mesh.attributes.representations;
+    let first = *kinds.first()?;
+    (matches!(first, Subdivs | CatmullClark)
+        && kinds.len() >= mesh.faces.len()
+        && kinds.iter().all(|k| *k == first))
+    .then_some(first)
+}
+
 impl Editor {
     /// Sets `item`'s points, and its polygons when `polygons` is given, as
     /// one undo step "Set Mesh Data". A bad mesh (index out of range,
@@ -188,7 +200,9 @@ impl Editor {
 
     /// [`Editor::set_mesh_data`] that also writes per-polygon data
     /// ([`POLYGON_DATA`]: materials, parts, kinds, UVs, point maps) in the
-    /// same undo step. Keys outside that list are refused.
+    /// same undo step. Keys outside that list are refused. New polygons on
+    /// a mesh that was all Subdivision Surfaces (or all Catmull-Clark)
+    /// stay that kind unless `kinds` is given.
     pub fn set_mesh_data_with(
         &mut self,
         item: Option<u64>,
@@ -238,11 +252,18 @@ impl Editor {
                         material_label: None,
                     })
                     .collect::<Vec<_>>();
-                Mesh {
+                let mut mesh = Mesh {
                     vertices: points,
                     faces: crate::Shared::new(faces),
                     ..Default::default()
+                };
+                // A smoothed mesh stays smoothed unless kinds say otherwise.
+                if !data.contains_key("kinds")
+                    && let Some(kind) = shared_subdivision(&old)
+                {
+                    mesh.attributes.representations = vec![kind; mesh.faces.len()];
                 }
+                mesh
             }
         };
         if !data.is_empty() {
