@@ -1,6 +1,12 @@
-//! Editing a Dynamic Toolbox where it sits, as a workbench (Jason,
-//! 2026-12-24; UIC-212). Its Edit Toolbox button turns the popover into
-//! the workbench's edit rows for the selection mode's group: Pick to Add,
+//! The panel a workbench is edited in, and editing a Dynamic Toolbox the
+//! same way (Jason, 2026-12-24; UIC-212).
+//!
+//! Edit Workbench opens the workbench in a pinned popover beside the tool
+//! bar, which goes back to its tools, so there is something to pick from.
+//! While picking, a tab or a tool set opens instead of being added.
+//!
+//! A Dynamic Toolbox's Edit Toolbox button turns its popover into the
+//! workbench's edit rows for the selection mode's group: Pick to Add,
 //! drag to reorder, right-click for an item's properties.
 //!
 //! A new Dynamic Toolbox links the toolbox's own Vertex, Edge and Polygon
@@ -13,11 +19,31 @@
 //! theirs by address (`toolbox.dynamic#1`, form/inline_path.rs).
 use crate::form::command_form::{Control, End, Form, FormRef, IconMode, Style, Width};
 use crate::form::inline_path as ip;
-use crate::workbench::control_name;
+use crate::panel_popover::PopPanel;
+use crate::toolbox::{Category, ToolSet};
+use crate::workbench::{TOOLBOX_WORKBENCH, TOP_WORKBENCH, control_name};
 use crate::*;
 
 /// What a mode group's `showWhen` starts with.
 const MODE_LINE: &str = "operandi.mode.is";
+/// The panel an edited workbench opens in sits this far inside the views'
+/// top-left corner, next to the tool bar.
+const BESIDE_TOOL_BAR: Vec2 = vec2(8., 8.);
+/// Lines that only bring up other tools: Pick to Add runs them. (Adding
+/// one as a button still works, from the Command History or the Form
+/// Editor.)
+const OPENERS: [&str; 3] = [
+    "operandi.panel.popover",
+    "operandi.toolbox.set",
+    "operandi.toolbox.tab",
+];
+
+/// Whether `line` only brings up a tab, a tool set or a panel.
+pub(crate) fn opens_tools(line: &str) -> bool {
+    line.split_whitespace()
+        .next()
+        .is_some_and(|verb| OPENERS.iter().any(|o| verb.eq_ignore_ascii_case(o)))
+}
 
 /// The mode group a control holds, if it is one.
 fn mode_group(c: &Control) -> Option<&Form> {
@@ -136,52 +162,102 @@ impl Operandi {
         Ok(())
     }
 
-    /// Edit Toolbox was turned on for `id`: it stays open while the user
-    /// clicks elsewhere to pick (UIC-185).
-    pub(crate) fn keep_edited_toolbox_open(&mut self) {
-        if let Some(id) = self.workbench.editing.clone()
-            && self.is_mode_toolbox(&id)
+    /// Whether `id`'s popover has the edit button: a workbench or a
+    /// Dynamic Toolbox.
+    pub(crate) fn edits_in_place(&self, id: &str) -> bool {
+        self.forms.get(id).is_some_and(|f| f.workbench) || self.is_mode_toolbox(id)
+    }
+
+    /// Edit was turned on for `id`: it shows in its own pinned panel, which
+    /// stays while the user clicks tools elsewhere (UIC-185). The Workbench
+    /// leaves the tool bar for it, so the tools to pick from are there
+    /// (Jason, 2026-12-24).
+    pub(crate) fn pop_out_edited(&mut self, id: &str) {
+        let panel = PopPanel::Form(id.into());
+        self.workbench.popped = !self.panel_popover_open(&panel);
+        self.float_form(id);
+        if self.workbench.popped
+            && let Some(open) = self.panel_popovers.active.as_mut()
         {
-            self.float_form(&id);
+            // Beside the tool bar, not over it.
+            open.at = Some(self.viewport_rect.min + BESIDE_TOOL_BAR);
+        }
+        if id == TOOLBOX_WORKBENCH {
+            self.workbench.tab_shown = true;
+        }
+        if self.layouts.tool_set == ToolSet::Workbench {
+            let (set, tab) = self
+                .workbench
+                .tools_shown
+                .unwrap_or((ToolSet::Model, Category::Create));
+            self.select_tool_set(set);
+            self.category = tab;
         }
     }
 
-    /// Closing a Dynamic Toolbox ends its editing, and with it Pick to
-    /// Add: nothing would show that clicks are being taken.
-    pub(crate) fn end_edit_of_closed_toolbox(&mut self) {
+    /// Editing ends: the panel Edit opened closes, and the Workbench shows
+    /// in the tool bar again, with what was added.
+    pub(crate) fn stop_workbench_edit(&mut self) {
+        self.workbench.picking = false;
+        self.workbench.end_drag();
+        let Some(id) = self.workbench.editing.take() else {
+            return;
+        };
+        if !std::mem::take(&mut self.workbench.popped) {
+            return;
+        }
+        let panel = PopPanel::Form(id.as_str().into());
+        if self.panel_popover_open(&panel) {
+            self.toggle_panel_popover(panel);
+            if id == TOOLBOX_WORKBENCH {
+                self.show_toolbox_tab(Category::Workbench);
+            }
+        }
+    }
+
+    /// Each frame: remember the tools the tool bar shows, and end editing
+    /// once its panel is closed, and with it Pick to Add: nothing would
+    /// show that clicks are being taken.
+    pub(crate) fn edited_toolbox_frame(&mut self) {
+        if self.layouts.tool_set != ToolSet::Workbench {
+            self.workbench.tools_shown = Some((self.layouts.tool_set, self.category));
+        }
         let Some(id) = self.workbench.editing.as_deref() else {
             return;
         };
-        if self.is_mode_toolbox(id)
-            && !self.panel_popover_open(&crate::panel_popover::PopPanel::Form(id.into()))
-        {
-            self.execute(&format!("operandi.workbench.edit on:false form:{id}"));
+        if id != TOP_WORKBENCH && !self.panel_popover_open(&PopPanel::Form(id.into())) {
+            self.stop_workbench_edit();
         }
     }
 
-    /// A Dynamic Toolbox in its popover: Edit Toolbox (or the edit tools)
-    /// over its tools (or the edit rows of the groups showing now).
-    pub(crate) fn mode_toolbox_ui(&mut self, ui: &mut Ui, id: &str) {
+    /// A workbench or Dynamic Toolbox in its popover: the edit button (or
+    /// the edit tools) over its tools (or its edit rows).
+    pub(crate) fn edited_toolbox_ui(&mut self, ui: &mut Ui, id: &str) {
         let editing = self.workbench.editing.as_deref() == Some(id);
         self.workbench_tools(ui, id, editing, false);
+        let by_mode = self.is_mode_toolbox(id);
         ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(ui, |ui| {
-                if !editing {
-                    self.draw_form(ui, id);
-                    return;
-                }
-                let groups = self.shown_groups(id);
-                if groups.is_empty() {
-                    ui.weak("No tools for this selection mode. The Form Editor can add a group.");
-                }
-                for group in groups {
-                    if let Some(form) = self.own_group(&group) {
-                        ui.weak(form.label);
-                    }
-                    self.workbench_edit_items(ui, &group, false);
-                }
+            .show(ui, |ui| match (editing, by_mode) {
+                (false, true) => self.draw_form(ui, id),
+                (false, false) => self.workbench_live_items(ui, id),
+                (true, true) => self.mode_group_rows(ui, id),
+                (true, false) => self.workbench_edit_items(ui, id, false),
             });
+    }
+
+    /// The edit rows of the groups of `id` showing in this mode.
+    fn mode_group_rows(&mut self, ui: &mut Ui, id: &str) {
+        let groups = self.shown_groups(id);
+        if groups.is_empty() {
+            ui.weak("No tools for this selection mode. The Form Editor can add a group.");
+        }
+        for group in groups {
+            if let Some(form) = self.own_group(&group) {
+                ui.weak(form.label);
+            }
+            self.workbench_edit_items(ui, &group, false);
+        }
     }
 
     /// An edit row's right-click menu: what a toolbox button shows. (The

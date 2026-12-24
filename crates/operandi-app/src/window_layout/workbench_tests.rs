@@ -131,7 +131,7 @@ fn pick_to_add_takes_a_toolbox_button_instead_of_running_it() {
     );
     a.execute("operandi.workbench.edit");
     assert_eq!(a.workbench.editing.as_deref(), Some(TOOLBOX_WORKBENCH));
-    assert_eq!(a.category, toolbox::Category::Workbench);
+    assert_ne!(a.category, toolbox::Category::Workbench, "tools stay");
     a.execute("operandi.workbench.pick");
     assert!(a.workbench.picking, "{}", a.status);
     assert!(a.line_state("operandi.workbench.pick").unwrap().on);

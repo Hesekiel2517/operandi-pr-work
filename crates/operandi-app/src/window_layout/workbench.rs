@@ -6,13 +6,16 @@
 //! (`toolbox.workbench`) and a row along the top (`toolbar.workbench`,
 //! hidden until shown, provisional LAY-Q47).
 //!
-//! - Edit Workbench shows the edit tools; the items then draw one per row
+//! - Edit Workbench opens it in its own panel beside the tool bar, whose
+//!   tools stay in reach (Jason, 2026-12-24; toolbox_edit.rs), with the
+//!   edit tools; the items then draw one per row
 //!   (one chip each along the top), dragged to reorder, right-clicked for
 //!   their properties (UIC-212). Labelled dividers can't fold while
 //!   editing.
 //! - Pick to Add: the next click on a toolbox or menu button (a line run
 //!   through `execute`), a Tool Properties row, a Preset Browser entry or
-//!   a Command History line is added instead of run. What is under the
+//!   a Command History line is added instead of run; a tab or tool set
+//!   still opens. What is under the
 //!   pointer lights green.
 //! - Add the current tool chain: action centre, falloff, symmetry and the
 //!   open tool as one `cmds.batch` button, a custom tool in one click.
@@ -82,6 +85,13 @@ pub(crate) struct State {
     drag: Option<(String, usize)>,
     /// Custom icon pictures, by path (`None`: it didn't load).
     icons: HashMap<String, Option<TextureHandle>>,
+    /// The tool set and tab the tool bar showed last, other than the
+    /// Workbench: what it goes back to while the Workbench is edited in
+    /// its own panel (toolbox_edit.rs).
+    pub(crate) tools_shown: Option<(toolbox::ToolSet, toolbox::Category)>,
+    /// Edit Workbench opened the panel the edited form shows in, so Done
+    /// closes it.
+    pub(crate) popped: bool,
     /// The control a Custom Icon file panel is choosing for.
     pub(crate) icon_target: Option<(String, usize)>,
     /// A right-click menu text field being typed in: set when it loses
@@ -90,6 +100,11 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// Forget a reorder drag in progress.
+    pub(crate) fn end_drag(&mut self) {
+        self.drag = None;
+    }
+
     /// Forget what a right-click menu's field holds (Esc).
     pub(crate) fn drop_draft(&mut self) {
         self.draft = None;
@@ -282,7 +297,7 @@ impl Operandi {
     pub(crate) fn workbench_frame_begin(&mut self, ctx: &Context) {
         self.workbench.click_now = ctx.input(|i| i.pointer.primary_clicked());
         self.workbench.rects.clear();
-        self.end_edit_of_closed_toolbox();
+        self.edited_toolbox_frame();
         // The Form Editor's Pick (UIC-212, UIC-314) stops the same way.
         self.form_pick_frame_begin(ctx);
         self.form_copy_frame_begin(ctx);
@@ -348,7 +363,9 @@ impl Operandi {
             return false;
         }
         let line = line.trim();
-        if own_line(line) {
+        // A tab or a tool set opens as always, so the tools in it can be
+        // picked (Jason, 2026-12-24).
+        if own_line(line) || crate::window_layout::toolbox_edit::opens_tools(line) {
             return false;
         }
         // One click adds one line, even if the button runs several.
@@ -637,9 +654,6 @@ impl Operandi {
     /// `operandi.workbench.*` (registry, `command_handlers.rs`).
     pub(crate) fn workbench_command(&mut self, name: &str, rest: &str) {
         let result = self.workbench_run(name, rest);
-        if name == "operandi.workbench.edit" {
-            self.keep_edited_toolbox_open();
-        }
         self.workbench_report(result);
     }
 
@@ -660,9 +674,7 @@ impl Operandi {
         let editing = self.workbench.editing.as_deref() == Some(id.as_str());
         let on = on_arg(a[0].as_deref())?.unwrap_or(!editing);
         if !on {
-            self.workbench.editing = None;
-            self.workbench.picking = false;
-            self.workbench.drag = None;
+            self.stop_workbench_edit();
             return Ok("Workbench editing is off".into());
         }
         let form = self.workbench_form(&id)?;
@@ -670,11 +682,10 @@ impl Operandi {
             return Err("Finish the field being typed in first".into());
         }
         self.workbench.editing = Some(id.clone());
-        if id == TOOLBOX_WORKBENCH {
-            self.show_toolbox_tab(toolbox::Category::Workbench);
-            self.workbench.tab_shown = true;
-        } else if id == TOP_WORKBENCH {
+        if id == TOP_WORKBENCH {
             self.workbench.top_bar = true;
+        } else {
+            self.pop_out_edited(&id);
         }
         Ok(format!(
             "Editing {}: Pick to Add, drag to reorder, right-click an item for its properties",
@@ -939,15 +950,17 @@ impl Operandi {
     // ------------------------------------------------------ drawing
 
     /// The toolbox draws workbench `id` (a form with `workbench` set):
-    /// its Edit Workbench button and tools, then its items.
+    /// its Edit Workbench button, then its items. (toolbox_edit.rs draws
+    /// the panel it is edited in.)
     pub(crate) fn draw_workbench(&mut self, ui: &mut Ui, id: &str) {
         let editing = self.workbench.editing.as_deref() == Some(id);
-        self.workbench_tools(ui, id, editing, false);
         if editing {
-            self.workbench_edit_items(ui, id, false);
-        } else {
-            self.workbench_live_items(ui, id);
+            // Its edit tools are in the panel Edit Workbench opened.
+            ui.weak("Being edited in its own panel.");
+            return;
         }
+        self.workbench_tools(ui, id, editing, false);
+        self.workbench_live_items(ui, id);
     }
 
     /// A small button running `line`, lit and greyed from its answer.
@@ -1074,7 +1087,7 @@ impl Operandi {
 
     /// The items as the user uses them: buttons in rows of three units
     /// (Normal 1, Wide 2, Full Width 3), labelled dividers as sections.
-    fn workbench_live_items(&mut self, ui: &mut Ui, id: &str) {
+    pub(crate) fn workbench_live_items(&mut self, ui: &mut Ui, id: &str) {
         let items = cf::plan(&self.forms, id, self.form_level(), &|l| {
             self.line_enabled(l)
         });
@@ -1385,10 +1398,7 @@ impl Operandi {
     /// to reorder, right-clicked for its properties. Labelled dividers are
     /// drawn open and don't fold (LAY-82).
     pub(crate) fn workbench_edit_items(&mut self, ui: &mut Ui, id: &str, top: bool) {
-        let Some(form) = self
-            .own_group(id)
-            .or_else(|| self.forms.get(id).cloned())
-        else {
+        let Some(form) = self.own_group(id).or_else(|| self.forms.get(id).cloned()) else {
             return;
         };
         let by_mode = crate::form::inline_path::is_inline(id);
@@ -1413,13 +1423,7 @@ impl Operandi {
             let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
             rects.push(rect);
             self.workbench.rects.insert(format!("{id}#{index}"), rect);
-            self.paint_edit_item(
-                ui,
-                control,
-                rect,
-                &response,
-                dragged == Some(index),
-            );
+            self.paint_edit_item(ui, control, rect, &response, dragged == Some(index));
             if response.drag_started() {
                 self.workbench.drag = Some((id.to_owned(), index));
             }
