@@ -69,7 +69,10 @@ static WAKER: OnceLock<Waker> = OnceLock::new();
 /// that Python isn't in this build.
 pub fn install_meshop_runner() {
     #[cfg(feature = "python")]
-    operandi_core::kit_meshop::set_runner(Box::new(crate::embed::run_meshop));
+    {
+        operandi_core::kit_meshop::set_runner(Box::new(crate::embed::run_meshop));
+        operandi_core::kit_meshop::set_full_runner(Box::new(crate::whole_mesh::run_step));
+    }
 }
 
 /// What to call when a job arrives (the app: request a frame).

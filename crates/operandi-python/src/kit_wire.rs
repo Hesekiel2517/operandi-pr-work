@@ -2,9 +2,10 @@
 //! [`Request`]s and [`Reply`]s a script in this process sends, packed
 //! (postcard: points and indices travel as numbers, not text). Both ends are
 //! the same build, so the form needs no version.
-use crate::{Reply, Request};
+use crate::{MeshPacket, Reply, Request};
 use operandi_core::item_put::PreparedPuts;
-use serde::{Deserialize, Serialize};
+use operandi_core::kits::mesh_packet::as_bytes;
+use serde::{Deserialize, Deserializer, Serialize, Serializer, ser};
 
 pub(crate) fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, String> {
     postcard::to_stdvec(value).map_err(|e| format!("Couldn't send it to the kit's program: {e}"))
@@ -57,6 +58,24 @@ pub(crate) mod json_map {
     }
 }
 
+/// The packet is made while it is sent.
+impl Serialize for MeshPacket {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Taken(mesh) => {
+                as_bytes::serialize(&mesh.encode().map_err(ser::Error::custom)?, s)
+            }
+            Self::Bytes(bytes) => as_bytes::serialize(bytes, s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for MeshPacket {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        as_bytes::deserialize(d).map(Self::Bytes)
+    }
+}
+
 /// Built meshes never travel: `Request::PutEntries` does. (`serde(skip)`
 /// would number the variants after it differently when reading.)
 pub(crate) mod built_here {
@@ -79,6 +98,9 @@ mod tests {
     use super::*;
     use operandi_core::item_put::ItemPut;
     use operandi_core::script_mesh::MeshData;
+    use operandi_core::script_mesh::packet::{
+        PacketWrite, ReadOptions, Subdivided, Written, packet_read,
+    };
 
     /// Not every request can be compared, so the packed bytes are.
     fn survives(sent: Request) {
@@ -108,6 +130,18 @@ mod tests {
             polygons: Some(vec![vec![0, 1, u32::MAX], vec![]]),
             data: data(),
         });
+        survives(Request::PacketRead(
+            Some(3),
+            ReadOptions {
+                subdivided: Subdivided::Level(2),
+                ..Default::default()
+            },
+        ));
+        survives(Request::PacketWrite(PacketWrite {
+            source: None,
+            target: Some(1),
+            packet: vec![0, 255, 7],
+        }));
         let mesh = MeshData {
             points: vec![[1., 2., 3.]],
             polygons: vec![vec![0, 0, 0]],
@@ -117,6 +151,30 @@ mod tests {
         };
         assert_eq!(read, mesh);
         assert!(matches!(reply(b"\xff"), Reply::Failed(_)));
+        let written = Written {
+            basis: Some(9),
+            notes: vec!["ü".into()],
+        };
+        let Reply::Written(read) = reply(&encode(&Reply::Written(written.clone())).unwrap()) else {
+            panic!("what a write did comes back");
+        };
+        assert_eq!(read, written);
+    }
+
+    /// A mesh taken from the scene arrives as the packet it makes.
+    #[test]
+    fn a_whole_mesh_is_packed_on_its_way() {
+        let mut e = operandi_core::Editor::default();
+        operandi_core::command_line::run_line(&mut e, "mesh.new")
+            .unwrap()
+            .unwrap();
+        let taken = packet_read(&e, None, ReadOptions::default()).unwrap();
+        let packet = taken.encode().unwrap();
+        let sent = encode(&Reply::Packet(MeshPacket::Taken(Box::new(taken)))).unwrap();
+        let Reply::Packet(MeshPacket::Bytes(read)) = reply(&sent) else {
+            panic!("a packet comes back as bytes");
+        };
+        assert_eq!(read, packet);
     }
 
     #[test]

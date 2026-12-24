@@ -138,7 +138,8 @@ impl Write for BoundedFrame {
     }
 }
 
-/// Most bytes in one callback's packet, each way. A job's calls have no limit.
+/// Most bytes in one callback's packet, each way. A job's calls and whole
+/// meshes have no limit.
 pub(crate) const MAX_BULK_BYTES: usize = 64 * 1024 * 1024;
 
 #[cfg(test)]

@@ -253,6 +253,7 @@ fn spawn() -> Result<Worker, String> {
 
 /// Installs the `operandi` module and sends print() to the host.
 pub(crate) fn setup(py: Python<'_>) -> PyResult<()> {
+    crate::whole_mesh::setup(py)?;
     let code = CString::new(OPERANDI_PY).expect("no NUL in operandi.py");
     let module = PyModule::from_code(py, &code, c"operandi.py", c"operandi")?;
     py.import("sys")?
@@ -359,7 +360,7 @@ fn execute(py: Python<'_>, source: &Source) -> PyResult<()> {
 }
 
 /// The exception as Python prints it.
-fn traceback(py: Python<'_>, e: &PyErr) -> String {
+pub(crate) fn traceback(py: Python<'_>, e: &PyErr) -> String {
     let formatted = py.import("traceback").and_then(|t| {
         t.call_method1("format_exception", (e.clone_ref(py).into_value(py),))?
             .extract::<Vec<String>>()
@@ -372,7 +373,7 @@ fn traceback(py: Python<'_>, e: &PyErr) -> String {
 
 /// Sends `request` to the host and waits (detached, so Stop can attach)
 /// for its reply.
-fn call_host(py: Python<'_>, request: Request) -> PyResult<Reply> {
+pub(crate) fn call_host(py: Python<'_>, request: Request) -> PyResult<Reply> {
     let link = CURRENT.with(|c| {
         let mut c = c.borrow_mut();
         let (msgs, replies) = c.as_mut()?;
@@ -414,7 +415,11 @@ fn text_reply(reply: Reply) -> (bool, Option<String>) {
     match reply {
         Reply::Text(t) => (true, t),
         Reply::Failed(e) => (false, Some(e)),
-        Reply::Mesh(..) | Reply::Kit(_) | Reply::Answer(_) => (true, None),
+        Reply::Mesh(..)
+        | Reply::Packet(_)
+        | Reply::Written(_)
+        | Reply::Kit(_)
+        | Reply::Answer(_) => (true, None),
     }
 }
 
@@ -435,6 +440,8 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(material_get, m)?)?;
     m.add_function(wrap_pyfunction!(material_set, m)?)?;
     m.add_function(wrap_pyfunction!(mesh_set, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::whole_mesh::packet_read, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::whole_mesh::packet_write, m)?)?;
     m.add_function(wrap_pyfunction!(put_items, m)?)?;
     m.add_function(wrap_pyfunction!(kit_answer, m)?)?;
     m.add_function(wrap_pyfunction!(kit_post, m)?)?;
@@ -569,7 +576,7 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
             none(),
             none(),
         )),
-        Reply::Text(_) | Reply::Kit(_) | Reply::Answer(_) => Ok((
+        _ => Ok((
             false,
             "No mesh".into_pyobject(py)?.into_any().unbind(),
             none(),

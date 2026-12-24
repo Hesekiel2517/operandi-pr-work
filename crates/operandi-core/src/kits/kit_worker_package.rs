@@ -24,6 +24,9 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const ECHO_CAPABILITY: &str = "fixture.echo@1";
 /// What a kit whose `[[item]]`s draw themselves must require.
 pub const ITEM_DRAW_CAPABILITY: &str = "item.draw@1";
+/// Whole meshes, for a Python program. A `[[meshop]]` that returns one says
+/// so itself, so a kit needn't require it.
+pub const MESH_CAPABILITY: &str = "mesh.packet@1";
 pub const LOCK_FILE: &str = "runtime.lock";
 
 #[derive(Clone, Debug, Eq, PartialEq)]

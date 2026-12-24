@@ -1,0 +1,398 @@
+//! `operandi.Mesh` with the interpreter: kits' Mesh Stack steps, reading and
+//! writing items, in whole and in part.
+use super::*;
+use operandi_core::command_line::run_line;
+use operandi_core::evaluate::Purpose;
+use operandi_core::kits::mesh_packet::{Outgoing, apply};
+use operandi_core::{Command, Mesh};
+
+fn ok(e: &mut Editor, code: &str) -> String {
+    let out = run_blocking(&mut EditorHost(e), Source::file_text(code, "t.py"));
+    assert!(out.ok, "{:?}", out.error);
+    out.output
+}
+
+fn fails(e: &mut Editor, code: &str) -> String {
+    let out = run_blocking(&mut EditorHost(e), Source::file_text(code, "t.py"));
+    assert!(!out.ok, "{}", out.output);
+    out.error.unwrap()
+}
+
+/// Two quads side by side, points 0-5, active, with a map of every kind.
+fn quads() -> (Editor, u64) {
+    let mut e = Editor::default();
+    run_line(&mut e, "mesh.new").unwrap().unwrap();
+    let id = e.scene.selection.item.unwrap();
+    let points = (0..6).map(|i| [f64::from(i % 3), f64::from(i / 3), 0.0]);
+    let corners = [[0, 1, 4, 3], [1, 2, 5, 4]];
+    e.set_mesh_data(
+        None,
+        points.collect(),
+        Some(corners.iter().map(|c| c.to_vec()).collect()),
+    )
+    .unwrap();
+    let mut mesh = e.scene.item(id).unwrap().mesh.open().clone();
+    let at = |p: u32| mesh.vertices[p as usize];
+    let uvs = corners.map(|c| c.map(|p| Some(at(p).truncate())).to_vec());
+    mesh.uv_maps.insert("Texture".into(), uvs.to_vec());
+    mesh.faces[0].material = "Red".into();
+    mesh.faces[1].material = "Blue".into();
+    mesh.faces[1].part = Some("Lid".into());
+    let points = mesh.vertices.clone();
+    let a = &mut *mesh.attributes;
+    a.point_weights
+        .insert("Bend".into(), [(1, 0.25), (5, 1.0)].into());
+    a.relative_morphs
+        .insert("Smile".into(), [(2, points[1])].into());
+    a.vertex_sets.insert("Right".into(), [2, 5].into());
+    a.polygon_sets.insert("Second".into(), [1].into());
+    mesh.validate().unwrap();
+    e.scene.item_mut(id).unwrap().mesh = mesh.into();
+    (e, id)
+}
+
+fn mesh(e: &Editor, id: u64) -> Mesh {
+    e.scene.item(id).unwrap().mesh.open().clone()
+}
+
+#[test]
+fn a_script_reads_a_mesh_and_writes_it_back_as_one_step() {
+    let (mut e, id) = quads();
+    let before = mesh(&e, id);
+    let steps = e.history.undo.len();
+    let said = ok(
+        &mut e,
+        "import operandi
+m = operandi.mesh_read()
+print(m, m.item, m.name, list(m.materials), list(m.parts), m.weights['Bend'][5])
+m.points[2] = (2, 5, 0)
+m.weights['Bend'][0] = 0.75
+m.weights['New'] = {3: 0.5}
+del m.morphs['Smile']
+print(operandi.mesh_write(m))
+m.points[2] = (2, 6, 0)
+operandi.mesh_write(m)",
+    );
+    assert!(
+        said.starts_with(&format!("<Mesh: 6 points, 2 polygons> {id} ")),
+        "{said}"
+    );
+    assert!(
+        said.contains("['Red', 'Blue'] [None, 'Lid'] 1.0\n[]\n"),
+        "{said}"
+    );
+    let after = mesh(&e, id);
+    assert_eq!(after.vertices[2].y, 6.0, "written twice from one read");
+    assert_eq!(after.uv_maps, before.uv_maps);
+    assert_eq!(after.faces, before.faces);
+    let a = &after.attributes;
+    assert_eq!(
+        a.point_weights["Bend"],
+        [(0, 0.75), (1, 0.25), (5, 1.0)].into()
+    );
+    assert_eq!(a.point_weights["New"], [(3, 0.5)].into());
+    assert!(a.relative_morphs.is_empty());
+    assert_eq!(a.vertex_sets, before.attributes.vertex_sets);
+    assert_eq!(e.history.undo.len(), steps + 1, "a script is one step");
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(mesh(&e, id), before);
+}
+
+/// What was put back to how it was read isn't mistaken for untouched.
+#[test]
+fn a_second_write_puts_back_what_the_first_one_changed() {
+    let (mut e, id) = quads();
+    let before = mesh(&e, id);
+    ok(
+        &mut e,
+        "import operandi
+m = operandi.mesh_read()
+bend, smile = m.weights['Bend'], m.morphs['Smile']
+del m.weights['Bend'], m.morphs['Smile']
+m.creases = {(1, 4): 0.5}
+operandi.mesh_write(m)
+m.weights['Bend'], m.morphs['Smile'] = bend, smile
+m.creases = {}
+operandi.mesh_write(m)",
+    );
+    assert_eq!(mesh(&e, id), before);
+}
+
+#[test]
+fn deleting_and_adding_polygons_keeps_the_others_data() {
+    let (mut e, id) = quads();
+    let before = mesh(&e, id);
+    ok(
+        &mut e,
+        "import operandi
+m = operandi.mesh_read()
+parts = m.parts
+del m.polygons[0]
+assert list(parts) == ['Lid']
+tip = m.add_point((1, 3, 0))
+m.add_polygon((4, 5, tip), material='Copper')
+operandi.mesh_write(m)",
+    );
+    let after = mesh(&e, id);
+    let row = |m: &Mesh, f: usize| m.uv_maps["Texture"].get(f).cloned();
+    assert_eq!(after.faces.len(), 2);
+    assert_eq!(after.faces[0], before.faces[1]);
+    assert_eq!(row(&after, 0), row(&before, 1));
+    assert_eq!(after.faces[1].material.to_string(), "Copper");
+    assert_eq!(after.attributes.polygon_sets["Second"], [0].into());
+    assert_eq!(
+        after.attributes.point_weights,
+        before.attributes.point_weights
+    );
+}
+
+#[test]
+fn a_mesh_goes_to_another_item_or_is_made_from_nothing() {
+    let (mut e, id) = quads();
+    let before = mesh(&e, id);
+    let said = ok(
+        &mut e,
+        "import operandi
+m = operandi.mesh_read()
+copy = operandi.create_item('mesh', name='Copy')
+operandi.mesh_write(m, copy)
+made = operandi.create_item('mesh', name='Made')
+new = operandi.Mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)], materials=['Tin'],
+                    uvs={'Texture': [((0, 0), (1, 0), None)]}, colors={'Tint': {0: (1, 0, 0)}})
+operandi.mesh_write(new, made)
+print(copy, made)",
+    );
+    let ids: Vec<u64> = said
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert_eq!(mesh(&e, ids[0]), before);
+    assert_eq!(mesh(&e, id), before);
+    let made = mesh(&e, ids[1]);
+    assert_eq!(made.faces[0].material.to_string(), "Tin");
+    assert_eq!(made.uv_maps["Texture"][0][2], None);
+    assert_eq!(made.attributes.point_colors["Tint"][&0].w, 1.0);
+}
+
+#[test]
+fn what_cannot_be_written_is_refused_and_changes_nothing() {
+    let (mut e, id) = quads();
+    let before = mesh(&e, id);
+    for (code, why) in [
+        ("m.points[1] = (float('nan'), 0, 0)", "finite"),
+        ("m.polygons[0] = (0, 1, 9)", "names point 9"),
+        ("m.polygons[0] = (0, 1)", "olygon"),
+        ("m.weights['Bend'] = {7: 1.0}", ""),
+        ("m.materials = ['One']", "1 for 2 polygons"),
+        ("m = operandi.mesh_read(world=True)", "give the item"),
+        ("m = operandi.mesh_read(evaluated=True)", "give the item"),
+        ("m = [1]", "operandi.Mesh"),
+        (
+            "operandi.mesh_set([(x + 1, y, z) for x, y, z in m.points]); m.points[0] = (0, 0, 1)",
+            "read it again",
+        ),
+        ("m = operandi.mesh_read(subdivided=9)", "level from 0 to 6"),
+        (
+            "m = operandi.mesh_read(subdivided='x')",
+            "level from 0 to 6",
+        ),
+        ("m = operandi.mesh_read(99)", "99"),
+    ] {
+        let script =
+            format!("import operandi\nm = operandi.mesh_read()\n{code}\noperandi.mesh_write(m)");
+        let steps = e.history.undo.len();
+        let said = fails(&mut e, &script);
+        assert!(said.contains(why), "{code}: {said}");
+        if code.contains("mesh_set") {
+            e.dispatch(Command::Undo).unwrap();
+        }
+        assert_eq!(e.history.undo.len(), steps, "{code}");
+        assert_eq!(mesh(&e, id), before, "{code}");
+    }
+}
+
+#[test]
+fn a_script_reads_the_other_forms_of_a_mesh() {
+    let (mut e, id) = quads();
+    e.scene.item_mut(id).unwrap().transform.translation.y = 10.0;
+    let said = ok(
+        &mut e,
+        "import operandi
+w = operandi.mesh_read(world=True)
+print(w.points[0], w.world[3][:3])
+operandi.mesh_set([(p[0], p[1], p[2]) for p in operandi.mesh_read().points], [(0, 1, 4, 3)], kinds=['subdiv'])
+s = operandi.mesh_read(subdivided=1)
+print(len(s.polygons), list(s.cage_polygons))
+print(len(operandi.mesh_read(evaluated=True, subdivided=True).polygons) > 1)",
+    );
+    assert_eq!(
+        said,
+        "(0.0, 10.0, 0.0) [0.0, 10.0, 0.0]\n4 [0, 0, 0, 0]\nTrue\n"
+    );
+}
+
+/// A kit from before API 4 whose step says `data = "full"`, beside one that
+/// doesn't.
+#[test]
+fn an_older_kits_step_can_ask_for_everything() {
+    let manifest = operandi_core::kit_manifest::KitManifest::parse(
+        r#"
+[kit]
+id = "full_ops"
+name = "Full Ops"
+version = "0.1.0"
+api_version = 2
+licence = "MIT"
+[python]
+[[meshop]]
+name = "bend"
+label = "Bend"
+data = "full"
+selection = true
+[[meshop.field]]
+key = "height"
+label = "Height"
+kind = "distance"
+default = 2.0
+[[meshop]]
+name = "plain"
+label = "Plain"
+"#,
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("operandi-full-ops-{}", std::process::id()));
+    let pkg = dir.join("python").join("full_ops");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(
+        pkg.join("__init__.py"),
+        "def bend(mesh, values, time):
+    assert time == 0.0
+    if values['height'] < 0:
+        raise ValueError('too low')
+    for p, weight in mesh.weights['Bend'].items():
+        x, y, z = mesh.points[p]
+        mesh.points[p] = (x, y, z + weight * values['height'])
+
+def plain(mesh, values, time):
+    assert type(mesh) is dict and sorted(mesh) == ['links', 'points', 'polygons', 'selection']
+    return {'points': mesh['points'], 'polygons': mesh['polygons'][:1]}
+",
+    )
+    .unwrap();
+    let (mut e, id) = quads();
+    kit_jobs::own_queue_on_this_thread();
+    kit_jobs::push(kit_jobs::start_job(
+        "full_ops",
+        "Full Ops",
+        &dir.to_string_lossy(),
+        &dir.join("python").to_string_lossy(),
+    ));
+    while let Some(job) = kit_jobs::next() {
+        let out = run_blocking(&mut EditorHost(&mut e), Source::file_text(job.code, "kit"));
+        assert!(out.ok, "{:?}", out.error);
+    }
+    kit_jobs::install_meshop_runner();
+    use operandi_core::kit_meshop::{register_kit_ops, set_kit_on};
+    assert!(register_kit_ops("full_ops", "Full Ops", &manifest.meshops).is_empty());
+    set_kit_on("full_ops", true);
+    let shown = |e: &Editor| {
+        let shown = e.evaluated(Purpose::Final);
+        shown.item(id).unwrap().mesh.open().clone()
+    };
+    let before = mesh(&e, id);
+    run_line(&mut e, "meshop.create type:full_ops.bend.item")
+        .unwrap()
+        .unwrap();
+    let after = shown(&e);
+    assert_eq!(
+        after.vertices.iter().map(|p| p.z).collect::<Vec<_>>(),
+        [0.0, 0.5, 0.0, 0.0, 0.0, 2.0]
+    );
+    assert_eq!(after.faces, before.faces);
+    assert_eq!(after.uv_maps, before.uv_maps);
+    assert_eq!(after.attributes, before.attributes);
+    // The plain step still gets points and polygons and nothing else.
+    run_line(&mut e, "meshop.create type:full_ops.plain.item")
+        .unwrap()
+        .unwrap();
+    assert_eq!(shown(&e).faces.len(), 1);
+    set_kit_on("full_ops", false);
+    e.mesh_stack.forget_results();
+    assert_eq!(shown(&e), before, "off: the input as it was");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The step function a kit writes, on the packet a worker gets.
+fn stepped(code: &str, input: &Mesh, selection: Option<&[u32]>) -> Result<Mesh, String> {
+    use pyo3::prelude::*;
+    use pyo3::types::PyModule;
+    embed::ensure().unwrap();
+    let code = std::ffi::CString::new(code).unwrap();
+    let function = Python::attach(|py| {
+        let module = PyModule::from_code(py, &code, c"step.py", c"a_step").unwrap();
+        module.getattr("step").unwrap().unbind()
+    });
+    let mut out = Outgoing::new(input, 5);
+    out.selection = selection.map(|s| (operandi_core::meshop_types::SelElement::Polygon, s));
+    let arguments = serde_json::json!({"values": {"height": 1.5}, "seconds": 2.0});
+    let reply = whole_mesh::evaluate(&function, &arguments, &out.encode()?)?;
+    let made = apply(&reply, input, 5)?.mesh;
+    made.validate()?;
+    Ok(made)
+}
+
+#[test]
+fn a_step_answers_with_the_mesh_nothing_a_dict_or_a_new_mesh() {
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    for code in [
+        "def step(mesh, values, context): pass",
+        "def step(mesh, values, context): return mesh",
+        "def step(mesh, values, context): return {}",
+    ] {
+        assert_eq!(stepped(code, &input, None).unwrap(), input, "{code}");
+    }
+    let told = "def step(mesh, values, context):
+    assert (values, context.time) == ({'height': 1.5}, 2.0)
+    assert mesh.selected == [1] and mesh.selected_element == 'polygon'
+    for p in {p for f in mesh.selected for p in mesh.polygons[f]}:
+        x, y, z = mesh.points[p]
+        mesh.points[p] = (x, y, values['height'])";
+    let made = stepped(told, &input, Some(&[1])).unwrap();
+    let up: Vec<f64> = made.vertices.iter().map(|p| p.z).collect();
+    assert_eq!(up, [0.0, 1.5, 1.5, 0.0, 1.5, 1.5]);
+    assert_eq!(made.uv_maps, input.uv_maps);
+
+    let dict = "def step(mesh, values, context):
+    return {'points': [(x, y, 1) for x, y, z in mesh.points], 'parts': ['A', None]}";
+    let made = stepped(dict, &input, None).unwrap();
+    assert_eq!(made.vertices[0].z, 1.0);
+    assert_eq!(made.faces[0].part, Some("A".into()));
+    assert_eq!(made.faces[1].part, None);
+    assert_eq!(made.uv_maps, input.uv_maps);
+
+    let new = "from operandi import Mesh
+def step(mesh, values, context):
+    return Mesh([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)])";
+    let made = stepped(new, &input, None).unwrap();
+    assert_eq!((made.vertices.len(), made.faces.len()), (3, 1));
+    assert!(made.uv_maps.is_empty() && made.attributes.vertex_sets.is_empty());
+
+    for (code, why) in [
+        (
+            "def step(mesh, values, context): return 5",
+            "return the mesh",
+        ),
+        (
+            "def step(mesh, values, context): mesh.points[9]",
+            "IndexError",
+        ),
+        (
+            "def step(mesh, values, context): mesh.pionts = 1",
+            "AttributeError",
+        ),
+    ] {
+        let said = stepped(code, &input, None).unwrap_err();
+        assert!(said.contains(why) && !said.contains('\n'), "{said}");
+    }
+}

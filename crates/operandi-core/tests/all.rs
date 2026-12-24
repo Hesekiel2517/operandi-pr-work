@@ -607,6 +607,8 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_whole_mesh.rs"]
+mod kit_whole_mesh;
 #[path = "kits.rs"]
 mod kits;
 #[path = "last_mesh.rs"]

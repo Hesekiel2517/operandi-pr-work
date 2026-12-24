@@ -275,3 +275,99 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     bench.app.execute("jobsKit.grow");
     assert!(bench.app.status.contains("is off"), "{}", bench.app.status);
 }
+
+const MESH_TABLES: &str = r#"
+[[meshop]]
+name = "tent"
+label = "Tent"
+callback = "tent"
+effect = "mesh"
+time = true
+
+[[meshop.field]]
+key = "height"
+label = "Height"
+kind = "distance"
+default = 2.0
+
+[[command]]
+name = "jobsMesh.raise"
+label = "Raise"
+callback = "raise_it"
+"#;
+
+const MESH_ENTRY: &str = r#"
+import operandi
+
+def tent(mesh, values, context):
+    assert context.time == 0.0
+    top = mesh.add_point((0.5, values['height'], 0.5))
+    corners = mesh.polygons[0]
+    del mesh.polygons[0]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        mesh.add_polygon((a, b, top), material='Canvas')
+
+def raise_it(kit):
+    mesh = operandi.mesh_read()
+    mesh.points = [(x, y + 1, z) for x, y, z in mesh.points]
+    mesh.weights['Lift'] = {0: 1.0}
+    print('notes', operandi.mesh_write(mesh))
+    print('polygons', len(operandi.mesh_read(evaluated=True).polygons))
+"#;
+
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_whole_mesh_step_and_command_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("mesh");
+    bench.turn_on("jobs_mesh", MESH_TABLES, MESH_ENTRY);
+    bench.app.execute("mesh.new");
+    let editor = &mut bench.app.editor;
+    let id = editor.scene.selection.item.unwrap();
+    let square = vec![[0., 0., 0.], [0., 0., 1.], [1., 0., 1.], [1., 0., 0.]];
+    editor
+        .set_mesh_data(None, square, Some(vec![vec![0, 1, 2, 3]]))
+        .unwrap();
+    editor
+        .scene
+        .item_mut(id)
+        .unwrap()
+        .mesh
+        .attributes
+        .vertex_sets = [("Pegs".into(), [0, 1].into())].into();
+    bench.app.execute("meshop.create type:jobs_mesh.tent.item");
+    let shown = |app: &Operandi| {
+        let shown = app
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Final);
+        shown.item(id).unwrap().mesh.open().clone()
+    };
+    let tent = shown(&bench.app);
+    assert_eq!((tent.vertices.len(), tent.faces.len()), (5, 4));
+    assert_eq!(tent.vertices[4].y, 2.0);
+    assert!(
+        tent.faces
+            .iter()
+            .all(|f| f.material.to_string() == "Canvas")
+    );
+    assert_eq!(tent.attributes.vertex_sets["Pegs"], [0, 1].into());
+
+    // Its command reads and writes the item from its own program.
+    let before = bench.labels().len();
+    bench.app.execute("jobsMesh.raise");
+    bench.until("raised", |app| {
+        printed(app, "polygons 4") && !app.python.running()
+    });
+    assert!(printed(&bench.app, "notes []"));
+    assert_eq!(bench.labels()[before..], ["Raise"]);
+    let mesh = bench.app.editor.scene.item(id).unwrap().mesh.open();
+    assert_eq!(mesh.vertices[2].y, 1.0);
+    assert_eq!(mesh.attributes.point_weights["Lift"], [(0, 1.0)].into());
+    assert_eq!(mesh.attributes.vertex_sets["Pegs"], [0, 1].into());
+
+    // Off: the step passes its input through.
+    bench.app.kit_pythons.workers.retire("jobs_mesh");
+    assert_eq!(shown(&bench.app).faces.len(), 1);
+}

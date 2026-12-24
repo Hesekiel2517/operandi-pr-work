@@ -30,6 +30,9 @@
 //! reports that Python isn't in this build.
 use operandi_core::Editor;
 use operandi_core::script_mesh::MeshData;
+use operandi_core::script_mesh::packet::{
+    MeshRead, PacketWrite, ReadOptions, Written, packet_read,
+};
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -43,6 +46,8 @@ mod kit_wire;
 pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
+#[cfg(feature = "python")]
+mod whole_mesh;
 
 /// Makes this build's Python the engine Python Mesh Ops run on
 /// (operandi-core `meshop_python.rs`). Without the `python` feature it
@@ -137,6 +142,10 @@ pub enum Request {
         #[serde(with = "kit_wire::json_map")]
         data: serde_json::Map<String, serde_json::Value>,
     },
+    /// `operandi.mesh_read`: a mesh item (default the active one) whole.
+    PacketRead(Option<u64>, ReadOptions),
+    /// `operandi.mesh_write`.
+    PacketWrite(PacketWrite),
     /// `operandi.put_items`: many items as one undo step (item_put.rs).
     PutItems(
         String,
@@ -158,12 +167,33 @@ pub enum Request {
 pub enum Reply {
     Text(Option<String>),
     Mesh(u64, MeshData),
+    /// A whole mesh as a packet (`operandi_core::script_mesh::packet`).
+    Packet(MeshPacket),
+    /// What `operandi.mesh_write` did.
+    Written(Written),
     /// The line is a kit command that answers: the script calls the kit's
     /// function itself, now.
     Kit(KitCall),
     /// What a kit command that ran elsewhere answered, as JSON.
     Answer(Option<String>),
     Failed(String),
+}
+
+/// A mesh for a script. The app's turn only takes hold of it; whoever sends
+/// or reads it makes the bytes.
+#[derive(Debug)]
+pub enum MeshPacket {
+    Taken(Box<MeshRead>),
+    Bytes(Vec<u8>),
+}
+
+impl MeshPacket {
+    pub fn into_bytes(self) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Taken(mesh) => mesh.encode(),
+            Self::Bytes(bytes) => Ok(bytes),
+        }
+    }
 }
 
 /// A kit command that answers (`answers = true`), ready to call.
@@ -838,6 +868,14 @@ impl Script {
                 Ok(()) => Reply::Text(None),
                 Err(e) => Reply::Failed(e),
             },
+            Request::PacketRead(item, options) => match packet_read(host.editor(), item, options) {
+                Ok(mesh) => Reply::Packet(MeshPacket::Taken(Box::new(mesh))),
+                Err(e) => Reply::Failed(e),
+            },
+            Request::PacketWrite(write) => match host.editor().write_mesh_packet(&write) {
+                Ok(written) => Reply::Written(written),
+                Err(e) => Reply::Failed(e),
+            },
             Request::Bridge(name, args) => match host.bridge(&name, &args) {
                 Ok(answer) => Reply::Text(Some(answer.to_string())),
                 Err(e) => Reply::Failed(e),
@@ -891,6 +929,8 @@ mod meshop_history_tests;
 mod meshop_tests;
 #[cfg(all(test, feature = "python"))]
 mod tests;
+#[cfg(all(test, feature = "python"))]
+mod whole_mesh_tests;
 
 #[cfg(test)]
 mod answer_tests {

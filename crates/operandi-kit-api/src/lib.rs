@@ -9,6 +9,7 @@ pub mod event;
 pub mod fixture;
 pub mod identity;
 pub mod interaction;
+pub mod mesh_packet;
 pub mod value;
 
 /// The manifest version that opts into the worker contract.

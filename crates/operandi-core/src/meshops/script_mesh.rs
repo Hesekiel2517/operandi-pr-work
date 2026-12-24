@@ -20,10 +20,12 @@
 //! had of that kind, so a script builds a finished mesh in one step
 //! instead of a round-trip through an OBJ file.
 pub mod material;
+pub mod packet;
 
 use crate::{Editor, Face, Mesh, MeshSlot, PolygonRepresentation, Result};
 use glam::DVec3;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 
 /// A mesh's points and polygons, in item space (metres).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -174,7 +176,7 @@ fn check_polygon_lists(data: &Map<String, Value>, faces: usize) -> Result<()> {
 
 /// Subdivision Surface or Catmull-Clark when every polygon of `mesh` is
 /// that kind.
-fn shared_subdivision(mesh: &Mesh) -> Option<PolygonRepresentation> {
+pub(crate) fn shared_subdivision(mesh: &Mesh) -> Option<PolygonRepresentation> {
     use PolygonRepresentation::{CatmullClark, Subdivs};
     let kinds = &mesh.attributes.representations;
     let first = *kinds.first()?;
@@ -275,33 +277,47 @@ impl Editor {
         mesh.validate_explained()?;
         // Each material tag given gets its Material in the Shader Tree, in
         // the same step, as put_items and poly.setMaterial make them (#1960).
-        let tags: std::collections::BTreeSet<String> = if data.contains_key("materials") {
+        let tags: BTreeSet<String> = if data.contains_key("materials") {
             mesh.faces.iter().map(|f| f.material.to_string()).collect()
         } else {
             Default::default()
         };
         self.anim_step("Set Mesh Data", move |e| {
-            if !tags.is_empty() {
-                e.scene.map_materials_into_default_tree()?;
-                for tag in &tags {
-                    let shown = e.scene.material_or_default(tag);
-                    e.scene.shader_tree.ensure_material(tag, &shown)?;
-                }
-            }
-            let i = e.scene.item_mut(id).expect("checked");
-            i.mesh = MeshSlot::from(mesh);
-            if topology {
-                // Lock and hide number the old elements (#1517).
-                i.elements = Default::default();
-            }
-            if topology && e.scene.selection.item == Some(id) {
-                let s = &mut e.scene.selection;
-                s.vertices.clear();
-                s.edges.clear();
-                s.faces.clear();
-            }
+            ensure_materials(e, &tags)?;
+            put_mesh(e, id, mesh, topology);
             Ok(true)
         })
+    }
+}
+
+/// Gives each material tag its Material in the Shader Tree.
+fn ensure_materials(e: &mut Editor, tags: &BTreeSet<String>) -> Result<()> {
+    if tags.is_empty() {
+        return Ok(());
+    }
+    e.scene.map_materials_into_default_tree()?;
+    for tag in tags {
+        let shown = e.scene.material_or_default(tag);
+        e.scene.shader_tree.ensure_material(tag, &shown)?;
+    }
+    Ok(())
+}
+
+/// Puts `mesh` on the item `id`. `new_elements`: its points and polygons
+/// aren't numbered as before.
+fn put_mesh(e: &mut Editor, id: u64, mesh: Mesh, new_elements: bool) {
+    let i = e.scene.item_mut(id).expect("checked");
+    i.mesh = MeshSlot::from(mesh);
+    if !new_elements {
+        return;
+    }
+    // Lock and hide number the old elements (#1517).
+    i.elements = Default::default();
+    if e.scene.selection.item == Some(id) {
+        let s = &mut e.scene.selection;
+        s.vertices.clear();
+        s.edges.clear();
+        s.faces.clear();
     }
 }
 

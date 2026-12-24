@@ -21,9 +21,10 @@ use operandi_core::kits::kit_driver_package::{
 use operandi_core::kits::kit_folder::KitState;
 use operandi_core::kits::kit_items::{KitItemKind, set_worker_item_kinds};
 use operandi_core::kits::kit_manifest::check_id;
+use operandi_core::kits::kit_meshop_bulk::{Effect, WorkerMeshOp};
 use operandi_core::kits::kit_worker_package::{
-    ECHO_CAPABILITY, EntryPoint, ITEM_DRAW_CAPABILITY, Interaction, WorkerPackage, WorkerStage,
-    is_worker_folder,
+    ECHO_CAPABILITY, EntryPoint, ITEM_DRAW_CAPABILITY, Interaction, MESH_CAPABILITY, WorkerPackage,
+    WorkerStage, is_worker_folder,
 };
 use operandi_kit_worker::api::capability::{Capability, Catalog};
 use operandi_kit_worker::api::fixture::{EvaluationKind, Reply, Request, Target};
@@ -633,7 +634,7 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         .contract()
         .meshops
         .iter()
-        .map(|op| (EvaluationKind::MeshPositions, op.callback()))
+        .map(|op| (evaluation_of(op), op.callback()))
         .chain(
             package
                 .drivers()
@@ -689,6 +690,13 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
     }
 }
 
+fn evaluation_of(op: &WorkerMeshOp) -> EvaluationKind {
+    match op.effect() {
+        Effect::Positions => EvaluationKind::MeshPositions,
+        Effect::Mesh => EvaluationKind::Mesh,
+    }
+}
+
 /// A kit whose program only answers callbacks.
 fn callbacks_only(
     callback: impl FnMut(Request, Vec<u8>) -> Result<(Reply, Vec<u8>)> + 'static,
@@ -721,13 +729,19 @@ fn catalog(package: &WorkerPackage) -> Result<Catalog> {
             "scene.channels.edit@1",
             DRIVER_CAPABILITY,
             ITEM_DRAW_CAPABILITY,
+            MESH_CAPABILITY,
         ] {
             offer(name);
         }
     }
     let catalog = package.negotiate(&offered)?;
-    if !package.contract().meshops.is_empty() && !has(&catalog, "mesh.positions") {
+    let effects = || package.contract().meshops.iter().map(WorkerMeshOp::effect);
+    if effects().any(|e| e == Effect::Positions) && !has(&catalog, "mesh.positions") {
         return Err("Mesh Stack contributions need mesh.positions@1".into());
+    }
+    // The table says it all; only a program that can't do it is refused.
+    if effects().any(|e| e == Effect::Mesh) && !matches!(package.entry, EntryPoint::Python { .. }) {
+        return Err("Mesh operations with effect = \"mesh\" need a Python entry".into());
     }
     if !package.drivers().is_empty() && !has(&catalog, "scene.channels.driver") {
         return Err(format!(
@@ -765,7 +779,11 @@ pub(super) fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>>
         details.push(format!("Channel driver: {}", driver.label));
     }
     for op in &package.contract().meshops {
-        details.push(format!("Mesh Stack position callback: {}", op.callback()));
+        let returns = match op.effect() {
+            Effect::Positions => "position",
+            Effect::Mesh => "whole mesh",
+        };
+        details.push(format!("Mesh Stack {returns} callback: {}", op.callback()));
     }
     for item in package.items() {
         details.push(match &item.draw {
