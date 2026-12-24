@@ -4,10 +4,10 @@
 //! them out again: the voxels inside each body, and every grid point near
 //! one projected onto its surface (`flip_level.rs` `node_distances`).
 //!
-//! While no body moves, this keeps both for a region of the domain a
-//! little bigger than the step's box (`FlipRun::cut_to`) and cuts each
-//! later box out of them, until a box reaches past the region (the liquid
-//! spread) and a bigger one is worked out. Which grid points count as
+//! While no body moves, this keeps both for the whole domain (or, in a
+//! big domain, a region well past the step's box, `FlipRun::cut_to`) and
+//! cuts each later box out of them; a box that reaches past the region
+//! (the liquid spread) gets a new region. Which grid points count as
 //! near a body still comes from the box's own solid voxels, as before, so
 //! a box gets the numbers it would have worked out itself, to rounding (a
 //! point's place is reckoned from the region's corner, not the box's).
@@ -19,19 +19,27 @@ use std::sync::{Arc, Mutex};
 use crate::MAX_FLIP_VOXELS;
 use crate::flip_level::{NodeDistance, node_distances, node_distances_by};
 use crate::flip_seed::PlacedCollider;
+use crate::particle_world::blend;
 use crate::results::FrameState;
 use crate::smoke_advect::Dims;
 use crate::smoke_window::Window;
 use crate::smoke_world::{SmokeCollider, Solids, mark_solids};
 
-/// Voxels the region reaches past a box each way, at least: the liquid's
-/// box grows a voxel or two a step, so a region lasts many steps.
-const REGION_MARGIN: usize = 8;
+/// A domain of at most this many voxels is kept whole: worked out once
+/// for a scene whose bodies never move. (Pouring syrup grows its box
+/// every step, and regions around it were worked out again and again.)
+/// About 25 bytes a voxel, so 100 MB at most.
+/// The tests' small domains take regions too.
+const WHOLE_DOMAIN: usize = if cfg!(test) { 4096 } else { 1 << 22 };
+/// In a bigger domain, the voxels a region reaches past the box each way,
+/// at least, and as a share of the box's longest side.
+const REGION_MARGIN: usize = if cfg!(test) { 2 } else { 16 };
+const REGION_SHARE: usize = 2;
 
 /// The solid voxels and grid point distances of one domain, while its
 /// bodies stand where they stood.
 pub(crate) struct Still {
-    /// Which bodies, and where: every placed collider's body and pose.
+    /// Which bodies, and where: every collider's body and pose.
     key: Key,
     /// The domain, and the region of it kept.
     domain: Dims,
@@ -42,26 +50,46 @@ pub(crate) struct Still {
     nodes: Vec<NodeDistance>,
 }
 
-/// Each placed collider's body id and pose (translation, then rotation),
-/// as bit patterns.
+/// Each collider's body id and pose (translation, then rotation), as bit
+/// patterns.
 type Key = Vec<(u64, [u32; 7])>;
 
 /// The last [`Still`], shared by the steps of a world.
 #[derive(Default)]
-pub(crate) struct SolidCache(Mutex<Option<Arc<Still>>>);
+pub(crate) struct SolidCache(Mutex<Kept>);
 
-/// The bodies' key, or `None` while any of them moves.
-fn key_of(placed: &[PlacedCollider]) -> Option<Key> {
-    placed
+#[derive(Default)]
+struct Kept {
+    still: Option<Arc<Still>>,
+    /// Whether the last step's bodies stood still: what
+    /// [`SolidCache::kept`] goes by for the rest of that step.
+    live: bool,
+}
+
+/// The bodies' key, or `None` while any of them moves: at the two frames
+/// a step lies between, every collider's body stands at the same pose
+/// with no velocity. Taken from the frames and not from the step's blended
+/// pose, which rounds a little differently from one `t` to the next
+/// (slerp) and so never matched.
+fn key_of(at: &At) -> Option<Key> {
+    let still = |v: [f32; 3]| v == [0.0; 3];
+    at.colliders
         .iter()
-        .map(|p| {
-            let moving = p.linear.length_squared() > 0.0 || p.angular.length_squared() > 0.0;
+        .filter_map(|c| {
+            let now = at.now.body(c.body)?;
+            Some((c, now, at.before.body(c.body).unwrap_or(now)))
+        })
+        .map(|(c, now, before)| {
+            let moving = before.pose != now.pose
+                || !still(now.velocity.linear)
+                || !still(now.velocity.angular);
             if moving {
                 return None;
             }
-            let (t, q) = (p.pose.translation, p.pose.rotation);
+            let pose = blend(now, now, 0.0) * c.offset;
+            let (t, q) = (pose.translation, pose.rotation);
             let bits = [t.x, t.y, t.z, q.x, q.y, q.z, q.w].map(f32::to_bits);
-            Some((p.collider.body.0, bits))
+            Some((c.body.0, bits))
         })
         .collect()
 }
@@ -72,6 +100,21 @@ pub(crate) struct At<'a> {
     pub before: &'a FrameState,
     pub now: &'a FrameState,
     pub t: f32,
+}
+
+/// The region of `domain` to keep for box `window`: the whole domain when
+/// it is small enough, otherwise the box and a margin; `None` when that
+/// is bigger than a liquid's grid may be.
+fn region_around(domain: &Dims, window: &Window) -> Option<Window> {
+    let whole = Window::whole(domain);
+    if whole.cells() <= WHOLE_DOMAIN {
+        return Some(whole);
+    }
+    let longest = window.n.into_iter().max().unwrap_or(0);
+    let grow = REGION_MARGIN.max(longest / REGION_SHARE);
+    let hi = [0, 1, 2].map(|a| window.lo[a] + window.n[a]);
+    let region = Window::around(domain, window.lo, hi, grow);
+    (region.cells() as u64 <= MAX_FLIP_VOXELS).then_some(region)
 }
 
 /// Whether box `inner` lies inside box `outer` (both in the domain).
@@ -93,19 +136,17 @@ impl SolidCache {
         placed: &[PlacedCollider],
         at: &At,
     ) -> Option<Arc<Still>> {
-        let key = key_of(placed)?;
         let mut kept = self.0.lock().ok()?;
-        if let Some(still) = kept.as_ref()
-            && still.holds(&key, domain, window)
+        kept.live = false;
+        let key = key_of(at)?;
+        if let Some(still) = kept.still.clone()
+            && still.key == key
+            && still.holds(domain, window)
         {
-            return Some(Arc::clone(still));
+            kept.live = true;
+            return Some(still);
         }
-        let grow = REGION_MARGIN.max(window.n.into_iter().max().unwrap_or(0) / 4);
-        let hi = [0, 1, 2].map(|a| window.lo[a] + window.n[a]);
-        let region = Window::around(domain, window.lo, hi, grow);
-        if region.cells() as u64 > MAX_FLIP_VOXELS {
-            return None;
-        }
+        let region = region_around(domain, window)?;
         let d = region.dims(domain);
         let mut solids = Solids {
             solid: vec![false; d.cells()],
@@ -121,30 +162,28 @@ impl SolidCache {
             solids,
             nodes,
         });
-        *kept = Some(Arc::clone(&still));
+        *kept = Kept {
+            still: Some(Arc::clone(&still)),
+            live: true,
+        };
         Some(still)
     }
 
-    /// The kept [`Still`] for box `window` of `domain` and `placed`, if
-    /// there is one: what a step's [`SolidCache::still`] left, for the rest
-    /// of that step.
-    pub fn kept(
-        &self,
-        domain: &Dims,
-        window: &Window,
-        placed: &[PlacedCollider],
-    ) -> Option<Arc<Still>> {
-        let key = key_of(placed)?;
+    /// What the step's [`SolidCache::still`] left for box `window` of
+    /// `domain`, for the rest of that step; `None` when its bodies moved.
+    pub fn kept(&self, domain: &Dims, window: &Window) -> Option<Arc<Still>> {
         let kept = self.0.lock().ok()?;
-        kept.as_ref()
-            .filter(|still| still.holds(&key, domain, window))
-            .map(Arc::clone)
+        let still = kept
+            .still
+            .as_ref()
+            .filter(|s| kept.live && s.holds(domain, window));
+        still.map(Arc::clone)
     }
 }
 
 impl Still {
-    fn holds(&self, key: &Key, domain: &Dims, window: &Window) -> bool {
-        self.key == *key && self.domain == *domain && inside(window, &self.region)
+    fn holds(&self, domain: &Dims, window: &Window) -> bool {
+        self.domain == *domain && inside(window, &self.region)
     }
 
     /// Where box `window` starts in the region.

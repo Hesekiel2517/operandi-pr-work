@@ -676,7 +676,7 @@ impl FlipWorld {
                 *p = inside;
             }
         }
-        let kept = || self.still.kept(&run.walls.d, &run.window, placed);
+        let kept = || self.still.kept(&run.walls.d, &run.window);
         let still = desc.collide.then(kept).flatten();
         let mut faces = match still {
             Some(still) => {

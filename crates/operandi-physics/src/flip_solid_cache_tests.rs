@@ -5,6 +5,7 @@
 use crate::flip_level::node_distances;
 use crate::flip_seed::PlacedCollider;
 use crate::flip_solid_cache::{At, SolidCache};
+use crate::particle_world::blend;
 use crate::results::{BodyState, FrameState};
 use crate::setup::{BodyId, Pose, Velocity};
 use crate::smoke_advect::Dims;
@@ -88,6 +89,27 @@ fn placed(colliders: &[SmokeCollider], linear: [f32; 3]) -> Vec<PlacedCollider<'
         .collect()
 }
 
+/// The colliders as a step `t` of the way from `s` to `s` places them
+/// (`FlipWorld::placed`).
+fn blended<'a>(colliders: &'a [SmokeCollider], s: &FrameState, t: f32) -> Vec<PlacedCollider<'a>> {
+    colliders
+        .iter()
+        .map(|c| {
+            let body = s.body(c.body).expect("a body");
+            let body_pose = blend(body, body, t);
+            let pose = body_pose * c.offset;
+            PlacedCollider {
+                collider: c,
+                aabb: c.shape.compute_aabb(&pose),
+                pose,
+                centre: body_pose.translation,
+                linear: Vector::ZERO,
+                angular: Vector::ZERO,
+            }
+        })
+        .collect()
+}
+
 /// What a box works out by itself (`FlipWorld::solids`, `solid_faces`).
 fn worked_out(d: &Dims, colliders: &[SmokeCollider], s: &FrameState) -> Solids {
     let mut solids = Solids {
@@ -110,8 +132,10 @@ fn a_box_cut_from_the_still_domain_gets_what_it_would_work_out() {
     };
     let bodies = placed(&colliders, [0.0; 3]);
     let cache = SolidCache::default();
-    // Boxes whose sides cut through both bodies, and the whole domain;
-    // the first one's region holds the second, which keeps it.
+    // Boxes whose sides cut through both bodies, and the whole domain
+    // (bigger than the tests' whole-domain limit, so each gets a region
+    // around it); the first one's region holds the second, which keeps it,
+    // and the third reaches past it.
     let mut first = None;
     for (lo, n) in [
         ([5, 3, 4], [11, 9, 10]),
@@ -131,14 +155,14 @@ fn a_box_cut_from_the_still_domain_gets_what_it_would_work_out() {
         let nodes = still.nodes(&d, &window, &kept.solid);
         assert_eq!(nodes, node_distances(&d, &own.solid, &bodies), "box {lo:?}");
         // The rest of the step finds the same one kept.
-        let again = cache.kept(&domain(), &window, &bodies).expect("kept");
+        let again = cache.kept(&domain(), &window).expect("kept");
         assert!(Arc::ptr_eq(&still, &again));
         match &first {
             None => first = Some(still),
             Some(first) if lo == [6, 4, 5] => {
                 assert!(Arc::ptr_eq(first, &still), "worked out again");
             }
-            Some(_) => {}
+            Some(first) => assert!(!Arc::ptr_eq(first, &still), "past the region"),
         }
     }
 }
@@ -157,7 +181,7 @@ fn moving_bodies_are_worked_out_every_step() {
     let cache = SolidCache::default();
     let whole = Window::whole(&domain());
     assert!(cache.still(&domain(), &whole, &bodies, &at).is_none());
-    assert!(cache.kept(&domain(), &whole, &bodies).is_none());
+    assert!(cache.kept(&domain(), &whole).is_none());
 }
 
 #[test]
@@ -201,4 +225,66 @@ fn bodies_standing_still_somewhere_new_are_worked_out_again() {
         still.solids(&whole).solid,
         worked_out(&other, &colliders, &s).solid
     );
+}
+
+/// `s` with every body at a turned and shifted pose.
+fn posed(mut s: FrameState, position: [f32; 3]) -> FrameState {
+    let half = 0.35f32 / 2.0;
+    let axis = [0.48f32, 0.6, 0.64];
+    let rotation = [
+        axis[0] * half.sin(),
+        axis[1] * half.sin(),
+        axis[2] * half.sin(),
+        half.cos(),
+    ];
+    for body in &mut s.bodies {
+        body.pose = Pose { position, rotation };
+    }
+    s
+}
+
+#[test]
+fn still_bodies_are_kept_all_through_a_frame() {
+    // Each step blends the two frames' poses at its own `t`, which rounds
+    // a little differently at some (`t` 0.83 turns body 2 one bit further
+    // than the rest); still bodies are still at all of them.
+    let colliders = colliders(0.0);
+    let s = posed(state([0.0; 3]), [0.03, 0.01, -0.02]);
+    let window = Window::whole(&domain());
+    let cache = SolidCache::default();
+    let mut first: Option<Arc<_>> = None;
+    for t in [0.1, 0.37, 0.5, 0.83, 1.0] {
+        let at = At {
+            colliders: &colliders,
+            before: &s,
+            now: &s,
+            t,
+        };
+        let bodies = blended(&colliders, &s, t);
+        let still = cache
+            .still(&domain(), &window, &bodies, &at)
+            .expect("nothing moves");
+        match &first {
+            None => first = Some(still),
+            Some(first) => assert!(Arc::ptr_eq(first, &still), "worked out again at {t}"),
+        }
+    }
+}
+
+#[test]
+fn a_body_somewhere_else_the_frame_before_moves() {
+    let colliders = colliders(0.0);
+    let before = posed(state([0.0; 3]), [0.0; 3]);
+    let now = posed(state([0.0; 3]), [DX, 0.0, 0.0]);
+    let at = At {
+        colliders: &colliders,
+        before: &before,
+        now: &now,
+        t: 0.5,
+    };
+    let cache = SolidCache::default();
+    let whole = Window::whole(&domain());
+    let bodies = placed(&colliders, [0.0; 3]);
+    assert!(cache.still(&domain(), &whole, &bodies, &at).is_none());
+    assert!(cache.kept(&domain(), &whole).is_none());
 }

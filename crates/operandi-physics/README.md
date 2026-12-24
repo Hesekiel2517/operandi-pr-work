@@ -126,7 +126,12 @@ domain). Pieces of liquid with enough air between them get a box each
 the far corner of a 4 m tank went from about 545 to about 102 ms a frame,
 and two dams in opposite corners from 165-201 to 134-159 ms; where little
 air is saved the liquid stays in one box, because splitting it costs time
-too. Reseeding moves particles from crowded voxels to thin ones and
+too. Bodies that stand still are measured once (`flip_solid_cache.rs`):
+their solid voxels and the grid points' distances to them are kept for
+the whole domain (up to 4M voxels; past that a region well around the
+box) and each step's box is cut out of them, until a body moves. Syrup
+poured onto a plate and three pancakes at 1.2 mm voxels went from 100 to
+50 s for its first 24 frames (528 steps). Reseeding moves particles from crowded voxels to thin ones and
 never adds volume. The `.opsim` file keeps the particle
 state in the `FLIP` chunk, with deep cells added in format 4.
 Per frame on the dam-break probe (single run on a busy
