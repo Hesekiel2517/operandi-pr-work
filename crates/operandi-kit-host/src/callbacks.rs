@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 const MAX_CALLBACKS: usize = 32;
-pub(super) const CALLBACK_DEADLINE: Duration = Duration::from_millis(250);
+pub(crate) const CALLBACK_DEADLINE: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Default)]
-pub(super) struct CallbackHost(Arc<Mutex<Queue>>);
+pub(crate) struct CallbackHost(Arc<Mutex<Queue>>);
 
 #[derive(Clone)]
-pub(crate) struct CallbackPort(Weak<Mutex<Queue>>);
+pub struct CallbackPort(Weak<Mutex<Queue>>);
 
 struct Call {
     request: Request,
@@ -36,11 +36,11 @@ struct Queue {
 }
 
 impl CallbackHost {
-    pub(super) fn port(&self) -> CallbackPort {
+    pub(crate) fn port(&self) -> CallbackPort {
         CallbackPort(Arc::downgrade(&self.0))
     }
 
-    pub(super) fn poll(&self, worker: &mut Worker) -> Result<bool, String> {
+    pub(crate) fn poll(&self, worker: &mut Worker) -> Result<bool, String> {
         let mut queue = self
             .0
             .lock()
@@ -138,7 +138,7 @@ impl Queue {
 impl CallbackPort {
     /// Whether the call `stamp` has had its time. One that waits for a
     /// whole mesh to finish hasn't started.
-    pub(super) fn expired(&self, stamp: RequestStamp) -> Result<bool, String> {
+    pub(crate) fn expired(&self, stamp: RequestStamp) -> Result<bool, String> {
         self.with_queue(|queue| {
             let waiting = queue.waiting.iter().find(|c| c.request.stamp == stamp);
             if waiting.is_some() && queue.busy_with_mesh() {
@@ -155,14 +155,14 @@ impl CallbackPort {
         })
     }
 
-    pub(super) fn host(&self) -> Result<CallbackHost, String> {
+    pub(crate) fn host(&self) -> Result<CallbackHost, String> {
         self.0
             .upgrade()
             .map(CallbackHost)
             .ok_or_else(|| "Kit worker is off".into())
     }
 
-    pub(super) fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.0.strong_count() > 0
     }
 
@@ -174,7 +174,7 @@ impl CallbackPort {
         f(&mut queue)
     }
 
-    pub(crate) fn sequence(&self) -> Result<Sequence, String> {
+    pub fn sequence(&self) -> Result<Sequence, String> {
         self.with_queue(|queue| {
             queue.sequence = queue
                 .sequence
@@ -184,15 +184,15 @@ impl CallbackPort {
         })
     }
 
-    pub(crate) fn send(&self, request: Request) -> Result<(), String> {
+    pub fn send(&self, request: Request) -> Result<(), String> {
         self.enqueue(request, Vec::new(), CALLBACK_DEADLINE, true)
     }
 
-    pub(super) fn notify(&self, request: Request) {
+    pub fn notify(&self, request: Request) {
         let _ = self.enqueue(request, Vec::new(), CALLBACK_DEADLINE, false);
     }
 
-    pub(super) fn send_bulk(
+    pub(crate) fn send_bulk(
         &self,
         request: Request,
         data: Vec<u8>,
@@ -236,7 +236,7 @@ impl CallbackPort {
         })
     }
 
-    pub(crate) fn reply(&self, stamp: RequestStamp) -> Result<Option<Response>, String> {
+    pub fn reply(&self, stamp: RequestStamp) -> Result<Option<Response>, String> {
         match self.reply_packet(stamp)? {
             None => Ok(None),
             Some((reply, None)) => Ok(Some(reply)),
@@ -244,7 +244,7 @@ impl CallbackPort {
         }
     }
 
-    pub(super) fn reply_packet(&self, stamp: RequestStamp) -> Result<Option<ReplyPacket>, String> {
+    pub(crate) fn reply_packet(&self, stamp: RequestStamp) -> Result<Option<ReplyPacket>, String> {
         self.with_queue(|queue| {
             let result = queue
                 .replies
@@ -255,7 +255,7 @@ impl CallbackPort {
         })
     }
 
-    pub(super) fn cancel_stamp(&self, stamp: RequestStamp) {
+    pub(crate) fn cancel_stamp(&self, stamp: RequestStamp) {
         let _ = self.with_queue(|queue| {
             queue.waiting.retain(|call| call.request.stamp != stamp);
             queue
@@ -270,7 +270,7 @@ impl CallbackPort {
         });
     }
 
-    pub(crate) fn cancel(&self, target: &Target) {
+    pub fn cancel(&self, target: &Target) {
         let _ = self.with_queue(|queue| {
             queue.waiting.retain(|call| &call.request.target != target);
             queue.replies.retain(|(_, pending, _)| pending != target);

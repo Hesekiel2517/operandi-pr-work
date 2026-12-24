@@ -784,6 +784,9 @@ impl Operandi {
             self.status = "Use pref.value <name> <value|?>; command.list prefs lists none yet, help pref.value lists the names".into();
             return true;
         };
+        if self.kit_pref_value(name, value) {
+            return true;
+        }
         if let Some(entry) = color_entry(name) {
             if value == "?" {
                 let c = crate::theme::override_of(entry.id).unwrap_or(entry.default);

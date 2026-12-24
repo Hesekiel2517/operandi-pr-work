@@ -110,7 +110,11 @@ pub fn next() -> Option<KitJob> {
 
 /// Whether a job waits.
 pub fn waiting() -> bool {
-    with_jobs(|jobs| !jobs.is_empty())
+    waiting_count() > 0
+}
+
+pub fn waiting_count() -> usize {
+    with_jobs(|jobs| jobs.len())
 }
 
 /// Drops the waiting jobs of `kit` (it was turned off).

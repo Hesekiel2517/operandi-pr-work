@@ -1294,3 +1294,42 @@ fn alt_drag_on_a_navigate_kit_view_orbits_the_3d_view() {
         operandi_core::kit_panel::forget_kit_views(kit);
     }
 }
+
+/// What a kit remembers goes with it, unless the person ticks Keep Its
+/// Settings, which the dialog offers only for a kit that has some.
+#[test]
+fn removing_a_kit_forgets_its_settings_unless_they_are_kept() {
+    use operandi_core::kits::kit_settings;
+    let _turn = kit_table_turn();
+    let root = temp("settings");
+    let (mut a, data) = app(&root);
+    let folder = data.join("kit-settings");
+    for keep in [false, true] {
+        a.ask_install_kit(&package(&root, "toy_keeps", "1.0.0"));
+        a.answer_install_kit(true);
+        kit_settings::set(&folder, "toy_keeps", "path", Some("/a".into())).unwrap();
+        a.ask_remove_kit("toy_keeps");
+        let ctx = egui::Context::default();
+        let dialog = a.kit_manager.remove_dialog().unwrap();
+        assert!(!dialog.values.bool("keep-settings"));
+        dialog.values.set("keep-settings", form::Value::Bool(keep));
+        let ok = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for events in [vec![], vec![ok]] {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| a.kit_manager_dialogs(ctx));
+        }
+        assert!(a.status.contains("Removed kit toy_keeps"), "{}", a.status);
+        assert_eq!(kit_settings::has_any(&folder, "toy_keeps"), keep);
+    }
+    a.execute("operandi.kit.remove id:toy_keeps keepSettings:maybe");
+    assert!(a.status.contains("true or false"), "{}", a.status);
+}

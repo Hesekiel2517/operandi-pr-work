@@ -575,10 +575,14 @@ fn mode_slide(a: &Operandi) -> Option<Tool> {
     }
 }
 
-/// `operandi.mode.is`'s modes are on now.
+/// `operandi.mode.is`'s modes are on now. Materials mode is Polygons mode
+/// with a whole-region click, so there both `polygon` and `material` are.
 fn mode_is(a: &Operandi, modes: &str) -> bool {
     let mode = a.editor.scene.selection.mode;
     modes.split_whitespace().any(|w| {
+        if w.eq_ignore_ascii_case("material") {
+            return a.tag_mode_active();
+        }
         let named = match w.to_ascii_lowercase().as_str() {
             "item" => Some(Mode::Item),
             "center" => Some(Mode::Center),
@@ -1856,7 +1860,11 @@ fn clipboard_and_curve_phrases(r: &mut Commands) {
         }
     });
     on(r, &["item unmerge", "unmerge mesh"], |a, _| {
-        a.run(Command::UnmergeItem)
+        let steps = a.editor.history.history_serial;
+        if a.run_ok(Command::UnmergeItem) && a.editor.history.history_serial == steps {
+            a.status =
+                "Unmerge: this mesh is one connected piece, so there is nothing to split".into();
+        }
     });
     on(r, &["curve"], |a, _| {
         a.activate_draw(draw_tools::DrawKind::Curve)

@@ -56,7 +56,8 @@ pub struct ItemPut {
     /// Hard edges (lower point first): the mesh's `HardEdges` edge set,
     /// which Harden, Soften and normal recalculation use (with `mesh`).
     pub hard_edges: Option<std::collections::BTreeSet<(u32, u32)>>,
-    /// The material tag of every polygon, created when new.
+    /// The material tag of every polygon, created when new: of `mesh`, or of
+    /// the mesh the item already has (or copies with `mesh_from`).
     pub material: Option<String>,
     /// Tags set (an empty value removes the tag).
     pub tags: Vec<(String, String)>,
@@ -207,6 +208,7 @@ impl Editor {
         if puts.is_empty() {
             return Ok(Vec::new());
         }
+        let filled: Vec<bool> = meshes.iter().map(Option::is_some).collect();
         let mut ids = Vec::with_capacity(puts.len());
         self.anim_step(label, |e| {
             // Items first, so entries can name later entries as parents.
@@ -225,6 +227,16 @@ impl Editor {
             // Copies, then instances: their sources have their meshes now.
             copy_meshes(&mut e.scene, &puts, &ids)?;
             make_instances(&mut e.scene, &puts, &ids)?;
+            for ((p, &id), _) in
+                (puts.iter().zip(&ids).zip(&filled)).filter(|(_, filled)| !**filled)
+            {
+                if let Some(m) = &p.material
+                    && retag(&mut e.scene, p, id, m)?
+                    && !materials.contains(m)
+                {
+                    materials.push(m.clone());
+                }
+            }
             // The shader tree shows each material tag (ST-1).
             if !materials.is_empty() {
                 e.scene.map_materials_into_default_tree()?;
@@ -391,6 +403,38 @@ fn make_instances(scene: &mut Scene, puts: &[ItemPut], ids: &[u64]) -> Result<()
         item.mesh = mesh;
     }
     Ok(())
+}
+
+/// Gives every polygon of the mesh item `id` already has the tag
+/// `material` ([`ItemPut::material`] without a mesh);
+/// false when there is nothing to tag.
+fn retag(scene: &mut Scene, p: &ItemPut, id: u64, material: &str) -> Result<bool> {
+    let item = scene.item_mut(id).expect("checked");
+    // An instance shows its source's polygons, and a new item or a group
+    // has none to tag.
+    let nothing = item.instance_of.is_some() || !item.is_mesh() || item.mesh.faces.is_empty();
+    if nothing {
+        if p.item.is_none() || p.instance_of.is_some() {
+            return Ok(false);
+        }
+        return Err(format!(
+            "{} has no polygons of its own to give a material{}",
+            item.name,
+            if item.instance_of.is_some() {
+                ": it is an instance, so give it to its source"
+            } else if item.mesh_stack.is_some() {
+                ": they come from its Mesh Stack, so add a Material Tag step \
+                 (meshop.create pmodel.materialTag.item)"
+            } else {
+                ""
+            }
+        ));
+    }
+    for face in item.mesh.faces.iter_mut() {
+        face.material = material.into();
+        face.material_label = None;
+    }
+    Ok(true)
 }
 
 /// One mesh's points as the matcher sees them: in the world (the item's

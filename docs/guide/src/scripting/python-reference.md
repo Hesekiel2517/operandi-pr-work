@@ -12,6 +12,10 @@ This page lists everything the `operandi` module offers, the commands a script c
 
 A command refused or failed; the message is the command's own.
 
+### `Cancelled` (exception)
+
+Raise it to end the script or kit job and undo everything it did, usually when a progress bar's cancelled is True.
+
 ### `operandi.run(command, check=True, **args)`
 
 Runs a command line, e.g. run("operandi.time.set frame:12") or run("operandi.time.set", frame=12).
@@ -26,11 +30,13 @@ Runs a query (it changes nothing) and returns its answer: a Python value for a J
 
 Every undo step the block makes becomes one, named name. Groups nest: only the outermost one makes the step.
 
-### `operandi.mesh_get(item=None, flat=False, data=False)`
+### `operandi.mesh_get(item=None, flat=False, data=False, evaluated=False)`
 
 A mesh item's points and polygons (item space, metres) as {"item", "points", "polygons"}. points is a list of (x, y, z), or with flat=True one memoryview of doubles x0, y0, z0, x1, ...
 
 data=True adds the rest of the mesh in the shapes mesh_set takes: materials (a tag per polygon), parts, kinds, uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases. So a script can read a mesh, change part of it and write it back.
+
+evaluated=True reads the mesh after its Mesh Operations, as renders and exports do, instead of the Base Mesh. A mesh without operations gives its own points and polygons.
 
 ### `operandi.file_meshes(path)`
 
@@ -68,7 +74,7 @@ Refused when the item changed after the mesh was read. Returns a list of sentenc
 
 ### `operandi.put_items(entries, label="Put Items", instances=False)`
 
-Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
+Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
 
 ### `operandi.cloud_set(points, rotations=None, scales=None, item=None)`
 
@@ -78,9 +84,9 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None, items=None, local=False, selected=False)`
+### `operandi.export_file(path, format=None, items=None, local=False, selected=False, smooth=None)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. smooth=True writes smoothed meshes as their smooth shape in formats that hold plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as their rough cage; left out, stl and 3mf are smooth and the others follow the File I/O preference (the cage unless it is on). Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
 
 ### `operandi.select_items(ids, mode="set")`
 
@@ -286,6 +292,30 @@ Snapping as a dict: on, targets {name: ticked} for the selection mode in use, in
 
 Whether a command line can run now: {"enabled", "reason", "lit"}. reason says why it can't (what its greyed button's tooltip says) and lit is True when its button shows as on. An unknown command raises CommandError. Only the app answers it.
 
+### `operandi.message(text, title=None, kind="info")`
+
+Shows text in a dialog and waits until it is closed. kind is "info", "warning" or "error"; without a title the dialog is named after the kind, or after the command or script for "info". Without a window (headless, or python_run over the MCP bridge) the text is printed.
+
+### `operandi.ask(text, buttons=("OK", "Cancel"), default=0, title=None)`
+
+Asks a question in a dialog; returns the index of the button pressed. Return presses the first button. Escape, or closing the dialog, presses the one named Cancel, else the last one. Without a window the answer is default.
+
+### `operandi.ask_values(title, fields)`
+
+Asks for values in a dialog; returns {key: value}, or None when it is canceled. fields is a list of dicts written like a kit panel's fields: key, label, kind (distance, angle, percent, number, count, choice, check, text or color), default, min and max for numbers, choices for a choice, and tooltip. Distances are metres, angles degrees, and a choice is the index of its name. The dialog opens with the values last accepted under the same title. Without a window the answer is the defaults. Use pick_file for a path.
+
+### `operandi.pick_file(mode="open", filters=(), start=None, multiple=False, title=None)`
+
+Shows the system's file panel; returns the chosen path, or None when it is canceled. mode is "open", "save" or "folder". filters are the file extensions offered (["exr", "png"]; none offers every file). start is the folder or file to begin at ("~/" is the home folder). With multiple, for "open", the answer is a list of paths. Without a window the answer is None.
+
+### `operandi.status(text)`
+
+Shows text in the status line. It doesn't wait, and a finished script's own message replaces it. Without a window it is printed.
+
+### `operandi.progress(title, total=None)`
+
+Shows a progress window with a Cancel button, for a job of a few seconds or more; it appears once the job has run for half a second. Use it as "with operandi.progress(...) as bar:"; the window goes away when the block ends, or with bar.close(). total is the number of steps; without it the bar only moves. bar.step(text) counts one more step (or by=), bar.set(done, text) says how many are done, and text shows under the bar. bar.cancelled becomes True after Cancel: raise operandi.Cancelled to undo what the job did, or finish normally to keep it. Without a window nothing shows and bar.cancelled stays False.
+
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
@@ -301,6 +331,10 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 ### `operandi.every(seconds, fn, label="Kit", kit=None)`
 
 Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off.
+
+### `operandi.settings`
+
+What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. A row of the kit's Preferences page ([[setting]] in kit.toml) is one of them: get() gives its default until it is changed, and set() refuses a value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
 
 ### `operandi.panel_set(panel, key, value)`
 

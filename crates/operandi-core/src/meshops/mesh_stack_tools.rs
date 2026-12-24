@@ -2573,8 +2573,14 @@ pub struct TransformUvOp {
 impl TypedOp for TransformUvOp {
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         finite(
-            &[self.offset_u, self.offset_v, self.angle],
-            "Offset and Rotation",
+            &[
+                self.offset_u,
+                self.offset_v,
+                self.tile_u,
+                self.tile_v,
+                self.angle,
+            ],
+            "Offset, Tile and Rotation",
         )?;
         let mut mesh = ctx.input.clone();
         let map = map_name(&mesh, &self.uv_name);
@@ -2582,23 +2588,12 @@ impl TypedOp for TransformUvOp {
             return Ok(mesh);
         };
         let keep = hidden_faces(ctx);
-        // Rotation about the map's origin, or the chosen UVs' centre.
-        let mut centre = glam::DVec2::ZERO;
-        if self.rot_centre {
-            let (mut lo, mut hi) = (glam::DVec2::splat(f64::MAX), glam::DVec2::splat(f64::MIN));
-            for (f, row) in rows.iter().enumerate() {
-                if keep.get(f).copied().unwrap_or(true) {
-                    continue;
-                }
-                for uv in row.iter().flatten() {
-                    lo = lo.min(*uv);
-                    hi = hi.max(*uv);
-                }
-            }
-            if lo.x <= hi.x {
-                centre = (lo + hi) / 2.;
-            }
-        }
+        // Measured order (UVF-Q07): offset, tile about (0, 0), then the turn
+        // about (0, 0) or the middle of the tile. Tile 0 counts as 1; W does
+        // nothing.
+        let centre = glam::DVec2::splat(if self.rot_centre { 0.5 } else { 0. });
+        let times = |tile: f64| if tile == 0. { 1. } else { tile };
+        let tile = glam::DVec2::new(times(self.tile_u), times(self.tile_v));
         let (s, c) = self.angle.sin_cos();
         let offset = glam::DVec2::new(self.offset_u, self.offset_v);
         let mut out = rows;
@@ -2607,8 +2602,8 @@ impl TypedOp for TransformUvOp {
                 continue;
             }
             for uv in row.iter_mut().flatten() {
-                let d = *uv - centre;
-                *uv = centre + glam::DVec2::new(d.x * c - d.y * s, d.x * s + d.y * c) + offset;
+                let d = (*uv + offset) * tile - centre;
+                *uv = centre + glam::DVec2::new(d.x * c - d.y * s, d.x * s + d.y * c);
             }
         }
         mesh.uv_maps.insert(map, out);
@@ -2691,10 +2686,10 @@ pub(crate) fn uv_entries() -> Vec<Arc<dyn OpDef>> {
         Field::new("uvName", "UV Map", FieldKind::Text),
         Field::new("offset.U", "Offset U", FieldKind::Number),
         Field::new("offset.V", "Offset V", FieldKind::Number),
+        Field::new("tile.U", "Tile U", FieldKind::Number),
+        Field::new("tile.V", "Tile V", FieldKind::Number),
         Field::new("angle", "Rotation", FieldKind::Angle),
         check("rotCentre", "Rotate at Centre"),
-        hidden("tile.U"),
-        hidden("tile.V"),
         hidden("tile.W"),
         hidden("offset.W"),
     ];
