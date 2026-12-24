@@ -7,6 +7,10 @@
 //! falloff fitted to the selection, and turns that falloff off again when
 //! the tool is dropped, giving back whatever falloff the user had before
 //! (DEFORM §2, DF-Q2). Topology never changes.
+use crate::deformers::{
+    smooth_preserve::{StartSurface, first_corner_normal},
+    smooth_step,
+};
 use crate::{Falloff, Mesh, Result, Scene, Tool};
 use glam::DVec3;
 use std::collections::BTreeSet;
@@ -123,8 +127,8 @@ pub struct SmoothOptions {
     pub lock_boundary: bool,
     /// Border points used by only one polygon stay put.
     pub lock_corner: bool,
-    /// Each pass is followed by a slight inflate pass so the shape doesn't
-    /// shrink (Taubin; provisional, SM-Q1).
+    /// Smoothed points go back onto the surface the mesh had at the start
+    /// (SPV-01..12, `smooth_preserve.rs`).
     pub preserve_volume: bool,
     /// Points on an edge whose polygons meet at more than `sharp_angle`
     /// stay put.
@@ -266,12 +270,17 @@ pub fn smooth_geometry(
     if options.method == SmoothMethod::CurvatureFlow {
         return crate::laplacian_smooth::curvature_flow(mesh, &free, options, &weight);
     }
-    let mut out = if options.preserve_volume {
-        // How the reference preserves volume isn't measured: ours stays.
-        average_passes(mesh, &free, options)
-    } else {
-        crate::deformers::smooth_step::smooth(mesh, &free, options.strength, options.iterations)
-    };
+    let start = options
+        .preserve_volume
+        .then(|| StartSurface::new(mesh, &free));
+    let (strength, iterations) = (options.strength, options.iterations);
+    let mut out = smooth_step::smooth(mesh, &free, strength, iterations, |i, points| {
+        if let Some(start) = &start
+            && StartSurface::corrects_after(i, iterations)
+        {
+            start.correct(points);
+        }
+    });
     if weights.is_some() {
         for &v in &free {
             let from = mesh.vertices[v];
@@ -314,7 +323,9 @@ fn unlocked_points(mesh: &Mesh, points: &BTreeSet<u32>, options: &SmoothOptions)
             }
         }
         if options.lock_sharp && faces.len() == 2 {
-            let (n0, n1) = (mesh.normal(faces[0]), mesh.normal(faces[1]));
+            // The normals at the first corners, as measured (SPV-11).
+            let [n0, n1] =
+                [faces[0], faces[1]].map(|f| first_corner_normal(mesh, &mesh.faces[f].vertices));
             // The angle between the normals is how far the faces bend away
             // from flat.
             if n0 != DVec3::ZERO && n1 != DVec3::ZERO && n0.dot(n1) < sharp_cos {
@@ -331,37 +342,6 @@ fn unlocked_points(mesh: &Mesh, points: &BTreeSet<u32>, options: &SmoothOptions)
         .map(|&v| v as usize)
         .filter(|&v| v < n && !locked[v] && joined[v])
         .collect()
-}
-
-/// Each pass pulls every free point toward the average of the points it
-/// shares an edge with, by Strength.
-fn average_passes(mesh: &Mesh, free: &[usize], options: &SmoothOptions) -> Mesh {
-    let mut neighbours: Vec<Vec<u32>> = vec![Vec::new(); mesh.vertices.len()];
-    for (a, b) in mesh.edges() {
-        neighbours[a as usize].push(b);
-        neighbours[b as usize].push(a);
-    }
-    let splits = options.strength.ceil().max(1.);
-    let factor = options.strength / splits;
-    let passes = options.iterations as usize * splits as usize;
-    let mut out = mesh.clone();
-    let step = |out: &mut Mesh, amount: f64| {
-        let before = out.vertices.clone();
-        for &v in free {
-            let ring = &neighbours[v];
-            let average =
-                ring.iter().map(|&u| before[u as usize]).sum::<DVec3>() / ring.len() as f64;
-            out.vertices[v] = before[v] + (average - before[v]) * amount;
-        }
-    };
-    for _ in 0..passes {
-        step(&mut out, factor);
-        if options.preserve_volume && factor > 0. {
-            // Taubin's inflate step: mu = -(lambda / (1 - 0.1·lambda)).
-            step(&mut out, -factor / (1. - 0.1 * factor));
-        }
-    }
-    out
 }
 
 #[cfg(test)]

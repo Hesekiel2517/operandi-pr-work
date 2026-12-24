@@ -12,8 +12,9 @@
 3. Drag left or right in the view to change **Strength**, or type it.
 4. Press **Q**, or click **Drop Tool**, to keep the change and close the tool. **Cancel** takes it back.
 
-Many iterations change a closed shape's size a little; **Preserve Volume**
-holds it.
+Many iterations change a closed shape's size a little. **Preserve Volume**
+keeps the points on the surface the shape had before: they even out their
+spacing, and bumps stay. The size can still change by a fraction of a percent.
 
 With a **Falloff** on, each point goes its weight's share of the way: at 50 %
 half of a bump goes, however many **Iterations** you set.
@@ -36,7 +37,7 @@ Curvature Flow works on polygons; lines and loose points stay put.
 | **Iterations** | How many passes to make. | 1 |
 | **Lock Boundary** | Points on open borders stay put. | Off |
 | **Lock Corner** | Border points used by only one polygon stay put. | On |
-| **Preserve Volume** | Keeps the shape from shrinking. | Off |
+| **Preserve Volume** | Keeps the points on the surface the shape had before, so it doesn't shrink (Average only). | Off |
 | **Lock Sharp Edges** | Keeps edges sharper than **Sharp Angle** in place. | Off, 60° |
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. Not in Item mode. | Off |
 

@@ -154,7 +154,7 @@ pub(crate) fn deform_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Para
             |p| p.smooth.preserve_volume,
             |p, on| p.smooth.preserve_volume = on,
         )
-        .tip("Keep the shape from shrinking (provisional, SM-Q1)"),
+        .tip("Keep the points on the surface the shape had before, so it doesn't shrink"),
     )
     .field(
         check(

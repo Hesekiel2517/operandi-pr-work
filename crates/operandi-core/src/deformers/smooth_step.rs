@@ -36,8 +36,15 @@ fn neighbours(mesh: &Mesh) -> Vec<Vec<u32>> {
 }
 
 /// `mesh` with its `free` points smoothed `iterations` times. The others
-/// stay put but still count as neighbours (STP-02).
-pub(crate) fn smooth(mesh: &Mesh, free: &[usize], strength: f64, iterations: u32) -> Mesh {
+/// stay put but still count as neighbours (STP-02). `after` gets the points
+/// after each iteration, counted from 0.
+pub(crate) fn smooth(
+    mesh: &Mesh,
+    free: &[usize],
+    strength: f64,
+    iterations: u32,
+    mut after: impl FnMut(u32, &mut [DVec3]),
+) -> Mesh {
     let mut out = mesh.clone();
     if strength <= 0. || free.is_empty() {
         return out;
@@ -50,38 +57,52 @@ pub(crate) fn smooth(mesh: &Mesh, free: &[usize], strength: f64, iterations: u32
         moves[q] = true;
     }
     let mut shift = vec![DVec3::ZERO; mesh.vertices.len()];
-    for _ in 0..iterations as usize * splits as usize {
-        for &q in free {
-            shift[q] = DVec3::ZERO;
+    for iteration in 0..iterations {
+        for _ in 0..splits as usize {
+            pass(&mut out.vertices, free, &joined, &moves, pull, &mut shift);
         }
-        let at = &out.vertices;
-        for &q in free {
-            let (mut total, mut v) = (0., DVec3::ZERO);
-            for &k in &joined[q] {
-                let edge = at[k as usize] - at[q];
-                total += edge.length();
-                v += edge;
-            }
-            if total <= 0. {
-                continue;
-            }
-            for &k in &joined[q] {
-                let edge = at[k as usize] - at[q];
-                let Some(along) = edge.try_normalize() else {
-                    continue;
-                };
-                let d = (v - along * v.dot(along)) * (pull * edge.length() / total);
-                shift[q] += d;
-                if moves[k as usize] {
-                    shift[k as usize] -= d;
-                }
-            }
-        }
-        for &q in free {
-            out.vertices[q] += shift[q];
-        }
+        after(iteration, &mut out.vertices);
     }
     out
+}
+
+/// One pass over the `free` points; `shift` is scratch space.
+fn pass(
+    at: &mut [DVec3],
+    free: &[usize],
+    joined: &[Vec<u32>],
+    moves: &[bool],
+    pull: f64,
+    shift: &mut [DVec3],
+) {
+    for &q in free {
+        shift[q] = DVec3::ZERO;
+    }
+    for &q in free {
+        let (mut total, mut v) = (0., DVec3::ZERO);
+        for &k in &joined[q] {
+            let edge = at[k as usize] - at[q];
+            total += edge.length();
+            v += edge;
+        }
+        if total <= 0. {
+            continue;
+        }
+        for &k in &joined[q] {
+            let edge = at[k as usize] - at[q];
+            let Some(along) = edge.try_normalize() else {
+                continue;
+            };
+            let d = (v - along * v.dot(along)) * (pull * edge.length() / total);
+            shift[q] += d;
+            if moves[k as usize] {
+                shift[k as usize] -= d;
+            }
+        }
+    }
+    for &q in free {
+        at[q] += shift[q];
+    }
 }
 
 #[cfg(test)]
@@ -143,7 +164,7 @@ mod tests {
             (0.1, [0.9429, 0.0429, -0.0191, -0.0096]),
         ] {
             let mesh = plane([0.05; 2], |x, z| if z * N + x == MIDDLE { h } else { 0. });
-            let out = smooth(&mesh, &all(&mesh), 1., 1);
+            let out = smooth(&mesh, &all(&mesh), 1., 1, |_, _| {});
             for (v, share) in [MIDDLE, MIDDLE + 1, MIDDLE + N + 1, MIDDLE + 2]
                 .into_iter()
                 .zip(shares)
@@ -154,7 +175,7 @@ mod tests {
         // Long cells: more goes along the long edges.
         let h = 0.001;
         let mesh = plane([0.05, 0.1], |x, z| if z * N + x == MIDDLE { h } else { 0. });
-        let out = smooth(&mesh, &all(&mesh), 1., 1);
+        let out = smooth(&mesh, &all(&mesh), 1., 1, |_, _| {});
         close(out.vertices[MIDDLE].y / h, 0.75, 0.0002);
         close(out.vertices[MIDDLE + 1].y / h, 0.0833, 0.0002);
         close(out.vertices[MIDDLE + N].y / h, 0.1167, 0.0002);
@@ -174,7 +195,7 @@ mod tests {
             (0.5, 1, 6.552),
             (0.5, 5, 0.909),
         ] {
-            let out = smooth(&mesh, &all(&mesh), strength, iterations);
+            let out = smooth(&mesh, &all(&mesh), strength, iterations, |_, _| {});
             close(out.vertices[MIDDLE].y * 1000., millimetres, 0.0006);
         }
     }
@@ -185,7 +206,7 @@ mod tests {
         for (cells, share) in [(4., 0.95), (8., 0.99571), (16., 0.99971), (32., 0.99998)] {
             let high = |x: usize| 0.0001 * ((x as f64 - 20.) * std::f64::consts::TAU / cells).cos();
             let mesh = plane([0.05; 2], |x, _| high(x));
-            let out = smooth(&mesh, &all(&mesh), 1., 1);
+            let out = smooth(&mesh, &all(&mesh), 1., 1, |_, _| {});
             close(out.vertices[MIDDLE].y / 0.0001, share, 0.00002);
         }
     }
@@ -195,7 +216,7 @@ mod tests {
     #[test]
     fn a_flat_plane_moves_only_at_its_corners() {
         let mesh = plane([0.05; 2], |_, _| 0.);
-        let out = smooth(&mesh, &all(&mesh), 1., 1);
+        let out = smooth(&mesh, &all(&mesh), 1., 1, |_, _| {});
         let moved = |v: usize| (out.vertices[v] - mesh.vertices[v]) * 1000.;
         assert!((moved(0) - DVec3::new(1.25, 0., 1.25)).length() < 1e-9);
         close(moved(1).length(), 1.25, 1e-9);
@@ -209,7 +230,7 @@ mod tests {
             [0.05; 2],
             |x, z| if z * N + x == MIDDLE { 0.001 } else { 0. },
         );
-        let out = smooth(&mesh, &[MIDDLE + 1], 1., 1);
+        let out = smooth(&mesh, &[MIDDLE + 1], 1., 1, |_, _| {});
         assert_eq!(out.vertices[MIDDLE], mesh.vertices[MIDDLE]);
         assert!(out.vertices[MIDDLE + 1].y > 0.);
     }
@@ -218,7 +239,7 @@ mod tests {
     #[test]
     fn a_huge_strength_does_not_blow_up() {
         let mesh = plane([0.05; 2], |x, z| ((x * 7 + z * 3) % 5) as f64 * 0.01);
-        let out = smooth(&mesh, &all(&mesh), 100., 5);
+        let out = smooth(&mesh, &all(&mesh), 100., 5, |_, _| {});
         assert!(out.vertices.iter().all(|p| (-0.05..0.1).contains(&p.y)));
     }
 }

@@ -23,8 +23,11 @@ Notable changes, newest first. The day-to-day build log is
 - **Smooth** is gentler on shapes and better at bumps: small bumps go, and
   wide curves keep their form instead of melting. Smooth Brush uses it too.
   The **Smooth** step in the Mesh Stack works the same way now, also in
-  scenes you saved before, so those can look less melted. With **Preserve
-  Volume** on, both work as before.
+  scenes you saved before, so those can look less melted.
+
+- **Smooth**'s **Preserve Volume** keeps the points on the surface the shape
+  had before, in the tool and in the Mesh Stack. Bumps stay and only the
+  spacing evens out. Scenes you saved with it on change a little too.
 
 - **Smooth** with a falloff moves each point its weight's share of the way:
   at 50 % half of a bump goes, however many **Iterations** you set. Before,

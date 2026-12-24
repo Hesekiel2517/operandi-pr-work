@@ -468,11 +468,16 @@ From the batch 3 specs (source a4880b2), replacing earlier readings:
 - Smooth follows the measured step (STP-01..06, `smooth_step.rs`) and blends
   its falloff once after all iterations (SMF-01..04), Smooth Brush too
   (2026-12-23). Open: open borders bent strongly out of the surface come out
-  different (up to millimetres on a 10 cm bend); Preserve Volume isn't
-  measured and keeps our averaging; how the dabs in one Smooth Brush stroke are spaced, and what
-  middle-drag changes there. Strength past 200 % is split into passes.
+  different (up to millimetres on a 10 cm bend); how the dabs in one Smooth
+  Brush stroke are spaced, and what middle-drag changes there. Strength past 200 % is split into passes.
   The Mesh Stack's Smooth step follows the same rule, to 100 % Strength
   (SMO-01..08), and gives the same result every time.
+- Smooth's Preserve Volume follows SPV-01..12 (`smooth_preserve.rs`,
+  2026-12-23), but corrects every point, where the reference now and then
+  misses a few (SPV-10). Not measured, our choice: polygons with more than
+  six corners are cut by the same rule, a corner that only touches a cut
+  blocks it, and an outline that can't be cut
+  counts as it is drawn.
 - CMD-B3-02: Vertex Collapse merges the point and its edge neighbours at
   their mean (it used to dissolve the point's fan into one polygon).
 - FAL-B3-02/04: Vertex Extrude and Edge Slide now work with a falloff
@@ -2922,9 +2927,7 @@ STARTING-VALUES.md. Readings of my own, for Jason to confirm:
   message instead of switching modes.
 - **DF-Q5 Smooth starts applied.** Smooth works as soon as it starts, at
   Strength 1; fields and the drag rework that one result from the start.
-  A left/right drag changes Strength by 1 per 200 px. With Preserve
-  Volume, Strength above 1 is split into passes of at most 1; it is a
-  Taubin inflate step after each pass (SM-Q1). Lock Sharp Edges compares
+  A left/right drag changes Strength by 1 per 200 px. Lock Sharp Edges compares
   the angle between the two polygons' normals with Sharp Angle.
 - **DF-Q6 Push drag.** Up pushes out, down pulls in, at the move arrow's
   scale. Selected normals outside Polygon mode behave like Averaged. Points
