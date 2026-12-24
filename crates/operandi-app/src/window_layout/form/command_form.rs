@@ -972,6 +972,74 @@ pub(crate) fn plan(
     out
 }
 
+/// The cells of horizontal `form`. A widget takes its share of the row too
+/// (batch 6: the Sculpt tab's Pinch slot beside Flatten), and so does a
+/// hold cell (batch 7: Create's Tube), resolved here.
+fn row_controls(store: &FormStore, form: &Form, level: Proficiency) -> Vec<Control> {
+    form.controls
+        .iter()
+        .filter(|c| c.level <= level)
+        .filter_map(|c| {
+            if c.command.is_some() || c.widget.is_some() {
+                return Some(c.clone());
+            }
+            let inner = match c.form.as_ref()? {
+                FormRef::Inline(inner) => inner.as_ref().clone(),
+                FormRef::Id(id) => store.get(id)?.clone(),
+            };
+            (inner.style == Style::Hold).then(|| Control {
+                form: Some(FormRef::Inline(Box::new(hold_lines(inner, level)))),
+                ..c.clone()
+            })
+        })
+        .collect()
+}
+
+/// The draw item of `inner`, the fly-out or menu that `c` holds. `None`
+/// while its showWhen is off, or for a fly-out with nothing to show.
+fn pop_up_item(
+    c: &Control,
+    inner: &Form,
+    level: Proficiency,
+    enabled: &dyn Fn(&str) -> bool,
+) -> Option<Item> {
+    if inner.show_when.as_deref().is_some_and(|l| !enabled(l)) {
+        return None;
+    }
+    let controls: Vec<Control> = inner
+        .controls
+        .iter()
+        .filter(|m| m.command.is_some() && m.level <= level)
+        .cloned()
+        .collect();
+    if inner.style == Style::Flyout {
+        if controls.is_empty() {
+            return None;
+        }
+        let key =
+            c.id.clone()
+                .or_else(|| (!c.label.is_empty()).then(|| c.label.clone()))
+                .unwrap_or_else(|| inner.label.clone());
+        return Some(Item::Flyout {
+            key,
+            face: c.face.min(controls.len() - 1),
+            controls,
+        });
+    }
+    let label = if c.label.is_empty() {
+        inner.label.clone()
+    } else {
+        c.label.clone()
+    };
+    Some(Item::Menu {
+        label,
+        tooltip: c.tooltip.clone(),
+        icon: c.icon.clone(),
+        compact_icon: c.compact_icon.clone(),
+        controls,
+    })
+}
+
 fn add_form(
     store: &FormStore,
     form: &Form,
@@ -987,27 +1055,7 @@ fn add_form(
         add_form(store, head, level, enabled, depth + 1, out);
     }
     if form.style == Style::Horizontal {
-        let row: Vec<Control> = form
-            .controls
-            .iter()
-            .filter(|c| c.level <= level)
-            .filter_map(|c| {
-                // A widget takes its share of the row too (batch 6: the
-                // Sculpt tab's Pinch slot beside Flatten), and so does a
-                // hold cell (batch 7: Create's Tube), resolved here.
-                if c.command.is_some() || c.widget.is_some() {
-                    return Some(c.clone());
-                }
-                let inner = match c.form.as_ref()? {
-                    FormRef::Inline(inner) => inner.as_ref().clone(),
-                    FormRef::Id(id) => store.get(id)?.clone(),
-                };
-                (inner.style == Style::Hold).then(|| Control {
-                    form: Some(FormRef::Inline(Box::new(hold_lines(inner, level)))),
-                    ..c.clone()
-                })
-            })
-            .collect();
+        let row = row_controls(store, form, level);
         if !row.is_empty() {
             out.push(Item::Row(row, form.icons, form.columns.unwrap_or(0)));
         }
@@ -1074,50 +1122,8 @@ fn add_form(
                             controls: inner.controls,
                         });
                     }
-                } else if inner.style == Style::Flyout {
-                    if inner.show_when.as_deref().is_some_and(|l| !enabled(l)) {
-                        continue;
-                    }
-                    let controls: Vec<Control> = inner
-                        .controls
-                        .iter()
-                        .filter(|m| m.command.is_some() && m.level <= level)
-                        .cloned()
-                        .collect();
-                    if controls.is_empty() {
-                        continue;
-                    }
-                    let key =
-                        c.id.clone()
-                            .or_else(|| (!c.label.is_empty()).then(|| c.label.clone()))
-                            .unwrap_or_else(|| inner.label.clone());
-                    out.push(Item::Flyout {
-                        key,
-                        face: c.face.min(controls.len() - 1),
-                        controls,
-                    });
-                } else if inner.style == Style::Menu {
-                    if inner.show_when.as_deref().is_some_and(|l| !enabled(l)) {
-                        continue;
-                    }
-                    let controls: Vec<Control> = inner
-                        .controls
-                        .iter()
-                        .filter(|m| m.command.is_some() && m.level <= level)
-                        .cloned()
-                        .collect();
-                    let label = if c.label.is_empty() {
-                        inner.label.clone()
-                    } else {
-                        c.label.clone()
-                    };
-                    out.push(Item::Menu {
-                        label,
-                        tooltip: c.tooltip.clone(),
-                        icon: c.icon.clone(),
-                        compact_icon: c.compact_icon.clone(),
-                        controls,
-                    });
+                } else if matches!(inner.style, Style::Flyout | Style::Menu) {
+                    out.extend(pop_up_item(c, inner, level, enabled));
                 } else {
                     add_form(store, inner, level, enabled, depth + 1, out);
                 }
