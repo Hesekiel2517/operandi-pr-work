@@ -296,6 +296,9 @@ fn a_deformer_keeps_the_polygons_and_their_materials() {
 
 #[test]
 fn every_preset_passes_the_check_and_runs_on_a_cube() {
+    // Presets such as Jiggle Follow keep state in the shared store that
+    // meshop_history_tests use; take their turn so neither wipes the other's.
+    let _turn = crate::meshop_history_tests::lock();
     let (mut e, r) = cube_with_op();
     for p in py::presets() {
         let report = py::check(p.code).unwrap();
