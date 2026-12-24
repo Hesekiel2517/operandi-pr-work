@@ -92,6 +92,12 @@ Notable changes, newest first. The day-to-day build log is
   more iterations made the falloff's soft part nearly as smooth as its
   middle.
 
+- Press **Esc** twice to deselect everything: the first press drops the
+  selected points, edges or polygons, the second every selected item and
+  Shader Tree row. With no points, edges or polygons selected, one press does
+  it. It works with the pointer over the view, the Items list, the Shader
+  Tree or Properties, and **Undo** brings the selection back.
+
 - The **Airbrush** falloff fades in a straight line from its middle to its
   edge, with every tool, and a single click no longer paints twice.
 
