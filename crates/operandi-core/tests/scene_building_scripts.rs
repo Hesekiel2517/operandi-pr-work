@@ -277,3 +277,51 @@ fn mesh_data_materials_get_their_shader_tree_materials() {
             .is_none()
     );
 }
+
+/// New polygons on a smoothed mesh stay smoothed unless kinds are given
+/// (they came out flat, with no word), and mesh_get's own spelling of a
+/// kind is taken back.
+#[test]
+fn set_mesh_data_keeps_a_smoothed_mesh_smoothed() {
+    use PolygonRepresentation::{CatmullClark, Face, Subdivs};
+    let points: Value = serde_json::from_str(QUAD_POINTS).unwrap();
+    let set = |e: &mut Editor, kinds: Option<Value>| {
+        let mut a = json!({"points": points.clone(), "polygons": quads()});
+        if let Some(kinds) = kinds {
+            a["kinds"] = kinds;
+        }
+        run(e, "operandi.mesh.setData", a)
+    };
+    let kinds = |e: &Editor, id: u64| {
+        let mesh = &e.scene.item(id).unwrap().mesh;
+        let have = &mesh.attributes.representations;
+        (0..mesh.faces.len())
+            .map(|f| have.get(f).copied().unwrap_or_default())
+            .collect::<Vec<_>>()
+    };
+    let (mut e, id) = one_mesh();
+    set(&mut e, None).unwrap();
+    assert_eq!(kinds(&e, id), [Face, Face]);
+    set(&mut e, Some(json!(["catmullClark", "catmull_clark"]))).unwrap();
+    assert_eq!(kinds(&e, id), [CatmullClark, CatmullClark]);
+    set(&mut e, None).unwrap();
+    assert_eq!(kinds(&e, id), [CatmullClark, CatmullClark], "stays smooth");
+    // A mixed mesh has no one kind to keep.
+    set(&mut e, Some(json!(["face", "subdivision"]))).unwrap();
+    assert_eq!(kinds(&e, id), [Face, Subdivs]);
+    set(&mut e, None).unwrap();
+    assert_eq!(kinds(&e, id), [Face, Face]);
+    let why = set(&mut e, Some(json!(["face", "smoothish"]))).unwrap_err();
+    assert!(why.contains("catmull_clark"), "names the kinds: {why}");
+}
+
+/// JSON lists of texts, as a script's run() writes them on the line.
+#[test]
+fn a_typed_line_takes_json_lists_of_texts() {
+    let (mut e, id) = one_mesh();
+    let line = r#"operandi.mesh.setData points:[[0,0,0],[1,0,0],[1,1,0]] polygons:[[0,1,2]] kinds:{["line"]}"#;
+    command_line::run_line(&mut e, line)
+        .expect("headless")
+        .unwrap();
+    assert!(e.scene.item(id).unwrap().mesh.has_polylines());
+}

@@ -3868,6 +3868,7 @@ impl Operandi {
         self.floating_windows(ctx);
         self.side_copy_windows(ctx);
         self.palettes_frame(ctx);
+        self.kit_panels_frame(ctx);
         self.finish_kit_widget_frame();
         self.dot_requests();
         self.close_panel_requests();
@@ -4049,6 +4050,7 @@ impl eframe::App for Operandi {
         // TLM-08: the tools' last values, even with a tool still open.
         self.sync_tool_memory();
         self.save_tool_memory();
+        self.save_kit_panels();
         self.sync_tool_presets();
         self.autosave_quit();
         // A simulation cache still being written beside its scene is

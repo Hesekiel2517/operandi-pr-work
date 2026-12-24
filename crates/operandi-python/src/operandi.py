@@ -33,9 +33,10 @@ def _line(command, args):
             value = "true" if value else "false"
         elif isinstance(value, (list, dict)):
             value = _json.dumps(value, separators=(",", ":"))
-            # A typed line reads {...} as grouping and drops the braces,
-            # so JSON holding an object needs one more pair around it.
-            if "{" in value:
+            # A typed line reads {...} as grouping and "..." as quoting and
+            # drops both, so JSON holding an object or a text needs one
+            # more pair of braces around it.
+            if "{" in value or '"' in value:
                 value = "{" + value + "}"
         elif isinstance(value, str) and (value[:1] == "{" or '"' in value):
             # Text that itself starts with a brace or holds a double quote
@@ -62,6 +63,8 @@ def run(command, check=True, **args):
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
+    if ok == "answer":
+        return _json.loads(text) if text else None
     if ok == "kit":
         try:
             return _kit_answer(**_json.loads(text))
@@ -1032,6 +1035,7 @@ _kit_posted = {}     # kit id -> deque of functions waiting for their job
 _kit_timers = {}     # kit id -> {timer id: Timer}
 _kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
+_kit_own = {}        # in a kit's own process: its id -> (module, _Kit)
 
 
 class _Kit:
@@ -1048,7 +1052,7 @@ class _Kit:
 
 
 def _current_kit(kit):
-    kit = kit or getattr(_kit_local, "kit", None)
+    kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
     if not kit:
         raise CommandError("post() needs kit= outside a kit's own code")
     return kit
@@ -1178,8 +1182,17 @@ def panel_get(panel, key=None):
     return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
 
 
+def _kit_adopt(kit, name, folder, python_folder, mod):
+    """This process is the kit's own and mod its entry file."""
+    _kit_own[kit] = (mod, _Kit(kit, name, folder, python_folder))
+
+
+def _kit_find(kit):
+    return _kit_own[kit][0] if kit in _kit_own else _sys.modules.get(kit)
+
+
 def _kit_module(kit):
-    mod = _sys.modules.get(kit)
+    mod = _kit_find(kit)
     if mod is None:
         raise CommandError("Kit {} isn't running".format(kit))
     return mod
@@ -1205,13 +1218,18 @@ def _kit_start(kit, name, folder, python_folder):
         _as_kit(kit, start, _Kit(kit, name, folder, python_folder))
 
 
+def _kit_start_own(kit):
+    mod, info = _kit_own[kit]
+    _as_kit(kit, mod.start, info)
+
+
 def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
     for t in timers.values():
         t.stop()
-    mod = _sys.modules.get(kit)
+    mod = _kit_find(kit)
     stop = getattr(mod, "stop", None) if mod else None
     if stop is not None:
         _as_kit(kit, stop)

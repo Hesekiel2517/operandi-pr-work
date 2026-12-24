@@ -439,9 +439,7 @@ impl Operandi {
                             PopPanel::Kind(PanelKind::Properties) => {
                                 self.properties_body(ui, body, "popover-properties-category")
                             }
-                            PopPanel::Kind(kind) => {
-                                (panel_registry::panel_type(*kind).draw)(self, ui, body)
-                            }
+                            PopPanel::Kind(kind) => kind.draw(self, ui, body),
                             PopPanel::Toolbox => self.toolbox_full(ui),
                             PopPanel::ToolSet(set) => self.tool_set_popover_ui(ui, *set),
                             PopPanel::Timeline => self.timeline_ui(ui),

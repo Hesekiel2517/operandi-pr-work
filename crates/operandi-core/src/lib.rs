@@ -42,7 +42,7 @@ mod physics;
 pub(crate) use physics::{
     physics_adapter, physics_bake, physics_cloth_adapter, physics_continua_adapter,
     physics_force_adapter, physics_particle_adapter, physics_replica_adapter,
-    physics_smoke_adapter, physics_smoke_output,
+    physics_replica_links, physics_smoke_adapter, physics_smoke_output,
 };
 #[allow(unused_imports)]
 pub use physics::{
@@ -63,8 +63,9 @@ mod uv;
 pub(crate) use uv::corner_uv;
 #[allow(unused_imports)]
 pub use uv::{
-    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_export,
-    uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry, uv_tools,
+    planar_texture, primitive_uv, tangent_basis, uv_atlas, uv_box, uv_charts, uv_edit, uv_errors,
+    uv_export, uv_maps, uv_ops, uv_peel, uv_pipe, uv_project, uv_relax, uv_seams, uv_symmetry,
+    uv_tools,
 };
 /// Largest file read whole: interchange imports, Gaussian Splats captures
 /// and VDB files. Text OBJ files of real models can be large;
@@ -193,8 +194,8 @@ pub use render::ocio_config;
 #[allow(unused_imports)]
 pub use render::{
     backdrop, bake_items, camera_light, camera_light_defaults, camera_props, environment,
-    light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs, photometry,
-    physical_sun, post_effects, render_outputs, render_passes, render_settings,
+    image_sequence, light_path_expressions, locator, locator_shape, motion_blur, per_light_outputs,
+    photometry, physical_sun, post_effects, render_outputs, render_passes, render_settings,
 };
 pub mod shots;
 mod tools;
@@ -300,13 +301,13 @@ pub mod duplication;
 #[allow(unused_imports)]
 pub use duplication::best_fit;
 #[allow(unused_imports)]
-pub(crate) use duplication::duplicate_hierarchy;
-#[allow(unused_imports)]
 pub use duplication::{
     duplicate, duplicate_copier, duplicate_items, duplicate_sweep, duplicate_transform,
     instance_source, instance_to_mesh, merge_instance, mesh_instance, radial, replica_carry,
     replicator, transform_duplicate,
 };
+#[allow(unused_imports)]
+pub(crate) use duplication::{duplicate_hierarchy, instance_stacks};
 pub use editor_color::EditorColor;
 pub use polygon_part::*;
 pub use polygon_unify::*;

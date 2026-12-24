@@ -76,6 +76,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Commands that run a function of an API 4 worker (`callback`)",
+            Yes,
+            "[[command]]",
+            (
+                "crates/operandi-app/src/kits/kit_command_run.rs",
+                "fn queue_kit_callback",
+            ),
+        ),
+        r(
             "A Python part: commands and timers",
             Yes,
             "[python]",
@@ -167,6 +176,15 @@ fn reach() -> Vec<Reach> {
         ),
         include!("kit_reach/worker_runtime.rs"),
         include!("kit_reach/channel_driver.rs"),
+        r(
+            "API 4 workers calling Operandi (`start`, `stop`, `post`, `every`)",
+            Yes,
+            "",
+            (
+                "crates/operandi-app/src/kits/kit_worker/jobs.rs",
+                "pub(super) struct Leaving",
+            ),
+        ),
         r(
             "API 4 worker callbacks",
             Planned,

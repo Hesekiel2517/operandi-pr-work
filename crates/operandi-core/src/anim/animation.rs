@@ -1023,6 +1023,7 @@ fn apply_quietly(scene: &mut Scene, command: crate::Command) -> Result<()> {
 /// (dropping pending edits, TK-40). Rest values are never touched.
 pub fn pose(scene: &mut Scene, time: Tick) {
     pose_items(scene, time, |_| true);
+    crate::render::image_sequence::pose(scene, time);
 }
 
 /// `pose` for the channels of the items `keep` names only (an Instancer's
@@ -1081,7 +1082,9 @@ pub fn repose(scene: &mut Scene) {
 /// read other times without touching the document. Borrowed when nothing
 /// is animated or `time` is the current time.
 pub fn evaluate_at(scene: &Scene, time: Tick) -> std::borrow::Cow<'_, Scene> {
-    if scene.animation.channels.is_empty() || time == scene.time.current {
+    let still = scene.animation.channels.is_empty()
+        && !crate::render::image_sequence::has_image_sequences(scene);
+    if still || time == scene.time.current {
         return std::borrow::Cow::Borrowed(scene);
     }
     let mut posed = scene.clone();
