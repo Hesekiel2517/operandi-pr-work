@@ -245,6 +245,16 @@ fn stop_interrupts_a_long_script() {
             .error
             .is_some_and(|t| t.contains("KeyboardInterrupt"))
     );
+    // Nor is a Stop lost that comes before the script's first line runs.
+    for _ in 0..50 {
+        let script = Script::start(Source::file_text("while True:\n    pass\n", "<loop>"));
+        let mut script = script.unwrap();
+        script.stop();
+        let end = Instant::now() + Duration::from_secs(10);
+        while script.pump(&mut host, Duration::from_millis(100)).is_none() {
+            assert!(Instant::now() < end, "the script didn't stop");
+        }
+    }
     // The next script isn't hit by a stale Stop.
     drop(_turn);
     assert_eq!(ok(&mut e, "print('next')"), "next\n");
@@ -839,4 +849,23 @@ print(s['item'], s['faces'], s['meshes'][0]['faces'])
 print(operandi.selection(s['item'])['faces'])",
     );
     assert_eq!(out, format!("{id} [0] [0]\n[0]\n"));
+}
+
+#[test]
+fn a_script_reads_the_tool_state_and_the_commands() {
+    let (mut e, id) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.tool(), operandi.falloff_weights())
+print(operandi.work_plane()['automatic'], operandi.symmetry()['on'])
+print(len(operandi.action_center()['axes']))
+hit = operandi.raycast((0.25, 0.25, 3), (0, 0, -1), items=[operandi.selection()['item']])
+print(hit['item'], hit['face'], hit['distance'])
+print(operandi.raycast((9, 9, 9), (0, 0, 1)))
+print('poly.flip' in operandi.commands('poly.'))
+print(operandi.command_help('poly.flip')['class'])",
+    );
+    let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n");
+    assert_eq!(out, read);
 }

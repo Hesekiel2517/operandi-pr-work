@@ -224,6 +224,10 @@ fn kit_worker_native_child_loads_lane_a_frozen_binary() {
 }
 
 #[cfg(feature = "python")]
+#[path = "kit_worker/jobs.rs"]
+mod jobs;
+
+#[cfg(feature = "python")]
 mod live_sample {
     use super::*;
     use operandi_core::editor::kit_edit::{Unit, describe};

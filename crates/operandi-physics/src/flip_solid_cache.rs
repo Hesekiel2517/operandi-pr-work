@@ -151,6 +151,7 @@ impl SolidCache {
         let mut solids = Solids {
             solid: vec![false; d.cells()],
             velocity: vec![[0.0; 3]; d.cells()],
+            matter: Vec::new(),
         };
         mark_solids(at.colliders, &d, at.before, at.now, at.t, &mut solids);
         let nodes = node_distances(&d, &solids.solid, placed);
@@ -204,7 +205,11 @@ impl Still {
                 velocity.extend_from_slice(&self.solids.velocity[from..from + n[0]]);
             }
         }
-        Solids { solid, velocity }
+        Solids {
+            solid,
+            velocity,
+            matter: Vec::new(),
+        }
     }
 
     /// The grid point distances of box `window` (whose grid is `b`), with

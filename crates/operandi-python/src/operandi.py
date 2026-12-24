@@ -63,6 +63,8 @@ def run(command, check=True, **args):
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
+    if ok == "answer":
+        return _json.loads(text) if text else None
     if ok == "kit":
         try:
             return _kit_answer(**_json.loads(text))
@@ -395,6 +397,84 @@ def selection(item=None):
     return query("operandi.selection.query", **args)
 
 
+def tool():
+    """The open tool as a dict, or None with no tool: name (use this one
+    in code; it stays when the label is reworded), label, preset (a tool
+    preset's id, or None), armed (True while it waits for its first
+    click), error (why it shows no result, or None), values (its settings
+    as {name: value}, or None), falloffs [{"type", "mix", "values"}, ...],
+    and action_center and symmetry as the functions of those names give
+    them. Changes nothing."""
+    return query("operandi.tool.query")
+
+
+def action_center():
+    """The Action Center as a dict: name (as its menu says, or None for a
+    mixed pair), center_mode and axis_mode, center [x, y, z] in world
+    metres, axes (the X, Y and Z axes, each a world direction), and groups
+    [{"item", "center", "axes"}, ...]: one per piece under Local, and one
+    per item in Items mode. With a transform tool open they are that
+    tool's, otherwise the ones Move would start with. With nothing to act
+    on, center and axes are None and reason says why. Changes nothing."""
+    return query("operandi.actionCenter.query")
+
+
+def work_plane():
+    """The work plane as a dict: automatic, center [x, y, z], axes (X and
+    Z lie in the plane, Y is its normal) and normal. While automatic is
+    True each view picks its own plane, and the rest are None."""
+    return query("operandi.workPlane.query")
+
+
+def symmetry():
+    """The Symmetry setting as a dict: on, axis ("x", "y", "z",
+    "arbitrary" or None), normal and offset (the plane is normal . p =
+    offset in the mesh's own space, metres), work_plane and topology."""
+    return query("operandi.symmetry.query")
+
+
+def falloff_weights(item=None):
+    """The active falloff's weight for each point of a mesh (default: the
+    active one), in point order, or None with no falloff. Scale an edit by
+    it and the command respects falloff as the tools do."""
+    args = {} if item is None else {"item": int(item)}
+    return query("operandi.falloff.weights", **args)
+
+
+def raycast(origin, direction, near=0.0, far=None, items=None):
+    """The nearest visible polygon a ray crosses: {"item", "face",
+    "distance", "position", "normal"}, or None for a miss. origin and
+    direction are [x, y, z] in world space (direction can be any length);
+    near and far limit the distance in metres; items tests only those
+    ids. It tests meshes as modelled, not a Mesh Stack's or a
+    subdivision's result, and hidden polygons don't stop the ray."""
+    args = {"origin": [float(v) for v in origin],
+            "direction": [float(v) for v in direction],
+            "near": float(near)}
+    if far is not None:
+        args["far"] = float(far)
+    if items is not None:
+        args["items"] = [int(i) for i in items]
+    return query("operandi.scene.raycast", **args)
+
+
+def commands(filter=None):
+    """Every command's name, or with filter the ones in that area or with
+    that word in their name. Kits' [[command]] ones are in it, their
+    [[python.command]] ones are not."""
+    args = {} if filter is None else {"filter": str(filter)}
+    return query("operandi.command.query", **args)
+
+
+def command_help(name):
+    """Everything about one command, as a dict: name, area, help, about,
+    usage, example, aliases, args (what a typed line takes), json_args
+    (what it takes without a window), class ("undoable", ...), query (it
+    can answer) and headless (it needs no window). An unknown name raises
+    CommandError."""
+    return query("operandi.command.query", name=str(name))
+
+
 def selection_op(op, **args):
     """Grows, shrinks, loops ... the current component selection, as the
     MCP bridge's selection_op does (op "grow", "shrink", "loop", ...)."""
@@ -721,6 +801,46 @@ def view_camera():
     return query("operandi.view.camera")
 
 
+def views():
+    """Every 3D view, as a list of dicts: view_camera()'s for that view,
+    plus id, active and style (its Display button's text). Only the app
+    answers it."""
+    return query("operandi.view.list")
+
+
+def pick(point=None, view=None):
+    """What is under a point of a 3D view. point is (x, y) in the view,
+    counted from its top left corner as view_camera()'s size is; without
+    it, the pointer's last place over a view. view is an id from views()
+    (default: the active view for a point, any view for the pointer).
+    Returns None outside the views, else {"view", "x", "y", "origin",
+    "direction", "hit"}: the world ray through the point, and None or the
+    nearest polygon {"item", "face", "distance", "position"}. In Items
+    mode face is None, because what is drawn there can differ from the
+    mesh. Only the app answers it."""
+    args = {}
+    if point is not None:
+        args["x"], args["y"] = float(point[0]), float(point[1])
+    if view is not None:
+        args["view"] = int(view)
+    return query("operandi.view.pick", **args)
+
+
+def snapping():
+    """Snapping as a dict: on, targets {name: ticked} for the selection
+    mode in use, inner_range and outer_range (screen pixels), and
+    fixed_grid (its size in metres, or None). Only the app answers it."""
+    return query("operandi.snapping.query")
+
+
+def enabled(line):
+    """Whether a command line can run now: {"enabled", "reason", "lit"}.
+    reason says why it can't (what its greyed button's tooltip says) and
+    lit is True when its button shows as on. An unknown command raises
+    CommandError. Only the app answers it."""
+    return query("operandi.command.state", line=str(line))
+
+
 def project_paths():
     """The active project, read-only, as a dict: name, root and folders
     (renders, cache, sourceimages, exports, ...) as full paths; None
@@ -750,6 +870,7 @@ _kit_posted = {}     # kit id -> deque of functions waiting for their job
 _kit_timers = {}     # kit id -> {timer id: Timer}
 _kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
+_kit_own = {}        # in a kit's own process: its id -> (module, _Kit)
 
 
 class _Kit:
@@ -766,7 +887,7 @@ class _Kit:
 
 
 def _current_kit(kit):
-    kit = kit or getattr(_kit_local, "kit", None)
+    kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
     if not kit:
         raise CommandError("post() needs kit= outside a kit's own code")
     return kit
@@ -896,8 +1017,17 @@ def panel_get(panel, key=None):
     return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
 
 
+def _kit_adopt(kit, name, folder, python_folder, mod):
+    """This process is the kit's own and mod its entry file."""
+    _kit_own[kit] = (mod, _Kit(kit, name, folder, python_folder))
+
+
+def _kit_find(kit):
+    return _kit_own[kit][0] if kit in _kit_own else _sys.modules.get(kit)
+
+
 def _kit_module(kit):
-    mod = _sys.modules.get(kit)
+    mod = _kit_find(kit)
     if mod is None:
         raise CommandError("Kit {} isn't running".format(kit))
     return mod
@@ -923,13 +1053,18 @@ def _kit_start(kit, name, folder, python_folder):
         _as_kit(kit, start, _Kit(kit, name, folder, python_folder))
 
 
+def _kit_start_own(kit):
+    mod, info = _kit_own[kit]
+    _as_kit(kit, mod.start, info)
+
+
 def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
     for t in timers.values():
         t.stop()
-    mod = _sys.modules.get(kit)
+    mod = _kit_find(kit)
     stop = getattr(mod, "stop", None) if mod else None
     if stop is not None:
         _as_kit(kit, stop)

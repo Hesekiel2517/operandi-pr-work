@@ -14,6 +14,11 @@
 //! as before, couldn't do that: the solve had already pushed the whole row
 //! along together, and the middle balls moved off with the last one.)
 //!
+//! A pair without bounce goes through the same pass when it closes fast
+//! ([`STOP_ABOVE`]): its points close the gap they still have and no more,
+//! so fast bodies stop where they meet instead of leaving it all to the
+//! position solve.
+//!
 //! *Provisional* (PHYS-Q10): the pair's restitution is the average of both
 //! colliders' (Rapier's default rule), and the threshold is the speed
 //! gravity adds in two substeps, so resting bodies don't jitter.
@@ -21,6 +26,15 @@
 use parry3d::math::{Matrix, Rotation, Vector};
 
 use crate::avbd_contacts::Pair;
+
+/// A pair that doesn't bounce (restitution 0) still has its points that
+/// close faster than this (m/s) stopped here, with equal and opposite
+/// impulses. Left to the position solve, two fast bodies meeting head on
+/// each move against where the other one was, and the pair flies off
+/// together with speed it never had (two 5 mm balls at 80 m/s each left
+/// together at 55 m/s). Slower than this, the solve brings them to rest
+/// well, and stopping every slow touch here would fight resting contact.
+const STOP_ABOVE: f32 = 1.0;
 
 /// Most passes over the bouncing points in one substep: enough for a
 /// row of this many touching bodies in the worst order.
@@ -40,24 +54,28 @@ pub(crate) struct Moving {
     pub inv_inertia: Matrix,
 }
 
-/// How fast each point of each bouncy pair closes in (negative) or opens
-/// up, metres per second, along its normal. Empty for a pair that doesn't
-/// bounce, so a scene without bounce costs nothing.
+/// How fast each point of each pair closes in (negative) or opens up,
+/// metres per second, along its normal. Empty for a pair with no point
+/// that could bounce or be stopped ([`STOP_ABOVE`]), so a slow scene
+/// without bounce costs little.
 pub(crate) fn normal_speeds(pairs: &[Pair], bodies: &[Moving]) -> Vec<Vec<f32>> {
     pairs
         .iter()
         .map(|pair| {
-            if pair.restitution <= 0.0 {
-                return Vec::new();
-            }
             let (a, b) = ends(pair, bodies);
-            pair.points
+            let speeds: Vec<f32> = pair
+                .points
                 .iter()
                 .map(|p| {
                     let (ra, rb) = (a.q * p.r_a, b.q * p.r_b);
                     p.basis[0].dot(relative(a, b, ra, rb))
                 })
-                .collect()
+                .collect();
+            let slowest_hit = slowest_hit(pair, 0.0);
+            if speeds.iter().all(|&s| s > -slowest_hit) {
+                return Vec::new();
+            }
+            speeds
         })
         .collect()
 }
@@ -72,22 +90,44 @@ pub(crate) fn bounce(
     threshold: f32,
     h: f32,
 ) {
-    let mut fastest: Vec<Vec<f32>> = before.to_vec();
+    let mut tracks: Vec<Vec<Track>> = before
+        .iter()
+        .map(|speeds| {
+            speeds
+                .iter()
+                .map(|&came_in| Track {
+                    came_in,
+                    pushed: 0.0,
+                })
+                .collect()
+        })
+        .collect();
     for _ in 0..MAX_PASSES {
         let mut biggest = 0.0_f32;
-        for (pair, fastest) in pairs.iter().zip(&mut fastest) {
-            if fastest.is_empty() {
+        for (pair, tracks) in pairs.iter().zip(&mut tracks) {
+            if tracks.is_empty() {
                 continue;
             }
-            let hit = Hit { threshold, h };
-            for (p, came_in) in pair.points.iter().zip(fastest.iter_mut()) {
-                biggest = biggest.max(hit.bounce_point(pair, p, came_in, bodies));
+            let hit = Hit {
+                threshold: slowest_hit(pair, threshold),
+                h,
+            };
+            for (p, track) in pair.points.iter().zip(tracks.iter_mut()) {
+                biggest = biggest.max(hit.bounce_point(pair, p, track, bodies));
             }
         }
         if biggest < SETTLED {
             break;
         }
     }
+}
+
+/// One point through the passes.
+struct Track {
+    /// The fastest it has closed in so far (m/s, negative).
+    came_in: f32,
+    /// The impulse it has pushed with so far (never below zero).
+    pushed: f32,
 }
 
 /// The substep's bounce settings.
@@ -100,66 +140,92 @@ struct Hit {
 
 impl Hit {
     /// One point's bounce: how much it changed the speed along the normal.
-    /// `came_in` is the fastest it has closed in so far, and is updated. A
-    /// point bounces while it pushes, or when the gap it started the
+    /// A point bounces while it pushes, or when the gap it started the
     /// substep with closes within it at its speed now (a ball another one
     /// just set moving).
     fn bounce_point(
         &self,
         pair: &Pair,
         p: &crate::avbd_contacts::Point,
-        came_in: &mut f32,
+        track: &mut Track,
         bodies: &mut [Moving],
     ) -> f32 {
         let [ia, ib] = pair.bodies.map(|b| b as usize);
-        let n = p.basis[0];
         let (a, b) = (&bodies[ia], &bodies[ib]);
         let (ra, rb) = (a.q * p.r_a, b.q * p.r_b);
-        let now = n.dot(relative(a, b, ra, rb));
+        let now = p.basis[0].dot(relative(a, b, ra, rb));
         let meets = p.lambda.x < 0.0 || p.c0.x + now * self.h <= 0.0;
-        if !meets {
+        // A stopping point that pushed stays in, to take back too much.
+        let stopping = pair.restitution <= 0.0 && track.pushed > 0.0;
+        if !meets && !stopping {
             return 0.0;
         }
-        *came_in = came_in.min(now);
-        if *came_in > -self.threshold {
+        track.came_in = track.came_in.min(now);
+        if track.came_in > -self.threshold {
             return 0.0;
         }
-        apply(pair, p, *came_in, now, bodies)
+        let wanted = if pair.restitution > 0.0 {
+            -pair.restitution * track.came_in
+        } else {
+            // Stopped, not bounced: close the gap it still has, no more.
+            -p.c0.x.max(0.0) / self.h
+        };
+        apply(pair, p, wanted, now, &mut track.pushed, bodies)
     }
 }
 
-/// Pushes a point's bodies apart so it leaves at the pair's restitution
-/// times `came_in`; returns the change of speed.
+/// Pushes a point's bodies so it moves along its normal at `wanted` (m/s,
+/// opening is positive). A stopping point (restitution 0) may also take
+/// back what it pushed so far (`pushed`), but never pull. Returns the
+/// change of speed.
+///
+/// Taking back matters for a body that stops on several points at once: a
+/// push at one corner turns it and makes the far corner come in faster,
+/// whose push turns it back. With pushes that only add, a box flying at a
+/// floor at 1000 m/s left it at 69 m/s with restitution 0.
 fn apply(
     pair: &Pair,
     p: &crate::avbd_contacts::Point,
-    came_in: f32,
+    wanted: f32,
     now: f32,
+    pushed: &mut f32,
     bodies: &mut [Moving],
 ) -> f32 {
     let [ia, ib] = pair.bodies.map(|b| b as usize);
     let n = p.basis[0];
     let (a, b) = (&bodies[ia], &bodies[ib]);
     let (ra, rb) = (a.q * p.r_a, b.q * p.r_b);
-    let wanted = -pair.restitution * came_in;
-    let change = wanted - now;
-    if change <= 0.0 {
-        return 0.0;
-    }
     let (ca, cb) = (ra.cross(n), rb.cross(n));
     let resistance =
         a.inv_mass + b.inv_mass + ca.dot(a.inv_inertia * ca) + cb.dot(b.inv_inertia * cb);
     if resistance <= 0.0 {
         return 0.0;
     }
-    let impulse = n * (change / resistance);
+    let wished = *pushed + (wanted - now) / resistance;
+    // A bounce only adds: taking back would treat a row of touching
+    // bodies as one collision, and Newton's cradle would swing as a block.
+    let floor = if pair.restitution > 0.0 { *pushed } else { 0.0 };
+    let total = wished.max(floor);
+    let step = total - *pushed;
+    *pushed = total;
+    let impulse = n * step;
     let a = &mut bodies[ia];
     a.v += impulse * a.inv_mass;
     a.w += a.inv_inertia * ra.cross(impulse);
     let b = &mut bodies[ib];
     b.v -= impulse * b.inv_mass;
     b.w -= b.inv_inertia * rb.cross(impulse);
-    change
+    (step * resistance).abs()
+}
+
+/// The slowest approach that bounces (or, for a pair without bounce, is
+/// stopped) for this pair, given the scene's `threshold`.
+fn slowest_hit(pair: &Pair, threshold: f32) -> f32 {
+    if pair.restitution > 0.0 {
+        threshold
+    } else {
+        threshold.max(STOP_ABOVE)
+    }
 }
 
 fn ends<'a>(pair: &Pair, bodies: &'a [Moving]) -> (&'a Moving, &'a Moving) {

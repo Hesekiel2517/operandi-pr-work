@@ -23,7 +23,7 @@ The user guide's page for people installing kits is
 | 3 | add item kinds with their own values, edited in Properties and listed in the scene snapshot (`[[item]]`) | [Item kinds](guide/src/kits/items.md) |
 | 3 | add materials to the Shader Tree that their renderer draws, with a stand-in look in Cycles (`[[material]]`) | [Kit materials](guide/src/kits/materials.md) |
 
-The installed-kit loader supports API 1–3 contributions and API 4 worker packages. See [API 4 workers](guide/src/kits/api4-contract.md) for installation, trust, the runnable echo example, and the callback surfaces available in this build.
+The installed-kit loader supports API 1–3 contributions and API 4 worker packages, whose `kit.toml` also takes every API 1–3 table except `[python]`. See [API 4 workers](guide/src/kits/api4-contract.md) for installation, trust, the runnable echo example, and the callback surfaces available in this build.
 [Try a headless document edit](guide/src/kits/api4-contract.md#try-a-document-edit) to see how packages are saved.
 [Run a channel driver](guide/src/kits/api4-contract.md#run-channel-drivers-in-the-schematic) to wire two typed outputs in the Schematic.
 Run the first viewport proof from the [recorded viewport tool guide](guide/src/kits/api4-viewport.md).
@@ -49,6 +49,7 @@ when it has a command: kit commands and Python run any command line.
 |---|---|---|---|
 | File importers | Yes | `[[importer]]` | `kits/kit_import.rs` |
 | Commands made of command lines | Yes | `[[command]]` | `kits/kit_commands.rs` |
+| Commands that run a function of an API 4 worker (`callback`) | Yes | `[[command]]` | `kits/kit_commands.rs`, app `kits/kit_command_run.rs` |
 | A Python part: commands and timers | Yes | `[python]` | `kits/kit_manifest.rs` |
 | Mesh operations | Yes | `[[meshop]]` | `meshops/meshop_types.rs` |
 | Entries in the Kits menu | Yes | `[[menu]]` | `kits/kit_manifest.rs` |
@@ -61,6 +62,7 @@ when it has a command: kit commands and Python run any command line.
 | Material board nodes and port types | Yes | `[[material]]` | `nodes/kit_links.rs` |
 | Worker runtimes | Yes | `[runtime]` | `kits/kit_worker_package.rs` |
 | Channel drivers and Schematic channel modifiers | Yes | `[[channel_driver]]` | `kits/kit_driver_package.rs` |
+| API 4 workers calling Operandi (`start`, `stop`, `post`, `every`) | Yes | - | app `kits/kit_worker/jobs.rs`, `operandi-python/src/kit_worker/jobs.rs` |
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
@@ -314,6 +316,24 @@ selected items, and every active mesh's vertices, edges and polygons.
 Components picked on a Mesh Stack's result come in `on_stack`, because
 their numbers are that result's.
 
+**The tool and its settings.** `operandi.tool()` answers the open tool's
+name, values and falloffs, or None. `action_center()`, `work_plane()` and
+`symmetry()` answer those settings; the Action Center comes with the
+centre and axes it gives on this selection, one group per piece under
+Local. `falloff_weights(item)` answers a weight per point, so a command
+can respect the falloff as the tools do.
+`raycast(origin, direction, near, far, items)` answers the nearest visible
+polygon a world ray crosses (meshes as modelled, not a Mesh Stack's
+result). Each is also a query: `operandi.tool.query`,
+`operandi.actionCenter.query`, `operandi.workPlane.query`,
+`operandi.symmetry.query`, `operandi.falloff.weights` and
+`operandi.scene.raycast`.
+
+**The commands.** `operandi.commands(filter=)` lists the command names and
+`operandi.command_help(name)` answers one command's arguments, help and
+class (the query `operandi.command.query [name:] [filter:]`). A kit's
+`[[command]]` ones are in it; its `[[python.command]]` ones are not.
+
 **Item tags.** Kits find their items by tags, which save with the scene
 and follow undo: `item.channel item:<id> name:tag:PLID value:11` (an empty
 value removes it; `value:?` reads it) and the query
@@ -420,6 +440,13 @@ write them back. Without `lxo:true` a scene that has them answers only
 `lxo_kept` {source (the file's name), items (how many)}, so a polling
 kit asks for the records again only when that changes. The Octane Live Bridge kit (its own repository) uses it. Code:
 `operandi-core/src/command_registry/scene_snapshot.rs`.
+
+**What only the window knows.** `operandi.views()` answers every 3D view,
+`pick(point, view)` what is under a point of one (or under the pointer),
+`snapping()` the snap targets in use, and `enabled(line)` whether a
+command line can run now, with the reason when it can't. Only the app
+answers these (`operandi.view.list`, `operandi.view.pick`,
+`operandi.snapping.query`, `operandi.command.state`).
 
 **Following the viewport.** `operandi.view.camera`, in Python
 `operandi.view_camera()`, answers the active 3D view's eye in the same
