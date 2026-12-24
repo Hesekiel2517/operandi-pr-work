@@ -272,15 +272,19 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, items=None, local=False, selected=False):
+def export_file(path, format=None, items=None, local=False, selected=False, smooth=None):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
     file's extension). The document keeps its own file name and saved
     state. With items (a list of item ids) only those items are written,
     in that order; local=True writes each in its own coordinates (no
     parent, no placement). selected=True instead writes only the selected
-    items, what is under them and the items above them. Returns the
-    export's notes: a list of what it left out or approximated (empty
+    items, what is under them and the items above them. smooth=True
+    writes smoothed meshes as their smooth shape in formats that hold
+    plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as
+    their rough cage; left out, stl and 3mf are smooth and the others
+    follow the File I/O preference (the cage unless it is on). Returns
+    the export's notes: a list of what it left out or approximated (empty
     when nothing was)."""
     args = {"filename": str(path)}
     if format is not None:
@@ -291,6 +295,8 @@ def export_file(path, format=None, items=None, local=False, selected=False):
         args["local"] = True
     if selected:
         args["selected"] = True
+    if smooth is not None:
+        args["smooth"] = bool(smooth)
     ok, text = _operandi.export(_json.dumps(args))
     if not ok:
         raise CommandError(text)

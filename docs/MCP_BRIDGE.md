@@ -2700,6 +2700,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `items` (string): Export only these item ids (comma-separated), in this order. An item whose parent is left out keeps its world place.
   - `local` (boolean): With items: write each item in its own coordinates (no parent, no placement). Default false.
   - `selected` (boolean): true: only the selected items, everything under them and the items above them (which keep them in place); the rest is left out as if deleted. Default false, the whole scene.
+  - `smooth` (boolean): true writes smoothed (subdivision) meshes as their smooth shape at the render level, false as their rough unsmoothed cage, in the formats that hold plain polygons (OBJ, STL, PLY, glTF, FBX, Alembic, 3MF, GEO, SVG). Default: smooth for STL and 3MF, the cage for the others unless the File I/O preference Smooth Shape is on. LXO, LWO, LWS and USD keep the smoothing itself; STEP and IGES are always smooth.
 - **`operandi.mdd.attach`** — Attach standard MDD in pivot-relative or absolute LWO coordinates, or explicitly attach a Layout MDDE world cache. The cache rest points must match the editable mesh in order.
   - `filename` (string): The existing MDD cache. Omit in the app to choose a file.
   - `item` (integer): The mesh item. Defaults to the active item.

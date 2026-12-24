@@ -2022,6 +2022,12 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
             ..before.clone()
         });
     }
+    if let Some(smooth_shape) = opt_bool(a, "smooth")? {
+        interchange::set_io_options(interchange::IoOptions {
+            smooth_shape: Some(smooth_shape),
+            ..interchange::io_options()
+        });
+    }
     let result = if selected {
         if opt_str(a, "items")?.is_some() {
             return Err("give items: or selected:true, not both".into());

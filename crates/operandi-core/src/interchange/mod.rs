@@ -67,6 +67,9 @@ mod obj_read_tests;
 mod obj_static_tests;
 mod ply;
 mod publish;
+mod smooth_shape;
+#[cfg(test)]
+mod smooth_shape_tests;
 mod step;
 mod stl;
 mod svg;
@@ -751,6 +754,10 @@ pub struct IoOptions {
     pub up_axis: u8,
     /// TL-83: USD export of animation.
     pub usd_animation: UsdAnimation,
+    /// Whether formats of plain polygons get smoothed meshes as their smooth
+    /// shape or their rough cage; `None` = as the format does by default
+    /// (`smooth_shape.rs`).
+    pub smooth_shape: Option<bool>,
 }
 
 /// TL-83: what a USD export writes of the scene's animation.
@@ -806,6 +813,7 @@ impl Default for IoOptions {
             gltf_short_indices: false,
             up_axis: 1,
             usd_animation: UsdAnimation::On,
+            smooth_shape: None,
         }
     }
 }
@@ -884,6 +892,12 @@ pub fn export(path: &Path, scene: &Scene, format: ExportFormat) -> Result<Export
     if format == ExportFormat::Lws {
         return lws::export(path, scene);
     }
+    let (scene, note) = smooth_shape::prepare(scene, format, io_options().smooth_shape)?;
+    export_polygons(path, &scene, format).map(|report| smooth_shape::noted(report, note))
+}
+
+/// [`export`] to a format that holds plain polygons.
+fn export_polygons(path: &Path, scene: &Scene, format: ExportFormat) -> Result<ExportReport> {
     // glTF keeps the hierarchy (gltf_write): items aren't baked.
     if matches!(format, ExportFormat::Gltf | ExportFormat::Glb) {
         let mut notes = Vec::new();
