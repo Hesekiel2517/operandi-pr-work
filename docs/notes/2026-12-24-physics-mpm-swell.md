@@ -5,7 +5,8 @@
   default), eased in over a frame. The body keeps its mass. Sand, snow
   and soil push apart when they swell and don't pull together below 1;
   liquids leave it aside. Rules can read how far a point has swollen as
-  **swollen**.
+  **swollen**, and a swollen point shows that much bigger, so a Particle
+  Surface wraps a swollen body whole.
 
 ## Build log
 
@@ -22,7 +23,10 @@
   points, so they stay within three quarters of a cell: on its grid as
   made, a mesh-filled block swollen 3 times flew apart to more than 4.6
   times as wide, and so did the popcorn's foam. Core lists `swell` in
-  `KNOWN`, starting at 1, and refuses `swollen`. The physics crate's elastic material grows
+  `KNOWN`, starting at 1, and refuses `swollen`. Shown points'
+  sizes are multiplied by `swollen` (`physics_point_values.rs`): with
+  blobs sized as made, the popcorn's swollen foam showed as layers of
+  small blobs with creases between them. The physics crate's elastic material grows
   and shrinks cleanly but isn't offered in the app yet. Tests:
   `mpm_swell_tests.rs`, `physics_sim_values.rs`. GUI QA item 69, not
   hand-checked.
