@@ -1559,6 +1559,8 @@ mod uv_editing;
 mod uv_errors;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
+#[path = "uv_measured_rules.rs"]
+mod uv_measured_rules;
 #[path = "uv_ops.rs"]
 mod uv_ops;
 #[path = "uv_project_relax.rs"]
