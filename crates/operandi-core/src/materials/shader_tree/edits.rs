@@ -805,7 +805,7 @@ impl crate::Editor {
         let mut candidate = self.scene.clone();
         // An older file's materials join the tree on its first edit, so the
         // tree being edited is the one its renders already show.
-        candidate.shader_tree = self.scene.render_shader_tree().into_owned();
+        candidate.adopt_render_tree();
         let tree_before = candidate.shader_tree.clone();
         let mut unlocking = false;
         let mut next = self.scene.next_id.max(self.next_item_id);

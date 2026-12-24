@@ -25,6 +25,12 @@
 - **Channel sets** come in with their names, their channels in the same order, and the same set current, so the channel panel opens as it was. Whole items placed in a set, and channels Operandi has no equivalent for (such as a mesh's visibility), are left out. Key sets and other kinds of group are not channel sets and stay out.
 - **Render pass groups** come in with **File > Open** and show in the **Render Passes** panel: each group with its name, its channels and items, and its passes in the same order with their names, their **Render** setting and the values each pass stores. Material settings a pass changes, such as a colour, come in as that material's channels. No pass is active when the scene opens, so it shows its base values; click a pass to switch to it. Values on channels Operandi has no equivalent for are left out, and the report counts them.
 
+## Big scenes
+
+There is no set limit on how many parts, items or settings a scene file holds, so a CAD model with thousands of parts opens like any other. What counts is your computer's free memory. If Operandi says the scene is too big for it, close other scenes and apps and open the file again.
+
+Data that belongs to a renderer plug-in doesn't stop a scene from opening.
+
 ## Exporting LXO
 
 **File > Export > LXO Scene…** writes every vertex map with the meshes: UV, weight, color, vertex normal and morph maps (relative and absolute), vertex, edge and polygon selection sets, and edge and vertex weights. Maps keep their order. The export notes list anything that can't go into an LXO file, by name, such as a map type LXO has no kind for. A polygon selection set whose name contains a semicolon is exported, but LXO uses the semicolon to join set names, so it reopens as several sets (a set named `x;y` comes back as sets `x` and `y`); the notes say so. Nothing is left out without a note. A mesh keeps its [pivot](../modeling/center-pivot.md) and its [added and zeroed transforms](../panels/channels.md). When the mesh or an item above it has shear, they are combined into its Position, Rotation and Scale instead, so it is still in the right place, and the notes say so for added ones.

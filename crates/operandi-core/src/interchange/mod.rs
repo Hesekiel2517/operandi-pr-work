@@ -413,6 +413,16 @@ pub struct Imported {
     pub scene: Scene,
     pub notes: Vec<String>,
 }
+impl Imported {
+    /// Gives every material its group in the Shader Tree, when the reader
+    /// (FBX, STL, 3MF...) made only tags and stored materials. Renders work
+    /// those groups out by themselves, but the Shader Tree panel and an
+    /// import into another scene only see groups that are really there.
+    pub(crate) fn with_material_groups(mut self) -> Result<Self> {
+        self.scene.map_materials_into_default_tree()?;
+        Ok(self)
+    }
+}
 
 /// Read an interchange file into a new scene. Nothing is published on error.
 /// USD files use the default import options.
@@ -431,6 +441,11 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
 /// they say the person canceled (import_steps.rs). USD files and file
 /// types a kit adds report only that they started.
 pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
+    read_file(path, usd, steps)?.with_material_groups()
+}
+
+/// The reader for `path`'s type; [`import_watched`] finishes what it made.
+fn read_file(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
     use import_steps::{BUILDING_MESHES, READING_CONTENTS, READING_FILE};
     steps.at(READING_FILE, "Reading the file")?;
     if is_usd(path) {
@@ -1847,7 +1862,7 @@ fn world_mesh(scene: &Scene, item: &Item) -> Result<WorldMesh> {
     }
     Ok(WorldMesh {
         smoothing: scene.smoothing.clone(),
-        materials: scene.materials.clone(),
+        materials: scene.materials.to_owned_value(),
         name: item.name.clone(),
         morph_strengths: morph_io::strengths(scene, item.id),
         mesh,

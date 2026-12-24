@@ -133,6 +133,8 @@ pub(super) fn read(
                 let Some(name) = names.get(index) else {
                     continue;
                 };
+                // The same name can be repeated by any number of records.
+                c.charge(name.len())?;
                 layer.records.entry(item).or_default().insert(
                     name.clone(),
                     Record {

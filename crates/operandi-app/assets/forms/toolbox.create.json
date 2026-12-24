@@ -60,10 +60,11 @@
             "tooltip": "Ellipsoid{binding} · draw it in the viewport; click again to drop\n{variants}",
             "variants": {
               "shift": {
-                "line": "Ellipsoid New Unit",
-                "label": "Ellipsoid Item",
+                "line": "Teapot Item",
+                "label": "Teapot Item",
+                "icon": "prim-teapot",
                 "tag": "Item",
-                "tooltip": "Ellipsoid Item{binding:Ellipsoid} · add a 1 m primitive as a new mesh item at the scene origin, no drag\n{variants}"
+                "tooltip": "Teapot Item · add a 1 m teapot as a new mesh item at the scene origin, no drag\n{variants}"
               },
               "ctrl": {
                 "line": "Ellipsoid Unit",

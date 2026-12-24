@@ -11,7 +11,7 @@ Material bodies belong to a Dynamics Solver, like [rigid bodies](rigid-body-phys
 ## Make a mesh sand, snow, soil or liquid
 
 1. Model the starting shape as a **closed** mesh, for example a cube or a sphere.
-2. Select it and choose one of these from **Animate > Dynamics**:
+2. Select it and choose one of these from **Animate > Dynamics > Materials**:
    - **Make Sand** for dry sand that piles at an angle.
    - **Make Snow** for snow that packs and breaks into clumps.
    - **Make Soil** for damp earth that holds together.
@@ -26,7 +26,7 @@ Before the start frame you see your mesh. After it you see one point per grain, 
 
 ## Grains you can see
 
-The simulated points carry the same maps as [particles](particles.md), so a **Replicator** can put a pebble, a sand grain or a droplet on every point. Use a small prototype and keep the count in mind: a 1 m cube of sand at the default resolution is 8,000 grains.
+The simulated points carry the same maps as [particles](particles.md), so a **Replicator** can put a pebble, a sand grain or a droplet on every point. Use a small prototype and keep the count in mind: a cube of sand starts with about 8,000 grains.
 
 ## The domain
 
@@ -45,15 +45,16 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Solver**: the Dynamics Solver it belongs to.
 - **Type**: Sand, Snow, Soil, Slurry or Liquid. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
 - **Preset**: fills in the type and every material value for a common material, as a starting point. It shows the preset's name while the values match it, and **Custom** once you change one.
-- **Resolution**: the distance between grains, or the voxel size for Liquid, from 0.1 mm to 10 m. Smaller is finer and much slower: half the distance makes eight times the points. Close-ups need very fine values: a 4 mm milk drop wants about 0.16 mm, and then the domain has to stay small (a few centimetres).
+- **Resolution**: the distance between grains, or the voxel size for Liquid, from 0.1 mm to 10 m. Smaller is finer and much slower: half the distance makes eight times the points. Close-ups need very fine values: a 4 mm milk drop wants about 0.16 mm, and then the domain has to stay small (a few centimetres). A new material starts with a value that suits the size of its mesh, about 20 grains along the side of a cube, or 10 to 20 voxels for Liquid: 5 cm for a 1 m cube, 5 mm for a 10 cm heap of sand, 1 cm for a 10 cm glass of water. After that it stays as it is, also when you scale the mesh. **Estimate** below it says about how many grains or particles that makes, and **Frame Size** how much memory each simulated frame takes; a red line says so when it is more than the solver takes.
 - **Start Velocity**: how fast the material moves at the start, in m/s.
 - **Gravity Scale**.
 - **Method** (all but Liquid): how the material is solved. **MLS** (the default) works from the material's stiffness and takes many short steps per frame, more the stiffer the material. **Position Based** nudges the material back into shape a few times per step instead, so it can take far longer steps: sand and soil simulate about twice as fast or more, snow a little faster. It ignores Stiffness, Poisson's Ratio, Hardening and Bulk Modulus, and the material comes out a little softer: sand slumps more slowly and spreads a little less.
 - **Iterations** (Position Based): how often each step nudges the material back into shape, from 1 to 64 (4 by default). More is stiffer and slower.
 - With **Compute** set to **Graphics Card** on the Dynamics Solver, Position Based material runs on the graphics card. The result lands very close to the CPU's and is the same every time on the same machine. Material that a force pushes, or that has rest layers for textures, stays on the CPU.
+- With **Compute** set to **Graphics Card**, a liquid's particles hand their motion to the grid and take it back on the graphics card, and the card finds the liquid's surface and solves its pressure. The rest of each step (bodies, walls, thickness, refilling) stays on the CPU. The result lands very close to the CPU's and is the same every time on the same machine. A liquid that pushes more than four bodies has its pressure solved on the CPU.
 
 **Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
-- **Density** (all but Liquid): mass per cubic metre, in kg/m³.
+- **Density** (all but Liquid): mass per cubic metre, in kg/m³. A liquid's own Density is under Behaviour.
 - **Stiffness** (sand, snow, soil, MLS): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
 - **Poisson's Ratio** (sand, snow, soil): how much it bulges sideways when squeezed, from 0 to 0.49.
 - **Friction Angle** (sand and soil): how steep a pile can stand, in degrees.
@@ -61,7 +62,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Critical Compression** and **Critical Stretch** (snow): how far snow can be squeezed or pulled, as a share of its size, before it packs or breaks for good. Smaller values make it crumble sooner.
 - **Hardening** (snow): how much harder snow gets where it was packed. Low values make it mushy, high values make it hold its clumps.
 - **Bulk Modulus** (slurry): how hard it resists being squeezed, in Pa. Higher keeps its volume better and simulates more slowly.
-- **Viscosity** (slurry): how thick it is, in Pa·s.
+- **Viscosity** (slurry): how thick it is, in Pa·s. A liquid's own Viscosity is under Behaviour.
 
 **Domain** shows Grow, and with Grow off Automatic and Margin, or Min and Max.
 
@@ -72,6 +73,8 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Keep Swirls** (Liquid, on by default): swirls, waves and splashes keep their shape instead of slowly smearing out. Switch it off for the older behaviour that **Splashiness** sets (1 lively and splashy, 0 calm).
 - **Even Particles** (Liquid, on by default): refills the liquid where its particles ran thin and thins out crowds, so it neither loses volume nor clumps. It also moves particles into the holes that open in thin, stretching sheets (a splash crown, a fanning jet), so they don't tear into droplets too early.
 - **Surface Tension** (Liquid), in N/m: pulls drops round and holds thin streams together. Water is 0.073; 0 is none. It matters at small scales (drops, trickles) and makes steps smaller, so it costs time. A thin sheet, such as a splash's crown, feels it only at its edge, which rolls back into a rim; its flat middle is left as it is.
+- **Viscosity** (Liquid), in Pa·s: how thick the liquid is. Thick liquid flows slowly, folds and coils as it lands, and keeps turning as a whole; with **Sticky Walls** it also clings to what it runs over. Water is 0.001, maple syrup about 0.2, honey 2 to 10; 0 (the default) is none. The solve has no step limit, so even very thick liquid doesn't need more steps.
+- **Density** (Liquid), in kg/m³: how heavy the liquid is, 1000 (water) by default. Viscosity slows a liquid by itself over the density, so the same Viscosity holds a heavier liquid back less; surface tension pulls a heavier liquid less, and bodies float higher in it. Syrup is about 1330.
 - **Narrow Band** (Liquid): keeps particles only this many voxels under the surface and the deeper liquid on the grid. Good for big bodies of water (a pool, a sea), where it saves most of the particles; 0 is off, otherwise 2 to 16.
 - **Max Substeps** (Liquid, 4 by default): the most steps the solver takes per frame, however fast the liquid moves, from 1 to 64. Fewer is faster; more follows fast splashes more finely.
 - **CFL Number** (Liquid, 4 by default): fast liquid takes more steps, up to Max Substeps, so that no step moves it further than this many voxels (0.5 to 16). Higher is faster and coarser. Liquids from scenes saved before these two settings keep 2 and 64, and with them their look and their speed; set 4 and 4 to make them about twice as fast.
@@ -82,7 +85,7 @@ The liquid's surface sits between its particles at sub-voxel precision, and the 
 
 ### Values
 
-The **Values** section gives every point of the body numbers the solver reads, the same as on a Particle Emitter (see [Particles](particles.md)). **sleep** above 0.5 holds the body still where it is: other material still lands on it, so a heap can wait until something wakes it. **scale** and **member** size the points and pick a Replicator's mesh for each, as on particles, without changing the simulation. A liquid's particles take values too: they follow each particle while the liquid adds and thins out particles, and a particle the liquid adds starts with the values given here. A liquid reads **remove** (above 0.5 takes the particle out); other names are yours, for [rules](simulation-rules.md). In scripts: `operandi.physics.continuum.set attr:value name:sleep value:1`.
+The **Values** section gives every point of the body numbers the solver reads, the same as on a Particle Emitter (see [Particles](particles.md)). **cohesion** (sand and soil, in pascals) holds the grains together on top of the material's own, so a rule can make a patch wet and sticky. **sleep** above 0.5 holds the body still where it is: other material still lands on it, so a heap can wait until something wakes it. **scale** and **member** size the points and pick a Replicator's mesh for each, as on particles, without changing the simulation. A liquid's particles take values too: they follow each particle while the liquid adds and thins out particles, and a particle the liquid adds starts with the values given here. A liquid reads **remove** (above 0.5 takes the particle out); other names are yours, for [rules](simulation-rules.md). In scripts: `operandi.physics.continuum.set attr:value name:sleep value:1`.
 
 ### Presets
 
@@ -104,11 +107,11 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 
 ## Scripts
 
-`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `operandi.physics.query` lists the material bodies under `continua`.
+`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `operandi.physics.query` lists the material bodies under `continua`.
 
 ## Good to know
 
-- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU, except Position Based material with Compute set to Graphics Card, and give the same result every time.
+- Sand, snow, soil and slurry run on a material-point solver (MLS-MPM, or position-based MPM with Method set to Position Based). Liquid runs on a FLIP solver. Both run on the CPU and give the same result every time, except Position Based material and liquid with Compute set to Graphics Card.
 - Material bodies with the MLS method, the same Resolution and overlapping domains push on each other: sand rests on snow, an elastic skin holds what is inside it. Others, and position-based ones, still pass through each other. No material mixes with cloth yet.
 - Liquid sees a body as finely as its voxels: a floating body sits within about a voxel of where its density puts it, and a body smaller than two or three voxels is not held. Around a body that keeps moving, the liquid slowly loses volume: a few percent over some seconds in a small tank with one body, and more with several (four boxes in a 1 m tank took a sixth to a fifth of the water in 4 seconds).
 - The sides of a liquid's domain hold the liquid, not the bodies: put a Collider there (a floor, a tank) for bodies to rest on or bump into.

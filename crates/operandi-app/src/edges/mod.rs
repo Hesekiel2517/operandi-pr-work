@@ -6,6 +6,9 @@ pub(crate) mod bridge_panel;
 #[cfg(test)]
 pub(crate) mod edge_loop_delete_tests;
 pub(crate) mod edge_panel;
+pub(crate) mod edge_subdivide_ui;
+#[cfg(test)]
+mod edge_subdivide_ui_tests;
 #[cfg(test)]
 pub(crate) mod edge_tab_tests;
 #[cfg(test)]

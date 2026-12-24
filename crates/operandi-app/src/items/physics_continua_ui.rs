@@ -12,10 +12,11 @@ use crate::*;
 use operandi_core::physics_commands::PhysicsCommand;
 use operandi_core::physics_continua::{
     CONTINUUM_PRESETS, ContinuumEdit, ContinuumKind, ContinuumMethod, ContinuumPreset,
-    ContinuumSettings, MAX_ITERATIONS, MAX_NARROW_BAND, MAX_POISSON_RATIO, MAX_SURFACE_TENSION,
-    RESOLUTION_RANGE,
+    ContinuumSettings, MAX_ITERATIONS, MAX_LIQUID_DENSITY, MAX_LIQUID_VISCOSITY, MAX_NARROW_BAND,
+    MAX_POISSON_RATIO, MAX_SURFACE_TENSION, MIN_LIQUID_DENSITY, RESOLUTION_RANGE,
 };
 use operandi_core::physics_continua_commands::ContinuumCommand;
+use operandi_core::physics_estimate::{self, Estimate};
 use operandi_core::physics_smoke::{MAX_CFL, MAX_SUBSTEPS, MIN_CFL};
 
 /// The Properties tab of a sand, snow, soil or liquid mesh.
@@ -64,6 +65,10 @@ impl Operandi {
         let mut preset = None;
         crate::form::rows::section(ui, "Material", false, |ui| {
             material_rows(ui, item.id, &mut next, &solvers, &light);
+            let estimate = paced(ui, (item.id, "estimate"), || {
+                physics_estimate::material(&self.editor.scene, &item)
+            });
+            estimate_row(ui, estimate, "Resolution");
             method_rows(ui, item.id, &mut next, &light);
             preset = preset_row(ui, item.id, &old);
         });
@@ -160,6 +165,52 @@ impl Operandi {
         let (lo, hi) = settings.domain(lo, hi);
         (lo.is_finite() && hi.is_finite()).then_some(([lo, hi], false))
     }
+}
+
+/// The answer of `work`, worked out again every frame while that is quick.
+/// It goes over whole meshes: when that takes long, the last answer stands
+/// for [`REST`] times as long, so a heavy mesh doesn't slow the window.
+pub(crate) fn paced<T: Clone + Send + Sync + 'static>(
+    ui: &Ui,
+    key: impl std::hash::Hash,
+    work: impl FnOnce() -> T,
+) -> T {
+    /// Takes at most a thirtieth of the time.
+    const REST: u32 = 30;
+    /// Quicker than this is worked out every frame.
+    const QUICK: std::time::Duration = std::time::Duration::from_micros(500);
+    let id = egui::Id::new(("paced", key));
+    let start = std::time::Instant::now();
+    if let Some((answer, next)) = ui.data(|d| d.get_temp::<(T, std::time::Instant)>(id))
+        && start < next
+    {
+        return answer;
+    }
+    let answer = work();
+    let took = start.elapsed();
+    if took > QUICK {
+        let next = std::time::Instant::now() + took * REST;
+        ui.data_mut(|d| d.insert_temp(id, (answer.clone(), next)));
+    }
+    answer
+}
+
+/// How much there will be to simulate, before it is: in the error colour
+/// past what the solver takes, where a larger `setting` helps.
+pub(crate) fn estimate_row(ui: &mut Ui, estimate: Option<Estimate>, setting: &str) {
+    let Some(estimate) = estimate else {
+        return;
+    };
+    if estimate.too_many() {
+        let text = format!("That is {}. Use a larger {setting}", estimate.text());
+        ui.colored_label(ui.visuals().error_fg_color, text);
+        return;
+    }
+    crate::option_row::value(ui, "Estimate", &estimate.amount()).on_hover_text(format!(
+        "About how much there is at the start. Half the {setting} is eight times as much",
+    ));
+    crate::option_row::value(ui, "Frame Size", &estimate.frame_size())
+        .on_hover_text("About how much memory each simulated frame takes");
 }
 
 /// The mesh's world bounds, for the automatic domain shown in the rows.
@@ -546,8 +597,47 @@ fn behaviour_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     ui.gated_ui(mpm.then_some(NOT_LIQUID), |ui| liquid_rows(ui, next, light));
 }
 
-/// Keep Swirls, Splashiness, Even Particles, Surface Tension, Narrow
-/// Band, Max Substeps, CFL Number, Sticky Walls, Open Top (Liquid).
+/// The liquid's own Viscosity and Density.
+fn thickness_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
+    let new = ContinuumSettings::default();
+    light(
+        &["continuumLiquidViscosity"],
+        next.liquid_viscosity != new.liquid_viscosity,
+    );
+    crate::option_row::field_row(ui, "Viscosity", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.liquid_viscosity)
+                .speed(0.01)
+                .range(0.0..=MAX_LIQUID_VISCOSITY)
+                .max_decimals(4)
+                .suffix(" Pa·s"),
+        )
+        .on_hover_text(
+            "How thick the liquid is: thick liquid flows slowly, folds and coils. \
+             Water is 0.001, maple syrup about 0.2, honey 2 to 10. 0 is none",
+        );
+    });
+    light(
+        &["continuumLiquidDensity"],
+        next.liquid_density != new.liquid_density,
+    );
+    crate::option_row::field_row(ui, "Density", |ui| {
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.liquid_density)
+                .speed(1.0)
+                .range(MIN_LIQUID_DENSITY..=MAX_LIQUID_DENSITY)
+                .suffix(" kg/m³"),
+        )
+        .on_hover_text(
+            "How heavy the liquid is: the same Viscosity slows a heavier liquid less, \
+             and bodies float higher in it. Water is 1000, syrup about 1330",
+        );
+    });
+}
+
+/// Keep Swirls, Splashiness, Even Particles, Surface Tension, Viscosity,
+/// Density, Narrow Band, Max Substeps, CFL Number, Sticky Walls, Open Top
+/// (Liquid).
 fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
     let new = ContinuumSettings::default();
     light(&["continuumKeepSwirls"], next.apic != new.apic);
@@ -587,6 +677,7 @@ fn liquid_rows(ui: &mut Ui, next: &mut ContinuumSettings, light: RowLights) {
         )
         .on_hover_text("Pulls drops round and holds thin streams together; water is 0.073");
     });
+    thickness_rows(ui, next, light);
     light(
         &["continuumNarrowBand"],
         next.narrow_band != new.narrow_band,
@@ -736,6 +827,10 @@ pub(crate) fn continuum_change(
         (old.reseed != new.reseed).then_some(ContinuumEdit::Reseed(new.reseed)),
         (old.surface_tension != new.surface_tension)
             .then_some(ContinuumEdit::SurfaceTension(new.surface_tension)),
+        (old.liquid_viscosity != new.liquid_viscosity)
+            .then_some(ContinuumEdit::LiquidViscosity(new.liquid_viscosity)),
+        (old.liquid_density != new.liquid_density)
+            .then_some(ContinuumEdit::LiquidDensity(new.liquid_density)),
         (old.narrow_band != new.narrow_band).then_some(ContinuumEdit::NarrowBand(new.narrow_band)),
         (old.max_substeps != new.max_substeps)
             .then_some(ContinuumEdit::MaxSubsteps(new.max_substeps)),

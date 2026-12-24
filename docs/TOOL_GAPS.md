@@ -25,8 +25,8 @@ the tool's next stage is built against it and the section is updated.
 - **Spelling**: a command name chosen by Operandi (marked **P** in the M2/M3
   acceptance packets), not yet confirmed.
 
-Question IDs (SQ-…, BV-Q…, EX-Q…) point into `docs/SPECIFICATION_QUESTIONS.md`
-and the archived reports it links to; they already describe the exact setup.
+Question IDs (SQ-…, BV-Q…, EX-Q…) point into `docs/SPECIFICATION_QUESTIONS.md`,
+`docs/questions/` and the archived reports they link to; they already describe the exact setup.
 
 ## Suggested order
 

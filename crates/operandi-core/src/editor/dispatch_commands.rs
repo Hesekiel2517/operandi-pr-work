@@ -788,14 +788,7 @@ impl Editor {
             Command::SelectPolygonIslands { seeds, uv_map } => {
                 self.select_polygon_islands(&seeds, uv_map)?;
             }
-            Command::ClearSelection => {
-                self.require_idle()?;
-                let before = self.scene.clone();
-                self.scene.clear_components();
-                if self.selection_start.is_none() && self.scene != before {
-                    self.record_selection("Clear Selection".into(), before);
-                }
-            }
+            Command::ClearSelection => self.clear_selection()?,
             Command::Workplane(plane) => {
                 self.require_idle()?;
                 if !plane.is_valid() {
@@ -809,6 +802,7 @@ impl Editor {
                     self.record("Work Plane".into(), before);
                 }
             }
+            Command::DropItems { rows } => self.drop_items(rows)?,
             Command::SelectItem(id) => self.handle_select_item(id)?,
             Command::SelectGroup(group) => {
                 self.require_idle()?;

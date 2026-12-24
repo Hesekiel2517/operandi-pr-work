@@ -63,6 +63,7 @@ pub(crate) fn scene(desc: ClothDesc, frames: i32) -> SimSetup {
         bodies: vec![ground],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -276,6 +277,7 @@ fn a_force_naming_the_cloth_pushes_it() {
     let still = run(scene(desc.clone(), SECOND), SECOND);
     let mut setup = scene(desc, SECOND);
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(400),
         kind: ForceKind::Directional,
         // The axis (local +Y) turned to +Z.

@@ -206,13 +206,19 @@ impl Operandi {
             (None, exit) => exit,
         };
         if let Some(line) = line {
-            painter.text(
-                r.left_bottom() + vec2(100., -16.),
-                Align2::LEFT_BOTTOM,
-                line,
-                FontId::proportional(11.),
-                palette::label(),
-            );
+            let font = FontId::proportional(11.);
+            let line = painter.layout_no_wrap(line, font, palette::label());
+            let at = r.left_bottom() + vec2(100., -16. - line.size().y);
+            // It gives way while the value strip stands on it (UIC-332).
+            let area = Rect::from_min_size(at, line.size());
+            let left = self.opacity_beside_value_strip(area);
+            if left > 0. {
+                painter.galley_with_override_text_color(
+                    at,
+                    line,
+                    palette::label().gamma_multiply(left),
+                );
+            }
         }
     }
 
