@@ -5566,9 +5566,9 @@ The spec's VM-Q01..Q12 stand; these are the builds chosen.
   Edge Chamfer's and Edge Relax's extras, Vertex Bevel Use Material,
   Vertex Merge allowSelfMerge/mergeToClosest, Slice axis/snap/fast, Axis
   Drill selectEdges/selectionSetName/frontOnly, Polygon Reduce Legacy
-  Mode, Jitter's rigid and UV options, UV Unwrap's projection, symmetry
-  and seam choices, most Pack UVs region options, Transform UV tile and W
-  [provisional].
+  Mode, Jitter's rigid and UV options, UV Unwrap's symmetry (projection and
+  seam choices built 2026-12-24), Pack UVs' Direction (regions built
+  2026-12-24), Transform UV tile and W [provisional].
 - **MOQ-27 Jitter op.** Operandi has no direct Jitter tool; the op moves
   each point by a seeded random amount within +/- Range per axis
   [provisional].
@@ -5723,8 +5723,8 @@ Operandi built while they're open, plus its own gaps.
   Y); Cylindrical and Spherical take U around the axis from its first side
   axis. Which way does the reference face each projection?
 - **UV-Q23 Several meshes.** Unwrap runs on every active mesh in one step;
-  Pack packs the active mesh's islands only (the spec packs several meshes
-  together).
+  Pack packs every active mesh's islands together, as the spec does
+  (2026-12-24; sizes compared in each mesh's own units, UVF-Q01).
 - **UV-Q24 UV view as a view mode.** View > UV View switches the active
   view between 3D and UV space (a "3D" button in its header switches back),
   so any view of a quad can be the UV view. The reference has a UV layout

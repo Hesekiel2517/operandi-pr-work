@@ -172,7 +172,7 @@ impl Bridge {
             ),
             def(
                 "mesh_get",
-                "Vertices, polygons and edges of one mesh item (default: the active item), in item space unless world is true, plus the scene's smooth-shading rule (smoothing). Faces carry vertices, material and part; they no longer carry a per-face smooth flag (it never changed shading): shading comes from smoothing, set with command_run smoothing.set. Lengths are metres.",
+                "Vertices, polygons and edges of one mesh item (default: the active item), in item space unless world is true, plus the scene's smooth-shading rule (smoothing). Faces carry vertices, material and part; they no longer carry a per-face smooth flag (it never changed shading): shading comes from smoothing, set with command_run smoothing.set. uvs:true adds uv_maps, every UV map with one [u, v] per polygon corner. Lengths are metres.",
                 json!({"type": "object", "properties": {
                     "item": {"type": "integer"},
                     "world": {"type": "boolean"},
@@ -272,8 +272,8 @@ impl Bridge {
             ),
             def(
                 "command_help",
-                "What command_run's commands take: each argument's name, type, unit, default and meaning. Pass command for one, or nothing for all. command also takes a Mesh Operation's type (curve.sweep) or a selection operation's (operandi.edgeAngle.selop) and answers its values with their units and defaults; command_help meshop.create and selop.create list the types.",
-                json!({"type": "object", "properties": {"command": {"type": "string", "description": "A command_run command, or a type id meshop.create or selop.create takes."}}, "additionalProperties": false}),
+                "What command_run's commands take: each argument's name, type, unit, default and meaning. Pass command for one, find for every command with those words in its name or description, or nothing for a short list of all. command also takes a Mesh Operation's type (curve.sweep) or a selection operation's (operandi.edgeAngle.selop) and answers its values with their units and defaults; command_help meshop.create and selop.create list the types.",
+                json!({"type": "object", "properties": {"command": {"type": "string", "description": "A command_run command, or a type id meshop.create or selop.create takes."}, "find": {"type": "string", "description": "Words to look for, such as uv pack."}}, "additionalProperties": false}),
             ),
             def(
                 "item_get",
@@ -771,8 +771,16 @@ impl Bridge {
             "primitive_add" => self.staged(|e| crate::primitives::primitive_add(e, args)),
             "scene_import" => self.scene_import(args),
             "command_help" => {
-                crate::commands::check_keys(name, args, &["command"])?;
-                crate::commands::help(&self.editor, args.get("command").and_then(Value::as_str))
+                crate::commands::check_keys(name, args, &["command", "find"])?;
+                match (args.get("command"), args.get("find")) {
+                    (None | Some(Value::Null), Some(Value::String(words))) => {
+                        Ok(operandi_core::command_exec::help_find(words))
+                    }
+                    (command, None | Some(Value::Null)) => {
+                        crate::commands::help(&self.editor, command.and_then(Value::as_str))
+                    }
+                    _ => Err("Give command or find (text), not both".into()),
+                }
             }
             "item_get" => crate::properties::item_get(&self.editor, args),
             "camera_set" => self.staged(|e| crate::properties::camera_set(e, args)),
@@ -806,14 +814,21 @@ impl Bridge {
 
     pub(crate) fn staged(&mut self, f: impl FnOnce(&mut Editor) -> Result<()>) -> Result<Value> {
         let mut staged = self.editor.clone();
+        staged.command_note = None;
         f(&mut staged)?;
         // Frame renders and playblasts (TL-70/71) need the app's renderer
         // and views.
         if !self.attached && !staged.anim.requests.is_empty() {
             return Err(APP_ONLY.into());
         }
+        // What a command that ran wants said about its result.
+        let note = staged.command_note.take();
         self.editor = staged;
-        Ok(self.summary())
+        let mut out = self.summary();
+        if let Some(note) = note {
+            out["note"] = json!(note);
+        }
+        Ok(out)
     }
 
     /// The short state echo returned after every edit.

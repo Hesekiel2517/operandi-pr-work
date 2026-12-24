@@ -228,3 +228,84 @@ fn a_refused_edit_on_a_mesh_stack_names_the_way_in() {
         .unwrap_err();
     assert!(why.contains("deformer.selectBaseMesh"), "{why}");
 }
+
+/// A new mesh item with a box, away from the last one.
+fn box_item(b: &mut Bridge, size: f64) -> u64 {
+    call(b, "command_run", json!({"command": "mesh.new"}));
+    call(
+        b,
+        "primitive_add",
+        json!({"shape": "cube", "params": {"size": [size, size, size]}}),
+    );
+    active(b)
+}
+
+/// UV Unwrap says when it had nothing to cut a closed shape at, and a seam
+/// map that isn't there is an error.
+#[test]
+fn an_unwrap_that_cuts_nothing_says_so() {
+    let mut b = Bridge::new();
+    box_item(&mut b, 1.0);
+    let run = |b: &mut Bridge, args: Value| {
+        b.call(
+            "command_run",
+            &json!({"command": "uv.unwrap", "args": args}),
+        )
+    };
+    let done = run(&mut b, json!({})).unwrap();
+    let note = done["note"].as_str().unwrap_or_default();
+    assert!(note.contains("6 polygons became UV islands"), "{done}");
+    let why = run(&mut b, json!({"seam": "seamMap", "seamName": "Nope"})).unwrap_err();
+    assert!(why.contains("no seam map called Nope"), "{why}");
+    let why = run(&mut b, json!({"seam": "seamMap"})).unwrap_err();
+    assert!(why.contains("UV Seam"), "{why}");
+}
+
+/// `mesh_check` reads the Mesh Stack's result, a part with an empty Base
+/// Mesh included, and reports UV layouts when asked.
+#[test]
+fn mesh_check_reads_the_stack_and_the_uvs() {
+    let mut b = Bridge::new();
+    let id = stack_only_part(&mut b);
+    let report = call(&mut b, "mesh_check", json!({"items": [id]}));
+    assert!(report["meshes"][0]["polygons"].as_u64() > Some(0));
+    call(&mut b, "scene_new", json!({"discard": true}));
+    box_item(&mut b, 1.0);
+    call(
+        &mut b,
+        "command_run",
+        json!({"command": "uv.unwrap", "args": {"seam": "selectedEdges"}}),
+    );
+    let uvs = call(&mut b, "mesh_check", json!({"uvs": true}))["meshes"][0]["uvs"].clone();
+    assert_eq!(uvs["islands"], 6, "{uvs}");
+    for clean in ["overlapping", "flipped", "zero_area", "outside_tile"] {
+        assert_eq!(uvs[clean], 0, "{clean}: {uvs}");
+    }
+}
+
+/// `command_help` with nothing asked for is short enough to read; `find`
+/// answers matching commands in full; a tool the app runs says so.
+#[test]
+fn command_help_is_short_and_can_be_searched() {
+    let mut b = Bridge::new();
+    let all = call(&mut b, "command_help", json!({}));
+    assert!(all.to_string().len() < 120_000);
+    let found = call(&mut b, "command_help", json!({"find": "pack uvs"}));
+    let pack = (found["commands"].as_array().unwrap().iter())
+        .find(|c| c["command"] == "uv.pack")
+        .unwrap();
+    assert!(!pack["args"].as_array().unwrap().is_empty());
+    let why = b
+        .call("command_run", &json!({"command": "operandi.uv.project"}))
+        .unwrap_err();
+    assert!(why.contains("only in the app"), "{why}");
+}
+
+/// A render that stopped early says why it took fewer samples.
+#[test]
+fn a_render_cut_short_says_why() {
+    use operandi_mcp::render::samples_note;
+    assert!(samples_note(Some(64), 48).unwrap().contains("48 of 64"));
+    assert_eq!(samples_note(Some(64), 64), None);
+    assert_eq!(samples_note(None, 48), None);
+}

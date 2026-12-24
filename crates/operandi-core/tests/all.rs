@@ -1561,6 +1561,8 @@ mod uv_ops;
 mod uv_project_relax;
 #[path = "uv_seams_symmetry.rs"]
 mod uv_seams_symmetry;
+#[path = "uv_several_meshes.rs"]
+mod uv_several_meshes;
 #[path = "uv_straighten.rs"]
 mod uv_straighten;
 #[path = "uv_tools_spec.rs"]
