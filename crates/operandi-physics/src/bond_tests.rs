@@ -226,18 +226,131 @@ fn hit_bar() -> SimSetup {
     setup
 }
 
+/// Columns and courses of [`wall`].
+const WALL_SIDE: u64 = 8;
+/// The wall's pieces' density: light bricks, so a 33 kg ball can go through.
+const WALL_DENSITY: f32 = 200.0;
+
+/// A wall of `WALL_SIDE` × `WALL_SIDE` cubes standing on the ground, each
+/// bonded to the ones beside and above it and the bottom course to the
+/// ground, and a ball flying at its middle at `speed` m/s along +Z.
+fn wall(speed: f32, break_force: f32) -> SimSetup {
+    let mut setup = with_ground(bar(0, [0.0; 3], None));
+    let id = |row: u64, column: u64| FIRST + row * WALL_SIDE + column;
+    let at = |row: u64, column: u64| {
+        let x = (column as f32 - 0.5 * (WALL_SIDE - 1) as f32) * 2.0 * HALF;
+        [x, (2 * row + 1) as f32 * HALF, 0.0]
+    };
+    let mut bond = |a: u64, b: Option<u64>, frame: Vec3| {
+        let constraint = ConstraintDesc {
+            id: ConstraintId(setup.constraints.len() as u64 + 1),
+            body_a: BodyId(a),
+            body_b: b.map(BodyId),
+            frame: Pose::at(frame),
+            kind: ConstraintKind::Bond,
+            break_force: Some(break_force),
+            break_torque: None,
+            collide_connected: false,
+        };
+        setup.constraints.push(constraint);
+    };
+    for row in 0..WALL_SIDE {
+        for column in 0..WALL_SIDE {
+            let p = at(row, column);
+            if column + 1 < WALL_SIDE {
+                bond(
+                    id(row, column),
+                    Some(id(row, column + 1)),
+                    [p[0] + HALF, p[1], 0.0],
+                );
+            }
+            if row + 1 < WALL_SIDE {
+                bond(
+                    id(row, column),
+                    Some(id(row + 1, column)),
+                    [p[0], p[1] + HALF, 0.0],
+                );
+            }
+            if row == 0 {
+                bond(id(row, column), Some(GROUND_ID.0), [p[0], 0.0, 0.0]);
+            }
+        }
+    }
+    for row in 0..WALL_SIDE {
+        for column in 0..WALL_SIDE {
+            let mut brick = body(id(row, column), BodyKind::Dynamic, at(row, column));
+            brick.mass = MassSpec::Density(WALL_DENSITY);
+            setup.bodies.push(brick);
+            let shape = ColliderShape::Box {
+                half_extents: [HALF; 3],
+            };
+            setup
+                .colliders
+                .push(collider(BodyId(id(row, column)), shape));
+        }
+    }
+    let middle = WALL_SIDE as f32 * HALF;
+    let mut ball = body(BALL, BodyKind::Dynamic, [0.0, middle, -1.0]);
+    ball.start_velocity.linear = [0.0, 0.0, speed];
+    setup.bodies.insert(1, ball);
+    let shape = ColliderShape::Sphere { radius: 0.2 };
+    setup.colliders.insert(1, collider(BodyId(BALL), shape));
+    setup
+}
+
+/// How far every piece of `setup` moved by `frame`, by id.
+fn moved(setup: &SimSetup, sim: &Simulation, frame: i32) -> Vec<(u64, f32)> {
+    (setup.bodies.iter())
+        .filter(|b| b.id.0 >= FIRST)
+        .map(|b| {
+            (
+                b.id.0,
+                distance(position(sim, frame, b.id.0), b.start_pose.position),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn a_hit_breaks_the_bonds_near_it_and_not_the_far_ones() {
-    let sim = run(hit_bar(), 24);
-    let broken = broken(&sim, 24);
-    assert!(broken.contains(&ConstraintId(1)), "{broken:?}");
-    // REACH pieces past the hit, the load ends: the far bonds hold.
-    for far in 5..8 {
-        assert!(!broken.contains(&ConstraintId(far)), "{broken:?}");
+    // A ball through the middle of a wall bolted to the ground knocks out
+    // the four pieces it meets and flies on; the rest stands. Rapier
+    // stopped the ball against the whole rigid wall in one substep, so
+    // it bounced off, and the hit's load had to be cut off by hand a few
+    // pieces out.
+    let setup = wall(10.0, 4000.0);
+    let sim = run(setup.clone(), 24);
+    let hole = |row: u64, column: u64| (3..=4).contains(&row) && (3..=4).contains(&column);
+    for (id, moved) in moved(&setup, &sim, 24) {
+        let (row, column) = ((id - FIRST) / WALL_SIDE, (id - FIRST) % WALL_SIDE);
+        if hole(row, column) {
+            assert!(
+                moved > 0.5,
+                "piece {row}/{column} stayed in the hole: {moved} m"
+            );
+        } else {
+            assert!(moved < 0.01, "piece {row}/{column} moved {moved} m");
+        }
     }
-    // The broken-off end flies on; the rest moves less.
-    assert!(position(&sim, 24, FIRST)[0] > 0.0);
-    assert!(torn(&sim, 8, 24).iter().all(|&i| i <= 4));
+    assert!(position(&sim, 24, BALL)[2] > 0.5, "the ball went through");
+}
+
+#[test]
+fn a_bonded_wall_stands_under_its_own_weight() {
+    // Bonds between pieces weaker than one piece's weight: a wall carries
+    // its weight down to the ground through its pieces' contacts, not its
+    // bonds. (The bonds to the ground are joints, which do carry it: they
+    // stay unbreakable here.)
+    let mut setup = wall(0.0, 20.0);
+    setup.settings.frame_end = 48;
+    for c in &mut setup.constraints {
+        if c.body_b == Some(GROUND_ID) {
+            c.break_force = None;
+        }
+    }
+    let sim = run(setup.clone(), 48);
+    assert!(broken(&sim, 48).is_empty(), "{:?}", broken(&sim, 48));
+    assert!(moved(&setup, &sim, 48).iter().all(|&(_, m)| m < 0.01));
 }
 
 #[test]

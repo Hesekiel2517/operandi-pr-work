@@ -17,7 +17,10 @@ use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
 use crate::mpm_world::{Meeting, Mover, Pushed, find_supports};
-use crate::rapier_bonds::{BondSlot, BondState, break_bonds, compounds, is_compound_bond};
+use crate::rapier_bonds::{
+    BondSlot, BondState, PieceLoad, break_bonds, compounds, is_compound_bond, motions_before,
+    overloaded,
+};
 use crate::rapier_joints::{
     JointSlot, WORLD_ANCHOR, break_overloaded, broken, insert_joints, rehang_joints,
 };
@@ -54,9 +57,9 @@ pub struct RapierSolver {
     /// The bonds inside compounds and which still hold (rapier_bonds.rs).
     bonds: Vec<BondSlot>,
     alive: Vec<bool>,
-    /// What the forces of the last substep pulled each piece apart from
-    /// its compound, N, by body slot (rapier_bonds.rs `piece_strain`).
-    pulled: Vec<f32>,
+    /// Each piece's force-field impulse over the last substep, N·s, by
+    /// body slot; empty when no bond holds.
+    pushed: Vec<Vec3>,
     /// The fixed body joints to the world hang on, if any.
     anchor: Option<RigidBodyHandle>,
     /// Forces and goals (forces.rs).
@@ -175,7 +178,7 @@ impl RapierSolver {
             joints,
             bonds,
             alive,
-            pulled: Vec::new(),
+            pushed: Vec::new(),
             anchor,
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
             substeps: s.substeps,
@@ -283,7 +286,7 @@ impl RapierSolver {
             });
         }
         let t = (substep + 1) as f32 / self.substeps as f32;
-        self.pulled = self.strain(frame, t, h);
+        self.pushed = self.piece_pushes(frame, t, h);
         let pushes = self.field.pushes(&probes, frame, t, h);
         for (handle, push) in slots.into_iter().zip(pushes) {
             let Some(body) = self.world.bodies.get_mut(handle) else {
@@ -299,9 +302,10 @@ impl RapierSolver {
         }
     }
 
-    /// What the forces pull every piece of a compound apart from it, N;
+    /// Every piece's own force-field impulse, N·s (a compound is pushed
+    /// as a whole, so the bonds carry what its pieces' pushes differ by);
     /// empty when no bond holds.
-    fn strain(&self, frame: i32, t: f32, h: f32) -> Vec<f32> {
+    fn piece_pushes(&self, frame: i32, t: f32, h: f32) -> Vec<Vec3> {
         if !self.alive.iter().any(|&a| a) {
             return Vec::new();
         }
@@ -329,10 +333,10 @@ impl RapierSolver {
             });
             masses.push(mass);
         }
-        let pushes: Vec<[f32; 3]> = (self.field.pushes(&probes, frame, t, h).iter())
-            .map(|p| p.linear)
-            .collect();
-        crate::rapier_bonds::piece_strain(&self.bodies, &pushes, &masses, h)
+        (self.field.pushes(&probes, frame, t, h).iter())
+            .zip(masses)
+            .map(|(p, m)| p.linear.map(|v| v * m))
+            .collect()
     }
 
     fn frame_state(&self, frame: i32) -> FrameState {
@@ -464,6 +468,117 @@ impl RapierSolver {
 }
 
 impl RapierSolver {
+    /// Whether a bond that can break still holds.
+    fn bonds_hold(&self) -> bool {
+        (self.bonds.iter().zip(&self.alive)).any(|(b, &a)| a && b.break_force.is_finite())
+    }
+
+    /// What breaking bonds needs to know of the pieces after a substep
+    /// that started as `before`.
+    fn piece_load(&self, before: Vec<crate::rapier_bonds::Motion>) -> PieceLoad {
+        let masses = (self.bodies.iter())
+            .map(|slot| {
+                (slot.colliders.iter())
+                    .filter_map(|&c| self.world.colliders.get(c))
+                    .map(|c| c.mass())
+                    .sum()
+            })
+            .collect();
+        let mut anchored = vec![false; self.bodies.len()];
+        let index = |id| {
+            self.bodies
+                .binary_search_by_key(&id, |s: &BodySlot| s.id)
+                .ok()
+        };
+        let held = |id: Option<BodyId>| id.and_then(index).is_none_or(|i| !self.dynamic[i]);
+        for joint in &self.joints {
+            if self.world.impulse_joints.get(joint.handle).is_none() {
+                continue;
+            }
+            for (piece, other) in [
+                (Some(joint.body_a), joint.body_b),
+                (joint.body_b, Some(joint.body_a)),
+            ] {
+                if let Some(i) = piece.and_then(index)
+                    && self.dynamic[i]
+                    && held(other)
+                {
+                    anchored[i] = true;
+                }
+            }
+        }
+        let mut pushed = self.pushed.clone();
+        pushed.resize(self.bodies.len(), [0.0; 3]);
+        PieceLoad {
+            masses,
+            pushed,
+            anchored,
+            before,
+        }
+    }
+
+    /// One substep of a world whose bonds can break. When a hit
+    /// overloads bonds, only the worst of them ([`FIRST_BREAK_SHARE`])
+    /// break, and the substep is taken again from its start with them
+    /// broken, up to [`MAX_RESTEPS`] times: the pieces that came loose
+    /// take the hit, and only what they pass on loads the rest. Taken
+    /// once, a hit stopped against the whole rigid compound broke bonds
+    /// far from it and bounced off a wall it should go through.
+    fn step_breaking(&mut self, frame: i32, substep: u32) {
+        let start = self.rewind_point();
+        for attempt in 0..=MAX_RESTEPS {
+            let before = motions_before(&self.world, &self.bodies);
+            self.world.step();
+            let load = self.piece_load(before);
+            let over = overloaded(&self.world, &self.bodies, &self.bonds, &self.alive, &load);
+            let last = attempt == MAX_RESTEPS;
+            // Joints break only by the substep that stays: one taken again
+            // may no longer load them.
+            if over.is_empty() || last {
+                break_overloaded(&mut self.world, &self.joints);
+            }
+            if over.is_empty() {
+                return;
+            }
+            let worst = over.iter().map(|&(_, r)| r).fold(0.0, f32::max);
+            let which = (over.iter())
+                .filter(|&&(_, r)| last || r >= FIRST_BREAK_SHARE * worst)
+                .map(|&(k, _)| k);
+            if !last {
+                self.rewind(&start);
+            }
+            let (world, bodies) = (&mut self.world, &mut self.bodies);
+            break_bonds(world, bodies, &self.bonds, &mut self.alive, which);
+            let bodies = &self.bodies;
+            rehang_joints(&mut self.world, &mut self.joints, |id| {
+                let i = bodies.binary_search_by_key(&id, |s| s.id).ok()?;
+                Some(bodies[i].handle)
+            });
+            if last {
+                return;
+            }
+            self.drive_kinematics(frame, substep);
+        }
+    }
+
+    /// Every body's pose and velocity, to take a substep again from.
+    fn rewind_point(&self) -> Vec<(RigidBodyHandle, RPose, Vector, Vector)> {
+        (self.world.bodies.iter())
+            .map(|(h, b)| (h, *b.position(), b.linvel(), b.angvel()))
+            .collect()
+    }
+
+    /// Puts every body back where [`Self::rewind_point`] found it.
+    fn rewind(&mut self, start: &[(RigidBodyHandle, RPose, Vector, Vector)]) {
+        for &(handle, pose, linear, angular) in start {
+            if let Some(body) = self.world.bodies.get_mut(handle) {
+                body.set_position(pose, false);
+                body.set_linvel(linear, false);
+                body.set_angvel(angular, false);
+            }
+        }
+    }
+
     /// The substeps the next step to `frame` would take.
     #[cfg(test)]
     pub(crate) fn frame_substeps(&self, frame: i32) -> u32 {
@@ -483,26 +598,23 @@ impl RapierSolver {
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);
-            self.world.step();
-            break_overloaded(&mut self.world, &self.joints);
-            let split = break_bonds(
-                &mut self.world,
-                &mut self.bodies,
-                &self.bonds,
-                &mut self.alive,
-                &self.pulled,
-            );
-            if split {
-                let bodies = &self.bodies;
-                rehang_joints(&mut self.world, &mut self.joints, |id| {
-                    let i = bodies.binary_search_by_key(&id, |s| s.id).ok()?;
-                    Some(bodies[i].handle)
-                });
+            if self.bonds_hold() {
+                self.step_breaking(frame, substep);
+            } else {
+                self.world.step();
+                break_overloaded(&mut self.world, &self.joints);
             }
         }
         Ok(self.current(frame))
     }
 }
+
+/// How often a substep is taken again after bonds break (rapier_solver
+/// `step_breaking`); the last time, every overloaded bond breaks.
+const MAX_RESTEPS: u32 = 16;
+/// Each time, the bonds loaded at least this share as far past their
+/// break force as the worst one break.
+const FIRST_BREAK_SHARE: f32 = 0.5;
 
 /// The most substeps a frame may take for fast bodies, as a multiple of
 /// the setup's substeps: past it a fast body may still step through.

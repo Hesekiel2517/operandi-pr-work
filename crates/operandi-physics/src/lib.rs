@@ -80,6 +80,7 @@ mod opsim_read;
 mod particle_gpu;
 mod particle_world;
 mod particles;
+mod rapier_bond_stress;
 mod rapier_bonds;
 mod rapier_joints;
 mod rapier_sleep;
