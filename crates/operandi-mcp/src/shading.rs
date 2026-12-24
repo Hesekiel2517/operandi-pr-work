@@ -693,7 +693,7 @@ fn edit_layer(e: &mut Editor, id: NodeId, settings: &Map<String, Value>) -> Resu
                     .iter()
                     .find(|i| i.id == want)
                     .ok_or_else(|| format!("No scene image {want}"))?;
-                Some((i.path.clone(), i.width, i.height))
+                Some((i.pick_text(), i.width, i.height))
             }
             _ => return Err("image is a file path, a scene image id, or null".into()),
         };

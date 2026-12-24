@@ -1097,6 +1097,7 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
+            sequence: None,
         }]
         .into();
         let gold = dir.join("Metal/Gold/Gold.oppreset");
