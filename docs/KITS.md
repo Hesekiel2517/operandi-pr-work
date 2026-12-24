@@ -775,7 +775,8 @@ changes (once the pointer is let go), so the panel applies itself.
   - Several steps between two looks come as one. Moving in time is
     `time_changed` alone, not an `item_changed` for all that is animated.
     When 256 events wait for a slow kit they become one `resync`: read again
-    what you need.
+    what you need. That counts events, not items: one event lists every item
+    a look found, however many there are.
   - The function can only read. Commands that edit and the functions that
     write are refused with a `CommandError`; it calls `operandi.post(fn)`
     to edit, as a step of its own. It is not cut off when it is slow:
@@ -783,8 +784,8 @@ changes (once the pointer is let go), so the panel applies itself.
   - `item_changed` names an item's own changes only. A child of a moved
     parent isn't in it, and polygon tags count as `mesh`.
   - Only the app looks for changes: `on` raises `CommandError` in the
-    headless bridge. `scene_closing` isn't there, because a kit's turn
-    comes after the scene is gone.
+    headless bridge. `scene_closing` is left out on purpose: a kit's turn
+    comes after the scene is gone, and `scene_loaded` already says so.
   - Code: `operandi-core/src/kits/scene_changes.rs` (what changed) and
     `operandi-app/src/kits/kit_changes.rs` (who hears it). API 4 workers
     have their own events (`editor/kit_events.rs`).

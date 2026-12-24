@@ -349,6 +349,9 @@ fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
 const HEARS: &str = r#"
 import operandi
 
+def callback(request):
+    return {'kind': 'echo', 'value': request}
+
 def heard(event):
     print('heard ' + event['kind'] + ' ' + event['cause'])
     try:

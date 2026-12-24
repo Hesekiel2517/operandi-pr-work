@@ -56,9 +56,9 @@ fn in_map_units(key: &str, leaf: &Value) -> Value {
     if !leaf.is_f64() && !leaf.is_i64() && !leaf.is_u64() {
         return leaf.clone();
     }
-    let text = map_text(key, leaf);
-    text.parse::<f64>()
-        .ok()
-        .filter(|_| text != leaf.to_string())
-        .map_or_else(|| leaf.clone(), |v| json!(v))
+    // Whole numbers stay whole where there is nothing to convert.
+    match map_text(key, leaf).parse::<f64>() {
+        Ok(shown) if Some(shown) != leaf.as_f64() => json!(shown),
+        _ => leaf.clone(),
+    }
 }
