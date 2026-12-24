@@ -9,7 +9,7 @@
 //! behaviour.
 use crate::commands::python_ui::Line;
 use crate::*;
-use operandi_core::kits::{kit_items, kit_materials};
+use operandi_core::kits::{kit_items, kit_materials, kit_setting_rows};
 use operandi_core::{kit_import, kit_panel, kit_render};
 use operandi_python::kit_jobs;
 use std::fmt::Write as _;
@@ -109,6 +109,15 @@ fn registered(a: &Operandi, id: &str, out: &mut String) {
             "view {} {:?} {buttons} buttons {choices} choices",
             v.id(),
             v.decl.label
+        )
+        .unwrap();
+    }
+    for r in kit_setting_rows::kit(id).iter().flat_map(|s| &s.rows) {
+        let default = r.default_value();
+        writeln!(
+            out,
+            "setting {} {} {:?} = {default}",
+            r.key, r.kind, r.label
         )
         .unwrap();
     }

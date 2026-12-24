@@ -1238,7 +1238,9 @@ class settings:
     forgets it and all() gives every one as a dict. Values are what JSON
     holds: numbers, text, True, False, None, lists and dicts. Each kit has
     its own, kept in a plain text file, so don't keep passwords there.
-    Inside a kit's code kit= is known; a script gives it. Run without the
+    A row of the kit's Preferences page ([[setting]] in kit.toml) is one of
+    them: get() gives its default until it is changed, and set() refuses a
+    value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the
     app, they last only until Python ends."""
 
     @staticmethod

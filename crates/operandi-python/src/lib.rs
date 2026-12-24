@@ -29,7 +29,7 @@
 //! Without the `python` feature the crate still builds; every script then
 //! reports that Python isn't in this build.
 use operandi_core::Editor;
-use operandi_core::kits::kit_settings;
+use operandi_core::kits::kit_setting_rows;
 use operandi_core::script_mesh::MeshData;
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
 use serde::{Deserialize, Serialize};
@@ -518,13 +518,13 @@ fn settings_reply(host: &mut dyn Host, kit: &str, change: Option<SettingChange>)
         return Reply::Text(None);
     };
     let answer = match change {
-        None => kit_settings::all(&folder, kit).map(serde_json::Value::Object),
+        None => kit_setting_rows::all(&folder, kit).map(serde_json::Value::Object),
         Some(change) => {
             let (key, value) = match change {
                 SettingChange::Keep(key, value) => (key, Some(value)),
                 SettingChange::Forget(key) => (key, None),
             };
-            kit_settings::set(&folder, kit, &key, value).map(|()| serde_json::Value::Bool(true))
+            kit_setting_rows::set(&folder, kit, &key, value).map(|()| serde_json::Value::Bool(true))
         }
     };
     match answer {

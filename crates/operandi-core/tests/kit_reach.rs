@@ -223,11 +223,11 @@ fn reach() -> Vec<Reach> {
         ),
         r(
             "Preferences of its own",
-            No,
-            "",
+            Yes,
+            "[[setting]]",
             (
-                "crates/operandi-app/src/settings/prefs_commands.rs",
-                "static PREFS",
+                "crates/operandi-core/src/kits/kit_setting_rows.rs",
+                "pub struct SettingDecl",
             ),
         ),
         r(

@@ -67,7 +67,7 @@ when it has a command: kit commands and Python run any command line.
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Planned | - | app `window_layout/form/command_form.rs` |
 | Key bindings | Planned | - | app `window_layout/layout_keys.rs` |
-| Preferences of its own | No | - | app `settings/prefs_commands.rs` |
+| Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
 | Interactive tools | No | - | `command_registry/tool_ids.rs` |
 | Falloff kinds | No | - | `deformers/falloff.rs` |
 | Other Shader Tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
@@ -754,6 +754,19 @@ changes (once the pointer is let go), so the panel applies itself.
   (`operandi.kit.remove keepSettings:true`). Hosts without a data folder
   (the headless bridge) keep them until Python ends. Code:
   `operandi-core/src/kits/kit_settings.rs`.
+- **A Preferences page.** `[[setting]]` rows (`key`, `label`, `kind`,
+  `default`, `min`/`max`, `choices`, `extensions`, `folder`, `hint`,
+  `section`) make the page Preferences > Kits > <kit name> while the kit is
+  on. They are the kit's settings above: `operandi.settings.get(key)` gives
+  a row's value, its default until someone changes it, and `.set` refuses a
+  value that doesn't fit the row. `pref.value kit.<kit id>.<key>` sets or
+  reads one. Values are metres, radians and fractions, as in every table
+  but `[[panel.field]]`. The file holds only values off their default, and
+  a choice by its name. Reset Panel and Reset Preferences put the rows back
+  and leave the kit's other settings alone. An Operandi from before
+  `[[setting]]` refuses the kit; set `min_operandi`. Code:
+  `operandi-core/src/kits/kit_setting_rows.rs`,
+  `operandi-app/src/kits/kit_setting_page.rs`.
 
 Not in API 2 yet: lights and instances in the
 snapshot, change events, `mesh_set` with normals and hard edges.
