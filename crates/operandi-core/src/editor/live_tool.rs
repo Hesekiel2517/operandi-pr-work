@@ -481,6 +481,16 @@ impl Editor {
         Ok(())
     }
 
+    pub(super) fn clear_selection(&mut self) -> Result<()> {
+        self.require_idle()?;
+        let before = self.scene.clone();
+        self.scene.clear_components();
+        if self.selection_start.is_none() && self.scene != before {
+            self.record_selection("Clear Selection".into(), before);
+        }
+        Ok(())
+    }
+
     pub(super) fn drop_items(&mut self, rows: bool) -> Result<()> {
         self.require_idle()?;
         let before = self.scene.clone();
