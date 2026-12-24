@@ -386,6 +386,11 @@ impl AppPaths {
     pub fn popover_sizes(&self) -> PathBuf {
         self.data_root.join("popover-sizes.json")
     }
+    /// How far from the pointer toolbox popovers were dragged
+    /// (popover_offset.rs).
+    pub fn popover_offsets(&self) -> PathBuf {
+        self.data_root.join("popover-offsets.json")
+    }
     /// The chosen icon pack (icon_packs.rs).
     pub fn icon_pack_preference(&self) -> PathBuf {
         self.data_root.join("icon-pack.json")

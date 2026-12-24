@@ -1,7 +1,8 @@
 //! The popup title bar every pop-over shares (VP-10..19, UI bible): the
 //! title centred, the pin circle at the far right (hollow = not pinned,
 //! filled accent = pinned; clicking it pins, or closes a pinned one), and
-//! the rest of the bar drags the popup.
+//! the bar drags the popup. The drag starts anywhere on the bar, its
+//! buttons too: they take only a click, let go without a drag.
 use crate::theme;
 use eframe::egui::{
     self, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2,
@@ -76,11 +77,25 @@ pub(crate) fn title_bar(ui: &mut Ui, title: &str, pinned: bool) -> TitleAction {
     }
     if response.clicked() {
         TitleAction::Circle
-    } else if bar_response.dragged() && bar_response.drag_delta() != Vec2::ZERO {
-        TitleAction::Drag(bar_response.drag_delta())
     } else {
-        TitleAction::None
+        bar_drag(ui, &bar_response).map_or(TitleAction::None, TitleAction::Drag)
     }
+}
+
+/// How far the bar was dragged this frame. A press may shake as far as a
+/// click may before it counts, and then catches up with the pointer.
+fn bar_drag(ui: &Ui, bar: &Response) -> Option<Vec2> {
+    let moved_id = bar.id.with("moved");
+    if bar.drag_started() {
+        ui.data_mut(|d| d.insert_temp(moved_id, Vec2::ZERO));
+    }
+    if !bar.dragged() || !ui.input(|i| i.pointer.is_decidedly_dragging()) {
+        return None;
+    }
+    let total = bar.total_drag_delta()?;
+    let moved = ui.data(|d| d.get_temp(moved_id)).unwrap_or(Vec2::ZERO);
+    ui.data_mut(|d| d.insert_temp(moved_id, total));
+    Some(total - moved).filter(|step| *step != Vec2::ZERO)
 }
 
 /// The pencil at the title bar's left end, opposite the pin circle and

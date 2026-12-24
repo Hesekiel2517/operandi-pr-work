@@ -5995,4 +5995,6 @@ Provisional material, lighting and overlay choices are recorded under
   a panel beside the tool bar so its tools stay in reach; Pick to Add opens
   tabs and tool sets. Edit Toolbox does the same for a Dynamic Toolbox
   without touching the tabs it links (`window_layout/toolbox_edit.rs`,
-  UIC-212).
+  UIC-212). A wider one fits more buttons per line (`toolbox_columns.rs`),
+  and it opens as far from the pointer as it was dragged
+  (`popover_offset.rs`).
