@@ -177,6 +177,7 @@ pub use typeop::{
 };
 mod primitives;
 pub use pen::*;
+pub use primitives::new_item_primitive::NewItemPrimitive;
 #[allow(unused_imports)]
 pub use primitives::{
     cone, cone_editor, ellipsoid, plane_item, primitive, primitive_shapes, shape_falloff, shapes,
