@@ -206,8 +206,8 @@ fn join_coincident(mut mesh: Mesh, size: f64) -> Mesh {
 }
 
 /// Moves a tube's sweep UVs (U round the profile and V along the path, 0 to
-/// 1) into `map` at the measured sizes (UVF-Q06): both run from 0 down, a
-/// step round by `(n - 1) / n` for `n` profile points, a step along by
+/// 1) into `map` at the measured sizes (UVF-Q06). Both run from 0 down: a
+/// step round is `(n - 1) / n` for `n` profile points, a step along is
 /// `s / (s + 1)` for `s` sections. The last wall of a closed profile, or the
 /// last section of a closed curve, goes on instead of jumping back over the
 /// others, which the reference does and we don't copy.
