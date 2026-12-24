@@ -1,6 +1,7 @@
 //! The other side: this program running as one kit's own process.
 use crate::Result;
 use crate::catalog::catalog;
+use operandi_core::kits::kit_meshop_bulk::{Effect, WorkerMeshOp};
 use operandi_core::kits::kit_worker_package::{EntryPoint, WorkerPackage};
 use operandi_kit_worker::api::fixture::{EvaluationKind, Reply, Request, Target};
 use operandi_kit_worker::native::NativeKit;
@@ -31,7 +32,7 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         .contract()
         .meshops
         .iter()
-        .map(|op| (EvaluationKind::MeshPositions, op.callback()))
+        .map(|op| (evaluation_of(op), op.callback()))
         .chain(
             package
                 .drivers()
@@ -84,6 +85,13 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
                 echo(request).map(|reply| (reply, packet))
             }))
         }
+    }
+}
+
+fn evaluation_of(op: &WorkerMeshOp) -> EvaluationKind {
+    match op.effect() {
+        Effect::Positions => EvaluationKind::MeshPositions,
+        Effect::Mesh => EvaluationKind::Mesh,
     }
 }
 

@@ -216,6 +216,8 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `function` | text | no | The Python function; default the name. |
 | `selection` | true/false | no | It has a Selection input for polygons. |
 | `time` | true/false | no | The result depends on the scene time. |
+| `data` | text | no | `"full"`: the function gets and returns a [whole mesh](mesh-packet.md). API 2 and 3. |
+| `callback`, `effect` | text | API 4 | The function in the kit's program, and `"positions"` or `"mesh"`. See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
 | `[[meshop.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
 
 ## Field kinds

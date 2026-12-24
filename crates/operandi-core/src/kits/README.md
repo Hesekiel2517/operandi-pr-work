@@ -28,6 +28,8 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 - `kit_render.rs`, `render_snapshot.rs` ("ORS"), `kit_live.rs`,
   `live_delta.rs`, `render_renderer.rs`: kit renderers and helper
   protocol 2.
+- `kit_settings.rs`: what a kit keeps between sessions (what it keeps in
+  the scene is `scene_items/kit_scene_data.rs`).
 - `kit_reference.rs`: reading reference-style kit folders and printing a
   port report (`operandi.kit.check`).
 
@@ -65,4 +67,14 @@ item drawings, each with its own profile (spaces, handles, byte budget).
 
 `kit_meshop_bulk.rs`
 owns the API 4 position batch, validation and registration lifetime. Its
-runner is supplied by the binding for the enabled worker.
+runners (positions, whole mesh) are supplied by the binding for the enabled
+worker.
+
+`mesh_packet.rs` writes a mesh with all its maps, a step's selection,
+falloff and linked items as one packet; `mesh_packet/reply.rs` puts a kit's
+packet back onto the mesh it was made from (keep, replace, remove). Every
+way a kit gets a whole mesh goes through these two: `effect = "mesh"`,
+`data = "full"`, and `mesh_packet/item.rs` for `operandi.mesh_read` and
+`mesh_write`. A new vertex map kind needs a stream in
+`operandi-kit-api/src/mesh_packet.rs`, both files here and
+`operandi_mesh.py`; until it has one it is carried but kits don't see it.

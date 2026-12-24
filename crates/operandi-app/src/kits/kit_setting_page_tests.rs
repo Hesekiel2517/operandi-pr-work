@@ -216,6 +216,11 @@ fn commands_refuse_what_does_not_fit() {
     s.pref("mix", "25%");
     assert_eq!(s.pref("mix", "?"), "0.25");
     assert_eq!(s.pref("QUALITY", "?"), "Best One");
+    // What `operandi.pref` gives.
+    let read = |key: &str| s.a.pref_answer(&format!("kit.page_command.{key}"));
+    assert_eq!(read("mix").unwrap(), json!(0.25));
+    assert_eq!(read("quality").unwrap(), json!("Best One"));
+    assert!(read("speed").unwrap_err().contains("the kit has"));
     for (key, value, says) in [
         ("mix", "2", "0 to 1"),
         ("live", "maybe", "true or false"),

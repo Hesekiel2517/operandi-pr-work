@@ -85,9 +85,9 @@ pub use align_tools::{
 #[allow(unused_imports)]
 pub use curve_tools::{
     contour, curve_boolean, curve_commands, curve_convert, curve_edge_pieces, curve_edit,
-    curve_fit, curve_ops, curve_pieces, curves, edges_to_curves, patch, patch_live, path_tools,
-    pen, pen_interactive, ring_shape, sketch, sketch_extrude, solid_sketch_editor,
-    solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
+    curve_fit, curve_ops, curve_pieces, curve_tool_samples, curves, edges_to_curves, patch,
+    patch_live, path_tools, pen, pen_interactive, ring_shape, sketch, sketch_extrude,
+    solid_sketch_editor, solid_sketch_store, solid_sketch_symmetry, text, topology_pen,
 };
 mod commands;
 #[allow(unused_imports)]
@@ -159,12 +159,12 @@ pub use scene_items::{
     background_constraint, color_map_edit, color_maps, guides, identity, identity_block,
     item_common, item_common_channels, item_delete, item_extras, item_groups, item_list,
     item_merge, item_put, item_query, item_reference, item_shear, item_target, item_transform_ops,
-    kept_records, kit_item, last_mesh, morph_edit, morph_maps, polygon_groups, profile,
-    profile_preset, project, project_paths, scene, scene_index, scene_time, splat_bake_sequence,
-    splat_item, stamped_items, static_mesh, statistics, statistics_edit, transform_stack,
-    transform_stack_commands, usd_origin, vdb_write, vertex_color, vertex_map_names,
-    vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence, weight_map_edit,
-    weight_map_falloff, weight_map_math, weight_map_values,
+    kept_records, kit_item, kit_scene_data, last_mesh, morph_edit, morph_maps, polygon_groups,
+    profile, profile_preset, project, project_paths, scene, scene_index, scene_time,
+    splat_bake_sequence, splat_item, stamped_items, static_mesh, statistics, statistics_edit,
+    transform_stack, transform_stack_commands, usd_origin, vdb_write, vertex_color,
+    vertex_map_names, vertex_map_order, volume, volume_bricks, volume_memory, volume_sequence,
+    weight_map_edit, weight_map_falloff, weight_map_math, weight_map_values,
 };
 #[allow(unused_imports)]
 pub(crate) use scene_items::{identity_editor, splat_channels, volume_channels};
@@ -232,12 +232,12 @@ pub use geometry::{
 pub mod polygons;
 #[allow(unused_imports)]
 pub use polygons::{
-    auto_part, bevel, correspondence, detriangulate, extrude, fix_black_dots, inset, keyholes,
-    live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops, polygon, polygon_collapse,
-    polygon_make, polygon_material, polygon_merge, polygon_part, polygon_remove, polygon_subdivide,
-    polygon_tags, polygon_triple, polygon_unify, reduction, skeleton_tool, smart_inset,
-    smooth_shift, spike, straight_skeleton, topology_cleanup, twist_bevel, vertex_commands,
-    vertex_map_texture, vertex_normals,
+    auto_part, bevel, correspondence, detriangulate, extrude, extrude_curve_ribbon, fix_black_dots,
+    inset, keyholes, live_extrude, loop_subdivide, mesh_cleanup, mesh_cleanup_ops, polygon,
+    polygon_collapse, polygon_make, polygon_material, polygon_merge, polygon_part, polygon_remove,
+    polygon_subdivide, polygon_tags, polygon_triple, polygon_unify, reduction, skeleton_tool,
+    smart_inset, smooth_shift, spike, straight_skeleton, topology_cleanup, twist_bevel,
+    vertex_commands, vertex_map_texture, vertex_normals,
 };
 #[allow(unused_imports)]
 pub(crate) use polygons::{

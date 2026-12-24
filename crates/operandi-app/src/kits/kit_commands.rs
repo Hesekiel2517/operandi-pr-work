@@ -34,6 +34,8 @@ pub(crate) struct KitPythons {
     pub(crate) workers: operandi_kit_host::Workers,
     /// What those kits have in the window.
     pub(crate) adapters: super::kit_worker::Adapters,
+    /// What the kits that listen have yet to hear (`operandi.on`).
+    pub(crate) changes: super::kit_changes::KitChanges,
     /// Kit items' own drawings (API 4 `draw`).
     pub(crate) item_draws: super::kit_item_draw::ItemDraws,
 }
@@ -194,6 +196,7 @@ impl Operandi {
         for id in stale {
             if let Some(kit) = self.kit_pythons.running.remove(&id) {
                 kit_jobs::forget(&id);
+                self.kit_pythons.changes.forget(&id);
                 kit_jobs::push(kit_jobs::stop_job(&id, &kit.name));
                 operandi_core::kit_meshop::set_kit_on(&id, false);
                 changed_ops |= kit.meshops;

@@ -383,6 +383,17 @@ def cable(mesh, values, time):
     return {"points": [...], "polygons": [...]}
 ```
 
+With `data = "full"`, `mesh` is an `operandi.Mesh` instead: every map,
+material, part, polygon kind and edge weight, the falloff per point, and
+the linked items whole. The function changes it, or returns a mesh; what it
+leaves alone stays. Without the key an op works exactly as above. An API 4
+op says `callback` and `effect = "mesh"` and gets `(mesh, values,
+context)`. Both, and `operandi.mesh_read`/`mesh_write`, use one packet:
+`operandi-kit-api/src/mesh_packet.rs` (bytes), core `kits/mesh_packet.rs`
+(a `Mesh` to a packet) and `kits/mesh_packet/reply.rs` (a kit's packet back
+onto its input), `operandi-python/src/operandi_mesh.py` (Python). Guide:
+[Whole meshes](guide/src/kits/mesh-packet.md).
+
 The function must be pure: it gets data and returns data, and must not
 call Operandi (evaluation runs in the background and at any time). A
 failure makes the op pass its input through with the message, as any op
@@ -463,9 +474,12 @@ kit asks for the records again only when that changes. The Octane Live Bridge ki
 **What only the window knows.** `operandi.views()` answers every 3D view,
 `pick(point, view)` what is under a point of one (or under the pointer),
 `snapping()` the snap targets in use, and `enabled(line)` whether a
-command line can run now, with the reason when it can't. Only the app
+command line can run now, with the reason when it can't. `pref(name)`
+reads one preference and `layout()` names the layout showing. Only the app
 answers these (`operandi.view.list`, `operandi.view.pick`,
-`operandi.snapping.query`, `operandi.command.state`).
+`operandi.snapping.query`, `operandi.command.state`, `operandi.pref.query`,
+`operandi.layout.query`). `scene_info(...)` is the MCP bridge's, with its
+filters, and works everywhere.
 
 **Asking the person.** A kit's command, timer or `post`ed job, and any
 script, can stop to ask. The dialogs are Operandi's own, so a kit gives
@@ -773,6 +787,38 @@ changes (once the pointer is let go), so the panel applies itself.
   (`operandi.kit.remove keepSettings:true`). Hosts without a data folder
   (the headless bridge) keep them until Python ends. Code:
   `operandi-core/src/kits/kit_settings.rs`.
+- **Scene data.** `operandi.scene_data` has the same four functions for
+  what belongs to one scene. The values are part of the scene: saved with
+  it, undone with it, and kept as they are while the kit is off or not
+  installed (KIT-1). A change is an undo step, or part of the running
+  script's. Importing a scene into another doesn't bring them. Code:
+  `operandi-core/src/scene_items/kit_scene_data.rs`.
+- **Hearing about changes.** `sub = operandi.on(kind, fn, items=None,
+  what=None)` calls `fn(event)` after something changed; `sub.close()` or
+  turning the kit off ends it. The kinds and what each event carries are in
+  the [Python reference](guide/src/scripting/python-reference.md). The rules:
+  - Nothing is watched until a kit calls `on`. Then the app looks once a
+    frame, between scripts. A drag is told when it ends, and an open tool's
+    preview is not a change until the tool records a step.
+  - Each event says its `cause`: `edit`, `undo`, `redo`, `load`, `time`, or
+    `kit:<id>` when a kit's own job did it.
+  - Several steps between two looks come as one. Moving in time is
+    `time_changed` alone, not an `item_changed` for all that is animated.
+    When 256 events wait for a slow kit they become one `resync`: read again
+    what you need. That counts events, not items: one event lists every item
+    a look found, however many there are.
+  - The function can only read. Commands that edit and the functions that
+    write are refused with a `CommandError`; it calls `operandi.post(fn)`
+    to edit, as a step of its own. It is not cut off when it is slow:
+    Python has its own thread, so the window doesn't wait for it.
+  - `item_changed` names an item's own changes only. A child of a moved
+    parent isn't in it, and polygon tags count as `mesh`.
+  - Only the app looks for changes: `on` raises `CommandError` in the
+    headless bridge. `scene_closing` is left out on purpose: a kit's turn
+    comes after the scene is gone, and `scene_loaded` already says so.
+  - Code: `operandi-core/src/kits/scene_changes.rs` (what changed) and
+    `operandi-app/src/kits/kit_changes.rs` (who hears it). API 4 workers
+    have their own events (`editor/kit_events.rs`).
 - **A Preferences page.** `[[setting]]` rows (`key`, `label`, `kind`,
   `default`, `min`/`max`, `choices`, `extensions`, `folder`, `hint`,
   `section`) make the page Preferences > Kits > <kit name> while the kit is
@@ -830,7 +876,7 @@ does the rest.
   Manager; the rest of the kit loads.
 
 Not in API 2 yet: lights and instances in the
-snapshot, change events, `mesh_set` with normals and hard edges.
+snapshot, `mesh_set` with normals and hard edges.
 
 Kit panels' values from Python: `operandi.panel_set(panel, key, value)` and
 `operandi.panel_get(panel, key=None)` (`"status"` is the status line;

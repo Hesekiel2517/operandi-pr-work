@@ -109,7 +109,6 @@ impl DrawPort for EvaluationPort {
             arguments,
             Vec::new(),
         )
-        .map(|(stamp, _)| stamp)
     }
 
     fn reply(&self, stamp: RequestStamp) -> Result<Option<Reply>, String> {

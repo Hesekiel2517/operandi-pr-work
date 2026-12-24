@@ -18,6 +18,7 @@ import contextlib as _contextlib
 import json as _json
 
 import _operandi
+from operandi_mesh import Mesh  # noqa: F401 (operandi.Mesh)
 
 
 class CommandError(Exception):
@@ -229,6 +230,44 @@ def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds
         raise CommandError(text)
 
 
+def mesh_read(item=None, evaluated=False, subdivided=False, world=False):
+    """A mesh item (default the active item) whole, as an operandi.Mesh:
+    points, polygons, materials, parts, UVs, weights, colors, morphs and
+    edge weights. Change it and give it to mesh_write.
+
+    evaluated=True gives the result of its Mesh Stack, subdivided=True the
+    smooth surface as displayed (or a level from 0 to 6; `cage_polygons` says
+    which polygon each came from), world=True world positions."""
+    ok, packet = _operandi.packet_read(item, evaluated, subdivided, world)
+    if not ok:
+        raise CommandError(packet)
+    return Mesh._read(packet)
+
+
+def mesh_write(mesh, item=None):
+    """Puts an operandi.Mesh on a mesh item as one undo step: the item it
+    was read from, or `item`. What the kit didn't touch stays as it is,
+    selection sets and normals included. A mesh made from nothing goes to
+    `item`, or the active item.
+
+    Refused when the item changed after the mesh was read. Returns a list
+    of sentences about data that couldn't follow, usually empty."""
+    if not isinstance(mesh, Mesh):
+        raise TypeError("mesh_write takes an operandi.Mesh (mesh_set takes lists)")
+    if item is None:
+        if mesh.item is not None and not mesh._basis:
+            raise CommandError("This mesh isn't the item's own (evaluated, subdivided or in "
+                               "world space): give the item to write it to")
+        item = mesh.item
+    source = mesh.item if mesh._basis else None
+    error, basis, notes = _operandi.packet_write(mesh._write(source is not None), source, item)
+    if error:
+        raise CommandError(error)
+    if source is not None and item == source and basis is not None:
+        mesh._written(basis)
+    return notes
+
+
 def put_items(entries, label="Put Items", instances=False):
     """Creates and changes many items as one undo step and returns their
     ids, in order. Much faster than one command per item for a bridge
@@ -342,6 +381,24 @@ def _bridge(name, args):
     if not ok:
         raise CommandError(text)
     return _json.loads(text) if text else None
+
+
+def scene_info(under=None, name=None, kind=None, within=None, brief=False, history=True, offset=None, limit=None):
+    """The scene as a dict, as the MCP bridge's scene_info answers: items
+    (id, name, kind, parent, visible, shown, transform, element counts and
+    world bounds), selection, live_tool, symmetry, undo and redo (labels)
+    and references. under (an item id), name ("Crate*"), kind ("mesh") and
+    within ({"min": [x, y, z], "max": [x, y, z]} in metres) choose items;
+    brief and history=False leave things out; offset and limit give a part,
+    with total and, while more remain, next_offset. Changes nothing."""
+    args = {"under": under, "name": name, "kind": kind, "within": within,
+            "offset": offset, "limit": limit}
+    args = {k: v for k, v in args.items() if v is not None}
+    if brief:
+        args["brief"] = True
+    if not history:
+        args["history"] = False
+    return _bridge("scene_info", args)
 
 
 def item_get(item, copies=False):
@@ -864,6 +921,22 @@ def enabled(line):
     return query("operandi.command.state", line=str(line))
 
 
+def pref(name):
+    """A preference's value, by the name pref.value takes ("updates.channel";
+    help pref.value lists them): True or False, a number, text or a list.
+    Percentages are fractions, angles are radians and colors are "#rrggbb",
+    as pref.value takes them. A kit's Preferences page is there too, while the
+    kit is on: "kit.<kit id>.<key>". An unknown name raises CommandError. Only
+    the app answers it."""
+    return query("operandi.pref.query", name=str(name))
+
+
+def layout():
+    """The window's layout as a dict: name, and names (every layout, which
+    run("layout.restore", name) shows). Only the app answers it."""
+    return query("operandi.layout.query")
+
+
 def _ask(kind, headless, **what):
     """Asks the person through the window: their answer, or headless() where
     there is no window."""
@@ -1128,12 +1201,15 @@ import itertools as _itertools
 import sys as _sys
 import threading as _threading
 import time as _time
+import traceback as _traceback
 
 _kit_lock = _threading.Lock()
 _kit_posted = {}     # kit id -> deque of functions waiting for their job
 _kit_timers = {}     # kit id -> {timer id: Timer}
 _kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
+# Each kit's on() subscriptions, touched only on Operandi's turn.
+_kit_heard = {}
 _kit_own = {}        # in a kit's own process: its id -> (module, _Kit)
 
 
@@ -1237,6 +1313,114 @@ def every(seconds, fn, label="Kit", kit=None):
     return t
 
 
+_CHANGE_KINDS = (
+    "item_added", "item_changed", "item_removed", "material_changed",
+    "mode_changed", "playback", "render_finished", "render_started",
+    "scene_loaded", "scene_saved", "selection_changed", "time_changed",
+    "tool_changed", "tool_values")
+
+
+class _Subscription:
+    """What on() returns: close() ends it."""
+
+    def __init__(self, kit, kind, fn, items, what):
+        self.kit, self.kind, self._fn = kit, kind, fn
+        self._items = None if items is None else {int(i) for i in items}
+        self._what = None if what is None else (
+            {what} if isinstance(what, str) else set(what))
+
+    def close(self):
+        """Stops calling the function. Closing twice does no harm."""
+        if self in _kit_heard.get(self.kit, []):
+            _kit_heard[self.kit].remove(self)
+            _listen(self.kit)
+
+    def _wanted(self, event):
+        """event as this one asked for it, or None."""
+        if event["kind"] == "resync":
+            return event
+        if event["kind"] != self.kind:
+            return None
+        if "items" not in event:
+            return event
+        items = event["items"]
+        if self.kind == "item_changed":
+            items = [i for i in items
+                     if (self._items is None or i["id"] in self._items)
+                     and (self._what is None or self._what & set(i["what"]))]
+        elif self._items is not None:
+            items = [i for i in items if i in self._items]
+        return dict(event, items=items) if items else None
+
+
+def _listen(kit):
+    kinds = sorted({s.kind for s in _kit_heard.get(kit, [])})
+    ok, answer = _operandi.call("listen", _json.dumps([kit, kinds]))
+    if not ok:
+        raise CommandError(answer)
+
+
+def on(kind, fn, items=None, what=None, kit=None):
+    """Calls fn(event) after something changed, on Operandi's turn; the
+    answer's close() ends it, and so does turning the kit off. kind and
+    what event (a dict) carries besides "kind" and "cause":
+    "item_added" and "item_removed": items [id, ...]. "item_changed":
+    items [{"id", "what"}, ...], what being some of "name", "visibility",
+    "transform" (its own, not its parent's), "hierarchy" (its parent),
+    "mesh", "keys" (its animation) and "channels" (any other setting).
+    "selection_changed": nothing; ask selection(). "mode_changed": mode and
+    was. "material_changed": layers (Shader Tree layer ids) and materials
+    (tags). "tool_changed": tool and was, as tool() names them, or None.
+    "tool_values": tool and values. "time_changed": frame. "playback":
+    playing. "scene_loaded" (opened, new, or another tab) and
+    "scene_saved": path. "render_started": path. "render_finished": path,
+    error (None when it worked) and seconds.
+    cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
+    kit's own job, so a kit can pass over what it did itself.
+    With items= (a list of ids) and what= (a word or a list) fn hears only
+    about those. Several changes in a row can come as one. An event of kind
+    "resync" means too many were waiting: read again what you need. fn can
+    only read; to edit, it calls post()."""
+    if kind not in _CHANGE_KINDS:
+        raise ValueError("{!r} isn't a kind of change; they are: {}".format(
+            kind, ", ".join(_CHANGE_KINDS)))
+    if not callable(fn):
+        raise TypeError("Give on() a function to call")
+    kit = _current_kit(kit, "on()")
+    sub = _Subscription(kit, kind, fn, items, what)
+    _kit_heard.setdefault(kit, []).append(sub)
+    try:
+        _listen(kit)
+    except Exception:
+        _kit_heard[kit].remove(sub)
+        raise
+    return sub
+
+
+def _kit_changes(kit):
+    """Hands a kit the changes waiting for it. One function that fails
+    doesn't keep the others from hearing; the first error is reported."""
+    ok, answer = _operandi.call("changes", kit)
+    if not ok:
+        raise CommandError(answer)
+    failed = None
+    for event in _json.loads(answer):
+        for sub in list(_kit_heard.get(kit, [])):
+            mine = sub._wanted(event)
+            # An earlier function may have closed this one.
+            if mine is None or sub not in _kit_heard.get(kit, []):
+                continue
+            try:
+                _as_kit(kit, sub._fn, dict(mine))
+            except Exception as e:
+                if failed is None:
+                    failed = e
+                else:
+                    _traceback.print_exc()
+    if failed is not None:
+        raise failed
+
+
 _session_settings = {}
 
 
@@ -1284,6 +1468,36 @@ class settings:
         kit, key = _current_kit(kit, "settings"), str(key)
         if settings._call("settings_set", _json.dumps([kit, key, []])) is None:
             _session_settings.get(kit, {}).pop(key, None)
+
+
+class scene_data:
+    """What a kit keeps in the scene. operandi.scene_data.get(key,
+    default=None) gives a value back, set(key, value) keeps one, remove(key)
+    forgets it and all() gives every one as a dict. Values are what JSON
+    holds: numbers, text, True, False, None, lists and dicts. They are saved
+    with the scene and undone with it, and stay in it when the kit is off or
+    not installed. Each kit has its own; inside a kit's code kit= is known,
+    a script gives it. For what belongs to the person and not to one scene,
+    use operandi.settings."""
+
+    @staticmethod
+    def all(kit=None):
+        return settings._call("scene_data", _current_kit(kit, "scene_data"))
+
+    @staticmethod
+    def get(key, default=None, kit=None):
+        return scene_data.all(kit).get(str(key), default)
+
+    @staticmethod
+    def set(key, value, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps(
+            [kit, str(key), [value]], allow_nan=False))
+
+    @staticmethod
+    def remove(key, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps([kit, str(key), []]))
 
 
 def _panel(panel):
@@ -1396,6 +1610,7 @@ def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
+    _kit_heard.pop(kit, None)
     for t in timers.values():
         t.stop()
     mod = _kit_find(kit)

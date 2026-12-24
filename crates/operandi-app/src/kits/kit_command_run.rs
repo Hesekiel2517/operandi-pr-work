@@ -27,6 +27,8 @@ pub(crate) struct KitsLoaded {
     pub table: operandi_core::command_exec::AddedTable,
     /// (kit id, problem) from the last read: a command another kit has.
     pub problems: Vec<(String, String)>,
+    /// The dialog for a command's missing arguments (kit_command_dialog.rs).
+    pub asking: Option<Box<crate::kits::kit_command_dialog::KitArgsAsk>>,
     /// Kit commands running inside each other now.
     depth: usize,
 }
@@ -118,9 +120,12 @@ impl Operandi {
     /// (UIC-227). A line that fails stops the rest and the
     /// whole command is undone; its message is the command's error. A
     /// query (`?`) runs its one line, whose answer is the status.
-    fn run_kit_command(&mut self, kit: &KitCommand, rest: &str) -> Result<()> {
+    fn run_kit_command(&mut self, kit: &Arc<KitCommand>, rest: &str) -> Result<()> {
         let words = command::tokens(rest)?;
         let given = kit.bind_words(&words)?;
+        if self.kits.depth == 0 && self.ask_kit_args(kit, &given)? {
+            return Ok(());
+        }
         if kit.decl.callback.is_some() {
             return self.queue_kit_callback(kit, &given);
         }
