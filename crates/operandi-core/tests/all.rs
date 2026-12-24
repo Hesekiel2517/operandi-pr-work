@@ -1418,6 +1418,8 @@ mod stack_level;
 mod stack_steps;
 #[path = "stack_unfold.rs"]
 mod stack_unfold;
+#[path = "state_query.rs"]
+mod state_query;
 #[path = "static_mesh.rs"]
 mod static_mesh;
 #[path = "statistics.rs"]

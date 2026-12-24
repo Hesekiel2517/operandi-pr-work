@@ -850,3 +850,22 @@ print(operandi.selection(s['item'])['faces'])",
     );
     assert_eq!(out, format!("{id} [0] [0]\n[0]\n"));
 }
+
+#[test]
+fn a_script_reads_the_tool_state_and_the_commands() {
+    let (mut e, id) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.tool(), operandi.falloff_weights())
+print(operandi.work_plane()['automatic'], operandi.symmetry()['on'])
+print(len(operandi.action_center()['axes']))
+hit = operandi.raycast((0.25, 0.25, 3), (0, 0, -1), items=[operandi.selection()['item']])
+print(hit['item'], hit['face'], hit['distance'])
+print(operandi.raycast((9, 9, 9), (0, 0, 1)))
+print('poly.flip' in operandi.commands('poly.'))
+print(operandi.command_help('poly.flip')['class'])",
+    );
+    let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n");
+    assert_eq!(out, read);
+}

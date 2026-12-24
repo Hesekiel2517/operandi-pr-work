@@ -316,6 +316,24 @@ selected items, and every active mesh's vertices, edges and polygons.
 Components picked on a Mesh Stack's result come in `on_stack`, because
 their numbers are that result's.
 
+**The tool and its settings.** `operandi.tool()` answers the open tool's
+name, values and falloffs, or None. `action_center()`, `work_plane()` and
+`symmetry()` answer those settings; the Action Center comes with the
+centre and axes it gives on this selection, one group per piece under
+Local. `falloff_weights(item)` answers a weight per point, so a command
+can respect the falloff as the tools do.
+`raycast(origin, direction, near, far, items)` answers the nearest visible
+polygon a world ray crosses (meshes as modelled, not a Mesh Stack's
+result). Each is also a query: `operandi.tool.query`,
+`operandi.actionCenter.query`, `operandi.workPlane.query`,
+`operandi.symmetry.query`, `operandi.falloff.weights` and
+`operandi.scene.raycast`.
+
+**The commands.** `operandi.commands(filter=)` lists the command names and
+`operandi.command_help(name)` answers one command's arguments, help and
+class (the query `operandi.command.query [name:] [filter:]`). A kit's
+`[[command]]` ones are in it; its `[[python.command]]` ones are not.
+
 **Item tags.** Kits find their items by tags, which save with the scene
 and follow undo: `item.channel item:<id> name:tag:PLID value:11` (an empty
 value removes it; `value:?` reads it) and the query
@@ -422,6 +440,13 @@ write them back. Without `lxo:true` a scene that has them answers only
 `lxo_kept` {source (the file's name), items (how many)}, so a polling
 kit asks for the records again only when that changes. The Octane Live Bridge kit (its own repository) uses it. Code:
 `operandi-core/src/command_registry/scene_snapshot.rs`.
+
+**What only the window knows.** `operandi.views()` answers every 3D view,
+`pick(point, view)` what is under a point of one (or under the pointer),
+`snapping()` the snap targets in use, and `enabled(line)` whether a
+command line can run now, with the reason when it can't. Only the app
+answers these (`operandi.view.list`, `operandi.view.pick`,
+`operandi.snapping.query`, `operandi.command.state`).
 
 **Following the viewport.** `operandi.view.camera`, in Python
 `operandi.view_camera()`, answers the active 3D view's eye in the same
