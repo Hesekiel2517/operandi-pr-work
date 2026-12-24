@@ -479,6 +479,33 @@ impl<P> ToolForm<P> {
         walk(&self.items, &mut out);
         out
     }
+    /// Names each row so it can stand alone (the value strip): "Size Z"
+    /// for the "Z" row of a group, without the panel's "(offset)" or
+    /// "(degrees)", which would push the axis out of a narrow box.
+    pub(crate) fn name_rows_alone(&mut self) {
+        fn walk<P>(items: &mut [Item<P>], group: &mut Option<String>) {
+            for item in items {
+                match item {
+                    Item::Field(f) => {
+                        let label = &mut f.row.label;
+                        if let Some(name) = label.strip_suffix(" X") {
+                            *group = Some(name.to_owned());
+                        } else if matches!(label.as_str(), "Y" | "Z")
+                            && let Some(group) = group
+                        {
+                            *label = format!("{group} {label}");
+                        }
+                        for note in [" (offset)", " (degrees)"] {
+                            *label = label.replace(note, "");
+                        }
+                    }
+                    Item::Section { items, .. } => walk(items, group),
+                    _ => {}
+                }
+            }
+        }
+        walk(&mut self.items, &mut None);
+    }
     /// The draft (number and words) fields' keys, outside sections that
     /// start folded (UIC-106: their rows are drawn once opened).
     #[cfg(test)]
@@ -1401,6 +1428,46 @@ impl Operandi {
         keep(form.items, &mut items, &|f| self.in_mini(f));
         let mut out = Outcome::default();
         self.draw_with_haul_cells(ui, haul, &items, &p, &mut out);
+        self.apply_form_outcome::<T>(ui.ctx(), out);
+    }
+
+    /// The value strip's boxes (UIC-332): fields `keys` side by side in
+    /// that order, each `width` wide, without haul icons. Edits go the same
+    /// way as the full panel's.
+    pub(crate) fn tool_strip_fields<T: ToolFields>(
+        &mut self,
+        ui: &mut Ui,
+        keys: &[String],
+        width: f32,
+    ) {
+        self.sync_form::<T>(false);
+        let Some(p) = T::params(self) else {
+            return;
+        };
+        let mut form = T::form(self, &p);
+        form.name_rows_alone();
+        let fields = form.fields();
+        let mut out = Outcome::default();
+        let before = self.drawing_haul.take();
+        for key in keys {
+            let Some(field) = fields.iter().find(|f| f.row.key == *key) else {
+                continue;
+            };
+            // `field_rects` keeps the panel's own field.
+            let in_panel = self.field_rects.get(key).copied();
+            let size = vec2(width, option_row::ROW_HEIGHT);
+            ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                crate::form::rows::scope(ui, &format!("value-strip-{key}"), |ui| {
+                    crate::form::captions::with(|| self.draw_field(ui, field, &p, &mut out))
+                });
+            });
+            match in_panel {
+                Some(rect) => self.field_rects.insert(key.clone(), rect),
+                None => self.field_rects.remove(key),
+            };
+        }
+        self.drawing_haul = before;
         self.apply_form_outcome::<T>(ui.ctx(), out);
     }
 

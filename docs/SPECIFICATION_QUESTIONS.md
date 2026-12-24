@@ -13245,3 +13245,25 @@ wait for the actors and actions measurements. Choices are *provisional*.
 - **DMN-Q3 (gap):** the reference also writes the sizes in the info bar.
   Ours shows them in the view, and in Tool Properties while no other tool
   is on.
+
+## Value strip (UIC-332, 2026-12-24)
+
+- VST-Q1, VST-Q2 (answered, measured by hand 2026-12-24): the strip stays
+  1.0 s after the last change or the release, then fades over 0.7 s; while
+  it shows, fading included, Tab or Enter opens the first value.
+- VST-Q3 (answered, MH-30): the values the drag changes; Move, Rotate,
+  Scale and Transform show X, Y and Z together. *Deliberate difference:* the
+  reference shows it for some drags only; ours shows it for every drag that
+  changes a tool's number (approved by the maintainer, 2026-12-24).
+- VST-Q4 (answered, MH-40..43): centred at the bottom of the view dragged
+  in, one row; ours shrinks its fields in a narrow view.
+- VST-Q5 (open): when a drag changes more than three values, which three.
+  Ours keeps the short view's values.
+- VST-Q6 (open): Tab opens the first value, as measured (MH-10), even after
+  a drag along Z. Opening the dragged axis instead is the maintainer's call
+  (MH-32).
+- VST-Q7 (open): middle and right drags weren't measured; ours treats them
+  like left drags.
+- VST-Q8 (difference, not changed): Polygon Bevel's drag in empty space
+  changes one value, the direction it starts in; ours changes Inset and
+  Shift together, so the strip shows both.

@@ -1,0 +1,316 @@
+//! The value strip in the running window (UIC-332; `value_strip.rs`).
+use crate::haul_tests::{SIZE, haul, open_space};
+use crate::tests::{draw, key};
+use crate::tools::mini_fields_tests::started;
+use crate::tools::value_strip::{FADE_SECONDS, HOLD_SECONDS};
+use crate::*;
+
+fn focused(ctx: &Context) -> bool {
+    ctx.memory(|m| m.focused())
+        .is_some_and(|id| crate::numeric_tab::is_text_field(ctx, id))
+}
+
+/// Polygon Bevel on the box, its left drag done: Inset and Shift changed.
+fn bevel_dragged(ctx: &Context) -> Box<Operandi> {
+    theme::install(ctx);
+    let mut a = started(|a| a.activate(Tool::Bevel)).unwrap();
+    draw(&mut a, ctx, SIZE, vec![]);
+    let from = open_space(&a);
+    let to = from + vec2(40., -40.);
+    haul(
+        &mut a,
+        ctx,
+        PointerButton::Primary,
+        from,
+        to,
+        Modifiers::NONE,
+    );
+    a
+}
+
+fn inset(a: &Operandi) -> f64 {
+    a.editor.session.live.as_ref().unwrap().params.inset
+}
+
+/// Drag, Tab, type, Enter: the number lands, the tool stays on and the
+/// keyboard goes back to the view.
+#[test]
+fn drag_then_tab_types_the_exact_number() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    assert_eq!(a.value_strip_keys(), ["inset", "shift"]);
+    let shift = a.editor.session.live.as_ref().unwrap().params.shift;
+    let subdivided = a.editor.scene.active().unwrap().subdivision.clone();
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+    assert!(focused(&ctx), "Tab opened the first value");
+    assert_eq!(a.editor.scene.active().unwrap().subdivision, subdivided);
+    draw(&mut a, &ctx, SIZE, vec![Event::Text("0.125".into())]);
+    // Tab accepts and moves on to Shift; Enter there leaves it as it was.
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!((inset(&a) - 0.125).abs() < 1e-9, "{}", inset(&a));
+    assert!(focused(&ctx), "Tab went on to the second value");
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(!focused(&ctx), "Enter gives the keyboard back");
+    let live = a.editor.session.live.as_ref().expect("Bevel is still on");
+    assert!((live.params.shift - shift).abs() < 1e-3);
+}
+
+/// OH-13: Enter opens it too, and Esc puts the value back.
+#[test]
+fn enter_opens_it_and_esc_keeps_the_value() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    let before = inset(&a);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    assert!(focused(&ctx));
+    draw(&mut a, &ctx, SIZE, vec![Event::Text("9".into())]);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Escape)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(!focused(&ctx));
+    assert_eq!(inset(&a), before);
+    assert!(a.editor.session.live.is_some(), "Esc closed only the field");
+}
+
+/// It fades a moment after the drag, but not while a value is typed; once
+/// gone, Tab has its usual job again.
+#[test]
+fn it_fades_unless_a_value_is_being_typed() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+    a.age_value_strip(HOLD_SECONDS + FADE_SECONDS - 0.1);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    a.age_value_strip(HOLD_SECONDS + FADE_SECONDS - 0.1);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert_eq!(a.value_strip_keys().len(), 2, "typing keeps it up");
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Escape)]);
+    a.age_value_strip(HOLD_SECONDS + FADE_SECONDS + 0.1);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.value_strip_keys().is_empty());
+    let mut raw = RawInput {
+        events: vec![key(Key::Tab)],
+        ..Default::default()
+    };
+    a.value_strip_take_keys(&ctx, &mut raw);
+    assert_eq!(raw.events.len(), 1, "Tab is left alone");
+}
+
+/// Held still, it fades with the button down, and the release doesn't
+/// bring it back; one undo takes back only the typed number.
+#[test]
+fn holding_still_lets_it_fade_and_undo_takes_back_the_typing() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    let dragged = inset(&a);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Tab)]);
+    draw(&mut a, &ctx, SIZE, vec![Event::Text("0.125".into())]);
+    draw(&mut a, &ctx, SIZE, vec![key(Key::Enter)]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    a.execute("app.undo");
+    assert!((inset(&a) - dragged).abs() < 1e-9, "{}", a.status);
+
+    let from = open_space(&a);
+    let press = |pressed, pos| crate::tests::pointer(pos, pressed, Modifiers::NONE);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(from)]);
+    draw(&mut a, &ctx, SIZE, vec![press(true, from)]);
+    let to = from + vec2(40., -40.);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(to)]);
+    assert!(!a.value_strip_keys().is_empty());
+    a.age_value_strip(HOLD_SECONDS + FADE_SECONDS);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.value_strip_keys().is_empty(), "faded while held still");
+    draw(&mut a, &ctx, SIZE, vec![press(false, to)]);
+    assert!(a.value_strip_keys().is_empty(), "the release shows nothing");
+}
+
+/// Dropping the tool takes the strip away at once.
+#[test]
+fn dropping_the_tool_hides_it() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    a.run(Command::Drop);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.value_strip_keys().is_empty());
+}
+
+/// Every editor tool: whatever number a drag of `button` in the view
+/// changes shows in the strip. At least `expected` tools have one.
+fn every_tools_drag_shows_its_values(button: PointerButton, expected: usize) {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    let mut silent = Vec::new();
+    let mut shown = Vec::new();
+    for tool in Tool::ALL {
+        let Some(mut a) = started(|a| a.activate(tool)) else {
+            panic!("{tool:?} didn't start");
+        };
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let from = open_space(&a);
+        let press = |pos, pressed| Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(from)]);
+        draw(&mut a, &ctx, SIZE, vec![press(from, true)]);
+        let start = a.value_strip_numbers();
+        for k in 1..=4 {
+            let at = from + vec2(15., -12.) * k as f32;
+            draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+        }
+        let end = a.value_strip_numbers();
+        let changed = end
+            .iter()
+            .any(|(k, v)| start.iter().any(|(old_key, old)| old_key == k && old != v));
+        let labels = a.value_strip_labels();
+        if changed && labels.is_empty() {
+            silent.push(format!("{tool:?}"));
+        }
+        if !labels.is_empty() {
+            shown.push(format!("{tool:?}: {}", labels.join(", ")));
+        }
+    }
+    println!("{}", shown.join("\n"));
+    assert!(silent.is_empty(), "no strip: {silent:?}");
+    assert!(shown.len() >= expected, "only {}: {shown:?}", shown.len());
+}
+
+#[test]
+fn every_tools_left_drag_shows_its_values() {
+    every_tools_drag_shows_its_values(PointerButton::Primary, 35);
+}
+
+#[test]
+fn every_tools_middle_drag_shows_its_values() {
+    every_tools_drag_shows_its_values(PointerButton::Middle, 10);
+}
+
+#[test]
+fn every_tools_right_drag_shows_its_values() {
+    every_tools_drag_shows_its_values(PointerButton::Secondary, 10);
+}
+
+fn labels_after_drag(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) -> Vec<String> {
+    haul(a, ctx, PointerButton::Primary, from, to, Modifiers::NONE);
+    a.value_strip_labels()
+}
+
+/// MH-30: Move, Rotate and Scale show all three axes in X, Y, Z order,
+/// whichever the drag changes, each with its full name.
+#[test]
+fn move_rotate_and_scale_show_all_three_axes() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for tool in [Tool::Move, Tool::Rotate, Tool::Scale, Tool::Transform] {
+        let mut a = started(|a| a.activate(tool)).unwrap();
+        draw(&mut a, &ctx, SIZE, vec![]);
+        let from = open_space(&a);
+        let labels = labels_after_drag(&mut a, &ctx, from, from + vec2(50., 0.));
+        let group = labels[0].strip_suffix(" X").expect("X first");
+        let expected = ["X", "Y", "Z"].map(|axis| format!("{group} {axis}"));
+        assert_eq!(labels, expected, "{tool:?}");
+    }
+}
+
+/// MH-40, MH-42: one row, all boxes at one height and inside the view, also
+/// in a narrow one.
+#[test]
+fn the_boxes_stand_in_one_row_inside_the_view() {
+    let ctx = Context::default();
+    theme::install(&ctx);
+    for size in [SIZE, vec2(900., 640.)] {
+        let mut a = started(|a| a.activate(Tool::Move)).unwrap();
+        a.toggle_maximized(a.active_view);
+        draw(&mut a, &ctx, size, vec![]);
+        draw(&mut a, &ctx, size, vec![]);
+        let view = a.view_rects[&a.active_view];
+        let from = view.left_center() + vec2(12., 0.);
+        let press = |pressed, at| crate::tests::pointer(at, pressed, Modifiers::NONE);
+        draw(&mut a, &ctx, size, vec![Event::PointerMoved(from)]);
+        draw(&mut a, &ctx, size, vec![press(true, from)]);
+        for k in 1..=3 {
+            let at = from + vec2(12., -6.) * k as f32;
+            draw(&mut a, &ctx, size, vec![Event::PointerMoved(at)]);
+        }
+        let to = from + vec2(36., -18.);
+        draw(&mut a, &ctx, size, vec![press(false, to)]);
+        draw(&mut a, &ctx, size, vec![]);
+        let layer = egui::LayerId::new(egui::Order::Foreground, Id::new("value-strip"));
+        let boxes: Vec<Rect> = crate::numeric_tab::fields_in_layer(&ctx, layer)
+            .into_iter()
+            .map(|id| ctx.read_response(id).unwrap().rect)
+            .collect();
+        assert_eq!(boxes.len(), 3, "{size:?}");
+        for pair in boxes.windows(2) {
+            assert_eq!(pair[0].top(), pair[1].top());
+            assert!(pair[0].right() < pair[1].left());
+        }
+        for field in boxes {
+            assert!(view.contains_rect(field), "{field:?} in {view:?}");
+        }
+    }
+}
+
+/// MH-31: a new drag shows its own values, none left from the last one.
+#[test]
+fn a_new_drag_shows_only_its_own_values() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    assert_eq!(a.value_strip_keys(), ["inset", "shift"]);
+    let from = open_space(&a);
+    let to = from + vec2(60., 0.);
+    haul(
+        &mut a,
+        &ctx,
+        PointerButton::Secondary,
+        from,
+        to,
+        Modifiers::NONE,
+    );
+    assert_eq!(a.value_strip_labels(), ["Segments"]);
+}
+
+/// MH-26: the wheel over the strip zooms the view under it.
+#[test]
+fn the_wheel_over_it_zooms_the_view() {
+    let ctx = Context::default();
+    let mut a = bevel_dragged(&ctx);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let on = *a.overlay_rects.last().expect("the strip is drawn");
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(on.center())]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.pointer_on_value_strip(&ctx).is_some());
+    let before = a.camera.distance;
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0., 100.),
+        modifiers: Modifiers::NONE,
+    };
+    draw(&mut a, &ctx, SIZE, vec![wheel]);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    assert!(a.camera.distance != before);
+}
+
+/// A click that changes a number (a curve's new point) isn't a drag, and
+/// the panel's own field stays the one the app knows by name.
+#[test]
+fn a_click_shows_nothing_and_the_panel_keeps_its_field() {
+    let ctx = Context::default();
+    let a = bevel_dragged(&ctx);
+    let strip = *a.overlay_rects.last().expect("the strip is drawn");
+    assert!(!strip.contains_rect(a.field_rects["inset"]));
+
+    let mut a = started(|a| a.activate(Tool::Move)).unwrap();
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let at = open_space(&a);
+    let press = |pressed| crate::tests::pointer(at, pressed, Modifiers::NONE);
+    draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(at)]);
+    draw(&mut a, &ctx, SIZE, vec![press(true)]);
+    a.editor.session.live.as_mut().unwrap().params.delta.x += 1.;
+    draw(&mut a, &ctx, SIZE, vec![]);
+    draw(&mut a, &ctx, SIZE, vec![press(false)]);
+    assert!(a.value_strip_keys().is_empty());
+}

@@ -964,6 +964,9 @@ pub(crate) fn take_reset() -> bool {
 pub(crate) fn row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     #[cfg(test)]
     crate::ui_inventory::row(label);
+    if super::captions::on() {
+        return super::captions::row(ui, label, add);
+    }
     let (rects, response) = frame(ui, Some(label), "");
     #[cfg(test)]
     crate::ui_inventory::row_rect(label, rects.field);

@@ -76,8 +76,11 @@ impl Operandi {
                 let (handle_rect, field_rect) = scrub::split(ui.max_rect());
                 handle = Some(scrub::handle(ui, handle_rect, key, scrubbing));
                 // Every row of a group gives up the button's width so the
-                // three fields line up; only the first row draws it.
-                let field_rect = match (&link, link_mode) {
+                // three fields line up; only the first row draws it. Side
+                // by side (the value strip) there is none: the group's link
+                // still counts, and its button stays in the panel.
+                let button = link.as_ref().filter(|_| !crate::form::captions::on());
+                let field_rect = match (button, link_mode) {
                     (Some((_, axis)), Some(mode)) => {
                         let (link_rect, rest) = crate::link_mode::LinkMode::split(field_rect);
                         if *axis == 0 {

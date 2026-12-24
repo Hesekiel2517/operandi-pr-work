@@ -478,6 +478,18 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   exports. A kit may give each primitive its own colour; without one it
   uses the theme role's colour. A selected item always draws in the
   selection colour. [OP] (Jason 2026-12-22.)
+- **UIC-332** Value strip: a drag in a view shows the values it changes in
+  a row at that view's bottom centre, for every tool with number fields:
+  at most three, by name, whether a handle, a haul or the tool's own drag
+  changes them; Move, Rotate and Scale show X, Y and Z together. It stays 1 s after the last change or the release, then
+  fades; while the pointer is on it or a value is open it stays. [ref] The boxes
+  are the tool's own number fields (UIC-51..57) with their names in small
+  text below; a group's link still counts, its button stays in the panel. While it shows, **Tab** or
+  **Enter** opens the first one, Tab moves on, and Enter gives the
+  keyboard back to the view; once it is gone both keys do their usual job.
+  Channel Haul has its own panel (UIC-66) and shows no strip. (Approved
+  deviation, Jason 2026-12-24: every tool shows it, also where the
+  reference shows none.)
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -1630,3 +1642,4 @@ UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
 UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
+UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
