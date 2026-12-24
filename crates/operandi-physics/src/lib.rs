@@ -163,6 +163,8 @@ pub use whitewater::{
 };
 
 #[cfg(test)]
+mod avbd_fast_tests;
+#[cfg(test)]
 mod avbd_tests;
 #[cfg(test)]
 mod body_rules_tests;
