@@ -606,7 +606,23 @@ impl Operandi {
         }
         // +: add a panel from the registry (UIC-156).
         let plus = Rect::from_min_size(pos2(x + 2., strip.top()), vec2(PLUS, 22.));
+        if let Some(kind) = Self::group_plus_menu(group, ui, plus, open_elsewhere, detached) {
+            action = TabAction::Add(kind);
+        }
+        (responses, action)
+    }
+
+    /// The "+" after a group's tabs (UIC-156): its menu lists every
+    /// registered panel by category. Returns the panel picked.
+    fn group_plus_menu(
+        group: &mut PanelGroup,
+        ui: &mut Ui,
+        plus: Rect,
+        open_elsewhere: &[PanelKind],
+        detached: &[PanelKind],
+    ) -> Option<PanelKind> {
         group.plus_rect = plus;
+        let mut picked = None;
         let button = ui
             .put(plus, Button::new("+").frame(false))
             .on_hover_text("Add a panel to this group");
@@ -630,14 +646,14 @@ impl Operandi {
                             response
                         };
                         if response.clicked() {
-                            action = TabAction::Add(t.kind);
+                            picked = Some(t.kind);
                             ui.close();
                         }
                     }
                 });
             }
         });
-        (responses, action)
+        picked
     }
 }
 
