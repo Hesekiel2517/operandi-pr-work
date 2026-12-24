@@ -269,6 +269,27 @@ pub(super) fn field(
     }
 }
 
+/// The error outline of a field whose typed text was refused.
+fn outline_refused(ui: &Ui, rect: Rect) {
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(RADIUS),
+        Stroke::new(1.0f32, theme::error()),
+        StrokeKind::Inside,
+    );
+}
+
+/// In the value strip a field that isn't open shows fewer digits (UIC-332).
+/// Returns whether `text` was shortened.
+fn shorten(text: &mut String, unit: Unit) -> bool {
+    let short = crate::scrub::short_text(text, unit.scrub());
+    let shortened = short.is_some();
+    if let Some(short) = short {
+        *text = short;
+    }
+    shortened
+}
+
 /// UIC-90: the standard number field, value left-aligned with its unit,
 /// mini-slider arrows at the right (drag them to change the value; Shift
 /// coarser, Option finer, as in Tool Properties).
@@ -299,13 +320,9 @@ fn number(
         None if mixed => MIXED.to_owned(),
         None => unit.format(*value),
     };
+    let short = !(focused || refused || mixed) && shorten(&mut text, unit);
     if refused {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(RADIUS),
-            Stroke::new(1.0f32, theme::error()),
-            StrokeKind::Inside,
-        );
+        outline_refused(ui, rect);
     }
     let edit = ui.put(
         text_rect.shrink2(vec2(INSET, 0.)),
@@ -323,12 +340,12 @@ fn number(
         fields.focus = None;
     }
     let mut changed = false;
-    if edit.has_focus() && edit.gained_focus() && !refused && mixed {
+    if edit.has_focus() && edit.gained_focus() && !refused && (mixed || short) {
         text = unit.format(*value);
     }
     // Tab and Shift+Tab move between the form's fields (UIC-51).
     crate::numeric_tab::register(ui, &edit, Some(&text));
-    let shown = if mixed {
+    let shown = if mixed || short {
         unit.format(*value)
     } else {
         text.clone()

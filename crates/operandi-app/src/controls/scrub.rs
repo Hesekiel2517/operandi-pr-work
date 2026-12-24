@@ -299,6 +299,32 @@ pub(crate) fn text_align() -> eframe::egui::Align {
     }
 }
 
+/// The short text shown for a number field's `text` in the value strip
+/// (UIC-332): at most three decimals, angles and percentages one. Only what
+/// is drawn: the field opens with its full text. `None` elsewhere, and for
+/// text that isn't a plain number.
+pub(crate) fn short_text(text: &str, kind: Kind) -> Option<String> {
+    use operandi_core::{numeric, units};
+    if !arrows_off() {
+        return None;
+    }
+    if kind == Kind::Distance {
+        let metres = numeric::parse_quantity(text, numeric::Quantity::Distance).ok()?;
+        return Some(units::format_distance_short(metres));
+    }
+    let end = text
+        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '.')))
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(end);
+    let decimals = match kind {
+        Kind::Angle | Kind::Percent => 1,
+        _ if unit.trim() == "%" => 1,
+        _ => 3,
+    };
+    let number = units::short_number(number.parse().ok()?, decimals);
+    Some(format!("{number}{unit}"))
+}
+
 /// Space between the handle and its text field.
 pub(crate) const GAP: f32 = 2.;
 

@@ -487,7 +487,11 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   the pointer is on it or a value is open it stays. [ref] The boxes are the
   tool's own number fields (UIC-51..57) without arrows, each value centred
   over its name in small text, see-through; dragging a value still changes
-  it. A group's link still counts, its button stays in the panel. The hint
+  it. They read short: at most three decimals, one for angles and
+  percentages, metres under one as millimetres (another Default Unit is
+  kept), and never 0 for a value that isn't; an open field shows the whole
+  number. The readout beside the handle writes distances the same way.
+  A group's link still counts, its button stays in the panel. The hint
   line under it fades out and the handle's readout moves clear. While it
   shows, **Tab** or **Enter** opens the value just dragged (the first of
   several), Tab moves on, and Enter gives the keyboard back to the view;
