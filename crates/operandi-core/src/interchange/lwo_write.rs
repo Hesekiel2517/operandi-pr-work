@@ -749,6 +749,7 @@ pub(super) fn write_in(
                 item.name
             ));
         }
+        left_out(&item.name, mesh, &mut notes);
         report.items += 1;
         report.polygons += mesh.faces.len() - other - long;
     }
@@ -769,6 +770,41 @@ pub(super) fn write_in(
     file.id(b"FORM").u32(size);
     file.0.extend(out.0);
     Ok(file.0)
+}
+
+/// Mesh data this writer has no chunk for, so it is named instead of
+/// vanishing. LightWave's subpatch weights (`MNVW`) are the nearest home
+/// for edge and vertex weights, but the format docs don't say what their
+/// values mean, so nothing is converted until that is measured.
+fn left_out(item: &str, mesh: &crate::Mesh, notes: &mut BTreeSet<String>) {
+    let a = &mesh.attributes;
+    let mut lost = Vec::new();
+    if !a.creases.is_empty() {
+        lost.push(format!("{} edge weight(s)", a.creases.len()));
+    }
+    if !a.vertex_weights.is_empty() {
+        lost.push(format!(
+            "{} vertex subdivision weight(s)",
+            a.vertex_weights.len()
+        ));
+    }
+    for (what, names) in [
+        (
+            "polygon selection set",
+            a.polygon_sets.keys().collect::<Vec<_>>(),
+        ),
+        ("edge selection set", a.edge_sets.keys().collect()),
+        ("per-polygon weight map", a.corner_weights.keys().collect()),
+        ("vertex map", a.typed_maps.keys().collect()),
+    ] {
+        if !names.is_empty() {
+            let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+            lost.push(format!("{what} '{}'", names.join("', '")));
+        }
+    }
+    if !lost.is_empty() {
+        notes.insert(format!("{item}: {} not exported", lost.join(", ")));
+    }
 }
 
 fn surface_name(material: &str) -> String {

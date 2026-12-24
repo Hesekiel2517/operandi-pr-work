@@ -545,3 +545,33 @@ fn lwo_local_corpus() {
     }
     assert_eq!(failed, 0);
 }
+
+#[test]
+fn mesh_data_without_an_lwo_home_is_named_in_the_notes() {
+    let mut scene = Scene::default();
+    scene.new_mesh_named(Some("Box".into())).unwrap();
+    let it = scene.items.last_mut().unwrap();
+    it.mesh = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap().into();
+    let a = &mut it.mesh.attributes;
+    a.creases.push(crate::MeshCrease {
+        a: 0,
+        b: 1,
+        weight: 1.,
+    });
+    a.polygon_sets.insert("Lid".into(), [0].into());
+    let path = scratch("left_out").join("box.lwo");
+    for format in [ExportFormat::Lwo, ExportFormat::Lwo3] {
+        let report = export(&path, &scene, format).unwrap();
+        assert!(
+            report
+                .notes
+                .iter()
+                .any(|n| n == "Box: 1 edge weight(s), polygon selection set 'Lid' not exported"),
+            "{:?}",
+            report.notes
+        );
+    }
+    scene.items[0].mesh.attributes = Default::default();
+    let report = export(&path, &scene, ExportFormat::Lwo3).unwrap();
+    assert!(!report.notes.iter().any(|n| n.contains("not exported")));
+}
