@@ -1591,7 +1591,7 @@ impl crate::Editor {
                     }
                     let c = anim.channels.entry(k).or_insert_with(|| AnimChannel {
                         curve: Curve {
-                            keys: Vec::new(),
+                            keys: Default::default(),
                             stepped,
                             ..Default::default()
                         },

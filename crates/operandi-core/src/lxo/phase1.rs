@@ -185,7 +185,7 @@ pub(super) fn read(
     if let Some(shaders) = shaders {
         // The tree was validated separately. Item masks name the same
         // mesh IDs as the scene conversion above.
-        candidate.scene.shader_tree = shaders.tree;
+        candidate.scene.shader_tree = shaders.tree.into();
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
     super::acs3_import::rebuild(&mut candidate, acs3);
