@@ -110,6 +110,13 @@ fn airbrush_paints_on_drag() {
 fn smooth_brush_smooths_where_it_paints() {
     let ctx = Context::default();
     let mut a = box_app();
+    // An even box is as smooth as it gets: pull its corners out unevenly.
+    for (v, p) in (a.editor.scene.active_mut().unwrap().mesh.vertices)
+        .iter_mut()
+        .enumerate()
+    {
+        *p *= 1. + v as f64 * 0.05;
+    }
     let before = a.editor.scene.active().unwrap().mesh.clone();
     a.execute("operandi.topology.tool \"Smooth Brush\"");
     let Some(Falloff::Airbrush(mut brush)) = a.editor.spatial_falloff else {

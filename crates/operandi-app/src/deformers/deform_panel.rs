@@ -113,7 +113,7 @@ pub(crate) fn deform_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Para
             |p, m| p.smooth.method = m,
         )
         // Beyond Modo (Taz's laplacian kit).
-        .tip("Average pulls each point toward its neighbours. Curvature Flow follows the surface's angles: it removes noise and keeps the shape, and a high Strength stays stable"),
+        .tip("Average takes small bumps away and leaves wide curves alone. Curvature Flow follows the surface's angles: it removes noise and keeps the shape, and a high Strength stays stable"),
     )
     .field(plain(
         "smooth_strength",
