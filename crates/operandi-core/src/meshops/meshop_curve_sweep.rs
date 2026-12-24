@@ -182,6 +182,13 @@ fn join_coincident(mut mesh: Mesh, size: f64) -> Mesh {
 }
 
 impl TypedOp for CurveSweepOp {
+    /// CSW-61, the maintainer's choice (2026-12-24) and an approved
+    /// difference from the reference: a newly added step starts with Flip
+    /// on, so its tube comes out right side out. What Flip means and its
+    /// value in files that don't say (off) stay as they are.
+    fn created(values: &mut serde_json::Value, _picked: &[u64]) {
+        values["flip"] = true.into();
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
         if !self.make_polys {
             return Ok(ctx.input.clone());

@@ -5,6 +5,9 @@ Notable changes, newest first. The day-to-day build log is
 
 ## Unreleased
 
+- A newly added **Curve Sweep** step has **Flip** on, so its tube faces
+  outward. Steps in saved scenes keep their setting.
+
 - Particles read **radius** (their size) and sand reads **cohesion**
   (pascals that hold grains together), so rules can grow particles or
   make sand wet.

@@ -1979,7 +1979,7 @@ impl Operandi {
             return;
         };
         let values = kind.values();
-        let defaults = def.defaults();
+        let defaults = def.starting_values();
         let lists = self.field_lists(item, &*def);
         let mut open_editor: Option<(String, String)> = None;
         let mut changes = serde_json::Map::new();
