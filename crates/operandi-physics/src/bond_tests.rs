@@ -62,6 +62,7 @@ fn bar(count: u64, start: Vec3, break_force: Option<f32>) -> SimSetup {
                 break_force,
                 break_torque: None,
                 collide_connected: false,
+                follows: None,
             });
         }
     }
@@ -141,6 +142,7 @@ both_solvers! {
                 break_force: Some(400.0),
                 break_torque: None,
                 collide_connected: false,
+                follows: None,
             });
         }
         let sim = run(setup, 48);
@@ -158,6 +160,7 @@ both_solvers! {
             break_force: None,
             break_torque: None,
             collide_connected: false,
+            follows: None,
         });
         let sim = run(setup, 24);
         assert!(distance(position(&sim, 24, FIRST), [0.0, 2.0, 0.0]) < 0.05);
@@ -400,6 +403,7 @@ fn a_joint_follows_its_piece_off_the_compound() {
         break_force: None,
         break_torque: None,
         collide_connected: false,
+        follows: None,
     });
     let sim = run(setup.clone(), 24);
     assert!(broken(&sim, 24).contains(&ConstraintId(1)));

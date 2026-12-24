@@ -350,3 +350,25 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     the plane 180° about X: the same. A sphere with its top half deleted,
     made a Collider, and a smaller cube of Liquid in it: the bowl holds
     the water.
+64. Coupled constraints. Two 1 m boxes 0.2 m thick standing apart on
+    edge, each made Dynamic with a Hinge to the world through its
+    centre, hinge axes along Z. On the first hinge switch the Motor on
+    (2 rad/s). On the second, under Follow, pick the first and set Ratio
+    to -0.5. Play: the second box turns the other way at half the speed,
+    and after several turns still keeps the ratio. Set Ratio to -2: it
+    turns twice as fast. Make a third box with a Slider (X axis
+    sideways) and let it follow the first hinge with Ratio 0.1: it slides
+    back and forth as a rack would. Two loads on vertical sliders, one
+    twice as heavy, the second following the first with -1: the heavy one
+    sinks, the light one rises as far. Pick Nothing under Follows: the
+    Ratio row greys out. Save, reopen: Follows and Ratio are kept.
+65. Linked copies. A floor collider and a thin box ridge 1 m up. An
+    Instancer puts a 0.2 m cube on eight points in a row 0.25 m apart
+    above the ridge; make it Dynamic. Under Link Copies choose Add Link
+    Constraint: a Ball constraint appears and Link With names it. Play:
+    the row drapes over the ridge as one chain and its ends hang down;
+    pick Nothing and play again: the cubes fall apart. Change the
+    pattern to a Hinge, turned so its X axis is the cubes' Z: the chain
+    only folds about Z. Put the points on a ring and switch Closed Loop
+    on: the ring stays closed. Save, reopen: Link With and Closed Loop
+    are kept.

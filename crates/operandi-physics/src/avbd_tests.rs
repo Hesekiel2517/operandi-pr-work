@@ -229,6 +229,7 @@ fn newtons_cradle_passes_the_swing_through() {
             break_force: None,
             break_torque: None,
             collide_connected: false,
+            follows: None,
         });
     }
     let start = length * (1.0 - cos30);

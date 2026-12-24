@@ -65,6 +65,8 @@ pub struct RapierSolver {
     anchor: Option<RigidBodyHandle>,
     /// Forces and goals (forces.rs).
     field: ForceField,
+    /// Joints that follow other joints (joint_couple.rs).
+    couplings: crate::joint_couple::Couplings,
     substeps: u32,
     /// Each body's mass setting, in `bodies` order, for a reshaped one.
     masses: Vec<MassSpec>,
@@ -182,6 +184,7 @@ impl RapierSolver {
             pushed: Vec::new(),
             anchor,
             field: ForceField::new(&setup.forces, &setup.goals, &Clock::new(s)),
+            couplings: crate::joint_couple::Couplings::new(&setup.constraints, &setup.bodies),
             substeps: s.substeps,
             masses: setup.bodies.iter().map(|b| b.mass).collect(),
             dynamic: (setup.bodies.iter())
@@ -300,6 +303,63 @@ impl RapierSolver {
             let angvel = body.angvel() + vector(push.angular);
             body.set_linvel(linvel, true);
             body.set_angvel(angvel, true);
+        }
+    }
+
+    /// Moves coupled joints on together for the coming substep
+    /// (joint_couple.rs).
+    fn apply_couplings(&mut self) {
+        if self.couplings.is_empty() {
+            return;
+        }
+        let h = self.world.integration_parameters.dt;
+        let ids = self.couplings.bodies();
+        let slots: Vec<Option<usize>> = (ids.iter())
+            .map(|&id| self.bodies.binary_search_by_key(&id, |s| s.id).ok())
+            .collect();
+        let seen: Vec<_> = (slots.iter())
+            .map(|slot| {
+                let slot = &self.bodies[(*slot)?];
+                let body = self.world.bodies.get(slot.handle)?;
+                let piece = *body.position() * rapier_pose(slot.local);
+                let mass = body.mass();
+                let free = body.is_dynamic() && mass.is_finite() && mass > 0.0;
+                let turn = Matrix::from_quat(body.position().rotation);
+                let local = body
+                    .mass_properties()
+                    .local_mprops
+                    .reconstruct_inertia_matrix();
+                let inv_inertia = if free && local.determinant() > 0.0 {
+                    turn * local.inverse() * turn.transpose()
+                } else {
+                    Matrix::ZERO
+                };
+                Some(crate::joint_couple::CoupledBody {
+                    origin: piece.translation,
+                    rotation: piece.rotation,
+                    com: body.center_of_mass(),
+                    linear: body.linvel(),
+                    angular: body.angvel(),
+                    inv_mass: if free { 1.0 / mass } else { 0.0 },
+                    inv_inertia,
+                })
+            })
+            .collect();
+        let changes = self.couplings.velocity_changes(&seen, h);
+        for (slot, (dv, dw)) in slots.into_iter().zip(changes) {
+            let Some(slot) = slot else {
+                continue;
+            };
+            let handle = self.bodies[slot].handle;
+            let Some(body) = self.world.bodies.get_mut(handle) else {
+                continue;
+            };
+            if !body.is_dynamic() || (dv == Vector::ZERO && dw == Vector::ZERO) {
+                continue;
+            }
+            let (v, w) = (body.linvel() + dv, body.angvel() + dw);
+            body.set_linvel(v, true);
+            body.set_angvel(w, true);
         }
     }
 
@@ -600,6 +660,7 @@ impl RapierSolver {
         for substep in 0..self.substeps {
             self.drive_kinematics(frame, substep);
             self.apply_forces(frame, substep);
+            self.apply_couplings();
             if self.bonds_hold() {
                 self.step_breaking(frame, substep);
             } else {
@@ -826,8 +887,10 @@ impl Solver for RapierSolver {
     }
 
     fn snapshot(&self) -> Result<Vec<u8>> {
-        postcard::to_stdvec(&(&self.world, self.bond_state()))
-            .map_err(|e| PhysicsError::Solver(format!("snapshot: {e}")))
+        let mut bytes = postcard::to_stdvec(&(&self.world, self.bond_state()))
+            .map_err(|e| PhysicsError::Solver(format!("snapshot: {e}")))?;
+        self.couplings.seal(&mut bytes)?;
+        Ok(bytes)
     }
 
     fn reshape(&mut self, body: BodyId, points: &[Vec3]) -> Result<()> {
@@ -879,6 +942,8 @@ impl Solver for RapierSolver {
     }
 
     fn restore(&mut self, snapshot: &[u8]) -> Result<()> {
+        let mut couplings = self.couplings.clone();
+        let snapshot = couplings.unseal(snapshot)?;
         let (world, bonds): (PhysicsWorld, BondState) = postcard::from_bytes(snapshot)
             .map_err(|e| PhysicsError::Solver(format!("restore: {e}")))?;
         let other = || {
@@ -939,6 +1004,7 @@ impl Solver for RapierSolver {
             slot.anchor = anchor;
         }
         self.world = world;
+        self.couplings = couplings;
         Ok(())
     }
 }
