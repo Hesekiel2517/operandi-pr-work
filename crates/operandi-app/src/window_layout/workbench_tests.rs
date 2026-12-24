@@ -801,7 +801,7 @@ fn paint_dump_model_tabs() {
 }
 
 /// Where `text` was drawn in `out` (the first text shape that is exactly it).
-fn text_rect(out: &egui::FullOutput, text: &str) -> Option<Rect> {
+pub(crate) fn text_rect(out: &egui::FullOutput, text: &str) -> Option<Rect> {
     out.shapes.iter().find_map(|s| match &s.shape {
         egui::epaint::Shape::Text(t) if t.galley.text() == text => {
             Some(t.galley.rect.translate(t.pos.to_vec2()))

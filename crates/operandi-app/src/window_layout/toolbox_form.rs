@@ -1067,6 +1067,7 @@ impl Operandi {
         } else if response.clicked() {
             self.run_form_line(ui, control, line);
         }
+        self.pick_opener_menu(&response, line);
         let tip = self.button_tooltip(control, line).unwrap_or_default();
         let tip = crate::ui_text::with_cut_text(&response, &tip);
         if !tip.is_empty() {

@@ -1304,7 +1304,8 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   Update (the maintainer, 2026-12-24): Edit Workbench opens it in its own
   pinned popover beside the tool bar, which goes back to its tools; Done
   closes it. While Pick to Add is on, a tab, tool set or panel button opens
-  as usual instead of being added. A Dynamic Toolbox has the same button,
+  as usual instead of being added; right-click > Add This Button adds the
+  button itself. A Dynamic Toolbox has the same button,
   Edit Toolbox, for the group its selection mode shows; its edits stay in
   it and never change the toolbox tabs it was made from.
 - **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find

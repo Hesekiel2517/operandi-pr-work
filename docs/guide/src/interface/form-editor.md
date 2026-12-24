@@ -141,7 +141,9 @@ You don't need the Form Editor to change a Dynamic Toolbox:
    lists the tools for the selection mode you are in.
 2. Click **Pick to Add**, then click any tool in the toolbox, a menu entry
    or a Command History line to add it. Clicking a tab or a tool set opens
-   it, so you can get to the tools inside. **Esc** stops picking.
+   it, so you can get to the tools inside. To add a button that opens a tab
+   or a tool set, right-click it and choose **Add This Button**. **Esc**
+   stops picking.
 3. Drag a tool to move it. Right-click one to rename, duplicate or delete
    it.
 4. Switch selection mode to edit that mode's tools, and click **Done** when
