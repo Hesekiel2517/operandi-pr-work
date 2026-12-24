@@ -5434,7 +5434,13 @@ fn world_shader(materials: &str) -> String {
     // Instancer copies drawn by instancing (instance_draw.rs).
     crate::graphics::instance_draw::with_instanced_entries(
         &shader,
-        &["vs_fill", "vs_fill_slim", "vs_edge", "vs_pull"],
+        &[
+            "vs_fill",
+            "vs_fill_slim",
+            "vs_fill_copy",
+            "vs_edge",
+            "vs_pull",
+        ],
     )
 }
 #[cfg(test)]
@@ -5635,6 +5641,67 @@ fn lean_fill(in: LeanOut) -> FillOut {
   f.inst_r0 = vec4<f32>(1.0, 0.0, 0.0, 0.0); f.inst_r1 = vec4<f32>(0.0, 1.0, 0.0, 0.0); f.inst_r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
   return f;
 }
+// What a full fill's opaque pass hands its pixels: `FillOut` without
+// `world` (it follows from `rel`) and without the Instancer copy's rows
+// (this entry draws no copies). A third fewer numbers kept per corner.
+struct TrimOut {
+  @builtin(position) @invariant position: vec4<f32>,
+  @location(0) color: vec4<f32>,
+  @location(1) normal: vec3<f32>,
+  @location(2) map: vec4<f32>,
+  @location(3) local: vec3<f32>,
+  @location(4) uv: vec2<f32>,
+  @location(5) @interpolate(flat) program: u32,
+  @location(6) tint_w: vec4<f32>,
+  @location(7) tint_d: vec4<f32>,
+  @location(8) rel: vec3<f32>,
+};
+@vertex fn vs_fill_trim(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) c: vec4<f32>, @location(3) m: vec4<f32>, @location(4) uv: vec2<f32>, @location(5) program: u32, @location(6) tw: vec4<f32>, @location(7) td: vec4<f32>) -> TrimOut {
+  let f = diffuse_vertex(diffuse, p, n, c, m, uv, program);
+  var out: TrimOut; out.position = f.position; out.color = f.color; out.normal = f.normal; out.map = f.map;
+  out.local = f.local; out.uv = f.uv; out.program = f.program; out.tint_w = tw; out.tint_d = td; out.rel = f.rel;
+  if (glassy(out.program)) { out.position = vec4<f32>(0.0, 0.0, 2.0, 1.0); }
+  return out;
+}
+// `vs_fill`'s outputs again from `vs_fill_trim`'s. The rows are those of
+// a mesh that is no copy (`fill_vertex` with `inst_m` at one).
+fn trim_fill(in: TrimOut) -> FillOut {
+  var f: FillOut; f.position = in.position; f.color = in.color; f.world = in.rel + cam.eye.xyz; f.normal = in.normal;
+  f.map = in.map; f.local = in.local; f.uv = in.uv; f.program = in.program;
+  f.tint_w = in.tint_w; f.tint_d = in.tint_d; f.rel = in.rel;
+  f.inst_r0 = vec4<f32>(1.0, 0.0, 0.0, 0.0); f.inst_r1 = vec4<f32>(0.0, 1.0, 0.0, 0.0); f.inst_r2 = vec4<f32>(0.0, 0.0, 1.0, 0.0);
+  return f;
+}
+// What a slim fill's Instancer copies hand their pixels: `LeanOut` and
+// the copy's rows, which material programs read normals with.
+struct LeanCopyOut {
+  @builtin(position) @invariant position: vec4<f32>,
+  @location(0) color: vec4<f32>,
+  @location(1) normal: vec3<f32>,
+  @location(2) map: vec4<f32>,
+  @location(3) local: vec3<f32>,
+  @location(4) @interpolate(flat) program: u32,
+  @location(5) rel: vec3<f32>,
+  @location(6) @interpolate(flat) inst_r0: vec4<f32>,
+  @location(7) @interpolate(flat) inst_r1: vec4<f32>,
+  @location(8) @interpolate(flat) inst_r2: vec4<f32>,
+};
+// Drawn only as `vs_fill_copy_inst` (instance_draw.rs).
+@vertex fn vs_fill_copy(@builtin(instance_index) diffuse: u32, @location(0) p: vec3<f32>, @location(1) n: u32, @location(2) c: vec4<f32>) -> LeanCopyOut {
+  let f = diffuse_vertex(diffuse, p, slim_normal(n), c, look.plain_map, vec2<f32>({no_uv}), 0u);
+  var out: LeanCopyOut; out.position = f.position; out.color = f.color; out.normal = f.normal; out.map = f.map;
+  out.local = f.local; out.program = f.program; out.rel = f.rel;
+  out.inst_r0 = f.inst_r0; out.inst_r1 = f.inst_r1; out.inst_r2 = f.inst_r2;
+  return out;
+}
+// `vs_fill_slim_inst`'s outputs again from `vs_fill_copy_inst`'s.
+fn copy_fill(in: LeanCopyOut) -> FillOut {
+  var f: FillOut; f.position = in.position; f.color = in.color; f.world = in.rel + cam.eye.xyz; f.normal = in.normal;
+  f.map = in.map; f.local = in.local; f.uv = vec2<f32>({no_uv}); f.program = in.program;
+  f.tint_w = vec4<f32>(0.0); f.tint_d = vec4<f32>(0.0); f.rel = in.rel;
+  f.inst_r0 = in.inst_r0; f.inst_r1 = in.inst_r1; f.inst_r2 = in.inst_r2;
+  return f;
+}
 // VM-Q11: the Advanced style moves a corner along its normal by its
 // material's displacement (scene units, the item's own space), evaluated
 // here from the per-pixel list, so it follows every drag. Corners without
@@ -5709,6 +5776,8 @@ fn op_points(in: FillOut, flat: vec3<f32>, dlx: vec3<f32>, dly: vec3<f32>, dux: 
 }
 @fragment fn fs_fill(in: FillOut) -> @location(0) vec4<f32> { return fill_pixel(in); }
 @fragment fn fs_fill_lean(in: LeanOut) -> @location(0) vec4<f32> { return fill_pixel(lean_fill(in)); }
+@fragment fn fs_fill_trim(in: TrimOut) -> @location(0) vec4<f32> { return fill_pixel(trim_fill(in)); }
+@fragment fn fs_fill_copy(in: LeanCopyOut) -> @location(0) vec4<f32> { return fill_pixel(copy_fill(in)); }
 fn fill_pixel(in: FillOut) -> vec4<f32> {
   // Opaque scratch alpha carries effect eligibility until the composite.
   let curvature = look.curvature.y > 0.0 ||
@@ -6225,22 +6294,35 @@ struct DotOut { @builtin(position) position: vec4<f32>, @location(0) color: vec4
 @fragment fn fs_outline_mask() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
 "#;
 
-/// The vertex entry of a slim fill's opaque pass: `vs_fill_lean`, whose
-/// pixels get only what they need. The tests can pick `vs_fill_slim` as
-/// before (`FULL_FILL_TRIAL`), to compare the two.
-fn slim_fill_entry() -> &'static str {
+/// The vertex entry of an opaque fill pass: `lean`, whose pixels get only
+/// what they need, for `full`'s corners. The tests can pick `full` as
+/// before the lean entries (`FULL_FILL_TRIAL`), to compare the two.
+fn fill_entry(lean: &'static str, full: &'static str) -> &'static str {
     #[cfg(test)]
     if FULL_FILL_TRIAL.get() {
-        return "vs_fill_slim";
+        return full;
     }
-    "vs_fill_lean"
+    let _ = full;
+    lean
+}
+/// A slim fill's opaque pass.
+fn slim_fill_entry() -> &'static str {
+    fill_entry("vs_fill_lean", "vs_fill_slim")
+}
+/// The fragment entry that reads what vertex entry `entry` hands on.
+fn fill_pixel_entry(entry: &str) -> &'static str {
+    match entry {
+        "vs_fill_lean" => "fs_fill_lean",
+        "vs_fill_trim" => "fs_fill_trim",
+        "vs_fill_copy_inst" => "fs_fill_copy",
+        _ => "fs_fill",
+    }
 }
 #[cfg(test)]
 thread_local! {
-    /// Graphics made on this thread while this is set give slim fills
-    /// `vs_fill_slim`'s full outputs, as before `vs_fill_lean`
-    /// (`slim_fill_entry`). Per thread, so a test that sets it leaves the
-    /// tests running beside it alone: process-wide, another test's view
+    /// Graphics made on this thread while this is set give opaque fills
+    /// their full outputs, as before the lean entries (`fill_entry`). Per
+    /// thread, so a test that sets it leaves the tests beside it alone: process-wide, another test's view
     /// was made the old way now and then, and its pictures compared the
     /// two (2026-12-24, Mac merge check).
     pub(crate) static FULL_FILL_TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -6594,7 +6676,7 @@ fn instanced_pipelines(
             parts.layout,
             parts.samples,
             parts.shader,
-            "vs_fill_slim_inst",
+            fill_entry("vs_fill_copy_inst", "vs_fill_slim_inst"),
             &[SLIM_FILL, crate::graphics::instance_draw::INSTANCE_LAYOUT],
         ),
         edges: resident_pipeline(
@@ -6726,7 +6808,13 @@ fn fill_pipeline(
     samples: u32,
     shader: &wgpu::ShaderModule,
 ) -> wgpu::RenderPipeline {
-    fill_pipeline_for(device, layout, samples, shader, ("vs_fill", FULL_FILL))
+    fill_pipeline_for(
+        device,
+        layout,
+        samples,
+        shader,
+        (fill_entry("vs_fill_trim", "vs_fill"), FULL_FILL),
+    )
 }
 /// `fill_pipeline` for Instancer copies drawn by instancing
 /// (instance_draw.rs).
@@ -6777,11 +6865,7 @@ fn fill_pipeline_with(
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some(if entry == "vs_fill_lean" {
-                "fs_fill_lean"
-            } else {
-                "fs_fill"
-            }),
+            entry_point: Some(fill_pixel_entry(entry)),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: wgpu::TextureFormat::Rgba8Unorm,
@@ -7141,7 +7225,12 @@ impl ViewportGpu {
         let spawn = |module: String| {
             let (tx, rx) = std::sync::mpsc::channel();
             let (device, layout) = (device.clone(), layout.clone());
+            #[cfg(test)]
+            let trial = FULL_FILL_TRIAL.get();
             std::thread::spawn(move || {
+                // The asking thread's choice of entries (per thread).
+                #[cfg(test)]
+                FULL_FILL_TRIAL.set(trial);
                 let _ = tx.send(material_fill_set(&device, &layout, samples, &module));
             });
             rx
