@@ -131,6 +131,23 @@ struct MpmRun {
     volume: f32,
 }
 
+impl MpmRun {
+    /// The same body on cells `k` times as big; without its start frame,
+    /// which stepping doesn't read.
+    fn coarsened(&self, k: f32) -> MpmRun {
+        MpmRun {
+            desc: MpmDesc {
+                cell_size: self.desc.cell_size * k,
+                ..self.desc.clone()
+            },
+            law: self.law,
+            start: MpmFrame::default(),
+            mass: self.mass,
+            volume: self.volume,
+        }
+    }
+}
+
 pub(crate) struct MpmWorld {
     /// The graphics card's kernels, when the solver computes there and a
     /// card can (`mpm_world_gpu.rs`).
@@ -313,6 +330,17 @@ impl MpmWorld {
         {
             return;
         }
+        // A swollen body's points spread apart: its grid coarsens with them
+        // (mpm_swell.rs).
+        let coarse;
+        let run = match Swell::of(points, &run.law).cell_scale(run.desc.spacing, run.desc.cell_size)
+        {
+            k if k > 1.0 => {
+                coarse = run.coarsened(k);
+                &coarse
+            }
+            _ => run,
+        };
         let d = &run.desc;
         let gravity = self.gravity * d.gravity_scale;
         let mut substeps = self.substeps(run, points, gravity);

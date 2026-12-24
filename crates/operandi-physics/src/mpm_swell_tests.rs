@@ -1,9 +1,10 @@
 //! Material points that swell (`swell`, mpm_swell.rs): an elastic block
-//! grows to the size its points ask for, shrinks below 1 without
+//! grows to the size its points ask for and holds together when it
+//! swells far, shrinks below 1 without
 //! collapsing, eases a new size in over a frame and records it as
-//! `swollen`; swell 1 changes nothing, a liquid leaves it aside, wild
-//! values are held, the position-based solver swells too, and a swelling
-//! run resumes the same.
+//! `swollen`, also on a grid it shares; swell 1 changes nothing, a liquid
+//! leaves it aside, wild values are held, the position-based solver swells
+//! too, and a swelling run resumes the same.
 
 use std::sync::atomic::AtomicBool;
 
@@ -48,6 +49,46 @@ fn an_elastic_block_swells_to_the_size_it_asks_for() {
     assert_eq!(points(&sim, FRAMES).ids.len(), points(&sim, 1).ids.len());
 }
 
+/// How many pieces the points make: points nearer than `reach` belong
+/// to the same piece.
+fn pieces(p: &MpmFrame, reach: f32) -> usize {
+    let n = p.positions.len();
+    let mut root: Vec<usize> = (0..n).collect();
+    fn find(root: &mut [usize], i: usize) -> usize {
+        let mut i = i;
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    for i in 0..n {
+        for j in i + 1..n {
+            let d: f32 = (0..3)
+                .map(|a| (p.positions[i][a] - p.positions[j][a]).powi(2))
+                .sum();
+            if d < reach * reach {
+                let (a, b) = (find(&mut root, i), find(&mut root, j));
+                root[a] = b;
+            }
+        }
+    }
+    (0..n).filter(|&i| find(&mut root, i) == i).count()
+}
+
+#[test]
+fn a_block_swollen_far_holds_together() {
+    let sim = run(floating(MpmMaterial::elastic(), 3.0), FRAMES);
+    let end = points(&sim, FRAMES);
+    // As made the points are 5 cm apart; swollen 3 times, 15 cm.
+    assert_eq!(pieces(&end, 0.25), 1, "one piece");
+    let (least, most) = settled(&sim);
+    assert!(
+        least > 2.4 && most < 3.6,
+        "3 times as wide: {least}..{most}"
+    );
+}
+
 #[test]
 fn an_elastic_block_shrinks_below_1_without_collapsing() {
     let sim = run(floating(MpmMaterial::elastic(), 0.7), FRAMES);
@@ -71,6 +112,21 @@ fn a_new_size_is_eased_in_and_recorded_as_swollen() {
     let second = points(&sim, 2);
     let swollen = second.values.get(SWOLLEN).expect("the solver records it");
     assert!(swollen.iter().all(|&s| s == 1.5), "{swollen:?}");
+    let w = width(&sim, 2);
+    assert!(w > 1.2, "one frame in it has grown: {w}");
+}
+
+#[test]
+fn a_body_sharing_a_grid_swells_over_the_frame_too() {
+    let mut setup = floating(MpmMaterial::elastic(), 1.5);
+    let mut other = slab(
+        MpmMaterial::elastic(),
+        block([0.5, 0.4, -0.05], [0.7, 0.6, 0.05]),
+    );
+    other.id = MpmId(crate::mpm_tests::MPM + 1);
+    other.gravity_scale = 0.0;
+    setup.mpms.push(other);
+    let sim = run(setup, 2);
     let w = width(&sim, 2);
     assert!(w > 1.2, "one frame in it has grown: {w}");
 }

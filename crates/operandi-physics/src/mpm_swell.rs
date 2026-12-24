@@ -8,13 +8,18 @@
 //! reached (`swollen`, which the solver writes), so a jump in the value
 //! doesn't strike the body all at once: an elastic block told at once to
 //! be 0.7 of its size stored more energy than squeezing it flat takes,
-//! and collapsed to a point.
+//! and collapsed to a point. A body that swells far steps on a coarser
+//! grid, so its points, spread apart, still hold together.
 
 use parry3d::math::Matrix;
 
 use crate::mpm::MpmFrame;
 use crate::mpm_material::Law;
 use crate::values::{SWELL, SWELL_RANGE, SWOLLEN};
+
+/// The farthest apart, in cells, swollen points may be: as made, points
+/// are half a cell apart.
+const FAR: f32 = 0.75;
 
 /// Each point's size over one frame, as times its size as made; all
 /// empty when no point swells or the material is a liquid, which keeps no
@@ -74,6 +79,15 @@ impl Swell {
             let j = (a / b).powi(3);
             most.max(a.max(b).powi(3) * (j * (2.0 * j - 1.0)).max(1.0))
         })
+    }
+
+    /// How many times its cell size as made a body's grid needs this frame,
+    /// so that its most swollen points, `spacing` apart as made, stay at
+    /// most `FAR` cells apart: farther apart they no longer hold together
+    /// and the body falls into slabs.
+    pub(crate) fn cell_scale(&self, spacing: f32, cell: f32) -> f32 {
+        let most = (self.from.iter().chain(&self.to)).fold(0.0f32, |m, &s| m.max(s));
+        (most * spacing / (FAR * cell)).max(1.0)
     }
 
     /// Records the sizes reached as the points' `swollen`.

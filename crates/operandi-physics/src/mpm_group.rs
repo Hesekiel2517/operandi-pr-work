@@ -163,6 +163,9 @@ impl MpmWorld {
                 return;
             }
             let t = (k + 1) as f32 / substeps as f32;
+            for s in &mut states {
+                s.swell.ease(t);
+            }
             posed.clear();
             if d.collide {
                 self.pose_colliders(before, now, t, &mut posed);
