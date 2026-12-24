@@ -21,6 +21,7 @@ mod bvh;
 mod cad;
 #[cfg(test)]
 mod cad_tests;
+mod damaged_file;
 pub mod export_items;
 pub mod export_selected;
 mod fbx;
@@ -430,7 +431,11 @@ pub fn import(path: &Path) -> Result<Imported> {
     import_with(path, &UsdImportOptions::default())
 }
 
+pub use damaged_file::{guarded, is_guarded};
 pub use import_steps::{CANCELED, Progress, Steps};
+/// A program whose Alembic files are read in a helper process calls this
+/// first thing in `main` (operandi-alembic's helper.rs).
+pub use operandi_alembic::serve_if_asked as serve_alembic_if_asked;
 
 /// [`import`], with `usd` as a USD file's import options.
 pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
@@ -441,7 +446,7 @@ pub fn import_with(path: &Path, usd: &UsdImportOptions) -> Result<Imported> {
 /// they say the person canceled (import_steps.rs). USD files and file
 /// types a kit adds report only that they started.
 pub fn import_watched(path: &Path, usd: &UsdImportOptions, steps: Steps) -> Result<Imported> {
-    read_file(path, usd, steps)?.with_material_groups()
+    guarded(|| read_file(path, usd, steps)?.with_material_groups())
 }
 
 /// The reader for `path`'s type; [`import_watched`] finishes what it made.

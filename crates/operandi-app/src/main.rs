@@ -4353,6 +4353,9 @@ fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
     files::windows_console::prepare(&args);
     crate::kits::kit_worker::run_child_if_requested(&args);
+    // Alembic files are read by the app started again as a helper: a
+    // damaged one can crash the C++ library, and then only the helper ends.
+    operandi_core::interchange::serve_alembic_if_asked();
     // The app is its own MCP helper (Window > Copy MCP Setup): an AI app
     // starts it with --mcp-attach, and no window opens.
     if let Some(code) = crate::commands::mcp_setup::helper_mode(&args) {

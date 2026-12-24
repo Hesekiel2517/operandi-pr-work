@@ -141,6 +141,10 @@ folder):
 - Every imported mesh should go through `finish_mesh` in `mod.rs`. It
   splits keyhole polygons (Operandi meshes never hold them), records
   degenerate polygons and odd edges as notes, and validates the mesh.
+- A damaged file must be an error, not a crash. `damaged_file.rs`
+  `guarded` turns a reader's panic into one, for every caller of `import`.
+  It can't catch a crash in C++, so Alembic is read in a helper process
+  ([`operandi-alembic`](../../../operandi-alembic/README.md)).
 - FBX import is converted to Y-up metres by ufbx; other formats convert
   units themselves.
 - Alembic keeps mesh points and normals in local space. Its transform
