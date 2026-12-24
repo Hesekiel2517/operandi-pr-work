@@ -326,8 +326,7 @@ def _bridge(name, args):
     return _json.loads(text) if text else None
 
 
-def scene_info(under=None, name=None, kind=None, within=None, brief=False,
-               history=True, offset=None, limit=None):
+def scene_info(under=None, name=None, kind=None, within=None, brief=False, history=True, offset=None, limit=None):
     """The scene as a dict, as the MCP bridge's scene_info answers: items
     (id, name, kind, parent, visible, shown, transform, element counts and
     world bounds), selection, live_tool, symmetry, undo and redo (labels)

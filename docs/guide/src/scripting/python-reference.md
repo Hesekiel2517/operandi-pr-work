@@ -78,6 +78,10 @@ Writes the scene to an interchange file as File > Export does (the format from f
 
 Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "set" makes them the item selection (the first one primary), "add" adds them, "remove" takes them out, "toggle" flips each. One step for the whole list.
 
+### `operandi.scene_info(under=None, name=None, kind=None, within=None, brief=False, history=True, offset=None, limit=None)`
+
+The scene as a dict, as the MCP bridge's scene_info answers: items (id, name, kind, parent, visible, shown, transform, element counts and world bounds), selection, live_tool, symmetry, undo and redo (labels) and references. under (an item id), name ("Crate*"), kind ("mesh") and within ({"min": [x, y, z], "max": [x, y, z]} in metres) choose items; brief and history=False leave things out; offset and limit give a part, with total and, while more remain, next_offset. Changes nothing.
+
 ### `operandi.item_get(item, copies=False)`
 
 One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
@@ -278,6 +282,14 @@ Snapping as a dict: on, targets {name: ticked} for the selection mode in use, in
 
 Whether a command line can run now: {"enabled", "reason", "lit"}. reason says why it can't (what its greyed button's tooltip says) and lit is True when its button shows as on. An unknown command raises CommandError. Only the app answers it.
 
+### `operandi.pref(name)`
+
+A preference's value, by the name pref.value takes ("updates.channel"; help pref.value lists them): True or False, a number, text or a list. Percentages are fractions, angles are radians and colors are "#rrggbb", as pref.value takes them. An unknown name raises CommandError. Only the app answers it.
+
+### `operandi.layout()`
+
+The window's layout as a dict: name, and names (every layout, which run("layout.restore", name) shows). Only the app answers it.
+
 ### `operandi.message(text, title=None, kind="info")`
 
 Shows text in a dialog and waits until it is closed. kind is "info", "warning" or "error"; without a title the dialog is named after the kind, or after the command or script for "info". Without a window (headless, or python_run over the MCP bridge) the text is printed.
@@ -325,6 +337,10 @@ Calls fn(event) after something changed, on Operandi's turn; the answer's close(
 ### `operandi.settings`
 
 What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
+
+### `operandi.scene_data`
+
+What a kit keeps in the scene. operandi.scene_data.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. They are saved with the scene and undone with it, and stay in it when the kit is off or not installed. Each kit has its own; inside a kit's code kit= is known, a script gives it. For what belongs to the person and not to one scene, use operandi.settings.
 
 ### `operandi.panel_set(panel, key, value)`
 
