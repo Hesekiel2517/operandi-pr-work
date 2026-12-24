@@ -1,9 +1,17 @@
 //! `operandi.on` end to end: a kit that listens hears about what the
 //! person, its own jobs and the app do, and can only read while it does.
 use super::kit_tutorial_tests::{KitApp, app_with_kit, kit_table_turn, run_python, temp};
+use crate::python_ui_tests::TURN;
 use crate::*;
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::{MutexGuard, PoisonError};
+
+/// These tests turn on a kit and run Python, one at a time.
+fn turns() -> (MutexGuard<'static, ()>, MutexGuard<'static, ()>) {
+    let python = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    (python, kit_table_turn())
+}
 
 fn app(tag: &str) -> KitApp {
     let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/kits/hears_kit");
@@ -34,7 +42,7 @@ fn causes(events: &[Value], kind: &str) -> Vec<String> {
 
 #[test]
 fn a_kit_hears_of_edits_and_tells_its_own_from_the_persons() {
-    let _kits = kit_table_turn();
+    let _turns = turns();
     let mut a = app("hears-edits");
     heard(&mut a, "heard");
     let steps = a.editor.history.undo.len();
@@ -58,7 +66,7 @@ fn a_kit_hears_of_edits_and_tells_its_own_from_the_persons() {
 
 #[test]
 fn a_kit_hears_of_saving_another_scene_and_less_when_it_closes_a_listener() {
-    let _kits = kit_table_turn();
+    let _turns = turns();
     let mut a = app("hears-files");
     heard(&mut a, "heard");
     let path = temp("hears-files-scene").join("saved.opscene");
@@ -85,7 +93,7 @@ fn a_kit_hears_of_saving_another_scene_and_less_when_it_closes_a_listener() {
 
 #[test]
 fn a_kit_that_is_off_hears_nothing_and_costs_no_looking() {
-    let _kits = kit_table_turn();
+    let _turns = turns();
     let mut a = app("hears-off");
     assert!(
         a.kit_listens("another_kit", &["item_added".into()])

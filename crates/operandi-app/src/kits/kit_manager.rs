@@ -53,6 +53,8 @@ enum Ask {
     /// Turn kit `0` on: its trust summary (UIC-97).
     TurnOn(String, form::Dialog),
     TurnOnWorker(String, String, form::Dialog),
+    /// "I am developing this kit" for kit `0`.
+    Develop(String, form::Dialog),
     /// Remove kit `0`: deletes its folder.
     Remove(String, form::Dialog),
     /// A package that can't be installed, and why.
@@ -88,7 +90,11 @@ impl KitManager {
     pub(crate) fn ask_message(&self) -> Option<&str> {
         match &self.ask {
             Some(
-                Ask::TurnOn(_, d) | Ask::TurnOnWorker(_, _, d) | Ask::Remove(_, d) | Ask::Notice(d),
+                Ask::TurnOn(_, d)
+                | Ask::TurnOnWorker(_, _, d)
+                | Ask::Develop(_, d)
+                | Ask::Remove(_, d)
+                | Ask::Notice(d),
             ) => Some(d.rows[0].label.as_str()),
             None => None,
         }
@@ -368,6 +374,11 @@ impl Operandi {
                 }
                 _ => self.status = format!("Kit {id} stays off"),
             },
+            Ask::Develop(id, mut d) => match self.show_form(ctx, &mut d) {
+                form::Outcome::Ok => self.set_kit_developing(&id, true),
+                form::Outcome::Open => self.kit_manager.ask = Some(Ask::Develop(id, d)),
+                _ => self.status = format!("Kit {id} asks again when its files change"),
+            },
             Ask::Remove(id, mut d) => match self.show_form(ctx, &mut d) {
                 form::Outcome::Ok => {
                     let keep = if d.values.bool(KEEP_SETTINGS) {
@@ -432,12 +443,22 @@ impl Operandi {
                 message.push_str(
                     "\nThe worker runs with your account's file, program and network access.",
                 );
+                message.push_str("\nIt starts with Operandi from now on, until its files change.");
                 message.push_str(&format!("\nInstalled SHA-256: {}", package.digest));
                 let dialog = form::Dialog::confirm(title, &message).ok_label("Turn On");
                 Ask::TurnOnWorker(id.into(), package.digest, dialog)
             }
             Err(error) => Ask::Notice(form::Dialog::notice(title, &error)),
         });
+    }
+
+    /// Ask before kit `id` may change its own code without a review.
+    pub(crate) fn ask_develop_kit(&mut self, id: &str) {
+        let message = format!(
+            "Developing kit {id}?\nIt stays approved when its files change, so whatever is in its folder runs with your account's access. Use this only for a kit you write yourself.",
+        );
+        let d = form::Dialog::confirm("Develop Kit", &message).ok_label("Develop");
+        self.kit_manager.ask = Some(Ask::Develop(id.to_owned(), d));
     }
 
     /// Ask before removing kit `id` (its folder is deleted).
@@ -522,6 +543,14 @@ impl Operandi {
                         if let Some(label) = self.kit_pythons.workers.tool_label(&id) {
                             rows.push(Row::button(&format!("{id}.tool"), label));
                         }
+                        rows.push(
+                            Row::check(
+                                &format!("{id}.develop"),
+                                "I Am Developing This Kit",
+                                state.developing.contains(&id),
+                            )
+                            .tip("Stays approved when its files change. For a kit you write"),
+                        );
                     }
                     let adds = kit_adds(m);
                     if !adds.is_empty() {
@@ -546,8 +575,14 @@ impl Operandi {
                     // TODO: "Reset Import Options" per kit comes with the
                     // import options (branch kit-import-progress), which
                     // aren't on main yet.
-                    let new = if state.is_new(&id) { " · New" } else { "" };
-                    format!("{} {}{new}", m.kit.name, m.kit.version)
+                    let mark = if state.is_new(&id) {
+                        " · New"
+                    } else if state.developing.contains(&id) {
+                        " · Developing"
+                    } else {
+                        ""
+                    };
+                    format!("{} {}{mark}", m.kit.name, m.kit.version)
                 }
             };
             rows.push(Row::message(&format!("Folder {}", kit.dir.display())));
@@ -606,6 +641,8 @@ impl Operandi {
                     "on" if values.bool(key) => self.ask_turn_on_kit(id),
                     "on" => self.execute(&format!("operandi.kit.disable id:{id}")),
                     "turnOn" => self.ask_turn_on_kit(id),
+                    "develop" if values.bool(key) => self.ask_develop_kit(id),
+                    "develop" => self.set_kit_developing(id, false),
                     "tool" => self.execute(&format!("operandi.kit.tool id:{id}")),
                     "remove" => self.ask_remove_kit(id),
                     "show" => {

@@ -2,3 +2,6 @@
 # Written by scripts/scene-features.py when a feature lands. Don't edit it in
 # a pull request, and never change or remove a line (README.md).
 204 image_sequences
+205 constraint_follow
+206 flame_life
+207 replica_links

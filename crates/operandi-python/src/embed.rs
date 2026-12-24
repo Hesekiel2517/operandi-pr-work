@@ -1,7 +1,8 @@
 //! The embedded interpreter: one Python thread for the process, the
 //! native `_operandi` module, and the `operandi` module written in Python
 //! (operandi.py) on top of it.
-use crate::{Msg, Outcome, Printed, Reply, Request, Source};
+use crate::{Msg, Outcome, Printed, Reply, Request, SettingChange, Source};
+use operandi_kit_worker::{Outbox, Post};
 use pyo3::buffer::PyBuffer;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -10,15 +11,17 @@ use std::ffi::{CString, c_long};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The `operandi` module's Python half.
 const OPERANDI_PY: &str = include_str!("operandi.py");
 
-struct Job {
-    source: Source,
-    msgs: Sender<Msg>,
-    replies: Receiver<Reply>,
+pub(crate) struct Job {
+    pub(crate) source: Source,
+    pub(crate) msgs: Sender<Msg>,
+    pub(crate) replies: Receiver<Reply>,
+    /// Set by a Stop, which may come before the script's first line runs.
+    pub(crate) stopped: Arc<AtomicBool>,
 }
 
 struct Worker {
@@ -26,8 +29,12 @@ struct Worker {
     /// The Python thread's id (`PyThread_get_thread_ident`), for Stop.
     ident: AtomicU64,
     busy: AtomicBool,
+    stopped: Arc<AtomicBool>,
     version: String,
 }
+
+/// The way out of a kit's own process; empty in Operandi itself.
+static OUTBOX: OnceLock<Outbox> = OnceLock::new();
 
 static WORKER: OnceLock<Result<Worker, String>> = OnceLock::new();
 
@@ -65,7 +72,9 @@ pub(crate) fn start(source: Source) -> Result<(Receiver<Msg>, Sender<Reply>), St
         source,
         msgs: msgs_tx,
         replies: replies_rx,
+        stopped: w.stopped.clone(),
     };
+    w.stopped.store(false, Ordering::SeqCst);
     let sent = w.jobs.lock().unwrap_or_else(|e| e.into_inner()).send(job);
     if sent.is_err() {
         w.busy.store(false, Ordering::SeqCst);
@@ -81,9 +90,15 @@ pub(crate) fn interrupt() {
     if !w.busy.load(Ordering::SeqCst) {
         return;
     }
-    let ident = w.ident.load(Ordering::SeqCst) as c_long;
+    w.stopped.store(true, Ordering::SeqCst);
+    interrupt_thread(w.ident.load(Ordering::SeqCst));
+}
+
+/// Raises `KeyboardInterrupt` in the Python thread `ident`.
+pub(crate) fn interrupt_thread(ident: u64) {
+    let ident = ident as c_long;
     Python::attach(|_py| {
-        // SAFETY: the interpreter is initialised (the worker exists) and
+        // SAFETY: the interpreter is initialised (a script thread exists) and
         // this thread is attached for the call, as SetAsyncExc requires;
         // `ident` is the Python thread's own id and the exception type is
         // a borrowed static the interpreter owns.
@@ -131,8 +146,15 @@ fn initialize() -> Result<(), String> {
     initialize_interpreter(true)
 }
 
+/// The interpreter of a kit's own process, with the `operandi` module.
+pub(crate) fn initialize_kit_process(outbox: Outbox) -> Result<(), String> {
+    let _ = OUTBOX.set(outbox);
+    pyo3::append_to_inittab!(_operandi);
+    initialize_interpreter(false)
+}
+
 /// Called once in either the script thread or a dedicated kit subprocess.
-pub(super) fn initialize_interpreter(site_import: bool) -> Result<(), String> {
+fn initialize_interpreter(site_import: bool) -> Result<(), String> {
     use pyo3::ffi;
     let home = home()
         .map(CString::new)
@@ -181,6 +203,12 @@ pub(super) fn initialize_interpreter(site_import: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// The calling thread's id, for [`interrupt_thread`].
+pub(crate) fn this_thread() -> u64 {
+    // SAFETY: a plain query of the calling thread's id.
+    unsafe { pyo3::ffi::PyThread_get_thread_ident() as u64 }
+}
+
 fn spawn() -> Result<Worker, String> {
     let (jobs_tx, jobs_rx) = mpsc::channel::<Job>();
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(String, u64), String>>();
@@ -193,8 +221,7 @@ fn spawn() -> Result<Worker, String> {
             }
             let ready = Python::attach(|py| {
                 setup(py).map_err(|e| traceback(py, &e))?;
-                // SAFETY: a plain query of the calling thread's id.
-                let ident = unsafe { pyo3::ffi::PyThread_get_thread_ident() } as u64;
+                let ident = this_thread();
                 let version = Python::version_str()
                     .split_whitespace()
                     .next()
@@ -219,12 +246,13 @@ fn spawn() -> Result<Worker, String> {
         jobs: Mutex::new(jobs_tx),
         ident: AtomicU64::new(ident),
         busy: AtomicBool::new(false),
+        stopped: Arc::default(),
         version,
     })
 }
 
 /// Installs the `operandi` module and sends print() to the host.
-fn setup(py: Python<'_>) -> PyResult<()> {
+pub(crate) fn setup(py: Python<'_>) -> PyResult<()> {
     let code = CString::new(OPERANDI_PY).expect("no NUL in operandi.py");
     let module = PyModule::from_code(py, &code, c"operandi.py", c"operandi")?;
     py.import("sys")?
@@ -257,12 +285,23 @@ sys.stderr = _Out(True)
 }
 
 fn run_job(job: Job) {
+    let msgs = job.msgs.clone();
+    let outcome = run(job);
+    if let Ok(w) = worker() {
+        w.busy.store(false, Ordering::SeqCst);
+    }
+    let _ = msgs.send(Msg::Done(outcome));
+}
+
+/// Runs a job on this thread to its end; its calls go through `msgs`.
+pub(crate) fn run(job: Job) -> Outcome {
     let Job {
         source,
         msgs,
         replies,
+        stopped,
     } = job;
-    CURRENT.with(|c| *c.borrow_mut() = Some((msgs.clone(), Some(replies))));
+    CURRENT.with(|c| *c.borrow_mut() = Some((msgs, Some(replies))));
     let outcome = Python::attach(|py| {
         // A Stop that arrived after the last script ended mustn't hit this
         // one. SAFETY: clears this (attached) thread's own pending
@@ -271,7 +310,13 @@ fn run_job(job: Job) {
             let ident = pyo3::ffi::PyThread_get_thread_ident() as c_long;
             pyo3::ffi::PyThreadState_SetAsyncExc(ident, std::ptr::null_mut());
         }
-        match execute(py, &source) {
+        // One for this script that came before the line above went with it.
+        let ran = if stopped.load(Ordering::SeqCst) {
+            Err(pyo3::exceptions::PyKeyboardInterrupt::new_err(()))
+        } else {
+            execute(py, &source)
+        };
+        match ran {
             Ok(()) => Outcome {
                 ok: true,
                 ..Default::default()
@@ -285,10 +330,7 @@ fn run_job(job: Job) {
         }
     });
     CURRENT.with(|c| *c.borrow_mut() = None);
-    if let Ok(w) = worker() {
-        w.busy.store(false, Ordering::SeqCst);
-    }
-    let _ = msgs.send(Msg::Done(outcome));
+    outcome
 }
 
 fn execute(py: Python<'_>, source: &Source) -> PyResult<()> {
@@ -346,7 +388,12 @@ fn call_host(py: Python<'_>, request: Request) -> PyResult<Reply> {
     });
     let Some((msgs, replies)) = link else {
         return Err(pyo3::exceptions::PyRuntimeError::new_err(
-            "operandi calls work only from the script's own thread",
+            if OUTBOX.get().is_some() {
+                "Only a kit's commands, start, stop, timers and posted work can call Operandi: \
+                 hand this over with operandi.post(function)"
+            } else {
+                "operandi calls work only from the script's own thread"
+            },
         ));
     };
     if msgs.send(Msg::Request(request)).is_err() {
@@ -375,7 +422,7 @@ fn text_reply(reply: Reply) -> (bool, Option<String>) {
     match reply {
         Reply::Text(t) => (true, t),
         Reply::Failed(e) => (false, Some(e)),
-        Reply::Mesh(..) | Reply::Kit(_) | Reply::Waiting => (true, None),
+        Reply::Mesh(..) | Reply::Kit(_) | Reply::Answer(_) | Reply::Waiting => (true, None),
     }
 }
 
@@ -411,7 +458,8 @@ fn _operandi(m: &Bound<'_, PyModule>) -> PyResult<()> {
 ///
 /// Answers `(True, text)`, `(False, refusal)`, or `("kit", json)` when the
 /// line is a kit command that answers: operandi.py then calls the kit's
-/// function in place.
+/// function in place. `("answer", json)` is what such a command answered
+/// when it ran in another process.
 #[pyfunction]
 fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<String>)> {
     let request = match kind {
@@ -426,7 +474,11 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
             let (kit, key, value): (String, String, Vec<serde_json::Value>) =
                 serde_json::from_str(text)
                     .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-            Request::Settings(kit, Some((key, value.into_iter().next())))
+            let change = match value.into_iter().next() {
+                Some(value) => SettingChange::Keep(key, value),
+                None => SettingChange::Forget(key),
+            };
+            Request::Settings(kit, Some(change))
         }
         "listen" => {
             let (kit, kinds) = serde_json::from_str(text)
@@ -453,6 +505,10 @@ fn call(py: Python<'_>, kind: &str, text: &str) -> PyResult<(Py<PyAny>, Option<S
             });
             let state = "kit".into_pyobject(py)?.into_any().unbind();
             return Ok((state, Some(json.to_string())));
+        }
+        Reply::Answer(json) => {
+            let state = "answer".into_pyobject(py)?.into_any().unbind();
+            return Ok((state, json));
         }
         reply => text_reply(reply),
     };
@@ -490,6 +546,9 @@ fn write(text: &str, error: bool) {
                 text: text.into(),
                 error,
             }));
+        } else if let Some(outbox) = OUTBOX.get() {
+            // Operandi may be gone; so will this process be.
+            let _ = outbox.print(text, error);
         } else {
             // A kit's own thread, outside any job (kit_jobs.rs).
             crate::kit_jobs::print(text, error);
@@ -501,6 +560,11 @@ fn write(text: &str, error: bool) {
 #[pyfunction]
 #[pyo3(signature = (kit, label, timer=None))]
 fn kit_post(kit: &str, label: &str, timer: Option<(u64, u64)>) {
+    if let Some(outbox) = OUTBOX.get() {
+        let label = label.to_owned();
+        let _ = outbox.post(Post { label, timer });
+        return;
+    }
     crate::kit_jobs::push(crate::kit_jobs::posted_job(kit, label, timer));
 }
 
@@ -539,7 +603,7 @@ fn mesh_get(py: Python<'_>, item: Option<u64>, flat: bool) -> PyResult<MeshAnswe
             none(),
             none(),
         )),
-        Reply::Text(_) | Reply::Kit(_) | Reply::Waiting => Ok((
+        Reply::Text(_) | Reply::Kit(_) | Reply::Answer(_) | Reply::Waiting => Ok((
             false,
             "No mesh".into_pyobject(py)?.into_any().unbind(),
             none(),
@@ -955,6 +1019,11 @@ fn put_items(
         .collect::<PyResult<Vec<_>>>()?;
     if instances {
         operandi_core::item_put::find_instances(&mut puts);
+    }
+    if OUTBOX.get().is_some() {
+        // Built and checked where it arrives (kit_wire.rs).
+        let reply = call_host(py, Request::PutEntries(label, puts))?;
+        return Ok(text_reply(reply));
     }
     // Built and checked here, on the script's thread: the app's turn only
     // puts them in the scene.

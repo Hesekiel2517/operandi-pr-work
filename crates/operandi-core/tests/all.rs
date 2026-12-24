@@ -1032,6 +1032,8 @@ mod physics_cloth;
 mod physics_cloth_attach;
 #[path = "physics_constraint_axes.rs"]
 mod physics_constraint_axes;
+#[path = "physics_constraint_follow.rs"]
+mod physics_constraint_follow;
 #[path = "physics_constraints.rs"]
 mod physics_constraints;
 #[path = "physics_continua.rs"]
@@ -1052,6 +1054,8 @@ mod physics_fire_air;
 mod physics_fire_burn;
 #[path = "physics_fire_expansion.rs"]
 mod physics_fire_expansion;
+#[path = "physics_flame_life.rs"]
+mod physics_flame_life;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
@@ -1074,6 +1078,8 @@ mod physics_particle_push;
 mod physics_particles;
 #[path = "physics_point_values.rs"]
 mod physics_point_values;
+#[path = "physics_replica_links.rs"]
+mod physics_replica_links;
 #[path = "physics_replicas.rs"]
 mod physics_replicas;
 #[path = "physics_rope.rs"]
@@ -1555,6 +1561,8 @@ mod uv_ops;
 mod uv_project_relax;
 #[path = "uv_seams_symmetry.rs"]
 mod uv_seams_symmetry;
+#[path = "uv_several_meshes.rs"]
+mod uv_several_meshes;
 #[path = "uv_straighten.rs"]
 mod uv_straighten;
 #[path = "uv_tools_spec.rs"]

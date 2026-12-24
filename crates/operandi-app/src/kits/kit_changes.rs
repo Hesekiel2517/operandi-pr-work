@@ -3,12 +3,12 @@
 //!
 //! While a kit listens, the app looks for changes between scripts, once a
 //! frame ([`Operandi::kits_look`]; the comparing is operandi-core's
-//! `editor/scene_changes.rs`). What a kit asked for waits in its list and
+//! `kits/scene_changes.rs`). What a kit asked for waits in its list and
 //! one job hands it over, so a slow kit gets several changes at once
 //! instead of a growing queue. A look on either side of a kit's own job
 //! tells its edits from the person's.
 use crate::Operandi;
-use operandi_core::editor::scene_changes::{Change, KINDS, Watcher};
+use operandi_core::kits::scene_changes::{Change, KINDS, Watcher};
 use operandi_python::kit_jobs;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,6 +50,11 @@ impl KitChanges {
         if self.kits.is_empty() {
             *self = Self::default();
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn listens(&self, kit: &str) -> bool {
+        self.kits.contains_key(kit)
     }
 
     /// What waits for `kit`; it counts as heard.
@@ -104,7 +109,7 @@ impl Operandi {
             self.kit_pythons.changes.forget(kit);
             return Ok(());
         }
-        if !self.kit_pythons.running.contains_key(kit) {
+        if !self.kit_is_on(kit) {
             return Err(format!("Kit {kit} isn't running"));
         }
         if let Some(kind) = kinds.iter().find(|k| !KINDS.contains(&k.as_str())) {
@@ -123,9 +128,16 @@ impl Operandi {
         Ok(())
     }
 
+    /// Whether `kit` can hear: it runs here, or in a process of its own.
+    fn kit_is_on(&self, kit: &str) -> bool {
+        let kits = &self.kit_pythons;
+        kits.running.contains_key(kit) || kits.workers.jobs(kit).is_ok()
+    }
+
     /// Looks for changes since the last look and hands them out. `by` is
     /// the kit whose job just ran; `settled` is false during a drag.
     pub(crate) fn kits_look(&mut self, by: Option<&str>, settled: bool) {
+        self.forget_stopped_kits();
         let Some(mut seen) = self.kit_pythons.changes.seen.take() else {
             return;
         };
@@ -142,6 +154,18 @@ impl Operandi {
         if !found.is_empty() {
             let cause = by.map_or_else(|| cause.name().to_owned(), |kit| format!("kit:{kit}"));
             changes.hand_out(&cause, &found);
+        }
+    }
+
+    /// A kit's own process can end at any time, and a reload starts another.
+    fn forget_stopped_kits(&mut self) {
+        let listening = self.kit_pythons.changes.kits.keys();
+        let gone: Vec<String> = listening
+            .filter(|kit| !self.kit_is_on(kit))
+            .cloned()
+            .collect();
+        for kit in gone {
+            self.kit_pythons.changes.forget(&kit);
         }
     }
 

@@ -245,6 +245,16 @@ fn stop_interrupts_a_long_script() {
             .error
             .is_some_and(|t| t.contains("KeyboardInterrupt"))
     );
+    // Nor is a Stop lost that comes before the script's first line runs.
+    for _ in 0..50 {
+        let script = Script::start(Source::file_text("while True:\n    pass\n", "<loop>"));
+        let mut script = script.unwrap();
+        script.stop();
+        let end = Instant::now() + Duration::from_secs(10);
+        while script.pump(&mut host, Duration::from_millis(100)).is_none() {
+            assert!(Instant::now() < end, "the script didn't stop");
+        }
+    }
     // The next script isn't hit by a stale Stop.
     drop(_turn);
     assert_eq!(ok(&mut e, "print('next')"), "next\n");
@@ -1014,7 +1024,7 @@ fn settings_last_for_the_session_without_a_folder() {
 #[test]
 fn on_knows_every_kind_of_change_and_needs_the_app() {
     let mut e = Editor::default();
-    let kinds = operandi_core::editor::scene_changes::KINDS;
+    let kinds = operandi_core::kits::scene_changes::KINDS;
     let out = ok(
         &mut e,
         "import json, operandi

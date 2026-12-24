@@ -7,9 +7,10 @@
 ## Build log
 
 - Kit platform design step 2, section 2.3: `operandi.on(kind, fn)`. The
-  comparing is `operandi-core/src/editor/scene_changes.rs`; the app looks
+  comparing is `operandi-core/src/kits/scene_changes.rs`; the app looks
   once a frame while a kit listens (`operandi-app/src/kits/kit_changes.rs`).
-  API 4 workers' events are untouched.
+  Works the same for a kit in its own process; an API 4 kit's declared
+  events are untouched.
 - Different from the design: no 100 ms limit on a kit's function (Python has
   its own thread, and a slow kit gets several changes at once), polygon tags
   count as `mesh`, a `keys` word for animation, no `scene_closing`, one

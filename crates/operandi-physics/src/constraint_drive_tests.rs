@@ -75,6 +75,7 @@ fn wheel(kind: ConstraintKind, frames: i32) -> SimSetup {
             break_force: None,
             break_torque: None,
             collide_connected: false,
+            follows: None,
         }],
         constraint_tracks: Vec::new(),
         flips: Vec::new(),
