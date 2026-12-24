@@ -511,6 +511,18 @@ fn folds_back(mesh: &Mesh, origin: &[(Origin, bool)], width: f64) -> bool {
     false
 }
 
+/// Whether the shape crosses itself, by more than a sliver.
+fn crosses_itself(mesh: &Mesh, width: f64) -> bool {
+    let sliver = width * width * SLIVER_SHARE;
+    let mut all = triangles(mesh);
+    let pos = &all.pos;
+    all.tris.retain(|t| {
+        let [a, b, c] = t.map(|v| pos[v as usize]);
+        (b - a).cross(c - a).length() * 0.5 > sliver
+    });
+    self_intersection(&all).is_some()
+}
+
 /// What the result says when its strips cross other parts of it: closed and
 /// even enough for ST-10, but folded over itself.
 pub(crate) const FOLDED_STRIPS: &str = "The strips fold over the shape in places: make Strip Width smaller, or give the sources more polygons there";
@@ -642,7 +654,7 @@ fn with_strips(
                 problem: false,
             });
         }
-        if folds_back(&mesh, &origin, w) || self_intersection(&triangles(&mesh)).is_some() {
+        if folds_back(&mesh, &origin, w) || crosses_itself(&mesh, w) {
             notes.push(Note {
                 item: 0,
                 text: FOLDED_STRIPS.into(),
