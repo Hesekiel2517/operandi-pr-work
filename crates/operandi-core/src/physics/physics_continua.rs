@@ -762,7 +762,8 @@ impl Scene {
 /// frames): an older Operandi would fill it once
 /// (`scene-features/keep_full.feature`).
 pub(crate) fn has_keep_full(scene: &Scene) -> bool {
-    scene.continua().filter_map(Item::continuum).any(|c| {
-        c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some()
-    })
+    scene
+        .continua()
+        .filter_map(Item::continuum)
+        .any(|c| c.keep_full || c.keep_full_start.is_some() || c.keep_full_end.is_some())
 }
