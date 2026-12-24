@@ -433,6 +433,45 @@ pub struct ItemData {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reference: Option<Box<crate::item_reference::Reference>>,
 }
+/// A visible, unnamed item of no special kind with an empty mesh, so a new
+/// item only spells out what differs: `ItemData { id, name, ..Default::default() }`.
+impl Default for ItemData {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            visible: true,
+            hides_children: false,
+            transform: Transform::default(),
+            transform_stack: None,
+            mesh: crate::Mesh::default().into(),
+            parent: None,
+            source_id: None,
+            source_display_name: None,
+            subdivision: None,
+            backdrop: None,
+            camera: None,
+            light: None,
+            texture: None,
+            locator: None,
+            environment: None,
+            common: Default::default(),
+            elements: Default::default(),
+            mesh_stack: None,
+            kit: None,
+            volume: None,
+            splats: None,
+            instance_of: None,
+            multires: None,
+            replicator: None,
+            generator: None,
+            push_apart: None,
+            falloff: None,
+            usd_origin: None,
+            reference: None,
+        }
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
@@ -818,33 +857,9 @@ impl Scene {
             name,
             visible: true,
             transform: Transform::default(),
-            transform_stack: None,
             mesh: mesh.into(),
-            parent: None,
-            source_id: None,
-            source_display_name: None,
             subdivision,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
-            environment: None,
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            generator: None,
-            push_apart: None,
+            ..Default::default()
         }));
         self.selection = Selection {
             item: Some(id),
