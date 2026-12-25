@@ -61,6 +61,9 @@ pub(crate) mod reference_keymap_tests;
 pub(crate) mod shifted_key_tests;
 #[cfg(test)]
 mod shortcut_spec_tests;
+pub(crate) mod space_hold;
+#[cfg(test)]
+mod space_hold_tests;
 pub(crate) mod space_mode_keys;
 pub(crate) mod space_mouse;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]

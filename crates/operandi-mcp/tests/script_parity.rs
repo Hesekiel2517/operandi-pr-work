@@ -99,20 +99,8 @@ const OTHER: &[(&str, Instead)] = &[
         Gap("setting a Render Output's file name, format and other settings"),
     ),
     (
-        "render_outputs_get",
-        Gap("reading a Render Output's settings"),
-    ),
-    (
-        "render_settings_get",
-        Gap("reading the final-render settings"),
-    ),
-    (
         "render_settings_set",
         Gap("setting the final-render settings"),
-    ),
-    (
-        "render_status",
-        Gap("render progress and the last finished picture"),
     ),
     ("scene_import", Function("import_file")),
     ("scene_load", Command("scene.open")),

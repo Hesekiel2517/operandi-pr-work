@@ -26,6 +26,7 @@ use crate::particles::{ParticleFrame, ParticleSystemId};
 use crate::rule_fields::{FieldSource, Fields, RuleField};
 use crate::setup::Vec3;
 use crate::values::{Values, valid_name};
+use crate::whitewater::{WhitewaterFrame, WhitewaterId};
 
 /// What a rule changes.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -36,6 +37,8 @@ pub enum RuleTarget {
     Cloth(ClothId),
     /// The particles of a liquid (flip_values.rs).
     Liquid(FlipId),
+    /// The spray, foam and bubbles of a whitewater (whitewater.rs).
+    Whitewater(WhitewaterId),
     /// Every dynamic body of the setup (body_rules.rs).
     Bodies,
     /// One dynamic body.
@@ -486,6 +489,27 @@ impl Rules {
             };
             self.apply(target, &mut list, frame, fields);
         }
+    }
+
+    /// Runs the rules on the whitewaters' particles, after each frame's
+    /// step (whitewater_world.rs).
+    pub fn apply_whitewaters(&self, frames: &mut [WhitewaterFrame], frame: i32, fields: &Fields) {
+        for w in frames {
+            let target = RuleTarget::Whitewater(w.whitewater);
+            let mut list = List {
+                positions: &w.positions,
+                velocities: &mut w.velocities,
+                ages: Some(&w.ages),
+                ids: w.ids.clone(),
+                values: &mut w.values,
+            };
+            self.apply(target, &mut list, frame, fields);
+        }
+    }
+
+    /// Whether a rule changes whitewater `id`.
+    pub fn touch_whitewater(&self, id: WhitewaterId) -> bool {
+        (self.rules.iter()).any(|r| r.target == RuleTarget::Whitewater(id))
     }
 
     /// Runs the rules on the dynamic bodies (`ids` their body ids, in

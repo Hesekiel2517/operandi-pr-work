@@ -50,6 +50,8 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi().ui(),
     action("Work Plane Settings", View, "Opens or closes Work Plane Settings.")
         .operandi().ui(),
+    action("Find", View, "Finds a command, an item or a material by name.")
+        .operandi().ui(),
     action("Go to Command Line", View, "Puts the cursor in the command line.")
         .operandi().ui(),
     action("Re-centre", View, "Moves the view centre to the point under the pointer.")

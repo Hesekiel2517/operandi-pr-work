@@ -625,6 +625,9 @@ struct State {
     /// Each point's extra cohesion in pascals (its `cohesion` value);
     /// empty when no point has one.
     cohesion: Vec<f32>,
+    /// How wet each point is (its `wet` value, `mpm_water.rs`); empty
+    /// while it has met no liquid.
+    wet: Vec<f32>,
     /// Each point's size over the frame (mpm_swell.rs).
     swell: Swell,
 }
@@ -662,6 +665,7 @@ impl State {
             tau,
             cohesion: (p.values.get(crate::values::COHESION))
                 .map_or_else(Vec::new, <[f32]>::to_vec),
+            wet: (p.values.get(crate::values::WET)).map_or_else(Vec::new, <[f32]>::to_vec),
             swell,
         }
     }
@@ -676,6 +680,10 @@ impl State {
             Vec::new()
         };
         p.plastic = self.plastic;
+        if !self.wet.is_empty() {
+            let n = self.wet.len();
+            *p.values.channel_mut(crate::values::WET, n) = self.wet;
+        }
         self.swell.write(p);
     }
 }
@@ -1187,7 +1195,7 @@ impl Grid {
     /// G2P: every point's velocity and velocity gradient from the grid;
     /// then it moves and its material advances.
     fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
-        let (cohesion, swell) = (&s.cohesion, &s.swell);
+        let (cohesion, wet, swell) = (&s.cohesion, &s.wet, &s.swell);
         // Every point reads the grid and writes only itself: all cores.
         (
             &mut s.x[..],
@@ -1209,6 +1217,7 @@ impl Grid {
                     Some(&pa) => run.law.with_cohesion(pa),
                     None => run.law,
                 };
+                let law = wet.get(i).map_or(law, |&w| law.wetted(w));
                 // A swollen point's deformation is kept against its size
                 // as made (mpm_swell.rs).
                 let (next_f, next_plastic, next_tau) =

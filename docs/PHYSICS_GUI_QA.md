@@ -438,3 +438,13 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     Play: the cube drops, squashes as it lands, wobbles and keeps its
     shape. Preset > Rubber makes it bounce stiffly, Preset > Foam makes it
     light and soft. Save, reopen: it is still jelly.
+74. A flame that runs along fuel. A Smoke Domain at the origin, Grow off,
+    Size 0.6, 0.12, 0.08, Voxel Size 0.01. Make a 0.56 × 0.02 × 0.06 m box
+    at y = 0.02 a Smoke Source with Fuel 20, Density 0, Temperature 0,
+    Start 1, End 2, and a sphere 3 cm across at x = −0.27, y = 0.02 a
+    Smoke Source with Temperature 900, Density 0, Start 6, End 7. Simulate
+    to frame 40: only the left end burns, then the flame dies and the fuel
+    stays. Set **Flame Speed** to 0.5 m/s in the Fire section (its hover
+    text explains it) and simulate again: the flame runs right along the
+    layer, about 20 cm in the first half second, and burns most of it.
+    Undo puts 0 back. Save, reopen: Flame Speed is 0.5 m/s.
