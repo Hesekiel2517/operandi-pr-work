@@ -56,7 +56,7 @@ impl Pushed {
         let falloff = self.falloff;
         run(
             &mut self.e,
-            &format!("meshop.falloffSet falloff:{falloff} values:{values}"),
+            &format!("meshop.falloffSet falloff:{falloff} values:{{{values}}}"),
         )
     }
 
@@ -227,7 +227,7 @@ fn save_and_reopen_keep_it_with_or_without_the_kit() {
     let _back: (KitFalloffs, _) = on("saved_ramp", "", Box::new(ramp) as Box<WeightsRunner>);
     assert_eq!(weights(&missing, p.id), (0., 0.75));
     let line = format!(
-        "meshop.falloffSet falloff:{} values:{}",
+        "meshop.falloffSet falloff:{} values:{{{}}}",
         p.falloff,
         json!({"most": 0.5})
     );

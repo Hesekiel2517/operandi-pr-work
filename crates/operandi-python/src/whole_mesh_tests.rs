@@ -888,7 +888,7 @@ fn a_falloffs_answer_can_be_any_row_of_numbers() {
         ("pass", "return a weight for every point, not NoneType"),
         ("return {0: 1.0}", "not dict"),
         ("return 1 / 0", "division by zero"),
-        ("return ['a'] * 6", "weights"),
+        ("return ['a'] * 6", "must be real number"),
     ] {
         let error = run(body).unwrap_err();
         assert!(error.contains(said), "{body}: {error}");

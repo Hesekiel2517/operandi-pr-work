@@ -17,7 +17,9 @@ use operandi_kit_worker::api::mesh_packet::{MAIN, Packet, stream};
 const BOX: &str = include_str!("../../../../examples/kits/box_falloff/kit.toml");
 
 fn turn_on(kit: &str) -> (KitFalloffs, String) {
-    let manifest = BOX.replace("\"box_falloff\"", &format!("\"{kit}\""));
+    let manifest = BOX
+        .replace("[runtime]\npython = \"box.py\"\n", "")
+        .replace("\"box_falloff\"", &format!("\"{kit}\""));
     let contract = KitContract::parse(&manifest).unwrap();
     let points = |call: &WeightsCall| -> Result<usize> {
         let bytes = call.input.packet()?;
@@ -172,7 +174,7 @@ fn a_mesh_stack_operation_takes_it() {
     rig.a.run(Command::SelectItem(Some(falloff)));
     rig.frame(vec![]);
     rig.a.execute(&format!(
-        "meshop.falloffSet falloff:{falloff} values:{{\"sizeX\": 3}}"
+        "meshop.falloffSet falloff:{falloff} values:{{{{\"sizeX\": 3}}}}"
     ));
     assert_eq!(values(&rig.a).number("sizeX"), Some(3.), "{}", rig.a.status);
     drop(kit);

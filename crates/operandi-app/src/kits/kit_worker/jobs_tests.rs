@@ -727,7 +727,7 @@ fn a_kits_falloff_with_the_app_program() {
     let falloff = falloff.unwrap_or_else(|| panic!("{}", bench.app.status));
     let values = serde_json::json!({"sizeX": 2, "sizeY": 9, "sizeZ": 9, "soft": 1});
     bench.app.execute(&format!(
-        "meshop.falloffSet falloff:{falloff} values:{values}"
+        "meshop.falloffSet falloff:{falloff} values:{{{values}}}"
     ));
     let weighed: Vec<f64> = depths(&bench.app, made).iter().map(|z| z.abs()).collect();
     assert_eq!(weighed, faded, "{}", bench.app.status);

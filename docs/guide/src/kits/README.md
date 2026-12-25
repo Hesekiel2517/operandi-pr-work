@@ -100,7 +100,9 @@ Knowing this before you start saves an afternoon:
 Your kit can use any licence you choose, open or closed, free or paid.
 The kit SDK (the Kit API headers, the Python `operandi` module, these
 pages and the example kits) is under the MIT licence, so you can copy
-from it freely; keep the MIT notice with anything you copy. Operandi
+from it freely; keep the MIT notice with anything you copy. One example,
+`random_falloff`, is somebody else's work under MPL-2.0; its folder has
+that licence. Operandi
 itself is GPL with a kit exception: a kit that uses only the documented
 kit interface doesn't have to be GPL. The details are in
 [LICENSE-SDK](https://github.com/operandi3d/operandi/blob/main/LICENSE-SDK)

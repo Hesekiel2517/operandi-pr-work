@@ -86,7 +86,7 @@ falloff in a pie, bring a pie of your own
 | `label` | yes | Its name in the menu, 64 characters at most. Tool Properties adds the word Falloff. |
 | `hint` | no | A sentence of help, shown as a tooltip. |
 | `weights` | yes | The function in the kit's Python file. |
-| `space` | no | Where the points are. `"item"` (default) is the item's own axes, `"world"` the world's. People can switch between the two with **Use World Transforms**. `"none"` is for weights that don't depend on where points are: there is no switch, and moving an item doesn't call the function again. |
+| `space` | no | Where the points are. `"item"` (default) is the mesh as it was modeled, moved to where the item stands; the item's rotation and scale don't count. `"world"` is the world. People can switch between the two with **Use World Transforms**. `"none"` is for weights that don't depend on where points are: there is no switch, and moving an item doesn't call the function again. |
 | `signed` | no | `true` lets weights go down to -1, which moves points the other way. |
 
 ### `[[falloff.field]]`
@@ -123,7 +123,9 @@ mesh, in the order of `mesh.points`: a list, an `array` or a NumPy array.
 
 - `mesh` is a [whole mesh](mesh-packet.md). Its points are in the falloff's
   own space, so the function never has to think about where the item stands.
-  Changing the mesh does nothing.
+  On a Mesh Stack operation the falloff is an item of its own: moving,
+  turning or scaling it does the same to the shape. Changing the mesh does
+  nothing.
 - `mesh.selected` is what is selected, or `None`. You don't have to look at
   it: the tool only moves what is selected.
 - `values` holds the values by `key`, as for [modeling
@@ -165,7 +167,7 @@ work them out from a seed, as `random_falloff` does.
 |---|---|
 | A button, menu entry or key of your kit | `Falloff falloff.kit.my_kit.steps` |
 | A script or a command | `tool.set falloff.kit.my_kit.steps on`, or with values `falloff.kit.my_kit.steps height:2 count:8 mix:add` |
-| A Mesh Stack operation | `meshop.falloffAdd type:falloff.kit.my_kit.steps`, then `meshop.falloffSet falloff:7 values:{"height": 2}` |
+| A Mesh Stack operation | `meshop.falloffAdd type:falloff.kit.my_kit.steps`, then `meshop.falloffSet falloff:7 values:{{"height": 2}}` |
 | An AI assistant | `tool_run` with `{"type": "falloff.kit.my_kit.steps", "height": 2}` in `falloffs` |
 
 ## Related

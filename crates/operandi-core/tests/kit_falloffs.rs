@@ -215,28 +215,38 @@ fn the_kit_is_asked_once_for_the_same_weights() {
     assert_eq!(call.values, json!({"top": 1.0, "most": 0.5, "flip": false}));
 }
 
-/// Turned a quarter about Z, the mesh's own Y points along -X: the kit
-/// measures along the mesh's Y, or the world's with Use World Transforms.
+/// The item's place counts and its scale doesn't, as for Operandi's own;
+/// with Use World Transforms both do.
 #[test]
 fn the_kit_gets_points_in_the_falloffs_own_space() {
     let (runner, calls) = kept();
     let (_kit, falloff) = on("placed_ramp", "", runner);
+    let (_flat, placeless) = on("placeless_ramp", "space = \"none\"", {
+        let calls = calls.clone();
+        Box::new(move |call: &WeightsCall| {
+            calls.lock().unwrap().push(call.clone());
+            ramp(call)
+        })
+    });
     let (mut e, id) = cube();
     let item = e.scene.item_mut(id).unwrap();
     item.transform.translation = DVec3::new(0., 10., 0.);
+    item.transform.scale = DVec3::splat(3.);
     e.dispatch(Command::Activate(Tool::Move)).unwrap();
     raise(&mut e, 1.).unwrap();
-    let highest = |calls: &Mutex<Vec<WeightsCall>>| {
-        let call = calls.lock().unwrap().last().unwrap().clone();
-        let points = points(&call).unwrap();
-        points.iter().map(|p| p[1]).fold(f64::MIN, f64::max)
-    };
-    pick(&mut e, falloff).unwrap();
-    assert_eq!(highest(&calls), 1., "the item's own");
     let mut world = falloff;
     world.set_world(true);
-    pick(&mut e, world).unwrap();
-    assert_eq!(highest(&calls), 11., "the world's");
+    for (falloff, highest) in [(falloff, 11.), (world, 13.), (placeless, 1.)] {
+        pick(&mut e, falloff).unwrap();
+        let call = calls.lock().unwrap().last().unwrap().clone();
+        let heights = points(&call).unwrap().into_iter().map(|p| p[1]);
+        let space = falloff.space();
+        assert_eq!(heights.fold(f64::MIN, f64::max), highest, "{space:?}");
+    }
+    // Without places there is no such switch.
+    let mut still = placeless;
+    still.set_world(true);
+    assert_eq!(still, placeless);
 }
 
 #[test]
@@ -387,7 +397,11 @@ fn a_failure_in_the_background_is_told_once() {
     assert_eq!(seen, [Weighed::Failed("Ramp: too high".into())]);
     assert_eq!(span(&e, id), (0., 2.));
     // What can't be weighed isn't kept.
-    assert!(e.dispatch(Command::Drop).is_err());
+    for _ in 0..2 {
+        assert!(e.dispatch(Command::Drop).is_err());
+    }
+    let seen = wait_until_idle(&mut background, &mut e);
+    assert_eq!(seen, [], "and not told again");
     pick(&mut e, falloff).unwrap();
     wait_until_idle(&mut background, &mut e);
     e.dispatch(Command::Drop).unwrap();
@@ -398,7 +412,8 @@ fn a_failure_in_the_background_is_told_once() {
 #[test]
 fn handles_set_the_values_they_name() {
     let text = include_str!("../../../examples/kits/box_falloff/kit.toml");
-    let contract = KitContract::parse(text).unwrap();
+    let contract =
+        KitContract::parse(&text.replace("[runtime]\npython = \"box.py\"\n", "")).unwrap();
     let nothing = |_: &WeightsCall| Err("not asked".to_owned());
     let _kit = KitFalloffs::register(&contract.kit, &contract.falloffs, Box::new(nothing));
     let kind = kit_falloffs::named("falloff.kit.box_falloff.box").unwrap();

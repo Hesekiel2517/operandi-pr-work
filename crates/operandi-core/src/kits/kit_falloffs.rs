@@ -20,7 +20,6 @@ use crate::kit_fields::{check_value, default_value};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 
 /// Every kit falloff's name starts with this (`falloff.kit.loom.box`), as
@@ -401,7 +400,6 @@ impl KitFalloffs {
         // go.
         on.retain(|(kind, _)| !kind.info().name.starts_with(&of_kit));
         on.extend(kinds.into_iter().map(|kind| (kind, binding.clone())));
-        CHANGES.fetch_add(1, Ordering::Release);
         Self { binding }
     }
 }
@@ -411,14 +409,5 @@ impl Drop for KitFalloffs {
         self.binding.turn_off();
         let mut on = ON.write().unwrap_or_else(|e| e.into_inner());
         on.retain(|(_, binding)| !Arc::ptr_eq(binding, &self.binding));
-        CHANGES.fetch_add(1, Ordering::Release);
     }
-}
-
-static CHANGES: AtomicU64 = AtomicU64::new(0);
-
-/// Goes up whenever the kit falloffs change, for lists and results made
-/// from them.
-pub fn changes() -> u64 {
-    CHANGES.load(Ordering::Acquire)
 }

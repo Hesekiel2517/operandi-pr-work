@@ -501,7 +501,8 @@ pub(super) const COMMANDS: &[Entry] = &[
             jopt("values", "object", "Values of a kit's falloff, by key; the others stay."),
         ],
         )
-        .example("meshop.falloffSet falloff:7 map:Weight strength:50"),
+        .example("meshop.falloffSet falloff:7 map:Weight strength:50")
+        .example("meshop.falloffSet falloff:7 values:{{\"height\": 2}}"),
     script("meshop.falloffUnlink", Modeling, "Takes a falloff item out of a mesh operation's Falloffs; the falloff item stays.")
         .operandi()
         .undo()
