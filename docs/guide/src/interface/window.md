@@ -198,7 +198,9 @@ report a problem.
     **Options**, and a click opens their options (right-click does too).
     **Symmetry**'s options open as a panel under the button: choose the
     **Axis**, its **Offset** and the rest there, or run a command such as
-    **Symmetrize Positive**. A click outside closes the panel. To keep it
+    **Symmetrize Positive**. On a moved or tilted work plane, see
+    [where the mirror plane is](action-centers.md#where-the-mirror-plane-is).
+    A click outside closes the panel. To keep it
     open, click the circle at its top right; it then comes back in the
     same place the next time you start Operandi.
 23. **Render and Preview**: make a finished picture of your scene

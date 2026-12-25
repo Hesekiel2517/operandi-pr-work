@@ -1490,6 +1490,8 @@ mod symmetry;
 mod symmetry_creation;
 #[path = "symmetry_movement.rs"]
 mod symmetry_movement;
+#[path = "symmetry_on_work_plane.rs"]
+mod symmetry_on_work_plane;
 #[path = "symmetry_phase2.rs"]
 mod symmetry_phase2;
 #[path = "symmetry_phase3.rs"]

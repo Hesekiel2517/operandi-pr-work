@@ -348,7 +348,7 @@ impl Operandi {
             Component::Polygon(f) => s.faces_of(item).contains(&f),
             Component::Item => s.item == Some(item) || s.also.contains(&item),
         };
-        let mirror = scene.symmetric_counterpart(item, hit, self.editor.active_symmetry());
+        let mirror = scene.symmetric_counterpart(item, hit, self.editor.symmetry_in(item));
         [Some(hit), mirror]
             .into_iter()
             .flatten()
