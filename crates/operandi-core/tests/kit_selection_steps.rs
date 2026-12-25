@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 type Bytes = Box<dyn AsRef<[u8]>>;
+type Answer = fn(&Packet<'_>) -> Result<Bytes, String>;
 
 fn contract(kit: &str, op: &str) -> Result<KitContract, String> {
     KitContract::parse(&format!(
@@ -105,7 +106,7 @@ fn edit(e: &mut Editor, index: usize, values: serde_json::Value) -> Result<(), S
 fn picked(e: &Editor, op: OpRef) -> Vec<usize> {
     let shown = e.evaluated(Purpose::Final);
     let mesh = shown.item(op.item).unwrap().mesh.open().clone();
-    let on = |f: &usize| mesh.faces[*f].material.to_string() == "Picked";
+    let on = |f: &usize| &*mesh.faces[*f].material == "Picked";
     (0..mesh.faces.len()).filter(on).collect()
 }
 
@@ -187,8 +188,10 @@ fn a_scene_keeps_the_step_without_its_kit() {
     drop(kit);
     assert_eq!(picked(&e, op), [0usize; 0]);
     assert_eq!(failure(&e, op), "“Select Far Ones” needs the kit Sorter on");
-    let mut opened = Editor::default();
-    opened.scene = operandi_core::persistence::decode(&bytes).unwrap();
+    let opened = Editor {
+        scene: operandi_core::persistence::decode(&bytes).unwrap(),
+        ..Default::default()
+    };
     assert_eq!(kind(&opened), kind(&e));
     let again = operandi_core::persistence::encode(&opened.scene).unwrap();
     assert_eq!(again, bytes, "saved as it was");
@@ -264,7 +267,7 @@ fn world_space_measures_the_mesh_where_it_stands() {
 
 #[test]
 fn an_answer_that_makes_no_sense_fails_the_step_alone() {
-    let cases: [(&str, fn(&Packet<'_>) -> Result<Bytes, String>, &str); 4] = [
+    let cases: [(&str, Answer, &str); 4] = [
         (
             "outside",
             |p| Ok(picks(p, domain::POLYGON, [9])),

@@ -469,6 +469,7 @@ core/meshops -> core/edges
 core/meshops -> core/editor
 core/meshops -> core/geometry
 core/meshops -> core/interchange
+core/meshops -> core/kits
 core/meshops -> core/materials
 core/meshops -> core/meshblend
 core/meshops -> core/physics
