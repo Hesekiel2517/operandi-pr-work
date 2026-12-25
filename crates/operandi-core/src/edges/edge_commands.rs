@@ -373,7 +373,10 @@ pub(crate) fn weld_with(
         mesh,
         groups,
         |members| members.iter().min().copied(),
-        keep_small,
+        Squashed {
+            keep_small,
+            keep_flat: false,
+        },
         what,
     )
 }
@@ -387,14 +390,47 @@ pub(crate) fn weld_keeping(
     keep: impl Fn(&[u32]) -> Option<u32>,
     what: &str,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
-    weld_options(mesh, groups, keep, false, what)
+    weld_options(mesh, groups, keep, Squashed::default(), what)
+}
+
+/// `weld` for Join: a polygon the join folds flat stays, marked as meant,
+/// as Spin keeps one. Joining two edges in line on a regular grid always
+/// makes one.
+fn weld_joined(
+    mesh: &Mesh,
+    groups: &[(Vec<u32>, DVec3)],
+    what: &str,
+) -> Result<(Mesh, Vec<Option<u32>>)> {
+    let squashed = Squashed {
+        keep_small: false,
+        keep_flat: true,
+    };
+    weld_options(
+        mesh,
+        groups,
+        |members| members.iter().min().copied(),
+        squashed,
+        what,
+    )
+}
+
+/// What a weld does with the polygons it squashes.
+#[derive(Clone, Copy, Default)]
+struct Squashed {
+    /// Two corners left: keep it as a two-point line (else it goes).
+    keep_small: bool,
+    /// No area left: keep it (else the weld is refused).
+    keep_flat: bool,
 }
 
 fn weld_options(
     mesh: &Mesh,
     groups: &[(Vec<u32>, DVec3)],
     keep: impl Fn(&[u32]) -> Option<u32>,
-    keep_small: bool,
+    Squashed {
+        keep_small,
+        keep_flat,
+    }: Squashed,
     what: &str,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
     let mut to: Vec<u32> = (0..mesh.vertices.len() as u32).collect();
@@ -479,6 +515,13 @@ fn weld_options(
         for &i in &squashed {
             if healed.faces[i].vertices.len() == 2 {
                 a.representations[i] = line;
+            }
+        }
+    }
+    if keep_flat {
+        for f in 0..healed.faces.len() {
+            if !healed.is_polyline(f) && healed.normal(f) == DVec3::ZERO {
+                healed.attributes.degenerate_faces.insert(f as u32);
             }
         }
     }
@@ -618,24 +661,29 @@ fn join(mesh: &Mesh, edges: &[(u32, u32)], averaged: bool) -> Result<(Mesh, Vec<
             "{what} can't tell where to start on a closed ring of edges; leave one edge out"
         ));
     }
-    let mut welded = BTreeSet::new();
-    let mut groups = Vec::new();
-    let mut kept = Vec::new();
-    for pair in edges.rchunks_exact(2) {
-        for group in join_groups(mesh, pair[0], pair[1], averaged, &welded) {
-            welded.extend(group.0.iter().copied());
-            groups.push(group);
-        }
-        kept.push(pair[1]);
-    }
-    let (out, remap) = weld(mesh, &groups, what)?;
-    let selection: BTreeSet<(u32, u32)> = kept
-        .into_iter()
+    let groups = pairs_by_order(mesh, edges, averaged);
+    let (out, remap) = weld_joined(mesh, &groups, what)?;
+    let selection: BTreeSet<(u32, u32)> = edges
+        .rchunks_exact(2)
+        .map(|pair| pair[1])
         .filter_map(|(a, b)| Some((remap[a as usize]?, remap[b as usize]?)))
         .filter(|(a, b)| a != b)
         .map(|(a, b)| edge_key(a, b))
         .collect();
     Ok((finish(out, what)?, selection.into_iter().collect()))
+}
+
+/// The weld groups of every pair of `edges`, from the last pair back.
+fn pairs_by_order(mesh: &Mesh, edges: &[(u32, u32)], averaged: bool) -> Vec<WeldGroup> {
+    let mut welded = BTreeSet::new();
+    let mut groups = Vec::new();
+    for pair in edges.rchunks_exact(2) {
+        for group in join_groups(mesh, pair[0], pair[1], averaged, &welded) {
+            welded.extend(group.0.iter().copied());
+            groups.push(group);
+        }
+    }
+    groups
 }
 
 /// Whether some connected group of `edges` is a plain closed ring: every
@@ -778,7 +826,7 @@ pub fn edge_join_symmetric_geometry(
         }
         groups.push(group);
     }
-    let (out, _) = weld(mesh, &groups, what)?;
+    let (out, _) = weld_joined(mesh, &groups, what)?;
     finish(out, what)
 }
 
@@ -2020,4 +2068,68 @@ fn seam_shift(mesh: &Mesh, rows: &crate::corner_uv::UvRows, t: usize) -> Option<
         }
     }
     best.map(|(_, shift)| shift)
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::*;
+
+    /// KC-05 e and f: Join pairs edges by selection order, from the last
+    /// back. Points 0 to 10 sit in a row, one metre apart.
+    #[test]
+    fn join_pairs_edges_by_selection_order() {
+        type Pairs<'a> = &'a [(u32, u32)];
+        let cases: [(Pairs, Pairs); 16] = [
+            // An open chain picked from its first edge to its last.
+            (&[(0, 1), (1, 2)], &[(0, 2)]),
+            (&[(0, 1), (1, 2), (2, 3)], &[(1, 3)]),
+            (&[(0, 1), (1, 2), (2, 3), (3, 4)], &[(2, 4)]),
+            (&[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)], &[(3, 5)]),
+            // From its last edge to its first.
+            (&[(2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+            (&[(3, 4), (2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+            (&[(4, 5), (3, 4), (2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+            // From the middle outwards.
+            (&[(1, 2), (0, 1), (2, 3)], &[(0, 2), (1, 3)]),
+            (&[(1, 2), (2, 3), (0, 1), (3, 4)], &[(0, 3), (1, 4)]),
+            (
+                &[(2, 3), (1, 2), (3, 4), (0, 1), (4, 5)],
+                &[(0, 4), (1, 5), (2, 3)],
+            ),
+            // Separate edges and chains.
+            (&[(1, 2), (5, 6)], &[(1, 5), (2, 6)]),
+            (&[(1, 2), (2, 3), (6, 7), (7, 8)], &[(1, 3), (6, 8)]),
+            (&[(0, 1), (3, 4), (7, 8)], &[(3, 7), (4, 8)]),
+            (&[(1, 2), (2, 3), (3, 4), (7, 8)], &[(3, 7), (4, 8)]),
+            (&[(7, 8), (1, 2), (2, 3), (3, 4)], &[(1, 7), (2, 4)]),
+            // Which end of an edge comes first makes no difference.
+            (&[(1, 0), (2, 1), (2, 3)], &[(1, 3)]),
+        ];
+        let m = Mesh {
+            vertices: (0..=10).map(|x| DVec3::X * f64::from(x)).collect(),
+            ..Mesh::default()
+        };
+        let at = |v: u32| m.vertices[v as usize];
+        for (picked, expected) in cases {
+            for averaged in [true, false] {
+                let groups = pairs_by_order(&m, picked, averaged);
+                let mut pairs: Vec<(u32, u32)> =
+                    groups.iter().map(|(g, _)| edge_key(g[0], g[1])).collect();
+                pairs.sort_unstable();
+                assert_eq!(pairs, expected, "{picked:?}");
+                // Average: the pair's middle. Off: the point on the edge
+                // picked later stays put.
+                let last = |v: u32| picked.iter().rposition(|&(a, b)| a == v || b == v);
+                for (g, to) in &groups {
+                    let later = if last(g[0]) > last(g[1]) { g[0] } else { g[1] };
+                    let wanted = if averaged {
+                        (at(g[0]) + at(g[1])) / 2.
+                    } else {
+                        at(later)
+                    };
+                    assert_eq!(*to, wanted, "{picked:?}");
+                }
+            }
+        }
+    }
 }
