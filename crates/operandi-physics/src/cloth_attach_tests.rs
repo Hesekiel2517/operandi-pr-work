@@ -321,3 +321,38 @@ both_solvers! {
         }
     }
 }
+
+both_solvers! {
+    fn a_lettuce_lands_and_settles() {
+        // Ten leaves round a core dropped 0.8 m land and stay down.
+        let frames = 36;
+        let drop = 0.8;
+        let mut setup = scene(leaf(CLOTH, [0.0, drop, 0.0], [1.0, 0.0], 0.12), frames);
+        setup.cloths.clear();
+        for n in 0..10 {
+            let a = n as f32 * 2.399 + 0.3;
+            let mut leaf = leaf(CLOTH + n, [0.0, drop - 0.02, 0.0], [a.cos(), a.sin()], 0.12);
+            leaf.collide = true;
+            leaf.thickness = 0.002;
+            setup.cloths.push(leaf);
+        }
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        for frame in [18, 24, frames] {
+            let core = state(&sim, frame, LOAD);
+            let all = &sim.frame(frame).unwrap().state.cloths;
+            let fastest = (all.iter().flat_map(|c| c.velocities.iter()))
+                .map(|p| length(*p, [0.0; 3]))
+                .fold(0.0f32, f32::max);
+            let y = core.pose.position[1];
+            println!("frame {frame}: core at {y:.3} m, fastest leaf point {fastest:.2} m/s");
+            // Each leaf moved the core as if it hung there alone: they
+            // all corrected the same sag and threw it 70 m up.
+            assert!((0.0..0.1).contains(&y), "frame {frame}: the core is at {y} m");
+            assert!(fastest < 8.0, "frame {frame}: a leaf moves {fastest} m/s");
+        }
+    }
+}

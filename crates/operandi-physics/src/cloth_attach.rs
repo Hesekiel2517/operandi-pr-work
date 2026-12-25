@@ -39,8 +39,15 @@ pub(crate) struct Attached {
     pub local: Vector,
     /// Whether the body is dynamic, so the pull goes both ways.
     pub dynamic: bool,
-    /// The body's mass, kg (0 when it isn't dynamic).
+    /// The body's mass as this cloth sees it, kg (0 when it isn't
+    /// dynamic): times [`Attached::share`]'s count of cloths.
     pub mass: f32,
+    /// 1 over how many cloths are attached to the body. The cloths step
+    /// one after another from the same start, and each moved the body as
+    /// if it hung there alone: with several leaves round one core, they
+    /// all corrected the same sag and threw the core off together. Each
+    /// now gives its share, and sees the body that much heavier.
+    pub share: f32,
 }
 
 /// Every attached point of `desc`, with its place on its body at the
@@ -58,6 +65,14 @@ pub(crate) fn attached(
         let start = rapier_pose(body.start_pose);
         let dynamic = body.kind == BodyKind::Dynamic;
         let mass = if dynamic { mass_of(a.body) } else { 0.0 };
+        let sharing = (setup.cloths.iter())
+            .filter(|c| {
+                c.attachments
+                    .iter()
+                    .any(|t| t.body == a.body && !t.points.is_empty())
+            })
+            .count()
+            .max(1) as f32;
         for &point in &a.points {
             let Some(p) = desc.points.get(point as usize) else {
                 continue;
@@ -67,7 +82,8 @@ pub(crate) fn attached(
                 body: a.body,
                 local: start.inverse().transform_point(Vector::from_array(*p)),
                 dynamic: dynamic && mass > 0.0,
-                mass,
+                mass: mass * sharing,
+                share: 1.0 / sharing,
             });
         }
     }
@@ -159,7 +175,7 @@ pub(crate) fn pull(
             x[i] = anchor;
             continue;
         };
-        gaps[n].0 += p - anchor;
+        gaps[n].0 += (p - anchor) * a.share;
         gaps[n].1 += 1;
         let arm = anchor - afloat.com[n];
         let (v, w) = afloat.carried[n].velocity();
@@ -174,7 +190,7 @@ pub(crate) fn pull(
         if !(light.is_finite() && light > 0.0) {
             continue;
         }
-        let impulse = off / light;
+        let impulse = off / light * a.share;
         afloat.carried[n].take_push(impulse, arm.cross(impulse), dt);
     }
     for (n, (gap, count)) in gaps.into_iter().enumerate() {
