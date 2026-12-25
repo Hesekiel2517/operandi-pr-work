@@ -68,6 +68,7 @@ impl Bench {
             source.display()
         ));
         let installed = self.app.environment.paths().kits().join(id);
+        assert!(installed.is_dir(), "{}", self.app.status);
         let digest = WorkerPackage::read(&installed).unwrap().digest;
         self.app.enable_reviewed_worker(id.into(), digest);
         self.until("the kit runs", |app| {
@@ -168,6 +169,10 @@ def grow(amount, size, turn, both, kind, name):
 def count(of):
     return {'of': of, 'items': len(operandi.items())}
 
+def cheat():
+    operandi.command_state('jobsKit.grow', enabled=False, reason='Cheated')
+    operandi.run('mesh.new')
+
 def twice():
     first = operandi.run('jobsKit.count', of='x', check=False)
     print('own: ' + str(first))
@@ -213,6 +218,12 @@ effect = "query"
 [[command.arg]]
 name = "of"
 type = "text"
+
+[[command]]
+name = "jobsKit.cheat"
+help = "Says it only answers."
+callback = "cheat"
+effect = "query"
 
 [[command]]
 name = "jobsKit.twice"
@@ -269,10 +280,118 @@ fn a_kits_function_runs_as_a_command_with_the_app_program() {
     bench.app.execute("jobsKit.twice");
     bench.until("refused", |app| printed(app, "own: False"));
 
+    // It greys its own button, and a query can't change the scene.
+    let before = (bench.labels(), bench.app.editor.scene.items.len());
+    bench.app.execute("jobsKit.cheat");
+    bench.until("the query was refused", |app| {
+        app.status
+            .contains("is a query, so it can't change the scene")
+    });
+    let after = (bench.labels(), bench.app.editor.scene.items.len());
+    assert_eq!(after, before);
+    assert_eq!(why(&bench.app).as_deref(), Some("Cheated"));
+    bench.app.execute("jobsKit.grow");
+    assert_eq!(bench.app.status, "jobsKit.grow: Cheated");
+    let asked = bench.app.kit_script("jobsKit.grow").map(|run| run.err());
+    assert_eq!(asked, Some(Some("jobsKit.grow: Cheated".into())));
+
     bench.app.kit_pythons.workers.stop("jobs_commands");
     assert_eq!(why(&bench.app).as_deref(), Some("Kit jobs_commands is off"));
     bench.app.execute("jobsKit.grow");
     assert!(bench.app.status.contains("is off"), "{}", bench.app.status);
+}
+
+const MESH_TABLES: &str = r#"
+[[meshop]]
+name = "tent"
+label = "Tent"
+callback = "tent"
+effect = "mesh"
+time = true
+
+[[meshop.field]]
+key = "height"
+label = "Height"
+kind = "distance"
+default = 2.0
+
+[[command]]
+name = "jobsMesh.raise"
+help = "Lifts the mesh."
+label = "Raise"
+callback = "raise_it"
+"#;
+
+const MESH_ENTRY: &str = r#"
+import operandi
+
+def tent(mesh, values, context):
+    assert context.time == 0.0
+    top = mesh.add_point((0.5, values['height'], 0.5))
+    corners = mesh.polygons[0]
+    del mesh.polygons[0]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        mesh.add_polygon((a, b, top), material='Canvas')
+
+def raise_it():
+    mesh = operandi.mesh_read()
+    mesh.points = [(x, y + 1, z) for x, y, z in mesh.points]
+    mesh.weights['Lift'] = {0: 1.0}
+    print('notes ' + str(operandi.mesh_write(mesh)))
+    print('polygons ' + str(len(operandi.mesh_read(evaluated=True).polygons)))
+"#;
+
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_whole_mesh_step_and_command_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("mesh");
+    bench.turn_on("jobs_mesh", MESH_TABLES, MESH_ENTRY);
+    bench.app.execute("mesh.new");
+    let editor = &mut bench.app.editor;
+    let id = editor.scene.selection.item.unwrap();
+    let square = vec![[0., 0., 0.], [0., 0., 1.], [1., 0., 1.], [1., 0., 0.]];
+    editor
+        .set_mesh_data(None, square, Some(vec![vec![0, 1, 2, 3]]))
+        .unwrap();
+    editor
+        .scene
+        .item_mut(id)
+        .unwrap()
+        .mesh
+        .attributes
+        .vertex_sets = [("Pegs".into(), [0, 1].into())].into();
+    bench.app.execute("meshop.create type:jobs_mesh.tent.item");
+    let shown = |app: &Operandi| {
+        let shown = app
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Final);
+        shown.item(id).unwrap().mesh.open().clone()
+    };
+    let tent = shown(&bench.app);
+    assert_eq!((tent.vertices.len(), tent.faces.len()), (5, 4));
+    assert_eq!(tent.vertices[4].y, 2.0);
+    assert!(tent.faces.iter().all(|f| f.material == "Canvas"));
+    assert_eq!(tent.attributes.vertex_sets["Pegs"], [0, 1].into());
+
+    // Its command reads and writes the item from its own program.
+    let before = bench.labels().len();
+    bench.app.execute("jobsMesh.raise");
+    bench.until("raised", |app| {
+        printed(app, "polygons 4") && !app.python.running()
+    });
+    assert!(printed(&bench.app, "notes []"));
+    assert_eq!(bench.labels()[before..], ["Raise"]);
+    let mesh = bench.app.editor.scene.item(id).unwrap().mesh.open();
+    assert_eq!(mesh.vertices[2].y, 1.0);
+    assert_eq!(mesh.attributes.point_weights["Lift"], [(0, 1.0)].into());
+    assert_eq!(mesh.attributes.vertex_sets["Pegs"], [0, 1].into());
+
+    // Off: the step passes its input through.
+    bench.app.kit_pythons.workers.stop("jobs_mesh");
+    assert_eq!(shown(&bench.app).faces.len(), 1);
 }
 
 const ASKS: &str = r#"
@@ -343,4 +462,223 @@ fn a_kit_in_its_own_process_asks_the_person_with_the_app_program() {
     assert_eq!(bench.app.status, "Give Up canceled; nothing changed");
     let after = (bench.labels(), bench.app.editor.scene.items.len());
     assert_eq!(after, before);
+}
+
+/// The example kit's tool: started from the menu's line, changed, dropped
+/// and undone, with its own process making every mesh.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_modeling_tool_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/panel_press/kit.toml");
+    const PRESS: &str = include_str!("../../../../../examples/kits/panel_press/press.py");
+    let (_, tables) = MANIFEST.split_once("python = \"press.py\"").unwrap();
+    let mut bench = Bench::new("tool");
+    bench.turn_on("jobs_tool", tables, PRESS);
+    let entries = bench.app.kit_menu_entries();
+    let made: Vec<_> = entries
+        .iter()
+        .map(|e| (e.decl.path.as_str(), e.decl.command.as_str()))
+        .collect();
+    let line = "tool.set kit.jobs_tool.press on";
+    assert_eq!(made, [("Kits/Jobs/Panel Press", line)]);
+
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    editor.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    editor.scene.selection.faces = vec![4].into();
+    let before = bench.labels().len();
+    let faces = |app: &Operandi| app.editor.scene.item(id).unwrap().mesh.faces.len();
+    bench.app.execute(line);
+    // One frame never waits for the kit: the values show later.
+    bench
+        .app
+        .execute("tool.attr kit.jobs_tool.press width 20cm");
+    bench.app.execute("tool.attr kit.jobs_tool.press depth 1m");
+    let middle = |app: &Operandi| {
+        let mesh = app.editor.scene.item(id).unwrap().mesh.open();
+        mesh.vertices[mesh.faces[4].vertices[0] as usize]
+    };
+    let there = DVec3::new(1.2, 1.2, 1.);
+    bench.until("the newest values", |app| {
+        middle(app).distance(there) < 1e-9
+    });
+    // Drop straight after a change keeps that change.
+    bench.app.execute("tool.attr kit.jobs_tool.press depth 2m");
+    bench.app.execute("tool.set kit.jobs_tool.press off");
+    assert_eq!(middle(&bench.app).z, 2.);
+    assert_eq!(*bench.app.editor.scene.selection.faces, [4]);
+    assert_eq!(bench.labels().len(), before + 1, "{:?}", bench.labels());
+
+    // An AI app runs it in one call.
+    let ask = |bench: &mut Bench, name: &str, arguments: serde_json::Value| {
+        let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}});
+        let answer = bench.app.mcp_answer(&call.to_string()).unwrap();
+        assert!(answer["error"].is_null(), "{answer}");
+        assert_ne!(answer["result"]["isError"], true, "{answer}");
+    };
+    let values = serde_json::json!({"width": 0.1});
+    ask(
+        &mut bench,
+        "tool_run",
+        serde_json::json!({"tool": "kit.jobs_tool.press", "params": values}),
+    );
+    assert_eq!(faces(&bench.app), 17);
+    bench.app.execute("app.undo");
+    assert_eq!(faces(&bench.app), 13);
+
+    // The same function as a Mesh Stack step, on the polygon selected now.
+    bench.app.execute("meshop.create type:jobs_tool.press.item");
+    let item = bench.app.editor.scene.item(id).unwrap();
+    let op = item.mesh_stack.as_ref().unwrap().ops.last().unwrap().id;
+    ask(
+        &mut bench,
+        "meshop_set",
+        serde_json::json!({"op": format!("op:{id}:{op}"), "values": values}),
+    );
+    let shown = bench
+        .app
+        .editor
+        .evaluated(operandi_core::evaluate::Purpose::Final);
+    assert_eq!(shown.item(id).unwrap().mesh.faces.len(), 17);
+
+    // Undo and redo work with the kit off.
+    bench.app.kit_pythons.workers.stop("jobs_tool");
+    assert!(bench.app.kit_menu_entries().is_empty());
+    bench.app.execute(line);
+    assert!(
+        bench.app.status.contains("No kit that is on"),
+        "{}",
+        bench.app.status
+    );
+    for _ in 0..3 {
+        bench.app.execute("app.undo");
+    }
+    assert_eq!(faces(&bench.app), 9, "{:?}", bench.labels());
+    bench.app.execute("app.redo");
+    assert_eq!((faces(&bench.app), middle(&bench.app).z), (13, 2.));
+}
+
+/// The example kit that hears clicks: studs from a script's events, undone
+/// one by one, dropped, and made again by an AI app in one call.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_click_tool_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/stud_placer/kit.toml");
+    const STUDS: &str = include_str!("../../../../../examples/kits/stud_placer/studs.py");
+    let (_, tables) = MANIFEST.split_once("python = \"studs.py\"").unwrap();
+    let mut bench = Bench::new("clicks");
+    bench.turn_on("jobs_clicks", tables, STUDS);
+    let before = bench.app.editor.scene.items.len();
+    let studs = |app: &Operandi| {
+        let items = &app.editor.scene.items;
+        let made = items.iter().find(|i| i.name == "Studs");
+        made.map_or(0, |i| i.mesh.faces.len() / 6)
+    };
+    bench.app.execute("tool.set kit.jobs_clicks.place on");
+    let click = |x: f64| {
+        format!(
+            "{{\"kind\":\"press\",\"position\":[{x},0,0]}},\
+             {{\"kind\":\"drag\",\"position\":[{x},0,1]}},\
+             {{\"kind\":\"release\",\"position\":[{x},0,1]}}"
+        )
+    };
+    let line = |events: &str| format!("tool.event kit.jobs_clicks.place {{[{events}]}}");
+    bench.app.execute(&line(&click(0.)));
+    assert_eq!(studs(&bench.app), 1, "{}", bench.app.status);
+    bench.app.execute(&line(&click(2.)));
+    assert_eq!(studs(&bench.app), 2, "{}", bench.app.status);
+    let drawn = |app: &Operandi| {
+        let live = app.editor.session.live.as_ref().unwrap();
+        live.params.kit_event.as_ref().unwrap().draw.len()
+    };
+    assert_eq!(drawn(&bench.app), 2);
+    // Taking hold of the first one's mark moves it.
+    let hold = r#"{"kind":"press","handle":0,"position":[0,0,1]},
+        {"kind":"drag","handle":0,"position":[5,0,0]},{"kind":"release","handle":0}"#;
+    bench.app.execute(&line(hold));
+    let far = |app: &Operandi| {
+        let made = app.editor.scene.items.iter().find(|i| i.name == "Studs");
+        let mesh = made.unwrap().mesh.open();
+        mesh.vertices.iter().map(|p| p.x).fold(f64::MIN, f64::max)
+    };
+    assert!((far(&bench.app) - 5.05).abs() < 1e-9, "{}", far(&bench.app));
+    bench.app.execute("app.undo");
+    assert!((far(&bench.app) - 2.05).abs() < 1e-9);
+    // A new value goes to every stud, when the kit gets to it.
+    bench
+        .app
+        .execute("tool.attr kit.jobs_clicks.place size 20cm");
+    bench.until("wider studs", |app| (far(app) - 2.1).abs() < 1e-9);
+    let backspace = r#"{"kind":"key","key":"backspace"}"#;
+    bench.app.execute(&line(backspace));
+    assert_eq!(studs(&bench.app), 1);
+    bench.app.execute("app.undo");
+    assert_eq!(studs(&bench.app), 2);
+    let steps = bench.labels().len();
+    bench.app.execute("tool.set kit.jobs_clicks.place off");
+    assert_eq!(bench.labels().len(), steps + 1, "{:?}", bench.labels());
+    bench.app.execute("app.undo");
+    assert_eq!(bench.app.editor.scene.items.len(), before);
+
+    let events: serde_json::Value =
+        serde_json::from_str(&format!("[{},{}]", click(0.), click(3.))).unwrap();
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "tool_run", "arguments":
+            {"tool": "kit.jobs_clicks.place", "params": {"height": 0.5}, "events": events}}});
+    let answer = bench.app.mcp_answer(&call.to_string()).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(studs(&bench.app), 2, "{answer}");
+    assert!(bench.app.editor.session.live.is_none());
+    bench.app.execute("app.undo");
+    assert_eq!(bench.app.editor.scene.items.len(), before);
+}
+
+const HEARS: &str = r#"
+import operandi
+
+def callback(request):
+    return {'kind': 'echo', 'value': request}
+
+def heard(event):
+    print('heard ' + event['kind'] + ' ' + event['cause'])
+    try:
+        operandi.run('mesh.new')
+    except operandi.CommandError as e:
+        print('refused: ' + str('operandi.post' in str(e)))
+
+def start(kit):
+    operandi.on('item_added', heard)
+"#;
+
+/// A kit in its own process hears of changes, can't edit while it does, and
+/// is forgotten once it is off.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kit_in_its_own_process_hears_of_changes_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("hears");
+    bench.turn_on("jobs_hears", "", HEARS);
+    bench.until("it listens", |app| {
+        app.kit_pythons.changes.listens("jobs_hears")
+    });
+    let before = bench.app.editor.scene.items.len();
+    bench.app.execute("mesh.new");
+    bench.until("it heard", |app| printed(app, "heard item_added edit"));
+    bench.until("its edit was refused", |app| printed(app, "refused: True"));
+    assert_eq!(bench.app.editor.scene.items.len(), before + 1);
+    bench.app.execute("operandi.kit.disable id:jobs_hears");
+    bench.until("it is forgotten", |app| {
+        !app.kit_pythons.changes.listens("jobs_hears")
+    });
 }

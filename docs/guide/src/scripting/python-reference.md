@@ -20,7 +20,7 @@ Raise it to end the script or kit job and undo everything it did, usually when a
 
 Runs a command line, e.g. run("operandi.time.set frame:12") or run("operandi.time.set", frame=12).
 
-Returns True, or the command's answer text for a line that answers. A kit command that answers (answers = true in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
+Returns True, or the command's answer text for a line that answers. A kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
 
 ### `operandi.query(command, **args)`
 
@@ -60,6 +60,18 @@ Sets a mesh item's points, and its polygons when given, as one undo step. points
 
 Per-polygon data, in the same step and the same shapes as a Python Mesh Op's Mesh: materials and parts (one name or None per polygon; None keeps the default material, or no part), kinds ("face", "subdiv", "curve" ... per polygon), uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases ([(a, b, weight), ...]). Each one given replaces what the mesh had of that kind.
 
+### `operandi.mesh_read(item=None, evaluated=False, subdivided=False, world=False)`
+
+A mesh item (default the active item) whole, as an operandi.Mesh: points, polygons, materials, parts, UVs, weights, colors, morphs and edge weights. Change it and give it to mesh_write.
+
+evaluated=True gives the result of its Mesh Stack, subdivided=True the smooth surface as displayed (or a level from 0 to 6; `cage_polygons` says which polygon each came from), world=True world positions.
+
+### `operandi.mesh_write(mesh, item=None)`
+
+Puts an operandi.Mesh on a mesh item as one undo step: the item it was read from, or `item`. What the kit didn't touch stays as it is, selection sets and normals included. A mesh made from nothing goes to `item`, or the active item.
+
+Refused when the item changed after the mesh was read. Returns a list of sentences about data that couldn't follow, usually empty.
+
 ### `operandi.put_items(entries, label="Put Items", instances=False)`
 
 Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
@@ -79,6 +91,10 @@ Writes the scene to an interchange file as File > Export does (the format from f
 ### `operandi.select_items(ids, mode="set")`
 
 Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "set" makes them the item selection (the first one primary), "add" adds them, "remove" takes them out, "toggle" flips each. One step for the whole list.
+
+### `operandi.scene_info(under=None, name=None, kind=None, within=None, brief=False, history=True, offset=None, limit=None)`
+
+The scene as a dict, as the MCP bridge's scene_info answers: items (id, name, kind, parent, visible, shown, transform, element counts and world bounds), selection, live_tool, symmetry, undo and redo (labels) and references. under (an item id), name ("Crate*"), kind ("mesh") and within ({"min": [x, y, z], "max": [x, y, z]} in metres) choose items; brief and history=False leave things out; offset and limit give a part, with total and, while more remain, next_offset. Changes nothing.
 
 ### `operandi.item_get(item, copies=False)`
 
@@ -144,9 +160,9 @@ Everything about one command, as a dict: name, area, help, about, usage, example
 
 Grows, shrinks, loops ... the current component selection, as the MCP bridge's selection_op does (op "grow", "shrink", "loop", ...).
 
-### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None)`
+### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None, events=None)`
 
-Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}).
+Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}). A kit's tool that reacts to clicks also takes events, e.g. [{"kind": "press", "position": [0, 0, 0]}, {"kind": "release", "position": [0, 0, 0]}].
 
 ### `operandi.meshop_set(op, values)`
 
@@ -280,6 +296,14 @@ Snapping as a dict: on, targets {name: ticked} for the selection mode in use, in
 
 Whether a command line can run now: {"enabled", "reason", "lit"}. reason says why it can't (what its greyed button's tooltip says) and lit is True when its button shows as on. An unknown command raises CommandError. Only the app answers it.
 
+### `operandi.pref(name)`
+
+A preference's value, by the name pref.value takes ("updates.channel"; help pref.value lists them): True or False, a number, text or a list. Percentages are fractions, angles are radians and colors are "#rrggbb", as pref.value takes them. A kit's Preferences page is there too, while the kit is on: "kit.<kit id>.<key>". An unknown name raises CommandError. Only the app answers it.
+
+### `operandi.layout()`
+
+The window's layout as a dict: name, and names (every layout, which run("layout.restore", name) shows). Only the app answers it.
+
 ### `operandi.message(text, title=None, kind="info")`
 
 Shows text in a dialog and waits until it is closed. kind is "info", "warning" or "error"; without a title the dialog is named after the kind, or after the command or script for "info". Without a window (headless, or python_run over the MCP bridge) the text is printed.
@@ -320,9 +344,17 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 
 Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off.
 
+### `operandi.on(kind, fn, items=None, what=None, kit=None)`
+
+Calls fn(event) after something changed, on Operandi's turn; the answer's close() ends it, and so does turning the kit off. kind and what event (a dict) carries besides "kind" and "cause": "item_added" and "item_removed": items [id, ...]. "item_changed": items [{"id", "what"}, ...], what being some of "name", "visibility", "transform" (its own, not its parent's), "hierarchy" (its parent), "mesh", "keys" (its animation) and "channels" (any other setting). "selection_changed": nothing; ask selection(). "mode_changed": mode and was. "material_changed": layers (Shader Tree layer ids) and materials (tags). "tool_changed": tool and was, as tool() names them, or None. "tool_values": tool and values. "time_changed": frame. "playback": playing. "scene_loaded" (opened, new, or another tab) and "scene_saved": path. "render_started": path. "render_finished": path, error (None when it worked) and seconds. "settings_changed": keys, of this kit's own settings. cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a kit's own job, so a kit can pass over what it did itself. With items= (a list of ids) and what= (a word or a list) fn hears only about those. Several changes in a row can come as one. An event of kind "resync" means too many were waiting: read again what you need. fn can only read; to edit, it calls post().
+
 ### `operandi.settings`
 
-What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
+What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. A row of the kit's Preferences page ([[setting]] in kit.toml) is one of them: get() gives its default until it is changed, and set() refuses a value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
+
+### `operandi.scene_data`
+
+What a kit keeps in the scene. operandi.scene_data.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. They are saved with the scene and undone with it, and stay in it when the kit is off or not installed. Each kit has its own; inside a kit's code kit= is known, a script gives it. For what belongs to the person and not to one scene, use operandi.settings.
 
 ### `operandi.panel_set(panel, key, value)`
 
@@ -339,6 +371,10 @@ Shows every value of a kit's panel but the ones in the list keys (a renderer's s
 ### `operandi.panel_get(panel, key=None)`
 
 A value of a kit's panel (a number, True/False, a choice's index or text); "status" is its status line. Without key, every value as a dict.
+
+### `operandi.command_state(command, enabled=None, reason=None, lit=None, kit=None)`
+
+Greys or lights every button and menu entry of a kit's own command. enabled=False greys it, with reason as its tooltip, and it can't run until enabled=True; lit=True shows it as on. What you leave out stays as it is. command is "<kit>.<command>", or just the command's name inside the kit's own code. Call it when something changes: Operandi remembers it until the kit stops. Without a window it does nothing.
 
 ## Queries
 

@@ -1,11 +1,12 @@
 //! One supervised process per kit that is on.
 use crate::catalog::{catalog, check_interaction, has};
 use crate::evaluation::{self, EvaluationPort};
-use crate::{CallbackPort, Result, driver_host, jobs};
+use crate::{CallbackPort, Result, Shown, driver_host, jobs};
 use operandi_core::eval_state::RuntimeHost;
 use operandi_core::kits::kit_contract::KitContract;
 use operandi_core::kits::kit_driver_package::DriverContribution;
 use operandi_core::kits::kit_items::{KitItemKind, set_worker_item_kinds};
+use operandi_core::kits::kit_tool_decl::ToolDecl;
 use operandi_core::kits::kit_worker_package::{
     EntryPoint, Interaction, WorkerPackage, WorkerStage,
 };
@@ -45,9 +46,12 @@ pub struct Polled {
 /// A kit whose program runs.
 pub struct RunningKit<'a> {
     pub id: &'a str,
+    pub name: &'a str,
     pub generation: KitGeneration,
     pub interaction: &'a Interaction,
     pub writes_channels: bool,
+    /// Its `[[tool]]`s.
+    pub tools: &'a [ToolDecl],
     pub callbacks: CallbackPort,
     pub evaluation: EvaluationPort,
 }
@@ -75,6 +79,8 @@ pub(crate) struct Activation {
     /// on when its worker fails.
     pub(crate) checked: bool,
     pub(crate) state: State,
+    /// How it shows its commands' buttons.
+    pub(crate) shown: Shown,
 }
 
 pub(crate) enum State {
@@ -101,6 +107,7 @@ impl Activation {
             drivers: Vec::new(),
             checked: false,
             state,
+            shown: Shown::default(),
         }
     }
 }
@@ -134,6 +141,14 @@ impl Workers {
         activation.interaction.tool.as_deref()
     }
 
+    pub fn shown(&self, id: &str) -> Option<&Shown> {
+        self.kits.get(id).map(|kit| &kit.shown)
+    }
+
+    pub fn shown_mut(&mut self, id: &str) -> Option<&mut Shown> {
+        self.kits.get_mut(id).map(|kit| &mut kit.shown)
+    }
+
     pub fn evaluation(&self, id: &str) -> Option<EvaluationPort> {
         match &self.kits.get(id)?.state {
             State::Running(running) => Some(running.port()),
@@ -146,9 +161,11 @@ impl Workers {
         self.kits.iter().filter_map(|(id, kit)| match &kit.state {
             State::Running(running) => Some(RunningKit {
                 id,
+                name: &kit.name,
                 generation: running.generation,
                 interaction: &kit.interaction,
                 writes_channels: kit.writes_channels,
+                tools: kit.contract.as_ref().map_or(&[], |c| &c.tools),
                 callbacks: running.callbacks.port(),
                 evaluation: running.port(),
             }),
@@ -261,6 +278,7 @@ impl Workers {
                 drivers,
                 checked: true,
                 state,
+                shown: Shown::default(),
             },
         );
         Ok(message)
@@ -328,8 +346,9 @@ impl Workers {
                 State::Probing(worker) => match worker.poll(Some(probe_basis())) {
                     Ok(Some(Event::Reply(_))) => {
                         let contract = kit.contract.as_ref().expect("probed worker has a contract");
+                        let edits_channels = kit.writes_channels;
                         transition(&mut kit.state, |worker| {
-                            match evaluation::Running::new(worker, contract) {
+                            match evaluation::Running::new(worker, contract, edits_channels) {
                                 Ok(running) => {
                                     if running.abilities.start {
                                         kit_jobs::push(kit_jobs::start_own_job(id, &kit.name));
@@ -347,6 +366,7 @@ impl Workers {
                 State::Running(running) => match running.poll() {
                     Ok((pending, notices)) => {
                         active = pending;
+                        running.release_tool_meshes();
                         jobs::receive(id, notices);
                         None
                     }

@@ -90,6 +90,7 @@ pub(crate) mod physics_continua_ui_tests;
 pub(crate) mod physics_force_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_job_ui_tests;
+pub(crate) mod physics_liquid_take_ui;
 pub(crate) mod physics_particle_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_particle_ui_tests;

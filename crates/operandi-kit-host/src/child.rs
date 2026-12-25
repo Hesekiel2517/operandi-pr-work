@@ -1,6 +1,8 @@
 //! The other side: this program running as one kit's own process.
 use crate::Result;
 use crate::catalog::catalog;
+use operandi_core::kits::kit_meshop_bulk::{Effect, WorkerMeshOp};
+use operandi_core::kits::kit_tool_decl::ToolDecl;
 use operandi_core::kits::kit_worker_package::{EntryPoint, WorkerPackage};
 use operandi_kit_worker::api::fixture::{EvaluationKind, Reply, Request, Target};
 use operandi_kit_worker::native::NativeKit;
@@ -23,6 +25,13 @@ pub fn run_child_if_requested(args: &[String]) {
     std::process::exit(i32::from(result.is_err()));
 }
 
+fn tool_function(tool: &ToolDecl) -> (EvaluationKind, &str) {
+    match &tool.events {
+        Some(events) => (EvaluationKind::ToolEvent, events),
+        None => (EvaluationKind::Mesh, &tool.evaluate),
+    }
+}
+
 fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
     let root = stage.join("kit");
     let package = WorkerPackage::read(&root)?;
@@ -31,7 +40,8 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         .contract()
         .meshops
         .iter()
-        .map(|op| (EvaluationKind::MeshPositions, op.callback()))
+        .map(|op| (evaluation_of(op), op.callback()))
+        .chain(package.contract().tools.iter().map(tool_function))
         .chain(
             package
                 .drivers()
@@ -84,6 +94,13 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
                 echo(request).map(|reply| (reply, packet))
             }))
         }
+    }
+}
+
+fn evaluation_of(op: &WorkerMeshOp) -> EvaluationKind {
+    match op.effect() {
+        Effect::Positions => EvaluationKind::MeshPositions,
+        Effect::Mesh => EvaluationKind::Mesh,
     }
 }
 
