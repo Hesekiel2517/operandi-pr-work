@@ -6,6 +6,7 @@ use crate::drag_anywhere_tests::Rig;
 use crate::falloff_panel::FalloffFields;
 use crate::tool_form::{Item, ToolFields};
 use crate::*;
+use operandi_core::MixMode;
 use operandi_core::kit_falloff_weights::WeightsCall;
 use operandi_core::kit_falloffs::{self, KitFalloff, KitFalloffs};
 use operandi_core::kits::kit_contract::KitContract;
@@ -83,8 +84,15 @@ fn the_command_picks_it_and_tool_properties_shows_it() {
         "Mix Mode",
     ];
     assert_eq!(rows, expected);
-    // Typed values, and Operandi's own Add on top.
-    rig.a.execute(&format!("{name} sizeX:2 world:true"));
+    // A typed line adds one on top, like the lines of Operandi's own.
+    rig.a.execute(&format!("{name} sizeX:2 world:true mix:add"));
+    assert_eq!(number(&rig.a, "sizeX"), 0.5);
+    let [(Falloff::Kit(added), MixMode::Add)] = rig.a.editor.added_falloffs[..] else {
+        panic!("{:?}", rig.a.editor.added_falloffs);
+    };
+    assert_eq!(added.number("sizeX"), Some(2.));
+    rig.a.execute("Falloff none");
+    rig.a.execute(&format!("{name} sizeX:2"));
     assert_eq!(number(&rig.a, "sizeX"), 2.);
     rig.a.execute(&format!("tool.set {name} ?"));
     assert_eq!(rig.a.status, "1");

@@ -166,7 +166,7 @@ work them out from a seed, as `random_falloff` does.
 | From | How |
 |---|---|
 | A button, menu entry or key of your kit | `Falloff falloff.kit.my_kit.steps` |
-| A script or a command | `tool.set falloff.kit.my_kit.steps on`, or with values `falloff.kit.my_kit.steps height:2 count:8 mix:add` |
+| A script or a command | `falloff.kit.my_kit.steps height:2 count:8 mix:add` adds it on top of the falloffs in use; `Falloff none` before it starts afresh. `tool.set falloff.kit.my_kit.steps off` takes it away. |
 | A Mesh Stack operation | `meshop.falloffAdd type:falloff.kit.my_kit.steps`, then `meshop.falloffSet falloff:7 values:{{"height": 2}}` |
 | An AI assistant | `tool_run` with `{"type": "falloff.kit.my_kit.steps", "height": 2}` in `falloffs` |
 

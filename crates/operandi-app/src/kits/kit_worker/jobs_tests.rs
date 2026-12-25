@@ -682,17 +682,15 @@ fn a_kits_falloff_with_the_app_program() {
     let name = "falloff.kit.jobs_falloff.box";
     let sizes = "sizeX:2 sizeY:9 sizeZ:9 soft:1";
     bench.app.execute(&format!("{name} {sizes}"));
-    bench.app.execute("tool.set xfrm.move on");
-    bench.app.execute("tool.attr xfrm.move Z 1m");
+    bench.app.execute("tool.set TransformMove on");
+    bench.app.execute("tool.attr TransformMove delta2 1m");
     bench.until("the kit's weights", |app| depths(app, None) == faded);
     // Drop straight after a change keeps that change.
-    bench
-        .app
-        .execute(&format!("{name} {sizes} centerX:0 mix:add"));
+    bench.app.execute("Falloff none");
     bench
         .app
         .execute(&format!("{name} sizeX:0.5 sizeY:9 sizeZ:9 soft:0"));
-    bench.app.execute("tool.set xfrm.move off");
+    bench.app.execute("tool.set TransformMove off");
     let mut first = vec![0.0; flat.len()];
     first[0] = 1.0;
     assert_eq!(depths(&bench.app, None), first, "{}", bench.app.status);
@@ -702,7 +700,7 @@ fn a_kits_falloff_with_the_app_program() {
     // An AI app: the tool under the falloff, in one call.
     let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "tool_run", "arguments":
-            {"tool": "xfrm.move", "params": {"delta": [0.0, 0.0, 1.0]}, "falloffs":
+            {"tool": "TransformMove", "params": {"delta": [0.0, 0.0, 1.0]}, "falloffs":
                 [{"type": name, "sizeX": 2, "sizeY": 9, "sizeZ": 9, "soft": 1}]}}});
     let answer = bench.app.mcp_answer(&call.to_string()).unwrap();
     assert_ne!(answer["result"]["isError"], true, "{answer}");
