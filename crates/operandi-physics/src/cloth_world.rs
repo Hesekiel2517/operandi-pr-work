@@ -1383,7 +1383,6 @@ fn solve_springs(
         (ClothSolver::Vbd { passes }, Some(springs)) => {
             let predicted = x.to_vec();
             let step = crate::cloth_vbd::Step {
-                mass: &run.mass,
                 inv_mass: &run.inv_mass,
                 predicted: &predicted,
                 planes,

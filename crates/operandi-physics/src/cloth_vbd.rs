@@ -146,7 +146,9 @@ pub(crate) trait PointEnergy {
 
 /// One substep's inputs to [`descend`].
 pub(crate) struct Step<'a> {
-    pub mass: &'a [f32],
+    /// Each point's inverse mass as the springs see it: a point attached
+    /// to a dynamic body weighs as much as point and body together
+    /// (`cloth_attach::weigh`), so its inertia comes from this.
     pub inv_mass: &'a [f32],
     /// Where inertia, gravity and the forces alone take each point.
     pub predicted: &'a [Vector],
@@ -171,7 +173,6 @@ pub(crate) fn descend_with(
     x: &mut [Vector],
 ) {
     let Step {
-        mass,
         inv_mass,
         predicted: y,
         planes,
@@ -194,7 +195,7 @@ pub(crate) fn descend_with(
             if inv_mass[i] <= 0.0 {
                 continue;
             }
-            let inertia = mass[i] * over_h2;
+            let inertia = over_h2 / inv_mass[i];
             let contact = planes
                 .get(i)
                 .copied()
