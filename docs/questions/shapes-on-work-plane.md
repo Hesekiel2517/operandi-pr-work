@@ -1,9 +1,14 @@
 # Making things on a fixed work plane
 
-- **WPT-Q01 (answered 2026-12-25, WPT-17 to WPT-17d; not built yet).** A
-  click with Curve, Bezier, Pen or Sketch lands on the tilted plane, and the
-  typed values count along it. Open: dragged Bezier handles, views other than
-  Perspective, and rounding at other zooms.
+- **WPT-Q01 (answered 2026-12-25, WPT-17 to WPT-17h; built).** A click with
+  Curve, B-Spline, Bezier, Pen or Sketch lands on the tilted plane, and the
+  point fields count along it from its centre. A dragged point keeps its
+  height above the plane.
+  Not measured: pulling out or dragging Bezier handles (WPT-17g), and
+  rounding at other zooms. Handles move parallel to the plane, as they did
+  on a flat one, and steps are our own rounding. In flat views points land
+  on the plane as in Perspective; the reference turns those views onto the
+  plane instead and ours don't (WPT-17h, GS-Q4).
 - **WPT-Q02 (answered 2026-12-25, WPT-18 to WPT-19h; built).** New geometry
   mirrors across the plane's own X, Y or Z in the world, whatever the Work
   Plane option says and whichever item it goes in. Edits follow the option:

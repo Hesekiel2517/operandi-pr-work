@@ -149,8 +149,9 @@ report a problem.
     it, moved or tilted: **Position**, size and **Axis** count along the
     plane's own X, Y and Z, from its centre. Only the points are turned, so
     the item keeps its own rotation. With Automatic they are world values.
-    The curve and pen tools still draw on the nearest upright or flat plane
-    through the centre. The grid follows the full tilt.
+    **Curve**, **B-Spline**, **Bezier**, **Pen** and **Sketch** draw on the
+    plane too: each click lands on it, and the point fields count along it
+    from its centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),
