@@ -27,6 +27,7 @@ use crate::*;
 use catalog::CommandRow;
 use results::Results;
 use search::SceneIndex;
+pub(crate) use ui::WIDTH;
 
 /// The command and its Input Map action.
 pub(crate) const ACTION: &str = "Find";
@@ -111,6 +112,20 @@ impl Operandi {
             results: Results::default(),
             made_from: None,
         }));
+    }
+
+    pub(crate) fn find_is_open(&self) -> bool {
+        self.panel_popovers.find.open.is_some()
+    }
+
+    /// Opens Find at `at` instead of the pointer, or moves it there.
+    pub(crate) fn show_find_at(&mut self, at: Pos2) {
+        if self.panel_popovers.find.open.is_none() {
+            self.toggle_find();
+        }
+        if let Some(open) = &mut self.panel_popovers.find.open {
+            open.at = Some(at);
+        }
     }
 }
 

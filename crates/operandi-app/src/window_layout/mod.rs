@@ -100,6 +100,7 @@ pub(crate) mod selection_toggles_tests;
 pub(crate) mod side_copies;
 pub(crate) mod side_tabs;
 pub(crate) mod symmetry_popover;
+pub(crate) mod tips_window;
 pub(crate) mod tool_form;
 pub(crate) mod tool_form_haul;
 pub(crate) mod tool_set_cycle;

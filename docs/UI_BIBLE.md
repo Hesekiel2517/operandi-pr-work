@@ -1194,6 +1194,19 @@ Added 2026-11-14, the maintainer's OK.
   come back afterwards, except going up to polygons, which takes only whole
   polygons and ends in Polygons mode. A row that can't run is greyed with
   the reason. (the maintainer, 2026-12-25.)
+- **UIC-334** **Tips** is a floating window of its own kind: one picture,
+  a title and one or two sentences, with the arrows and "1 of 4" at the
+  bottom center, **Don't show this again** at the bottom right, and **Try
+  It** at the bottom left when there is something to open. It opens by
+  itself at launch, last: after the first frame, the recovery question, the
+  crash prompt and the update question, and never on top of another. Each
+  launch shows the next tip. The checkbox stops that, but a tip marked as
+  news still shows once, after the update that brings it. Help > Tips opens
+  it any time. Esc closes it (exception to UIC-183: nobody asked for it to
+  open), and Left and Right change the tip. Try It opens the panel beside
+  it, pinned where it can be, and the window stays. Keys in a tip are the
+  user's own, and a tip never names another app. (the maintainer,
+  2026-12-25.)
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
@@ -1705,3 +1718,4 @@ UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
 UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
 UIC-333 · 13 Popovers · Find: one search for commands, items and materials.
+UIC-334 · 13 Popovers · Tips: a tip at launch and from Help > Tips.
