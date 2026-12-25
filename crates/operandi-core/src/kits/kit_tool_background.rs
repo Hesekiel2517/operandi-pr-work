@@ -27,13 +27,13 @@ struct Running {
 
 enum Work {
     /// The meshes of a preview, and the values it is for.
-    Meshes(Vec<Call>, Parameters),
+    Meshes(Vec<Call>, Box<Parameters>),
     /// The event with this number.
-    Event(u64, EventCall),
+    Event(u64, Box<EventCall>),
 }
 
 enum Done {
-    Meshes(Vec<(Call, Result<Made>)>, Parameters),
+    Meshes(Vec<(Call, Result<Made>)>, Box<Parameters>),
     Event(u64, Result<Heard>),
 }
 
@@ -102,7 +102,7 @@ impl Background {
         match done {
             Done::Meshes(..) if live.kit_waiting.is_empty() => None,
             Done::Meshes(results, params) => {
-                Some(editor.show_kit_result(&ran.binding, results, params))
+                Some(editor.show_kit_result(&ran.binding, results, *params))
             }
             Done::Event(id, heard) => match editor.kit_event_answered(id, heard) {
                 Ok(true) => Some(Ok(())),
@@ -143,11 +143,11 @@ impl Background {
         let Ok(binding) = tool.binding() else { return };
         let work = if live.kit_waiting.is_empty() {
             match editor.send_kit_event() {
-                Some((id, call)) => Work::Event(id, call),
+                Some((id, call)) => Work::Event(id, Box::new(call)),
                 None => return,
             }
         } else {
-            Work::Meshes(live.kit_waiting.clone(), live.params.clone())
+            Work::Meshes(live.kit_waiting.clone(), Box::new(live.params.clone()))
         };
         let (send, results) = channel();
         let worker = binding.clone();

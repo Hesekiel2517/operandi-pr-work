@@ -6,6 +6,9 @@ import math
 
 import operandi
 
+# In metres. A stud with no width would be a mesh of bad polygons.
+THINNEST = 0.0001
+
 
 def cross(a, b):
     return (
@@ -66,7 +69,7 @@ def place(event, values, context):
 
     mesh = operandi.Mesh()
     for stud in studs:
-        add_stud(mesh, stud, values["size"], values["height"])
+        add_stud(mesh, stud, max(values["size"], THINNEST), values["height"])
     return {
         "state": state,
         "draw": [

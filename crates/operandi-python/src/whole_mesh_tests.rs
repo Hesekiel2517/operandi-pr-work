@@ -647,7 +647,10 @@ fn an_event_tool_hears_its_event_and_gets_its_state_back() {
     );
     let start = &steps[0].0;
     assert_eq!(start.values.as_ref().unwrap()["size"], 3);
-    assert_eq!(start.draw.as_ref().unwrap()[0].handle, Some(4));
+    assert_eq!(
+        start.draw.as_ref().unwrap()[0].handle.map(|id| id.0),
+        Some(4)
+    );
     assert_eq!(start.plan, None);
     assert_eq!(
         steps[1].0.state,

@@ -22,7 +22,6 @@ layers = ["snapping"]
 key = "size"
 kind = "distance"
 default = 0.1
-min = 0.001
 hint = "How wide each stud is"
 
 [[tool.field]]
