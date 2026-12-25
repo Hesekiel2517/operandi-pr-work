@@ -11,7 +11,7 @@ use crate::mpm_world::{Mover, Pushed};
 use crate::particle_world::blend;
 use crate::rapier_solver::rapier_pose;
 use crate::results::{BodyState, FrameState};
-use crate::setup::{BodyId, SimSetup};
+use crate::setup::{BodyId, BodyKind, SimSetup, Vec3};
 use crate::shallow::{ShallowDesc, ShallowFrame, ShallowSource};
 use crate::shallow_bed::{Column, WaterCollider, centre, colliders, columns};
 use crate::shallow_grid::{DRY, Dims, Params, longest_step, step};
@@ -35,8 +35,12 @@ pub(crate) struct ShallowRun {
     pub desc: ShallowDesc,
     pub d: Dims,
     pub corner: [f32; 2],
-    /// The ground's height per cell.
+    /// The ground's height per cell, now.
     pub bed: Vec<f32>,
+    /// The ground of the static bodies, and the kinematic ground bodies
+    /// that move it (`move_ground`).
+    pub still_bed: Vec<f32>,
+    pub moving: Vec<WaterCollider>,
     /// The colliders that stand in the water.
     pub standing: Vec<WaterCollider>,
     pub params: Params,
@@ -80,7 +84,15 @@ impl ShallowWorld {
                 };
                 let corner = [desc.min[0], desc.min[2]];
                 let (ground, standing) = colliders(desc, setup, shapes);
-                let bed = crate::shallow_bed::bed(desc, d, corner, setup, &ground);
+                let (moving, still): (Vec<_>, Vec<_>) = ground
+                    .into_iter()
+                    .partition(|c| c.kind == BodyKind::Kinematic);
+                let still_bed = crate::shallow_bed::bed(desc, d, corner, setup, &still);
+                let mut bed = still_bed.clone();
+                lay(
+                    &mut bed,
+                    &crate::shallow_bed::bed(desc, d, corner, setup, &moving),
+                );
                 ShallowRun {
                     params: Params {
                         gravity: gravity * desc.gravity_scale,
@@ -91,6 +103,8 @@ impl ShallowWorld {
                     d,
                     corner,
                     bed,
+                    still_bed,
+                    moving,
                     standing,
                 }
             })
@@ -123,6 +137,7 @@ impl ShallowWorld {
                 f.surface = (0..run.d.cells())
                     .map(|c| run.bed[c] + f.depth[c] + lift[c])
                     .collect();
+                f.lift = lift;
                 f
             })
             .collect()
@@ -134,13 +149,16 @@ impl ShallowWorld {
     /// to be done in order. Told to give up by `abort`, it leaves between
     /// two steps with the state part-way.
     pub fn step(
-        &self,
+        &mut self,
         state: &mut [ShallowFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
         frame: i32,
         abort: &Abort,
     ) -> Vec<Pushed> {
+        for run in &mut self.runs {
+            run.move_ground(now);
+        }
         let mut pushes = Vec::new();
         let mut now = std::borrow::Cow::Borrowed(now);
         for (run, f) in self.runs.iter().zip(state.iter_mut()) {
@@ -202,7 +220,7 @@ impl ShallowWorld {
             } else {
                 posed_now(&afloat.bodies_at((before, now), t1, seconds))
             };
-            run.bring_in(f, frame, dt);
+            run.bring_in(f, (frame, &posed), dt);
             let cols = run.columns(&posed);
             let lift = |depth: &[f32]| run.lift(depth, &cols);
             step(&run.params, run.d, (&run.bed, &lift), f, dt);
@@ -246,6 +264,42 @@ impl ShallowWorld {
 }
 
 /// Every body where `now` has it.
+/// `bed` raised to `other` wherever that is higher.
+fn lay(bed: &mut [f32], other: &[f32]) {
+    for (b, &o) in bed.iter_mut().zip(other) {
+        *b = b.max(o);
+    }
+}
+
+impl ShallowRun {
+    /// The ground with its kinematic bodies where they are `now`; the
+    /// water over it keeps its depth, so it rides a rising floor.
+    fn move_ground(&mut self, now: &FrameState) {
+        if self.moving.is_empty() {
+            return;
+        }
+        let pose_of = |id: BodyId| now.body(id).map(|b| b.pose);
+        let moved =
+            crate::shallow_bed::bed_at(&self.desc, (self.d, self.corner), &self.moving, pose_of);
+        self.bed.clone_from(&self.still_bed);
+        lay(&mut self.bed, &moved);
+    }
+}
+
+/// Where source `s` is in `frame`: on its body as `posed` has it, else
+/// along its track.
+fn source_centre(s: &ShallowSource, frame: i32, posed: &[Posed]) -> Vec3 {
+    let on = s.body.and_then(|b| posed.iter().find(|p| p.state.id == b));
+    match on {
+        Some(p) => {
+            let pose = p.state.pose;
+            let r = crate::forces::rotate(pose.rotation, s.offset);
+            [0, 1, 2].map(|a| r[a] + pose.position[a])
+        }
+        None => s.centre_at(frame),
+    }
+}
+
 fn posed_now(now: &FrameState) -> Vec<Posed> {
     (now.bodies.iter())
         .map(|b| Posed {
@@ -335,6 +389,7 @@ impl ShallowRun {
             depth,
             u,
             w,
+            lift: Vec::new(),
         }
     }
 
@@ -380,10 +435,11 @@ impl ShallowRun {
     }
 
     /// Sources, rain and soaking over a step of `dt` in `frame`.
-    fn bring_in(&self, f: &mut ShallowFrame, frame: i32, dt: f32) {
+    fn bring_in(&self, f: &mut ShallowFrame, (frame, posed): (i32, &[Posed]), dt: f32) {
         let desc = &self.desc;
         for s in desc.sources.iter().filter(|s| s.runs_in(frame)) {
-            self.pour(f, s, frame, dt);
+            let at = source_centre(s, frame, posed);
+            self.pour(f, s, at, dt);
         }
         if desc.rain > 0.0 {
             for h in &mut f.depth {
@@ -400,9 +456,8 @@ impl ShallowRun {
     /// Source `s` over a step: its water spread evenly over the cells its
     /// disc covers (at least the one under its centre); a drain takes from
     /// them as evenly as they hold.
-    fn pour(&self, f: &mut ShallowFrame, s: &ShallowSource, frame: i32, dt: f32) {
+    fn pour(&self, f: &mut ShallowFrame, s: &ShallowSource, at: Vec3, dt: f32) {
         let d = self.d;
-        let at = s.centre_at(frame);
         let covered: Vec<usize> = (0..d.cells())
             .filter(|&c| {
                 let (x, z) = centre(d, self.corner, c);

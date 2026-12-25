@@ -70,7 +70,7 @@ fn start_state(setup: &SimSetup) -> FrameState {
 /// `desc` over `setup` run for `frames` frames with the bodies where they
 /// start; every frame's water.
 fn run(desc: ShallowDesc, setup: &SimSetup, frames: i32) -> Vec<ShallowFrame> {
-    let world = ShallowWorld::new(&[desc], setup, &mut ShapeCache::default())
+    let mut world = ShallowWorld::new(&[desc], setup, &mut ShapeCache::default())
         .unwrap()
         .unwrap();
     let bodies = start_state(setup);
@@ -248,6 +248,8 @@ fn a_source_adds_and_a_drain_takes_what_they_say() {
         frames: Some([2, 25]),
         track: Vec::new(),
         track_first: 0,
+        body: None,
+        offset: [0.0; 3],
     });
     let frames = run(desc.clone(), &setup, 24);
     let added = frames.last().unwrap().volume();
@@ -344,7 +346,7 @@ fn a_body_moving_through_the_water_makes_waves() {
         level: 0.1,
         velocity: [0.0; 2],
     });
-    let world = ShallowWorld::new(&[desc], &setup, &mut ShapeCache::default())
+    let mut world = ShallowWorld::new(&[desc], &setup, &mut ShapeCache::default())
         .unwrap()
         .unwrap();
     let mut before = start_state(&setup);
@@ -472,6 +474,8 @@ fn terrain_probe() {
         frames: None,
         track: Vec::new(),
         track_first: 0,
+        body: None,
+        offset: [0.0; 3],
     });
     desc.fills.push(ShallowFill {
         min: [-2.0, -2.0],
@@ -546,4 +550,127 @@ fn a_linked_item_pours_from_its_mesh_s_middle_and_carries_it_along() {
     assert_eq!(source.position, [2.0, 0.5, 1.0]);
     assert_eq!(source.centre_at(1), [2.0, 0.5, 1.0]);
     assert_eq!(source.centre_at(2), [3.0, 0.5, 1.0]);
+}
+
+#[test]
+fn a_source_on_a_body_pours_where_the_body_is() {
+    // A kinematic can, high over a dry floor, that moves 0.8 m along X.
+    let can = body(2, BodyKind::Kinematic, [-0.4, 0.8, 0.0]);
+    let shape = ColliderShape::Box {
+        half_extents: [0.05; 3],
+    };
+    let setup = setup_with(vec![(can, collider(BodyId(2), shape))]);
+    let mut desc = pool(0.05);
+    desc.sources.push(ShallowSource {
+        position: [-0.4, 0.8, 0.0],
+        radius: 0.05,
+        rate: 0.001,
+        velocity: [0.0; 2],
+        frames: None,
+        track: Vec::new(),
+        track_first: 0,
+        body: Some(BodyId(2)),
+        offset: [0.0; 3],
+    });
+    let mut world = ShallowWorld::new(&[desc], &setup, &mut ShapeCache::default())
+        .unwrap()
+        .unwrap();
+    let mut before = start_state(&setup);
+    let mut state = world.start(&before);
+    for frame in 2..=25 {
+        let mut now = before.clone();
+        now.frame = frame;
+        let can = now.bodies.iter_mut().find(|b| b.id == BodyId(2)).unwrap();
+        can.pose.position[0] += 0.8 / 24.0;
+        world.step(
+            &mut state,
+            (&before, &now),
+            Vec::new(),
+            frame,
+            &Abort::never(),
+        );
+        before = now;
+    }
+    // Water lies along its way, and the last of it where it ended up.
+    let f = &state[0];
+    let at = |x: f32| f.depth[f.cell_at(x, 0.0).unwrap()];
+    assert!(
+        at(0.4) > at(-0.4),
+        "deepest where the can ends: {} against {} where it began",
+        at(0.4),
+        at(-0.4)
+    );
+    assert!(at(-0.4) > 0.0 && at(0.0) > 0.0, "and along its way");
+}
+
+#[test]
+fn a_kinematic_ground_body_moves_the_ground_and_the_water_rides_it() {
+    // A plate listed as ground, under half the pool, rising 0.2 m.
+    let plate = body(2, BodyKind::Kinematic, [0.5, -0.05, 0.0]);
+    let shape = ColliderShape::Box {
+        half_extents: [0.5, 0.05, 1.0],
+    };
+    let setup = setup_with(vec![(plate, collider(BodyId(2), shape))]);
+    let mut desc = pool(0.05);
+    // Listing ground leaves out what isn't listed: the floor too.
+    desc.ground = (setup.bodies.iter())
+        .filter(|b| b.kind == BodyKind::Static)
+        .map(|b| b.id)
+        .chain([BodyId(2)])
+        .collect();
+    desc.fills.push(ShallowFill {
+        min: [-1.0, -1.0],
+        max: [1.0, 1.0],
+        level: 0.1,
+        velocity: [0.0; 2],
+    });
+    let mut world = ShallowWorld::new(&[desc], &setup, &mut ShapeCache::default())
+        .unwrap()
+        .unwrap();
+    let mut before = start_state(&setup);
+    let mut state = world.start(&before);
+    let volume = state[0].volume();
+    let bed_at = |w: &ShallowWorld, x: f32| {
+        let run = &w.runs[0];
+        run.bed[state_cell(run, x)]
+    };
+    assert!(
+        (bed_at(&world, 0.5) - 0.0).abs() < 1e-4,
+        "{}",
+        bed_at(&world, 0.5)
+    );
+    for frame in 2..=25 {
+        let mut now = before.clone();
+        now.frame = frame;
+        let p = now.bodies.iter_mut().find(|b| b.id == BodyId(2)).unwrap();
+        p.pose.position[1] += 0.2 / 24.0;
+        world.step(
+            &mut state,
+            (&before, &now),
+            Vec::new(),
+            frame,
+            &Abort::never(),
+        );
+        before = now;
+    }
+    assert!(
+        (bed_at(&world, 0.5) - 0.2).abs() < 1e-3,
+        "the plate rose: {}",
+        bed_at(&world, 0.5)
+    );
+    assert!(
+        bed_at(&world, -0.5).abs() < 1e-4,
+        "the rest stays: {}",
+        bed_at(&world, -0.5)
+    );
+    // The water is all still there; it ran off the raised half.
+    let f = &state[0];
+    assert!((f.volume() - volume).abs() < 1e-6 * volume.max(1.0) + 1e-6);
+    let depth = |x: f32| f.depth[f.cell_at(x, 0.0).unwrap()];
+    assert!(depth(-0.5) > depth(0.5), "{} {}", depth(-0.5), depth(0.5));
+}
+
+fn state_cell(run: &crate::shallow_world::ShallowRun, x: f32) -> usize {
+    let i = ((x - run.corner[0]) / run.d.dx) as usize;
+    i + (run.d.nz / 2) * run.d.nx
 }

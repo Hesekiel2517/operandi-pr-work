@@ -91,6 +91,13 @@ pub(crate) fn desc_of(id: u64, item: &ItemDesc<ShallowSettings>, setup: &SimSetu
         let Some((track_first, track, position)) = whereabouts(link, setup) else {
             continue;
         };
+        let body = link
+            .body
+            .filter(|b| setup.bodies.iter().any(|d| d.id == *b));
+        let offset = match body {
+            Some(_) => (link.mesh.as_ref()).and_then(|m| middle(&m.positions)),
+            None => None,
+        };
         desc.sources.push(ShallowSource {
             position,
             radius: s.source_radius,
@@ -99,6 +106,8 @@ pub(crate) fn desc_of(id: u64, item: &ItemDesc<ShallowSettings>, setup: &SimSetu
             frames: None,
             track,
             track_first,
+            body,
+            offset: offset.unwrap_or([0.0; 3]),
         });
     }
     desc.rain = s.rain / MM_PER_HOUR;

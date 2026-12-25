@@ -89,6 +89,7 @@ pub(crate) fn step(
         .collect();
     accelerate(p, d, (bed, &surface), f, dt);
     f.surface = surface;
+    f.lift = lift;
 }
 
 /// The longest stable step for `f`: `cfl` of the time the fastest wave

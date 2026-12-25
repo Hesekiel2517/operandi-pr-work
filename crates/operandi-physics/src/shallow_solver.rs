@@ -33,6 +33,9 @@ const FORMAT: u32 = 1;
 pub const FOAM: &str = "foam";
 pub const VELOCITY_X: &str = "velocity_x";
 pub const VELOCITY_Z: &str = "velocity_z";
+/// How far bodies push the surface up per cell, metres (part of
+/// `water_height`): above 0 where a body sits in the water.
+pub const LIFT: &str = "lift";
 /// The surface mesh's weight maps besides foam.
 pub const DEPTH: &str = "depth";
 pub const SPEED: &str = "speed";
@@ -134,6 +137,15 @@ impl SolverWorld for ShallowSolver {
     }
 }
 
+/// `water`'s lift per cell, zeros where it has none.
+fn lift_of(water: &ShallowFrame) -> Vec<f32> {
+    if water.lift.len() == water.depth.len() {
+        water.lift.clone()
+    } else {
+        vec![0.0; water.depth.len()]
+    }
+}
+
 /// `water` in the common form.
 pub fn world_frame(id: u64, water: &ShallowFrame) -> Result<WorldFrame> {
     let velocity: Vec<[f32; 2]> = (0..water.depth.len())
@@ -150,6 +162,7 @@ pub fn world_frame(id: u64, water: &ShallowFrame) -> Result<WorldFrame> {
             channel(FOAM, water.foam.clone()),
             channel(VELOCITY_X, velocity.iter().map(|v| v[0]).collect()),
             channel(VELOCITY_Z, velocity.iter().map(|v| v[1]).collect()),
+            channel(LIFT, lift_of(water)),
         ],
     };
     let faces = Faces {
@@ -226,6 +239,11 @@ pub fn shallow_frame(from: &WorldFrame) -> Result<ShallowFrame> {
         u: faces.u,
         w: faces.w,
         foam: channel(FOAM)?,
+        lift: grid
+            .values
+            .get(LIFT)
+            .map(<[f32]>::to_vec)
+            .unwrap_or_default(),
     };
     let (n, nxf, nzf) = (
         nx as usize * nz as usize,
@@ -235,6 +253,7 @@ pub fn shallow_frame(from: &WorldFrame) -> Result<ShallowFrame> {
     let fits = water.depth.len() == n
         && water.surface.len() == n
         && water.foam.len() == n
+        && (water.lift.is_empty() || water.lift.len() == n)
         && water.u.len() == nxf
         && water.w.len() == nzf;
     fits.then_some(water)

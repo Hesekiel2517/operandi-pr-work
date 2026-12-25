@@ -32,8 +32,10 @@
   waves, surface mesh), `shallow_sim_tests.rs` (floating and sinking
   boxes, dropped box, save and resume), core
   `physics_shallow_tests.rs`, app `physics_world_ui_tests.rs`.
-- Not built: the dispersive (Airy) wave part of Jeschke & Wojtan, a ground
-  that moves during the run, ground under overhangs, liquid particles
-  pouring into shallow water, a GPU path, sources on bodies following the
-  body. Wetting a surface (Surface Values) from the water is not wired
-  yet.
+- Kinematic bodies listed in `ground` are moving ground: the bed is
+  measured again every frame where they are (`ShallowRun::move_ground`).
+  A source linked to a body rides on it (`ShallowSource::body`). The
+  surface mesh shows open water's level under bodies (frame `lift`).
+- Not built: the dispersive (Airy) wave part of Jeschke & Wojtan, ground
+  under overhangs, liquid particles pouring into shallow water, a GPU
+  path.

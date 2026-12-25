@@ -148,3 +148,20 @@ fn a_domain_without_size_is_refused() {
     let error = Simulation::new(setup).err().expect("refused");
     assert!(error.to_string().contains("shallow water"), "{error}");
 }
+
+#[test]
+fn the_surface_mesh_does_not_poke_out_beside_a_floating_box() {
+    let sim = simulate(pool_with_box(500.0, 0.45, 72), 72);
+    let w = water(&sim, 72);
+    assert!(w.lift.iter().any(|&l| l > 0.0), "the box pushes the water");
+    let open_top = (0..w.depth.len())
+        .filter(|&c| w.lift[c] <= 0.0)
+        .map(|c| w.surface[c])
+        .fold(f32::MIN, f32::max);
+    let mesh = w.surface_mesh();
+    let top = mesh.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+    assert!(
+        top <= open_top + 1e-4,
+        "{top} over the open water's {open_top}"
+    );
+}

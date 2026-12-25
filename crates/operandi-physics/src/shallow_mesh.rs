@@ -47,12 +47,7 @@ impl ShallowFrame {
                 let (i, j) = (c % nx, c / nx);
                 let x = self.corner[0] + (i as f32 + 0.5) * self.cell;
                 let z = self.corner[1] + (j as f32 + 0.5) * self.cell;
-                let y = if wet(c) {
-                    self.surface[c]
-                } else {
-                    let sunk = self.surface[c] - SINK_SHARE * self.cell;
-                    self.level_near(c).map_or(sunk, |level| level.min(sunk))
-                };
+                let y = self.shown_height(c);
                 let [u, w] = self.velocity_at(c);
                 mesh.positions.push([x, y, z]);
                 mesh.depth.push(self.depth[c]);
@@ -84,33 +79,69 @@ impl ShallowFrame {
     }
 }
 
+/// What the eight cells around one hold: the summed level of open water
+/// (wet, no body in it) and how many, and the summed depth and how many
+/// are wet, this cell included.
+#[derive(Default)]
+struct Around {
+    level: f32,
+    open: u32,
+    depth: f32,
+    wet: u32,
+    cells: u32,
+}
+
 impl ShallowFrame {
-    /// The mean water level of the wet cells around cell `c` (its eight
-    /// neighbours); `None` when none is wet.
-    fn level_near(&self, c: usize) -> Option<f32> {
+    fn lifted(&self, c: usize) -> bool {
+        self.lift.get(c).is_some_and(|&l| l > 0.0)
+    }
+
+    /// The height the mesh shows over cell `c`. Open water shows its
+    /// surface. Under a body it shows the open water around, so the
+    /// body's push doesn't poke out beside it. A dry cell's point sinks
+    /// under the ground by less the more water is around it, so the
+    /// ground cuts the shore between cells rather than along their
+    /// steps, and under a bank it carries the water's level on.
+    fn shown_height(&self, c: usize) -> f32 {
+        let wet = self.depth[c] > DRY;
+        if wet && !self.lifted(c) {
+            return self.surface[c];
+        }
+        let near = self.around(c);
+        let level = (near.open > 0).then(|| near.level / near.open as f32);
+        if wet {
+            let free = self.surface[c] - self.lift[c];
+            return level.unwrap_or(free);
+        }
+        let share = near.wet as f32 / near.cells as f32;
+        let depth = near.depth / near.cells as f32;
+        let sunk = self.surface[c] + depth - SINK_SHARE * self.cell * (1.0 - share);
+        level.map_or(sunk, |level| level.min(sunk))
+    }
+
+    fn around(&self, c: usize) -> Around {
         let (nx, nz) = (self.nx as i64, self.nz as i64);
         let (i, j) = (c as i64 % nx, c as i64 / nx);
-        let (mut sum, mut n) = (0.0, 0);
-        for (di, dj) in [
-            (-1, -1),
-            (0, -1),
-            (1, -1),
-            (-1, 0),
-            (1, 0),
-            (-1, 1),
-            (0, 1),
-            (1, 1),
-        ] {
-            let (a, b) = (i + di, j + dj);
-            if a < 0 || b < 0 || a >= nx || b >= nz {
-                continue;
-            }
-            let k = (a + b * nx) as usize;
-            if self.depth[k] > DRY {
-                sum += self.surface[k];
-                n += 1;
+        let mut near = Around::default();
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let (a, b) = (i + di, j + dj);
+                if a < 0 || b < 0 || a >= nx || b >= nz {
+                    continue;
+                }
+                let k = (a + b * nx) as usize;
+                near.cells += 1;
+                if self.depth[k] <= DRY {
+                    continue;
+                }
+                near.wet += 1;
+                near.depth += self.depth[k];
+                if k != c && !self.lifted(k) {
+                    near.level += self.surface[k];
+                    near.open += 1;
+                }
             }
         }
-        (n > 0).then(|| sum / n as f32)
+        near
     }
 }

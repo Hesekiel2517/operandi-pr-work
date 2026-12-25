@@ -24,11 +24,11 @@ While it simulates, the item shows the water surface instead of the box. The sur
 **Water**
 - **Cell Size**: the side of one cell of the grid. Half the size shows finer waves but takes about eight times as long.
 - **Fill Height**: how high the water starts above the bottom of the box. Ground higher than that starts dry. 0 starts with no water.
-- **Ground**: the colliders the water runs over. With none listed, every collider is ground.
+- **Ground**: the colliders the water runs over. With none listed, every collider is ground. A kinematic item listed here is ground that moves, such as a floor that tilts or rises: the water rides on it.
 - **Roughness**: how much the ground slows the water: about 0.01 for glass, 0.03 for earth, 0.05 for grass.
 
 **Inflow And Outflow**
-- **Sources**: items the water pours out of, such as a locator over the top of a hill. A source that moves takes its stream with it.
+- **Sources**: items the water pours out of, such as a locator over the top of a hill or a bucket that is a dynamic body. A source that moves takes its stream with it. It pours from the middle of its mesh.
 - **Source Rate**: litres a second each source pours. A negative rate drains the water under it.
 - **Source Radius**: the radius of the disc each source pours over.
 - **Rain**: rain over the whole box, millimetres an hour.

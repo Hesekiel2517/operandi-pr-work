@@ -2,8 +2,9 @@
 //! water (`shallow.rs`): rays straight down and up through every cell's
 //! centre.
 //!
-//! The ground is measured once, at the start: from the top of the domain
-//! down, the highest surface of the ground bodies over each cell. Bodies
+//! The ground is measured from the top of the domain down: the highest
+//! surface of the ground bodies over each cell, once at the start for
+//! static ground and every frame for kinematic ground that moves. Bodies
 //! that stand in the water are measured every step where they are then:
 //! each one's lowest and highest point over every cell it covers.
 
@@ -41,8 +42,13 @@ pub(crate) fn colliders(
         let Some(shape) = shapes.get_or_build(&c.shape, || shared_shape(&c.shape)) else {
             continue;
         };
-        let is_ground = body.kind == BodyKind::Static
-            && (desc.ground.is_empty() || desc.ground.contains(&body.id));
+        // Kinematic bodies are ground only when listed: a moving floor.
+        let listed = desc.ground.contains(&body.id);
+        let is_ground = match body.kind {
+            BodyKind::Static => desc.ground.is_empty() || listed,
+            BodyKind::Kinematic => listed,
+            _ => false,
+        };
         let collider = WaterCollider {
             body: body.id,
             kind: body.kind,
@@ -77,12 +83,24 @@ pub(crate) fn bed(
     setup: &SimSetup,
     ground: &[WaterCollider],
 ) -> Vec<f32> {
+    let start = |id: BodyId| {
+        let body = setup.bodies.iter().find(|b| b.id == id)?;
+        Some(body.start_pose)
+    };
+    bed_at(desc, (d, corner), ground, start)
+}
+
+/// The ground's height over every cell with each of `ground` where
+/// `pose_of` puts its body (left out where it says `None`).
+pub(crate) fn bed_at(
+    desc: &ShallowDesc,
+    (d, corner): (Dims, [f32; 2]),
+    ground: &[WaterCollider],
+    pose_of: impl Fn(BodyId) -> Option<crate::setup::Pose>,
+) -> Vec<f32> {
     let placed: Vec<(RPose, &WaterCollider)> = ground
         .iter()
-        .filter_map(|c| {
-            let body = setup.bodies.iter().find(|b| b.id == c.body)?;
-            Some((rapier_pose(body.start_pose) * c.offset, c))
-        })
+        .filter_map(|c| Some((rapier_pose(pose_of(c.body)?) * c.offset, c)))
         .collect();
     let (top, bottom) = (desc.max[1], desc.min[1]);
     let drop = top - bottom;

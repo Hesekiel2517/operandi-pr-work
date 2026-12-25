@@ -76,6 +76,13 @@ pub struct ShallowSource {
     pub track: Vec<Vec3>,
     #[serde(default)]
     pub track_first: i32,
+    /// The body it rides on, with its centre in the body's frame
+    /// (`offset`): it then pours wherever the body is, and `track` is
+    /// left unread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<BodyId>,
+    #[serde(default)]
+    pub offset: Vec3,
 }
 
 impl ShallowSource {
@@ -285,6 +292,10 @@ pub struct ShallowFrame {
     /// Foam per cell, 0 to 1.
     #[serde(default)]
     pub foam: Vec<f32>,
+    /// How far bodies push the surface up per cell (part of `surface`):
+    /// above 0 where a body sits in the water. Empty: nowhere.
+    #[serde(default)]
+    pub lift: Vec<f32>,
 }
 
 impl ShallowFrame {
