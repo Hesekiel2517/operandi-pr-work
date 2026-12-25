@@ -128,6 +128,9 @@ pub struct ClothDesc {
     /// it was.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<(String, f32)>,
+    /// Solvers that add to this cloth (`cloth_extension.rs`), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<crate::cloth_extension::ClothExtensionDesc>,
 }
 
 /// How a cloth's stretch and bend springs are solved each substep.
@@ -194,6 +197,7 @@ impl ClothDesc {
             substeps: 20,
             solver: ClothSolver::Xpbd,
             values: Vec::new(),
+            extensions: Vec::new(),
         }
     }
 }

@@ -317,3 +317,107 @@ impl SolverWorld for DripWorld {
         Ok(())
     }
 }
+
+/// A cloth extension for tests (`cloth_extension_tests.rs`).
+pub const CLOTH_KIND: &str = "test_tug";
+
+/// What [`CLOTH_KIND`] does, each part optional.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Tug {
+    /// Adds a point here, joined by a line to point `link`.
+    pub add: Option<[f32; 3]>,
+    pub link: u32,
+    /// Every substep keeps point `floor.0` at least at height `floor.1`.
+    pub floor: Option<(u32, f32)>,
+    /// VBD: a zero-length spring of `anchor.2` N/m from point `anchor.0`
+    /// to `anchor.1`.
+    pub anchor: Option<(u32, [f32; 3], f32)>,
+    /// Leaves out the cloth's own springs.
+    pub replace: bool,
+    /// Every point weighs this, kg.
+    pub mass: Option<f32>,
+    pub chebyshev: Option<f32>,
+    /// Burning point `cut_with` drops the anchor.
+    pub cut_with: Option<u32>,
+}
+
+struct TugExtension(Tug);
+
+pub(crate) fn make_cloth_extension(
+    desc: &crate::cloth_extension::ClothExtensionDesc,
+) -> Result<Box<dyn crate::cloth_extension::ClothExtension>> {
+    Ok(Box::new(TugExtension(desc.read()?)))
+}
+
+impl crate::cloth_extension::ClothExtension for TugExtension {
+    fn prepare(&mut self, desc: &mut crate::cloth::ClothDesc) -> Result<()> {
+        if let Some(at) = self.0.add {
+            let new = desc.points.len() as u32;
+            desc.points.push(at);
+            desc.lines.push([self.0.link, new]);
+        }
+        Ok(())
+    }
+
+    fn replaces_springs(&self) -> bool {
+        self.0.replace
+    }
+
+    fn masses(&self, _desc: &crate::cloth::ClothDesc, mass: &mut [f32]) {
+        if let Some(m) = self.0.mass {
+            mass.fill(m);
+        }
+    }
+
+    fn cut(
+        &self,
+        gone: &dyn Fn(u32) -> bool,
+    ) -> Option<std::sync::Arc<dyn crate::cloth_extension::ClothExtension>> {
+        let hit = self.0.cut_with.is_some_and(gone);
+        hit.then(|| {
+            let mut tug = self.0.clone();
+            tug.anchor = None;
+            std::sync::Arc::new(TugExtension(tug)) as _
+        })
+    }
+
+    fn chebyshev(&self) -> Option<f32> {
+        self.0.chebyshev
+    }
+
+    fn frame(
+        &self,
+        _x: &[rapier3d::math::Vector],
+    ) -> Box<dyn crate::cloth_extension::ClothExtensionFrame + '_> {
+        Box::new(TugFrame(&self.0))
+    }
+}
+
+struct TugFrame<'a>(&'a Tug);
+
+impl crate::cloth_extension::ClothExtensionFrame for TugFrame<'_> {
+    fn vbd_point(
+        &mut self,
+        i: usize,
+        at: rapier3d::math::Vector,
+        _x: &[rapier3d::math::Vector],
+    ) -> Option<(rapier3d::math::Vector, parry3d::math::Matrix, f32)> {
+        let (point, to, k) = self.0.anchor?;
+        (i == point as usize).then(|| {
+            let d = at - rapier3d::math::Vector::from(to);
+            (
+                -d * k,
+                parry3d::math::Matrix::IDENTITY * k,
+                0.5 * k * d.length_squared(),
+            )
+        })
+    }
+
+    fn after_constraints(&mut self, s: &mut crate::cloth_extension::ClothSubstep) {
+        if let Some((point, height)) = self.0.floor {
+            let p = &mut s.x[point as usize];
+            p.y = p.y.max(height);
+        }
+    }
+}

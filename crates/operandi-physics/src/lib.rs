@@ -23,6 +23,9 @@ mod cloth_attach;
 #[cfg(test)]
 mod cloth_attach_tests;
 mod cloth_drive;
+pub mod cloth_extension;
+#[cfg(test)]
+mod cloth_extension_tests;
 #[cfg(feature = "gpu")]
 mod cloth_gpu;
 #[cfg(feature = "gpu")]

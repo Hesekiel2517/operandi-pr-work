@@ -38,6 +38,7 @@ impl ClothWorld {
             // Pushing bodies and meeting liquid or sand need the CPU's
             // contact passes (cloth_couple.rs, cloth_liquid.rs).
             && !(d.push_bodies && d.collide)
+            && run.extensions.iter().all(|e| e.on_gpu())
     }
 
     /// Steps `run` into the next frame on the graphics card. False (and

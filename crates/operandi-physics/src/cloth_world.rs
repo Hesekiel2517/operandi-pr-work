@@ -36,6 +36,7 @@ use crate::clock::Clock;
 use crate::cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver};
 use crate::cloth_attach::{self, Attached, Span};
 use crate::cloth_drive::{self, Drive};
+use crate::cloth_extension::{self as extension, Extensions};
 use crate::cloth_hold::{self, Held};
 use crate::cloth_tear;
 use crate::error::Result;
@@ -144,6 +145,8 @@ struct ClothRun {
     bend_scale: Vec<f32>,
     /// The springs as VBD sees them; `None` with XPBD.
     springs: Option<crate::cloth_vbd::Springs>,
+    /// The solvers that add to this cloth (`cloth_extension.rs`).
+    extensions: Extensions,
     /// The cloth with its burnt points' and torn springs' triangles and
     /// lines gone, for the points last burnt (`ClothFrame::removed`) and
     /// the springs last torn: made again only when more burn or tear, and
@@ -176,7 +179,10 @@ impl ClothRun {
         // A cut cloth is open: it no longer holds a volume to keep, and
         // the volume of an open mesh would push it about.
         desc.pressure = None;
-        let mut left = prepare(desc);
+        let extensions = (self.extensions.iter())
+            .map(|e| e.cut(&gone).unwrap_or_else(|| e.clone()))
+            .collect();
+        let mut left = prepare(desc, extensions);
         // A tear splits the cloth but loses none of it: a point on a tear
         // keeps the mass it had before (the gap's triangles belong to the
         // sides). Left with only a sliver's mass, a stretched point would
@@ -184,8 +190,10 @@ impl ClothRun {
         // slow-motion substep). A point left with no triangle or line
         // keeps its own mass and falls loose; burnt points stay put.
         let unburnt = point_masses(&self.desc, |p| !p.iter().any(|&i| gone(i)));
+        // Masses an extension gives are its own, not the triangles'.
+        let own = extension::replace_springs(&self.extensions);
         for (i, &kept) in unburnt.iter().enumerate() {
-            if gone(i as u32) || self.inv_mass[i] == 0.0 {
+            if own || gone(i as u32) || self.inv_mass[i] == 0.0 {
                 continue;
             }
             let mass = if kept > TINY { kept } else { self.mass[i] };
@@ -221,13 +229,12 @@ impl ClothRun {
         };
         let (edge_scale, bend_scale) = (scales(&edges), scales(&bends));
         let springs = self.springs.as_ref().map(|_| {
-            crate::cloth_vbd::Springs::new(
-                self.mass.len(),
-                &[
-                    (&edges[..], self.desc.stretch_compliance, &edge_scale[..]),
-                    (&bends[..], self.desc.bend_compliance, &bend_scale[..]),
-                ],
-            )
+            let groups = [
+                (&edges[..], self.desc.stretch_compliance, &edge_scale[..]),
+                (&bends[..], self.desc.bend_compliance, &bend_scale[..]),
+            ];
+            let own = !extension::replace_springs(&self.extensions);
+            crate::cloth_vbd::Springs::new(self.mass.len(), if own { &groups } else { &[] })
         });
         ClothRun {
             inv_mass,
@@ -260,6 +267,7 @@ impl ClothRun {
             edge_scale: self.edge_scale.clone(),
             bend_scale: self.bend_scale.clone(),
             springs: self.springs.clone(),
+            extensions: self.extensions.clone(),
             cut: Mutex::new(None),
         }
     }
@@ -392,13 +400,13 @@ impl ClothWorld {
         let attached: Vec<Vec<Attached>> = (descs.iter())
             .map(|d| cloth_attach::attached(d, setup, mass_of))
             .collect();
-        let cloths: Vec<ClothRun> = (descs.into_iter().zip(&attached))
+        let cloths = (descs.into_iter().zip(&attached))
             .map(|(d, a)| {
-                let mut run = prepare(d);
+                let mut run = extended(d)?;
                 cloth_attach::weigh(a, &run.mass, &mut run.inv_mass);
-                run
+                Ok(run)
             })
-            .collect();
+            .collect::<Result<Vec<ClothRun>>>()?;
         let spans = (cloths.iter().zip(&attached))
             .map(|(run, a)| {
                 let n = run.desc.points.len();
@@ -615,6 +623,7 @@ impl ClothWorld {
         // far enough (`cloth_self::Near`).
         let mut near = crate::cloth_self::Near::default();
         let holding = cloth.values.get(crate::values::HOLDING);
+        let mut more = extension::frames(&run.extensions, &x);
         for k in 0..substeps {
             if abort.asked() {
                 return;
@@ -659,7 +668,7 @@ impl ClothWorld {
             } else {
                 Vec::new()
             };
-            solve_springs(run, &mut x, h, &planes);
+            solve_springs(run, &mut x, (h, &planes), &mut more);
             if touches {
                 solved.copy_from_slice(&x);
             }
@@ -678,6 +687,7 @@ impl ClothWorld {
             if !run.tethers.is_empty() {
                 project_tethers(run, &mut x);
             }
+            after_constraints(run, &mut more, (frame, t, h), (&mut x, &prev));
             cloth_attach::limit(spans, &run.inv_mass, &mut x);
             if let Some(goal) = drive.and_then(|d| d.goal.as_deref()) {
                 cloth_drive::pull(goal, &run.inv_mass, substeps, &mut x);
@@ -1188,11 +1198,48 @@ fn point_masses(desc: &ClothDesc, keep: impl Fn(&[u32]) -> bool) -> Vec<f32> {
     mass
 }
 
+/// The extensions' turn in a substep `t` through `frame`, `h` long.
+fn after_constraints(
+    run: &ClothRun,
+    more: &mut extension::Frames,
+    (frame, t, h): (i32, f32, f32),
+    (x, prev): (&mut [Vector], &[Vector]),
+) {
+    if more.is_empty() {
+        return;
+    }
+    let (cloth, mass, inv_mass) = (run.desc.id, &run.mass[..], &run.inv_mass[..]);
+    let mut s = extension::ClothSubstep {
+        cloth,
+        frame,
+        t,
+        h,
+        x,
+        prev,
+        mass,
+        inv_mass,
+    };
+    extension::after_constraints(more, &mut s);
+}
+
+/// [`prepare`] after the cloth's extensions have added to it.
+fn extended(mut desc: ClothDesc) -> Result<ClothRun> {
+    let mut made = extension::make_all(&desc)?;
+    for e in &mut made {
+        e.prepare(&mut desc)?;
+    }
+    Ok(prepare(desc, made.into_iter().map(Arc::from).collect()))
+}
+
 /// The topology, masses, pins and tethers of a cloth.
-fn prepare(desc: ClothDesc) -> ClothRun {
+fn prepare(desc: ClothDesc, extensions: Extensions) -> ClothRun {
     let n = desc.points.len();
     let p: Vec<Vector> = desc.points.iter().map(|q| vector(*q)).collect();
-    let mass = point_masses(&desc, |_| true);
+    let mut mass = point_masses(&desc, |_| true);
+    for e in &extensions {
+        e.masses(&desc, &mut mass);
+    }
+    let own_springs = !extension::replace_springs(&extensions);
     let mut edge_tris: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     for (t, tri) in desc.triangles.iter().enumerate() {
         for (i, j) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
@@ -1219,7 +1266,13 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         })
         .collect();
     let length = |i: u32, j: u32| (p[i as usize] - p[j as usize]).length();
-    let edge_set: BTreeSet<(u32, u32)> = edge_tris.keys().copied().chain(line_set).collect();
+    let extra = (extensions.iter().flat_map(|e| e.extra_edges()))
+        .filter(|&[i, j]| i != j && (i as usize) < n && (j as usize) < n)
+        .map(|[i, j]| (i.min(j), i.max(j)));
+    let edge_set: BTreeSet<(u32, u32)> = (edge_tris.keys().copied())
+        .chain(line_set)
+        .chain(extra)
+        .collect();
     let edges: Vec<(u32, u32, f32)> = edge_set
         .into_iter()
         .map(|(i, j)| (i, j, length(i, j)))
@@ -1280,18 +1333,17 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         Vec::new()
     };
     let springs = matches!(desc.solver, ClothSolver::Vbd { .. }).then(|| {
-        crate::cloth_vbd::Springs::new(
-            n,
-            &[
-                (&edges[..], desc.stretch_compliance, &[][..]),
-                (&bends[..], desc.bend_compliance, &[][..]),
-            ],
-        )
+        let groups = [
+            (&edges[..], desc.stretch_compliance, &[][..]),
+            (&bends[..], desc.bend_compliance, &[][..]),
+        ];
+        crate::cloth_vbd::Springs::new(n, if own_springs { &groups } else { &[] })
     });
     ClothRun {
         edge_scale: Vec::new(),
         bend_scale: Vec::new(),
         springs,
+        extensions,
         closed: cloth_hold::closed(&desc.triangles),
         hold: 0.0,
         desc,
@@ -1326,8 +1378,8 @@ fn pin_pose(d: &ClothDesc, frame: i32, t: f32) -> RPose {
 fn solve_springs(
     run: &ClothRun,
     x: &mut [Vector],
-    h: f32,
-    planes: &[Option<crate::cloth_vbd::Plane>],
+    (h, planes): (f32, &[Option<crate::cloth_vbd::Plane>]),
+    more: &mut extension::Frames,
 ) {
     let d = &run.desc;
     match (d.solver, &run.springs) {
@@ -1340,9 +1392,11 @@ fn solve_springs(
                 planes,
                 h,
                 passes: passes.max(1) as usize,
+                chebyshev: extension::chebyshev(&run.extensions),
             };
-            crate::cloth_vbd::descend(springs, &step, x);
+            crate::cloth_vbd::descend(springs, &step, more, x);
         }
+        _ if extension::replace_springs(&run.extensions) => {}
         _ => {
             // The stretch pairs go forward and then back, around the bend
             // pairs. Gauss-Seidel in one order only is not symmetric: on a
@@ -1840,7 +1894,7 @@ mod tests {
     /// A flat 4 × 4 sheet, 0.3 m across, its 18 triangles each 0.005 m².
     fn sheet() -> ClothRun {
         let (points, triangles) = crate::cloth_tests::grid(4, 0.3, [0.0; 3], false);
-        prepare(ClothDesc::new(ClothId(1), points, triangles))
+        prepare(ClothDesc::new(ClothId(1), points, triangles), Vec::new())
     }
 
     #[test]
