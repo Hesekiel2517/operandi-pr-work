@@ -295,10 +295,11 @@ mod window_layout;
 #[allow(unused_imports)]
 use window_layout::{
     button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
-    form_icons, layout, layout_keys, layouts_edit, option_row, palettes, panel_close, panel_dot,
-    panel_maximize, panel_popover, panel_presets, panel_registry, panels, part_center_menu,
-    side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox,
-    toolbox_form, view_tab_presets, views, window_pie, window_state, workbench, workspace,
+    form_icons, layout, layout_keys, layouts_edit, option_popovers::OptionPopover, option_row,
+    palettes, panel_close, panel_dot, panel_maximize, panel_popover, panel_presets, panel_registry,
+    panels, part_center_menu, side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed,
+    toolbar_mode, toolbox, toolbox_form, view_tab_presets, views, window_pie, window_state,
+    workbench, workspace,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -826,8 +827,8 @@ operandi_state! {
     /// suggests (`rename_scene`).
     scene_save_name: Option<String>,
     scene_root_rect: Option<Rect>,
-    /// Work Plane Settings, a popover that can be pinned (UIC-181).
-    work_plane_popover: window_layout::work_plane_popover::WorkPlanePopover,
+    /// Symmetry's and Work Plane's options, popovers that can be pinned.
+    option_popovers: window_layout::option_popovers::OptionPopovers,
     /// Go to Command Line ran: the command line takes the cursor when it
     /// is next drawn.
     focus_command_line: bool,
