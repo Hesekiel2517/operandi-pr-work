@@ -323,7 +323,7 @@ impl PhysicsRuntime {
             return None;
         }
         let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &mut points);
+        continua_at(&state, frame, &shown_kinds(scene), &mut points);
         state.trim();
         drop(state);
         let points = points
@@ -965,11 +965,24 @@ fn cloth_at(state: &State, frame: i64) -> ClothAt {
     out
 }
 
+/// The kinds each whitewater of `scene` that hides one shows.
+fn shown_kinds(scene: &Scene) -> Vec<(u64, [bool; 3])> {
+    (scene.whitewaters())
+        .filter_map(|i| Some((i.id, i.whitewater()?.shown)))
+        .filter(|(_, shown)| *shown != [true; 3])
+        .collect()
+}
+
 /// Every simulated material body's points (sand, snow, soil: MPM; liquid:
-/// FLIP) and every whitewater's at `frame`, by item, added to `out`.
-/// Nothing before a solver's first stepped frame: the mesh shows itself
-/// until then.
-fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>>) {
+/// FLIP) and every whitewater's at `frame`, by item, added to `out`; a
+/// whitewater in `kinds` only with the kinds it shows. Nothing before a
+/// solver's first stepped frame: the mesh shows itself until then.
+fn continua_at(
+    state: &State,
+    frame: i64,
+    kinds: &[(u64, [bool; 3])],
+    out: &mut BTreeMap<u64, Arc<PointData>>,
+) {
     let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
     let data = |ids: Vec<u64>, positions: &[op::Vec3], velocities: &[op::Vec3]| {
         let n = positions.len();
@@ -1019,8 +1032,36 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             points.prototypes = crate::physics::physics_whitewater::KINDS;
             // Its simulation values as weight maps, like the particles'.
             crate::physics_point_values::apply(&mut points, &w.values);
+            if let Some((_, shown)) = kinds.iter().find(|(id, _)| *id == w.whitewater.0) {
+                // By the kind, whatever `member` a rule picked.
+                let keep: Vec<bool> = w.kinds.iter().map(|k| shown[member(k) as usize]).collect();
+                keep_points(&mut points, &keep);
+            }
             out.insert(w.whitewater.0, Arc::new(points));
         }
+    }
+}
+
+/// Keeps the points of `data` that `keep` holds true for, in order.
+fn keep_points(data: &mut PointData, keep: &[bool]) {
+    fn of<T>(list: &mut Vec<T>, keep: &[bool]) {
+        if list.len() != keep.len() {
+            return;
+        }
+        let mut at = 0;
+        list.retain(|_| {
+            at += 1;
+            keep[at - 1]
+        });
+    }
+    of(&mut data.ids, keep);
+    of(&mut data.positions, keep);
+    of(&mut data.orientations, keep);
+    of(&mut data.sizes, keep);
+    of(&mut data.members, keep);
+    of(&mut data.velocities, keep);
+    for (_, v) in &mut data.values {
+        of(v, keep);
     }
 }
 
@@ -1234,12 +1275,13 @@ impl Editor {
         }
         let (mut key, items) = shown_key(&state, frame);
         key.worlds = shown_worlds(&self.scene, &items);
+        key.kinds = shown_kinds(&self.scene);
         if self.scene.physics_shown.shows(&key, &self.scene) {
             return;
         }
         let poses = poses_at(&state, frame);
         let mut points = points_at(&state, frame);
-        continua_at(&state, frame, &mut points);
+        continua_at(&state, frame, &key.kinds, &mut points);
         let cloth = cloth_at(&state, frame);
         let motion = motion_at(&state, frame);
         let shapes = shapes_at(&state, frame);

@@ -81,6 +81,9 @@ pub struct ShownKey {
     /// The world matrix of each item whose points or smoke are stored
     /// against it.
     pub worlds: Vec<(u64, DMat4)>,
+    /// The kinds each whitewater shows (`Whitewater::shown`), for the
+    /// ones that hide one.
+    pub kinds: Vec<(u64, [bool; 3])>,
 }
 
 /// The key a scene's shown simulation was built from, with what was

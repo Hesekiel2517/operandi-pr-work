@@ -169,9 +169,9 @@ pub use smoke::{
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
     BodyPush as WhitewaterBodyPush, KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES,
-    PARTICLE_MASS as WHITEWATER_PARTICLE_MASS, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain,
-    WhitewaterFrame, WhitewaterId, WhitewaterKind, WhitewaterPush, WhitewaterWorld,
-    whitewater_step,
+    PARTICLE_MASS as WHITEWATER_PARTICLE_MASS, SCALE as WHITEWATER_SCALE, WhitewaterBodies,
+    WhitewaterDesc, WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind,
+    WhitewaterPush, WhitewaterWorld, whitewater_step,
 };
 
 #[cfg(test)]
