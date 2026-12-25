@@ -6,8 +6,8 @@ use crate::form::command_form::Control;
 use crate::*;
 use operandi_core::kit_manifest::{KITS_MENU, MANIFEST_FILE, MenuDecl};
 use operandi_core::kit_tools;
-use operandi_core::kits::kit_contract::KitContract;
 use operandi_core::kits::kit_folder::{FoundKit, KitState};
+use operandi_core::kits::kit_tool_decl;
 use operandi_kit_host::RunningKit;
 
 /// The menu entries of the kit's tools that none of the `written`
@@ -69,18 +69,16 @@ impl Operandi {
         self.kit_ui.tool_pictures.clear();
         for kit in found.iter().filter(|kit| state.is_on(kit)) {
             // A kit that can't be read says so where its worker starts.
-            let Some(contract) = std::fs::read_to_string(kit.dir.join(MANIFEST_FILE))
+            let tools = std::fs::read_to_string(kit.dir.join(MANIFEST_FILE))
                 .ok()
-                .and_then(|text| KitContract::parse(&text).ok())
-            else {
-                continue;
-            };
-            let id = &contract.kit.id;
-            for tool in &contract.tools {
+                .and_then(|text| kit_tool_decl::declared(&text).ok())
+                .unwrap_or_default();
+            let id = kit.id();
+            for tool in &tools {
                 let Some(icon) = &tool.icon else { continue };
                 match super::kit_icons::picture(&kit.dir, icon) {
                     Ok(path) => {
-                        let name = kit_tools::name(id, &tool.id).to_ascii_lowercase();
+                        let name = kit_tools::name(&id, &tool.id).to_ascii_lowercase();
                         let path = path.display().to_string();
                         self.kit_ui.tool_pictures.insert(name, path);
                     }

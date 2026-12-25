@@ -572,6 +572,17 @@ fn is_number(kind: &str) -> bool {
     matches!(kind, "distance" | "angle" | "percent" | "number" | "count")
 }
 
+/// The tools a whole `kit.toml` declares, whatever else is in it.
+pub fn declared(manifest: &str) -> Result<Vec<ToolDecl>> {
+    #[derive(Deserialize)]
+    struct Tools {
+        #[serde(default, rename = "tool")]
+        tools: Vec<toml::Table>,
+    }
+    let Tools { tools } = toml::from_str(manifest).map_err(|e| e.message().to_owned())?;
+    parse(tools).map(|(tools, _)| tools)
+}
+
 /// Reads the `[[tool]]` tables, and the Mesh Stack steps they ask for.
 pub(super) fn parse(tables: Vec<toml::Table>) -> Result<(Vec<ToolDecl>, Vec<WorkerMeshOp>)> {
     let mut ids = BTreeSet::new();
