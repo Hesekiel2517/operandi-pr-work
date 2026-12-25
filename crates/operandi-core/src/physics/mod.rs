@@ -18,6 +18,7 @@ pub mod physics_cloth;
 pub mod physics_cloth_adapter;
 pub mod physics_cloth_channels;
 pub mod physics_cloth_commands;
+pub mod physics_cloth_follow;
 pub mod physics_cloth_solid;
 pub mod physics_commands;
 pub mod physics_constraint_axes;

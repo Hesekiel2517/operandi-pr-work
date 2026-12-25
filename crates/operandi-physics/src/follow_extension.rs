@@ -1,0 +1,267 @@
+//! Follow Animation as a cloth extension (`cloth_extension.rs`): each
+//! point of a cloth or solid is pulled toward where the item's own
+//! animation puts it (keys, a skin rig, morphs, a Mesh Stack), by a
+//! damped spring. Where the pull is strong the body moves with its
+//! animation; where it is weak the body lags, overshoots and settles:
+//! the jiggle of flesh on a moving figure (a belly, cheeks, a tail), or
+//! a soft prop that should keep to its keyed shape.
+//!
+//! The host gives the animated place of every mesh point once per whole
+//! frame ([`FollowDesc::frames`]) and a weight per point (a painted
+//! map); the extension blends between frames for each substep. Points the
+//! cloth adds after the mesh's (a solid's interior points or cage
+//! corners) follow the motion of the mesh points nearest them at the
+//! start, so a whole solid follows, not only its skin.
+//!
+//! The pull is an implicit damped spring per point, applied after the
+//! cloth's own constraints each substep (XPBD and VBD alike), so it is
+//! stable at any strength: with `x` the point, `T` its target and `h`
+//! the substep, `x += (a (T - x) + b ((T - T') - (x - x'))) / (1 + a + b)`
+//! where `a = ω² h²`, `b = 2 ζ ω h`, and the primes are the substep's
+//! start. The spring's frequency `ω` is scaled by the point's weight
+//! (`ω √w`); a point weighted fully moves exactly with its animation
+//! (like a pin), so the bones' region of a figure can be held while the
+//! flesh round it swings.
+//!
+//! Names and defaults are Operandi's own and *provisional* (PHYS-Q15).
+//! Operandi's own code.
+
+use rapier3d::math::Vector;
+use serde::{Deserialize, Serialize};
+
+use crate::cloth::ClothDesc;
+use crate::cloth_extension::{
+    ClothExtension, ClothExtensionDesc, ClothExtensionFrame, ClothSubstep,
+};
+use crate::error::{PhysicsError, Result};
+use crate::setup::Vec3;
+
+/// The kind name a cloth lists Follow Animation by. Never changes once a
+/// file can hold it.
+pub const KIND: &str = "follow";
+
+/// How many mesh points an added point follows.
+const NEAREST: usize = 4;
+/// From this weight up a point moves exactly with its animation.
+const HELD: f32 = 0.999;
+
+/// A cloth's pull toward its animation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FollowDesc {
+    /// How fast a fully weighted point springs back to its animation,
+    /// cycles per second. 0 turns the pull off.
+    pub frequency: f32,
+    /// The spring's damping ratio: 0 swings on, 1 settles without
+    /// overshooting.
+    pub damping: f32,
+    /// Per mesh point, how strongly it follows, 0 to 1 (a weight map): at
+    /// 1 it moves exactly with its animation, below it the spring pulls
+    /// it with `ω √w`. Empty: every point is pulled by the full spring.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weights: Vec<f32>,
+    /// The frame `frames[0]` is.
+    pub first_frame: i32,
+    /// Per whole frame from `first_frame`, every mesh point's animated
+    /// place, world space.
+    pub frames: Vec<Vec<Vec3>>,
+}
+
+impl FollowDesc {
+    /// This pull as an entry of `ClothDesc::extensions`; list it after a
+    /// solid so its added points follow too.
+    pub fn extension(&self) -> ClothExtensionDesc {
+        ClothExtensionDesc::new(KIND, self)
+    }
+
+    fn points(&self) -> usize {
+        self.frames.first().map_or(0, Vec::len)
+    }
+
+    fn validate(&self, id: u64, cloth_points: usize) -> Result<()> {
+        let bad = |m: &str| {
+            Err(PhysicsError::InvalidSetup(format!(
+                "cloth {id}: follow: {m}"
+            )))
+        };
+        if !(self.frequency.is_finite() && self.frequency >= 0.0) {
+            return bad("the frequency is 0 or more");
+        }
+        if !(self.damping.is_finite() && self.damping >= 0.0) {
+            return bad("the damping is 0 or more");
+        }
+        let n = self.points();
+        if self.frames.is_empty() || n == 0 || n > cloth_points {
+            return bad("it needs a place per mesh point for at least one frame");
+        }
+        if self.frames.iter().any(|f| f.len() != n) {
+            return bad("every frame has a place for every mesh point");
+        }
+        if !self
+            .frames
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|v| v.is_finite())
+        {
+            return bad("a target isn't finite");
+        }
+        if !(self.weights.is_empty() || self.weights.len() == n) {
+            return bad("the weights are one per mesh point");
+        }
+        if !self.weights.iter().all(|w| w.is_finite()) {
+            return bad("a weight isn't finite");
+        }
+        Ok(())
+    }
+}
+
+/// Makes a Follow Animation from its settings (`cloth_extension::KINDS`).
+pub(crate) fn make(desc: &ClothExtensionDesc) -> Result<Box<dyn ClothExtension>> {
+    Ok(Box::new(Follow {
+        desc: desc.read()?,
+        added: Vec::new(),
+        weight: Vec::new(),
+        unweighted: true,
+    }))
+}
+
+/// A point the cloth added after the mesh's, following mesh points.
+#[derive(Clone, Debug)]
+struct Added {
+    /// Its place at the start.
+    rest: Vector,
+    /// The mesh points it follows, and how much of each (summing to 1).
+    by: Vec<(u32, f32)>,
+}
+
+struct Follow {
+    desc: FollowDesc,
+    /// Per point after the mesh's, in order.
+    added: Vec<Added>,
+    /// Per point of the cloth, mesh and added: its weight, 0 to 1, with
+    /// [`HELD`] and above held to its animation.
+    weight: Vec<f32>,
+    /// No weights were given: every point springs at the full frequency.
+    unweighted: bool,
+}
+
+impl Follow {
+    /// Mesh point `j`'s target `t` through the step into `frame`.
+    fn mesh_target(&self, frame: i32, t: f32, j: usize) -> Vector {
+        let last = self.desc.frames.len() as i32 - 1;
+        let at = |f: i32| -> Vector {
+            let k = (f - self.desc.first_frame).clamp(0, last) as usize;
+            self.desc.frames[k][j].into()
+        };
+        let (a, b) = (at(frame - 1), at(frame));
+        a + (b - a) * t
+    }
+
+    /// Point `i`'s target `t` through the step into `frame`.
+    fn target(&self, frame: i32, t: f32, i: usize) -> Vector {
+        let n = self.desc.points();
+        if i < n {
+            return self.mesh_target(frame, t, i);
+        }
+        let a = &self.added[i - n];
+        let start = |j: u32| -> Vector { self.desc.frames[0][j as usize].into() };
+        let moved: Vector = (a.by.iter())
+            .map(|&(j, w)| (self.mesh_target(frame, t, j as usize) - start(j)) * w)
+            .sum();
+        a.rest + moved
+    }
+}
+
+impl ClothExtension for Follow {
+    fn prepare(&mut self, cloth: &mut ClothDesc) -> Result<()> {
+        self.desc.validate(cloth.id.0, cloth.points.len())?;
+        let n = self.desc.points();
+        self.unweighted = self.desc.weights.is_empty();
+        let mesh_weight = |j: usize| -> f32 {
+            (self.desc.weights.get(j).copied())
+                .unwrap_or(1.0)
+                .clamp(0.0, 1.0)
+        };
+        let start: Vec<Vector> = (self.desc.frames[0].iter()).map(|&p| p.into()).collect();
+        self.added = (cloth.points[n..].iter())
+            .map(|&p| {
+                let rest: Vector = p.into();
+                Added {
+                    rest,
+                    by: nearest(rest, &start),
+                }
+            })
+            .collect();
+        self.weight = (0..n).map(mesh_weight).collect();
+        let added_weights: Vec<f32> = (self.added.iter())
+            .map(|a| a.by.iter().map(|&(j, w)| mesh_weight(j as usize) * w).sum())
+            .collect();
+        self.weight.extend(added_weights);
+        Ok(())
+    }
+
+    fn frame(&self, _x: &[Vector]) -> Box<dyn ClothExtensionFrame + '_> {
+        Box::new(FollowFrame {
+            follow: self,
+            t: 0.0,
+        })
+    }
+}
+
+/// The mesh points nearest `p` among `points`, weighed by inverse
+/// squared distance (one point it sits on takes it all).
+fn nearest(p: Vector, points: &[Vector]) -> Vec<(u32, f32)> {
+    let mut best: Vec<(f32, u32)> = Vec::with_capacity(NEAREST + 1);
+    for (j, q) in points.iter().enumerate() {
+        let d = (*q - p).length_squared();
+        if best.len() == NEAREST && d >= best[NEAREST - 1].0 {
+            continue;
+        }
+        let at = best.partition_point(|b| b.0 <= d);
+        best.insert(at, (d, j as u32));
+        best.truncate(NEAREST);
+    }
+    if let Some(&(d, j)) = best.first()
+        && d <= f32::EPSILON
+    {
+        return vec![(j, 1.0)];
+    }
+    let total: f32 = best.iter().map(|b| 1.0 / b.0).sum();
+    (best.iter()).map(|&(d, j)| (j, 1.0 / d / total)).collect()
+}
+
+/// One frame of a Follow Animation: how far through the frame the last
+/// substep ended (where the next one begins).
+struct FollowFrame<'a> {
+    follow: &'a Follow,
+    t: f32,
+}
+
+impl ClothExtensionFrame for FollowFrame<'_> {
+    fn after_constraints(&mut self, s: &mut ClothSubstep) {
+        let f = self.follow;
+        // Where the substep began, as a share of the frame.
+        let t0 = std::mem::replace(&mut self.t, s.t);
+        let omega = std::f32::consts::TAU * f.desc.frequency;
+        if omega <= 0.0 || s.h <= 0.0 {
+            return;
+        }
+        for i in 0..s.x.len().min(f.weight.len()) {
+            let w = f.weight[i];
+            if w <= 0.0 || s.inv_mass.get(i).is_none_or(|m| *m <= 0.0) {
+                continue;
+            }
+            let (to, from) = (f.target(s.frame, s.t, i), f.target(s.frame, t0, i));
+            if w >= HELD && !f.unweighted {
+                s.x[i] = to;
+                continue;
+            }
+            let om = omega * w.sqrt();
+            let a = om * om * s.h * s.h;
+            let b = 2.0 * f.desc.damping * om * s.h;
+            let off = to - s.x[i];
+            let slip = (to - from) - (s.x[i] - s.prev[i]);
+            s.x[i] += (off * a + slip * b) / (1.0 + a + b);
+        }
+    }
+}

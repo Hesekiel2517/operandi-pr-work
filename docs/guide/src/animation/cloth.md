@@ -48,6 +48,19 @@ For a detailed mesh, turn on **Cage**: the solver then fills a coarse cage of cu
 
 The commands are `operandi.physics.cloth.make preset:solidBody`, `operandi.physics.cloth.set attr:solid value:true`, and `attr:tetSize`, `attr:cage`, `attr:density`, `attr:stiffness` and `attr:poisson`.
 
+### Follow the animation (jiggle)
+
+A cloth or solid body can also follow its own item's animation: keys, a skin rig, morphs and Mesh Stack steps. Every point is pulled toward where the animation puts it by a spring. Where the pull is strong the body moves with its rig; where it is weak it lags behind, swings past and settles. That is the jiggle of flesh on a moving figure (a belly, cheeks, a tail), or a soft prop that should keep to its keyed shape.
+
+1. Make the mesh cloth or a solid body, and bind or animate it as usual.
+2. In the Cloth tab's **Follow Animation** section, turn on **Follow Animation**.
+3. Paint a weight map called **Follow** (or pick another in **Map**): 1 where the mesh should move exactly with its animation (near the bones), lower where it should jiggle (the lower, the looser), 0 where it is free. Without the map every point is pulled by the spring at the full **Frequency**, and none is held exactly.
+4. Set **Frequency**: how many times a second a fully weighted point swings back (3 Hz is loose flesh, 20 Hz and up holds tight). **Damping** is how soon it settles: 0 swings on, 1 settles without swinging past.
+
+The simulation starts from the animated shape at the solver's start frame, not from the base mesh. On a solid body the points inside follow too, by the motion of the mesh points nearest them, so the whole volume moves with the rig and only the weakly weighted flesh wobbles. Gravity, collisions and everything else still act, so a weak pull also sags under its weight. The animation may not change the mesh's point count while it plays.
+
+The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping` and `attr:followMap`.
+
 ## Pin points
 
 Pinned points don't fall: they move with the item.

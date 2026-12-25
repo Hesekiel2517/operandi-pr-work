@@ -118,6 +118,10 @@ pub struct ClothSettings {
     /// (`physics_cloth_solid.rs`). Left out of the file at its default.
     #[serde(skip_serializing_if = "crate::physics_cloth_solid::SolidFill::is_default")]
     pub solid: crate::physics_cloth_solid::SolidFill,
+    /// Pulled toward its item's own animation (`physics_cloth_follow.rs`).
+    /// Left out of the file at its default.
+    #[serde(skip_serializing_if = "crate::physics_cloth_follow::FollowAnimation::is_default")]
+    pub follow: crate::physics_cloth_follow::FollowAnimation,
 }
 
 /// How a cloth's springs are solved (`operandi_physics::ClothSolver`).
@@ -222,6 +226,7 @@ impl Default for ClothSettings {
             values: crate::physics_values::GivenValues::new(),
             attachments: Vec::new(),
             solid: Default::default(),
+            follow: Default::default(),
         }
     }
 }
@@ -254,6 +259,7 @@ pub enum ClothEdit {
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
     Solid(crate::physics_cloth_solid::SolidEdit),
+    Follow(crate::physics_cloth_follow::FollowEdit),
 }
 
 /// The most substeps a cloth may ask for.
@@ -294,6 +300,7 @@ impl ClothEdit {
             ClothEdit::Passes(_) => "Cloth Passes",
             ClothEdit::Value(..) => "Cloth Value",
             ClothEdit::Solid(e) => e.label(),
+            ClothEdit::Follow(e) => e.label(),
         }
     }
 
@@ -321,6 +328,7 @@ impl ClothEdit {
             }
             ClothEdit::Value(name, v) => crate::physics_values::check(name, *v),
             ClothEdit::Solid(e) => e.check(),
+            ClothEdit::Follow(e) => e.check(),
             _ => Ok(()),
         }
     }
@@ -351,6 +359,7 @@ impl ClothEdit {
             ClothEdit::Passes(v) => c.passes = *v,
             ClothEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
             ClothEdit::Solid(e) => e.apply(&mut c.solid),
+            ClothEdit::Follow(e) => e.apply(&mut c.follow),
         }
     }
 }

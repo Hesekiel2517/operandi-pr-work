@@ -12,6 +12,7 @@ use crate::physics_cloth::{
     ClothAttach, ClothEdit, ClothSettings, attach_map, local_points, pinned_points, set_pins,
     set_weights, weighted_points,
 };
+use crate::physics_cloth_follow::FollowEdit;
 use crate::physics_cloth_solid::SolidEdit;
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text};
 use crate::physics_items::PhysicsData;
@@ -411,6 +412,10 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "stiffness" => ClothEdit::Solid(SolidEdit::Stiffness(number(a)?)),
         "poisson" => ClothEdit::Solid(SolidEdit::Poisson(number(a)?)),
         "cage" => ClothEdit::Solid(SolidEdit::Cage(boolean(a)?)),
+        "follow" => ClothEdit::Follow(FollowEdit::On(boolean(a)?)),
+        "followFrequency" => ClothEdit::Follow(FollowEdit::Frequency(number(a)?)),
+        "followDamping" => ClothEdit::Follow(FollowEdit::Damping(number(a)?)),
+        "followMap" => ClothEdit::Follow(FollowEdit::Map(text(a)?)),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)
@@ -569,6 +574,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "method": c.method.name(),
                 "passes": c.passes,
                 "fill": crate::physics_cloth_solid::SolidEdit::json(&c.solid),
+                "followAnimation": FollowEdit::json(&c.follow),
                 "pinned": pinned_points(&item.mesh),
                 "attachments": c.attachments.iter().map(|a| json!({
                     "body": a.body,

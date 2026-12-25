@@ -70,7 +70,7 @@ const CLOTH_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, pushBodies, thickness, friction, selfCollide, substeps, shape, massPerLength, method, passes, solid, tetSize, density, stiffness, poisson, cage or value.",
+        "enable, solver, mass, stretch, bend, strainLimit, tethers, pressure, drag, dragAlong, damping, gravityScale, collide, pushBodies, thickness, friction, selfCollide, substeps, shape, massPerLength, method, passes, solid, tetSize, density, stiffness, poisson, cage, follow, followFrequency, followDamping, followMap or value.",
     ),
     jreq(
         "value",

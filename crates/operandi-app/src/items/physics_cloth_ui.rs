@@ -50,6 +50,10 @@ impl Operandi {
         crate::form::rows::section(ui, "Solid", false, |ui| {
             crate::physics_cloth_solid_ui::solid_rows(ui, &mut next, &light);
         });
+        crate::form::rows::section(ui, "Follow Animation", false, |ui| {
+            let maps = crate::physics_cloth_follow_ui::weight_maps(&item.mesh);
+            crate::physics_cloth_follow_ui::follow_rows(ui, &mut next, &maps, &light);
+        });
         crate::form::rows::section(ui, "Air", false, |ui| {
             air_rows(ui, &mut next, &light);
         });
@@ -397,6 +401,7 @@ fn cloth_change(old: &ClothSettings, new: &ClothSettings) -> Option<ClothEdit> {
     ];
     (edits.into_iter().flatten().next())
         .or_else(|| crate::physics_cloth_solid_ui::solid_change(&old.solid, &new.solid))
+        .or_else(|| crate::physics_cloth_follow_ui::follow_change(&old.follow, &new.follow))
 }
 
 impl Operandi {

@@ -25,7 +25,14 @@ pub(crate) fn add_cloths(
         if !c.enabled || start.solver_of_cloth(item) != Some(solver_id) {
             continue;
         }
-        match cloth_desc(start, item, c, &out.setup.settings) {
+        let range = (out.setup.settings.frame_start, out.setup.settings.frame_end);
+        let desc = cloth_desc(start, item, c, &out.setup.settings).and_then(|mut d| {
+            if c.follow.on {
+                crate::physics_cloth_follow::add_follow(scene, item.id, &c.follow, &mut d, range)?;
+            }
+            Ok(d)
+        });
+        match desc {
             Ok(desc) => {
                 if !desc.pinned.is_empty() {
                     moving.push(item.id);

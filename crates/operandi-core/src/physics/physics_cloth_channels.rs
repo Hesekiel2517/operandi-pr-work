@@ -11,6 +11,7 @@ use super::physics_channels::{boolean, float, index_of, item_id, pick, whole};
 use crate::channels::{Channel, ChannelType, ChannelValue, Result, Target};
 use crate::physics_cloth::{ClothEdit, ClothMethod, ClothSettings};
 use crate::physics_cloth_commands::ClothCommand;
+use crate::physics_cloth_follow::FollowEdit;
 use crate::physics_cloth_solid::SolidEdit;
 use crate::physics_commands::PhysicsCommand;
 use crate::{Command, Scene};
@@ -195,6 +196,24 @@ pub(crate) static CLOTH: &[Channel] = &[
         ChannelType::Bool,
         |x| ChannelValue::Bool(x.solid.cage),
         |v| boolean(v).map(|v| ClothEdit::Solid(SolidEdit::Cage(v)))
+    ),
+    cloth!(
+        "clothFollow",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.follow.on),
+        |v| boolean(v).map(|v| ClothEdit::Follow(FollowEdit::On(v)))
+    ),
+    cloth!(
+        "clothFollowFrequency",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.follow.frequency),
+        |v| float(v).map(|v| ClothEdit::Follow(FollowEdit::Frequency(v)))
+    ),
+    cloth!(
+        "clothFollowDamping",
+        ChannelType::Float,
+        |x| ChannelValue::Float(x.follow.damping),
+        |v| float(v).map(|v| ClothEdit::Follow(FollowEdit::Damping(v)))
     ),
 ];
 

@@ -222,6 +222,10 @@ pub struct Kind {
 /// Every registered kind. One line per kind.
 pub static KINDS: &[Kind] = &[
     Kind {
+        name: crate::follow_extension::KIND,
+        make: crate::follow_extension::make,
+    },
+    Kind {
         name: crate::solid_extension::KIND,
         make: crate::solid_extension::make,
     },
