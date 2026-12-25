@@ -6,8 +6,10 @@ use std::collections::HashMap;
 use rapier3d::geometry::SharedShape;
 use rapier3d::math::{Pose as RPose, Vector};
 
+use crate::flip::FlipFrame;
 use crate::flip_level::{LiquidLevel, node_distances, room_in};
 use crate::flip_pressure::{particle_counts, volume_targets};
+use crate::flip_reseed::{ReseedTime, reseed};
 use crate::flip_seed::PlacedCollider;
 use crate::flip_tests::{BLOCK, DX, block_fill, liquid, run, scene, tank};
 use crate::setup::{BodyId, BodyKind, ColliderShape};
@@ -16,13 +18,23 @@ use crate::smoke_world::{SmokeCollider, vector};
 use crate::test_scenes::{body, collider};
 
 /// A block of water dropped onto a thick floor whose top covers `part` of
-/// the voxels it lies in, without Even Particles: how many voxels deep it
-/// lies after 120 frames (twice its particles' mean height) and the most
-/// particles in one voxel.
-fn splash(part: f32) -> (f32, u32) {
+/// the voxels it lies in, with or without Even Particles.
+struct Splash {
+    /// How many voxels deep it lies after 120 frames (twice its particles'
+    /// mean height).
+    deep: f32,
+    /// The most particles in one voxel then.
+    most: u32,
+    /// Its particles in the first frame and then.
+    count: [usize; 2],
+}
+
+fn splash(part: f32, even: bool) -> Splash {
     const END: i32 = 120;
     let top = (3.0 + part) * DX;
     let mut desc = tank();
+    desc.reseed = even;
+    desc.keep_sheets = even;
     desc.fills
         .push(block_fill([0.3, 0.2, 0.0], [0.7, 0.45, 0.25]));
     let mut setup = scene(desc, END);
@@ -35,14 +47,18 @@ fn splash(part: f32) -> (f32, u32) {
             half_extents: [2.0, 0.5, 2.0],
         },
     ));
-    let end = liquid(&run(setup, END), END);
+    let sim = run(setup, END);
+    let end = liquid(&sim, END);
     let mean = end.positions.iter().map(|p| p[1]).sum::<f32>() / end.len() as f32;
     let mut held = HashMap::<[i32; 3], u32>::new();
     for p in &end.positions {
         *held.entry(p.map(|v| (v / DX) as i32)).or_default() += 1;
     }
-    let most = held.values().copied().max().unwrap_or(0);
-    (2.0 * (mean - top) / DX, most)
+    Splash {
+        deep: 2.0 * (mean - top) / DX,
+        most: held.values().copied().max().unwrap_or(0),
+        count: [liquid(&sim, 1).len(), end.len()],
+    }
 }
 
 /// The water is 2.4 voxels deep once it lies still. It used to run into
@@ -53,12 +69,69 @@ fn a_splash_on_a_floor_through_its_voxels_keeps_its_depth() {
     std::thread::scope(|s| {
         for part in [0.3, 0.4] {
             s.spawn(move || {
-                let (deep, most) = splash(part);
+                let Splash { deep, most, .. } = splash(part, false);
                 assert!(deep > 1.9, "covered {part}: {deep} voxels deep");
                 assert!(most < 100, "covered {part}: {most} in a voxel");
             });
         }
     });
+}
+
+/// Even Particles used to drop what a crowded voxel held past twice its
+/// share: 7 and 14 percent of the water at these two heights.
+#[test]
+fn a_splash_keeps_its_volume_with_even_particles() {
+    std::thread::scope(|s| {
+        for part in [0.3, 0.4] {
+            s.spawn(move || {
+                let Splash { deep, most, count } = splash(part, true);
+                assert_eq!(count[0], count[1], "covered {part}");
+                assert!(deep > 2.2, "covered {part}: {deep} voxels deep");
+                assert!(most <= 24, "covered {part}: {most} in a voxel");
+            });
+        }
+    });
+}
+
+/// `held` particles in each voxel of [`small`], evened out once.
+fn evened(held: impl Fn(usize) -> usize) -> Vec<u32> {
+    let d = small();
+    let mut desc = tank();
+    desc.particles_per_cell = 8;
+    let mut particles = FlipFrame::default();
+    for c in 0..d.cells() {
+        let ijk = [c % d.n[0], (c / d.n[0]) % d.n[1], c / (d.n[0] * d.n[1])];
+        for _ in 0..held(c) {
+            particles.push(ijk.map(|v| (v as f32 + 0.5) * d.dx), [0.0; 3], None);
+        }
+    }
+    let vel = [0, 1, 2].map(|a| vec![0.0; d.face_size(a).iter().product()]);
+    let time = ReseedTime {
+        seed: 7,
+        frame: 2,
+        step: 0,
+    };
+    let solid = vec![false; d.cells()];
+    reseed(&desc, &d, &time, &mut particles, &vel, &solid, &[]);
+    particle_counts(&d, &particles.positions)
+}
+
+#[test]
+fn a_crowds_extra_particles_go_where_there_is_room() {
+    let d = small();
+    let (crowd, beside) = (d.cell(1, 1, 1), d.cell(1, 2, 1));
+    // Into the liquid beside it first, up to a share, then into the air.
+    let count = evened(|c| match c {
+        _ if c == crowd => 22,
+        _ if c == beside => 5,
+        _ => 0,
+    });
+    assert_eq!(count.iter().sum::<u32>(), 27);
+    assert_eq!((count[crowd], count[beside]), (16, 8));
+    // In a full tank there is nowhere to go.
+    let count = evened(|c| if c == crowd { 22 } else { 8 });
+    assert_eq!(count[crowd], 16);
+    assert!(count.iter().enumerate().all(|(c, &n)| c == crowd || n == 8));
 }
 
 fn small() -> Dims {

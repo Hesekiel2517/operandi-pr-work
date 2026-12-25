@@ -593,6 +593,10 @@ mod kit_commands;
 mod kit_compatibility;
 #[path = "kit_event_tools.rs"]
 mod kit_event_tools;
+#[path = "kit_falloffs.rs"]
+mod kit_falloffs;
+#[path = "kit_falloffs_stack.rs"]
+mod kit_falloffs_stack;
 #[path = "kit_guide.rs"]
 mod kit_guide;
 #[path = "kit_hydra.rs"]
@@ -615,6 +619,8 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_selection_steps.rs"]
+mod kit_selection_steps;
 #[path = "kit_sight.rs"]
 mod kit_sight;
 #[path = "kit_tools.rs"]
@@ -1072,6 +1078,8 @@ mod physics_fire_burn;
 mod physics_fire_expansion;
 #[path = "physics_flame_life.rs"]
 mod physics_flame_life;
+#[path = "physics_flame_speed.rs"]
+mod physics_flame_speed;
 #[path = "physics_flow_force.rs"]
 mod physics_flow_force;
 #[path = "physics_forces.rs"]

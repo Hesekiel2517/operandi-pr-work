@@ -278,6 +278,7 @@ fn domain_edit(a: &Args) -> Result<DomainEdit> {
         }
         "richLimit" => DomainEdit::RichLimit(number(a)?),
         "flameLife" => DomainEdit::FlameLife(number(a)?),
+        "flameSpeed" => DomainEdit::FlameSpeed(number(a)?),
         "substeps" => {
             let v = number(a)?;
             if v.fract() != 0.0 || !(1.0..=64.0).contains(&v) {
@@ -417,6 +418,7 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "burnMode": d.burn_mode.word(),
                 "richLimit": d.rich_limit,
                 "flameLife": d.flame_life,
+                "flameSpeed": d.flame_speed,
                 "substeps": d.substeps,
                 "cfl": d.cfl,
                 "maxSubsteps": d.max_substeps,

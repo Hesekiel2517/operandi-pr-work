@@ -93,7 +93,7 @@ mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, journal_parts, persistence, scene_features, user_defaults,
+    command_runtime, journal_parts, kit_falloff_line, persistence, scene_features, user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{
@@ -115,6 +115,7 @@ pub use meshops::meshop_cable_geometry;
 pub(crate) use meshops::meshop_cable_grow;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_sim;
+pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;
@@ -375,9 +376,9 @@ pub use kits::kit_progress;
 pub use kits::kit_structure;
 #[allow(unused_imports)]
 pub use kits::{
-    command_query, kit_commands, kit_folder, kit_import, kit_live, kit_manifest, kit_reference,
-    kit_render, kit_tool_background, kit_tool_decl, kit_tool_events, kit_tools, live_delta,
-    render_renderer, render_snapshot,
+    command_query, kit_commands, kit_falloff_decl, kit_falloff_weights, kit_falloffs, kit_folder,
+    kit_import, kit_live, kit_manifest, kit_reference, kit_render, kit_tool_background,
+    kit_tool_decl, kit_tool_events, kit_tools, live_delta, render_renderer, render_snapshot,
 };
 pub mod meshblend;
 pub use axis_slice::{AxisSlice, AxisSliceMode, axis_slice_bounds, axis_slice_planes};

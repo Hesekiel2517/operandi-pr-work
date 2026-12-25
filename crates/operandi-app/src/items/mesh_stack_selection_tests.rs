@@ -312,3 +312,55 @@ fn double_click_renames_a_selection_in_place_enter_commits_escape_cancels() {
         "Upward Faces"
     );
 }
+
+/// A kit's rule (`[[selection_op]]`) is in the Add browser in its kit's
+/// folder, and its Properties tab has the kit's values; without the kit the
+/// tab keeps the row's own settings.
+#[test]
+fn a_kits_rule_is_in_the_browser_and_shows_its_values() {
+    use operandi_core::kits::{kit_contract::KitContract, kit_selection_op::KitSelectionOps};
+    let contract = KitContract::parse(
+        r#"
+[kit]
+id = "ui_rules"
+name = "UI Rules"
+version = "1.0.0"
+api_version = 4
+licence = "MIT"
+[[selection_op]]
+id = "far"
+label = "Select Far Ones"
+callback = "far"
+[[selection_op.field]]
+key = "reach"
+label = "Reach"
+kind = "distance"
+"#,
+    )
+    .unwrap();
+    let kit = KitSelectionOps::register(
+        &contract.kit,
+        &contract.selection_ops,
+        Box::new(|_| Err("not now".into())),
+    );
+    let (mut a, ctx, op) = stacked();
+    let catalog = crate::mesh_stack_selection_ui::selection_catalog(&a.editor.scene);
+    let mut entries = catalog.entries.iter();
+    let entry = entries.find(|e| e.label == "Select Far Ones").unwrap();
+    assert_eq!(entry.folder, ["New", "UI Rules"]);
+    add(&mut a, op, &entry.id);
+    draw(&mut a, &ctx, SIZE, vec![]);
+    let row = rect_of(&a, OpKey::Sel(op.item, op.op, 0)).center();
+    click(&mut a, &ctx, row);
+    assert_eq!(a.properties_tab, "Select Far Ones");
+    let shown = |a: &mut Operandi| {
+        crate::ui_inventory::take_rects();
+        draw(a, &ctx, SIZE, vec![]);
+        let rects = crate::ui_inventory::take_rects();
+        ["Invert", "Reach"].map(|label| rects.contains_key(label))
+    };
+    assert_eq!(shown(&mut a), [true, true]);
+    drop(kit);
+    assert_eq!(shown(&mut a), [true, false]);
+    assert_eq!(a.properties_tab, "Select Far Ones");
+}

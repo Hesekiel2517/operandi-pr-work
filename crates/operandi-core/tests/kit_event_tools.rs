@@ -587,3 +587,144 @@ fn a_manifest_says_what_an_event_tool_cannot_have() {
         assert!(error.contains(expected), "{tool}: {error}");
     }
 }
+
+/// Selects what the values ask for, once for every press so far.
+fn picker(select: Value) -> Box<EventRunner> {
+    Box::new(move |call: &EventCall| match call.event.kind {
+        EventKind::Press => {
+            let mut plan = select.as_array().unwrap().clone();
+            for (n, entry) in plan.iter_mut().enumerate() {
+                if entry.get("key").is_none() {
+                    entry["key"] = json!(format!("s{n}"));
+                }
+            }
+            answer(json!({ "plan": plan }), Vec::new())
+        }
+        _ => answer(json!({}), Vec::new()),
+    })
+}
+
+const PICKS: &str = "events = \"pick\"\nmesh = true";
+
+#[test]
+fn a_tool_selects_in_the_mode_of_what_it_selects() {
+    let select = json!([{"kind": "select", "edges": [[1, 0], [2, 3], [0, 1]]}]);
+    let kit = kit("selects", PICKS, picker(select));
+    let (mut e, id) = square();
+    let before = e.scene.clone();
+    let stamp = e.scene.item(id).unwrap().mesh.stamp();
+    start(&mut e, &kit);
+    click(&mut e, 0.).unwrap();
+    assert_eq!(e.scene.selection.mode, Mode::Edge);
+    assert_eq!(e.scene.selection.edges.to_vec(), [(0, 1), (2, 3)]);
+    assert_eq!(
+        e.scene.item(id).unwrap().mesh.stamp(),
+        stamp,
+        "the mesh isn't touched"
+    );
+    // The tool stays on although its mode isn't the one it was picked in.
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(e.scene.selection, before.selection);
+    assert!(e.live_event_tool().is_some());
+    click(&mut e, 0.).unwrap();
+    e.dispatch(Command::Apply).unwrap();
+    click(&mut e, 0.).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(e.scene.selection.edges.len(), 2);
+    while e.scene.selection != before.selection {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    assert!(e.scene.items == before.items);
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(e.scene.selection.mode, Mode::Edge);
+
+    e.dispatch(Command::Undo).unwrap();
+    start(&mut e, &kit);
+    click(&mut e, 0.).unwrap();
+    e.dispatch(Command::Cancel).unwrap();
+    assert_eq!(e.scene.selection, before.selection);
+}
+
+#[test]
+fn a_tool_selects_items_it_made_and_others() {
+    let select = json!([
+        {"kind": "item", "key": "pin", "type": "locator", "name": "Pin 0"},
+        {"kind": "select", "items": ["pin"]},
+    ]);
+    let kit = kit("picksitems", "events = \"pick\"", picker(select));
+    let (mut e, id) = square();
+    start(&mut e, &kit);
+    click(&mut e, 0.).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    assert_eq!(e.scene.selection.item, Some(pins(&e)[0].0));
+    assert_eq!(e.scene.selection.mode, Mode::Item);
+
+    let kit = register(
+        "picksothers",
+        "events = \"pick\"",
+        picker(json!([{"kind": "select", "items": [id]}])),
+        false,
+        false,
+    );
+    start(&mut e, &kit);
+    click(&mut e, 0.).unwrap();
+    assert_eq!(e.scene.selection.item, Some(id));
+}
+
+#[test]
+fn the_active_mesh_is_still_the_same_after_a_new_item() {
+    let select = json!([
+        {"kind": "item", "key": "pin", "type": "locator", "name": "Pin 0"},
+        {"kind": "select", "points": [2]},
+    ]);
+    let kit = kit("staysactive", PICKS, picker(select));
+    let (mut e, id) = square();
+    start(&mut e, &kit);
+    click(&mut e, 0.).unwrap();
+    assert_eq!(e.scene.selection.item, Some(id));
+    assert_eq!(e.scene.selection.vertices.to_vec(), [2]);
+}
+
+#[test]
+fn a_selection_that_makes_no_sense_changes_nothing() {
+    let cases = [
+        (json!({"polygons": [1]}), "polygon 1, but the mesh has 1"),
+        (json!({"points": [4]}), "point 4, but the mesh has 4"),
+        (json!({"edges": [[0, 2]]}), "points 0 and 2"),
+        (json!({"points": [0], "polygons": [0]}), "one of points"),
+        (json!({}), "one of points"),
+        (json!({"items": [9999]}), "no item 9999"),
+        (json!({"items": ["lamp"]}), "no earlier entry"),
+    ];
+    for (n, (mut entry, expected)) in cases.into_iter().enumerate() {
+        entry["kind"] = json!("select");
+        let kit = kit(&format!("wrong{n}"), PICKS, picker(json!([entry])));
+        let (mut e, _) = square();
+        let before = e.scene.selection.clone();
+        start(&mut e, &kit);
+        let error = click(&mut e, 0.).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+        assert_eq!(e.scene.selection, before);
+    }
+    let kit = kit(
+        "nomesh",
+        "events = \"pick\"",
+        picker(json!([{"kind": "select", "points": [0]}])),
+    );
+    let (mut e, _) = square();
+    start(&mut e, &kit);
+    let error = click(&mut e, 0.).unwrap_err();
+    assert!(error.contains("mesh = true"), "{error}");
+}
+
+#[test]
+fn hidden_and_locked_polygons_stay_unselected() {
+    let select = json!([{"kind": "select", "polygons": [0]}]);
+    let kit = kit("hides", PICKS, picker(select));
+    let (mut e, _) = square();
+    run_line(&mut e, "hide.sel").unwrap().unwrap();
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    start(&mut e, &kit);
+    click(&mut e, 0.).unwrap();
+    assert!(e.scene.selection.faces.is_empty());
+}

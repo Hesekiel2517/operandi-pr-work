@@ -14,6 +14,7 @@ use crate::app_menu::{Entry, Menu, line_action};
 use crate::menu_forms::Maker;
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::command_registry::{Arg, ArgType, Unit};
 use operandi_core::command_runtime::CommandState;
 use operandi_core::kit_folder::{FoundKit, KitState};
 use operandi_core::kit_manifest::{
@@ -268,9 +269,53 @@ pub(crate) fn panel_sections(p: &KitPanel) -> (Vec<form::panel::Section>, form::
     (sections, values)
 }
 
+/// An argument of the command a panel button runs.
+pub(crate) struct Takes {
+    pub(crate) name: String,
+    /// Its type and unit. A `[[python.command]]`'s arguments have none:
+    /// they get the panel's value as it is (docs/KITS.md).
+    typed: Option<(ArgType, Unit)>,
+}
+
+impl Takes {
+    /// The arguments of a command that types them.
+    fn typed(args: &[Arg]) -> Vec<Self> {
+        let takes = |a: &Arg| Self {
+            name: a.name.to_owned(),
+            typed: Some((a.ty, a.unit)),
+        };
+        args.iter().map(takes).collect()
+    }
+
+    /// A Python command's arguments, by name alone.
+    pub(crate) fn untyped(names: &[String]) -> Vec<Self> {
+        let takes = |name: &String| Self {
+            name: name.clone(),
+            typed: None,
+        };
+        names.iter().map(takes).collect()
+    }
+}
+
+/// Field `f`'s value `v` as an argument of type `typed` reads it, where the
+/// panel keeps it another way: a percentage as shown (50) where a command
+/// takes a fraction (0.5), a choice as its index where a command takes a
+/// name. `None`: the value as it is.
+fn typed_text(f: &PanelField, v: &Value, typed: Option<(ArgType, Unit)>) -> Option<String> {
+    match (f.kind.as_str(), typed?) {
+        ("percent", (_, Unit::Percent)) => Some((v.as_f64()? / 100.).to_string()),
+        ("choice", (ArgType::Choice(names), _)) => {
+            let shown = f.choices.get(usize::try_from(v.as_u64()?).ok()?)?;
+            let name = names.iter().find(|n| n.eq_ignore_ascii_case(shown))?;
+            Some((*name).to_owned())
+        }
+        _ => None,
+    }
+}
+
 /// The line a panel button runs: its own line, plus the panel's values
 /// for the arguments that command takes and the line doesn't give.
-pub(crate) fn button_line(p: &KitPanel, index: usize, takes: &[String]) -> Option<String> {
+pub(crate) fn button_line(p: &KitPanel, index: usize, takes: &[Takes]) -> Option<String> {
     let b = p.decl.buttons.get(index)?;
     let mut line = b.command.trim().to_owned();
     let given: Vec<String> = line
@@ -279,14 +324,19 @@ pub(crate) fn button_line(p: &KitPanel, index: usize, takes: &[String]) -> Optio
         .filter_map(|w| w.split_once(':').map(|(k, _)| k.to_owned()))
         .collect();
     for f in &p.decl.fields {
-        if !takes.contains(&f.key) || given.contains(&f.key) {
+        let Some(arg) = takes.iter().find(|a| a.name == f.key) else {
+            continue;
+        };
+        if given.contains(&f.key) {
             continue;
         }
-        let text = match p.values.get(&f.key) {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Null) | None => String::new(),
-            Some(v) => v.to_string(),
-        };
+        let text = p.values.get(&f.key).map_or_else(String::new, |v| {
+            typed_text(f, v, arg.typed).unwrap_or_else(|| match v {
+                Value::String(s) => s.clone(),
+                Value::Null => String::new(),
+                v => v.to_string(),
+            })
+        });
         line.push_str(&format!(" {}:{{{text}}}", f.key));
     }
     Some(line)
@@ -543,18 +593,19 @@ impl Operandi {
                 .and_then(|k| k.commands.iter().find(|c| c.name == name))
                 .map(|c| c.args.clone())
         });
-        let takes: Vec<String> = match self
+        let takes: Vec<Takes> = match self
             .kits
             .commands
             .iter()
             .find(|c| c.decl.name.eq_ignore_ascii_case(&head))
         {
-            Some(c) => c.decl.args.iter().map(|a| a.name.clone()).collect(),
-            None => python_args.unwrap_or_else(|| {
-                operandi_core::command_registry::find(&head)
-                    .map(|e| e.args.iter().map(|a| a.name.to_owned()).collect())
-                    .unwrap_or_default()
-            }),
+            Some(c) => Takes::typed(c.entry.args),
+            None => match python_args {
+                Some(names) => Takes::untyped(&names),
+                None => operandi_core::command_registry::find(&head)
+                    .map(|e| Takes::typed(e.args))
+                    .unwrap_or_default(),
+            },
         };
         if let Some(line) = button_line(&p, index, &takes) {
             self.execute(&line);
