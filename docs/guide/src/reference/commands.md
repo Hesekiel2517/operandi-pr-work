@@ -604,7 +604,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Ellipsoid Reset` | Resets the Ellipsoid tool. Undoable. | `Ellipsoid Reset` |
 | `Extend` | Starts Edge Extend. Starts a tool. | `Extend` |
 | `Extrude` | Starts Extrude. Starts a tool. | `Extrude` |
-| `Falloff type:none\|linear\|cylinder\|radial\|airbrush\|screen\|element\|noise\|curvature\|vertex map\|selection\|soft selection\|lasso\|path\|image\|coplanar\|random` | Sets the spatial falloff. A kit's falloff goes by its name: falloff.kit.loom.box. Starts a tool. | `falloff none` |
+| `Falloff type:none\|linear\|cylinder\|radial\|airbrush\|screen\|element\|noise\|curvature\|vertex map\|selection\|soft selection\|lasso\|path\|image\|coplanar\|random` | Sets the spatial falloff. Starts a tool. | `falloff none` |
 | `Flare` | Starts the Flare deform preset: Push with a Linear falloff fitted to the selection. Starts a tool. | `Flare` |
 | `Flex` | Starts Flex: Transform with a Selection falloff about the selection's border. Starts a tool. | `Flex` |
 | `Ground Align` | Starts Ground Align. Starts a tool. | `Ground Align` |

@@ -145,7 +145,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .operandi()
         .args(&[arg("name", TEXT, N)])
         .example("select set Front").undo(),
-    action("Falloff", Tools, "Sets the spatial falloff. A kit's falloff goes by its name: falloff.kit.loom.box.")
+    action("Falloff", Tools, "Sets the spatial falloff.")
         .operandi()
         .args(&[arg("type", ArgType::Choice(&["none", "linear", "cylinder", "radial", "airbrush", "screen", "element", "noise", "curvature", "vertex map", "selection", "soft selection", "lasso", "path", "image", "coplanar", "random"]), N)])
         .example("falloff none").tool(),

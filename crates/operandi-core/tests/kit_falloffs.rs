@@ -408,6 +408,35 @@ fn a_failure_in_the_background_is_told_once() {
     assert_eq!(span(&e, id), (0., 2.));
 }
 
+#[test]
+fn a_falloff_that_is_gone_says_nothing_more() {
+    let _alone = alone();
+    let (go, gate) = channel::<()>();
+    let gate = Mutex::new(gate);
+    let runner = move |_: &WeightsCall| {
+        gate.lock().unwrap().recv_timeout(PATIENCE).unwrap();
+        Err("too late".to_owned())
+    };
+    let (_kit, falloff) = on("gone_ramp", "", Box::new(runner));
+    let (mut e, _) = cube();
+    let (mut other, _) = cube();
+    let mut background = WeightsInBackground::default();
+    background.poll(&mut e, || {});
+    pick(&mut e, falloff).unwrap();
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    raise(&mut e, 1.).unwrap();
+    // A window without a kit's falloff takes no part.
+    let mut elsewhere = WeightsInBackground::default();
+    assert_eq!(elsewhere.poll(&mut other, || {}), Weighed::Idle);
+    raise(&mut e, 2.).unwrap();
+    assert_eq!(background.poll(&mut e, || {}), Weighed::Working);
+    e.dispatch(Command::SpatialFalloff(None)).unwrap();
+    go.send(()).unwrap();
+    let seen = wait_until_idle(&mut background, &mut e);
+    let failed = |w: &Weighed| matches!(w, Weighed::Failed(_));
+    assert!(!seen.iter().any(failed), "{seen:?}");
+}
+
 /// The example kit's manifest: a middle to move and a side per axis.
 #[test]
 fn handles_set_the_values_they_name() {

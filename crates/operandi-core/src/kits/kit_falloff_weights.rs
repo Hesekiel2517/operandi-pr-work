@@ -464,6 +464,8 @@ impl WeightsInBackground {
     /// Call it once a frame; it never waits. `wake` runs on another thread.
     pub fn poll(&mut self, editor: &mut Editor, wake: impl FnOnce() + Send + 'static) -> Weighed {
         POLLS.set(true);
+        // Once the falloff is gone, nobody waits for what its kit still does.
+        let used = editor.uses_kit_falloff();
         let arrived = match self.running.as_ref().map(Receiver::try_recv) {
             Some(Err(TryRecvError::Empty)) => return Weighed::Working,
             Some(Err(TryRecvError::Disconnected)) => Some(Ok(())),
@@ -475,10 +477,12 @@ impl WeightsInBackground {
         let shown = arrived.map(|outcome| {
             self.running = None;
             // The live tool says more about what went wrong.
-            editor.show_kit_weights().and(outcome)
+            let shown = editor.show_kit_weights();
+            if used { shown.and(outcome) } else { shown }
         });
-        self.start(wake);
-        if self.running.is_none() && !editor.uses_kit_falloff() {
+        if used {
+            self.start(wake);
+        } else if self.running.is_none() {
             // Nothing needs the meshes any more, which may be big.
             bindings().iter().for_each(|binding| binding.forget());
         }
