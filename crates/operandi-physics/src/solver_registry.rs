@@ -38,6 +38,11 @@ pub struct Kind {
 
 /// Every registered kind. One line per kind.
 pub static KINDS: &[Kind] = &[
+    Kind {
+        name: crate::shallow_solver::KIND,
+        stage: Stage::Main,
+        make: crate::shallow_solver::make,
+    },
     #[cfg(any(test, feature = "test-worlds"))]
     Kind {
         name: crate::test_worlds::TEST_KIND,

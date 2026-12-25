@@ -104,6 +104,9 @@ mod shallow_bodies;
 mod shallow_grid;
 mod shallow_mesh;
 #[cfg(test)]
+mod shallow_sim_tests;
+pub mod shallow_solver;
+#[cfg(test)]
 mod shallow_tests;
 mod shallow_world;
 mod shape_cache;
@@ -176,8 +179,8 @@ pub use setup::{
     Vec3, Velocity,
 };
 pub use shallow::{
-    MAX_SHALLOW_CELLS, ShallowDesc, ShallowFill, ShallowFrame, ShallowId, ShallowSides, ShallowSource,
-    WaterAt,
+    MAX_SHALLOW_CELLS, ShallowDesc, ShallowFill, ShallowFrame, ShallowId, ShallowSides,
+    ShallowSource, WaterAt,
 };
 pub use shallow_mesh::WaterMesh;
 pub use simulation::{FrameEnd, FrameView, Simulation};

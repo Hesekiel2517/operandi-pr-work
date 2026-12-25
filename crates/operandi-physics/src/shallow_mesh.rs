@@ -62,7 +62,12 @@ impl ShallowFrame {
         };
         for j in 0..nz - 1 {
             for i in 0..nx - 1 {
-                let corners = [i + j * nx, i + 1 + j * nx, i + 1 + (j + 1) * nx, i + (j + 1) * nx];
+                let corners = [
+                    i + j * nx,
+                    i + 1 + j * nx,
+                    i + 1 + (j + 1) * nx,
+                    i + (j + 1) * nx,
+                ];
                 if !corners.iter().any(|&c| wet(c)) {
                     continue;
                 }

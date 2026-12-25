@@ -6,7 +6,6 @@ use rapier3d::math::Pose as RPose;
 
 use crate::abort::Abort;
 use crate::carry::Afloat;
-use crate::clock::Clock;
 use crate::error::Result;
 use crate::mpm_world::{Mover, Pushed};
 use crate::particle_world::blend;
@@ -47,8 +46,9 @@ pub(crate) struct ShallowWorld {
     pub runs: Vec<ShallowRun>,
     /// The setup's gravity, m/s², for waking bodies.
     gravity: f32,
+    /// Simulated seconds of the step being taken: set before each step
+    /// (slow motion included).
     pub frame_seconds: f32,
-    clock: Clock,
 }
 
 /// A body as it is at a moment of a step: its pose and velocity.
@@ -100,18 +100,14 @@ impl ShallowWorld {
             runs,
             gravity,
             frame_seconds: setup.settings.frame_rate.frame_seconds() as f32,
-            clock: Clock::new(&setup.settings),
         }))
-    }
-
-    /// Takes the step length into `frame` from the clock (slow motion).
-    pub fn pace(&mut self, frame: i32) {
-        self.frame_seconds = self.clock.step_seconds(frame) as f32;
     }
 
     /// Whether any domain pushes bodies back.
     pub fn pushes_bodies(&self) -> bool {
-        self.runs.iter().any(|r| r.desc.push_bodies && !r.standing.is_empty())
+        self.runs
+            .iter()
+            .any(|r| r.desc.push_bodies && !r.standing.is_empty())
     }
 
     /// Every domain at the start frame: its fills, the bodies where they
@@ -124,7 +120,9 @@ impl ShallowWorld {
                 let posed = posed_now(bodies);
                 let cols = run.columns(&posed);
                 let lift = run.lift(&f.depth, &cols);
-                f.surface = (0..run.d.cells()).map(|c| run.bed[c] + f.depth[c] + lift[c]).collect();
+                f.surface = (0..run.d.cells())
+                    .map(|c| run.bed[c] + f.depth[c] + lift[c])
+                    .collect();
                 f
             })
             .collect()
@@ -180,7 +178,11 @@ impl ShallowWorld {
             return true;
         }
         let shortest = seconds / run.desc.max_substeps as f32;
-        let stiffness = if run.standing.is_empty() { 1.0 } else { 1.0 + LIFT_STIFFNESS };
+        let stiffness = if run.standing.is_empty() {
+            1.0
+        } else {
+            1.0 + LIFT_STIFFNESS
+        };
         let mut t = 0.0f32;
         while t < seconds {
             if abort.asked() {
@@ -189,10 +191,12 @@ impl ShallowWorld {
             let longest = longest_step(&run.params, run.d, f, run.desc.cfl, stiffness);
             let dt = longest.max(shortest).min(seconds - t);
             // A last sliver is taken with the step before.
-            let dt = if seconds - t - dt < 1.0e-3 * seconds { seconds - t } else { dt };
+            let dt = if seconds - t - dt < 1.0e-3 * seconds {
+                seconds - t
+            } else {
+                dt
+            };
             let t1 = (t + dt) / seconds;
-            #[cfg(test)]
-            if std::env::var("SHALLOW_DEBUG").is_ok() { eprintln!("dt {dt} longest {longest}"); }
             let posed = if afloat.is_empty() {
                 posed_between(before, now, t1)
             } else {
@@ -200,7 +204,7 @@ impl ShallowWorld {
             };
             run.bring_in(f, frame, dt);
             let cols = run.columns(&posed);
-            let lift = run.lift(&f.depth, &cols);
+            let lift = |depth: &[f32]| run.lift(depth, &cols);
             step(&run.params, run.d, (&run.bed, &lift), f, dt);
             crate::shallow_bodies::meet(run, f, (&posed, &cols), afloat, dt);
             if !afloat.is_empty() {
@@ -214,7 +218,12 @@ impl ShallowWorld {
 
     /// The movers `run`'s water may reach this frame, when it pushes
     /// bodies.
-    fn carry(&self, run: &ShallowRun, (before, now): (&FrameState, &FrameState), movers: &[Mover]) -> Afloat {
+    fn carry(
+        &self,
+        run: &ShallowRun,
+        (before, now): (&FrameState, &FrameState),
+        movers: &[Mover],
+    ) -> Afloat {
         if !run.desc.push_bodies || movers.is_empty() {
             return Afloat::default();
         }
@@ -224,7 +233,12 @@ impl ShallowWorld {
             .filter(|m| run.standing.iter().any(|c| m.members.contains(&c.body)))
             .filter_map(|m| {
                 let wakes_at = crate::mpm_world::couple::wake_impulse(m, self.gravity, seconds);
-                crate::mpm_world::couple::Carried::begin(m.clone(), (before, now), seconds, wakes_at)
+                crate::mpm_world::couple::Carried::begin(
+                    m.clone(),
+                    (before, now),
+                    seconds,
+                    wakes_at,
+                )
             })
             .collect();
         Afloat::new(carried)
@@ -268,7 +282,8 @@ impl ShallowRun {
         for fill in &self.desc.fills {
             for (c, h) in depth.iter_mut().enumerate() {
                 let (x, z) = centre(d, self.corner, c);
-                let inside = x >= fill.min[0] && x <= fill.max[0] && z >= fill.min[1] && z <= fill.max[1];
+                let inside =
+                    x >= fill.min[0] && x <= fill.max[0] && z >= fill.min[1] && z <= fill.max[1];
                 if inside && fill.level > self.bed[c] {
                     *h = h.max(fill.level - self.bed[c]);
                 }
@@ -278,15 +293,33 @@ impl ShallowRun {
         for fill in &self.desc.fills {
             for (k, v) in u.iter_mut().enumerate() {
                 let (i, j) = (k % (d.nx + 1), k / (d.nx + 1));
-                let (x, z) = (self.corner[0] + i as f32 * d.dx, self.corner[1] + (j as f32 + 0.5) * d.dx);
-                if i > 0 && i < d.nx && x >= fill.min[0] && x <= fill.max[0] && z >= fill.min[1] && z <= fill.max[1] {
+                let (x, z) = (
+                    self.corner[0] + i as f32 * d.dx,
+                    self.corner[1] + (j as f32 + 0.5) * d.dx,
+                );
+                if i > 0
+                    && i < d.nx
+                    && x >= fill.min[0]
+                    && x <= fill.max[0]
+                    && z >= fill.min[1]
+                    && z <= fill.max[1]
+                {
                     *v = fill.velocity[0];
                 }
             }
             for (k, v) in w.iter_mut().enumerate() {
                 let (i, j) = (k % d.nx, k / d.nx);
-                let (x, z) = (self.corner[0] + (i as f32 + 0.5) * d.dx, self.corner[1] + j as f32 * d.dx);
-                if j > 0 && j < d.nz && x >= fill.min[0] && x <= fill.max[0] && z >= fill.min[1] && z <= fill.max[1] {
+                let (x, z) = (
+                    self.corner[0] + (i as f32 + 0.5) * d.dx,
+                    self.corner[1] + j as f32 * d.dx,
+                );
+                if j > 0
+                    && j < d.nz
+                    && x >= fill.min[0]
+                    && x <= fill.max[0]
+                    && z >= fill.min[1]
+                    && z <= fill.max[1]
+                {
                     *v = fill.velocity[1];
                 }
             }
@@ -427,7 +460,11 @@ impl ShallowRun {
                 continue;
             };
             let pose = b.pose * c.offset;
-            out.extend(columns(self.d, self.corner, &c.shape, &pose).into_iter().map(|col| (ci, col)));
+            out.extend(
+                columns(self.d, self.corner, &c.shape, &pose)
+                    .into_iter()
+                    .map(|col| (ci, col)),
+            );
         }
         out
     }

@@ -53,14 +53,6 @@ pub(crate) struct Dims {
 }
 
 impl Dims {
-    pub fn of(f: &ShallowFrame) -> Dims {
-        Dims {
-            nx: f.nx as usize,
-            nz: f.nz as usize,
-            dx: f.cell,
-        }
-    }
-
     pub fn cells(&self) -> usize {
         self.nx * self.nz
     }
@@ -74,12 +66,27 @@ impl Dims {
     }
 }
 
-/// Steps `f` on by `dt` seconds over the ground `bed`, with `lift` pushed
-/// up by bodies (both per cell). Its `surface` is the new one after.
-pub(crate) fn step(p: &Params, d: Dims, (bed, lift): (&[f32], &[f32]), f: &mut ShallowFrame, dt: f32) {
+/// How far bodies push the surface up over each cell, for given depths.
+pub(crate) type LiftOf<'a> = &'a dyn Fn(&[f32]) -> Vec<f32>;
+
+/// Steps `f` on by `dt` seconds over the ground `bed` (per cell). `lift`
+/// gives how far bodies push the surface up over each cell for the
+/// depths it is given: it is read with the depths the step has just
+/// moved, so the surface the faces are sped up by is the one those depths
+/// make. Its `surface` is the new one after.
+pub(crate) fn step(
+    p: &Params,
+    d: Dims,
+    (bed, lift): (&[f32], LiftOf<'_>),
+    f: &mut ShallowFrame,
+    dt: f32,
+) {
     let fluxes = move_depths(d, p.open, f, dt);
     advect(d, f, (&fluxes.0, &fluxes.1), dt);
-    let surface: Vec<f32> = (0..d.cells()).map(|c| bed[c] + f.depth[c] + lift[c]).collect();
+    let lift = lift(&f.depth);
+    let surface: Vec<f32> = (0..d.cells())
+        .map(|c| bed[c] + f.depth[c] + lift[c])
+        .collect();
     accelerate(p, d, (bed, &surface), f, dt);
     f.surface = surface;
 }
@@ -129,13 +136,23 @@ fn advect(d: Dims, f: &mut ShallowFrame, (qx, qz): (&[f32], &[f32]), dt: f32) {
             let at = |i: usize, j: usize| i + j * (nx + 1);
             // Along the flow: cells i - 1 and i.
             let centre = |c: usize| 0.5 * (qx[at(c, j)] + qx[at(c + 1, j)]);
-            let upstream = |c: usize, q: f32| if q > 0.0 { u[at(c, j)] } else { u[at(c + 1, j)] };
+            let upstream = |c: usize, q: f32| {
+                if q > 0.0 {
+                    u[at(c, j)]
+                } else {
+                    u[at(c + 1, j)]
+                }
+            };
             let (q0, q1) = (centre(i - 1), centre(i));
             let along = q1 * upstream(i, q1) - q0 * upstream(i - 1, q0) - u[face] * (q1 - q0);
             // Across it: the corners below and above the face.
             let corner = |r: usize| 0.5 * (qz[i - 1 + r * nx] + qz[i + r * nx]);
             let upstream_z = |r: usize, p: f32| {
-                let row = if p > 0.0 { r.saturating_sub(1) } else { r.min(nz - 1) };
+                let row = if p > 0.0 {
+                    r.saturating_sub(1)
+                } else {
+                    r.min(nz - 1)
+                };
                 u[at(i, row)]
             };
             let (p0, p1) = (corner(j), corner(j + 1));
@@ -156,12 +173,22 @@ fn advect(d: Dims, f: &mut ShallowFrame, (qx, qz): (&[f32], &[f32]), dt: f32) {
             }
             let at = |i: usize, j: usize| i + j * nx;
             let centre = |r: usize| 0.5 * (qz[at(i, r)] + qz[at(i, r + 1)]);
-            let upstream = |r: usize, q: f32| if q > 0.0 { w[at(i, r)] } else { w[at(i, r + 1)] };
+            let upstream = |r: usize, q: f32| {
+                if q > 0.0 {
+                    w[at(i, r)]
+                } else {
+                    w[at(i, r + 1)]
+                }
+            };
             let (q0, q1) = (centre(j - 1), centre(j));
             let along = q1 * upstream(j, q1) - q0 * upstream(j - 1, q0) - w[face] * (q1 - q0);
             let corner = |c: usize| 0.5 * (qx[c + (j - 1) * (nx + 1)] + qx[c + j * (nx + 1)]);
             let upstream_x = |c: usize, p: f32| {
-                let col = if p > 0.0 { c.saturating_sub(1) } else { c.min(nx - 1) };
+                let col = if p > 0.0 {
+                    c.saturating_sub(1)
+                } else {
+                    c.min(nx - 1)
+                };
                 w[at(col, j)]
             };
             let (p0, p1) = (corner(i), corner(i + 1));
@@ -188,7 +215,11 @@ fn move_depths(d: Dims, open: ShallowSides, f: &mut ShallowFrame, dt: f32) -> (V
             if u == 0.0 || side {
                 return 0.0;
             }
-            let donor = if u > 0.0 { i.checked_sub(1) } else { (i < nx).then_some(i) };
+            let donor = if u > 0.0 {
+                i.checked_sub(1)
+            } else {
+                (i < nx).then_some(i)
+            };
             donor.map_or(0.0, |c| h[c + j * nx] * u)
         })
         .collect();
@@ -201,7 +232,11 @@ fn move_depths(d: Dims, open: ShallowSides, f: &mut ShallowFrame, dt: f32) -> (V
             if w == 0.0 || side {
                 return 0.0;
             }
-            let donor = if w > 0.0 { j.checked_sub(1) } else { (j < nz).then_some(j) };
+            let donor = if w > 0.0 {
+                j.checked_sub(1)
+            } else {
+                (j < nz).then_some(j)
+            };
             donor.map_or(0.0, |r| h[i + r * nx] * w)
         })
         .collect();
@@ -216,17 +251,29 @@ fn move_depths(d: Dims, open: ShallowSides, f: &mut ShallowFrame, dt: f32) -> (V
                 + qz[i + (j + 1) * nx].max(0.0)
                 + (-qz[i + j * nx]).max(0.0);
             let gives = out * k;
-            if gives > h[c] && gives > 0.0 { h[c] / gives } else { 1.0 }
+            if gives > h[c] && gives > 0.0 {
+                h[c] / gives
+            } else {
+                1.0
+            }
         })
         .collect();
     let limited_x = |face: usize, i: usize, j: usize| {
         let q = qx[face];
-        let donor = if q > 0.0 { i.checked_sub(1) } else { (i < nx).then_some(i) };
+        let donor = if q > 0.0 {
+            i.checked_sub(1)
+        } else {
+            (i < nx).then_some(i)
+        };
         donor.map_or(0.0, |c| q * share[c + j * nx])
     };
     let limited_z = |face: usize, i: usize, j: usize| {
         let q = qz[face];
-        let donor = if q > 0.0 { j.checked_sub(1) } else { (j < nz).then_some(j) };
+        let donor = if q > 0.0 {
+            j.checked_sub(1)
+        } else {
+            (j < nz).then_some(j)
+        };
         donor.map_or(0.0, |r| q * share[i + r * nx])
     };
     let lx: Vec<f32> = (0..d.x_faces())
@@ -257,7 +304,13 @@ fn move_depths(d: Dims, open: ShallowSides, f: &mut ShallowFrame, dt: f32) -> (V
 /// side the ground drops away: its faces flow out as over a weir (the
 /// water beyond is taken to be gone, down to the edge cell's ground), and
 /// never in.
-fn accelerate(p: &Params, d: Dims, (bed, surface): (&[f32], &[f32]), f: &mut ShallowFrame, dt: f32) {
+fn accelerate(
+    p: &Params,
+    d: Dims,
+    (bed, surface): (&[f32], &[f32]),
+    f: &mut ShallowFrame,
+    dt: f32,
+) {
     let (nx, nz) = (d.nx, d.nz);
     let h = &f.depth;
     let fastest = FASTEST_SHARE * d.dx / dt;

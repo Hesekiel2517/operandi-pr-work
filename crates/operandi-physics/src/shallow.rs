@@ -182,7 +182,7 @@ impl ShallowDesc {
             ground: Vec::new(),
             displace: true,
             push_bodies: true,
-            drag: 2.0,
+            drag: 5.0,
             cfl: 0.5,
             max_substeps: 64,
             foam: crate::foam_field::FoamSettings::default(),
@@ -191,7 +191,11 @@ impl ShallowDesc {
 
     /// The grid's cells along X and Z.
     pub fn cells(&self) -> (usize, usize) {
-        let along = |a: usize| ((self.max[a] - self.min[a]) / self.cell_size).round().max(1.0);
+        let along = |a: usize| {
+            ((self.max[a] - self.min[a]) / self.cell_size)
+                .round()
+                .max(1.0)
+        };
         (along(0) as usize, along(2) as usize)
     }
 
@@ -222,7 +226,8 @@ impl ShallowDesc {
                     .then(|| "the density must be more than 0".to_owned())
             })
             .or_else(|| {
-                (!self.gravity_scale.is_finite()).then(|| "the gravity scale must be a number".to_owned())
+                (!self.gravity_scale.is_finite())
+                    .then(|| "the gravity scale must be a number".to_owned())
             })
             .or_else(|| {
                 (!(self.cfl.is_finite() && self.cfl > 0.0 && self.cfl <= 1.0))
@@ -235,7 +240,12 @@ impl ShallowDesc {
 }
 
 fn fill_problem(f: &ShallowFill) -> Option<String> {
-    let fine = f.min.iter().chain(&f.max).chain(&f.velocity).all(|v| v.is_finite())
+    let fine = f
+        .min
+        .iter()
+        .chain(&f.max)
+        .chain(&f.velocity)
+        .all(|v| v.is_finite())
         && f.level.is_finite();
     (!fine).then(|| "a fill must have numbers for its rectangle, level and velocity".to_owned())
 }
@@ -311,7 +321,12 @@ impl ShallowFrame {
         let (i1, j1) = ((i0 + 1).min(nx - 1), (j0 + 1).min(nz - 1));
         let (tx, tz) = (fx - i0 as f32, fz - j0 as f32);
         let corners = [(i0, j0), (i1, j0), (i0, j1), (i1, j1)];
-        let weights = [(1.0 - tx) * (1.0 - tz), tx * (1.0 - tz), (1.0 - tx) * tz, tx * tz];
+        let weights = [
+            (1.0 - tx) * (1.0 - tz),
+            tx * (1.0 - tz),
+            (1.0 - tx) * tz,
+            tx * tz,
+        ];
         let mut at = WaterAt::default();
         for (&(i, j), wt) in corners.iter().zip(weights) {
             let c = i + j * nx;
@@ -343,7 +358,10 @@ impl crate::water_surface::WaterSurface for ShallowFrame {
         if at.depth <= crate::shallow_grid::DRY {
             return None;
         }
-        let foam = self.cell_at(x, z).and_then(|c| self.foam.get(c).copied()).unwrap_or(0.0);
+        let foam = self
+            .cell_at(x, z)
+            .and_then(|c| self.foam.get(c).copied())
+            .unwrap_or(0.0);
         Some(crate::water_surface::WaterSample {
             height: at.height,
             depth: at.depth,

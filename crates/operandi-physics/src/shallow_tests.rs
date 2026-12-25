@@ -29,7 +29,10 @@ fn setup_with(extra: Vec<(BodyDesc, ColliderDesc)>) -> SimSetup {
 /// A static box centred at `at` with half extents `half`.
 fn block(id: u64, at: Vec3, half: Vec3) -> (BodyDesc, ColliderDesc) {
     let b = body(id, BodyKind::Static, at);
-    (b, collider(BodyId(id), ColliderShape::Box { half_extents: half }))
+    (
+        b,
+        collider(BodyId(id), ColliderShape::Box { half_extents: half }),
+    )
 }
 
 /// A 2 m × 2 m domain over the ground, `cell` metres a cell.
@@ -60,21 +63,27 @@ fn start_state(setup: &SimSetup) -> FrameState {
         shapes: Vec::new(),
         body_values: Default::default(),
         constraint_values: Default::default(),
+        worlds: Vec::new(),
     }
 }
 
 /// `desc` over `setup` run for `frames` frames with the bodies where they
 /// start; every frame's water.
 fn run(desc: ShallowDesc, setup: &SimSetup, frames: i32) -> Vec<ShallowFrame> {
-    let mut world = ShallowWorld::new(&[desc], setup, &mut ShapeCache::default())
+    let world = ShallowWorld::new(&[desc], setup, &mut ShapeCache::default())
         .unwrap()
         .unwrap();
     let bodies = start_state(setup);
     let mut state = world.start(&bodies);
     let mut out = vec![state[0].clone()];
     for frame in 2..=frames + 1 {
-        world.pace(frame);
-        world.step(&mut state, (&bodies, &bodies), Vec::new(), frame, &Abort::never());
+        world.step(
+            &mut state,
+            (&bodies, &bodies),
+            Vec::new(),
+            frame,
+            &Abort::never(),
+        );
         out.push(state[0].clone());
     }
     out
@@ -103,7 +112,11 @@ fn a_lake_at_rest_stays_at_rest_over_uneven_ground() {
     // The surface is flat at the level, the block poking out stays dry.
     for (c, &h) in last.depth.iter().enumerate() {
         if h > 0.0 {
-            assert!((last.surface[c] - 0.3).abs() < 1.0e-4, "surface {}", last.surface[c]);
+            assert!(
+                (last.surface[c] - 0.3).abs() < 1.0e-4,
+                "surface {}",
+                last.surface[c]
+            );
         }
     }
     let top = last.cell_at(-0.4, 0.3).unwrap();
@@ -188,8 +201,16 @@ fn water_runs_down_a_slope_and_pools_at_the_bottom() {
     let last = frames.last().unwrap();
     let high = last.cell_at(-0.8, 0.0).unwrap();
     let low = last.cell_at(0.9, 0.0).unwrap();
-    assert!(last.depth[high] < 2.0e-3, "the top ran off: {}", last.depth[high]);
-    assert!(last.depth[low] > 5.0e-3, "it pooled at the bottom: {}", last.depth[low]);
+    assert!(
+        last.depth[high] < 2.0e-3,
+        "the top ran off: {}",
+        last.depth[high]
+    );
+    assert!(
+        last.depth[low] > 5.0e-3,
+        "it pooled at the bottom: {}",
+        last.depth[low]
+    );
     let rel = (last.volume() - frames[0].volume()).abs() / frames[0].volume();
     assert!(rel < 1.0e-4, "volume changed by {rel}");
 }
@@ -231,7 +252,10 @@ fn a_source_adds_and_a_drain_takes_what_they_say() {
     let frames = run(desc.clone(), &setup, 24);
     let added = frames.last().unwrap().volume();
     let expected = 0.002 * 24.0 / 24.0;
-    assert!((added - expected).abs() < 1.0e-5, "added {added} m³, not {expected}");
+    assert!(
+        (added - expected).abs() < 1.0e-5,
+        "added {added} m³, not {expected}"
+    );
     // A drain where it ran takes it out again, and never more than there is.
     desc.fills.push(ShallowFill {
         min: [-1.0, -1.0],
@@ -244,9 +268,18 @@ fn a_source_adds_and_a_drain_takes_what_they_say() {
     let frames = run(desc, &setup, 48);
     let last = frames.last().unwrap();
     assert!(last.depth.iter().all(|&h| h >= 0.0));
-    assert!(last.volume() < frames[0].volume() * 0.95, "it drains: {} of {}", last.volume(), frames[0].volume());
+    assert!(
+        last.volume() < frames[0].volume() * 0.95,
+        "it drains: {} of {}",
+        last.volume(),
+        frames[0].volume()
+    );
     let over = last.cell_at(0.2, 0.1).unwrap();
-    assert!(last.depth[over] < 1.0e-3, "the drain is all but dry: {}", last.depth[over]);
+    assert!(
+        last.depth[over] < 1.0e-3,
+        "the drain is all but dry: {}",
+        last.depth[over]
+    );
 }
 
 #[test]
@@ -259,7 +292,10 @@ fn rain_falls_and_soaks_away() {
     assert!((h - 0.01).abs() < 1.0e-5, "a second of rain: {h} m");
     desc.soak = 0.02;
     let frames = run(desc, &setup, 24);
-    assert!(frames.last().unwrap().volume() == 0.0, "it soaks faster than it rains");
+    assert!(
+        frames.last().unwrap().volume() == 0.0,
+        "it soaks faster than it rains"
+    );
 }
 
 #[test]
@@ -273,8 +309,16 @@ fn the_ground_is_the_static_bodies_seen_from_above() {
         let f = run.filled();
         run.bed[f.cell_at(x, z).unwrap()]
     };
-    assert!((at(0.5, 0.5) - 0.5).abs() < 1.0e-4, "on the block: {}", at(0.5, 0.5));
-    assert!(at(-0.5, -0.5).abs() < 1.0e-4, "on the ground: {}", at(-0.5, -0.5));
+    assert!(
+        (at(0.5, 0.5) - 0.5).abs() < 1.0e-4,
+        "on the block: {}",
+        at(0.5, 0.5)
+    );
+    assert!(
+        at(-0.5, -0.5).abs() < 1.0e-4,
+        "on the ground: {}",
+        at(-0.5, -0.5)
+    );
     // Only the listed ground: without the block it is the floor.
     let mut desc = pool(0.1);
     desc.ground = vec![GROUND_ID];
@@ -300,7 +344,7 @@ fn a_body_moving_through_the_water_makes_waves() {
         level: 0.1,
         velocity: [0.0; 2],
     });
-    let mut world = ShallowWorld::new(&[desc], &setup, &mut ShapeCache::default())
+    let world = ShallowWorld::new(&[desc], &setup, &mut ShapeCache::default())
         .unwrap()
         .unwrap();
     let mut before = start_state(&setup);
@@ -313,53 +357,33 @@ fn a_body_moving_through_the_water_makes_waves() {
         let post = now.bodies.iter_mut().find(|b| b.id == BodyId(2)).unwrap();
         post.pose.position[0] += speed / 24.0;
         post.velocity.linear = [speed, 0.0, 0.0];
-        world.pace(frame);
-        world.step(&mut state, (&before, &now), Vec::new(), frame, &Abort::never());
+        world.step(
+            &mut state,
+            (&before, &now),
+            Vec::new(),
+            frame,
+            &Abort::never(),
+        );
         before = now;
     }
     let f = &state[0];
-    let rise = f.surface.iter().zip(&f.depth).filter(|(_, h)| **h > 0.0).fold(0.0f32, |m, (s, _)| m.max(s - 0.1));
+    let rise = f
+        .surface
+        .iter()
+        .zip(&f.depth)
+        .filter(|(_, h)| **h > 0.0)
+        .fold(0.0f32, |m, (s, _)| m.max(s - 0.1));
     assert!(rise > 0.005, "a bow wave: {rise} m");
     assert!(fastest(f) > 0.05, "the water moves: {}", fastest(f));
     let rel = (f.volume() - start_volume).abs() / start_volume;
     assert!(rel < 1.0e-4, "volume changed by {rel}");
     // Where the post has been the water is back.
     let behind = f.cell_at(-0.5, 0.0).unwrap();
-    assert!(f.depth[behind] > 0.03, "behind the post: {}", f.depth[behind]);
-}
-
-#[test]
-#[ignore]
-fn dam_probe() {
-    let setup = setup_with(Vec::new());
-    let mut desc = ShallowDesc::new(POOL, [-4.0, -0.5, -0.1], [4.0, 1.0, 0.1], 0.005);
-    desc.roughness = 0.0;
-    desc.fills.push(ShallowFill { min: [-4.0, -1.0], max: [0.0, 1.0], level: 0.2, velocity: [0.0; 2] });
-    let frames = run(desc, &setup, 12);
-    for f in frames.iter().step_by(3) {
-        let row: Vec<f32> = (0..f.nx as usize).map(|i| f.depth[i]).collect();
-        let last_wet = row.iter().rposition(|&h| h > 1.0e-3).unwrap();
-        let mid = f.nx as usize / 2;
-        let urow: Vec<f32> = (0..f.nx as usize + 1).map(|i| f.u[i + 3 * (f.nx as usize + 1)]).collect();
-        println!("u {:?}", &urow[mid-5..mid+40].iter().map(|h| (h*100.0).round()).collect::<Vec<_>>());
-        println!("front {} fastest {} h_dam {} row {:?}", f.corner[0] + (last_wet as f32 + 0.5) * f.cell, fastest(f), f.depth[mid], &row[mid-5..mid+40].iter().map(|h| (h*1000.0).round()).collect::<Vec<_>>());
-    }
-}
-
-#[test]
-#[ignore]
-fn wave_probe() {
-    let setup = setup_with(Vec::new());
-    let mut desc = ShallowDesc::new(POOL, [-4.0, -0.5, -0.1], [4.0, 1.0, 0.1], 0.02);
-    desc.roughness = 0.0;
-    desc.fills.push(ShallowFill { min: [-4.0, -1.0], max: [4.0, 1.0], level: 0.1, velocity: [0.0; 2] });
-    desc.fills.push(ShallowFill { min: [-0.1, -1.0], max: [0.1, 1.0], level: 0.102, velocity: [0.0; 2] });
-    let frames = run(desc, &setup, 24);
-    for (n, f) in frames.iter().enumerate().step_by(6) {
-        let row: Vec<f32> = (0..f.nx as usize).map(|i| f.depth[i]).collect();
-        let peak = (200..400).max_by(|&a, &b| row[a].partial_cmp(&row[b]).unwrap()).unwrap();
-        println!("t {} peak at {} expected {}", n as f32 / 24.0, f.corner[0] + (peak as f32 + 0.5) * f.cell, (9.81f32*0.1).sqrt() * n as f32 / 24.0);
-    }
+    assert!(
+        f.depth[behind] > 0.03,
+        "behind the post: {}",
+        f.depth[behind]
+    );
 }
 
 #[test]
@@ -377,7 +401,10 @@ fn the_surface_mesh_faces_up_and_meets_the_ground_at_the_shore() {
     assert!(!mesh.triangles.is_empty());
     for t in &mesh.triangles {
         let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
-        let (e1, e2) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let (e1, e2) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+        );
         let ny = e1[2] * e2[0] - e1[0] * e2[2];
         assert!(ny > 0.0, "a triangle faces down");
     }
@@ -415,7 +442,10 @@ fn terrain_probe() {
     let mut points = Vec::new();
     for j in 0..=n {
         for i in 0..=n {
-            let (x, z) = (-size / 2.0 + size * i as f32 / n as f32, -size / 2.0 + size * j as f32 / n as f32);
+            let (x, z) = (
+                -size / 2.0 + size * i as f32 / n as f32,
+                -size / 2.0 + size * j as f32 / n as f32,
+            );
             points.push([x, height(x, z), z]);
         }
     }
@@ -443,12 +473,24 @@ fn terrain_probe() {
         track: Vec::new(),
         track_first: 0,
     });
-    desc.fills.push(ShallowFill { min: [-2.0, -2.0], max: [2.0, 2.0], level: 0.55, velocity: [0.0; 2] });
-    let world = ShallowWorld::new(&[desc.clone()], &setup, &mut ShapeCache::default()).unwrap().unwrap();
+    desc.fills.push(ShallowFill {
+        min: [-2.0, -2.0],
+        max: [2.0, 2.0],
+        level: 0.55,
+        velocity: [0.0; 2],
+    });
+    let world = ShallowWorld::new(&[desc.clone()], &setup, &mut ShapeCache::default())
+        .unwrap()
+        .unwrap();
     let bed = world.runs[0].bed.clone();
     let started = std::time::Instant::now();
     let frames = run(desc, &setup, 120);
-    println!("120 frames of {}x{} in {:?}", frames[0].nx, frames[0].nz, started.elapsed());
+    println!(
+        "120 frames of {}x{} in {:?}",
+        frames[0].nx,
+        frames[0].nz,
+        started.elapsed()
+    );
     let mut out = Vec::new();
     let f0 = &frames[0];
     out.extend_from_slice(&(f0.nx as u32).to_le_bytes());
@@ -459,7 +501,10 @@ fn terrain_probe() {
     for k in [0usize, 24, 48, 72, 120] {
         let f = &frames[k];
         for c in 0..f.depth.len() {
-            for v in [f.depth[c], f.surface[c], f.foam[c], { let [u, w] = f.velocity_at(c); (u * u + w * w).sqrt() }] {
+            for v in [f.depth[c], f.surface[c], f.foam[c], {
+                let [u, w] = f.velocity_at(c);
+                (u * u + w * w).sqrt()
+            }] {
                 out.extend_from_slice(&v.to_le_bytes());
             }
         }

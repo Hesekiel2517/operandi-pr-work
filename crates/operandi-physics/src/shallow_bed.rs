@@ -100,7 +100,11 @@ pub(crate) fn bed(
                     nudged(d, x, z, down)
                 })
                 .fold(f32::INFINITY, f32::min);
-            if first.is_finite() { top - first } else { bottom }
+            if first.is_finite() {
+                top - first
+            } else {
+                bottom
+            }
         })
         .collect()
 }
@@ -163,9 +167,16 @@ pub(crate) fn columns(d: Dims, corner: [f32; 2], shape: &SharedShape, pose: &RPo
             let Some(from_bottom) = nudged(d, x, z, cast(aabb.mins.y - d.dx, 1.0)) else {
                 continue;
             };
-            let (top, bottom) = (aabb.maxs.y + d.dx - from_top, aabb.mins.y - d.dx + from_bottom);
+            let (top, bottom) = (
+                aabb.maxs.y + d.dx - from_top,
+                aabb.mins.y - d.dx + from_bottom,
+            );
             if top > bottom {
-                out.push(Column { cell: c, bottom, top });
+                out.push(Column {
+                    cell: c,
+                    bottom,
+                    top,
+                });
             }
         }
     }
