@@ -1,17 +1,35 @@
 //! Shift+A (Frame Selection) over the Shader Tree (#1285): find the
 //! selected layer in the list. Called from `input_devices/frame_panel.rs`.
-use crate::materials::shading_panel::ShaderKey;
-use crate::materials::shading_panel::ShadingPanel;
+use crate::environment_ui::EnvironmentRow;
+use crate::materials::shading_panel::{ShaderKey, ShadingPanel};
 use crate::*;
-use operandi_core::shader_tree::NodeId;
+use operandi_core::shader_tree::ShaderTree;
 
 impl ShadingPanel {
-    /// Makes `layer` the only selected row, as a plain click on it does.
-    pub(crate) fn pick_layer(&mut self, layer: NodeId) {
-        self.environment = None;
-        self.graph = None;
-        self.selected = vec![layer];
-        self.anchor = Some(layer);
+    /// Opens the section and the closed groups `key`'s row sits in, takes
+    /// the Filter off when it hides the row, and scrolls to it.
+    fn reveal_row(&mut self, tree: &ShaderTree, key: ShaderKey) {
+        match key {
+            ShaderKey::Layer(id) => {
+                if tree.in_library(id) {
+                    self.open_sections.insert("Library");
+                } else {
+                    self.render_collapsed = false;
+                    if tree.get(id).is_some_and(|n| !self.filter.shows(n)) {
+                        self.filter = Default::default();
+                    }
+                }
+                self.reveal_layers(tree, &[id]);
+            }
+            ShaderKey::Graph(_) => {
+                self.open_sections.insert("Nodes");
+            }
+            ShaderKey::Environment(id)
+            | ShaderKey::EnvironmentMaterial(id)
+            | ShaderKey::EnvironmentLayer(id, _) => self.environments_open(id),
+            _ => {}
+        }
+        self.tree.scroll_to = Some(key);
     }
 }
 
@@ -24,8 +42,33 @@ impl Operandi {
             self.status = "Frame Selection: no Shader Tree layer is selected".into();
             return;
         };
-        self.shading
-            .reveal_layers(&self.editor.scene.shader_tree, &[layer]);
-        self.shading.tree.scroll_to = Some(ShaderKey::Layer(layer));
+        let tree = &self.editor.scene.shader_tree;
+        self.shading.reveal_row(tree, ShaderKey::Layer(layer));
+    }
+
+    /// Selects `key`'s row as a plain click on it does, and shows it
+    /// (Find).
+    pub(crate) fn pick_shader_row(&mut self, key: ShaderKey) {
+        match key {
+            ShaderKey::Section("Render") => self.select_render_item(),
+            ShaderKey::Layer(id) => {
+                let s = &mut self.shading;
+                s.environment = None;
+                s.graph = None;
+                s.selected = vec![id];
+                s.anchor = Some(id);
+            }
+            ShaderKey::Graph(id) => self.shading.pick_graph(id),
+            ShaderKey::Environment(id) => self.select_environment_row(EnvironmentRow::Item(id)),
+            ShaderKey::EnvironmentMaterial(id) => {
+                self.select_environment_row(EnvironmentRow::Material(id));
+            }
+            ShaderKey::EnvironmentLayer(item, layer) => {
+                self.select_environment_row(EnvironmentRow::Layer(item, layer));
+            }
+            _ => return,
+        }
+        let tree = &self.editor.scene.shader_tree;
+        self.shading.reveal_row(tree, key);
     }
 }

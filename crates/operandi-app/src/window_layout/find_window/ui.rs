@@ -268,7 +268,7 @@ fn footer(open: &Open) -> String {
         Some(Pick::Command(_)) => "Enter runs it",
         Some(Pick::Convert(..)) => "Enter converts and runs it",
         Some(Pick::Item(_)) => "Enter selects it, Shift+Enter also frames it",
-        Some(Pick::Material(_)) => "Enter selects it",
+        Some(Pick::Shader(_)) => "Enter selects it",
         Some(Pick::More(_)) => "Enter shows them",
     };
     match open.results.items {
