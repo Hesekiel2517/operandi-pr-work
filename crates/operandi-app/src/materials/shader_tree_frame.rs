@@ -1,7 +1,19 @@
 //! Shift+A (Frame Selection) over the Shader Tree (#1285): find the
 //! selected layer in the list. Called from `input_devices/frame_panel.rs`.
 use crate::materials::shading_panel::ShaderKey;
+use crate::materials::shading_panel::ShadingPanel;
 use crate::*;
+use operandi_core::shader_tree::NodeId;
+
+impl ShadingPanel {
+    /// Makes `layer` the only selected row, as a plain click on it does.
+    pub(crate) fn pick_layer(&mut self, layer: NodeId) {
+        self.environment = None;
+        self.graph = None;
+        self.selected = vec![layer];
+        self.anchor = Some(layer);
+    }
+}
 
 impl Operandi {
     /// The selected Shader Tree layer's row: its folders and groups opened

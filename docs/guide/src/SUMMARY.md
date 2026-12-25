@@ -7,6 +7,7 @@
     - [Panels and docking]()
     - [Items list](panels/items-list.md)
     - [The tool bar](interface/tool-bar.md)
+    - [Find](interface/find.md)
     - [Tool Properties](panels/tool-properties.md)
     - [Tool Presets](panels/tool-presets.md)
     - [Channels](panels/channels.md)
