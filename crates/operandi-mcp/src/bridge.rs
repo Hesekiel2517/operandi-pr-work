@@ -1653,9 +1653,12 @@ fn falloff_list(
                         _ => return Err(format!("falloff {name} could not be read")),
                     }
                 }
+                k if operandi_core::kit_falloffs::is_name(k) => Falloff::Kit(
+                    operandi_core::kit_falloff_line::kit_falloff(k, f)?,
+                ),
                 other => {
                     return Err(format!(
-                        "Unknown falloff type {other}; use linear, radial, cylinder, vertexMap, invert, selection, softSelection, element, coplanar, noise or curvature"
+                        "Unknown falloff type {other}; use linear, radial, cylinder, vertexMap, invert, selection, softSelection, element, coplanar, noise, curvature or a kit's falloff.kit.<kit>.<falloff>"
                     ));
                 }
             };

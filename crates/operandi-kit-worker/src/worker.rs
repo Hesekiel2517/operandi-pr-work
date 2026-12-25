@@ -354,7 +354,7 @@ pub fn carries_mesh(target: &Target) -> bool {
     matches!(
         target,
         Target::Evaluate {
-            kind: EvaluationKind::Mesh | EvaluationKind::ToolEvent,
+            kind: EvaluationKind::Mesh | EvaluationKind::ToolEvent | EvaluationKind::Falloff,
             ..
         }
     )

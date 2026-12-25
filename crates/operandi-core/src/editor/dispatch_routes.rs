@@ -181,6 +181,7 @@ impl Editor {
                 .as_ref()
                 .is_some_and(|l| l.tool == Tool::EdgeCrease && l.applied)
         {
+            next.settle_kit_falloff()?;
             next.keep_live_stage();
         }
         next.color_map_shown = name.is_none() && !next.picked_color_maps.is_empty();

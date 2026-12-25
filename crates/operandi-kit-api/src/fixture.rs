@@ -75,6 +75,10 @@ pub enum EvaluationKind {
     /// A press, drag or key for an event tool. Everything is in the packets,
     /// both ways ([`crate::tool_event::pack`]).
     ToolEvent,
+    /// What a kit's falloff weighs. The packet there is a
+    /// [`crate::mesh_packet`], the one back a little-endian `f64` for every
+    /// point.
+    Falloff,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -44,6 +44,13 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         .chain(package.contract().tools.iter().map(tool_function))
         .chain(
             package
+                .contract()
+                .falloffs
+                .iter()
+                .map(|falloff| (EvaluationKind::Falloff, falloff.weights.as_str())),
+        )
+        .chain(
+            package
                 .drivers()
                 .iter()
                 .map(|driver| (EvaluationKind::ChannelDriver, driver.callback.as_str())),
