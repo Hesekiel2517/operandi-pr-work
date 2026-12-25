@@ -103,6 +103,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Selection rules for Mesh Stack steps",
+            Yes,
+            "[[selection_op]]",
+            (
+                "crates/operandi-core/src/kits/kit_selection_op.rs",
+                "pub fn register(",
+            ),
+        ),
+        r(
             "Entries in the Kits menu",
             Yes,
             "[[menu]]",
@@ -231,7 +240,7 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
-            "Pictures on the kit's own buttons (`iconFile`, `icon`)",
+            "Pictures on the kit's own buttons and tools (`iconFile`, `icon`)",
             Yes,
             "",
             ("crates/operandi-app/src/kits/kit_icons.rs", "fn picture("),
@@ -264,6 +273,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Tools that react to clicks, drags and keys",
+            Yes,
+            "[[tool]]",
+            (
+                "crates/operandi-core/src/editor/kit_event_tool.rs",
+                "pub fn kit_event(",
+            ),
+        ),
+        r(
             "One recorded viewport tool per API 4 kit",
             Yes,
             "[interaction]",
@@ -274,11 +292,11 @@ fn reach() -> Vec<Reach> {
         ),
         r(
             "Falloff kinds",
-            No,
-            "",
+            Yes,
+            "[[falloff]]",
             (
-                "crates/operandi-core/src/deformers/falloff.rs",
-                "pub enum Falloff ",
+                "crates/operandi-core/src/kits/kit_falloffs.rs",
+                "pub struct KitFalloff ",
             ),
         ),
         r(

@@ -3,13 +3,16 @@
 
 A kit can add a modeling tool that works like Operandi's own: you pick it,
 drag in the 3D view or pull its handles, change its values in **Tool
-Properties**, and drop it. The kit writes one Python function. Operandi does
+Properties**, and drop it. The kit writes one function, in Python or
+[in C or C++](native-tools.md). Operandi does
 the rest: the drags, the handles, the live result, undo, **Apply** and
 cancel.
 
 The function gets the mesh as it was when the tool started, and the tool's
 values. It never sees the mouse. That is why the same function can also be a
-[Mesh Stack](mesh-operations.md) step and something a script runs.
+[Mesh Stack](mesh-operations.md) step and something a script runs. A tool
+that has to know where you click is made
+[a little differently](click-tools.md).
 
 Tools need `api_version = 4`, and their code runs in the kit's own program
 ([API 4 worker kits](api4-contract.md#bundle-a-python-callback)).
@@ -77,7 +80,8 @@ middle. Run its `package.py` to make a folder you can install.
 | `id` | yes | Lower-case letters, digits and `_`. The tool's name in commands is `kit.<kit id>.<id>`. |
 | `label` | yes | Its name on buttons and in the menu, 64 characters at most. |
 | `hint` | no | A sentence of help, shown as a tooltip. |
-| `evaluate` | yes | The function in the kit's Python file. |
+| `icon` | no | A square `.png`, `.jpg` or `.svg` picture in the kit's folder. Buttons that start the tool show it when they have no icon of their own. In a pie, name it with `iconFile`. |
+| `evaluate` | yes | The function in the kit's Python file, or `op_mesh_evaluate_<name>` in its [compiled library](native-tools.md). |
 | `takes` | no | `"points"`, `"edges"` or `"polygons"`: what it works on. A selection of another kind is converted. Without it the function gets whatever is selected. |
 | `modes` | no | The selection modes it starts in: a list of `"vertex"`, `"edge"`, `"polygon"` and `"item"`. Without it, the mode that fits `takes`. |
 | `start` | no | `"live"` (default) shows its result at once. `"click"` waits for a click in the view first. |
@@ -197,7 +201,6 @@ A tool that one of your own `[[menu]]` lines starts isn't added to the
 
 ## Not yet
 
-- A tool can't react to single clicks, or draw its own shapes in the view.
-  The recorded [viewport tool](api4-viewport.md) of API 4 can, and stays as
-  it is.
-- Tools need Python. A kit with a native library can't add one yet.
+- A tool in [C or C++](native-tools.md) is experimental: its header may
+  change until it is declared stable, and a kit built on it may need
+  building again. Tools that react to clicks need Python.

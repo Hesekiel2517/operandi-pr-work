@@ -280,7 +280,9 @@ def put_items(entries, label="Put Items", instances=False):
     id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
     False}, welded into shared points by Operandi; material (every
     polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible,
-    position, rotation (radians, XYZ order) and scale ([x, y, z] each),
+    position, rotation (radians about X, Y and Z, in the item's own
+    Rotation Order, as item_get gives them; a new item's is XYZ) and scale
+    ([x, y, z] each), rotation_order ("XYZ", "ZXY" ...: sets that order),
     instance_of (a mesh item's id) or instance_of_entry (an entry's
     index): the item becomes a Mesh Instance showing that mesh;
     mesh_from or mesh_from_entry instead: it gets its own copy of that
@@ -368,8 +370,8 @@ def select_items(ids, mode="set"):
         if mode == "set":
             run("select.item")
             mode = "add"
-        # Added last-to-first, so the first id ends up primary.
-        for item in (reversed(ids) if mode == "add" else ids):
+        # The last one added is the primary one, so the first id goes last.
+        for item in (ids[1:] + ids[:1] if mode == "add" else ids):
             run("select.item", item=item, mode=mode)
 
 
@@ -403,7 +405,8 @@ def scene_info(under=None, name=None, kind=None, within=None, brief=False, histo
 
 def item_get(item, copies=False):
     """One item as a dict: id, name, kind, parent, visible and its local
-    transform (translation m, rotation radians XYZ, scale, shear), plus a
+    transform (translation m, rotation radians about X, Y and Z in
+    rotation_order, scale, shear), plus a
     mesh's counts and Mesh Operations, as the MCP bridge's item_get
     answers. An Instancer also answers picked_copies and, with
     copies=True, its copies (see instancer_copies). Changes nothing."""
@@ -454,8 +457,9 @@ def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
     """Sets the selection mode ("vertex", "edge", "polygon" or "item") and
     selects components of `item` (default the active item) by index:
     vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the
-    selection unless add is True. One undo step. The item becomes the
-    active one, so tool_run() works on it."""
+    selection unless add is True, which also keeps what is selected on
+    other meshes. One undo step. The item becomes the active one, so
+    tool_run() works on it."""
     return _bridge("select", {"mode": mode, "item": item, "vertices": vertices,
                               "edges": edges, "faces": faces, "add": add or None})
 
@@ -513,6 +517,16 @@ def symmetry():
     return query("operandi.symmetry.query")
 
 
+def vertex_maps(item=None):
+    """The vertex maps edits go to, as a dict: weight (a name or None),
+    morphs and colors (lists of names; edits write the first), item (the
+    mesh read, default the active one) and uv (its current UV map, or
+    None). Weight, morph and color maps are picked by name for every mesh,
+    so a mesh may not have them; mesh_read() gives the values."""
+    args = {} if item is None else {"item": int(item)}
+    return query("operandi.vertexMap.query", **args)
+
+
 def falloff_weights(item=None):
     """The active falloff's weight for each point of a mesh (default: the
     active one), in point order, or None with no falloff. Scale an edit by
@@ -561,14 +575,16 @@ def selection_op(op, **args):
     return _bridge("selection_op", dict(args, op=op))
 
 
-def tool_run(tool, params=None, falloffs=None, action_center=None):
+def tool_run(tool, params=None, falloffs=None, action_center=None, events=None):
     """Runs an interactive tool once on the current selection and drops it
     (one undo step): activate, set params, apply. Parameters not given take
     the tool's Reset values. Same tools and params as the MCP bridge's
     tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}})
-    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01})."""
-    return _bridge("tool_run", {"tool": tool, "params": params,
-                                "falloffs": falloffs, "action_center": action_center})
+    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}). A kit's tool that
+    reacts to clicks also takes events, e.g. [{"kind": "press", "position":
+    [0, 0, 0]}, {"kind": "release", "position": [0, 0, 0]}]."""
+    return _bridge("tool_run", {"tool": tool, "params": params, "falloffs": falloffs,
+                                "action_center": action_center, "events": events})
 
 
 def meshop_set(op, values):
@@ -612,6 +628,22 @@ def material_set(material=None, layer=None, **channels):
 def shader_tree_get(layer=None):
     """The Shader Tree, top row first, or one layer in full."""
     return _bridge("shader_tree_get", {"layer": layer})
+
+
+def render_settings_get():
+    """The final render's settings as a dict: samples, denoise, frame (the
+    picture's size), resolution (the render camera's), render_camera, bloom,
+    glare, exposure, the cycles dict and the rest. units says what each one
+    is measured in. Changes nothing."""
+    return _bridge("render_settings_get", {})
+
+
+def render_outputs_get():
+    """The Shader Tree's Render Outputs as a dict: outputs, top to bottom,
+    each {"output", "name", "effect", "enable", "settings"} (output is its
+    layer id; settings has filename, format, antialiasing and more), and
+    effects, the kinds there are. Changes nothing."""
+    return _bridge("render_outputs_get", {})
 
 
 def shader_layer_add(type, **settings):
@@ -935,6 +967,49 @@ def layout():
     """The window's layout as a dict: name, and names (every layout, which
     run("layout.restore", name) shows). Only the app answers it."""
     return query("operandi.layout.query")
+
+
+def shader_selection():
+    """The rows selected in the Shader Tree, as a dict: layers (layer ids in
+    the order they were clicked; material_get(layer=) reads one), render
+    (the Render row), environment (None or {"item", "row", "layer"}, row
+    being "item", "material" or "layer") and graph (a node graph's id, or
+    None). Only the app answers it."""
+    return query("operandi.shader.selection")
+
+
+def node_selection():
+    """The nodes selected in the Schematic panel used last, as a dict: level
+    (what it shows, like "rig" or "material:12") and nodes (their keys, as
+    query("operandi.graph.query") lists them). Selected wires aren't in it.
+    Only the app answers it."""
+    return query("operandi.graph.selection")
+
+
+def item_groups():
+    """The scene's item groups as a dict: picked (the id of the one picked in
+    the Groups tab, or None) and groups, each {"id", "name", "members"}
+    (item ids). Only the app answers it."""
+    return query("operandi.itemGroup.query")
+
+
+def paint():
+    """The paint brush as a dict: tool (the one that is on, or None), command
+    (what turns it on), tip (what operandi.paint.tip calls it) and settings,
+    by the names operandi.paint.set takes: size in screen pixels, colors as
+    [r, g, b], percentages as fractions. With no tool on they are the
+    Airbrush's. Only the app answers it."""
+    return query("operandi.paint.query")
+
+
+def render_status():
+    """Whether a final render runs, as a dict: rendering, path (the file it
+    will write, or None), progress (None or {"samples_done",
+    "samples_total", "paused"}) and last (None before the first render,
+    {"error"} when the last one failed, else its path, width, height,
+    samples, seconds and more). Open the file at last's path for the
+    picture. Only the app answers it."""
+    return query("operandi.render.status")
 
 
 def _ask(kind, headless, **what):
@@ -1316,8 +1391,8 @@ def every(seconds, fn, label="Kit", kit=None):
 _CHANGE_KINDS = (
     "item_added", "item_changed", "item_removed", "material_changed",
     "mode_changed", "playback", "render_finished", "render_started",
-    "scene_loaded", "scene_saved", "selection_changed", "time_changed",
-    "tool_changed", "tool_values")
+    "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
+    "time_changed", "tool_changed", "tool_values")
 
 
 class _Subscription:
@@ -1374,7 +1449,8 @@ def on(kind, fn, items=None, what=None, kit=None):
     "tool_values": tool and values. "time_changed": frame. "playback":
     playing. "scene_loaded" (opened, new, or another tab) and
     "scene_saved": path. "render_started": path. "render_finished": path,
-    error (None when it worked) and seconds.
+    error (None when it worked) and seconds. "settings_changed": keys, of
+    this kit's own settings.
     cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
     kit's own job, so a kit can pass over what it did itself.
     With items= (a list of ids) and what= (a word or a list) fn hears only

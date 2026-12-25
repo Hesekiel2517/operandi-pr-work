@@ -28,6 +28,10 @@ turn off
 after a restart: 1 kits: block_shop 1.0.0 (on, commands block_shop.blockout)
 remove: Removed kit block_shop
 
+== in-repo/examples/box_falloff
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/command_macro
 install: Installed kit command_macro, off. Turn it on with operandi.kit.enable id:command_macro if you trust it: kits can run programs.
 list: 1 kits: command_macro 1.0.0 (off, commands command_macro.pair macroDemo.namedMesh)
@@ -161,6 +165,10 @@ turn off
 after a restart: 1 kits: mesh_toys 1.0.0 (on, Python, mesh operations Ripple, Spikes)
 remove: Removed kit mesh_toys
 
+== in-repo/examples/native_demo
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/off_import
 install: Installed kit off_import, off. Turn it on with operandi.kit.enable id:off_import if you trust it: kits can run programs.
 list: 1 kits: off_import 1.0.0 (off, imports .off)
@@ -178,6 +186,14 @@ after a restart: 1 kits: off_import 1.0.0 (on, imports .off)
 remove: Removed kit off_import
 
 == in-repo/examples/panel_press
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
+== in-repo/examples/random_falloff
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
+== in-repo/examples/same_way
 install: Missing runtime.lock
 list: No kits installed (Kits folder: <data>/data/Kits)
 
@@ -275,6 +291,10 @@ turn off
   finished true undo steps [] items 2
 after a restart: 1 kits: spawn_points 1.0.0 (on, Python, commands spawn_points.export)
 remove: Removed kit spawn_points
+
+== in-repo/examples/stud_placer
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
 
 == in-repo/examples/tri_import
 install: Installed kit tri_import, off. Turn it on with operandi.kit.enable id:tri_import if you trust it: kits can run programs.

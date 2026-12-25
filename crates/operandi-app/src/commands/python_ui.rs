@@ -151,6 +151,9 @@ impl Host for AppHost<'_> {
     fn listen(&mut self, kit: &str, kinds: &[String]) -> std::result::Result<(), String> {
         self.0.kit_listens(kit, kinds)
     }
+    fn kit_setting_changed(&mut self, kit: &str, key: &str) {
+        self.0.kit_pythons.changes.setting_changed(kit, key);
+    }
     fn take_changes(&mut self, kit: &str) -> Vec<serde_json::Value> {
         self.0.kit_pythons.changes.take(kit)
     }

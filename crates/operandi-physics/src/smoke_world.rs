@@ -516,6 +516,9 @@ impl SmokeWorld {
             emit(b.d, source, grid, &b.solids.solid, &self.live, &at);
         }
         let burning = burn(b.run, grid, h);
+        if let Some(fire) = &b.run.desc.fire {
+            crate::smoke_flame_speed::spread(b.d, fire, grid, &burning, h);
+        }
         fade(b.run, grid, h);
         self.add_forces(b.run, b.d, grid, &b.solids.solid, frame, t, h);
         burning

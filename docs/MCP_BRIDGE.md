@@ -188,7 +188,7 @@ codex mcp add operandi -- ~/.operandi/bin/operandi-mcp
 | `scene_load` / `scene_save` | `.opscene` files (`scene_save {path, copy?}`) | `persistence::load`, `Editor::save_committed` (app: File > Save As) |
 | `scene_revert` | app only: reopen the document's file, dropping unsaved changes | app's open path |
 | `scene_import` | add an OBJ, STL, glTF/GLB, GEO, PLY, FBX, Alembic, 3MF or USD file's meshes to the open scene (`{"path": "/x/vase.obj"}`): same reader and File I/O preferences as File > Import, but the scene is kept (File > Import replaces it); the meshes come in as separate items with no hierarchy and their transforms baked into the points, except USD (.usd/.usda/.usdc/.usdz), whose Xform hierarchy arrives as parented items with local transforms (the import dialog's defaults; docs/BEHAVIOR-USD-IMPORT.md); the file's material groups join when the scene has none for their tags, the new items become the selection; one undo step "Import <file>"; answers `imported` [{id, name, parent}] and the reader's `notes`. Never opens a dialog: a missing, unreadable or unsupported file (`.lxo`, `.opscene`) is an error and nothing changes. Scripts reach the same step as `operandi.scene.import` (Python `operandi.import_file`) | `Editor::import_into` (`interchange/import_into.rs`) → `LoadPreset` (Assembly) |
-| `select` | mode plus vertices/edges/faces by index; replace or add; `item` makes that item active in any mode; one "Selection" undo step | `Mode`, `SelectItem`, `BeginSelection`, `ClearSelection`, `Select`, `EndSelection` |
+| `select` | mode plus vertices/edges/faces by index; replace or add (add keeps what is selected on other meshes); `item` makes that item active in any mode; one "Selection" undo step | `Mode`, `SelectItem`, `AddItemSelection`, `BeginSelection`, `ClearSelection`, `Select`, `EndSelection` |
 | `selection_op` | grow, shrink, loop, ring, all, invert, connected, boundary, more, less, between, close_loop, convert | `Selection(SelectionOperation)` |
 | `tool_run` | activate a tool, set parameters, commit; one undo step (Element Move: `{"tool": "ElementMove", "params": {"tweak": {"vertex": 3}, "delta": [x, y, z]}}`, also `edge: [a, b]` or `polygon: n`; optional `"tweak_options": {"mode": "Auto Center", "range": 1.5, "connect": "Use Connectivity", "shape": "Smooth"}`) | `Activate` → `Preview` (or `ConfigureSmoothShift`) → `Apply` for primitives and Smooth Shift/Thicken → `Drop` |
 | `command_run` | one-shot commands (poly.*, edge.*, vert.*, item.*, symmetry.set, select.symmetrical, smoothing.set); an argument the command doesn't take is an error | the matching `Command` variant |
@@ -233,7 +233,16 @@ the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
 and `radial_handle`...); an option the tool doesn't have is refused.
 
 `tool_run kit.<kit id>.<tool id>` runs a kit's `[[tool]]` while the kit is
-on; `params` holds the tool's own values by key.
+on; `params` holds the tool's own values by key. A kit tool that reacts to
+clicks and keys (`events` in its manifest) also takes `events`, a list of
+what the pointer and the keyboard do: `{"kind": "press", "position": [x, y,
+z]}`, `drag`, `release` and `{"kind": "key", "key": "backspace"}`, with what
+the tool reads beside them (`hit`, `handle`, `shift`...). While such a tool
+is on, the command `tool.event <tool> {[...]}` sends it the same list.
+
+A kit's `[[falloff]]` goes in `falloffs` by its name, with its values beside
+it: `{"type": "falloff.kit.box_falloff.box", "sizeX": 2}`. A choice is its
+place in the list or its name.
 
 `tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
 across each ring in one undo step. Its options go in `params.slice` and
@@ -349,6 +358,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.command.query`** — Read the commands as JSON. With name, one command in full: name, area, help, usage, example, aliases, args (what a typed line takes: name, type, choices, unit, default, required), json_args (what it takes without a window: name, type, required, help), class (undoable, UI, side effect or quiet), query and headless. Otherwise a list of names; filter keeps the ones in that area or with that word in their name. Commands a kit writes as [[command]] are in it; its [[python.command]] ones are not.
   - `name` (string): One command, by name or alias.
   - `filter` (string): An area (command.list shows them) or part of a name.
+- **`tool.event`** — Use a kit's event tool that is on (tool.set starts it) as the pointer and the keyboard would, one event after the other; every answer of the kit is there when the command returns. A press, its drags and its release are one undo step.
+  - `tool` (string, required): The tool, as kit.<kit id>.<tool id>.
+  - `events` (array, required): Objects with kind (press, drag, release or key) and what the tool reads of: position [x, y, z] (world metres; left out, it is snapped, hit.position or plane), snapped, plane, hit {item, polygon, position, normal}, ray {origin, direction}, screen [x, y], handle (the id of a mark the tool drew), button (left), key (one of the tool's keys), shift, control, alt, command. A press needs its release.
 - **`operandi.tool.query`** — Read the open tool as JSON, or null with no tool: name (stays the same when the label is reworded), label, preset (the tool preset's id, or null), armed (waiting for its first click), error (why there is no preview, or null), values (as its Properties hold them; null for a tool with none), falloffs [{type, mix, values}], action_center and symmetry (as operandi.actionCenter.query and operandi.symmetry.query answer). No arguments.
 - **`operandi.actionCenter.query`** — Read the Action Center as JSON: name (the menu's name, or null for a mixed pair), center_mode, axis_mode, center [x, y, z] in world metres, axes (the X, Y and Z axes as world directions), and groups [{item, center, axes}], one per piece that moves about its own centre (Local) or per item in Items mode. With a transform tool open these are that tool's; otherwise the ones Move would start with. With nothing to act on, center and axes are null and reason says why. No arguments.
 - **`operandi.falloff.weights`** — Read the whole falloff stack's weight for every point of a mesh, in point order, or null with no falloff.
@@ -738,8 +750,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`edge.split`** — Split the mesh along the selected edges.
   - `caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).
   - `gap` (number): Distance between the two sides, in metres (default 0).
+- **`hardedge.select`** — Select the edges marked hard with hardedge.set, or with type soft every edge that isn't, on every selected mesh. Switches to Edges mode. One undo step.
+  - `type` (string): hard (default) or soft.
+  - `mode` (string): set (default) replaces the edge selection; add or remove changes it.
+- **`hardedge.set`** — Mark edges hard or soft on every selected mesh, one undo step. Smooth shading breaks at hard edges with no normal map needed; a vertex normal map wins over them. Edges mode: the selected edges. Vertices mode: every edge touching a selected point. Polygons mode: the selection's outline goes hard (or soft) and the edges inside go soft, leaving the mesh's own border alone. Nothing selected, or Items mode: every edge; in Polygons mode with nothing selected every polygon counts, so every inside edge goes soft.
+  - `type` (string): hard (default) or soft.
+  - `mode` (string): Which edges: default or auto, by the selection as described.
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
-- **`edge.join`** — Join each selected edge's ends.
+- **`edge.join`** — Join the selected edges in pairs, by selection order from the last one back.
   - `average` (boolean): At their average position (true) or not (false, default).
 - **`edge.collapse`** — Collapse the selected edges. No arguments.
 - **`edge.remove`** — Remove the selected edges. No arguments.
@@ -865,7 +883,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `category` (string): Accepted, not used yet.
   - `applyDefaultPreset` (boolean): Accepted, not used yet.
 - **`meshop.falloffAdd`** — Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.
-  - `type` (string, required): linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); group adds a new, empty falloff group.
+  - `type` (string, required): linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); the name of a kit's falloff (falloff.kit.loom.box) adds that one while its kit is on; group adds a new, empty falloff group.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffGroup`** — Wrap falloff rows in a new falloff group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
@@ -888,11 +906,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `position` (integer, required): The row's new place, 0 = bottom.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
-- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead.
+- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead; for a falloff from a kit, give values.
   - `falloff` (integer, required): The falloff item's id.
   - `layers` (object): The layers, as JSON.
   - `map` (string): A Weight Map Falloff's weight map, by name; none reads no map (every point weighs 1).
   - `strength` (number): A Weight Map Falloff's Strength, percent (100 = full).
+  - `values` (object): Values of a kit's falloff, by key; the others stay.
 - **`meshop.falloffUnlink`** — Take a falloff item out of a mesh operation's Falloffs. The falloff item stays in the scene (delete it with item.delete).
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
@@ -1768,8 +1787,8 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.physics.smoke.remove`** — Take the smoke settings off the selected (or given) Smoke Domains and sources; a domain stays a VDB Volume. One undo step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.set`** — Set one setting of the selected (or given) Smoke Domains. One undo step.
-  - `attr` (string, required): enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, flameLife, substeps, cfl or maxSubsteps.
-  - `value` (any, required): The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; flameLife seconds the flame lasts, 0 (only where fuel burns) to 10; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.
+  - `attr` (string, required): enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, flameLife, flameSpeed, substeps, cfl or maxSubsteps.
+  - `value` (any, required): The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; flameLife seconds the flame lasts, 0 (only where fuel burns) to 10; flameSpeed metres a second the flame moves on through fuel beside it, 0 (it catches only from the hot air) to 20; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.
   - `item` (integer): The item; default the selected items.
 - **`operandi.physics.smoke.source`** — Make the selected (or given) meshes or locators smoke sources (type:fire: fuel that burns once hot). A mesh emits from a shell around its surface, a locator from a ball. Adds a Smoke Domain under the first when the scene has none, and a Dynamics Solver. One undo step.
   - `type` (string): smoke (default) or fire (fuel that burns).
@@ -2030,14 +2049,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.adjust`** — Change a weight map over the points, one undo step: additive (default) adds weight (negative lowers), off sets it; normalize lowers the other maps so totals stay at most 100%.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `weight` (number, required): The amount (0-1; negative lowers when additive).
   - `additive` (boolean): Add (default true) or set.
   - `normalize` (boolean): Keep totals at most 100% by lowering the other maps.
 - **`operandi.weight.isolate`** — Remove the map's values outside the points (default the selected points), one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
 - **`operandi.weight.merge`** — Add map from into map into (default the selected map), capped at 1, and remove from unless remove is false; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `from` (string, required): The map merged in.
@@ -2054,7 +2073,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.normalize`** — Scale each point's weights (the skin's joint maps on a bound mesh, else every weight map) to add up to 1, over the points (default selected, else all); one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
 - **`operandi.weight.query`** — Read weight maps as JSON: item, maps, skin (its joint maps), selected; with map, values (point: weight) or with vertex its value; with vertex alone, weights (map: weight) and total.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
@@ -2069,7 +2088,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.smooth`** — Blur the map once over the points (default selected, else all): each moves amount (default 0.5) of the way to its neighbours' mean; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `amount` (number): 0 to 1 (default 0.5).
 - **`operandi.weight.split`** — Split map by the side of axis (default X): + side into map_L, − side into map_R, points on the plane half to each; removes the map unless remove is false; one undo step.
   - `item` (integer): The mesh (default the selected one).
@@ -2081,7 +2100,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.transfer`** — Copy every weight map (or map) of mesh from onto this mesh's points (default selected, else all): each takes the nearest source point's weights in world space; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `from` (integer, required): The source mesh item.
 - **`operandi.eval.graph`** — Read the evaluation graph as JSON: nodes (id, kind time/channel/field/transform/shownMesh, item, name, label, dirty) and edges [from, to] (to reads from). item limits it to one item's nodes and the edges touching them.
   - `item` (integer): Only this item's nodes.
@@ -2453,6 +2472,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `amount` (number): How far corners bend toward the averaged normal: 0 flat, 1 fully smooth (the default); -1..2 allowed.
   - `angle` (number): Smoothing angle, radians: neighbouring polygons within this angle blend (default 40° = 0.698).
   - `crease_by_angle` (boolean): Off blends every connected polygon (creases only from groups); default true.
+  - `crease_by_hard_edges` (boolean): Smoothing breaks at hard edges (hardedge.set); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
 - **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
 - **`Center`** — Center selection mode. No arguments.
@@ -2646,6 +2666,8 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `name` (string): The map's name; left out selects none.
   - `type` (string): "weight" (default) or "wght"; "morf" or "spot" picks morph maps: set picks only this one, add adds it after the picked ones (edits go to the first), remove takes it out; no name picks none (MRF-13). "rgb" or "rgba" picks the colour map that colour edits write and the Vertex Map style shows, one at a time (CLR-10).
   - `mode` (string): "set" (default) or "add" select it; "remove" selects none.
+- **`operandi.vertexMap.query`** — Read the vertex maps edits go to as JSON: weight (a name or null), morphs and colors (lists, the first picked is the one edits write), item (the mesh read) and uv (that mesh's current UV map, or null). Weight, morph and colour maps are picked by name for every mesh, so a mesh may not have them.
+  - `item` (integer): The mesh whose UV map to read; the active one when left out.
 - **`operandi.colorMap.clamp`** — Lower every component of the picked colour map that is above cutoff to cutoff. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.
   - `cutoff` (number, required): The highest component left (1 = full).
 - **`operandi.colorMap.jitter`** — Add to each component of the picked colour map its own random offset, anywhere from -amount to amount. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. Points with no colour stay empty. One undo step.

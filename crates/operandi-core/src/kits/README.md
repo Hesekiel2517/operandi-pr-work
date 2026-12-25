@@ -30,10 +30,26 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
   protocol 2.
 - `kit_settings.rs`: what a kit keeps between sessions (what it keeps in
   the scene is `scene_items/kit_scene_data.rs`).
+- `kit_selection_op.rs`: `[[selection_op]]`, a kit's rule for a Mesh Stack
+  step's Selection. A row holds a `KitPick` (`SelKind::Kit`), which keeps
+  its values with the kit off, and the last answers per mesh, so drawing
+  never waits for the kit.
 - `kit_tool_decl.rs`, `kit_tools.rs`, `kit_tool_background.rs`: `[[tool]]`,
   a modeling tool from a kit. Its live preview is
   `editor/preview_kit.rs`; the kit's process is asked by
   `operandi-kit-host`.
+- `kit_tool_events.rs`: a `[[tool]]` with `events`, which hears presses,
+  drags and keys: its plan, its state and the events that wait. The live
+  tool is `editor/kit_event_tool.rs`, the command `tool.event` is
+  `commands/kit_event_command.rs`, the pointer the app's
+  `viewport/kit_event_tool.rs`.
+- `kit_falloff_decl.rs`, `kit_falloffs.rs`, `kit_falloff_weights.rs`,
+  `kit_falloff_handles.rs`: `[[falloff]]`, a falloff from a kit: what the
+  manifest says, the table `Falloff::Kit` points into, the one call that
+  weighs a mesh (and its memory), and the handles. Under a live tool:
+  `editor/preview_falloff.rs`; on Mesh Stack operations:
+  `meshops/meshop_kit_falloff.rs`; typed lines:
+  `commands/kit_falloff_line.rs`.
 - `kit_reference.rs`: reading reference-style kit folders and printing a
   port report (`operandi.kit.check`).
 
@@ -41,7 +57,8 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 
 `tests/kits.rs`, `kit_commands.rs`, `kit_packages.rs`, `kit_reference.rs`,
 `kit_renderers.rs`, `kit_live.rs`, `kit_reach.rs`, `kit_tools.rs`,
-`taz_kits.rs`.
+`kit_event_tools.rs`, `kit_falloffs.rs`, `kit_falloffs_stack.rs`,
+`kit_selection_steps.rs`, `taz_kits.rs`.
 
 ## Gotchas
 

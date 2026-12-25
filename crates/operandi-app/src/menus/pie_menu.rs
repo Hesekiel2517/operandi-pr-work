@@ -853,7 +853,9 @@ impl Operandi {
                 "screen" => matches!(current, Some(Falloff::Screen(_))),
                 "element" => matches!(current, Some(Falloff::Element(_))),
                 "vertex map" => matches!(current, Some(Falloff::VertexMap(_))),
-                _ => false,
+                name => {
+                    matches!(current, Some(Falloff::Kit(f)) if f.info().name.eq_ignore_ascii_case(name))
+                }
             };
             // As the Falloff menu: a live tool without falloff support
             // must be dropped first.

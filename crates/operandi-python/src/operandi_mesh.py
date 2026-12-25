@@ -13,6 +13,7 @@ The packet's layout is operandi-kit-api/src/mesh_packet.rs; the names below
 are its constants.
 """
 
+import json as _json
 import struct as _struct
 from array import array as _array
 from collections.abc import Mapping as _Mapping
@@ -1515,7 +1516,7 @@ _TOLD = ("current_uvs", "selected", "selected_element", "falloff", "mirror_point
 
 
 class Context:
-    """What a Mesh Stack step or a tool runs in.
+    """What a Mesh Stack step, a tool or a falloff runs in.
 
     time           the scene time in seconds, or None for one that doesn't
                    say `time = true`
@@ -1523,12 +1524,54 @@ class Context:
                    and its three `axes`. None without that layer.
     symmetry       the mirror plane, in the item's space: `normal`, `offset`
                    and `mirror(point)`. None while Symmetry is off or
-                   without that layer."""
+                   without that layer.
+    mode           a falloff's: what is being selected, "point", "edge",
+                   "polygon" or "item". None for the others
 
-    def __init__(self, time, action_center=None, symmetry=None):
+    An event tool also has:
+
+    mesh           the active mesh as the tool found it, with `mesh = true`.
+                   Every event gets a fresh one
+    state          what the function answered as its `state` last, or None
+    item           the id of the active item, or None
+    to_item(p)     a point of the world in the space of `mesh`
+    to_world(p)    and back"""
+
+    def __init__(self, time, action_center=None, symmetry=None, mesh=None, item=None, world=None,
+                 mode=None):
+        self.mesh = mesh
+        self.mode = mode
+        self.state = None
+        self.item = item
+        self._world = world
         self.time = time
         self.action_center = action_center and ActionCenter(**action_center)
         self.symmetry = symmetry and SymmetryPlane(**symmetry)
+
+    def to_world(self, point):
+        if self._world is None:
+            return tuple(point)
+        x, y, z, origin = (self._world[i:i + 3] for i in (0, 4, 8, 12))
+        return tuple(x[i] * point[0] + y[i] * point[1] + z[i] * point[2] + origin[i]
+                     for i in range(3))
+
+    def to_item(self, point):
+        if self._world is None:
+            return tuple(point)
+        x, y, z, origin = (self._world[i:i + 3] for i in (0, 4, 8, 12))
+        away = [p - o for p, o in zip(point, origin)]
+        # Cramer's rule. Operandi refuses a mesh that is squashed flat.
+        size = _dot(x, _cross(y, z))
+        return (_dot(away, _cross(y, z)) / size, _dot(away, _cross(z, x)) / size,
+                _dot(away, _cross(x, y)) / size)
+
+
+def _dot(a, b):
+    return sum(p * q for p, q in zip(a, b))
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
 class ActionCenter:
@@ -1576,6 +1619,38 @@ def _answer(mesh, answer):
     return answer
 
 
+def _run_selection(function, data, *rest):
+    """Calls a kit's selection step with the packet's mesh; what it picks as
+    a packet. What the function does to the mesh itself is left behind."""
+    mesh = Mesh._read(data)
+    element = mesh.selected_element
+    count = {"point": len(mesh.points), "polygon": len(mesh.polygons)}.get(element)
+    picked = _picks(function(mesh, *rest), element, count)
+    answer = Mesh._read(data)
+    answer.selected, answer.selected_element = picked, element
+    return answer._write(answer._basis != 0, True)
+
+
+def _picks(answer, element, count):
+    """What a selection step returned, as numbers or pairs of points."""
+    what = "pairs of points" if element == "edge" else f"{element} numbers"
+    if answer is None or isinstance(answer, (Mesh, _Mapping, str)):
+        raise TypeError(
+            f"return the {what} it picks (an empty list for none), not {type(answer).__name__}")
+    if not _is_array(answer):
+        answer = list(answer)
+        flags = bool(answer) and all(isinstance(value, bool) for value in answer)
+    else:
+        flags = answer.dtype.kind == "b"
+    if not flags:
+        return answer
+    # One True or False for each, rather than numbers.
+    if count is None or len(answer) != count:
+        need = "edges are picked by their two points" if count is None else f"there are {count}"
+        raise ValueError(f"{len(answer)} times True or False, but {need}")
+    return [n for n, picked in enumerate(answer) if picked]
+
+
 # The packets a live tool goes on from, by their number: while its values
 # change, Operandi sends the mesh once.
 _inputs = {}
@@ -1587,15 +1662,162 @@ def _forget(numbers):
         _inputs.pop(number, None)
 
 
-def _run_tool(function, data, values, seconds, tool):
-    """Calls a kit's tool. `data` is empty for a mesh that was sent before."""
-    number = tool["input"]
+def _input(data, number):
+    """The mesh of a packet. `data` is empty for one that was sent before."""
     if data:
         _inputs[number] = data
-    mesh = Mesh._read(_inputs[number])
+    return Mesh._read(_inputs[number])
+
+
+def _run_tool(function, data, values, seconds, tool):
+    """Calls a kit's tool."""
+    mesh = _input(data, tool["input"])
     told = mesh._picked()
     answer = _answer(mesh, function(mesh, values, Context(seconds, **tool["context"])))
     same = answer._basis == mesh._basis
     # Only a selection the tool made itself; Operandi follows the old one.
     picked = answer._picked() != told if same else answer.selected is not None
     return answer._write(same, picked)
+
+
+def _run_weights(function, data, values, tool):
+    """Calls a kit's falloff; its weights as bytes. Operandi checks them."""
+    mesh = _input(data, tool["input"])
+    answer = function(mesh, values, Context(None, **tool["context"]))
+    if answer is None or isinstance(answer, (_Mapping, str)):
+        raise TypeError(f"return a weight for every point, not {type(answer).__name__}")
+    return _flat(answer, "d", 1, "weights").tobytes()
+
+
+class Hit:
+    """The surface under the pointer: the `item`'s id, the number of the
+    `polygon` in its mesh (None on a surface that isn't that mesh as it is),
+    `position` and `normal`, in the world."""
+
+    def __init__(self, item, position, normal, polygon=None):
+        self.item = item
+        self.polygon = polygon
+        self.position = tuple(position)
+        self.normal = tuple(normal)
+
+
+class Ray:
+    """Where the pointer points: `origin` and `direction`, in the world."""
+
+    def __init__(self, origin, direction):
+        self.origin = tuple(origin)
+        self.direction = tuple(direction)
+
+
+def _point(value):
+    return value and tuple(value)
+
+
+class Event:
+    """What an event tool hears. Points are in the world, in metres.
+
+    kind      "start", "values", "press", "drag", "release", "move" or "key"
+    position  the point that was meant: `snapped`, else the surface under the
+              pointer, else `plane`. None when there is none
+    snapped   where Snapping put it, with the snapping layer
+    hit       the surface under the pointer (Hit), or None
+    plane     where the pointer meets the work plane, or None
+    ray       where the pointer points (Ray)
+    screen    the pointer in the view, in points from its top left corner
+    handle    the id of the drawn mark the press took hold of
+    button    "left"
+    key       one of the tool's `keys`
+    shift, control, alt, command    whether that key is down"""
+
+    def __init__(self, kind, position=None, snapped=None, hit=None, plane=None, ray=None,
+                 screen=None, handle=None, button=None, key=None, shift=False, control=False,
+                 alt=False, command=False):
+        self.kind = kind
+        self.position = _point(position)
+        self.snapped = _point(snapped)
+        self.hit = hit and Hit(**hit)
+        self.plane = _point(plane)
+        self.ray = ray and Ray(**ray)
+        self.screen = _point(screen)
+        self.handle = handle
+        self.button = button
+        self.key = key
+        self.shift = shift
+        self.control = control
+        self.alt = alt
+        self.command = command
+
+    def __repr__(self):
+        return f"<Event {self.kind} at {self.position}>"
+
+
+def _plain(value):
+    """What JSON has no word for: rows, arrays and NumPy numbers."""
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    if isinstance(value, (_MutableSequence, set, frozenset)):
+        return list(value)
+    raise TypeError(f"a tool can't answer with a {type(value).__name__}")
+
+
+def _drawn(entry):
+    """An entry of a drawing for Operandi. Only `primitive` has to be there."""
+    if not isinstance(entry, _Mapping):
+        raise TypeError(f"an entry of a drawing is a dictionary, not a {type(entry).__name__}")
+    grabbed = entry.get("handle") is not None
+    return {"space": "world_metres", "depth": "overlay", "handle": None,
+            "role": "handle" if grabbed else "guide", **entry}
+
+
+def _planned(entry, basis, told, meshes):
+    """An entry of a plan for Operandi: its mesh goes to `meshes`."""
+    if not isinstance(entry, _Mapping):
+        raise TypeError(f"an entry of a plan is a dictionary, not a {type(entry).__name__}")
+    if "mesh" not in entry:
+        return entry
+    entry = dict(entry)
+    mesh = entry.pop("mesh")
+    if isinstance(mesh, _Mapping):
+        mesh = Mesh(**mesh)
+    if not isinstance(mesh, Mesh):
+        raise TypeError(f"mesh is an operandi.Mesh, not a {type(mesh).__name__}")
+    # On the mesh the tool got, only what changed is sent; a new item's mesh
+    # is written out.
+    same = basis != 0 and mesh._basis == basis and not isinstance(entry.get("item"), str)
+    picked = mesh._picked() != told if same else mesh.selected is not None
+    packet = mesh._write(same, picked)
+    entry["packet"] = [len(meshes), len(packet)]
+    meshes += packet
+    meshes += bytes(-len(meshes) % 8)
+    return entry
+
+
+def _run_event(function, told, data):
+    """Calls an event tool. `told` is JSON; `data` is the mesh, empty for one
+    that was sent before. Gives the answer's JSON and its meshes."""
+    told = _json.loads(told)
+    number = told["input"]
+    if data:
+        _inputs[number] = data
+    mesh = None if number is None else Mesh._read(_inputs[number])
+    basis = 0 if mesh is None else mesh._basis
+    picked = None if mesh is None else mesh._picked()
+    context = Context(told["seconds"], mesh=mesh, **told["context"])
+    # The state is the kit's own copy: changing it changes nothing here.
+    context.state = told["state"]
+    answer = function(Event(**told["event"]), told["values"], context)
+    if answer is None:
+        answer = {}
+    if not isinstance(answer, _Mapping):
+        raise TypeError(f"return a dictionary (or None), not a {type(answer).__name__}")
+    answer = dict(answer)
+    meshes = bytearray()
+    # None says nothing about values, draw or plan; as the state it is one.
+    for name in ("values", "draw", "plan"):
+        if answer.get(name, 0) is None:
+            del answer[name]
+    if "draw" in answer:
+        answer["draw"] = [_drawn(entry) for entry in answer["draw"]]
+    if "plan" in answer:
+        answer["plan"] = [_planned(entry, basis, picked, meshes) for entry in answer["plan"]]
+    return _json.dumps(answer, default=_plain, allow_nan=False), meshes

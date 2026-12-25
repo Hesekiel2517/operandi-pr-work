@@ -106,3 +106,32 @@ fn a_kit_that_is_off_hears_nothing_and_costs_no_looking() {
     a.kits_look(None, true);
     assert!(a.kit_pythons.changes.take("hears_kit").is_empty());
 }
+
+#[test]
+fn a_kit_hears_when_its_own_settings_change_and_who_changed_them() {
+    let _turns = turns();
+    let mut a = app("hears-settings");
+    heard(&mut a, "heard");
+    let told = |a: &mut Operandi| -> Vec<(Value, Value)> {
+        let events = heard(a, "heard");
+        let of_kind = events.iter().filter(|e| e["kind"] == "settings_changed");
+        of_kind
+            .map(|e| (e["keys"].clone(), e["cause"].clone()))
+            .collect()
+    };
+    a.execute("pref.value kit.hears_kit.speed value:7");
+    assert_eq!(told(&mut a), [(json!(["speed"]), json!("edit"))]);
+    // The value it already has is no change.
+    a.execute("pref.value kit.hears_kit.speed value:7");
+    assert_eq!(told(&mut a), []);
+
+    a.execute("hears_kit.keep");
+    run_python(&mut a);
+    let own = (json!(["mine", "speed"]), json!("kit:hears_kit"));
+    assert_eq!(told(&mut a), [own]);
+
+    a.reset_kit_settings("hears_kit").unwrap();
+    assert_eq!(told(&mut a), [(json!(["speed"]), json!("edit"))]);
+    a.reset_kit_settings("hears_kit").unwrap();
+    assert_eq!(told(&mut a), []);
+}

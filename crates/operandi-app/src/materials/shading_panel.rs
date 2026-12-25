@@ -257,7 +257,7 @@ pub(crate) struct ShadingPanel {
     pub(crate) layer_tab: LayerTab,
     /// Selected rows, in click order.
     pub(crate) selected: Vec<NodeId>,
-    anchor: Option<NodeId>,
+    pub(crate) anchor: Option<NodeId>,
     collapsed: BTreeSet<NodeId>,
     render_collapsed: bool,
     /// The Render row is selected (RI-02); it counts only while no layer

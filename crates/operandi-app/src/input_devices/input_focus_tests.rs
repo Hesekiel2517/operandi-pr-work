@@ -182,25 +182,28 @@ fn t11_008_space_opens_mini_properties_alt_shift_space_cycles_and_text_priority(
         a.editor.session.live.is_some(),
         "Space no longer drops the tool"
     );
-    assert!(a.floating_props_shown());
     let _ = draw(
         &mut a,
         &ctx,
         vec2(1440., 900.),
         vec![release(Key::Space, Modifiers::NONE)],
+    );
+    assert!(
+        a.floating_props_shown(),
+        "the tap acts when the key comes up"
     );
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Escape)]);
     assert!(a.floating_props_shown(), "Esc doesn't close it (MP-06)");
     let _ = draw(&mut a, &ctx, vec2(1440., 900.), vec![key(Key::Space)]);
-    assert!(!a.floating_props_shown(), "a second tap closes it");
-    let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
-    a.run(Command::Drop);
     let _ = draw(
         &mut a,
         &ctx,
         vec2(1440., 900.),
         vec![release(Key::Space, Modifiers::NONE)],
     );
+    assert!(!a.floating_props_shown(), "a second tap closes it");
+    let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
+    a.run(Command::Drop);
     let _ = draw(
         &mut a,
         &ctx,

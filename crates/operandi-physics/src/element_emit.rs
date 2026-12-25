@@ -1,6 +1,7 @@
 //! Emitting from elements (plan section 9): an emitter whose source is
 //! [`EmitterSource::Elements`] makes particles where the elements of a
-//! particle system, cloth, material body, liquid or the dynamic bodies
+//! particle system, cloth, material body, liquid, whitewater or the
+//! dynamic bodies
 //! have its value above 0, as they were at the end of the frame before.
 //! So a rule can make sparks burst from sparks, ash fall from a burning
 //! cloth or steam leave a popping kernel.
@@ -40,6 +41,7 @@ pub(crate) struct Lists<'a> {
     pub cloths: &'a [ClothFrame],
     pub mpms: &'a [MpmFrame],
     pub flips: &'a [FlipFrame],
+    pub whitewaters: &'a [crate::whitewater::WhitewaterFrame],
     pub bodies: Option<&'a FrameState>,
     pub body_values: &'a Values,
 }
@@ -109,6 +111,15 @@ impl<'a> Elements<'a> {
                     &f.velocities,
                     Cow::Borrowed(&f.ids),
                     &f.values,
+                )
+            }
+            RuleTarget::Whitewater(id) => {
+                let w = lists.whitewaters.iter().find(|w| w.whitewater == id)?;
+                list(
+                    &w.positions,
+                    &w.velocities,
+                    Cow::Borrowed(&w.ids),
+                    &w.values,
                 )
             }
             // A constraint has no elements (`SimSetup::validate` refuses it).

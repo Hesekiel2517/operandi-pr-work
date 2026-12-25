@@ -13,14 +13,13 @@
 157 crates/operandi-app/src/graphics/frame_stats.rs step_drag_bench
 209 crates/operandi-app/src/graphics/splat_gpu.rs prepare
 240 crates/operandi-app/src/items/create_utility.rs form
-165 crates/operandi-app/src/items/groups_ui.rs groups_section
 194 crates/operandi-app/src/items/meshblend_ui.rs sections
 361 crates/operandi-app/src/items/statistics_ui.rs stats_lines
 219 crates/operandi-app/src/items/volume_ui.rs volume_properties
 175 crates/operandi-app/src/kits/kit_commands.rs kit_command_result
 178 crates/operandi-app/src/layouts.rs apply_layout_doc
 157 crates/operandi-app/src/main.rs execute_line
-298 crates/operandi-app/src/main.rs run_ok_inner
+292 crates/operandi-app/src/main.rs run_ok_inner
 253 crates/operandi-app/src/materials/shading_panel/menus.rs layer_menu
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
 313 crates/operandi-app/src/painting_ui/mesh_paint_ui.rs mesh_paint_form
@@ -89,7 +88,6 @@
 224 crates/operandi-core/src/nodes/node_graph.rs flatten
 164 crates/operandi-core/src/nodes/node_graph.rs props
 152 crates/operandi-core/src/painting/paint_geometry_brush.rs geometry_to_brush
-202 crates/operandi-core/src/polygons/bevel_editor.rs dispatch_bevel
 214 crates/operandi-core/src/polygons/bevel_weld.rs plan
 168 crates/operandi-core/src/polygons/polygon_merge.rs hole_free_pieces
 192 crates/operandi-core/src/polygons/reduction.rs reduce_planar_disk
@@ -126,7 +124,6 @@
 177 crates/operandi-icon-studio/src/studio.rs dup_layout
 6624 crates/operandi-icon-studio/src/studio.rs sample_mesh
 528 crates/operandi-icon-studio/src/studio.rs slug
-235 crates/operandi-python/src/embed.rs item_put_of
 168 crates/operandi-usd/src/curves.rs curves_prims
 189 crates/operandi-usd/src/curves.rs line_elements
 203 crates/operandi-usd/src/import.rs add

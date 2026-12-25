@@ -526,11 +526,29 @@ impl Selection {
     /// ends of the edges or the corners of the polygons (none in Item mode).
     /// Point indices are not checked against `mesh`.
     pub fn points(&self, mesh: &Mesh) -> BTreeSet<u32> {
+        self.component_points(mesh, &self.vertices, &self.edges, &self.faces)
+    }
+    /// The selected points of mesh `id` in the current mode, using that
+    /// mesh's own component indices.
+    pub fn points_of(&self, id: u64, mesh: &Mesh) -> BTreeSet<u32> {
+        self.component_points(
+            mesh,
+            self.vertices_of(id),
+            self.edges_of(id),
+            self.faces_of(id),
+        )
+    }
+    fn component_points(
+        &self,
+        mesh: &Mesh,
+        vertices: &[u32],
+        edges: &[(u32, u32)],
+        faces: &[u32],
+    ) -> BTreeSet<u32> {
         match self.mode {
-            crate::Mode::Vertex => self.vertices.iter().copied().collect(),
-            crate::Mode::Edge => self.edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
-            crate::Mode::Polygon => self
-                .faces
+            crate::Mode::Vertex => vertices.iter().copied().collect(),
+            crate::Mode::Edge => edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
+            crate::Mode::Polygon => faces
                 .iter()
                 .filter_map(|&f| mesh.faces.get(f as usize))
                 .flat_map(|f| f.vertices.iter().copied())
@@ -978,6 +996,15 @@ impl Scene {
             }
         } else {
             self.select_item(Some(id));
+        }
+    }
+    /// Makes `id` the primary item, as the newest pick, without letting go
+    /// of the others. Every mesh keeps its components.
+    pub(crate) fn add_item_pick(&mut self, id: u64) {
+        if self.selection.item != Some(id) {
+            // Its components wait in `others`, where `toggle_item` finds them.
+            self.selection.also.retain(|&a| a != id);
+            self.toggle_item(id);
         }
     }
     pub(crate) fn validate_for_import(&self) -> std::result::Result<(), SceneValidationError> {

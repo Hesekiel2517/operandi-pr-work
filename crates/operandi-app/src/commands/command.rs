@@ -577,9 +577,10 @@ impl Operandi {
             && self.open_dialog().is_none()
             && self.navigation.is_none()
             && self.editor.selection_start.is_none();
+        // `tool.event` is for the tool that is on, as the falloff's are.
         let route = if matches!(
             entry.name,
-            "operandi.falloff.setCurve" | "operandi.falloff.getCurve"
+            "operandi.falloff.setCurve" | "operandi.falloff.getCurve" | "tool.event"
         ) {
             "app_command"
         } else {
@@ -744,6 +745,10 @@ impl Operandi {
                 } else {
                     fail(self, "No tool is active, so there is nothing to reset");
                 }
+            }
+            // `a: b: t:` name one edge: core's form of the same command.
+            "edge.addloop" | "edge.addpoint" if edge_panel::names_one_edge(&args[1..]) => {
+                self.headless_command(trimmed);
             }
             "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
             "edge.growquads" => {

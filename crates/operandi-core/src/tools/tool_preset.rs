@@ -552,7 +552,7 @@ pub fn auto_activate(tool: Tool, preset: Option<&str>) -> bool {
         return flag;
     }
     if let Tool::Kit(tool) = tool {
-        return tool.starts_live();
+        return !tool.waits_for_click();
     }
     let name = format!("{tool:?}");
     tool_flags()

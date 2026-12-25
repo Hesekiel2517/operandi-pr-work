@@ -4,6 +4,16 @@ use super::*;
 #[derive(Clone)]
 pub enum Command {
     KitEdit(std::sync::Arc<super::kit_edit::EditPlan>),
+    /// Presses, drags and keys for the kit's event tool that is on
+    /// (kit_event_tool.rs), as a recorded line or an agent gives them.
+    KitToolEvents {
+        /// `kit.<kit id>.<tool id>`.
+        tool: String,
+        events: Vec<operandi_kit_api::tool_event::ToolEvent>,
+        /// Write them in the history too. A line that sends them is there
+        /// already.
+        record: bool,
+    },
     /// 3D painting: New Image, Add … Texture and the image commands.
     Paint(crate::paint::PaintEdit),
     FlipPolygons,
@@ -116,6 +126,9 @@ pub enum Command {
     /// Add an item to the item selection or take it out (Ctrl/Shift-click
     /// in the Scenes list).
     ToggleItemSelection(u64),
+    /// Makes an item the newest pick and the active one, beside the items
+    /// already selected. Each keeps its own points, edges and polygons.
+    AddItemSelection(u64),
     /// Align group (align_tools.rs).
     GroundAlign(crate::GroundAlign),
     /// Tack (TC-20..22): the selection onto a picked polygon, one step.
@@ -1245,6 +1258,17 @@ pub enum Command {
 }
 
 impl Command {
+    /// Whether this only changes which items are selected.
+    pub fn selects_items(&self) -> bool {
+        matches!(
+            self,
+            Self::SelectItem(_)
+                | Self::SelectItems(_)
+                | Self::ToggleItemSelection(_)
+                | Self::AddItemSelection(_)
+                | Self::SelectGroup(_)
+        )
+    }
     /// Build the shared falloff edit used by properties and channel setters.
     pub(crate) fn falloff_values(falloff: u64, layers: crate::ShapeWeights) -> Self {
         Self::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::Set {

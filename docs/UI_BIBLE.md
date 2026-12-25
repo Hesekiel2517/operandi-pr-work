@@ -301,7 +301,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   it. [ref] Popover vs floating window: section 13.
 - **UIC-62** An unpinned panel popover stays open until a click outside
   (the maintainer, 2026-12-10). **Force Roll-Off** in Preferences > Defaults > UI
-  also closes it when the pointer leaves by more than 8 px. Field menus and
+  also closes it when the pointer leaves by more than 8 px. Exception: the
+  Dynamic Toolbox while Space is held (UIC-66) stays until the key comes up.
+  Field menus and
   colour pickers have their own dismissal rules.
 - **UIC-63** Alt+Space (Option+Space on macOS) opens the **Windows pie**
   (fold-away Left/Right/Lower viewport zones and layout switching, PR #129).
@@ -326,6 +328,14 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   and Item Transform under the item's name, also with nothing picked. It
   opens where it was last left, not at the pointer. **Q** and **Esc** drop
   the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  **Holding Space** (0.2 s) opens the **Dynamic Toolbox** beside the
+  pointer, tool on or not, and letting go closes it; the tap acts when the
+  key comes up. While held, clicks outside don't close it (it overrides
+  UIC-62) and dragging its strip moves it without pinning it (UIC-185);
+  its circle, its pencil or Ctrl+` keeps it open. Clicking a tool starts
+  the tool; a Tool Properties panel that opens by itself for it waits for
+  the release. A toolbox that was open already is left alone. Key Toggles
+  off turns the hold off. (the maintainer, 2026-12-25.)
   (the maintainer, 2026-12-24; replaces the separate short-list popover at the
   pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
   Its background is slightly see-through (95% solid, on top of Popup
@@ -1174,6 +1184,16 @@ Added 2026-11-14, the maintainer's OK.
   another unpinned popover closes the first. [OP] Viewport Properties
   opened with O is centred on the pointer, not hung by its corner near it
   (the maintainer 2026-12-02, #427 for GitHub #212).
+- **UIC-333** **Find** (Cmd+F, Ctrl+F on Windows and Linux) is one search at
+  the pointer for commands, items and materials. Its sections keep one
+  order: Commands (the mode's own first), Convert To (the other component
+  modes' commands), Scene, Materials, Commands in other modes. It stays open
+  until a pick, Esc, its key or a click outside; Force Roll-Off (UIC-62)
+  doesn't apply. A Convert To header says what the selection gives before
+  the click (polygons give their outline). The user's selection and mode
+  come back afterwards, except going up to polygons, which takes only whole
+  polygons and ends in Polygons mode. A row that can't run is greyed with
+  the reason. (the maintainer, 2026-12-25.)
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
@@ -1202,7 +1222,9 @@ Added 2026-11-14, the maintainer's OK.
   moving one pinned with its circle, or being edited, isn't remembered. The
   strip's circle and pencil take only a click let go without a drag; a drag
   from them moves the popover
-  (the maintainer, 2026-12-24).
+  (the maintainer, 2026-12-24). Exception: dragging the Dynamic Toolbox
+  while Space is held (UIC-66) moves it without pinning it
+  (the maintainer, 2026-12-25).
 - **UIC-187** **Popovers never tear off.** No grip, no dragging out into a
   floating window, no leaving the main window (this overrides UIC-71 for
   popovers). Only floating panels tear off or move outside the main window.
@@ -1682,3 +1704,4 @@ UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
 UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
+UIC-333 · 13 Popovers · Find: one search for commands, items and materials.
