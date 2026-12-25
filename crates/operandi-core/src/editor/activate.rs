@@ -310,7 +310,12 @@ impl Editor {
         t: Tool,
     ) -> Result<(Parameters, Option<crate::ActionFrame>)> {
         let params = Parameters {
-            position: self.scene.workplane.center,
+            // A shape's position counts from the plane's centre (WPT-10).
+            position: if t.is_primitive() && self.scene.workplane.fixed {
+                DVec3::ZERO
+            } else {
+                self.scene.workplane.center
+            },
             // User-admitted Operandi sample settings, not factory defaults.
             radial: t.initial_radial(),
             delta: if t == Tool::Scale {
