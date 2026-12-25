@@ -211,7 +211,7 @@ impl WorkerPackage {
 /// and loaders ([`KitManifest::with_parts`]). They need no worker. The other
 /// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`, `[[item]]`,
 /// `[[channel_driver]]`) are API 4's own.
-const SHARED_TABLES: [&str; 12] = [
+const SHARED_TABLES: [&str; 13] = [
     "importer",
     "command",
     "permissions",
@@ -223,6 +223,7 @@ const SHARED_TABLES: [&str; 12] = [
     "material",
     "form",
     "keymap",
+    "properties",
     "setting",
 ];
 

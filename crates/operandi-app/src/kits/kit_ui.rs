@@ -40,6 +40,8 @@ pub(crate) struct KitUi {
     pub(crate) menus: Vec<KitMenu>,
     /// The toolbox tabs kits add (kit_forms.rs).
     pub(crate) tabs: Vec<super::kit_forms::KitTab>,
+    /// The sections kits add to Properties (kit_property_ui.rs).
+    pub(crate) sections: Vec<super::kit_property_ui::KitSection>,
     /// The `[[python.command]]`s of the kits that are on, by full name.
     python_commands: std::collections::BTreeSet<String>,
     /// The kits' own keys (kit_keys.rs).
@@ -749,17 +751,24 @@ pub(crate) fn resolve_icons(dir: &std::path::Path, buttons: &mut [PanelButton]) 
 }
 
 thread_local! {
-    static ICONS: std::cell::RefCell<HashMap<String, Option<egui::TextureHandle>>> =
+    static ICONS: std::cell::RefCell<HashMap<(String, bool), Option<egui::TextureHandle>>> =
         std::cell::RefCell::default();
+}
+
+/// Reads the kits' pictures again when they are next drawn.
+pub(crate) fn forget_icons() {
+    ICONS.with(|cell| cell.borrow_mut().clear());
 }
 
 /// A kit button's icon (an absolute `.svg` or `.png` path), drawn once.
 pub(crate) fn kit_icon(ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+    let light = crate::theme::is_light();
     ICONS.with(|cell| {
         cell.borrow_mut()
-            .entry(path.to_owned())
+            .entry((path.to_owned(), light))
             .or_insert_with(|| {
-                let picture = crate::workbench::custom_icon_picture(std::path::Path::new(path))?;
+                let shown = super::kit_icons::for_colours(std::path::Path::new(path), light);
+                let picture = crate::workbench::custom_icon_picture(&shown)?;
                 Some(ctx.load_texture(
                     format!("kit-icon:{path}"),
                     picture,

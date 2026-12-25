@@ -213,6 +213,30 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Buttons at the end of the mode bar",
+            Yes,
+            "[[form]]",
+            (
+                "crates/operandi-app/src/window_layout/mode_bar_kits.rs",
+                "const MODE_BAR_FORM",
+            ),
+        ),
+        r(
+            "Sections in item and tool Properties",
+            Yes,
+            "[[properties]]",
+            (
+                "crates/operandi-core/src/kits/kit_properties.rs",
+                "pub struct SectionDecl",
+            ),
+        ),
+        r(
+            "Pictures on the kit's own buttons (`iconFile`, `icon`)",
+            Yes,
+            "",
+            ("crates/operandi-app/src/kits/kit_icons.rs", "fn picture("),
+        ),
+        r(
             "Key bindings",
             Yes,
             "[[keymap]]",

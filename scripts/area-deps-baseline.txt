@@ -367,6 +367,7 @@ core/duplication -> core/physics
 core/duplication -> core/polygons
 core/duplication -> core/primitives
 core/duplication -> core/render
+core/duplication -> core/rigging
 core/duplication -> core/scene_items
 core/duplication -> core/tools
 core/duplication -> core/transforms
@@ -467,8 +468,10 @@ core/meshops -> core/duplication
 core/meshops -> core/edges
 core/meshops -> core/editor
 core/meshops -> core/geometry
+core/meshops -> core/interchange
 core/meshops -> core/materials
 core/meshops -> core/meshblend
+core/meshops -> core/physics
 core/meshops -> core/polygons
 core/meshops -> core/primitives
 core/meshops -> core/rigging
@@ -603,6 +606,7 @@ core/slicing -> core/duplication
 core/slicing -> core/edges
 core/slicing -> core/editor
 core/slicing -> core/geometry
+core/slicing -> core/interchange
 core/slicing -> core/polygons
 core/slicing -> core/scene_items
 core/slicing -> core/tools

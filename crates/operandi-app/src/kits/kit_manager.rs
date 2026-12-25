@@ -168,6 +168,10 @@ pub(crate) fn kit_adds(m: &KitManifest) -> Vec<String> {
             names.join(", ")
         ));
     }
+    if !m.properties.is_empty() {
+        let labels: Vec<&str> = m.properties.iter().map(|s| s.label.as_str()).collect();
+        adds.push(format!("Properties sections {}", labels.join(", ")));
+    }
     if !m.keymaps.is_empty() {
         let keys: Vec<String> = m
             .keymaps
@@ -204,6 +208,11 @@ pub(crate) fn kit_adds_counted(m: &KitManifest) -> Vec<String> {
         count(m.menus.len(), "menu entry", "menu entries"),
         count(m.panels.len(), "panel", "panels"),
         count(m.forms.len(), "form", "forms"),
+        count(
+            m.properties.len(),
+            "Properties section",
+            "Properties sections",
+        ),
         count(m.keymaps.len(), "key", "keys"),
         count(m.settings.len(), "preference", "preferences"),
     ]
@@ -589,7 +598,7 @@ impl Operandi {
                                 .tip(format!("Adds {}", adds.join("; "))),
                         );
                     }
-                    if on && !(m.forms.is_empty() && m.keymaps.is_empty()) {
+                    if on && super::kit_forms::adds_to_interface(m) {
                         rows.push(interface_row(&id, &state));
                     }
                     if !m.permissions.is_empty() {

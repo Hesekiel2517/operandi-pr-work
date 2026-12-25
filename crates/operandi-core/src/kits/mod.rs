@@ -23,6 +23,7 @@ pub mod kit_meshop;
 pub mod kit_meshop_bulk;
 pub mod kit_panel;
 pub mod kit_progress;
+pub mod kit_properties;
 pub mod kit_reference;
 pub mod kit_render;
 pub mod kit_setting_rows;

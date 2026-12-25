@@ -7,6 +7,7 @@
     {
       "command": "block_shop.blockout",
       "label": "New Blockout",
+      "iconFile": "icons/block.svg",
       "tooltip": "Adds an empty mesh to block out in{binding}"
     },
     { "divider": "Shape", "id": "block-shop-shape" },

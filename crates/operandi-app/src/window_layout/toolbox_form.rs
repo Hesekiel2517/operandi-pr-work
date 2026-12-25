@@ -142,10 +142,18 @@ pub(crate) fn shipped_store(layouts_folder: Option<&Path>) -> FormStore {
     }
 }
 
-/// A flat row's look: an icon row with `icon`, or the tool's icon for a
-/// tool's line, else a text row.
-fn flat_style(control: &Control, line: &str) -> ButtonStyle {
-    match control_icon(control, line) {
+/// A flat row's look: its picture file, else its icon (the shown
+/// variant's, its own or its tool's), else a text row.
+fn flat_style(
+    control: &Control,
+    line: &str,
+    shown: Option<&Variant>,
+    picture: Option<TextureId>,
+) -> ButtonStyle {
+    if let Some(texture) = picture {
+        return ButtonStyle::Picture(texture);
+    }
+    match shown_icon(control, line, shown) {
         Some(icon) => ButtonStyle::IconRow(icon),
         None => ButtonStyle::TextRow,
     }
@@ -156,7 +164,9 @@ fn flat_style(control: &Control, line: &str) -> ButtonStyle {
 fn as_cell(style: ButtonStyle) -> ButtonStyle {
     match style {
         ButtonStyle::IconRow(icon) => ButtonStyle::Cell(icon),
-        ButtonStyle::Picture(texture) => ButtonStyle::PictureCell(texture),
+        ButtonStyle::Picture(texture) | ButtonStyle::PictureCommand(texture) => {
+            ButtonStyle::PictureCell(texture)
+        }
         ButtonStyle::TextRow | ButtonStyle::Centered => ButtonStyle::Initials,
         cell => cell,
     }
@@ -166,7 +176,9 @@ fn as_cell(style: ButtonStyle) -> ButtonStyle {
 /// 2026-11-30: Text only): no icon or picture.
 fn as_text(style: ButtonStyle) -> ButtonStyle {
     match style {
-        ButtonStyle::IconRow(_) | ButtonStyle::Picture(_) => ButtonStyle::TextRow,
+        ButtonStyle::IconRow(_) | ButtonStyle::Picture(_) | ButtonStyle::PictureCommand(_) => {
+            ButtonStyle::TextRow
+        }
         other => other,
     }
 }
@@ -230,6 +242,16 @@ fn toolbox_style(
         (IconMode::Both, Some(icon)) => ButtonStyle::IconRow(icon),
         (IconMode::Icon, None) if compact => ButtonStyle::Initials,
         _ => ButtonStyle::TextRow,
+    }
+}
+
+/// A toolbox-look button's face with a picture file for its icon.
+fn picture_style(texture: TextureId, icons: IconMode, command_row: bool) -> ButtonStyle {
+    match icons {
+        _ if command_row => ButtonStyle::PictureCommand(texture),
+        IconMode::Icon => ButtonStyle::PictureCell(texture),
+        IconMode::Both => ButtonStyle::Picture(texture),
+        IconMode::Text => ButtonStyle::TextRow,
     }
 }
 
@@ -932,6 +954,18 @@ impl Operandi {
         self.form_button(ui, control, icons, Place::Row(width));
     }
 
+    /// The picture file `control` wears (`iconFile`), unless a held key
+    /// shows another command on the button.
+    pub(crate) fn control_picture(
+        &mut self,
+        ctx: &Context,
+        control: &Control,
+        shown: Option<&Variant>,
+    ) -> Option<TextureId> {
+        let path = control.icon_file.as_deref().filter(|_| shown.is_none())?;
+        self.workbench_icon(ctx, path)
+    }
+
     /// The tooltip a form button running `line` shows.
     pub(crate) fn form_button_tooltip(&self, control: &Control, line: &str) -> Option<String> {
         self.button_tooltip(control, line)
@@ -987,10 +1021,17 @@ impl Operandi {
                     tag: shown_tag(shown),
                     binding: (!control.no_shortcut).then_some(keys),
                 };
-                if self.form_tool_button(ui, control, line, vec2(width, height), icon_only, face) {
+                let picture = self.control_picture(ui.ctx(), control, shown);
+                let size = vec2(width, height);
+                if picture.is_none()
+                    && self.form_tool_button(ui, control, line, size, icon_only, face)
+                {
                     return;
                 }
-                let style = toolbox_style(control, line, shown, icons, compact, command_row);
+                let style = match picture {
+                    Some(texture) => picture_style(texture, icons, command_row),
+                    None => toolbox_style(control, line, shown, icons, compact, command_row),
+                };
                 let height = if command_row {
                     crate::toolbox::command_row_height()
                 } else {
@@ -1059,19 +1100,12 @@ impl Operandi {
                 self.command_button(ui, button)
             }
             Look::Flat => {
+                let picture = self.control_picture(ui.ctx(), control, shown);
                 let mut button = CommandButton {
                     active: state.on,
                     unavailable: state.unavailable.as_deref(),
                     shortcut: (!control.no_shortcut).then_some(keys),
-                    ..CommandButton::row(
-                        ui,
-                        line,
-                        label,
-                        match shown_icon(control, line, shown) {
-                            Some(icon) => ButtonStyle::IconRow(icon),
-                            None => flat_style(control, line),
-                        },
-                    )
+                    ..CommandButton::row(ui, line, label, flat_style(control, line, shown, picture))
                 };
                 if let Place::Row(w) = place {
                     button.size = vec2(w, button.size.y);
@@ -1376,7 +1410,7 @@ impl Operandi {
                 ui,
                 lines[face],
                 shown_label(control, line, None),
-                flat_style(control, line),
+                flat_style(control, line, None, None),
             )
         };
         // TMB-14: a Button-Stack in Compact is its face's icon cell, with
@@ -1846,7 +1880,7 @@ impl Operandi {
     }
 
     /// A click: the variant line for the keys held, else the line.
-    fn run_form_line(&mut self, ui: &Ui, control: &Control, line: &str) {
+    pub(crate) fn run_form_line(&mut self, ui: &Ui, control: &Control, line: &str) {
         let mods = ui.input(|i| i.modifiers);
         let run = control
             .variants
