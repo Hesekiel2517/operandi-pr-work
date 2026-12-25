@@ -30,3 +30,11 @@
 - Not built: tools with `events`, falloffs, selection steps, item drawings
   and channel drivers in compiled code; a way to stop a running function;
   shared memory pages (packets still travel through the pipe).
+- Measured before deciding on shared pages (1,000,000 quads, a 58 MB
+  packet, debug build, 4-core cloud machine): the mesh reaches the kit in
+  about 0.1 s, which is five plain copies' worth (one copy is 19 ms); a
+  24 MB result with every point moved comes back in roughly 0.05 s. Packing
+  and checking cost more (0.15-0.23 s and 0.05-0.16 s in a release build,
+  from the mesh packet work). A tool sends its mesh once per use, a Mesh
+  Stack step on every evaluation. Shared pages would need no change to the
+  header: the kit already writes its result into memory the host gives it.
