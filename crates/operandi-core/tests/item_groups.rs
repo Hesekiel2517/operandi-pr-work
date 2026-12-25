@@ -125,6 +125,39 @@ fn deleting_items_and_groups() {
     assert!(e.dispatch(Command::DeleteGroup(g)).is_err());
 }
 
+/// KC-30: a duplicate and an instance join every group their source is in,
+/// and no other.
+#[test]
+fn copies_join_their_sources_groups() {
+    let mut e = new_scene();
+    let [mesh, camera, light, ..] = ids(&e)[..] else {
+        panic!()
+    };
+    let a = new_group(&mut e, Some("A"), vec![mesh, light]);
+    let b = new_group(&mut e, Some("B"), vec![camera, mesh]);
+    let c = new_group(&mut e, Some("C"), vec![camera]);
+    for command in [
+        Command::DuplicateItem,
+        Command::InstanceItems,
+        Command::InstanceItemsAlone,
+    ] {
+        e.dispatch(Command::SelectItem(Some(mesh))).unwrap();
+        let before = e.scene.groups.clone();
+        e.dispatch(command).unwrap();
+        let copy = e.scene.selection.item.unwrap();
+        assert_ne!(copy, mesh);
+        assert_eq!(e.scene.groups_of(copy), [a, b]);
+        assert_eq!(e.scene.group(a).unwrap().members, [mesh, light, copy]);
+        assert_eq!(e.scene.group(c).unwrap().members, [camera]);
+        let copied = e.scene.groups.clone();
+        e.dispatch(Command::Undo).unwrap();
+        assert_eq!(e.scene.groups, before);
+        e.dispatch(Command::Redo).unwrap();
+        assert_eq!(e.scene.groups, copied);
+        e.dispatch(Command::Undo).unwrap();
+    }
+}
+
 #[test]
 fn select_group_selects_its_members() {
     let mut e = new_scene();
