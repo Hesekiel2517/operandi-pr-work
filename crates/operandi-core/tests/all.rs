@@ -593,6 +593,10 @@ mod kit_commands;
 mod kit_compatibility;
 #[path = "kit_event_tools.rs"]
 mod kit_event_tools;
+#[path = "kit_falloffs.rs"]
+mod kit_falloffs;
+#[path = "kit_falloffs_stack.rs"]
+mod kit_falloffs_stack;
 #[path = "kit_guide.rs"]
 mod kit_guide;
 #[path = "kit_hydra.rs"]

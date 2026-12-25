@@ -1418,7 +1418,8 @@ its source and keeps its notice.
 - Auto Part by Distance (`polygons/auto_part.rs`): AutoPartByDistance at
   b99d7e4, MPL-2.0.
 - Random falloff (`deformers/falloff_random.rs`): RandomFalloff at 25cc815,
-  MPL-2.0.
+  MPL-2.0. The example kit `examples/kits/random_falloff` is the same port
+  in Python, also MPL-2.0.
 - Heat Weight (`deformers/heat_weight.rs`) and the Geodesic Weight Advanced
   Solver (`geometry/heat_geodesic.rs`): only the idea of the heat_weight kit
   (weights from geodesic distance); the solver is written from the paper

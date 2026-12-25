@@ -1314,7 +1314,10 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                 "box": {"type": "string"}, "source": {"type": "string"}
             }, "required": ["mode"], "additionalProperties": false},
             "falloffs": {"type": "array", "description": "Run the tool under this falloff stack instead of the current one (the falloff from before comes back after the call): the first is the falloff, the rest stack on top. vertexMap weighs each point by the selected weight map (command_run select.vertexMap / vertMap.new); invert turns the weight so far into 1 - weight. Tools without falloff refuse it.", "items": {"type": "object", "properties": {
-                "type": {"enum": ["linear", "radial", "cylinder", "vertexMap", "invert", "selection", "softSelection", "element", "coplanar", "noise", "curvature"]},
+                "type": {"anyOf": [
+                    {"enum": ["linear", "radial", "cylinder", "vertexMap", "invert", "selection", "softSelection", "element", "coplanar", "noise", "curvature"]},
+                    {"type": "string", "pattern": "^falloff\\.kit\\.", "description": "A falloff of a kit that is on, falloff.kit.<kit>.<falloff>; its values go beside it by key."}
+                ]},
                 "start": described(&vec3, "linear: Start, metres (default 0,0,0)."),
                 "end": described(&vec3, "linear: End, metres (default 0,1,0)."),
                 "center": described(&vec3, "radial / cylinder: Center, metres (default 0,0,0)."),

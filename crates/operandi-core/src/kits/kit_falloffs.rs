@@ -49,8 +49,10 @@ pub struct Info {
 /// tools: there are as many as kits were changed.
 static KNOWN: RwLock<Vec<&'static Info>> = RwLock::new(Vec::new());
 
+type OnNow = Vec<(KitFalloffKind, Arc<Binding>)>;
+
 /// The falloffs of the kits that are on, in the order kits came on.
-static ON: LazyLock<RwLock<Vec<(KitFalloffKind, Arc<Binding>)>>> = LazyLock::new(Default::default);
+static ON: LazyLock<RwLock<OnNow>> = LazyLock::new(Default::default);
 
 fn intern(name: String, kit_name: &str, decl: FalloffDecl) -> KitFalloffKind {
     let mut known = KNOWN.write().unwrap_or_else(|e| e.into_inner());

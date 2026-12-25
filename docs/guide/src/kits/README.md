@@ -44,6 +44,7 @@ tutorial closest to what you want.
 | Another renderer | `[[renderer]]` | 3 | [Renderers](renderers.md) |
 | A Hydra renderer plug-in | `[hydra]` | 3 | [kit.toml reference](manifest.md#hydra) |
 | A modeling tool with drags, handles and Tool Properties | `[[tool]]` | 4 | [Modeling tools](tools.md) |
+| A falloff, with handles, for tools and the Mesh Stack | `[[falloff]]` | 4 | [Falloffs](falloffs.md) |
 | A channel driver, an item that draws itself, a tool that reacts to every click | a worker | 4 | [API 4 worker kits](api4-contract.md) |
 
 **API** is the `api_version` your `kit.toml` needs. Write the lowest one
@@ -89,6 +90,8 @@ Knowing this before you start saves an afternoon:
 | [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
 | [`panel_press`](https://github.com/operandi3d/operandi/tree/main/examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`stud_placer`](https://github.com/operandi3d/operandi/tree/main/examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`box_falloff`](https://github.com/operandi3d/operandi/tree/main/examples/kits/box_falloff) | A falloff with handles in the view (API 4). |
+| [`random_falloff`](https://github.com/operandi3d/operandi/tree/main/examples/kits/random_falloff) | Yoshiaki Tazaki's RandomFalloff, brought over (API 4, MPL-2.0). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 

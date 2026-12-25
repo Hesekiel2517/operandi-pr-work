@@ -642,6 +642,100 @@ fn a_kits_click_tool_with_the_app_program() {
     assert_eq!(bench.app.editor.scene.items.len(), before);
 }
 
+/// The example kit's falloff through a live tool and a Mesh Stack step,
+/// weighed by its own process.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_falloff_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/box_falloff/kit.toml");
+    const BOX: &str = include_str!("../../../../../examples/kits/box_falloff/box.py");
+    let (_, tables) = MANIFEST.split_once("python = \"box.py\"").unwrap();
+    let mut bench = Bench::new("falloff");
+    bench.turn_on("jobs_falloff", tables, BOX);
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    editor.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    // The grid's points are 1 m apart from (0, 0): the box has the middle
+    // of its first side and fades to nothing 2 m from there.
+    let depths = |app: &Operandi, purpose: Option<operandi_core::evaluate::Purpose>| {
+        let of = |scene: &operandi_core::Scene| {
+            let mesh = scene.item(id).unwrap().mesh.open();
+            let row = mesh.vertices.iter().filter(|p| p.y.abs() < 1e-9);
+            let mut row: Vec<_> = row.map(|p| (p.x, p.z)).collect();
+            row.sort_by(|a, b| a.0.total_cmp(&b.0));
+            row.into_iter().map(|(_, z)| z).collect::<Vec<_>>()
+        };
+        match purpose {
+            Some(purpose) => of(&app.editor.evaluated(purpose)),
+            None => of(&app.editor.scene),
+        }
+    };
+    let flat = depths(&bench.app, None);
+    let faded: Vec<f64> = (0..flat.len())
+        .map(|n| (1.0 - n as f64 / 2.0).max(0.0))
+        .collect();
+    let name = "falloff.kit.jobs_falloff.box";
+    let sizes = "sizeX:2 sizeY:9 sizeZ:9 soft:1";
+    bench.app.execute(&format!("{name} {sizes}"));
+    bench.app.execute("tool.set xfrm.move on");
+    bench.app.execute("tool.attr xfrm.move Z 1m");
+    bench.until("the kit's weights", |app| depths(app, None) == faded);
+    // Drop straight after a change keeps that change.
+    bench
+        .app
+        .execute(&format!("{name} {sizes} centerX:0 mix:add"));
+    bench
+        .app
+        .execute(&format!("{name} sizeX:0.5 sizeY:9 sizeZ:9 soft:0"));
+    bench.app.execute("tool.set xfrm.move off");
+    let mut first = vec![0.0; flat.len()];
+    first[0] = 1.0;
+    assert_eq!(depths(&bench.app, None), first, "{}", bench.app.status);
+    bench.app.execute("app.undo");
+    assert_eq!(depths(&bench.app, None), flat);
+
+    // An AI app: the tool under the falloff, in one call.
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "tool_run", "arguments":
+            {"tool": "xfrm.move", "params": {"delta": [0.0, 0.0, 1.0]}, "falloffs":
+                [{"type": name, "sizeX": 2, "sizeY": 9, "sizeZ": 9, "soft": 1}]}}});
+    let answer = bench.app.mcp_answer(&call.to_string()).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(depths(&bench.app, None), faded, "{answer}");
+    bench.app.execute("app.undo");
+
+    // The same falloff on a Mesh Stack step.
+    bench.app.execute("meshop.create type:xfrm.push.item");
+    let stack = bench.app.editor.scene.item(id).unwrap();
+    let op = stack.mesh_stack.as_ref().unwrap().ops.last().unwrap().id;
+    let set = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "meshop_set", "arguments":
+            {"op": format!("op:{id}:{op}"), "values": {"dist": 1.0}}}});
+    let answer = bench.app.mcp_answer(&set.to_string()).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    let made = Some(operandi_core::evaluate::Purpose::Final);
+    let everywhere = depths(&bench.app, made);
+    assert!(everywhere.iter().all(|z| z.abs() == 1.0), "{everywhere:?}");
+    bench.app.execute(&format!("meshop.falloffAdd type:{name}"));
+    let items = bench.app.editor.scene.items.iter();
+    let falloff = items.filter(|i| i.falloff.is_some()).map(|i| i.id).max();
+    let falloff = falloff.unwrap_or_else(|| panic!("{}", bench.app.status));
+    let values = serde_json::json!({"sizeX": 2, "sizeY": 9, "sizeZ": 9, "soft": 1});
+    bench.app.execute(&format!(
+        "meshop.falloffSet falloff:{falloff} values:{values}"
+    ));
+    let weighed: Vec<f64> = depths(&bench.app, made).iter().map(|z| z.abs()).collect();
+    assert_eq!(weighed, faded, "{}", bench.app.status);
+    // Off, the step does without it.
+    bench.app.kit_pythons.workers.stop("jobs_falloff");
+    assert_eq!(depths(&bench.app, made), everywhere);
+}
+
 const HEARS: &str = r#"
 import operandi
 

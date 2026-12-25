@@ -29,7 +29,8 @@ each and look alike, so it is easier than it looks.
   `mesh_stack_selection.rs`: selection ops, selection items, and
   selecting on a stack's result.
 - `meshop_tool_chain.rs`, `meshop_tool_pipe.rs`: falloffs and tool-pipe
-  steps (Symmetry, Work Plane) inside a stack.
+  steps (Symmetry, Work Plane) inside a stack. `meshop_kit_falloff.rs`:
+  falloff rows whose weights a kit works out.
 - `meshop_effector.rs`, `meshop_effector_commands.rs`: effector items
   (a deformer's own locator, its rest pose and Deformation Mode) and
   their `operandi.effector.*` commands; `meshop_deformer_influence.rs`

@@ -16,7 +16,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
 | 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]`, `[[properties]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
-| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
+| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, `[[falloff]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
 API 4 is a preview: kits whose code runs in its own process
 ([API 4 contract preview](api4-contract.md)). An API 4 `kit.toml` takes
@@ -244,9 +244,24 @@ clicks](click-tools.md).
 | `[[tool.field]]` | tables | no | Its values; see [field kinds](#field-kinds). `haul` names the drag that sets one. |
 | `[[tool.handle]]` | tables | no | [Handles in the 3D view](tools.md#toolhandle): `kind`, `field` or `fields`, `anchor`, `axis`. |
 
+## [[falloff]]
+
+API 4. One table per falloff; needs `[runtime]` with Python. The full
+behaviour is on [falloffs](falloffs.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | text | yes | Lower-case letters, digits and `_`; the falloff is `falloff.kit.<kit id>.<id>` in commands. |
+| `label`, `hint` | text | `label` | Its name, and its tooltip. |
+| `weights` | text | yes | The Python function that gives one weight a point. |
+| `space` | text | no | `"item"` (default), `"world"` or `"none"`: where the points it gets are. |
+| `signed` | true/false | no | Weights may go down to -1. |
+| `[[falloff.field]]` | tables | no | Its values, 16 at most; see [field kinds](#field-kinds). |
+| `[[falloff.handle]]` | tables | no | [Handles in the 3D view](falloffs.md#falloffhandle): `kind`, `field` or `fields`, `from`, `axis`, `outline`. |
+
 ## Field kinds
 
-`[[meshop.field]]`, `[[tool.field]]`, `[[item.field]]`, `[[material.field]]`,
+`[[meshop.field]]`, `[[tool.field]]`, `[[falloff.field]]`, `[[item.field]]`, `[[material.field]]`,
 `[[importer.option]]`, `[[setting]]` and `[[panel.field]]` describe a value
 the same way:
 

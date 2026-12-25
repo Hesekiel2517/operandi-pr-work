@@ -4,7 +4,7 @@ use super::*;
 use operandi_core::command_line::run_line;
 use operandi_core::evaluate::Purpose;
 use operandi_core::kits::mesh_packet::{Outgoing, Picked, apply};
-use operandi_core::{Command, Mesh};
+use operandi_core::{Command, Mesh, Mode};
 use operandi_kit_api::tool_event::{PlanEntry, ToolStep, pack, unpack};
 
 fn ok(e: &mut Editor, code: &str) -> String {
@@ -754,4 +754,143 @@ fn the_stud_placer_example_places_moves_and_removes() {
     assert_eq!(made(6), Some((6, 0.75, 1.25)));
     assert_eq!(made(7), None);
     assert_eq!(steps[7].0.plan, Some(Vec::new()), "nothing is left");
+}
+
+/// A kit's falloff function (`tool` in `code`) as the kit's process calls
+/// it, on `input` with `selection`.
+fn weigh(
+    code: &str,
+    input: &Mesh,
+    selection: &operandi_core::Selection,
+    values: serde_json::Value,
+) -> Result<Vec<f64>, String> {
+    use pyo3::prelude::*;
+    use pyo3::types::PyModule;
+    embed::ensure().unwrap();
+    let code = std::ffi::CString::new(code).unwrap();
+    let function = Python::attach(|py| {
+        let module = PyModule::from_code(py, &code, c"tool.py", c"a_falloff").unwrap();
+        module.getattr("tool").unwrap().unbind()
+    });
+    use operandi_core::meshop_types::SelElement;
+    let all_edges = input.edges();
+    let place = |edge| all_edges.iter().position(|e| e == edge).unwrap() as u32;
+    let edges = selection.edges.iter().map(place);
+    let (word, element, picked): (_, _, Vec<u32>) = match selection.mode {
+        Mode::Vertex => ("point", SelElement::Point, selection.vertices.to_vec()),
+        Mode::Edge => ("edge", SelElement::Edge, edges.collect()),
+        Mode::Polygon => ("polygon", SelElement::Polygon, selection.faces.to_vec()),
+        _ => ("item", SelElement::Polygon, Vec::new()),
+    };
+    let mut out = Outgoing::new(input, 91);
+    if !picked.is_empty() {
+        out.selection = Some((element, &picked));
+    }
+    let arguments = serde_json::json!({
+        "values": values, "tool": {"input": 91, "context": {"mode": word}},
+    });
+    let bytes = whole_mesh::falloff(&function, &arguments, &out.encode().unwrap())?;
+    let (weights, rest) = bytes.as_chunks::<8>();
+    assert!(rest.is_empty());
+    Ok(weights.iter().map(|w| f64::from_le_bytes(*w)).collect())
+}
+
+/// Two joined quads and one on its own, points 6-9.
+fn three_quads() -> Mesh {
+    let (e, id) = quads();
+    let mut mesh = mesh(&e, id);
+    let mut face = mesh.faces[1].clone();
+    face.vertices = vec![6, 7, 8, 9];
+    let corners = [(5.0, 0.0), (6.0, 0.0), (6.0, 1.0), (5.0, 1.0)];
+    let corners = corners.map(|(x, y)| glam::DVec3::new(x, y, 0.0));
+    mesh.vertices.extend(corners);
+    mesh.faces.push(face);
+    mesh
+}
+
+/// The example kit draws the very numbers of the Random falloff, for every
+/// source, mode and selection.
+#[test]
+fn the_random_falloff_example_draws_what_the_built_in_one_does() {
+    use operandi_core::falloff_random::{RandomFalloff, RandomSource, random_weights};
+    let input = three_quads();
+    let scatter = include_str!("../../../examples/kits/random_falloff/scatter.py");
+    let code = format!("{scatter}\ntool = scatter\n");
+    let mut selections = Vec::new();
+    for mode in [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item] {
+        let nothing = operandi_core::Selection {
+            mode,
+            ..Default::default()
+        };
+        let mut some = nothing.clone();
+        match mode {
+            Mode::Vertex => some.vertices = vec![1, 4, 8].into(),
+            Mode::Edge => some.edges = vec![(1, 4), (0, 1), (6, 7)].into(),
+            Mode::Polygon => some.faces = vec![1, 2].into(),
+            _ => {}
+        }
+        selections.extend([nothing, some]);
+    }
+    for selection in &selections {
+        for (choice, source) in RandomSource::ALL.into_iter().enumerate() {
+            for (seed, bipolar) in [(1074, false), (7, true)] {
+                let values = serde_json::json!(
+                    {"source": choice, "seed": seed, "bipolar": bipolar});
+                let drawn = weigh(&code, &input, selection, values).unwrap();
+                let falloff = RandomFalloff {
+                    source,
+                    seed,
+                    bipolar,
+                };
+                let expected = random_weights(&input, selection, falloff);
+                assert_eq!(drawn, expected, "{source:?} {selection:?}");
+            }
+        }
+    }
+}
+
+/// The example kit with handles: full in the middle, half way out half.
+#[test]
+fn the_box_falloff_example_fades_toward_its_sides() {
+    let (e, id) = quads();
+    let code = include_str!("../../../examples/kits/box_falloff/box.py");
+    let code = format!("{code}\ntool = box\n");
+    // The quads go from 0 to 2 along X, and from 0 to 1 along Y.
+    let weights = |half: f64, soft: f64| {
+        let values = serde_json::json!({
+            "centerX": 0.0, "centerY": 0.0, "centerZ": 0.0,
+            "sizeX": half, "sizeY": 4.0, "sizeZ": 0.0, "soft": soft,
+        });
+        weigh(&code, &mesh(&e, id), &Default::default(), values).unwrap()
+    };
+    assert_eq!(weights(4.0, 1.0), [1.0, 0.75, 0.5, 0.75, 0.75, 0.5]);
+    assert_eq!(weights(4.0, 0.5), [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+    assert_eq!(weights(1.0, 0.0), [1.0, 1.0, 0.0, 1.0, 1.0, 0.0]);
+    assert_eq!(weights(0.0, 0.0), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_falloffs_answer_can_be_any_row_of_numbers() {
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let run = |body: &str| {
+        let code = format!("def tool(mesh, values, context):\n    {body}");
+        weigh(&code, &input, &Default::default(), serde_json::json!({}))
+    };
+    let half = Ok(vec![0.5; 6]);
+    assert_eq!(run("return [0.5] * len(mesh.points)"), half);
+    assert_eq!(
+        run("import array; return array.array('f', [0.5] * 6)"),
+        half
+    );
+    assert_eq!(run("return (0.5 for p in mesh.points)"), half);
+    for (body, said) in [
+        ("pass", "return a weight for every point, not NoneType"),
+        ("return {0: 1.0}", "not dict"),
+        ("return 1 / 0", "division by zero"),
+        ("return ['a'] * 6", "weights"),
+    ] {
+        let error = run(body).unwrap_err();
+        assert!(error.contains(said), "{body}: {error}");
+    }
 }

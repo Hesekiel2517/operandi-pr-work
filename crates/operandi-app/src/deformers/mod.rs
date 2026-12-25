@@ -24,6 +24,8 @@ pub(crate) mod falloff_panel;
 pub(crate) mod falloff_panel_tests;
 pub(crate) mod kit_falloff_panel;
 #[cfg(test)]
+pub(crate) mod kit_falloff_tests;
+#[cfg(test)]
 pub(crate) mod soft_move_falloff_tests;
 #[cfg(test)]
 pub(crate) mod surface_tool_states_live_tests;
