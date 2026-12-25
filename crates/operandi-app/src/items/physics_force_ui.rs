@@ -94,6 +94,9 @@ impl Operandi {
             if next.kind == ForceType::Flow {
                 domain_row(ui, item.id, &mut next, &domains);
             }
+            if next.kind == ForceType::Water {
+                water_rows(ui, item.id, &mut next, &meshes);
+            }
         });
         crate::form::rows::section(ui, "Falloff", false, |ui| {
             falloff_rows(ui, item.id, &mut next, &light);
@@ -236,6 +239,22 @@ fn force_glyph(frame: glam::DMat4, f: &PhysicsForce, half: f64) -> Vec<Mark> {
                 wave(n) + DVec3::Y * 0.2,
                 &mut marks,
             );
+        }
+        ForceType::Water => {
+            // A wave line with an arrow lifting out of it.
+            let n = 12;
+            let wave = |k: usize| {
+                let t = k as f64 / n as f64;
+                DVec3::new(
+                    t * 2.0 - 1.0,
+                    (t * std::f64::consts::TAU * 2.0).sin() * 0.12 - 0.3,
+                    0.0,
+                )
+            };
+            for k in 0..n {
+                marks.push(Mark::Line([p(wave(k)), p(wave(k + 1))]));
+            }
+            arrow(-DVec3::Y * 0.3, DVec3::Y * 0.8, &mut marks);
         }
         ForceType::Flow => {
             // Three wisps rising, as a plume's air carries what is in it.
@@ -457,6 +476,17 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
                 " m/s",
             );
         }
+        ForceType::Water => {
+            light(&["forceSpeed"], next.speed != new.speed);
+            number(
+                ui,
+                "Current",
+                &mut next.speed,
+                0.05,
+                (-SPEED_LIMIT, SPEED_LIMIT),
+                " m/s",
+            );
+        }
         // Flow Domain has its own row (`domain_row`).
         ForceType::Directional | ForceType::Radial | ForceType::Flow => {}
     }
@@ -490,6 +520,40 @@ fn domain_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, domains: &[(Option<
     .on_hover_text(
         "The Smoke Domain whose air carries what is inside it, as the frame before left it; \
          outside its box the force does nothing",
+    );
+}
+
+/// Water: the item whose Ocean op makes the sea (none: flat water at the
+/// force's height), the water's density and drag.
+fn water_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, meshes: &[(Option<u64>, String)]) {
+    let choices: Vec<(Option<u64>, &str)> = meshes.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        &format!("force-water-{id}"),
+        "Water Surface",
+        &mut next.water,
+        &choices,
+    )
+    .response
+    .on_hover_text(
+        "A mesh with an Ocean op in its Mesh Stack: bodies float on its waves. \
+         None: still water at the force's height, flowing at Current along its Z axis",
+    );
+    number(
+        ui,
+        "Water Density",
+        &mut next.water_density,
+        1.0,
+        (0.0, 100_000.0),
+        " kg/m³",
+    );
+    number(
+        ui,
+        "Water Drag",
+        &mut next.water_drag,
+        0.01,
+        (0.0, 1.0e4),
+        " 1/s",
     );
 }
 
@@ -673,6 +737,10 @@ fn force_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
         (old.surface != new.surface).then_some(ForceEdit::Surface(new.surface)),
         (old.by_value != new.by_value).then_some(ForceEdit::ByValue(new.by_value.clone())),
         (old.domain != new.domain).then_some(ForceEdit::Domain(new.domain)),
+        (old.water != new.water).then_some(ForceEdit::Water(new.water)),
+        (old.water_density != new.water_density)
+            .then_some(ForceEdit::WaterDensity(new.water_density)),
+        (old.water_drag != new.water_drag).then_some(ForceEdit::WaterDrag(new.water_drag)),
     ];
     edits.into_iter().flatten().next()
 }

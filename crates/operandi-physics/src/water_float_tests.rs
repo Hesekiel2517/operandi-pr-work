@@ -6,7 +6,9 @@
 use std::sync::atomic::AtomicBool;
 
 use crate::ocean::OceanDesc;
-use crate::solver_world::{Coupling, Grid, SolverWorld, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep};
+use crate::solver_world::{
+    Coupling, Grid, SolverWorld, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep,
+};
 use crate::test_scenes::*;
 use crate::water_float::{FLOAT_KIND, FloatBody, FloatDesc, FloatField, WaterRef};
 use crate::water_surface::{FlatWater, WaterSpan};
@@ -25,12 +27,16 @@ fn floating(density: f32, at: Vec3, rotation: Quat, water: WaterRef, frames: i32
     b.may_sleep = false;
     setup.bodies.push(b);
     let half_extents = [1.0, 0.2, 0.5];
-    setup.colliders.push(collider(BodyId(BOX), ColliderShape::Box { half_extents }));
+    setup
+        .colliders
+        .push(collider(BodyId(BOX), ColliderShape::Box { half_extents }));
     let float = FloatDesc {
         water,
         ..FloatDesc::default()
     };
-    setup.worlds.push(WorldDesc::new(FLOAT_KIND, 1, &float).unwrap());
+    setup
+        .worlds
+        .push(WorldDesc::new(FLOAT_KIND, 1, &float).unwrap());
     setup
 }
 
@@ -54,12 +60,18 @@ fn sea(resolution: u32, size: f32) -> OceanDesc {
 fn run(setup: SimSetup) -> Simulation {
     let end = setup.settings.frame_end;
     let mut sim = Simulation::new(setup).unwrap();
-    sim.advance_to(end, &AtomicBool::new(false), |_| {}).unwrap();
+    sim.advance_to(end, &AtomicBool::new(false), |_| {})
+        .unwrap();
     sim
 }
 
 fn pose(sim: &Simulation, frame: i32) -> Pose {
-    sim.frame(frame).unwrap().state.body(BodyId(BOX)).unwrap().pose
+    sim.frame(frame)
+        .unwrap()
+        .state
+        .body(BodyId(BOX))
+        .unwrap()
+        .pose
 }
 
 /// The Y of the body's own up axis in the world.
@@ -137,11 +149,23 @@ both_solvers! {
 
 #[test]
 fn bad_settings_are_refused() {
-    let bad_sea = OceanDesc { resolution: 100, ..OceanDesc::default() };
-    let setup = floating(500.0, [0.0; 3], IDENTITY_QUAT, WaterRef::Ocean(Box::new(bad_sea)), 10);
+    let bad_sea = OceanDesc {
+        resolution: 100,
+        ..OceanDesc::default()
+    };
+    let setup = floating(
+        500.0,
+        [0.0; 3],
+        IDENTITY_QUAT,
+        WaterRef::Ocean(Box::new(bad_sea)),
+        10,
+    );
     assert!(Simulation::new(setup).is_err());
     let mut setup = floating(500.0, [0.0; 3], IDENTITY_QUAT, still_water(), 10);
-    let few = FloatDesc { samples: 0, ..FloatDesc::default() };
+    let few = FloatDesc {
+        samples: 0,
+        ..FloatDesc::default()
+    };
     setup.worlds[0] = WorldDesc::new(FLOAT_KIND, 1, &few).unwrap();
     assert!(Simulation::new(setup).is_err());
 }
@@ -153,7 +177,12 @@ fn lift_is_the_weight_of_the_displaced_water() {
     let setup = floating(500.0, [0.0; 3], IDENTITY_QUAT, still_water(), 10);
     let desc: FloatDesc = setup.worlds[0].read().unwrap();
     let mut field = FloatField::new(&desc, &[BodyId(BOX)], &setup.colliders, [0.0, -9.81, 0.0]);
-    let at = |h: f32| Some(WaterSpan::still(std::sync::Arc::new(FlatWater { height: h, velocity: [0.0; 3] })));
+    let at = |h: f32| {
+        Some(WaterSpan::still(std::sync::Arc::new(FlatWater {
+            height: h,
+            velocity: [0.0; 3],
+        })))
+    };
     field.set_water(at(10.0), 1.0 / 24.0);
     let body = FloatBody {
         id: BodyId(BOX),
@@ -168,8 +197,15 @@ fn lift_is_the_weight_of_the_displaced_water() {
     let volume = 2.0 * 0.4 * 1.0;
     let lift = forces[0].1[1];
     assert!((lift - 1000.0 * volume * 9.81).abs() < 1.0, "lift {lift}");
-    assert!(forces[0].2.iter().all(|t| t.abs() < 1e-2), "no turn when level");
-    let sum: f32 = field.sample_pushes(&[body], 0.5).iter().map(|p| p.force[1]).sum();
+    assert!(
+        forces[0].2.iter().all(|t| t.abs() < 1e-2),
+        "no turn when level"
+    );
+    let sum: f32 = field
+        .sample_pushes(&[body], 0.5)
+        .iter()
+        .map(|p| p.force[1])
+        .sum();
     assert!((sum - lift).abs() < 1e-2);
     // Out of the water: nothing.
     field.set_water(at(-10.0), 1.0 / 24.0);

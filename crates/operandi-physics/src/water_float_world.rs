@@ -32,7 +32,11 @@ pub(crate) struct FloatWorld {
 }
 
 /// The registry's maker (solver_registry.rs).
-pub(crate) fn make(desc: &WorldDesc, setup: &SimSetup, _shapes: &mut ShapeCache) -> Result<Box<dyn SolverWorld>> {
+pub(crate) fn make(
+    desc: &WorldDesc,
+    setup: &SimSetup,
+    _shapes: &mut ShapeCache,
+) -> Result<Box<dyn SolverWorld>> {
     let float: FloatDesc = desc.read()?;
     float.validate(desc.id, |b| setup.bodies.iter().any(|d| d.id == b))?;
     let mut dynamic: Vec<_> = (setup.bodies.iter())
@@ -77,7 +81,10 @@ impl FloatWorld {
             WaterRef::Ocean(_) => {
                 let end = self.clock.time(frame);
                 let start = self.tile(end - seconds)?;
-                Some(WaterSpan { start, end: self.tile(end)? })
+                Some(WaterSpan {
+                    start,
+                    end: self.tile(end)?,
+                })
             }
             WaterRef::Surface { .. } => {
                 let grid = self.surface.clone()?;
@@ -152,7 +159,10 @@ impl WaterSurface for GridWater {
         let height = g.sample_xz(WATER_HEIGHT, x, z)?;
         let d = g.cell;
         let h = |x: f32, z: f32| g.sample_xz(WATER_HEIGHT, x, z).unwrap_or(height);
-        let (sx, sz) = ((h(x + d, z) - h(x - d, z)) / (2.0 * d), (h(x, z + d) - h(x, z - d)) / (2.0 * d));
+        let (sx, sz) = (
+            (h(x + d, z) - h(x - d, z)) / (2.0 * d),
+            (h(x, z + d) - h(x, z - d)) / (2.0 * d),
+        );
         let len = (sx * sx + 1.0 + sz * sz).sqrt();
         Some(WaterSample {
             height,

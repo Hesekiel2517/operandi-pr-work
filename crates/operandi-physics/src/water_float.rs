@@ -25,9 +25,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::hooks::{HookPush, HookStep, StepHook};
 use crate::ocean::OceanDesc;
 use crate::setup::{BodyId, ColliderDesc, Vec3};
-use crate::hooks::{HookPush, HookStep, StepHook};
 use crate::water_surface::WaterSpan;
 
 /// The registry's name of the floating world.
@@ -90,7 +90,11 @@ impl Default for FloatDesc {
 
 impl FloatDesc {
     pub(crate) fn validate(&self, id: u64, body: impl Fn(BodyId) -> bool) -> crate::Result<()> {
-        let bad = |m: &str| Err(crate::PhysicsError::InvalidSetup(format!("floating {id}: {m}")));
+        let bad = |m: &str| {
+            Err(crate::PhysicsError::InvalidSetup(format!(
+                "floating {id}: {m}"
+            )))
+        };
         let finite = [self.density, self.drag, self.strength];
         if finite.iter().any(|v| !v.is_finite() || *v < 0.0) {
             return bad("density, drag and strength must be 0 or more");
@@ -100,12 +104,18 @@ impl FloatDesc {
         }
         match &self.water {
             WaterRef::Ocean(o) => o.validate()?,
-            WaterRef::Flat { height, velocity } if !height.is_finite() || velocity.iter().any(|v| !v.is_finite()) => {
+            WaterRef::Flat { height, velocity }
+                if !height.is_finite() || velocity.iter().any(|v| !v.is_finite()) =>
+            {
                 return bad("its water height is not a number");
             }
             _ => {}
         }
-        if let Some(b) = self.bodies.as_ref().and_then(|bs| bs.iter().find(|b| !body(**b))) {
+        if let Some(b) = self
+            .bodies
+            .as_ref()
+            .and_then(|bs| bs.iter().find(|b| !body(**b)))
+        {
             return bad(&format!("body {} is not in the setup", b.0));
         }
         Ok(())
@@ -167,7 +177,12 @@ pub struct FloatField {
 
 impl FloatField {
     /// Fills the `dynamic` bodies the float reaches with sample points.
-    pub fn new(desc: &FloatDesc, dynamic: &[BodyId], colliders: &[ColliderDesc], gravity: Vec3) -> FloatField {
+    pub fn new(
+        desc: &FloatDesc,
+        dynamic: &[BodyId],
+        colliders: &[ColliderDesc],
+        gravity: Vec3,
+    ) -> FloatField {
         let mut samples: Vec<Samples> = (dynamic.iter())
             .filter(|b| desc.bodies.as_ref().is_none_or(|bs| bs.contains(b)))
             .filter_map(|&b| body_samples(b, colliders, desc.samples))
@@ -224,7 +239,14 @@ impl FloatField {
         out
     }
 
-    fn push_points(&self, s: &Samples, b: &FloatBody, water: &WaterSpan, t: f32, out: &mut Vec<WaterPush>) {
+    fn push_points(
+        &self,
+        s: &Samples,
+        b: &FloatBody,
+        water: &WaterSpan,
+        t: f32,
+        out: &mut Vec<WaterPush>,
+    ) {
         let f = &self.desc;
         for p in &s.points {
             let at = add(b.origin, rotate(b.rotation, p.at));
@@ -307,7 +329,10 @@ fn body_samples(body: BodyId, colliders: &[ColliderDesc], n: u32) -> Option<Samp
             continue;
         }
         let c_com = props.local_com;
-        let c_com = add(c.offset.position, rotate(c.offset.rotation, [c_com.x, c_com.y, c_com.z]));
+        let c_com = add(
+            c.offset.position,
+            rotate(c.offset.rotation, [c_com.x, c_com.y, c_com.z]),
+        );
         com = add(com, scale(c_com, v));
         total += v;
         let aabb = shape.compute_local_aabb();
@@ -370,4 +395,3 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
         a[0] * b[1] - a[1] * b[0],
     ]
 }
-

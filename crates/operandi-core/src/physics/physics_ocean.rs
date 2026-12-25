@@ -200,7 +200,9 @@ impl TypedOp for OceanOp {
 /// is the slow part).
 fn drawn_ocean(desc: &OceanDesc) -> Result<Arc<Ocean>> {
     static KEPT: Mutex<Vec<(OceanDesc, Arc<Ocean>)>> = Mutex::new(Vec::new());
-    let mut kept = KEPT.lock().map_err(|_| "Ocean cache poisoned".to_string())?;
+    let mut kept = KEPT
+        .lock()
+        .map_err(|_| "Ocean cache poisoned".to_string())?;
     if let Some(i) = kept.iter().position(|(d, _)| d == desc) {
         let hit = kept.remove(i);
         let ocean = hit.1.clone();
@@ -231,7 +233,12 @@ fn lasting_foam(ocean: &Ocean, seconds: f64) -> operandi_physics::foam_field::Fo
         _ => (start, OceanFoamFrame::new(ocean)),
     };
     for k in from..end {
-        frame.advance(ocean, (k as f64 * dt) as f32, ((k + 1) as f64 * dt) as f32, 1);
+        frame.advance(
+            ocean,
+            (k as f64 * dt) as f32,
+            ((k + 1) as f64 * dt) as f32,
+            1,
+        );
     }
     let field = frame.field.clone();
     *last = Some((ocean.desc().clone(), start, end, frame));
@@ -242,7 +249,10 @@ fn lasting_foam(ocean: &Ocean, seconds: f64) -> operandi_physics::foam_field::Fo
 /// it makes (its calm sea at the item's world height, in world X and Z).
 pub fn ocean_of(scene: &Scene, item: &Item, id: u64) -> Option<OceanDesc> {
     let stack = item.mesh_stack.as_ref()?;
-    let row = stack.ops.iter().find(|op| op.enabled && op.kind.type_id() == OCEAN_OP_ID)?;
+    let row = stack
+        .ops
+        .iter()
+        .find(|op| op.enabled && op.kind.type_id() == OCEAN_OP_ID)?;
     let op: OceanOp = serde_json::from_value(row.kind.values()).ok()?;
     let level = scene.world_matrix(item.id).ok()?.w_axis.y;
     Some(op.desc(id, level))
@@ -256,9 +266,17 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
         false,
         vec![
             Field::new("size", "Tile Size", FieldKind::Distance),
-            choice("resolution", "Resolution", &["32", "64", "128", "256", "512", "1024"]),
+            choice(
+                "resolution",
+                "Resolution",
+                &["32", "64", "128", "256", "512", "1024"],
+            ),
             Field::new("cascades", "Tiles", FieldKind::Count { min: 1, max: 4 }),
-            choice("spectrum", "Spectrum", &["Pierson-Moskowitz", "JONSWAP", "TMA (shallow)"]),
+            choice(
+                "spectrum",
+                "Spectrum",
+                &["Pierson-Moskowitz", "JONSWAP", "TMA (shallow)"],
+            ),
             Field::new("windSpeed", "Wind Speed (m/s)", FieldKind::Number),
             Field::new("windDirection", "Wind Direction", FieldKind::Angle),
             Field::new("fetch", "Fetch", FieldKind::Distance),
@@ -271,7 +289,14 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
             Field::new("depth", "Water Depth (0 deep)", FieldKind::Distance),
             Field::new("loopSeconds", "Loop Length (s, 0 off)", FieldKind::Number),
             Field::new("timeOffset", "Time Offset (s)", FieldKind::Number),
-            Field::new("seed", "Seed", FieldKind::Count { min: 0, max: 1_000_000 }),
+            Field::new(
+                "seed",
+                "Seed",
+                FieldKind::Count {
+                    min: 0,
+                    max: 1_000_000,
+                },
+            ),
             Field::new("foamThreshold", "Foam Threshold", FieldKind::Number),
             Field::new("foamSoftness", "Foam Softness", FieldKind::Number),
             Field::new("foamHalfLife", "Foam Half-Life (s)", FieldKind::Number),

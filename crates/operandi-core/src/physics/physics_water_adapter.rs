@@ -31,11 +31,16 @@ pub(crate) fn add_floats(start: &Scene, out: &mut SolverSetup) {
         return;
     }
     for item in &start.items {
-        let Some(f) = item.physics_force().filter(|f| f.enabled && f.kind == ForceType::Water) else {
+        let Some(f) = item
+            .physics_force()
+            .filter(|f| f.enabled && f.kind == ForceType::Water)
+        else {
             continue;
         };
-        let world = float_desc(start, item, f, &dynamic, out)
-            .and_then(|d| d.map(|d| WorldDesc::new(FLOAT_KIND, item.id, &d).map_err(|e| e.to_string())).transpose());
+        let world = float_desc(start, item, f, &dynamic, out).and_then(|d| {
+            d.map(|d| WorldDesc::new(FLOAT_KIND, item.id, &d).map_err(|e| e.to_string()))
+                .transpose()
+        });
         match world {
             Ok(Some(world)) => out.setup.worlds.push(world),
             Ok(None) => {}
@@ -72,7 +77,8 @@ fn float_desc(
             WaterRef::Ocean(Box::new(desc))
         }
         None => {
-            let (_, rotation, position) = crate::physics_force_adapter::frame_parts(scene, item.id)?;
+            let (_, rotation, position) =
+                crate::physics_force_adapter::frame_parts(scene, item.id)?;
             let current = rotation * DVec3::Z * f.speed;
             WaterRef::Flat {
                 height: position.y as f32,
