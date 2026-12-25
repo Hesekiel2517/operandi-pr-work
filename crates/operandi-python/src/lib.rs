@@ -416,6 +416,8 @@ pub trait Host {
     fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
         None
     }
+    /// A script gave the setting `key` of `kit` another value.
+    fn kit_setting_changed(&mut self, _kit: &str, _key: &str) {}
     /// Notes which kinds of change `kit` hears about. Only the app looks
     /// for changes.
     fn listen(&mut self, _kit: &str, kinds: &[String]) -> Result<(), String> {
@@ -668,7 +670,12 @@ fn settings_reply(host: &mut dyn Host, kit: &str, change: Option<SettingChange>)
         None => kit_setting_rows::all(&folder, kit).map(serde_json::Value::Object),
         Some(change) => {
             let (key, value) = change.parts();
-            kit_setting_rows::set(&folder, kit, &key, value).map(|()| serde_json::Value::Bool(true))
+            kit_setting_rows::set(&folder, kit, &key, value).map(|changed| {
+                if changed {
+                    host.kit_setting_changed(kit, &key);
+                }
+                serde_json::Value::Bool(true)
+            })
         }
     };
     match answer {

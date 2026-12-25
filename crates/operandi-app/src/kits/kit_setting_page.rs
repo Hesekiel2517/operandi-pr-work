@@ -243,13 +243,16 @@ impl Operandi {
         true
     }
 
-    fn kit_pref_answer(&self, name: &str, value: &str) -> Result<String> {
+    fn kit_pref_answer(&mut self, name: &str, value: &str) -> Result<String> {
         let (settings, row) = self.kit_pref_row(name)?;
         let folder = self.environment.paths().kit_settings();
         if value == "?" {
             return Ok(row.text(&settings.values(&folder)?[&row.key]));
         }
-        kit_setting_rows::set(&folder, &settings.kit, &row.key, Some(row.parse(value)?))?;
+        if kit_setting_rows::set(&folder, &settings.kit, &row.key, Some(row.parse(value)?))? {
+            let changes = &mut self.kit_pythons.changes;
+            changes.setting_changed(&settings.kit, &row.key);
+        }
         Ok("Ready".into())
     }
 
@@ -292,9 +295,11 @@ impl Operandi {
     pub(crate) fn reset_kit_settings(&mut self, kit: &str) -> std::io::Result<()> {
         self.kit_ui.setting_edits.clear();
         let folder = self.environment.paths().kit_settings();
-        match kit_setting_rows::kit(kit) {
-            Some(settings) => settings.reset(&folder).map_err(std::io::Error::other),
-            None => Ok(()),
+        if let Some(settings) = kit_setting_rows::kit(kit) {
+            for key in settings.reset(&folder).map_err(std::io::Error::other)? {
+                self.kit_pythons.changes.setting_changed(kit, &key);
+            }
         }
+        Ok(())
     }
 }

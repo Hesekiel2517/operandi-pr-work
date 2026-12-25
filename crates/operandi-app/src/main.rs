@@ -3376,6 +3376,10 @@ impl Operandi {
             ctx.request_repaint();
             return true;
         }
+        // Only the keys its manifest lists, and only over a 3D view.
+        if self.kit_event_keys(ctx) {
+            return true;
+        }
         // CP-A04: arrow keys walk between items in Item mode.
         if self.pick_walk_key(ctx) {
             ctx.request_repaint();

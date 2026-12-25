@@ -191,6 +191,11 @@ pub struct Parameters {
     /// A kit tool's values by key (kit_tools.rs).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub kit: crate::kit_tools::Values,
+    /// What a kit's event tool made so far (kit_tool_events.rs). Here so
+    /// that the tool's undo steps bring it back with the values.
+    /// One use only: not kept in tool memory (tool_memory.rs).
+    #[serde(skip)]
+    pub kit_event: Option<std::sync::Arc<crate::kit_tool_events::Session>>,
 }
 impl Default for Parameters {
     fn default() -> Self {
@@ -283,6 +288,7 @@ impl Default for Parameters {
             relax_session: Default::default(),
             uv_box: Default::default(),
             kit: Default::default(),
+            kit_event: None,
         }
     }
 }

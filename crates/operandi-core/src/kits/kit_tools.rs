@@ -12,6 +12,7 @@
 //! results, so showing one again costs no trip to the kit.
 use super::kit_manifest::KitInfo;
 use super::kit_tool_decl::{ToolDecl, ToolLayer, ToolStart};
+use super::kit_tool_events::{EventCall, EventRunner, Heard};
 use super::mesh_packet::{self, Outgoing, Picked, Place, next_basis};
 use crate::haul::Row;
 use crate::kit_fields::check_value;
@@ -94,6 +95,8 @@ fn card_of(tool: KitTool, decl: &ToolDecl) -> ToolCard {
             symmetry,
             snapping: decl.uses(ToolLayer::Snapping),
             handles: !decl.handles.is_empty(),
+            // Its answer is about the scene, not about one mesh at a time.
+            multi_mesh: decl.events.is_none(),
         },
     )
 }
@@ -126,8 +129,19 @@ impl KitTool {
         KNOWN.read().unwrap_or_else(|e| e.into_inner())[self.0 as usize]
     }
 
+    /// It shows a result as soon as it is picked.
     pub fn starts_live(self) -> bool {
-        self.info().decl.start == ToolStart::Live
+        !self.hears_events() && self.info().decl.start == ToolStart::Live
+    }
+
+    /// Its values can be changed, but the scene waits for a click or Apply.
+    pub(crate) fn waits_for_click(self) -> bool {
+        !self.hears_events() && self.info().decl.start == ToolStart::Click
+    }
+
+    /// An event tool (`kit_tool_events.rs`).
+    pub fn hears_events(self) -> bool {
+        self.info().decl.events.is_some()
     }
 
     pub(crate) fn binding(self) -> Result<Arc<Binding>> {
@@ -211,6 +225,24 @@ pub(crate) struct InputOf {
 }
 
 impl Input {
+    /// The item whose mesh this is.
+    pub(crate) fn item(&self) -> u64 {
+        self.of.place.item
+    }
+
+    /// What a kit's packet makes of this mesh.
+    pub(crate) fn made(&self, packet: &[u8]) -> Result<Made> {
+        let applied = mesh_packet::apply(packet, &self.mesh, self.basis)?;
+        applied.mesh.validate_explained()?;
+        let selected = applied.selection(self.of.selection.as_ref())?;
+        Ok(Made {
+            same_elements: applied.same_elements,
+            mesh: Shared::new(applied.mesh),
+            selected,
+            notes: applied.notes,
+        })
+    }
+
     /// The packet for the kit.
     pub fn packet(&self) -> Result<Vec<u8>> {
         let of = &self.of;
@@ -261,7 +293,7 @@ impl PartialEq for Call {
 }
 
 /// What a kit's function made, checked and ready to show.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Made {
     pub(crate) mesh: Shared<Mesh>,
     /// Points and polygons are still the input's.
@@ -281,12 +313,22 @@ pub type ToolRunner = dyn Fn(&Call) -> Result<Box<dyn AsRef<[u8]>>> + Send + Syn
 /// goes off or restarts.
 pub struct Binding {
     active: AtomicBool,
-    runner: Box<ToolRunner>,
+    runners: Runners,
     /// Previews don't wait for the kit: the app shows a result when it is
     /// there (`kit_tool_background.rs`).
     pub(crate) in_background: bool,
     memory: Mutex<Memory>,
     done: Condvar,
+    /// Held while the kit answers an event.
+    last_event: Mutex<Option<(EventCall, Result<Heard>)>>,
+}
+
+/// How to ask a kit, and what its answers may do.
+pub struct Runners {
+    pub evaluate: Box<ToolRunner>,
+    pub event: Box<EventRunner>,
+    /// The kit has the capability to change channels of the scene's items.
+    pub edits_channels: bool,
 }
 
 /// Results of calls, kept while a preview still asked for them lately.
@@ -319,6 +361,8 @@ impl Binding {
         let mut memory = lock(&self.memory);
         memory.inputs.clear();
         memory.results.clear();
+        drop(memory);
+        *lock(&self.last_event) = None;
     }
 
     /// The input for this mesh and selection, made once.
@@ -380,27 +424,39 @@ impl Binding {
         outcome
     }
 
+    fn check_on(&self) -> Result<()> {
+        if self.active.load(Ordering::Acquire) {
+            Ok(())
+        } else {
+            Err("The kit was turned off".into())
+        }
+    }
+
     fn run(&self, call: &Call) -> Outcome {
-        let stopped = || {
-            if self.active.load(Ordering::Acquire) {
-                Ok(())
-            } else {
-                Err("The kit was turned off".to_owned())
-            }
-        };
-        stopped()?;
-        let reply = (self.runner)(call)?;
-        stopped()?;
-        let input = &call.input;
-        let applied = mesh_packet::apply((*reply).as_ref(), &input.mesh, input.basis)?;
-        applied.mesh.validate_explained()?;
-        let selected = applied.selection(input.of.selection.as_ref())?;
-        Ok(Made {
-            same_elements: applied.same_elements,
-            mesh: Shared::new(applied.mesh),
-            selected,
-            notes: applied.notes,
-        })
+        self.check_on()?;
+        let reply = (self.runners.evaluate)(call)?;
+        self.check_on()?;
+        call.input.made((*reply).as_ref())
+    }
+
+    /// The kit's answer to an event, waiting for it. Two askers for the
+    /// same call share one run.
+    pub(crate) fn hear(&self, call: &EventCall) -> Result<Heard> {
+        let mut last = lock(&self.last_event);
+        if let Some((_, outcome)) = last.as_ref().filter(|(known, _)| known == call) {
+            return outcome.clone();
+        }
+        self.check_on()?;
+        let answer = (self.runners.event)(call);
+        self.check_on()?;
+        let outcome = answer.and_then(|answer| call.heard(&answer));
+        *last = Some((call.clone(), outcome.clone()));
+        outcome
+    }
+
+    /// Whether the kit may change items it didn't make.
+    pub(crate) fn edits_channels(&self) -> bool {
+        self.runners.edits_channels
     }
 }
 
@@ -431,12 +487,28 @@ impl KitTools {
         runner: Box<ToolRunner>,
         in_background: bool,
     ) -> Self {
+        let runners = Runners {
+            evaluate: runner,
+            event: Box::new(|_| Err("This kit can't hear events".into())),
+            edits_channels: false,
+        };
+        Self::register_all(kit, tools, runners, in_background)
+    }
+
+    /// [`Self::register`] for a kit that may have event tools too.
+    pub fn register_all(
+        kit: &KitInfo,
+        tools: &[ToolDecl],
+        runners: Runners,
+        in_background: bool,
+    ) -> Self {
         let binding = Arc::new(Binding {
             active: AtomicBool::new(true),
-            runner,
+            runners,
             in_background,
             memory: Mutex::default(),
             done: Condvar::new(),
+            last_event: Mutex::default(),
         });
         let tools: Vec<KitTool> = tools.iter().map(|decl| intern(kit, decl)).collect();
         let mut on = ON.write().unwrap_or_else(|e| e.into_inner());

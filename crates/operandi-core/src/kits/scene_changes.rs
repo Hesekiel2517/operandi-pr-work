@@ -24,6 +24,7 @@ pub const KINDS: &[&str] = &[
     "scene_loaded",
     "scene_saved",
     "selection_changed",
+    "settings_changed",
     "time_changed",
     "tool_changed",
     "tool_values",
@@ -199,6 +200,25 @@ fn differences(before: &Scene, after: &Scene, changes: &mut Vec<Change>) {
     material_differences(before, after, changes);
 }
 
+fn in_step<'a>(mut pairs: impl Iterator<Item = (&'a Item, &'a Item)>) -> bool {
+    pairs.all(|(old, new)| old.id == new.id)
+}
+
+/// The items one command touched, before and after it, so that a look at
+/// a small edit of a huge scene costs what the edit does. `None` when the
+/// lists don't know, or items came, went or moved: compare them all.
+fn touched_items<'a>(before: &'a Scene, after: &'a Scene) -> Option<Vec<(&'a Item, &'a Item)>> {
+    let touched = after.items.may_differ(&before.items)?;
+    if before.items.len() != after.items.len() {
+        return None;
+    }
+    let pairs: Option<Vec<_>> = touched
+        .iter()
+        .map(|&i| Some((before.items.get(i as usize)?, after.items.get(i as usize)?)))
+        .collect();
+    pairs.filter(|pairs| in_step(pairs.iter().copied()))
+}
+
 fn item_differences(before: &Scene, after: &Scene, changes: &mut Vec<Change>) {
     let mut changed: BTreeMap<u64, BTreeSet<&'static str>> = BTreeMap::new();
     let mut added = Vec::new();
@@ -210,13 +230,13 @@ fn item_differences(before: &Scene, after: &Scene, changes: &mut Vec<Change>) {
                 changed.entry(new.id).or_default().extend(parts);
             }
         };
-        let in_step = before.items.len() == after.items.len()
-            && before
-                .items
-                .iter()
-                .zip(after.items.iter())
-                .all(|(a, b)| a.id == b.id);
-        if in_step {
+        if let Some(pairs) = touched_items(before, after) {
+            for (old, new) in pairs {
+                compare(old, new);
+            }
+        } else if in_step(before.items.iter().zip(after.items.iter()))
+            && before.items.len() == after.items.len()
+        {
             for (old, new) in before.items.iter().zip(after.items.iter()) {
                 compare(old, new);
             }
@@ -411,6 +431,58 @@ mod tests {
         }
     }
 
+    /// One command names the items it touched; two between looks, or an
+    /// item added, removed or moved in the list, compare them all. The
+    /// answer is the same.
+    #[test]
+    fn a_look_from_the_touched_items_finds_what_a_full_one_does() {
+        let mut e = Editor::default();
+        for _ in 0..4 {
+            e.dispatch(Command::NewMesh).unwrap();
+        }
+        let ids: Vec<u64> = e.scene.items.iter().map(|i| i.id).collect();
+        let mv = |e: &mut Editor, item: u64, x: f64| {
+            let mut transform = e.scene.item(item).unwrap().transform.clone();
+            transform.translation.x = x;
+            e.dispatch(Command::ItemTransform { item, transform })
+                .unwrap();
+        };
+        let moved = |id: u64| json!({"id": id, "what": ["transform"]});
+        let mut w = Watcher::new(&mut e);
+        let before = e.scene.clone();
+        mv(&mut e, ids[1], 2.);
+        let touched = touched_items(&before, &e.scene).expect("the command left a trail");
+        assert!(touched.len() < ids.len());
+        let found = w.look(&mut e, true);
+        assert_eq!(
+            find(&found, "item_changed"),
+            &json!({"items": [moved(ids[1])]})
+        );
+        e.dispatch(Command::Undo).unwrap();
+        let found = w.look(&mut e, true);
+        assert_eq!(
+            find(&found, "item_changed"),
+            &json!({"items": [moved(ids[1])]})
+        );
+        let before = e.scene.clone();
+        mv(&mut e, ids[2], 3.);
+        mv(&mut e, ids[0], 4.);
+        assert!(touched_items(&before, &e.scene).is_none());
+        let found = w.look(&mut e, true);
+        assert_eq!(
+            find(&found, "item_changed"),
+            &json!({"items": [moved(ids[0]), moved(ids[2])]})
+        );
+        let before = e.scene.clone();
+        e.scene.items.rebase();
+        e.scene.items[0] = before.items[1].clone();
+        e.scene.items[1] = before.items[0].clone();
+        assert!(
+            touched_items(&before, &e.scene).is_none(),
+            "moved in the list"
+        );
+    }
+
     #[test]
     fn moving_in_time_is_not_an_edit_of_what_is_animated() {
         let mut e = Editor::default();
@@ -529,7 +601,12 @@ mod tests {
         middle("after moving one item", &mut |e, i| {
             let mut transform = first.transform.clone();
             transform.translation.x = i as f64 + 1.;
-            e.scene.item_mut(first.id).unwrap().transform = transform;
+            let item = first.id;
+            e.dispatch(Command::ItemTransform { item, transform })
+                .unwrap();
+        });
+        middle("after undoing it", &mut |e, _| {
+            e.dispatch(Command::Undo).unwrap();
         });
         middle("while dragging an item with Move", &mut |e, i| {
             if i == 0 {

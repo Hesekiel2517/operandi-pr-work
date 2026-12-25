@@ -100,6 +100,31 @@ fn run_tool(
     bytes_of(&answer)
 }
 
+/// An event for a kit's tool: `(event, values, context)`. Both packets are
+/// [`operandi_kit_api::tool_event::pack`]s.
+pub(crate) fn tool_event(
+    callback: &Py<PyAny>,
+    arguments: &serde_json::Value,
+    packet: &[u8],
+) -> Result<Vec<u8>, String> {
+    use operandi_kit_api::tool_event::{pack, unpack};
+    Python::attach(|py| {
+        let run = || {
+            let function = callback.bind(py);
+            if let Some(tool) = arguments.get("tool") {
+                return run_tool(function, packet, &serde_json::Value::Null, None, tool);
+            }
+            let (told, mesh) = unpack(packet).map_err(PyRuntimeError::new_err)?;
+            let answer = py
+                .import("operandi_mesh")?
+                .call_method1("_run_event", (function, told, PyBytes::new(py, mesh)))?;
+            let (step, meshes): (String, Bound<'_, PyAny>) = answer.extract()?;
+            Ok(pack(&step, &bytes_of(&meshes)?))
+        };
+        run().map_err(|e| short(py, &e))
+    })
+}
+
 /// A step of a kit in this process with `data = "full"`:
 /// `(mesh, values, time)`, as without it.
 pub(crate) fn run_step(call: &FullOpCall<'_>) -> Result<Vec<u8>, String> {

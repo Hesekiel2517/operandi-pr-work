@@ -331,10 +331,12 @@ impl Editor {
         self.identities.current = state.identities;
         self.identities.observe(&self.scene)?;
         match state.session {
-            ReopenSession::Live(l, relax) => {
+            ReopenSession::Live(mut l, relax) => {
                 if l.tool.is_transform() {
                     self.session.last_transform_step = state.transform;
                 }
+                // What a kit had yet to answer then is long answered.
+                l.kit_events.clear();
                 self.session.live = Some(*l);
                 self.restore_relax_display(relax);
             }

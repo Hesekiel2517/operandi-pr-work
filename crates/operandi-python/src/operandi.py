@@ -562,14 +562,16 @@ def selection_op(op, **args):
     return _bridge("selection_op", dict(args, op=op))
 
 
-def tool_run(tool, params=None, falloffs=None, action_center=None):
+def tool_run(tool, params=None, falloffs=None, action_center=None, events=None):
     """Runs an interactive tool once on the current selection and drops it
     (one undo step): activate, set params, apply. Parameters not given take
     the tool's Reset values. Same tools and params as the MCP bridge's
     tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}})
-    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01})."""
-    return _bridge("tool_run", {"tool": tool, "params": params,
-                                "falloffs": falloffs, "action_center": action_center})
+    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}). A kit's tool that
+    reacts to clicks also takes events, e.g. [{"kind": "press", "position":
+    [0, 0, 0]}, {"kind": "release", "position": [0, 0, 0]}]."""
+    return _bridge("tool_run", {"tool": tool, "params": params, "falloffs": falloffs,
+                                "action_center": action_center, "events": events})
 
 
 def meshop_set(op, values):
@@ -1317,8 +1319,8 @@ def every(seconds, fn, label="Kit", kit=None):
 _CHANGE_KINDS = (
     "item_added", "item_changed", "item_removed", "material_changed",
     "mode_changed", "playback", "render_finished", "render_started",
-    "scene_loaded", "scene_saved", "selection_changed", "time_changed",
-    "tool_changed", "tool_values")
+    "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
+    "time_changed", "tool_changed", "tool_values")
 
 
 class _Subscription:
@@ -1375,7 +1377,8 @@ def on(kind, fn, items=None, what=None, kit=None):
     "tool_values": tool and values. "time_changed": frame. "playback":
     playing. "scene_loaded" (opened, new, or another tab) and
     "scene_saved": path. "render_started": path. "render_finished": path,
-    error (None when it worked) and seconds.
+    error (None when it worked) and seconds. "settings_changed": keys, of
+    this kit's own settings.
     cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
     kit's own job, so a kit can pass over what it did itself.
     With items= (a list of ids) and what= (a word or a list) fn hears only

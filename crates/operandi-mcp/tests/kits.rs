@@ -47,6 +47,11 @@ folder = "Deform"
 callback = "lift"
 effect = "positions"
 
+[[tool]]
+id = "drop_pins"
+label = "Drop Pins"
+events = "pin"
+
 [[channel_driver]]
 id = "double"
 version = 1
@@ -79,6 +84,14 @@ def lift(arguments, packet):
 
 def double(arguments, bulk):
     return [{'type': 'number', 'value': 2 * arguments['inputs'][0]['value']}], b''
+
+def pin(event, values, context):
+    pins = context.state or []
+    if event.kind == 'press':
+        pins.append(event.position)
+    return {'state': pins, 'plan': [
+        {'kind': 'item', 'key': str(n), 'type': 'locator', 'name': f'Pin {n}', 'position': at}
+        for n, at in enumerate(pins)]}
 
 def tick():
     if not os.path.exists(FOLDER + '/ticked'):
@@ -194,6 +207,34 @@ fn an_approved_kits_commands_steps_and_drivers_run_without_a_window() {
     let error = lines[8]["error"].as_str().unwrap();
     assert!(error.contains("no luck"), "{all}");
     assert!(data.0.join("stopped").exists(), "{all}");
+}
+
+#[test]
+fn tool_run_sends_clicks_to_a_kits_tool() {
+    let data = data("events", false);
+    std::fs::write(data.0.join("ticked"), "").unwrap();
+    let click = |x: f64| {
+        let at = |kind: &str| json!({"kind": kind, "position": [x, 0.0, 0.0]});
+        [at("press"), at("release")]
+    };
+    let run = |tool: &str, events: Value| json!({"tool": "tool_run", "arguments": {"tool": tool, "events": events}});
+    let pins = "kit.headless_kit.drop_pins";
+    let (lines, stderr) = recipe(
+        &data.0,
+        json!([
+            run(pins, json!([click(1.0), click(2.0)].concat())),
+            {"tool": "scene_info", "arguments": {}},
+            run("TransformMove", json!(click(1.0))),
+        ]),
+    );
+    let all = format!("{lines:#?}\n{stderr}");
+    assert_eq!(lines[0]["ok"], true, "{all}");
+    let items = lines[1]["result"]["items"].as_array().unwrap();
+    let pins = items.iter().filter_map(|i| i["name"].as_str());
+    let pins: Vec<_> = pins.filter(|name| name.starts_with("Pin")).collect();
+    assert_eq!(pins, ["Pin 0", "Pin 1"], "{all}");
+    let error = lines[2]["error"].as_str().unwrap();
+    assert!(error.contains("events are for a kit's tool"), "{all}");
 }
 
 #[test]

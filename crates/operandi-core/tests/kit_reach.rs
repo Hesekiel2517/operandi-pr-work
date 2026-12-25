@@ -231,7 +231,7 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
-            "Pictures on the kit's own buttons (`iconFile`, `icon`)",
+            "Pictures on the kit's own buttons and tools (`iconFile`, `icon`)",
             Yes,
             "",
             ("crates/operandi-app/src/kits/kit_icons.rs", "fn picture("),
@@ -261,6 +261,15 @@ fn reach() -> Vec<Reach> {
             (
                 "crates/operandi-core/src/kits/kit_tool_decl.rs",
                 "pub struct ToolDecl",
+            ),
+        ),
+        r(
+            "Tools that react to clicks, drags and keys",
+            Yes,
+            "[[tool]]",
+            (
+                "crates/operandi-core/src/editor/kit_event_tool.rs",
+                "pub fn kit_event(",
             ),
         ),
         r(

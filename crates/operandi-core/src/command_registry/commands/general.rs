@@ -78,6 +78,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("tool", TEXT, N), arg("attr", TEXT, N), arg("value", TEXT, N)])
         .query()
         .example("tool.attr poly.spikey factor ?").undo(),
+    crate::commands::kit_event_command::ENTRY,
     script("tool.reset", Tools, "Resets the active tool's settings.")
         .args(&[opt("tool", TEXT, N, None)]).undo(),
     // MN-05: Edit > Reset Tool Attributes and its key (SC-083).

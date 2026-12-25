@@ -82,6 +82,8 @@ pub enum Handles<'a> {
     Declared(&'a [HandleId]),
     /// Any handle refuses the list.
     Refused,
+    /// The list names its own; several marks may be one handle.
+    Own,
     /// Handles aren't read (widget canvases use hit regions instead).
     Ignored,
 }
@@ -110,6 +112,19 @@ impl<'a> Profile<'a> {
             ring_normal: true,
             meshes: false,
             colors: false,
+        }
+    }
+
+    /// What an event tool draws (kit_tool_events.rs). It is as long as the
+    /// tool needs: a pen has a mark for every point.
+    pub fn event_tool() -> Self {
+        /// About sixteen thousand points or lines.
+        const MAX_EVENT_TOOL_BYTES: usize = 1 << 20;
+        Self {
+            handles: Handles::Own,
+            max_primitives: None,
+            max_bytes: Some(MAX_EVENT_TOOL_BYTES),
+            ..Self::tool(&[])
         }
     }
 

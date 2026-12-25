@@ -577,9 +577,10 @@ impl Operandi {
             && self.open_dialog().is_none()
             && self.navigation.is_none()
             && self.editor.selection_start.is_none();
+        // `tool.event` is for the tool that is on, as the falloff's are.
         let route = if matches!(
             entry.name,
-            "operandi.falloff.setCurve" | "operandi.falloff.getCurve"
+            "operandi.falloff.setCurve" | "operandi.falloff.getCurve" | "tool.event"
         ) {
             "app_command"
         } else {

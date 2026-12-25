@@ -505,8 +505,8 @@ pub(crate) fn info(tool: Tool) -> &'static ToolInfo {
         .expect("every Tool has a TOOLS entry (checked by tests)")
 }
 
-/// The entry of a kit's tool, made once. The icon is a placeholder until
-/// kits can bring their own.
+/// The entry of a kit's tool, made once. The icon stands in for a kit's own
+/// picture, which buttons show (`Operandi::control_picture_file`).
 fn kit_info(tool: operandi_core::kit_tools::KitTool) -> &'static ToolInfo {
     thread_local! {
         static MADE: std::cell::RefCell<Vec<&'static ToolInfo>> = const { std::cell::RefCell::new(Vec::new()) };
