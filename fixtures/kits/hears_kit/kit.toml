@@ -17,3 +17,15 @@ label = "Make"
 [[python.command]]
 name = "listenFewer"
 label = "Listen Fewer"
+
+[[python.command]]
+name = "keep"
+label = "Keep"
+
+[[setting]]
+key = "speed"
+label = "Speed"
+kind = "count"
+default = 1
+min = 0
+max = 10
