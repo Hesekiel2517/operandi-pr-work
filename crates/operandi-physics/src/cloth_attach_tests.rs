@@ -285,3 +285,39 @@ both_solvers! {
         }
     }
 }
+
+both_solvers! {
+    fn leaves_touching_their_core_dont_push_it_away() {
+        // The same lettuce with Push Bodies and collisions on: the leaves
+        // grow from the same spot inside the core, so their roots start
+        // inside it and inside each other. Neither the core nor the other
+        // leaf may push them off.
+        let frames = 16;
+        let drop = 3.0;
+        let touching = |id, dir| {
+            let mut leaf = leaf(id, [0.0, drop, 0.0], dir, 0.12);
+            leaf.collide = true;
+            leaf.push_bodies = true;
+            leaf
+        };
+        let mut setup = scene(touching(CLOTH, [1.0, 0.0]), frames);
+        setup.cloths.push(touching(CLOTH + 1, [-1.0, 0.0]));
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        core.may_sleep = false;
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        for frame in [2, 4, 8, frames] {
+            let v = state(&sim, frame, LOAD).velocity.linear;
+            let all = &sim.frame(frame).unwrap().state.cloths;
+            let off = (all.iter().flat_map(|c| c.velocities.iter()))
+                .map(|p| length(*p, v))
+                .fold(0.0f32, f32::max);
+            let fall = (frame - 1) as f32 / SECOND as f32 * 9.81;
+            println!("frame {frame}: core falls at {:.2} m/s (free fall {fall:.2}), leaves off it by {off:.3} m/s", -v[1]);
+            assert!(off < 0.2, "frame {frame}: a leaf moves {off} m/s off the core");
+            assert!((-v[1] - fall).abs() < 0.3, "frame {frame}: the core falls at {} m/s", -v[1]);
+        }
+    }
+}

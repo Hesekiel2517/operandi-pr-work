@@ -184,10 +184,12 @@ pub(crate) fn pull(
     }
 }
 
-/// Whether point `i` is attached to `body`: it doesn't meet that body.
-pub(crate) fn ties(attached: &[Attached], i: usize, body: BodyId) -> bool {
-    (attached.binary_search_by_key(&(i as u32), |a| a.point))
-        .is_ok_and(|k| attached[k].body == body)
+/// Whether the cloth is attached to `body`: then it doesn't meet that
+/// body at all. The two move as one; a cloth pushed out of the body it is
+/// tied to (leaves round a lettuce core start inside it) pulled the body
+/// after it through the ties, so the pair pushed itself along.
+pub(crate) fn tied_to(attached: &[Attached], body: BodyId) -> bool {
+    attached.iter().any(|a| a.body == body)
 }
 
 /// Two attached points and the most the cloth lets them be apart.
