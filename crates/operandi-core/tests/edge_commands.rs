@@ -141,6 +141,90 @@ fn join_moves_the_first_edge_onto_the_second_or_averages() {
     assert!(edge_command_geometry(&m, &[(1, 2)], EdgeCommand::Join).is_err());
 }
 
+/// Ten quads in a row; the points of the lower side are 0 to 10, at x = 0
+/// to 10.
+fn row_of_ten() -> Mesh {
+    let side = |y: f64| (0..=10).map(move |x| [f64::from(x), y, 0.]);
+    let points: Vec<[f64; 3]> = side(0.).chain(side(1.)).collect();
+    let quads: Vec<[u32; 4]> = (0..10).map(|x| [x, x + 1, x + 12, x + 11]).collect();
+    let faces: Vec<&[u32]> = quads.iter().map(|q| &q[..]).collect();
+    mesh(&points, &faces)
+}
+
+/// Where the lower side's points are, in order.
+fn lower_side(m: &Mesh) -> Vec<f64> {
+    let mut x: Vec<f64> = m
+        .vertices
+        .iter()
+        .filter(|p| p.y == 0.)
+        .map(|p| p.x)
+        .collect();
+    x.sort_by(f64::total_cmp);
+    x
+}
+
+/// KC-05 e and f: Join pairs edges by selection order, from the last back.
+#[test]
+fn join_pairs_edges_by_selection_order() {
+    type Pairs<'a> = &'a [(u32, u32)];
+    let cases: [(Pairs, Pairs); 16] = [
+        // An open chain picked from its first edge to its last.
+        (&[(0, 1), (1, 2)], &[(0, 2)]),
+        (&[(0, 1), (1, 2), (2, 3)], &[(1, 3)]),
+        (&[(0, 1), (1, 2), (2, 3), (3, 4)], &[(2, 4)]),
+        (&[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)], &[(3, 5)]),
+        // From its last edge to its first.
+        (&[(2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+        (&[(3, 4), (2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+        (&[(4, 5), (3, 4), (2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+        // From the middle outwards.
+        (&[(1, 2), (0, 1), (2, 3)], &[(0, 2), (1, 3)]),
+        (&[(1, 2), (2, 3), (0, 1), (3, 4)], &[(0, 3), (1, 4)]),
+        (
+            &[(2, 3), (1, 2), (3, 4), (0, 1), (4, 5)],
+            &[(0, 4), (1, 5), (2, 3)],
+        ),
+        // Separate edges and chains.
+        (&[(1, 2), (5, 6)], &[(1, 5), (2, 6)]),
+        (&[(1, 2), (2, 3), (6, 7), (7, 8)], &[(1, 3), (6, 8)]),
+        (&[(0, 1), (3, 4), (7, 8)], &[(3, 7), (4, 8)]),
+        (&[(1, 2), (2, 3), (3, 4), (7, 8)], &[(3, 7), (4, 8)]),
+        (&[(7, 8), (1, 2), (2, 3), (3, 4)], &[(1, 7), (2, 4)]),
+        // Which end of an edge comes first makes no difference.
+        (&[(1, 0), (2, 1), (2, 3)], &[(1, 3)]),
+    ];
+    let m = row_of_ten();
+    for (picked, pairs) in cases {
+        for command in [EdgeCommand::JoinAveraged, EdgeCommand::Join] {
+            let (out, _) = run(&m, picked, command);
+            // Average: the pair's middle. Off: the point on the edge picked
+            // later stays put.
+            let picked_at = |v: u32| picked.iter().rposition(|&(a, b)| a == v || b == v).unwrap();
+            let mut expected = lower_side(&m);
+            for &(a, b) in pairs {
+                expected.retain(|&x| x != f64::from(a) && x != f64::from(b));
+                expected.push(if command == EdgeCommand::JoinAveraged {
+                    f64::from(a + b) / 2.
+                } else if picked_at(a) > picked_at(b) {
+                    f64::from(a)
+                } else {
+                    f64::from(b)
+                });
+            }
+            expected.sort_by(f64::total_cmp);
+            assert_eq!(lower_side(&out), expected, "{command:?} of {picked:?}");
+        }
+    }
+}
+
+/// Where a closed ring starts isn't measured (EJ-Q02): Join refuses it.
+#[test]
+fn join_refuses_a_closed_ring() {
+    let ring = [(0, 1), (1, 12), (12, 11), (11, 0)];
+    let error = edge_command_geometry(&row_of_ten(), &ring, EdgeCommand::Join).unwrap_err();
+    assert!(error.contains("closed ring"), "{error}");
+}
+
 #[test]
 fn grow_quads_matches_the_preceding_row() {
     let m = mesh(
