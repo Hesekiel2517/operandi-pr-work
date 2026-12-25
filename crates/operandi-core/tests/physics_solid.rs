@@ -239,3 +239,50 @@ fn a_caged_sphere_lands_whole() {
         .fold(f64::MAX, f64::min);
     assert!(low > -0.02 && low < 0.03, "it rests on the floor: {low}");
 }
+
+/// Make Solid Body starts a closed mesh filled, with VBD, caged once the
+/// mesh is detailed; refuses an open mesh and undoes in one step.
+#[test]
+fn make_solid_body_fills_closed_meshes_only() {
+    let mut e = Editor::default();
+    let small = add_box(&mut e, "Small", dvec3(0., 1., 0.), DVec3::splat(0.4));
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.make item:{small} preset:solidBody"),
+    );
+    let c = e.scene.item(small).unwrap().cloth().unwrap().clone();
+    assert!(c.solid.on && !c.solid.cage);
+    assert_eq!(c.method, physics_cloth::ClothMethod::Vbd);
+
+    e.dispatch(Command::NewMesh).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    let mesh = segmented_cube(DVec3::ZERO, DVec3::splat(0.4), [16; 3]).unwrap();
+    assert!(mesh.vertices.len() >= physics_cloth_solid::CAGE_FROM_POINTS);
+    item.mesh = mesh.into();
+    let detailed = item.id;
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.make item:{detailed} preset:solidBody"),
+    );
+    let c = e.scene.item(detailed).unwrap().cloth().unwrap();
+    assert!(c.solid.on && c.solid.cage, "a detailed mesh starts caged");
+    e.dispatch(Command::Undo).unwrap();
+    assert!(
+        e.scene.item(detailed).unwrap().cloth().is_none(),
+        "one undo step"
+    );
+
+    let open = add_box(&mut e, "Open", dvec3(1., 1., 0.), DVec3::splat(0.4));
+    let item = e.scene.item_mut(open).unwrap();
+    let mut mesh = (*item.mesh).clone();
+    let mut faces = mesh.faces.to_vec();
+    faces.pop();
+    mesh.faces = faces.into();
+    item.mesh = mesh.into();
+    let refused = err(
+        &mut e,
+        &format!("operandi.physics.cloth.make item:{open} preset:solidBody"),
+    );
+    assert!(refused.contains("closed"), "{refused}");
+    assert!(e.scene.item(open).unwrap().cloth().is_none());
+}

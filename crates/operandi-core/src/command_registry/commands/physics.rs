@@ -62,7 +62,7 @@ const CLOTH_MAKE_ARGS: &[JsonArg] = &[
     jopt(
         "preset",
         "string",
-        "cloth (default) or softBody: Keep Shape 0.5, stiffer bend and stretch.",
+        "cloth (default), softBody: Keep Shape 0.5, stiffer bend and stretch, or solidBody: Solid on with VBD (Cage on from 1000 points; closed meshes only).",
     ),
     ITEM,
 ];
@@ -629,7 +629,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.physics.emitter.set attr:rate value:200"),
     script("operandi.physics.cloth.make", Items, "Makes the selected meshes cloth the solver moves; adds a Dynamics Solver when the scene has none.")
         .on_editor(
-            "Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape. Adds a Dynamics Solver when the scene has none. One undo step.",
+            "Make the selected (or given) meshes cloth: their polygons stretch, bend, fall and collide with the physics bodies, their lines (polylines, two-point polygons) hang as ropes, and points in their Pin map follow the item. preset:softBody starts them as soft bodies that keep their shape, preset:solidBody as solid bodies filled with tetrahedra. Adds a Dynamics Solver when the scene has none. One undo step.",
             CLOTH_MAKE_ARGS,
             crate::physics_commands::run,
         )

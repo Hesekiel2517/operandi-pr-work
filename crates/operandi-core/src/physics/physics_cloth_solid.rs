@@ -14,7 +14,30 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
+use crate::physics_cloth::{ClothMethod, ClothSettings};
 use crate::scene::{Item, Scene};
+
+/// From this many mesh points Make Solid Body starts with Cage on: a fill
+/// with every point a corner gets slow past it (a few thousand points of
+/// a 40 cm ball took seconds a frame).
+pub const CAGE_FROM_POINTS: usize = 1000;
+
+impl ClothSettings {
+    /// A solid body's start for a mesh of `points` points: filled with
+    /// tetrahedra and solved with VBD, which keeps stiff solids stiff at
+    /// few substeps; caged when the mesh is detailed (Make Solid Body).
+    pub fn solid_body(points: usize) -> Self {
+        Self {
+            method: ClothMethod::Vbd,
+            solid: SolidFill {
+                on: true,
+                cage: points >= CAGE_FROM_POINTS,
+                ..SolidFill::default()
+            },
+            ..Self::default()
+        }
+    }
+}
 
 /// A cloth's solid fill. Left out of the file while it is the default.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

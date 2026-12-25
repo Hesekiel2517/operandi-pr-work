@@ -36,10 +36,9 @@ A soft body is a closed mesh that keeps its form: it falls, lands, wobbles and t
 
 A soft body made this way is a skin. For something with real volume inside, such as flesh, rubber, a foam cushion or a jelly, fill it:
 
-1. Make a closed mesh cloth (or a soft body) as above.
-2. On the Cloth tab, turn on **Solid** in the **Solid** section.
-3. Set **Tetrahedron Size** to about a tenth of the body's thickness. The solver fills the mesh with points about that far apart and joins them and the mesh's own points into tetrahedra.
-4. Set the material: **Density** (kg/m³), **Stiffness** and **Poisson's Ratio**.
+1. Select a closed mesh and choose **Animate > Dynamics > Cloth > Make Solid Body**. It is cloth with **Solid** on and the **VBD** method; a mesh of 1000 points or more starts with **Cage** on. (Or make it cloth and turn on **Solid** in the Cloth tab's **Solid** section.) An open mesh can't be a solid body and says so.
+2. Set **Tetrahedron Size** to about a tenth of the body's thickness. The solver fills the mesh with points about that far apart and joins them and the mesh's own points into tetrahedra.
+3. Set the material: **Density** (kg/m³), **Stiffness** and **Poisson's Ratio**.
 
 **Stiffness** is the material's Young's modulus in pascals: about 10 000 for jelly, 100 000 for soft foam or flesh, a million and more for rubber. **Poisson's Ratio** is how much it bulges out when squeezed: 0 not at all, 0.4 like rubber, 0.49 keeps nearly all of its volume. A solid needs neither **Keep Shape** nor **Pressure**: a bar held at one end stands out and droops by as much as its thickness and stiffness allow, and a ball squashes on landing and springs back. **Mass**, **Stretch** and **Bend** are greyed while Solid is on.
 
@@ -47,7 +46,7 @@ Its mesh moves directly: the mesh's own points are corners of the tetrahedra, an
 
 For a detailed mesh, turn on **Cage**: the solver then fills a coarse cage of cubes, **Tetrahedron Size** apart, round the mesh and carries the mesh's points inside it, so a mesh of many thousand points simulates as fast as its cage. The mesh's own points do the colliding and push the cage round them, so the body rests on what it lands on while the cage's corners pass through. Pinned points pin the corners round them.
 
-The commands are `operandi.physics.cloth.set attr:solid value:true`, and `attr:tetSize`, `attr:cage`, `attr:density`, `attr:stiffness` and `attr:poisson`.
+The commands are `operandi.physics.cloth.make preset:solidBody`, `operandi.physics.cloth.set attr:solid value:true`, and `attr:tetSize`, `attr:cage`, `attr:density`, `attr:stiffness` and `attr:poisson`.
 
 ## Pin points
 
