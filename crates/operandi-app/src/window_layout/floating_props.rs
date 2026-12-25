@@ -5,7 +5,8 @@
 //! - Tool bar Compact or Collapsed: it opens by itself with a tool
 //!   (Auto-Show Tool Properties, on by default); Space hides it and brings
 //!   it back. Hidden, it stays hidden for that tool and returns with the
-//!   next one.
+//!   next one. While Space holds the Dynamic Toolbox open, it waits for
+//!   the release (space_hold.rs).
 //! - Tool bar Open: Space opens it as well as the docked Tool Properties.
 //! - With no tool on, Space shows the selected item's Name and Item
 //!   Transform in it, under the item's name.
@@ -78,12 +79,17 @@ impl Operandi {
     pub(crate) fn floating_props_shown(&mut self) -> bool {
         let tool = self.tool_is_active().then(|| self.tool_properties_title());
         let auto = self.floating_props_auto();
+        let waits = self.props_wait_for_toolbox();
         let state = &mut self.toolbar.floating;
         if state.tool != tool {
             state.tool = tool;
             state.hidden = false;
         }
-        if auto { !state.hidden } else { state.open }
+        if auto {
+            !state.hidden && !waits
+        } else {
+            state.open
+        }
     }
 
     /// Shows or hides the panel (Space; `None` switches it over). True

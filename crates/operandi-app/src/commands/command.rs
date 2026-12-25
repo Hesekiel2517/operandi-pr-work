@@ -746,6 +746,10 @@ impl Operandi {
                     fail(self, "No tool is active, so there is nothing to reset");
                 }
             }
+            // `a: b: t:` name one edge: core's form of the same command.
+            "edge.addloop" | "edge.addpoint" if edge_panel::names_one_edge(&args[1..]) => {
+                self.headless_command(trimmed);
+            }
             "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
             "edge.growquads" => {
                 self.quads_line(edges::quads_ui::QuadsKind::Grow, &args[1..]);

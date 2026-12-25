@@ -252,7 +252,7 @@ impl Editor {
     /// active mesh's `target` list (SI-10); the mode is left alone.
     /// Returns how many source elements were read, how many came out, and
     /// whether polygons with no outline gave every edge.
-    fn convert_selection(&mut self, from: Mode, target: Mode) -> (usize, usize, bool) {
+    pub(super) fn convert_selection(&mut self, from: Mode, target: Mode) -> (usize, usize, bool) {
         let mut ids: Vec<u64> = self.scene.selection.item.into_iter().collect();
         ids.extend(self.scene.selection.others.keys().copied());
         let (mut sources, mut made, mut no_outline) = (0, 0, false);
@@ -289,7 +289,7 @@ impl Editor {
     /// Back to mode `from` with the selection `was` made in it, where its
     /// elements still exist (SI-05, SI-06); the other lists (the tool's
     /// own result) stay as the edit left them.
-    fn restore_source(&mut self, from: Mode, was: &crate::scene::Selection) {
+    pub(super) fn restore_source(&mut self, from: Mode, was: &crate::scene::Selection) {
         let mut ids: Vec<u64> = was.item.into_iter().collect();
         ids.extend(was.others.keys().copied());
         for id in ids {

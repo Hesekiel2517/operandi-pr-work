@@ -17,6 +17,7 @@ pub(crate) mod history_policy;
 pub(crate) mod history_settings;
 pub mod journal_parts;
 pub(crate) mod kit_event_command;
+pub mod kit_falloff_line;
 pub(crate) mod kit_plan_command;
 pub mod persistence;
 pub mod scene_features;

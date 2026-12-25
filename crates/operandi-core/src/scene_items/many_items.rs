@@ -66,6 +66,7 @@ fn copy_item(scene: &mut Scene, id: u64, new: u64) -> Result<()> {
     scene.items.push(copy);
     // OH-Q11 (provisional): the copy hauls like its source.
     scene.copy_hauls(id, new);
+    scene.join_groups_of(id, new);
     scene.place_after(id, new);
     Ok(())
 }

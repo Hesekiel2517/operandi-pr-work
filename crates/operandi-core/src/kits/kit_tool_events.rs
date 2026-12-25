@@ -10,12 +10,13 @@
 //! The editor's side is `editor/kit_event_tool.rs`.
 use super::kit_draw_check::{self, Profile};
 use super::kit_tools::{Input, Made};
-use super::mesh_packet;
+use super::mesh_packet::{self, Picked};
+use crate::topology::edge_key;
 use crate::{Mesh, Result, Shared};
 use operandi_kit_api::interaction::DrawPrimitive;
 use operandi_kit_api::tool_event::{EventKind, ItemRef, PlanEntry, ToolEvent, ToolStep};
 use serde_json::{Map, Value};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -142,6 +143,9 @@ pub(crate) enum Step {
         item: Option<String>,
         made: Made,
     },
+    /// Elements of the active mesh.
+    Select(Picked),
+    SelectItems(Vec<ItemRef>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -217,6 +221,16 @@ impl Plan {
                     let packet = packet.ok_or("a mesh of the plan is missing its data")?;
                     Arc::new(read_mesh(item.as_ref(), packet, input)?)
                 }
+                PlanEntry::Select {
+                    points,
+                    edges,
+                    polygons,
+                    items,
+                    ..
+                } => {
+                    let step = read_selection((points, edges, polygons, items), input);
+                    Arc::new(step.map_err(|e| format!("\"{key}\" {e}"))?)
+                }
             };
             plan.check_order(key, &step)?;
             plan.steps.push((key.to_owned(), step));
@@ -230,22 +244,21 @@ impl Plan {
 
     /// A step can only name an item that an earlier one makes.
     fn check_order(&self, key: &str, step: &Step) -> Result<()> {
-        let names = match step {
-            Step::Item(item) => match &item.parent {
-                Some(ItemRef::New(name)) => Some(name),
-                _ => None,
-            },
-            Step::Channel {
-                item: ItemRef::New(name),
-                ..
-            } => Some(name),
-            Step::Channel { .. } => None,
-            Step::Mesh { item, .. } => item.as_ref(),
+        let new = |item: &'_ ItemRef| match item {
+            ItemRef::New(name) => Some(name.clone()),
+            ItemRef::Scene(_) => None,
         };
-        let Some(name) = names else { return Ok(()) };
-        match self.find(name).map(|step| &**step) {
-            Some(Step::Item(_)) => Ok(()),
-            _ => Err(format!(
+        let names: Vec<String> = match step {
+            Step::Item(item) => item.parent.iter().filter_map(new).collect(),
+            Step::Channel { item, .. } => new(item).into_iter().collect(),
+            Step::Mesh { item, .. } => item.iter().cloned().collect(),
+            Step::Select(_) => Vec::new(),
+            Step::SelectItems(items) => items.iter().filter_map(new).collect(),
+        };
+        let made = |name: &String| matches!(self.find(name).map(|s| &**s), Some(Step::Item(_)));
+        match names.iter().find(|name| !made(name)) {
+            None => Ok(()),
+            Some(name) => Err(format!(
                 "\"{key}\" is about the new item \"{name}\", which no earlier entry of the plan makes"
             )),
         }
@@ -281,6 +294,39 @@ fn read_mesh(item: Option<&ItemRef>, packet: &[u8], input: Option<&Input>) -> Re
         item: None,
         made: input.made(packet)?,
     })
+}
+
+type Given<'a, T> = &'a Option<Vec<T>>;
+
+/// A `select` entry: points, edges, polygons or items.
+fn read_selection(
+    given: (
+        Given<'_, u32>,
+        Given<'_, [u32; 2]>,
+        Given<'_, u32>,
+        Given<'_, ItemRef>,
+    ),
+    input: Option<&Input>,
+) -> Result<Step> {
+    let picked = match given {
+        (Some(points), None, None, None) => Picked::Points(once(points.iter().copied())),
+        (None, Some(edges), None, None) => {
+            Picked::Edges(once(edges.iter().map(|&[a, b]| edge_key(a, b))))
+        }
+        (None, None, Some(polygons), None) => Picked::Polygons(once(polygons.iter().copied())),
+        (None, None, None, Some(items)) => return Ok(Step::SelectItems(items.clone())),
+        _ => return Err("selects one of points, edges, polygons or items".into()),
+    };
+    if input.is_none() {
+        return Err("selects on the active mesh, so the tool needs mesh = true".into());
+    }
+    Ok(Step::Select(picked))
+}
+
+/// Each one once, in the kit's order: the last is the last one picked.
+fn once<T: Copy + Eq + std::hash::Hash>(all: impl Iterator<Item = T>) -> Vec<T> {
+    let mut seen = HashSet::new();
+    all.filter(|one| seen.insert(*one)).collect()
 }
 
 /// The events a live tool still has to answer, oldest first, and what it

@@ -7,7 +7,8 @@ impl Editor {
     /// Vertex Create: the points placed so far.
     pub(super) fn preview_vertex_create(&self, scene: &mut Scene, p: &Parameters) -> Result<()> {
         let item = scene.active().ok_or("Select a mesh for Create")?;
-        let local = scene.world_matrix(item.id)?.inverse();
+        // The points are in the work plane's axes, like a new shape (WPT-10).
+        let local = scene.world_matrix(item.id)?.inverse() * scene.workplane_origin_frame();
         let mut points: Vec<DVec3> = p
             .sketch_path
             .iter()
