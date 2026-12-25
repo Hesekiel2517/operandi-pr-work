@@ -416,13 +416,7 @@ impl Operandi {
             }
             ShaderKey::EnvironmentLayer(item, layer) => self
                 .select_environment_row(crate::environment_ui::EnvironmentRow::Layer(item, layer)),
-            ShaderKey::Graph(id) => {
-                let s = &mut self.shading;
-                s.environment = None;
-                s.selected.clear();
-                s.anchor = None;
-                s.graph = Some(id);
-            }
+            ShaderKey::Graph(id) => self.shading.pick_graph(id),
             _ => {}
         }
     }

@@ -315,6 +315,22 @@ fn channel_rows(ui: &mut egui::Ui, c: &mut Channel, light: &OpLight) -> (bool, b
                 changed = true;
             }
         }
+        ChannelKind::Gradient => {
+            // The shared gradient editor: a strip and its keys.
+            let Ok(mut curve) = py::gradient_keys(&c.value) else {
+                ui.label(format!("{label}: not a gradient"));
+                return (false, false);
+            };
+            let before = curve.clone();
+            ui.label(&label).on_hover_text(&tip);
+            dragged |=
+                crate::materials::gradient_ui::value_curve(ui, &format!("py-{name}"), &mut curve);
+            curve.sort();
+            if curve != before {
+                c.value = json!(curve.keys);
+                changed = true;
+            }
+        }
         ChannelKind::Xyz | ChannelKind::Rgb => {
             let axes = if c.kind == ChannelKind::Xyz {
                 ["X", "Y", "Z"]

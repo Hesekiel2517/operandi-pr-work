@@ -19,6 +19,9 @@ pub struct ToolSession {
     /// CS-01: the live tool is armed: picked, values editable, nothing
     /// drawn and the mesh as it was, until the first click or Apply.
     pub armed: Option<Tool>,
+    /// The live tool shows older falloff weights than its falloff asks for:
+    /// a kit still works on them (`editor/preview_falloff.rs`).
+    pub(crate) falloff_owed: crate::editor::preview_falloff::Owed,
     /// N25: Edge Extend was started by a click, so its rows exist even at
     /// zero offset (click_start.rs).
     pub extend_from_click: bool,

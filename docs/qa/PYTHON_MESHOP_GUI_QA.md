@@ -41,3 +41,21 @@ folder. Model layout.
 14. **Vertex Maps** on a sphere: the Vertex Map list shows Height,
     Normal Color, Inflate and Top View; Normal Color shows in Vertex Map
     shading.
+15. **Gradient Channel** on a 2 m sphere: **Properties** shows a **Lift**
+    curve strip with two keys and a key list. Drag the right key up: the
+    sphere's far points rise as you drag; release is one undo step.
+    Change a key's shape to Stepped: the result jumps.
+16. **Icosahedron**: with **Info** on, three crossing rectangles and the
+    edge lines; Info off: a closed icosahedron, shading facing out.
+17. **Detriangulate** on a triangulated plane (Triangulate it first, then
+    add the op): quads again. **Spin Edge** with the op's Selection
+    picking two neighbouring quads: the edge between them turns; Spin 2
+    turns it further.
+18. Add Particles (Physics), play to frame 30, link the Particles item
+    under the op's **Inputs** on an empty mesh, preset **Plexus**: lines
+    between nearby particles follow them as the timeline plays.
+    **Particle to Vert**, then a Replicator on that mesh: copies sit on
+    the particles, turned like them.
+19. **Recaman's Sequence** on an empty mesh: arcs along X. **ReOrient
+    Mesh** on an imported tilted part: pick three point numbers; the
+    part lies flat.

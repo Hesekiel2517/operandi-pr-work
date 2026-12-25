@@ -698,7 +698,7 @@ fn a_selection_that_makes_no_sense_changes_nothing() {
     ];
     for (n, (mut entry, expected)) in cases.into_iter().enumerate() {
         entry["kind"] = json!("select");
-        let kit = kit(&format!("wrong{n}"), PICKS, picker(json!([entry])));
+        let kit = kit(&format!("wrongpick{n}"), PICKS, picker(json!([entry])));
         let (mut e, _) = square();
         let before = e.scene.selection.clone();
         start(&mut e, &kit);

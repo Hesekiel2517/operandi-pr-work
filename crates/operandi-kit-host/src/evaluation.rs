@@ -1,6 +1,7 @@
 //! Evaluation calls share the supervised process and ordering of kit UI callbacks.
 use crate::callbacks::{CALLBACK_DEADLINE, CallbackHost, CallbackPort};
 use crate::tool_meshes::ToolMeshes;
+use operandi_core::kit_falloffs::KitFalloffs;
 use operandi_core::kit_tools::{self, KitTools};
 use operandi_core::kits::{
     kit_contract::KitContract,
@@ -22,7 +23,10 @@ pub(crate) struct Running {
     // Unregister operations before the worker connection is released.
     mesh_ops: Option<WorkerMeshOps>,
     selection_ops: Option<KitSelectionOps>,
-    tools: Option<(KitTools, Arc<ToolMeshes>)>,
+    tools: Option<KitTools>,
+    falloffs: Option<KitFalloffs>,
+    /// The meshes the worker keeps for its tools and falloffs.
+    meshes: Arc<ToolMeshes>,
     worker: Arc<Mutex<Worker>>,
     pub(crate) callbacks: CallbackHost,
     pub(crate) generation: KitGeneration,
@@ -47,16 +51,28 @@ impl Running {
         edits_channels: bool,
     ) -> Result<Self, String> {
         let generation = worker.generation();
+        let (jobs, abilities) = (worker.jobs(), worker.abilities());
+        let worker = Arc::new(Mutex::new(worker));
+        let callbacks = CallbackHost::default();
+        let active = Arc::new(AtomicBool::new(true));
+        let port = EvaluationPort {
+            worker: Arc::downgrade(&worker),
+            callbacks: callbacks.port(),
+            generation,
+            active: active.clone(),
+        };
         let mut running = Self {
             mesh_ops: None,
             selection_ops: None,
             tools: None,
-            jobs: worker.jobs(),
-            abilities: worker.abilities(),
-            worker: Arc::new(Mutex::new(worker)),
-            callbacks: CallbackHost::default(),
+            falloffs: None,
+            meshes: Arc::new(ToolMeshes::new(port)),
+            jobs,
+            abilities,
+            worker,
+            callbacks,
             generation,
-            active: Arc::new(AtomicBool::new(true)),
+            active,
         };
         if !contract.meshops.is_empty() {
             let (positions, mesh) = (running.port(), running.port());
@@ -76,16 +92,24 @@ impl Running {
             ));
         }
         if !contract.tools.is_empty() {
-            let meshes = Arc::new(ToolMeshes::new(running.port()));
-            let runner = meshes.clone();
-            let hears = meshes.clone();
+            let runner = running.meshes.clone();
+            let hears = running.meshes.clone();
             let runners = kit_tools::Runners {
                 evaluate: Box::new(move |call| runner.run(call)),
                 event: Box::new(move |call| hears.run_event(call)),
                 edits_channels,
             };
             let tools = KitTools::register_all(&contract.kit, &contract.tools, runners, true);
-            running.tools = Some((tools, meshes));
+            running.tools = Some(tools);
+        }
+        if !contract.falloffs.is_empty() {
+            let weighs = running.meshes.clone();
+            let runner = Box::new(move |call: &_| weighs.run_weights(call));
+            running.falloffs = Some(KitFalloffs::register(
+                &contract.kit,
+                &contract.falloffs,
+                runner,
+            ));
         }
         Ok(running)
     }
@@ -99,16 +123,14 @@ impl Running {
         }
     }
 
-    /// Lets the kit drop the meshes its tools are done with.
+    /// Lets the kit drop the meshes its tools and falloffs are done with.
     pub(crate) fn release_tool_meshes(&self) {
-        if let Some((_, meshes)) = &self.tools {
-            meshes.release();
-        }
+        self.meshes.release();
     }
 
     /// Whether Mesh Stacks may hold something of this kit's.
     pub(crate) fn has_mesh_ops(&self) -> bool {
-        self.mesh_ops.is_some() || self.selection_ops.is_some()
+        self.mesh_ops.is_some() || self.selection_ops.is_some() || self.falloffs.is_some()
     }
 
     pub(crate) fn jobs(&self) -> Jobs {
@@ -287,7 +309,10 @@ fn patience(kind: EvaluationKind, bytes: usize) -> Duration {
     const BYTES_PER_SECOND: usize = 4 * 1024 * 1024;
     if matches!(
         kind,
-        EvaluationKind::Mesh | EvaluationKind::ToolEvent | EvaluationKind::Selection
+        EvaluationKind::Mesh
+            | EvaluationKind::ToolEvent
+            | EvaluationKind::Falloff
+            | EvaluationKind::Selection
     ) {
         MESH + Duration::from_secs((bytes / BYTES_PER_SECOND) as u64)
     } else {

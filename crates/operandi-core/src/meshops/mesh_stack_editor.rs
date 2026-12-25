@@ -6,6 +6,7 @@ use crate::mesh_stack::{MeshOp, MeshStack, OpKind, OpStatus, SelectByIndex};
 use crate::meshop_selection::{SelKind, SelOp};
 use crate::meshop_selection_items::SelLink;
 use crate::meshop_types::SelElement;
+use crate::meshops::stack_leftovers::forget_steps;
 use crate::{Editor, Mode, Result};
 
 /// An op in a stack: its mesh item and its id there. Scripts write it
@@ -280,6 +281,9 @@ impl Editor {
         let stack = self.stack_mut(id);
         let op = stack.next_id;
         stack.next_id += 1;
+        // Files from before deleting a step cleared these can hold some.
+        forget_steps(&mut self.scene, id, &[op]);
+        let stack = self.stack_mut(id);
         stack.ops.insert(
             at,
             MeshOp {
@@ -318,6 +322,7 @@ impl Editor {
             let stack = self.stack_mut(r.item);
             stack.ops.retain(|o| o.id != r.op);
             self.drop_empty_stack(r.item);
+            forget_steps(&mut self.scene, r.item, &[r.op]);
             if self.meshop_row
                 == Some(OpRow {
                     item: r.item,
@@ -809,6 +814,7 @@ impl Editor {
                 stack.ops[n].kind.label()
             ));
         }
+        let frozen: Vec<u64> = stack.ops[..=i].iter().map(|o| o.id).collect();
         let above: Vec<MeshOp> = stack.ops[i + 1..].to_vec();
         let next_id = stack.next_id;
         let rest = (!above.is_empty()).then_some(MeshStack {
@@ -855,6 +861,7 @@ impl Editor {
             // The frozen mesh is new topology; lock and hide sets numbered
             // the old Base Mesh.
             target.elements = Default::default();
+            forget_steps(&mut self.scene, r.item, &frozen);
             if self.scene.selection.item == Some(r.item) {
                 self.scene.selection.vertices.clear();
                 self.scene.selection.edges.clear();

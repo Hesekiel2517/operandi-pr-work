@@ -225,6 +225,22 @@ pub(crate) struct InputOf {
 }
 
 impl Input {
+    /// A mesh with nothing of the scene around it but its place.
+    pub(crate) fn of_mesh(mesh: Shared<Mesh>, selection: Option<Picked>, place: Place) -> Self {
+        Self {
+            basis: next_basis(),
+            mesh,
+            scene: Scene::default(),
+            of: InputOf {
+                stamp: 0,
+                selection,
+                falloff: None,
+                symmetry: None,
+                place,
+            },
+        }
+    }
+
     /// The item whose mesh this is.
     pub(crate) fn item(&self) -> u64 {
         self.of.place.item
