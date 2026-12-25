@@ -116,6 +116,7 @@ impl Crown {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             rules: Vec::new(),
         }
     }

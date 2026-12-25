@@ -220,15 +220,21 @@ pub(crate) struct Probe {
 pub(crate) struct Push {
     pub linear: Vec3,
     pub angular: Vec3,
+    /// An angular impulse, N·m·s, that the solver turns with the body's
+    /// inertia (`HookPush::torque`); only step hooks give one.
+    pub torque: Vec3,
 }
 
 impl Push {
     pub fn is_zero(&self) -> bool {
-        self.linear == [0.0; 3] && self.angular == [0.0; 3]
+        self.linear == [0.0; 3] && self.angular == [0.0; 3] && self.torque == [0.0; 3]
     }
     /// The acceleration it stands for, for waking a sleeping body.
     pub fn strength(&self, h: f32) -> f32 {
-        (length(self.linear).max(length(self.angular))) / h
+        (length(self.linear)
+            .max(length(self.angular))
+            .max(length(self.torque)))
+            / h
     }
 }
 
@@ -564,6 +570,7 @@ fn add_hook_pushes(
             .linear
             .iter()
             .chain(&push.angular)
+            .chain(&push.torque)
             .all(|v| v.is_finite());
         let Ok(i) = probes.binary_search_by_key(&push.body, |p| p.id) else {
             continue;
@@ -571,6 +578,7 @@ fn add_hook_pushes(
         if finite {
             add(&mut pushes[i].linear, push.linear);
             add(&mut pushes[i].angular, push.angular);
+            add(&mut pushes[i].torque, push.torque);
         }
     }
 }
@@ -762,7 +770,11 @@ fn goal_push(goal: &GoalDesc, frame: i32, t: f32, p: &Probe, h: f32) -> Push {
     } else {
         [0.0; 3]
     };
-    Push { linear, angular }
+    Push {
+        linear,
+        angular,
+        torque: [0.0; 3],
+    }
 }
 
 /// The goal pose part way (`t`) through the step to `frame`: positions
