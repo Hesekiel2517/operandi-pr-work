@@ -11,6 +11,7 @@ mod dispatch;
 mod dispatch_commands;
 mod dispatch_items;
 mod dispatch_routes;
+mod falloff_commands;
 pub(crate) mod falloff_history;
 mod finish;
 mod history;
