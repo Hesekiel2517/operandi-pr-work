@@ -118,6 +118,7 @@ mod smoke_world;
 pub mod solver;
 mod spill;
 mod stepper;
+mod stepper_slices;
 mod usd_samples;
 pub mod values;
 mod whitewater;
