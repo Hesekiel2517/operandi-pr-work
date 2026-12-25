@@ -11,8 +11,8 @@
   undo step, so `command_exec::keep_last_selection` puts the last selection
   in the folded step. Undo is as it was.
 - `app_command` with an `operandi.python.run` line waits up to a minute
-  (`Wait::ScriptTurn`), as `python_run` does. Not new: a build from before
-  train dec25-b did it too. A script's end reaches the app on its next
+  (`Wait::ScriptTurn`), as `python_run` does. Not new: train dec25-b
+  itself (f87a321e2) does it too. A script's end reaches the app on its next
   frame; the refusal hit lines sent in between.
 - Tests: `a_folded_step_redoes_the_items_selected_after_its_last_edit`,
   `kits/kit_script_fixes_tests.rs`.
