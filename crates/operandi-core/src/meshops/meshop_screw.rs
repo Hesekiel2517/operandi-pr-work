@@ -32,7 +32,7 @@ pub const RESOLUTION_CUSTOM: u32 = 3;
 
 /// The parts in the Part choice's order (stored as an index: new ones go
 /// at the end).
-const PARTS: [PartKind; 11] = [
+const PARTS: [PartKind; 12] = [
     PartKind::Screw,
     PartKind::Nut,
     PartKind::Washer,
@@ -44,6 +44,7 @@ const PARTS: [PartKind; 11] = [
     PartKind::InsertNut,
     PartKind::AcornNut,
     PartKind::SpringWasher,
+    PartKind::ToothWasher,
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -391,6 +392,7 @@ pub(crate) fn entries() -> Vec<Arc<dyn OpDef>> {
                         "Nylon Insert Lock Nut (DIN 985)",
                         "Acorn Nut (DIN 1587)",
                         "Spring Lock Washer (DIN 127 B)",
+                        "Toothed Lock Washer (DIN 6798 A)",
                     ],
                 ),
                 Field::new(

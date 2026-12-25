@@ -131,6 +131,7 @@ pub mod procedural;
 pub mod reference_files;
 pub(crate) mod screw_fill;
 pub(crate) mod screw_heads;
+pub(crate) mod screw_lock_washers;
 pub(crate) mod screw_marks;
 pub(crate) mod screw_nuts;
 pub mod screw_parts;

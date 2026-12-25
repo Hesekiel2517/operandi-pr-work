@@ -14,7 +14,7 @@ use crate::screw_shells::{self, HexHead};
 use crate::screw_thread::{
     Body, BodySpec, Cap, EnvPoint, ThreadForm, ThreadMode, build_iso_body, env_length, envelope,
 };
-use crate::screw_uv::{CHART_MARK, CHART_SHANK};
+use crate::screw_uv::{CHART_HEAD, CHART_MARK, CHART_SHANK};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -80,6 +80,13 @@ pub struct Procedural {
     #[serde(default)]
     pub kreuz_mm: HashMap<String, f64>,
     pub raendel: Option<[f64; 4]>,
+    /// A square neck under the head (carriage bolts): [side, height] in
+    /// thread diameters.
+    pub vierkant: Option<[f64; 2]>,
+    /// Shoulder screws: [shoulder diameter, thread length] in mm by
+    /// thread size. The nominal length is the shoulder's.
+    #[serde(default)]
+    pub schulter_mm: HashMap<String, [f64; 2]>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -153,6 +160,8 @@ pub struct Catalog {
     pub hutmuttern: PartTable<[f64; 4]>,
     pub vierkantmuttern: PartTable<[f64; 2]>,
     pub federringe: PartTable<[f64; 3]>,
+    /// d1, d2, s in mm and the number of teeth.
+    pub zahnscheiben: PartTable<[f64; 4]>,
 }
 
 /// The thread sizes in the catalog's order. The op stores an index into
@@ -404,6 +413,61 @@ pub const NORM_SNAP: u32 = 2;
 pub const PIVOT_SEAT: u32 = 1;
 pub const PIVOT_TOP: u32 = 2;
 
+/// A carriage bolt head's bore, in thread diameters: inside the square
+/// neck's flats so the band between them has width everywhere.
+const NECK_BORE: f64 = 0.42;
+/// The short slope from the square neck's foot down to the shank, in
+/// thread diameters.
+const NECK_DROP: f64 = 0.05;
+
+/// A shoulder screw's shoulder radius and thread length (metres).
+pub fn shoulder_of(head: &Head, iso: &str) -> Option<(f64, f64)> {
+    let s = head.prozedural.as_ref()?.schulter_mm.get(iso)?;
+    Some((0.5 * s[0] * 1e-3, s[1] * 1e-3))
+}
+
+/// The square neck under a carriage bolt's head: from the head's bore
+/// ring (`head`, at `y_head`) out to the square, down its walls and in
+/// to a round ring of radius r at `y_foot`, which it returns.
+fn build_neck(
+    body: &mut Part,
+    head: &[u32],
+    side: f64,
+    r: f64,
+    (y_head, y_neck, y_foot): (f64, f64, f64),
+) -> Vec<u32> {
+    let angles: Vec<f64> = head
+        .iter()
+        .map(|&v| {
+            let p = body.points[v as usize];
+            (-p[2]).atan2(p[0])
+        })
+        .collect();
+    let mut ring = |rad: &dyn Fn(f64) -> f64, y: f64| -> Vec<u32> {
+        angles
+            .iter()
+            .map(|&th| {
+                let q = rad(th);
+                body.points.push([q * th.cos(), y, -q * th.sin()]);
+                body.points.len() as u32 - 1
+            })
+            .collect()
+    };
+    let square = |th: f64| crate::screw_shells::polygon_radius(side, th, 4);
+    let top = ring(&square, y_head);
+    let foot = ring(&square, y_neck);
+    let round = ring(&|_| r, y_foot);
+    for q in ring_quads(head, &top) {
+        body.push_poly(q, None, Piece::Head, CHART_HEAD);
+    }
+    for (a, b) in [(&top, &foot), (&foot, &round)] {
+        for q in ring_quads(a, b) {
+            body.push_poly(q, None, Piece::Shank, CHART_SHANK);
+        }
+    }
+    round
+}
+
 /// How finely a part is built.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Resolution {
@@ -482,6 +546,7 @@ pub enum PartKind {
     InsertNut,
     AcornNut,
     SpringWasher,
+    ToothWasher,
 }
 
 pub struct ScrewResult {
@@ -571,10 +636,12 @@ pub fn build_screw(prm: &ScrewParams) -> Result<ScrewResult, ScrewError> {
     };
     finish(&mut mesh, prm.uvs, shift);
     let total = top - tip;
-    let nominal = seat - tip;
+    // A shoulder screw is named by its shoulder's length.
+    let shoulder = shoulder_of(head, prm.iso);
+    let nominal = seat - tip - shoulder.map_or(0., |s| s.1);
     let norm = norm_label(&cat.norm_of(head, end));
     let label = format!(
-        "{}{} × {}  ·  {}{}  ·  {}  ·  overall {:.2} mm",
+        "{}{} × {}  ·  {}{}{}  ·  {}  ·  overall {:.2} mm",
         if norm.is_empty() || norm == "-" {
             String::new()
         } else {
@@ -584,6 +651,7 @@ pub fn build_screw(prm: &ScrewParams) -> Result<ScrewResult, ScrewError> {
         mm(nominal * 1e3),
         head_name(head),
         if serrated { " serrated" } else { "" },
+        shoulder.map_or(String::new(), |s| format!(", shoulder Ø{}", g(2e3 * s.0))),
         end_name(&end.key),
         total * 1e3
     );
@@ -787,6 +855,9 @@ fn procedural_head(
     let Some(spec) = &head.prozedural else {
         return Err(format!("Head '{}' has no procedural shape", head.key));
     };
+    if !spec.schulter_mm.is_empty() && !spec.schulter_mm.contains_key(iso) {
+        return Err(format!("The shoulder screw isn't made in {iso}"));
+    }
     let serr = serrated && head.serrated;
     let (a, b) = match spec.antrieb.as_deref() {
         Some("sechskant") => {
@@ -807,11 +878,17 @@ fn procedural_head(
         }
     };
     let scale = spec.skalierung.get(iso).copied().unwrap_or(1.);
+    // The bore the shank (or the shoulder, or the square neck) leaves.
+    let hole_r = match (spec.schulter_mm.get(iso), spec.vierkant) {
+        (Some(&[ds, _]), _) => 0.5 * ds * 1e-3,
+        (None, Some(_)) => NECK_BORE * d,
+        (None, None) => 0.5 * d,
+    };
     Ok(screw_heads::build_head(
         spec,
         d,
         (a * 1e-3, b * 1e-3),
-        0.5 * d,
+        hole_r,
         serr,
         screw_heads::HeadDetail {
             rays,
@@ -860,6 +937,17 @@ fn join_rings(body: &mut Part, lower: &[u32], upper: &[u32], r: f64, (y0, y1): (
     }
 }
 
+/// A ring of `n` points, radius `r`, at height `y`.
+fn shank_ring(body: &mut Part, n: usize, r: f64, y: f64) -> Vec<u32> {
+    (0..n)
+        .map(|j| {
+            let th = 2. * std::f64::consts::PI * j as f64 / n as f64;
+            body.points.push([r * th.cos(), y, -r * th.sin()]);
+            body.points.len() as u32 - 1
+        })
+        .collect()
+}
+
 /// A procedural head and the thread (and the plain shank of a partly
 /// threaded screw) as one closed body.
 #[allow(clippy::too_many_arguments)]
@@ -882,13 +970,20 @@ fn build_iso_welded(
         s.senk_hoehe.unwrap_or(0.) * d * s.skalierung.get(prm.iso).copied().unwrap_or(1.)
     });
     let hpart = &hmesh.part;
+    let shoulder = shoulder_of(head, prm.iso);
+    let neck = head.prozedural.as_ref().and_then(|s| s.vierkant);
+    // The square neck and the slope below it.
+    let neck_len = neck.map_or(0., |n| (n[1] + NECK_DROP) * d);
     let levels = (hmesh.ring.len() / segments_for(prm.res.segments)).trailing_zeros();
     // A short shank ring between thread and fillet holds the bands.
     let gap = 0.03 * d * f64::from(levels.max(1));
     let mut ln = target_nominal(prm, cat, head, warnings);
+    if let Some((_, b)) = shoulder {
+        ln += b; // the nominal length is the shoulder's
+    }
     // At least three pitches of thread above the end's shape.
-    let min_len =
-        (end_env_len + 3. * p).max(end_env_len + 3. * p - hmesh.ring_y + seat_l + senk + gap);
+    let min_len = (end_env_len + 3. * p)
+        .max(end_env_len + 3. * p - hmesh.ring_y + seat_l + senk + gap + neck_len);
     if ln < min_len {
         warnings.push(format!(
             "Length raised to the minimum {:.2} mm",
@@ -898,10 +993,14 @@ fn build_iso_welded(
     }
     let dy = ln - seat_l - senk; // seat (or flush edge) at y = ln
     let y_head = hmesh.ring_y + dy;
-    let y1 = y_head - gap;
-    // Partly threaded: the thread stops at b, a plain shank runs on.
-    let b = prm.thread_length;
-    let y_thread = if b > 0. && b < y1 - 3. * p {
+    let y_foot = y_head - neck_len;
+    let y1 = y_foot - gap;
+    // Partly threaded: the thread stops at b, a plain shank (or the
+    // shoulder) runs on.
+    let b = shoulder.map_or(prm.thread_length, |s| s.1);
+    let y_thread = if shoulder.is_some() {
+        b.min(y1 - p)
+    } else if b > 0. && b < y1 - 3. * p {
         b.max(end_env_len + 3. * p)
     } else {
         if b > 0. {
@@ -922,17 +1021,19 @@ fn build_iso_welded(
     let Some(mut ring_a) = top_ring else {
         return Err("Thread top not closed".into());
     };
-    let r = 0.5 * d;
+    let r = shoulder.map_or(0.5 * d, |s| s.0);
     if y_thread < y1 {
         // The shank: one row of quads up to the band.
         let n = ring_a.len();
-        let ring_s: Vec<u32> = (0..n)
-            .map(|j| {
-                let th = 2. * std::f64::consts::PI * j as f64 / n as f64;
-                body.points.push([r * th.cos(), y1, -r * th.sin()]);
-                body.points.len() as u32 - 1
-            })
-            .collect();
+        if shoulder.is_some() {
+            // The shoulder's flat end, out from the thread.
+            let ring_e = shank_ring(&mut body, n, r, y_thread);
+            for q in ring_quads(&ring_a, &ring_e) {
+                body.push_poly(q, None, Piece::Shank, CHART_HEAD);
+            }
+            ring_a = ring_e;
+        }
+        let ring_s = shank_ring(&mut body, n, r, y1);
         for q in ring_quads(&ring_a, &ring_s) {
             body.push_poly(q, None, Piece::Shank, CHART_SHANK);
         }
@@ -940,8 +1041,14 @@ fn build_iso_welded(
     }
     let base = body.points.len() as u32;
     body.append(hpart, Some(Piece::Head), dy);
-    let ring_b: Vec<u32> = hmesh.ring.iter().map(|i| base + i).collect();
-    join_rings(&mut body, &ring_a, &ring_b, r, (y1, y_head));
+    let mut ring_b: Vec<u32> = hmesh.ring.iter().map(|i| base + i).collect();
+    let mut y_b = y_head;
+    if let Some([side, h]) = neck {
+        let ys = (y_head, y_head - h * d, y_foot);
+        ring_b = build_neck(&mut body, &ring_b, side * d, r, ys);
+        y_b = y_foot;
+    }
+    join_rings(&mut body, &ring_a, &ring_b, r, (y1, y_b));
     add_marks(
         &mut body,
         prm,
@@ -1038,6 +1145,8 @@ pub fn head_name(head: &Head) -> &'static str {
         "inbus_flach" => "Hex Socket Low Head Cap Screw",
         "inbus_flansch" => "Hex Socket Flange Button Head Screw",
         "kreuz_trompete" => "Drywall Screw (Phillips Bugle Head)",
+        "schloss" => "Carriage Bolt",
+        "passschraube" => "Hex Socket Shoulder Screw",
         _ => "Screw",
     }
 }

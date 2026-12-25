@@ -188,6 +188,7 @@ fn open_edges(m: &Mesh) -> usize {
 /// helix and the head profile are sampled a little differently.
 const VOLUME_TOLERANCE: f64 = 5e-3;
 const BOUNDS_TOLERANCE: f64 = 1e-5;
+const CROSS_RECESS_TOLERANCE: f64 = 3e-2;
 
 fn bounds(m: &Mesh) -> (DVec3, DVec3) {
     m.vertices.iter().fold(
@@ -234,8 +235,15 @@ fn screw_parts_keep_the_kits_shape_with_fewer_polygons() {
         );
         assert_clean(&m, &what);
         let vol = volume(&m);
+        // The cross recess's sloped wings take less out of the head than
+        // the kit's straight walls.
+        let tol = if r.values.contains(r#""kopf": 16"#) {
+            CROSS_RECESS_TOLERANCE
+        } else {
+            VOLUME_TOLERANCE
+        };
         assert!(
-            (vol / r.volume - 1.).abs() <= VOLUME_TOLERANCE,
+            (vol / r.volume - 1.).abs() <= tol,
             "{what}: volume {vol} vs {}",
             r.volume
         );
@@ -324,7 +332,7 @@ fn rings_and_plain_threads_are_all_quads() {
 
 #[test]
 fn every_part_builds_a_clean_body_in_every_size_it_is_made_in() {
-    for part in 1..11 {
+    for part in 1..12 {
         let mut built = 0;
         for size in 0..26 {
             for res in [0, 2] {
@@ -352,6 +360,7 @@ fn new_parts_have_their_designations() {
         (8, "DIN 985"),
         (9, "DIN 1587"),
         (10, "DIN 127"),
+        (11, "DIN 6798 A"),
     ] {
         let (_, label, _) = op(json!({ "bauteil": part, "gewinde": 5 }))
             .build()
@@ -692,7 +701,7 @@ fn norm_check_warns_or_snaps_the_length() {
 #[test]
 fn values_out_of_range_fail_the_op() {
     for bad in [
-        json!({ "bauteil": 11 }),
+        json!({ "bauteil": 12 }),
         json!({ "gewinde": 99 }),
         json!({ "kopf": 99 }),
         json!({ "ende": 9 }),
@@ -733,4 +742,105 @@ fn op_id() -> String {
         .find(|d| d.label() == "Screw")
         .map(|d| d.id().to_string())
         .unwrap()
+}
+
+#[test]
+fn a_carriage_bolt_has_a_square_neck_under_its_head() {
+    let (m, label, warnings) = op(json!({ "kopf": 29, "gewinde": 5, "laenge": 0.03, "ende": 2 }))
+        .build()
+        .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(
+        label.contains("DIN 603") && label.contains("M6 × 30"),
+        "{label}"
+    );
+    assert_clean(&m, &label);
+    // The neck's corners stand out to half the square's diagonal (6 mm
+    // side), between the seat and 0.56 d below it.
+    let corner = 0.003 * std::f64::consts::SQRT_2;
+    let at_corner = m.vertices.iter().filter(|p| {
+        (DVec2::new(p.x, p.z).length() - corner).abs() < 1e-7 && p.y < 1e-9 && p.y > -0.004
+    });
+    assert!(at_corner.count() >= 8);
+}
+
+#[test]
+fn a_shoulder_screw_has_a_shoulder_and_a_short_thread() {
+    let (m, label, warnings) = op(json!({ "kopf": 30, "gewinde": 5, "laenge": 0.02, "ende": 2 }))
+        .build()
+        .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Named by the shoulder (8 mm × 20 mm), with an M6 × 11 mm thread.
+    assert!(
+        label.contains("M6 × 20") && label.contains("shoulder Ø8"),
+        "{label}"
+    );
+    assert_clean(&m, &label);
+    let (lo, _) = bounds(&m);
+    assert!((lo.y + 0.031).abs() < 1e-9, "{lo}");
+    let shoulder = m
+        .faces
+        .iter()
+        .filter(|f| f.part.as_deref() == Some("Shank"))
+        .flat_map(|f| f.vertices.iter())
+        .map(|&v| m.vertices[v as usize])
+        .filter(|p| p.y < 0. && DVec2::new(p.x, p.z).length() > 0.0035)
+        .collect::<Vec<_>>();
+    assert!(!shoulder.is_empty());
+    for p in shoulder {
+        assert!((DVec2::new(p.x, p.z).length() - 0.004).abs() < 1e-9, "{p}");
+    }
+    let e = op(json!({ "kopf": 30, "gewinde": 2 })).build().unwrap_err();
+    assert!(e.contains("isn't made in M3"), "{e}");
+}
+
+#[test]
+fn cross_recess_wings_slope_up_to_their_tips() {
+    // Pozidriv pan head M4: the recess floor under a wing's tip sits
+    // higher than at the centre.
+    let (m, _, _) = op(json!({ "kopf": 23, "gewinde": 3, "laenge": 0.012 }))
+        .build()
+        .unwrap();
+    let head: Vec<DVec3> = m
+        .faces
+        .iter()
+        .filter(|f| f.part.as_deref() == Some("Head"))
+        .flat_map(|f| f.vertices.iter())
+        .map(|&v| m.vertices[v as usize])
+        .collect();
+    let lowest_near = |r0: f64, r1: f64| {
+        head.iter()
+            .filter(|p| {
+                p.y > 0.0005 && {
+                    let r = DVec2::new(p.x, p.z).length();
+                    r >= r0 && r < r1
+                }
+            })
+            .map(|p| p.y)
+            .fold(f64::INFINITY, f64::min)
+    };
+    // The flat floor ends at about 0.55 mm; the wings reach 2.2 mm.
+    let (centre, tip) = (lowest_near(0.4e-3, 0.6e-3), lowest_near(2.0e-3, 2.3e-3));
+    assert!(tip > centre + 8e-4, "{centre} {tip}");
+}
+
+#[test]
+fn a_toothed_lock_washer_twists_its_teeth() {
+    let (m, label, _) = op(json!({ "bauteil": 11, "gewinde": 5 })).build().unwrap();
+    assert_clean(&m, &label);
+    let (lo, hi) = bounds(&m);
+    // 0.7 mm thick, the teeth's edges raised and sunk by 0.6 thickness.
+    assert!(lo.y.abs() < 1e-12, "{lo}");
+    assert!((hi.y - 0.0007 * 2.2).abs() < 1e-9, "{hi}");
+    let r_max = m
+        .vertices
+        .iter()
+        .map(|p| DVec2::new(p.x, p.z).length())
+        .fold(0., f64::max);
+    assert!((r_max - 0.0055).abs() < 1e-9, "{r_max}");
+    // Low resolution keeps three points per tooth.
+    let (low, _, _) = op(json!({ "bauteil": 11, "gewinde": 5, "aufloesung": 0 }))
+        .build()
+        .unwrap();
+    assert_eq!(low.faces.len(), 6 * 9 * 5);
 }

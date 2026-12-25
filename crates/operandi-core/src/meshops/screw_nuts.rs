@@ -212,6 +212,31 @@ fn build_washer(
         let label = format!("{}  ·  Spring Lock Washer {}  ·  {dims}", t.norm, prm.iso);
         return Ok((mesh, 2. * th * 1e-3, label));
     }
+    if prm.part == PartKind::ToothWasher {
+        let t = &cat.zahnscheiben;
+        let &[d1, d2, th, teeth] = t
+            .masse_mm
+            .get(prm.iso)
+            .ok_or_else(|| missing("toothed lock washer", prm.iso))?;
+        let teeth = teeth as usize;
+        let k = crate::screw_lock_washers::points_per_tooth(rays, teeth);
+        let mesh = crate::screw_lock_washers::build_tooth_washer(
+            d1 * 1e-3,
+            d2 * 1e-3,
+            th * 1e-3,
+            teeth,
+            k,
+        );
+        let dims = format!(
+            "d1 {} · d2 {} · s {} mm · {teeth} teeth",
+            g(d1),
+            g(d2),
+            g(th)
+        );
+        let label = format!("{}  ·  Toothed Lock Washer {}  ·  {dims}", t.norm, prm.iso);
+        let height = mesh.points.iter().map(|q| q[1]).fold(0., f64::max);
+        return Ok((mesh, height, label));
+    }
     let (spec, name) = if prm.part == PartKind::LargeWasher {
         (&cat.scheiben_gross, "Large Washer")
     } else {
@@ -234,7 +259,7 @@ pub fn build_nut_or_washer(
 ) -> Result<ScrewResult, ScrewError> {
     let washer = matches!(
         prm.part,
-        PartKind::Washer | PartKind::LargeWasher | PartKind::SpringWasher
+        PartKind::Washer | PartKind::LargeWasher | PartKind::SpringWasher | PartKind::ToothWasher
     );
     let (mut mesh, height, label) = if washer {
         build_washer(prm, cat, warnings)?

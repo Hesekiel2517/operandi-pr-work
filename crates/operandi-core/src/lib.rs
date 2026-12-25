@@ -153,7 +153,7 @@ pub(crate) use meshops::{
     meshop_set_weight, meshop_spline_deformer, meshop_text, meshop_thicken,
     meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
     meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_fill, screw_heads,
-    screw_marks, screw_nuts, screw_shells, screw_uv,
+    screw_lock_washers, screw_marks, screw_nuts, screw_shells, screw_uv,
 };
 mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};

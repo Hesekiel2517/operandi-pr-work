@@ -56,9 +56,10 @@ enum Drive {
     },
     /// Hex socket, across flats `s`.
     HexSocket { ra: f64, rb: f64 },
-    /// Cross recess (Phillips, simplified): two bars of diameter m and
-    /// half width w. The walls stand upright, which is enough for a
-    /// picture; a real Phillips recess is conical.
+    /// Cross recess (Phillips): two bars of diameter m and half width w.
+    /// The wings' floors slope up towards their tips
+    /// ([`HeadFrame::wing_floor`]), an approximation of the conical
+    /// recess.
     Cross { ra: f64, w: f64 },
     /// Pozidriv (simplified): the cross plus a thin, shorter diagonal
     /// cross for the tick marks.
@@ -498,10 +499,17 @@ fn head_underside(
 ) -> (Vec<P2>, HashMap<usize, f64>) {
     let fillet = 0.06;
     let rf = fillet * d;
+    // A square neck starts right at the seat: the fillet's stations lie
+    // flat on it instead.
+    let neck = spec.vierkant.is_some();
     let mut under: Vec<P2> = (0..5)
         .map(|k| {
             let a = 0.5 * PI * k as f64 / 4.;
-            (hole_r + rf - rf * a.cos(), -rf + rf * a.sin())
+            if neck {
+                (hole_r + rf * k as f64 / 4., 0.)
+            } else {
+                (hole_r + rf - rf * a.cos(), -rf + rf * a.sin())
+            }
         })
         .collect();
     let rz = if serrated { spec.riffel } else { None };
@@ -552,6 +560,10 @@ struct HeadFrame {
     rim: Vec<f64>,
     inner: Vec<f64>,
 }
+
+/// How far a cross recess's wing floor rises towards the wing tip, as a
+/// share of the recess depth there.
+const WING_RISE: f64 = 0.7;
 
 /// Stations of the fillet at the shank (always on the even angles).
 const FILLET_STATIONS: usize = 5;
@@ -770,6 +782,12 @@ impl HeadFrame {
         let last = outer[outer.len() - 1];
         let a = (last.0, last.1);
         let (r_s, y_s) = pp;
+        // Where the wall meets the recess floor: deeper towards the axis
+        // in a cross recess's wings.
+        let y_floor = match kind {
+            Kind::Drive => self.wing_floor(rt, y_s),
+            _ => y_floor,
+        };
         let (b, corner, e3, g1, g2, gc);
         match kind {
             Kind::Drive => {
@@ -820,12 +838,36 @@ impl HeadFrame {
         }
         inner.push((rt, y_floor));
         if self.subd {
-            inner.push((self.r_floor.max(rt - sd), y_floor));
+            // On the floor's slope between the wall and the centre.
+            let r = self.r_floor.max(rt - sd);
+            let t = if rt > self.r_floor {
+                (rt - r) / (rt - self.r_floor)
+            } else {
+                1.
+            };
+            inner.push((r, y_floor + (self.y_floor - y_floor) * t));
         }
-        inner.push((self.r_floor, y_floor));
+        inner.push((self.r_floor, self.y_floor));
         let mut ray = outer;
         ray.extend(inner.into_iter().map(|(r, y)| (r, y, th)));
         ray
+    }
+
+    /// The recess floor under the wall at radius `rt` (the top surface at
+    /// `y_top`). Flat for most drives; a cross recess's wings slope up
+    /// from the centre towards their tips, like the conical Phillips and
+    /// Pozidriv recesses, so the wall is shallow at the tip.
+    fn wing_floor(&self, rt: f64, y_top: f64) -> f64 {
+        let (ra, w) = match self.drive {
+            Drive::Cross { ra, w } | Drive::Pozi { ra, w } => (ra, w),
+            _ => return self.y_floor,
+        };
+        let r_c = w * std::f64::consts::SQRT_2; // the corner between the bars
+        if ra <= r_c || rt <= r_c {
+            return self.y_floor;
+        }
+        let t = ((rt - r_c) / (ra - r_c)).clamp(0., 1.);
+        self.y_floor + (y_top - self.y_floor) * WING_RISE * t
     }
 
     /// The drill cone's height at radius `r` (the tip on the axis).

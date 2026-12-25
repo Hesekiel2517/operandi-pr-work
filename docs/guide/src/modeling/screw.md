@@ -16,12 +16,12 @@ The part stands on the Y axis. With **Pivot** set to **Seat**, the underside of 
 
 | Name | What it does | Default |
 |---|---|---|
-| **Part** | Screw, Hex Nut (ISO 4032), Washer (ISO 7089), Hex Standoff (Female/Female), Large Washer (ISO 7093), Thin Hex Nut (ISO 4035), Square Nut (DIN 562), Hex Flange Nut (ISO 4161), Nylon Insert Lock Nut (DIN 985), Acorn Nut (DIN 1587) or Spring Lock Washer (DIN 127 B). | Screw |
+| **Part** | Screw, Hex Nut (ISO 4032), Washer (ISO 7089), Hex Standoff (Female/Female), Large Washer (ISO 7093), Thin Hex Nut (ISO 4035), Square Nut (DIN 562), Hex Flange Nut (ISO 4161), Nylon Insert Lock Nut (DIN 985), Acorn Nut (DIN 1587), Spring Lock Washer (DIN 127 B) or Toothed Lock Washer (DIN 6798 A). | Screw |
 | **Thread** | The size: M1 to M12, M2.5, M16 and M20, the sheet metal sizes ST2.2 to ST6.3, and the wood screw sizes W3.0 to W6.0. | M3 |
-| **Head** | 29 head shapes, each with its norm: Torx, Polydrive, slotted (cheese, pan, countersunk, raised countersunk), hex head, hex flange bolt, hex socket (also low head and flange button head), Phillips, Pozidriv (pan and countersunk), countersunk, drywall screw (bugle head), knurled thumb screw, set screw and threaded pin. | Torx Flange Screw |
+| **Head** | 31 head shapes, each with its norm: Torx, Polydrive, slotted (cheese, pan, countersunk, raised countersunk), hex head, hex flange bolt, hex socket (also low head, flange button head and shoulder screw), Phillips, Pozidriv (pan and countersunk), countersunk, drywall screw (bugle head), carriage bolt with its square neck, knurled thumb screw, set screw and threaded pin. | Torx Flange Screw |
 | **Serrated** | A serrated bearing surface under the head, on heads that have one. | Off |
 | **End** | Cone Point, Point, Chamfer, Dog Point or Cup Point. | Cone Point |
-| **Nominal Length** | From the underside of the head to the tip. Countersunk heads count the head too, and set screws are measured end to end. A standoff uses it as its length. | 10 mm |
+| **Nominal Length** | From the underside of the head to the tip. Countersunk heads count the head too, and set screws are measured end to end. A shoulder screw counts its shoulder, as ISO 7379 does: the thread comes on top. A standoff uses it as its length. | 10 mm |
 | **Thread Length** | How far the thread runs up from the tip. The rest up to the head is a plain shank. 0 threads the screw up to the head. Screws only. | 0 mm |
 | **Norm Check** | **Off**, **Check and Warn** (a note when the length or end isn't one the norm lists), or **Snap to Preferred Length**. | Check and Warn |
 | **Surface** | A finish preset. It names the polygons' material and gives the strength class for the marking. | Stainless Steel A2 |
@@ -45,6 +45,7 @@ The step's row in the stack shows the part's designation, for example "ISO 7380-
 ## Tips
 
 - Every part is closed and watertight: the head and thread are one body, with no hidden faces inside. That suits 3D printing, exporting and Booleans.
+- Phillips and Pozidriv recesses have wings whose floors slope up towards their tips, close to the real conical recess.
 - Markings stay plain polygons when **Subdivision** is on, so the lettering stays crisp.
 - The polygons are tagged by part (**Head**, **Thread**, **Shank**, **End**, **Marking**, **Nut**, **Insert**, **Washer**), so you can select or assign materials to one part.
 - Every part comes with UVs in the **Texture** map: the thread and shank unrolled as strips, flat faces as discs, all at the same texel density and packed into the 0 to 1 square without overlaps.
