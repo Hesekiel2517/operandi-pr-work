@@ -12,12 +12,21 @@
 //! frame to the next except the cloth's points, so a resumed frame steps
 //! the same as one stepped through.
 //!
+//! An extension may also ask the cloth world itself for three things:
+//! the cloth's per-point `stiffness` and `restScale` values each frame
+//! ([`ClothExtension::driven`]), points carried on others that collide
+//! through them ([`ClothExtension::carried`], with points that don't
+//! touch bodies, [`ClothExtension::touches_bodies`]), and the volume each
+//! point displaces in liquid ([`ClothExtension::displaced`]). A cloth
+//! whose extensions ask none of them takes none of these paths.
+//!
 //! Where it is called within a substep:
 //! 1. the velocity changes and the free move (`x += v h`), pins, holds,
 //! 2. the springs: XPBD projections, or VBD sweeps that also add
 //!    [`ClothExtensionFrame::vbd_point`]'s energy per point,
 //! 3. keep volume, keep shape, tethers,
-//! 4. [`ClothExtensionFrame::after_constraints`],
+//! 4. [`ClothExtensionFrame::after_constraints`], then carried points go
+//!    where their carriers have them,
 //! 5. attachment limits, drive pulls, strain limit, self-contact, body
 //!    contact, other cloths; then `v = (x - prev) / h`.
 //!
@@ -104,8 +113,49 @@ pub trait ClothExtension: Send + Sync {
         None
     }
 
+    /// This extension for one frame of the cloth's per-point `stiffness`
+    /// and `restScale` values (`None` where the cloth has no such value
+    /// this frame; 1 as set, 0 lets go): `None` keeps it as it is.
+    fn driven(
+        &self,
+        _stiffness: Option<&[f32]>,
+        _rest_scale: Option<&[f32]>,
+    ) -> Option<Arc<dyn ClothExtension>> {
+        None
+    }
+
+    /// Points the extension carries on others (a detailed mesh riding in
+    /// a coarse cage): the cloth world doesn't move them itself (no
+    /// inverse mass), puts each where its carriers have it after the
+    /// constraints, and lets it collide with bodies through them.
+    fn carried(&self) -> Vec<Carried> {
+        Vec::new()
+    }
+
+    /// Whether point `i` collides with bodies itself; a cage's corners,
+    /// reaching past the mesh it carries, don't.
+    fn touches_bodies(&self, _i: usize) -> bool {
+        true
+    }
+
+    /// Per point, the volume of the body it stands for, m³: liquid then
+    /// lifts the cloth by that volume (`solid_float.rs`) in place of a
+    /// sheet's area times its thickness. `None` for a sheet.
+    fn displaced(&self) -> Option<Vec<f32>> {
+        None
+    }
+
     /// The scratch for one frame, from the points where the frame starts.
     fn frame(&self, x: &[Vector]) -> Box<dyn ClothExtensionFrame + '_>;
+}
+
+/// A point carried on others ([`ClothExtension::carried`]): it is at
+/// `Σ weights[k] x[by[k]]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carried {
+    pub point: u32,
+    pub by: [u32; 4],
+    pub weights: [f32; 4],
 }
 
 /// One frame of an extension: its scratch lives here and goes with the
@@ -171,6 +221,10 @@ pub struct Kind {
 
 /// Every registered kind. One line per kind.
 pub static KINDS: &[Kind] = &[
+    Kind {
+        name: crate::solid_extension::KIND,
+        make: crate::solid_extension::make,
+    },
     #[cfg(any(test, feature = "test-worlds"))]
     Kind {
         name: crate::test_worlds::CLOTH_KIND,
@@ -217,5 +271,56 @@ pub(crate) fn chebyshev(extensions: &Extensions) -> Option<f32> {
 pub(crate) fn after_constraints(frames: &mut Frames, s: &mut ClothSubstep) {
     for f in frames.iter_mut() {
         f.after_constraints(s);
+    }
+}
+
+/// What a cloth's extensions ask of the cloth world itself
+/// ([`ClothExtension::carried`], [`touches_bodies`](ClothExtension::touches_bodies),
+/// [`displaced`](ClothExtension::displaced)).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Extras {
+    pub carried: Vec<Carried>,
+    /// Per point, true where it doesn't touch bodies; empty when all do.
+    pub untouched: Vec<bool>,
+    pub displaced: Option<Vec<f32>>,
+}
+
+impl Extras {
+    /// Whether point `i` collides with bodies itself.
+    pub fn touches(&self, i: usize) -> bool {
+        !self.untouched.get(i).copied().unwrap_or(false)
+    }
+}
+
+/// What `extensions` of a cloth of `n` points ask of the world; `None`
+/// when none asks anything, so a plain cloth checks nothing more.
+pub(crate) fn extras(extensions: &Extensions, n: usize) -> Option<Extras> {
+    if extensions.is_empty() {
+        return None;
+    }
+    let carried: Vec<Carried> = (extensions.iter().flat_map(|e| e.carried()))
+        .filter(|c| (c.point as usize) < n && c.by.iter().all(|&b| (b as usize) < n))
+        .collect();
+    let untouched: Vec<bool> = (0..n)
+        .map(|i| extensions.iter().any(|e| !e.touches_bodies(i)))
+        .collect();
+    let untouched = if untouched.contains(&true) {
+        untouched
+    } else {
+        Vec::new()
+    };
+    let displaced = extensions.iter().find_map(|e| e.displaced());
+    let asks = !carried.is_empty() || !untouched.is_empty() || displaced.is_some();
+    asks.then_some(Extras {
+        carried,
+        untouched,
+        displaced,
+    })
+}
+
+/// Puts each carried point where its carriers have it.
+pub(crate) fn place_carried(extras: &Extras, x: &mut [Vector]) {
+    for c in &extras.carried {
+        x[c.point as usize] = (0..4).map(|k| x[c.by[k] as usize] * c.weights[k]).sum();
     }
 }

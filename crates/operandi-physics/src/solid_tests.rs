@@ -13,12 +13,22 @@ fn solid_box(solver: ClothSolver, stiffness: f32, lift: f32) -> ClothDesc {
     let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
     let mut solid = SolidDesc::new(0.1);
     solid.stiffness = stiffness;
-    desc.solid = Some(solid);
+    desc.extensions.push(solid.extension());
     desc.solver = solver;
     desc.substeps = 10;
     desc.drag_normal = 0.0;
     desc.drag_tangent = 0.0;
     desc
+}
+
+/// Changes the solid of `desc` (its `solid` extension).
+pub(crate) fn change_solid(desc: &mut ClothDesc, change: impl FnOnce(&mut SolidDesc)) {
+    let e = (desc.extensions.iter_mut())
+        .find(|e| e.kind == crate::solid_extension::KIND)
+        .expect("a solid");
+    let mut solid: SolidDesc = e.read().unwrap();
+    change(&mut solid);
+    *e = solid.extension();
 }
 
 /// Height of the points' box.
@@ -123,7 +133,7 @@ fn a_pinned_solid_bar_holds_itself_out() {
     let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles);
     let mut solid = SolidDesc::new(0.07);
     solid.stiffness = STIFFNESS;
-    desc.solid = Some(solid);
+    desc.extensions.push(solid.extension());
     desc.solver = ClothSolver::VBD;
     desc.pinned = pinned;
     desc.damping = 2.0;
@@ -161,8 +171,8 @@ fn bad_solid_settings_are_refused() {
         |s: &mut SolidDesc| s.tets = vec![[0, 1, 2, 9999]],
     ] {
         let mut desc = solid_box(ClothSolver::VBD, 1.0e5, 0.1);
-        change(desc.solid.as_mut().unwrap());
-        assert!(scene(desc, 2).validate().is_err());
+        change_solid(&mut desc, change);
+        assert!(Simulation::new(scene(desc, 2)).is_err());
     }
 }
 
@@ -248,7 +258,7 @@ fn a_caged_ball_lands_and_keeps_its_shape() {
     let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles.clone());
     let mut solid = SolidDesc::new(0.1);
     solid.cage = true;
-    desc.solid = Some(solid);
+    desc.extensions.push(solid.extension());
     desc.solver = ClothSolver::VBD;
     desc.substeps = 10;
     desc.damping = 1.0;
@@ -282,7 +292,7 @@ fn a_pinned_caged_bar_holds_itself_out() {
     let mut solid = SolidDesc::new(0.1);
     solid.cage = true;
     solid.stiffness = 1.0e7;
-    desc.solid = Some(solid);
+    desc.extensions.push(solid.extension());
     desc.solver = ClothSolver::VBD;
     desc.pinned = pinned;
     desc.damping = 2.0;

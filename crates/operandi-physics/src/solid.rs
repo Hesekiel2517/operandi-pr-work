@@ -113,3 +113,16 @@ pub(crate) fn validate(id: u64, s: &SolidDesc, points: usize, size: f32) -> Resu
     }
     Ok(())
 }
+
+/// The largest side of the box round `points`.
+pub(crate) fn size_of(points: &[Vec3]) -> f32 {
+    (0..3)
+        .map(|k| {
+            let (lo, hi) = (points.iter())
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p[k]), hi.max(p[k]))
+                });
+            hi - lo
+        })
+        .fold(0.0, f32::max)
+}

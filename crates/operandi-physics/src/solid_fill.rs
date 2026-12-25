@@ -19,6 +19,7 @@ use std::collections::HashMap;
 
 use crate::cloth::ClothDesc;
 use crate::error::{PhysicsError, Result};
+use crate::solid::SolidDesc;
 
 /// Far more interior points than this would make a solid too slow to
 /// simulate; the cell is too small for the body.
@@ -39,13 +40,10 @@ const NONE: usize = usize::MAX;
 /// ratios, so no mesh drawn on a grid lines up with it.
 const NUDGE: (f64, f64) = (1.0e-6 * 0.618_033_988_7, 1.0e-6 * 0.414_213_562_4);
 
-/// The cloth `desc` as the solver runs it: with a solid filling, its
-/// interior points appended to its points and its tetrahedra made (or
-/// taken from the setup). A skin is left as it is.
-pub(crate) fn filled(mut desc: ClothDesc) -> Result<ClothDesc> {
-    let Some(solid) = desc.solid.as_mut() else {
-        return Ok(desc);
-    };
+/// Fills the cloth `desc` with `solid`: its interior points appended to
+/// the cloth's points and its tetrahedra made (or taken as set), a
+/// cage's pins added to the cloth's.
+pub(crate) fn fill_cloth(desc: &mut ClothDesc, solid: &mut SolidDesc) -> Result<()> {
     let id = desc.id.0;
     if solid.tets.is_empty() {
         if !crate::cloth_hold::closed(&desc.triangles) {
@@ -76,7 +74,7 @@ pub(crate) fn filled(mut desc: ClothDesc) -> Result<ClothDesc> {
         )));
     }
     desc.points.extend(std::mem::take(&mut solid.interior));
-    Ok(desc)
+    Ok(())
 }
 
 /// What filling a surface gives: interior points after the surface's, and

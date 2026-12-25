@@ -118,6 +118,7 @@ mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
 mod solid;
+mod solid_extension;
 mod solid_fill;
 mod solid_float;
 mod solid_tets;

@@ -1,6 +1,6 @@
 //! The elasticity of a solid soft body's tetrahedra (`solid.rs`), for both
 //! cloth solvers: as an energy in Vertex Block Descent's point sweeps
-//! (`cloth_vbd::PointEnergy`) and as XPBD constraints.
+//! (`solid_extension.rs`'s `vbd_point`) and as XPBD constraints.
 //!
 //! The material is fixed corotated elasticity (Stomakhin, Howes, Schroeder
 //! and Teran 2012): per unit of rest volume
@@ -45,7 +45,7 @@ const REACH: f32 = 0.2;
 /// bar held at one end (`solid_tests.rs`) 0.9 brought the droop at 8
 /// passes from 0.39 m (creeping back far too slowly) to within a factor
 /// of two of beam theory; 0.95 overshot to half of it. Provisional.
-const CHEBYSHEV_RHO: f32 = 0.9;
+pub(crate) const CHEBYSHEV_RHO: f32 = 0.9;
 /// XPBD passes over the tetrahedra per substep, forward and back.
 const XPBD_PASSES: usize = 2;
 /// Below this a constraint has no direction.
@@ -202,23 +202,8 @@ impl SolidTets {
         (self.mu * s, self.lambda * s)
     }
 
-    /// Every tetrahedron edge once, lower point first, with its rest length.
-    pub(crate) fn edges(&self, points: &[Vector]) -> Vec<(u32, u32)> {
-        let mut out: Vec<(u32, u32)> = Vec::new();
-        for t in &self.tets {
-            for a in 0..4 {
-                for b in a + 1..4 {
-                    out.push((t[a].min(t[b]), t[a].max(t[b])));
-                }
-            }
-        }
-        out.sort_unstable();
-        out.dedup();
-        out.retain(|&(i, j)| (i as usize) < points.len() && (j as usize) < points.len());
-        out
-    }
-
     /// Points that ride in a tetrahedron instead of being simulated.
+    #[cfg(test)]
     pub(crate) fn follower_points(&self) -> impl Iterator<Item = u32> + '_ {
         self.followers.iter().map(|f| f.0)
     }
@@ -236,6 +221,113 @@ impl SolidTets {
             .collect()
     }
 
+    /// Whether point `i` is a corner of a tetrahedron.
+    pub(crate) fn has_point(&self, i: usize) -> bool {
+        self.around.get(i).is_some_and(|a| !a.is_empty())
+    }
+
+    /// How far one VBD Newton step may move point `i`.
+    pub(crate) fn reach_of(&self, i: usize) -> f32 {
+        self.reach[i]
+    }
+
+    /// Point `i`'s elastic force (minus the gradient), 3x3 Hessian
+    /// (positive semi-definite) and energy share with it at `at`, the
+    /// others at `x`, the tetrahedra turned about as `rot`.
+    pub(crate) fn block(
+        &self,
+        rot: &[Rotation],
+        i: usize,
+        x: &[Vector],
+        at: Vector,
+    ) -> (Vector, Matrix, f32) {
+        let mut force = Vector::ZERO;
+        let mut hessian = Matrix::ZERO;
+        let mut e = 0.0;
+        for &(t, corner) in &self.around[i] {
+            let t = t as usize;
+            let g = self.grads[t][corner as usize];
+            let v = self.volume[t];
+            let f = self.deformation(t, x, Some((i, at)));
+            let r = Matrix::from_quat(polar(f, rot[t], WARM_PASSES));
+            let (energy, p, cof) = self.stress(t, f, r);
+            let (mu, lambda) = self.lame(t);
+            e += v * energy;
+            force -= (p * g) * v;
+            let c = cof * g;
+            hessian += Matrix::IDENTITY * (2.0 * mu * v * g.length_squared());
+            hessian += outer(c, c) * (lambda * v);
+        }
+        (force, hessian, e)
+    }
+
+    /// Follows the rotations of point `i`'s tetrahedra after it moved.
+    pub(crate) fn turned(&self, rot: &mut [Rotation], i: usize, x: &[Vector]) {
+        for &(t, _) in &self.around[i] {
+            let t = t as usize;
+            let f = self.deformation(t, x, None);
+            rot[t] = polar(f, rot[t], WARM_PASSES);
+        }
+    }
+
+    /// Each point's share of its tetrahedra's rest volume (a quarter of
+    /// each), m³, for `n` points.
+    pub(crate) fn point_volumes(&self, n: usize) -> Vec<f32> {
+        let mut out = vec![0.0; n];
+        for (t, v) in self.tets.iter().zip(&self.volume) {
+            for &c in t {
+                if let Some(o) = out.get_mut(c as usize) {
+                    *o += v / 4.0;
+                }
+            }
+        }
+        out
+    }
+
+    /// Every tetrahedron edge once, lower point first.
+    pub(crate) fn edge_pairs(&self) -> impl Iterator<Item = (u32, u32)> {
+        let mut out: Vec<(u32, u32)> = Vec::new();
+        for t in &self.tets {
+            for a in 0..4 {
+                for b in a + 1..4 {
+                    out.push((t[a].min(t[b]), t[a].max(t[b])));
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out.into_iter()
+    }
+
+    /// Whether a point `gone` is true for is a corner of a tetrahedron.
+    pub(crate) fn touches(&self, gone: &dyn Fn(u32) -> bool) -> bool {
+        self.tets.iter().flatten().any(|&v| gone(v))
+    }
+
+    /// These tetrahedra without those that have a corner `gone` is true
+    /// for (burnt away). Riders and displaced volumes stay as they were.
+    pub(crate) fn without(&self, gone: &dyn Fn(u32) -> bool) -> SolidTets {
+        let mut out = self.clone();
+        let keep: Vec<bool> = self
+            .tets
+            .iter()
+            .map(|t| !t.iter().any(|&v| gone(v)))
+            .collect();
+        out.tets = kept(&self.tets, &keep);
+        out.grads = kept(&self.grads, &keep);
+        out.volume = kept(&self.volume, &keep);
+        if !self.scale.is_empty() {
+            out.scale = kept(&self.scale, &keep);
+        }
+        out.around = vec![Vec::new(); self.around.len()];
+        for (k, t) in out.tets.iter().enumerate() {
+            for (corner, &v) in t.iter().enumerate() {
+                out.around[v as usize].push((k as u32, corner as u8));
+            }
+        }
+        out
+    }
+
     /// Whether point `i` is one of a cage's own points (a corner of its
     /// cubes, not a point of the mesh).
     pub(crate) fn cage_point(&self, i: usize) -> bool {
@@ -247,14 +339,6 @@ impl SolidTets {
     pub(crate) fn riders(&self) -> impl Iterator<Item = (usize, [usize; 4], [f32; 4])> + '_ {
         (self.followers.iter())
             .map(|&(p, t, w)| (p as usize, self.tets[t as usize].map(|v| v as usize), w))
-    }
-
-    /// Puts each follower where its tetrahedron has it.
-    pub(crate) fn follow(&self, x: &mut [Vector]) {
-        for &(p, t, w) in &self.followers {
-            let c = self.tets[t as usize];
-            x[p as usize] = (0..4).map(|k| x[c[k] as usize] * w[k]).sum();
-        }
     }
 
     /// Tetrahedron `t`'s deformation gradient, with point `moved.0` at
@@ -429,63 +513,13 @@ impl TetGrid {
     }
 }
 
-/// A solid's energy in VBD's sweep (`cloth_vbd::descend`), with each
-/// tetrahedron's rotation followed as its points move.
-pub(crate) struct SolidStep<'a> {
-    pub solid: &'a SolidTets,
-    pub rot: &'a mut [Rotation],
-}
-
-impl crate::cloth_vbd::PointEnergy for SolidStep<'_> {
-    fn block(&mut self, i: usize, x: &[Vector], at: Vector) -> (Vector, Matrix, f32) {
-        let s = self.solid;
-        let mut force = Vector::ZERO;
-        let mut hessian = Matrix::ZERO;
-        let mut e = 0.0;
-        for &(t, corner) in &s.around[i] {
-            let t = t as usize;
-            let g = s.grads[t][corner as usize];
-            let v = s.volume[t];
-            let f = s.deformation(t, x, Some((i, at)));
-            let r = Matrix::from_quat(polar(f, self.rot[t], WARM_PASSES));
-            let (energy, p, cof) = s.stress(t, f, r);
-            let (mu, lambda) = s.lame(t);
-            e += v * energy;
-            force -= (p * g) * v;
-            let c = cof * g;
-            hessian += Matrix::IDENTITY * (2.0 * mu * v * g.length_squared());
-            hessian += outer(c, c) * (lambda * v);
-        }
-        (force, hessian, e)
-    }
-
-    fn energy(&mut self, i: usize, x: &[Vector], at: Vector) -> f32 {
-        let s = self.solid;
-        let mut e = 0.0;
-        for &(t, _) in &s.around[i] {
-            let t = t as usize;
-            let f = s.deformation(t, x, Some((i, at)));
-            let r = Matrix::from_quat(polar(f, self.rot[t], WARM_PASSES));
-            e += s.volume[t] * s.stress(t, f, r).0;
-        }
-        e
-    }
-
-    fn reach(&self, i: usize) -> f32 {
-        self.solid.reach[i]
-    }
-
-    fn chebyshev(&self) -> Option<f32> {
-        Some(CHEBYSHEV_RHO)
-    }
-
-    fn moved(&mut self, i: usize, x: &[Vector]) {
-        for &(t, _) in &self.solid.around[i] {
-            let t = t as usize;
-            let f = self.solid.deformation(t, x, None);
-            self.rot[t] = polar(f, self.rot[t], WARM_PASSES);
-        }
-    }
+/// The entries of `all` where `keep` is true.
+fn kept<T: Copy>(all: &[T], keep: &[bool]) -> Vec<T> {
+    all.iter()
+        .zip(keep)
+        .filter(|k| *k.1)
+        .map(|k| *k.0)
+        .collect()
 }
 
 /// The rotation nearest `a`, from `q` (Müller et al. 2016).

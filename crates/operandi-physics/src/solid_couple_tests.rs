@@ -12,7 +12,7 @@ fn cube(side: f32, cell: f32, centre: Vec3, density: f32) -> ClothDesc {
     let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
     let mut solid = SolidDesc::new(cell);
     solid.density = density;
-    desc.solid = Some(solid);
+    desc.extensions.push(solid.extension());
     desc.solver = ClothSolver::VBD;
     desc.substeps = 10;
     desc
@@ -90,7 +90,7 @@ fn sand_above(sim: &Simulation, y: f32) -> f32 {
 #[test]
 fn sand_heaps_on_a_solid_block() {
     let mut block = cube(0.3, 0.1, [0.0, 0.15, 0.0], 1000.0);
-    block.solid.as_mut().unwrap().stiffness = 1.0e6;
+    crate::solid_tests::change_solid(&mut block, |s| s.stiffness = 1.0e6);
     let n = block.points.len();
     let rest = volume(&block.points, &block.triangles);
     let triangles = block.triangles.clone();

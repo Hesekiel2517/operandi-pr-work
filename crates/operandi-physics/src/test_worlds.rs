@@ -340,6 +340,18 @@ pub(crate) struct Tug {
     pub chebyshev: Option<f32>,
     /// Burning point `cut_with` drops the anchor.
     pub cut_with: Option<u32>,
+    /// The cloth's `stiffness` value at the anchor's point scales its
+    /// spring (`ClothExtension::driven`).
+    pub driven_anchor: bool,
+    /// Carries a point on four others with these weights.
+    pub carry: Option<(u32, [u32; 4], [f32; 4])>,
+    /// No point touches bodies.
+    pub untouched: bool,
+    /// Each point displaces this much liquid, m³.
+    pub displaced: Option<f32>,
+    /// The cloth's points, once prepared.
+    #[serde(skip)]
+    pub points: usize,
 }
 
 struct TugExtension(Tug);
@@ -357,6 +369,7 @@ impl crate::cloth_extension::ClothExtension for TugExtension {
             desc.points.push(at);
             desc.lines.push([self.0.link, new]);
         }
+        self.0.points = desc.points.len();
         Ok(())
     }
 
@@ -384,6 +397,32 @@ impl crate::cloth_extension::ClothExtension for TugExtension {
 
     fn chebyshev(&self) -> Option<f32> {
         self.0.chebyshev
+    }
+
+    fn driven(
+        &self,
+        stiffness: Option<&[f32]>,
+        _rest_scale: Option<&[f32]>,
+    ) -> Option<std::sync::Arc<dyn crate::cloth_extension::ClothExtension>> {
+        let (point, to, k) = self.0.anchor.filter(|_| self.0.driven_anchor)?;
+        let scale = stiffness?.get(point as usize).copied().unwrap_or(1.0);
+        let mut tug = self.0.clone();
+        tug.anchor = Some((point, to, k * scale));
+        Some(std::sync::Arc::new(TugExtension(tug)))
+    }
+
+    fn carried(&self) -> Vec<crate::cloth_extension::Carried> {
+        (self.0.carry.iter())
+            .map(|&(point, by, weights)| crate::cloth_extension::Carried { point, by, weights })
+            .collect()
+    }
+
+    fn touches_bodies(&self, _i: usize) -> bool {
+        !self.0.untouched
+    }
+
+    fn displaced(&self) -> Option<Vec<f32>> {
+        self.0.displaced.map(|v| vec![v; self.0.points])
     }
 
     fn frame(

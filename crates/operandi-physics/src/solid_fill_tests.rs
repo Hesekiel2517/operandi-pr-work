@@ -156,8 +156,9 @@ fn a_solid_needs_a_closed_mesh() {
     let (points, mut triangles) = boxed(2, [1.0, 1.0, 1.0], [0.0; 3]);
     triangles.pop();
     let mut desc = ClothDesc::new(ClothId(1), points, triangles);
-    desc.solid = Some(SolidDesc::new(0.2));
-    let e = crate::solid_fill::filled(desc).err().unwrap();
+    let e = crate::solid_fill::fill_cloth(&mut desc, &mut SolidDesc::new(0.2))
+        .err()
+        .unwrap();
     assert!(e.to_string().contains("closed"), "{e}");
 }
 
@@ -259,7 +260,9 @@ fn a_cage_holds_every_point_of_a_detailed_ball() {
     let followers: Vec<u32> = solid.follower_points().collect();
     assert_eq!(followers.len(), points.len(), "every surface point rides");
     let mut moved = v.clone();
-    solid.follow(&mut moved);
+    for (p, by, w) in solid.riders() {
+        moved[p] = (0..4).map(|k| v[by[k]] * w[k]).sum();
+    }
     for p in 0..points.len() {
         assert!(
             (moved[p] - v[p]).length() < 1.0e-5,

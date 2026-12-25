@@ -121,6 +121,7 @@ impl ClothRun {
             bend_scale: self.bend_scale.clone(),
             springs: self.springs.clone(),
             extensions: self.extensions.clone(),
+            extras: self.extras.clone(),
             cut: Mutex::new(None),
         }
     }
