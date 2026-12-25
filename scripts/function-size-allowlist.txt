@@ -80,9 +80,7 @@
 172 crates/operandi-core/src/meshops/meshop_lace.rs run
 166 crates/operandi-core/src/meshops/procedural.rs packed
 186 crates/operandi-core/src/meshops/procedural.rs value
-291 crates/operandi-core/src/meshops/screw_heads.rs build_head
 192 crates/operandi-core/src/meshops/screw_marks.rs glyph
-291 crates/operandi-core/src/meshops/screw_parts.rs build_iso_body
 189 crates/operandi-core/src/meshops/script_mesh.rs weld
 367 crates/operandi-core/src/nodes/graph_view.rs build
 224 crates/operandi-core/src/nodes/node_graph.rs flatten
