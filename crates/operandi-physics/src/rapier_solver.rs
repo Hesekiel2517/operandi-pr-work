@@ -9,8 +9,9 @@
 use rapier3d::math::{Matrix, Pose as RPose, Rotation, Vector};
 use rapier3d::parry::bounding_volume::{Aabb, BoundingVolume};
 use rapier3d::prelude::{
-    Collider, ColliderBuilder, ColliderHandle, Group, InteractionGroups, InteractionTestMode,
-    PairContacts, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle, SharedShape,
+    ActiveHooks, Collider, ColliderBuilder, ColliderHandle, Group, InteractionGroups,
+    InteractionTestMode, PairContacts, PhysicsWorld, RigidBodyBuilder, RigidBodyHandle,
+    SharedShape,
 };
 
 use crate::clock::Clock;
@@ -1098,6 +1099,16 @@ fn build_collider(desc: &ColliderDesc, shapes: &mut ShapeCache) -> Result<Collid
         Group::from_bits_retain(desc.group.filter),
         InteractionTestMode::And,
     );
+    // Rapier keeps a pair's contacts while the two have moved less than
+    // its recycle distance (5 cm). A mesh is many triangles: in those 5 cm
+    // a body reaches triangles the kept contacts don't hold, so it fell
+    // through a turning drum (359 of 400 stones in a second). Pairs with
+    // hooks are never recycled; the hook itself does nothing.
+    let builder = if desc.shape.is_composite() {
+        builder.active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+    } else {
+        builder
+    };
     let collider = builder
         .position(rapier_pose(desc.offset))
         .friction(desc.friction)
