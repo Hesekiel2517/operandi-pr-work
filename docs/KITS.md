@@ -68,7 +68,7 @@ when it has a command: kit commands and Python run any command line.
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Yes | `[[form]]` | app `kits/kit_forms.rs` |
 | Buttons at the end of the mode bar | Yes | `[[form]]` | app `window_layout/mode_bar_kits.rs` |
-| Sections in item and tool Properties | Yes | `[[properties]]` | `kits/kit_properties.rs`, app `kits/kit_property_ui.rs` |
+| Sections in item, tool and native Material Properties | Yes | `[[properties]]` | `kits/kit_properties.rs`, app `kits/kit_property_ui.rs` |
 | Pictures on the kit's own buttons and tools (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
@@ -107,6 +107,7 @@ row's code has moved. It can't notice new state by itself.
 | Current UV map | `vertex_maps()` | - | `operandi.uvMap.select` | No event. |
 | Current morph and colour maps | `vertex_maps()` | - | `select.vertexMap` | No event. |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
+| Material shown in Properties | `material_context` on a `material` button passes the layer, enclosing group and its named material tag when present | On click only | - | No new event or selection setter. |
 | Shader Tree's selected layer | `shader_selection()` | - | - | No event, and nothing sets it: the selected row is the window's own. |
 | Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
@@ -971,6 +972,8 @@ does the rest.
   `operandi.rig.userChannelSet` or `pref.value`, so scripts do the same.
   `item.channel` also sets the fields of an API 4 kit's data on an item
   (`<package>.<field>`), which it could only read before.
+  A [Material section](guide/src/kits/forms-and-keys.md#a-button-on-a-material-layer)
+  adds buttons to Material Ref and can match an active renderer id.
 - **Keys** (`operandi-app/src/kits/kit_keys.rs`) are looked at only when no
   other binding answers a key press. Whether one works is worked out from
   the live key map each time: any binding with the same chord and an
