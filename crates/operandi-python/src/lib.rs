@@ -48,6 +48,8 @@ mod kit_wire;
 pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
+#[cfg(feature = "python")]
+mod put_entry;
 mod queries;
 #[cfg(feature = "python")]
 mod whole_mesh;
