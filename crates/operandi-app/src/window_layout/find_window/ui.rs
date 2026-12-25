@@ -5,7 +5,7 @@ use crate::icons;
 use crate::tree_list::RowIcon;
 use crate::*;
 
-const WIDTH: f32 = 420.;
+pub(crate) const WIDTH: f32 = 420.;
 const MARGIN: f32 = 6.;
 const ROW: f32 = 24.;
 const ROW_ICON: f32 = 20.;

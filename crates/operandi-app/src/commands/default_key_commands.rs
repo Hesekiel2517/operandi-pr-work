@@ -222,6 +222,7 @@ fn audit_commands(r: &mut Commands) {
     crate::render_selected::register(r);
     crate::items::add_item_key::register(r);
     crate::window_layout::find_window::register(r);
+    crate::window_layout::tips_window::register(r);
     on(r, &["bottom view"], |a, _| {
         flip_view(a, View::Bottom, View::Top)
     });
