@@ -317,6 +317,27 @@ impl PhysicsForce {
     }
 }
 
+impl PhysicsForce {
+    /// Switch to another type. Settings still at the old type's starting
+    /// value take the new type's, so a Wind switched to Vortex pushes as
+    /// hard as a new Vortex instead of keeping Wind's weak 2; values the
+    /// person changed stay.
+    fn change_kind(&mut self, kind: ForceType) {
+        let (old, new) = (PhysicsForce::new(self.kind), PhysicsForce::new(kind));
+        for (value, was, now) in [
+            (&mut self.strength, old.strength, new.strength),
+            (&mut self.speed, old.speed, new.speed),
+            (&mut self.softening, old.softening, new.softening),
+            (&mut self.spin_drag, old.spin_drag, new.spin_drag),
+        ] {
+            if *value == was {
+                *value = now;
+            }
+        }
+        self.kind = kind;
+    }
+}
+
 /// One change to a force block.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ForceEdit {
@@ -410,7 +431,7 @@ impl ForceEdit {
 
     pub fn apply(&self, f: &mut PhysicsForce) {
         match self {
-            ForceEdit::Kind(v) => f.kind = *v,
+            ForceEdit::Kind(v) => f.change_kind(*v),
             ForceEdit::Strength(v) => f.strength = *v,
             ForceEdit::PerMass(v) => f.per_mass = *v,
             ForceEdit::Speed(v) => f.speed = *v,

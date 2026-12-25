@@ -159,6 +159,35 @@ fn force_settings_edit_check_undo_and_query() {
     );
 }
 
+/// Changing a force's Type gives untouched settings the new type's
+/// starting values (a Wind made a Vortex pushes like a new Vortex), keeps
+/// the ones the person set, and undo puts the old ones back.
+#[test]
+fn a_new_type_brings_its_own_starting_values() {
+    let (mut e, _) = floating(DVec3::ZERO);
+    ok(&mut e, "operandi.physics.force.add type:wind");
+    let id = forces(&e)[0];
+    let f = |e: &Editor| e.scene.item(id).unwrap().physics_force().unwrap().clone();
+    ok(&mut e, "operandi.physics.force.set attr:type value:vortex");
+    let vortex = physics_forces::PhysicsForce::new(ForceType::Vortex);
+    assert_eq!(f(&e).kind, ForceType::Vortex);
+    assert_eq!(f(&e).strength, vortex.strength);
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(f(&e).kind, ForceType::Wind);
+    assert_eq!((f(&e).strength, f(&e).speed), (2.0, 5.0));
+    ok(&mut e, "operandi.physics.force.set attr:strength value:3");
+    ok(
+        &mut e,
+        "operandi.physics.force.set attr:type value:turbulence",
+    );
+    assert_eq!(f(&e).strength, 3.0, "a value the person set stays");
+    assert_eq!(
+        f(&e).speed,
+        1.0,
+        "Wind's untouched speed becomes Turbulence's"
+    );
+}
+
 /// A force and a goal save and reopen with every setting, as native
 /// version 102.
 #[test]
