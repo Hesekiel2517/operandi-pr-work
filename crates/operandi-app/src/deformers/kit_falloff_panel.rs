@@ -6,7 +6,7 @@ use crate::*;
 use operandi_core::kit_falloffs::{self, KitFalloff, KitFalloffKind};
 
 /// The falloffs of the kits that are on, for the menu, by name.
-fn kinds() -> Vec<KitFalloffKind> {
+pub(crate) fn kinds() -> Vec<KitFalloffKind> {
     let mut kinds = kit_falloffs::on();
     kinds.sort_by_key(|kind| kind.info().decl.label.to_lowercase());
     kinds
