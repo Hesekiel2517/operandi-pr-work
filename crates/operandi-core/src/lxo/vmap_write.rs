@@ -345,11 +345,17 @@ fn vertex_sets(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> 
 }
 
 /// Edge selection sets (`EPCK`): an empty VMAP head declares the set, then
-/// a VMED record per member edge (LXV-03).
+/// a VMED record per member edge (LXV-03). The Hard Edge map goes the same
+/// way under its own kind (KC-68).
 fn edge_sets(body: &mut Bytes, s: &Source<'_>, off: &mut usize) -> Result<()> {
     for (name, set) in &s.mesh.attributes.edge_sets {
-        body.chunk(b"VMAP", &head(b"EPCK", 0, name))?;
-        let mut p = head(b"EPCK", 0, name);
+        let (kind, name) = if name == crate::hard_edge_map::HARD_EDGE_KEY {
+            (b"HARD", crate::hard_edge_map::HARD_EDGE_MAP)
+        } else {
+            (b"EPCK", name.as_str())
+        };
+        body.chunk(b"VMAP", &head(kind, 0, name))?;
+        let mut p = head(kind, 0, name);
         let mut any = false;
         for &(a, b) in set {
             match (s.file_point(a), s.file_point(b)) {

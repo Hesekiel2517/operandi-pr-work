@@ -891,9 +891,10 @@ hit = operandi.raycast((0.25, 0.25, 3), (0, 0, -1), items=[operandi.selection()[
 print(hit['item'], hit['face'], hit['distance'])
 print(operandi.raycast((9, 9, 9), (0, 0, 1)))
 print('poly.flip' in operandi.commands('poly.'))
-print(operandi.command_help('poly.flip')['class'])",
+print(operandi.command_help('poly.flip')['class'])
+print(operandi.vertex_maps()['item'], operandi.vertex_maps(operandi.selection()['item'])['uv'])",
     );
-    let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n");
+    let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n{id} None\n");
     assert_eq!(out, read);
 }
 

@@ -50,17 +50,22 @@ fn clean_name(name: &str, what: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+/// Whether an edge set's key isn't a selection set's name: UV seam maps
+/// (uv_seams.rs) and the Hard Edge map (hard_edge_map.rs) share the edge
+/// sets' storage.
+pub(crate) fn is_reserved_edge_key(key: &str) -> bool {
+    crate::uv_seams::is_seam_key(key) || key == crate::hard_edge_map::HARD_EDGE_KEY
+}
+
 /// Names of the sets of one kind on a mesh, sorted.
 pub fn set_names(mesh: &Mesh, kind: SetKind) -> Vec<String> {
     let a = &mesh.attributes;
     match kind {
         SetKind::Vertex => a.vertex_sets.keys().cloned().collect(),
-        // Seam maps share the edge sets' storage under their own prefix
-        // (uv_seams.rs) and aren't selection sets.
         SetKind::Edge => a
             .edge_sets
             .keys()
-            .filter(|n| !crate::uv_seams::is_seam_key(n))
+            .filter(|n| !is_reserved_edge_key(n))
             .cloned()
             .collect(),
         SetKind::Polygon => a.polygon_sets.keys().cloned().collect(),

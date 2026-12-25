@@ -528,6 +528,9 @@ fn built_in_scene_items(
             if let Some(v) = a.get("crease_by_angle") {
                 s.crease_by_angle = boolean(v)?;
             }
+            if let Some(v) = a.get("crease_by_hard_edges") {
+                s.crease_by_hard_edges = boolean(v)?;
+            }
             if let Some(v) = a.get("groups") {
                 use crate::shading::SmoothingGroups as G;
                 s.groups = match v.as_str().map(str::to_ascii_lowercase).as_deref() {

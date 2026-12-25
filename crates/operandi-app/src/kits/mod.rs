@@ -42,6 +42,8 @@ pub(crate) mod kit_places_tests;
 pub(crate) mod kit_property_ui;
 #[cfg(test)]
 pub(crate) mod kit_reference_tests;
+#[cfg(test)]
+pub(crate) mod kit_script_fixes_tests;
 pub(crate) mod kit_setting_page;
 #[cfg(test)]
 pub(crate) mod kit_setting_page_tests;

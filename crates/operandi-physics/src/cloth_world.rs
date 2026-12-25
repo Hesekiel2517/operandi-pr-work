@@ -386,12 +386,17 @@ impl ClothWorld {
     }
 
     /// Whether two cloths here meet each other (`cloth_cloth.rs`): both
-    /// meet cloths.
+    /// meet cloths and aren't tied to the same body. Tied ones don't meet,
+    /// and slicing them for nothing let the body they hang on move only
+    /// between slices, so their leaves lagged off it.
     pub(crate) fn meets_itself(&self) -> bool {
-        let meets = |c: &&ClothRun| {
-            c.desc.meets_cloths() && self.sheets.iter().any(|s| s.cloth == c.desc.id)
-        };
-        self.cloths.iter().filter(meets).nth(1).is_some()
+        let meeting: Vec<ClothId> = (self.cloths.iter())
+            .filter(|c| c.desc.meets_cloths())
+            .filter(|c| self.sheets.iter().any(|s| s.cloth == c.desc.id))
+            .map(|c| c.desc.id)
+            .collect();
+        (meeting.iter().enumerate())
+            .any(|(i, a)| meeting[i + 1..].iter().any(|b| !self.tied_together(*a, *b)))
     }
 
     /// `None` when the setup has no cloth.
@@ -651,6 +656,12 @@ impl ClothWorld {
         let substeps = self.substeps_of(d);
         let h = self.frame_seconds / substeps as f32;
         let mut x: Vec<Vector> = cloth.positions.iter().map(|p| vector(*p)).collect();
+        // Attached points start the frame on their bodies as the frame
+        // before ended. Another cloth tied to the same body may have moved
+        // it after this one stepped; taken for this cloth's own motion in
+        // the first substep, that move came back as a pull on the body, and
+        // two leaves on one light core spun it up until it blew apart.
+        cloth_attach::snap(attached, None, (before, before), 0.0, &mut x);
         let mut v: Vec<Vector> = cloth.velocities.iter().map(|p| vector(*p)).collect();
         let n = x.len();
         let mut prev = x.clone();
@@ -716,7 +727,7 @@ impl ClothWorld {
                 self.collider_poses(before, now, t, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
-                self.contact_planes(run, &x, &colliders)
+                self.contact_planes(run, &x, &colliders, attached)
             } else {
                 Vec::new()
             };
@@ -925,7 +936,7 @@ impl ClothWorld {
                     continue;
                 }
                 let c = &self.colliders[*ci];
-                if cloth_attach::ties(moves.attached, i, c.body) {
+                if cloth_attach::tied_to(moves.attached, c.body) {
                     continue;
                 }
                 let proj = c.shape.project_point(pose, x[i], false);
@@ -1013,6 +1024,7 @@ impl ClothWorld {
         run: &ClothRun,
         x: &[Vector],
         colliders: &[PosedCollider],
+        attached: &[Attached],
     ) -> Vec<Option<crate::cloth_vbd::Plane>> {
         let r = run.desc.thickness;
         let reach = CONTACT_REACH * r.max(TINY);
@@ -1024,10 +1036,13 @@ impl ClothWorld {
                 }
                 let mut best: Option<(f32, crate::cloth_vbd::Plane)> = None;
                 for (ci, pose, _, _, aabb) in colliders {
-                    if !aabb.loosened(reach).contains_local_point(p) {
+                    let c = &self.colliders[*ci];
+                    if !aabb.loosened(reach).contains_local_point(p)
+                        || cloth_attach::tied_to(attached, c.body)
+                    {
                         continue;
                     }
-                    let proj = self.colliders[*ci].shape.project_point(pose, p, false);
+                    let proj = c.shape.project_point(pose, p, false);
                     let offset = p - proj.point;
                     let distance = offset.length();
                     if distance <= TINY || (!proj.is_inside && distance > reach) {
@@ -1095,10 +1110,12 @@ impl ClothWorld {
             };
             let shape = &*self.colliders[*ci].shape;
             let body = self.colliders[*ci].body;
-            let tied = |ids: &[usize]| ids.iter().any(|&i| cloth_attach::ties(attached, i, body));
+            if cloth_attach::tied_to(attached, body) {
+                continue;
+            }
             for tri in &d.triangles {
                 let [a, b, c] = tri.map(|i| i as usize);
-                if w[a] + w[b] + w[c] <= 0.0 || tied(&[a, b, c]) {
+                if w[a] + w[b] + w[c] <= 0.0 {
                     continue;
                 }
                 let element = Triangle::new(x[a], x[b], x[c]);
@@ -1117,7 +1134,7 @@ impl ClothWorld {
             }
             for line in &d.lines {
                 let [a, b] = line.map(|i| i as usize);
-                if w[a] + w[b] <= 0.0 || tied(&[a, b]) {
+                if w[a] + w[b] <= 0.0 {
                     continue;
                 }
                 let element = Segment::new(x[a], x[b]);

@@ -1,6 +1,6 @@
 //! What only the window knows, as JSON for scripts and kits (UIC-163,
-//! docs/KITS.md): the views, what is under a point of one, snapping, and
-//! whether a command can run now. Like `operandi.view.camera`, the app
+//! docs/KITS.md): the views, what is under a point of one, snapping,
+//! whether a command can run now, and what window_state.rs reads. Like `operandi.view.camera`, the app
 //! answers these; a script outside the app gets "isn't a query".
 use crate::command_handlers::Commands;
 use crate::*;
@@ -13,6 +13,11 @@ pub(crate) const SNAPPING: &str = "operandi.snapping.query";
 pub(crate) const COMMAND_STATE: &str = "operandi.command.state";
 pub(crate) const PREF: &str = "operandi.pref.query";
 pub(crate) const LAYOUT: &str = "operandi.layout.query";
+pub(crate) const SHADER_SELECTION: &str = "operandi.shader.selection";
+pub(crate) const NODE_SELECTION: &str = "operandi.graph.selection";
+pub(crate) const PAINT: &str = "operandi.paint.query";
+pub(crate) const ITEM_GROUPS: &str = "operandi.itemGroup.query";
+pub(crate) const RENDER_STATUS: &str = "operandi.render.status";
 
 type Answer = std::result::Result<Value, String>;
 
@@ -28,6 +33,11 @@ impl Operandi {
             COMMAND_STATE => Self::command_state,
             PREF => Self::pref_query,
             LAYOUT => |a, _| Ok(a.layout_answer()),
+            SHADER_SELECTION => |a, _| Ok(a.shader_selection_answer()),
+            NODE_SELECTION => |a, _| Ok(a.node_selection_answer()),
+            ITEM_GROUPS => |a, _| Ok(a.item_groups_answer()),
+            PAINT => |a, _| Ok(a.paint_answer()),
+            RENDER_STATUS => |a, _| Ok(a.render_status_answer()),
             _ => return None,
         };
         Some(crate::python_ui::words(&line[name.len()..]).and_then(|words| ask(self, &words)))
@@ -254,6 +264,31 @@ pub(crate) fn register(r: &mut Commands) {
             LAYOUT,
             Area::View,
             "Reads the layout showing as JSON: its name, and the names of every layout.",
+        ),
+        table::script(
+            SHADER_SELECTION,
+            Area::Shading,
+            "Reads the Shader Tree's selected rows as JSON: layers in the order they were clicked, render, environment and graph.",
+        ),
+        table::script(
+            NODE_SELECTION,
+            Area::Items,
+            "Reads the nodes selected in the Schematic used last as JSON: the level it shows, and their keys.",
+        ),
+        table::script(
+            ITEM_GROUPS,
+            Area::Items,
+            "Reads the item groups as JSON: picked (the one picked in the Groups tab, or null) and every group's id, name and members.",
+        ),
+        table::script(
+            PAINT,
+            Area::Tools,
+            "Reads the paint tool that is on and its brush settings as JSON, under the names operandi.paint.set takes.",
+        ),
+        table::script(
+            RENDER_STATUS,
+            Area::Render,
+            "Reads whether a render runs as JSON: its file, its progress in samples, and how the last render ended.",
         ),
     ];
     for entry in queries {

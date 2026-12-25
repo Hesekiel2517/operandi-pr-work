@@ -30,7 +30,7 @@ pub(crate) fn missing_seams(mesh: &Mesh, seams: &SeamSource) -> Option<String> {
         }
         SeamSource::SelectionSet(name) => {
             let sets = mesh.attributes.edge_sets.keys();
-            let sets = sets.filter(|k| !crate::uv_seams::is_seam_key(k));
+            let sets = sets.filter(|k| !crate::selection_sets::is_reserved_edge_key(k));
             ("edge selection set", name.as_str(), sets.cloned().collect())
         }
     };
