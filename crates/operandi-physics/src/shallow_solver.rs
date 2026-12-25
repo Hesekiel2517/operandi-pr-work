@@ -2,6 +2,8 @@
 //! (`solver_world.rs`): one world per domain, kind [`KIND`], its settings a
 //! [`ShallowDesc`].
 //!
+//! Its frame's first mesh is the water surface to show (`shallow_mesh.rs`),
+//! with the weight maps [`DEPTH`], [`SPEED`] and [`FOAM`] per point.
 //! Its frame holds one flat grid (dims `[nx, 1, nz]`, Y up) that every
 //! reader of water surfaces sees (`water_height`, `water_depth`), with the
 //! foam and the velocity at the cell centres beside them; the face
@@ -17,7 +19,7 @@ use crate::shallow::{ShallowDesc, ShallowFrame, ShallowId};
 use crate::shallow_world::ShallowWorld;
 use crate::shape_cache::ShapeCache;
 use crate::solver_world::{
-    Coupling, Grid, SolverWorld, WATER_DEPTH, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep,
+    Coupling, Grid, Mesh, SolverWorld, WATER_DEPTH, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep,
 };
 use crate::values::{Channel, Values};
 
@@ -29,6 +31,9 @@ const FORMAT: u32 = 1;
 pub const FOAM: &str = "foam";
 pub const VELOCITY_X: &str = "velocity_x";
 pub const VELOCITY_Z: &str = "velocity_z";
+/// The surface mesh's weight maps besides foam.
+pub const DEPTH: &str = "depth";
+pub const SPEED: &str = "speed";
 
 /// The face velocities, in the frame's `state` (postcard: nothing skipped).
 #[derive(Serialize, Deserialize)]
@@ -157,9 +162,29 @@ pub fn world_frame(id: u64, water: &ShallowFrame) -> Result<WorldFrame> {
             dims: [water.nx, 1, water.nz],
             values,
         }],
-        meshes: Vec::new(),
+        meshes: vec![surface(water)],
         state,
     })
+}
+
+/// The water surface as the frame's mesh.
+fn surface(water: &ShallowFrame) -> Mesh {
+    let m = water.surface_mesh();
+    let channel = |name: &str, data: Vec<f32>| Channel {
+        name: name.to_owned(),
+        data,
+    };
+    Mesh {
+        positions: m.positions,
+        triangles: m.triangles,
+        values: Values {
+            channels: vec![
+                channel(DEPTH, m.depth),
+                channel(SPEED, m.speed),
+                channel(FOAM, m.foam),
+            ],
+        },
+    }
 }
 
 /// The water a frame in the common form holds (made by [`world_frame`]).
