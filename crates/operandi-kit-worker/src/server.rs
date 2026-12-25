@@ -150,8 +150,9 @@ fn reply(
     input: Vec<u8>,
 ) -> io::Result<()> {
     let stamp = request.stamp;
+    let target = request.target.clone();
     match callback(request, input) {
-        Ok((body, packet)) if packet.len() <= protocol::MAX_BULK_BYTES => {
+        Ok((body, packet)) if crate::worker::fits(&target, packet.len()) => {
             outbox.send(&Message::Reply(Box::new(Response { stamp, body })), &packet)
         }
         Ok(_) => outbox.send(&Message::Failed("Kit bulk reply is too large".into()), &[]),

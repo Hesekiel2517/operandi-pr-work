@@ -117,8 +117,11 @@ Stage 10 uses a MAC grid for incompressible liquid (`src/flip_world.rs`,
 particle velocity to the grid, applies gravity and other forces, and
 projects the velocity to preserve volume. The projection uses a ghost-fluid
 free surface, cut-cell wall fractions and volume correction
-(`flip_pressure.rs`, `flip_level.rs`). The resulting grid velocity advances
-the particles. Optional surface tension, reseeding and thin-sheet support
+(`flip_pressure.rs`, `flip_level.rs`). A voxel packed with more particles
+than fill it counts as liquid wherever in it they lie, and beside a body its
+share is only the room the body leaves; without that, shallow water on a
+floor that cuts through its voxels runs together into a corner. The resulting
+grid velocity advances the particles. Optional surface tension, reseeding and thin-sheet support
 shape the free surface. Optional viscosity (`flip_viscosity.rs`) is one
 implicit step on the whole viscous stress with a traction-free surface
 (Batty and Bridson 2008), so thick liquid buckles, coils and keeps a

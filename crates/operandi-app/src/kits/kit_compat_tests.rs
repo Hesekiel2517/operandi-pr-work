@@ -9,7 +9,7 @@
 //! behaviour.
 use crate::commands::python_ui::Line;
 use crate::*;
-use operandi_core::kits::{kit_items, kit_materials};
+use operandi_core::kits::{kit_items, kit_materials, kit_setting_rows};
 use operandi_core::{kit_import, kit_panel, kit_render};
 use operandi_python::kit_jobs;
 use std::fmt::Write as _;
@@ -78,6 +78,25 @@ fn registered(a: &Operandi, id: &str, out: &mut String) {
     for m in a.kit_ui.menus.iter().filter(|m| m.kit == id) {
         writeln!(out, "menu {} -> {}", m.decl.path, m.decl.command).unwrap();
     }
+    for f in a.forms.kit_forms().filter(|f| f.kit == id) {
+        let slot = f.form.slot.as_ref().map(|s| s.form.as_str());
+        writeln!(out, "form {} slot {slot:?}", f.form.id).unwrap();
+    }
+    for s in a.kit_ui.sections.iter().filter(|s| s.kit == id) {
+        writeln!(out, "properties {}", s.describe()).unwrap();
+    }
+    for t in &a.kit_ui.tabs {
+        writeln!(out, "tab {:?} {} -> {}", t.label, t.set.label(), t.form).unwrap();
+    }
+    for (key, state) in a.kit_keys() {
+        let binding = &key.binding;
+        writeln!(
+            out,
+            "key {} -> {}: {state:?}",
+            binding.chord, binding.command
+        )
+        .unwrap();
+    }
     for p in kit_panel::panels().iter().filter(|p| p.kit == id) {
         writeln!(
             out,
@@ -109,6 +128,15 @@ fn registered(a: &Operandi, id: &str, out: &mut String) {
             "view {} {:?} {buttons} buttons {choices} choices",
             v.id(),
             v.decl.label
+        )
+        .unwrap();
+    }
+    for r in kit_setting_rows::kit(id).iter().flat_map(|s| &s.rows) {
+        let default = r.default_value();
+        writeln!(
+            out,
+            "setting {} {} {:?} = {default}",
+            r.key, r.kind, r.label
         )
         .unwrap();
     }

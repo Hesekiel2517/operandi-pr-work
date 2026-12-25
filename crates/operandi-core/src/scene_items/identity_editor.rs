@@ -131,6 +131,14 @@ impl Editor {
             self.cancel_channel_haul_drag();
             self.scene.items.rebase();
         }
+        // A click the kit is still working on comes before its Undo.
+        if self.session.dispatch_depth == 0
+            && matches!(cmd, Command::Undo | Command::Redo)
+            && self.live_event_tool().is_some()
+        {
+            // One it can't answer changed nothing.
+            let _ = self.settle_kit_events();
+        }
         let kit_events = self.kit_event_before(&cmd);
         let result = match self.point_command_through_morph(&cmd) {
             Some(result) => result,
@@ -259,33 +267,8 @@ impl Editor {
         // Invalidate even a byte-identical replacement, rather than infer that
         // coincident/recreated components survived. Selection/context-only routes
         // do not enter this category. Changed unported meshes also rebind in sync.
-        let topology_tool = self.session.live.as_ref().is_some_and(|l| {
-            matches!(
-                l.tool,
-                Tool::Box
-                    | Tool::Sphere
-                    | Tool::Cylinder
-                    | Tool::Bevel
-                    | Tool::TwistBevel
-                    | Tool::Chamfer
-                    | Tool::EdgeExtend
-                    | Tool::EdgeExtrude
-                    | Tool::EdgeBevel
-                    | Tool::EdgeChamfer
-                    | Tool::VertexCreate
-                    | Tool::VertexBevel
-                    | Tool::VertexExtrude
-                    | Tool::VertexMerge
-                    | Tool::VertexTear
-                    | Tool::PolyHaul
-                    | Tool::Inset
-                    | Tool::Shift
-                    | Tool::SmartInset
-                    | Tool::SketchExtrude
-                    | Tool::SmoothShift
-                    | Tool::Thicken
-            )
-        });
+        let live = self.session.live.as_ref();
+        let topology_tool = live.is_some_and(|l| l.tool.replaces_topology());
         let unported_topology = match &cmd {
             Command::Apply => {
                 topology_tool

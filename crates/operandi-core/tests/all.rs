@@ -258,6 +258,8 @@ mod curve_deformer_items;
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_extrude_bridge_1868.rs"]
+mod curve_extrude_bridge_1868;
 #[path = "curve_extrude_carry.rs"]
 mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
@@ -589,6 +591,8 @@ mod kit_api_contract;
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
 mod kit_compatibility;
+#[path = "kit_event_tools.rs"]
+mod kit_event_tools;
 #[path = "kit_guide.rs"]
 mod kit_guide;
 #[path = "kit_hydra.rs"]
@@ -611,6 +615,12 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_sight.rs"]
+mod kit_sight;
+#[path = "kit_tools.rs"]
+mod kit_tools;
+#[path = "kit_whole_mesh.rs"]
+mod kit_whole_mesh;
 #[path = "kits.rs"]
 mod kits;
 #[path = "last_mesh.rs"]
@@ -1062,14 +1072,22 @@ mod physics_fire_burn;
 mod physics_fire_expansion;
 #[path = "physics_flame_life.rs"]
 mod physics_flame_life;
+#[path = "physics_flow_force.rs"]
+mod physics_flow_force;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_jelly.rs"]
+mod physics_jelly;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_source.rs"]
+mod physics_liquid_source;
+#[path = "physics_liquid_take.rs"]
+mod physics_liquid_take;
 #[path = "physics_liquid_thickness.rs"]
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]

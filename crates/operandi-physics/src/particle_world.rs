@@ -296,7 +296,7 @@ impl ParticleWorld {
                     self.emit_events(si, p, frame, events, cap);
                 }
                 self.emit_timed(si, p, frame, t0, h, k == 0, cap);
-                self.move_particles(system, p, frame, t1, h);
+                self.move_particles(system, p, (frame, fields), t1, h);
                 if system.keep_apart {
                     keep_apart(system, p, h);
                 }
@@ -538,12 +538,13 @@ impl ParticleWorld {
         (at, cone(normal, e.spread, r))
     }
 
-    /// Gravity, drag, forces and the move for one substep.
+    /// Gravity, drag, forces and the move for one substep; `air` holds
+    /// the smoke Flow forces read.
     fn move_particles(
         &self,
         s: &ParticleSystemDesc,
         p: &mut ParticleFrame,
-        frame: i32,
+        (frame, air): (i32, &crate::rule_fields::Fields),
         t: f32,
         h: f32,
     ) {
@@ -563,7 +564,7 @@ impl ParticleWorld {
                 })
                 .collect();
             self.forces
-                .pushes_on_points(&probes, Some(&p.values), frame, t, h)
+                .pushes_on_points(&probes, (Some(&p.values), air), frame, t, h)
         };
         let drag = 1.0 / (1.0 + s.drag * h);
         for i in 0..p.len() {

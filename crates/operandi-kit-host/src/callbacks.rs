@@ -1,7 +1,7 @@
 //! Bounded, nonblocking routing for several views sharing one worker.
 use operandi_kit_api::fixture::{Request, Response, Target};
 use operandi_kit_api::identity::{RequestStamp, Sequence};
-use operandi_kit_worker::{Event, Worker, pages::PageRead};
+use operandi_kit_worker::{Event, Worker, carries_mesh, pages::PageRead, publish};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -17,6 +17,8 @@ pub struct CallbackPort(Weak<Mutex<Queue>>);
 
 struct Call {
     request: Request,
+    /// How long it may take, and when that is over.
+    patience: Duration,
     expires: Instant,
     canceled: bool,
     bulk: Vec<u8>,
@@ -85,7 +87,8 @@ impl CallbackHost {
                 None
             } else {
                 let bytes = std::mem::take(&mut call.bulk);
-                let Some(page) = worker.pages().publish_owned(bytes.into()) else {
+                let target = &call.request.target;
+                let Some(page) = publish(worker.pages(), target, bytes.into()) else {
                     queue.replies.push_back((
                         call.request.stamp,
                         call.request.target,
@@ -110,15 +113,48 @@ impl CallbackHost {
 impl Queue {
     fn finish(&mut self, mut reply: Response, bytes: Option<PageRead>) {
         let call = self.in_flight.take().expect("polled an in-flight callback");
+        if carries_mesh(&call.request.target) {
+            // What waited behind it starts its own time now.
+            let now = Instant::now();
+            for waiting in &mut self.waiting {
+                waiting.expires = waiting.expires.max(now + waiting.patience);
+            }
+        }
         if !call.canceled {
             reply.stamp = call.request.stamp;
             self.replies
                 .push_back((reply.stamp, call.request.target, Ok((reply, bytes))));
         }
     }
+
+    /// Whether a whole mesh is being worked on, which may take seconds.
+    fn busy_with_mesh(&self) -> bool {
+        self.in_flight
+            .as_ref()
+            .is_some_and(|call| carries_mesh(&call.request.target))
+    }
 }
 
 impl CallbackPort {
+    /// Whether the call `stamp` has had its time. One that waits for a
+    /// whole mesh to finish hasn't started.
+    pub(crate) fn expired(&self, stamp: RequestStamp) -> Result<bool, String> {
+        self.with_queue(|queue| {
+            let waiting = queue.waiting.iter().find(|c| c.request.stamp == stamp);
+            if waiting.is_some() && queue.busy_with_mesh() {
+                return Ok(false);
+            }
+            if queue.replies.iter().any(|(there, _, _)| *there == stamp) {
+                return Ok(false);
+            }
+            let call = waiting.or_else(|| {
+                let flying = queue.in_flight.as_ref();
+                flying.filter(|c| c.request.stamp == stamp)
+            });
+            Ok(call.is_none_or(|call| Instant::now() >= call.expires))
+        })
+    }
+
     pub(crate) fn host(&self) -> Result<CallbackHost, String> {
         self.0
             .upgrade()
@@ -149,37 +185,27 @@ impl CallbackPort {
     }
 
     pub fn send(&self, request: Request) -> Result<(), String> {
-        self.enqueue(
-            request,
-            Vec::new(),
-            Instant::now() + CALLBACK_DEADLINE,
-            true,
-        )
+        self.enqueue(request, Vec::new(), CALLBACK_DEADLINE, true)
     }
 
     pub fn notify(&self, request: Request) {
-        let _ = self.enqueue(
-            request,
-            Vec::new(),
-            Instant::now() + CALLBACK_DEADLINE,
-            false,
-        );
+        let _ = self.enqueue(request, Vec::new(), CALLBACK_DEADLINE, false);
     }
 
     pub(crate) fn send_bulk(
         &self,
         request: Request,
         data: Vec<u8>,
-        expires: Instant,
+        patience: Duration,
     ) -> Result<(), String> {
-        self.enqueue(request, data, expires, true)
+        self.enqueue(request, data, patience, true)
     }
 
     fn enqueue(
         &self,
         request: Request,
         bulk: Vec<u8>,
-        expires: Instant,
+        patience: Duration,
         expects_reply: bool,
     ) -> Result<(), String> {
         self.with_queue(|queue| {
@@ -191,14 +217,18 @@ impl CallbackPort {
             let queued_bytes = queue
                 .waiting
                 .iter()
+                .filter(|call| !carries_mesh(&call.request.target))
                 .map(|call| call.bulk.len())
                 .sum::<usize>();
-            if bulk.len() > operandi_kit_worker::MAX_PACKET_BYTES.saturating_sub(queued_bytes) {
+            if !carries_mesh(&request.target)
+                && bulk.len() > operandi_kit_worker::MAX_PACKET_BYTES.saturating_sub(queued_bytes)
+            {
                 return Err("Kit callback bulk queue is full".into());
             }
             queue.waiting.push_back(Call {
                 request,
-                expires,
+                patience,
+                expires: Instant::now() + patience,
                 bulk,
                 canceled: !expects_reply,
             });

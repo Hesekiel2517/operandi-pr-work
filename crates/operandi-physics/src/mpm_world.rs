@@ -49,6 +49,7 @@ use crate::mpm_axes::Axis;
 use crate::mpm_fill::{fill_mesh, mix};
 use crate::mpm_material::Law;
 use crate::mpm_pb::{Constants, constrain, longest_step, settle};
+use crate::mpm_swell::Swell;
 use crate::particle_world::blend;
 use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::rest;
@@ -134,6 +135,23 @@ struct MpmRun {
     /// Each point's mass and volume at the start.
     mass: f32,
     volume: f32,
+}
+
+impl MpmRun {
+    /// The same body on cells `k` times as big; without its start frame,
+    /// which stepping doesn't read.
+    fn coarsened(&self, k: f32) -> MpmRun {
+        MpmRun {
+            desc: MpmDesc {
+                cell_size: self.desc.cell_size * k,
+                ..self.desc.clone()
+            },
+            law: self.law,
+            start: MpmFrame::default(),
+            mass: self.mass,
+            volume: self.volume,
+        }
+    }
 }
 
 pub(crate) struct MpmWorld {
@@ -246,7 +264,7 @@ impl MpmWorld {
         state: &mut [MpmFrame],
         (before, now): (&FrameState, &FrameState),
         mut movers: Vec<Mover>,
-        frame: i32,
+        (frame, air): (i32, &crate::rule_fields::Fields),
         abort: &Abort,
     ) -> Vec<Pushed> {
         let mut pushes = Vec::new();
@@ -260,11 +278,17 @@ impl MpmWorld {
             let carried = if let [only] = &mut points[..] {
                 let run = &self.runs[g.members[0]];
                 let mut carried = self.carry(run, only, (before, &now), &movers);
-                self.step_run(run, only, (before, &now), (frame, abort), &mut carried);
+                self.step_run(run, only, (before, &now), (frame, air, abort), &mut carried);
                 carried
             } else {
                 let mut carried = self.carry_group(g, &points, (before, &now), &movers);
-                self.step_group(g, &mut points, (before, &now), (frame, abort), &mut carried);
+                self.step_group(
+                    g,
+                    &mut points,
+                    (before, &now),
+                    (frame, air, abort),
+                    &mut carried,
+                );
                 carried
             };
             if abort.gave_up() {
@@ -303,7 +327,8 @@ impl MpmWorld {
             return ((self.frame_seconds / dt).ceil() as u32).clamp(1, MAX_MPM_SUBSTEPS);
         }
         let plastic_min = points.plastic.iter().copied().fold(f32::INFINITY, f32::min);
-        let wave = run.law.wave_speed_sq(d.density, plastic_min).sqrt();
+        let grown = Swell::of(points, &run.law).wave_factor();
+        let wave = (run.law.wave_speed_sq(d.density, plastic_min) * grown).sqrt();
         let speed = wave + motion;
         let mut dt = d.cfl * d.cell_size / speed.max(TINY);
         let viscosity = run.law.viscosity();
@@ -319,7 +344,7 @@ impl MpmWorld {
         run: &MpmRun,
         points: &mut MpmFrame,
         (before, now): (&FrameState, &FrameState),
-        (frame, abort): (i32, &Abort),
+        (frame, air, abort): (i32, &crate::rule_fields::Fields, &Abort),
         carried: &mut [Carried],
     ) {
         if abort.asked() {
@@ -329,12 +354,24 @@ impl MpmWorld {
         if carried.is_empty()
             && points.values.is_empty()
             && !self.forces.by_value()
+            && !self.forces.reads_smoke()
             && !self.meets(run)
             && !self.wets(run)
             && self.step_on_gpu(run, points, before, now)
         {
             return;
         }
+        // A swollen body's points spread apart: its grid coarsens with them
+        // (mpm_swell.rs).
+        let coarse;
+        let run = match Swell::of(points, &run.law).cell_scale(run.desc.spacing, run.desc.cell_size)
+        {
+            k if k > 1.0 => {
+                coarse = run.coarsened(k);
+                &coarse
+            }
+            _ => run,
+        };
         let d = &run.desc;
         let gravity = self.gravity * d.gravity_scale;
         let mut substeps = self.substeps(run, points, gravity);
@@ -355,8 +392,9 @@ impl MpmWorld {
                 return;
             }
             let t = (k + 1) as f32 / substeps as f32;
+            s.swell.ease(t);
             if !self.forces.is_empty() {
-                self.push_with_forces(run, &mut s, &points.values, (frame, t, dt));
+                self.push_with_forces(run, &mut s, (&points.values, air), (frame, t, dt));
             }
             self.soak(run, &mut s, dt);
             posed.clear();
@@ -431,7 +469,7 @@ impl MpmWorld {
         &self,
         run: &MpmRun,
         s: &mut State,
-        values: &Values,
+        (values, air): (&Values, &crate::rule_fields::Fields),
         (frame, t, dt): (i32, f32, f32),
     ) {
         let probes: Vec<Probe> = (0..s.x.len())
@@ -445,12 +483,13 @@ impl MpmWorld {
                 mass: run.mass,
             })
             .collect();
-        for (v, push) in
-            s.v.iter_mut().zip(
-                self.forces
-                    .pushes_on_points(&probes, Some(values), frame, t, dt),
-            )
-        {
+        for (v, push) in s.v.iter_mut().zip(self.forces.pushes_on_points(
+            &probes,
+            (Some(values), air),
+            frame,
+            t,
+            dt,
+        )) {
             *v += vector(push.linear);
         }
     }
@@ -579,6 +618,8 @@ struct State {
     /// How wet each point is (its `wet` value, `mpm_water.rs`); empty
     /// while it has met no liquid.
     wet: Vec<f32>,
+    /// Each point's size over the frame (mpm_swell.rs).
+    swell: Swell,
 }
 
 impl State {
@@ -594,9 +635,13 @@ impl State {
         } else {
             p.deformation.iter().map(Matrix::from_cols_array).collect()
         };
+        let swell = Swell::of(p, law);
         let tau = if stress {
             (0..n)
-                .map(|i| law.stress(f[i], p.plastic[i], c[i]))
+                .map(|i| {
+                    let grown = swell.at(i).powi(3);
+                    law.stress(swell.seen(i, f[i]), p.plastic[i], c[i]) * grown
+                })
                 .collect()
         } else {
             Vec::new()
@@ -611,6 +656,7 @@ impl State {
             cohesion: (p.values.get(crate::values::COHESION))
                 .map_or_else(Vec::new, <[f32]>::to_vec),
             wet: (p.values.get(crate::values::WET)).map_or_else(Vec::new, <[f32]>::to_vec),
+            swell,
         }
     }
 
@@ -628,6 +674,7 @@ impl State {
             let n = self.wet.len();
             *p.values.channel_mut(crate::values::WET, n) = self.wet;
         }
+        self.swell.write(p);
     }
 }
 
@@ -1138,7 +1185,7 @@ impl Grid {
     /// G2P: every point's velocity and velocity gradient from the grid;
     /// then it moves and its material advances.
     fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
-        let (cohesion, wet) = (&s.cohesion, &s.wet);
+        let (cohesion, wet, swell) = (&s.cohesion, &s.wet, &s.swell);
         // Every point reads the grid and writes only itself: all cores.
         (
             &mut s.x[..],
@@ -1161,10 +1208,13 @@ impl Grid {
                     None => run.law,
                 };
                 let law = wet.get(i).map_or(law, |&w| law.wetted(w));
-                let (next_f, next_plastic, next_tau) = law.advance(*f, *plastic, affine, dt);
-                *f = next_f;
+                // A swollen point's deformation is kept against its size
+                // as made (mpm_swell.rs).
+                let (next_f, next_plastic, next_tau) =
+                    law.advance(swell.seen(i, *f), *plastic, affine, dt);
+                *f = next_f * swell.at(i);
                 *plastic = next_plastic;
-                *tau = next_tau;
+                *tau = next_tau * swell.at(i).powi(3);
             });
     }
 
@@ -1248,14 +1298,18 @@ fn pb_substep(
         *v += dv;
     }
     grid.clear_around(&s.x, reached);
+    let swell = &s.swell;
     for iteration in 0..iterations {
         if iteration > 0 {
             grid.clear(reached);
         }
         (&mut s.c[..], &s.f[..], &s.plastic[..])
             .into_par_iter()
+            .enumerate()
             .with_min_len(POINTS_PER_TASK)
-            .for_each(|(c, f, plastic)| *c = constrain(law, k, *f, *plastic, *c * dt) / dt);
+            .for_each(|(i, (c, f, plastic))| {
+                *c = constrain(law, k, swell.seen(i, *f), *plastic, *c * dt) / dt;
+            });
         let (v, c) = (&s.v, &s.c);
         grid.scatter_with(&s.x, share, |p| (v[p] * share, c[p] * share));
         grid.update(
@@ -1286,10 +1340,13 @@ fn pb_substep(
         &mut s.plastic[..],
     )
         .into_par_iter()
+        .enumerate()
         .with_min_len(POINTS_PER_TASK)
-        .for_each(|(x, v, c, f, plastic)| {
+        .for_each(|(i, (x, v, c, f, plastic))| {
             *x += *v * dt;
-            (*f, *plastic) = settle(law, *f, *plastic, *c * dt);
+            let settled;
+            (settled, *plastic) = settle(law, swell.seen(i, *f), *plastic, *c * dt);
+            *f = settled * swell.at(i);
         });
 }
 

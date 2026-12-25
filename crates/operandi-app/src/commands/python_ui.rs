@@ -114,6 +114,16 @@ impl Host for AppHost<'_> {
     fn kit_script(&mut self, line: &str) -> Option<std::result::Result<Script, String>> {
         self.0.kit_script(line)
     }
+    fn is_kit_query(&mut self, line: &str) -> bool {
+        self.0.is_kit_query(line)
+    }
+    fn kit_command_state(
+        &mut self,
+        kit: Option<&str>,
+        change: operandi_python::CommandChange,
+    ) -> std::result::Result<(), String> {
+        self.0.set_kit_command_state(kit, change)
+    }
     fn query(&mut self, line: &str) -> std::result::Result<String, String> {
         if let Some(answer) = self.0.app_query(line) {
             return Ok(answer);
@@ -137,6 +147,15 @@ impl Host for AppHost<'_> {
         what: &serde_json::Value,
     ) -> std::result::Result<operandi_python::Asked, String> {
         self.0.script_asks(what)
+    }
+    fn listen(&mut self, kit: &str, kinds: &[String]) -> std::result::Result<(), String> {
+        self.0.kit_listens(kit, kinds)
+    }
+    fn kit_setting_changed(&mut self, kit: &str, key: &str) {
+        self.0.kit_pythons.changes.setting_changed(kit, key);
+    }
+    fn take_changes(&mut self, kit: &str) -> Vec<serde_json::Value> {
+        self.0.kit_pythons.changes.take(kit)
     }
     fn kit_settings_folder(&mut self) -> Option<PathBuf> {
         Some(self.0.environment.paths().kit_settings())
@@ -369,6 +388,12 @@ impl Operandi {
         let kit_printed = operandi_python::kit_jobs::take_printed();
         self.python.printed(kit_printed);
         if self.python.running.is_none() {
+            // A drag is one change, told when it ends, unless a kit's job
+            // is about to add changes of its own.
+            let settled = !ctx.input(|i| i.pointer.any_down());
+            if settled || operandi_python::kit_jobs::waiting() {
+                self.kits_look(None, settled);
+            }
             self.python_next_kit_job();
         }
         if let Some((mut script, label)) = self.python.running.take() {
@@ -416,6 +441,8 @@ impl Operandi {
 
     fn python_finished(&mut self, outcome: Outcome, label: &str) {
         self.python.ask = Default::default();
+        let by = self.python.kit_job.clone();
+        self.kits_look(by.as_deref(), true);
         if let Some(canceled) = outcome.canceled {
             self.python_canceled(label, canceled);
             self.python.kit_job = None;

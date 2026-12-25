@@ -70,9 +70,14 @@ entry naming one shows as missing (red, UIC-221) rather than vanishing.
   | `boolean` | `true`/`false`, `on`/`off`, `yes`/`no`, `1`/`0` |
   | `choice` | one of `choices`, in any case |
 
-  A missing argument with no default is refused: "`<name>`: Missing
-  required argument `<arg>`". An argument the command doesn't have is
-  refused too.
+  An argument the command doesn't have is refused.
+- **An argument with no default that is left out** opens the command's
+  dialog when a person runs it from a menu, a button, a key or the command
+  line. It has one row per argument, named by its `label`, and starts at
+  the values used last. OK runs the command with those values. End the
+  `label` of a menu entry that opens it with "…". A script or another
+  command gets a refusal instead: "`<name>`: Missing required argument
+  `<arg>`". Give every argument a default to never show the dialog.
 - A line that fails stops the rest and the **whole command is undone**;
   its message is the command's error.
 - **undo = true** (the default): the lines make one undo step named after
@@ -147,6 +152,8 @@ def add_pairs(count):
 - A function that fails keeps what it changed before the error, as a script
   does. Undo takes that back.
 - The command greys while the kit's program isn't running, and says why.
+  `needs` and `operandi.command_state` grey it too: see
+  [Grey out or light a button](python.md#grey-out-or-light-a-button).
 - It also runs without the window, in `operandi-mcp --kits`, once you have
   approved the kit. An AI app gets the answer as `value`.
 - A kit's function can't call another function command of the same kit. Call

@@ -12205,7 +12205,7 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 
 ### Mini Properties for every tool (PF-03, video review 2026-12-14)
 
-- **PF-03-Q01 (provisional).** Press Space with any tool on. Which rows does the reference's short view list per tool? Provisionally: the fields the tool's factory hauls (and its own left drag) drive, plus its mode pick and main values, listed per tool in `tools/mini_fields.rs`. Tools with no haul table row (Push, the align tools, the UV tools ...) use a hand-picked list that needs a hands-on check.
+- **PF-03-Q01 (closed 2026-12-24: Mini Properties is now the floating Tool Properties panel with every row, UIC-66, so no list per tool is needed. `mini_fields.rs` is kept, switched off.)** Press Space with any tool on. Which rows does the reference's short view list per tool? Provisionally: the fields the tool's factory hauls (and its own left drag) drive, plus its mode pick and main values, listed per tool in `tools/mini_fields.rs`. Tools with no haul table row (Push, the align tools, the UV tools ...) use a hand-picked list that needs a hands-on check.
 
 ## Pie fill-out part A (PIE-xx, 2026-12-14, provisional)
 

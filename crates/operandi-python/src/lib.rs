@@ -29,7 +29,11 @@
 //! Without the `python` feature the crate still builds; every script then
 //! reports that Python isn't in this build.
 use operandi_core::Editor;
-use operandi_core::kits::kit_settings;
+use operandi_core::kit_scene_data;
+use operandi_core::kits::kit_setting_rows;
+use operandi_core::kits::mesh_packet::item::{
+    MeshRead, PacketWrite, ReadOptions, Written, packet_read,
+};
 use operandi_core::script_mesh::MeshData;
 use operandi_kit_worker::{JobEvent, JobPort, Jobs};
 use serde::{Deserialize, Serialize};
@@ -44,6 +48,12 @@ mod kit_wire;
 pub mod kit_worker;
 #[cfg(feature = "python")]
 mod meshop;
+mod queries;
+#[cfg(feature = "python")]
+mod whole_mesh;
+
+use queries::Queries;
+pub use queries::QueryStart;
 
 /// Makes this build's Python the engine Python Mesh Ops run on
 /// (operandi-core `meshop_python.rs`). Without the `python` feature it
@@ -152,6 +162,10 @@ pub enum Request {
         #[serde(with = "kit_wire::json")]
         data: serde_json::Map<String, serde_json::Value>,
     },
+    /// `operandi.mesh_read`: a mesh item (default the active one) whole.
+    PacketRead(Option<u64>, ReadOptions),
+    /// `operandi.mesh_write`.
+    PacketWrite(PacketWrite),
     /// `operandi.put_items`: many items as one undo step (item_put.rs).
     PutItems(
         String,
@@ -175,13 +189,86 @@ pub enum Request {
         String,
         #[serde(with = "kit_wire::json")] Option<SettingChange>,
     ),
+    /// What a kit keeps in the scene (`operandi.scene_data`): all of it, or
+    /// a change to one key.
+    SceneData(
+        String,
+        #[serde(with = "kit_wire::json")] Option<SettingChange>,
+    ),
+    /// The kinds of change a kit wants to hear about from now on
+    /// (`operandi.on`); none ends it.
+    Listen(String, Vec<String>),
+    /// The changes waiting for a kit, as a JSON list.
+    TakeChanges(String),
+    /// How a kit's command shows from now on (`operandi.command_state`),
+    /// from the kit named, if the caller is one.
+    CommandState(Option<String>, CommandChange),
+    /// A command that only answers begins or ends (queries.rs).
+    QueryBegin(QueryStart),
+    QueryEnd,
 }
 
-/// A change to one setting, by its key.
+/// What `operandi.command_state` changes; `None` leaves that part as it is.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct CommandChange {
+    pub command: String,
+    pub enabled: Option<bool>,
+    /// Why it is off.
+    pub reason: Option<String>,
+    pub lit: Option<bool>,
+}
+
+/// A change to one value a kit keeps, by its key.
 #[derive(Debug, Deserialize, Serialize)]
 pub enum SettingChange {
     Keep(String, serde_json::Value),
     Forget(String),
+}
+
+impl SettingChange {
+    /// Its key, and the value to keep there.
+    fn parts(self) -> (String, Option<serde_json::Value>) {
+        match self {
+            SettingChange::Keep(key, value) => (key, Some(value)),
+            SettingChange::Forget(key) => (key, None),
+        }
+    }
+}
+
+/// Why a function that hears about changes can't make one: its own edit
+/// would be the next change it hears about, for ever.
+const READS_ONLY: &str = "A function given to operandi.on can only read. \
+     To edit, call operandi.post(fn) in it";
+
+impl Request {
+    /// Whether it changes the scene (or opens a tool that will).
+    fn edits(&self) -> bool {
+        match self {
+            Request::Run(line) => line_edits(line),
+            Request::Bridge(name, _) => {
+                !(name.ends_with("_get") || name == "mesh_check" || name == "scene_info")
+            }
+            Request::MaterialSet(..)
+            | Request::AnimSet(..)
+            | Request::MeshSet { .. }
+            | Request::PacketWrite(..)
+            | Request::PutItems(..)
+            | Request::PutEntries(..)
+            | Request::SceneData(_, Some(_)) => true,
+            _ => false,
+        }
+    }
+}
+
+/// A command line that edits, by its command's class (UIC-225). A kit's own
+/// commands aren't in the table: they run as jobs of their own.
+fn line_edits(line: &str) -> bool {
+    use operandi_core::{CommandClass, command_registry};
+    command_registry::find_line(line).is_some_and(|(entry, _)| {
+        entry.flags.tool
+            || matches!(entry.class(), None | Some(CommandClass::Undoable))
+            || matches!(entry.name, "app.undo" | "app.redo")
+    })
 }
 
 /// The answer to a [`Request`].
@@ -189,6 +276,10 @@ pub enum SettingChange {
 pub enum Reply {
     Text(Option<String>),
     Mesh(u64, MeshData),
+    /// A whole mesh as a packet (`operandi_core::kits::mesh_packet::item`).
+    Packet(MeshPacket),
+    /// What `operandi.mesh_write` did.
+    Written(Written),
     /// The line is a kit command that answers: the script calls the kit's
     /// function itself, now.
     Kit(KitCall),
@@ -198,6 +289,23 @@ pub enum Reply {
     /// What a kit command that ran elsewhere answered, as JSON.
     Answer(Option<String>),
     Failed(String),
+}
+
+/// A mesh for a script. The app's turn only takes hold of it; whoever sends
+/// or reads it makes the bytes.
+#[derive(Debug)]
+pub enum MeshPacket {
+    Taken(Box<MeshRead>),
+    Bytes(Vec<u8>),
+}
+
+impl MeshPacket {
+    pub fn into_bytes(self) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Taken(mesh) => mesh.encode(),
+            Self::Bytes(bytes) => Ok(bytes),
+        }
+    }
 }
 
 /// What became of a [`Request::Ask`].
@@ -219,13 +327,19 @@ pub struct KitCall {
     pub command: String,
     #[serde(with = "kit_wire::json")]
     pub args: serde_json::Map<String, serde_json::Value>,
+    /// It only answers: a change it tries is refused.
+    pub query: bool,
 }
 
 impl KitCall {
     /// The call as a job of its own.
     fn source(&self) -> Source {
         let label = format!("{}.{}", self.kit, self.command);
-        let job = kit_jobs::answering_job(&self.kit, &self.command, &label, &self.args);
+        let make = match self.query {
+            true => kit_jobs::query_job,
+            false => kit_jobs::answering_job,
+        };
+        let job = make(&self.kit, &self.command, &label, &self.args);
         Source::kit(job.code, &self.kit, label)
     }
 }
@@ -261,6 +375,20 @@ pub trait Host {
     fn kit_script(&mut self, _line: &str) -> Option<Result<Script, String>> {
         None
     }
+    /// Whether `line` names a kit command that only answers
+    /// (`effect = "query"`), which `operandi.query` may then run.
+    fn is_kit_query(&mut self, _line: &str) -> bool {
+        false
+    }
+    /// Shows a kit's command as `change` says (`operandi.command_state`).
+    /// Hosts without a window have no button to change.
+    fn kit_command_state(
+        &mut self,
+        _kit: Option<&str>,
+        _change: CommandChange,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     /// Answers a query line; refuses a line that isn't one.
     fn query(&mut self, line: &str) -> Result<String, String> {
         query_editor(self.editor(), line)
@@ -287,6 +415,20 @@ pub trait Host {
     /// them only while Python runs.
     fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
         None
+    }
+    /// A script gave the setting `key` of `kit` another value.
+    fn kit_setting_changed(&mut self, _kit: &str, _key: &str) {}
+    /// Notes which kinds of change `kit` hears about. Only the app looks
+    /// for changes.
+    fn listen(&mut self, _kit: &str, kinds: &[String]) -> Result<(), String> {
+        if kinds.is_empty() {
+            return Ok(());
+        }
+        Err("operandi.on needs the running app".into())
+    }
+    /// The changes waiting for `kit`, oldest first.
+    fn take_changes(&mut self, _kit: &str) -> Vec<serde_json::Value> {
+        Vec::new()
     }
     /// The answer to the question [`Host::ask`] left waiting; `None` while
     /// the person is still deciding.
@@ -457,6 +599,8 @@ pub struct Source {
     pub console: bool,
     /// The undo label instead of "Script <file>" (a kit's job).
     pub label: Option<String>,
+    /// It tells a kit what changed, so its calls that edit are refused.
+    pub reads_only: bool,
 }
 
 impl Source {
@@ -466,6 +610,7 @@ impl Source {
             name: name.into(),
             console: false,
             label: None,
+            reads_only: false,
         }
     }
     /// A kit's job (kit API 2): `label` names its undo step.
@@ -475,6 +620,7 @@ impl Source {
             name: format!("<kit {kit}>"),
             console: false,
             label: Some(label.into()),
+            reads_only: false,
         }
     }
     pub fn console(code: impl Into<String>) -> Self {
@@ -483,6 +629,7 @@ impl Source {
             name: "<console>".into(),
             console: true,
             label: None,
+            reads_only: false,
         }
     }
 }
@@ -505,10 +652,12 @@ pub struct Script {
     label: String,
     /// A kit's job: even one step takes `label`.
     kit: bool,
+    reads_only: bool,
     answer: Option<String>,
     /// The script waits for the person ([`Reply::Waiting`]).
     waiting: bool,
     rewind: Rewind,
+    queries: Queries,
     done: Option<Outcome>,
 }
 
@@ -518,17 +667,33 @@ fn settings_reply(host: &mut dyn Host, kit: &str, change: Option<SettingChange>)
         return Reply::Text(None);
     };
     let answer = match change {
-        None => kit_settings::all(&folder, kit).map(serde_json::Value::Object),
+        None => kit_setting_rows::all(&folder, kit).map(serde_json::Value::Object),
         Some(change) => {
-            let (key, value) = match change {
-                SettingChange::Keep(key, value) => (key, Some(value)),
-                SettingChange::Forget(key) => (key, None),
-            };
-            kit_settings::set(&folder, kit, &key, value).map(|()| serde_json::Value::Bool(true))
+            let (key, value) = change.parts();
+            kit_setting_rows::set(&folder, kit, &key, value).map(|changed| {
+                if changed {
+                    host.kit_setting_changed(kit, &key);
+                }
+                serde_json::Value::Bool(true)
+            })
         }
     };
     match answer {
         Ok(answer) => Reply::Text(Some(answer.to_string())),
+        Err(e) => Reply::Failed(e),
+    }
+}
+
+fn scene_data_reply(e: &mut Editor, kit: &str, change: Option<SettingChange>) -> Reply {
+    let Some(change) = change else {
+        let kept = kit_scene_data::all(&e.scene, kit);
+        return Reply::Text(Some(serde_json::Value::Object(kept).to_string()));
+    };
+    let (key, value) = change.parts();
+    let set = operandi_core::kit_manifest::check_id(kit)
+        .and_then(|()| e.set_kit_scene_data(kit, key, value));
+    match set {
+        Ok(()) => Reply::Text(None),
         Err(e) => Reply::Failed(e),
     }
 }
@@ -631,8 +796,11 @@ impl Script {
         #[cfg(feature = "python")]
         {
             let (label, kit) = (label_of(&source), source.label.is_some());
+            let reads_only = source.reads_only;
             let (msgs, replies) = embed::start(source)?;
-            Ok(Self::new(msgs, Link::Here(replies), label, kit))
+            let mut script = Self::new(msgs, Link::Here(replies), label, kit);
+            script.reads_only = reads_only;
+            Ok(script)
         }
         #[cfg(not(feature = "python"))]
         {
@@ -667,7 +835,9 @@ impl Script {
             // The host may have dropped the script; nothing to tell.
             let _ = sender.send(msg);
         })?;
-        Ok(Self::new(msgs, Link::Kit(port), label, kit))
+        let mut script = Self::new(msgs, Link::Kit(port), label, kit);
+        script.reads_only = source.reads_only;
+        Ok(script)
     }
 
     fn new(msgs: Receiver<Msg>, link: Link, label: String, kit: bool) -> Self {
@@ -681,9 +851,11 @@ impl Script {
             start: None,
             label,
             kit,
+            reads_only: false,
             answer: None,
             waiting: false,
             rewind: Rewind::default(),
+            queries: Queries::default(),
             done: None,
         }
     }
@@ -799,7 +971,9 @@ impl Script {
     /// when it started, and the answer follows.
     fn run_inside(&mut self, started: Result<Script, String>) -> Option<Reply> {
         match started {
-            Ok(script) => {
+            Ok(mut script) => {
+                script.reads_only |= self.reads_only;
+                script.queries = self.queries.for_inner();
                 self.inner = Some(Box::new(script));
                 None
             }
@@ -813,10 +987,7 @@ impl Script {
             Msg::Refuse(e) => self.link.answer(Reply::Failed(e)),
             Msg::Answer(json) => self.answer = Some(json),
             Msg::Request(r) => {
-                let reply = match r {
-                    Request::Run(line) => self.run_line(host, &line),
-                    other => Some(self.serve(host, other)),
-                };
+                let reply = self.answer_request(host, r);
                 match reply {
                     Some(Reply::Waiting) => self.waiting = true,
                     Some(reply) => self.link.answer(reply),
@@ -841,6 +1012,7 @@ impl Script {
                 // A kit's job always carries the kit's label.
                 let least = if self.kit { 0 } else { 1 };
                 if let Some(mark) = self.start
+                    && !self.queries.whole()
                     && e.steps_since(mark) > least
                 {
                     operandi_core::command_exec::fold_steps(e, mark, &self.label);
@@ -878,6 +1050,9 @@ impl Script {
 
     /// A command line the script runs; `None` when its answer comes later.
     fn run_line(&mut self, host: &mut dyn Host, line: &str) -> Option<Reply> {
+        if self.reads_only && line_edits(line) {
+            return Some(Reply::Failed(READS_ONLY.into()));
+        }
         if let Some(started) = host.kit_script(line) {
             return self.run_inside(started);
         }
@@ -894,6 +1069,9 @@ impl Script {
     }
 
     fn serve(&mut self, host: &mut dyn Host, request: Request) -> Reply {
+        if self.reads_only && request.edits() {
+            return Reply::Failed(READS_ONLY.into());
+        }
         match request {
             Request::Run(line) => match host.run(&line) {
                 Ok(text) => Reply::Text(text),
@@ -912,19 +1090,7 @@ impl Script {
                 self.groups.push((from, name));
                 Reply::Text(None)
             }
-            Request::GroupEnd => {
-                let Some((from, name)) = self.groups.pop() else {
-                    return Reply::Failed("No undo group is open".into());
-                };
-                // Only the outermost group folds; inner ones are part of it.
-                if self.groups.is_empty() {
-                    let e = host.editor();
-                    if e.steps_since(from) > 0 {
-                        operandi_core::command_exec::fold_steps(e, from, &name);
-                    }
-                }
-                Reply::Text(None)
-            }
+            Request::GroupEnd => self.end_group(host.editor()),
             Request::MeshGet(item, evaluated) => {
                 let e = host.editor();
                 let id = item.or(e.scene.selection.item);
@@ -956,13 +1122,11 @@ impl Script {
                     Err(e) => Reply::Failed(e),
                 }
             }
-            Request::MaterialSet(tag, json) => match serde_json::from_str(&json)
-                .map_err(|e| e.to_string())
-                .and_then(|data| host.editor().set_material_data(&tag, &data))
-            {
-                Ok(()) => Reply::Text(None),
-                Err(e) => Reply::Failed(e),
-            },
+            Request::MaterialSet(tag, json) => done(
+                serde_json::from_str(&json)
+                    .map_err(|e| e.to_string())
+                    .and_then(|data| host.editor().set_material_data(&tag, &data)),
+            ),
             Request::Export(args) => match serde_json::from_str(&args)
                 .map_err(|e| e.to_string())
                 .and_then(|a| operandi_core::command_exec::export_notes(host.editor(), &a))
@@ -996,16 +1160,7 @@ impl Script {
                 let cols = [m.x_axis, m.y_axis, m.z_axis].map(|c| [c.x, c.y, c.z]);
                 Reply::Text(Some(serde_json::json!(cols).to_string()))
             }
-            Request::History => {
-                let e = host.editor();
-                let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
-                let v = serde_json::json!({
-                    "mark": e.history_mark(),
-                    "undo": e.history.undo.iter().map(step).collect::<Vec<_>>(),
-                    "redo": e.history.redo.iter().rev().map(step).collect::<Vec<_>>(),
-                });
-                Reply::Text(Some(v.to_string()))
-            }
+            Request::History => history_reply(host.editor()),
             Request::FileMeshes(path) => {
                 match operandi_core::script_mesh::file_meshes(std::path::Path::new(&path)) {
                     Ok(v) => Reply::Text(Some(v.to_string())),
@@ -1024,6 +1179,8 @@ impl Script {
                 Ok(()) => Reply::Text(None),
                 Err(e) => Reply::Failed(e),
             },
+            Request::PacketRead(item, options) => packet_reply(host.editor(), item, options),
+            Request::PacketWrite(write) => written_reply(host.editor(), &write),
             Request::Bridge(name, args) => match host.bridge(&name, &args) {
                 Ok(answer) => Reply::Text(Some(answer.to_string())),
                 Err(e) => Reply::Failed(e),
@@ -1035,11 +1192,70 @@ impl Script {
                 Err(e) => Reply::Failed(e),
             },
             Request::Settings(kit, change) => settings_reply(host, &kit, change),
+            Request::SceneData(kit, change) => scene_data_reply(host.editor(), &kit, change),
+            Request::Listen(kit, kinds) => done(host.listen(&kit, &kinds)),
+            Request::TakeChanges(kit) => {
+                Reply::Text(Some(serde_json::json!(host.take_changes(&kit)).to_string()))
+            }
+            Request::CommandState(kit, change) => {
+                done(host.kit_command_state(kit.as_deref(), change))
+            }
+            Request::QueryBegin(start) => {
+                self.queries.begin(start);
+                Reply::Text(None)
+            }
+            Request::QueryEnd => {
+                self.queries.end();
+                Reply::Text(None)
+            }
             Request::PutItems(label, puts) => match host.editor().put_prepared(&label, puts) {
                 Ok(ids) => ids_reply(&ids),
                 Err(e) => Reply::Failed(e),
             },
         }
+    }
+
+    fn end_group(&mut self, e: &mut Editor) -> Reply {
+        let Some((from, name)) = self.groups.pop() else {
+            return Reply::Failed("No undo group is open".into());
+        };
+        // Only the outermost group folds; inner ones are part of it.
+        if self.groups.is_empty() && e.steps_since(from) > 0 {
+            operandi_core::command_exec::fold_steps(e, from, &name);
+        }
+        Reply::Text(None)
+    }
+}
+
+/// The reply to a request that has nothing to say when it worked.
+fn done(result: Result<(), String>) -> Reply {
+    match result {
+        Ok(()) => Reply::Text(None),
+        Err(e) => Reply::Failed(e),
+    }
+}
+
+fn history_reply(e: &Editor) -> Reply {
+    let step = |s: &std::sync::Arc<operandi_core::Checkpoint>| serde_json::json!({"label": s.label, "mark": s.mark});
+    let v = serde_json::json!({
+        "mark": e.history_mark(),
+        "undo": e.history.undo.iter().map(step).collect::<Vec<_>>(),
+        "redo": e.history.redo.iter().rev().map(step).collect::<Vec<_>>(),
+    });
+    Reply::Text(Some(v.to_string()))
+}
+
+fn packet_reply(e: &Editor, item: Option<u64>, options: ReadOptions) -> Reply {
+    match packet_read(e, item, options) {
+        Ok(mesh) => Reply::Packet(MeshPacket::Taken(Box::new(mesh))),
+        Err(e) => Reply::Failed(e),
+    }
+}
+
+fn written_reply(e: &mut Editor, write: &PacketWrite) -> Reply {
+    match e.write_mesh_packet(write) {
+        Ok(written) => Reply::Written(written),
+        Err(e) => Reply::Failed(e),
     }
 }
 
@@ -1090,6 +1306,8 @@ mod meshop_history_tests;
 mod meshop_tests;
 #[cfg(all(test, feature = "python"))]
 mod tests;
+#[cfg(all(test, feature = "python"))]
+mod whole_mesh_tests;
 
 #[cfg(test)]
 mod answer_tests {

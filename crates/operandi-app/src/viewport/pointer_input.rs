@@ -27,6 +27,7 @@ impl Operandi {
     pub(super) fn viewport_input(&mut self, ui: &Ui, response: &Response, r: Rect) {
         if self.viewport_pointer_blocked(ui) {
             self.cancel_kit_view_capture();
+            self.end_kit_event_press();
             self.end_gesture();
             self.drop_drag = None;
             return;
@@ -49,6 +50,7 @@ impl Operandi {
             &mut events,
         );
         self.kit_view_tool_input(ui, r, &mut events);
+        self.kit_event_tool_input(ui, r, &mut events);
         // Screen Axis searches along the view the tool is used in: note it
         // on each press here (Constrain to Background).
         if self.editor.background_constraint.is_some()
@@ -356,7 +358,7 @@ impl Operandi {
 // runs its tool update once per frame instead of once per event
 // (on a large mesh the per-event updates outran the frame and the
 // drag fell behind further every frame).
-fn superseded_moves(events: &[Event]) -> Vec<bool> {
+pub(super) fn superseded_moves(events: &[Event]) -> Vec<bool> {
     (0..events.len())
         .map(|i| {
             matches!(events[i], Event::PointerMoved(_))

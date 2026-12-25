@@ -10,6 +10,9 @@ pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
 pub(crate) mod floating;
 pub(crate) mod floating_level;
+pub(crate) mod floating_props;
+#[cfg(test)]
+pub(crate) mod floating_props_tests;
 pub(crate) mod form;
 pub(crate) mod form_app;
 pub(crate) mod form_editor;
@@ -45,6 +48,7 @@ pub(crate) mod layouts_edit;
 pub(crate) mod layouts_edit_tests;
 #[cfg(test)]
 pub(crate) mod layouts_tests;
+pub(crate) mod mode_bar_kits;
 #[cfg(test)]
 pub(crate) mod mode_bar_on_text_tests;
 pub(crate) mod mode_bar_overflow;
@@ -149,6 +153,9 @@ pub(crate) mod window_pie;
 #[cfg(test)]
 pub(crate) mod window_pie_tests;
 pub(crate) mod window_state;
+pub(crate) mod work_plane_popover;
+#[cfg(test)]
+pub(crate) mod work_plane_popover_tests;
 pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;

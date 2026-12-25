@@ -148,6 +148,33 @@ fn only_drawings_with_a_mesh_are_listed_as_meshed() {
     );
 }
 
+#[test]
+fn a_mesh_colour_fills_the_points_that_have_none() {
+    let mut rig = Rig::new("meshtint", false, Box::new(square));
+    let id = rig.add();
+    rig.frame();
+    let drawing = rig.a.kit_pythons.item_draws.drawing(id).unwrap().clone();
+    let mut list = drawing.list.clone();
+    list[0].color = Some([0., 1., 1.]);
+    if let Primitive::Mesh { colors, .. } = &mut list[0].primitive {
+        colors.clear();
+    }
+    let tinted = Drawing {
+        list,
+        bytes: drawing.bytes,
+        id: drawing.id + 1,
+    };
+    let (geometry, ..) = view::MeshCache::default()
+        .mesh(id, &tinted, DMat4::IDENTITY, false)
+        .unwrap();
+    assert!(
+        geometry
+            .fill
+            .iter()
+            .all(|c| c.color == egui::Color32::from_rgb(0, 255, 255))
+    );
+}
+
 /// How many pixels of the 3D view the graphics card drew in each corner's
 /// colour: mostly red, mostly green, mostly blue. `None` without a card.
 fn corner_pixels(style: crate::view_display::Style, selected: bool) -> Option<[usize; 3]> {

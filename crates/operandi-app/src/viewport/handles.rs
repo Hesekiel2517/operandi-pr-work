@@ -71,6 +71,9 @@ impl Operandi {
             self.handle_origin.set(None);
             return Vec::new();
         }
+        if let Some(Tool::Kit(tool)) = self.editor.session.live.as_ref().map(|l| l.tool) {
+            return self.kit_tool_handles(tool, r);
+        }
         let mut all = self.all_handles(r);
         // #586 (VS-EDGE-11): Vertex Slide shows an arrow per edge of its
         // point in place of its one rail arrow.
@@ -939,6 +942,11 @@ impl Operandi {
             return self.twist_bevel_hit(p, r);
         }
         if let Some(live) = &self.editor.session.live
+            && let Tool::Kit(tool) = live.tool
+        {
+            return self.kit_tool_hit(tool, p, r);
+        }
+        if let Some(live) = &self.editor.session.live
             && matches!(live.tool, Tool::Move | Tool::Rotate | Tool::Transform)
             && let Some(free) = self.handles(r).into_iter().find(|h| {
                 h.0 == FREE_HANDLE && Rect::from_center_size(h.2, vec2(12., 12.)).contains(p)
@@ -1141,7 +1149,7 @@ impl Operandi {
         let side = self.edge_handle_frame().map_or(DVec3::X, |f| f.2);
         side.reject_from(normal).normalize_or(side)
     }
-    fn bevel_normal(&self, of: operandi_core::NormalOf) -> Option<DVec3> {
+    pub(super) fn bevel_normal(&self, of: operandi_core::NormalOf) -> Option<DVec3> {
         let l = self.editor.session.live.as_ref()?;
         let key = (self.editor.active_symmetry(), of);
         self.selection_normal_memo.get_with(&l.base, key, || {
