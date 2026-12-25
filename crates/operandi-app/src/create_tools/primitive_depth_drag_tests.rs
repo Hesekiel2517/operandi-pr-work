@@ -82,12 +82,15 @@ fn cylinder_second_drag_gives_the_base_depth() {
 #[test]
 fn cylinder_drawn_on_a_side_plane_keeps_facing_it() {
     let (mut a, ctx) = setup(Tool::Cylinder);
-    a.editor.scene.workplane = operandi_core::scene::Workplane {
+    // The plane can't change while a tool is on: fix it, then start.
+    a.run(Command::Cancel);
+    a.run(Command::Workplane(operandi_core::scene::Workplane {
         rotation: None,
         fixed: true,
         plane: 2,
         center: DVec3::ZERO,
-    };
+    }));
+    a.activate(Tool::Cylinder);
     draw(&mut a, &ctx, SIZE, vec![]);
     let c = a.viewport_rect.center();
     drag(&mut a, &ctx, c, c + vec2(80., 60.));
