@@ -69,7 +69,10 @@ Script: `operandi.physics.force.add type:water`, then `operandi.physics.force.se
 ## Good to know
 
 - The bodies feel the sea that the Ocean operator shows, at the same time. Changing an Ocean setting makes the simulation out of date.
+- In slow motion (the solver's **Time Scale** below 1) the sea keeps the scene's time, as an animated item does: the bodies still meet the waves drawn at each frame, and in simulated time the water moves faster.
+- With the camera's **Motion Blur** on, a final render blurs the moving waves too.
 - Floating is worked out from the body's shape, so a hollow boat floats only if its shape is closed. A body made of many parts floats part by part.
+- A Shallow Water floats the bodies in it by itself, so it can't be picked as a **Water Surface**.
 - The waves pass through bodies: a floating crate does not make ripples. Use [Sand, snow, soil and liquids](sand-snow-liquids.md) for water that splashes.
 
 ## Related

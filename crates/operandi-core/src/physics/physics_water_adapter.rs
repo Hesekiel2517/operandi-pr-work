@@ -72,8 +72,13 @@ fn float_desc(
     let water = match f.water {
         Some(id) => {
             let sea = scene.item(id).ok_or("its Water Surface item is missing")?;
-            let desc = crate::physics::physics_ocean::ocean_of(scene, sea, id)
-                .ok_or_else(|| format!("{} has no Ocean op to float on", sea.name))?;
+            let desc =
+                crate::physics::physics_ocean::ocean_of(scene, sea, id).ok_or_else(|| {
+                    format!(
+                        "{} has no Ocean op to float on (a Shallow Water floats its own bodies)",
+                        sea.name
+                    )
+                })?;
             WaterRef::Ocean(Box::new(desc))
         }
         None => {

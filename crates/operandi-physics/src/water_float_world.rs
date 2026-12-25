@@ -24,6 +24,9 @@ pub(crate) struct FloatWorld {
     water: WaterRef,
     ocean: Option<Ocean>,
     clock: Clock,
+    /// Real seconds per frame: the sea keeps the scene's time, as the Ocean
+    /// op shows it, also in slow motion (clock.rs: tracks stay in frames).
+    frame_seconds: f64,
     /// The sea last made, and its time: a frame's end is the next one's
     /// start.
     last_tile: Option<(f32, Arc<OceanTile>)>,
@@ -54,6 +57,7 @@ pub(crate) fn make(
         water: float.water,
         ocean,
         clock: Clock::new(&setup.settings),
+        frame_seconds: setup.settings.frame_rate.frame_seconds(),
         last_tile: None,
         surface: None,
     }))
@@ -72,19 +76,23 @@ impl FloatWorld {
         Some(tile)
     }
 
-    fn span(&mut self, frame: i32, seconds: f32) -> Option<WaterSpan> {
+    fn span(&mut self, frame: i32) -> Option<WaterSpan> {
         match &self.water {
             WaterRef::Flat { height, velocity } => Some(WaterSpan::still(Arc::new(FlatWater {
                 height: *height,
                 velocity: *velocity,
             }))),
             WaterRef::Ocean(_) => {
-                let end = self.clock.time(frame);
-                let start = self.tile(end - seconds)?;
-                Some(WaterSpan {
-                    start,
-                    end: self.tile(end)?,
-                })
+                // The scene's time at the frame's start and end, so the
+                // bodies meet the waves the viewport shows. In slow motion
+                // the sea covers a frame's worth of waves in fewer
+                // simulated seconds, so its water moves faster.
+                let frame_seconds = self.frame_seconds;
+                let scene_time = |f: i32| (f64::from(f) * frame_seconds) as f32;
+                let speed = (1.0 / self.clock.scale(frame)) as f32;
+                let start = sped(self.tile(scene_time(frame - 1))?, speed);
+                let end = sped(self.tile(scene_time(frame))?, speed);
+                Some(WaterSpan { start, end })
             }
             WaterRef::Surface { .. } => {
                 let grid = self.surface.clone()?;
@@ -122,7 +130,7 @@ impl SolverWorld for FloatWorld {
     }
 
     fn body_hook(&mut self, frame: i32, seconds: f32) -> Option<Arc<dyn StepHook>> {
-        let span = self.span(frame, seconds);
+        let span = self.span(frame);
         span.as_ref()?;
         self.field.set_water(span, seconds);
         Some(Arc::new(self.field.clone()))
@@ -145,6 +153,28 @@ impl SolverWorld for FloatWorld {
         self.surface = from.grids.first().cloned();
         self.last_tile = None;
         Ok(())
+    }
+}
+
+/// `surface` with its water's velocity times `speed` (1 leaves it as it
+/// is): the sea in a slowed or sped-up simulation.
+fn sped(surface: Arc<dyn WaterSurface>, speed: f32) -> Arc<dyn WaterSurface> {
+    if speed == 1.0 {
+        return surface;
+    }
+    Arc::new(Sped { surface, speed })
+}
+
+struct Sped {
+    surface: Arc<dyn WaterSurface>,
+    speed: f32,
+}
+
+impl WaterSurface for Sped {
+    fn sample(&self, x: f32, z: f32) -> Option<WaterSample> {
+        let mut s = self.surface.sample(x, z)?;
+        s.velocity = s.velocity.map(|v| v * self.speed);
+        Some(s)
     }
 }
 

@@ -98,18 +98,26 @@ impl Operandi {
                 water_rows(ui, item.id, &mut next, &meshes);
             }
         });
-        crate::form::rows::section(ui, "Falloff", false, |ui| {
-            falloff_rows(ui, item.id, &mut next, &light);
-        });
+        // Water floats whole bodies on its surface: no falloff, and no
+        // per-point values to scale by.
+        let water = next.kind == ForceType::Water;
+        if !water {
+            crate::form::rows::section(ui, "Falloff", false, |ui| {
+                falloff_rows(ui, item.id, &mut next, &light);
+            });
+        }
         crate::form::rows::section(ui, "Bodies", false, |ui| {
             body_rows(ui, &mut next, &bodies);
         });
-        // PHYS-Q42: a typed name, committed on Enter like a rule's text.
-        let by_value = next.by_value.clone().unwrap_or_default();
-        let key = (item.id, 0, "Scale by Value");
-        if let Some(t) = self.rule_text(ui, key, &by_value, "a value's name; empty pushes all") {
-            let t = t.trim().to_string();
-            next.by_value = (!t.is_empty()).then_some(t);
+        if !water {
+            // PHYS-Q42: a typed name, committed on Enter like a rule's text.
+            let by_value = next.by_value.clone().unwrap_or_default();
+            let key = (item.id, 0, "Scale by Value");
+            if let Some(t) = self.rule_text(ui, key, &by_value, "a value's name; empty pushes all")
+            {
+                let t = t.trim().to_string();
+                next.by_value = (!t.is_empty()).then_some(t);
+            }
         }
         if let Some(edit) = force_change(&old, &next) {
             self.run(Command::Physics(PhysicsCommand::Force(
@@ -395,9 +403,12 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
         (-STRENGTH_LIMIT, STRENGTH_LIMIT),
         &unit,
     );
-    light(&["forceIgnoreMass"], next.per_mass != new.per_mass);
-    crate::option_row::check(ui, "Ignore Mass", &mut next.per_mass)
-        .on_hover_text("Push light and heavy bodies the same (an acceleration, not a force)");
+    // Water lifts by the displaced water's weight: mass always counts.
+    if next.kind != ForceType::Water {
+        light(&["forceIgnoreMass"], next.per_mass != new.per_mass);
+        crate::option_row::check(ui, "Ignore Mass", &mut next.per_mass)
+            .on_hover_text("Push light and heavy bodies the same (an acceleration, not a force)");
+    }
     match next.kind {
         ForceType::Wind => {
             light(&["forceSpeed"], next.speed != new.speed);

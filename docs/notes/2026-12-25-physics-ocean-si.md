@@ -26,4 +26,16 @@
   saved fields (`scene-features/water_force.feature`), menu entry, rows.
 - Tests: `ocean_tests.rs` (12), `water_float_tests.rs` (18, both solvers),
   `tests/physics_ocean.rs` (5). Pictures were rendered headless, not in the
-  app. Not hand-checked in the GUI. Open names: `docs/questions/ocean.md`.
+  app. Open names: `docs/questions/ocean.md`.
+- Clicked through in a cloud build (Linux, software Vulkan): Ocean in Add
+  Operator > Deformers, its panel, waves in the viewport, Add Water Force
+  picks the selected sea, boxes float and tip in a storm. Found there: the
+  Water force showed Ignore Mass, Falloff and Scale by Value, which do
+  nothing for it; now hidden (`a_water_force_shows_only_rows_that_work`).
+- Slow motion: the float world reads the sea at the scene's time, as the
+  op shows it, with the water's velocity scaled to simulated time
+  (`in_slow_motion_it_rides_the_shown_sea`). Motion blur needs nothing new:
+  the op is evaluated across the shutter
+  (`motion_blur_sees_the_waves_move_across_the_shutter`).
+- Shallow Water lifts its own bodies, so a Water force only floats on an
+  Ocean item (agreed with the Shallow Water branch).

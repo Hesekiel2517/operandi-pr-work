@@ -98,6 +98,44 @@ fn the_ocean_moves_a_mesh_with_time_and_lays_foam() {
     assert_eq!(a.faces.len(), b.faces.len(), "only points move");
 }
 
+/// Motion blur reads the scene across the open shutter, so the Ocean op
+/// moves the waves between the shutter's samples: deformation blur with
+/// no velocities needed.
+#[test]
+fn motion_blur_sees_the_waves_move_across_the_shutter() {
+    let mut e = Editor::default();
+    let id = sea(&mut e, DVec3::ZERO, json!({"windSpeed": 14.0}));
+    shown(&mut e, id, 12);
+    let blur = operandi_core::motion_blur::MotionBlur {
+        enable: true,
+        shutter: 1.0,
+        ..Default::default()
+    };
+    let (now, rate) = (e.scene.time.current, e.scene.time.rate);
+    let at = |k| {
+        let scene = e.evaluated_at(blur.sample_time(now, rate, k, 3), Purpose::Final);
+        heights(&scene.item(id).unwrap().mesh)
+    };
+    let (open, middle, close) = (at(0), at(1), at(2));
+    assert_ne!(open, middle, "the waves move while the shutter is open");
+    assert_ne!(middle, close);
+    let step = |a: &[f64], b: &[f64]| {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f64::max)
+    };
+    assert!(
+        step(&open, &close) < 0.5,
+        "a frame moves them a little, not a whole wave"
+    );
+    assert_eq!(
+        middle,
+        heights(&shown(&mut e, id, 12)),
+        "the middle is the frame itself"
+    );
+}
+
 /// The waves are laid out in the world: moving the item sideways shows the
 /// same sea at the same world places.
 #[test]

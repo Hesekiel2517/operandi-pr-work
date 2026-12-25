@@ -130,6 +130,32 @@ both_solvers! {
         assert!(hi - lo > 0.05, "it bobs: {lo}..{hi}");
     }
 
+    // Slow motion: the sea keeps the scene's time (what the Ocean op
+    // shows), so the body still rides the waves drawn at each frame.
+    fn in_slow_motion_it_rides_the_shown_sea() {
+        let ocean = sea(64, 60.0);
+        let water = WaterRef::Ocean(Box::new(ocean.clone()));
+        let mut setup = floating(500.0, [3.0, 0.0, 2.0], IDENTITY_QUAT, water, 96);
+        setup.settings.time_scale = vec![0.5];
+        let sim = run(setup);
+        let waves = crate::ocean::Ocean::new(&ocean).unwrap();
+        // Off by how much, on average, from the sea at `seconds(frame)`.
+        let off = |seconds: &dyn Fn(i32) -> f32| {
+            let total: f32 = (48..=96)
+                .map(|frame| {
+                    let p = pose(&sim, frame).position;
+                    let tile = waves.tile_at(seconds(frame));
+                    (p[1] - tile.water_at(p[0], p[2]).height).abs()
+                })
+                .sum();
+            total / 49.0
+        };
+        let shown = off(&|frame| frame as f32 / 24.0);
+        let slowed = off(&|frame| frame as f32 / 48.0);
+        assert!(shown < 0.25, "it rides the shown sea: off by {shown} m");
+        assert!(shown < slowed, "shown {shown} m, slowed sea {slowed} m");
+    }
+
     fn the_same_run_twice_matches() {
         let make = || floating(500.0, [0.0, 0.3, 0.0], IDENTITY_QUAT, WaterRef::Ocean(Box::new(sea(32, 40.0))), 30);
         assert_eq!(pose(&run(make()), 30), pose(&run(make()), 30));

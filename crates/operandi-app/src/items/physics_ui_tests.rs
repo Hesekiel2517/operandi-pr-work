@@ -358,3 +358,24 @@ fn reshape_each_frame_is_a_body_row() {
         before
     );
 }
+
+/// A Water force floats whole bodies by the water they push aside, so its
+/// tab leaves out the rows that do nothing for it: Ignore Mass and the
+/// Falloff (found in the app, 2026-12-25).
+#[test]
+fn a_water_force_shows_only_rows_that_work() {
+    let (mut a, ctx, _) = setup();
+    a.run_command_line("operandi.physics.force.add type:water");
+    let force = a.editor.scene.physics_forces().next().unwrap().id;
+    a.editor.scene.select_item(Some(force));
+    let rows = row_channels(&mut a, &ctx, Operandi::physics_force_tab);
+    assert!(rows.iter().any(|r| r == "forceStrength"), "{rows:?}");
+    for gone in [
+        "forceIgnoreMass",
+        "forceFalloff",
+        "forceCurve",
+        "forceInvert",
+    ] {
+        assert!(!rows.iter().any(|r| r == gone), "{gone} shown: {rows:?}");
+    }
+}
