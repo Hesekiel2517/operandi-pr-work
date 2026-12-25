@@ -32,8 +32,10 @@
   shared memory pages (packets still travel through the pipe).
 - Measured before deciding on shared pages (1,000,000 quads, a 58 MB
   packet, debug build, 4-core cloud machine): the mesh reaches the kit in
-  about 0.1 s, which is five plain copies' worth (one copy is 19 ms); a
-  24 MB result with every point moved comes back in roughly 0.05 s. Packing
+  about 0.1 s, which is five plain copies' worth (one copy is 19 ms); the
+  whole call with every point moved and a 24 MB result takes about 0.25 s
+  (the example built without optimisation, so part of that is the kit).
+  Packing
   and checking cost more (0.15-0.23 s and 0.05-0.16 s in a release build,
   from the mesh packet work). A tool sends its mesh once per use, a Mesh
   Stack step on every evaluation. Shared pages would need no change to the
