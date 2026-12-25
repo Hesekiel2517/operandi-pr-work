@@ -634,6 +634,7 @@ impl ClothWorld {
         }
         if let Some(start) = &start {
             self.resettle_cloths(start, state);
+            self.share_contacts(start, state);
         }
         self.leave_pushes(state);
         pushes
