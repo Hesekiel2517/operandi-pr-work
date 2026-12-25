@@ -61,12 +61,14 @@ impl Editor {
                 edit.check()?;
                 if let ForceEdit::Bodies(bodies) = &edit
                     && let Some(id) = bodies.iter().find(|&&id| {
-                        self.scene
-                            .item(id)
-                            .is_none_or(|i| i.physics_body().is_none() && !i.is_particles())
+                        self.scene.item(id).is_none_or(|i| {
+                            i.physics_body().is_none() && !i.is_particles() && !i.is_whitewater()
+                        })
                     })
                 {
-                    return Err(format!("Item {id} isn't a physics body or Particles item"));
+                    return Err(format!(
+                        "Item {id} isn't a physics body, Particles or Whitewater item"
+                    ));
                 }
                 let items: Vec<u64> = items
                     .into_iter()

@@ -56,12 +56,17 @@ Under the rows the tab says how many particles there are at the frame shown, or 
 - A finer liquid (a smaller **Resolution**) makes more and finer whitewater, because there are more voxels to make it.
 - Each point carries which kind it is, the way a [Particles](particles.md) item's points carry which mesh they show. An [Instancer](../duplicate/index.md) with the Whitewater item as its point source and three meshes shows the first on spray, the second on foam and the third on bubbles.
 - A [Particle Surface](particle-surface.md) can wrap whitewater like any other points.
-- Bodies of the solver keep whitewater out when the liquid's **Collide** is on: spray that hits a body is gone, foam and bubbles stay in front of it.
+- Bodies of the solver keep whitewater out when the liquid's **Collide** is on: spray that hits a still body is gone, foam and bubbles stay in front of it. A moving body pushes whitewater ahead and takes it along, so a paddle or a ship's bow throws spray instead of swallowing it.
+
+## Forces on whitewater
+
+[Forces](rigid-body-physics.md#push-bodies-with-forces) push spray and bubbles: a Wind or a Turbulence blows spray sideways, a Smoke Flow carries it with the smoke's air. Foam rides the liquid, so forces leave it alone. A force whose **All Dynamic Bodies** is off pushes the whitewater only when the Whitewater item is switched on in its list; switch only the Whitewater item on to blow the spray without pushing the liquid. **Scale by Value** reads the whitewater's values, so a force can push only the spray a rule marked. With **Ignore Mass** off a whitewater particle weighs about half a milligram, so a force in newtons hurls it: keep **Ignore Mass** on.
 
 ## Rules, mist and emitters
 
 Whitewater particles work like other simulated elements:
 
+- New whitewater takes the values of the liquid it is made from, the mean of the liquid particles around it. Spray from a liquid whose blue part a rule marks `blue` carries `blue` too, as a mix where the two meet.
 - A [rule](simulation-rules.md) can target the Whitewater item. It reads `@x`, `@vy`, `@speed`, `@age`, `@id`, your own values, and `@kind`: 0 for spray, 1 for foam and 2 for bubbles. It can set your own values, the velocity (`vx`, `vy`, `vz`) and `remove`. `@kind` follows where the particle is, so setting it does nothing.
 - A [smoke source](smoke-and-fire.md) can **Emit From** the Whitewater item. With **Emit by Value** only the particles whose value is above 0 make smoke.
 - A [Particles](particles.md) emitter with the shape **Element Values** can have the Whitewater item as **Elements From**. With **Inherit Values** the new particles get the whitewater's values, `kind` among them.
@@ -84,7 +89,6 @@ The spray thrown off the landing turns into fine mist that billows up and outwar
 ## Good to know
 
 - Whitewater is saved in the scene's simulation cache (`.opsim`) with the liquid.
-- A moving body doesn't push whitewater yet: what it moves over is gone.
 - Whitewater has no size of its own yet, and it can't be shown as one kind only.
 - A smoke source and an emitter read the whitewater of the frame just made. A rule on whitewater that reads smoke reads the smoke of the frame before, like every rule.
 - Rules on whitewater run once a frame, not every substep.
