@@ -1344,3 +1344,341 @@ fn mif_31_morph_influences_import_into_the_mesh_stack_with_keys() {
         "{summary}"
     );
 }
+
+// --- dynamics simulation cached by Modo (BAKE chunks) ----------------------
+
+/// A BAKE chunk: `item`'s `channel`, matrices from `start` seconds at
+/// `rate` samples a second, each stored row by row, position last.
+fn bake(f: &mut File, item: u32, channel: &str, start: f64, rate: f64, matrices: &[glam::DMat4]) {
+    let mut d = Vec::new();
+    u32(&mut d, item);
+    u32(&mut d, matrices.len() as u32);
+    f32(&mut d, start);
+    f32(&mut d, rate);
+    text(&mut d, channel);
+    text(&mut d, "matrix4");
+    for m in matrices {
+        for v in m.to_cols_array() {
+            f32(&mut d, v);
+        }
+    }
+    f.chunk(b"BAKE", &d);
+}
+
+/// A falling, turning box simulated from frame 0 at 30 fps: three cached
+/// samples at frames 1 to 3, plus a soft body's cached mesh.
+fn simulated_box(keyed_too: bool) -> File {
+    use glam::{DMat4, DQuat, DVec3};
+    let mut f = File::new(&["Default"], &["type", "order", "visible", "pos.Y", "fps"]);
+    f.layer(0, "Box", 1);
+    f.points(&QUAD);
+    f.polygons(b"FACE", &[&[0, 3, 2, 1]]);
+    f.item("mesh", "Box", 1, &[]);
+    transform(&mut f, 10, "translation", 1, 0, [0., 1., 0.], &[]);
+    f.item("scene", "", 20, &[float_channel(4, 30.)]);
+    let heights = [0.9, 0.7, 0.4];
+    let turns = [0.1, 0.2, 0.3];
+    let at: Vec<DMat4> = heights
+        .iter()
+        .map(|&y| DMat4::from_translation(DVec3::new(0., y, 0.)))
+        .collect();
+    let turn: Vec<DMat4> = turns
+        .iter()
+        .map(|&a| DMat4::from_quat(DQuat::from_rotation_z(a)))
+        .collect();
+    bake(&mut f, 1, "wposMatrix", 1. / 30., 30., &at);
+    bake(&mut f, 1, "wrotMatrix", 1. / 30., 30., &turn);
+    let mut mesh = Vec::new();
+    u32(&mut mesh, 1);
+    u32(&mut mesh, 3);
+    f32(&mut mesh, 1. / 30.);
+    f32(&mut mesh, 30.);
+    text(&mut mesh, "mesh");
+    text(&mut mesh, "tgroup");
+    f.chunk(b"BAKE", &mesh);
+    if keyed_too {
+        envelope(&mut f, 0, &[(0., 1., 0.), (1., 5., 0.)]);
+        f.action("scene", 1, &[owner(10), keyed(3, 0, 1.)]);
+    }
+    f
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_cached_modo_simulation_plays_back_as_keys() {
+    use operandi_core::animation::ChannelKey;
+    let c = import(&simulated_box(false).bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let s = &c.scene;
+    let b = s.items.iter().find(|i| i.name == "Box").unwrap();
+    let value = |channel: &str, frame: i64| {
+        s.animation.channels[&ChannelKey::new(b.id, channel)]
+            .curve
+            .value_at(s.time.rate.tick_of(frame))
+    };
+    // Frame 0 keeps the setup place; frames 1 to 3 are the cache.
+    for (frame, y) in [(0, 1.0), (1, 0.9), (2, 0.7), (3, 0.4)] {
+        let got = value("pos.Y", frame);
+        assert!((got - y).abs() < 1e-4, "frame {frame}: {got}");
+    }
+    let turn = value("rot.Z", 3);
+    assert!((turn - 0.3).abs() < 1e-3, "{turn}");
+    let summary = c.report.summary();
+    assert!(
+        summary.contains("1 bodies imported as position and rotation keys, frames 0 to 3"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("Modo simulation cache of mesh not imported"),
+        "{summary}"
+    );
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_keyed_body_keeps_its_own_keys_over_the_cache() {
+    use operandi_core::animation::ChannelKey;
+    let c = import(&simulated_box(true).bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let s = &c.scene;
+    let b = s.items.iter().find(|i| i.name == "Box").unwrap();
+    let curve = &s.animation.channels[&ChannelKey::new(b.id, "pos.Y")].curve;
+    let got = curve.value_at(s.time.rate.tick_of(30));
+    assert!((got - 5.).abs() < 1e-6, "{got}");
+    assert!(
+        !s.animation
+            .channels
+            .contains_key(&ChannelKey::new(b.id, "rot.Z"))
+    );
+    assert!(
+        c.report
+            .summary()
+            .contains("1 keyed bodies kept their own keys")
+    );
+}
+
+// --- Modo's dynamics setup as Operandi physics ---------------------------
+
+/// CHNM for the dynamics scenes.
+const DYN: [&str; 12] = [
+    "type",
+    "order",
+    "visible",
+    "reEnable",
+    "reType",
+    "reState",
+    "reStatic",
+    "reCollisionShape",
+    "reMassSource",
+    "reMass",
+    "numIterations",
+    "physicsRate",
+];
+const DYN_MORE: [&str; 6] = [
+    "reBounce",
+    "reImpulseOn",
+    "strength",
+    "speed",
+    "enable",
+    "fps",
+];
+
+fn dyn_names() -> Vec<&'static str> {
+    DYN.iter().chain(&DYN_MORE).copied().collect()
+}
+fn at(name: &str) -> u32 {
+    dyn_names().iter().position(|n| *n == name).unwrap() as u32
+}
+
+/// A body mesh `id` named `name` at `y`, linked to solver 50.
+fn dyn_body(f: &mut File, id: u32, name: &str, y: f64, subs: &[([u8; 4], Vec<u8>)]) {
+    f.layer(id as u16, name, id);
+    f.points(&QUAD);
+    f.polygons(b"FACE", &[&[0, 3, 2, 1]]);
+    let mut all = vec![
+        float_channel(at("reEnable"), 1.),
+        string_channel(at("reType"), "rigid"),
+        link_at("dynamic", 50, id),
+    ];
+    all.extend(subs.iter().cloned());
+    f.item("mesh", name, id, &all);
+    transform(f, 100 + id, "translation", id, 0, [0., y, 0.], &[]);
+}
+
+/// A static floor, a ball hanging from it on a hinge (the ball is Modo's
+/// Body B), a wind and Modo's solver at 120 steps a second.
+fn dynamics_scene() -> File {
+    let names = dyn_names();
+    let mut f = File::new(&["Default"], &names);
+    dyn_body(
+        &mut f,
+        1,
+        "Floor",
+        0.,
+        &[
+            float_channel(at("reStatic"), 1.),
+            string_channel(at("reCollisionShape"), "plane"),
+            link_at("dynamic", 60, 0),
+        ],
+    );
+    dyn_body(
+        &mut f,
+        2,
+        "Ball",
+        2.,
+        &[
+            string_channel(at("reState"), "dynamic"),
+            string_channel(at("reCollisionShape"), "sphere"),
+            string_channel(at("reMassSource"), "localMass"),
+            float_channel(at("reMass"), 2.),
+            float_channel(at("reBounce"), 0.8),
+            link_at("dynamic", 60, 1),
+        ],
+    );
+    f.item("scene", "", 20, &[float_channel(at("fps"), 30.)]);
+    f.item(
+        "solver",
+        "Dynamics",
+        50,
+        &[
+            float_channel(at("numIterations"), 20.),
+            float_channel(at("physicsRate"), 120.),
+        ],
+    );
+    f.item("consHinge", "Hinge", 60, &[]);
+    transform(&mut f, 160, "translation", 60, 0, [0., 1., 0.], &[]);
+    f.item(
+        "force.wind",
+        "Wind Force",
+        70,
+        &[
+            float_channel(at("strength"), 0.5),
+            float_channel(at("speed"), 0.25),
+            float_channel(at("enable"), 0.),
+        ],
+    );
+    f.item(
+        "force.radial",
+        "Radial Force",
+        71,
+        &[float_channel(at("strength"), 2.)],
+    );
+    // A Linear force under a locator 5 up and turned a quarter about Z.
+    f.item("locator", "Rig", 80, &[]);
+    transform(&mut f, 180, "translation", 80, 0, [0., 5., 0.], &[]);
+    transform(
+        &mut f,
+        181,
+        "rotation",
+        80,
+        1,
+        [0., 0., std::f64::consts::FRAC_PI_2],
+        &[],
+    );
+    f.item(
+        "force.linear",
+        "Push",
+        90,
+        &[float_channel(at("strength"), 4.), link("parent", 80)],
+    );
+    transform(&mut f, 190, "translation", 90, 0, [1., 0., 0.], &[]);
+    f
+}
+
+#[test]
+fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
+    use operandi_core::physics_constraints::ConstraintType;
+    use operandi_core::physics_forces::ForceType;
+    use operandi_core::physics_items::{BodyRole, ColliderChoice, MassMode, PhysicsData};
+    let c = import(&dynamics_scene().bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let s = &c.scene;
+    let by = |n: &str| s.items.iter().find(|i| i.name == n).unwrap();
+    // Modo's endless plane: a 1 km box under the floor, its top on it.
+    assert!(by("Floor").physics_body().is_none());
+    let ground = by("Floor Plane");
+    assert_eq!(ground.parent, Some(by("Floor").id));
+    let g = ground.physics_body().unwrap();
+    assert_eq!(
+        (g.role, g.shape, g.size),
+        (BodyRole::Collider, ColliderChoice::Box, 1000.)
+    );
+    let top = s.world_matrix(ground.id).unwrap().w_axis.y + 500.;
+    assert!(top.abs() < 1e-9, "{top}");
+    let ball = by("Ball").physics_body().unwrap();
+    assert_eq!(
+        (ball.role, ball.shape),
+        (BodyRole::Dynamic, ColliderChoice::Sphere)
+    );
+    assert_eq!((ball.mass_mode, ball.mass), (MassMode::Mass, 2.));
+    assert!((ball.restitution - 0.8).abs() < 1e-6);
+    let solver = by("Dynamics").dynamics_solver().unwrap();
+    assert!(solver.enabled, "no cache, so the solver is on");
+    assert_eq!((solver.iterations, solver.substeps), (20, 4));
+    let hinge = by("Hinge");
+    let Some(PhysicsData::Constraint(h)) = hinge.common.physics.as_deref() else {
+        panic!("not a constraint");
+    };
+    assert_eq!(h.kind, ConstraintType::Hinge);
+    // Modo's Body B (the ball) moves; ours is A.
+    assert_eq!((h.body_a, h.body_b), (Some(by("Ball").id), Some(ground.id)));
+    assert!((hinge.transform.translation.y - 1.).abs() < 1e-9);
+    // Modo's hinge angle turns Body B about -Z (measured), ours about X.
+    let x = hinge.transform.rotation_quat() * glam::DVec3::X;
+    assert!((x.z + 1.).abs() < 1e-6, "{x}");
+    let wind = by("Wind Force").physics_force().unwrap();
+    assert_eq!(wind.kind, ForceType::Wind);
+    assert!(!wind.enabled);
+    // Strengths act per physics step: × 30 fps / 120 steps a second.
+    assert!(
+        (wind.strength - 0.5 * 0.25 * 0.07).abs() < 1e-9,
+        "{}",
+        wind.strength
+    );
+    assert!((wind.speed - 0.25).abs() < 1e-6);
+    // Modo's Radial pulls in for a positive strength; ours pushes out.
+    let radial = by("Radial Force").physics_force().unwrap();
+    assert!((radial.strength + 0.5).abs() < 1e-9 && !radial.per_mass);
+    // Under its parent: 1 along the turned X is 1 up from (0, 5, 0), and
+    // it pushes along its Y, which the parent turned to -X.
+    let push = by("Push");
+    let m = s.world_matrix(push.id).unwrap();
+    assert!(
+        (m.w_axis.truncate() - glam::dvec3(0., 6., 0.)).length() < 1e-6,
+        "{m}"
+    );
+    assert!((m.y_axis.truncate().normalize() + glam::DVec3::X).length() < 1e-6);
+    assert!((push.physics_force().unwrap().strength - 1.).abs() < 1e-9);
+    let summary = c.report.summary();
+    assert!(
+        summary.contains("Modo dynamics: 2 bodies, 1 constraints and 3 forces imported"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("approximated: 1 plane shapes"),
+        "{summary}"
+    );
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn with_modo_s_cached_result_the_solver_comes_in_switched_off() {
+    let mut f = dynamics_scene();
+    let still = [glam::DMat4::from_translation(glam::DVec3::new(0., 2., 0.))];
+    bake(&mut f, 2, "wposMatrix", 1. / 30., 30., &still);
+    bake(
+        &mut f,
+        2,
+        "wrotMatrix",
+        1. / 30.,
+        30.,
+        &[glam::DMat4::IDENTITY],
+    );
+    let c = import(&f.bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let solver = c
+        .scene
+        .dynamics_solvers()
+        .next()
+        .unwrap()
+        .dynamics_solver()
+        .unwrap();
+    assert!(!solver.enabled);
+    assert!(c.report.summary().contains("the solver switched off"));
+}
