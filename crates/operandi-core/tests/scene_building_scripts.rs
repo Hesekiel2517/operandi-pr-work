@@ -186,8 +186,8 @@ fn select_item_modes_add_remove_and_toggle() {
     run(&mut e, "select.item", json!({"item": c, "mode": 1})).unwrap();
     assert_eq!(
         e.scene.selected_items(),
-        vec![c, b, a],
-        "the added item is primary"
+        vec![c, a, b],
+        "the added item is primary, the earlier ones oldest first, as with clicks"
     );
     run(&mut e, "select.item", json!({"item": b, "mode": "remove"})).unwrap();
     assert_eq!(e.scene.selected_items(), vec![c, a]);
@@ -360,4 +360,32 @@ fn put_items_gives_a_material_to_a_part_that_exists() {
     let why = e.put_items("Put", vec![put(empty)]).unwrap_err();
     assert!(why.contains("Material Tag step"), "{why}");
     assert_eq!(e.scene.items, before.items);
+}
+
+/// A rotation alone keeps the item's Rotation Order; copies found among
+/// existing items are placed by XYZ angles, so those set it.
+#[test]
+fn put_items_keeps_the_rotation_order_it_isnt_given() {
+    use operandi_core::RotationOrder;
+    use operandi_core::item_put::ItemPut;
+    let mut e = Editor::default();
+    e.dispatch(Command::NewMesh).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    item.transform.set_rotation_order(RotationOrder::Zxy);
+    let id = item.id;
+    let mut put = ItemPut {
+        item: Some(id),
+        rotation: Some([0.3, -1.1, 0.7]),
+        ..Default::default()
+    };
+    e.put_items("Turn", vec![put.clone()]).unwrap();
+    let order = |e: &Editor, id| e.scene.item(id).unwrap().transform.rotation_order();
+    assert_eq!(order(&e, id), RotationOrder::Zxy);
+    put.rotation_order = Some(RotationOrder::Yxz);
+    e.put_items("Turn", vec![put.clone()]).unwrap();
+    assert_eq!(order(&e, id), RotationOrder::Yxz);
+    // A new item's angles are XYZ, as they always were.
+    (put.item, put.rotation_order) = (None, None);
+    let new = e.put_items("New", vec![put]).unwrap()[0];
+    assert_eq!(order(&e, new), RotationOrder::Xyz);
 }

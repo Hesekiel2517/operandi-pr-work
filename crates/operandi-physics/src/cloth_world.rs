@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::abort::Abort;
 use crate::carry::Afloat;
-use crate::clock::Clock;
+use crate::clock::{Clock, Slice};
 use crate::cloth::{ClothDesc, ClothFrame, ClothId, ClothSolver};
 use crate::cloth_attach::{self, Attached, Span};
 use crate::cloth_drive::{self, Drive};
@@ -316,6 +316,8 @@ pub(crate) struct ClothWorld {
     /// each step, from `clock`.
     frame_seconds: f32,
     clock: Clock,
+    /// The part of the frame being stepped (`pace_slice`).
+    slice: Slice,
     /// The graphics card, when the solver's Compute setting asks for it
     /// and there is one; each cloth the card can take steps there
     /// (`cloth_world_gpu.rs`).
@@ -346,7 +348,35 @@ impl ClothWorld {
     /// Takes the step length of the step into `frame` from the clock
     /// (slow motion, clock.rs). The stepper calls it before each step.
     pub fn pace(&mut self, frame: i32) {
-        self.frame_seconds = self.clock.step_seconds(frame) as f32;
+        self.pace_slice(frame, Slice::WHOLE);
+    }
+
+    /// Like `pace`, for only `slice` of the frame: the cloth takes turns
+    /// with a material through the frame (`stepper_slices.rs`).
+    pub(crate) fn pace_slice(&mut self, frame: i32, slice: Slice) {
+        self.frame_seconds = (self.clock.step_seconds(frame) * f64::from(slice.share())) as f32;
+        self.slice = slice;
+    }
+
+    /// The substeps of the slice being stepped.
+    fn substeps_of(&self, d: &ClothDesc) -> u32 {
+        self.slice.substeps(d.substeps)
+    }
+
+    /// How many slices the frame is cut into when the cloth takes turns
+    /// with a material (`stepper_slices.rs`): one per substep, at most
+    /// `most` for VBD cloth and `most_xpbd` for XPBD cloth, the fewest any
+    /// cloth that pushes takes.
+    pub(crate) fn slices(&self, (most, most_xpbd): (u32, u32)) -> u32 {
+        (self.cloths.iter())
+            .filter(|c| c.desc.push_bodies)
+            .map(|c| match c.desc.solver {
+                ClothSolver::Vbd { .. } => c.desc.substeps.min(most),
+                ClothSolver::Xpbd => c.desc.substeps.min(most_xpbd),
+            })
+            .min()
+            .unwrap_or(1)
+            .max(1)
     }
 
     /// `None` when the setup has no cloth.
@@ -420,6 +450,7 @@ impl ClothWorld {
             gravity: vector(s.gravity),
             frame_seconds: s.frame_rate.frame_seconds() as f32,
             clock: Clock::new(s),
+            slice: Slice::WHOLE,
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "gpu")]
@@ -545,6 +576,7 @@ impl ClothWorld {
                 && outside.grains.is_none()
                 && outside.cloths.is_none()
                 && attached.is_empty()
+                && self.slice == Slice::WHOLE
                 && self.step_on_gpu(run, drive.as_ref(), cloth, states, frame);
             #[cfg(not(feature = "gpu"))]
             let on_card = false;
@@ -587,9 +619,15 @@ impl ClothWorld {
         afloat: &mut Afloat,
     ) {
         let d = &run.desc;
-        let substeps = d.substeps.max(1);
+        let substeps = self.substeps_of(d);
         let h = self.frame_seconds / substeps as f32;
         let mut x: Vec<Vector> = cloth.positions.iter().map(|p| vector(*p)).collect();
+        // Attached points start the frame on their bodies as the frame
+        // before ended. Another cloth tied to the same body may have moved
+        // it after this one stepped; taken for this cloth's own motion in
+        // the first substep, that move came back as a pull on the body, and
+        // two leaves on one light core spun it up until it blew apart.
+        cloth_attach::snap(attached, None, (before, before), 0.0, &mut x);
         let mut v: Vec<Vector> = cloth.velocities.iter().map(|p| vector(*p)).collect();
         let n = x.len();
         let mut prev = x.clone();
@@ -606,7 +644,7 @@ impl ClothWorld {
         let mut solved = x.clone();
         let keep = 1.0 / (1.0 + d.damping * h);
         // Keep Shape is a share per frame; spread over the substeps.
-        let shape_share = 1.0 - (1.0 - d.shape_stiffness).powf(1.0 / substeps as f32);
+        let shape_share = 1.0 - (1.0 - d.shape_stiffness).powf(1.0 / d.substeps.max(1) as f32);
         // The turn of the rest shape, found again from no turn each frame
         // so a resumed frame gives the same result.
         let mut turn = Rotation::IDENTITY;
@@ -621,7 +659,7 @@ impl ClothWorld {
             }
             let t = (k + 1) as f32 / substeps as f32;
             // Pinned points ride on their frame.
-            let pin_frame = pin_pose(d, frame, t);
+            let pin_frame = pin_pose(d, frame, self.slice.frame_t(t));
             // External velocity changes: gravity, forces, the air.
             let dv = self.velocity_changes(
                 run,
@@ -655,7 +693,7 @@ impl ClothWorld {
                 self.collider_poses(before, now, t, &mut colliders);
             }
             let planes = if touches && run.springs.is_some() {
-                self.contact_planes(run, &x, &colliders)
+                self.contact_planes(run, &x, &colliders, attached)
             } else {
                 Vec::new()
             };
@@ -767,7 +805,13 @@ impl ClothWorld {
                 .collect();
             for (i, push) in self
                 .forces
-                .pushes_on_points(&probes, (Some(values), air), frame, t, h)
+                .pushes_on_points(
+                    &probes,
+                    (Some(values), air),
+                    frame,
+                    self.slice.frame_t(t),
+                    h,
+                )
                 .iter()
                 .enumerate()
             {
@@ -781,13 +825,18 @@ impl ClothWorld {
             cloth_drive::inflate(&d.triangles, pressure, x, &run.inv_mass, h, &mut dv);
         }
         if let Some(g) = outside.grains {
-            g.apply(run, d.substeps, self.gravity * d.gravity_scale * h, &mut dv);
+            g.apply(
+                run,
+                self.substeps_of(d),
+                self.gravity * d.gravity_scale * h,
+                &mut dv,
+            );
         }
         if let Some((field, pressed)) = outside.liquid {
             let sheet = Sheet {
                 triangles: &d.triangles,
                 pressed,
-                substeps: d.substeps,
+                substeps: self.substeps_of(d),
                 thickness: d.thickness,
                 mass: &run.mass,
                 inv_mass: &run.inv_mass,
@@ -853,7 +902,7 @@ impl ClothWorld {
                     continue;
                 }
                 let c = &self.colliders[*ci];
-                if cloth_attach::ties(moves.attached, i, c.body) {
+                if cloth_attach::tied_to(moves.attached, c.body) {
                     continue;
                 }
                 let proj = c.shape.project_point(pose, x[i], false);
@@ -941,6 +990,7 @@ impl ClothWorld {
         run: &ClothRun,
         x: &[Vector],
         colliders: &[PosedCollider],
+        attached: &[Attached],
     ) -> Vec<Option<crate::cloth_vbd::Plane>> {
         let r = run.desc.thickness;
         let reach = CONTACT_REACH * r.max(TINY);
@@ -952,10 +1002,13 @@ impl ClothWorld {
                 }
                 let mut best: Option<(f32, crate::cloth_vbd::Plane)> = None;
                 for (ci, pose, _, _, aabb) in colliders {
-                    if !aabb.loosened(reach).contains_local_point(p) {
+                    let c = &self.colliders[*ci];
+                    if !aabb.loosened(reach).contains_local_point(p)
+                        || cloth_attach::tied_to(attached, c.body)
+                    {
                         continue;
                     }
-                    let proj = self.colliders[*ci].shape.project_point(pose, p, false);
+                    let proj = c.shape.project_point(pose, p, false);
                     let offset = p - proj.point;
                     let distance = offset.length();
                     if distance <= TINY || (!proj.is_inside && distance > reach) {
@@ -1023,10 +1076,12 @@ impl ClothWorld {
             };
             let shape = &*self.colliders[*ci].shape;
             let body = self.colliders[*ci].body;
-            let tied = |ids: &[usize]| ids.iter().any(|&i| cloth_attach::ties(attached, i, body));
+            if cloth_attach::tied_to(attached, body) {
+                continue;
+            }
             for tri in &d.triangles {
                 let [a, b, c] = tri.map(|i| i as usize);
-                if w[a] + w[b] + w[c] <= 0.0 || tied(&[a, b, c]) {
+                if w[a] + w[b] + w[c] <= 0.0 {
                     continue;
                 }
                 let element = Triangle::new(x[a], x[b], x[c]);
@@ -1045,7 +1100,7 @@ impl ClothWorld {
             }
             for line in &d.lines {
                 let [a, b] = line.map(|i| i as usize);
-                if w[a] + w[b] <= 0.0 || tied(&[a, b]) {
+                if w[a] + w[b] <= 0.0 {
                     continue;
                 }
                 let element = Segment::new(x[a], x[b]);

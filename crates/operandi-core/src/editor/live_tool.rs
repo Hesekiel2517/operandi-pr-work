@@ -650,9 +650,9 @@ impl Editor {
             )?
         };
         geometry.validate()?;
-        let geometry =
-            crate::user_defaults::primitive_symmetry(self.active_symmetry()).doubled(geometry)?;
-        // Made at the world origin like the drawn tools, then mapped into a
+        let geometry = crate::user_defaults::primitive_symmetry(self.active_symmetry())
+            .doubled(scene.mesh_from_workplane(geometry))?;
+        // Made at the work plane's centre (WPT-11, WPT-14) like the drawn tools, then mapped into a
         // moved mesh's local space (provisional, PRIM-MOVED-Q01).
         let geometry = scene.mesh_world_to_local(item_id, geometry)?;
         crate::append_geometry(

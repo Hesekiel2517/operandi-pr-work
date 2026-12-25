@@ -133,8 +133,15 @@ side; narrow, the buttons become icons. When it is too short for all its
 tools, scroll. Each toolbox opens at the size you left it, also after you
 restart. Press **Esc** while dragging to go back to the size it had.
 
-**Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way. You can
-edit that one here too.
+**Ctrl+`** opens the toolbox's own Dynamic Toolbox the same way, and it
+stays until you close it. For a quick visit, hold **Space** instead: the
+toolbox opens beside the pointer after a moment and closes when you let go.
+Click a tool while you hold Space to start it. Click the circle at the top
+right before you let go to keep the toolbox open. If you turn off **Key
+Toggles** (**Edit > Preferences… > Input > Keys**), holding Space does
+nothing extra.
+
+You can edit that one here too.
 
 ### The Items tools
 
