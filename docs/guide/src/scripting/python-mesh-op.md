@@ -24,6 +24,21 @@ settings are your own **channels**, shown as ordinary rows in
 **Apply Script** is one undo step. **Revert Script** throws away edits
 you haven't applied.
 
+### The editor and its log
+
+The editor numbers its lines and colours the script: keywords, text in
+quotes, numbers, comments, and the names `def` and `class` give. When a
+run stops with an error, the line it stopped on is marked in red, both
+the line and its number (while the editor holds the script that ran).
+
+Under the editor, **Log** keeps what each run printed and the error it
+stopped with, oldest first, for as long as Operandi is open. An error
+with a line has **Go to Line**, which puts the cursor on that line. A run
+that prints the same as the one before it doesn't add a line: the entry
+says how many runs in a row gave it, so a script printing on every frame
+of playback doesn't flood the log. **Clear Log** empties it; it isn't an
+undo step and isn't saved with the scene.
+
 ## Writing a script
 
 A script defines one function, `run(mesh, channels)`:
@@ -212,6 +227,9 @@ the result and fix the script.
 | **Load Preset** | Puts an example script into the editor | — |
 | **Apply Script** | Writes, approves and runs the edited script | — |
 | **Revert Script** | Throws away edits not yet applied | — |
+| **Log** | What the runs printed and the errors they stopped with | empty |
+| **Go to Line** | Puts the editor's cursor on an error's line | — |
+| **Clear Log** | Empties the log | — |
 | **Inputs** | Other mesh items the script reads as `inputs` | none |
 | Channel rows | The script's own settings | As declared |
 | **New Channel**, **Type**, **Add Channel** | Add a channel | — |

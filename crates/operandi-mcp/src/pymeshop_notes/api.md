@@ -47,7 +47,11 @@ point).
   so `inputs[0].copy()` is a whole copy.
 - `scene_time`: the scene time in seconds (an op that reads it re-runs when
   the time changes).
-- `print()`: shows on the op's row (`pymeshop_get` → `printed`).
+- `print()`: shows on the op's row (`pymeshop_get` → `printed`). A
+  failed run's error names its line in `error_line`, and `log` holds the
+  newest 20 entries of the op's run log (`run`, `kind` printed or error,
+  `text`, `line`, `repeats`; `runs` counts every run, `more` the entries
+  left out), what printed before an error included.
 - `math` is there without importing it.
 
 ## Point clouds for a Replicator

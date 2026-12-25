@@ -172,6 +172,62 @@ fn a_python_error_fails_the_op_with_its_traceback() {
 }
 
 #[test]
+fn each_run_is_logged_with_what_it_printed_and_the_line_it_failed_on() {
+    use operandi_core::meshop_python_log::LogKind;
+    let (mut e, r) = cube_with_op();
+    let code = "def run(mesh, channels):\n    print('before')\n    return mesh.points[99]\n";
+    set(&mut e, r, code, true);
+    let (_, status) = evaluate(&e, r);
+    let why = failed(&status);
+    assert!(
+        why.contains("IndexError") && why.ends_with("before"),
+        "{why}"
+    );
+    let log = e.mesh_stack.script_log(r.item, r.op).unwrap();
+    let entries: Vec<_> = log.entries().cloned().collect();
+    // Applying the script may evaluate the stack too; a run that prints
+    // and fails the same way again only counts up its entries.
+    let runs = log.runs;
+    assert!(runs >= 1);
+    assert_eq!(
+        entries.iter().map(|x| (x.kind, x.line)).collect::<Vec<_>>(),
+        [(LogKind::Printed, None), (LogKind::Error, Some(3))]
+    );
+    assert_eq!(entries[0].text, "before");
+    assert!(!entries[1].text.contains("before"));
+    assert_eq!(log.last_error_line(), Some(3));
+    // A cached result is no new run.
+    evaluate(&e, r);
+    assert_eq!(e.mesh_stack.script_log(r.item, r.op).unwrap().runs, runs);
+    // A refused script names its line too.
+    set(
+        &mut e,
+        r,
+        "import os\ndef run(mesh, channels):\n    return mesh\n",
+        true,
+    );
+    evaluate(&e, r);
+    let log = e.mesh_stack.script_log(r.item, r.op).unwrap();
+    assert_eq!(log.last_error_line(), Some(1));
+    // A good run ends the error; Clear empties the log, not the count.
+    set(
+        &mut e,
+        r,
+        "def run(mesh, channels):\n    print('fine')\n",
+        true,
+    );
+    evaluate(&e, r);
+    let log = e.mesh_stack.script_log(r.item, r.op).unwrap();
+    assert!(log.runs > runs);
+    assert_eq!(log.last_error_line(), None);
+    let runs = log.runs;
+    assert_eq!(log.entries().last().unwrap().text, "fine");
+    e.mesh_stack.clear_script_log(r.item, r.op);
+    let log = e.mesh_stack.script_log(r.item, r.op).unwrap();
+    assert!(log.is_empty() && log.runs == runs);
+}
+
+#[test]
 fn the_sandbox_refuses_files_processes_and_dunders() {
     let (mut e, r) = cube_with_op();
     for (code, says) in [
