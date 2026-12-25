@@ -221,7 +221,7 @@ impl Operandi {
         }
         let selection = self.selected_items();
         let spec = groups_spec();
-        let mut rows = self.group_rows(&ctx, picked, &selection);
+        let mut rows = self.item_group_rows(&ctx, picked, &selection);
         rows.extend(self.pass_group_rows(&ctx, &selection));
         let mut editors = std::mem::take(&mut self.text_editors);
         let mut hooks = GroupHooks {
@@ -238,7 +238,7 @@ impl Operandi {
     }
 
     /// Every group's row, and its members' rows while it is open.
-    fn group_rows(
+    fn item_group_rows(
         &self,
         ctx: &egui::Context,
         picked: Option<u64>,
