@@ -91,6 +91,20 @@ impl MpmWorld {
                     .or_else(|| walls.touch(*a, (x, v), (dt, band, friction)))
             })
             .collect();
+        // The material on each cloth point this substep: what the cloth
+        // carries along with it (`cloth_grains.rs`).
+        let mut leaning: std::collections::BTreeMap<(u32, u32), f32> = Default::default();
+        for hit in hits.iter().flatten() {
+            for (p, w) in hit.points.iter().zip(hit.weights) {
+                *leaning.entry((hit.sheet, *p)).or_default() += w * run.mass;
+            }
+        }
+        let mut most = self.grain_mass.lock().unwrap_or_else(|e| e.into_inner());
+        for (at, m) in leaning {
+            let was = most.entry(at).or_default();
+            *was = was.max(m);
+        }
+        drop(most);
         let mut grains = self.grains.lock().unwrap_or_else(|e| e.into_inner());
         for hit in hits.into_iter().flatten() {
             // What the point lost the cloth gains.
@@ -107,6 +121,15 @@ impl MpmWorld {
         let all = std::mem::take(&mut *self.grains.lock().unwrap_or_else(|e| e.into_inner()));
         (all.into_iter())
             .filter_map(|(s, p, v)| Some((self.sheets.get(s as usize)?.cloth, p, v.to_array())))
+            .collect()
+    }
+
+    /// How much material leant on each cloth point this frame, per cloth
+    /// and point, kg: the most in any substep.
+    pub fn take_cloth_grain_masses(&self) -> Vec<(ClothId, u32, f32)> {
+        let all = std::mem::take(&mut *self.grain_mass.lock().unwrap_or_else(|e| e.into_inner()));
+        (all.into_iter())
+            .filter_map(|((s, p), m)| Some((self.sheets.get(s as usize)?.cloth, p, m)))
             .collect()
     }
 

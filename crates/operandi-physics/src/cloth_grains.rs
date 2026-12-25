@@ -15,9 +15,14 @@
 //! leaves out what the push's share along gravity holds up, since the
 //! impulse already carries that weight.
 //!
+//! Where the material says how much of it leant on a point (and another
+//! cloth how much of it hit there), the point is laden with that mass
+//! instead: a fast blow then moves it as two masses that meet would,
+//! where the load a push would hold up was far more than the mass behind
+//! it, and a sheet dropped on resting sand fell through the bed.
+//!
 //! Own design, provisional: the material meets the cloth where it was at
-//! the slice's start, and a fast clump that lands loads the point by more
-//! than its mass, so the sheet takes the blow more slowly than it would.
+//! the slice's start.
 //! XPBD cloth (one projection per spring and substep) gives under a point
 //! laden far beyond its neighbours: a heap many times the sheet's weight
 //! stays on it but keeps it shaking; VBD cloth comes to rest.
@@ -30,6 +35,8 @@ use crate::cloth::ClothId;
 
 /// A push on one cloth point: the cloth, the point, the impulse (N·s).
 pub(crate) type PointPush = (ClothId, u32, [f32; 3]);
+/// How much mass (kg) leant on one point of one cloth.
+pub(crate) type PointMass = (ClothId, u32, f32);
 
 /// Below this (m/s²) the load is counted as if gravity were this strong,
 /// so that without gravity a push still meets a mass.
@@ -55,6 +62,7 @@ impl Grains {
     /// `gravity`: on the cloth, `frame_seconds`: the frame's length.
     pub fn of(
         (all, cloths): (&[PointPush], &[PointPush]),
+        (sand, others): (&[PointMass], &[PointMass]),
         (id, n): (ClothId, usize),
         fall: Vector,
         frame_seconds: f32,
@@ -80,17 +88,45 @@ impl Grains {
         if !any {
             return None;
         }
+        let mine = |all: &[PointMass]| {
+            let mut on = vec![0.0f32; n];
+            for (cloth, p, m) in all {
+                if *cloth == id && (*p as usize) < n {
+                    on[*p as usize] += m.max(0.0);
+                }
+            }
+            on
+        };
+        let (grit, cloth) = (mine(sand), mine(others));
+        let leant: Vec<f32> = grit.iter().zip(&cloth).map(|(a, b)| a + b).collect();
         let per_kg = fall.length().max(LEAST_FALL) * frame_seconds.max(TINY);
         let down = fall.normalize_or_zero();
-        let load = push.iter().map(|j| j.length() / per_kg).collect();
+        // Where the material says how much of it leant on the point, the
+        // point carries that: what a push would hold up is far more than
+        // the mass behind a fast blow, and a sheet dropped on resting sand
+        // was slowed so little it fell through the bed.
+        let known = |i: usize| (leant[i] > 0.0).then_some(leant[i]);
+        let load: Vec<f32> = (push.iter().enumerate())
+            .map(|(i, j)| known(i).unwrap_or(j.length() / per_kg))
+            .collect();
         // Only the push's share along gravity holds the load up. Counted
         // whole, a push across a sloping sheet lifted it as well (`apply`
         // takes gravity off the weight), which shook a hammock under a heap
         // apart once the push came every slice (`stepper_slices.rs`).
-        let weight = (push.iter())
-            .map(|j| match down == Vector::ZERO {
-                true => j.length() / per_kg,
-                false => j.dot(down).max(0.0) / per_kg,
+        let weight = (push.iter().enumerate())
+            .map(|(i, j)| {
+                let held = match down == Vector::ZERO {
+                    true => j.length() / per_kg,
+                    false => j.dot(down).max(0.0) / per_kg,
+                };
+                // Material at the point bears its own weight, wherever it
+                // is: gravity on it is left out. Another cloth only as far
+                // as the push holds it up; left out whole, a sheet on a
+                // soft ball floated off it.
+                match known(i) {
+                    None => held,
+                    Some(_) => grit[i] + held.min(cloth[i]),
+                }
             })
             .collect();
         for (p, h) in push.iter_mut().zip(hit) {

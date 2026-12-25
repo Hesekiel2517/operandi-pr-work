@@ -308,3 +308,34 @@ fn a_heap_on_a_loose_sheet_stays_on_top() {
         assert_eq!(under, 0, "frame {f}: {under} grains got under the sheet");
     }
 }
+
+/// A loose sheet dropped from 45 cm onto a resting 20 cm sand bed lands on
+/// it. The sheet was laden by what its pushes would hold up, far more
+/// than the sand behind a fast blow, so it slowed by about 0.4 m/s a
+/// frame and was on the ground under the sand by frame 12.
+#[test]
+fn a_sheet_dropped_on_resting_sand_lands_on_it() {
+    let frames = 72;
+    let mut sheet = loose_sheet(13, 0.3, 0.45);
+    sheet.pinned.clear();
+    let setup = sandy([-0.6, 0.0, -0.25], [0.6, 0.2, 0.25], sheet, frames);
+    let sim = run(setup, frames);
+    let middle = |f: i32| cloth(&sim, f).positions[84][1];
+    let top = |f: i32| {
+        (points(&sim, f).positions.iter())
+            .map(|p| p[1])
+            .fold(f32::MIN, f32::max)
+    };
+    for f in [12, 24, frames] {
+        println!(
+            "frame {f}: sheet's middle at {:.3}, sand up to {:.3}",
+            middle(f),
+            top(f)
+        );
+        assert!(
+            middle(f) > 0.14,
+            "frame {f}: through the sand, at {}",
+            middle(f)
+        );
+    }
+}
