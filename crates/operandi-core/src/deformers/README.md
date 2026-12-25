@@ -13,7 +13,8 @@ interactive-tool side.
 
 - `falloff.rs`: the one active weight field. Every falloff answers "how
   much does this point move", and transforms, Bevel and others scale by it.
-  The other `falloff_*.rs` files each add a family of falloff kinds.
+  The other `falloff_*.rs` files each add a family of falloff kinds;
+  one from a kit is `Falloff::Kit` (`kits/kit_falloffs.rs`).
 - `deform.rs`: the Deform tab presets (transform + falloff).
 - `bend.rs`: Bend (`xfrm.bend`).
 - `deform_finish.rs`: Jitter, Quantize, Radial and Linear Align, Relax.

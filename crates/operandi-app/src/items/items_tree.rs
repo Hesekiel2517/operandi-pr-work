@@ -595,6 +595,27 @@ impl Operandi {
 
     /// A click on a row of the Items list; scene-level requests come
     /// back as an action.
+    /// A plain click on an item's row; Find picks an item the same way.
+    pub(crate) fn pick_item_row(&mut self, id: u64) {
+        self.rig_row = None;
+        self.select_item_row(id);
+        self.schematics
+            .list_picked(self.editor.scene.selection.item);
+    }
+
+    fn select_item_row(&mut self, id: u64) {
+        self.run(Command::SelectItem(Some(id)));
+        // UIC-30/101: the item row takes Properties back from
+        // either kind of operation row, even on the same mesh.
+        if self.editor.scene.selection.item == Some(id)
+            && (self.editor.meshop_row.is_some_and(|row| row.op.is_some())
+                || self.editor.picked_sel_row().is_some())
+        {
+            self.mesh_stack_falloff = None;
+            self.run(Command::MeshOpSelect(None));
+        }
+    }
+
     fn item_click(
         &mut self,
         ui: &Ui,
@@ -643,18 +664,7 @@ impl Operandi {
                 }
                 self.rig_row = None;
                 match how {
-                    ClickHow::Only => {
-                        self.run(Command::SelectItem(Some(id)));
-                        // UIC-30/101: the item row takes Properties back from
-                        // either kind of operation row, even on the same mesh.
-                        if self.editor.scene.selection.item == Some(id)
-                            && (self.editor.meshop_row.is_some_and(|row| row.op.is_some())
-                                || self.editor.picked_sel_row().is_some())
-                        {
-                            self.mesh_stack_falloff = None;
-                            self.run(Command::MeshOpSelect(None));
-                        }
-                    }
+                    ClickHow::Only => self.select_item_row(id),
                     ClickHow::Toggle => self.run(Command::ToggleItemSelection(id)),
                     ClickHow::Range => {
                         let mut selected = self.editor.scene.selected_items();

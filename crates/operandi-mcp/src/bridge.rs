@@ -289,7 +289,7 @@ impl Bridge {
             ),
             def(
                 "select",
-                "Set the selection mode and select components by index, as one undo step. Replaces the selection unless add is true. item makes that item the active one in any mode (the mesh later tools and primitive_add work on). The echoed selection gives the mode and every mode's own list; tools work on the current mode's.",
+                "Set the selection mode and select components by index, as one undo step. Replaces the selection unless add is true, which also keeps what is selected on other meshes. item makes that item the active one in any mode (the mesh later tools and primitive_add work on). The echoed selection gives the mode and every mode's own list; tools work on the current mode's.",
                 json!({"type": "object", "properties": {
                     "mode": {"enum": ["vertex", "edge", "polygon", "item"]},
                     "item": {"type": "integer", "description": "Item id to make active (default the active item)."},
@@ -1314,7 +1314,10 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                 "box": {"type": "string"}, "source": {"type": "string"}
             }, "required": ["mode"], "additionalProperties": false},
             "falloffs": {"type": "array", "description": "Run the tool under this falloff stack instead of the current one (the falloff from before comes back after the call): the first is the falloff, the rest stack on top. vertexMap weighs each point by the selected weight map (command_run select.vertexMap / vertMap.new); invert turns the weight so far into 1 - weight. Tools without falloff refuse it.", "items": {"type": "object", "properties": {
-                "type": {"enum": ["linear", "radial", "cylinder", "vertexMap", "invert", "selection", "softSelection", "element", "coplanar", "noise", "curvature"]},
+                "type": {"anyOf": [
+                    {"enum": ["linear", "radial", "cylinder", "vertexMap", "invert", "selection", "softSelection", "element", "coplanar", "noise", "curvature"]},
+                    {"type": "string", "pattern": "^falloff\\.kit\\.", "description": "A falloff of a kit that is on, falloff.kit.<kit>.<falloff>; its values go beside it by key."}
+                ]},
                 "start": described(&vec3, "linear: Start, metres (default 0,0,0)."),
                 "end": described(&vec3, "linear: End, metres (default 0,1,0)."),
                 "center": described(&vec3, "radial / cylinder: Center, metres (default 0,0,0)."),
@@ -1395,6 +1398,7 @@ fn smoothing_json(s: &operandi_core::shading::SmoothingSettings) -> Value {
         "amount": s.amount / 100.,
         "angle": s.angle.to_radians(),
         "crease_by_angle": s.crease_by_angle,
+        "crease_by_hard_edges": s.crease_by_hard_edges,
         "groups": format!("{:?}", s.groups).to_lowercase(),
     })
 }
@@ -1429,20 +1433,20 @@ pub(crate) fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         // add: the item joins the selection as the newest pick (and the
         // primary), so pick-order commands read it last (rig-pick-order).
         if opt_bool(args, "add")?.unwrap_or(false) {
-            if e.scene.selected_items().contains(&item) && e.scene.selection.item != Some(item) {
-                // Already picked earlier: picking it again makes it newest.
-                e.dispatch(Command::ToggleItemSelection(item))?;
-            } else if e.scene.selection.item == Some(item) {
-                return Ok(());
-            }
-            return e.dispatch(Command::ToggleItemSelection(item));
+            return e.dispatch(Command::AddItemSelection(item));
         }
         return e.dispatch(Command::SelectItem(Some(item)));
     }
     // The item becomes the active one in component modes too, so later
-    // tools and primitive_add work on it.
+    // tools and primitive_add work on it. With add, the meshes picked on
+    // before stay active and keep what is selected on them.
+    let add = opt_bool(args, "add")?.unwrap_or(false);
     if e.scene.selection.item != Some(item) {
-        e.dispatch(Command::SelectItem(Some(item)))?;
+        e.dispatch(if add {
+            Command::AddItemSelection(item)
+        } else {
+            Command::SelectItem(Some(item))
+        })?;
     }
     let mut hits = Vec::new();
     for v in u32_list(args, "vertices")? {
@@ -1465,7 +1469,7 @@ pub(crate) fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     let axis = e.symmetry.axis.take();
     let picked = (|| {
         e.dispatch(Command::BeginSelection)?;
-        if !opt_bool(args, "add")?.unwrap_or(false) {
+        if !add {
             e.dispatch(Command::ClearSelection)?;
         }
         for hit in hits {
@@ -1653,9 +1657,12 @@ fn falloff_list(
                         _ => return Err(format!("falloff {name} could not be read")),
                     }
                 }
+                k if operandi_core::kit_falloffs::is_name(k) => Falloff::Kit(
+                    operandi_core::kit_falloff_line::kit_falloff(k, f)?,
+                ),
                 other => {
                     return Err(format!(
-                        "Unknown falloff type {other}; use linear, radial, cylinder, vertexMap, invert, selection, softSelection, element, coplanar, noise or curvature"
+                        "Unknown falloff type {other}; use linear, radial, cylinder, vertexMap, invert, selection, softSelection, element, coplanar, noise, curvature or a kit's falloff.kit.<kit>.<falloff>"
                     ));
                 }
             };

@@ -1,11 +1,12 @@
 //! The other side: this program running as one kit's own process.
 use crate::Result;
 use crate::catalog::catalog;
+use operandi_core::kits::kit_manifest::MeshOpField;
 use operandi_core::kits::kit_meshop_bulk::{Effect, WorkerMeshOp};
 use operandi_core::kits::kit_tool_decl::ToolDecl;
 use operandi_core::kits::kit_worker_package::{EntryPoint, WorkerPackage};
 use operandi_kit_worker::api::fixture::{EvaluationKind, Reply, Request, Target};
-use operandi_kit_worker::native::NativeKit;
+use operandi_kit_worker::native::{Field, NativeKit, ValueKind};
 use operandi_kit_worker::{Loaded, Outbox, WORKER_ARG, echo, serve_kit};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -42,6 +43,20 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         .iter()
         .map(|op| (evaluation_of(op), op.callback()))
         .chain(package.contract().tools.iter().map(tool_function))
+        .chain(
+            package
+                .contract()
+                .falloffs
+                .iter()
+                .map(|falloff| (EvaluationKind::Falloff, falloff.weights.as_str())),
+        )
+        .chain(
+            package
+                .contract()
+                .selection_ops
+                .iter()
+                .map(|op| (EvaluationKind::Selection, op.callback.as_str())),
+        )
         .chain(
             package
                 .drivers()
@@ -86,14 +101,67 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         EntryPoint::Native { path } => {
             // SAFETY: this child loads the reviewed local kit with the published API 4 ABI.
             let mut library = unsafe { NativeKit::open(&root.join(path), catalog) }?;
-            library.position_callbacks(evaluations.iter().map(|(_, name)| *name))?;
+            let named = |kind| {
+                let of_kind = evaluations.iter().filter(move |(k, _)| *k == kind);
+                of_kind.map(|(_, name)| *name)
+            };
+            library.position_callbacks(named(EvaluationKind::MeshPositions))?;
+            library.mesh_callbacks(mesh_evaluators(&package))?;
             Ok(callbacks_only(move |request, packet| {
-                if matches!(request.target, Target::Evaluate { .. }) {
-                    return library.mesh_positions(request, packet);
+                match &request.target {
+                    Target::Evaluate {
+                        kind: EvaluationKind::MeshPositions,
+                        ..
+                    } => library.mesh_positions(request, packet),
+                    Target::Evaluate {
+                        kind: EvaluationKind::Mesh,
+                        ..
+                    } => library.mesh_evaluate(request, packet),
+                    Target::Evaluate { .. } => Err("A compiled kit has no such callback".into()),
+                    _ => echo(request).map(|reply| (reply, packet)),
                 }
-                echo(request).map(|reply| (reply, packet))
             }))
         }
+    }
+}
+
+/// The functions of a compiled kit that take and give whole meshes, each
+/// with the values its table declares: steps with `effect = "mesh"` and
+/// tools. A tool that is also a step is one function.
+fn mesh_evaluators(package: &WorkerPackage) -> Vec<(String, Vec<Field>)> {
+    let contract = package.contract();
+    let fields = |fields: &mut dyn Iterator<Item = &MeshOpField>| {
+        fields
+            .map(|field| Field {
+                key: field.key.clone(),
+                kind: value_kind(&field.kind),
+            })
+            .collect()
+    };
+    let steps = contract
+        .meshops
+        .iter()
+        .filter(|op| op.effect() == Effect::Mesh)
+        .map(|op| (op.callback().to_owned(), fields(&mut op.fields().iter())));
+    let tools = contract.tools.iter().map(|tool| {
+        let own = &mut tool.fields.iter().map(|field| &field.field);
+        (tool.evaluate.clone(), fields(own))
+    });
+    let mut evaluators: Vec<_> = tools.chain(steps).collect();
+    evaluators.sort_by(|a, b| a.0.cmp(&b.0));
+    evaluators.dedup_by(|a, b| a.0 == b.0);
+    evaluators
+}
+
+/// How a field of this kind crosses to C (operandi_kit_v4.h, OpNamedValue).
+fn value_kind(kind: &str) -> ValueKind {
+    match kind {
+        "count" | "choice" => ValueKind::Integer,
+        "check" => ValueKind::Bool,
+        "text" => ValueKind::Text,
+        "item" => ValueKind::Item,
+        "items" => ValueKind::Items,
+        _ => ValueKind::Number,
     }
 }
 
