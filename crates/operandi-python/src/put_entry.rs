@@ -1,6 +1,7 @@
 //! One `operandi.put_items` entry: read from its dict into an [`ItemPut`],
 //! with errors that name the entry.
 use crate::embed::points_of;
+use operandi_core::RotationOrder;
 use operandi_core::item_put::{ItemPut, PutKind, PutParent, PutRef};
 use operandi_core::script_mesh::{self, MeshData, WeldInput};
 use pyo3::buffer::{Element, PyBuffer};
@@ -10,13 +11,14 @@ use pyo3::types::PyDict;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The keys an entry can have.
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 19] = [
     "item",
     "instance_of",
     "instance_of_entry",
     "mesh_from",
     "mesh_from_entry",
     "rotation",
+    "rotation_order",
     "scale",
     "kind",
     "name",
@@ -213,6 +215,19 @@ impl<'py> Entry<'_, 'py> {
         })
     }
 
+    /// `rotation_order`, by the name Rotation Order shows.
+    fn rotation_order(&self) -> PyResult<Option<RotationOrder>> {
+        let Some(word) = self.value::<String>("rotation_order")? else {
+            return Ok(None);
+        };
+        let mut orders = RotationOrder::ALL.into_iter();
+        let order = orders.find(|o| o.label().eq_ignore_ascii_case(&word));
+        order.map(Some).ok_or_else(|| {
+            let known = "XYZ, ZXY, XZY, YXZ, YZX or ZYX";
+            self.error(format!("rotation_order is {known}, not {word}"))
+        })
+    }
+
     /// The entry's `tags`, sorted, then the one that keeps the CAD faces.
     fn tags(&self, group_tag: Option<(String, String)>) -> PyResult<Vec<(String, String)>> {
         let given: BTreeMap<String, String> = self.value("tags")?.unwrap_or_default();
@@ -250,6 +265,7 @@ pub(crate) fn item_put_of<'py>(
         tags,
         visible: entry.value("visible")?,
         rotation: entry.value("rotation")?,
+        rotation_order: entry.rotation_order()?,
         scale: entry.value("scale")?,
         instance_of: entry.reference("instance_of")?,
         mesh_from: entry.reference("mesh_from")?,
