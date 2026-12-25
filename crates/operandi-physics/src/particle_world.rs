@@ -43,6 +43,8 @@ const ROLL_SHARE: f32 = 2.0 / 7.0;
 mod cloth;
 #[path = "particle_couple.rs"]
 mod couple;
+#[path = "particle_rope.rs"]
+mod rope;
 use couple::Reaction;
 
 /// The graphics card's frame step (stage 7).
@@ -98,6 +100,11 @@ pub(crate) struct ParticleWorld {
     cloth_pushes: std::sync::Mutex<Vec<(u32, u32, Vector)>>,
     /// The largest Thickness of those cloths: particles keep it off them.
     cloth_thickness: f32,
+    /// The ropes particles meet (`particle_rope.rs`), each rope's
+    /// Thickness, and what the particles did to them this frame.
+    strands: Vec<crate::cloth_strands::Strand>,
+    rope_thickness: Vec<(crate::cloth::ClothId, f32)>,
+    rope_pushes: std::sync::Mutex<Vec<(crate::cloth::ClothId, u32, Vector)>>,
     /// The graphics card, when the solver computes there (stage 7).
     #[cfg(feature = "gpu")]
     gpu: Option<std::sync::Arc<crate::particle_gpu::Gpu>>,
@@ -193,6 +200,7 @@ impl ParticleWorld {
         let s = &setup.settings;
         let forces = ForceField::new(&setup.forces, &[], &Clock::new(s));
         let (sheets, cloth_thickness) = cloth::sheets_of(&setup.cloths);
+        let (strands, rope_thickness) = rope::strands_of(&setup.cloths);
         #[cfg(feature = "gpu")]
         let (gpu, on_gpu) = {
             let gpu = (s.compute == crate::setup::Compute::Gpu)
@@ -211,7 +219,7 @@ impl ParticleWorld {
                             .any(|e| matches!(e.source, EmitterSource::Elements { .. }))
                         && !sys.keep_apart
                         && !(sys.push_bodies && sys.collide)
-                        && !(sys.collide && !sheets.is_empty())
+                        && !(sys.collide && !(sheets.is_empty() && strands.is_empty()))
                         && !(setup.rules.iter())
                             .any(|r| r.target == crate::rules::RuleTarget::Particles(sys.id))
                         && (!sys.collide || colliders.iter().all(|c| c.gpu.is_some()))
@@ -240,6 +248,9 @@ impl ParticleWorld {
             cloths: Vec::new(),
             cloth_pushes: Default::default(),
             cloth_thickness,
+            strands,
+            rope_thickness,
+            rope_pushes: Default::default(),
             #[cfg(feature = "gpu")]
             gpu,
             #[cfg(feature = "gpu")]
@@ -328,6 +339,7 @@ impl ParticleWorld {
             }
             let cap = system.max_particles as usize;
             let walls = self.cloth_walls(system, p);
+            let ropes = self.rope_pieces(system, p);
             for k in 0..self.substeps {
                 if abort.asked() {
                     return pushes;
@@ -356,6 +368,9 @@ impl ParticleWorld {
                     if let (Some(walls), Some(from)) = (&walls, &starts) {
                         self.meet_cloth(system, p, from, (walls, h));
                     }
+                    if let Some(ropes) = &ropes {
+                        self.meet_ropes(system, p, ropes);
+                    }
                     retain(p, keep);
                 } else if system.collide {
                     // With bodies carried, every body where this substep
@@ -373,6 +388,9 @@ impl ParticleWorld {
                     self.keep_off_walls(p, &posed, starts.as_deref());
                     if let (Some(walls), Some(from)) = (&walls, &starts) {
                         self.meet_cloth(system, p, from, (walls, h));
+                    }
+                    if let Some(ropes) = &ropes {
+                        self.meet_ropes(system, p, ropes);
                     }
                     retain(p, keep);
                 }
