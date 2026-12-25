@@ -24,7 +24,7 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const ECHO_CAPABILITY: &str = "fixture.echo@1";
 /// What a kit whose `[[item]]`s draw themselves must require.
 pub const ITEM_DRAW_CAPABILITY: &str = "item.draw@1";
-/// Whole meshes, for a Python program. A `[[meshop]]` that returns one says
+/// Whole meshes, for a kit's program. A `[[meshop]]` that returns one says
 /// so itself, so a kit needn't require it.
 pub const MESH_CAPABILITY: &str = "mesh.packet@1";
 pub const LOCK_FILE: &str = "runtime.lock";
@@ -188,8 +188,12 @@ impl WorkerPackage {
         {
             return Err("[[command]] callback needs a Python [runtime]".into());
         }
-        if !matches!(entry, EntryPoint::Python { .. }) && !contract.tools.is_empty() {
-            return Err("[[tool]] evaluate needs a Python [runtime] for now".into());
+        // A compiled kit's tools are functions of the mesh (`evaluate`,
+        // operandi_kit_v4.h); hearing clicks has no C interface yet.
+        if !matches!(entry, EntryPoint::Python { .. })
+            && contract.tools.iter().any(|tool| tool.events.is_some())
+        {
+            return Err("[[tool]] events needs a Python [runtime] for now".into());
         }
         if !matches!(entry, EntryPoint::Python { .. }) && !contract.falloffs.is_empty() {
             return Err("[[falloff]] weights needs a Python [runtime] for now".into());

@@ -40,6 +40,11 @@ impl WorkerMeshOp {
         self.effect
     }
 
+    /// The values the step declares, in the manifest's order.
+    pub fn fields(&self) -> &[super::kit_manifest::MeshOpField] {
+        &self.decl.fields
+    }
+
     /// A step that returns a whole mesh (a tool with `meshop = true`).
     pub(super) fn whole_mesh(decl: MeshOpDecl, callback: String) -> Self {
         Self {
