@@ -231,7 +231,7 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
-            "Sections in item and tool Properties",
+            "Sections in item, tool and native Material Properties",
             Yes,
             "[[properties]]",
             (

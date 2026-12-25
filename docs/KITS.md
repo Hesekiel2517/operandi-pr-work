@@ -107,8 +107,7 @@ row's code has moved. It can't notice new state by itself.
 | Current UV map | `vertex_maps()` | - | `operandi.uvMap.select` | No event. |
 | Current morph and colour maps | `vertex_maps()` | - | `select.vertexMap` | No event. |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
-| Material shown in Properties | `material_context` on a `material` button passes the layer, enclosing group and its named material tag when present | On click only | - | No new event or selection setter. |
-| Shader Tree's selected layer | `shader_selection()` | - | - | No event, and nothing sets it: the selected row is the window's own. |
+| Shader Tree's selected layer | `shader_selection()` | - | - | The window owns selection. No event or setter. A Material button can request `material_context` at click time for the displayed layer, group and tag. |
 | Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
 | Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
