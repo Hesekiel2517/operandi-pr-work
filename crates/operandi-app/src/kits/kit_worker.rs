@@ -11,6 +11,7 @@ mod tool;
 use crate::viewport::kit_event_tool::EventPointer;
 use crate::{Operandi, Result, command};
 use eframe::egui;
+use operandi_core::kit_falloff_weights::WeightsInBackground;
 use operandi_core::kit_tool_background::Background;
 use operandi_core::kits::kit_folder::KitState;
 use operandi_core::kits::kit_manifest::check_id;
@@ -29,6 +30,8 @@ pub(crate) struct Adapters {
     document: Option<Document>,
     /// The previews the kits' `[[tool]]` tools still work on.
     previews: Background,
+    /// The weights the kits' falloffs still work out.
+    weights: WeightsInBackground,
     /// The pointer, for the event tool that is on.
     pub(crate) event_pointer: EventPointer,
 }

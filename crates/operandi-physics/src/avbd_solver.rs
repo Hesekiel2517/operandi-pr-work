@@ -28,6 +28,7 @@ use crate::avbd_contacts::{
 use crate::avbd_joints::{Joint, JointBody, JointState, broken, fresh_states};
 use crate::avbd_math::{System6, rotation_between, turned};
 use crate::avbd_restitution::{Moving, bounce, normal_speeds};
+use crate::avbd_substeps::{Traveller, substep_factor};
 use crate::clock::Clock;
 use crate::error::{PhysicsError, Result};
 use crate::forces::{ForceField, Probe, WAKE_ACCELERATION};
@@ -67,6 +68,8 @@ struct BodyConst {
     track: Option<KinematicTrack>,
     /// How far any of its colliders reaches from the centre of mass.
     radius: f32,
+    /// Its thinnest collider's thinnest extent, metres (`avbd_substeps`).
+    thin: f32,
 }
 
 /// What a step changes: all of it goes into a snapshot.
@@ -110,6 +113,8 @@ pub struct AvbdSolver {
     joint_states: Vec<JointState>,
     joints_of: Vec<Vec<u32>>,
     substeps: u32,
+    /// This frame's substeps: `substeps` or more (`avbd_substeps`).
+    frame_substeps: u32,
     iterations: u32,
     /// Seconds per substep.
     h: f32,
@@ -165,6 +170,7 @@ impl AvbdSolver {
             joints,
             joints_of,
             substeps: s.substeps,
+            frame_substeps: s.substeps,
             iterations: s.iterations,
             h,
             gravity: Vector::from_array(s.gravity),
@@ -484,6 +490,32 @@ impl AvbdSolver {
             .collect()
     }
 
+    /// How many times the scene's substeps the frame of `seconds` needs
+    /// (`avbd_substeps`). Joints keep the stiffness of the scene's own
+    /// substep length, so a scene with joints keeps its substeps.
+    fn substep_factor(&self, seconds: f32) -> u32 {
+        if !self.joints.is_empty() {
+            return 1;
+        }
+        let travellers: Vec<Traveller> = self
+            .colliders
+            .iter()
+            .map(|c| {
+                let b = c.body as usize;
+                let (body, m) = (&self.bodies[b], &self.motions[b]);
+                let pose = origin_pose(m.x, m.q, body.com) * c.offset;
+                let awake = body.dynamic && !m.asleep;
+                Traveller {
+                    body: c.body,
+                    start: c.shape.compute_aabb(&pose),
+                    travel: (m.v.length() + m.w.length() * body.radius) * seconds,
+                    thin: awake.then_some(body.thin),
+                }
+            })
+            .collect();
+        substep_factor(&travellers, self.substeps)
+    }
+
     /// A sleeping body touched by something moving fast enough wakes up.
     fn wake_touched(&mut self) {
         let fast = |m: &Motion, kind: BodyKind| {
@@ -731,9 +763,11 @@ impl Solver for AvbdSolver {
     }
 
     fn step_frame(&mut self, frame: i32) -> Result<SolvedFrame> {
-        self.h = (self.clock.step_seconds(frame) / f64::from(self.substeps)) as f32;
-        for substep in 0..self.substeps {
-            let t = (substep + 1) as f32 / self.substeps as f32;
+        let seconds = self.clock.step_seconds(frame);
+        self.frame_substeps = self.substeps * self.substep_factor(seconds as f32);
+        self.h = (seconds / f64::from(self.frame_substeps)) as f32;
+        for substep in 0..self.frame_substeps {
+            let t = (substep + 1) as f32 / self.frame_substeps as f32;
             self.substep(frame, t);
         }
         Ok(self.current(frame))
@@ -753,7 +787,7 @@ impl Solver for AvbdSolver {
                     linear: m.v,
                     angular: m.w,
                     asleep: m.asleep,
-                    steps: self.substeps,
+                    steps: self.frame_substeps,
                     supports: Vec::new(),
                 }
             })
@@ -815,6 +849,10 @@ impl Solver for AvbdSolver {
             m.asleep = false;
             m.still = 0.0;
         }
+    }
+
+    fn set_force_values(&mut self, ids: &[BodyId], values: &crate::values::Values) {
+        self.field.set_body_values(ids, values);
     }
 
     fn set_active(&mut self, body: BodyId, active: bool) {
@@ -1055,6 +1093,10 @@ fn build_body(
             (c.offset.transform_point(sphere.center) - com).length() + sphere.radius
         })
         .fold(0.0, f32::max);
+    let thin = own
+        .iter()
+        .map(|c| 2.0 * c.shape.compute_local_aabb().half_extents().min_element())
+        .fold(f32::INFINITY, f32::min);
     let q = rotation(desc.start_pose.rotation);
     let v = Vector::from_array(desc.start_velocity.linear);
     let motion = Motion {
@@ -1087,6 +1129,7 @@ fn build_body(
         },
         track,
         radius,
+        thin: if thin.is_finite() { thin } else { 0.0 },
     };
     (body, motion)
 }

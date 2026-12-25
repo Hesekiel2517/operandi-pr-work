@@ -10,6 +10,7 @@
 //! points and polygons.
 use super::wire::Reader;
 use super::{Control, Result};
+use crate::hard_edge_map::HARD_EDGE_KEY;
 use crate::statistics::MapKind;
 use crate::{Mesh, MeshCrease, NormalRow};
 use glam::{DVec3, DVec4};
@@ -48,6 +49,7 @@ pub(super) fn supported(kind: &[u8; 4], dimension: u16, domain: Domain) -> bool 
             | (b"MORF" | b"SPOT", 3, Point)
             | (b"PICK", 0, Point)
             | (b"EPCK", 0, Point | Edge)
+            | (b"HARD", 0, Point | Edge)
             | (b"SUBV", 1, Edge)
     )
 }
@@ -185,7 +187,8 @@ pub(super) fn apply(mesh: &mut Mesh, gathered: Gathered, name: &str, notes: &mut
             b"MORF" => morphs(mesh, map, false),
             b"SPOT" => morphs(mesh, map, true),
             b"PICK" => vertex_set(mesh, map),
-            b"EPCK" => edge_set(mesh, map, &mut dropped),
+            b"EPCK" => edge_set(mesh, map, &map.name, &mut dropped),
+            b"HARD" => edge_set(mesh, map, HARD_EDGE_KEY, &mut dropped),
             b"SUBV" => subdivision_weights(map, &mut creases, &mut vertex_weights),
             _ => {}
         }
@@ -209,7 +212,7 @@ pub(super) fn apply(mesh: &mut Mesh, gathered: Gathered, name: &str, notes: &mut
         ),
         (
             dropped.self_edges,
-            "edge selection set member(s) joining a point to itself were not imported",
+            "edge set member(s) joining a point to itself were not imported",
         ),
     ] {
         if n > 0 {
@@ -381,13 +384,10 @@ fn vertex_set(mesh: &mut Mesh, map: &MapRecords) {
 }
 
 /// Edge selection sets: the VMAP head declares the set, VMED records name
-/// its edges by their two points, in either order.
-fn edge_set(mesh: &mut Mesh, map: &MapRecords, dropped: &mut Dropped) {
-    let set = mesh
-        .attributes
-        .edge_sets
-        .entry(map.name.clone())
-        .or_default();
+/// its edges by their two points, in either order. The Hard Edge map
+/// (`HARD`) is written the same way (KC-68).
+fn edge_set(mesh: &mut Mesh, map: &MapRecords, key: &str, dropped: &mut Dropped) {
+    let set = mesh.attributes.edge_sets.entry(key.to_owned()).or_default();
     if map.domain != Domain::Edge {
         return;
     }
