@@ -41,4 +41,5 @@
   `fit_factor_resets_with_the_display_page`,
   `grid_increments_follow_the_measured_series`,
   `every_show_grid_and_show_work_plane_pair_draws_its_grids`,
-  `ground_axes_turn_grey_instead_of_going_away`. Not hand-checked.
+  `ground_axes_turn_grey_instead_of_going_away`. The panel, the page
+  and the grey axes were looked at in the Linux build; not checked by hand on a Mac.
