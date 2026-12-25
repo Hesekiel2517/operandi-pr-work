@@ -706,6 +706,12 @@ fn a_kits_selection_step_with_the_app_program() {
     let half = edges.len() / 2;
 
     bench.app.execute("meshop.create type:setvmap.subd.item");
+    let editor = &mut bench.app.editor;
+    let item = editor.scene.item(id).unwrap();
+    let op = item.mesh_stack.as_ref().unwrap().ops[0].id;
+    let values = [("MapValue".into(), 1.0.into())].into_iter().collect();
+    let op = operandi_core::mesh_stack_editor::OpRef { item: id, op };
+    editor.dispatch(Command::MeshOpSet { op, values }).unwrap();
     bench.app.execute("selop.create type:index.selop.item");
     bench
         .app
@@ -736,7 +742,7 @@ fn a_kits_selection_step_with_the_app_program() {
     assert_eq!(picked(&mut bench.app), half);
 
     // The tool selects on the mesh itself: the stack goes first.
-    for _ in 0..4 {
+    for _ in 0..5 {
         bench.app.execute("app.undo");
     }
     let stack = &bench.app.editor.scene.item(id).unwrap().mesh_stack;
