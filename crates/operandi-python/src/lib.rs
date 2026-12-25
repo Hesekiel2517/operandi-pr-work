@@ -1305,6 +1305,8 @@ pub fn run_to_end(host: &mut dyn Host, mut script: Script) -> Outcome {
 #[cfg(all(test, feature = "python"))]
 mod meshop_history_tests;
 #[cfg(all(test, feature = "python"))]
+mod meshop_preset_tests;
+#[cfg(all(test, feature = "python"))]
 mod meshop_tests;
 #[cfg(all(test, feature = "python"))]
 mod tests;

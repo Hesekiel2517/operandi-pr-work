@@ -1509,7 +1509,20 @@ impl Runtime {
                 .instance_stack_source(id)
                 .filter(|s| s.id != reader && !visiting.contains(&s.id)),
         };
-        let mesh = if let Some(stacked) = stacked {
+        // A Particles item's simulated points stand for its mesh
+        // (physics_particles::with_particles runs after the stacks), with
+        // their data for the scripts that read it.
+        let shown = (source.shows_simulated_points())
+            .then(|| scene.particle_points.get(id))
+            .flatten();
+        let mesh = if let Some(shown) = shown {
+            match scene.world_matrix(id) {
+                Ok(world) if world != shown.world => {
+                    crate::physics_particles::points_mesh(&shown.data, world).into()
+                }
+                _ => shown.mesh(true).shared().clone(),
+            }
+        } else if let Some(stacked) = stacked {
             visiting.push(reader);
             let result = match want {
                 Want::Display => self.result_in(scene, stacked, visiting),
@@ -1541,6 +1554,7 @@ impl Runtime {
                 to_local,
                 world,
                 rest,
+                points: shown.map(|s| s.data.clone()),
             }),
         })
     }
