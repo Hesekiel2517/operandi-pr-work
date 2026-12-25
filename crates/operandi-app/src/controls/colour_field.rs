@@ -14,6 +14,7 @@
 //! `History::undo_fold` set to it, so one drag (or one picker drag) is one
 //! undo step however many frames and items it touches.
 use crate::colour_picker;
+use crate::controls::os_color_place::Caller;
 use crate::unavailable::Gate;
 use crate::value_display;
 use eframe::egui::{
@@ -321,7 +322,7 @@ pub fn show(ui: &mut Ui, rgb: &mut [f64; 3], options: Options) -> FieldResponse 
     if !response.is_pointer_button_down_on() && !response.dragged() {
         state.press = None;
     }
-    if click && !crate::os_color::open_system_for(id, *rgb) {
+    if click && !crate::os_color::open_system_for(id, *rgb, Caller::new(ui, rect)) {
         colour_picker::open(id, rect);
     }
     // The system colour panel (Preferences > Defaults > Use OS Color

@@ -1020,6 +1020,8 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             };
             points.members = w.kinds.iter().map(member).collect();
             points.prototypes = crate::physics::physics_whitewater::KINDS;
+            // Its simulation values as weight maps, like the particles'.
+            crate::physics_point_values::apply(&mut points, &w.values);
             out.insert(w.whitewater.0, Arc::new(points));
         }
         // A registered world's points, world space (physics_world.rs).

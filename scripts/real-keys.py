@@ -186,7 +186,7 @@ class Run:
         data.mkdir(parents=True)
         (data / "update-preferences.json").write_text(json.dumps(UPDATE_PREFS))
         sock = self.scratch / name / "mcp.sock"
-        env = dict(os.environ, OPERANDI_DEV_DATA=str(data), OPERANDI_MCP="1",
+        env = dict(os.environ, OPERANDI_DEV_DATA=str(data), OPERANDI_MCP="1", OPERANDI_TIPS="0",
                    OPERANDI_MCP_SOCKET=str(sock), OPERANDI_DEV_TITLE=f"Operandi key test: {name}")
         log = open(self.scratch / name / "app.log", "w")
         proc = subprocess.Popen([self.args.binary], env=env, stdout=log, stderr=subprocess.STDOUT,

@@ -1,5 +1,4 @@
 //! Scoped workspace controls. UI layout/configuration never owns modeling data.
-use crate::prefs_file::PrefsFile;
 use crate::unavailable::Gate;
 use crate::*;
 use theme::workspace as palette;
@@ -1467,6 +1466,8 @@ impl Operandi {
                     });
                     crate::option_row::check(ui, "Crease by Smoothing Angle", &mut next.crease_by_angle)
                         .on_hover_text("Off: every connected polygon blends, except across smoothing groups");
+                    crate::option_row::check(ui, "Crease by Hard Edges", &mut next.crease_by_hard_edges)
+                        .on_hover_text("On: smoothing breaks at edges marked hard. Off: hard edges are ignored");
                     crate::option_row::choice(
                         ui,
                         "smoothing-groups",
@@ -1749,7 +1750,7 @@ impl Operandi {
             .on_hover_text(tip);
         if let Some(options) = self.option_click(ui, "Snapping", &snapping) {
             if options {
-                self.close_unpinned_work_plane_settings();
+                self.close_unpinned_option_popovers();
                 // Below the button, like a popover.
                 self.snapping_options = Some(snapping.rect.left_bottom() + vec2(0., 4.));
                 self.snapping_entered = false;
@@ -1789,13 +1790,13 @@ impl Operandi {
         let below = workplane.rect.left_bottom() + vec2(0., 4.);
         if let Some(settings) = self.option_click(ui, "Work Plane", &workplane) {
             if settings {
-                self.open_work_plane_settings(Some(below));
+                self.open_option_popover(OptionPopover::WorkPlane, Some(below));
             } else {
                 self.toggle_workplane();
             }
         }
         if workplane.secondary_clicked() {
-            self.open_work_plane_settings(Some(below));
+            self.open_option_popover(OptionPopover::WorkPlane, Some(below));
         }
     }
     /// SEL-IT-01..03: Parent To and Unparent, each with or without keeping
@@ -1932,161 +1933,19 @@ impl Operandi {
                 }
             ));
         let click = self.option_click(ui, "Symmetry", &response);
-        let open = if click == Some(true) || response.secondary_clicked() {
-            Some(egui::SetOpenCommand::Toggle)
+        if click == Some(true) || response.secondary_clicked() {
+            // Below the button, like the Snapping popover.
+            let below = response.rect.left_bottom() + vec2(0., 4.);
+            self.open_option_popover(OptionPopover::Symmetry, Some(below));
         } else if click == Some(false) {
             self.run(Command::ToggleSymmetry);
-            Some(egui::SetOpenCommand::Bool(false))
-        } else {
-            None
-        };
-        Popup::menu(&response)
-            .open_memory(open)
-            .show(|ui| self.symmetry_options(ui));
+        }
     }
 
-    /// The Symmetry options (SYM-ST-01) and commands, opened from the mode
-    /// bar's Symmetry button with Option-click or right-click.
-    fn symmetry_options(&mut self, ui: &mut Ui) {
-        let current = self.editor.symmetry;
-        self.menu_owned_input = true;
-        ui.horizontal(|ui| {
-            for axis in [None, Some(0), Some(1), Some(2), Some(3)] {
-                let choice = operandi_core::Symmetry { axis, ..current };
-                if ui
-                    .selectable_label(current.axis == axis, choice.label())
-                    .clicked()
-                {
-                    self.run(Command::Symmetry(choice));
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label("Offset");
-            let mut offset = current.offset;
-            let response = ui
-                .add(
-                    crate::numeric_tab::DragValue::new(&mut offset)
-                        .speed(0.01)
-                        .suffix(" m"),
-                )
-                .on_hover_text(
-                    "Moves the mirror plane along its axis, in the mesh's own coordinates",
-                );
-            if response.changed() && offset != current.offset {
-                self.run(Command::Symmetry(operandi_core::Symmetry {
-                    offset,
-                    ..current
-                }));
-            }
-        });
-        if current.axis == Some(3) {
-            ui.horizontal(|ui| {
-                ui.label("Axis vector");
-                let mut vector = current.vector;
-                let mut changed = false;
-                for k in 0..3 {
-                    changed |= ui
-                        .add(crate::numeric_tab::DragValue::new(&mut vector[k]).speed(0.01))
-                        .changed();
-                }
-                if changed && vector.length() > 1e-9 {
-                    self.run(Command::Symmetry(operandi_core::Symmetry {
-                        vector,
-                        ..current
-                    }));
-                }
-            });
-        }
-        let mut work_plane = current.work_plane;
-        if ui
-            .checkbox(&mut work_plane, "Work Plane")
-            .on_hover_text("The mirror plane passes through the work plane centre")
-            .changed()
-        {
-            self.run(Command::Symmetry(operandi_core::Symmetry {
-                work_plane,
-                ..current
-            }));
-        }
-        let mut topology = current.topology;
-        if ui
-                .checkbox(&mut topology, "Topology")
-                .on_hover_text("Find mirror partners through the mesh's connectivity, so slightly moved points still match")
-                .changed()
-            {
-                self.run(Command::Symmetry(operandi_core::Symmetry { topology, ..current }));
-            }
-        // N22: the unpaired-point markers on or off (a display
-        // preference, also on Preferences > Display).
-        let mut shown = self.viewport_preferences.show_asymmetries;
-        if ui
-            .checkbox(&mut shown, "Show Asymmetries")
-            .on_hover_text("Mark points with no mirror partner with small yellow squares")
-            .changed()
-        {
-            self.viewport_preferences.show_asymmetries = shown;
-            if let Err(error) = self
-                .viewport_preferences
-                .save(&self.environment.paths().viewport_display())
-            {
-                self.status = format!("Preference changed; could not save it: {error}");
-            }
-        }
-        let toggle = format!("Toggle Symmetry{}", self.shortcut("Toggle Symmetry"));
-        if ui
-            .button(toggle)
-            .on_hover_text("Turn Symmetry off, or back on with the last axis")
-            .clicked()
-        {
-            self.run(Command::ToggleSymmetry);
-        }
-        ui.separator();
-        // The last entry of each row: whether it needs a component mode.
-        for (name, command, needs_components) in [
-            ("Select Symmetrical", Command::SelectSymmetrical, true),
-            (
-                "Symmetrize Positive",
-                Command::Symmetrize(operandi_core::SymmetrizeSide::Positive),
-                false,
-            ),
-            (
-                "Symmetrize Negative",
-                Command::Symmetrize(operandi_core::SymmetrizeSide::Negative),
-                false,
-            ),
-            // Section 9: rebuild one half as the mirror of the other.
-            (
-                "Symmetrize Polygons Positive",
-                Command::SymmetrizePolygons {
-                    side: operandi_core::SymmetrizeSide::Positive,
-                    merge: true,
-                },
-                false,
-            ),
-            (
-                "Symmetrize Polygons Negative",
-                Command::SymmetrizePolygons {
-                    side: operandi_core::SymmetrizeSide::Negative,
-                    merge: true,
-                },
-                false,
-            ),
-            // Section 9: drag a Threshold to snap near pairs together.
-            ("Symmetry Tool", Command::Activate(Tool::SymmetryTool), true),
-        ] {
-            let text = format!("{name}{}", self.shortcut(name));
-            let why = self.symmetry_row_why(needs_components);
-            let response = ui.gated(why, Button::new(text));
-            if response.clicked() {
-                self.run(command);
-                ui.close();
-            }
-        }
-    }
     pub(crate) fn workspace_dialogs(&mut self, ctx: &Context) {
-        self.work_plane_settings_window(ctx);
+        self.option_popovers_frame(ctx);
         self.diagnostics_window(ctx);
+        self.tips_frame(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();

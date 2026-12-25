@@ -298,6 +298,7 @@ impl ParticleWorld {
                 self.emit_timed(si, p, frame, t0, h, k == 0, cap);
                 self.move_particles(system, p, (frame, fields), t1, h);
                 if system.keep_apart {
+                    crate::particle_cohesion::cohere(system, p, h);
                     keep_apart(system, p, h);
                 }
                 if system.collide && afloat.is_empty() {
