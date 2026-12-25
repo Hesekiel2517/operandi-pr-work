@@ -17,10 +17,6 @@ use operandi_core::camera_light::{LightEdit, LightSettings, LinkMode};
 #[cfg(test)]
 pub(crate) const GROUPS_PAGE: usize = 2;
 
-fn selected_group_key() -> egui::Id {
-    egui::Id::new("groups-selected")
-}
-
 fn open_key(group: u64) -> egui::Id {
     egui::Id::new(("group-open", group))
 }
@@ -156,8 +152,8 @@ impl TreeHooks<GroupKey> for GroupHooks<'_> {
 
 impl Operandi {
     /// The group picked in the Groups tab, if it still exists.
-    pub(crate) fn picked_group(&self, ctx: &egui::Context) -> Option<u64> {
-        ctx.data(|d| d.get_temp::<u64>(selected_group_key()))
+    pub(crate) fn picked_group(&self) -> Option<u64> {
+        self.group_picked
             .filter(|g| self.editor.scene.group(*g).is_some())
     }
 
@@ -167,7 +163,7 @@ impl Operandi {
     }
 
     /// Item > New Group from Selection (and the Groups tab's New Group).
-    pub(crate) fn new_group_from_selection(&mut self, ctx: &egui::Context) {
+    pub(crate) fn new_group_from_selection(&mut self) {
         let members = self.selected_items();
         let before: Vec<u64> = self.editor.scene.groups.iter().map(|g| g.id).collect();
         if self.run_ok(Command::NewGroup {
@@ -181,7 +177,7 @@ impl Operandi {
             .find(|g| !before.contains(&g.id))
         {
             let (id, name, n) = (g.id, g.name.clone(), g.members.len());
-            ctx.data_mut(|d| d.insert_temp(selected_group_key(), id));
+            self.group_picked = Some(id);
             self.status = format!(
                 "New group {name} with {n} item{}",
                 if n == 1 { "" } else { "s" }
@@ -195,7 +191,7 @@ impl Operandi {
     /// Remove Selected are on a group's right-click menu.
     pub(crate) fn groups_section(&mut self, ui: &mut Ui, _area: Rect) {
         let ctx = ui.ctx().clone();
-        let picked = self.picked_group(&ctx);
+        let picked = self.picked_group();
         let mut state = std::mem::take(&mut self.groups_tree);
         let mut new_group = false;
         let mut new_pass_group = false;
@@ -214,7 +210,7 @@ impl Operandi {
             }
         });
         if new_group {
-            self.new_group_from_selection(&ctx);
+            self.new_group_from_selection();
         }
         if new_pass_group {
             self.new_pass_group_from_selection();
@@ -309,7 +305,7 @@ impl Operandi {
                     key: GroupKey::Group(g),
                     ..
                 }
-                | TreeEvent::DoubleClick(GroupKey::Group(g)) => self.pick_group(&ctx, g),
+                | TreeEvent::DoubleClick(GroupKey::Group(g)) => self.pick_group(g),
                 TreeEvent::Click {
                     key: GroupKey::Member(_, m),
                     how,
@@ -360,8 +356,8 @@ impl Operandi {
     }
 
     /// Pick a group and select its members (not an undo step).
-    fn pick_group(&mut self, ctx: &egui::Context, g: u64) {
-        ctx.data_mut(|d| d.insert_temp(selected_group_key(), g));
+    fn pick_group(&mut self, g: u64) {
+        self.group_picked = Some(g);
         let n = self.editor.scene.group_members(g).len();
         let name = self
             .editor

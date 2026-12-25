@@ -100,13 +100,14 @@ row's code has moved. It can't notice new state by itself.
 | Selection mode | `selection()` | `mode_changed` | `select()` | - |
 | Items in the scene | `items()` | `item_added`, `item_removed`, `scene_loaded` | `create_item()` | - |
 | An item's name, visibility, place and settings | `item_get()` | `item_changed` | `set_channel()` | - |
+| Item groups and the picked one | `item_groups()` | - | `operandi.itemGroup.add` | No event, and nothing sets the picked one: it is the window's own. |
 | Meshes, vertex maps and polygon tags | `mesh_read()` | `item_changed` | `mesh_write()` | - |
-| Current weight map | `operandi.weight.query` | - | `select.vertexMap` | No event when another map is picked: nothing watches for it. |
-| Current UV map | `scene_snapshot()` | - | `operandi.uvMap.select` | No event. Read only by asking for the meshes' maps in a snapshot, where the current one says selected. |
-| Current morph and colour maps | - | - | `select.vertexMap` | Can't be read or heard: no query reports which map is picked. |
+| Current weight map | `vertex_maps()` | - | `select.vertexMap` | No event when another map is picked: nothing watches for it. |
+| Current UV map | `vertex_maps()` | - | `operandi.uvMap.select` | No event. |
+| Current morph and colour maps | `vertex_maps()` | - | `select.vertexMap` | No event. |
 | Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
-| Shader Tree's selected layer | - | - | - | Can't be read, heard or set: the selected row is the window's own. |
-| Render output settings | - | `material_changed` | - | The layers list, but no script function reads or sets an output's file name, format or antialiasing (MCP has render_outputs_get and render_output_set). |
+| Shader Tree's selected layer | `shader_selection()` | - | - | No event, and nothing sets it: the selected row is the window's own. |
+| Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
 | Open tool | `tool()` | `tool_changed` | `tool.set` | - |
 | Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
 | Action Center | `action_center()` | - | `Action Center` | No event. |
@@ -117,7 +118,7 @@ row's code has moved. It can't notice new state by itself.
 | Current time | `operandi.anim.query` | `time_changed` | `set_time()` | - |
 | Playback | `operandi.anim.query` | `playback` | `operandi.time.play` | - |
 | Selected channels and keys | `operandi.anim.query` | - | `operandi.key.select` | No event. |
-| Selected nodes in the Schematic | - | - | - | Can't be read, heard or set: the graph queries list nodes and wires, not which are selected. |
+| Selected nodes in the Schematic | `node_selection()` | - | - | No event, and nothing sets it. Selected wires can't be read. |
 | 3D view camera | `views()` | - | `viewport.fit` | No event. A script can frame the view but not place or turn its camera. |
 | 3D view shading and display options | `views()` | - | `view3d.shadingStyle` | No event, and only the shading style's name is read: none of the display options (MCP view_set sets them). |
 | What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
@@ -125,9 +126,9 @@ row's code has moved. It can't notice new state by itself.
 | Layout | `layout()` | - | `layout.restore` | No event. |
 | Preferences | `pref()` | - | `pref.value` | No event for Operandi's own preferences. |
 | A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
-| Paint tool and brush settings | - | - | `operandi.paint.set` | Can't be read or heard: the command only sets. |
-| Render settings | - | - | - | Can't be read, heard or set from a script (MCP has render_settings_get and render_settings_set). |
-| Render in progress and finished | - | `render_started`, `render_finished` | `render` | The events say when; nothing reads progress or the finished picture on demand (MCP has render_status). |
+| Paint tool and brush settings | `paint()` | - | `operandi.paint.set` | No event. |
+| Render settings | `render_settings_get()` | - | - | No event, and no script function sets them (MCP has render_settings_set). |
+| Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
 | Undo history | `history()` | - | `undo()` | No event. |
 | Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
 | Project folders | `project_paths()` | - | `operandi.project.set` | No event. |
@@ -538,6 +539,19 @@ answers these (`operandi.view.list`, `operandi.view.pick`,
 `operandi.snapping.query`, `operandi.command.state`, `operandi.pref.query`,
 `operandi.layout.query`). `scene_info(...)` is the MCP bridge's, with its
 filters, and works everywhere.
+
+**What the person has picked.** `shader_selection()` reads the Shader
+Tree's selected rows, `node_selection()` the nodes selected in the
+Schematic used last, `item_groups()` the item groups with the one picked in
+the Groups tab, `paint()` the paint tool and its brush settings, and
+`render_status()` the render under way and how the last one ended. Only the
+app answers these (`operandi.shader.selection`, `operandi.graph.selection`,
+`operandi.itemGroup.query`, `operandi.paint.query`,
+`operandi.render.status`; code:
+`operandi-app/src/commands/window_state.rs`). `vertex_maps(item)` names the
+picked weight, morph, color and UV maps, and `render_settings_get()` and
+`render_outputs_get()` read what the Render item and the Render Outputs
+hold; those three work everywhere. All of them only read.
 
 **Asking the person.** A kit's command, timer or `post`ed job, and any
 script, can stop to ask. The dialogs are Operandi's own, so a kit gives

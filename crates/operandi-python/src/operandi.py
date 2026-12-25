@@ -513,6 +513,16 @@ def symmetry():
     return query("operandi.symmetry.query")
 
 
+def vertex_maps(item=None):
+    """The vertex maps edits go to, as a dict: weight (a name or None),
+    morphs and colors (lists of names; edits write the first), item (the
+    mesh read, default the active one) and uv (its current UV map, or
+    None). Weight, morph and color maps are picked by name for every mesh,
+    so a mesh may not have them; mesh_read() gives the values."""
+    args = {} if item is None else {"item": int(item)}
+    return query("operandi.vertexMap.query", **args)
+
+
 def falloff_weights(item=None):
     """The active falloff's weight for each point of a mesh (default: the
     active one), in point order, or None with no falloff. Scale an edit by
@@ -614,6 +624,22 @@ def material_set(material=None, layer=None, **channels):
 def shader_tree_get(layer=None):
     """The Shader Tree, top row first, or one layer in full."""
     return _bridge("shader_tree_get", {"layer": layer})
+
+
+def render_settings_get():
+    """The final render's settings as a dict: samples, denoise, frame (the
+    picture's size), resolution (the render camera's), render_camera, bloom,
+    glare, exposure, the cycles dict and the rest. units says what each one
+    is measured in. Changes nothing."""
+    return _bridge("render_settings_get", {})
+
+
+def render_outputs_get():
+    """The Shader Tree's Render Outputs as a dict: outputs, top to bottom,
+    each {"output", "name", "effect", "enable", "settings"} (output is its
+    layer id; settings has filename, format, antialiasing and more), and
+    effects, the kinds there are. Changes nothing."""
+    return _bridge("render_outputs_get", {})
 
 
 def shader_layer_add(type, **settings):
@@ -937,6 +963,49 @@ def layout():
     """The window's layout as a dict: name, and names (every layout, which
     run("layout.restore", name) shows). Only the app answers it."""
     return query("operandi.layout.query")
+
+
+def shader_selection():
+    """The rows selected in the Shader Tree, as a dict: layers (layer ids in
+    the order they were clicked; material_get(layer=) reads one), render
+    (the Render row), environment (None or {"item", "row", "layer"}, row
+    being "item", "material" or "layer") and graph (a node graph's id, or
+    None). Only the app answers it."""
+    return query("operandi.shader.selection")
+
+
+def node_selection():
+    """The nodes selected in the Schematic panel used last, as a dict: level
+    (what it shows, like "rig" or "material:12") and nodes (their keys, as
+    query("operandi.graph.query") lists them). Selected wires aren't in it.
+    Only the app answers it."""
+    return query("operandi.graph.selection")
+
+
+def item_groups():
+    """The scene's item groups as a dict: picked (the id of the one picked in
+    the Groups tab, or None) and groups, each {"id", "name", "members"}
+    (item ids). Only the app answers it."""
+    return query("operandi.itemGroup.query")
+
+
+def paint():
+    """The paint brush as a dict: tool (the one that is on, or None), command
+    (what turns it on), tip (what operandi.paint.tip calls it) and settings,
+    by the names operandi.paint.set takes: size in screen pixels, colors as
+    [r, g, b], percentages as fractions. With no tool on they are the
+    Airbrush's. Only the app answers it."""
+    return query("operandi.paint.query")
+
+
+def render_status():
+    """Whether a final render runs, as a dict: rendering, path (the file it
+    will write, or None), progress (None or {"samples_done",
+    "samples_total", "paused"}) and last (None before the first render,
+    {"error"} when the last one failed, else its path, width, height,
+    samples, seconds and more). Open the file at last's path for the
+    picture. Only the app answers it."""
+    return query("operandi.render.status")
 
 
 def _ask(kind, headless, **what):

@@ -140,6 +140,10 @@ The work plane as a dict: automatic, center [x, y, z], axes (X and Z lie in the 
 
 The Symmetry setting as a dict: on, axis ("x", "y", "z", "arbitrary" or None), normal and offset (the plane is normal . p = offset in the mesh's own space, metres), work_plane and topology.
 
+### `operandi.vertex_maps(item=None)`
+
+The vertex maps edits go to, as a dict: weight (a name or None), morphs and colors (lists of names; edits write the first), item (the mesh read, default the active one) and uv (its current UV map, or None). Weight, morph and color maps are picked by name for every mesh, so a mesh may not have them; mesh_read() gives the values.
+
 ### `operandi.falloff_weights(item=None)`
 
 The active falloff's weight for each point of a mesh (default: the active one), in point order, or None with no falloff. Scale an edit by it and the command respects falloff as the tools do.
@@ -183,6 +187,14 @@ Sets a Material's channels by material_get's names (one undo step), e.g. materia
 ### `operandi.shader_tree_get(layer=None)`
 
 The Shader Tree, top row first, or one layer in full.
+
+### `operandi.render_settings_get()`
+
+The final render's settings as a dict: samples, denoise, frame (the picture's size), resolution (the render camera's), render_camera, bloom, glare, exposure, the cycles dict and the rest. units says what each one is measured in. Changes nothing.
+
+### `operandi.render_outputs_get()`
+
+The Shader Tree's Render Outputs as a dict: outputs, top to bottom, each {"output", "name", "effect", "enable", "settings"} (output is its layer id; settings has filename, format, antialiasing and more), and effects, the kinds there are. Changes nothing.
 
 ### `operandi.shader_layer_add(type, **settings)`
 
@@ -304,6 +316,26 @@ A preference's value, by the name pref.value takes ("updates.channel"; help pref
 
 The window's layout as a dict: name, and names (every layout, which run("layout.restore", name) shows). Only the app answers it.
 
+### `operandi.shader_selection()`
+
+The rows selected in the Shader Tree, as a dict: layers (layer ids in the order they were clicked; material_get(layer=) reads one), render (the Render row), environment (None or {"item", "row", "layer"}, row being "item", "material" or "layer") and graph (a node graph's id, or None). Only the app answers it.
+
+### `operandi.node_selection()`
+
+The nodes selected in the Schematic panel used last, as a dict: level (what it shows, like "rig" or "material:12") and nodes (their keys, as query("operandi.graph.query") lists them). Selected wires aren't in it. Only the app answers it.
+
+### `operandi.item_groups()`
+
+The scene's item groups as a dict: picked (the id of the one picked in the Groups tab, or None) and groups, each {"id", "name", "members"} (item ids). Only the app answers it.
+
+### `operandi.paint()`
+
+The paint brush as a dict: tool (the one that is on, or None), command (what turns it on), tip (what operandi.paint.tip calls it) and settings, by the names operandi.paint.set takes: size in screen pixels, colors as [r, g, b], percentages as fractions. With no tool on they are the Airbrush's. Only the app answers it.
+
+### `operandi.render_status()`
+
+Whether a final render runs, as a dict: rendering, path (the file it will write, or None), progress (None or {"samples_done", "samples_total", "paused"}) and last (None before the first render, {"error"} when the last one failed, else its path, width, height, samples, seconds and more). Open the file at last's path for the picture. Only the app answers it.
+
 ### `operandi.message(text, title=None, kind="info")`
 
 Shows text in a dialog and waits until it is closed. kind is "info", "warning" or "error"; without a title the dialog is named after the kind, or after the command or script for "info". Without a window (headless, or python_run over the MCP bridge) the text is printed.
@@ -424,6 +456,7 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.skin.query` | Reads a bound mesh's skin as JSON: channels and joints; with vertex, its weights and deformed position at a time. | `operandi.skin.query vertex:0` |
 | `operandi.symmetry.query` | Reads the Symmetry setting as JSON. | `operandi.symmetry.query` |
 | `operandi.tool.query` | Reads the open tool as JSON: its name, values, falloffs, Action Center and Symmetry; null with no tool. | `operandi.tool.query` |
+| `operandi.vertexMap.query` | Reads the picked weight, morph, colour and UV maps as JSON. | `operandi.vertexMap.query` |
 | `operandi.weight.query` | Reads weight maps as JSON: the mesh's maps, one map's values, or every map's value at a point. | `operandi.weight.query vertex:0` |
 | `operandi.workPlane.query` | Reads the work plane as JSON: automatic, or its centre and axes. | `operandi.workPlane.query` |
 | `transform.channel` | Sets (or with ? reads) one transform channel: pos.X/Y/Z, rot.X/Y/Z, scl.X/Y/Z, shearXY/XZ/YZ; one undo step. | `transform.channel name:scl.X value:2` |

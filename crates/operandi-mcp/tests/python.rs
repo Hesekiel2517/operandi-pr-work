@@ -121,6 +121,22 @@ print(len(operandi.mesh_get(cube)['points']))
     assert_eq!(b.editor.history.undo.len(), undo + 1, "one step");
 }
 
+/// The bridge's own answers, and reading adds no undo step.
+#[test]
+fn a_script_reads_the_render_settings_and_outputs() {
+    let mut b = Bridge::new();
+    let undo = b.editor.history.undo.len();
+    let code = "import json, operandi
+print(json.dumps([operandi.render_settings_get(), operandi.render_outputs_get()]))";
+    let out = call(&mut b, "python_run", json!({"code": code})).unwrap();
+    let read: Value = serde_json::from_str(out["output"].as_str().unwrap()).unwrap();
+    let settings = call(&mut b, "render_settings_get", json!({})).unwrap();
+    let outputs = call(&mut b, "render_outputs_get", json!({})).unwrap();
+    assert_eq!(read, json!([settings, outputs]));
+    assert!(read[0]["samples"].is_number(), "{read}");
+    assert_eq!(b.editor.history.undo.len(), undo);
+}
+
 /// A script checks its own result: a box left open at the top leaks
 /// there, and a closed one reports its volume (mesh_check.rs).
 #[cfg(feature = "python")]
