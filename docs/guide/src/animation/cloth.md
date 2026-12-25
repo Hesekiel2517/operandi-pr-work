@@ -50,7 +50,7 @@ Points can also hang on a rigid body: a rope on a crane's hook with a load at it
 2. Select the cloth's points to attach.
 3. On the Cloth tab, under **Attachments**, pick the body and choose **Attach Selected Points**.
 
-The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. Ropes, cloth and soft bodies all attach the same way.
+The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. A cloth doesn't collide with a body it is attached to, and cloths attached to the same body don't collide with each other, so leaves rooted in a lettuce core can start inside it and inside each other. They can also pass through each other further out. Ropes, cloth and soft bodies all attach the same way.
 
 The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `attached:false`).
 
@@ -131,7 +131,7 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 - A closed cloth with liquid inside (**Push Bodies** on both) holds it: the liquid can't be squeezed, so the cloth keeps room for it, and the liquid's weight hangs on whatever holds the cloth. A water balloon tied at the top keeps its water and its size. Once the cloth tears or burns open, the liquid runs out through the gap. The weight is spread over the whole cloth, not pressed hardest at the bottom, and air in a half-full cloth doesn't push back.
 - A pinned point doesn't push: only the cloth that moves freely does. Cloth doesn't push smoke yet.
 - Two cloths keep twice the moving cloth's Thickness apart. One feels the other's weight a frame late, and ropes don't meet cloth yet. While one cloth pushes another, its points carry the push in the values **pushedX**, **pushedY** and **pushedZ** (N·s) until the next frame.
-- For a heap much heavier than the cloth, use the **VBD** solver: an XPBD sheet holds the sand but keeps shaking under it. A clump that falls fast onto cloth stops on it more softly than it should.
+- For a heap much heavier than the cloth, use the **VBD** solver: an XPBD sheet holds the sand but keeps shaking under it. A clump that falls fast onto cloth stops on it more softly than it should, and a heap far heavier than a sheet held only at its corners keeps bouncing up and down with it for a while.
 - In a render with motion blur, cloth blurs as it moves at its simulated speed (keep **Deformation Blur** on in its **Render** section).
 - The cloth uses the mesh without its Mesh Stack. With deformers or operations on it, simulate the mesh before them.
 - If you edit the mesh's points or polygons, the simulation runs again from the start.

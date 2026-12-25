@@ -196,6 +196,14 @@ fn apply(
 ) -> f32 {
     let [ia, ib] = pair.bodies.map(|b| b as usize);
     let n = p.basis[0];
+    // Parry gives no normal when two shapes touch exactly (a hull's corner
+    // right on the edge between two mesh triangles), and the contact's
+    // normal is NaN. Pushed along it, the NaN reached both bodies, even a
+    // kinematic one (NaN times its zero inverse mass), and crashed the
+    // mixer's step.
+    if !n.is_finite() {
+        return 0.0;
+    }
     let (a, b) = (&bodies[ia], &bodies[ib]);
     let (ra, rb) = (a.q * p.r_a, b.q * p.r_b);
     let (ca, cb) = (ra.cross(n), rb.cross(n));

@@ -20,6 +20,14 @@
 //! (whitewater_world.rs) and keeps their frames in its cache and cache
 //! file like the liquid's.
 //!
+//! Its particles are elements like any other's (plan B3): each has an
+//! age and simulation values (values.rs) that travel with it, the solver
+//! writes its kind into the value [`KIND`] every frame, rules can target
+//! it (`RuleTarget::Whitewater`), a smoke source can follow it and an
+//! emitter can emit from it. So spray can turn into mist and foam can
+//! fall apart by a rule. A whitewater that something else reads is
+//! simulated with everything else (`SimSetup::whitewater_reaches_out`).
+//!
 //! Not there yet: a moving body doesn't push whitewater (what it moves
 //! over is gone). All names are provisional.
 
@@ -29,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use crate::flip::{FlipDesc, FlipFrame, FlipId};
 use crate::flip_seed::unit;
 use crate::setup::Vec3;
+use crate::values::Values;
 use crate::whitewater_field::{Inside, LiquidField, Potentials};
 
 /// A particle further than this out of the liquid, in voxels, is spray.
@@ -37,6 +46,12 @@ const SPRAY_FROM: f32 = -0.5;
 const BUBBLE_FROM: f32 = 1.0;
 /// Steps a frame: spray and bubbles cross a voxel in more than one.
 const STEPS: u32 = 4;
+
+/// The value the solver writes on every whitewater particle at the end
+/// of each frame: 0 spray, 1 foam, 2 bubble ([`WhitewaterKind::number`]).
+/// A rule that sets it is overwritten in the next frame; the particle's
+/// place in the liquid says what it is. *Provisional* (PHYS-Q27).
+pub const KIND: &str = "kind";
 
 /// What a whitewater particle is now. It changes as the particle moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +62,17 @@ pub enum WhitewaterKind {
     Foam,
     /// Under the surface: rises and is dragged along by the liquid.
     Bubble,
+}
+
+impl WhitewaterKind {
+    /// What [`KIND`] holds for it.
+    pub fn number(self) -> f32 {
+        match self {
+            WhitewaterKind::Spray => 0.0,
+            WhitewaterKind::Foam => 1.0,
+            WhitewaterKind::Bubble => 2.0,
+        }
+    }
 }
 
 /// Names one whitewater of a setup.
@@ -156,6 +182,10 @@ pub struct WhitewaterFrame {
     pub kinds: Vec<WhitewaterKind>,
     /// Seconds each particle still lasts as foam.
     pub lifetimes: Vec<f32>,
+    /// Seconds since each particle was made (`age` in rules).
+    pub ages: Vec<f32>,
+    /// The particles' simulation values (values.rs), [`KIND`] among them.
+    pub values: Values,
     /// The id the next new particle gets.
     pub next_id: u64,
 }
@@ -182,15 +212,43 @@ impl WhitewaterFrame {
             && self.velocities.len() == n
             && self.kinds.len() == n
             && self.lifetimes.len() == n
+            && self.ages.len() == n
+            && self.values.is_consistent(n)
     }
 
     fn push(&mut self, position: Vec3, velocity: Vec3, kind: WhitewaterKind, lifetime: f32) {
+        let n = self.len();
         self.ids.push(self.next_id);
         self.next_id += 1;
         self.positions.push(position);
         self.velocities.push(velocity);
         self.kinds.push(kind);
         self.lifetimes.push(lifetime);
+        self.ages.push(0.0);
+        self.values.push(n, &[]);
+    }
+
+    /// Writes every particle's kind into [`KIND`].
+    pub(crate) fn mark_kinds(&mut self) {
+        let n = self.len();
+        if n == 0 && self.values.get(KIND).is_none() {
+            return;
+        }
+        let kinds = self.values.channel_mut(KIND, n);
+        for (k, kind) in kinds.iter_mut().zip(&self.kinds) {
+            *k = kind.number();
+        }
+    }
+
+    /// Takes out the particles whose `remove` is above 0.5.
+    pub(crate) fn remove_marked(&mut self) {
+        let Some(marks) = self.values.get(crate::values::REMOVE) else {
+            return;
+        };
+        let keep: Vec<bool> = marks.iter().map(|&m| m <= 0.5).collect();
+        if keep.contains(&false) {
+            self.retain(&keep);
+        }
     }
 
     /// Keeps the particles `keep` holds true for, in order.
@@ -207,6 +265,8 @@ impl WhitewaterFrame {
         of(&mut self.velocities, keep);
         of(&mut self.kinds, keep);
         of(&mut self.lifetimes, keep);
+        of(&mut self.ages, keep);
+        self.values.retain(keep);
     }
 }
 
@@ -372,6 +432,9 @@ impl Around<'_> {
     /// the ones that are gone.
     fn advect(&self, dt: f32, state: &mut WhitewaterFrame) {
         let h = dt / STEPS as f32;
+        for age in &mut state.ages {
+            *age += dt;
+        }
         let keep: Vec<bool> = (
             &mut state.positions,
             &mut state.velocities,

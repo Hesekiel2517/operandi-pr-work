@@ -29,6 +29,8 @@ animation graph editor (curves over time).
 - `node_material_ui.rs`: Node Materials and the material level's body.
 - `node_graph_canvas.rs`: the read-only Node Material graph on the
   shared node canvas (`node_canvas/`), with its own style preset.
+- `node_selection.rs`: the selected nodes, for scripts and kits
+  (`operandi.graph.selection`).
 - `node_view_open.rs`: Window > Panels > Node View
   (Cmd+Shift+N): the docked Schematic at the material level.
 - `materialx_ui.rs`: File > Import/Export MaterialX.

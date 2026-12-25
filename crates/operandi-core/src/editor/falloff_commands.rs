@@ -37,8 +37,8 @@ impl Editor {
         let mut next = self.clone();
         // VMF-10: picking another type replaces the whole stack; editing
         // the active falloff's fields keeps what was added on top.
-        let same_kind = matches!((self.spatial_falloff, field), (Some(a), Some(b))
-            if std::mem::discriminant(&a) == std::mem::discriminant(&b));
+        let same_kind =
+            matches!((self.spatial_falloff, field), (Some(a), Some(b)) if a.same_kind(b));
         if !same_kind {
             next.added_falloffs.clear();
             next.spatial_falloff_mix = MixMode::default();
