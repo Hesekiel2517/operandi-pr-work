@@ -31,6 +31,7 @@ mod rig_import;
 mod schematic_import;
 mod shader_settings_import;
 mod shading_import;
+mod sim_cache_import;
 mod transform_rows_write;
 mod transform_stack_import;
 mod user_channels;

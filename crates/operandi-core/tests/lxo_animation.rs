@@ -1344,3 +1344,113 @@ fn mif_31_morph_influences_import_into_the_mesh_stack_with_keys() {
         "{summary}"
     );
 }
+
+// --- dynamics simulation cached by Modo (BAKE chunks) ----------------------
+
+/// A BAKE chunk: `item`'s `channel`, matrices from `start` seconds at
+/// `rate` samples a second, each stored row by row, position last.
+fn bake(f: &mut File, item: u32, channel: &str, start: f64, rate: f64, matrices: &[glam::DMat4]) {
+    let mut d = Vec::new();
+    u32(&mut d, item);
+    u32(&mut d, matrices.len() as u32);
+    f32(&mut d, start);
+    f32(&mut d, rate);
+    text(&mut d, channel);
+    text(&mut d, "matrix4");
+    for m in matrices {
+        for v in m.to_cols_array() {
+            f32(&mut d, v);
+        }
+    }
+    f.chunk(b"BAKE", &d);
+}
+
+/// A falling, turning box simulated from frame 0 at 30 fps: three cached
+/// samples at frames 1 to 3, plus a soft body's cached mesh.
+fn simulated_box(keyed_too: bool) -> File {
+    use glam::{DMat4, DQuat, DVec3};
+    let mut f = File::new(&["Default"], &["type", "order", "visible", "pos.Y", "fps"]);
+    f.layer(0, "Box", 1);
+    f.points(&QUAD);
+    f.polygons(b"FACE", &[&[0, 3, 2, 1]]);
+    f.item("mesh", "Box", 1, &[]);
+    transform(&mut f, 10, "translation", 1, 0, [0., 1., 0.], &[]);
+    f.item("scene", "", 20, &[float_channel(4, 30.)]);
+    let heights = [0.9, 0.7, 0.4];
+    let turns = [0.1, 0.2, 0.3];
+    let at: Vec<DMat4> = heights
+        .iter()
+        .map(|&y| DMat4::from_translation(DVec3::new(0., y, 0.)))
+        .collect();
+    let turn: Vec<DMat4> = turns
+        .iter()
+        .map(|&a| DMat4::from_quat(DQuat::from_rotation_z(a)))
+        .collect();
+    bake(&mut f, 1, "wposMatrix", 1. / 30., 30., &at);
+    bake(&mut f, 1, "wrotMatrix", 1. / 30., 30., &turn);
+    let mut mesh = Vec::new();
+    u32(&mut mesh, 1);
+    u32(&mut mesh, 3);
+    f32(&mut mesh, 1. / 30.);
+    f32(&mut mesh, 30.);
+    text(&mut mesh, "mesh");
+    text(&mut mesh, "tgroup");
+    f.chunk(b"BAKE", &mesh);
+    if keyed_too {
+        envelope(&mut f, 0, &[(0., 1., 0.), (1., 5., 0.)]);
+        f.action("scene", 1, &[owner(10), keyed(3, 0, 1.)]);
+    }
+    f
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_cached_modo_simulation_plays_back_as_keys() {
+    use operandi_core::animation::ChannelKey;
+    let c = import(&simulated_box(false).bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let s = &c.scene;
+    let b = s.items.iter().find(|i| i.name == "Box").unwrap();
+    let value = |channel: &str, frame: i64| {
+        s.animation.channels[&ChannelKey::new(b.id, channel)]
+            .curve
+            .value_at(s.time.rate.tick_of(frame))
+    };
+    // Frame 0 keeps the setup place; frames 1 to 3 are the cache.
+    for (frame, y) in [(0, 1.0), (1, 0.9), (2, 0.7), (3, 0.4)] {
+        let got = value("pos.Y", frame);
+        assert!((got - y).abs() < 1e-4, "frame {frame}: {got}");
+    }
+    let turn = value("rot.Z", 3);
+    assert!((turn - 0.3).abs() < 1e-3, "{turn}");
+    let summary = c.report.summary();
+    assert!(
+        summary.contains("1 bodies imported as position and rotation keys, frames 0 to 3"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("Modo simulation cache of mesh not imported"),
+        "{summary}"
+    );
+}
+
+#[cfg(feature = "physics")]
+#[test]
+fn a_keyed_body_keeps_its_own_keys_over_the_cache() {
+    use operandi_core::animation::ChannelKey;
+    let c = import(&simulated_box(true).bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let s = &c.scene;
+    let b = s.items.iter().find(|i| i.name == "Box").unwrap();
+    let curve = &s.animation.channels[&ChannelKey::new(b.id, "pos.Y")].curve;
+    let got = curve.value_at(s.time.rate.tick_of(30));
+    assert!((got - 5.).abs() < 1e-6, "{got}");
+    assert!(
+        !s.animation
+            .channels
+            .contains_key(&ChannelKey::new(b.id, "rot.Z"))
+    );
+    assert!(
+        c.report
+            .summary()
+            .contains("1 keyed bodies kept their own keys")
+    );
+}

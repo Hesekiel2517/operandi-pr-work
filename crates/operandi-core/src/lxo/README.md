@@ -21,6 +21,10 @@ Export writes the minimal "LXE" profile Operandi reads back.
 - `anim_import.rs`, `envelope.rs`, `actions.rs`: keys, envelopes, action
   layers.
 - `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
+- `sim_cache_import.rs`: a dynamics simulation Modo saved with the scene
+  (`BAKE` chunks) played back as position and rotation keys on the
+  bodies, thinned by Bake to Keys (needs the `physics` feature). Soft-body
+  point caches are reported, not read yet.
 - `render_pass_import.rs`: render pass groups into the Render Passes
   (#1012, provisional RP-Q14). Planned before the scene conversion
   consumes the items, added after; material values are found by

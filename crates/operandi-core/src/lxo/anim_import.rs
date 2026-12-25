@@ -284,6 +284,8 @@ pub fn apply(
         curves += 1;
     }
     super::channel_set_import::apply(scene, items, extras, pieces, report);
+    // A simulation Modo cached with the scene, as keys on its bodies.
+    super::sim_cache_import::apply(scene, items, &extras.sim_cache, report);
     // The fields show the curves at the saved time.
     animation::pose(scene, scene.time.current);
     if curves > 0 {
