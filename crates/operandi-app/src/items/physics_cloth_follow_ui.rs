@@ -100,7 +100,7 @@ fn bone_rows(ui: &mut Ui, f: &mut FollowAnimation, meshes: &[(u64, String)]) {
             pick = first.0;
         }
         ui.horizontal(|ui| {
-            egui::ComboBox::from_id_salt("cloth-follow-bone")
+            crate::controls::dropdown::ComboBox::from_id_salt("cloth-follow-bone")
                 .selected_text(name(pick))
                 .width(120.)
                 .show_ui(ui, |ui| {
