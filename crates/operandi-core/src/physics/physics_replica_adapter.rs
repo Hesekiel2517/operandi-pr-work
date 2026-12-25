@@ -116,6 +116,7 @@ pub(crate) fn add_replicas(
             item.name
         ));
     }
+    crate::physics_replica_links::add_links(scene, item, body, &ids, out)?;
     out.replicas.insert(item.id, ids);
     Ok(())
 }

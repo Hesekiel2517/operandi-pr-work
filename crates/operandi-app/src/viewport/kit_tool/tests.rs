@@ -356,6 +356,7 @@ fn loom_overlay_paints_in_view_and_rejects_nonfinite_coordinates() {
             depth: Depth::Overlay,
             role: ThemeRole::Guide,
             handle: Some(HandleId(1)),
+            color: None,
             primitive: Primitive::Line {
                 start: [0., 50., 0.],
                 end: [220., 50., 0.],
@@ -366,6 +367,7 @@ fn loom_overlay_paints_in_view_and_rejects_nonfinite_coordinates() {
             depth: Depth::Overlay,
             role: ThemeRole::Handle,
             handle: Some(HandleId(2)),
+            color: None,
             primitive: Primitive::Point {
                 position: [55., 50., 0.],
             },
@@ -375,6 +377,7 @@ fn loom_overlay_paints_in_view_and_rejects_nonfinite_coordinates() {
             depth: Depth::Overlay,
             role: ThemeRole::Text,
             handle: None,
+            color: None,
             primitive: Primitive::Label {
                 position: [1., 0., 0.],
                 text: "Loom".into(),

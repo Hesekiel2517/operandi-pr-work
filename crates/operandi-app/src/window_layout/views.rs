@@ -64,7 +64,7 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
         {
             return v.decl.label.into();
         }
-        title.into()
+        crate::window_layout::kit_panel_tab::title_label(&title).into()
     }
 
     /// The grab hand on every tab: a tab reorders along its own row, or
@@ -1374,7 +1374,7 @@ impl Operandi {
         ui.painter().with_clip_rect(header).text(
             header.left_center() + vec2(2., 0.),
             Align2::LEFT_CENTER,
-            &name,
+            crate::window_layout::kit_panel_tab::label(kind),
             crate::typography::standard_font(),
             theme::text(),
         );

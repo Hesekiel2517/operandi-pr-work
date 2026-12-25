@@ -9,7 +9,7 @@ use glam::DVec3;
 use operandi_physics as op;
 
 use crate::Result;
-use crate::vdb_write::{DenseGrid, write_vdb};
+use crate::vdb_write::{DenseGrid, TiledGrid, VdbGrid, write_vdb, write_vdb_grids};
 use crate::volume_memory::DenseVolume;
 
 /// Voxels below this count as empty in the written files.
@@ -19,6 +19,13 @@ const CUTOFF: f32 = 1.0e-4;
 /// (the domain item's world position), so the file sits in the item's
 /// own space.
 pub(crate) fn write_frame(frame: &op::SmokeFrame, item_origin: DVec3, path: &Path) -> Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)
+            .map_err(|e| format!("Can't make {}: {e}", folder.display()))?;
+    }
+    if frame.is_tiled() {
+        return write_tiles(frame, item_origin, path);
+    }
     let dims = frame.active_dims();
     let vs = f64::from(frame.voxel_size);
     let near = active_corner(frame);
@@ -48,11 +55,29 @@ pub(crate) fn write_frame(frame: &op::SmokeFrame, item_origin: DVec3, path: &Pat
             background: 0.0,
         },
     ];
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)
-            .map_err(|e| format!("Can't make {}: {e}", folder.display()))?;
-    }
     write_vdb(path, near - item_origin, vs, &grids, CUTOFF)
+}
+
+/// [`write_frame`] for a frame kept in tiles (physics plan section 12):
+/// each tile is one of the file's leaves, placed from the domain's corner.
+fn write_tiles(frame: &op::SmokeFrame, item_origin: DVec3, path: &Path) -> Result<()> {
+    let grids = [
+        ("density", &frame.density),
+        ("temperature", &frame.temperature),
+        ("flame", &frame.flame),
+        ("fuel", &frame.fuel),
+    ]
+    .map(|(name, values)| {
+        VdbGrid::Tiled(TiledGrid {
+            name,
+            tiles: &frame.tiles,
+            values,
+            background: 0.0,
+        })
+    });
+    let corner = DVec3::from_array(frame.origin.map(f64::from));
+    let vs = f64::from(frame.voxel_size);
+    write_vdb_grids(path, corner - item_origin, vs, &grids, CUTOFF)
 }
 
 /// The near corner of `frame`'s active box, world space.
@@ -64,21 +89,25 @@ fn active_corner(frame: &op::SmokeFrame) -> DVec3 {
 
 /// What [`write_frame`] writes, as voxels in memory: the viewport reads a
 /// simulated frame from the cache with it (volume_memory.rs) instead of
-/// reading its file back.
-pub(crate) fn dense(frame: &op::SmokeFrame, item_origin: DVec3) -> DenseVolume {
+/// reading its file back. `None` for a frame kept in tiles, too wide for
+/// one dense block: the viewport reads its file then.
+pub(crate) fn dense(frame: &op::SmokeFrame, item_origin: DVec3) -> Option<DenseVolume> {
+    if frame.is_tiled() {
+        return None;
+    }
     let grids = [
         ("density", &frame.density),
         ("temperature", &frame.temperature),
         ("flame", &frame.flame),
         ("fuel", &frame.fuel),
     ];
-    DenseVolume {
+    Some(DenseVolume {
         dims: frame.active_dims(),
         origin: active_corner(frame) - item_origin,
         voxel_size: f64::from(frame.voxel_size),
         grids: grids.map(|(n, v)| (n.to_string(), v.clone())).into(),
         cutoff: CUTOFF,
-    }
+    })
 }
 
 /// The file of `frame` in `folder`: `<stem>.0042.vdb`.

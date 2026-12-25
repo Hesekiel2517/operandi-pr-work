@@ -57,6 +57,7 @@ pub(crate) fn scene(desc: FlipDesc, frames: i32) -> SimSetup {
         bodies: Vec::new(),
         colliders: Vec::new(),
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: vec![desc],
         forces: Vec::new(),
@@ -255,6 +256,7 @@ fn projected_velocity_is_divergence_free() {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let mut particles = world.start(&state);
     for frame in 2..=8 {
@@ -262,7 +264,7 @@ fn projected_velocity_is_divergence_free() {
             &mut particles,
             (&state, &state),
             Vec::new(),
-            frame,
+            (frame, &Default::default()),
             &crate::abort::Abort::never(),
         );
     }
@@ -271,6 +273,7 @@ fn projected_velocity_is_divergence_free() {
     let mut solids = Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     };
     crate::smoke_world::mark_solids(
         &crate::smoke_world::body_colliders(&setup, &mut ShapeCache::default()),
@@ -288,6 +291,8 @@ fn projected_velocity_is_divergence_free() {
         t: 1.0,
         h: 1.0 / 48.0,
         step: 0,
+        air: &Default::default(),
+        walls: None,
     };
     let report = world.substep(run, &mut particles[0], &solids, &moment);
     let fastest = report
@@ -449,6 +454,7 @@ pub(crate) fn busy() -> SimSetup {
     desc.emitters.push(emitter);
     let mut setup = with_block(scene(desc, 12), [0.55, 0.05, 0.125], [0.05, 0.05, 0.2]);
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(1),
         kind: ForceKind::Wind { speed: 1.0 },
         frame: Pose {

@@ -575,10 +575,14 @@ fn mode_slide(a: &Operandi) -> Option<Tool> {
     }
 }
 
-/// `operandi.mode.is`'s modes are on now.
+/// `operandi.mode.is`'s modes are on now. Materials mode is Polygons mode
+/// with a whole-region click, so there both `polygon` and `material` are.
 fn mode_is(a: &Operandi, modes: &str) -> bool {
     let mode = a.editor.scene.selection.mode;
     modes.split_whitespace().any(|w| {
+        if w.eq_ignore_ascii_case("material") {
+            return a.tag_mode_active();
+        }
         let named = match w.to_ascii_lowercase().as_str() {
             "item" => Some(Mode::Item),
             "center" => Some(Mode::Center),
@@ -879,6 +883,11 @@ fn build() -> Commands {
     crate::window_layout::tool_set_cycle::register(&mut r);
     crate::window_layout::tool_tab_order::register(&mut r);
     crate::window_layout::toolbox_user_tabs::register(&mut r);
+    on_words(
+        &mut r,
+        &["operandi.kit.showInInterface", "operandi.kit.keyOn"],
+        |a, c| a.kit_interface_command(c.entry.name, c.rest),
+    );
     on_words(&mut r, &["operandi.channel.applyPreset"], |a, c| {
         a.apply_panel_preset_line(c.line)
     });
@@ -1632,9 +1641,10 @@ fn layout_answers(r: &mut Commands) {
         ("operandi.layout.buildMode", |a, _| {
             CommandState::lit(a.dots.build_mode)
         }),
-        // Ticked while the Node View is open (node_view_open.rs).
+        // Ticked while the Schematic panel, the Node View since #1953, is
+        // open (node_view_open.rs).
         ("operandi.window.nodeView", |a, _| {
-            CommandState::lit(a.registry_panel_open(crate::panel_registry::PanelKind::NodeView))
+            CommandState::lit(a.registry_panel_open(crate::panel_registry::PanelKind::Schematic))
         }),
     ];
     for (name, state) in lit {
@@ -1761,6 +1771,7 @@ fn tool_phrases(r: &mut Commands) {
         a.toggle_edge_click(edge_panel::EdgeClick::AddPoint)
     });
     crate::anim::channel_haul_ui::register(r);
+    crate::commands::new_item_primitives::register(r);
     on(r, &["spike"], |a, _| a.run(Command::ArmSpike));
     on(r, &["spike reset"], |a, _| a.run(Command::ResetSpike));
     // MN-05.3: with no tool active the key does nothing (the menu entry is
@@ -1854,7 +1865,11 @@ fn clipboard_and_curve_phrases(r: &mut Commands) {
         }
     });
     on(r, &["item unmerge", "unmerge mesh"], |a, _| {
-        a.run(Command::UnmergeItem)
+        let steps = a.editor.history.history_serial;
+        if a.run_ok(Command::UnmergeItem) && a.editor.history.history_serial == steps {
+            a.status =
+                "Unmerge: this mesh is one connected piece, so there is nothing to split".into();
+        }
     });
     on(r, &["curve"], |a, _| {
         a.activate_draw(draw_tools::DrawKind::Curve)
@@ -2082,9 +2097,7 @@ fn selection_phrases(r: &mut Commands) {
     on(r, &["select all"], |a, _| {
         a.run(Command::Selection(SelectionOperation::All))
     });
-    on(r, &["drop selection"], |a, _| {
-        a.run(Command::ClearSelection)
-    });
+    on(r, &["drop selection"], |a, _| a.drop_selection_layer());
     on(r, &["invert"], |a, _| {
         a.run(Command::Selection(SelectionOperation::Invert))
     });

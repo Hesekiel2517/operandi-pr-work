@@ -121,8 +121,14 @@ report a problem.
     one **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane**, or press **Shift+End**, to
-    open **Work Plane Settings**.
-    You can navigate the 3D view and use tools while the settings stay open.
+    open **Work Plane Settings**. The panel closes when you click outside
+    it. Click the circle at its top right to pin it: it then stays open
+    while you navigate and use tools, moves when you drag its top strip,
+    and comes back the next time you start Operandi. Click the circle
+    again to close it.
+    **Work Plane Opacity**, at the bottom of the panel, sets how strongly
+    the work plane's grid draws, from 0% to 100%. **Show Work Plane** above
+    it turns the grid on or off. Both are also in Preferences > Display.
     Use **Position and Rotation** to enter the centre and angles in world
     coordinates. The angles apply in Y, X, Z order. Set all six fields to
     zero to return to Automatic. In **Rotate and Offset**, choose one of
@@ -335,7 +341,7 @@ of the main window.
 
 ### Use a bottom panel row
 
-Dock panels (for example **Schematic**, **Node View** or **Preset
+Dock panels (for example **Schematic** or **Preset
 Browser**) along the bottom edge of the views to make a bottom row. It
 works like the side columns: its tabs' **+** adds more panels, you drag
 its top edge to make it taller or shorter, and a double-click on that

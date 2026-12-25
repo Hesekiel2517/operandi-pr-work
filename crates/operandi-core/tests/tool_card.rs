@@ -99,6 +99,8 @@ fn old_symmetry(tool: Tool) -> symmetry_support::SymmetrySupport {
         | Tool::UvPelt
         | Tool::UvPeeler
         | Tool::UvBoxTransform => ViaSelection,
+        // Not in `Tool::ALL`: a kit's table fills its card (kit_tools.rs).
+        Tool::Kit(_) => unreachable!(),
     }
 }
 

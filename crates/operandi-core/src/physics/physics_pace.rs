@@ -55,6 +55,17 @@ impl JobPace {
         Some(self.seconds_per_frame? * f64::from(left))
     }
 
+    /// The timeline's text: "37 of 250, about 2 min left".
+    pub fn short_text(&self, progress: JobProgress) -> String {
+        let frames = format!("{} of {}", progress.done, progress.total);
+        match self.seconds_left(progress) {
+            Some(left) if progress.done < progress.total => {
+                format!("{frames}, about {} left", time_left_text(left))
+            }
+            _ => frames,
+        }
+    }
+
     /// The progress row's text: "37 of 250 frames, 0.4 s a frame, about
     /// 2 min left"; the frame count alone before the first frame is done.
     pub fn text(&self, progress: JobProgress) -> String {

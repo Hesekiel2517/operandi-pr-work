@@ -88,7 +88,7 @@ impl Writer<'_> {
             polyline,
             uvs: None,
             smoothing: self.scene.smoothing.clone(),
-            materials: self.scene.materials.clone(),
+            materials: self.scene.materials.to_owned_value(),
             morph_strengths: morph_io::strengths(self.scene, owner.id),
         };
         self.lines += wm.polyline.iter().filter(|&&p| p).count();
@@ -129,13 +129,9 @@ impl Writer<'_> {
     /// Every surface polygon's triangles as glTF vertices, one per unique
     /// corner.
     fn surface_vertices(&mut self, wm: &WorldMesh, owner: &Item, layout: &UvLayout) -> Vertices {
-        let normals = crate::interchange::corner_normals(wm);
+        let normals = crate::interchange::surface_normals::corner_normals(wm);
         let mesh = &wm.mesh;
-        let colours = mesh
-            .attributes
-            .corner_colors
-            .get(COLOR_MAP)
-            .or_else(|| mesh.attributes.corner_colors.values().next());
+        let colours = ColourMap::of(mesh);
         let mut set_names: Vec<Vec<&str>> = vec![Vec::new(); mesh.faces.len()];
         for (name, faces) in &mesh.attributes.polygon_sets {
             for &f in faces {
@@ -176,11 +172,7 @@ impl Writer<'_> {
                         uv.unwrap_or_default()
                     })
                     .collect();
-                let colour = colours.map(|rows| {
-                    rows.get(f)
-                        .and_then(|row| row.get(c).copied().flatten())
-                        .unwrap_or(DVec4::ONE)
-                });
+                let colour = colours.as_ref().map(|map| map.at(f, c, point));
                 let k = (
                     point,
                     n.to_array().map(f64::to_bits),
@@ -375,5 +367,39 @@ impl Writer<'_> {
             primitives.push(primitive);
         }
         primitives
+    }
+}
+
+/// The colour map written as COLOR_0. Its values can sit on polygon
+/// corners, on points, or both.
+struct ColourMap<'m> {
+    corners: Option<&'m Vec<Vec<Option<DVec4>>>>,
+    points: Option<&'m BTreeMap<u32, DVec4>>,
+}
+
+impl<'m> ColourMap<'m> {
+    /// The map named `Color`, else the first one.
+    fn of(mesh: &'m crate::Mesh) -> Option<Self> {
+        let a = &mesh.attributes;
+        let named = |name: &str| ColourMap {
+            corners: a.corner_colors.get(name),
+            points: a.point_colors.get(name),
+        };
+        let has = |m: &ColourMap| m.corners.is_some() || m.points.is_some();
+        let first = || a.corner_colors.keys().next();
+        Some(named(COLOR_MAP)).filter(has).or_else(|| {
+            first()
+                .or_else(|| a.point_colors.keys().next())
+                .map(|name| named(name))
+        })
+    }
+
+    /// The colour at corner `c` of polygon `f`, on `point`: the corner's
+    /// own, else the point's, else white.
+    fn at(&self, f: usize, c: usize, point: u32) -> DVec4 {
+        let corner = || self.corners?.get(f)?.get(c).copied().flatten();
+        corner()
+            .or_else(|| self.points?.get(&point).copied())
+            .unwrap_or(DVec4::ONE)
     }
 }

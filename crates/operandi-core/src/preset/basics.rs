@@ -112,7 +112,8 @@ fn preset(b: &Basic) -> Preset {
             next_id: 3,
             outputs: Default::default(),
             node_graphs: Default::default(),
-        },
+        }
+        .into(),
         ..Scene::default()
     };
     Preset {

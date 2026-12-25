@@ -26,6 +26,9 @@ fn drag_step(tool: Tool) -> Option<(Mode, Step)> {
         // Needs a bevel whose rows end on side edges; covered by its own
         // tests, not set up on this grid.
         Tool::EdgeRelax => return None,
+        // A kit makes the whole mesh itself, off the UI thread; its speed
+        // rules are in kit_tool_tests.rs.
+        Tool::Kit(_) => return None,
         // Chamfer Edit works on plain (Face) polygons only, never on a
         // subdivided cage.
         Tool::Chamfer => return None,
@@ -1263,6 +1266,7 @@ fn image_layer_drags_compile_and_upload_nothing() {
             width: 64,
             height: 64,
             colorspace: Default::default(),
+            sequence: None,
         });
         a.force_resident = true;
         a.camera.view = crate::camera::View::Perspective;

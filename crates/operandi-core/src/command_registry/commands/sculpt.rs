@@ -70,6 +70,16 @@ pub(super) const COMMANDS: &[Entry] = &[
             opt("mode", ArgType::Choice(&["set", "add", "remove"]), N, Some("set")),
         ])
         .example("select.vertexMap Mask weight set").ui(),
+    script("operandi.vertexMap.query", Sculpt, "Reads the picked weight, morph, colour and UV maps as JSON.")
+        .on_editor(
+            "Read the vertex maps edits go to as JSON: weight (a name or null), morphs and colors (lists, the first picked is the one edits write), item (the mesh read) and uv (that mesh's current UV map, or null). Weight, morph and colour maps are picked by name for every mesh, so a mesh may not have them.",
+            &[jopt("item", "integer", "The mesh whose UV map to read; the active one when left out.")],
+            crate::state_query::run,
+        )
+        .query()
+        .quiet()
+        .operandi()
+        .example("operandi.vertexMap.query"),
     script("operandi.colorMap.clamp", Modeling, "Clamp the picked colour map: components above cutoff become cutoff (WX-10).")
         .headless(
             "Lower every component of the picked colour map that is above cutoff to cutoff. With nothing selected it acts on every point and on every corner that has a colour of its own; selected polygons limit it to their points and their own corners; selected points or edges to the points alone. One undo step.",

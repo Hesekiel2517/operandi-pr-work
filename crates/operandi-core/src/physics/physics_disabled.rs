@@ -29,6 +29,12 @@ impl PhysicsRuntime {
     pub fn simulating(&self) -> bool {
         false
     }
+    pub(crate) fn ask_cancel(&self) -> Result<()> {
+        Err(NO_PHYSICS.into())
+    }
+    pub fn take_cancel(&self) -> bool {
+        false
+    }
     pub fn cache_size_text(&self) -> Option<String> {
         None
     }
