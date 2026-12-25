@@ -1,4 +1,4 @@
-<!-- help-ids: physics.ocean, operandi.physics.force.add, operandi.physics.force.set ; template: tool ; since: 0.1.2 -->
+<!-- help-ids: physics.ocean ; template: tool ; since: 0.1.2 -->
 <!-- requires-feature: physics -->
 # Ocean
 
