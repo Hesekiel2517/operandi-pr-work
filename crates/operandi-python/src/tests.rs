@@ -7,7 +7,7 @@ use std::sync::Mutex;
 mod meshop_bulk;
 
 /// One Python thread serves one script at a time; tests take turns.
-static TURN: Mutex<()> = Mutex::new(());
+pub(crate) static TURN: Mutex<()> = Mutex::new(());
 
 fn run(e: &mut Editor, code: &str) -> Outcome {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());

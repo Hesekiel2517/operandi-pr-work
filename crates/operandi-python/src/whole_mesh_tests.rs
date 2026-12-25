@@ -7,14 +7,21 @@ use operandi_core::kits::mesh_packet::{Outgoing, Picked, apply};
 use operandi_core::{Command, Mesh, Mode};
 use operandi_kit_api::tool_event::{PlanEntry, ToolStep, pack, unpack};
 
+/// Runs `source` when no other test's script holds the one script slot
+/// (`tests::TURN`); without it a test elsewhere finds the slot taken.
+fn script(e: &mut Editor, source: Source) -> Outcome {
+    let _turn = crate::tests::TURN.lock().unwrap_or_else(|p| p.into_inner());
+    run_blocking(&mut EditorHost(e), source)
+}
+
 fn ok(e: &mut Editor, code: &str) -> String {
-    let out = run_blocking(&mut EditorHost(e), Source::file_text(code, "t.py"));
+    let out = script(e, Source::file_text(code, "t.py"));
     assert!(out.ok, "{:?}", out.error);
     out.output
 }
 
 fn fails(e: &mut Editor, code: &str) -> String {
-    let out = run_blocking(&mut EditorHost(e), Source::file_text(code, "t.py"));
+    let out = script(e, Source::file_text(code, "t.py"));
     assert!(!out.ok, "{}", out.output);
     out.error.unwrap()
 }
@@ -322,7 +329,7 @@ def plain(mesh, values, time):
         &dir.join("python").to_string_lossy(),
     ));
     while let Some(job) = kit_jobs::next() {
-        let out = run_blocking(&mut EditorHost(&mut e), Source::file_text(job.code, "kit"));
+        let out = script(&mut e, Source::file_text(job.code, "kit"));
         assert!(out.ok, "{:?}", out.error);
     }
     kit_jobs::install_meshop_runner();
@@ -578,7 +585,7 @@ fn a_listener_reads_a_mesh_but_cannot_write_it() {
         "t.py",
     );
     listener.reads_only = true;
-    let out = run_blocking(&mut EditorHost(&mut e), listener);
+    let out = script(&mut e, listener);
     assert_eq!(out.output.trim(), "6");
     assert!(out.error.unwrap().contains("can only read"));
     assert_eq!((mesh(&e, id), e.history.undo.len()), (before, steps));
