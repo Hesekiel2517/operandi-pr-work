@@ -82,6 +82,9 @@ fn registered(a: &Operandi, id: &str, out: &mut String) {
         let slot = f.form.slot.as_ref().map(|s| s.form.as_str());
         writeln!(out, "form {} slot {slot:?}", f.form.id).unwrap();
     }
+    for s in a.kit_ui.sections.iter().filter(|s| s.kit == id) {
+        writeln!(out, "properties {}", s.describe()).unwrap();
+    }
     for t in &a.kit_ui.tabs {
         writeln!(out, "tab {:?} {} -> {}", t.label, t.set.label(), t.form).unwrap();
     }

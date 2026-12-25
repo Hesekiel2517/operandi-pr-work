@@ -14,7 +14,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | API | Adds | Operandi |
 |---|---|---|
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
-| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
+| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]`, `[[properties]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
 | 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
@@ -302,6 +302,36 @@ API 2, from December 2026. A key for a command line. It never takes a key in use
 | `modes` | text | no | Selection modes, split by commas: `vertex`, `edge`, `polygon`, `item`. Default: every mode the command works in. |
 | `tool` | text | no | `any` (default), `idle` (no tool active) or `live`. |
 | `active_tool` | text | no | Works only while this tool is active. |
+
+## [[properties]]
+
+API 2, from December 2026. A section in an item's or a tool's Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any` or `tool:<command>`. |
+| `label` | text | yes | The section's name. |
+| `tab` | text | no | Items only: a tab the item has or a new one, up to 24 characters. Default: the kit's name. |
+| `when` | text | no | A command line; the section shows while it can run. |
+
+A section needs a field or a button.
+
+`[[properties.field]]` has either `channel` or `setting`:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `channel` | text | - | Items only: a channel's name, as `item.channel` takes it, or a user channel's. |
+| `setting` | text | - | The `key` of a [`[[setting]]`](#setting). Only `label` and `hint` go with it. |
+| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For a `channel`, as in `[[setting]]`; every kind but `file`. `kind` is required. |
+
+`[[properties.button]]`:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `label` | text | yes | The button's name. |
+| `command` | text | yes | As for `[[menu]]`. `{items}` becomes the selected items' ids, with commas. |
+| `icon` | text | no | A square picture inside the kit folder. |
+| `hint` | text | no | The tooltip. Default: the command. |
 
 ## [[panel]]
 

@@ -40,11 +40,6 @@ fn refused_control(controls: &[Control]) -> Option<&'static str> {
             // The macOS menu bar would take the key from whatever has it.
             return Some("keyEquivalent is Operandi's own; add the key with [[keymap]]");
         }
-        if c.icon_file.is_some() {
-            return Some(
-                "iconFile isn't for kits yet; use icon with the name of one of Operandi's icons",
-            );
-        }
         match &c.form {
             Some(FormRef::Inline(inner)) => refused_control(&inner.controls),
             _ => None,
@@ -86,6 +81,11 @@ fn read_tab(decl: &FormDecl, form: &str) -> Result<Option<KitTab>, String> {
     }))
 }
 
+/// Whether the kit has anything the "show" switch hides.
+pub(crate) fn adds_to_interface(m: &KitManifest) -> bool {
+    !(m.forms.is_empty() && m.keymaps.is_empty() && m.properties.is_empty())
+}
+
 /// The kits whose additions show: on, and not hidden by the person.
 pub(crate) fn showing<'a>(
     found: &'a [FoundKit],
@@ -120,7 +120,13 @@ impl Operandi {
                     Ok((read_tab(decl, &form.id)?, form))
                 });
                 match read {
-                    Ok((tab, form)) => {
+                    Ok((tab, mut form)) => {
+                        let pictures = super::kit_icons::resolve(&kit.dir, &mut form.controls);
+                        problems.extend(
+                            pictures
+                                .into_iter()
+                                .map(|why| (id.clone(), format!("Form {}: {why}", decl.file))),
+                        );
                         tabs.extend(tab);
                         forms.push(KitForm {
                             kit: id.clone(),
@@ -132,6 +138,9 @@ impl Operandi {
                 }
             }
         }
+        // A picture may have changed since it was last drawn.
+        self.forget_icons();
+        super::kit_ui::forget_icons();
         problems.extend(self.drop_unknown_slots(&mut forms));
         self.forms
             .set_kit_forms(forms, state.hidden_interface.clone());

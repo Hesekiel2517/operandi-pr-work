@@ -505,6 +505,8 @@ pub(crate) enum ButtonStyle {
     /// Row with a picture from disk at the left (a workbench button's
     /// custom icon, LAY-82), then the label; shortcut at the right.
     Picture(TextureId),
+    /// [`Self::CommandRow`] with a picture from disk.
+    PictureCommand(TextureId),
     /// Grid cell with a picture from disk centred (an icon-only workbench
     /// button, provisional LAY-Q54); shortcut in the bottom-right corner.
     PictureCell(TextureId),
@@ -559,6 +561,27 @@ pub(crate) struct CommandButton<'a> {
     pub shortcut: Option<&'a str>,
 }
 
+/// Paints the picture from disk of a button of look `style`; a disabled
+/// one's is faded.
+fn paint_picture(ui: &Ui, rect: Rect, style: ButtonStyle, texture: TextureId, enabled: bool) {
+    let at = match style {
+        ButtonStyle::PictureCell(_) => {
+            let side = cell_icon().min(rect.height() - 4.).min(rect.width() - 4.);
+            Rect::from_center_size(rect.center(), vec2(side, side))
+        }
+        ButtonStyle::PictureCommand(_) => row_icon_rect(rect, command_icon()),
+        _ => row_icon_rect(rect, row_icon()),
+    };
+    let tint = if enabled {
+        Color32::WHITE
+    } else {
+        Color32::from_white_alpha(90)
+    };
+    egui::Image::new((texture, at.size()))
+        .tint(tint)
+        .paint_at(ui, at);
+}
+
 impl<'a> CommandButton<'a> {
     /// A full-width row (taller with an icon), enabled and inactive, showing the binding of
     /// the action named `key`. Adjust fields with struct update syntax.
@@ -573,7 +596,9 @@ impl<'a> CommandButton<'a> {
                 ui.available_width(),
                 match style {
                     ButtonStyle::IconRow(_) => row_height(),
-                    ButtonStyle::CommandRow(..) => command_row_height(),
+                    ButtonStyle::CommandRow(..) | ButtonStyle::PictureCommand(_) => {
+                        command_row_height()
+                    }
                     _ => TEXT_ROW_HEIGHT,
                 },
             ),
@@ -635,7 +660,7 @@ impl Operandi {
         // UIC-319: a row label cut with "…" shows in full in the tooltip.
         let label_x = match button.style {
             ButtonStyle::IconRow(_) | ButtonStyle::Picture(_) => Some(row_text()),
-            ButtonStyle::CommandRow(..) => Some(command_text()),
+            ButtonStyle::CommandRow(..) | ButtonStyle::PictureCommand(_) => Some(command_text()),
             ButtonStyle::TextRow => Some(8.),
             _ => None,
         };
@@ -674,24 +699,12 @@ impl Operandi {
                 row_label(command_text());
             }
             ButtonStyle::TextRow => row_label(8.),
-            ButtonStyle::Picture(texture) | ButtonStyle::PictureCell(texture) => {
-                let cell = matches!(button.style, ButtonStyle::PictureCell(_));
-                let at = if cell {
-                    let side = cell_icon().min(rect.height() - 4.).min(rect.width() - 4.);
-                    Rect::from_center_size(rect.center(), vec2(side, side))
-                } else {
-                    row_icon_rect(rect, row_icon())
-                };
-                let tint = if enabled {
-                    Color32::WHITE
-                } else {
-                    Color32::from_white_alpha(90)
-                };
-                egui::Image::new((texture, at.size()))
-                    .tint(tint)
-                    .paint_at(ui, at);
-                if !cell {
-                    row_label(row_text());
+            ButtonStyle::Picture(texture)
+            | ButtonStyle::PictureCell(texture)
+            | ButtonStyle::PictureCommand(texture) => {
+                paint_picture(ui, rect, button.style, texture, enabled);
+                if let Some(x) = label_x {
+                    row_label(x);
                 }
             }
             ButtonStyle::Initials => {
@@ -731,6 +744,7 @@ impl Operandi {
                 ButtonStyle::IconRow(_)
                 | ButtonStyle::CommandRow(..)
                 | ButtonStyle::TextRow
+                | ButtonStyle::PictureCommand(_)
                 | ButtonStyle::Picture(_) => {
                     (rect.right_center() - vec2(4., 0.), Align2::RIGHT_CENTER)
                 }
@@ -1634,7 +1648,10 @@ impl Operandi {
                     // slide arrows on the right.
                     let room = crate::form::layout::scroll_bar_room(ui);
                     ui.set_max_width((ui.available_width() - room).max(0.));
-                    crate::form::rows::scope(ui, "tool-properties", |ui| self.parameters(ui))
+                    crate::form::rows::scope(ui, "tool-properties", |ui| {
+                        self.parameters(ui);
+                        self.kit_tool_sections(ui);
+                    })
                 });
         }
     }

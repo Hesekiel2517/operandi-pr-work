@@ -23,7 +23,7 @@ const BROWSE: &str = "browse:";
 pub(crate) type Edits = BTreeMap<(String, String), form::Value>;
 
 /// A form value from a row's kept value ([`rows`] has the units).
-fn form_value(row: &SettingDecl, value: &Value) -> form::Value {
+pub(super) fn form_value(row: &SettingDecl, value: &Value) -> form::Value {
     let number = value.as_f64().unwrap_or(0.);
     match row.kind.as_str() {
         "check" => form::Value::Bool(value.as_bool().unwrap_or(false)),
@@ -36,7 +36,7 @@ fn form_value(row: &SettingDecl, value: &Value) -> form::Value {
 }
 
 /// The value a row's form value is kept as.
-fn kept_value(row: &SettingDecl, value: form::Value) -> Option<Value> {
+pub(super) fn kept_value(row: &SettingDecl, value: form::Value) -> Option<Value> {
     let field = [row.field()];
     let mut values = form::Values::defaults(&rows(&field));
     values.set(&row.key, value);
@@ -94,7 +94,7 @@ fn sections(settings: &KitSettings) -> Vec<form::panel::Section> {
 
 /// `text` as one word of a command line, whatever is in it: in quotes, a
 /// quote itself in braces.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "\"{\"}\""))
 }
 

@@ -66,6 +66,9 @@ when it has a command: kit commands and Python run any command line.
 | API 4 worker callbacks | Planned | - | `kits/kit_contract.rs` |
 | File exporters | Planned | - | `interchange/mod.rs` |
 | Entries in Operandi's own menus, pies and toolbars | Yes | `[[form]]` | app `kits/kit_forms.rs` |
+| Buttons at the end of the mode bar | Yes | `[[form]]` | app `window_layout/mode_bar_kits.rs` |
+| Sections in item and tool Properties | Yes | `[[properties]]` | `kits/kit_properties.rs`, app `kits/kit_property_ui.rs` |
+| Pictures on the kit's own buttons (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
 | Interactive tools | No | - | `command_registry/tool_ids.rs` |
@@ -849,6 +852,20 @@ does the rest.
   pie opens: the Form Editor draws the pie without them.
 - **Toolbox tabs** count on after the person's own (`Category::User`) and
   aren't saved.
+- **The mode bar** has a slot form, `bar.mode`, shipped empty and drawn by
+  `window_layout/mode_bar_kits.rs` after the last of Operandi's own parts,
+  so it overflows first (UIC-323). The top bar, view headers and the
+  timeline stay closed (Jason, 2026-12-24).
+- **Pictures** (`operandi-app/src/kits/kit_icons.rs`): any square picture
+  from the kit's own folder on the kit's own buttons (Jason, 2026-12-24);
+  Operandi's own icons still come from the icon studio. A path is checked
+  and made absolute when the kit is read; `x.light.png` beside `x.png`
+  shows in light colours.
+- **Properties sections**: `[[properties]]` (core `kit_properties.rs`, app
+  `kit_property_ui.rs`). A row runs `item.channel`,
+  `operandi.rig.userChannelSet` or `pref.value`, so scripts do the same.
+  `item.channel` also sets the fields of an API 4 kit's data on an item
+  (`<package>.<field>`), which it could only read before.
 - **Keys** (`operandi-app/src/kits/kit_keys.rs`) are looked at only when no
   other binding answers a key press. Whether one works is worked out from
   the live key map each time: any binding with the same chord and an
@@ -874,7 +891,6 @@ Later steps, each a small merge; API 1, 2 and 3 kits keep working
 through all of them:
 
 - exporters through the same helper route;
-- kits' own sections in Properties, buttons on the bars, and icons;
 - Modo-style kits, step by step, each step flipping rows of `PART_RULES`
   (and the port report) to works: help, script aliases, key mappings and
   icons (step 3), forms such as menus, toolbars and pies (step 4), Python

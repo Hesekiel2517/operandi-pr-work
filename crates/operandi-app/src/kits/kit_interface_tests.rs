@@ -15,14 +15,14 @@ const LINE: &str = "toy.block";
 /// A chord nothing in the factory map has.
 const FREE: &str = "Ctrl+Shift+Alt+B";
 
-fn turn() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn turn() -> std::sync::MutexGuard<'static, ()> {
     crate::render_kit_tests::TABLE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
 }
 
 /// Writes kit `id` (its command, `tables` and form files) and turns it on.
-fn put_kit(data: &Path, id: &str, tables: &str, files: &[(&str, &str)]) {
+pub(super) fn put_kit(data: &Path, id: &str, tables: &str, files: &[(&str, &str)]) {
     let dir = data.join("Kits").join(id);
     std::fs::create_dir_all(dir.join("forms")).unwrap();
     std::fs::write(
@@ -73,7 +73,7 @@ fn put_toy(data: &Path) {
     );
 }
 
-fn start(root: &Path) -> (Operandi, Context) {
+pub(super) fn start(root: &Path) -> (Operandi, Context) {
     let ctx = Context::default();
     let mut a = launch(root, &ctx);
     a.load_kits();
@@ -89,7 +89,7 @@ fn toy() -> (tempfile_root::Root, Operandi, Context) {
 }
 
 /// The test's data folder, deleted with it.
-mod tempfile_root {
+pub(super) mod tempfile_root {
     pub struct Root(pub std::path::PathBuf);
     impl Drop for Root {
         fn drop(&mut self) {

@@ -406,6 +406,7 @@ impl Operandi {
             self.property_tabs()
                 .into_iter()
                 .map(str::to_owned)
+                .chain(self.kit_property_tabs())
                 .collect()
         };
         let tabs: Vec<&str> = owned.iter().map(String::as_str).collect();
@@ -500,7 +501,13 @@ impl Operandi {
         } else if self.mesh_op_tab() {
             self.mesh_op_properties_panel(ui, tab);
         } else {
-            self.item_properties(ui, tab);
+            // A tab only kits fill has no rows of Operandi's.
+            if self.kit_property_tabs().iter().any(|t| t == tab) {
+                self.item_name_row(ui);
+            } else {
+                self.item_properties(ui, tab);
+            }
+            self.kit_item_sections(ui, tab);
         }
     }
     /// The Properties panel's categories for what is selected now.

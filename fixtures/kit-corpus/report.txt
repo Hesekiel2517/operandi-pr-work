@@ -7,15 +7,19 @@ turn on
 problems: []
 command Help: block_shop.blockout [name:text=Blockout] — Adds an empty mesh to block out in, named Blockout. [undoable, runs without a window, undoable]
 form kit.block_shop.itemMenu slot Some("menu.item")
+form kit.block_shop.modeBar slot Some("bar.mode")
 form kit.block_shop.pie slot None
 form kit.block_shop.tab slot None
+properties item:mesh "Block" in "Blocks": ["rotOrder"] ["block_shop.blockout"]
 tab "Blocks" Model -> kit.block_shop.tab
 key Ctrl+Shift+Alt+B -> operandi.pie.open kit.block_shop.pie: Works
 after use:
 command Help: block_shop.blockout [name:text=Blockout] — Adds an empty mesh to block out in, named Blockout. [undoable, runs without a window, undoable]
 form kit.block_shop.itemMenu slot Some("menu.item")
+form kit.block_shop.modeBar slot Some("bar.mode")
 form kit.block_shop.pie slot None
 form kit.block_shop.tab slot None
+properties item:mesh "Block" in "Blocks": ["rotOrder"] ["block_shop.blockout"]
 tab "Blocks" Model -> kit.block_shop.tab
 key Ctrl+Shift+Alt+B -> operandi.pie.open kit.block_shop.pie: Works
 turn off
