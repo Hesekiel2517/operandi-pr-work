@@ -1,8 +1,9 @@
-//! The meshes a kit's tools work on, as its worker has them.
+//! The meshes a kit's tools and falloffs work on, as its worker has them.
 //!
-//! While a live tool's values change its mesh doesn't, so the worker gets
+//! While a live tool's or a falloff's values change its mesh doesn't, so the worker gets
 //! it once and keeps it until Operandi says it is done with it.
 use crate::evaluation::EvaluationPort;
+use operandi_core::kit_falloff_weights::WeightsCall;
 use operandi_core::kit_tool_events::{EventAnswer, EventCall};
 use operandi_core::kit_tools::{Call, Input};
 use operandi_kit_api::fixture::EvaluationKind;
@@ -93,6 +94,21 @@ impl ToolMeshes {
             .run_mesh(KIND, &call.callback, arguments, packet, size)?;
         self.arrived(&call.input, size, (KIND, &call.callback));
         Ok(Box::new(made))
+    }
+
+    /// Runs the falloff's function and waits for its weights' bytes.
+    pub(crate) fn run_weights(&self, call: &WeightsCall) -> Result<Vec<u8>, String> {
+        const KIND: EvaluationKind = EvaluationKind::Falloff;
+        let (packet, size) = self.packet(&call.input)?;
+        let arguments = json!({
+            "values": call.values,
+            "tool": { "input": call.input.basis, "context": call.context },
+        });
+        let weights = self
+            .port
+            .run_mesh(KIND, &call.callback, arguments, packet, size)?;
+        self.arrived(&call.input, size, (KIND, &call.callback));
+        Ok(weights.as_ref().to_vec())
     }
 
     /// Tells an event tool's function about an event and waits for what it

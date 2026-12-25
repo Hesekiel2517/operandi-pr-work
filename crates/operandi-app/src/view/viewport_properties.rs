@@ -264,7 +264,7 @@ impl Operandi {
         {
             self.close_mesh_constraint_popover();
         }
-        self.close_unpinned_work_plane_settings();
+        self.close_unpinned_option_popovers();
         let p = &mut self.corner.properties;
         match p.view {
             Some(open) if open == view => {}

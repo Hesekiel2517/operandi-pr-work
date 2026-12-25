@@ -74,7 +74,7 @@ Refused when the item changed after the mesh was read. Returns a list of sentenc
 
 ### `operandi.put_items(entries, label="Put Items", instances=False)`
 
-Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
+Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians about X, Y and Z, in the item's own Rotation Order, as item_get gives them; a new item's is XYZ) and scale ([x, y, z] each), rotation_order ("XYZ", "ZXY" ...: sets that order), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
 
 ### `operandi.cloud_set(points, rotations=None, scales=None, item=None)`
 
@@ -98,7 +98,7 @@ The scene as a dict, as the MCP bridge's scene_info answers: items (id, name, ki
 
 ### `operandi.item_get(item, copies=False)`
 
-One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
+One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians about X, Y and Z in rotation_order, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
 
 ### `operandi.instancer_copies(item)`
 
@@ -118,7 +118,7 @@ Checks meshes for mistakes, as the MCP bridge's mesh_check does, and changes not
 
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
-Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
+Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True, which also keeps what is selected on other meshes. One undo step. The item becomes the active one, so tool_run() works on it.
 
 ### `operandi.selection(item=None)`
 

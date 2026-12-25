@@ -64,8 +64,11 @@ pub struct ItemPut {
     pub visible: Option<bool>,
     /// The item's position (its translation), e.g. a welded mesh's centre.
     pub position: Option<[f64; 3]>,
-    /// Its rotation: radians about X, then Y, then Z (XYZ order).
+    /// Its rotation: radians about X, Y and Z, in the item's Rotation Order
+    /// (a new item's is XYZ).
     pub rotation: Option<[f64; 3]>,
+    /// Sets the item's Rotation Order. `None` keeps the one it has.
+    pub rotation_order: Option<crate::RotationOrder>,
     /// Its scale per axis (a negative one mirrors).
     pub scale: Option<[f64; 3]>,
     /// Makes the mesh item a Mesh Instance of this one (it shows and shares
@@ -316,11 +319,13 @@ fn fill_item(
         }
         item.transform.translation = DVec3::from_array(at);
     }
+    if let Some(order) = p.rotation_order {
+        item.transform.set_rotation_order(order);
+    }
     if let Some(r) = p.rotation {
         if !r.iter().all(|c| c.is_finite()) {
             return Err(format!("{}: the rotation isn't finite", item.name));
         }
-        item.transform.set_rotation_order(crate::RotationOrder::Xyz);
         item.transform.rotation = DVec3::from_array(r);
     }
     if let Some(k) = p.scale {
@@ -375,6 +380,9 @@ fn copy_meshes(scene: &mut Scene, puts: &[ItemPut], ids: &[u64]) -> Result<()> {
         item.instance_of = None;
         if p.position.is_none() && p.rotation.is_none() && p.scale.is_none() {
             item.transform = transform;
+            if let Some(order) = p.rotation_order {
+                item.transform.set_rotation_order(order);
+            }
         }
     }
     Ok(())
@@ -569,6 +577,7 @@ pub fn find_instances(puts: &mut [ItemPut]) -> usize {
                 p.instance_of = Some(PutRef::Entry(s));
                 p.position = Some((m * c + t).to_array());
                 p.rotation = Some(rotation);
+                p.rotation_order = Some(crate::RotationOrder::Xyz);
                 p.scale = Some(scale);
                 found += 1;
             }
