@@ -13,6 +13,7 @@ mod avbd_joints;
 mod avbd_math;
 mod avbd_restitution;
 mod avbd_solver;
+mod avbd_substeps;
 pub mod bake;
 mod body_rules;
 mod cache;
@@ -63,6 +64,7 @@ mod flip_seed;
 mod flip_sheet;
 mod flip_solid_cache;
 mod flip_source;
+mod flip_step_values;
 mod flip_take;
 mod flip_thin;
 mod flip_values;
@@ -86,6 +88,7 @@ mod mpm_swell;
 mod mpm_world;
 pub mod opsim;
 mod opsim_read;
+mod particle_cohesion;
 #[cfg(feature = "gpu")]
 mod particle_gpu;
 mod particle_world;
@@ -106,6 +109,7 @@ mod shape_cache;
 mod simulation;
 mod smoke;
 mod smoke_advect;
+mod smoke_flame_speed;
 mod smoke_frame_tiles;
 mod smoke_free_air;
 #[cfg(feature = "gpu")]
@@ -126,6 +130,7 @@ pub mod solver_world;
 mod solver_world_tests;
 mod spill;
 mod stepper;
+mod stepper_slices;
 #[cfg(any(test, feature = "test-worlds"))]
 pub mod test_worlds;
 mod usd_samples;
@@ -173,14 +178,15 @@ pub use setup::{
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     BurnMode, FRAME_TILE, FRAME_TILE_VOXELS, FireSettings, MAX_DOMAIN_VOXELS,
-    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS,
-    MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId,
-    SmokeShape, SmokeSource,
+    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_FLAME_SPEED,
+    MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS, MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc,
+    SmokeFrame, SmokeFrom, SmokeId, SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
-    MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterFrame,
-    WhitewaterId, WhitewaterKind, WhitewaterWorld, whitewater_step,
+    KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc,
+    WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind, WhitewaterWorld,
+    whitewater_step,
 };
 
 #[cfg(test)]
@@ -244,11 +250,15 @@ mod fire_expansion_tests;
 #[cfg(test)]
 mod flame_life_tests;
 #[cfg(test)]
+mod flame_speed_tests;
+#[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
 mod flip_couple_tests;
 #[cfg(test)]
 mod flip_density_tests;
+#[cfg(test)]
+mod flip_force_value_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod flip_gpu_tests;
 #[cfg(test)]
@@ -290,6 +300,8 @@ mod joint_axes_tests;
 #[cfg(test)]
 mod joint_couple_tests;
 #[cfg(test)]
+mod mesh_container_tests;
+#[cfg(test)]
 mod mpm_contact_tests;
 #[cfg(test)]
 mod mpm_couple_tests;
@@ -313,6 +325,8 @@ mod opsim_stream_tests;
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
+#[cfg(test)]
+mod particle_cohesion_tests;
 #[cfg(test)]
 mod particle_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
@@ -371,6 +385,8 @@ mod test_scenes;
 mod track_tests;
 #[cfg(test)]
 mod values_tests;
+#[cfg(test)]
+mod whitewater_rules_tests;
 #[cfg(test)]
 mod whitewater_sim_tests;
 #[cfg(test)]

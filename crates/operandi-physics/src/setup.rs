@@ -278,6 +278,15 @@ impl ColliderShape {
         }
     }
 
+    /// Whether the shape is made of many parts (triangles or hulls), which
+    /// a body can slide from one to the next of.
+    pub(crate) fn is_composite(&self) -> bool {
+        matches!(
+            self,
+            ColliderShape::TriMesh { .. } | ColliderShape::ConvexDecomposition { .. }
+        )
+    }
+
     /// Whether only a body that never moves by itself may carry it.
     pub fn needs_unmoved_body(&self) -> bool {
         matches!(self, ColliderShape::TriMesh { .. })
@@ -456,16 +465,30 @@ impl SimSetup {
     }
 
     /// The fingerprint of everything but the one-way layers: the
-    /// whitewater and the kit worlds, which read the frame and push
-    /// nothing back. When only those change, every frame keeps its bodies,
-    /// liquid and the rest, and only the layers that changed are made
-    /// again.
+    /// whitewater (and the rules on it, when they come after every other
+    /// rule) and the kit worlds, which read the frame and push nothing
+    /// back. When only those change, every frame keeps its bodies, liquid
+    /// and the rest, and only the layers that changed are made again. A
+    /// whitewater that reaches out ([`SimSetup::whitewater_reaches_out`])
+    /// is part of the fingerprint: everything is simulated again.
     pub fn hash_without_layers(&self) -> u64 {
         let mut setup = self.without_kit_worlds().normalized();
+        let on_white = |r: &crate::rules::RuleDesc| {
+            matches!(r.target, crate::rules::RuleTarget::Whitewater(_))
+        };
+        // A rule's randomness goes by its place in the list: only rules
+        // on whitewater after all the others leave the others' places as
+        // they are when they come and go.
+        let trailing = (setup.rules.iter())
+            .skip_while(|r| !on_white(r))
+            .all(on_white);
         // A built-in world may read the whitewater and push the bodies:
         // with one, a change to it is a change to everything.
-        if setup.worlds.is_empty() {
+        if setup.worlds.is_empty() && !setup.whitewater_reaches_out() {
             setup.whitewaters.clear();
+            if trailing {
+                setup.rules.retain(|r| !on_white(r));
+            }
         }
         hash_json(&setup)
     }
@@ -483,6 +506,28 @@ impl SimSetup {
     /// with another key is stale.
     pub fn world_key(&self, desc: &crate::solver_world::WorldDesc) -> u64 {
         hash_json(&(desc, self.without_kit_worlds().setup_hash()))
+    }
+
+    /// Whether anything but the whitewater itself reads it, or it reads
+    /// more than the liquid and the bodies: a smoke source follows it, an
+    /// emitter emits from it, or a rule on it reads a field (the smoke or
+    /// a body's distance). Then it can't be made again on its own.
+    pub fn whitewater_reaches_out(&self) -> bool {
+        use crate::rules::RuleTarget;
+        let followed = (self.smokes.iter().flat_map(|s| &s.sources))
+            .any(|s| matches!(s.from, Some(crate::smoke::SmokeFrom::Whitewater { .. })));
+        let emitted = (self.particles.iter().flat_map(|p| &p.emitters)).any(|e| {
+            matches!(
+                e.source,
+                crate::particles::EmitterSource::Elements {
+                    from: RuleTarget::Whitewater(_),
+                    ..
+                }
+            )
+        });
+        let fields = (self.rules.iter())
+            .any(|r| matches!(r.target, RuleTarget::Whitewater(_)) && !r.fields.is_empty());
+        followed || emitted || fields
     }
 
     /// Checks everything a solver relies on and says what is wrong.
@@ -781,6 +826,11 @@ impl SimSetup {
                 cloth.0,
                 self.cloth_ids().binary_search(cloth).is_ok(),
             ),
+            SmokeFrom::Whitewater { whitewater, .. } => (
+                "whitewater",
+                whitewater.0,
+                self.whitewaters.iter().any(|w| w.id == *whitewater),
+            ),
             SmokeFrom::Body { body } => ("body", body.0, bodies.binary_search(body).is_ok()),
         };
         (!there).then(|| format!("{kind} {id}"))
@@ -855,6 +905,7 @@ impl SimSetup {
             RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
             RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
             RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
+            RuleTarget::Whitewater(id) => self.whitewaters.iter().any(|w| w.id == id),
             RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
             RuleTarget::Bodies | RuleTarget::Constraints => true,
             RuleTarget::Constraint(id) => {

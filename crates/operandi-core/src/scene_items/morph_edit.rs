@@ -235,6 +235,7 @@ impl Editor {
         // made in; the tool stays open and goes on in the new pick. (Apply
         // records nothing for most live tools, so it lost that work.)
         if self.session.live.as_ref().is_some_and(|l| l.applied) {
+            self.settle_kit_falloff()?;
             self.keep_live_stage();
         }
         self.picked_morphs = unique;

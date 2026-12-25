@@ -738,13 +738,19 @@ impl Simulation {
     }
 }
 
+/// The whitewater and the rules, which may hold rules on it: when this
+/// changes with nothing else, the whitewater is made again.
+fn whitewater_hash(setup: &SimSetup) -> u64 {
+    hash_json(&(&setup.whitewaters, &setup.rules))
+}
+
 impl Simulation {
     /// [`SimSetup::hash_without_layers`] and the whitewater's hash, as a
     /// file keeps them.
     pub(crate) fn layer_hashes(&self) -> [u64; 2] {
         [
             self.setup.hash_without_layers(),
-            hash_json(&self.setup.whitewaters),
+            whitewater_hash(&self.setup),
         ]
     }
 
@@ -755,12 +761,15 @@ impl Simulation {
     /// the whitewater (when it changed) and the kit worlds of an older key
     /// again without stepping.
     fn update_layers(&mut self, new: SimSetup, new_hash: u64) -> Result<()> {
-        let whitewater = hash_json(&new.whitewaters) != hash_json(&self.setup.whitewaters);
+        let whitewater = whitewater_hash(&new) != whitewater_hash(&self.setup);
         let kits_too =
             new.worlds.iter().any(|w| w.is_kit()) || self.setup.worlds.iter().any(|w| w.is_kit());
         match self.stepper.as_mut() {
             Some(stepper) if !kits_too => {
-                stepper.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes)
+                stepper.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes);
+                // Only the rules on the whitewater differ, if any.
+                let clock = crate::clock::Clock::new(&new.settings);
+                stepper.rules = crate::rules::Rules::new(&new.rules, &clock)?;
             }
             // The step that is out has the layers before: what it brings
             // back is thrown away, and a new stepper carries on. Kit

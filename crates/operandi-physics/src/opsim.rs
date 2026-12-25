@@ -103,9 +103,11 @@ pub(crate) const SMOKES_FORMAT: u8 = 2;
 pub(crate) const SMOKES_FORMAT_DENSE: u8 = 1;
 /// Every frame's whitewater (spray, foam and bubbles), laid out like the
 /// particles; only written when a liquid makes whitewater. It is the
-/// whitewater's whole state, so a resume needs nothing else.
+/// whitewater's whole state, so a resume needs nothing else. Format 2
+/// added each particle's age and simulation values; format 1 still reads.
 const TAG_WHITEWATERS: [u8; 4] = *b"WHWT";
-pub(crate) const WHITEWATERS_FORMAT: u8 = 1;
+pub(crate) const WHITEWATERS_FORMAT: u8 = 2;
+pub(crate) const WHITEWATERS_FORMAT_NO_VALUES: u8 = 1;
 /// The worlds on the common solver interface: per frame, each world's
 /// `WorldFrame` as its own postcard bytes, so one that doesn't read is
 /// dropped alone. Builds before it skip the chunk.
