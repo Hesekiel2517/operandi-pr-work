@@ -144,8 +144,10 @@ isolated interpreter.
 For native startup, use `[runtime.native]` with the target as the key and
 the library's package-relative path as the value. Use a lock for that target
 without `python_tag`. API 4.0 calls `op_kit_open` and checks the returned
-table. The echo probe is supplied by the worker. Native scene callbacks
-require additional table slots.
+table. The echo probe is supplied by the worker. A native library can move
+points (`op_mesh_positions_<callback>`) and, since API 4.1, run a tool or a
+whole-mesh step ([tools in C or C++](native-tools.md)). Other native scene
+callbacks require additional table slots.
 
 ## Call Operandi from the worker
 
@@ -248,7 +250,8 @@ The worker and kit communicate within the same process at this boundary.
 - Keep published offsets and signatures. Append new slots within the
   major and only write into the prefix supplied by the caller. The kit
   returns the initialized prefix size and its minor. `OpKitV4` at minor
-  zero contains only the header.
+  zero contains only the header; 4.1 appends the version of the
+  experimental [compiled tools](native-tools.md) the kit was built for.
 - `OpText` is counted UTF-8 in bytes. An empty span may use a null pointer.
   A tagged value carries a Boolean
   encoded as 0 or 1, a signed 64-bit integer, a double, text, or a scene

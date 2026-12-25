@@ -141,10 +141,12 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
     drop_lost_leads(&start, &mut out);
     crate::physics_cloth_adapter::add_cloths(&start, scene, solver_id, &mut out)?;
     crate::physics_continua_adapter::add_continua(&start, solver_id, &mut out)?;
-    // After the cloths and Material Bodies: emitters may emit from them.
+    // After the liquids, before the particles: emitters may emit from it.
+    crate::physics::physics_whitewater_adapter::add_whitewaters(&start, &mut out);
+    // After the cloths, Material Bodies and whitewater: emitters may emit
+    // from them.
     crate::physics_particle_adapter::add_particles(&start, scene, solver_id, &mut out)?;
     crate::physics_continua_adapter::add_takes(&start, solver_id, &mut out);
-    crate::physics::physics_whitewater_adapter::add_whitewaters(&start, &mut out);
     crate::physics_smoke_adapter::add_smokes(&start, scene, solver_id, &mut out)?;
     crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
     crate::physics::physics_water_adapter::add_floats(&start, &mut out);
