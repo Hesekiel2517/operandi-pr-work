@@ -59,6 +59,12 @@ pub const BREAK_STRETCH: &str = "breakStretch";
 /// on top of the material's own, so a wet patch holds together
 /// (PHYS-Q44).
 pub const COHESION: &str = "cohesion";
+/// Material points (`mpm_water.rs`): 0 to 1, how wet the point is. It
+/// gets wetter while it touches a liquid (both with Push Bodies on) and
+/// stays so; a wet point of sand or soil loses that share of its
+/// cohesion, so water washes a damp heap down. Written while the body
+/// meets a liquid; set from outside, it is how wet the point starts.
+pub const WET: &str = "wet";
 /// Read by material bodies that keep a shape (elastic, snow, sand, soil;
 /// mpm_swell.rs): how many times its size as made the point wants to be,
 /// 1 by default, held to `SWELL_RANGE`; its mass stays. An elastic body
