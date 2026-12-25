@@ -1566,7 +1566,11 @@ impl Runtime {
             } else {
                 Default::default()
             };
-            let selection = op.selection_rows(&scene.selection_items);
+            let mut selection = op.selection_rows(&scene.selection_items);
+            crate::meshop_selection::set_time(
+                selection.iter_mut().flatten(),
+                scene.time.current.seconds(),
+            );
             let selection_world = if crate::meshop_selection::uses_world(&selection) {
                 scene.world_matrix(item.id).unwrap_or(DMat4::IDENTITY)
             } else {

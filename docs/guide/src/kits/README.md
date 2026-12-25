@@ -35,6 +35,7 @@ tutorial closest to what you want.
 | A page in the Preferences window | `[[setting]]` | 2 | [A Preferences page](ui.md#a-preferences-page) |
 | A pane in the layout with a picture or a stack of layers | `[[view]]` | 2 | [Kit views](views.md) |
 | An operation in the Mesh Stack | `[[meshop]]` | 2 | [Mesh operations](mesh-operations.md) |
+| A selection rule for the steps in the Mesh Stack | `[[selection_op]]` | 4 | [Selection steps](selection-steps.md) |
 | To read or change UVs, weights, colors or morphs | `operandi.mesh_read` | 2 | [Whole meshes](mesh-packet.md) |
 | A link to another program | `[python]`, `[permissions]` | 2 | [Timers and threads](python.md#timers-and-threads) |
 | A new file type to import | `[[importer]]` | 1 | [Importers](importers.md) |
@@ -89,6 +90,7 @@ Knowing this before you start saves an afternoon:
 | [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
 | [`panel_press`](https://github.com/operandi3d/operandi/tree/main/examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`stud_placer`](https://github.com/operandi3d/operandi/tree/main/examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`same_way`](https://github.com/operandi3d/operandi/tree/main/examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 

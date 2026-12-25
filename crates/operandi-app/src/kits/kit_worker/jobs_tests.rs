@@ -682,3 +682,85 @@ fn a_kit_in_its_own_process_hears_of_changes_with_the_app_program() {
         !app.kit_pythons.changes.listens("jobs_hears")
     });
 }
+
+/// The example kit whose rule is a selection in the Mesh Stack and a tool:
+/// added, changed, kept while the kit is off, and clicked.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_selection_step_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/same_way/kit.toml");
+    const PYTHON: &str = include_str!("../../../../../examples/kits/same_way/same_way.py");
+    let (_, tables) = MANIFEST.split_once("python = \"same_way.py\"").unwrap();
+    let mut bench = Bench::new("picks");
+    bench.turn_on("jobs_picks", tables, PYTHON);
+
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    let edges = editor.scene.item(id).unwrap().mesh.open().edges();
+    // Every edge of the flat grid runs one of two ways: half of them each.
+    let half = edges.len() / 2;
+
+    bench.app.execute("meshop.create type:setvmap.subd.item");
+    bench.app.execute("selop.create type:index.selop.item");
+    bench
+        .app
+        .execute("selop.create type:jobs_picks.edges.selop");
+    let picked = |app: &mut Operandi| {
+        let shown = app
+            .editor
+            .evaluated(operandi_core::evaluate::Purpose::Final);
+        shown.item(id).unwrap().mesh.open().attributes.creases.len()
+    };
+    let status = |app: &Operandi| {
+        let item = app.editor.scene.item(id).unwrap();
+        let result = app.editor.mesh_stack.current(&app.editor.scene, item);
+        format!("{:?}", result.unwrap().statuses)
+    };
+    let edit = |app: &mut Operandi, index: usize, values: serde_json::Value| {
+        let args = serde_json::json!({"index": index, "values": values});
+        operandi_core::command_exec::run(&mut app.editor, "selop.edit", args.as_object().unwrap())
+            .unwrap();
+    };
+    edit(&mut bench.app, 0, serde_json::json!({"index": "0"}));
+    assert_eq!(picked(&mut bench.app), half, "{}", status(&bench.app));
+    // A quarter turn finds the others as well.
+    let quarter = std::f64::consts::FRAC_PI_2;
+    edit(&mut bench.app, 1, serde_json::json!({"angle": quarter}));
+    assert_eq!(picked(&mut bench.app), 2 * half, "{}", status(&bench.app));
+    bench.app.execute("app.undo");
+    assert_eq!(picked(&mut bench.app), half);
+
+    // The tool selects on the mesh itself: the stack goes first.
+    for _ in 0..4 {
+        bench.app.execute("app.undo");
+    }
+    let stack = &bench.app.editor.scene.item(id).unwrap().mesh_stack;
+    assert!(stack.is_none(), "{:?}", bench.labels());
+    let press = format!(
+        r#"{{"kind":"press","position":[0.5,0.01,0],"hit":{{"item":{id},"polygon":0,"position":[0.5,0.01,0],"normal":[0,0,1]}}}},{{"kind":"release"}}"#
+    );
+    bench.app.execute("tool.set kit.jobs_picks.click on");
+    bench
+        .app
+        .execute(&format!("tool.event kit.jobs_picks.click {{[{press}]}}"));
+    let selection = &bench.app.editor.scene.selection;
+    assert_eq!(selection.mode, Mode::Edge, "{}", bench.app.status);
+    assert_eq!(selection.edges.len(), half);
+    bench.app.execute("tool.set kit.jobs_picks.click off");
+    assert_eq!(bench.app.editor.scene.selection.edges.len(), half);
+
+    // With the kit off, the step is kept and says what it needs.
+    bench.app.execute("meshop.create type:setvmap.subd.item");
+    bench
+        .app
+        .execute("selop.create type:jobs_picks.edges.selop");
+    bench.app.kit_pythons.workers.stop("jobs_picks");
+    picked(&mut bench.app);
+    let said = status(&bench.app);
+    assert!(said.contains("needs the kit"), "{said}");
+}

@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 
 /// The kinds a `[[tool.field]]` may be: a step's, without the links to
 /// other items, which a tool's function doesn't get.
-const TOOL_FIELD_KINDS: [&str; 8] = [
+pub(super) const TOOL_FIELD_KINDS: [&str; 8] = [
     "distance", "angle", "percent", "number", "count", "choice", "check", "text",
 ];
 
