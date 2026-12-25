@@ -68,6 +68,10 @@ pub mod physics_runtime;
 pub mod physics_runtime;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_save;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_shallow;
+#[cfg(all(test, feature = "physics"))]
+mod physics_shallow_tests;
 pub mod physics_shatter;
 pub mod physics_shatter_crumbs;
 pub mod physics_shatter_hit;

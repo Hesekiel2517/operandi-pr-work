@@ -99,6 +99,16 @@ pub static KINDS: &[WorldKind] = &[
         start_mesh: None,
         fields: &[],
     },
+    #[cfg(feature = "physics")]
+    WorldKind {
+        kind: operandi_physics::shallow_solver::KIND,
+        label: "Shallow Water",
+        takes_mesh: false,
+        defaults: crate::physics::physics_shallow::defaults,
+        extra: None,
+        start_mesh: Some(crate::physics::physics_shallow::start_mesh),
+        fields: crate::physics::physics_shallow::FIELDS,
+    },
 ];
 
 /// A kind that exists only in tests, in both crates (`operandi-physics`
