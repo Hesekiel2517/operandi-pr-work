@@ -922,6 +922,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Align Selected` | Aligns the view to the selection. Needs the window. | `Align Selected` |
 | `Back View` | Back view (again: front). Needs the window. | `Back View` |
 | `Bottom View` | Bottom view (again: top). Needs the window. | `Bottom View` |
+| `Find` | Finds a command, an item or a material by name. Needs the window. | `Find` |
 | `First Panel Tab` | Opens the first tab of the panel under the pointer. Needs the window. | `First Panel Tab` |
 | `Fit and Align Selected` | Fits and aligns the view to the selection. Needs the window. | `Fit and Align Selected` |
 | `Front View` | Front view (again: back). Needs the window. | `Front View` |

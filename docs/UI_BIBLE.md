@@ -1184,6 +1184,16 @@ Added 2026-11-14, the maintainer's OK.
   another unpinned popover closes the first. [OP] Viewport Properties
   opened with O is centred on the pointer, not hung by its corner near it
   (the maintainer 2026-12-02, #427 for GitHub #212).
+- **UIC-333** **Find** (Cmd+F, Ctrl+F on Windows and Linux) is one search at
+  the pointer for commands, items and materials. Its sections keep one
+  order: Commands (the mode's own first), Convert To (the other component
+  modes' commands), Scene, Materials, Commands in other modes. It stays open
+  until a pick, Esc, its key or a click outside; Force Roll-Off (UIC-62)
+  doesn't apply. A Convert To header says what the selection gives before
+  the click (polygons give their outline). The user's selection and mode
+  come back afterwards, except going up to polygons, which takes only whole
+  polygons and ends in Polygons mode. A row that can't run is greyed with
+  the reason. (the maintainer, 2026-12-25.)
 - **UIC-182** **Changes in a popover apply live**, as you make them. No OK,
   Cancel or Apply. Each change is one undo step (a whole drag counts as one).
   Closing it, any way, keeps the changes. Esc during a drag cancels only that
@@ -1694,3 +1704,4 @@ UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
 UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.
+UIC-333 · 13 Popovers · Find: one search for commands, items and materials.
