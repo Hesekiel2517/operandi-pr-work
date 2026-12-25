@@ -20,9 +20,8 @@ impl Operandi {
         }
         // Show Grid / Show Work Plane (Viewport Properties > Visibility):
         // the work plane counts as moved once it is fixed or centred
-        // off the origin. The work plane draws only while its own
-        // display is on (Show Work Plane, off by default); it is never
-        // folded into the ground grid.
+        // off the origin. Its grid draws only then, unless the view asks
+        // for it always; it is never folded into the ground grid.
         let drawing = self.display.settings.drawing;
         let work_plane_moved = {
             let w = &self.editor.scene.workplane;

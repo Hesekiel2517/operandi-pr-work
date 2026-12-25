@@ -93,6 +93,13 @@ fn the_button_shows_the_plane_when_on_and_hides_it_when_off() {
         a.display.settings.drawing.work_plane,
         crate::view::view_display::WorkPlaneShow::Never
     );
+    let drawing = |a: &Operandi| a.display.settings.drawing;
+    assert!(
+        drawing(&a).floor_grid(true, true),
+        "the ground grid stays while the work plane is on"
+    );
+    // However it got there, no view keeps the grid once the plane is off.
+    a.display.settings.drawing.work_plane = crate::view::view_display::WorkPlaneShow::Always;
     let history = a.editor.history.undo.len();
     a.toggle_workplane();
     assert_eq!(
@@ -100,12 +107,9 @@ fn the_button_shows_the_plane_when_on_and_hides_it_when_off() {
         operandi_core::Workplane::default(),
         "lit click resets: grey"
     );
+    assert!(!drawing(&a).work_plane_grid(false), "off hides the grid");
     assert!(
-        !a.viewport_preferences.workplane_display,
-        "off hides the grid"
-    );
-    assert!(
-        a.display.settings.drawing.floor_grid(false, false),
+        drawing(&a).floor_grid(false, false),
         "the ground grid stays"
     );
     assert_eq!(a.editor.history.undo.len(), history + 1, "an undo step");
@@ -255,8 +259,11 @@ fn a_placed_work_plane_shows_its_grid_and_automatic_hides_it() {
         app.execute(line);
         let plane = &app.editor.scene.workplane;
         assert_eq!(plane.fixed, fixes);
-        assert_eq!(app.viewport_preferences.workplane_display, fixes);
-        assert!(app.display.settings.drawing.work_plane_grid(plane.fixed));
+        assert!(app.viewport_preferences.workplane_display);
+        assert_eq!(
+            app.display.settings.drawing.work_plane_grid(plane.fixed),
+            fixes
+        );
         assert_eq!(app.editor.history.undo.len(), count + 1);
         assert_eq!(app.editor.history.undo.last().unwrap().label, "Work Plane");
     }

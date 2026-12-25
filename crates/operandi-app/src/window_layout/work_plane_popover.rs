@@ -77,7 +77,7 @@ impl Operandi {
         let before = self.viewport_preferences;
         let v = &mut self.viewport_preferences;
         rows::check(ui, "Show Work Plane", &mut v.workplane_display)
-            .on_hover_text("Draw the work plane's own grid, apart from the ground grid");
+            .on_hover_text("Draw the work plane's own grid while the work plane is on");
         rows::number_d(
             ui,
             "Work Plane Opacity",

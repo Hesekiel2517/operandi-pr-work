@@ -14,7 +14,7 @@ const OVERLAYS: [(Overlay, &str); 3] = [
 pub(super) const SHOW_GRID: [((bool, bool), &str); 3] = [
     ((true, false), "Always"),
     ((true, true), "Inactive Work Plane"),
-    ((false, true), "Never"),
+    ((false, false), "Never"),
 ];
 pub(super) const SHOW_WORK_PLANE: [(WorkPlaneShow, &str); 3] = [
     (WorkPlaneShow::Always, "Always"),
@@ -338,11 +338,11 @@ fn visibility_tab() -> panel::Tab {
             Section::new(
                 "General Visibility",
                 vec![
-                    Row::choice(key::WORK_PLANE, "Show Work Plane", &names(&SHOW_WORK_PLANE), 0)
-                        .tip("When this view draws the work plane, while Show Work Plane is on (Work Plane Settings or Preferences > Display). Always; Active: only once the work plane has been moved or rotated; Never")
+                    Row::choice(key::WORK_PLANE, "Show Work Plane", &names(&SHOW_WORK_PLANE), 1)
+                        .tip("When this view draws the work plane, while Show Work Plane is on (Work Plane Settings or Preferences > Display). Active: only while the work plane is on; Always: the automatic plane too; Never")
                         .not_channel(),
-                    Row::choice(key::GRID, "Show Grid", &names(&SHOW_GRID), 1)
-                        .tip("The floor grid. Inactive Work Plane: only while the work plane is at rest, so only one grid shows")
+                    Row::choice(key::GRID, "Show Grid", &names(&SHOW_GRID), 0)
+                        .tip("The ground grid. Inactive Work Plane: hide it while the work plane is on, so only one grid shows")
                         .not_channel(),
                     check(
                         key::FADED_GRID,
@@ -607,7 +607,7 @@ pub(super) fn panel_values(
         Value::Choice(index_of(&BACKGROUNDS, &d.background)),
     );
     // Never shows whatever the work-plane link was.
-    let grid = (d.grid, d.grid_follows_work_plane || !d.grid);
+    let grid = (d.grid, d.grid_follows_work_plane && d.grid);
     v.set(key::GRID, Value::Choice(index_of(&SHOW_GRID, &grid)));
     v.set(
         key::WORK_PLANE,
@@ -800,8 +800,6 @@ pub(super) fn apply_value(
         key::GRID => {
             let ((grid, follows), _) = SHOW_GRID[values.choice(k).min(2)];
             d.grid = grid;
-            // Never keeps the link, so turning the grid back on from the
-            // menus comes back as Inactive Work Plane.
             d.grid_follows_work_plane = follows;
         }
         key::TRACKBALL => d.trackball = TRACKBALL[values.choice(k).min(2)].0,

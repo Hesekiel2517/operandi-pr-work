@@ -34,40 +34,56 @@ impl Operandi {
     /// this view, or hides it here when the view draws it. Other views keep
     /// theirs, and the plane itself stays where it is.
     pub(crate) fn toggle_workplane_display(&mut self) {
+        use crate::view::view_display::WorkPlaneShow;
         let plane = &self.editor.scene.workplane;
         let moved = plane.fixed || plane.center != DVec3::ZERO;
         let drawing = &mut self.display.settings.drawing;
         if self.viewport_preferences.workplane_display && drawing.work_plane_grid(moved) {
-            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
+            drawing.work_plane = WorkPlaneShow::Never;
         } else {
-            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Always;
-            self.set_workplane_display(true);
+            // Asked for by key, the automatic plane's grid draws too,
+            // until the work plane is next turned off.
+            drawing.work_plane = if moved {
+                WorkPlaneShow::Active
+            } else {
+                WorkPlaneShow::Always
+            };
+            self.enable_workplane_display();
         }
     }
     /// Turn on the work plane's grid: Show Work Plane in the display
     /// preferences and in the current view.
     pub(crate) fn show_workplane(&mut self) {
         use crate::view::view_display::WorkPlaneShow;
-        // Active hides the automatic plane by design (#2337).
         let drawing = &mut self.display.settings.drawing;
         if drawing.work_plane == WorkPlaneShow::Never {
-            drawing.work_plane = WorkPlaneShow::Always;
+            drawing.work_plane = WorkPlaneShow::Active;
         }
-        self.set_workplane_display(true);
+        self.enable_workplane_display();
     }
 
-    /// Set and save Show Work Plane, the display preference.
-    pub(super) fn set_workplane_display(&mut self, shown: bool) {
-        if self.viewport_preferences.workplane_display == shown {
+    /// The automatic work plane draws no grid in any view (Jason,
+    /// 2026-12-25: off means only the ground grid).
+    pub(super) fn hide_automatic_workplane(&mut self) {
+        use crate::view::view_display::WorkPlaneShow;
+        let others = self.displays.values_mut().map(|d| &mut d.settings);
+        for settings in others.chain([&mut self.display.settings]) {
+            if settings.drawing.work_plane == WorkPlaneShow::Always {
+                settings.drawing.work_plane = WorkPlaneShow::Active;
+            }
+        }
+    }
+
+    fn enable_workplane_display(&mut self) {
+        if self.viewport_preferences.workplane_display {
             return;
         }
-        self.viewport_preferences.workplane_display = shown;
+        self.viewport_preferences.workplane_display = true;
         if let Err(error) = self
             .viewport_preferences
             .save(&self.environment.paths().viewport_display())
         {
-            self.status =
-                format!("Work plane display changed; could not save display preference: {error}");
+            self.status = format!("Work plane shown; could not save display preference: {error}");
         }
     }
     pub(crate) fn actual_plane(&self) -> u8 {

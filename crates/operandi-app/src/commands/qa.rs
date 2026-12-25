@@ -196,7 +196,10 @@ fn qa_display(app: &mut Operandi, ctx: &Context) -> Result<()> {
     }
     match std::env::var("OPERANDI_QA_PLANE_DISPLAY").as_deref() {
         Ok("Off") => app.viewport_preferences.workplane_display = false,
-        Ok("On") => app.viewport_preferences.workplane_display = true,
+        Ok("On") => {
+            app.viewport_preferences.workplane_display = true;
+            app.display.settings.drawing.work_plane = view_display::WorkPlaneShow::Always;
+        }
         _ => {}
     }
     if let Ok(opacity) = std::env::var("OPERANDI_QA_WORKPLANE_OPACITY") {

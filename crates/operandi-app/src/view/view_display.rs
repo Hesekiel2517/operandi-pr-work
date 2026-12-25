@@ -413,8 +413,9 @@ pub struct Drawing {
     pub trackball: Option<bool>,
     /// Show Grid's Inactive Work Plane choice (VP spec v2.1 section 8): with
     /// `grid` on, the floor grid shows only while the work plane is at rest,
-    /// so only one grid is drawn. Off is Show Grid: Always.
-    #[serde(default = "shown")]
+    /// so only one grid is drawn. Off, the default, is Show Grid: Always
+    /// (Jason, 2026-12-25: the ground grid never hides by itself).
+    #[serde(default, with = "grid_link")]
     pub grid_follows_work_plane: bool,
     /// Show Work Plane: when this view draws the work plane's grid.
     #[serde(default)]
@@ -485,15 +486,50 @@ fn point_size() -> f32 {
 /// Visibility > Show Work Plane).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkPlaneShow {
-    /// The default (Jason, 2026-11-23): the work plane's own display
-    /// (Show Work Plane, off by default) is the switch, so turning it on
-    /// shows the work plane at rest too.
-    #[default]
+    /// The automatic plane too. Saved under a new name: views saved before
+    /// 2026-12-25 hold "Always" only because it was the default.
+    #[serde(rename = "AutomaticToo")]
     Always,
-    /// Only once the work plane has been moved or rotated away from its
-    /// resting place (provisional: fixed, or centred off the origin).
+    /// Only while the work plane is on: fixed, or centred off the origin.
+    /// The default (Jason, 2026-12-25): off shows the ground grid alone.
+    #[default]
+    #[serde(alias = "Always")]
     Active,
     Never,
+}
+
+/// `grid_follows_work_plane` in saved views. It used to be saved as `true`
+/// by default, so an old `true` loads as off; picking Inactive Work Plane
+/// now saves its name.
+mod grid_link {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Plain(bool),
+        Picked(Picked),
+    }
+    #[derive(Serialize, Deserialize)]
+    enum Picked {
+        InactiveWorkPlane,
+    }
+
+    pub fn serialize<S: Serializer>(follows: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+        let saved = if *follows {
+            Saved::Picked(Picked::InactiveWorkPlane)
+        } else {
+            Saved::Plain(false)
+        };
+        saved.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+        Ok(matches!(
+            Saved::deserialize(deserializer)?,
+            Saved::Picked(Picked::InactiveWorkPlane)
+        ))
+    }
 }
 impl Drawing {
     /// Whether the floor grid draws, given whether the work plane is moved
@@ -577,7 +613,7 @@ impl Default for Drawing {
             meshes: true,
             rollovers: true,
             trackball: None,
-            grid_follows_work_plane: true,
+            grid_follows_work_plane: false,
             work_plane: WorkPlaneShow::default(),
             faded_grid: true,
             grid_axes: true,

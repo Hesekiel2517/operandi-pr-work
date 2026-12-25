@@ -26,7 +26,7 @@ impl Operandi {
         }
         self.status = what.into();
         if self.editor.scene.workplane == operandi_core::Workplane::default() {
-            self.set_workplane_display(false);
+            self.hide_automatic_workplane();
         } else {
             self.show_workplane();
         }
