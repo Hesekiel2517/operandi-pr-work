@@ -71,8 +71,7 @@ when it has a command: kit commands and Python run any command line.
 | Pictures on the kit's own buttons and tools (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
-| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs` |
-| The same function, and whole-mesh Mesh Stack steps, in C or C++ (API 4.1, header under review) | Yes | `[runtime.native]` | `operandi-kit-api/include/operandi_mesh_packet.h`, `operandi-kit-worker/src/native/mesh.rs`, `operandi-kit-host/src/child.rs` |
+| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs`; in C or C++ (API 4.1, header under review): `operandi-kit-worker/src/native/mesh.rs` |
 | Tools that react to clicks, drags and keys | Yes | `[[tool]]` | `kits/kit_tool_events.rs`, `editor/kit_event_tool.rs`, app `viewport/kit_event_tool.rs` |
 | One recorded viewport tool per API 4 kit | Yes | `[interaction]` | app `viewport/kit_tool.rs` |
 | Falloff kinds | No | - | `deformers/falloff.rs` |
