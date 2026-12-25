@@ -3,8 +3,7 @@
 - Rigid bodies get **Linear Damping**, **Angular Damping** and **Gravity
   Scale**: motion and spin can die away as in air, and a body can float
   or feel only part of gravity.
-- **LXO import** brings Modo's damping and Affected by Gravity across, and
-  Modo soft bodies come in as Soft Bodies.
+- **LXO import** brings Modo's damping across.
 - A Modo scene saved after a soft-body simulation plays the soft body's
   points as Modo computed them, through a new **Point Cache Playback**
   row that keeps the points in the scene file.
@@ -20,10 +19,9 @@
   `body_damping_tests` (both solvers).
 - `lxo/dynamics_import.rs`: Modo's damping read as Bullet's share per
   second, -ln(1 - d); on a Modo-simulated check scene two springs now
-  swing as in Modo's cache to 3 decimals over 90 frames.
-- `lxo/soft_body_import.rs`: soft bodies as Cloth soft bodies; Bullet's
-  stiffness shares, pressure, Pose Match and drag are mapped roughly
-  (reported as approximated, not measured).
+  swing as in Modo's cache to 3 mm over 90 frames (LXOD-Q19). Soft
+  bodies' settings and Affected by Gravity aren't measured and stay out,
+  reported.
 - Embedded point cache (`meshops/meshop_point_cache.rs`, scene feature
   `embedded_point_cache`): frames on `ItemCommon::point_cache`, packed
   like big meshes' points, found by content digest; the row checks the
@@ -32,5 +30,5 @@
   Tests: `a_cached_soft_body_plays_its_points_and_keeps_them_through_a_save`,
   `a_point_cache_refuses_a_mesh_that_changed`. Not yet: embedding or
   saving out an `.mdd` by command, Alembic and FBX point animation.
-- Test: `modo_damping_gravity_and_soft_bodies_come_in`. Not checked in
+- Test: `modo_damping_comes_in_and_unmeasured_soft_bodies_are_reported`. Not checked in
   the app GUI.

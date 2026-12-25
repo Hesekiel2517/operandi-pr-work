@@ -1666,7 +1666,6 @@ fn dynamics_scene() -> File {
 #[test]
 fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
     use operandi_core::physics_constraints::ConstraintType;
-    use operandi_core::physics_forces::ForceType;
     use operandi_core::physics_items::{BodyRole, ColliderChoice, MassMode, PhysicsData};
     let c = import(&dynamics_scene().bytes()).unwrap_or_else(|e| panic!("{e}"));
     let s = &c.scene;
@@ -1703,16 +1702,9 @@ fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
     // Modo's hinge angle turns Body B about -Z (measured), ours about X.
     let x = hinge.transform.rotation_quat() * glam::DVec3::X;
     assert!((x.z + 1.).abs() < 1e-6, "{x}");
-    let wind = by("Wind Force").physics_force().unwrap();
-    assert_eq!(wind.kind, ForceType::Wind);
-    assert!(!wind.enabled);
+    // Wind isn't measured, so it stays out and is reported.
+    assert!(!s.items.iter().any(|i| i.name == "Wind Force"));
     // Strengths act per physics step: × 30 fps / 120 steps a second.
-    assert!(
-        (wind.strength - 0.5 * 0.25 * 0.07).abs() < 1e-9,
-        "{}",
-        wind.strength
-    );
-    assert!((wind.speed - 0.25).abs() < 1e-6);
     // Modo's Radial pulls in for a positive strength; ours pushes out.
     let radial = by("Radial Force").physics_force().unwrap();
     assert!((radial.strength + 0.5).abs() < 1e-9 && !radial.per_mass);
@@ -1728,7 +1720,11 @@ fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
     assert!((push.physics_force().unwrap().strength - 1.).abs() < 1e-9);
     let summary = c.report.summary();
     assert!(
-        summary.contains("Modo dynamics: 2 bodies, 1 constraints and 3 forces imported"),
+        summary.contains("Modo dynamics: 2 bodies, 1 constraints and 2 forces imported"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("Modo dynamics: force.wind forces (not measured) not imported"),
         "{summary}"
     );
     assert!(
@@ -1738,8 +1734,7 @@ fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
 }
 
 #[test]
-fn modo_damping_gravity_and_soft_bodies_come_in() {
-    use operandi_core::physics_items::PhysicsData;
+fn modo_damping_comes_in_and_unmeasured_soft_bodies_are_reported() {
     let names = dyn_names();
     let mut f = File::new(&["Default"], &names);
     dyn_body(
@@ -1777,15 +1772,19 @@ fn modo_damping_gravity_and_soft_bodies_come_in() {
         b.linear_damping
     );
     assert!((b.angular_damping + 0.9f64.ln()).abs() < 1e-6);
-    assert_eq!(b.gravity_scale, 0.);
-    let Some(PhysicsData::Cloth(jelly)) = by("Jelly").common.physics.as_deref() else {
-        panic!("not a soft body");
-    };
-    assert!((jelly.pressure - 1.5).abs() < 1e-6 && (jelly.shape - 0.3).abs() < 1e-6);
-    assert!((jelly.damping - 2f64.ln()).abs() < 1e-6);
+    // Affected by Gravity and soft bodies aren't measured: reported.
+    assert_eq!(b.gravity_scale, 1.);
+    assert!(by("Jelly").common.physics.is_none());
     let summary = c.report.summary();
-    assert!(summary.contains("Modo dynamics: 2 bodies"), "{summary}");
-    assert!(summary.contains("approximated: 1 soft bodies"), "{summary}");
+    assert!(summary.contains("Modo dynamics: 1 bodies"), "{summary}");
+    assert!(
+        summary.contains("soft bodies' settings (not measured)"),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("bodies without gravity (not measured)"),
+        "{summary}"
+    );
 }
 
 #[cfg(feature = "physics")]

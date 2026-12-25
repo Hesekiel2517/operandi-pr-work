@@ -7,30 +7,28 @@
 //! through the `dynamic` graph; on a constraint, ordinal 0 is Modo's Body
 //! A and 1 its Body B (the one that moves from the constraint's place).
 //!
-//! What maps (every mapping is provisional until the Dynamics behaviour
-//! spec, PHYS-Q01; the numbers were measured in Modo through its
-//! scripting bridge):
+//! Only what was measured in Modo (docs/questions/lxo-modo-dynamics.md,
+//! LXOD-Q01..Q10 with their sources) maps:
 //! - rigid bodies: Static → Collider, Kinematic → Kinematic, else
 //!   Dynamic; shapes Box, Sphere, Hull, Multi Hull and Convex
-//!   Decomposition, Mesh (a moving one becomes a convex hull), Plane (a
-//!   1 km box under it, plane_ground); local mass (kg) or density
-//!   (kg/m³; world density from the solver); friction, bounce; Never
-//!   Deactivates; a wake rule other than Start as Start Asleep; an
-//!   impulse on wake as a start velocity and spin; linear and angular
-//!   damping (damping); Affected by Gravity off as a gravity scale of 0.
-//! - soft bodies as Soft Bodies (soft_body_import.rs).
+//!   Decomposition, Mesh, Plane (a 1 km box under it, plane_ground; a
+//!   stated difference, LXOD-Q12); local mass (kg) or density (kg/m³;
+//!   world density from the solver); friction, bounce; Never Deactivates;
+//!   an impulse on wake as a start velocity; linear and angular damping
+//!   as Bullet's (damping, LXOD-Q19).
 //! - the solver: gravity, iterations, time scale, and substeps from its
 //!   physics rate over the frame rate.
 //! - Hinge, Point (as Ball) and Spring (N/m) constraints: bodies, place,
-//!   limits, motor, spring stiffness, damping and rest length, breaking
-//!   and collisions between the two. A positive Modo hinge angle turns
-//!   Body B about the hinge's -Z, ours about X, so ours is turned a
-//!   quarter about Y.
-//! - Linear (as Directional), Wind, Radial, Drag, Vortex and Turbulence
-//!   forces, along or around their Y axis, under their parents: strength
-//!   (Invert turns it round, step_scale), wind speed, vortex inward
-//!   pull, turbulence octaves and seed, on or off.
+//!   limits, spring stiffness, damping and rest length, and collisions
+//!   between the two. A positive Modo hinge angle turns Body B about the
+//!   hinge's -Z, ours about X, so ours is turned a quarter about Y.
+//! - Linear (as Directional) and Radial forces, along their Y axis or
+//!   from their centre, under their parents: strength (Invert turns it
+//!   round, step_scale), on or off.
 //!
+//! What isn't measured yet (wind, drag, vortex and turbulence forces,
+//! break forces, hinge motors, torque impulses, wake rules, constraints
+//! under a parent: LXOD-Q11..) is left out and listed in the report.
 //! Everything else is listed in the import report. When the file also
 //! holds Modo's cached result (sim_cache_import.rs), that plays back as
 //! keys and the solver comes in switched off, so the two don't fight;
@@ -173,22 +171,7 @@ fn bodies(
         match text(raw, "reType") {
             Some("rigid") => {}
             Some("softbody") => {
-                let mut rough = Vec::new();
-                let mut out = Vec::new();
-                let made_soft = super::soft_body_import::apply(
-                    scene,
-                    raw,
-                    oid(raw.id),
-                    |w| rough.push(w.to_owned()),
-                    |w| out.push(w.to_owned()),
-                );
-                rough.iter().for_each(|w| left.approx(w));
-                out.iter().for_each(|w| left.add(w));
-                if made_soft {
-                    made += 1;
-                } else {
-                    left.add("soft bodies on items without polygons");
-                }
+                left.add("soft bodies' settings (not measured)");
                 continue;
             }
             Some("curves") => {
@@ -307,7 +290,7 @@ fn body(raw: &RawItem, world_density: Option<f64>, left: &mut Left) -> PhysicsBo
         damping(raw, &mut b);
     }
     if number(raw, "reUseGravity") == Some(0.0) {
-        b.gravity_scale = 0.0;
+        left.add("bodies without gravity (not measured)");
     }
     if role == BodyRole::Dynamic {
         motion(raw, &mut b, left);
@@ -316,14 +299,13 @@ fn body(raw: &RawItem, world_density: Option<f64>, left: &mut Left) -> PhysicsBo
     b
 }
 
-/// A dynamic body's wake rule and start push. Modo's impulse acts as a
-/// change of speed: a body with an impulse of 3 leaves at 3 m/s whatever
-/// its mass (seen in a simulated scene), so it becomes the start velocity;
-/// the torque impulse is taken the same way as a start spin.
+/// A dynamic body's start push. Modo's impulse acts as a change of
+/// speed: a body with an impulse of 3 leaves at 3 m/s whatever its mass
+/// (LXOD-Q07), so it becomes the start velocity. The torque impulse and
+/// wake rules other than Start aren't measured (LXOD-Q14, Q15).
 fn motion(raw: &RawItem, b: &mut PhysicsBody, left: &mut Left) {
     if text(raw, "reWakeOn").is_some_and(|w| w != "start") {
-        b.start_asleep = true;
-        left.approx("wake rules, made Start Asleep");
+        left.add("wake rules other than Start (not measured)");
     }
     let limit = DVec3::splat(pi::SPEED_LIMIT);
     let push = vector(raw, "reImpulse");
@@ -332,7 +314,9 @@ fn motion(raw: &RawItem, b: &mut PhysicsBody, left: &mut Left) {
         "off" => {}
         "onWake" => {
             b.velocity = push.clamp(-limit, limit);
-            b.spin = spin.clamp(-limit, limit);
+            if spin != DVec3::ZERO {
+                left.add("torque impulses (not measured)");
+            }
         }
         _ if push != DVec3::ZERO || spin != DVec3::ZERO => {
             left.add("continuous impulses");
@@ -345,7 +329,7 @@ fn motion(raw: &RawItem, b: &mut PhysicsBody, left: &mut Left) {
 /// lost per second, v × (1 - d)^t. Ours divides by 1 + step × c each
 /// step, about v × e^(-c t), so c = -ln(1 - d). With Modo's usual 0.04
 /// and 0.1, two springs of a Modo-simulated scene swing as in Modo's
-/// cache to 3 decimals over 90 frames.
+/// cache to 3 decimals over 90 frames (LXOD-Q19).
 fn damping(raw: &RawItem, b: &mut PhysicsBody) {
     let rate = |key: &str| {
         let d = number(raw, key).unwrap_or(0.0);
@@ -446,6 +430,11 @@ fn constraints(
                 .and_then(|i| i.physics_body())
                 .is_some_and(|b| b.role == BodyRole::Dynamic)
         };
+        if raw.link("parent").is_some() {
+            // Forces under a parent were measured; constraints weren't.
+            left.add("constraints under a parent (not measured)");
+            continue;
+        }
         let (modo_a, modo_b) = joined(items, raw.id);
         // Ours: A moves against B. Modo's B is the one that moves.
         let (ours_a, ours_b) = match (modo_a, modo_b) {
@@ -482,6 +471,12 @@ fn constraints(
             continue;
         };
         settings(scene, id, raw, kind, turn, ours_b);
+        if on(raw, "breakable") {
+            left.add("constraint break forces (units not measured)");
+        }
+        if kind == ConstraintType::Hinge && on(raw, "motorEnable") {
+            left.add("hinge motors (units and direction not measured)");
+        }
         made += 1;
     }
     made
@@ -520,17 +515,11 @@ fn settings(
     };
     c.enabled = number(raw, "enable") != Some(0.0);
     c.collide = on(raw, "subCollisions");
-    if on(raw, "breakable") {
-        c.break_force = number(raw, "stressBreak").filter(|f| *f > 0.0);
-    }
     match kind {
         ConstraintType::Hinge => {
             c.limited = on(raw, "rotateLimit");
             c.lower = number(raw, "lowerRotateLimit").unwrap_or(c.lower);
             c.upper = number(raw, "upperRotateLimit").unwrap_or(c.upper);
-            c.motor = on(raw, "motorEnable");
-            c.motor_speed = number(raw, "motorTargetVelocity").unwrap_or(c.motor_speed);
-            c.motor_force = number(raw, "motorMaxForce").unwrap_or(c.motor_force);
         }
         ConstraintType::Spring => {
             if let Some(end) = spring_end {
@@ -544,14 +533,12 @@ fn settings(
     }
 }
 
+/// The forces whose direction and strength were measured (LXOD-Q05,
+/// Q06); Modo's Newton force doesn't move rigid bodies at all (Q10).
 fn force_type(kind: &str) -> Option<ForceType> {
     Some(match kind {
         "force.linear" => ForceType::Directional,
-        "force.wind" => ForceType::Wind,
         "force.radial" => ForceType::Radial,
-        "force.drag" => ForceType::Drag,
-        "force.vortex" => ForceType::Vortex,
-        "force.turbulence" => ForceType::Turbulence,
         _ => return None,
     })
 }
@@ -568,43 +555,12 @@ fn step_scale(scene: &Scene, solver: Option<&RawItem>) -> f64 {
     }
 }
 
-/// How Modo's wind compares with ours: one measured case (strength 1,
-/// speed 0.5, physics rate 120 at 30 fps) moved a 1 kg body as our wind
-/// does at 0.07 of the stepped strength.
-const WIND_SCALE: f64 = 0.07;
-/// Modo's vortex grows with the distance from its axis (about 0.3 N per
-/// metre for a strength of 1, stepped); ours is the same everywhere, so
-/// it is taken at 1 m.
-const VORTEX_SCALE: f64 = 0.3;
-
-/// A force's Operandi strength and whether it is per kilogram, from
-/// Modo's strength (Invert applied) and the step scale.
-fn strength(kind: ForceType, s: f64, scale: f64, left: &mut Left) -> (f64, bool) {
-    let s = s * scale;
-    match kind {
-        // Modo's Radial pulls in for a positive strength, ours pushes out.
-        ForceType::Radial => (-s, false),
-        // Slows a body by about strength per second whatever its mass.
-        ForceType::Drag => (s, true),
-        ForceType::Wind => {
-            left.approx("wind forces (measured once; Modo's depends on mass, ours doesn't)");
-            (s * WIND_SCALE, false)
-        }
-        ForceType::Vortex => {
-            left.approx("vortex forces (Modo's grows with the distance, ours is taken at 1 m)");
-            (s * VORTEX_SCALE, false)
-        }
-        _ => (s, false),
-    }
-}
-
 /// Adds the forces; the number made.
 fn forces(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, scale: f64, left: &mut Left) -> usize {
     let mut made = 0;
     for raw in items.values().filter(|i| i.kind.starts_with("force.")) {
         let Some(kind) = force_type(&raw.kind) else {
-            // Modo's Newton force doesn't move rigid bodies (measured).
-            left.add(&format!("{} forces", raw.kind));
+            left.add(&format!("{} forces (not measured)", raw.kind));
             continue;
         };
         let (at, turn) = place(scene, items, raw.id);
@@ -622,25 +578,18 @@ fn forces(scene: &mut Scene, items: &BTreeMap<u32, RawItem>, scale: f64, left: &
             continue;
         };
         let given = number(raw, "strength").map(|s| if on(raw, "invert") { -s } else { s });
-        let modo_strength = given.map(|s| strength(kind, s, scale, left));
+        // Modo's Radial pulls in for a positive strength, ours pushes out.
+        let sign = if kind == ForceType::Radial { -1.0 } else { 1.0 };
+        let modo_strength = given.map(|s| sign * s * scale);
         let item = scene.item_mut(id).expect("just added");
         let Some(PhysicsData::Force(f)) = item.common.physics.as_deref_mut() else {
             continue;
         };
         f.enabled = number(raw, "enable") != Some(0.0);
-        if let Some((s, per_mass)) = modo_strength {
+        // A force in newtons, the same for light and heavy bodies (Q05).
+        f.per_mass = false;
+        if let Some(s) = modo_strength {
             f.strength = s;
-            f.per_mass = per_mass;
-        }
-        match kind {
-            ForceType::Wind => f.speed = number(raw, "speed").unwrap_or(f.speed),
-            ForceType::Vortex => f.inward = number(raw, "inward").unwrap_or(f.inward),
-            ForceType::Turbulence => {
-                f.octaves =
-                    number(raw, "octaves").map_or(f.octaves, |o| o.round().clamp(1.0, 8.0) as _);
-                f.seed = number(raw, "seed").map_or(f.seed, |s| s.max(0.0) as u32);
-            }
-            _ => {}
         }
         made += 1;
     }
