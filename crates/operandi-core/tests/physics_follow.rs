@@ -522,3 +522,31 @@ fn a_sliding_skin_rides_up_with_its_surface_but_slides_along_it() {
     let shown = answer(&mut e, "operandi.physics.query");
     assert_eq!(shown["cloths"][0]["followAnimation"]["followSlide"], 0.4);
 }
+
+#[test]
+fn a_tensed_muscles_fibres_gather_the_flesh_toward_its_middle() {
+    // The mean distance from the muscle's middle, along it, of the
+    // flesh's points beside the muscle, once tensed.
+    let gathered = |fibres: f64| {
+        let (mut e, flesh, _) = tensing_muscle();
+        ok(
+            &mut e,
+            &format!("operandi.physics.cloth.set item:{flesh} attr:followFibres value:{fibres}"),
+        );
+        ok(&mut e, "operandi.physics.simulate frame:20");
+        let rest = shown_at(&mut e, flesh, 1);
+        let tensed = shown_at(&mut e, flesh, 20);
+        let beside: Vec<usize> = (0..rest.len())
+            .filter(|&i| rest[i].x.abs() < 0.12 && rest[i].x.abs() > 0.03)
+            .collect();
+        beside.iter().map(|&i| tensed[i].x.abs()).sum::<f64>() / beside.len() as f64
+    };
+    let (loose, fired) = (gathered(0.0), gathered(0.5));
+    assert!(
+        fired < loose - 0.002,
+        "the fibres drew it in: {fired} vs {loose}"
+    );
+    let (mut e, flesh, _) = tensing_muscle();
+    let set = format!("operandi.physics.cloth.set item:{flesh} attr:followFibres value:");
+    assert!(err(&mut e, &format!("{set}0.95")).contains("between 0 and 0.9"));
+}

@@ -23,6 +23,10 @@
 //! (like a pin), so the bones' region of a figure can be held while the
 //! flesh round it swings.
 //!
+//! **Fibres** are muscles' lines with how hard they fire: the flesh round
+//! each is pulled along it toward its middle as it fires
+//! (`follow_fibres.rs`).
+//!
 //! **Slide** lets a layer keep to its animated surface but move along
 //! it: the share `slide` of the pull along the surface is dropped, and
 //! only the pull along the surface's normal (from the mesh's triangles
@@ -42,6 +46,7 @@ use crate::cloth_extension::{
 };
 use crate::error::{PhysicsError, Result};
 use crate::follow_bones::{FollowBone, Held};
+use crate::follow_fibres::{FollowFibre, Pulled};
 use crate::setup::Vec3;
 
 /// The kind name a cloth lists Follow Animation by. Never changes once a
@@ -80,6 +85,10 @@ pub struct FollowDesc {
     /// (not at all) to 1 (only the pull along the normal is left).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub slide: f32,
+    /// Muscles' fibres that pull the flesh along them as they fire
+    /// (`follow_fibres.rs`), on the same frames.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fibres: Vec<FollowFibre>,
     /// The mesh's triangles, for the surface's normals; needed when
     /// `slide` is above 0.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -138,6 +147,9 @@ impl FollowDesc {
         for bone in &self.bones {
             bone.validate(id, self.frames.len())?;
         }
+        for fibre in &self.fibres {
+            fibre.validate(id, self.frames.len())?;
+        }
         if !(0.0..=1.0).contains(&self.slide) {
             return bad("the slide is between 0 and 1");
         }
@@ -159,6 +171,7 @@ pub(crate) fn make(desc: &ClothExtensionDesc) -> Result<Box<dyn ClothExtension>>
         weight: Vec::new(),
         unweighted: true,
         held: Vec::new(),
+        pulled: Vec::new(),
         normals: Vec::new(),
     }))
 }
@@ -183,6 +196,8 @@ struct Follow {
     unweighted: bool,
     /// The points the bones hold, in point order.
     held: Vec<Held>,
+    /// The points the fibres pull (none the bones hold), in point order.
+    pulled: Vec<Pulled>,
     /// Per frame, each mesh point's surface normal (empty unless it
     /// slides).
     normals: Vec<Vec<Vector>>,
@@ -249,6 +264,9 @@ impl ClothExtension for Follow {
         self.weight.extend(added_weights);
         let rest: Vec<Vector> = cloth.points.iter().map(|&p| p.into()).collect();
         self.held = crate::follow_bones::bind(&rest, &self.desc.bones);
+        let mut pulled = crate::follow_fibres::bind(&rest, &self.desc.fibres);
+        pulled.retain(|p| (self.held.binary_search_by_key(&p.point, |h| h.point)).is_err());
+        self.pulled = pulled;
         if self.desc.slide > 0.0 {
             self.normals = (self.desc.frames.iter())
                 .map(|f| normals(f, &self.desc.triangles))
@@ -341,6 +359,14 @@ impl ClothExtensionFrame for FollowFrame<'_> {
                 (off * a + slip * b) / (1.0 + a + b)
             };
             s.x[i] += f.slid(pull, step, s.t, i);
+        }
+        for p in &f.pulled {
+            let i = p.point as usize;
+            if i >= s.x.len() || s.inv_mass.get(i).is_none_or(|m| *m <= 0.0) {
+                continue;
+            }
+            let at = (s.x[i], s.prev[i], s.h, f.desc.damping);
+            s.x[i] += crate::follow_fibres::pull(p, &f.desc.fibres, step, (t0, s.t), at);
         }
     }
 }

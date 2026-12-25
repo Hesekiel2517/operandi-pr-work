@@ -32,6 +32,7 @@ fn follow(frames: Vec<Vec<Vec3>>, frequency: f32, damping: f32) -> FollowDesc {
         frames,
         bones: Vec::new(),
         slide: 0.0,
+        fibres: Vec::new(),
         triangles: Vec::new(),
     }
 }
@@ -338,4 +339,79 @@ fn slide_is_checked() {
         Simulation::new(scene(desc, 5)).is_err(),
         "sliding needs triangles"
     );
+}
+
+/// A 40 cm solid box with a fibre along X through its middle, firing
+/// from 0 to `firing` over the first half second. Returns the spread
+/// along X and the spread across (Y) of the solid's interior near the
+/// line, at the start and at the end.
+fn fired_box(firing: f32) -> ((f32, f32), (f32, f32)) {
+    let (points, triangles) = box_points(3);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles);
+    let mut s = SolidDesc::new(0.08);
+    s.stiffness = 2.0e4;
+    desc.extensions.push(s.extension());
+    let last = SECOND;
+    let mut f = follow(slid(&points, last, |_| 0.0), 0.0, 1.0);
+    f.fibres.push(FollowFibre {
+        ends: vec![[[-0.2, 1.0, 0.0], [0.2, 1.0, 0.0]]; last as usize],
+        firing: (1..=last)
+            .map(|k| firing * ((k - 1) as f32 / (SECOND / 2) as f32).min(1.0))
+            .collect(),
+        reach: 0.15,
+        contraction: 0.4,
+        frequency: 10.0,
+    });
+    desc.extensions.push(f.extension());
+    desc.gravity_scale = 0.0;
+    desc.drag_normal = 0.0;
+    desc.drag_tangent = 0.0;
+    desc.damping = 1.0;
+    let sim = run(scene(desc, last), last);
+    let first = cloth(&sim, 1).positions;
+    let near: Vec<usize> = (0..first.len())
+        .filter(|&i| (first[i][1] - 1.0).abs() < 0.12 && first[i][2].abs() < 0.12)
+        .collect();
+    let spread = |frame: i32| {
+        let p = cloth(&sim, frame).positions;
+        let width = |k: usize, c: f32| {
+            near.iter().map(|&i| (p[i][k] - c).abs()).sum::<f32>() / near.len() as f32
+        };
+        (width(0, 0.0), width(1, 1.0))
+    };
+    (spread(1), spread(last))
+}
+
+#[test]
+fn firing_fibres_gather_the_flesh_along_them_and_swell_it() {
+    let (start, end) = fired_box(1.0);
+    assert!(
+        end.0 < start.0 * 0.9,
+        "it shortens along the fibre: {start:?} {end:?}"
+    );
+    assert!(
+        end.1 > start.1 * 1.02,
+        "and grows round it: {start:?} {end:?}"
+    );
+    let (start, end) = fired_box(0.0);
+    assert!(
+        (end.0 - start.0).abs() < 0.002,
+        "unfired it stays: {start:?} {end:?}"
+    );
+}
+
+#[test]
+fn a_fibre_has_to_match_its_frames() {
+    let (points, triangles) = box_points(1);
+    let mut f = follow(vec![points.clone(); 3], 5.0, 0.5);
+    f.fibres.push(FollowFibre {
+        ends: vec![[[0.0; 3], [0.1, 0.0, 0.0]]; 2],
+        firing: vec![0.0; 3],
+        reach: 0.1,
+        contraction: 0.3,
+        frequency: 5.0,
+    });
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.extensions.push(f.extension());
+    assert!(Simulation::new(scene(desc, 3)).is_err());
 }

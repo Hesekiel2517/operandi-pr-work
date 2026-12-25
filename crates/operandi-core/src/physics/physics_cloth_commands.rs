@@ -421,6 +421,7 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         }
         "followBoneMargin" => ClothEdit::Follow(FollowEdit::BoneMargin(number(a)?)),
         "followSlide" => ClothEdit::Follow(FollowEdit::Slide(number(a)?)),
+        "followFibres" => ClothEdit::Follow(FollowEdit::Fibres(number(a)?)),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)

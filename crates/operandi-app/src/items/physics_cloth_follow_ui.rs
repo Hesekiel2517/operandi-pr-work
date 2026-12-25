@@ -5,7 +5,7 @@
 //! `physics_cloth_follow.rs`). Bones are closed meshes inside the flesh
 //! that hold the points round them exactly. Every edit is
 //! `ClothEdit::Follow`, the same as `operandi.physics.cloth.set
-//! attr:follow|followFrequency|followDamping|followMap|followBones|followBoneMargin|followSlide`
+//! attr:follow|followFrequency|followDamping|followMap|followBones|followBoneMargin|followSlide|followFibres`
 //! (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q15).
 use crate::physics_force_ui::RowLights;
@@ -13,7 +13,7 @@ use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_cloth::{ClothEdit, ClothSettings};
 use operandi_core::physics_cloth_follow::{
-    FollowAnimation, FollowEdit, MAX_BONE_MARGIN, MAX_DAMPING, MAX_FREQUENCY,
+    FollowAnimation, FollowEdit, MAX_BONE_MARGIN, MAX_DAMPING, MAX_FIBRES, MAX_FREQUENCY,
 };
 
 const FOLLOW_OFF: &str = "Switch Follow Animation on first";
@@ -75,7 +75,8 @@ pub(crate) fn follow_rows(
     });
 }
 
-/// Each bone with Remove, a mesh to add as a bone, and Bone Margin.
+/// Each bone with Remove, a mesh to add as a bone, Muscle Fibres and
+/// Bone Margin.
 fn bone_rows(ui: &mut Ui, f: &mut FollowAnimation, meshes: &[(u64, String)]) {
     let name = |id: u64| {
         (meshes.iter().find(|m| m.0 == id)).map_or_else(|| "(gone)".into(), |m| m.1.clone())
@@ -121,6 +122,10 @@ fn bone_rows(ui: &mut Ui, f: &mut FollowAnimation, meshes: &[(u64, String)]) {
         });
         ui.data_mut(|d| d.insert_temp(key, pick));
     }
+    number(ui, "Muscle Fibres", &mut f.fibres, 0.01, MAX_FIBRES, "").on_hover_text(
+        "How much a fully tensed Muscle bone shortens the flesh round it along its length: the \
+         flesh gathers toward the muscle's middle and swells. 0 is off",
+    );
     number(
         ui,
         "Bone Margin",
@@ -163,6 +168,7 @@ pub(crate) fn follow_change(old: &FollowAnimation, new: &FollowAnimation) -> Opt
         (old.bones != new.bones).then(|| FollowEdit::Bones(new.bones.clone())),
         (old.bone_margin != new.bone_margin).then_some(FollowEdit::BoneMargin(new.bone_margin)),
         (old.slide != new.slide).then_some(FollowEdit::Slide(new.slide)),
+        (old.fibres != new.fibres).then_some(FollowEdit::Fibres(new.fibres)),
     ];
     edits.into_iter().flatten().next().map(ClothEdit::Follow)
 }

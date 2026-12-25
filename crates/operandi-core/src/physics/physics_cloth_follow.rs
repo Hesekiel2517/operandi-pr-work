@@ -27,6 +27,9 @@ pub const DAMPING: f64 = 0.3;
 pub const MAX_FREQUENCY: f64 = 1000.0;
 /// The most damping (well past settling without overshoot at 1).
 pub const MAX_DAMPING: f64 = 10.0;
+/// The most a muscle's fibres may shorten, as a share of its length.
+pub const MAX_FIBRES: f64 = 0.9;
+
 /// The widest Bone Margin, metres.
 pub const MAX_BONE_MARGIN: f64 = 10.0;
 
@@ -52,6 +55,9 @@ pub struct FollowAnimation {
     pub bones: Vec<u64>,
     /// How far outside a bone flesh is still held, metres.
     pub bone_margin: f64,
+    /// How much a fully tensed Muscle bone's fibres shorten the flesh
+    /// round them, as a share of its length; 0 leaves fibres off.
+    pub fibres: f64,
     /// How freely the mesh slides along its animated surface, 0 to 1: a
     /// skin layer that rides out and in with the flesh under it but
     /// slides over it.
@@ -67,6 +73,7 @@ impl Default for FollowAnimation {
             map: FOLLOW_MAP.to_string(),
             bones: Vec::new(),
             bone_margin: 0.0,
+            fibres: 0.0,
             slide: 0.0,
         }
     }
@@ -88,6 +95,7 @@ pub enum FollowEdit {
     Bones(Vec<u64>),
     BoneMargin(f64),
     Slide(f64),
+    Fibres(f64),
 }
 
 impl FollowEdit {
@@ -100,6 +108,7 @@ impl FollowEdit {
             FollowEdit::Bones(_) => "Follow Bones",
             FollowEdit::BoneMargin(_) => "Bone Margin",
             FollowEdit::Slide(_) => "Follow Slide",
+            FollowEdit::Fibres(_) => "Muscle Fibres",
         }
     }
 
@@ -123,6 +132,7 @@ impl FollowEdit {
             FollowEdit::BoneMargin(v) => between("Bone Margin", *v, MAX_BONE_MARGIN),
             FollowEdit::Bones(_) => Ok(()),
             FollowEdit::Slide(v) => between("Follow Slide", *v, 1.0),
+            FollowEdit::Fibres(v) => between("Muscle Fibres", *v, MAX_FIBRES),
         }
     }
 
@@ -140,6 +150,7 @@ impl FollowEdit {
             }
             FollowEdit::BoneMargin(v) => f.bone_margin = *v,
             FollowEdit::Slide(v) => f.slide = *v,
+            FollowEdit::Fibres(v) => f.fibres = *v,
         }
     }
 
@@ -153,6 +164,7 @@ impl FollowEdit {
             "followBones": f.bones,
             "followBoneMargin": f.bone_margin,
             "followSlide": f.slide,
+            "followFibres": f.fibres,
         })
     }
 }
@@ -235,6 +247,13 @@ mod sampler {
         let mut shapes = animated(scene, id, &bone_ids, range)?;
         let own = shapes.remove(0);
         let (frames, triangles) = (own.frames, own.triangles);
+        let fibres = if follow.fibres > 0.0 {
+            (shapes.iter())
+                .filter_map(|s| fibre(s, follow.fibres))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let bones = (shapes.into_iter().zip(&bone_ids))
             .map(|(shape, &b)| bone(scene, b, shape, follow.bone_margin))
             .collect::<Result<Vec<_>>>()?;
@@ -250,6 +269,7 @@ mod sampler {
             frames,
             bones,
             slide: follow.slide as f32,
+            fibres,
             triangles: if follow.slide > 0.0 {
                 triangles
             } else {
@@ -260,11 +280,44 @@ mod sampler {
         Ok(())
     }
 
+    /// How far from a muscle's line its fibres reach, in muscle radii.
+    const FIBRE_REACH: f64 = 4.0;
+    /// How fast fibres pull the flesh to its place, cycles per second.
+    const FIBRE_FREQUENCY: f32 = 10.0;
+
     /// One item as its animation shapes it: its triangles at the first
-    /// frame and its world-space points once per frame.
+    /// frame and its world-space points once per frame; for a Muscle,
+    /// also its line, tension and radius once per frame.
     struct Shape {
         triangles: Vec<[u32; 3]>,
         frames: Vec<Vec<op::Vec3>>,
+        line: Vec<Option<([op::Vec3; 2], f64, f64)>>,
+    }
+
+    /// The fibres of a Muscle bone, shortening by `contraction` when
+    /// fully tensed; none for another bone, or a muscle whose line is
+    /// missing on some frame.
+    fn fibre(shape: &Shape, contraction: f64) -> Option<op::FollowFibre> {
+        let line: Vec<_> = shape.line.iter().copied().collect::<Option<_>>()?;
+        let radius = line.first()?.2;
+        Some(op::FollowFibre {
+            ends: line.iter().map(|l| l.0).collect(),
+            firing: line.iter().map(|l| l.1.clamp(0.0, 1.0) as f32).collect(),
+            reach: (FIBRE_REACH * radius).max(1.0e-4) as f32,
+            contraction: contraction as f32,
+            frequency: FIBRE_FREQUENCY,
+        })
+    }
+
+    /// Muscle `id`'s line (its ends moved in by its offsets), tension and
+    /// radius in `posed`; None when it is no muscle or has no line.
+    fn muscle_line(posed: &Scene, id: u64) -> Option<([op::Vec3; 2], f64, f64)> {
+        let (_, v) = crate::muscle::muscle_op(posed, id)?;
+        let (a, b) = crate::muscle::ends(posed, &v).ok()?;
+        let d = b - a;
+        let (a, b) = (a + d * v.offset_start, b - d * v.offset_end);
+        let ends = [a.as_vec3().to_array(), b.as_vec3().to_array()];
+        Some((ends, v.tension, v.radius))
     }
 
     /// Bone item `id` as the solver takes it. Its triangles come from
@@ -314,17 +367,26 @@ mod sampler {
                 if !points.iter().flatten().all(|v| v.is_finite()) {
                     return Err("Follow Animation: a point isn't finite".into());
                 }
+                let line = if n > 0 {
+                    muscle_line(&posed, item_id)
+                } else {
+                    None
+                };
                 match shapes.get_mut(n) {
                     None => shapes.push(Shape {
                         triangles: triangles(mesh),
                         frames: vec![points],
+                        line: vec![line],
                     }),
                     Some(s) if s.frames[0].len() != points.len() => {
                         return Err(
                             "Follow Animation: the animation changes a mesh's points".into()
                         );
                     }
-                    Some(s) => s.frames.push(points),
+                    Some(s) => {
+                        s.frames.push(points);
+                        s.line.push(line);
+                    }
                 }
             }
         }

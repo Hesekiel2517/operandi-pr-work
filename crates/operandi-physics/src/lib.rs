@@ -70,6 +70,7 @@ mod flip_viscosity;
 mod flip_world;
 mod follow_bones;
 mod follow_extension;
+mod follow_fibres;
 #[cfg(test)]
 mod follow_tests;
 mod forces;
@@ -156,6 +157,7 @@ pub use flip::{
 };
 pub use follow_bones::FollowBone;
 pub use follow_extension::FollowDesc;
+pub use follow_fibres::FollowFibre;
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,
     ForceTrack, GoalDesc,
