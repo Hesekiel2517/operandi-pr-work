@@ -137,10 +137,18 @@ in order.
 | `"item"` | Adds an item | `type`, any type `item.create` makes, your kit's own included. `name`, `parent`, `position`, `rotation` and `scale` can be left out |
 | `"mesh"` | Changes a mesh | `mesh`, an `operandi.Mesh`. `item` is the key of a new mesh item; without it, the active mesh, which needs `mesh = true` |
 | `"channel"` | Sets a value of an item | `item` (an id, or the key of a new item), `channel` and `value` |
+| `"select"` | Selects, in place of what was selected | One of `points`, `edges` (pairs of point numbers), `polygons` or `items` (ids, or keys of new items). See below |
 | `"keep"` | Leaves the entry with this key as it was in the last plan | Nothing |
 
 `"keep"` saves time. A tool with a big mesh doesn't have to send it again
 when only something else changed.
+
+A `"select"` entry also switches to the selection mode of what it selects.
+Points, edges and polygons are those of the active mesh, after the entries
+before this one, and need `mesh = true`. What is hidden or locked stays
+unselected, as with a click. An empty list selects nothing. The example
+[`same_way`](https://github.com/operandi3d/operandi/tree/main/examples/kits/same_way)
+selects edges this way.
 
 Positions are in meters and rotations in radians, in the parent's space.
 

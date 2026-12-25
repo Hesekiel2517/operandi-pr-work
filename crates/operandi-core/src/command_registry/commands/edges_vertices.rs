@@ -56,6 +56,28 @@ pub(super) const COMMANDS: &[Entry] = &[
             ],
         ).undo(),
     script("edge.splitNormals", Modeling, "Splits normals along the selected edges.").undo(),
+    script("hardedge.select", Modeling, "Selects the hard (or soft) edges of the selected meshes, in Edges mode.")
+        .on_editor(
+            "Select the edges marked hard with hardedge.set, or with type soft every edge that isn't, on every selected mesh. Switches to Edges mode. One undo step.",
+            &[
+                jopt("type", "string", "hard (default) or soft."),
+                jopt("mode", "string", "set (default) replaces the edge selection; add or remove changes it."),
+            ],
+            crate::hard_edge_map::run,
+        )
+        .undo()
+        .example("hardedge.select type:hard"),
+    script("hardedge.set", Modeling, "Marks edges hard, so smooth shading breaks there, or soft again.")
+        .on_editor(
+            "Mark edges hard or soft on every selected mesh, one undo step. Smooth shading breaks at hard edges with no normal map needed; a vertex normal map wins over them. Edges mode: the selected edges. Vertices mode: every edge touching a selected point. Polygons mode: the selection's outline goes hard (or soft) and the edges inside go soft, leaving the mesh's own border alone. Nothing selected, or Items mode: every edge; in Polygons mode with nothing selected every polygon counts, so every inside edge goes soft.",
+            &[
+                jopt("type", "string", "hard (default) or soft."),
+                jopt("mode", "string", "Which edges: default or auto, by the selection as described."),
+            ],
+            crate::hard_edge_map::run,
+        )
+        .undo()
+        .example("hardedge.set type:hard"),
     script("edge.spinQuads", Modeling, "Spins the selected edges.")
         .headless(
             "Spin the selected edges.",
@@ -63,7 +85,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ).undo(),
     script("edge.join", Modeling, "Joins the selected edges (average:true averages them).")
         .headless(
-            "Join each selected edge's ends.",
+            "Join the selected edges in pairs, by selection order from the last one back.",
             &[jopt(
             "average",
             "boolean",

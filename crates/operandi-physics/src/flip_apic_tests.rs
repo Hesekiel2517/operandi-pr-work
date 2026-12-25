@@ -159,6 +159,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         step: 0,
         air: &Default::default(),
         walls: None,
+        values: None,
     };
     for _ in 0..steps {
         world.substep(run, &mut particles[0], &solids, &moment);

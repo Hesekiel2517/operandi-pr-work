@@ -8,13 +8,27 @@ One-click commands on the selected edges.
 | Button | Key | What it does |
 |---|---|---|
 | **Spin** | **V** | Turns each selected edge to the next corners of its two polygons. |
-| **Join** |  | Joins each selected edge into one point, at its end. |
-| **Join Averaged** |  | Joins each selected edge into one point, at its middle. |
+| **Join** |  | Joins the selected edges in pairs: each edge moves onto the one selected after it (see below). |
+| **Join Averaged** |  | The same, but the two edges of a pair meet halfway. |
 | **Collapse** | **Control+Backspace** | Removes the edges and joins their polygons. |
 | **Remove** | **Shift+Backspace** | Removes the edges, merging the polygons either side into one. |
 | **Edges To Curves** |  | Makes curves along the selected edges; a dialog asks for the Curve Type (see below). |
 | **Unbevel** |  | Turns a bevel's rows of edges back into a sharp edge. |
 | **Edge Subdivide** | **D** | Adds a point in the middle of each selected edge. Hold **Alt** (**Option** on a Mac) for its options (see below). |
+
+## Join pairs edges by the order you select them
+
+**Join** and **Join Averaged** start from the last edge you selected and pair
+it with the one before, then take the two before that, and so on. With an odd
+number of edges, the first one you selected is left alone.
+
+- Two edges that share a point fold together: their outer ends meet and the
+  shared point stays.
+- Two separate edges meet at both ends.
+- A point that one pair has joined isn't joined again by the next pair.
+
+A closed ring of edges is refused; leave one of its edges out. With
+**Symmetry** on, select two edges, or two on each side.
 
 ## Edge Subdivide options
 
