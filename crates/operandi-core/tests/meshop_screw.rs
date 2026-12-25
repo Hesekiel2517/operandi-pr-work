@@ -202,11 +202,24 @@ fn count_sides(m: &Mesh, keep: impl Fn(usize) -> bool) -> usize {
 }
 
 /// Closed, facing out, no n-gons, and UVs on every corner.
+/// Polygons that use a point twice or two points at the same place.
+fn degenerate_faces(m: &Mesh) -> usize {
+    const SAME_PLACE: f64 = 1e-9;
+    m.faces
+        .iter()
+        .filter(|f| {
+            let pts: Vec<DVec3> = f.vertices.iter().map(|&v| m.vertices[v as usize]).collect();
+            (0..pts.len()).any(|i| (pts[i] - pts[(i + 1) % pts.len()]).length() < SAME_PLACE)
+        })
+        .count()
+}
+
 fn assert_clean(m: &Mesh, what: &str) {
     m.validate().unwrap();
     assert_eq!(open_edges(m), 0, "{what}: open edges");
     assert!(volume(m) > 0., "{what}: faces inwards");
     assert_eq!(count_sides(m, |n| n > 4), 0, "{what}: n-gons");
+    assert_eq!(degenerate_faces(m), 0, "{what}: degenerate polygons");
     let uvs = &m.uv_maps[PRIMITIVE_UV_MAP];
     assert_eq!(uvs.len(), m.faces.len(), "{what}");
     for (f, uv) in m.faces.iter().zip(uvs) {

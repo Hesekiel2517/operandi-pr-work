@@ -410,3 +410,93 @@ pub fn ray_lengths(stations: &[(f64, f64)]) -> Vec<f64> {
     }
     out
 }
+
+/// Edges shorter than this (metres) are slivers where two builders meet,
+/// such as the helix running out onto a flat end ring.
+const TINY_EDGE: f64 = 1e-7;
+
+/// Welds the two ends of every edge shorter than [`TINY_EDGE`], drops the
+/// polygons that collapse to fewer than three points, and removes points
+/// no polygon uses any more. Runs before the UVs are made.
+pub fn collapse_tiny_edges(part: &mut Part) {
+    let mut root: Vec<u32> = (0..part.points.len() as u32).collect();
+    fn find(root: &mut [u32], mut v: u32) -> u32 {
+        while root[v as usize] != v {
+            root[v as usize] = root[root[v as usize] as usize];
+            v = root[v as usize];
+        }
+        v
+    }
+    let mut welded = false;
+    for poly in &part.polys {
+        for e in 0..poly.len() {
+            let (a, b) = (poly[e], poly[(e + 1) % poly.len()]);
+            let (pa, pb) = (part.points[a as usize], part.points[b as usize]);
+            let d2: f64 = (0..3).map(|k| (pa[k] - pb[k]).powi(2)).sum();
+            if a != b && d2 < TINY_EDGE * TINY_EDGE {
+                let (ra, rb) = (find(&mut root, a), find(&mut root, b));
+                root[ra.max(rb) as usize] = ra.min(rb);
+                welded = true;
+            }
+        }
+    }
+    if !welded {
+        return;
+    }
+    let mut keep = Vec::with_capacity(part.polys.len());
+    for (poly, hints) in part.polys.iter_mut().zip(part.poly_uvs.iter_mut()) {
+        let mut out: Vec<u32> = Vec::with_capacity(poly.len());
+        let mut out_hints = Vec::with_capacity(poly.len());
+        for (&v, &h) in poly.iter().zip(hints.iter()) {
+            let r = find(&mut root, v);
+            if out.last() != Some(&r) {
+                out.push(r);
+                out_hints.push(h);
+            }
+        }
+        while out.len() > 1 && out.first() == out.last() {
+            out.pop();
+            out_hints.pop();
+        }
+        keep.push(out.len() >= 3);
+        *poly = out;
+        *hints = out_hints;
+    }
+    retain_polys(part, &keep);
+    drop_unused_points(part);
+}
+
+/// Keeps the polygons (and their per-polygon data) marked in `keep`.
+fn retain_polys(part: &mut Part, keep: &[bool]) {
+    fn retain<T>(list: &mut Vec<T>, keep: &[bool]) {
+        let mut it = keep.iter();
+        list.retain(|_| *it.next().unwrap_or(&true));
+    }
+    retain(&mut part.polys, keep);
+    retain(&mut part.poly_uvs, keep);
+    retain(&mut part.piece, keep);
+    retain(&mut part.chart, keep);
+}
+
+/// Removes points no polygon uses, keeping the others in their order.
+fn drop_unused_points(part: &mut Part) {
+    let mut used = vec![false; part.points.len()];
+    part.polys
+        .iter()
+        .flatten()
+        .for_each(|&v| used[v as usize] = true);
+    let mut new_id = vec![u32::MAX; part.points.len()];
+    let mut next = 0;
+    for (id, &u) in new_id.iter_mut().zip(&used) {
+        if u {
+            *id = next;
+            next += 1;
+        }
+    }
+    let mut i = 0;
+    part.points.retain(|_| (used[i], i += 1).0);
+    part.polys
+        .iter_mut()
+        .flatten()
+        .for_each(|v| *v = new_id[*v as usize]);
+}

@@ -8,7 +8,9 @@
 //! (GitHub #185). Coordinates as in the kit: Y is the screw axis, metres.
 //! All the shapes are built as one closed, watertight body of quads (and a
 //! few triangles where a point ends on the axis), with packed UVs.
-use crate::screw_fill::{CapFill, halving_band, orient_consistently, ring_quads};
+use crate::screw_fill::{
+    CapFill, collapse_tiny_edges, halving_band, orient_consistently, ring_quads,
+};
 use crate::screw_heads::{self, HeadMesh};
 use crate::screw_shells::{self, HexHead};
 use crate::screw_thread::{
@@ -583,6 +585,7 @@ pub fn segments_for(segments: usize) -> usize {
 /// Orients the finished part, gives it its UVs (or none) and moves it so
 /// the pivot sits at y = 0.
 pub fn finish(mesh: &mut Part, uvs: bool, shift: f64) {
+    collapse_tiny_edges(mesh);
     orient_consistently(mesh);
     if uvs {
         crate::screw_uv::unwrap(mesh);
