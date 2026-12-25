@@ -268,7 +268,10 @@ polygons is selected.
   counts new kinds of stream.
 - Within a major version nothing moves and nothing is removed. Tables grow
   at the end, and new stream kinds get new numbers. A reader skips stream
-  kinds it doesn't know.
+  kinds it doesn't know, whatever else their table row says, and ignores
+  reserved fields. That is the room for data that isn't a mesh, such as
+  loose points or grids of values: it can come later as new stream kinds
+  and as its own kind of function, without moving anything here.
 - A kit built against an older header keeps working. A kit built against a
   newer one checks what the host has in `op_kit_open`, as the example does.
 

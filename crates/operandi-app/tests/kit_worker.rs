@@ -874,6 +874,44 @@ mod native_mesh {
         assert_eq!(same.mesh, mesh);
     }
 
+    /// Room for later versions: a row of a kind the kit's header doesn't
+    /// know (here with a number type, a domain and reserved fields from the
+    /// future) is skipped, and the rest of the packet reads as before.
+    #[test]
+    fn a_compiled_kit_skips_streams_of_a_kind_it_does_not_know() {
+        const FALLOFF: u32 = 51;
+        let field = |bytes: &[u8], at: usize| {
+            u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize
+        };
+        let mut kit = Session::new("native-later");
+        let mesh = quads();
+        let mut out = Outgoing::new(&mesh, BASIS);
+        out.selection = Some((SelElement::Polygon, &[1]));
+        out.falloff = Some(vec![0.5; mesh.vertices.len()]);
+        let mut packet = out.encode().unwrap();
+        let (entry_bytes, table, count) =
+            (field(&packet, 20), field(&packet, 40), field(&packet, 48));
+        let row = (0..count)
+            .map(|i| table + i * entry_bytes)
+            .find(|&row| field(&packet, row + 4) == FALLOFF as usize)
+            .expect("the packet has a falloff");
+        // kind, number type, domain, reserved0, reserved1.
+        for (at, value) in [(4, 9999u32), (8, 77), (20, 99), (28, 7), (56, 7)] {
+            packet[row + at..row + at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        for height in [2.0, 0.0] {
+            let arguments = json!({ "values": { "height": height }, "seconds": null });
+            let reply = kit.call("lift", arguments, &packet);
+            let made = apply(&reply, &mesh, BASIS).unwrap();
+            // With the falloff gone from what the kit knows, every point of
+            // polygon 1 moves the whole way.
+            for p in [1, 2, 4, 5] {
+                assert_eq!(made.mesh.vertices[p].y, height, "point {p}");
+            }
+            assert_eq!(made.mesh.vertices[0].y, 0.0);
+        }
+    }
+
     #[test]
     fn a_compiled_step_adds_points_and_polygons_and_maps_follow() {
         let mut kit = Session::new("native-poke");

@@ -22,6 +22,13 @@
 - 4.0 kits see no change: the frozen 4.0 fixture still loads
   (`scripts/check-kit-api-native.sh`), and the saved kit report only gains
   the new example.
+- Room for data that isn't a mesh (points, grids): nothing in the layout
+  changes for it. The packet takes new stream kinds, number types and
+  objects in a later minor, and readers skip rows of a kind they don't know
+  (now written into `operandi_mesh_packet.h`; test
+  `a_compiled_kit_skips_streams_of_a_kind_it_does_not_know`). Another kind
+  of function, such as a solver, gets its own exported name and call table
+  and reuses `OpCall`, `reserve_result`, `explain` and `OP_FAILED`.
 - Example kit: `examples/kits/native_demo` (Lift and Poke, in C, with
   `package.py`). Compiled on Linux only (gcc and clang, as C11 and C++17).
   Not compiled on a Mac or Windows, not hand-checked in the app.

@@ -128,8 +128,10 @@ typedef struct OpByteBuffer {
     uint64_t capacity;
 } OpByteBuffer;
 
-/* Since 4.1. Names one call of an evaluator to the host functions below.
-   It means nothing once the evaluator has returned. */
+/* Since 4.1. Names one call of a kit's function to the host functions
+   below. It means nothing once that function has returned. Not only for
+   mesh evaluators: a later kind of call uses OpCall, OpReserveResult,
+   OpExplain and OP_FAILED as they are. */
 typedef struct OpCall { uint64_t value; } OpCall;
 
 /* Since 4.1. Gives the memory for the call's result: `bytes` zeroed bytes
@@ -206,6 +208,12 @@ OP_EXPORT OpStatus op_kit_open(const OpHostV4 *host, OpKitV4 *kit);
  *     before it uses any of it, and refuses one that doesn't add up; or
  *   - call host->explain with a sentence and return OP_FAILED. Any other
  *     status is shown as a number.
+ *
+ * Other kinds of work. Only OpMeshCall and the name op_mesh_evaluate_ are
+ * about meshes. A later minor adds another kind of function (a solver that
+ * takes and gives points and grids, say) the same way this one was added:
+ * its own exported name and its own versioned call table, with the host
+ * functions above unchanged.
  * ====================================================================== */
 
 /* One of the tool's or step's values: the `key` of its [[tool.field]] or

@@ -24,8 +24,17 @@
  * array and its length.
  *
  * Versions. A reader refuses a packet whose `major` it doesn't know. A later
- * `minor` only adds stream kinds, and a reader skips the kinds it doesn't
- * know. `header_bytes` and `entry_bytes` are in the packet, so both can grow:
+ * `minor` only adds: stream kinds, and with them domains, number types
+ * (32-bit floats, say) and flags. That is also how data that isn't a mesh,
+ * such as loose points or a grid of values, can be added later: as streams
+ * of new kinds on an object of their own (`OpMeshStream.mesh` is the
+ * object's number). To keep that room:
+ *   - a reader skips every row whose `kind` it doesn't know, whatever the
+ *     row's other fields say, and ignores reserved fields and unknown flags;
+ *   - a writer sets reserved fields to 0;
+ *   - every row, of any version, has `mesh` below `mesh_count`, a `width` of
+ *     at least 1, and an `offset` that is a multiple of 8 inside the packet.
+ * `header_bytes` and `entry_bytes` are in the packet, so both can grow:
  * always step through the table by `entry_bytes`, never by sizeof. */
 
 #ifndef OPERANDI_MESH_PACKET_H
