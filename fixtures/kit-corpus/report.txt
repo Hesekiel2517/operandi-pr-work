@@ -181,6 +181,47 @@ remove: Removed kit off_import
 install: Missing runtime.lock
 list: No kits installed (Kits folder: <data>/data/Kits)
 
+== in-repo/examples/procedural_volume
+install: Installed kit procedural_volume, off. Turn it on with operandi.kit.enable id:procedural_volume if you trust it: kits can run programs.
+list: 1 kits: procedural_volume 1.0.0 (off, Python, commands procedural_volume.update, uses the folders {cache}/Operandi/procedural_volume)
+turn on
+  said "Kit procedural_volume is on: commands procedural_volume.update. It uses the folders {cache}/Operandi/procedural_volume" refused false
+  finished true undo steps [] items 1
+problems: []
+python command update "Update Cloud" ["resolution", "radius", "noise_scale", "time_offset"]
+panel procedural_volume.cloud "Procedural Cloud" status Some("Change a value to make the cloud")
+  value resolution choice "Resolution" = Some(Number(1))
+  value radius distance "Radius" = Some(Number(1.0))
+  value noise_scale number "Noise Scale" = Some(Number(2.0))
+  value time_offset number "Time Offset" = Some(Number(0.0))
+  button "Update" -> procedural_volume.update
+  button "Update on change" -> procedural_volume.update
+  listed as a panel: true
+run procedural_volume.update
+  said "Procedural Volume (example) Update Cloud…" refused false
+  finished true undo steps ["Procedural Volume (example) Update Cloud"] items 2
+press procedural_volume.cloud "Update"
+  said "Procedural Volume (example) Update Cloud…" refused false
+  finished true undo steps [] items 2
+press procedural_volume.cloud "Update on change"
+  said "Procedural Volume (example) Update Cloud…" refused false
+  finished true undo steps [] items 2
+after use:
+python command update "Update Cloud" ["resolution", "radius", "noise_scale", "time_offset"]
+panel procedural_volume.cloud "Procedural Cloud" status Some("128^3: computed in 241 ms, written and served in 209 ms (3.2 MB)")
+  value resolution choice "Resolution" = Some(Number(1))
+  value radius distance "Radius" = Some(Number(1.0))
+  value noise_scale number "Noise Scale" = Some(Number(2.0))
+  value time_offset number "Time Offset" = Some(Number(0.0))
+  button "Update" -> procedural_volume.update
+  button "Update on change" -> procedural_volume.update
+  listed as a panel: true
+turn off
+  said "Kit procedural_volume is off" refused false
+  finished true undo steps [] items 2
+after a restart: 1 kits: procedural_volume 1.0.0 (on, Python, commands procedural_volume.update, uses the folders {cache}/Operandi/procedural_volume)
+remove: Removed kit procedural_volume
+
 == in-repo/examples/save_reminder
 install: Installed kit save_reminder, off. Turn it on with operandi.kit.enable id:save_reminder if you trust it: kits can run programs.
 list: 1 kits: save_reminder 1.0.0 (off, Python, commands save_reminder.check)
