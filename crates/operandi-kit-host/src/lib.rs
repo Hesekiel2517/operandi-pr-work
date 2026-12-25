@@ -11,6 +11,7 @@ mod evaluation;
 mod jobs;
 mod mesh_positions;
 mod shown;
+mod tool_meshes;
 mod workers;
 
 pub use callbacks::CallbackPort;

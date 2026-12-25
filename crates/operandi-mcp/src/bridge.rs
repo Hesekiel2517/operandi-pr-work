@@ -1273,9 +1273,11 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
     let ids = |v: &[&str]| json!(v);
     def(
         "tool_run",
-        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); poly.extrude uses extent (m); poly.bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); poly.smshift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice, poly.julienne (Polygon Axis Slice, the Edit panel's Dice) and poly.loopSlice (Loop Slice: several edge loops across each ring at once, e.g. {\"tool\": \"poly.loopSlice\", \"params\": {\"slice\": {\"count\": 3}}} on a selected edge) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min.",
+        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); poly.extrude uses extent (m); poly.bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); poly.smshift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice, poly.julienne (Polygon Axis Slice, the Edit panel's Dice) and poly.loopSlice (Loop Slice: several edge loops across each ring at once, e.g. {\"tool\": \"poly.loopSlice\", \"params\": {\"slice\": {\"count\": 3}}} on a selected edge) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min. A kit's tool is kit.<kit id>.<tool id>; its params are its own values by key (metres, radians, fractions, a choice as its index), and a wrong name answers with the right ones.",
         json!({"type": "object", "properties": {
-            "tool": {"enum": ids(tool_ids)},
+            // A kit can be turned on after this list was read, so its tools
+            // match by their shape; tool_run checks the name and the values.
+            "tool": {"anyOf": [{"enum": ids(tool_ids)}, {"type": "string", "pattern": "^kit\\."}]},
             "params": {"type": "object", "properties": {
                 "position": described(&vec3, "Primitive centre, metres."),
                 "size": described(&vec3, "prim.cube: FULL edge lengths, metres."),
@@ -1306,7 +1308,7 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                 "bridge": bridge_schema(),
             "transform_options": crate::transform_options::schema(),
                 "tweak": tweak_schema()
-            }, "additionalProperties": false},
+            }},
             "action_center": {"type": "object", "description": "Run this call under this Action Center (the earlier one comes back after): mode none, auto, selection, selection_auto_axis, border, element or screen (both need center [x, y, z], world metres: a manual centre), origin, local, parent, pivot, pivot_center_parent_axis, item_world, item_local, item_parent, or part (each part about a spot on its own world box: box center, bottom, top, back, front, left or right; source island, partTag or allSel); axis world (default; each mode's own for border, local, parent, pivot and the item modes), origin (World always), selection, parent, item, local, xz, yz, xy, or element with normal [x, y, z].", "properties": {
                 "mode": {"type": "string"}, "center": vec3, "axis": {"type": "string"}, "normal": vec3,
                 "box": {"type": "string"}, "source": {"type": "string"}
@@ -2361,6 +2363,8 @@ pub(crate) fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> 
 fn unknown_tool(given: &str) -> String {
     let mut names: Vec<&str> = TOOLS.iter().map(|(name, _)| *name).collect();
     names.extend(SESSION_TOOLS);
+    let kits = operandi_core::kit_tools::on();
+    names.extend(kits.iter().map(|tool| tool.info().name.as_str()));
     format!(
         "Unknown tool {given}; tool_run's tools: {}",
         names.join(", ")
@@ -2399,6 +2403,7 @@ fn tool_run_with(
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(id))
         .map(|&(_, t)| t)
+        .or_else(|| operandi_core::kit_tools::named(id).map(Tool::Kit))
         .ok_or_else(|| unknown_tool(id))?;
     e.dispatch(Command::Activate(tool))?;
     // BRQ-01 / PF-12: options not given take the tool's Reset values, not
@@ -2489,6 +2494,11 @@ fn apply_tool_param(
     key: &str,
     value: &Value,
 ) -> Result<()> {
+    if let Tool::Kit(_) = tool {
+        // The kit's own values; the preview refuses what it doesn't have.
+        p.kit.insert(key.to_owned(), value.clone());
+        return Ok(());
+    }
     match key {
         "slide" => {}
         "slice" if !crate::slices::keys(tool).is_empty() => {}

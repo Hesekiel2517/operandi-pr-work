@@ -96,6 +96,7 @@ impl Editor {
             params,
             applied: false,
             preview_error: None,
+            kit_waiting: Vec::new(),
             point_copy_drag: false,
             pivots: Default::default(),
             morph_on_base: false,
@@ -320,7 +321,12 @@ impl Editor {
         // Bend v2 (BN-02, BN-24 revised): the pivot is the action centre
         // and the spine is fitted from it over the target's box.
         let mut bend_frame = None;
-        let params = if t == Tool::Bend {
+        let params = if let Tool::Kit(tool) = t {
+            Parameters {
+                kit: tool.start_values(&params.kit),
+                ..params
+            }
+        } else if t == Tool::Bend {
             let plane = self.scene.workplane.plane;
             // With Symmetry on, the centre and spine come from the side the
             // user works on; the other side bends with the mirror image
@@ -483,6 +489,11 @@ impl Editor {
         // The action-centre layer: a tool that needs the neutral context
         // refuses any other, and the modes its card leaves out.
         let card = t.card();
+        if card.family == crate::tool_card::Family::Kit
+            && !card.modes.contains(self.scene.selection.mode)
+        {
+            return Err(format!("{} works in {}", t.label(), card.modes.describe()));
+        }
         if card.layers.action_centre == crate::tool_card::ActionCentre::Neutral
             && (!card.modes.contains(self.scene.selection.mode)
                 || self.action_context != crate::ActionContext::default()

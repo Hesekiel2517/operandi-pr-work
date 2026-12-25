@@ -2,12 +2,13 @@
 # Whole meshes
 
 `operandi.Mesh` is a whole mesh in Python: points, polygons, materials,
-parts, UVs, weights, colors, morphs and edge weights. A kit gets one in two
-places:
+parts, UVs, weights, colors, morphs and edge weights. A kit gets one in
+three places:
 
 | Where | How |
 |---|---|
 | A step in the **Mesh Stack** | A `[[meshop]]` with `effect = "mesh"` (API 4) or `data = "full"` (API 2 and 3). See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
+| A modeling tool | A `[[tool]]` (API 4). See [modeling tools](tools.md). |
 | A command, a timer or a script | `operandi.mesh_read()` and `operandi.mesh_write(mesh)` |
 
 One rule holds everywhere: **what you leave alone stays as it is.** Change
@@ -68,9 +69,10 @@ Operandi also tells you these. Changing them does nothing:
 
 | Attribute | Holds |
 |---|---|
-| `selected` | What a step should work on, or `None` for the whole mesh |
+| `selected` | What a step or a tool should work on, or `None` for the whole mesh. A tool can set it, to choose what is selected afterwards. |
 | `selected_element` | `"polygon"`, `"point"` or `"edge"`: what the numbers in `selected` count. An edge is a pair of points. |
 | `falloff` | A weight from 0 to 1 per point, or `None` for 1 everywhere |
+| `mirror_points` | For a tool that uses Symmetry: the point on the other side, or `None`, per point |
 | `inputs` | A step's linked items, each a mesh in this item's space |
 | `current_uvs` | The name of the selected UV map |
 | `item`, `name`, `world` | The item, its name and its place: the X, Y and Z axes and the position (`world[3]`), four numbers each |

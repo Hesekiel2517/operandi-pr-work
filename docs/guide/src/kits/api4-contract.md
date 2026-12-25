@@ -386,6 +386,9 @@ The Python worker requests `tool.input@1`, `ui.widget@1`, `scene.events@1`
 and `scene.channels.edit@1` in its manifest. The host still verifies the
 request's document, generation and revision. The edit capability permits
 built-in item channel edits. Event replies are read-only acknowledgements.
+For a tool that changes a mesh, a `[[tool]]` table is less work: see
+[modeling tools](tools.md).
+
 ## Run channel drivers in the Schematic
 
 A channel driver reads sampled channels and supplies values to other channels.

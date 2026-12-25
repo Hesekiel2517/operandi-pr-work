@@ -245,11 +245,12 @@ fn summary_lines(m: &KitManifest) -> Vec<String> {
         lines.push(format!("Note: {notice}"));
     }
     let adds = kit_adds(m);
-    lines.push(if adds.is_empty() {
-        "Adds nothing yet".into()
-    } else {
-        format!("Adds {}", adds.join("; "))
-    });
+    if !adds.is_empty() {
+        lines.push(format!("Adds {}", adds.join("; ")));
+    } else if k.api_version < MANIFEST_API {
+        // What a worker's own tables add is listed with its review.
+        lines.push("Adds nothing yet".into());
+    }
     if !m.permissions.is_empty() {
         lines.push(format!("Reaches: it {}", m.permissions.describe()));
     }

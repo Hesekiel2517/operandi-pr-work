@@ -8,6 +8,7 @@
 //! (`mesh_carry/sourced.rs`). A reply that doesn't add up is refused whole.
 use super::{REPLICA_MAPS, kind_of};
 use crate::geometry::mesh_carry::sourced::{Lineage, carry_edges_and_flags, sourced};
+use crate::meshop_types::SelElement;
 use crate::topology::edge_key;
 use crate::{CurveKind, Face, Mesh, MeshCrease, PolygonRepresentation, Result, Tag, TypedMap};
 use glam::{DVec2, DVec3, DVec4};
@@ -23,6 +24,74 @@ pub struct Applied {
     pub same_elements: bool,
     /// What the person should know about data that couldn't follow.
     pub notes: Vec<String>,
+    /// What the kit selected on its mesh, if it says so. Only a tool reads
+    /// it, so for anything else a wrong one does no harm.
+    picked: Result<Option<Picked>>,
+    /// The input point and polygon each one came from, when they changed.
+    came_from: Option<Lineage>,
+}
+
+/// A selection on a mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Picked {
+    Points(Vec<u32>),
+    /// Each edge's lower point first.
+    Edges(Vec<(u32, u32)>),
+    Polygons(Vec<u32>),
+}
+
+impl Picked {
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Points(picked) | Self::Polygons(picked) => picked.is_empty(),
+            Self::Edges(picked) => picked.is_empty(),
+        }
+    }
+
+    /// The elements as numbers on `mesh`: an edge's is its place in
+    /// `mesh.edges()`.
+    pub(crate) fn numbers(&self, mesh: &Mesh) -> (SelElement, Vec<u32>) {
+        match self {
+            Self::Points(picked) => (SelElement::Point, picked.clone()),
+            Self::Polygons(picked) => (SelElement::Polygon, picked.clone()),
+            Self::Edges(picked) => {
+                let picked: HashSet<(u32, u32)> = picked.iter().copied().collect();
+                let edges = (0..).zip(mesh.edges());
+                let numbers = edges.filter(|(_, e)| picked.contains(e)).map(|(i, _)| i);
+                (SelElement::Edge, numbers.collect())
+            }
+        }
+    }
+}
+
+impl Applied {
+    /// What is selected on the mesh: what the kit says, else what came from
+    /// `before`, the selection on its input. `None` leaves it as it was.
+    pub fn selection(&self, before: Option<&Picked>) -> Result<Option<Picked>> {
+        if let Some(picked) = self.picked.clone()? {
+            return Ok(Some(picked));
+        }
+        let (Some(lineage), Some(before)) = (&self.came_from, before) else {
+            return Ok(None);
+        };
+        Ok(Some(match before {
+            Picked::Points(old) => {
+                Picked::Points(lineage.points_from(&old.iter().copied().collect()))
+            }
+            Picked::Polygons(old) => {
+                let new = lineage.polygon_set(&old.iter().copied().collect());
+                Picked::Polygons(new.into_iter().collect())
+            }
+            Picked::Edges(old) => {
+                let old: HashSet<(u32, u32)> = old.iter().copied().collect();
+                let new = self.mesh.edges().into_iter();
+                Picked::Edges(
+                    new.filter(|&edge| lineage.edge(edge).is_some_and(|e| old.contains(&e)))
+                        .collect(),
+                )
+            }
+        }))
+    }
 }
 
 /// The mesh of the reply `bytes`. `input` is the mesh the kit got, and
@@ -44,10 +113,13 @@ pub fn apply(bytes: &[u8], input: &Mesh, basis: u64) -> Result<Applied> {
             uv_maps: input.uv_maps.clone(),
             attributes: input.attributes.clone(),
         };
+        let mesh = reply.with_data(mesh, None)?;
         return Ok(Applied {
-            mesh: reply.with_data(mesh, None)?,
+            picked: reply.picked(&mesh),
+            mesh,
             same_elements,
             notes: Vec::new(),
+            came_from: None,
         });
     }
     let loops = loops.unwrap_or_else(|| input.faces.iter().map(|f| f.vertices.clone()).collect());
@@ -72,10 +144,13 @@ pub fn apply(bytes: &[u8], input: &Mesh, basis: u64) -> Result<Applied> {
     };
     let mesh = sourced(input, points, loops, &lineage, &new);
     let notes = reply.lost_corners(&lineage, mesh.faces.len());
+    let mesh = reply.with_data(mesh, Some(&lineage))?;
     Ok(Applied {
-        mesh: reply.with_data(mesh, Some(&lineage))?,
+        picked: reply.picked(&mesh),
+        mesh,
         same_elements,
         notes: notes.into_iter().collect(),
+        came_from: Some(lineage),
     })
 }
 
@@ -125,6 +200,55 @@ impl<'a> Reply<'a> {
 
     fn given(&self, kind: u32) -> Option<&Stream> {
         self.packet.find(MAIN, kind).filter(|s| !s.keeps())
+    }
+
+    /// The selection the reply gives, which only a tool uses.
+    fn picked(&self, mesh: &Mesh) -> Result<Option<Picked>> {
+        let Some(entry) = self.given(stream::SELECTED) else {
+            return Ok(None);
+        };
+        let inside = |index: u32, count: usize, what: &str| {
+            if (index as usize) < count {
+                Ok(index)
+            } else {
+                Err(format!(
+                    "The kit selects {what} {index}, but its mesh has {count}"
+                ))
+            }
+        };
+        let points = mesh.vertices.len();
+        let single = |count, what| -> Result<Vec<u32>> {
+            let mut picked = self
+                .packet
+                .rows::<u32, 1>(entry)?
+                .map(|[index]| inside(index, count, what))
+                .collect::<Result<Vec<_>>>()?;
+            picked.sort_unstable();
+            picked.dedup();
+            Ok(picked)
+        };
+        Ok(Some(match entry.domain {
+            domain::POINT => Picked::Points(single(points, "point")?),
+            domain::POLYGON => Picked::Polygons(single(mesh.faces.len(), "polygon")?),
+            domain::EDGE => {
+                let there: HashSet<(u32, u32)> = mesh.edges().into_iter().collect();
+                let mut picked = Vec::new();
+                for [a, b] in self.packet.rows::<u32, 2>(entry)? {
+                    let edge = edge_key(a, b);
+                    if !there.contains(&edge) {
+                        return Err(format!(
+                            "The kit selects the edge between points {a} and {b}, which its mesh \
+                             doesn't have"
+                        ));
+                    }
+                    picked.push(edge);
+                }
+                picked.sort_unstable();
+                picked.dedup();
+                Picked::Edges(picked)
+            }
+            _ => return Err("The kit's selection isn't of points, edges or polygons".into()),
+        }))
     }
 
     fn mentioned(&self, kind: u32) -> bool {
@@ -836,6 +960,7 @@ fn known(kind: u32) -> bool {
                 | stream::CREASE_WEIGHTS
                 | stream::SELECTED
                 | stream::FALLOFF
+                | stream::MIRROR_POINTS
                 | stream::SOURCE_POINTS
                 | stream::SOURCE_POLYGONS
                 | stream::ITEM_ID

@@ -6,6 +6,7 @@ use operandi_core::eval_state::RuntimeHost;
 use operandi_core::kits::kit_contract::KitContract;
 use operandi_core::kits::kit_driver_package::DriverContribution;
 use operandi_core::kits::kit_items::{KitItemKind, set_worker_item_kinds};
+use operandi_core::kits::kit_tool_decl::ToolDecl;
 use operandi_core::kits::kit_worker_package::{
     EntryPoint, Interaction, WorkerPackage, WorkerStage,
 };
@@ -45,9 +46,12 @@ pub struct Polled {
 /// A kit whose program runs.
 pub struct RunningKit<'a> {
     pub id: &'a str,
+    pub name: &'a str,
     pub generation: KitGeneration,
     pub interaction: &'a Interaction,
     pub writes_channels: bool,
+    /// Its `[[tool]]`s.
+    pub tools: &'a [ToolDecl],
     pub callbacks: CallbackPort,
     pub evaluation: EvaluationPort,
 }
@@ -157,9 +161,11 @@ impl Workers {
         self.kits.iter().filter_map(|(id, kit)| match &kit.state {
             State::Running(running) => Some(RunningKit {
                 id,
+                name: &kit.name,
                 generation: running.generation,
                 interaction: &kit.interaction,
                 writes_channels: kit.writes_channels,
+                tools: kit.contract.as_ref().map_or(&[], |c| &c.tools),
                 callbacks: running.callbacks.port(),
                 evaluation: running.port(),
             }),
@@ -359,6 +365,7 @@ impl Workers {
                 State::Running(running) => match running.poll() {
                     Ok((pending, notices)) => {
                         active = pending;
+                        running.release_tool_meshes();
                         jobs::receive(id, notices);
                         None
                     }

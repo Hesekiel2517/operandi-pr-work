@@ -80,6 +80,18 @@ impl Lineage {
         self.polygons[f].map(|old| old as usize)
     }
 
+    /// New points whose source is in `set`, in order.
+    pub(crate) fn points_from(&self, set: &BTreeSet<u32>) -> Vec<u32> {
+        (0..self.points.len() as u32)
+            .filter(|&p| self.points[p as usize].is_some_and(|old| set.contains(&old)))
+            .collect()
+    }
+
+    /// The old edge, or gap, between the sources of an edge's two points.
+    pub(crate) fn edge(&self, (a, b): (u32, u32)) -> Option<(u32, u32)> {
+        Some(edge_key(self.points[a as usize]?, self.points[b as usize]?))
+    }
+
     /// Whether nothing came from the old mesh.
     pub(crate) fn unrelated(&self) -> bool {
         self.points.iter().all(Option::is_none) && self.polygons.iter().all(Option::is_none)
@@ -137,7 +149,7 @@ impl Lineage {
     }
 
     /// New polygons whose source is in `set`.
-    fn polygon_set(&self, set: &BTreeSet<u32>) -> BTreeSet<u32> {
+    pub(crate) fn polygon_set(&self, set: &BTreeSet<u32>) -> BTreeSet<u32> {
         self.polygons
             .iter()
             .enumerate()

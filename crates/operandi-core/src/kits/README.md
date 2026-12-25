@@ -30,13 +30,18 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
   protocol 2.
 - `kit_settings.rs`: what a kit keeps between sessions (what it keeps in
   the scene is `scene_items/kit_scene_data.rs`).
+- `kit_tool_decl.rs`, `kit_tools.rs`, `kit_tool_background.rs`: `[[tool]]`,
+  a modeling tool from a kit. Its live preview is
+  `editor/preview_kit.rs`; the kit's process is asked by
+  `operandi-kit-host`.
 - `kit_reference.rs`: reading reference-style kit folders and printing a
   port report (`operandi.kit.check`).
 
 ## Testing
 
 `tests/kits.rs`, `kit_commands.rs`, `kit_packages.rs`, `kit_reference.rs`,
-`kit_renderers.rs`, `kit_live.rs`, `kit_reach.rs`, `taz_kits.rs`.
+`kit_renderers.rs`, `kit_live.rs`, `kit_reach.rs`, `kit_tools.rs`,
+`taz_kits.rs`.
 
 ## Gotchas
 

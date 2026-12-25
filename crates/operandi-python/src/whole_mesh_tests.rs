@@ -3,7 +3,7 @@
 use super::*;
 use operandi_core::command_line::run_line;
 use operandi_core::evaluate::Purpose;
-use operandi_core::kits::mesh_packet::{Outgoing, apply};
+use operandi_core::kits::mesh_packet::{Outgoing, Picked, apply};
 use operandi_core::{Command, Mesh};
 
 fn ok(e: &mut Editor, code: &str) -> String {
@@ -428,6 +428,143 @@ def step(mesh, values, context):
         let said = stepped(code, &input, None).unwrap_err();
         assert!(said.contains(why) && !said.contains('\n'), "{said}");
     }
+}
+
+/// A tool's function on packets as the kit's process gets them: `calls` are
+/// the arguments' `tool` part and whether the mesh comes along.
+fn tool_calls(
+    code: &str,
+    out: &Outgoing<'_>,
+    calls: &[(serde_json::Value, bool)],
+) -> Vec<Result<Vec<u8>, String>> {
+    use pyo3::prelude::*;
+    use pyo3::types::PyModule;
+    embed::ensure().unwrap();
+    let code = std::ffi::CString::new(code).unwrap();
+    let function = Python::attach(|py| {
+        let module = PyModule::from_code(py, &code, c"tool.py", c"a_tool").unwrap();
+        module.getattr("tool").unwrap().unbind()
+    });
+    let packet = out.encode().unwrap();
+    let call = |(tool, with_mesh): &(serde_json::Value, bool)| {
+        let arguments = serde_json::json!({
+            "values": {"height": 1.5}, "seconds": null, "tool": tool,
+        });
+        let sent = if *with_mesh { &packet[..] } else { &[] };
+        whole_mesh::evaluate(&function, &arguments, sent)
+    };
+    calls.iter().map(call).collect()
+}
+
+#[test]
+fn a_tool_sees_its_context_and_the_mirror_points() {
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let partners = [Some(2), None, Some(0), None, None, None];
+    let mut out = Outgoing::new(&input, 71);
+    out.partners = Some(&partners);
+    let code = "def tool(mesh, values, context):
+    assert context.time is None
+    center = context.action_center
+    assert center.position == (1.0, 2.0, 3.0) and center.axes[2] == (0.0, 0.0, 1.0)
+    assert context.symmetry.mirror((3.0, 5.0, 0.0)) == (-1.0, 5.0, 0.0)
+    assert list(mesh.mirror_points) == [2, None, 0, None, None, None]
+    assert mesh.selected is None
+    mesh.points[0] = (0, 0, values['height'])";
+    let context = serde_json::json!({
+        "action_center": {
+            "position": [1.0, 2.0, 3.0],
+            "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        },
+        "symmetry": {"normal": [1.0, 0.0, 0.0], "offset": 1.0},
+    });
+    let tool = serde_json::json!({"input": 71, "context": context});
+    let made = tool_calls(code, &out, &[(tool, true)]).remove(0).unwrap();
+    let made = apply(&made, &input, 71).unwrap();
+    assert_eq!(made.mesh.vertices[0].z, 1.5);
+    assert_eq!(made.selection(None), Ok(None), "it set no selection");
+
+    // Without the layers there is nothing to see.
+    let code = "def tool(mesh, values, context):
+    assert context.action_center is None and context.symmetry is None
+    assert mesh.mirror_points is None";
+    let tool = serde_json::json!({"input": 72, "context": {}});
+    let out = Outgoing::new(&input, 72);
+    tool_calls(code, &out, &[(tool, true)]).remove(0).unwrap();
+}
+
+#[test]
+fn a_tool_can_choose_what_is_selected_on_its_result() {
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let mut out = Outgoing::new(&input, 73);
+    out.selection = Some((operandi_core::meshop_types::SelElement::Polygon, &[1]));
+    let tool = serde_json::json!({"input": 73, "context": {}});
+    let selected = |code: &str| {
+        let made = tool_calls(code, &out, &[(tool.clone(), true)]).remove(0);
+        apply(&made.unwrap(), &input, 73)
+            .unwrap()
+            .selection(None)
+            .unwrap()
+    };
+    assert_eq!(selected("def tool(mesh, values, context): pass"), None);
+    let chosen = selected("def tool(mesh, values, context): mesh.selected = [0]");
+    assert_eq!(chosen, Some(Picked::Polygons(vec![0])));
+}
+
+#[test]
+fn a_tools_mesh_is_sent_once_and_kept_until_told() {
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let out = Outgoing::new(&input, 74);
+    let code = "def tool(mesh, values, context):
+    assert mesh.points[0][2] == 0.0, 'every call gets the mesh as it was sent'
+    mesh.points[0] = (0, 0, values['height'])";
+    let tool = serde_json::json!({"input": 74, "context": {}});
+    let forget = serde_json::json!({"forget": [74]});
+    let calls = [
+        (tool.clone(), true),
+        (tool.clone(), false),
+        (forget, false),
+        (tool, false),
+    ];
+    let answers = tool_calls(code, &out, &calls);
+    for answer in &answers[..2] {
+        let made = apply(answer.as_ref().unwrap(), &input, 74).unwrap();
+        assert_eq!(made.mesh.vertices[0].z, 1.5);
+    }
+    assert_eq!(answers[2].as_ref().unwrap(), &Vec::<u8>::new());
+    assert!(answers[3].is_err(), "it is gone");
+}
+
+/// The example kit's function, on what a worker sends it.
+#[test]
+fn the_panel_press_example_makes_a_border_and_a_middle() {
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let press = include_str!("../../../examples/kits/panel_press/press.py");
+    let code = format!(
+        "{press}\ndef tool(mesh, values, context):\n    \
+         press(mesh, dict(width=0.25, depth=0.5, turn=0.0, border='Trim'), context)"
+    );
+    let mut out = Outgoing::new(&input, 75);
+    out.selection = Some((operandi_core::meshop_types::SelElement::Polygon, &[1]));
+    let tool = serde_json::json!({"input": 75, "context": {}});
+    let made = tool_calls(&code, &out, &[(tool, true)]).remove(0).unwrap();
+    let made = apply(&made, &input, 75).unwrap().mesh;
+    made.validate().unwrap();
+    assert_eq!((made.vertices.len(), made.faces.len()), (10, 6));
+    assert_eq!(made.faces[0], input.faces[0]);
+    let middle = &made.faces[1];
+    assert_eq!(
+        (middle.material.as_str(), &middle.part),
+        ("Blue", &Some("Lid".into()))
+    );
+    let corners = middle.vertices.iter().map(|&p| made.vertices[p as usize]);
+    let corners: Vec<_> = corners.map(|p| (p.x, p.y, p.z)).collect();
+    let expected = [(1.25, 0.25), (1.75, 0.25), (1.75, 0.75), (1.25, 0.75)];
+    assert_eq!(corners, expected.map(|(x, y)| (x, y, 0.5)));
+    assert!(made.faces[2..].iter().all(|f| f.material == "Trim"));
 }
 
 /// A function that hears of changes may look at a mesh, not write one.

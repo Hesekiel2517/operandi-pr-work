@@ -966,8 +966,13 @@ fn a_kit_s_notice_shows_before_it_is_turned_on() {
             .unwrap_or_else(|| panic!("{message}"));
         assert!(note < message.find("run programs").unwrap(), "{message}");
     }
-    let plain = KitManifest::parse(&toml("")).unwrap();
-    assert!(!crate::kit_manager::install_message(&plain, None).contains("Note:"));
+    let mut plain = KitManifest::parse(&toml("")).unwrap();
+    let message = crate::kit_manager::install_message(&plain, None);
+    assert!(!message.contains("Note:"));
+    assert!(message.contains("Adds nothing yet"));
+    // A worker's tools and callbacks are listed with its review instead.
+    plain.kit.api_version = 4;
+    assert!(!crate::kit_manager::turn_on_message(&plain).contains("Adds nothing"));
 }
 
 #[test]

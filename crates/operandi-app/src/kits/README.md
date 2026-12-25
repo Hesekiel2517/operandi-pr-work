@@ -26,6 +26,9 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
   tools and widgets (`kit_worker/tool.rs`, `surfaces.rs`), when their
   approval is checked and the developing switch (`approval.rs`). Their
   processes are `operandi-kit-host`'s.
+- `kit_tool_commands.rs`: starting a kit's `[[tool]]` and its place in the
+  Kits menu. Its previews run from `kit_worker/live_tools.rs`; the panel is
+  `tools/kit_tool_form.rs`, the handles `viewport/kit_tool_handles.rs`.
 - `kit_picture.rs`: keeps a broken kit picture from taking the app down.
 
 ## Testing

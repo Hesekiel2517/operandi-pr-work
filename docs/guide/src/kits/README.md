@@ -43,7 +43,8 @@ tutorial closest to what you want.
 | A new kind of material | `[[material]]` | 3 | [Kit materials](materials.md) |
 | Another renderer | `[[renderer]]` | 3 | [Renderers](renderers.md) |
 | A Hydra renderer plug-in | `[hydra]` | 3 | [kit.toml reference](manifest.md#hydra) |
-| A tool you drag in the 3D view, a channel driver, an item that draws itself | a worker | 4 | [API 4 worker kits](api4-contract.md) |
+| A modeling tool with drags, handles and Tool Properties | `[[tool]]` | 4 | [Modeling tools](tools.md) |
+| A channel driver, an item that draws itself, a tool that reacts to every click | a worker | 4 | [API 4 worker kits](api4-contract.md) |
 
 **API** is the `api_version` your `kit.toml` needs. Write the lowest one
 that has everything you use, so the kit runs on more versions of Operandi.
@@ -86,6 +87,7 @@ Knowing this before you start saves an afternoon:
 | [`off_import`](https://github.com/operandi3d/operandi/tree/main/examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`command_macro`](https://github.com/operandi3d/operandi/tree/main/examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
+| [`panel_press`](https://github.com/operandi3d/operandi/tree/main/examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 

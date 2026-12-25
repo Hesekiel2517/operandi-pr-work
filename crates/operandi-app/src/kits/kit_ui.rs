@@ -416,7 +416,7 @@ impl Operandi {
             };
             item(line_action(line), label.to_owned(), why, lit, String::new())
         };
-        if let Some(menu) = kits_menu(&self.kit_ui.menus, &make) {
+        if let Some(menu) = kits_menu(&self.kit_menu_entries(), &make) {
             let at = menus
                 .iter()
                 .position(|m| m.id == "menu.help")

@@ -35,6 +35,13 @@ fn initialize(stage: &Path, outbox: &Outbox) -> Result<Loaded> {
         .map(|op| (evaluation_of(op), op.callback()))
         .chain(
             package
+                .contract()
+                .tools
+                .iter()
+                .map(|tool| (EvaluationKind::Mesh, tool.evaluate.as_str())),
+        )
+        .chain(
+            package
                 .drivers()
                 .iter()
                 .map(|driver| (EvaluationKind::ChannelDriver, driver.callback.as_str())),

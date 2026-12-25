@@ -5,7 +5,7 @@
 //! needs are in docs/guide/src/kits/mesh-packet.md.
 //!
 //! Every way a kit gets a mesh uses this one packet: Mesh Stack steps with
-//! `effect = "mesh"` or `data = "full"`, and `operandi.mesh_read` and
+//! `effect = "mesh"` or `data = "full"`, a kit's tools, and `operandi.mesh_read` and
 //! `mesh_write`.
 use crate::duplication::replicator::{MEMBER_MAP, ROTATION_MAP, SCALE_MAP};
 use crate::meshop_types::{OpContext, SelElement};
@@ -22,7 +22,7 @@ pub mod item;
 mod reply;
 #[cfg(test)]
 mod tests;
-pub use reply::{Applied, apply};
+pub use reply::{Applied, Picked, apply};
 
 /// A mesh linked to a step, already in the space of the step's item.
 pub struct LinkedMesh {
@@ -32,7 +32,7 @@ pub struct LinkedMesh {
 }
 
 /// The item a mesh was read from.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub item: u64,
     pub name: String,
@@ -48,6 +48,8 @@ pub struct Outgoing<'a> {
     pub selection: Option<(SelElement, &'a [u32])>,
     /// The step's falloff at each point; `None` is 1 everywhere.
     pub falloff: Option<Vec<f64>>,
+    /// Each point's mirror partner, for a tool with symmetry on.
+    pub partners: Option<&'a [Option<u32>]>,
     pub links: Vec<LinkedMesh>,
     pub place: Option<&'a Place>,
     /// For a subdivided mesh, the cage polygon each polygon came from.
@@ -61,6 +63,7 @@ impl<'a> Outgoing<'a> {
             basis,
             selection: None,
             falloff: None,
+            partners: None,
             links: Vec::new(),
             place: None,
             cage: None,
@@ -78,6 +81,7 @@ impl<'a> Outgoing<'a> {
             basis: next_basis(),
             selection: ctx.selection.map(|picked| (ctx.element, picked)),
             falloff,
+            partners: None,
             links: ctx
                 .sources()?
                 .into_iter()
@@ -110,6 +114,12 @@ impl<'a> Outgoing<'a> {
                 weights.iter().map(|&w| [w]),
             );
         }
+        if let Some(partners) = self.partners {
+            out.writer.write(
+                Label::new(MAIN, stream::MIRROR_POINTS, domain::POINT),
+                partners.iter().map(|partner| [partner.unwrap_or(NONE)]),
+            );
+        }
         if let Some(place) = self.place {
             out.place(MAIN, place)?;
         }
@@ -131,7 +141,7 @@ impl<'a> Outgoing<'a> {
 /// A basis no other packet of a step has. Scene meshes use their slot's
 /// content stamp instead, which counts separately; the two never meet, since
 /// a step's reply is only ever compared with its own request.
-fn next_basis() -> u64 {
+pub(super) fn next_basis() -> u64 {
     static BASIS: AtomicU64 = AtomicU64::new(1);
     BASIS.fetch_add(1, Ordering::Relaxed)
 }

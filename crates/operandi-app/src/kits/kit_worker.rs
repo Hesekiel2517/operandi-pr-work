@@ -4,11 +4,13 @@
 mod approval;
 #[cfg(test)]
 mod jobs_tests;
+mod live_tools;
 mod surfaces;
 mod tool;
 
 use crate::{Operandi, Result, command};
 use eframe::egui;
+use operandi_core::kit_tool_background::Background;
 use operandi_core::kits::kit_folder::KitState;
 use operandi_core::kits::kit_manifest::check_id;
 use operandi_core::kits::kit_worker_package::{WorkerPackage, is_worker_folder};
@@ -24,6 +26,8 @@ pub(crate) struct Adapters {
     surfaces: BTreeMap<String, surfaces::Attached>,
     tool: Option<tool::LiveTool>,
     document: Option<Document>,
+    /// The previews the kits' `[[tool]]` tools still work on.
+    previews: Background,
 }
 
 impl Adapters {
@@ -133,6 +137,7 @@ impl Operandi {
             self.kit_manager.stale();
         }
         self.kit_item_draw_frame(ctx);
+        self.kit_tool_frame(ctx);
     }
 
     pub(super) fn enable_reviewed_worker(&mut self, id: String, digest: String) {

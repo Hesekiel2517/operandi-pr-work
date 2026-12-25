@@ -17,7 +17,7 @@
 pub const MAGIC: [u8; 8] = *b"OPDIMESH";
 /// A reader refuses another major version; a minor one only adds streams.
 pub const MAJOR: u32 = 1;
-pub const MINOR: u32 = 0;
+pub const MINOR: u32 = 1;
 /// Bytes in this version's header and in one row of its table. Both are
 /// written into the packet, so either can grow without a new major version.
 pub const HEADER_BYTES: usize = 64;
@@ -67,6 +67,9 @@ pub mod stream {
     /// The step's falloffs: a weight per point, 0 to 1 (f64). No stream
     /// means every point has weight 1.
     pub const FALLOFF: u32 = 51;
+    /// Each point's mirror partner (u32, [`super::NONE`] for a point with
+    /// none), for a tool while Symmetry is on. Since 1.1.
+    pub const MIRROR_POINTS: u32 = 52;
     /// Which input point or polygon each one in the reply came from (u32,
     /// [`super::NONE`] for a new one).
     pub const SOURCE_POINTS: u32 = 60;

@@ -177,6 +177,10 @@ turn off
 after a restart: 1 kits: off_import 1.0.0 (on, imports .off)
 remove: Removed kit off_import
 
+== in-repo/examples/panel_press
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/save_reminder
 install: Installed kit save_reminder, off. Turn it on with operandi.kit.enable id:save_reminder if you trust it: kits can run programs.
 list: 1 kits: save_reminder 1.0.0 (off, Python, commands save_reminder.check)

@@ -106,6 +106,9 @@ def inflate(mesh, values, time):
   `mesh.falloff`; the function applies it.
 - `mesh.inputs` are the linked items, whole as well.
 
+A [modeling tool](tools.md) with `meshop = true` is a step like this
+as well, with one function for both.
+
 An API 4 kit writes `callback` and `effect = "mesh"` instead, and its
 function runs in the kit's own program, so a slow one doesn't hold up
 anything else in Python:

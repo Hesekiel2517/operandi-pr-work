@@ -20,7 +20,7 @@ from collections.abc import MutableMapping as _MutableMapping
 from collections.abc import MutableSequence as _MutableSequence
 
 _MAGIC = b"OPDIMESH"
-_MAJOR, _MINOR = 1, 0
+_MAJOR, _MINOR = 1, 1
 _HEADER = _struct.Struct("<8sIIIIQQQIIQ")
 _ENTRY = _struct.Struct("<IIIIIIIIQQQQ")
 _NONE = 0xFFFFFFFF
@@ -32,7 +32,7 @@ _FACE_MATERIAL, _FACE_PART, _FACE_KIND, _FACE_FLAGS = 13, 14, 15, 16
 _MAP_UV, _MAP_WEIGHT, _MAP_COLOR, _MAP_MORPH = 20, 21, 22, 23
 _ROTATIONS, _SCALES, _MEMBERS = 30, 31, 32
 _CREASE_EDGES, _CREASE_WEIGHTS = 40, 41
-_SELECTED, _FALLOFF = 50, 51
+_SELECTED, _FALLOFF, _MIRROR_POINTS = 50, 51, 52
 _SOURCE_POINTS, _SOURCE_POLYGONS = 60, 61
 _ITEM_ID, _ITEM_WORLD = 70, 71
 
@@ -41,6 +41,7 @@ _KEEP, _RGBA, _ABSOLUTE, _CURRENT = 1, 2, 4, 8
 _SMOOTH, _SAME_ENDS = 1, 8
 _UNSAID = 255
 _DOMAIN_NAMES = {_POINT: "point", _POLYGON: "polygon", _EDGE: "edge"}
+_ELEMENT_DOMAINS = {name: domain for domain, name in _DOMAIN_NAMES.items()}
 
 # The number types: the packet's code by array typecode, and back.
 _CODES = {"B": 1, "I": 2, "Q": 3, "d": 4}
@@ -326,6 +327,14 @@ class _Lazy(_MutableSequence):
 
     def __repr__(self):
         return f"<{len(self)} {self._what}>"
+
+
+class _Partners(_Lazy):
+    """Each point's mirror partner, None for a point without one."""
+
+    def __init__(self, view):
+        super().__init__(
+            len(view), lambda i: None if view[i] == _NONE else view[i], "mirror points")
 
 
 class _Unsaid(_Lazy):
@@ -931,6 +940,8 @@ class Mesh:
                   mesh; `selected_element` is "polygon", "point" or "edge"
                   (an edge is a pair of points)
     falloff       a weight per point from 0 to 1, or None for 1 everywhere
+    mirror_points for a tool while Symmetry is on: each point's partner on
+                  the other side, or None
     inputs        the step's linked items as meshes, in this item's space
     cage_polygons for a subdivided mesh, the polygon of the unsmoothed one
                   that each polygon came from
@@ -942,7 +953,7 @@ class Mesh:
 
     # A misspelt attribute is an error, not lost.
     __slots__ = ("_basis", "_kept", "_keeping", "_packet", "_raw", "_own", "_came", "selected",
-                 "selected_element", "falloff", "inputs", "item", "name", "world",
+                 "selected_element", "falloff", "mirror_points", "inputs", "item", "name", "world",
                  "cage_polygons", "source_points", "source_polygons")
 
     def __init__(self, points=(), polygons=(), **data):
@@ -957,6 +968,7 @@ class Mesh:
         self.selected = None
         self.selected_element = "polygon"
         self.falloff = None
+        self.mirror_points = None
         self.inputs = []
         self.item = None
         self.name = ""
@@ -1005,6 +1017,9 @@ class Mesh:
         found = packet.find(at, _FALLOFF)
         if found:
             self.falloff = Rows(found[2][0], 1, "falloff weights")
+        found = packet.find(at, _MIRROR_POINTS)
+        if found:
+            self.mirror_points = _Partners(found[2][0])
         found = packet.find(at, _SOURCE_POLYGONS)
         if found:
             self.cage_polygons = Rows(found[2][0], 1, "cage polygons")
@@ -1218,9 +1233,10 @@ class Mesh:
 
     # -- writing a packet
 
-    def _write(self, keep):
+    def _write(self, keep, selected=False):
         """The packet of this mesh. With `keep`, what didn't change is said
-        to be as it was; without, it is written out."""
+        to be as it was; without, it is written out. `selected` writes the
+        selection too."""
         out = _Writer(self._basis if keep else 0)
         if not keep and self._packet is not None:
             self._settle()
@@ -1254,7 +1270,21 @@ class Mesh:
         self._write_tags(out, same, keep)
         self._write_maps(out, same)
         self._write_creases(out, same)
+        if selected:
+            self._write_selected(out)
         return out.finish()
+
+    def _write_selected(self, out):
+        element, numbers = self._picked()
+        out.write(_SELECTED, _ELEMENT_DOMAINS[element], "I", numbers, 2 if element == "edge" else 1)
+
+    def _picked(self):
+        """What is selected: the element's name and the flat numbers."""
+        element = self.selected_element
+        if element not in _ELEMENT_DOMAINS:
+            raise ValueError(f"selected_element: {element!r} isn't polygon, point or edge")
+        picked = () if self.selected is None else self.selected
+        return element, _flat(picked, "I", 2 if element == "edge" else 1, "selected")
 
     def _written(self, basis):
         """Operandi put this mesh on its item, numbered as before. What went
@@ -1479,33 +1509,93 @@ _attributes()
 # What a kit can give, by keyword or mesh["name"], and what it is only told.
 _GIVEN = ("points", "polygons", *_TAGS, "uvs", "weights", "corner_weights", "colors",
           "corner_colors", "morphs", "creases", *_REPLICAS, "source_points", "source_polygons")
-_TOLD = ("current_uvs", "selected", "selected_element", "falloff", "inputs", "cage_polygons",
+_TOLD = ("current_uvs", "selected", "selected_element", "falloff", "mirror_points", "inputs",
+         "cage_polygons",
          "item", "name", "world")
 
 
 class Context:
-    """What a Mesh Stack step runs in. time: the scene time in seconds, or
-    None for a step that doesn't say `time = true`."""
+    """What a Mesh Stack step or a tool runs in.
 
-    def __init__(self, time):
+    time           the scene time in seconds, or None for one that doesn't
+                   say `time = true`
+    action_center  a tool's action centre, in the item's space: `position`
+                   and its three `axes`. None without that layer.
+    symmetry       the mirror plane, in the item's space: `normal`, `offset`
+                   and `mirror(point)`. None while Symmetry is off or
+                   without that layer."""
+
+    def __init__(self, time, action_center=None, symmetry=None):
         self.time = time
+        self.action_center = action_center and ActionCenter(**action_center)
+        self.symmetry = symmetry and SymmetryPlane(**symmetry)
+
+
+class ActionCenter:
+    """Where a tool works from: a point and three unit axes."""
+
+    def __init__(self, position, axes):
+        self.position = tuple(position)
+        self.axes = tuple(tuple(axis) for axis in axes)
+
+
+class SymmetryPlane:
+    """The points p with normal . p == offset."""
+
+    def __init__(self, normal, offset):
+        self.normal = tuple(normal)
+        self.offset = offset
+
+    def mirror(self, point):
+        """`point` on the other side."""
+        away = sum(n * p for n, p in zip(self.normal, point)) - self.offset
+        return tuple(p - 2 * away * n for n, p in zip(self.normal, point))
 
 
 def _run(function, data, *rest):
     """Calls a kit's step with the packet's mesh; its answer as a packet."""
     mesh = Mesh._read(data)
-    answer = function(mesh, *rest)
-    if answer is None:
-        answer = mesh
-    elif isinstance(answer, _Mapping):
-        if "polygons" in answer:
-            answer = Mesh(**answer)
-        else:
-            # The same polygons, with these values.
-            for key, value in answer.items():
-                mesh[key] = value
-            answer = mesh
-    elif not isinstance(answer, Mesh):
-        raise TypeError(f"return the mesh (or None for the one you got), not {type(answer).__name__}")
+    answer = _answer(mesh, function(mesh, *rest))
     # A linked item's mesh, or one kept from an earlier run, is written out.
     return answer._write(answer._basis != 0 and answer._basis == mesh._basis)
+
+
+def _answer(mesh, answer):
+    """What a kit's function returned, as a Mesh."""
+    if answer is None:
+        return mesh
+    if isinstance(answer, _Mapping):
+        if "polygons" in answer:
+            return Mesh(**answer)
+        # The same polygons, with these values.
+        for key, value in answer.items():
+            mesh[key] = value
+        return mesh
+    if not isinstance(answer, Mesh):
+        raise TypeError(f"return the mesh (or None for the one you got), not {type(answer).__name__}")
+    return answer
+
+
+# The packets a live tool goes on from, by their number: while its values
+# change, Operandi sends the mesh once.
+_inputs = {}
+
+
+def _forget(numbers):
+    """Operandi is done with these packets."""
+    for number in numbers:
+        _inputs.pop(number, None)
+
+
+def _run_tool(function, data, values, seconds, tool):
+    """Calls a kit's tool. `data` is empty for a mesh that was sent before."""
+    number = tool["input"]
+    if data:
+        _inputs[number] = data
+    mesh = Mesh._read(_inputs[number])
+    told = mesh._picked()
+    answer = _answer(mesh, function(mesh, values, Context(seconds, **tool["context"])))
+    same = answer._basis == mesh._basis
+    # Only a selection the tool made itself; Operandi follows the old one.
+    picked = answer._picked() != told if same else answer.selected is not None
+    return answer._write(same, picked)

@@ -26,6 +26,7 @@ mod preview_deform;
 mod preview_edges;
 mod preview_extrude;
 mod preview_extrude_curves;
+mod preview_kit;
 mod preview_polygons;
 mod preview_primitives;
 mod preview_transform;
@@ -59,6 +60,9 @@ pub struct Live {
     /// (`SetActionMainAxis`); it goes when the placed centre goes.
     pub main_axis: Option<u8>,
     pub preview_error: Option<String>,
+    /// What a kit still has to work out before the scene shows `params`;
+    /// until then it shows an older result (preview_kit.rs).
+    pub kit_waiting: Vec<crate::kit_tools::Call>,
     /// Point-copy drags keep falloff weights on the copies without reaching originals.
     pub(crate) point_copy_drag: bool,
     /// The pivot service's answer for this tool on `base`, kept so a drag
