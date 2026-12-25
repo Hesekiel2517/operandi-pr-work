@@ -454,6 +454,11 @@ pub enum Weighed {
     Failed(String),
 }
 
+/// Whether every weight somebody did without is there by now.
+fn nothing_wanted() -> bool {
+    bindings().iter().all(|binding| binding.wanted().is_empty())
+}
+
 impl WeightsInBackground {
     /// Takes over weights that arrived and asks for the ones still missing.
     /// Call it once a frame; it never waits. `wake` runs on another thread.
@@ -463,6 +468,8 @@ impl WeightsInBackground {
             Some(Err(TryRecvError::Empty)) => return Weighed::Working,
             Some(Err(TryRecvError::Disconnected)) => Some(Ok(())),
             Some(Ok(outcome)) => Some(outcome),
+            // Somebody who waited, like a Mesh Stack step, got them first.
+            None if editor.owes_kit_weights() && nothing_wanted() => Some(Ok(())),
             None => None,
         };
         let shown = arrived.map(|outcome| {

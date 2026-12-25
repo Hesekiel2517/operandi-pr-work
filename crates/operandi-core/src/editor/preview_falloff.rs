@@ -31,6 +31,11 @@ impl Editor {
             .any(|falloff| matches!(falloff, Falloff::Kit(_)))
     }
 
+    /// Whether the live tool did without weights a kit had to work out.
+    pub(crate) fn owes_kit_weights(&self) -> bool {
+        self.session.falloff_owed
+    }
+
     /// Shows the live tool again when it did without weights that are there
     /// now. Part of the edit that asked for them, so not a step of its own
     /// in the tool's undo.
