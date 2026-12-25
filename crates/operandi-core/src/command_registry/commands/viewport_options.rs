@@ -176,6 +176,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .ui()
         .example("view3d.meshSmoothing ?"),
     script("operandi.view3d.showDisplacements", ViewportOptions, "Displacements of the active view: materials move the surface in the Lux style; ? reads it.")
+        .operandi()
         .args(&[arg("value", TEXT, N), opt("bgmesh", INT, N, Some("0"))])
         .query()
         .ui()

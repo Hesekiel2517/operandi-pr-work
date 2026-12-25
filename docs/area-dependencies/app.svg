@@ -193,11 +193,12 @@
 <rect x="528" y="567" width="11" height="11" fill="#d62728" fill-opacity="0.35"><title>(root) uses menus: 1 files</title></rect>
 <rect x="593" y="567" width="11" height="11" fill="#555" fill-opacity="0.35"><title>(root) uses theme: 1 files</title></rect>
 <rect x="541" y="255" width="11" height="11" fill="#555" fill-opacity="0.79"><title>viewport uses view: 30 files</title></rect>
-<rect x="580" y="255" width="11" height="11" fill="#555" fill-opacity="0.49"><title>viewport uses controls: 6 files</title></rect>
+<rect x="580" y="255" width="11" height="11" fill="#555" fill-opacity="0.51"><title>viewport uses controls: 7 files</title></rect>
 <rect x="463" y="255" width="11" height="11" fill="#555" fill-opacity="0.39"><title>viewport uses files: 2 files</title></rect>
 <rect x="372" y="255" width="11" height="11" fill="#555" fill-opacity="0.39"><title>viewport uses commands: 2 files</title></rect>
-<rect x="502" y="255" width="11" height="11" fill="#555" fill-opacity="0.39"><title>viewport uses window_layout: 2 files</title></rect>
+<rect x="502" y="255" width="11" height="11" fill="#555" fill-opacity="0.42"><title>viewport uses window_layout: 3 files</title></rect>
 <rect x="476" y="255" width="11" height="11" fill="#555" fill-opacity="0.61"><title>viewport uses graphics: 13 files</title></rect>
+<rect x="567" y="255" width="11" height="11" fill="#555" fill-opacity="0.53"><title>viewport uses (root): 8 files</title></rect>
 <rect x="307" y="255" width="11" height="11" fill="#555" fill-opacity="0.47"><title>viewport uses items: 5 files</title></rect>
 <rect x="346" y="255" width="11" height="11" fill="#555" fill-opacity="0.42"><title>viewport uses render: 3 files</title></rect>
 <rect x="268" y="255" width="11" height="11" fill="#555" fill-opacity="0.35"><title>viewport uses topology_tools: 1 files</title></rect>
@@ -207,7 +208,6 @@
 <rect x="437" y="255" width="11" height="11" fill="#555" fill-opacity="0.35"><title>viewport uses tools: 1 files</title></rect>
 <rect x="398" y="255" width="11" height="11" fill="#555" fill-opacity="0.42"><title>viewport uses input_devices: 3 files</title></rect>
 <rect x="411" y="255" width="11" height="11" fill="#555" fill-opacity="0.42"><title>viewport uses create_tools: 3 files</title></rect>
-<rect x="567" y="255" width="11" height="11" fill="#555" fill-opacity="0.51"><title>viewport uses (root): 7 files</title></rect>
 <rect x="398" y="164" width="11" height="11" fill="#555" fill-opacity="0.35"><title>uv_view uses input_devices: 1 files</title></rect>
 <rect x="385" y="164" width="11" height="11" fill="#555" fill-opacity="0.35"><title>uv_view uses settings: 1 files</title></rect>
 <rect x="541" y="164" width="11" height="11" fill="#555" fill-opacity="0.39"><title>uv_view uses view: 2 files</title></rect>

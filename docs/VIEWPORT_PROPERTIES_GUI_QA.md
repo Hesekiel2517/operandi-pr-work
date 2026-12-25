@@ -104,6 +104,11 @@ the left view to Top.
     texture: Visibility > Performance > Displacements off puts the surface
     back where the mesh is, in this view only. The render doesn't change.
 
+24. **Bookmarks (GS-42).** Select a polygon, Work Plane Settings > Assign
+    Bookmark…, type a name, OK. Reset Work Plane, move that polygon, then
+    pick the name in Use Bookmark: the polygon is selected, the plane lies
+    on it where it is now and the panel stays open. Undo takes it back.
+
 ## Advanced shading
 
 1. Press **O** in each split view and check that **Advanced Options** is

@@ -11,6 +11,7 @@ impl Operandi {
         self.work_plane_settings_rows(ui);
         crate::form::rows::check(ui, "Draw Axes", &mut self.axes)
             .on_hover_text("Draw the work plane's own axes");
+        self.work_plane_bookmark_rows(ui);
         // GS-22: the same page as Preferences > Input > Grid and Work Plane.
         if crate::form::rows::button(ui, "Grid and Work Plane Settings")
             .on_hover_text("Open Preferences at Input > Grid and Work Plane")

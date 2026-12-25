@@ -2517,6 +2517,16 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `item` (integer): Item id; default the active item.
 - **`operandi.transform.zero`** — Move part of every selected item's transform into a new entry of its transform stack, named Position Zero, Rotation Zero or Scale Zero, and set the item's own value to 0 (100% for scale), so nothing moves on screen. Locked items are skipped. One undo step, none when nothing changes.
   - `type` (string): translation, rotation, scale or all; default all.
+- **`operandi.workPlane.addBookmark`** — Give the selected polygons a work plane bookmark, or every polygon of the active mesh when none is selected. A bookmark is only a name on polygons: it holds no position.
+  - `name` (string, required): The bookmark's name.
+- **`operandi.workPlane.useBookmark`** — Select the polygons carrying a work plane bookmark and align the work plane to them where they are now. Switches to Polygons mode.
+  - `name` (string, required): The bookmark's name.
+  - `plane` (integer): The plane to take when the polygons face every way, as a closed mesh's do: 0 XZ (default), 1 YZ, 2 XY.
+- **`operandi.workPlane.renameBookmark`** — Rename a work plane bookmark on the selected polygons that carry it, or on all of them when none is selected.
+  - `name` (string, required): The bookmark's name.
+  - `to` (string, required): The new name.
+- **`operandi.workPlane.removeBookmark`** — Remove a work plane bookmark from the whole active mesh, whatever is selected.
+  - `name` (string, required): The bookmark's name.
 - **`operandi.workPlane.matchPosition`** — Move to the Work Plane origin. No arguments.
 - **`operandi.workPlane.matchRotation`** — Turn to the Work Plane axes. No arguments.
 - **`operandi.workPlane.matchItemPosition`** — Move the selected items to the Work Plane origin. No arguments.
