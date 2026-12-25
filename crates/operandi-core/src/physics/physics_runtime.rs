@@ -1032,6 +1032,17 @@ fn continua_at(
             points.prototypes = crate::physics::physics_whitewater::KINDS;
             // Its simulation values as weight maps, like the particles'.
             crate::physics_point_values::apply(&mut points, &w.values);
+            // `kind` on every point, so Only Where can pick a kind even
+            // when nothing in the simulation read it.
+            if !points
+                .values
+                .iter()
+                .any(|(name, _)| name == op::WHITEWATER_KIND)
+            {
+                let kinds = points.members.iter().map(|&m| m as f32).collect();
+                points.values.push((op::WHITEWATER_KIND.to_owned(), kinds));
+                points.values.sort_by(|a, b| a.0.cmp(&b.0));
+            }
             if let Some((_, shown)) = kinds.iter().find(|(id, _)| *id == w.whitewater.0) {
                 // By the kind, whatever `member` a rule picked.
                 let keep: Vec<bool> = w.kinds.iter().map(|k| shown[member(k) as usize]).collect();

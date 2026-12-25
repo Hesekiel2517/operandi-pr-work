@@ -129,6 +129,10 @@ pub struct ParticleSurface {
     /// Stretched blobs at most this many times longer than wide.
     #[serde(skip_serializing_if = "is_default_stretch")]
     pub stretch: f64,
+    /// Only Where (point_filter.rs): wraps only the particles whose value
+    /// of that name is in the range.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only: Option<crate::point_filter::PointFilter>,
 }
 
 fn is_zero(v: &f64) -> bool {
@@ -158,6 +162,7 @@ impl Default for ParticleSurface {
             point_smoothing: 0.0,
             blob_shape: BlobShape::Round,
             stretch: DEFAULT_STRETCH,
+            only: None,
         }
     }
 }
@@ -226,6 +231,10 @@ pub enum SurfaceEdit {
     PointSmoothing(f64),
     BlobShape(BlobShape),
     Stretch(f64),
+    /// Only Where's value name (`None` wraps every particle), From, To.
+    OnlyValue(Option<String>),
+    OnlyFrom(f64),
+    OnlyTo(f64),
 }
 
 fn between(name: &str, v: f64, (lo, hi): (f64, f64)) -> Result<()> {
@@ -251,6 +260,9 @@ impl SurfaceEdit {
             SurfaceEdit::PointSmoothing(_) => "Point Smoothing",
             SurfaceEdit::BlobShape(_) => "Blob Shape",
             SurfaceEdit::Stretch(_) => "Stretch",
+            SurfaceEdit::OnlyValue(_) => "Only Where",
+            SurfaceEdit::OnlyFrom(_) => "Only Where From",
+            SurfaceEdit::OnlyTo(_) => "Only Where To",
         }
     }
     /// Refuses a value out of range, with what is allowed.
@@ -266,6 +278,12 @@ impl SurfaceEdit {
             }
             SurfaceEdit::Material(m) if m.trim().is_empty() => {
                 Err("The material needs a name".into())
+            }
+            SurfaceEdit::OnlyFrom(v) | SurfaceEdit::OnlyTo(v) if !v.is_finite() => {
+                Err("Only Where's From and To must be numbers".into())
+            }
+            SurfaceEdit::OnlyValue(Some(name)) if name.trim().is_empty() => {
+                Err("Only Where needs a value's name".into())
             }
             _ => Ok(()),
         }
@@ -283,6 +301,12 @@ impl SurfaceEdit {
             SurfaceEdit::PointSmoothing(v) => s.point_smoothing = *v,
             SurfaceEdit::BlobShape(v) => s.blob_shape = *v,
             SurfaceEdit::Stretch(v) => s.stretch = *v,
+            SurfaceEdit::OnlyValue(None) => s.only = None,
+            SurfaceEdit::OnlyValue(Some(name)) => {
+                s.only.get_or_insert_with(Default::default).value = name.trim().to_owned();
+            }
+            SurfaceEdit::OnlyFrom(v) => crate::point_filter::set_from(&mut s.only, *v),
+            SurfaceEdit::OnlyTo(v) => crate::point_filter::set_to(&mut s.only, *v),
         }
     }
 }
@@ -344,10 +368,14 @@ impl Scene {
             } else {
                 Vec::new()
             };
-            return Some(SurfaceSource {
+            let source = SurfaceSource {
                 points: shown.data.positions.clone(),
                 sizes,
                 values: shown.data.values.clone(),
+            };
+            return Some(match &s.only {
+                Some(only) => source.only_where(only),
+                None => source,
             });
         }
         let item = self.item(id)?;

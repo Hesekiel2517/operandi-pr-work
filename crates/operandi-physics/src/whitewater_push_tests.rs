@@ -265,3 +265,63 @@ fn a_smoke_source_on_a_liquid_emits_by_value() {
     assert!(marked < all, "{marked} < {all}");
     assert_eq!(density(with(Some("steam"), false)), 0.0, "nothing marked");
 }
+
+/// The mean Z velocity of the frame's spray that has been in the air a
+/// while (new spray has the liquid's velocity).
+fn spray_vz(w: &WhitewaterFrame) -> f32 {
+    let vz: Vec<f32> = (0..w.len())
+        .filter(|&i| w.kinds[i] == WhitewaterKind::Spray && w.ages[i] > 0.1)
+        .map(|i| w.velocities[i][2])
+        .collect();
+    assert!(!vz.is_empty(), "there is spray");
+    vz.iter().sum::<f32>() / vz.len() as f32
+}
+
+#[test]
+fn a_smoke_flow_force_carries_spray_with_the_air() {
+    // Air around the tank, blown along +Z all through by a source as big
+    // as the box; no heat, so nothing rises.
+    const AIR: SmokeId = SmokeId(950);
+    const BLOW: f32 = 2.0;
+    let (lo, hi) = ([-0.2, -0.2, -0.2], [1.2, 0.8, 0.5]);
+    let mut air = SmokeDesc::new(AIR, lo, hi, 0.1);
+    let half = [0, 1, 2].map(|a| 0.5 * (hi[a] - lo[a]));
+    let centre = [0, 1, 2].map(|a| 0.5 * (hi[a] + lo[a]));
+    let mut fan = SmokeSource::new(SmokeShape::Box { half_extents: half }, Pose::at(centre));
+    fan.temperature = 0.0;
+    fan.velocity = [0.0, 0.0, BLOW];
+    air.sources.push(fan);
+    let flow = ForceDesc {
+        id: ForceId(2),
+        kind: ForceKind::Flow { domain: AIR },
+        frame: Pose::IDENTITY,
+        strength: 10.0,
+        per_mass: true,
+        falloff: None,
+        bodies: Some(vec![BodyId(WHITE.0)]),
+        track: None,
+        surface: None,
+        by_value: None,
+    };
+    let mut calm = splash(END);
+    calm.smokes.push(air);
+    let mut blown = calm.clone();
+    blown.forces.push(flow);
+    assert!(blown.whitewater_reaches_out(), "it reads the smoke");
+    assert!(!calm.whitewater_reaches_out());
+    let (calm, blown) = (run(calm, AIRBORNE), run(blown, AIRBORNE));
+    let (still, carried) = (
+        spray_vz(&white(&calm, AIRBORNE)),
+        spray_vz(&white(&blown, AIRBORNE)),
+    );
+    assert!(carried > still + 0.2, "{still} -> {carried}");
+    assert!(
+        carried <= BLOW + 1e-3,
+        "never faster than the air: {carried}"
+    );
+    // The liquid isn't on the list.
+    assert_eq!(
+        crate::flip_tests::bytes(&calm, 1..=AIRBORNE),
+        crate::flip_tests::bytes(&blown, 1..=AIRBORNE)
+    );
+}

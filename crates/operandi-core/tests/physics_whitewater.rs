@@ -657,3 +657,118 @@ fn a_hidden_kind_is_left_out_of_the_points() {
         [false, true, false]
     );
 }
+
+/// Only Where on a Particle Surface and an Instancer: from one Whitewater
+/// item, a surface wraps only the foam (`kind` 1) while an Instancer
+/// copies a mesh onto the spray only (`kind` 0).
+#[cfg(feature = "physics")]
+#[test]
+fn only_where_takes_one_kind_for_a_surface_and_another_for_an_instancer() {
+    use operandi_core::point_filter::PointFilter;
+    let (mut e, _, w) = splash();
+    ok(&mut e, &format!("operandi.physics.surface.add item:{w}"));
+    let surface = e.scene.particle_surfaces().next().unwrap().id;
+    for (attr, value) in [
+        ("radius", "0.03"),
+        ("onlyValue", "kind"),
+        ("onlyFrom", "1"),
+        ("onlyTo", "1"),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.surface.set item:{surface} attr:{attr} value:{value}"),
+        );
+    }
+    let only = e
+        .scene
+        .item(surface)
+        .unwrap()
+        .particle_surface()
+        .unwrap()
+        .only
+        .clone();
+    assert_eq!(
+        only,
+        Some(PointFilter {
+            value: "kind".into(),
+            from: 1.0,
+            to: 1.0
+        })
+    );
+    let drop = add_block(&mut e, dvec3(3., 0., 0.));
+    let rep_id = e.scene.add_replicator().unwrap();
+    let rep = e
+        .scene
+        .item_mut(rep_id)
+        .unwrap()
+        .replicator
+        .as_deref_mut()
+        .unwrap();
+    rep.point_source = w;
+    rep.prototype = drop;
+    rep.only = Some(PointFilter {
+        value: "kind".into(),
+        from: 0.0,
+        to: 0.0,
+    });
+    simulate(&mut e);
+    go_to(&mut e, LAST);
+    let data = e
+        .scene
+        .particle_points
+        .get(w)
+        .expect("simulated")
+        .data
+        .clone();
+    let spray = data.members.iter().filter(|&&m| m == 0).count();
+    let foam = data.members.iter().filter(|&&m| m == 1).count();
+    assert!(spray > 0 && foam > 0 && spray + foam < data.len());
+    let shown = e.evaluated(Purpose::Final);
+    let copies = (shown.items.iter())
+        .filter(|i| i.instance_of == Some(drop))
+        .count();
+    assert_eq!(copies, spray, "copies on the spray only");
+    let only_foam = shown.item(surface).unwrap().mesh.faces.len();
+    assert!(only_foam > 0);
+    // Without the filter the surface wraps every kind, so it is bigger.
+    ok(
+        &mut e,
+        &format!("operandi.physics.surface.set item:{surface} attr:onlyValue value:none"),
+    );
+    go_to(&mut e, LAST);
+    let all = e
+        .evaluated(Purpose::Final)
+        .item(surface)
+        .unwrap()
+        .mesh
+        .faces
+        .len();
+    assert!(all > only_foam, "{all} > {only_foam}");
+    // A name that no point has keeps nothing at a range above 0.
+    ok(
+        &mut e,
+        &format!("operandi.physics.surface.set item:{surface} attr:onlyValue value:nothere"),
+    );
+    go_to(&mut e, LAST);
+    assert_eq!(
+        e.evaluated(Purpose::Final)
+            .item(surface)
+            .unwrap()
+            .mesh
+            .faces
+            .len(),
+        0
+    );
+    // It saves.
+    let bytes = persistence::encode(&e.scene).unwrap();
+    let back = persistence::decode(&bytes).unwrap();
+    assert!(
+        back.item(rep_id)
+            .unwrap()
+            .replicator
+            .as_deref()
+            .unwrap()
+            .only
+            .is_some()
+    );
+}

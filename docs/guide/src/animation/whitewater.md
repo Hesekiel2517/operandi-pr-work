@@ -60,7 +60,7 @@ Under the rows the tab says how many particles there are at the frame shown, or 
 - Whitewater everywhere, even on calm water: raise **Speed From**, or raise **Crest Sharpness From**.
 - A finer liquid (a smaller **Resolution**) makes more and finer whitewater, because there are more voxels to make it.
 - Each point carries which kind it is, the way a [Particles](particles.md) item's points carry which mesh they show. An [Instancer](../duplicate/index.md) with the Whitewater item as its point source and three meshes shows the first on spray, the second on foam and the third on bubbles. Give each mesh its own material to shade the three kinds differently in a render.
-- To wrap only the foam in a Particle Surface, switch off **Show Spray** and **Show Bubbles**.
+- Every point carries `kind` (0 spray, 1 foam, 2 bubble), so **Only Where** on a [Particle Surface](particle-surface.md) or an Instancer can take one kind from the same item: a surface with `kind` from 1 to 1 wraps the foam while an Instancer with `kind` from 0 to 0 puts droplets on the spray.
 - A [Particle Surface](particle-surface.md) can wrap whitewater like any other points.
 - Bodies of the solver keep whitewater out when the liquid's **Collide** is on: spray that hits a still body is gone, foam and bubbles stay in front of it. A moving body pushes whitewater ahead and takes it along, so a paddle or a ship's bow throws spray instead of swallowing it.
 
@@ -95,7 +95,7 @@ The spray thrown off the landing turns into fine mist that billows up and outwar
 ## Good to know
 
 - Whitewater is saved in the scene's simulation cache (`.opsim`) with the liquid.
-- The kinds shown are one choice for the whole item: an Instancer and a Particle Surface on the same Whitewater item see the same kinds.
+- **Show Spray**, **Show Foam** and **Show Bubbles** are one choice for the whole item; to show the kinds differently in different places, use **Only Where** instead.
 - A smoke source and an emitter read the whitewater of the frame just made. A rule on whitewater that reads smoke reads the smoke of the frame before, like every rule.
 - Rules on whitewater run once a frame, not every substep.
 - Names, defaults and ranges are Operandi's own and may still change.
