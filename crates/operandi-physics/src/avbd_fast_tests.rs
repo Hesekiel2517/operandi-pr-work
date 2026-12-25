@@ -112,17 +112,30 @@ fn hull_at_sheet(speed: f32, spin: f32) -> SimSetup {
 #[test]
 fn a_fast_hull_stops_at_a_mesh_sheet() {
     // Pushes that only ever added sent the hull back off the sheet at
-    // 69 m/s from 1000 m/s, and the next substep through it.
-    // With 16 passes the stop left the hull spinning at many substeps,
-    // and it came off the sheet again.
+    // 69 m/s from 1000 m/s, and the next substep through it. With 16
+    // passes the stop left the hull spinning at many substeps, and it came
+    // off the sheet again. Stopped exactly on the sheet, it was thrown
+    // back 1.8 m.
+    //
+    // A spinning hull rests nowhere without gravity: its corners strike
+    // the sheet as it turns, each strike pushes it off a little, and it
+    // drifts away at a fraction of its corners' speed (60 m/s with spin
+    // 50 left at about 0.2 m/s). So it only has to stay on its side and
+    // come off slowly; a hull without spin has to rest.
     for substeps in SUBSTEPS {
         for (speed, spin) in [(60.0, 50.0), (300.0, 200.0), (1000.0, 0.0), (3000.0, 0.0)] {
             let mut setup = hull_at_sheet(speed, spin);
             setup.settings.substeps = substeps;
-            let z = z_at(setup, 6);
+            let [_, hull] = ends_at(setup, 6);
+            let (z, v) = (hull.pose.position[2], hull.velocity.linear[2]);
+            let (lowest, slowest) = if spin > 0.0 {
+                (-0.2, -0.5)
+            } else {
+                (-0.05, -0.05)
+            };
             assert!(
-                (-0.05..0.0).contains(&z),
-                "{speed} m/s, spin {spin}, {substeps} substeps: the hull should rest on the sheet, z = {z}"
+                (lowest..0.0).contains(&z) && v > slowest,
+                "{speed} m/s, spin {spin}, {substeps} substeps: the hull should stay on the sheet, z = {z}, moving at {v}"
             );
         }
     }
