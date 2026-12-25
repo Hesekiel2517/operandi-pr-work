@@ -12,7 +12,9 @@
 //!    selected and shown, its panel in front.
 //! 7. What kits add is found while they are on; falloffs, panels, layouts
 //!    and recent files are found too.
-//! 8. A scene of 100,000 items searches within a frame or two.
+//! 8. Selection sets, parts and vertex maps are found on every mesh; a pick
+//!    selects that mesh's elements, or the map in its panel.
+//! 9. A scene of 100,000 items searches within a frame or two.
 use super::results::{Pick, Row, Section};
 use super::ui::RECTS;
 use super::*;
@@ -893,4 +895,98 @@ fn panels_layouts_and_recent_files_have_a_section_of_their_own() {
             .unwrap();
         assert!(t.a.palette_shown(hash), "{line}");
     }
+}
+
+#[test]
+fn sets_parts_and_maps_are_found_on_their_mesh_and_selected() {
+    use super::results::NAMED;
+    use operandi_core::SetKind;
+    use operandi_core::statistics::MapKind;
+    let mut a = box_app();
+    let first = a.editor.scene.selection.item.unwrap();
+    a.run(Command::AddItem(
+        operandi_core::item_list::AddItemKind::Mesh,
+    ));
+    let scene = &mut a.editor.scene;
+    let cube = (*scene.item(first).unwrap().mesh).clone();
+    let second = scene.selection.item.unwrap();
+    assert_ne!(first, second);
+    scene.item_mut(first).unwrap().name = "Wheel".into();
+    scene.item_mut(second).unwrap().name = "Door".into();
+    for (id, face) in [(first, 0), (second, 1)] {
+        let item = scene.item_mut(id).unwrap();
+        let mut mesh = cube.clone();
+        mesh.faces[face].part = Some("Rim".into());
+        let sets = &mut mesh.attributes;
+        sets.vertex_sets.insert("Corner".into(), [0, 1, 2].into());
+        sets.polygon_sets.insert("Front".into(), [2, 3].into());
+        sets.point_weights
+            .insert("Rust".into(), [(0, 1.0)].into_iter().collect());
+        item.mesh = mesh.into();
+    }
+    let edge = scene.item(first).unwrap().mesh.edges()[4];
+    let mesh = &mut scene.item_mut(first).unwrap().mesh;
+    mesh.attributes
+        .edge_sets
+        .insert("Crease".into(), [edge].into());
+    assert_eq!(
+        operandi_core::selection_sets::set_names(mesh, SetKind::Edge),
+        ["Crease"]
+    );
+    let mut t = Test::of(a);
+
+    // Both meshes' rows, the selected mesh's first.
+    t.open();
+    t.search("rim");
+    let kinds = |t: &Test| -> Vec<String> {
+        t.section(NAMED)
+            .rows
+            .iter()
+            .map(|r| r.kind.clone())
+            .collect()
+    };
+    assert_eq!(kinds(&t), ["Part in Door", "Part in Wheel"]);
+
+    // A pick selects the elements of that mesh alone, in their mode.
+    t.search("rim wheel");
+    t.pick(NAMED, "Rim");
+    let picked = |t: &Test| {
+        let s = &t.a.editor.scene.selection;
+        (s.item, s.mode, s.component_count())
+    };
+    assert_eq!(picked(&t), (Some(first), Mode::Polygon, 1));
+    assert_eq!(t.a.editor.scene.selection.faces, [0]);
+    for (text, name, mode, count) in [
+        ("crease", "Crease", Mode::Edge, 1),
+        ("corner wheel", "Corner", Mode::Vertex, 3),
+        ("front wheel", "Front", Mode::Polygon, 2),
+    ] {
+        t.open();
+        t.search(text);
+        t.pick(NAMED, name);
+        assert_eq!(picked(&t), (Some(first), mode, count), "{text}");
+    }
+
+    // A map is picked in its panel, which comes to the front with the map's
+    // group open.
+    t.a.vertex_maps.closed.insert(MapKind::Weight);
+    t.open();
+    t.search("rust door");
+    t.pick(NAMED, "Rust");
+    assert_eq!(t.a.editor.scene.selection.item, Some(second));
+    assert_eq!(t.a.editor.selected_weight_map.as_deref(), Some("Rust"));
+    assert!(t.a.front_panel(PanelKind::VertexMaps));
+    assert!(!t.a.vertex_maps.closed.contains(&MapKind::Weight));
+
+    // Before anything is typed, the Scene tab is the items.
+    t.open();
+    // The search field takes the keyboard on the frame after.
+    t.frame(vec![]);
+    t.frame(vec![key(Key::Tab)]);
+    t.frame(vec![key(Key::Tab)]);
+    assert_eq!(t.titles(), ["Scene"]);
+    t.search("wheel");
+    assert_eq!(t.titles(), ["Scene"], "not all of its maps");
+    t.search("front");
+    assert_eq!(t.titles(), [NAMED]);
 }

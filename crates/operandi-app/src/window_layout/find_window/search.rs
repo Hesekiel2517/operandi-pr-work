@@ -5,6 +5,7 @@ use crate::icons::Icon;
 use crate::materials::shading_panel::{ShaderKey, type_icon};
 use operandi_core::Scene;
 use operandi_core::shader_tree::{NodeId, NodeKind, TagMask, TextureSource};
+use operandi_core::statistics::{self, Row};
 use std::collections::HashMap;
 
 /// A word at the very start, at the start of a later word, in the middle
@@ -144,6 +145,64 @@ impl ShaderRow {
     }
 }
 
+/// A selection set, part or vertex map of one mesh.
+pub(super) struct NamedRow {
+    pub item: u64,
+    pub row: statistics::Row,
+    /// What it is and the mesh it is on ("Edge Set in Wheel").
+    pub kind: String,
+    /// The name in lower case, and what else finds it.
+    find: (String, String),
+    /// How much of `find.1` says what it is; the mesh's name follows.
+    what: usize,
+}
+
+impl NamedRow {
+    /// What `words` are matched with. The mesh's name narrows the rows down
+    /// but finds none by itself: "wheel" means the Wheel, not all its maps.
+    pub(super) fn find(&self, words: &[String]) -> (&str, &str) {
+        let (name, kind) = (&self.find.0, &self.find.1);
+        let what = &kind[..self.what];
+        let own = |w: &String| name.contains(w.as_str()) || what.contains(w.as_str());
+        if words.iter().any(own) {
+            (name, kind)
+        } else {
+            ("", "")
+        }
+    }
+}
+
+/// Every set, part and map of the scene's meshes. The selected meshes come
+/// first: many meshes have a map called "Texture", and theirs is meant.
+fn named_rows(scene: &Scene) -> Vec<NamedRow> {
+    let active = scene.active_meshes();
+    let meshes = || scene.items.iter().filter(|i| i.is_mesh());
+    let (first, rest): (Vec<_>, Vec<_>) = meshes().partition(|i| active.contains(&i.id));
+    let mut rows = Vec::new();
+    for item in first.into_iter().chain(rest) {
+        for row in statistics::named_rows(&item.mesh) {
+            let what: String = match &row {
+                Row::VertexSet(_) => "Vertex Set".into(),
+                Row::EdgeSet(_) => "Edge Set".into(),
+                Row::PolygonSet(_) => "Polygon Set".into(),
+                Row::Part(_) => "Part".into(),
+                Row::VertexMap(kind, _) => format!("{} Map", kind.label()),
+                _ => continue,
+            };
+            let kind = format!("{what} in {}", item.name);
+            let name = row.name().unwrap_or_default().to_lowercase();
+            rows.push(NamedRow {
+                item: item.id,
+                what: what.len(),
+                find: (name, kind.to_lowercase()),
+                kind,
+                row,
+            });
+        }
+    }
+    rows
+}
+
 /// The scene's names ready to search. Building it is one pass over the
 /// items and the Shader Tree, so it is made when Find opens and again only
 /// after an edit.
@@ -153,6 +212,7 @@ pub(super) struct SceneIndex {
     /// Item id, and its name and type in lower case.
     pub items: Vec<(u64, String)>,
     pub shader_rows: Vec<ShaderRow>,
+    pub named: Vec<NamedRow>,
 }
 
 impl SceneIndex {
@@ -168,6 +228,7 @@ impl SceneIndex {
             revision: Some(revision),
             items,
             shader_rows: shader_rows(scene),
+            named: named_rows(scene),
         }
     }
 }

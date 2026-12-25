@@ -2,17 +2,20 @@
 use super::catalog::{CommandRow, Modes};
 use super::search::{self, SceneIndex};
 use super::{Open, Scope};
+use crate::icons::Icon;
 use crate::materials::shading_panel::ShaderKey;
 use crate::render::item_icons;
 use crate::tree_list::RowIcon;
 use crate::unavailable::TOOL_ACTIVE;
 use crate::*;
 use operandi_core::borrowed_selection::Conversion;
+use operandi_core::statistics;
 
 /// Rows a section shows on the All tab before "more".
 const COMMANDS_SHOWN: usize = 5;
 const CONVERTED_SHOWN: usize = 3;
 const ITEMS_SHOWN: usize = 6;
+const NAMED_SHOWN: usize = 4;
 const SHADER_ROWS_SHOWN: usize = 4;
 const WINDOWS_SHOWN: usize = 4;
 const OTHER_MODES_SHOWN: usize = 4;
@@ -26,6 +29,8 @@ const RECENT_SHOWN: usize = 4;
 /// once. Above this many elements the header leaves the number out.
 const COUNTED: usize = 200_000;
 
+/// The section of the selection sets, parts and vertex maps.
+pub(super) const NAMED: &str = "Sets, Parts and Maps";
 /// The section of the panels, windows, layouts and files.
 pub(super) const WINDOWS: &str = "Panels, Layouts and Files";
 
@@ -37,6 +42,8 @@ pub(super) enum Pick {
     /// The same, on the selection converted to this mode.
     Convert(usize, Mode),
     Item(u64),
+    /// The set, part or map with this number in the scene index.
+    Named(usize),
     /// A row of the Shader Tree.
     Shader(ShaderKey),
     /// "12 more in Scene": opens that tab.
@@ -195,6 +202,7 @@ impl Operandi {
         let typed = open.scope == Scope::All && !words.is_empty();
         if typed || open.scope == Scope::Scene {
             self.matching_items(open, &words, &mut results);
+            self.matching_named(open, &words, &mut results);
         }
         if typed || open.scope == Scope::ShaderTree {
             matching_shader_rows(open, &words, &mut results);
@@ -393,11 +401,7 @@ impl Operandi {
                 pick: Pick::Item(item.id),
                 name: item.name.clone(),
                 kind: item_icons::type_name(item).into(),
-                note: match (item.visible, item.is_locked()) {
-                    (false, _) => "Hidden".into(),
-                    (true, true) => "Locked".into(),
-                    (true, false) => String::new(),
-                },
+                note: self.item_note(item.id),
                 icon: item_icons::row_icon(item),
                 picture: None,
                 why: None,
@@ -408,6 +412,48 @@ impl Operandi {
         }
         out.items = Some((count, items.len()));
         out.sections.push(section("Scene", rows));
+    }
+
+    /// Selection sets, parts and vertex maps. The Scene tab lists them only
+    /// once something is typed: until then it is the scene's items.
+    fn matching_named(&self, open: &Open, words: &[String], out: &mut Results) {
+        if words.is_empty() {
+            return;
+        }
+        let tab = open.scope == Scope::Scene;
+        let all = &open.index.named;
+        let max = if tab { ITEMS_TAB_SHOWN } else { NAMED_SHOWN };
+        let (count, found) = search::best(all.iter().map(|r| r.find(words)), words, max);
+        let mut rows: Vec<Row> = found
+            .into_iter()
+            .map(|i| Row {
+                pick: Pick::Named(i),
+                name: all[i].row.name().unwrap_or_default().to_owned(),
+                kind: all[i].kind.clone(),
+                note: self.item_note(all[i].item),
+                icon: RowIcon::Icon(match all[i].row {
+                    statistics::Row::Part(_) => Icon::TagPart,
+                    statistics::Row::VertexMap(..) => Icon::TreeUvMap,
+                    _ => Icon::TagSelectionSet,
+                }),
+                picture: None,
+                why: None,
+            })
+            .collect();
+        if !tab && count > rows.len() {
+            rows.push(more(count - rows.len(), Scope::Scene));
+        }
+        out.sections.push(section(NAMED, rows));
+    }
+
+    /// Hidden or Locked, for the item a row is or sits on.
+    fn item_note(&self, id: u64) -> String {
+        let item = self.editor.scene.item(id);
+        match item.map(|i| (i.visible, i.is_locked())) {
+            Some((false, _)) => "Hidden".into(),
+            Some((true, true)) => "Locked".into(),
+            _ => String::new(),
+        }
     }
 }
 

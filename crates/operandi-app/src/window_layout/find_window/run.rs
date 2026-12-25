@@ -3,6 +3,7 @@ use super::Open;
 use super::results::Pick;
 use crate::panel_registry::PanelKind;
 use crate::*;
+use operandi_core::statistics::Row;
 
 /// How many picked commands Find remembers while the app runs.
 const RECENT_KEPT: usize = 12;
@@ -34,6 +35,10 @@ impl Operandi {
                 self.run_converted(&command.line, command.infers, to);
             }
             Pick::Item(id) => self.show_found_item(id, framed),
+            Pick::Named(i) => {
+                let named = &open.index.named[i];
+                self.pick_named(named.item, named.row.clone());
+            }
             Pick::Shader(key) => {
                 if self.confirm_fields() {
                     self.pick_shader_row(key);
@@ -70,6 +75,28 @@ impl Operandi {
             let mode = std::mem::replace(&mut self.editor.scene.selection.mode, Mode::Item);
             self.frame_views(true);
             self.editor.scene.selection.mode = mode;
+        }
+    }
+
+    /// Selects a set's or part's elements on mesh `item`, in their own
+    /// selection mode, or picks a vertex map and shows it in its panel.
+    fn pick_named(&mut self, item: u64, row: Row) {
+        if !self.confirm_fields() {
+            return;
+        }
+        // A click that opens nothing new leaves the other selected meshes
+        // out: the row named this one.
+        self.pick_item_row(item);
+        if self.editor.scene.selection.item != Some(item) {
+            return;
+        }
+        if let Row::VertexMap(kind, name) = &row {
+            self.pick_vertex_map(*kind, name);
+            self.bring_to_front(PanelKind::VertexMaps);
+        } else {
+            self.execute(&format!(
+                "operandi.statistics.select row:{{{row}}} action:only"
+            ));
         }
     }
 
