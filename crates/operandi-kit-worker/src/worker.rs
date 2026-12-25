@@ -48,6 +48,8 @@ pub enum Event {
     Ready,
     Reply(Box<Response>),
     BulkReply(Box<Response>, PageRange),
+    /// The kit's function said no to the call, and why. The kit runs on.
+    Refused(String),
 }
 
 struct InFlight {
@@ -309,6 +311,14 @@ impl Worker {
                 let page = publish(&mut self.pages, &work.request.target, packet)
                     .ok_or(WorkerError::BulkQuota)?;
                 Ok(Some(Event::BulkReply(reply, page)))
+            }
+            Message::Refused(reason) => {
+                let work = self
+                    .pending
+                    .take()
+                    .ok_or(WorkerError::Protocol("Unsolicited reply"))?;
+                let current = current == Some(work.request.basis);
+                Ok(current.then_some(Event::Refused(reason)))
             }
             Message::Failed(error) => Err(WorkerError::Callback(error)),
             _ => Err(WorkerError::Protocol("Unexpected worker message")),
