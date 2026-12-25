@@ -4,6 +4,16 @@ use super::*;
 #[derive(Clone)]
 pub enum Command {
     KitEdit(std::sync::Arc<super::kit_edit::EditPlan>),
+    /// Presses, drags and keys for the kit's event tool that is on
+    /// (kit_event_tool.rs), as a recorded line or an agent gives them.
+    KitToolEvents {
+        /// `kit.<kit id>.<tool id>`.
+        tool: String,
+        events: Vec<operandi_kit_api::tool_event::ToolEvent>,
+        /// Write them in the history too. A line that sends them is there
+        /// already.
+        record: bool,
+    },
     /// 3D painting: New Image, Add … Texture and the image commands.
     Paint(crate::paint::PaintEdit),
     FlipPolygons,
@@ -216,6 +226,9 @@ pub enum Command {
     /// Put the active primitive back to its Reset values.
     ResetShape,
     ArmCone,
+    /// Pick a primitive tool on a new mesh item of its own
+    /// (new_item_primitive.rs); again on the same one: Drop it.
+    PrimitiveInNewItem(crate::NewItemPrimitive),
     ConfigureCone(crate::ConeParameters),
     InsertUnit {
         tool: Tool,
@@ -746,6 +759,12 @@ pub enum Command {
         cancel: bool,
     },
     ClearSelection,
+    /// Deselect every item at once, as one undo step; the mode stays
+    /// (ESC-01, ESC-10). `rows`: Shader Tree rows were dropped with them, so
+    /// the step is recorded even when no item was selected.
+    DropItems {
+        rows: bool,
+    },
     Selection(crate::SelectionOperation),
     /// Polygon Selection Fill from a double-clicked polygon inside the perimeter.
     SelectionFill {

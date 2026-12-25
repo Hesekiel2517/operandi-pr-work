@@ -274,5 +274,7 @@ fn paint(painter: &egui::Painter, draw: &DrawPrimitive, origin: Pos2) {
                 painter.add(egui::Shape::line(line, stroke));
             }
         }
+        // Refused for widgets (kit_draw_check `MeshRefused`).
+        Primitive::Mesh { .. } => {}
     }
 }

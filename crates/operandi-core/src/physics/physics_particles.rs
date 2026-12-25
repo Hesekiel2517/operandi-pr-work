@@ -81,6 +81,10 @@ pub struct ParticleSystem {
     /// 165), so they spread out side by side.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_apart: bool,
+    /// Particles push the Dynamic bodies they hit back (native version
+    /// 196); off, bodies don't feel them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub push_bodies: bool,
     /// How big the viewport draws the particles, times their size
     /// (native version 171). Only the drawing: the simulation doesn't
     /// read it, so changing it keeps the cache.
@@ -90,6 +94,10 @@ pub struct ParticleSystem {
 
 fn is_one(v: &f64) -> bool {
     *v == 1.0
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 /// The smallest and largest Display Size.
@@ -113,6 +121,7 @@ impl Default for ParticleSystem {
             prototypes: 1,
             seed: 0,
             keep_apart: false,
+            push_bodies: false,
             display_size: 1.0,
         }
     }
@@ -145,10 +154,16 @@ pub enum EmitterShape {
     /// cracking); Rate is particles per break, starting with the broken
     /// piece's motion times Inherit.
     Breaks,
+    /// Where the elements of an item (Event Source: a Particles item, a
+    /// cloth, a Material Body, a dynamic body, or the Dynamics Solver for
+    /// all its dynamic bodies) have the value Emit by Value names above 0;
+    /// Rate is particles per element and unit of that value (native
+    /// version 192, PHYS-Q49).
+    Elements,
 }
 
 impl EmitterShape {
-    pub const ALL: [EmitterShape; 9] = [
+    pub const ALL: [EmitterShape; 10] = [
         EmitterShape::Point,
         EmitterShape::Sphere,
         EmitterShape::Box,
@@ -158,6 +173,7 @@ impl EmitterShape {
         EmitterShape::Hits,
         EmitterShape::Deaths,
         EmitterShape::Breaks,
+        EmitterShape::Elements,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -170,6 +186,7 @@ impl EmitterShape {
             EmitterShape::Hits => "hits",
             EmitterShape::Deaths => "deaths",
             EmitterShape::Breaks => "breaks",
+            EmitterShape::Elements => "elements",
         }
     }
     pub fn label(self) -> &'static str {
@@ -183,6 +200,7 @@ impl EmitterShape {
             EmitterShape::Hits => "Particle Hits",
             EmitterShape::Deaths => "Particle Deaths",
             EmitterShape::Breaks => "Bond Breaks",
+            EmitterShape::Elements => "Element Values",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -199,6 +217,7 @@ impl EmitterShape {
                 | EmitterShape::Hits
                 | EmitterShape::Deaths
                 | EmitterShape::Breaks
+                | EmitterShape::Elements
         )
     }
 }
@@ -220,9 +239,18 @@ pub struct ParticleEmitter {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub surface: Option<u64>,
     /// The Particles item whose hits or deaths a Hits or Deaths emitter
-    /// follows; `None` is its own system.
+    /// follows, or the item whose elements an Element Values emitter
+    /// emits from; `None` is its own system.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub events_from: Option<u64>,
+    /// Element Values: the value that says how much each element emits
+    /// (native version 192).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_value: Option<String>,
+    /// Element Values: new particles take their element's values (native
+    /// version 192 when off).
+    #[serde(skip_serializing_if = "is_true")]
+    pub inherit_values: bool,
     /// Body Impacts: the weakest impact that emits, N·s.
     pub min_impulse: f64,
     /// Particles per second (per event for event shapes).
@@ -268,6 +296,8 @@ impl Default for ParticleEmitter {
             extent: [0.5, 0.5, 0.5],
             surface: None,
             events_from: None,
+            by_value: None,
+            inherit_values: true,
             min_impulse: 1.0,
             rate: 50.0,
             burst: 0,
@@ -326,6 +356,7 @@ pub enum SystemEdit {
     Roll(bool),
     DieOnHit(bool),
     KeepApart(bool),
+    PushBodies(bool),
     DisplaySize(f64),
     MaxParticles(u32),
     Prototypes(u32),
@@ -355,6 +386,7 @@ impl SystemEdit {
             SystemEdit::Roll(_) => "Particle Roll",
             SystemEdit::DieOnHit(_) => "Die on Hit",
             SystemEdit::KeepApart(_) => "Keep Apart",
+            SystemEdit::PushBodies(_) => "Particle Push Bodies",
             SystemEdit::DisplaySize(_) => "Particle Display Size",
             SystemEdit::MaxParticles(_) => "Max Particles",
             SystemEdit::Prototypes(_) => "Prototypes",
@@ -399,6 +431,7 @@ impl SystemEdit {
             SystemEdit::Roll(v) => s.roll = *v,
             SystemEdit::DieOnHit(v) => s.die_on_hit = *v,
             SystemEdit::KeepApart(v) => s.keep_apart = *v,
+            SystemEdit::PushBodies(v) => s.push_bodies = *v,
             SystemEdit::DisplaySize(v) => s.display_size = *v,
             SystemEdit::MaxParticles(v) => s.max_particles = *v,
             SystemEdit::Prototypes(v) => s.prototypes = *v,
@@ -416,6 +449,8 @@ pub enum EmitterEdit {
     Extent([f64; 3]),
     Surface(Option<u64>),
     EventsFrom(Option<u64>),
+    ByValue(Option<String>),
+    InheritValues(bool),
     MinImpulse(f64),
     Rate(f64),
     Burst(u32),
@@ -444,6 +479,8 @@ impl EmitterEdit {
             EmitterEdit::Extent(_) => "Emitter Size",
             EmitterEdit::Surface(_) => "Emitter Surface",
             EmitterEdit::EventsFrom(_) => "Event System",
+            EmitterEdit::ByValue(_) => "Emit by Value",
+            EmitterEdit::InheritValues(_) => "Inherit Values",
             EmitterEdit::MinImpulse(_) => "Min Impulse",
             EmitterEdit::Rate(_) => "Emission Rate",
             EmitterEdit::Burst(_) => "Burst",
@@ -484,6 +521,7 @@ impl EmitterEdit {
             EmitterEdit::SizeRandom(v) => between("Size Random", *v, 0.0, 1.0),
             EmitterEdit::Spin(v) => between("Spin", *v, 0.0, 1.0e4),
             EmitterEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            EmitterEdit::ByValue(Some(name)) => crate::physics_values::check(name, None),
             _ => Ok(()),
         }
     }
@@ -496,6 +534,8 @@ impl EmitterEdit {
             EmitterEdit::Extent(v) => e.extent = *v,
             EmitterEdit::Surface(v) => e.surface = *v,
             EmitterEdit::EventsFrom(v) => e.events_from = *v,
+            EmitterEdit::ByValue(v) => e.by_value = v.clone(),
+            EmitterEdit::InheritValues(v) => e.inherit_values = *v,
             EmitterEdit::MinImpulse(v) => e.min_impulse = *v,
             EmitterEdit::Rate(v) => e.rate = *v,
             EmitterEdit::Burst(v) => e.burst = *v,

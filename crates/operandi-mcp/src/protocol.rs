@@ -135,6 +135,7 @@ pub const NON_EDITING_TOOLS: [&str; 25] = [
     "layout_check",
     "layout_get",
     "material_get",
+    "mesh_check",
     "mesh_get",
     "panel_show",
     "preset_save",

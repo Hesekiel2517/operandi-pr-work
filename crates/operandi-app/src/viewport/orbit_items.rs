@@ -64,6 +64,22 @@ pub(crate) struct OrbitItems {
 }
 
 impl OrbitItems {
+    /// Swaps the kept copy of the document's items for the document's own
+    /// list when the two hold the same items (equal stamps). After the idle
+    /// packer packs a mesh and the scene sheds its open form
+    /// (`Editor::shed_open_copies`), this copy was the last holder of every
+    /// such open form until the next change to the view's key: the first
+    /// command after packing then freed them all in one frame (scene b:
+    /// a 0.25 s frame on entering Polygon mode), and the memory stayed
+    /// held until then (huge-scene E3e).
+    pub(crate) fn shed_open_copies(&mut self, document: &Scene) {
+        if let Some(kept) = &mut self.document
+            && kept.stamp() == document.items.stamp()
+        {
+            *kept = document.items.clone();
+        }
+    }
+
     pub(super) fn prepare(
         &mut self,
         app: &Operandi,

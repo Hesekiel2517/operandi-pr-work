@@ -662,6 +662,9 @@ impl Operandi {
             }
             settings.light_groups.clear();
             output_notes.extend(plan.notes.iter().cloned());
+        } else {
+            // Physics stage 7: smoke and fire (VDB Volume items), Cycles only.
+            output_notes.extend(settings.add_scene_volumes(&self.editor.scene));
         }
         let (note, base) = self.start_picture(region, w, h, &mut settings);
         // The window follows the render while it runs.

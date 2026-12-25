@@ -25,8 +25,9 @@ use crate::opsim::{
     CODEC_STORED, CODEC_ZSTD, FLAG_ASLEEP, FLAG_ONLY_WHITEWATER, FLAG_STALE, FLIPS_FORMAT,
     FLIPS_FORMAT_NO_AFFINE, FLIPS_FORMAT_NO_INTERIOR, FLIPS_FORMAT_NO_REST, FLIPS_FORMAT_NO_VALUES,
     MAGIC, MPMS_FORMAT, MPMS_FORMAT_NO_REST, MPMS_FORMAT_NO_VALUES, PARTICLES_FORMAT,
-    PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU, SHAPES_FORMAT, SMOKES_FORMAT, TAG_BODY_VALUES,
-    TAG_BROKEN, TAG_CHECKPOINT, TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
+    PARTICLES_FORMAT_NO_VALUES, PATH_CPU, PATH_GPU, SHAPES_FORMAT, SMOKES_FORMAT,
+    SMOKES_FORMAT_DENSE, TAG_BODY_VALUES, TAG_BROKEN, TAG_CHECKPOINT, TAG_CONSTRAINT_VALUES,
+    TAG_FRAMES, TAG_MADE_BY, TAG_SHAPES, VERSION, WHITEWATERS_FORMAT,
 };
 use crate::particles::ParticleFrame;
 use crate::results::{BodyState, Contact, FrameState};
@@ -149,7 +150,12 @@ impl CacheFile {
             match chunk.tag {
                 TAG_MADE_BY => made_by = decode_made_by(&self.raw(chunk)?.rest()?)?,
                 TAG_SHAPES => decode_shapes(&self.raw(chunk)?.rest()?, cache)?,
-                TAG_BODY_VALUES => decode_body_values(&self.raw(chunk)?.rest()?, cache)?,
+                TAG_BODY_VALUES => {
+                    decode_values(&self.raw(chunk)?.rest()?, cache, |s| &mut s.body_values)?
+                }
+                TAG_CONSTRAINT_VALUES => decode_values(&self.raw(chunk)?.rest()?, cache, |s| {
+                    &mut s.constraint_values
+                })?,
                 TAG_CHECKPOINT if keep.checkpoints => {
                     let mut raw = self.raw(chunk)?;
                     let frame = raw.i32()?;
@@ -405,6 +411,7 @@ fn read_frames<R: Read>(src: &mut Source<R>, cache: &mut SimCache, keep: &Keep) 
                 whitewaters: Vec::new(),
                 shapes: Vec::new(),
                 body_values: Default::default(),
+                constraint_values: Default::default(),
             },
             contacts,
         };
@@ -457,20 +464,24 @@ fn decode_shapes(raw: &[u8], cache: &mut SimCache) -> Result<()> {
 
 /// The body values onto their frames. A format this build doesn't know
 /// leaves the frames without them (the rules give them again).
-fn decode_body_values(raw: &[u8], cache: &mut SimCache) -> Result<()> {
+fn decode_values(
+    raw: &[u8],
+    cache: &mut SimCache,
+    into: impl Fn(&mut crate::results::FrameState) -> &mut crate::values::Values,
+) -> Result<()> {
     let Some((&format, rest)) = raw.split_first() else {
-        return format_error("an empty chunk (body values)");
+        return format_error("an empty chunk (values)");
     };
     if format != BODY_VALUES_FORMAT {
         return Ok(());
     }
     let frames: Vec<(i32, crate::values::Values)> = match postcard::from_bytes(rest) {
         Ok(frames) => frames,
-        Err(e) => return format_error(&format!("the body values don't read: {e}")),
+        Err(e) => return format_error(&format!("the values don't read: {e}")),
     };
     for (frame, values) in frames {
         if let Some(cached) = cache.frames.get_mut(&frame) {
-            cached.solved_mut().state.body_values = values;
+            *into(&mut cached.solved_mut().state) = values;
         }
     }
     Ok(())
@@ -572,13 +583,14 @@ fn read_kind<R: Read>(
             })?;
             Ok(())
         }
-        Kind::Smokes if format == SMOKES_FORMAT => {
-            each_pair::<SmokeFrame, _, _>(&mut pairs, what, |frame, list: Vec<SmokeFrame>| {
+        Kind::Smokes => {
+            each_smoke_pair(format, &mut pairs, |frame, list| {
                 if list.iter().any(|s| !s.is_consistent()) {
                     return format_error("a smoke frame's channels don't fit its box");
                 }
                 put(cache, keep, frame, |state| state.smokes = list)
-            })
+            })?;
+            Ok(())
         }
         Kind::Whitewaters if format == WHITEWATERS_FORMAT => each_pair::<WhitewaterFrame, _, _>(
             &mut pairs,
@@ -644,6 +656,77 @@ pub(crate) fn flip_frames(format: u8, body: &[u8]) -> Result<Option<FlipFrames>>
         Ok(())
     })?;
     Ok(known.then_some(frames))
+}
+
+/// Each `(frame, domains)` pair of a smoke chunk's body in `format`;
+/// `false` for a format this reader doesn't know (a later one).
+fn each_smoke_pair<R: Read>(
+    format: u8,
+    pairs: &mut Pairs<R>,
+    each: impl FnMut(i32, Vec<SmokeFrame>) -> Result<()>,
+) -> Result<bool> {
+    let what = Kind::Smokes.name();
+    match format {
+        SMOKES_FORMAT => each_pair::<SmokeFrame, _, _>(pairs, what, each)?,
+        SMOKES_FORMAT_DENSE => each_pair::<SmokeFrameDense, _, _>(pairs, what, each)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// Each frame's smoke domains.
+#[cfg(test)]
+pub(crate) type SmokeFrames = Vec<(i32, Vec<SmokeFrame>)>;
+
+/// The `(frame, domains)` pairs of a smoke chunk's body in `format`, or
+/// `None` for a format this reader doesn't know.
+#[cfg(test)]
+pub(crate) fn smoke_frames(format: u8, body: &[u8]) -> Result<Option<SmokeFrames>> {
+    let mut frames = Vec::new();
+    let source = Source {
+        reader: body,
+        left: body.len() as u64,
+    };
+    let known = each_smoke_pair(format, &mut Pairs::new(source), |frame, list| {
+        frames.push((frame, list));
+        Ok(())
+    })?;
+    Ok(known.then_some(frames))
+}
+
+/// A smoke frame as format 1 wrote it, always dense over its box.
+#[derive(serde::Deserialize)]
+struct SmokeFrameDense {
+    smoke: crate::smoke::SmokeId,
+    dims: [u32; 3],
+    origin: [f32; 3],
+    voxel_size: f32,
+    active_min: [u32; 3],
+    active_max: [u32; 3],
+    density: Vec<f32>,
+    temperature: Vec<f32>,
+    fuel: Vec<f32>,
+    flame: Vec<f32>,
+    velocity: Vec<[f32; 3]>,
+}
+
+impl From<SmokeFrameDense> for SmokeFrame {
+    fn from(f: SmokeFrameDense) -> SmokeFrame {
+        SmokeFrame {
+            smoke: f.smoke,
+            dims: f.dims,
+            origin: f.origin,
+            voxel_size: f.voxel_size,
+            active_min: f.active_min,
+            active_max: f.active_max,
+            density: f.density,
+            temperature: f.temperature,
+            fuel: f.fuel,
+            flame: f.flame,
+            velocity: f.velocity,
+            tiles: Vec::new(),
+        }
+    }
 }
 
 /// A cloth frame as format 1 wrote it, before simulation values.

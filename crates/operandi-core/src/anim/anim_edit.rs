@@ -301,7 +301,7 @@ impl Editor {
                     .entry(k.clone())
                     .or_insert_with(|| AnimChannel {
                         curve: Curve {
-                            keys: Vec::new(),
+                            keys: Default::default(),
                             stepped,
                             ..Default::default()
                         },
@@ -479,7 +479,7 @@ impl Editor {
                 let stepped = animation::is_stepped(&e.scene, k);
                 let source = e.scene.animation.channels.get(k).cloned();
                 let mut curve = Curve {
-                    keys: Vec::new(),
+                    keys: Default::default(),
                     stepped,
                     ..Default::default()
                 };
@@ -729,7 +729,7 @@ impl Editor {
                     moved.push((k.clone(), to));
                 }
                 // Moved keys win over the ones they land on.
-                c.curve.keys = kept;
+                c.curve.keys = kept.into();
                 c.curve.sort();
                 for key in taken {
                     c.curve.put(key);
@@ -958,7 +958,7 @@ impl Editor {
                     .entry(k.clone())
                     .or_insert_with(|| AnimChannel {
                         curve: Curve {
-                            keys: Vec::new(),
+                            keys: Default::default(),
                             stepped,
                             ..Default::default()
                         },

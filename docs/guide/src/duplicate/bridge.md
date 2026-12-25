@@ -46,6 +46,20 @@ Bridge as usual.
 - Curves bridge along their control points, so a bridge from a curve can
   look coarser than the curve.
 
+## A polygon and a curve
+
+In Polygons mode, select one polygon (or a group of touching polygons) and
+one open curve, then use Bridge. The curve is cut into 11 pieces of equal
+length (a polyline keeps its own points), and each point along
+the curve joins a corner of the polygon. Where the curve has more points
+than the polygon has corners, several join the same corner and make a fan
+of triangles. Both ends of the curve join the polygon's first corner, so the
+band closes there.
+
+- The polygon and the curve are removed, and nothing is selected afterwards.
+- **Segments**, **Twist**, **Mode** and **Tension** don't apply to a curve.
+- Bridge joins one curve at a time, and not a closed curve yet.
+
 ## Sides of different sizes
 
 The two sides don't need the same number of edges. With one segment, the

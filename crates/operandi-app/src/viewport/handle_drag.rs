@@ -205,6 +205,8 @@ impl Operandi {
             self.update_precision_handle(axis, base, p, tool, r);
         } else if tool == Tool::TwistBevel {
             self.update_twist_bevel_handle(axis, base, start, p, r);
+        } else if let Tool::Kit(tool) = tool {
+            self.update_kit_tool_handle((tool, axis), base, start, p, r);
         } else if tool == Tool::EdgeExtend
             && matches!(axis, EXTEND_INSET_HANDLE | EXTEND_SHIFT_HANDLE)
         {
@@ -310,7 +312,7 @@ impl Operandi {
     /// types world lengths, else the item's scale along the world direction
     /// `along` (a mesh direction n moves W·n, whose share along `along` is
     /// n·Wᵀ·along), or its mean scale for a drag off the handles.
-    fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
+    pub(crate) fn typed_unit(&self, tool: Tool, along: Option<DVec3>) -> f64 {
         let scene = &self.editor.scene;
         let world = scene
             .active()

@@ -14,11 +14,12 @@ use crate::form::rows;
 
 /// The selection modes When It Shows offers: the button and its
 /// `operandi.mode.is` word, in the mode bar's order.
-const MODES: [(&str, &str); 4] = [
+const MODES: [(&str, &str); 5] = [
     ("Vertices", "vertex"),
     ("Edges", "edge"),
     ("Polygons", "polygon"),
     ("Items", "item"),
+    ("Materials", "material"),
 ];
 
 /// The command a mode condition runs.
@@ -571,6 +572,7 @@ impl Operandi {
                 );
             }
         });
+        self.form_dynamic_row(ui, form);
         // Jason, 2026-11-29: keys on the Compact tool bar's buttons.
         let mut keys = form.compact_keys;
         ui.horizontal(|ui| {
@@ -643,7 +645,7 @@ mod tests {
         assert_eq!(
             mode_words("operandi.mode.is center"),
             None,
-            "not one of the four"
+            "not one of the five"
         );
         assert_eq!(mode_words("Drop Weld"), None, "another condition");
         assert_eq!(

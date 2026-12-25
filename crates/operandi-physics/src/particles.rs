@@ -58,6 +58,21 @@ pub enum EmitterSource {
     /// `rate` per break. Particles start with the broken piece's
     /// velocity times `inherit`.
     Breaks,
+    /// Where the elements of `from` (a particle system, cloth, material
+    /// body, liquid or the dynamic bodies) have `value` above 0 at the end
+    /// of the frame before: `rate × value` particles each, with the
+    /// element's velocity times `inherit` and, with `inherit_values`, its
+    /// values (element_emit.rs, PHYS-Q49).
+    Elements {
+        from: crate::rules::RuleTarget,
+        value: String,
+        #[serde(default = "yes")]
+        inherit_values: bool,
+    },
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl EmitterSource {
@@ -69,6 +84,7 @@ impl EmitterSource {
                 | EmitterSource::ParticleHits { .. }
                 | EmitterSource::ParticleDeaths { .. }
                 | EmitterSource::Breaks
+                | EmitterSource::Elements { .. }
         )
     }
 }
@@ -158,6 +174,11 @@ pub struct ParticleSystemDesc {
     /// instead of passing through each other.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_apart: bool,
+    /// Particles push the dynamic bodies they hit back
+    /// (`particle_couple.rs`); else bodies don't feel them. Needs
+    /// `collide`; runs on the processor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub push_bodies: bool,
 }
 
 impl ParticleSystemDesc {
@@ -179,6 +200,7 @@ impl ParticleSystemDesc {
             prototypes: 1,
             seed: 0,
             keep_apart: false,
+            push_bodies: false,
         }
     }
 }
@@ -428,6 +450,9 @@ fn validate_emitter(
         EmitterSource::Impacts { min_impulse } if min_impulse.is_nan() || *min_impulse < 0.0 => {
             bad(format!("emitter {id}: min impulse is 0 or more"))
         }
+        EmitterSource::Elements { value, .. } if !crate::values::valid_name(value) => bad(format!(
+            "emitter {id}: emits by value {value:?}, which needs a name of letters, digits and _"
+        )),
         _ => Ok(()),
     }
 }

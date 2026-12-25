@@ -59,6 +59,10 @@ pub struct FrameState {
     /// body id order; empty without such rules (PHYS-Q40).
     #[serde(default, skip_serializing_if = "crate::values::Values::is_empty")]
     pub body_values: crate::values::Values,
+    /// The values of the constraints rules run on (constraint_drive.rs),
+    /// in id order; empty without such rules (PHYS-Q58).
+    #[serde(default, skip_serializing_if = "crate::values::Values::is_empty")]
+    pub constraint_values: crate::values::Values,
 }
 
 impl FrameState {

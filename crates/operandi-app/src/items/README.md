@@ -40,3 +40,8 @@ groups.
   guards the Items list.
 - Lists go through the shared tree list (UIC-130..154); don't draw a list
   by hand.
+- `idle_packer.rs` packs meshes nobody is editing into their flat form
+  after the scene has been quiet for 2 s (one at a time, on a worker
+  thread; it installs only if the mesh didn't change meanwhile). It is
+  off unless `OPERANDI_IDLE_PACK=1` until huge-scene numbers are in.
+  A mesh that keeps being reopened is left open after 2 tries.

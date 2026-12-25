@@ -444,7 +444,6 @@ fn curve_value(
     color_curve: &crate::gradient::Curve<[f64; 4]>,
     color: bool,
 ) -> (Expr, Expr) {
-    use crate::gradient::RAMP_SAMPLES;
     let g = (value, color_curve);
     if let Some(x) = input.constant() {
         return if color {
@@ -474,7 +473,7 @@ fn curve_value(
     };
     if color {
         let (lo, hi) = g.1.span().unwrap_or((0., 0.));
-        let stops = g.1.table(lo, hi, RAMP_SAMPLES);
+        let stops = g.1.table(lo, hi, g.1.ramp_samples());
         let alpha = if stops.iter().all(|s| s[3] == stops[0][3]) {
             Expr::scalar(stops[0][3])
         } else {
@@ -484,7 +483,7 @@ fn curve_value(
     } else {
         let (lo, hi) = g.0.span().unwrap_or((0., 0.));
         let stops =
-            g.0.table(lo, hi, RAMP_SAMPLES)
+            g.0.table(lo, hi, g.0.ramp_samples())
                 .into_iter()
                 .map(|v| [v, v, v, 1.])
                 .collect();

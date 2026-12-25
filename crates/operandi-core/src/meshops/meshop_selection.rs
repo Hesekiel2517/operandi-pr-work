@@ -351,6 +351,24 @@ impl SelKind {
         out.extend(Self::menu_rules());
         out
     }
+    /// Every kind `selop.create` makes: the menu's, and a new, empty
+    /// selection group.
+    pub(crate) fn creatable() -> Vec<(&'static str, SelKind)> {
+        let mut out = Self::menu();
+        out.push((
+            GROUP_LABEL,
+            SelKind::Group {
+                rows: Vec::new(),
+                resolved: Vec::new(),
+            },
+        ));
+        out
+    }
+    /// Its saved type id, as `selop.create type:` takes it.
+    pub(crate) fn type_id(&self) -> Option<String> {
+        let value = serde_json::to_value(self).ok()?;
+        value["type"].as_str().map(str::to_owned)
+    }
     /// Menu kinds that store or draw their picks (index, range, pattern,
     /// groups, sets, random).
     fn menu_stored() -> Vec<(&'static str, SelKind)> {

@@ -275,11 +275,7 @@ pub type Pieces = BTreeMap<u32, (u64, &'static str)>;
 
 fn new_id(scene: &mut Scene) -> Result<u64> {
     if scene.next_id >= u64::MAX - 1 {
-        return Err(super::Error::new(
-            "resource_limit",
-            0,
-            "Scene item/identity budget exhausted",
-        ));
+        return Err(super::Error::new("scene_size_limit", 0, "Too many items"));
     }
     let id = scene.next_id;
     scene.next_id += 1;

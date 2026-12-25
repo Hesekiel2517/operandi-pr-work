@@ -64,7 +64,7 @@ impl Editor {
                     .entry(channel)
                     .or_insert_with(|| AnimChannel {
                         curve: Curve {
-                            keys: Vec::new(),
+                            keys: Default::default(),
                             stepped,
                             ..Default::default()
                         },

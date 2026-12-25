@@ -645,6 +645,18 @@ impl Default for ShaderTree {
 }
 
 impl ShaderTree {
+    /// A tree of just these layers, `next_id` being the first free id: what
+    /// a preset's own small scene holds.
+    pub(crate) fn of_nodes(nodes: Vec<Node>, next_id: NodeId) -> Self {
+        Self {
+            nodes,
+            next_id,
+            outputs: Default::default(),
+            node_graphs: Default::default(),
+            node_views: Default::default(),
+        }
+    }
+
     /// The default layers. `next_id` doesn't count: a tree that only had
     /// layers added and deleted again saves like a new one. A Material
     /// with the pre-v41 OpenPBR values counts as untouched too: an older
@@ -1166,13 +1178,17 @@ impl crate::Scene {
     /// they are.
     pub fn map_materials_into_default_tree(&mut self) -> crate::Result<()> {
         if let Some(tree) = self.mapped_default_tree()? {
-            self.shader_tree = tree;
+            self.shader_tree = tree.into();
         }
         Ok(())
     }
     /// The default tree with the scene's materials mapped in, or `None`
     /// when the tree was edited or saved (it is then used as it is).
     pub(crate) fn mapped_default_tree(&self) -> crate::Result<Option<ShaderTree>> {
+        // Before collecting the names, which visits every mesh.
+        if !self.shader_tree.is_default() {
+            return Ok(None);
+        }
         self.map_names_into_default_tree(self.material_names())
     }
     /// `mapped_default_tree` with only the stored materials mapped in: no
@@ -1194,7 +1210,7 @@ impl crate::Scene {
         if !self.shader_tree.is_default() {
             return Ok(None);
         }
-        let mut tree = self.shader_tree.clone();
+        let mut tree = self.shader_tree.to_owned_value();
         for name in names {
             let material = self.material_or_default(&name);
             if crate::material::is_default_name(&name) {

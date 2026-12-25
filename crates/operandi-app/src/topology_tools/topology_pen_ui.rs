@@ -79,6 +79,9 @@ pub(crate) struct PenUi {
     /// TP-04: the background constraint and snapping as they were before
     /// the Topology tab's button started the pen, put back on drop.
     pub restore: Option<(bool, bool)>,
+    /// SBR-06: the background constraint before the Topology tab's Smooth
+    /// Brush, put back when the brush drops (topology_tab.rs).
+    pub smooth_brush_restore: Option<super::topology_tab::ConstraintBefore>,
     /// Fill's pre-highlight for the last hover (pointer, scene revision).
     fill_cache: std::cell::RefCell<Option<FillHover>>,
 }

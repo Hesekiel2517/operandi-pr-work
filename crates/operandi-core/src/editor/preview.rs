@@ -4,6 +4,13 @@ use super::*;
 
 impl Editor {
     pub(crate) fn preview(&mut self, p: Parameters, apply: bool) -> Result<()> {
+        if let Some(Tool::Kit(tool)) = self.session.live.as_ref().map(|l| l.tool) {
+            return self.preview_kit(tool, p, apply);
+        }
+        self.preview_any(p, apply)
+    }
+    /// [`Self::preview`] once a kit's tool is ready for it.
+    pub(super) fn preview_any(&mut self, p: Parameters, apply: bool) -> Result<()> {
         // MRF-14: with a morph picked, the tool edits the morph.
         if let Some(result) = self.preview_through_morph(&p, apply) {
             return result;
@@ -105,8 +112,10 @@ impl Editor {
         if let Some(mode) = inferred {
             scene.selection.mode = mode;
         }
-        // Twist Bevel's note about a group across the symmetry plane.
+        // Twist Bevel's note about a group across the symmetry plane, or
+        // what a kit's tool says about its result.
         let mut twist_note: Option<String> = None;
+        let mut kit_waiting = None;
         match live.tool {
             Tool::Sphere | Tool::Cylinder => self.preview_radial_primitive(&mut scene, live, &p)?,
             Tool::Box => {
@@ -201,6 +210,13 @@ impl Editor {
             Tool::Transform | Tool::Move | Tool::Rotate | Tool::Scale => {
                 self.preview_transform(&mut scene, live, &mut p)?
             }
+            Tool::Kit(tool) => {
+                (kit_waiting, twist_note) =
+                    self.preview_kit_mesh(tool, &mut scene, live, &p, apply)?;
+            }
+        }
+        if let (Some(call), Some(live)) = (kit_waiting, self.session.live.as_mut()) {
+            live.kit_waiting.push(call);
         }
         self.finish_preview(scene, p, twist_note)
     }

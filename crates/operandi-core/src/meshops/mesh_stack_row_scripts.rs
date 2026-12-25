@@ -280,22 +280,15 @@ fn selop_command(e: &Editor, name: &str, a: &Args) -> Result<Option<Command>> {
 /// selection group (`operandi.group.selop`).
 fn selop_kind(a: &Args) -> Result<SelKind> {
     let type_id = crate::command_exec::req_str(a, "type")?;
-    let group = SelKind::Group {
-        rows: Vec::new(),
-        resolved: Vec::new(),
-    };
-    SelKind::menu()
+    SelKind::creatable()
         .into_iter()
         .map(|(_, k)| k)
-        .chain(std::iter::once(group))
-        .find(|k| {
-            serde_json::to_value(k)
-                .ok()
-                .and_then(|v| v["type"].as_str().map(str::to_owned))
-                .as_deref()
-                == Some(type_id)
+        .find(|k| k.type_id().as_deref() == Some(type_id))
+        .ok_or_else(|| {
+            format!(
+                "“{type_id}” isn't a selection operation (command_help selop.create lists them)"
+            )
         })
-        .ok_or_else(|| format!("“{type_id}” isn't a selection operation"))
 }
 
 /// Row values a row may take even when they're at their default and so

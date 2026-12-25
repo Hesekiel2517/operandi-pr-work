@@ -243,7 +243,8 @@ fn camera_and_light_keys_round_trip() {
         keys: vec![
             animation::new_key(rate.tick_of(0), a),
             animation::new_key(rate.tick_of(10), b),
-        ],
+        ]
+        .into(),
         ..Curve::default()
     };
     let f0 = scene

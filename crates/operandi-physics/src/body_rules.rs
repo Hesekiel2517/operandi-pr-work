@@ -13,6 +13,7 @@ use parry3d::math::{Rotation, Vector};
 
 use crate::mpm_world::Pushed;
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
 use crate::rules::Rules;
 use crate::setup::{BodyId, BodyKind, SimSetup, Vec3};
 use crate::solver::Solver;
@@ -62,7 +63,7 @@ impl BodyRun {
         state: &FrameState,
         values: &mut Values,
         solver: &mut dyn Solver,
-        frame: i32,
+        (frame, fields): (i32, &Fields),
     ) -> bool {
         let found: Vec<_> = (self.ids.iter()).map(|id| state.body(*id)).collect();
         let positions: Vec<Vec3> = (found.iter())
@@ -73,7 +74,7 @@ impl BodyRun {
             .collect();
         let mut velocities = before.clone();
         let ids = self.ids.iter().map(|b| b.0).collect();
-        rules.apply_bodies(&positions, &mut velocities, ids, values, frame);
+        rules.apply_bodies(&positions, &mut velocities, ids, values, (frame, fields));
         let mut pushes = Vec::new();
         for (i, id) in self.ids.iter().enumerate() {
             if found[i].is_none() {
@@ -104,7 +105,12 @@ impl BodyRun {
 
     /// The bodies' values at the start frame: none yet, then the rules
     /// (and nothing moves).
-    pub fn start(&self, rules: &Rules, state: &FrameState, frame: i32) -> Values {
+    pub fn start(
+        &self,
+        rules: &Rules,
+        state: &FrameState,
+        (frame, fields): (i32, &Fields),
+    ) -> Values {
         let mut values = Values::default();
         let positions: Vec<Vec3> = (self.ids.iter())
             .map(|id| state.body(*id).map_or([0.0; 3], |b| b.pose.position))
@@ -113,7 +119,13 @@ impl BodyRun {
             .map(|id| state.body(*id).map_or([0.0; 3], |b| b.velocity.linear))
             .collect();
         let ids = self.ids.iter().map(|b| b.0).collect();
-        rules.apply_bodies(&positions, &mut velocities, ids, &mut values, frame);
+        rules.apply_bodies(
+            &positions,
+            &mut velocities,
+            ids,
+            &mut values,
+            (frame, fields),
+        );
         values
     }
 

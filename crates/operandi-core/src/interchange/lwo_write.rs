@@ -26,6 +26,7 @@
 //! left-handed one (Z negated, each polygon's corners reversed after its
 //! first) after turning the scene's up axis to Y. Units are metres.
 use super::gltf_material::{Flat, flat};
+use super::lwo_edge_weight::{MAP_NAME as EDGE_WEIGHTS, to_lightwave};
 use super::{ExportReport, io_options};
 use crate::color_maps::ColorKind;
 use crate::shader_eval::{Context, Input, Principled};
@@ -416,6 +417,10 @@ impl Job<'_> {
                 modern::normals(out, mesh, &faces, world, self.turn);
             }
             corner_maps(out, mesh, &faces, uv_points, colour_points);
+            corner_weights(out, mesh, &faces, self.modern);
+            if self.modern {
+                edge_weights(out, mesh, &faces);
+            }
         }
         (other, long)
     }
@@ -528,6 +533,69 @@ impl Job<'_> {
 
 /// Corner maps (VMAD) of one POLS chunk: the UVs and colours that differ
 /// from their point's value.
+/// Edge weights above 0, stored the way LightWave stores them
+/// (`lwo_edge_weight`): one value per polygon, on the corner where the
+/// edge starts. LWO3 only, where it was measured.
+fn edge_weights(out: &mut W, mesh: &crate::Mesh, faces: &[usize]) {
+    let weights: BTreeMap<(u32, u32), f64> = (mesh.attributes.creases.iter())
+        .filter(|c| c.weight > 0.0)
+        .map(|c| ((c.a, c.b), c.weight))
+        .collect();
+    if weights.is_empty() {
+        return;
+    }
+    let mut v = W::default();
+    v.id(b"WGHT").u16(1).s0(EDGE_WEIGHTS);
+    let mut any = false;
+    for (i, &f) in faces.iter().enumerate() {
+        let corners = &mesh.faces[f].vertices;
+        for (c, &a) in corners.iter().enumerate() {
+            let b = corners[(c + 1) % corners.len()];
+            if let Some(&w) = weights.get(&(a.min(b), a.max(b))) {
+                v.vx(a).vx(i as u32).f32(to_lightwave(w));
+                any = true;
+            }
+        }
+    }
+    if any {
+        // As Modeler writes it: subdivision type 0, sketch colour 6.
+        let mut p = W::default();
+        p.u32(0).u32(6);
+        out.chunk(b"VMPA", p);
+        out.chunk(b"VMAD", v);
+    }
+}
+
+/// Per-polygon weights (`VMAD` `WGHT`), only where a corner differs from
+/// the point's own weight, as the LWO3 spec gives VMAD ("discontinuous
+/// vertex mapping": a value for one polygon's corner of a point).
+/// In LWO3 a per-polygon map named like LightWave's edge weights is left
+/// out (`left_out` names it): LightWave would read it as edge weights.
+fn corner_weights(out: &mut W, mesh: &crate::Mesh, faces: &[usize], modern: bool) {
+    let a = &mesh.attributes;
+    let rows = (a.corner_weights.iter()).filter(|(name, _)| !(modern && *name == EDGE_WEIGHTS));
+    for (name, rows) in rows {
+        let points = a.point_weights.get(name);
+        let mut v = W::default();
+        v.id(b"WGHT").u16(1).s0(name);
+        let mut any = false;
+        for (i, &f) in faces.iter().enumerate() {
+            for (c, w) in rows.get(f).into_iter().flatten().enumerate() {
+                let point = mesh.faces[f].vertices[c];
+                if let Some(w) = w
+                    && points.and_then(|m| m.get(&point)) != Some(w)
+                {
+                    v.vx(point).vx(i as u32).f32(*w);
+                    any = true;
+                }
+            }
+        }
+        if any {
+            out.chunk(b"VMAD", v);
+        }
+    }
+}
+
 fn corner_maps(
     out: &mut W,
     mesh: &crate::Mesh,
@@ -749,6 +817,7 @@ pub(super) fn write_in(
                 item.name
             ));
         }
+        left_out(&item.name, mesh, modern, &mut notes);
         report.items += 1;
         report.polygons += mesh.faces.len() - other - long;
     }
@@ -769,6 +838,54 @@ pub(super) fn write_in(
     file.id(b"FORM").u32(size);
     file.0.extend(out.0);
     Ok(file.0)
+}
+
+/// Mesh data this writer has no chunk for, so it is named instead of
+/// vanishing. LightWave's subpatch weights (`MNVW`) are the nearest home
+/// for edge and vertex weights, but the format docs don't say what their
+/// values mean, so nothing is converted until that is measured.
+fn left_out(item: &str, mesh: &crate::Mesh, modern: bool, notes: &mut BTreeSet<String>) {
+    let a = &mesh.attributes;
+    let mut lost = Vec::new();
+    // LWO3 carries edge weights above 0; LightWave has no negative ones.
+    let creases = (a.creases.iter())
+        .filter(|c| !modern || c.weight < 0.0)
+        .count();
+    if creases > 0 {
+        let kind = if modern {
+            "negative edge weight(s)"
+        } else {
+            "edge weight(s)"
+        };
+        lost.push(format!("{creases} {kind}"));
+    }
+    if modern && a.corner_weights.contains_key(EDGE_WEIGHTS) {
+        lost.push(format!(
+            "per-polygon weight map '{EDGE_WEIGHTS}' (LightWave reads that name as edge weights)"
+        ));
+    }
+    if !a.vertex_weights.is_empty() {
+        lost.push(format!(
+            "{} vertex subdivision weight(s)",
+            a.vertex_weights.len()
+        ));
+    }
+    for (what, names) in [
+        (
+            "polygon selection set",
+            a.polygon_sets.keys().collect::<Vec<_>>(),
+        ),
+        ("edge selection set", a.edge_sets.keys().collect()),
+        ("vertex map", a.typed_maps.keys().collect()),
+    ] {
+        if !names.is_empty() {
+            let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+            lost.push(format!("{what} '{}'", names.join("', '")));
+        }
+    }
+    if !lost.is_empty() {
+        notes.insert(format!("{item}: {} not exported", lost.join(", ")));
+    }
 }
 
 fn surface_name(material: &str) -> String {

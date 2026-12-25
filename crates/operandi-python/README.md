@@ -12,6 +12,9 @@ folds a block into one undo step.
   (sandboxed; see core's `meshops/meshop_python.rs`).
 - `src/kit_jobs.rs`: kit jobs, Python a kit keeps running on its own
   thread, handing work to the running job's thread.
+- `src/kit_worker.rs`, `src/kit_worker/jobs.rs`, `src/kit_wire.rs`: the
+  same module inside a kit's own process (kit API 4), and its calls as
+  bytes on the way to the app.
 - App side: `operandi-app/src/commands/python_ui.rs` (Script Console).
 - Python is always on (default feature). `scripts/fetch-python.sh` fetches
   the bundled CPython; `scripts/check-bundled-python.sh` checks it.

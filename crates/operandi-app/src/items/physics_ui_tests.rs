@@ -312,7 +312,7 @@ fn solver_and_force_rows_are_keyable_and_listed() {
             .collect()
     };
     let listed = of(&a, solver, "solver");
-    assert_eq!(listed.len(), 10, "{listed:?}");
+    assert_eq!(listed.len(), 11, "{listed:?}");
     for name in &listed {
         assert!(rows.contains(name), "{name} has no key light: {rows:?}");
     }

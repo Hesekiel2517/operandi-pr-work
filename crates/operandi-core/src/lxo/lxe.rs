@@ -155,7 +155,7 @@ fn geometry_groups(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<(Vec<Strin
             b"CHNM" => {
                 let n = r.u32()? as usize;
                 if n > ch.data.len() / 2 {
-                    return refuse(ch, "resource_limit", "CHNM count exceeds payload");
+                    return refuse(ch, "truncated_payload", "CHNM count exceeds its payload");
                 }
                 for _ in 0..n {
                     names.push(r.string(c)?);
@@ -183,7 +183,7 @@ fn geometry_groups(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<(Vec<Strin
                 let item = shape(r.u32())?;
                 require(shape(r.take(22))? == LAYR_TAIL && r.done())?;
                 if layers.len() >= MAX_ITEMS {
-                    return refuse(ch, "resource_limit", "Too many meshes");
+                    return refuse(ch, "scene_size_limit", "Too many meshes");
                 }
                 layers.push(Layer {
                     item,
@@ -523,7 +523,7 @@ fn build_meshes(
         // item made so far (huge-scene B1).
         scene
             .new_mesh_named(Some(item.name.clone()))
-            .map_err(|e| Error::new("resource_limit", 0, &e))?;
+            .map_err(|e| Error::new("scene_size_limit", 0, &e))?;
         let new = scene.items.last_mut().unwrap();
         new.common.editor_color = item.color;
         new.transform.zxy = true;
@@ -665,7 +665,7 @@ fn decode(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Step<Candidate> {
     let tree = materials_own::read(&shading, render.map(|(id, _)| *id), &values)
         .map_err(|e| Error::new("invalid_materials", 0, &e))?;
     if let Some(tree) = tree {
-        scene.shader_tree = tree;
+        scene.shader_tree = tree.into();
     }
     let scene_id = build_meshes(layers, &items, &values, c, &mut scene, &mut report)?;
     place_items(&items, &values, &scene_id, &mut scene, &mut report, c)?;
@@ -741,7 +741,7 @@ fn points_chunk(
     let n = ch.data.len() / 12;
     *total_points += n;
     if *total_points > MAX_POINTS {
-        return refuse(ch, "resource_limit", "Point budget");
+        return refuse(ch, "scene_size_limit", "Too many points");
     }
     c.charge(n * 24)?;
     let mesh = &mut layer.mesh;
@@ -784,7 +784,7 @@ fn polygons_chunk(
         *total_polygons += 1;
         *total_corners += n;
         if *total_polygons > MAX_POLYGONS || *total_corners > MAX_CORNERS {
-            return refuse(ch, "resource_limit", "Polygon budget");
+            return refuse(ch, "scene_size_limit", "Too many polygons");
         }
         c.charge(64 + n * 8)?;
         let mut vertices = Vec::with_capacity(n);
@@ -836,7 +836,7 @@ fn map_chunk(
     let mut known: BTreeSet<&String> = layer.vmap.keys().collect();
     known.extend(layer.vmad.keys());
     if !known.contains(&name) && known.len() >= MAX_MAPS {
-        return refuse(ch, "resource_limit", "64 maps per mesh");
+        return refuse(ch, "scene_size_limit", "More than 64 UV maps on a mesh");
     }
     let mut points = BTreeMap::new();
     let mut seams = Vec::new();

@@ -3444,11 +3444,6 @@ fn carry_uvs(
     let Rebuilt {
         mesh, defs, homes, ..
     } = rebuilt;
-    // The seam rules hold on flat surroundings, as measured (`corner_uv::flat`).
-    let one_frame: Vec<bool> = strips
-        .iter()
-        .map(|&(_, _, f1, f2)| !chamfer && crate::corner_uv::flat(mesh, [f1, f2]))
-        .collect();
     let flat_at = |v: u32| {
         corners
             .get(&v)
@@ -3468,8 +3463,9 @@ fn carry_uvs(
                         // UVN-T-01 / UVN-B2-02: Edge Bevel's strip takes one
                         // side's frame on all its corners, its F2 side (the
                         // measured right neighbour). Edge Chamfer keeps the
-                        // per-corner rule (its seam case is open).
-                        Some(new) if new < strips.len() && one_frame[new] => {
+                        // per-corner rule (its seam case is open). Measured
+                        // on a flat grid and on a cube's edges (UVF-Q04).
+                        Some(new) if new < strips.len() && !chamfer => {
                             let (x, y, f1, f2) = strips[new];
                             strip_uv(mesh, rows_in, defs, (x, y), f1, f2, id)
                                 .or_else(|| uv_on(mesh, rows_in, defs, &homes[new], id))

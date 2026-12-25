@@ -49,10 +49,11 @@ fn scene() -> (Editor, u64, u64) {
     let mut curve = Curve::default();
     curve.set(animation::at_frames(rate, 0.), 0.5);
     curve.set(animation::at_frames(rate, 48.), 2.5);
-    e.scene.animation.channels.insert(
-        ChannelKey::new(proto, &format!("op{}.{field}", op.id)),
-        AnimChannel { curve, rest: 0.5 },
-    );
+    let key = ChannelKey::new(proto, &format!("op{}.{field}", op.id));
+    e.scene
+        .animation
+        .channels
+        .insert(key, AnimChannel { curve, rest: 0.5 });
     e.scene.time.start = animation::at_frames(rate, 0.);
     e.scene.time.end = animation::at_frames(rate, 48.);
     e.scene.time.current = animation::at_frames(rate, 24.);

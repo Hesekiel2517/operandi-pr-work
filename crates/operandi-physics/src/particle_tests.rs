@@ -43,6 +43,7 @@ fn scene(at: Vec3, frames: i32, emitter: impl FnOnce(&mut EmitterDesc)) -> SimSe
         bodies: vec![ground_body],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -202,6 +203,7 @@ both_solvers! {
         setup.settings.gravity = [0.0; 3];
         setup.particles[0].drag = 0.0;
         let push = ForceDesc {
+        by_value: None,
             id: ForceId(300),
             kind: ForceKind::Directional,
             frame: Pose {

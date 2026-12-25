@@ -371,6 +371,7 @@ prim-cylinder satin-silver
 prim-ellipsoid satin-silver
 prim-plane satin-silver
 prim-sphere satin-silver
+prim-teapot satin-silver
 prim-torus satin-silver
 prim-tube satin-silver
 primitive-slice satin-silver

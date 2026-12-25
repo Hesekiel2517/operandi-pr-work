@@ -97,6 +97,7 @@ pub(crate) mod meshop_row_leave;
 pub(crate) mod meshop_scene;
 pub mod meshop_screw;
 pub mod meshop_selection;
+pub(crate) mod meshop_selection_empty;
 pub(crate) mod meshop_selection_groups;
 pub mod meshop_selection_items;
 pub(crate) mod meshop_set_edge_weight;

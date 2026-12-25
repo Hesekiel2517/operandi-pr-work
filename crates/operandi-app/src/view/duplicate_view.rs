@@ -17,9 +17,6 @@ use crate::*;
 use operandi_core::{Circle, duplicate};
 use slice_view::GRAB;
 
-/// A press that moves no further than this, in points, is a click.
-const CLICK_SLOP: f32 = 3.;
-
 /// A Duplicate tool drag in progress.
 #[derive(Clone)]
 pub enum DupDrag {
@@ -27,11 +24,8 @@ pub enum DupDrag {
     PathPoint { index: usize },
     /// A Sketch stroke being drawn: its world points so far.
     PathStroke { points: Vec<DVec3> },
-    /// Mirror's centre grip: Center slides along the plane's facing.
+    /// Mirror's centre grip: Center follows the pointer on the work plane.
     MirrorCenter,
-    /// Mirror, pressed in empty space at `start` with the centre placed: a
-    /// click changes nothing (MIC-04), a drag brings the centre along.
-    MirrorFetch { start: Pos2 },
     /// Mirror's edge grip: Angle follows the pointer round the hinge.
     MirrorAngle,
     /// Free Rotation's top grip: the plane turns about its Left line.
@@ -421,7 +415,14 @@ impl Operandi {
     /// centre does. `press` starts a fresh search; a drag keeps it.
     fn mirror_centre_point(&mut self, pos: Pos2, r: Rect, press: bool) -> Option<(DVec3, bool)> {
         let plane = self.actual_plane();
-        let Some(at) = self.work_point(pos, r, plane, self.workplane_center()) else {
+        let work = &self.editor.scene.workplane;
+        // A turned work plane has a normal of its own.
+        let at = if work.fixed && work.rotation.is_some() {
+            self.camera.normal_point(pos, r, work.normal(), work.center)
+        } else {
+            self.work_point(pos, r, plane, self.workplane_center())
+        };
+        let Some(at) = at else {
             self.status = "Mirror: the view is edge-on to the work plane".into();
             return None;
         };
@@ -431,6 +432,48 @@ impl Operandi {
             self.snap_dragged_center(at, pos, r)
         };
         Some(snapped.map_or((at, false), |t| (t, true)))
+    }
+
+    /// MIC-11, 12, 15, 16: with World Axis ticked in the snapping options,
+    /// Mirror's dragged centre jumps onto each of the work plane's two axis
+    /// lines within Inner Range, so near their crossing onto both, and
+    /// stays free along a line. Its depth off the plane is kept. With the
+    /// automatic work plane the lines are the world's. Mirror's own Snap to
+    /// World Axis plays no part (MIC-19).
+    fn mirror_axis_snap(&self, centre: DVec3, r: Rect) -> DVec3 {
+        if !self.snap_targets().world_axis {
+            return centre;
+        }
+        let project = |p| self.camera.project(p, r).map(|q| q.0);
+        let Some(at) = project(centre) else {
+            return centre;
+        };
+        let scene = &self.editor.scene;
+        let frame = scene.workplane_origin_frame();
+        // A fixed plane's own frame has its normal on Y.
+        let normal = match self.actual_plane() {
+            _ if scene.workplane.fixed => 1,
+            1 => 0,
+            2 => 2,
+            _ => 1,
+        };
+        let (a, b) = ((normal + 1) % 3, (normal + 2) % 3);
+        let local = frame.inverse().transform_point3(centre);
+        let mut snapped = local;
+        for (along, across) in [(a, b), (b, a)] {
+            let mut on = local;
+            on[across] = 0.;
+            let near = crate::snap_kinds::line_distance(
+                frame.transform_point3(on),
+                frame.transform_vector3(axis_unit(along)),
+                at,
+                project,
+            );
+            if near.is_some_and(|d| d <= self.snapping.inner_range) {
+                snapped[across] = 0.;
+            }
+        }
+        frame.transform_point3(snapped)
     }
 
     /// The point under `pos` on the view-facing plane through `through`,
@@ -479,8 +522,9 @@ impl Operandi {
         let drag = match tool {
             // MIC-02, MIC-06 (MS-01, #1917): the first press puts Mirror's
             // centre there, snapped, and shows the copy. Only the press
-            // counts; dragging on from it moves nothing.
-            Tool::Mirror if placed => Some(DupDrag::MirrorFetch { start: pos }),
+            // counts; dragging on from it moves nothing. Later presses in
+            // empty space change nothing either (MIC-04, MIC-10).
+            Tool::Mirror if placed => None,
             Tool::Mirror => {
                 let Some((point, _)) = self.mirror_centre_point(pos, r, true) else {
                     return Some(input::GestureKind::Blocked);
@@ -599,10 +643,6 @@ impl Operandi {
         };
         let before = p.clone();
         match drag {
-            DupDrag::MirrorFetch { start } if pos.distance(*start) <= CLICK_SLOP => {}
-            DupDrag::MirrorFetch { .. } => {
-                self.drag_mirror(&DupDrag::MirrorCenter, pos, r, mods, &mut p)
-            }
             DupDrag::MirrorCenter | DupDrag::MirrorAngle | DupDrag::MirrorTurn => {
                 self.drag_mirror(drag, pos, r, mods, &mut p)
             }
@@ -639,21 +679,8 @@ impl Operandi {
                 let Some((mut centre, snapped)) = self.mirror_centre_point(pos, r, false) else {
                     return;
                 };
-                // MR-33: with snapping on, Snap to World Axis puts the plane
-                // through the working origin when the grip comes near it
-                // (kept as it was; what World Axis does is open, MS-Q2).
-                if m.snap_world_axis && self.snap_targets().any() && !snapped {
-                    let Ok(n) = m.plane_normal() else {
-                        return;
-                    };
-                    let origin = reference.transform_point3(DVec3::ZERO);
-                    let on = centre - n * (centre - origin).dot(n);
-                    if let (Some((a, _)), Some((b, _))) =
-                        (self.camera.project(centre, r), self.camera.project(on, r))
-                        && a.distance(b) <= self.snapping.inner_range
-                    {
-                        centre = on;
-                    }
+                if !snapped {
+                    centre = self.mirror_axis_snap(centre, r);
                 }
                 p.duplicate.mirror.center = reference.inverse().transform_point3(centre);
             }
@@ -907,9 +934,7 @@ impl Operandi {
     /// DS-38 (UIC-05): what dragging a grip does, for its tooltip.
     fn grip_tip(drag: &DupDrag) -> String {
         match drag {
-            DupDrag::MirrorCenter | DupDrag::MirrorFetch { .. } => {
-                "Drag to move the mirror plane".into()
-            }
+            DupDrag::MirrorCenter => "Drag to move the mirror plane".into(),
             DupDrag::MirrorAngle => "Drag to hinge the mirror plane (Angle)".into(),
             DupDrag::MirrorTurn => "Drag to tilt the mirror plane".into(),
             DupDrag::CircleAngle { end: false } => "Drag to set Start Angle".into(),
@@ -1017,9 +1042,7 @@ impl Operandi {
         pen.cube(
             c,
             grab,
-            pen.lit(c)
-                || pen
-                    .holding(|d| matches!(d, DupDrag::MirrorCenter | DupDrag::MirrorFetch { .. })),
+            pen.lit(c) || pen.holding(|d| matches!(d, DupDrag::MirrorCenter)),
         );
         let tip = c + up * s;
         pen.cross(

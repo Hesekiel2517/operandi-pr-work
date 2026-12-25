@@ -224,11 +224,11 @@ fn material_values(
         return Ok(Vec::new());
     };
     let before = Scene {
-        shader_tree: shaders.tree.clone(),
+        shader_tree: shaders.tree.clone().into(),
         ..Default::default()
     };
     let mut after = Scene {
-        shader_tree: shaders.tree.clone(),
+        shader_tree: shaders.tree.clone().into(),
         ..Default::default()
     };
     if let Some(slot) = after.shader_tree.nodes.iter_mut().find(|n| n.id == id) {

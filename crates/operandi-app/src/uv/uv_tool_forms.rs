@@ -605,11 +605,10 @@ fn relax_fields(
             move |p| get(p).boundary,
             move |p, b| put(p).boundary = b,
         )
-        .enabled_if(
-            o.mode != RelaxMode::Spring,
-            "Spring relaxes borders and inside together",
-        )
-        .tip("Smooth, Locked, Maintain (slide along the border) or Straighten"),
+        .tip(
+            "Smooth, Locked, Maintain (slide along the border) or Straighten. Spring shrinks the \
+             island unless this is Locked, and relaxes the border with the others",
+        ),
     )
     .field(
         check(

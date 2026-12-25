@@ -69,25 +69,24 @@ impl ElementState {
     }
     pub fn validate(&self, mesh: &Mesh) -> Result<()> {
         for mask in [&self.locked, &self.hidden] {
-            Self::validate_mask(mask, mesh)?;
+            Self::validate_mask(mask, mesh.vertices.len(), mesh.faces.len())?;
         }
         Ok(())
     }
-    pub(crate) fn validate_locked(&self, mesh: &Mesh) -> Result<()> {
-        Self::validate_mask(&self.locked, mesh)
+    /// The saved (locked) set's check, from the mesh's point and polygon
+    /// counts, which a packed mesh answers without opening.
+    pub(crate) fn validate_locked(&self, points: usize, polygons: usize) -> Result<()> {
+        Self::validate_mask(&self.locked, points, polygons)
     }
 
-    fn validate_mask(mask: &ElementMask, mesh: &Mesh) -> Result<()> {
-        let v = mesh.vertices.len() as u32;
+    fn validate_mask(mask: &ElementMask, points: usize, polygons: usize) -> Result<()> {
+        let v = points as u32;
         // The sets are sorted, so the largest member answers for all of
         // them: a walk over each was a pass over every point and polygon
         // of a mesh hidden whole, on every command.
         if mask.vertices.last().is_some_and(|&i| i >= v)
             || mask.edges.iter().any(|&(a, b)| a >= b || b >= v)
-            || mask
-                .faces
-                .last()
-                .is_some_and(|&f| f as usize >= mesh.faces.len())
+            || mask.faces.last().is_some_and(|&f| f as usize >= polygons)
         {
             return Err("Locked or hidden geometry refers to missing elements".into());
         }

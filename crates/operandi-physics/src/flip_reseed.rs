@@ -225,7 +225,7 @@ fn spot(
             ])
         };
         let p = [0, 1, 2].map(|a| d.origin[a] + (ijk[a] as f32 + r(a as u64)) * d.dx);
-        (!bodies.iter().any(|b| b.contains(p))).then_some(p)
+        (!bodies.iter().any(|b| b.blocks(p))).then_some(p)
     })
 }
 

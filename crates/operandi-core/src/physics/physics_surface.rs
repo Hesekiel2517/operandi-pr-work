@@ -43,10 +43,59 @@ pub const VOXEL_PER_RADIUS: f64 = 0.5;
 /// 2×2×2 particles per voxel, so they sit half a voxel apart; a little
 /// more than that closes the gaps between them.
 pub const RADIUS_PER_RESOLUTION: f64 = 0.6;
+/// A liquid surface's radius as a share of its Resolution: Point
+/// Smoothing and stretched blobs pull a surface in by up to 0.8 radius, and
+/// a free surface's particles lie unevenly, so a liquid needs a bigger
+/// radius to close its pits; the surface then sits about a quarter voxel
+/// past the outer particles, where the liquid ends (PHYS-Q52).
+pub const LIQUID_RADIUS_PER_RESOLUTION: f64 = 0.9;
 /// Metres, the smallest and largest radius and voxel size.
 pub const SIZE_RANGE: (f64, f64) = (1.0e-4, 100.0);
 pub const REACH_RANGE: (f64, f64) = (1.0, 8.0);
 pub const SMOOTHING_LIMIT: u32 = 50;
+/// Point Smoothing's range: none to all the way to the neighbours' mean.
+pub const POINT_SMOOTHING_RANGE: (f64, f64) = (0.0, 1.0);
+/// Stretch's range: round to eight times longer than wide.
+pub const STRETCH_RANGE: (f64, f64) = (1.0, 8.0);
+/// Stretch a surface starts with: Yu and Turk's ratio, enough for sheets
+/// and threads without long single blobs sticking out.
+pub const DEFAULT_STRETCH: f64 = 4.0;
+/// Point Smoothing a new liquid surface starts with (Yu and Turk's 0.9):
+/// liquid has no grain to keep.
+pub const LIQUID_POINT_SMOOTHING: f64 = 0.9;
+
+/// The shape of each particle's blob.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlobShape {
+    /// Round blobs, their surface the averaged-position one (as before
+    /// native version 200).
+    #[default]
+    Round,
+    /// Blobs shaped like how their neighbours spread: flat along sheets,
+    /// long along threads (physics_surface_kernels.rs).
+    Stretched,
+}
+
+impl BlobShape {
+    pub const ALL: [BlobShape; 2] = [BlobShape::Round, BlobShape::Stretched];
+
+    /// The command and file word.
+    pub fn word(self) -> &'static str {
+        match self {
+            BlobShape::Round => "round",
+            BlobShape::Stretched => "stretched",
+        }
+    }
+
+    pub fn from_word(word: &str) -> Option<BlobShape> {
+        match word {
+            "round" => Some(BlobShape::Round),
+            "stretched" => Some(BlobShape::Stretched),
+            _ => None,
+        }
+    }
+}
 
 /// A Particle Surface's settings (`PhysicsData::ParticleSurface` on a
 /// mesh item). SI units.
@@ -70,6 +119,28 @@ pub struct ParticleSurface {
     pub use_sizes: bool,
     /// The polygons' material.
     pub material: String,
+    /// 0 to 1: how far each particle moves to its neighbours' mean before
+    /// meshing (native version 200).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub point_smoothing: f64,
+    /// Round or stretched blobs (native version 200).
+    #[serde(skip_serializing_if = "is_round")]
+    pub blob_shape: BlobShape,
+    /// Stretched blobs at most this many times longer than wide.
+    #[serde(skip_serializing_if = "is_default_stretch")]
+    pub stretch: f64,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn is_round(v: &BlobShape) -> bool {
+    *v == BlobShape::Round
+}
+
+fn is_default_stretch(v: &f64) -> bool {
+    *v == DEFAULT_STRETCH
 }
 
 impl Default for ParticleSurface {
@@ -84,6 +155,9 @@ impl Default for ParticleSurface {
             smoothing: DEFAULT_SMOOTHING,
             use_sizes: true,
             material: crate::material::DEFAULT_MATERIAL.into(),
+            point_smoothing: 0.0,
+            blob_shape: BlobShape::Round,
+            stretch: DEFAULT_STRETCH,
         }
     }
 }
@@ -91,8 +165,10 @@ impl Default for ParticleSurface {
 impl ParticleSurface {
     /// A surface for `source`, sized to its particles.
     pub fn for_source(source: &Item) -> Self {
+        let liquid = source.continuum().is_some_and(|c| c.kind.is_flip());
         let radius = match (source.particles(), source.continuum()) {
             (Some(p), _) => p.radius,
+            (None, Some(c)) if liquid => c.resolution * LIQUID_RADIUS_PER_RESOLUTION,
             (None, Some(c)) => c.resolution * RADIUS_PER_RESOLUTION,
             _ => Self::default().radius,
         };
@@ -101,6 +177,14 @@ impl ParticleSurface {
             radius,
             voxel_size: radius * VOXEL_PER_RADIUS,
             material: most_used_material(&source.mesh),
+            // A liquid's particles are only where it is: smoothed,
+            // stretched blobs make its sheets and threads smooth.
+            point_smoothing: if liquid { LIQUID_POINT_SMOOTHING } else { 0.0 },
+            blob_shape: if liquid {
+                BlobShape::Stretched
+            } else {
+                BlobShape::Round
+            },
             ..Self::default()
         }
     }
@@ -110,6 +194,8 @@ impl ParticleSurface {
             voxel_size: self.voxel_size,
             reach: self.reach,
             smoothing: self.smoothing,
+            point_smoothing: self.point_smoothing,
+            stretch: (self.blob_shape == BlobShape::Stretched).then_some(self.stretch),
         }
     }
 }
@@ -137,6 +223,9 @@ pub enum SurfaceEdit {
     Smoothing(u32),
     UseSizes(bool),
     Material(String),
+    PointSmoothing(f64),
+    BlobShape(BlobShape),
+    Stretch(f64),
 }
 
 fn between(name: &str, v: f64, (lo, hi): (f64, f64)) -> Result<()> {
@@ -159,6 +248,9 @@ impl SurfaceEdit {
             SurfaceEdit::Smoothing(_) => "Smoothing",
             SurfaceEdit::UseSizes(_) => "Use Particle Size",
             SurfaceEdit::Material(_) => "Surface Material",
+            SurfaceEdit::PointSmoothing(_) => "Point Smoothing",
+            SurfaceEdit::BlobShape(_) => "Blob Shape",
+            SurfaceEdit::Stretch(_) => "Stretch",
         }
     }
     /// Refuses a value out of range, with what is allowed.
@@ -167,6 +259,8 @@ impl SurfaceEdit {
             SurfaceEdit::Radius(v) => between("Particle Radius", *v, SIZE_RANGE),
             SurfaceEdit::VoxelSize(v) => between("Voxel Size", *v, SIZE_RANGE),
             SurfaceEdit::Reach(v) => between("Reach", *v, REACH_RANGE),
+            SurfaceEdit::PointSmoothing(v) => between("Point Smoothing", *v, POINT_SMOOTHING_RANGE),
+            SurfaceEdit::Stretch(v) => between("Stretch", *v, STRETCH_RANGE),
             SurfaceEdit::Smoothing(v) if *v > SMOOTHING_LIMIT => {
                 Err(format!("Smoothing must be at most {SMOOTHING_LIMIT}"))
             }
@@ -186,6 +280,9 @@ impl SurfaceEdit {
             SurfaceEdit::Smoothing(v) => s.smoothing = *v,
             SurfaceEdit::UseSizes(v) => s.use_sizes = *v,
             SurfaceEdit::Material(v) => s.material = v.trim().to_owned(),
+            SurfaceEdit::PointSmoothing(v) => s.point_smoothing = *v,
+            SurfaceEdit::BlobShape(v) => s.blob_shape = *v,
+            SurfaceEdit::Stretch(v) => s.stretch = *v,
         }
     }
 }

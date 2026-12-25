@@ -7,7 +7,7 @@
 //! placement and defaults are *provisional* (PHYS-Q22).
 use serde_json::{Map, Value, json};
 
-use crate::physics::physics_surface::SurfaceEdit;
+use crate::physics::physics_surface::{BlobShape, SurfaceEdit};
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text};
 use crate::{Command, Editor, Result};
 
@@ -193,6 +193,14 @@ fn surface_edit(a: &Args) -> Result<SurfaceEdit> {
         "smoothing" => SurfaceEdit::Smoothing(whole(a)?),
         "useSizes" => SurfaceEdit::UseSizes(boolean(a)?),
         "material" => SurfaceEdit::Material(text(a)?),
+        "pointSmoothing" => SurfaceEdit::PointSmoothing(number(a)?),
+        "blobShape" => {
+            let word = text(a)?;
+            let shape = BlobShape::from_word(&word)
+                .ok_or_else(|| format!("Blob Shape is round or stretched, not {word}"))?;
+            SurfaceEdit::BlobShape(shape)
+        }
+        "stretch" => SurfaceEdit::Stretch(number(a)?),
         other => return Err(format!("Unknown surface setting {other}")),
     })
 }
@@ -232,6 +240,9 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "smoothing": s.smoothing,
                 "useSizes": s.use_sizes,
                 "material": s.material,
+                "pointSmoothing": s.point_smoothing,
+                "blobShape": s.blob_shape.word(),
+                "stretch": s.stretch,
             })
         })
         .collect()

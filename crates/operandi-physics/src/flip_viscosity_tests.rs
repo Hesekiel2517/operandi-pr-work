@@ -1,7 +1,8 @@
 //! Viscosity for the FLIP liquid (`flip_viscosity.rs`): the solve against
-//! the exact decay of a shear wave, rigid motion untouched, thick liquid
-//! slowing a dam break and sticking to the floor, a free blob keeping its
-//! spin, determinism and the setting's range.
+//! the exact decay of a shear wave, rigid motion untouched, the compact
+//! operator matching the whole grid's, thick liquid slowing a dam break
+//! and sticking to the floor, a free blob keeping its spin, determinism
+//! and the setting's range.
 
 use crate::flip_grid::Faces;
 use crate::flip_tests::{block_fill, liquid, run, scene, tank};
@@ -43,6 +44,7 @@ fn no_solids(d: &Dims) -> Solids {
     Solids {
         solid: vec![false; d.cells()],
         velocity: vec![[0.0; 3]; d.cells()],
+        matter: Vec::new(),
     }
 }
 
@@ -175,6 +177,45 @@ fn the_operator_is_symmetric_with_bodies_and_air() {
     }
 }
 
+/// The solve's operator over the liquid's own faces and samples gives the
+/// same numbers as the operator over the whole grid, with bodies, closed
+/// walls and air, sliding or sticking; and the whole grid's is zero off
+/// the faces the solve moves.
+#[test]
+fn the_compact_operator_matches_the_whole_grid() {
+    let d = open_grid([9, 7, 6]);
+    let mut solids = no_solids(&d);
+    for c in (0..d.cells()).filter(|c| c % 13 == 5) {
+        solids.solid[c] = true;
+        solids.velocity[c] = [0.2, 0.1, -0.3];
+    }
+    // A lumpy blob in the middle, so most of the grid is air.
+    let liquid: Vec<bool> = (0..d.cells())
+        .map(|c| {
+            let [i, j, k] = d.ijk(c);
+            let r = [i as f32 - 4.0, j as f32 - 2.5, k as f32 - 2.5];
+            r[0] * r[0] + r[1] * r[1] * 1.5 + r[2] * r[2] < 7.0 + (c % 3) as f32
+        })
+        .zip(&solids.solid)
+        .map(|(l, &s)| l && !s)
+        .collect();
+    for no_slip in [false, true] {
+        let grid = ViscousGrid {
+            d: &d,
+            liquid: &liquid,
+            solids: &solids,
+            closed: [true, false, true, false, false, true],
+            no_slip,
+        };
+        let p = faces(&d, |a, at| {
+            (at[0] * 0.9 - at[1] * 1.4 + at[2] * 0.6 + a as f32).sin()
+        });
+        let (diff, size) = crate::flip_viscosity::compact_check(&grid, &p, 3.0);
+        assert!(size > 0.1, "the test reads something: {size}");
+        assert!(diff <= 1.0e-12 * size, "{diff} off, of {size}");
+    }
+}
+
 /// Honey's dam break hardly moves in the time water's has crossed the
 /// tank, and keeps its particles.
 #[test]
@@ -271,6 +312,7 @@ fn blob_spin(mu: f32) -> f64 {
         whitewaters: Vec::new(),
         shapes: Vec::new(),
         body_values: Default::default(),
+        constraint_values: Default::default(),
     };
     let mut particles = world.start(&state);
     let rate = 2.0;
@@ -280,12 +322,13 @@ fn blob_spin(mu: f32) -> f64 {
         *v = [-rate * z, 0.0, rate * x];
     }
     let before = spin(&particles[0], 0.25);
+    let air = crate::rule_fields::Fields::default();
     for frame in 2..=7 {
         world.step(
             &mut particles,
             (&state, &state),
             Vec::new(),
-            frame,
+            (frame, &air),
             &crate::abort::Abort::never(),
         );
     }

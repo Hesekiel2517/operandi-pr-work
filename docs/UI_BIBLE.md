@@ -315,20 +315,26 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   popovers come back on the next launch. [ref]
 - **UIC-65** A popover whose content becomes empty hides itself, and shows
   again by itself when content returns. [ref]
-- **UIC-66** A tap or hold of **Space** toggles a pinned, draggable
-  **Mini Properties** popover at the pointer: the active tool's short list
-  of properties, or the selected item's when no tool is on. Only Space or
-  its x closes it (not Esc, clicks or the pointer leaving; it overrides
-  UIC-62). **Q** and **Esc** drop the active tool. **Alt+Shift+Space**
-  cycles selection modes. [ref] (the maintainer, 2026-11-10, curve tool thread.)
-  Its bottom-right corner drags to resize it; it keeps its top-left corner
-  while you drag, and opens at that size until you quit. (the maintainer,
-  2026-11-24, issue #8.)
+- **UIC-66** A tap of **Space** shows and hides **Mini Properties**, which
+  is the floating **Tool Properties** panel (TMB-29): one panel, with
+  every row, the active tool's name at the top. In Compact and Collapsed
+  it hides or brings back the panel that opened with the tool; hidden, it
+  stays hidden for that tool and returns with the next. In Open it opens
+  the panel as well as the docked Tool Properties, and it stays until
+  Space or its circle closes it (not Esc, clicks or the pointer leaving;
+  it overrides UIC-62). With no tool on it shows the active item's Name
+  and Item Transform under the item's name, also with nothing picked. It
+  opens where it was last left, not at the pointer. **Q** and **Esc** drop
+  the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  (the maintainer, 2026-12-24; replaces the separate short-list popover at the
+  pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
+  Its background is slightly see-through (95% solid, on top of Popup
+  Transparency); its text and fields stay solid. (the maintainer, 2026-12-24.)
   Its key is the Input Map's **Mini Properties** action: **Space** by
   default, but remappable like any other key, and plain Space can be bound
   to any action (for example Space for Select Next Mode and Shift+Space
   for Items). Whatever key opens it closes it. (the maintainer, 2026-11-30.)
-  **C** (Channel Haul) opens the same popover as the **Channel Haul
+  **C** (Channel Haul) opens a popover of its own, the **Channel Haul
   panel**: one row per channel being hauled (name, value you can drag or
   type, a yellow dot on a value changed since the panel opened that puts
   it back when clicked). It opens centred just above the bottom of the 3D
@@ -478,6 +484,27 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   exports. A kit may give each primitive its own colour; without one it
   uses the theme role's colour. A selected item always draws in the
   selection colour. [OP] (Jason 2026-12-22.)
+- **UIC-332** Value strip: a drag in a view shows the values it changes in
+  a row at that view's bottom centre, for every tool with number fields
+  and for a Mesh Stack step's handles and its falloff's: at most three, by name, with any
+  mouse button, whether a handle, a haul or the tool's own drag changes
+  them; Move, Rotate and Scale show X, Y and Z together. It fades in,
+  stays 1 s after the last change or the release, then fades out; while
+  the pointer is on it or a value is open it stays. [ref] The boxes are the
+  tool's own number fields (UIC-51..57) without arrows, each value centred
+  over its name in small text, see-through; dragging a value still changes
+  it. They read short: at most three decimals, one for angles and
+  percentages, metres under one as millimetres (another Default Unit is
+  kept), and never 0 for a value that isn't; an open field shows the whole
+  number. The readout beside the handle writes distances the same way.
+  A group's link still counts, its button stays in the panel. The hint
+  line under it fades out and the handle's readout moves clear. While it
+  shows, **Tab** or **Enter** opens the value just dragged (the first of
+  several), Tab moves on, and Enter gives the keyboard back to the view;
+  once it is gone both keys do their usual job. Channel Haul has its own
+  panel (UIC-66) and shows no strip. (Approved deviations, Jason
+  2026-12-24: every tool and drag shows it, also where the reference shows
+  none; Tab opens the dragged value, where the reference opens the first.)
 - **UIC-306** Grow and Shrink keep a transform tool live. While Move,
   Rotate, Scale or Transform is on, Grow (Shift+Up) and Shrink
   (Shift+Down) change the component selection without dropping the tool:
@@ -1166,6 +1193,16 @@ Added 2026-11-14, the maintainer's OK.
   dragged by its header strip anywhere inside the main window, but never
   outside it. It stays a popover: no title bar, no own OS window. Mini
   Properties (UIC-66) is a pinned popover with its own close rules. [OP]
+  A Dynamic Toolbox, or any toolbox form opened as a popover, pinned or
+  not, resizes by dragging its bottom-right corner; its top-left corner
+  stays put, and each one opens at its own last size, also after a restart.
+  Dragged wider it fits more buttons side by side, all one width; buttons
+  don't stretch across it. Edit rows stay one per line. Dragged by its title
+  strip, it opens that far from the pointer next time, also after a restart;
+  moving one pinned with its circle, or being edited, isn't remembered. The
+  strip's circle and pencil take only a click let go without a drag; a drag
+  from them moves the popover
+  (the maintainer, 2026-12-24).
 - **UIC-187** **Popovers never tear off.** No grip, no dragging out into a
   floating window, no leaving the main window (this overrides UIC-71 for
   popovers). Only floating panels tear off or move outside the main window.
@@ -1297,6 +1334,16 @@ until then the current behaviour stays. 1: UIC-190, 191, 195, 196, 198,
   to set label, tooltip, icon, width, style, proficiency; dividers with
   labels make collapsible sections; add the current tool chain as a preset.
   Any form can be made a workbench. [ref]
+  Update (the maintainer, 2026-12-24): Edit Workbench opens it in its own
+  pinned popover beside the tool bar, which goes back to its tools; Done
+  closes it. While Pick to Add is on, a tab, tool set or panel button opens
+  as usual instead of being added; right-click > Add This Button adds the
+  button itself. In a popover the edit button is a small flat pencil at the
+  left of the title strip, opposite the pin circle, filled accent while
+  editing. A Dynamic Toolbox has it too, for the group its selection mode
+  shows; its edits stay in it and never change the toolbox tabs it was made
+  from. Any toolbox form can be made a Dynamic Toolbox (and back) in the
+  Form Editor.
 - **UIC-213** Form Editor (System > Form Editor): a top bar (search, Find
   on Screen by clicking the UI, one + New for a menu, tool bar, toolbox
   form, pie or group) over three columns. Left, the Library: groups of
@@ -1423,6 +1470,10 @@ TMB-32, TMB-43..45.
   title strip drags it, its corner grip resizes it, and it comes back
   where and how big it was left; its circle drops the tool (revised
   2026-11-28/29, the maintainer).
+  **Auto-Show Tool Properties** (Preferences > Defaults > UI, on by
+  default) off: picking a tool in Compact or Collapsed doesn't open it,
+  only Space does (UIC-66), and its circle then just closes it. (the maintainer,
+  2026-12-24.)
 - **TMB-43..45** (added 2026-11-29) Tool Properties is also a panel
   kind: a tab in any panel group (beside Items), torn off, docked or
   floated; one at a time. While it is anywhere in the layout it is the
@@ -1630,3 +1681,4 @@ UIC-326 · 7 Viewports · Haul icon on number fields (FreeHaul).
 UIC-328 · 7 Viewports · Move cross on the transform handle's centre.
 UIC-329 · 7 Viewports · Viewport clicks act on mouse down; buttons on release.
 UIC-331 · 7 Viewports · Kit item drawings act like locators; kit colours, selection wins.
+UIC-332 · 7 Viewports · Value strip: dragged values at the view's bottom, Tab to type.

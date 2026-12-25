@@ -271,6 +271,10 @@ fn a_script_that_loops_for_ever_is_stopped() {
     meshop::set_time_limit(std::time::Duration::from_secs(10));
     assert!(failed(&status).contains("ran too long"), "{status:?}");
     assert_eq!(mesh.vertices.len(), 8);
+    // Asking again doesn't run it again: the failure is kept.
+    let runs = e.mesh_stack.op_runs();
+    assert!(failed(&evaluate(&e, r).1).contains("ran too long"));
+    assert_eq!(e.mesh_stack.op_runs(), runs);
     // The thread is free again for the next script.
     set(&mut e, r, py::preset("Pyramid").unwrap().code, true);
     assert!(matches!(evaluate(&e, r).1, OpStatus::Ok));
@@ -296,6 +300,9 @@ fn a_deformer_keeps_the_polygons_and_their_materials() {
 
 #[test]
 fn every_preset_passes_the_check_and_runs_on_a_cube() {
+    // Presets such as Jiggle Follow keep state in the shared store that
+    // meshop_history_tests use; take their turn so neither wipes the other's.
+    let _turn = crate::meshop_history_tests::lock();
     let (mut e, r) = cube_with_op();
     for p in py::presets() {
         let report = py::check(p.code).unwrap();

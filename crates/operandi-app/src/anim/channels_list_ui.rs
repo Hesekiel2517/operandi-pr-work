@@ -523,7 +523,7 @@ fn options_menu(ui: &mut Ui, o: &mut ViewOptions) {
 
 impl Operandi {
     /// The items the panel lists now (CHL-10, 11, 138).
-    pub(crate) fn channels_list_items(&self, ctx: &egui::Context) -> Vec<u64> {
+    pub(crate) fn channels_list_items(&self) -> Vec<u64> {
         let s = &self.editor.scene;
         if let Some(ids) = &self.channels_list.locked {
             return ids
@@ -534,7 +534,7 @@ impl Operandi {
         }
         if self.channels_list.options.group_members
             && let Some(group) = self
-                .picked_group(ctx)
+                .picked_group()
                 .and_then(|g| s.groups.iter().find(|x| x.id == g))
         {
             return group
@@ -632,7 +632,7 @@ impl Operandi {
         self.channels_list_header(ui, &mut state);
         let columns = self.channels_list.options.columns.clone();
         let spec = spec_for(&columns);
-        let items = self.channels_list_items(ui.ctx());
+        let items = self.channels_list_items();
         let (rows, what) = rows_of::build_rows(&rows_of::Source {
             scene: &self.editor.scene,
             items: &items,
