@@ -870,7 +870,7 @@ impl Operandi {
                         Ok(x) if x > 0. && x < 100. => percent = x,
                         _ => {
                             let why = "Position must be between 0 and 1 (or 0% and 100%)";
-                            crate::command::fail(self, why);
+                            self.refuse_edge_insert(why);
                             return;
                         }
                     }
@@ -882,7 +882,7 @@ impl Operandi {
                         "edge.addPoint"
                     };
                     let usage = format!("Use {name} [position:<0–1 or %>], or {name} a: b: t:");
-                    crate::command::fail(self, &usage);
+                    self.refuse_edge_insert(&usage);
                     return;
                 }
             }
@@ -891,7 +891,7 @@ impl Operandi {
             || self.editor.scene.selection.edges.is_empty()
         {
             let why = format!("Select edges in Edge mode for {}", tool.label());
-            crate::command::fail(self, &why);
+            self.refuse_edge_insert(&why);
             return;
         }
         // Each selected edge that still exists gets one edit; one undo step
@@ -915,6 +915,12 @@ impl Operandi {
             done += 1;
         }
         self.status = format!("{}: {done} edge(s) at {percent}%", tool.label());
+    }
+
+    /// Says why in the status bar, and to the script that ran the line.
+    fn refuse_edge_insert(&mut self, why: &str) {
+        self.status = why.into();
+        self.last_failure = Some(why.into());
     }
 }
 

@@ -202,7 +202,7 @@ pub(crate) fn canonical_pen_payload(text: &str) -> Option<&str> {
 }
 
 /// Report a refused command-line entry in the status bar.
-pub(crate) fn fail(app: &mut Operandi, message: &str) {
+fn fail(app: &mut Operandi, message: &str) {
     app.status = message.into();
     app.last_failure = Some(message.into());
 }
