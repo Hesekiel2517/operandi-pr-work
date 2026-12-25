@@ -14,7 +14,8 @@
 //! `Material` (Phong, diffuse colour) per polygon tag. Coordinates are
 //! metres with `UnitScaleFactor` 100 (FBX counts in centimetres), Y up.
 //! Morph maps go out as blend shapes (morph_io.rs, FXM-01..04). Polylines, cameras, lights, hierarchy and animation are not written.
-use super::{WorldMesh, corner_normals, morph_io};
+use super::surface_normals::corner_normals;
+use super::{WorldMesh, morph_io};
 use crate::Result;
 use std::collections::BTreeMap;
 

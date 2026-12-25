@@ -61,6 +61,8 @@ struct Registry {
     prev: Vec<Field>,
     /// Net Tab steps waiting for the next pass (Shift+Tab counts -1).
     pending: i32,
+    /// A field to open at the start of the next pass ([`open_next_pass`]).
+    open: Option<Id>,
     /// The field Tab just moved to, until it has been drawn once.
     arrived: Option<Id>,
 }
@@ -115,6 +117,23 @@ pub(crate) fn accepted(response: &Response) -> bool {
 pub(crate) fn is_text_field(ctx: &Context, id: Id) -> bool {
     with(ctx, |r| r.this.iter().chain(&r.prev).any(|f| f.id == id))
         || TextEdit::load_state(ctx, id).is_some()
+}
+
+/// Open field `id` with its whole value selected at the start of the next
+/// pass, as Tab would from the field before it.
+pub(crate) fn open_next_pass(ctx: &Context, id: Id) {
+    with(ctx, |r| r.open = Some(id));
+}
+
+/// The fields drawn on `layer` so far this pass, in draw order.
+pub(crate) fn fields_in_layer(ctx: &Context, layer: LayerId) -> Vec<Id> {
+    with(ctx, |r| {
+        r.this
+            .iter()
+            .filter(|f| f.layer == layer)
+            .map(|f| f.id)
+            .collect()
+    })
 }
 
 /// The fields the last complete pass drew, in order (tests sweep them).
@@ -224,7 +243,11 @@ pub(crate) fn begin_pass(ctx: &Context) {
     let target = with(ctx, |r| {
         r.prev = std::mem::take(&mut r.this);
         let steps = std::mem::take(&mut r.pending);
-        let target = focused.and_then(|id| step(&r.prev, id, steps));
+        let open = r
+            .open
+            .take()
+            .filter(|id| r.prev.iter().any(|f| f.id == *id));
+        let target = open.or_else(|| focused.and_then(|id| step(&r.prev, id, steps)));
         if target.is_some() {
             r.arrived = target;
         }

@@ -34,6 +34,9 @@ pub struct ToolSession {
     /// Set by the app while a drag or scrub is held, so its changes are one
     /// tweak; `end_tweak` clears it.
     pub tweak_held: bool,
+    /// The lines a kit's event tool wrote since the app last asked, for
+    /// its history (`Editor::take_kit_event_lines`).
+    pub(crate) kit_event_lines: Vec<crate::command_record::CommandRecord>,
     /// The tool Undo just closed, which Redo opens again.
     pub tool_reopen: Option<crate::ToolReopen>,
     /// The latest transform drag for falloff edits, Shift-continue (HM-02)

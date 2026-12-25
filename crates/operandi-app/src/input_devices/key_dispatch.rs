@@ -376,6 +376,13 @@ impl Operandi {
         let KeyPress { key, modifiers, .. } = press;
         let keymap = KeyMap::new(&self.bindings, &self.global_keys.extras);
         let mut winners = keymap.resolve(|b| self.key_binding_applies(scope, b, press));
+        if winners.is_empty() {
+            // Kits' keys come last: only a chord nothing else uses here.
+            winners.extend(
+                self.working_kit_keys()
+                    .find(|b| self.key_binding_applies(scope, b, press)),
+            );
+        }
         if winners.len() > 1 {
             let factory = KeyMap::factory();
             if winners.iter().any(|b| !factory.bindings.contains(b)) {

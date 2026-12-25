@@ -1495,13 +1495,7 @@ pub fn convert_with(
         }
     }
     let mut scene = Scene {
-        shader_tree: ShaderTree {
-            node_views: Default::default(),
-            nodes: Vec::new(),
-            next_id: 1,
-            outputs: Default::default(),
-            node_graphs: Default::default(),
-        },
+        shader_tree: ShaderTree::of_nodes(Vec::new(), 1).into(),
         ..Scene::default()
     };
     let group_name = items
@@ -1538,6 +1532,72 @@ pub fn convert_with(
             Err(why) => dropped.push(((*l).clone(), why)),
         }
     }
+    drop_lost_gradients(&mut made, &mut dropped);
+    for (_, why) in &dropped {
+        notes.look(format!("left out {why}"));
+    }
+    let mut placements = Vec::new();
+    // Top of the group first: Operandi lists the top layer first.
+    for (l, m) in made.into_iter().rev() {
+        let mut kind = NodeKind::Texture(TextureLayer {
+            source: m.source,
+            effect: m.effect,
+            locator: None,
+            legacy_projection: None,
+            legacy_axis: None,
+            ignore_scale_group: false,
+            node_input: None,
+        });
+        if let NodeKind::Texture(t) = &mut kind
+            && let TextureSource::Procedural(_) = t.source
+            && m.locator.is_none()
+        {
+            // Procedurals without a locator: object space (§4.2 `none`).
+        }
+        let mut n = node(next, Some(1), l.label(), kind);
+        n.layer = m.layer;
+        placements.push((next, m.locator, locator_transform(items, l)));
+        next += 1;
+        nodes.push(n);
+    }
+    nodes.push(node(
+        next,
+        Some(1),
+        material.label(),
+        NodeKind::Material(Box::new(channels)),
+    ));
+    scene.shader_tree = ShaderTree::of_nodes(nodes, next + 1).into();
+    place_layers(&mut scene, placements, &mut notes)?;
+    clamp_channels(&mut scene, &mut notes);
+    scene.validate().map_err(|e| e.to_string())?;
+    let total = layers.len();
+    let n_dropped = dropped.len();
+    let partial = mostly_lost(&layers, &dropped);
+    if n_dropped > 0 {
+        notes.look("some layers not supported");
+    }
+    Ok(Converted {
+        preset: Preset {
+            header: PresetHeader {
+                kind: PresetKind::Material,
+                thumbnail: None,
+                source: None,
+            },
+            scene,
+        },
+        notes: notes.lines,
+        changed_look: notes.look,
+        layers: total,
+        dropped: n_dropped,
+        partial,
+    })
+}
+
+/// Gradients on a dropped driver layer go with it (§7.2).
+fn drop_lost_gradients(
+    made: &mut Vec<(&&PresetItem, Made)>,
+    dropped: &mut Vec<(PresetItem, String)>,
+) {
     let lost_drivers: Vec<TextureEffect> = dropped
         .iter()
         .filter_map(|(l, _)| match target(l.text("effect").unwrap_or("")) {
@@ -1572,48 +1632,17 @@ pub fn convert_with(
         }
         !gone
     });
-    for (_, why) in &dropped {
-        notes.look(format!("left out {why}"));
-    }
-    let mut placements = Vec::new();
-    // Top of the group first: Operandi lists the top layer first.
-    for (l, m) in made.into_iter().rev() {
-        let mut kind = NodeKind::Texture(TextureLayer {
-            source: m.source,
-            effect: m.effect,
-            locator: None,
-            legacy_projection: None,
-            legacy_axis: None,
-            ignore_scale_group: false,
-            node_input: None,
-        });
-        if let NodeKind::Texture(t) = &mut kind
-            && let TextureSource::Procedural(_) = t.source
-            && m.locator.is_none()
-        {
-            // Procedurals without a locator: object space (§4.2 `none`).
-        }
-        let mut n = node(next, Some(1), l.label(), kind);
-        n.layer = m.layer;
-        placements.push((next, m.locator, locator_transform(items, l)));
-        next += 1;
-        nodes.push(n);
-    }
-    nodes.push(node(
-        next,
-        Some(1),
-        material.label(),
-        NodeKind::Material(Box::new(channels)),
-    ));
-    next += 1;
-    scene.shader_tree = ShaderTree {
-        node_views: Default::default(),
-        nodes,
-        next_id: next,
-        outputs: Default::default(),
-        node_graphs: Default::default(),
-    };
-    // Each layer's own locator, with the preset's projection and size.
+}
+
+/// A made layer's id, its projection, and the preset's size and position.
+type Placement = (u64, Option<TextureLocator>, Option<([f64; 3], [f64; 3])>);
+
+/// Each layer's own locator, with the preset's projection and size.
+fn place_layers(
+    scene: &mut Scene,
+    placements: Vec<Placement>,
+    notes: &mut Notes,
+) -> Result<(), String> {
     let mut next_item = scene.next_id;
     for (layer, settings, transform) in placements {
         let source = scene.shader_tree.nodes.iter().find_map(|n| match &n.kind {
@@ -1652,7 +1681,11 @@ pub fn convert_with(
         }
     }
     scene.next_id = scene.next_id.max(next_item);
-    // Values past Operandi's ranges come in at the nearest end.
+    Ok(())
+}
+
+/// Values past Operandi's ranges come in at the nearest end.
+fn clamp_channels(scene: &mut Scene, notes: &mut Notes) {
     for n in &mut scene.shader_tree.nodes {
         let name = n.name.clone();
         let clamped: Vec<&str> = n
@@ -1664,11 +1697,11 @@ pub fn convert_with(
             notes.look(format!("{name}: {} clamped to range", clamped.join(", ")));
         }
     }
-    scene.validate().map_err(|e| e.to_string())?;
-    let total = layers.len();
-    let n_dropped = dropped.len();
-    // LXP-05: more than half dropped, or every Bump layer, or every
-    // Diffuse Color layer (provisional reading, LXP-B06).
+}
+
+/// LXP-05: more than half dropped, or every Bump layer, or every Diffuse
+/// Color layer (provisional reading, LXP-B06).
+fn mostly_lost(layers: &[&PresetItem], dropped: &[(PresetItem, String)]) -> bool {
     let effect_of = |l: &PresetItem| match target(l.text("effect").unwrap_or("diffColor")) {
         Target::To { effect, .. } => Some(effect),
         Target::Drop(_) => None,
@@ -1681,27 +1714,9 @@ pub fn convert_with(
             .count();
         total > 0 && lost == total
     };
-    let partial = n_dropped * 2 > total
+    dropped.len() * 2 > layers.len()
         || all_lost(TextureEffect::Bump)
-        || all_lost(TextureEffect::DiffuseColor);
-    if n_dropped > 0 {
-        notes.look("some layers not supported");
-    }
-    Ok(Converted {
-        preset: Preset {
-            header: PresetHeader {
-                kind: PresetKind::Material,
-                thumbnail: None,
-                source: None,
-            },
-            scene,
-        },
-        notes: notes.lines,
-        changed_look: notes.look,
-        layers: total,
-        dropped: n_dropped,
-        partial,
-    })
+        || all_lost(TextureEffect::DiffuseColor)
 }
 
 fn node(id: u64, parent: Option<u64>, name: &str, kind: NodeKind) -> Node {

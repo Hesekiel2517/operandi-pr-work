@@ -277,6 +277,7 @@ fn an_image_names_its_file() {
         width: 4,
         height: 4,
         colorspace: Default::default(),
+        sequence: None,
     });
     let p = Principled {
         inputs: vec![(Input::BaseColor, every_node().swap_remove(0))],

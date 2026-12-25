@@ -1260,7 +1260,9 @@ fn duplicate_panels_keep_their_first_slots_and_window_menu_recovers_missing_pane
         })
         .unwrap();
     let entries = panels.leaves();
-    assert_eq!(entries.len(), crate::panel_registry::REGISTRY.len());
+    // Every registry panel, plus Node View (the Schematic at a material,
+    // NG-453a).
+    assert_eq!(entries.len(), crate::panel_registry::REGISTRY.len() + 1);
     let entry = |name| entries.iter().find(|entry| entry.title == name).unwrap();
     assert!(entry("Items").checked);
     assert!(entry("UV Maps").checked);
@@ -1525,4 +1527,52 @@ fn wheel_zoom_writes_the_layout_once_it_settles() {
     assert_eq!(read(), before, "no layout writes while the wheel turns");
     frames(&mut a, &ctx, 60);
     assert_ne!(read(), before, "the zoomed view is saved once it settles");
+}
+
+/// NG-453a (#1953): a layout saved with a Node View tab opens the Schematic
+/// panel in its place, at the material level, and saves it as "Schematic";
+/// with both tabs it keeps one.
+#[test]
+fn ng453a_a_saved_node_view_tab_opens_the_schematic_at_the_material_level() {
+    use crate::panel_registry::PanelKind as K;
+    use operandi_layout::{DockPanel, Frame, Slot};
+
+    let mut a = box_app();
+    let mut doc = a.capture_layout().unwrap();
+    doc.windows.clear();
+    doc.frame = Frame::DockTabs {
+        children: vec![
+            Frame::DockPanel {
+                pane: DockPanel::Items,
+                frame: Box::new(Frame::Tabs {
+                    tabs: vec![Slot::new("Items")],
+                    active: 0,
+                    minimized: false,
+                }),
+            },
+            Frame::DockTab(Slot::new("Node View")),
+            Frame::DockTab(Slot::new("Schematic")),
+            Frame::Panel(Slot::new(operandi_layout::VIEW_3D)),
+        ],
+        active: 1,
+    };
+    a.apply_layout_doc(&doc).unwrap();
+    assert!(a.registry_panel_open(K::Schematic), "{}", a.status);
+    assert_eq!(a.views.dock_tabs.len(), 1, "one Schematic tab is kept");
+    assert!(a.schematic_panel_at_material(), "the material level shows");
+    let saved = serde_json::to_string(&a.capture_layout().unwrap()).unwrap();
+    assert!(!saved.contains("Node View"), "{saved}");
+    assert!(saved.contains("\"Schematic\""), "{saved}");
+}
+
+/// NG-453a: zones and other places that saved the panel kind `node_view`
+/// read it as the Schematic.
+#[test]
+fn ng453a_a_saved_node_view_kind_reads_as_the_schematic() {
+    let kind: PanelKind = serde_json::from_str("\"node_view\"").unwrap();
+    assert_eq!(kind, PanelKind::Schematic);
+    assert_eq!(
+        serde_json::to_string(&PanelKind::Schematic).unwrap(),
+        "\"schematic\""
+    );
 }

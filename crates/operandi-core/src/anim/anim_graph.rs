@@ -309,7 +309,7 @@ impl Editor {
                 .entry(channel.clone())
                 .or_insert_with(|| AnimChannel {
                     curve: Curve {
-                        keys: Vec::new(),
+                        keys: Default::default(),
                         stepped,
                         ..Default::default()
                     },
@@ -488,7 +488,7 @@ impl Editor {
             ShadowAction::Clear => "Clear Shadow",
         };
         self.anim_step(label, |e| {
-            let anim = &mut e.scene.animation;
+            let anim = &mut *e.scene.animation;
             let mut changed = false;
             for k in &channels {
                 match action {
@@ -783,7 +783,7 @@ impl Editor {
                     .entry(k.clone())
                     .or_insert_with(|| AnimChannel {
                         curve: Curve {
-                            keys: Vec::new(),
+                            keys: Default::default(),
                             stepped,
                             ..Default::default()
                         },

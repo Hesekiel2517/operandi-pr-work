@@ -279,6 +279,14 @@ impl Editor {
         if let Command::KitEdit(plan) = cmd {
             return self.apply_kit_edit(plan);
         }
+        if let Command::KitToolEvents {
+            tool,
+            events,
+            record,
+        } = cmd
+        {
+            return self.run_kit_events(&tool, &events, record);
+        }
         if let Command::MeshOpRename { target, name } = cmd {
             return self.rename_operation(target, &name);
         }

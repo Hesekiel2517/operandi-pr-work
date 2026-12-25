@@ -420,6 +420,7 @@ impl Operandi {
                 take(&mut self.edge_frame_memo),
                 take(&mut self.selection_normal_memo),
                 take(&mut self.twist_bevel_frame_memo),
+                take(&mut self.kit_handle_centre_memo),
                 take(&mut self.whole_mesh_basis_memo),
             ),
         ));
@@ -1215,7 +1216,7 @@ impl Operandi {
         self.run(Command::InsertItems {
             items: branch,
             parent,
-            images,
+            images: images.into_value(),
         });
         if !self.editor.recorded_since(mark) {
             return; // refused; the status line says why

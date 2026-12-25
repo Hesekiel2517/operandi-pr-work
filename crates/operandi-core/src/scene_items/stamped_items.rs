@@ -145,7 +145,7 @@ impl StampedItems {
     /// The indexes at which this list may differ from `old`, from the two
     /// lists' trails: also when both started from the same base (two
     /// frames of one drag).
-    fn may_differ(&self, old: &Self) -> Option<Vec<u32>> {
+    pub(crate) fn may_differ(&self, old: &Self) -> Option<Vec<u32>> {
         let one = self
             .changed_since(old)
             .or_else(|| old.changed_since(self))

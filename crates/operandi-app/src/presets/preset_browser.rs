@@ -1803,11 +1803,14 @@ impl Operandi {
         let name = entry.name.clone();
         let mut keep_going = |_: &str| true;
         let mut control = operandi_core::lxo::Control::new(&mut keep_going);
-        let read = if entry.kind == EntryKind::ModoMeshPreset {
-            operandi_core::lxo::load_mesh_preset(&entry.path, &mut control)
-        } else {
-            operandi_core::lxo::load(&entry.path, &mut control)
-        };
+        let read = operandi_core::interchange::guarded(|| {
+            if entry.kind == EntryKind::ModoMeshPreset {
+                operandi_core::lxo::load_mesh_preset(&entry.path, &mut control)
+            } else {
+                operandi_core::lxo::load(&entry.path, &mut control)
+            }
+            .map_err(|e| e.to_string())
+        });
         let candidate = match read {
             Ok(c) => c,
             Err(e) => {

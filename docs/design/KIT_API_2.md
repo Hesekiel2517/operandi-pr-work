@@ -43,19 +43,21 @@ in normal use, and outside physics must meet the built-in speed test.
 | C. Document edits, channels and events | Built | #994 |
 | D. Tools, overlays and picks | Built | #995 |
 | E. Panel and view input | Built; stack views added | #997, #1030 |
-| G. Mesh Stack and deformers | Built for position-only steps | #1008, #1009, #990 |
+| G. Mesh Stack and deformers | Built; steps may return a whole mesh (`effect = "mesh"`) | #1008, #1009, #990 |
 | H. Channel modifiers | Built | #989 (on top of the driver work in #1009) |
 | Item drawings (kit hooks A1, part of section 7) | Built for Python workers: `[[item]] draw`, `item_metres`, `polyline` | #2024 |
+| Item preview meshes (kit hooks A2) | Built: a `mesh` draw entry, shaded on the graphics card, not editable or rendered | #2057 |
 | F, I, J, K, L, M | Not started. Each needs the maintainer's go. | – |
 | Kit hooks P1, B1: full lights in `scene_snapshot` | Built: one core light description for ORS and `scene_snapshot` | #2027 |
+| Kit hooks P1, B2: every vertex map in `scene_snapshot` (`maps:`) | Built | – |
 
 What shipped differs from this design in these places:
 
 - **Native scene callbacks are not wired yet.** Native kits start through `op_kit_open` and the API 4.0 table, but scene callbacks need more table slots. Channel drivers and Mesh Stack batches run in Python workers only. The native physics speed proof (F) therefore can't run yet.
-- **Mesh Stack steps are position-only.** `[[meshop]]` with `callback` needs `effect = "positions"`. Topology-changing API 4 steps (source mappings, corner streams) are still to do.
+- **Mesh Stack steps move points or return a whole mesh.** `[[meshop]]` with `callback` needs `effect = "positions"` or `effect = "mesh"`. The second gets and gives one packet with every map (`operandi-kit-api/src/mesh_packet.rs`, guide page `kits/mesh-packet.md`). Native programs can only move points so far.
 - **Drivers can repeat their last port.** A `[[channel_driver]]` may mark its last input or last output `repeat = true`, so one saved driver carries any number of copies. This is how a formula or expression kit takes one input per variable. Copies show in the Schematic as "Name 1", "Name 2" and so on.
 - **Driver limits.** Up to 32 drivers per item and 64 inputs and 64 outputs per driver. A driver output reads the final value of its channel's stack. Wiring from an earlier driver in a stack is an open spec question.
-- **Item drawings are Python-only and colour by theme role.** An `[[item]]` `draw` callback runs in a Python worker; native kits need new table slots first. Colours come from the four theme roles only; a kit's own colour waits on a UI decision. Drawings are cached per item and never call the kit on move, selection or orbit. The item's own evaluation (cached geometry, links, `evaluate`) from section 7 is not built.
+- **Item drawings are Python-only.** An `[[item]]` `draw` callback runs in a Python worker; native kits need new table slots first. Each entry may give its own sRGB colour (UIC-331); without one it takes its theme role's colour, and a selected item draws in the selection colour. Tool guides and widgets keep theme colours only. Drawings are cached per item and never call the kit on move, selection or orbit. The item's own evaluation (cached geometry, links, `evaluate`) from section 7 is not built.
 - **Trust and confinement.** Trust lasts for the app session. Workers run with the user's own file, program and network access. OS confinement (open question 4) is not built.
 
 The user-facing contract is in the [API 4 guide](../guide/src/kits/api4-contract.md), and what kits can add is in [Kit reach](../KITS.md#kit-reach).

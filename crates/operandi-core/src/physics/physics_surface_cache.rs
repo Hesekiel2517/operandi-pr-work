@@ -153,10 +153,11 @@ pub(crate) fn surface_key(
         h.write_u64(v.to_bits());
     }
     let p = s.params();
-    for v in [p.radius, p.voxel_size, p.reach] {
+    for v in [p.radius, p.voxel_size, p.reach, p.point_smoothing] {
         h.write_u64(v.to_bits());
     }
     h.write_u32(p.smoothing);
+    h.write_u64(p.stretch.map_or(0, f64::to_bits));
     for v in world.to_cols_array() {
         h.write_u64(v.to_bits());
     }

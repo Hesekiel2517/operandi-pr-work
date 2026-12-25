@@ -749,9 +749,7 @@ impl Editor {
                         continue;
                     };
                     b.image = match b.image.and_then(|i| images.iter().find(|s| s.id == i)) {
-                        Some(source) => {
-                            Some(scene.image_for_path(&source.path, source.width, source.height)?)
-                        }
+                        Some(source) => Some(scene.adopt_image(source)?),
                         None => None,
                     };
                 }

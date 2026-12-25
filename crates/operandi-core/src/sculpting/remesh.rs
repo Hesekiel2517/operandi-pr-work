@@ -894,7 +894,7 @@ impl crate::Editor {
             .take()
             .filter(|p| p.revision == self.revision && p.item == item && p.op == op);
         let out = match prepared {
-            Some(p) => p.mesh,
+            Some(p) => std::sync::Arc::unwrap_or_clone(p).mesh,
             None => {
                 let mesh = &self.scene.active().ok_or("Select a mesh")?.mesh;
                 let scale = self.remesh_world_scale(item);

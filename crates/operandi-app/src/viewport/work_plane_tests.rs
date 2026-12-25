@@ -392,3 +392,17 @@ fn toggle_work_plane_display_changes_only_this_view() {
     assert!(app.display.settings.drawing.work_plane_grid(false));
     assert_eq!(app.editor.scene, before);
 }
+
+#[test]
+fn work_plane_toggle_preserves_active_visibility() {
+    use crate::view::view_display::WorkPlaneShow;
+    let mut app = cube_app();
+    app.display.settings.drawing.work_plane = WorkPlaneShow::Active;
+    app.toggle_workplane();
+    assert!(app.display.settings.drawing.work_plane_grid(true));
+    app.toggle_workplane();
+    assert_eq!(
+        app.display.settings.drawing.work_plane,
+        WorkPlaneShow::Active
+    );
+}

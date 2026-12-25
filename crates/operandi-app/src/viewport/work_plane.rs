@@ -41,17 +41,23 @@ impl Operandi {
         if self.viewport_preferences.workplane_display && drawing.work_plane_grid(moved) {
             drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
         } else {
-            self.show_workplane();
+            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Always;
+            self.enable_workplane_display();
         }
     }
     /// Turn on the work plane's grid: Show Work Plane in the display
     /// preferences and in the current view.
     pub(crate) fn show_workplane(&mut self) {
-        let plane = &self.editor.scene.workplane;
+        use crate::view::view_display::WorkPlaneShow;
+        // Active hides the automatic plane by design (#2337).
         let drawing = &mut self.display.settings.drawing;
-        if !drawing.work_plane_grid(plane.fixed || plane.center != DVec3::ZERO) {
-            drawing.work_plane = crate::view::view_display::WorkPlaneShow::Always;
+        if drawing.work_plane == WorkPlaneShow::Never {
+            drawing.work_plane = WorkPlaneShow::Always;
         }
+        self.enable_workplane_display();
+    }
+
+    fn enable_workplane_display(&mut self) {
         if self.viewport_preferences.workplane_display {
             return;
         }

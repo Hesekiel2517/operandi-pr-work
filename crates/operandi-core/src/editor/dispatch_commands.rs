@@ -132,6 +132,7 @@ impl Editor {
             Command::ConfigureShape(p) => self.configure_shape(p)?,
             Command::ResetShape => self.reset_shape()?,
             Command::ArmCone => self.arm_cone()?,
+            Command::PrimitiveInNewItem(shape) => self.primitive_in_new_item(shape)?,
             Command::ConfigureCone(p) => self.configure_cone(p)?,
             Command::InsertUnit { tool, destination } => self.insert_unit(tool, destination)?,
             Command::ActionContext(context) => self.handle_action_context(context)?,
@@ -479,7 +480,8 @@ impl Editor {
                 if let Err(error) = self.preview(p, false) {
                     if let Some(live) = self.session.live.as_mut()
                         && (matches!(live.tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude)
-                            || live.tool.is_smooth_shift())
+                            || live.tool.is_smooth_shift()
+                            || matches!(live.tool, Tool::Kit(tool) if !tool.hears_events()))
                     {
                         live.preview_error = Some(error.clone());
                     }

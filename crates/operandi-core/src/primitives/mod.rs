@@ -7,6 +7,7 @@ pub mod cone_editor;
 pub(crate) mod cone_grid;
 pub mod ellipsoid;
 pub(crate) mod ellipsoid_editor;
+pub(crate) mod new_item_primitive;
 pub mod plane_item;
 pub mod primitive;
 pub mod primitive_common;

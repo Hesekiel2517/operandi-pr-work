@@ -10,6 +10,10 @@ links = "operandi_python"
 [dependencies]
 operandi-core = { path = "../operandi-core" }
 operandi-kit-api = { path = "../operandi-kit-api" }
+operandi-kit-worker = { path = "../operandi-kit-worker" }
+# A worker kit's calls into Operandi, packed (kit_wire.rs).
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+serde.workspace = true
 serde_json.workspace = true
 # CPython bindings (MIT OR Apache-2.0). Only with the `python` feature, so
 # builds without a Python to link against still compile.

@@ -23,6 +23,8 @@ pub(crate) mod drawing_equivalence_tests;
 pub(crate) mod environment_gpu;
 pub(crate) mod fill_cone;
 pub(crate) mod fill_index;
+#[cfg(test)]
+pub(crate) mod fill_lean_tests;
 pub(crate) mod fill_slim;
 #[cfg(test)]
 pub(crate) mod fill_slim_tests;

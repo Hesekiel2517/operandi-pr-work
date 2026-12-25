@@ -246,50 +246,7 @@ impl Operandi {
                 metres_per_pixel,
             } => self.falloff_radius_drag(*layer, *start, *metres_per_pixel, g.start, pos),
             input::GestureKind::Primitive(gesture) => self.update_primitive(gesture, g, pos, r),
-            input::GestureKind::Select => {
-                // Items paint too (the tester, 2026-11-29: a drag from empty
-                // space selects the objects it passes over). A press on an
-                // item drags the selection out to the Items list instead
-                // (#55).
-                if self.editor.scene.selection.mode == Mode::Item && self.select_press_hit {
-                    return;
-                }
-                let steps = g.last.distance(pos).ceil().clamp(1., 8192.) as usize;
-                let surface = self.pick_surface();
-                // Selecting never changes the meshes, so the picking surface
-                // and the candidates hold for the whole move.
-                let candidates = self.pick_candidates(g.last, pos, r);
-                for step in 1..=steps {
-                    let sample = g.last + (pos - g.last) * (step as f32 / steps as f32);
-                    // The editable Remove from Selection chord was translated
-                    // at press time (UIC-161); keep that mode for the stroke.
-                    let remove = g.modifiers.ctrl;
-                    // Painting samples every pixel along the pointer's path;
-                    // most land on a component already painted. Skip those
-                    // instead of running a selection command each (that was
-                    // most of a fast drag's frame on large meshes).
-                    let hit = match self.editor.scene.selection.mode {
-                        Mode::Vertex | Mode::Edge => {
-                            self.pick_among(sample, r, &surface, &candidates)
-                        }
-                        _ => self.pick_component_on(sample, r, &surface),
-                    };
-                    if let Some((item, hit)) = hit
-                        && self.paint_changes(item, hit, remove)
-                    {
-                        self.click_select(Click {
-                            hit: Some((item, hit)),
-                            how: if remove {
-                                ClickHow::Remove
-                            } else {
-                                ClickHow::Add
-                            },
-                            over_skipped_mesh: false,
-                        });
-                        self.selection_status();
-                    }
-                }
-            }
+            input::GestureKind::Select => self.paint_selection(g, pos, r),
             _ => {}
         }
     }

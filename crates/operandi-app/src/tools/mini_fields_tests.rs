@@ -84,7 +84,7 @@ fn tear_point(a: &Operandi) -> u32 {
 }
 
 /// Starts `start` on the first setup it takes; `None` when none does.
-fn started(start: impl Fn(&mut Operandi)) -> Option<Box<Operandi>> {
+pub(crate) fn started(start: impl Fn(&mut Operandi)) -> Option<Box<Operandi>> {
     setups().into_iter().find_map(|mut a| {
         start(&mut a);
         let on = a.editor.session.live.is_some()

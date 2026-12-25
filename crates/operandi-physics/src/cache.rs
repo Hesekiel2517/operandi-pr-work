@@ -181,6 +181,7 @@ fn small_copy(solved: &SolvedFrame) -> SolvedFrame {
             // Small: they stay with the bodies.
             shapes: solved.state.shapes.clone(),
             body_values: solved.state.body_values.clone(),
+            constraint_values: solved.state.constraint_values.clone(),
         },
         contacts: solved.contacts.clone(),
     }

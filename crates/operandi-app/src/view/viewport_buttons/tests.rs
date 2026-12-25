@@ -826,7 +826,9 @@ fn work_plane_settings_allow_viewport_input() {
     let (mut a, ctx) = one_view();
     a.run(Command::Mode(Mode::Polygon));
     a.editor.scene.selection.faces = vec![0].into();
-    a.show_plane = true;
+    // Pinned (UIC-64), so using the view doesn't close it.
+    a.open_work_plane_settings(Some(egui::pos2(20., 60.)));
+    a.work_plane_popover.state.as_mut().unwrap().pinned = true;
     let over = a.viewport_rect.center();
     draw(&mut a, &ctx, SIZE, vec![Event::PointerMoved(over)]);
     let before = a.camera.distance;
@@ -849,7 +851,10 @@ fn work_plane_settings_allow_viewport_input() {
         a.editor.session.live.as_ref().map(|l| l.tool),
         Some(Tool::Move)
     );
-    assert!(a.show_plane, "Work Plane Settings stays open");
+    assert!(
+        a.work_plane_popover.state.is_some(),
+        "Work Plane Settings stays open"
+    );
 }
 
 #[test]

@@ -614,6 +614,7 @@ impl Operandi {
                         }
                         if global {
                             self.input_map_line_rows(ui, &all);
+                            self.input_map_kit_rows(ui);
                         }
                     });
                 if rows.is_empty() {

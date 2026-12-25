@@ -1182,6 +1182,8 @@ impl Operandi {
         // PIE-E2: a tool-scoped pie (Brushes on B) counts only while its
         // tools are active, and then wins over the key's other actions.
         let brush = self.brush_active();
+        // Asked before the input is read, which holds the context.
+        let over_view = self.pointer_over_a_view(ctx);
         let mut found = None;
         ctx.input(|i| {
             for (at, event) in i.events.iter().enumerate() {
@@ -1205,7 +1207,7 @@ impl Operandi {
                             .map(|n| n.keypad)
                     }),
                 );
-                let matching: Vec<&String> = self
+                let mut matching: Vec<&String> = self
                     .bindings
                     .iter()
                     .filter(|(action, binding)| {
@@ -1216,6 +1218,14 @@ impl Operandi {
                     })
                     .map(|(action, _)| action)
                     .collect();
+                if matching.is_empty() {
+                    matching.extend(self.kit_pie_line(
+                        (*key, *modifiers),
+                        (mode, live),
+                        over_view,
+                        location,
+                    ));
+                }
                 let scoped = matching.iter().find(|a| tool_scoped(a));
                 if let Some(pie) = scoped.or_else(|| matching.iter().find(|a| is_pie(a))) {
                     found = Some((

@@ -22,6 +22,9 @@ from the shader tree) and streams progressive renders back.
 - `src/snapshot.rs`: the render snapshot ("ORS") for renderer kits.
 - `src/surface_export.rs`: one item's polygons as render meshes, grouped by shader tree surface.
 - `src/kit_renderer.rs`, `kit_outputs.rs`: outside renderers through kits.
+- `src/volumes.rs`: smoke, fire and VDB Volumes as Cycles volumes (OpenVDB
+  files read by OpenVDB in the library, or dense voxels from memory);
+  `examples/fire_probe.rs` simulates a flame and renders it.
 - `src/*_tests.rs`: render tests (they need the `cycles` feature).
 
 ## Building

@@ -304,6 +304,44 @@ fn lxo_export_writes_a_form_file_keeps_hidden_items_and_protects_the_source() {
     assert!(err.contains("read-only"));
 }
 
+/// Leaving the Group Locators out takes a shorter way in a scene without an
+/// Instancer: the file is the same either way.
+#[test]
+fn lxo_export_moves_items_out_of_groups_the_same_with_an_instancer_beside_them() {
+    let dir = scratch("lxo-groups");
+    let mut scene = box_scene();
+    let part = scene.items[0].id;
+    let outer = scene.add_group_locator().unwrap();
+    let inner = scene.add_group_locator().unwrap();
+    scene.item_mut(inner).unwrap().parent = Some(outer);
+    scene.item_mut(part).unwrap().parent = Some(inner);
+    scene.item_mut(outer).unwrap().transform.translation.x = 3.;
+    scene.item_mut(inner).unwrap().transform.rotation.y = 0.5;
+    scene.item_mut(part).unwrap().transform.translation.z = 2.;
+    let place = scene.world_matrix(part).unwrap();
+    let plain = dir.join("plain.lxo");
+    export(&plain, &scene, ExportFormat::Lxo).unwrap();
+    let mut go = |_: &str| true;
+    let mut control = crate::lxo::Control::new(&mut go);
+    let back = crate::lxo::parse(&fs::read(&plain).unwrap(), &mut control)
+        .unwrap()
+        .scene;
+    let there = back.world_matrix(back.items[0].id).unwrap();
+    assert!(there.abs_diff_eq(place, 1e-6), "{there} {place}");
+
+    let copies = scene.add_group_locator().unwrap();
+    let copies = scene.item_mut(copies).unwrap();
+    copies.locator = None;
+    copies.replicator = Some(Box::new(crate::replicator::Replicator {
+        point_source: part,
+        prototype: part,
+        ..Default::default()
+    }));
+    let beside = dir.join("beside.lxo");
+    export(&beside, &scene, ExportFormat::Lxo).unwrap();
+    assert_eq!(fs::read(&plain).unwrap(), fs::read(&beside).unwrap());
+}
+
 #[test]
 fn gltf_round_trip_keeps_material_settings() {
     let mut scene = box_scene();

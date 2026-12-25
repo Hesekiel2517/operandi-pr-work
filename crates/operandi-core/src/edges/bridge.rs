@@ -12,6 +12,8 @@ use crate::*;
 use glam::DVec3;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod bridge_curve;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BridgeMode {
     Linear,
@@ -562,12 +564,15 @@ pub fn bridge_geometry(
     p: BridgeParameters,
 ) -> Result<BridgeResult> {
     source.validate()?;
-    source.require_no_curves_in(selected)?;
     if selected.iter().any(|&i| i as usize >= source.faces.len()) {
         return Err("Bridge selection names a missing polygon".into());
     }
     if !p.tension.is_finite() || p.twist == i32::MIN {
         return Err("Bridge requires finite Tension and normalized Twist".into());
+    }
+    // CM-07: a selected curve becomes one end of the bridge.
+    if selected.len() >= 2 && !source.curves_in(selected).is_empty() {
+        return bridge_curve::bridge_face_to_curve(source, selected, p);
     }
     let edges = edge_uses_of(source);
     // Nothing selected, or a single polygon: nothing happens, no message
@@ -647,7 +652,7 @@ pub fn bridge_geometry(
 /// Corner maps, polygon sets and per-polygon records for `out`, whose
 /// faces came from `donors` (None for new ones; `ownership` names the
 /// polygon whose records a face takes) and `remap` (old → new index).
-fn carry_attributes(
+pub(crate) fn carry_attributes(
     source: &Mesh,
     out: &mut Mesh,
     donors: &[Option<usize>],

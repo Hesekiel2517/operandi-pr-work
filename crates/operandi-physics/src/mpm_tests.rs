@@ -85,6 +85,7 @@ pub(crate) fn scene(desc: MpmDesc, frames: i32) -> SimSetup {
         bodies: vec![ground],
         colliders: vec![ground_collider],
         kinematic_tracks: Vec::new(),
+        constraint_tracks: Vec::new(),
         constraints: Vec::new(),
         flips: Vec::new(),
         forces: Vec::new(),
@@ -374,6 +375,7 @@ fn a_force_naming_the_material_pushes_it() {
     let mut setup = scene(slab(MpmMaterial::liquid(), column()), 6);
     let h = std::f32::consts::FRAC_1_SQRT_2;
     setup.forces.push(ForceDesc {
+        by_value: None,
         id: ForceId(9),
         kind: ForceKind::Directional,
         // Y turned to +x.

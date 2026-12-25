@@ -173,6 +173,9 @@ pub struct PhysicsRuntime {
     /// A Simulate is running (`claim_run`). One at a time steps a scene:
     /// a second is refused, and live play leaves the stepping to it.
     running: Arc<AtomicBool>,
+    /// `operandi.physics.cancel` asked the running Simulate to stop;
+    /// whoever runs it takes the word (`take_cancel`).
+    cancel_asked: Arc<AtomicBool>,
 }
 
 /// A Simulate's claim on its runtime, given back when it ends, however
@@ -296,7 +299,7 @@ impl PhysicsRuntime {
             };
             // A frame read back from the spill file leaves memory again.
             run.sim.trim_cache();
-            Some(volume)
+            volume
         })
     }
     fn last_read(&self) -> MutexGuard<'_, LastRead> {
@@ -351,6 +354,19 @@ impl PhysicsRuntime {
     /// Whether a Simulate is running.
     pub fn simulating(&self) -> bool {
         self.running.load(Ordering::Acquire)
+    }
+    /// `operandi.physics.cancel`: asks the running Simulate to stop. The
+    /// window holds the job and stops it at its next look.
+    pub(crate) fn ask_cancel(&self) -> Result<()> {
+        if !self.simulating() {
+            return Err("No simulation is running".into());
+        }
+        self.cancel_asked.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+    /// Whether `ask_cancel` was called since the last time.
+    pub fn take_cancel(&self) -> bool {
+        self.cancel_asked.swap(false, Ordering::Relaxed)
     }
     /// Setups being built are of the scene that goes: they are thrown
     /// away, and the next scene's first build is timed anew.

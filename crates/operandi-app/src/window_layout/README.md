@@ -18,8 +18,9 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   drawn from `assets/forms/*.json`; `toolbox_rhythm.rs`: an Open form's
   row gaps, groups, dividers and section headers (TBH-05..07).
 - `panel_registry.rs`, `panels.rs`, `panel_docking.rs`, `panel_dot.rs`,
-  `panel_close.rs`, `panel_popover.rs`, `tool_set_popover.rs` (F2, F3, F4), `panel_maximize.rs`,
-  `panel_tab_keys.rs`: panels.
+  `panel_close.rs`, `panel_popover.rs`, `popover_size.rs`, `popover_offset.rs`, `toolbox_columns.rs` (buttons side by side in a wide one), `tool_set_popover.rs` (F2, F3, F4), `panel_maximize.rs`,
+  `panel_tab_keys.rs`: panels. `kit_panel_tab.rs`: a kit's panel as a
+  docked tab.
 - `workspace.rs`, `views.rs`, `floating.rs`, `floating_level.rs`,
   `window_state.rs`: the main window and its views.
 - `layouts_edit.rs`, `layout_keys.rs`, `palettes.rs`, `workbench.rs`,
@@ -30,9 +31,16 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   `form_editor_inspector.rs` (right), `form_editor_pie.rs`, `form_icons.rs`:
   the Form Editor (UIC-213).
 - `toolbar_mode.rs`, `toolbar_collapsed.rs`: the three-mode tool bar.
+  `floating_props.rs`: when the floating Tool Properties panel (Mini
+  Properties, Space) shows.
   `toolbox_flick.rs`: the tool list's drag and flick scrolling;
   `toolbar_scroll_bars.rs`: the opt-in Tool Bar Scroll Bars preference.
   `tool_tab_order.rs` handles tab drags and the saved order for each tool set.
+
+- `work_plane_popover.rs`: Work Plane Settings, a pinnable popover in the
+  Snapping popover's frame.
+- `mode_bar_overflow.rs`: the mode bar's parts and its » menu;
+  `mode_bar_kits.rs`: the slot kits add buttons to.
 
 ## Testing
 

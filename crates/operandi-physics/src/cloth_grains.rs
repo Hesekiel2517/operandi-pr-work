@@ -1,0 +1,126 @@
+//! What sand, snow and the other materials do to cloth that pushes bodies
+//! (`mpm_cloth.rs` has the material's side).
+//!
+//! The material steps first and hands over, per cloth point, the momentum
+//! its points lost stopping at the cloth. The cloth takes it spread over
+//! its substeps. Taken on the cloth's own mass, a frame's weight of a heap
+//! on a light sheet moved the sheet far more than the heap would move,
+//! and the next frame the sheet sprang back through it. So the point is
+//! laden for the frame with the mass that impulse holds up against gravity
+//! (at least `LEAST_FALL`): the springs then move the sheet and its load
+//! together, a heap at rest weighs on it as much as it should, and no
+//! push moves a point faster than the material that gave it. Gravity on a
+//! laden point acts on the cloth's own share, since the impulse already
+//! carries the load's weight.
+//!
+//! Own design, provisional: the material met the cloth where it was at
+//! the frame's start, and a fast clump that lands loads the point by more
+//! than its mass, so the sheet takes the blow more slowly than it would.
+//! XPBD cloth (one projection per spring and substep) gives under a point
+//! laden far beyond its neighbours: a heap many times the sheet's weight
+//! stays on it but keeps it shaking; VBD cloth comes to rest.
+
+use parry3d::math::Vector;
+use std::sync::Mutex;
+
+use super::ClothRun;
+use crate::cloth::ClothId;
+
+/// Below this (m/s²) the load is counted as if gravity were this strong,
+/// so that without gravity a push still meets a mass.
+const LEAST_FALL: f32 = 1.0;
+/// Shorter than this an impulse counts as none, N·s.
+const TINY: f32 = 1.0e-12;
+
+/// The material's push on one cloth this frame, per point.
+pub(super) struct Grains {
+    push: Vec<Vector>,
+    /// The mass the push would hold up for a frame, kg: the point is
+    /// laden with it.
+    pub load: Vec<f32>,
+    /// The mass whose weight is in the push, kg: all of the load for a
+    /// push down (a heap's, which shakes sideways too), none for a push
+    /// from below (a cloth lifting another).
+    weight: Vec<f32>,
+}
+
+impl Grains {
+    /// The pushes in `all` on cloth `id` with `n` points; `None` when
+    /// there is none. `fall`: gravity on the cloth, `frame_seconds`: the
+    /// frame's length.
+    pub fn of(
+        all: &[(ClothId, u32, [f32; 3])],
+        (id, n): (ClothId, usize),
+        fall: Vector,
+        frame_seconds: f32,
+    ) -> Option<Grains> {
+        let mut push = vec![Vector::ZERO; n];
+        let mut any = false;
+        for (cloth, p, v) in all {
+            if *cloth == id && (*p as usize) < n {
+                push[*p as usize] += Vector::from_array(*v);
+                any = true;
+            }
+        }
+        if !any {
+            return None;
+        }
+        let per_kg = fall.length().max(LEAST_FALL) * frame_seconds.max(TINY);
+        let down = fall.normalize_or_zero();
+        let load = push.iter().map(|j| j.length() / per_kg).collect();
+        let weight = (push.iter())
+            .map(|j| match down == Vector::ZERO {
+                true => j.length() / per_kg,
+                false if j.dot(down) > 0.0 => j.length() / per_kg,
+                false => 0.0,
+            })
+            .collect();
+        Some(Grains { push, load, weight })
+    }
+
+    /// The velocity change in one of `substeps` substeps on `laden` (the
+    /// cloth with its load): the push's share, less gravity's on the
+    /// weight it holds up.
+    pub fn apply(&self, laden: &ClothRun, substeps: u32, fall: Vector, dv: &mut [Vector]) {
+        let share = 1.0 / substeps.max(1) as f32;
+        for (i, d) in dv.iter_mut().enumerate() {
+            let w = laden.inv_mass.get(i).copied().unwrap_or(0.0);
+            if w <= 0.0 || self.push.get(i).is_none_or(|j| j.length() <= TINY) {
+                continue;
+            }
+            *d += (self.push[i] * share - fall * self.weight[i]) * w;
+        }
+    }
+}
+
+impl ClothRun {
+    /// This cloth for one frame with `load` more mass on each free point.
+    pub(super) fn laden(&self, load: &[f32]) -> ClothRun {
+        let mut mass = self.mass.clone();
+        let mut inv_mass = self.inv_mass.clone();
+        for (i, extra) in load.iter().enumerate().take(mass.len()) {
+            if inv_mass[i] > 0.0 && *extra > 0.0 {
+                mass[i] += extra;
+                inv_mass[i] = 1.0 / mass[i];
+            }
+        }
+        ClothRun {
+            desc: self.desc.clone(),
+            inv_mass,
+            mass,
+            edges: self.edges.clone(),
+            bends: self.bends.clone(),
+            pins: self.pins.clone(),
+            tethers: self.tethers.clone(),
+            volume: self.volume,
+            closed: self.closed,
+            hold: self.hold,
+            neighbours: self.neighbours.clone(),
+            rest: self.rest.clone(),
+            edge_scale: self.edge_scale.clone(),
+            bend_scale: self.bend_scale.clone(),
+            springs: self.springs.clone(),
+            cut: Mutex::new(None),
+        }
+    }
+}

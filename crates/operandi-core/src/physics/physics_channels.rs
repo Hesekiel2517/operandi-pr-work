@@ -45,6 +45,7 @@ pub(crate) const FORCE_TYPE_WORDS: &[&str] = &[
     "vortex",
     "turbulence",
     "surface",
+    "flow",
 ];
 pub(crate) const FALLOFF_WORDS: &[&str] = &["none", "sphere", "box", "cylinder", "linear"];
 pub(crate) const CURVE_WORDS: &[&str] = &["linear", "easeIn", "easeOut", "smooth"];
@@ -152,6 +153,12 @@ pub(crate) static SOLVER: &[Channel] = &[
         ChannelType::Enum(METHOD_WORDS),
         |s| ChannelValue::Enum(index_of(&SolverMethod::ALL, s.method)),
         |v| pick(&SolverMethod::ALL, v).map(SolverEdit::Method)
+    ),
+    solver!(
+        "solverTimeScale",
+        ChannelType::Float,
+        |s| ChannelValue::Float(s.time_scale),
+        |v| float(v).map(SolverEdit::TimeScale)
     ),
     solver!(
         "solverCompute",

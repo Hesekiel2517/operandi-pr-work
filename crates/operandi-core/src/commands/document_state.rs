@@ -259,6 +259,8 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         solid_sketch: _,
         // Shared: a cache matched by content, and bookkeeping of the
         // command and drag running now.
+        // The app's log is one for every document.
+        kit_event_lines: _,
         last_transform_step: _,
         dispatch_depth: _,
         tweak_held: _,
