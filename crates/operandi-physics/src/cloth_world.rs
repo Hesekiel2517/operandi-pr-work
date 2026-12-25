@@ -144,6 +144,9 @@ struct ClothRun {
     bend_scale: Vec<f32>,
     /// The springs as VBD sees them; `None` with XPBD.
     springs: Option<crate::cloth_vbd::Springs>,
+    /// A solid's tetrahedra (`solid_tets.rs`), which take the place of the
+    /// stretch and bend springs; `None` for a skin.
+    solid: Option<Arc<crate::solid_tets::SolidTets>>,
     /// The cloth with its burnt points' and torn springs' triangles and
     /// lines gone, for the points last burnt (`ClothFrame::removed`) and
     /// the springs last torn: made again only when more burn or tear, and
@@ -173,6 +176,9 @@ impl ClothRun {
         desc.triangles.retain(|t| keep(t));
         desc.lines.retain(|l| keep(l));
         desc.pinned.retain(|&i| !gone(i));
+        if let Some(solid) = desc.solid.as_mut() {
+            solid.tets.retain(|t| keep(t));
+        }
         // A cut cloth is open: it no longer holds a volume to keep, and
         // the volume of an open mesh would push it about.
         desc.pressure = None;
@@ -220,7 +226,11 @@ impl ClothRun {
             })
         };
         let (edge_scale, bend_scale) = (scales(&edges), scales(&bends));
-        let springs = self.springs.as_ref().map(|_| {
+        let springs = self.springs.as_ref().map(|own| {
+            if self.solid.is_some() {
+                // A solid's elasticity is its tetrahedra's, not springs'.
+                return own.clone();
+            }
             crate::cloth_vbd::Springs::new(
                 self.mass.len(),
                 &[
@@ -260,6 +270,7 @@ impl ClothRun {
             edge_scale: self.edge_scale.clone(),
             bend_scale: self.bend_scale.clone(),
             springs: self.springs.clone(),
+            solid: self.solid.clone(),
             cut: Mutex::new(None),
         }
     }
@@ -392,6 +403,9 @@ impl ClothWorld {
         let attached: Vec<Vec<Attached>> = (descs.iter())
             .map(|d| cloth_attach::attached(d, setup, mass_of))
             .collect();
+        let descs = (descs.into_iter())
+            .map(crate::solid_fill::filled)
+            .collect::<Result<Vec<_>>>()?;
         let cloths: Vec<ClothRun> = (descs.into_iter().zip(&attached))
             .map(|(d, a)| {
                 let mut run = prepare(d);
@@ -545,6 +559,7 @@ impl ClothWorld {
                 && outside.grains.is_none()
                 && outside.cloths.is_none()
                 && attached.is_empty()
+                && run.solid.is_none()
                 && self.step_on_gpu(run, drive.as_ref(), cloth, states, frame);
             #[cfg(not(feature = "gpu"))]
             let on_card = false;
@@ -615,6 +630,8 @@ impl ClothWorld {
         // far enough (`cloth_self::Near`).
         let mut near = crate::cloth_self::Near::default();
         let holding = cloth.values.get(crate::values::HOLDING);
+        // A solid's tetrahedra's turns, found from none each frame.
+        let mut turns = (run.solid.as_ref()).map_or_else(Vec::new, |s| s.rotations(&x));
         for k in 0..substeps {
             if abort.asked() {
                 return;
@@ -659,7 +676,7 @@ impl ClothWorld {
             } else {
                 Vec::new()
             };
-            solve_springs(run, &mut x, h, &planes);
+            solve_springs(run, (&mut x, &mut turns), h, &planes);
             if touches {
                 solved.copy_from_slice(&x);
             }
@@ -1170,7 +1187,19 @@ fn push_out(ids: &[usize], weights: &[f32], shift: Vector, w: &[f32], x: &mut [V
 fn point_masses(desc: &ClothDesc, keep: impl Fn(&[u32]) -> bool) -> Vec<f32> {
     let p: Vec<Vector> = desc.points.iter().map(|q| vector(*q)).collect();
     let mut mass = vec![0.0f32; p.len()];
-    for tri in desc.triangles.iter().filter(|t| keep(&t[..])) {
+    // A solid weighs by its volume; its skin weighs nothing more.
+    let solid = desc.solid.as_ref().filter(|s| !s.tets.is_empty());
+    if let Some(s) = solid {
+        for tet in s.tets.iter().filter(|t| keep(&t[..])) {
+            let [a, b, c, d] = tet.map(|v| p[v as usize]);
+            let volume = (b - a).dot((c - a).cross(d - a)).abs() / 6.0;
+            for &v in tet {
+                mass[v as usize] += 0.25 * volume * s.density;
+            }
+        }
+    }
+    let skin = desc.triangles.iter().filter(|_| solid.is_none());
+    for tri in skin.filter(|t| keep(&t[..])) {
         let [a, b, c] = tri.map(|v| p[v as usize]);
         let area = 0.5 * (b - a).cross(c - a).length();
         for &v in tri {
@@ -1193,6 +1222,9 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     let n = desc.points.len();
     let p: Vec<Vector> = desc.points.iter().map(|q| vector(*q)).collect();
     let mass = point_masses(&desc, |_| true);
+    let solid = (desc.solid.as_ref())
+        .filter(|s| !s.tets.is_empty())
+        .map(|s| Arc::new(crate::solid_tets::SolidTets::new(&p, s)));
     let mut edge_tris: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     for (t, tri) in desc.triangles.iter().enumerate() {
         for (i, j) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
@@ -1208,7 +1240,9 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         along.entry(i).or_default().push(j);
         along.entry(j).or_default().push(i);
     }
-    let pinned: HashSet<u32> = desc.pinned.iter().copied().collect();
+    let mut pinned: HashSet<u32> = desc.pinned.iter().copied().collect();
+    // A point riding in a tetrahedron isn't simulated itself.
+    pinned.extend(solid.iter().flat_map(|s| s.follower_points()));
     let inv_mass: Vec<f32> = (0..n)
         .map(|i| {
             if pinned.contains(&(i as u32)) || mass[i] <= TINY {
@@ -1219,7 +1253,11 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         })
         .collect();
     let length = |i: u32, j: u32| (p[i as usize] - p[j as usize]).length();
-    let edge_set: BTreeSet<(u32, u32)> = edge_tris.keys().copied().chain(line_set).collect();
+    let tet_edges = solid.as_ref().map_or_else(Vec::new, |s| s.edges(&p));
+    let edge_set: BTreeSet<(u32, u32)> = (edge_tris.keys().copied())
+        .chain(line_set)
+        .chain(tet_edges)
+        .collect();
     let edges: Vec<(u32, u32, f32)> = edge_set
         .into_iter()
         .map(|(i, j)| (i, j, length(i, j)))
@@ -1251,6 +1289,9 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     }
     bend_set.sort_unstable();
     bend_set.dedup();
+    if solid.is_some() {
+        bend_set.clear();
+    }
     let bends: Vec<(u32, u32, f32)> = bend_set
         .into_iter()
         .map(|(i, j)| (i, j, length(i, j)))
@@ -1280,6 +1321,9 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         Vec::new()
     };
     let springs = matches!(desc.solver, ClothSolver::Vbd { .. }).then(|| {
+        if solid.is_some() {
+            return crate::cloth_vbd::Springs::new(n, &[]);
+        }
         crate::cloth_vbd::Springs::new(
             n,
             &[
@@ -1292,6 +1336,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
         edge_scale: Vec::new(),
         bend_scale: Vec::new(),
         springs,
+        solid,
         closed: cloth_hold::closed(&desc.triangles),
         hold: 0.0,
         desc,
@@ -1325,11 +1370,15 @@ fn pin_pose(d: &ClothDesc, frame: i32, t: f32) -> RPose {
 /// the bodies near each point as contact planes (`planes`).
 fn solve_springs(
     run: &ClothRun,
-    x: &mut [Vector],
+    (x, turns): (&mut [Vector], &mut [Rotation]),
     h: f32,
     planes: &[Option<crate::cloth_vbd::Plane>],
 ) {
     let d = &run.desc;
+    if let Some(solid) = &run.solid {
+        solve_solid(run, solid, (x, turns), h, planes);
+        return;
+    }
     match (d.solver, &run.springs) {
         (ClothSolver::Vbd { passes }, Some(springs)) => {
             let predicted = x.to_vec();
@@ -1361,6 +1410,34 @@ fn solve_springs(
             stretch(Sweep::Back, x);
         }
     }
+}
+
+/// A solid's tetrahedra for one substep (`solid_tets.rs`): in VBD's
+/// sweeps or as XPBD constraints; then the points that ride in them.
+fn solve_solid(
+    run: &ClothRun,
+    solid: &crate::solid_tets::SolidTets,
+    (x, turns): (&mut [Vector], &mut [Rotation]),
+    h: f32,
+    planes: &[Option<crate::cloth_vbd::Plane>],
+) {
+    match (run.desc.solver, &run.springs) {
+        (ClothSolver::Vbd { passes }, Some(springs)) => {
+            let predicted = x.to_vec();
+            let step = crate::cloth_vbd::Step {
+                mass: &run.mass,
+                inv_mass: &run.inv_mass,
+                predicted: &predicted,
+                planes,
+                h,
+                passes: passes.max(1) as usize,
+            };
+            let mut energy = crate::solid_tets::SolidStep { solid, rot: turns };
+            crate::cloth_vbd::descend_with(springs, &step, Some(&mut energy), x);
+        }
+        _ => solid.project(turns, &run.inv_mass, h, x),
+    }
+    solid.follow(x);
 }
 
 /// How [`project_pairs`] goes through its pairs.

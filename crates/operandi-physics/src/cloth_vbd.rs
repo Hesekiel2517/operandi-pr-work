@@ -123,6 +123,27 @@ impl Springs {
     }
 }
 
+/// More energy on the points than the springs and contacts: a solid's
+/// tetrahedra (`solid_tets.rs`). The sweep adds it to each point's block
+/// and weighs its steps with it; a new kind of material plugs in here
+/// without touching the sweep.
+pub(crate) trait PointEnergy {
+    /// Point `i`'s force (minus the gradient), 3x3 Hessian (positive
+    /// semi-definite) and energy share, with it at `at`, the others at `x`.
+    fn block(&mut self, i: usize, x: &[Vector], at: Vector) -> (Vector, Matrix, f32);
+    /// Point `i`'s energy share with it at `at`.
+    fn energy(&mut self, i: usize, x: &[Vector], at: Vector) -> f32;
+    /// How far one Newton step may move point `i`.
+    fn reach(&self, i: usize) -> f32;
+    /// Point `i` has moved to `x[i]`.
+    fn moved(&mut self, i: usize, x: &[Vector]);
+    /// The spectral radius estimate for Chebyshev acceleration of the
+    /// sweeps (Wang 2015, as the VBD paper uses), or `None` for none.
+    fn chebyshev(&self) -> Option<f32> {
+        None
+    }
+}
+
 /// One substep's inputs to [`descend`].
 pub(crate) struct Step<'a> {
     pub mass: &'a [f32],
@@ -139,6 +160,16 @@ pub(crate) struct Step<'a> {
 /// `m/(2h²)|x - y|²` plus its springs and contacts, `y` being the
 /// predicted place. Points with no inverse mass (pinned) stay put.
 pub(crate) fn descend(springs: &Springs, step: &Step, x: &mut [Vector]) {
+    descend_with(springs, step, None, x);
+}
+
+/// [`descend`] with `extra` energy on the points.
+pub(crate) fn descend_with(
+    springs: &Springs,
+    step: &Step,
+    mut extra: Option<&mut dyn PointEnergy>,
+    x: &mut [Vector],
+) {
     let Step {
         mass,
         inv_mass,
@@ -150,6 +181,11 @@ pub(crate) fn descend(springs: &Springs, step: &Step, x: &mut [Vector]) {
     let over_h2 = 1.0 / (h * h);
 
     let n = x.len();
+    let rho = extra.as_deref().and_then(|e| e.chebyshev());
+    // The places two passes back and one pass back, and the weight.
+    let mut back2 = rho.map(|_| x.to_vec());
+    let mut back1 = back2.clone();
+    let mut omega = 1.0f32;
     for pass in 0..passes {
         // Every other sweep runs backwards (symmetric Gauss-Seidel), so
         // the visiting order doesn't push the cloth one way.
@@ -165,21 +201,55 @@ pub(crate) fn descend(springs: &Springs, step: &Step, x: &mut [Vector]) {
                 .flatten()
                 .map(|p| (p, inertia * CONTACT));
             let around = &springs.around[i];
-            let (force, hessian, before) = block(around, x, i, inertia, y[i], contact);
+            let (mut force, mut hessian, mut before) = block(around, x, i, inertia, y[i], contact);
+            let mut reach = springs.reach[i];
+            if let Some(e) = extra.as_deref_mut() {
+                let (f, h, energy) = e.block(i, x, x[i]);
+                force += f;
+                hessian += h;
+                before += energy;
+                reach = reach.min(e.reach(i));
+            }
             if hessian.determinant().abs() <= SINGULAR {
                 continue;
             }
-            let newton = clamp(hessian.inverse() * force, springs.reach[i]);
+            let newton = clamp(hessian.inverse() * force, reach);
             // Backtracking: the projected Hessian is a model, and on a
             // strongly compressed spring a full Newton step can climb.
             let mut scale = 1.0;
             for _ in 0..BACKTRACKS {
                 let tried = x[i] + newton * scale;
-                if energy(around, x, tried, inertia, y[i], contact) <= before {
+                let mut after = energy(around, x, tried, inertia, y[i], contact);
+                if let Some(e) = extra.as_deref_mut() {
+                    after += e.energy(i, x, tried);
+                }
+                if after <= before {
                     x[i] = tried;
+                    if let Some(e) = extra.as_deref_mut() {
+                        e.moved(i, x);
+                    }
                     break;
                 }
                 scale *= 0.5;
+            }
+        }
+        if let (Some(rho), Some(two), Some(one)) = (rho, back2.as_mut(), back1.as_mut()) {
+            omega = match pass {
+                0 => 1.0,
+                1 => 2.0 / (2.0 - rho * rho),
+                _ => 4.0 / (4.0 - rho * rho * omega),
+            };
+            for i in 0..n {
+                if inv_mass[i] > 0.0 && pass > 0 {
+                    x[i] = two[i] + (x[i] - two[i]) * omega;
+                }
+                two[i] = one[i];
+                one[i] = x[i];
+            }
+            if let Some(e) = extra.as_deref_mut() {
+                for i in 0..n {
+                    e.moved(i, x);
+                }
             }
         }
     }

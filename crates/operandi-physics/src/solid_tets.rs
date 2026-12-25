@@ -1,0 +1,377 @@
+//! The elasticity of a solid soft body's tetrahedra (`solid.rs`), for both
+//! cloth solvers: as an energy in Vertex Block Descent's point sweeps
+//! (`cloth_vbd::PointEnergy`) and as XPBD constraints.
+//!
+//! The material is fixed corotated elasticity (Stomakhin, Howes, Schroeder
+//! and Teran 2012): per unit of rest volume
+//! `Ψ(F) = μ‖F − R‖² + λ/2 (J − 1)²`, with `F` a tetrahedron's
+//! deformation gradient, `R` its rotation (polar decomposition) and `J`
+//! its determinant. It is the Jelly material's model (`mpm_material.rs`),
+//! has no rest-state or inversion trouble at the strains a soft body sees,
+//! and is free of the patent on "stable Neo-Hookean" energies.
+//!
+//! VBD (Chen et al. 2024) needs each point's force and 3x3 Hessian. A
+//! tetrahedron's `J` is linear in any one corner (the matrix determinant
+//! lemma), so the volume term's Hessian for a corner is exactly
+//! `λ V c cᵀ`, `c = cof(F) g`; the shape term's is taken as `2 μ V |g|² I`
+//! (the rotation held fixed, as in as-rigid-as-possible solvers), which is
+//! never less than the true one. Both are positive, so the block needs no
+//! projection, and the sweep's line search keeps every step downhill.
+//!
+//! XPBD uses the two constraints of Macklin and Müller 2021 ("A
+//! Constraint-based Formulation of Stable Neo-Hookean Materials") with
+//! this energy's terms: `C_D = ‖F − R‖` with compliance `1 / (2 μ V)` and
+//! `C_H = J − 1` with compliance `1 / (λ V)`.
+//!
+//! Rotations are found with Müller, Bender, Chentanez and Macklin 2016 ("A
+//! Robust Method to Extract the Rotational Part of Deformations"), warm
+//! started within a frame and from no turn at each frame's start, so a
+//! resumed frame gives the same result. Operandi's own code.
+
+use parry3d::math::{Matrix, Rotation};
+use rapier3d::math::Vector;
+
+use crate::solid::SolidDesc;
+
+/// Rotation passes for a tetrahedron at a frame's start, from no turn:
+/// enough for a body turned half over within a frame.
+const COLD_PASSES: usize = 24;
+/// Passes to follow a tetrahedron's rotation after a point moved.
+const WARM_PASSES: usize = 2;
+/// A VBD Newton step moves a point at most this share of its shortest
+/// tetrahedron edge (as `cloth_vbd`'s springs bound theirs).
+const REACH: f32 = 0.2;
+/// Chebyshev acceleration's spectral radius for VBD's sweeps. On a 1 m
+/// bar held at one end (`solid_tests.rs`) 0.9 brought the droop at 8
+/// passes from 0.39 m (creeping back far too slowly) to within a factor
+/// of two of beam theory; 0.95 overshot to half of it. Provisional.
+const CHEBYSHEV_RHO: f32 = 0.9;
+/// XPBD passes over the tetrahedra per substep, forward and back.
+const XPBD_PASSES: usize = 2;
+/// Below this a constraint has no direction.
+const TINY: f32 = 1.0e-12;
+
+/// A solid's tetrahedra with what is worked out once from the rest shape.
+pub(crate) struct SolidTets {
+    tets: Vec<[u32; 4]>,
+    /// Per tetrahedron and corner, `g`: the deformation gradient is
+    /// `Σ x_corner g_cornerᵀ`.
+    grads: Vec<[Vector; 4]>,
+    /// Rest volumes, m³.
+    volume: Vec<f32>,
+    mu: f32,
+    lambda: f32,
+    /// Per point, the tetrahedra it is a corner of (and which corner).
+    around: Vec<Vec<(u32, u8)>>,
+    /// Per point, how far one Newton step may take it.
+    reach: Vec<f32>,
+    /// Points in no tetrahedron (the surface sticks out where a
+    /// tetrahedron across a concave part was dropped): each rides in the
+    /// tetrahedron nearest at rest, with its barycentric weights there.
+    followers: Vec<(u32, u32, [f32; 4])>,
+}
+
+impl SolidTets {
+    /// The tetrahedra `desc.tets` over `points` (the rest shape). Flat ones
+    /// are left out and inside-out ones turned round.
+    pub(crate) fn new(points: &[Vector], desc: &SolidDesc) -> SolidTets {
+        let (mu, lambda) = desc.lame();
+        let mut tets = Vec::new();
+        let mut grads = Vec::new();
+        let mut volume = Vec::new();
+        for t in &desc.tets {
+            let mut t = *t;
+            let [a, b, c, d] = t.map(|v| points[v as usize]);
+            let mut dm = Matrix::from_cols(b - a, c - a, d - a);
+            if dm.determinant() < 0.0 {
+                t.swap(1, 2);
+                dm = Matrix::from_cols(c - a, b - a, d - a);
+            }
+            let det = dm.determinant();
+            if det <= TINY {
+                continue;
+            }
+            let inv = dm.inverse();
+            let (g1, g2, g3) = (inv.row(0), inv.row(1), inv.row(2));
+            grads.push([-(g1 + g2 + g3), g1, g2, g3]);
+            volume.push(det / 6.0);
+            tets.push(t);
+        }
+        let n = points.len();
+        let mut around = vec![Vec::new(); n];
+        let mut reach = vec![f32::INFINITY; n];
+        for (k, t) in tets.iter().enumerate() {
+            for (corner, &v) in t.iter().enumerate() {
+                around[v as usize].push((k as u32, corner as u8));
+                for &w in t {
+                    let length = (points[v as usize] - points[w as usize]).length();
+                    if w != v {
+                        reach[v as usize] = reach[v as usize].min(REACH * length);
+                    }
+                }
+            }
+        }
+        let mut solid = SolidTets {
+            tets,
+            grads,
+            volume,
+            mu,
+            lambda,
+            around,
+            reach,
+            followers: Vec::new(),
+        };
+        solid.followers = solid.find_followers(points);
+        solid
+    }
+
+    /// Every tetrahedron edge once, lower point first, with its rest length.
+    pub(crate) fn edges(&self, points: &[Vector]) -> Vec<(u32, u32)> {
+        let mut out: Vec<(u32, u32)> = Vec::new();
+        for t in &self.tets {
+            for a in 0..4 {
+                for b in a + 1..4 {
+                    out.push((t[a].min(t[b]), t[a].max(t[b])));
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out.retain(|&(i, j)| (i as usize) < points.len() && (j as usize) < points.len());
+        out
+    }
+
+    /// Points that ride in a tetrahedron instead of being simulated.
+    pub(crate) fn follower_points(&self) -> impl Iterator<Item = u32> + '_ {
+        self.followers.iter().map(|f| f.0)
+    }
+
+    /// Each tetrahedron's rotation where the points are now, from no turn.
+    pub(crate) fn rotations(&self, x: &[Vector]) -> Vec<Rotation> {
+        (0..self.tets.len())
+            .map(|t| {
+                polar(
+                    self.deformation(t, x, None),
+                    Rotation::IDENTITY,
+                    COLD_PASSES,
+                )
+            })
+            .collect()
+    }
+
+    /// Puts each follower where its tetrahedron has it.
+    pub(crate) fn follow(&self, x: &mut [Vector]) {
+        for &(p, t, w) in &self.followers {
+            let c = self.tets[t as usize];
+            x[p as usize] = (0..4).map(|k| x[c[k] as usize] * w[k]).sum();
+        }
+    }
+
+    /// Tetrahedron `t`'s deformation gradient, with point `moved.0` at
+    /// `moved.1` if given.
+    fn deformation(&self, t: usize, x: &[Vector], moved: Option<(usize, Vector)>) -> Matrix {
+        let at = |v: u32| match moved {
+            Some((i, p)) if i == v as usize => p,
+            _ => x[v as usize],
+        };
+        let mut f = Matrix::ZERO;
+        for (k, &v) in self.tets[t].iter().enumerate() {
+            f += outer(at(v), self.grads[t][k]);
+        }
+        f
+    }
+
+    /// One tetrahedron's energy, its first Piola-Kirchhoff stress and the
+    /// cofactor of `F`.
+    fn stress(&self, f: Matrix, r: Matrix) -> (f32, Matrix, Matrix) {
+        let cof = cofactor(f);
+        let j = f.determinant();
+        let shape = f - r;
+        let e = self.mu * frobenius2(shape) + 0.5 * self.lambda * (j - 1.0) * (j - 1.0);
+        let p = shape * (2.0 * self.mu) + cof * (self.lambda * (j - 1.0));
+        (e, p, cof)
+    }
+
+    /// For each point in no tetrahedron, the tetrahedron that comes
+    /// nearest to holding it at rest and its weights there.
+    fn find_followers(&self, points: &[Vector]) -> Vec<(u32, u32, [f32; 4])> {
+        let mut out = Vec::new();
+        if self.tets.is_empty() {
+            return out;
+        }
+        for (p, around) in self.around.iter().enumerate() {
+            if !around.is_empty() {
+                continue;
+            }
+            let weights = |t: usize| {
+                let w123 = (0..3).map(|k| {
+                    self.grads[t][k + 1].dot(points[p] - points[self.tets[t][0] as usize])
+                });
+                let [w1, w2, w3]: [f32; 3] =
+                    w123.collect::<Vec<_>>().try_into().unwrap_or([0.0; 3]);
+                [1.0 - w1 - w2 - w3, w1, w2, w3]
+            };
+            let worst = |w: &[f32; 4]| w.iter().copied().fold(f32::INFINITY, f32::min);
+            let best = (0..self.tets.len())
+                .map(|t| (t, weights(t)))
+                .max_by(|a, b| worst(&a.1).total_cmp(&worst(&b.1)));
+            if let Some((t, w)) = best {
+                out.push((p as u32, t as u32, w));
+            }
+        }
+        out
+    }
+
+    /// XPBD: `XPBD_PASSES` passes over the tetrahedra, forward and back,
+    /// each tetrahedron's shape constraint and then its volume constraint,
+    /// over a substep of `h` seconds.
+    pub(crate) fn project(&self, rot: &mut [Rotation], w: &[f32], h: f32, x: &mut [Vector]) {
+        let count = self.tets.len();
+        let mut multipliers = vec![[0.0f32; 2]; count];
+        for pass in 0..XPBD_PASSES {
+            for k in 0..count {
+                let t = if pass % 2 == 0 { k } else { count - 1 - k };
+                self.project_one(t, rot, (w, h), &mut multipliers[t], x);
+            }
+        }
+    }
+
+    fn project_one(
+        &self,
+        t: usize,
+        rot: &mut [Rotation],
+        (w, h): (&[f32], f32),
+        multipliers: &mut [f32; 2],
+        x: &mut [Vector],
+    ) {
+        let corners = self.tets[t];
+        let v = self.volume[t];
+        let g = self.grads[t];
+        for (c, stiffness) in [(0, 2.0 * self.mu), (1, self.lambda)] {
+            if stiffness <= 0.0 {
+                continue;
+            }
+            let f = self.deformation(t, x, None);
+            rot[t] = polar(f, rot[t], WARM_PASSES);
+            // The constraint's value and its gradient matrix: ∂C/∂x_k = G g_k.
+            let (value, gradient) = if c == 0 {
+                let shape = f - Matrix::from_quat(rot[t]);
+                let norm = frobenius2(shape).sqrt();
+                if norm <= TINY {
+                    continue;
+                }
+                (norm, shape * (1.0 / norm))
+            } else {
+                (f.determinant() - 1.0, cofactor(f))
+            };
+            let grads = g.map(|gk| gradient * gk);
+            let weight: f32 = (0..4)
+                .map(|k| w[corners[k] as usize] * grads[k].length_squared())
+                .sum();
+            let alpha = 1.0 / (stiffness * v * h * h);
+            if weight + alpha <= TINY {
+                continue;
+            }
+            let delta = (-value - alpha * multipliers[c]) / (weight + alpha);
+            multipliers[c] += delta;
+            for k in 0..4 {
+                let p = corners[k] as usize;
+                x[p] += grads[k] * (w[p] * delta);
+            }
+        }
+    }
+}
+
+/// A solid's energy in VBD's sweep (`cloth_vbd::descend`), with each
+/// tetrahedron's rotation followed as its points move.
+pub(crate) struct SolidStep<'a> {
+    pub solid: &'a SolidTets,
+    pub rot: &'a mut [Rotation],
+}
+
+impl crate::cloth_vbd::PointEnergy for SolidStep<'_> {
+    fn block(&mut self, i: usize, x: &[Vector], at: Vector) -> (Vector, Matrix, f32) {
+        let s = self.solid;
+        let mut force = Vector::ZERO;
+        let mut hessian = Matrix::ZERO;
+        let mut e = 0.0;
+        for &(t, corner) in &s.around[i] {
+            let t = t as usize;
+            let g = s.grads[t][corner as usize];
+            let v = s.volume[t];
+            let f = s.deformation(t, x, Some((i, at)));
+            let r = Matrix::from_quat(polar(f, self.rot[t], WARM_PASSES));
+            let (energy, p, cof) = s.stress(f, r);
+            e += v * energy;
+            force -= (p * g) * v;
+            let c = cof * g;
+            hessian += Matrix::IDENTITY * (2.0 * s.mu * v * g.length_squared());
+            hessian += outer(c, c) * (s.lambda * v);
+        }
+        (force, hessian, e)
+    }
+
+    fn energy(&mut self, i: usize, x: &[Vector], at: Vector) -> f32 {
+        let s = self.solid;
+        let mut e = 0.0;
+        for &(t, _) in &s.around[i] {
+            let t = t as usize;
+            let f = s.deformation(t, x, Some((i, at)));
+            let r = Matrix::from_quat(polar(f, self.rot[t], WARM_PASSES));
+            e += s.volume[t] * s.stress(f, r).0;
+        }
+        e
+    }
+
+    fn reach(&self, i: usize) -> f32 {
+        self.solid.reach[i]
+    }
+
+    fn chebyshev(&self) -> Option<f32> {
+        Some(CHEBYSHEV_RHO)
+    }
+
+    fn moved(&mut self, i: usize, x: &[Vector]) {
+        for &(t, _) in &self.solid.around[i] {
+            let t = t as usize;
+            let f = self.solid.deformation(t, x, None);
+            self.rot[t] = polar(f, self.rot[t], WARM_PASSES);
+        }
+    }
+}
+
+/// The rotation nearest `a`, from `q` (Müller et al. 2016).
+fn polar(a: Matrix, mut q: Rotation, passes: usize) -> Rotation {
+    for _ in 0..passes {
+        let r = Matrix::from_quat(q);
+        let omega = (r.x_axis.cross(a.x_axis)
+            + r.y_axis.cross(a.y_axis)
+            + r.z_axis.cross(a.z_axis))
+            / ((r.x_axis.dot(a.x_axis) + r.y_axis.dot(a.y_axis) + r.z_axis.dot(a.z_axis)).abs()
+                + 1.0e-9);
+        let w = omega.length();
+        if w < 1.0e-9 {
+            break;
+        }
+        q = (Rotation::from_axis_angle(omega / w, w) * q).normalize();
+    }
+    q
+}
+
+/// `∂ det F / ∂F`: columns `f1 × f2`, `f2 × f0`, `f0 × f1`.
+fn cofactor(f: Matrix) -> Matrix {
+    Matrix::from_cols(
+        f.y_axis.cross(f.z_axis),
+        f.z_axis.cross(f.x_axis),
+        f.x_axis.cross(f.y_axis),
+    )
+}
+
+fn frobenius2(m: Matrix) -> f32 {
+    m.x_axis.length_squared() + m.y_axis.length_squared() + m.z_axis.length_squared()
+}
+
+/// `u vᵀ`.
+fn outer(u: Vector, v: Vector) -> Matrix {
+    Matrix::from_cols(u * v.x, u * v.y, u * v.z)
+}

@@ -128,6 +128,11 @@ pub struct ClothDesc {
     /// it was.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<(String, f32)>,
+    /// Filled with tetrahedra: a closed cloth becomes a solid soft body
+    /// with volume inside (`solid.rs`); its stretch and bend springs and
+    /// mass per area are then not used. `None`: a skin only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid: Option<crate::solid::SolidDesc>,
 }
 
 /// How a cloth's stretch and bend springs are solved each substep.
@@ -194,6 +199,7 @@ impl ClothDesc {
             substeps: 20,
             solver: ClothSolver::Xpbd,
             values: Vec::new(),
+            solid: None,
         }
     }
 }
@@ -242,6 +248,19 @@ impl ClothFrame {
             _ => Vec::new(),
         }
     }
+}
+
+/// The largest side of the box round `points`.
+fn size_of(points: &[Vec3]) -> f32 {
+    (0..3)
+        .map(|k| {
+            let (lo, hi) = (points.iter())
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p[k]), hi.max(p[k]))
+                });
+            hi - lo
+        })
+        .fold(0.0, f32::max)
 }
 
 /// Things core may not ask for.
@@ -354,6 +373,9 @@ pub(crate) fn validate_cloth(c: &ClothDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
     }
     if c.substeps == 0 || c.substeps > MAX_SUBSTEPS {
         return bad(format!("cloth {id}: substeps are 1 to {MAX_SUBSTEPS}"));
+    }
+    if let Some(solid) = &c.solid {
+        crate::solid::validate(id, solid, n, size_of(&c.points))?;
     }
     Ok(())
 }

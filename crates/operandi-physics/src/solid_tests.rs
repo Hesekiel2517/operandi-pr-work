@@ -1,0 +1,219 @@
+//! Solid soft bodies (`solid.rs`, `solid_tets.rs`): a filled box keeps
+//! its shape and volume where a skin collapses, stiffer stands taller,
+//! a solid falls freely without changing shape, a pinned bar holds itself
+//! out, and the frames are the same every run, with VBD and with XPBD.
+
+use crate::cloth_tests::*;
+use crate::solid_fill_tests::boxed;
+use crate::*;
+
+/// A 40 cm box filled at 10 cm, its bottom `lift` above the ground.
+fn solid_box(solver: ClothSolver, stiffness: f32, lift: f32) -> ClothDesc {
+    let (points, triangles) = boxed(3, [0.4; 3], [0.0, 0.2 + lift, 0.0]);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    let mut solid = SolidDesc::new(0.1);
+    solid.stiffness = stiffness;
+    desc.solid = Some(solid);
+    desc.solver = solver;
+    desc.substeps = 10;
+    desc.drag_normal = 0.0;
+    desc.drag_tangent = 0.0;
+    desc
+}
+
+/// Height of the points' box.
+fn height(c: &ClothFrame) -> f32 {
+    let ys = c.positions.iter().map(|p| p[1]);
+    let (lo, hi) = ys.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), y| {
+        (lo.min(y), hi.max(y))
+    });
+    hi - lo
+}
+
+fn settled(desc: ClothDesc, frames: i32) -> ClothFrame {
+    let sim = run(scene(desc, frames), frames);
+    cloth(&sim, frames)
+}
+
+const SOLVERS: [ClothSolver; 2] = [ClothSolver::VBD, ClothSolver::Xpbd];
+
+#[test]
+fn a_solid_box_keeps_its_shape_on_the_ground() {
+    for solver in SOLVERS {
+        let desc = solid_box(solver, 1.0e5, 0.1);
+        let n = desc.points.len();
+        let c = settled(desc.clone(), SECOND);
+        assert!(
+            c.positions.len() > n,
+            "{solver:?}: interior points were added"
+        );
+        assert!(
+            c.positions.iter().flatten().all(|v| v.is_finite()),
+            "{solver:?}"
+        );
+        let low = c
+            .positions
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            low > -0.02,
+            "{solver:?}: on the ground, not through it: {low}"
+        );
+        let h = height(&c);
+        assert!(h > 0.36, "{solver:?}: stands nearly 40 cm tall: {h}");
+        let v = volume(&c.positions[..n], &desc.triangles);
+        assert!(
+            (v / 0.064 - 1.0).abs() < 0.1,
+            "{solver:?}: keeps its volume: {v}"
+        );
+    }
+}
+
+#[test]
+fn a_stiffer_solid_sags_less() {
+    let sag = |stiffness| {
+        let mut desc = solid_box(ClothSolver::VBD, stiffness, 0.0);
+        // A long bar on the ground isn't needed: a soft box squats.
+        desc.damping = 2.0;
+        0.4 - height(&settled(desc, SECOND))
+    };
+    let (soft, stiff) = (sag(5.0e3), sag(1.0e6));
+    assert!(soft > 0.02, "jelly squats under its weight: {soft}");
+    assert!(stiff < 0.5 * soft, "rubber squats less: {stiff} vs {soft}");
+}
+
+/// The tetrahedra only push points against each other: free in the air a
+/// solid falls as gravity says and keeps its rest shape.
+#[test]
+fn a_free_solid_falls_at_gravity() {
+    for solver in SOLVERS {
+        let mut desc = solid_box(solver, 1.0e5, 5.0);
+        desc.damping = 0.0;
+        let frames = 10;
+        let c = settled(desc.clone(), frames);
+        let t = (frames - 1) as f32 / 24.0;
+        let drop = 0.5 * 9.81 * t * t;
+        for (p, q) in c.positions.iter().zip(&desc.points) {
+            assert!(
+                (q[1] - drop - p[1]).abs() < 0.01,
+                "{solver:?}: {p:?} from {q:?}"
+            );
+            assert!(
+                (p[0] - q[0]).abs() < 1.0e-3 && (p[2] - q[2]).abs() < 1.0e-3,
+                "{solver:?}"
+            );
+        }
+    }
+}
+
+/// A bar held at one end stands out and droops by about what beam theory
+/// says (w L⁴ / 8 E I, Euler-Bernoulli): the tetrahedra give it a real
+/// bending stiffness from its thickness.
+#[test]
+fn a_pinned_solid_bar_holds_itself_out() {
+    const STIFFNESS: f32 = 1.0e7;
+    let (points, triangles) = boxed(4, [1.0, 0.2, 0.2], [0.5, 1.0, 0.0]);
+    let pinned: Vec<u32> = (0..points.len() as u32)
+        .filter(|&i| points[i as usize][0] < 1.0e-4)
+        .collect();
+    let tip = (0..points.len())
+        .max_by(|&a, &b| points[a][0].total_cmp(&points[b][0]))
+        .unwrap();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles);
+    let mut solid = SolidDesc::new(0.07);
+    solid.stiffness = STIFFNESS;
+    desc.solid = Some(solid);
+    desc.solver = ClothSolver::VBD;
+    desc.pinned = pinned;
+    desc.damping = 2.0;
+    // Stiff and long: more substeps (`solid.rs`).
+    desc.substeps = 40;
+    let c = settled(desc, SECOND);
+    let dropped = points[tip][1] - c.positions[tip][1];
+    // 1 m long, 20 cm square, water's density.
+    const STIFFNESS_I: f32 = STIFFNESS * 0.2 * 0.2 * 0.2 * 0.2 / 12.0;
+    let theory = 1000.0 * 9.81 * 0.04 / (8.0 * STIFFNESS_I);
+    assert!(
+        // Linear tetrahedra three across are stiffer than a beam.
+        dropped > 0.4 * theory && dropped < 1.5 * theory,
+        "the tip droops {dropped} m, beam theory {theory} m"
+    );
+}
+
+#[test]
+fn the_same_solid_gives_the_same_frames() {
+    for solver in SOLVERS {
+        let desc = solid_box(solver, 1.0e5, 0.1);
+        let a = run(scene(desc.clone(), 12), 12);
+        let b = run(scene(desc, 12), 12);
+        assert_eq!(cloth(&a, 12), cloth(&b, 12), "{solver:?}");
+    }
+}
+
+#[test]
+fn bad_solid_settings_are_refused() {
+    for change in [
+        |s: &mut SolidDesc| s.poisson = 0.5,
+        |s: &mut SolidDesc| s.stiffness = 0.0,
+        |s: &mut SolidDesc| s.density = -1.0,
+        |s: &mut SolidDesc| s.cell = 0.0,
+        |s: &mut SolidDesc| s.tets = vec![[0, 1, 2, 9999]],
+    ] {
+        let mut desc = solid_box(ClothSolver::VBD, 1.0e5, 0.1);
+        change(desc.solid.as_mut().unwrap());
+        assert!(scene(desc, 2).validate().is_err());
+    }
+}
+
+#[test]
+fn a_resumed_solid_matches_one_run_straight_through() {
+    use std::sync::atomic::AtomicBool;
+    let setup = scene(solid_box(ClothSolver::VBD, 1.0e5, 0.3), 2 * SECOND);
+    let straight = run(setup.clone(), 2 * SECOND);
+    let mut half = Simulation::new(setup.clone()).unwrap();
+    half.advance_to(SECOND, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    let path = crate::opsim_tests::scratch("solid-resume").join("s.opsim");
+    half.save(&path, 1).unwrap();
+    let mut loaded = Simulation::load(&path, 1, setup).unwrap();
+    loaded
+        .advance_to(2 * SECOND, &AtomicBool::new(false), |_| {})
+        .unwrap();
+    for f in [SECOND + 3, 2 * SECOND] {
+        assert_eq!(cloth(&straight, f), cloth(&loaded, f), "frame {f}");
+    }
+}
+
+/// A solid dropped on a light box on the ground pushes it into the
+/// ground and leans on it, like any cloth with Push Bodies.
+#[test]
+fn a_solid_lands_on_a_dynamic_box_and_pushes_it() {
+    const BOX: BodyId = BodyId(50);
+    let mut desc = solid_box(ClothSolver::VBD, 1.0e5, 0.6);
+    // Off the box's middle, so the box tips or slides.
+    for p in &mut desc.points {
+        p[0] += 0.15;
+    }
+    desc.push_bodies = true;
+    let mut setup = scene(desc, SECOND);
+    let mut b = crate::test_scenes::body(BOX.0, BodyKind::Dynamic, [0.0, 0.1, 0.0]);
+    b.mass = MassSpec::Density(100.0);
+    setup.bodies.push(b);
+    let half_extents = [0.1; 3];
+    setup.colliders.push(crate::test_scenes::collider(
+        BOX,
+        ColliderShape::Box { half_extents },
+    ));
+    let sim = run(setup.clone(), SECOND);
+    let moved = sim.frame(SECOND).unwrap().state.body(BOX).unwrap().pose;
+    let still = moved.position == [0.0, 0.1, 0.0] && moved.rotation == IDENTITY_QUAT;
+    assert!(!still, "the box felt the solid: {moved:?}");
+    let c = cloth(&sim, SECOND);
+    let low = c
+        .positions
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min);
+    assert!(low > -0.02, "the solid stays above the ground: {low}");
+}
