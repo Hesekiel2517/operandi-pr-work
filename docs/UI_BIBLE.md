@@ -326,6 +326,14 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   and Item Transform under the item's name, also with nothing picked. It
   opens where it was last left, not at the pointer. **Q** and **Esc** drop
   the active tool. **Alt+Shift+Space** cycles selection modes. [OP]
+  **Holding Space** (0.2 s) opens the **Dynamic Toolbox** beside the
+  pointer, tool on or not, and letting go closes it; the tap acts when the
+  key comes up. While held, clicks outside don't close it (it overrides
+  UIC-62) and dragging its strip moves it without pinning it (UIC-185);
+  its circle, its pencil or Ctrl+` keeps it open. Clicking a tool starts
+  the tool; a Tool Properties panel that opens by itself for it waits for
+  the release. A toolbox that was open already is left alone. Key Toggles
+  off turns the hold off. (the maintainer, 2026-12-25.)
   (the maintainer, 2026-12-24; replaces the separate short-list popover at the
   pointer of 2026-11-10 and 2026-11-24, whose code is kept, switched off.)
   Its background is slightly see-through (95% solid, on top of Popup
