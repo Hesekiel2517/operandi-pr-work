@@ -96,6 +96,8 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             whitewaters: Vec::new(),
             worlds: Vec::new(),
             rules: Vec::new(),
+            oceans: Vec::new(),
+            floats: Vec::new(),
         },
         scales: BodyScales::new(),
         problems: Vec::new(),
@@ -147,6 +149,7 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
     crate::physics::physics_whitewater_adapter::add_whitewaters(&start, &mut out);
     crate::physics_smoke_adapter::add_smokes(&start, scene, solver_id, &mut out)?;
     crate::physics_force_adapter::add_forces_and_goals(&start, scene, &mut out)?;
+    crate::physics::physics_water_adapter::add_floats(&start, &mut out);
     if let Some(keyed) = start.item(solver_id).and_then(Item::dynamics_solver) {
         crate::physics::physics_rules_adapter::add_rules(scene, solver_id, &keyed.rules, &mut out)?;
     }

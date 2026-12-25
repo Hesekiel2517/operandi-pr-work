@@ -1,0 +1,92 @@
+//! Turns Water forces into the physics crate's floating forces
+//! (`operandi_physics::water_float`). Part of the adapter
+//! (`physics_adapter.rs`), read at the solver's start frame.
+//!
+//! A Water force names an item with an Ocean op (physics_ocean.rs): the
+//! sea it floats bodies on is that op's, at the item's world height. A
+//! force without one floats them on flat water at its own height, flowing
+//! at its Speed along its own Z axis (a lake, a river).
+use std::collections::BTreeSet;
+
+use glam::DVec3;
+use operandi_physics as op;
+use operandi_physics::water_float::{FloatDesc, FloatId, WaterRef};
+
+use crate::physics_adapter::SolverSetup;
+use crate::physics_forces::{ForceType, PhysicsForce};
+use crate::{Item, Result, Scene};
+
+/// How many sample points a side each collider gets.
+const SAMPLES: u32 = 6;
+
+/// Adds a floating force for every enabled Water force that reaches one
+/// of this solver's dynamic bodies, and the oceans they read.
+pub(crate) fn add_floats(start: &Scene, out: &mut SolverSetup) {
+    let dynamic: BTreeSet<u64> = (out.setup.bodies.iter())
+        .filter(|b| b.kind == op::BodyKind::Dynamic)
+        .map(|b| b.id.0)
+        .collect();
+    if dynamic.is_empty() {
+        return;
+    }
+    for item in &start.items {
+        let Some(f) = item.physics_force().filter(|f| f.enabled && f.kind == ForceType::Water) else {
+            continue;
+        };
+        match float_desc(start, item, f, &dynamic, out) {
+            Ok(Some(desc)) => out.setup.floats.push(desc),
+            Ok(None) => {}
+            Err(e) => out.problems.push(format!("{}: {e}", item.name)),
+        }
+    }
+}
+
+fn float_desc(
+    scene: &Scene,
+    item: &Item,
+    f: &PhysicsForce,
+    dynamic: &BTreeSet<u64>,
+    out: &mut SolverSetup,
+) -> Result<Option<FloatDesc>> {
+    let bodies = if f.bodies.is_empty() {
+        None
+    } else {
+        let mine: Vec<op::BodyId> = (f.bodies.iter())
+            .flat_map(|b| out.replicas.get(b).cloned().unwrap_or_else(|| vec![*b]))
+            .filter(|b| dynamic.contains(b))
+            .map(op::BodyId)
+            .collect();
+        if mine.is_empty() {
+            return Ok(None);
+        }
+        Some(mine)
+    };
+    let water = match f.water {
+        Some(id) => {
+            let sea = scene.item(id).ok_or("its Water Surface item is missing")?;
+            let desc = crate::physics::physics_ocean::ocean_of(scene, sea, id)
+                .ok_or_else(|| format!("{} has no Ocean op to float on", sea.name))?;
+            if !out.setup.oceans.iter().any(|o| o.id == desc.id) {
+                out.setup.oceans.push(desc);
+            }
+            WaterRef::Ocean(op::ocean::OceanId(id))
+        }
+        None => {
+            let (_, rotation, position) = crate::physics_force_adapter::frame_parts(scene, item.id)?;
+            let current = rotation * DVec3::Z * f.speed;
+            WaterRef::Flat {
+                height: position.y as f32,
+                velocity: current.as_vec3().to_array(),
+            }
+        }
+    };
+    Ok(Some(FloatDesc {
+        id: FloatId(item.id),
+        water,
+        bodies,
+        density: f.water_density as f32,
+        drag: f.water_drag as f32,
+        strength: f.strength.max(0.0) as f32,
+        samples: SAMPLES,
+    }))
+}
