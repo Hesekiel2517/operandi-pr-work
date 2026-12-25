@@ -6,6 +6,10 @@
 - **Water force**: floats dynamic bodies on flat water or on an Ocean's
   waves. Light bodies ride high, heavy ones sit low, denser ones sink, and
   the water carries them along.
+- **Wake** on the Water force: floating bodies leave bow waves, wakes
+  and rings on the Ocean they float on.
+- **Water Crests** emitter: spray and foam particles where the sea's
+  crests break, and the Water force floats particles too.
 
 ## Build log
 
@@ -40,17 +44,13 @@
 - Shallow Water lifts its own bodies, so a Water force only floats on an
   Ocean item (agreed with the Shallow Water branch).
 
-### Wakes (bow waves, wakes, splashes)
-
-- A Water force has a **Wake** switch with Wake Size, Wake Cell and Wake Damping (commands `wake`, `wakeSize`, `wakeCell`, `wakeDamping`; saved only when on). The floating bodies push water aside; the change in what they hold down each step makes linear deep-water waves on a square grid around the force (`operandi-physics/src/water_wake.rs`).
+- Wakes: A Water force has a **Wake** switch with Wake Size, Wake Cell and Wake Damping (commands `wake`, `wakeSize`, `wakeCell`, `wakeDamping`; saved only when on). The floating bodies push water aside; the change in what they hold down each step makes linear deep-water waves on a square grid around the force (`operandi-physics/src/water_wake.rs`).
 - Each wave mode is stepped exactly (`h' = 2d·cos(ωΔt)·h − d²·h₋`, ω = √(g|k|)) with the ocean's FFT, so waves of every length run at their right speed whatever the step; a sponge border lets them leave.
 - One-way: bodies make the wake but don't feel it. Two-way coupling fed back on itself (a resting box grew a 0.4 m swell); left out until there's a stable scheme.
 - The wake rides the float world's grid (`wake`, `wake_before`, `wake_held`, `water_height` = sea + wake, so other solvers can read it as a water surface). The runtime copies it into `Scene::water_wakes`; the Ocean op reads the wake of each Water force on its item (part of its cache key) and adds it to the waves.
 - Tests: `water_wake_tests.rs` (deep-water speed, a gliding body leaves a wake, a resting body leaves calm water, the same run twice matches, bad settings refused) and `a_wake_shows_on_the_sea_it_floats_on`.
 
-### Spray and foam from crests
-
-- New emitter type **Water Crests** (`crests`, menu **Add Particles (Water Crests Emitter)**): on the sea of a mesh with an Ocean op (its Surface), over the emitter's X–Z square, where the sea's foam is above **Crest Foam** (`crestFoam`, channel `emitterCrestFoam`, default 0.3). Rate is particles a second if the whole square foamed; each try picks a point and emits with probability (foam − Crest Foam)/(1 − Crest Foam). Particles leave along the water's normal with its velocity × Inherit Motion. Saved data: `scene-features/water_crests.feature`.
+- Crest spray: New emitter type **Water Crests** (`crests`, menu **Add Particles (Water Crests Emitter)**): on the sea of a mesh with an Ocean op (its Surface), over the emitter's X–Z square, where the sea's foam is above **Crest Foam** (`crestFoam`, channel `emitterCrestFoam`, default 0.3). Rate is particles a second if the whole square foamed; each try picks a point and emits with probability (foam − Crest Foam)/(1 − Crest Foam). Particles leave along the water's normal with its velocity × Inherit Motion. Saved data: `scene-features/water_crests.feature`.
 - The Water force now lifts and carries particles too (`operandi-physics/src/water_particles.rs`): each particle is a ball of its system's radius and mass; the part under the surface is lifted by the water it displaces and pulled to the water's velocity, lighter ones faster (the floating bodies' model). With All Dynamic Bodies off, a Particles item in its list is reached. Particles read the sea at the scene's time (slow motion as for bodies), not the wake and not another solver's surface (`WaterRef::Surface` is skipped).
 - Systems lifted by water or fed by crests run on the processor.
 - Agreed with the Whitewater thread: this is the general particle path (any Particles item), not the Whitewater solver; a rule can tell spray from foam.
