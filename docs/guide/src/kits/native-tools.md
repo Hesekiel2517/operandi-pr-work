@@ -8,10 +8,12 @@ the same work around it: the drags, the handles, **Tool Properties**, undo,
 **Apply** and cancel. Use it when Python is too slow for the mesh sizes you
 care about, or when the code you are bringing over is already C or C++.
 
-> **Under review.** This interface is a draft. The two headers may still
-> change before it is frozen, so don't ship a kit built on it yet. The
-> layout of the mesh bytes is the one Python kits already use and does not
-> change.
+> **Experimental.** This interface may change until it is declared stable,
+> and an outside review of it is still to come. If you ship a kit built on
+> it, expect to build it again for a newer Operandi: a kit built for an
+> older version of the interface is turned down with a message that says
+> so, and its tools don't run. The layout of the mesh bytes is the one
+> Python kits already use and does not change.
 
 The interface is two C headers in
 [`crates/operandi-kit-api/include`](https://github.com/operandi3d/operandi/tree/main/crates/operandi-kit-api/include),
@@ -65,9 +67,13 @@ haul = "left-y"
 OP_EXPORT OpStatus op_kit_open(const OpHostV4 *host, OpKitV4 *kit) {
     if (!op_v4_supports(host->header, OP_MESH_EVALUATE_INTRODUCED_IN,
                         OP_FIELD_END(OpHostV4, explain)) ||
-        kit->header.byte_size < sizeof(OpKitV4)) {
+        !op_v4_supports(kit->header, OP_MESH_EVALUATE_INTRODUCED_IN,
+                        OP_FIELD_END(OpKitV4, mesh_evaluate_revision))) {
         return OP_INCOMPATIBLE;
     }
+    kit->header.byte_size = sizeof(OpKitV4);
+    kit->header.api_minor = OP_API_MINOR;
+    kit->mesh_evaluate_revision = OP_MESH_EVALUATE_REVISION;
     return OP_OK;
 }
 
@@ -272,8 +278,17 @@ polygons is selected.
   reserved fields. That is the room for data that isn't a mesh, such as
   loose points or grids of values: it can come later as new stream kinds
   and as its own kind of function, without moving anything here.
-- A kit built against an older header keeps working. A kit built against a
-  newer one checks what the host has in `op_kit_open`, as the example does.
+- That is the rule once this interface is declared stable: a kit built
+  against an older header keeps working, and a kit built against a newer
+  one checks what the host has in `op_kit_open`, as the example does.
+- While it is experimental, `OP_MESH_EVALUATE_REVISION` goes up each time
+  the functions on this page change in a way a built kit can't follow. Your
+  `op_kit_open` hands that number over, as the example does. When it isn't
+  the one this Operandi has, the kit is not started and **System > Kits**
+  says why: "This kit's compiled tools were built for version 1 of the
+  experimental compiled-tool interface, and this Operandi has version 2.
+  Its maker needs to build it again with this Operandi's kit headers."
+  Building the kit again with the headers of that Operandi is the fix.
 
 ## Not there yet
 

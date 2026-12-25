@@ -201,5 +201,6 @@ A tool that one of your own `[[menu]]` lines starts isn't added to the
 
 ## Not yet
 
-- A tool in [C or C++](native-tools.md) is new and its header is still
-  under review, so it may change. Tools that react to clicks need Python.
+- A tool in [C or C++](native-tools.md) is experimental: its header may
+  change until it is declared stable, and a kit built on it may need
+  building again. Tools that react to clicks need Python.

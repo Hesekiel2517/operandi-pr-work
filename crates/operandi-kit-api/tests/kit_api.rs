@@ -72,7 +72,12 @@ fn api4_abi_short_prefix_never_reads_a_missing_slot() {
         offset_of!(HostV4, explain) + size_of::<Option<Explain>>()
     );
     assert_eq!(size_of::<Call>(), 8);
-    assert_eq!(size_of::<KitV4>(), size_of::<TableHeader>());
+    // 4.1 appended the evaluators' revision; a 4.0 kit knows the header only.
+    assert_eq!(
+        offset_of!(KitV4, mesh_evaluate_revision),
+        size_of::<TableHeader>()
+    );
+    assert_eq!(size_of::<KitV4>(), size_of::<TableHeader>() + 8);
     assert_eq!(size_of::<Status>(), 4);
     #[cfg(target_pointer_width = "64")]
     {

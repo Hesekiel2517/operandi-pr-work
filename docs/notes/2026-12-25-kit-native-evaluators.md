@@ -3,13 +3,15 @@
 - **Kits can write a modeling tool or a Mesh Stack step in C or C++.** The
   compiled function gets the same whole mesh as a Python one (points,
   polygons, every map, the selection and the falloff) and gives back what
-  it changed. The header is new and still under review, so it may change.
+  it changed. This is experimental: the header may change until it is
+  declared stable, and kit makers should expect to build again.
   See **Tools in C or C++** in the guide.
 
 ## Build log
 
 - Native evaluators (kit platform design 4.4, branch kit-native-evaluators),
-  Kit API 4.1. **Draft: the header is not frozen until its review.**
+  Kit API 4.1. **Experimental: it may change until declared stable; the outside
+  review is still to come.**
   `operandi_kit_v4.h` gains `OpMeshCall`, the host slots `reserve_result`
   and `explain`, `OP_FAILED` and `OP_VALUE_ITEMS`; the new
   `operandi_mesh_packet.h` has the packet's layout and inline readers and
@@ -19,6 +21,14 @@
   values, the tool's mesh kept between values, the result buffer);
   `operandi-kit-host/src/child.rs` picks the functions from the manifest.
   `mesh.packet@1` is now offered to native programs too.
+- While it is experimental, a kit hands over the revision of the
+  evaluators it was built for (`OpKitV4::mesh_evaluate_revision`,
+  `OP_MESH_EVALUATE_REVISION`, now 1). A kit built for another revision,
+  or one that names none, is not started and the reason shows in words;
+  none of its functions is called (test
+  `a_kit_built_for_another_version_of_compiled_tools_is_turned_down_in_words`).
+  Raise the number with every change to `OpMeshCall`, the two host slots
+  or the evaluator's signature that a built kit can't follow.
 - 4.0 kits see no change: the frozen 4.0 fixture still loads
   (`scripts/check-kit-api-native.sh`), and the saved kit report only gains
   the new example.

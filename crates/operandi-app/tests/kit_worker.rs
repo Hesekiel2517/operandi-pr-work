@@ -10,7 +10,7 @@ use operandi_kit_worker::api::fixture::{Recording, Reply};
 use operandi_kit_worker::api::identity::{Sequence, SnapshotBasis};
 use operandi_kit_worker::{Event, WORKER_ARG, Worker};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -711,9 +711,9 @@ mod native_mesh {
 
     const BASIS: u64 = 41;
 
-    /// The example kit, compiled for this computer the way its package.py
-    /// does it.
-    fn demo(root: &Scratch) -> Worker {
+    /// The example kit's package with `source` as its library, compiled
+    /// for this computer the way the example's package.py does it.
+    fn package(root: &Scratch, source: &Path, define: Option<&str>) -> WorkerPackage {
         let path = &root.0;
         let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits");
         let library = format!("native_demo{}", std::env::consts::DLL_SUFFIX);
@@ -721,9 +721,10 @@ mod native_mesh {
             .args([
                 "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
             ])
+            .args(define)
             .arg("-I")
             .arg(example.join("../../crates/operandi-kit-api/include"))
-            .arg(example.join("native_demo/native_demo.c"))
+            .arg(source)
             .arg("-o")
             .arg(path.join(&library))
             .arg("-lm")
@@ -741,7 +742,97 @@ mod native_mesh {
             ),
         )
         .unwrap();
-        start(WorkerPackage::read(path).unwrap())
+        WorkerPackage::read(path).unwrap()
+    }
+
+    /// The example kit, running.
+    fn demo(root: &Scratch) -> Worker {
+        let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits");
+        let source = example.join("native_demo/native_demo.c");
+        start(package(root, &source, None))
+    }
+
+    /// A kit with the example's two tools whose library was built for
+    /// another layout of the evaluators: calling one would read the wrong
+    /// bytes, so each stops the program. `SAYS` is the revision it names.
+    const OTHER_BUILD: &str = r#"
+#include "operandi_kit_v4.h"
+#include <stdlib.h>
+
+OP_EXPORT OpStatus op_kit_open(const OpHostV4 *host, OpKitV4 *kit) {
+    (void)host;
+#ifdef SAYS
+    kit->mesh_evaluate_revision = SAYS;
+#else
+    (void)kit;
+#endif
+    return OP_OK;
+}
+
+OP_EXPORT OpStatus op_mesh_evaluate_lift(const OpHostV4 *host, const OpMeshCall *call) {
+    (void)host;
+    (void)call;
+    abort();
+}
+
+OP_EXPORT OpStatus op_mesh_evaluate_poke(const OpHostV4 *host, const OpMeshCall *call) {
+    (void)host;
+    (void)call;
+    abort();
+}
+"#;
+
+    /// Why a kit built from [`OTHER_BUILD`] isn't started.
+    fn turned_down(tag: &str, define: Option<&str>) -> String {
+        let root = Scratch::new(tag);
+        // Outside the kit's folder: every file in there is part of the kit.
+        let sources = Scratch::new(&format!("{tag}-source"));
+        let source = sources.0.join("other_build.c");
+        fs::write(&source, OTHER_BUILD).unwrap();
+        let package = package(&root, &source, define);
+        let stage = package.stage().unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_operandi-app"));
+        command.arg(WORKER_ARG).arg(stage.directory());
+        let mut worker = Worker::spawn(&mut command, COLD_APP_START).unwrap();
+        worker.keep_alive(stage);
+        let end = Instant::now() + COLD_APP_START;
+        loop {
+            match worker.poll(None) {
+                Ok(None) => {
+                    assert!(
+                        Instant::now() < end,
+                        "the kit neither started nor said why not"
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Ok(Some(event)) => panic!("the kit was started: {event:?}"),
+                Err(error) => return error.to_string(),
+            }
+        }
+    }
+
+    /// While compiled tools are experimental their layout may change. A kit
+    /// built for another version of it, or one that doesn't say, is turned
+    /// down when it starts, in words, and none of its functions is called.
+    #[test]
+    fn a_kit_built_for_another_version_of_compiled_tools_is_turned_down_in_words() {
+        const REBUILD: &str = "Its maker needs to build it again with this Operandi's kit headers.";
+        let other = turned_down("native-other-revision", Some("-DSAYS=99"));
+        assert_eq!(
+            other,
+            format!(
+                "This kit's compiled tools were built for version 99 of the experimental \
+                 compiled-tool interface, and this Operandi has version 1. {REBUILD}"
+            )
+        );
+        let silent = turned_down("native-no-revision", None);
+        assert_eq!(
+            silent,
+            format!(
+                "This kit's compiled tools don't say which version of the experimental \
+                 compiled-tool interface they were built for. {REBUILD}"
+            )
+        );
     }
 
     /// Two quads side by side, points 0-5, with a UV map and a weight map:

@@ -250,7 +250,8 @@ The worker and kit communicate within the same process at this boundary.
 - Keep published offsets and signatures. Append new slots within the
   major and only write into the prefix supplied by the caller. The kit
   returns the initialized prefix size and its minor. `OpKitV4` at minor
-  zero contains only the header.
+  zero contains only the header; 4.1 appends the version of the
+  experimental [compiled tools](native-tools.md) the kit was built for.
 - `OpText` is counted UTF-8 in bytes. An empty span may use a null pointer.
   A tagged value carries a Boolean
   encoded as 0 or 1, a signed 64-bit integer, a double, text, or a scene

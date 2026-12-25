@@ -44,6 +44,8 @@ impl NativeKit {
         });
         let mut kit = Box::new(KitV4 {
             header: header::<KitV4>(),
+            mesh_evaluate_revision: 0,
+            reserved: 0,
         });
         // SAFETY: the API 4 entry point has the published OpenKit signature.
         // Both pointers are aligned, initialized and live for the library's lifetime.
@@ -56,15 +58,22 @@ impl NativeKit {
         if status != Status::OK {
             return Err(format!("op_kit_open returned status {}", status.0));
         }
-        if kit.header.byte_size != size_of::<KitV4>() as u32
-            || !kit.header.supports(0, size_of::<KitV4>())
-        {
+        // The kit answers with as much of the table as it knows: a 4.0 kit
+        // the header alone, a 4.1 kit all of it.
+        let known = kit.header.byte_size as usize;
+        if !kit.header.supports(0, size_of::<TableHeader>()) || known > size_of::<KitV4>() {
             return Err("Invalid native kit table header".into());
         }
+        let revision_end = std::mem::offset_of!(KitV4, mesh_evaluate_revision) + size_of::<u32>();
+        let mesh_revision = if known >= revision_end {
+            kit.mesh_evaluate_revision
+        } else {
+            0
+        };
         Ok(Self {
             library,
             positions: Default::default(),
-            meshes: Default::default(),
+            meshes: mesh::Evaluators::built_for(mesh_revision),
             host,
             _kit: kit,
         })

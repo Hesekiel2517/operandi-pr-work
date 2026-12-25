@@ -10,12 +10,19 @@
 #include <stdlib.h>
 
 OP_EXPORT OpStatus op_kit_open(const OpHostV4 *host, OpKitV4 *kit) {
-    /* The evaluators below need the two host functions that came with 4.1. */
+    /* The evaluators below need the two host functions that came with 4.1,
+       and a host that takes the note of which version of them this is. */
     if (!op_v4_supports(host->header, OP_MESH_EVALUATE_INTRODUCED_IN,
                         OP_FIELD_END(OpHostV4, explain)) ||
-        kit->header.byte_size < sizeof(OpKitV4)) {
+        !op_v4_supports(kit->header, OP_MESH_EVALUATE_INTRODUCED_IN,
+                        OP_FIELD_END(OpKitV4, mesh_evaluate_revision))) {
         return OP_INCOMPATIBLE;
     }
+    /* Say how much of the table this kit knows, and which version of the
+       experimental evaluators it was built for. */
+    kit->header.byte_size = sizeof(OpKitV4);
+    kit->header.api_minor = OP_API_MINOR;
+    kit->mesh_evaluate_revision = OP_MESH_EVALUATE_REVISION;
     return OP_OK;
 }
 

@@ -17,6 +17,11 @@ extern "C" {
 #define OP_CAPABILITY_INTRODUCED_IN UINT16_C(0)
 /* The minor that added whole-mesh evaluators (the last part of this file). */
 #define OP_MESH_EVALUATE_INTRODUCED_IN UINT16_C(1)
+/* Whole-mesh evaluators are EXPERIMENTAL. This number goes up each time
+   their part of this file changes in a way an already built kit can't
+   follow. A kit hands it over in op_kit_open (OpKitV4), and Operandi turns
+   down a kit built for another number instead of calling into it. */
+#define OP_MESH_EVALUATE_REVISION UINT32_C(1)
 #define OP_FIELD_END(Table, field) (offsetof(Table, field) + sizeof(((Table *)0)->field))
 
 typedef uint32_t OpStatus;
@@ -157,6 +162,10 @@ typedef struct OpHostV4 {
 
 typedef struct OpKitV4 {
     OpTableHeader header;
+    /* Since 4.1. A kit that exports whole-mesh evaluators writes
+       OP_MESH_EVALUATE_REVISION here; the host gives it as 0. */
+    uint32_t mesh_evaluate_revision;
+    uint32_t reserved; /* 0 */
 } OpKitV4;
 
 /* The header itself must be initialized and readable. Read a slot only
@@ -178,8 +187,13 @@ OP_EXPORT OpStatus op_kit_open(const OpHostV4 *host, OpKitV4 *kit);
 /* ======================================================================
  * Since 4.1: whole-mesh evaluators.
  *
- * DRAFT, under review. Everything from here to the end of the file may
- * still change. Nothing above this line changes.
+ * EXPERIMENTAL. Everything from here to the end of the file, and the
+ * mesh_evaluate_revision field of OpKitV4, may change until it is declared
+ * stable; an outside review of it is still to come. Expect to build your
+ * kit again for a newer Operandi: each such change raises
+ * OP_MESH_EVALUATE_REVISION, and Operandi turns down a kit built for
+ * another revision with a message that says so. Nothing else above this
+ * line changes.
  *
  * An evaluator is one function of a compiled kit that turns a mesh and some
  * values into a mesh. It is what `evaluate` names in a [[tool]] table and

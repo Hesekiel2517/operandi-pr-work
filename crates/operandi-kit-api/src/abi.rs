@@ -7,6 +7,10 @@ pub const MINOR: u16 = 1;
 pub const CAPABILITY_INTRODUCED_IN: u16 = 0;
 /// The minor that added whole-mesh evaluators ([`MeshCall`]).
 pub const MESH_EVALUATE_INTRODUCED_IN: u16 = 1;
+/// Whole-mesh evaluators are experimental: this goes up with each change
+/// to them that a kit already built can't follow. A kit gives the number it
+/// was built for in [`KitV4::mesh_evaluate_revision`].
+pub const MESH_EVALUATE_REVISION: u32 = 1;
 
 /// An integer status can safely carry a code added in a later minor.
 #[repr(transparent)]
@@ -158,6 +162,10 @@ impl HostV4 {
 #[repr(C)]
 pub struct KitV4 {
     pub header: TableHeader,
+    /// Since 4.1: [`MESH_EVALUATE_REVISION`] of the header the kit was
+    /// built with, written by a kit that exports evaluators; else 0.
+    pub mesh_evaluate_revision: u32,
+    pub reserved: u32,
 }
 
 pub type OpenKit = unsafe extern "C" fn(*const HostV4, *mut KitV4) -> Status;

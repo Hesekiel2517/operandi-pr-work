@@ -4,8 +4,8 @@
 //! Python kit gets ([`operandi_kit_api::mesh_packet`]).
 use super::NativeKit;
 use operandi_kit_api::abi::{
-    Buffer, Call, EvaluateMesh, Frame, MAJOR, MINOR, MeshCall, NamedValue, Plane, Span, Status,
-    TableHeader, TaggedValue, Text, ValuePayload,
+    Buffer, Call, EvaluateMesh, Frame, MAJOR, MESH_EVALUATE_REVISION, MINOR, MeshCall, NamedValue,
+    Plane, Span, Status, TableHeader, TaggedValue, Text, ValuePayload,
 };
 use operandi_kit_api::fixture::{EvaluationKind, Reply, Request, Target};
 use operandi_kit_api::identity::ItemId;
@@ -43,6 +43,37 @@ pub(super) struct Evaluators {
     /// once and its values many times.
     inputs: BTreeMap<u64, Aligned>,
     last_call: u64,
+    /// The evaluators' revision the kit says it was built for; 0 when it
+    /// says none.
+    revision: u32,
+}
+
+impl Evaluators {
+    pub(super) fn built_for(revision: u32) -> Self {
+        Self {
+            revision,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the kit was built for the evaluators this Operandi has.
+    /// While they are experimental their layout may change, and calling
+    /// into a kit built for another one would read the wrong bytes.
+    fn same_revision(&self) -> Result<(), String> {
+        const REBUILD: &str = "Its maker needs to build it again with this Operandi's kit headers.";
+        match self.revision {
+            MESH_EVALUATE_REVISION => Ok(()),
+            0 => Err(format!(
+                "This kit's compiled tools don't say which version of the experimental \
+                 compiled-tool interface they were built for. {REBUILD}"
+            )),
+            theirs => Err(format!(
+                "This kit's compiled tools were built for version {theirs} of the experimental \
+                 compiled-tool interface, and this Operandi has version \
+                 {MESH_EVALUATE_REVISION}. {REBUILD}"
+            )),
+        }
+    }
 }
 
 /// Bytes that start at a multiple of [`ALIGN`], as a kit reads and writes
@@ -288,6 +319,10 @@ impl NativeKit {
         evaluators: impl IntoIterator<Item = (String, Vec<Field>)>,
     ) -> Result<(), String> {
         let mut functions = BTreeMap::new();
+        let mut evaluators = evaluators.into_iter().peekable();
+        if evaluators.peek().is_some() {
+            self.meshes.same_revision()?;
+        }
         for (name, fields) in evaluators {
             let symbol = format!("op_mesh_evaluate_{name}\0");
             // SAFETY: the trusted kit supplies the published ABI for this symbol.

@@ -14,7 +14,10 @@ _Static_assert(offsetof(OpHostV4, reserve_result) == OP_FIELD_END(OpHostV4, capa
                "reserve offset");
 _Static_assert(sizeof(OpHostV4) == OP_FIELD_END(OpHostV4, explain), "host size");
 _Static_assert(sizeof(OpCall) == sizeof(uint64_t), "call size");
-_Static_assert(sizeof(OpKitV4) == sizeof(OpTableHeader), "kit prefix size");
+/* 4.1 appended the evaluators' revision; a 4.0 kit knows the header only. */
+_Static_assert(offsetof(OpKitV4, mesh_evaluate_revision) == sizeof(OpTableHeader),
+               "kit revision offset");
+_Static_assert(sizeof(OpKitV4) == sizeof(OpTableHeader) + 8, "kit size");
 _Static_assert(sizeof(OpStatus) == 4, "status size");
 #if UINTPTR_MAX == UINT64_MAX
 _Static_assert(sizeof(OpText) == 16, "text size");

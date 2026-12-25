@@ -2,9 +2,10 @@
  * Operandi Kit API. Copyright (c) 2026 the Operandi contributors.
  * See LICENSE in this folder's crate and LICENSE-SDK at the repository root. */
 
-/* DRAFT, under review. The byte layout below is the one Operandi 0.1.1 already
+/* EXPERIMENTAL. The byte layout below is the one Operandi 0.1.1 already
  * uses for Python kits and does not change. The C names and the helper
- * functions may still change until the review is done.
+ * functions may change until they are declared stable (an outside review is
+ * still to come), so expect to build your kit again for a newer Operandi.
  *
  * The mesh packet: one block of bytes that holds a whole mesh. A compiled
  * kit reads its input mesh from one and writes its result as another
