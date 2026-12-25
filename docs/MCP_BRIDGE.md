@@ -747,7 +747,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).
   - `gap` (number): Distance between the two sides, in metres (default 0).
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
-- **`edge.join`** — Join each selected edge's ends.
+- **`edge.join`** — Join the selected edges in pairs, by selection order from the last one back.
   - `average` (boolean): At their average position (true) or not (false, default).
 - **`edge.collapse`** — Collapse the selected edges. No arguments.
 - **`edge.remove`** — Remove the selected edges. No arguments.
