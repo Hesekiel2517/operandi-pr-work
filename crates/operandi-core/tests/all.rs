@@ -172,6 +172,8 @@ mod bevel_zero_weight_corners;
 mod big_mesh_probe;
 #[path = "big_scene_save.rs"]
 mod big_scene_save;
+#[path = "boolean_smoothed_cuts.rs"]
+mod boolean_smoothed_cuts;
 #[path = "booleans.rs"]
 mod booleans;
 #[path = "box_haul.rs"]
@@ -256,6 +258,8 @@ mod curve_deformer_items;
 mod curve_edge_pieces;
 #[path = "curve_edit.rs"]
 mod curve_edit;
+#[path = "curve_extrude_bridge_1868.rs"]
+mod curve_extrude_bridge_1868;
 #[path = "curve_extrude_carry.rs"]
 mod curve_extrude_carry;
 #[path = "curve_fill_uvs.rs"]
@@ -475,6 +479,8 @@ mod gaussian_splats;
 mod generator_ops;
 #[path = "gradient.rs"]
 mod gradient;
+#[path = "gradient_fine_detail.rs"]
+mod gradient_fine_detail;
 #[path = "graph_edit.rs"]
 mod graph_edit;
 #[path = "graph_groups.rs"]
@@ -585,6 +591,8 @@ mod kit_api_contract;
 mod kit_commands;
 #[path = "kit_compatibility.rs"]
 mod kit_compatibility;
+#[path = "kit_event_tools.rs"]
+mod kit_event_tools;
 #[path = "kit_guide.rs"]
 mod kit_guide;
 #[path = "kit_hydra.rs"]
@@ -607,6 +615,14 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_selection_steps.rs"]
+mod kit_selection_steps;
+#[path = "kit_sight.rs"]
+mod kit_sight;
+#[path = "kit_tools.rs"]
+mod kit_tools;
+#[path = "kit_whole_mesh.rs"]
+mod kit_whole_mesh;
 #[path = "kits.rs"]
 mod kits;
 #[path = "last_mesh.rs"]
@@ -938,6 +954,8 @@ mod new_primitives_oracles;
 mod new_primitives_session;
 #[path = "new_scene_clean_spec.rs"]
 mod new_scene_clean_spec;
+#[path = "new_texture_size.rs"]
+mod new_texture_size;
 #[path = "nits_batch_3.rs"]
 mod nits_batch_3;
 #[path = "nits_batch_4.rs"]
@@ -1058,14 +1076,22 @@ mod physics_fire_burn;
 mod physics_fire_expansion;
 #[path = "physics_flame_life.rs"]
 mod physics_flame_life;
+#[path = "physics_flow_force.rs"]
+mod physics_flow_force;
 #[path = "physics_forces.rs"]
 mod physics_forces;
 #[path = "physics_gpu.rs"]
 mod physics_gpu;
 #[path = "physics_grinder.rs"]
 mod physics_grinder;
+#[path = "physics_jelly.rs"]
+mod physics_jelly;
 #[path = "physics_job.rs"]
 mod physics_job;
+#[path = "physics_liquid_source.rs"]
+mod physics_liquid_source;
+#[path = "physics_liquid_take.rs"]
+mod physics_liquid_take;
 #[path = "physics_liquid_thickness.rs"]
 mod physics_liquid_thickness;
 #[path = "physics_motion_blur.rs"]
@@ -1557,6 +1583,8 @@ mod uv_editing;
 mod uv_errors;
 #[path = "uv_map_paste.rs"]
 mod uv_map_paste;
+#[path = "uv_measured_rules.rs"]
+mod uv_measured_rules;
 #[path = "uv_ops.rs"]
 mod uv_ops;
 #[path = "uv_project_relax.rs"]

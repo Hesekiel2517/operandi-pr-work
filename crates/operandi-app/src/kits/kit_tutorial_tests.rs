@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 /// Long enough for a busy build machine to run a kit's few lines.
 const PYTHON_WAIT: Duration = Duration::from_secs(60);
 
-fn temp(tag: &str) -> PathBuf {
+pub(super) fn temp(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("operandi-kittut-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -20,7 +20,7 @@ fn temp(tag: &str) -> PathBuf {
 }
 
 /// Kits replace the process-wide kit tables: take turns (render_kit_tests).
-fn kit_table_turn() -> std::sync::MutexGuard<'static, ()> {
+pub(super) fn kit_table_turn() -> std::sync::MutexGuard<'static, ()> {
     crate::render_kit_tests::TABLE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -30,7 +30,7 @@ fn kit_table_turn() -> std::sync::MutexGuard<'static, ()> {
 /// passed or failed. Python and its timers are shared by the whole test
 /// process: a kit left on keeps ticking, and its ticks land in whichever
 /// test draws a frame next.
-struct KitApp {
+pub(super) struct KitApp {
     app: Operandi,
     id: String,
 }
@@ -61,15 +61,21 @@ impl Drop for KitApp {
 
 /// An app with example kit `id` installed and on, its Python started.
 fn app_with(id: &str) -> KitApp {
-    kit_jobs::own_queue_on_this_thread();
-    let mut a = KitApp {
-        app: Operandi::empty_at(temp(id).join("data")),
-        id: id.into(),
-    };
-    a.load_palettes();
     let kit = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/kits")
         .join(id);
+    app_with_kit(id, id, &kit)
+}
+
+/// [`app_with`] for the kit in the folder `kit`; `tag` names its data
+/// folder, one per test.
+pub(super) fn app_with_kit(id: &str, tag: &str, kit: &Path) -> KitApp {
+    kit_jobs::own_queue_on_this_thread();
+    let mut a = KitApp {
+        app: Operandi::empty_at(temp(tag).join("data")),
+        id: id.into(),
+    };
+    a.load_palettes();
     a.execute(&format!("operandi.kit.install path:{{{}}}", kit.display()));
     assert!(a.status.contains("Installed"), "{}", a.status);
     a.execute(&format!("operandi.kit.enable id:{id}"));
@@ -79,7 +85,7 @@ fn app_with(id: &str) -> KitApp {
 }
 
 /// Runs the kit jobs that wait, as the app's frames do.
-fn run_python(a: &mut Operandi) {
+pub(super) fn run_python(a: &mut Operandi) {
     assert!(finish_python(a), "the kit's Python didn't finish");
 }
 

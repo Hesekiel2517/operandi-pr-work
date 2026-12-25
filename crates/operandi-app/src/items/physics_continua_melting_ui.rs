@@ -10,7 +10,7 @@ use operandi_core::physics_continua_melting::{
     ContinuumMelting, MAX_HEAT_RATE, MAX_MELT_VISCOSITY, MAX_MELTING_POINT, MeltingEdit,
 };
 
-const NOT_SOLID: &str = "Only sand, snow, soil and elastic material melt";
+const NOT_SOLID: &str = "Only sand, snow, soil and jelly melt";
 const PB_CANT_MELT: &str = "Melting needs the MLS method";
 const MELTS_OFF: &str = "Switch Melts on first";
 

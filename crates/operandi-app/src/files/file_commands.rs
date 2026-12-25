@@ -3,8 +3,8 @@
 //! menu does. scene.open with a path stays in `execute` (its older phrase "open <path>").
 use crate::*;
 use operandi_core::command_args;
-use operandi_core::interchange::ExportFormat;
 use operandi_core::interchange::export_items;
+use operandi_core::interchange::{self, ExportFormat};
 
 /// scene.saveAs `format:` values, in `command_registry::EXPORT_FORMATS`
 /// order (core's table, shared with the headless runner).
@@ -153,8 +153,14 @@ impl Operandi {
         let bound = command_args::bind(
             name,
             args,
-            &["filename", "format", "export", "items", "local", "selected"],
+            &[
+                "filename", "format", "export", "items", "local", "selected", "smooth",
+            ],
         )?;
+        let smooth = match bound[6] {
+            Some(v) => Some(command_args::boolean("smooth", v)?),
+            None => None,
+        };
         let selected = match bound[5] {
             Some(v) => command_args::boolean("selected", v)?,
             None => false,
@@ -203,6 +209,31 @@ impl Operandi {
                 "scene.saveAs: items: and local: need a filename and an export format".into(),
             );
         }
+        if smooth.is_some() && (format.is_none() || bound[0].is_none()) {
+            return Err("scene.saveAs: smooth: needs a filename and an export format".into());
+        }
+        // For this export only; the preference stays.
+        let before = interchange::io_options();
+        if smooth.is_some() {
+            interchange::set_io_options(interchange::IoOptions {
+                smooth_shape: smooth,
+                ..before.clone()
+            });
+        }
+        let done = self.save_or_export(export, format, &bound, selected);
+        interchange::set_io_options(before);
+        done
+    }
+
+    /// `scene.saveAs` with its arguments checked: the export or save, or
+    /// the panel that asks for the file.
+    fn save_or_export(
+        &mut self,
+        export: bool,
+        format: Option<ExportFormat>,
+        bound: &[Option<&str>],
+        selected: bool,
+    ) -> std::result::Result<(), String> {
         match (export, format, bound[0]) {
             (true, None, _) => {
                 return Err("scene.saveAs: export:true needs a format:".into());

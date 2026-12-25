@@ -31,9 +31,18 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   `form_editor_inspector.rs` (right), `form_editor_pie.rs`, `form_icons.rs`:
   the Form Editor (UIC-213).
 - `toolbar_mode.rs`, `toolbar_collapsed.rs`: the three-mode tool bar.
+  `floating_props.rs`: when the floating Tool Properties panel (Mini
+  Properties, Space) shows.
   `toolbox_flick.rs`: the tool list's drag and flick scrolling;
   `toolbar_scroll_bars.rs`: the opt-in Tool Bar Scroll Bars preference.
   `tool_tab_order.rs` handles tab drags and the saved order for each tool set.
+
+- `option_popovers.rs`: the mode bar's pinnable option panels (Symmetry and
+  Work Plane) in the Snapping popover's frame: opening, closing, the pin and
+  the saved place. `symmetry_popover.rs` and `work_plane_popover.rs` hold
+  their rows.
+- `mode_bar_overflow.rs`: the mode bar's parts and its » menu;
+  `mode_bar_kits.rs`: the slot kits add buttons to.
 
 ## Testing
 

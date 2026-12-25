@@ -21,6 +21,7 @@ use super::{
 use crate::abort::Abort;
 use crate::mpm::{MAX_MPM_GRID_NODES, MAX_MPM_SUBSTEPS, MpmDesc, MpmFrame, MpmSolver};
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
 use crate::values::Values;
 
 /// Bodies stepped on one grid, in id order, and the grid's description.
@@ -123,7 +124,7 @@ impl MpmWorld {
         g: &Group,
         points: &mut [&mut MpmFrame],
         (before, now): (&FrameState, &FrameState),
-        (frame, abort): (i32, &Abort),
+        (frame, air, abort): (i32, &Fields, &Abort),
         carried: &mut [couple::Carried],
     ) {
         if abort.asked() {
@@ -163,6 +164,9 @@ impl MpmWorld {
                 return;
             }
             let t = (k + 1) as f32 / substeps as f32;
+            for s in &mut states {
+                s.swell.ease(t);
+            }
             posed.clear();
             if d.collide {
                 self.pose_colliders(before, now, t, &mut posed);
@@ -176,6 +180,7 @@ impl MpmWorld {
                 hold,
                 posed: &posed,
                 own: &own,
+                air,
                 frame,
                 t,
             };
@@ -210,7 +215,7 @@ impl MpmWorld {
         let members = step.runs.iter().zip(states.iter_mut()).zip(step.values);
         for (((r, s), values), &gravity) in members.zip(step.gravity) {
             if !self.forces.is_empty() {
-                self.push_with_forces(r, s, values, (step.frame, step.t, dt));
+                self.push_with_forces(r, s, (values, step.air), (step.frame, step.t, dt));
             }
             self.soak(r, s, dt);
             // Each body falls by its own gravity, so the nodes get none.
@@ -281,6 +286,8 @@ struct Substep<'a> {
     hold: Hold,
     posed: &'a [super::Posed],
     own: &'a [Vec<super::Posed>],
+    /// The smoke Flow forces read.
+    air: &'a Fields<'a>,
     frame: i32,
     t: f32,
 }

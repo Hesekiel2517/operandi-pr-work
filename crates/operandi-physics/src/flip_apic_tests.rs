@@ -156,6 +156,7 @@ fn spin_kept(transfer: FlipTransfer, flip_ratio: f32, steps: u32) -> f32 {
         t: 1.0,
         h: 1.0 / 96.0,
         step: 0,
+        air: &Default::default(),
         walls: None,
     };
     for _ in 0..steps {

@@ -842,6 +842,25 @@ impl Solver for AvbdSolver {
         self.field.set_hook(hook);
     }
 
+    fn read_air(&mut self, air: &crate::forces::AirAt) {
+        let flows: Vec<_> = self.field.flows().collect();
+        if flows.is_empty() {
+            return;
+        }
+        let mut table = Vec::new();
+        for (body, m) in self.bodies.iter().zip(&self.motions) {
+            if body.kind != BodyKind::Dynamic {
+                continue;
+            }
+            for &(force, domain) in &flows {
+                if let Some(a) = air(domain, m.x.to_array(), body.radius) {
+                    table.push(((force, body.id), a));
+                }
+            }
+        }
+        self.field.set_body_air(table);
+    }
+
     fn snapshot(&self) -> Result<Vec<u8>> {
         let snapshot = Snapshot {
             ids: self.bodies.iter().map(|b| b.id.0).collect(),

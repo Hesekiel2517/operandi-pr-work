@@ -4,7 +4,7 @@
 //! smoke's); the fire and smoke around it heat it, the air cools it, and
 //! neighbouring points even out. Above the melting point a point loses its
 //! shape memory and flows as a viscous melt; below it, it holds the shape
-//! it has. A general setting on any MPM solid (sand, snow, soil, elastic),
+//! it has. A general setting on any MPM solid (sand, snow, soil, jelly),
 //! not a scene trick: the start temperature is the `temperature` value.
 use serde::{Deserialize, Serialize};
 
@@ -109,14 +109,6 @@ impl MeltingEdit {
             MeltingEdit::Conduction(v) => m.conduction = v,
         }
     }
-}
-
-/// Whether a scene has an Elastic material body (scene-features).
-pub(crate) fn has_elastic_material(scene: &crate::Scene) -> bool {
-    scene.continua().any(|i| {
-        i.continuum()
-            .is_some_and(|c| c.kind == crate::physics_continua::ContinuumKind::Elastic)
-    })
 }
 
 /// Whether a scene has a material body that melts (scene-features).

@@ -32,6 +32,9 @@ pub enum DrawError {
     UnsupportedSpace,
     /// A preview mesh where the profile takes none (tool guides, widgets).
     MeshRefused,
+    /// A kit colour where the profile takes none: tool guides and widgets
+    /// keep the theme's (UIC-331 gives colours to item drawings).
+    ColorRefused,
 }
 
 impl DrawError {
@@ -45,6 +48,7 @@ impl DrawError {
             Self::UnsupportedDepth => "labels and screen-space marks must use overlay depth",
             Self::UnsupportedSpace => "item drawings can't use logical points",
             Self::MeshRefused => "only kit item drawings can have a preview mesh",
+            Self::ColorRefused => "only kit item drawings can choose their own colours",
         }
     }
 }
@@ -68,6 +72,8 @@ pub struct Profile<'a> {
     pub ring_normal: bool,
     /// Preview meshes are allowed (kit item drawings).
     pub meshes: bool,
+    /// Primitives may carry the kit's own colour (kit item drawings).
+    pub colors: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -76,6 +82,8 @@ pub enum Handles<'a> {
     Declared(&'a [HandleId]),
     /// Any handle refuses the list.
     Refused,
+    /// The list names its own; several marks may be one handle.
+    Own,
     /// Handles aren't read (widget canvases use hit regions instead).
     Ignored,
 }
@@ -103,6 +111,20 @@ impl<'a> Profile<'a> {
             flat_logical: true,
             ring_normal: true,
             meshes: false,
+            colors: false,
+        }
+    }
+
+    /// What an event tool draws (kit_tool_events.rs). It is as long as the
+    /// tool needs: a pen has a mark for every point.
+    pub fn event_tool() -> Self {
+        /// About sixteen thousand points or lines.
+        const MAX_EVENT_TOOL_BYTES: usize = 1 << 20;
+        Self {
+            handles: Handles::Own,
+            max_primitives: None,
+            max_bytes: Some(MAX_EVENT_TOOL_BYTES),
+            ..Self::tool(&[])
         }
     }
 
@@ -122,6 +144,7 @@ impl<'a> Profile<'a> {
             flat_logical: false,
             ring_normal: false,
             meshes: false,
+            colors: false,
         }
     }
 
@@ -139,6 +162,7 @@ impl<'a> Profile<'a> {
             flat_logical: true,
             ring_normal: true,
             meshes: true,
+            colors: true,
         }
     }
 }
@@ -191,6 +215,14 @@ pub fn check(list: &[DrawPrimitive], profile: &Profile<'_>) -> Result<(), DrawEr
                 }
                 Handles::Refused => return Err(DrawError::HandleRefused),
                 _ => {}
+            }
+        }
+        if let Some(color) = draw.color {
+            if !profile.colors {
+                return Err(DrawError::ColorRefused);
+            }
+            if !color.iter().all(|c| (0. ..=1.).contains(c)) {
+                return Err(DrawError::InvalidPrimitive);
             }
         }
         let mesh = matches!(draw.primitive, Primitive::Mesh { .. });
@@ -306,6 +338,7 @@ mod tests {
             role: ThemeRole::Guide,
             handle: None,
             primitive,
+            color: None,
         }
     }
 
@@ -501,5 +534,38 @@ mod tests {
         );
         // Points 72 B, one triangle 12 B, on top of the primitive's 64 B.
         assert_eq!(byte_size(&[ok]), 64 + 72 + 12);
+    }
+
+    #[test]
+    fn only_item_drawings_take_a_colour_of_their_own_and_it_must_be_srgb() {
+        let mut red = mark(Space::ItemMetres, Depth::Tested, ring());
+        red.color = Some([1., 0., 0.]);
+        assert_eq!(
+            check(std::slice::from_ref(&red), &Profile::item(1 << 20)),
+            Ok(())
+        );
+        let mut bright = red.clone();
+        bright.color = Some([1.5, 0., 0.]);
+        assert_eq!(
+            check(&[bright], &Profile::item(1 << 20)),
+            Err(DrawError::InvalidPrimitive)
+        );
+        let mut nan = red.clone();
+        nan.color = Some([f32::NAN, 0., 0.]);
+        assert_eq!(
+            check(&[nan], &Profile::item(1 << 20)),
+            Err(DrawError::InvalidPrimitive)
+        );
+        red.space = Space::WorldMetres;
+        assert_eq!(
+            check(std::slice::from_ref(&red), &Profile::tool(&[])),
+            Err(DrawError::ColorRefused)
+        );
+        let mut flat = mark(Space::LogicalPoints, Depth::Overlay, ring());
+        flat.color = Some([0., 0., 1.]);
+        assert_eq!(
+            check(&[flat], &Profile::widget()),
+            Err(DrawError::ColorRefused)
+        );
     }
 }

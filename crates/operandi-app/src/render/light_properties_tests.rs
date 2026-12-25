@@ -659,8 +659,8 @@ fn groups_tab_makes_and_selects_groups() {
     a.run(Command::SelectItem(Some(mesh)));
     a.run(Command::ToggleItemSelection(light));
     let ctx = Context::default();
-    a.new_group_from_selection(&ctx);
-    let g = a.picked_group(&ctx).unwrap();
+    a.new_group_from_selection();
+    let g = a.picked_group().unwrap();
     assert_eq!(a.editor.scene.group_members(g), [mesh, light]);
     // The Groups tab lists it under the tool row (UIC-153) ...
     a.upper_frame.show_page(crate::groups_ui::GROUPS_PAGE);

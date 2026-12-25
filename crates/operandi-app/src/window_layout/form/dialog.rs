@@ -67,6 +67,8 @@ struct Private {
     /// OK's label when the action has a clearer name ("Install and
     /// Turn On"); it is still the Return button.
     ok: Option<String>,
+    /// Cancel's label when Escape means something clearer ("Keep").
+    escape: Option<String>,
     /// Buttons shown: OK and Cancel, or OK alone for a notice.
     cancel: bool,
     /// Yes / No / Cancel instead (`Dialog::question`).
@@ -148,6 +150,12 @@ impl Dialog {
         self
     }
 
+    /// Names Cancel after what it does (it stays second, on Escape).
+    pub(crate) fn cancel_label(mut self, label: &str) -> Self {
+        self.p.escape = Some(label.to_owned());
+        self
+    }
+
     /// Puts the keyboard in `key`'s field when the dialog opens.
     pub(crate) fn focus(mut self, key: &str) -> Self {
         self.p.fields.focus = Some(key.into());
@@ -177,7 +185,7 @@ impl Dialog {
         }
         let mut buttons = vec![(self.p.ok.as_deref().unwrap_or("OK"), Some("Ret"))];
         if self.p.cancel {
-            buttons.push(("Cancel", Some("Esc")));
+            buttons.push((self.p.escape.as_deref().unwrap_or("Cancel"), Some("Esc")));
         }
         buttons.extend(self.p.extras.iter().map(|e| (e.as_str(), None)));
         buttons

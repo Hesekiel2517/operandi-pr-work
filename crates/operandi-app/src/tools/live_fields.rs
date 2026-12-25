@@ -750,13 +750,12 @@ impl Operandi {
                 | "slide_tension"
                 | "edge_weight"
                 | "extrude_sides"
-        ) || key.starts_with("extent")
-            || key.starts_with("delta")
-            || key.starts_with("position")
-            || key.starts_with("size")
-            || key.starts_with("radius")
-            || key.starts_with("min")
-            || key.starts_with("max");
+        ) || (key.ends_with(|c: char| c.is_ascii_digit())
+            && [
+                "extent", "delta", "position", "size", "radius", "min", "max",
+            ]
+            .iter()
+            .any(|vector| key.starts_with(vector)));
         if known || label.len() <= 1 || label == key {
             Self::field_label(key)
         } else {
@@ -890,6 +889,7 @@ impl Operandi {
             | Tool::LinearAlign => deform_panel::deform_tool_form(live.tool, p, &mut f),
             Tool::VertexColor => vertex_color_form(self, p, &mut f),
             Tool::SymmetryTool => self.symmetry_tool_form(&mut f),
+            Tool::Kit(tool) => crate::kit_tool_form::kit_tool_form(tool, &mut f),
         }
         f
     }

@@ -749,6 +749,7 @@ impl crate::Operandi {
         {
             self.close_mesh_constraint_popover();
         }
+        self.close_unpinned_option_popovers();
         // Placed under the pointer on the next frame (`snapping_window`).
         self.snapping_options = Some(Pos2::new(f32::NAN, f32::NAN));
         self.snapping_entered = false;

@@ -614,10 +614,7 @@ fn built_in_scene_items(
                 (None, Some(children)) => Command::DeleteItems(children),
             }
         }
-        "item.name" if opt_str(a, "item")?.is_some() => Command::MeshOpRename {
-            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
-            name: req_str(a, "name")?.into(),
-        },
+        "item.name" if a.get("item").is_some_and(|v| !v.is_null()) => rename_given(a)?,
         "item.name" => match opt_u64(a, "layer")? {
             None => Command::Rename(req_str(a, "name")?.into()),
             // A shader-tree layer (environment layers too).
@@ -674,19 +671,9 @@ fn drop_action_command(e: &Editor, a: &Map<String, Value>) -> Result<Command> {
     let action = req_str(a, "action")?;
     let action =
         crate::DropAction::from_key(action).ok_or(format!("Unknown drop action {action}"))?;
-    let sel = &e.scene.selection;
-    let mut selected: Vec<u64> = if sel.mode.edits_item_frame()
-        && matches!(
-            action,
-            crate::DropAction::MatchPosition | crate::DropAction::MatchRotation
-        ) {
-        e.scene.picked_items()
-    } else {
-        sel.item
-            .into_iter()
-            .chain(sel.also.iter().copied())
-            .collect()
-    };
+    // In the order they were picked, so the last one is the destination
+    // here as it is for Parent (Jason, 2026-12-24).
+    let mut selected = e.scene.picked_items();
     let destination = match opt_u64(a, "destination")? {
         Some(id) => id,
         None => {
@@ -1638,7 +1625,8 @@ fn built_in_maps_and_scene(
             })
         }
         "scene.saveAs" => {
-            export_scene(e, a)?;
+            let notes = export_notes(e, a)?;
+            e.command_note = (!notes.is_empty()).then(|| notes.join(". "));
             return Ok(None);
         }
         "item.channel" => {
@@ -1688,6 +1676,22 @@ pub fn item_id(m: &Map<String, Value>, k: &str) -> Result<Option<u64>> {
             .map(Some)
             .ok_or_else(|| format!("{k} must be an item id (scene_info lists them), not {v}")),
     }
+}
+
+/// `item.name` with `item`: an item id, or an op's reference
+/// (`op:<item>:<op>`, `selop:<id>`).
+fn rename_given(a: &Map<String, Value>) -> Result<Command> {
+    let name = req_str(a, "name")?.into();
+    Ok(match item_id(a, "item") {
+        Ok(Some(id)) => Command::RenameItems {
+            items: vec![id],
+            name,
+        },
+        _ => Command::MeshOpRename {
+            target: crate::meshops::meshop_rename::OpNameTarget::parse(req_str(a, "item")?)?,
+            name,
+        },
+    })
 }
 
 /// `item.create`'s `parent`: `Some(Some(id))` under that item,
@@ -1956,17 +1960,31 @@ fn absolute_args(a: &Map<String, Value>) -> Result<crate::AbsoluteScale> {
     })
 }
 
-/// scene.saveAs without a window: File > Export's writer on the scene as
-/// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
-/// the document's own file name and saved state are the caller's and stay.
-/// A plain .opscene save, or no filename (the save panel), is refused.
 /// `scene.saveAs`'s export (filename, format, items, local, animation)
 /// without touching the document, giving the export's notes: what it
 /// left out or approximated. Kit Python's `export_file` uses it.
 pub fn export_notes(e: &Editor, a: &Map<String, Value>) -> Result<Vec<String>> {
-    export_scene(e, a).map(|report| report.notes)
+    let mut notes = export_scene(e, a)?.notes;
+    if let Some(saved) = opt_str(a, "filename")?.and_then(relative_file) {
+        notes.push(format!("Saved to {}", saved.display()));
+    }
+    Ok(notes)
 }
 
+/// Where a file name without a full path was saved: in the folder the app
+/// runs in, which nobody can guess. `None` for a full path.
+fn relative_file(name: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(name);
+    if path.is_absolute() {
+        return None;
+    }
+    std::path::absolute(path).ok()
+}
+
+/// scene.saveAs without a window: File > Export's writer on the scene as
+/// Mesh Stacks evaluate it. Changes nothing in the editor (no history step);
+/// the document's own file name and saved state are the caller's and stay.
+/// A plain .opscene save, or no filename (the save panel), is refused.
 fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange::ExportReport> {
     use crate::interchange;
     let path = opt_str(a, "filename")?
@@ -2007,6 +2025,12 @@ fn export_scene(e: &Editor, a: &Map<String, Value>) -> Result<crate::interchange
         interchange::set_io_options(interchange::IoOptions {
             usd_animation: mode,
             ..before.clone()
+        });
+    }
+    if let Some(smooth_shape) = opt_bool(a, "smooth")? {
+        interchange::set_io_options(interchange::IoOptions {
+            smooth_shape: Some(smooth_shape),
+            ..interchange::io_options()
         });
     }
     let result = if selected {

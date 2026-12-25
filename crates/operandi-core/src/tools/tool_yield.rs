@@ -43,7 +43,9 @@ impl Editor {
     /// gesture held, a preset row (its Drop restores remembered context),
     /// or a Pen or Solid Sketch draft (drafts finish or cancel themselves).
     pub(crate) fn restart_command(&self) -> Option<Command> {
+        let live = self.session.live.as_ref();
         if self.session.tweak_held
+            || live.is_some_and(|live| live.kit_events.holding())
             || self.selection_start.is_some()
             || self.session.preset.is_some()
         {

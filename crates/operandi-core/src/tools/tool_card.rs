@@ -7,9 +7,9 @@
 //! handles look and where they sit, instead of each layer keeping its own
 //! list of tools. The match in [`card`] has no wildcard arm, so a new tool
 //! doesn't compile until someone fills in its card.
+//! A kit's tool gets its card from its manifest ([`kit_card`]).
 //!
-//! Cards are plain data (`Copy`, built at compile time), so a later tool
-//! registry can hold cards for tools that plugins add. The geometry itself
+//! Cards are plain data (`Copy`, built at compile time). The geometry itself
 //! (one arm per tool in `Editor::preview_one`) is not on the card yet.
 use crate::symmetry_support::SymmetrySupport;
 use crate::{Mode, Tool};
@@ -39,6 +39,8 @@ pub enum Family {
     /// UV tab tools (Project, Unwrap, Relax): any selection mode; they
     /// write the current UV map and never move points.
     Uv,
+    /// A kit's tool (kit_tools.rs): the modes its manifest names.
+    Kit,
 }
 
 /// The selection modes a tool starts in (others refuse it at activation).
@@ -191,6 +193,9 @@ pub enum HandleKind {
     /// and twist ring at the cap, bend arrow and Bend Direction ring at
     /// the base.
     Spine,
+    /// The handles a kit's manifest lists, each at its own anchor
+    /// (`[[tool.handle]]`).
+    Kit,
 }
 impl HandleKind {
     /// How many numbered axis handles the general layout draws.
@@ -198,6 +203,7 @@ impl HandleKind {
         match self {
             HandleKind::Normal | HandleKind::Single => 1,
             HandleKind::Pair => 2,
+            HandleKind::Kit => 0,
             _ => 3,
         }
     }
@@ -387,8 +393,60 @@ impl ToolCard {
 const FALLOFF: bool = true;
 const NO_FALLOFF: bool = false;
 
+/// The shared layers a kit's tool asks for.
+pub(crate) struct KitLayers {
+    pub action_centre: bool,
+    pub falloff: bool,
+    pub symmetry: SymmetrySupport,
+    pub snapping: bool,
+    /// Its manifest lists handles; the app draws them
+    /// (`viewport/kit_tool_handles.rs`).
+    pub handles: bool,
+    /// With several active meshes it runs on each.
+    pub multi_mesh: bool,
+}
+
+/// The card of a kit's tool.
+pub(crate) fn kit_card(tool: Tool, modes: Modes, takes: Takes, layers: KitLayers) -> ToolCard {
+    let card = ToolCard::new(tool, Family::Kit, modes);
+    let card = if layers.handles {
+        card.handles(
+            HandleKind::Kit,
+            HandleAnchor::ActionCentre,
+            HandleAxes::Tool,
+        )
+    } else {
+        card
+    };
+    let card = card
+        .takes(takes)
+        .layers(
+            if layers.action_centre {
+                ActionCentre::Frame
+            } else {
+                ActionCentre::Unused
+            },
+            layers.falloff,
+            layers.symmetry,
+            if layers.snapping {
+                Snap::Handle
+            } else {
+                Snap::None
+            },
+        )
+        .drag_anywhere();
+    if layers.multi_mesh {
+        card.multi_mesh()
+    } else {
+        card
+    }
+}
+
 /// The card of `tool`.
 pub fn card(tool: Tool) -> ToolCard {
+    if let Tool::Kit(tool) = tool {
+        return tool.info().card;
+    }
     primitive_or_transform_card(tool)
         .or_else(|| component_card(tool))
         .unwrap_or_else(|| other_card(tool))

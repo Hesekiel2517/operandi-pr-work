@@ -296,6 +296,10 @@ fn selop_kind(a: &Args) -> Result<SelKind> {
 /// (MSS-70, GitHub #502).
 const ROW_ONLY_VALUES: [&str; 2] = ["convertfrom", "tightconvert"];
 
+/// What a row is, which isn't a value to change: its type, and a kit's
+/// rule with its names.
+const KIT_ONLY: [&str; 5] = ["type", "op", "label", "kit", "values"];
+
 /// `selop.edit`'s edit of row `n`: remove, move (#19) or new values.
 fn selop_edit(e: &Editor, a: &Args, op: OpRef, n: usize) -> Result<SelOpEdit> {
     use crate::command_exec::{opt_bool, opt_u64};
@@ -327,10 +331,17 @@ fn selop_edit(e: &Editor, a: &Args, op: OpRef, n: usize) -> Result<SelOpEdit> {
         .and_then(|v| v.as_object())
         .ok_or("values must be an object of selection-op values")?;
     for (k, x) in changes {
+        if let SelKind::Kit(pick) = &current.kind
+            && let Some(rule) = pick.rule()
+            && rule.fields().iter().any(|f| f.key == *k)
+        {
+            v["values"][k] = x.clone();
+            continue;
+        }
         let known = v.get(k).is_some()
             || ROW_ONLY_VALUES.contains(&k.as_str())
             || (k == "space" && current.kind.measures_geometry());
-        if k == "type" || !known {
+        if KIT_ONLY.contains(&k.as_str()) || !known {
             return Err(format!("The selection operation has no value “{k}”"));
         }
         v[k] = x.clone();

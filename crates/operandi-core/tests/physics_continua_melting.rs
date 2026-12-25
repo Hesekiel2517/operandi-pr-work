@@ -1,12 +1,11 @@
-//! The Elastic material type and Melting (physics_continua_melting.rs,
-//! PHYS-Q63): a body that springs back, and one that flows while it is
-//! hot and keeps its shape while it is cold. Both are general settings a
-//! user sets on any material body; the start temperature is the
-//! `temperature` simulation value.
+//! Melting (physics_continua_melting.rs, PHYS-Q63): a body that flows
+//! while it is hot and keeps its shape while it is cold. A general
+//! setting a user sets on any material solid; the start temperature is
+//! the `temperature` simulation value.
 #![cfg(feature = "physics")]
 use glam::{DVec3, dvec3};
 use operandi_core::evaluate::Purpose;
-use operandi_core::physics_continua::{ContinuumKind, ContinuumMelting, ContinuumSettings};
+use operandi_core::physics_continua::{ContinuumMelting, ContinuumSettings};
 use operandi_core::scene_features::version_of;
 use operandi_core::*;
 use serde_json::Value;
@@ -95,24 +94,8 @@ fn saves_as(e: &Editor, id: u64, feature: &str) {
 }
 
 #[test]
-fn an_elastic_body_keeps_its_shape_and_saves() {
-    let (mut e, id) = body("elastic");
-    let c = settings(&e, id);
-    assert_eq!(c.kind, ContinuumKind::Elastic);
-    assert!(c.kind.is_mpm_solid());
-    saves_as(&e, id, "elastic_material");
-    // A jelly cube sags a little under its own weight but stays a cube.
-    let (top, width) = top_and_width(&mut e, id, 24);
-    assert!(top > 0.3, "top {top}");
-    assert!(width < 0.3, "width {width}");
-    // The rubber preset is an Elastic body too.
-    set(&mut e, "preset value:rubber");
-    assert_eq!(settings(&e, id).kind, ContinuumKind::Elastic);
-}
-
-#[test]
 fn melting_turns_on_edits_undoes_and_saves() {
-    let (mut e, id) = body("elastic");
+    let (mut e, id) = body("jelly");
     let before = version(&e);
     assert_eq!(settings(&e, id).melting, None);
     set(&mut e, "melts value:on");
@@ -154,7 +137,7 @@ fn melting_turns_on_edits_undoes_and_saves() {
 
 #[test]
 fn out_of_range_melting_is_refused() {
-    let (mut e, id) = body("elastic");
+    let (mut e, id) = body("jelly");
     set(&mut e, "melts value:on");
     let before = settings(&e, id);
     for attr in [
@@ -176,7 +159,7 @@ fn out_of_range_melting_is_refused() {
 /// Two jelly cubes, one at its start temperature `kelvin`, holding it
 /// (no heat exchange or conduction), simulated to `frame`.
 fn warm_cube(kelvin: f64, frame: i64) -> (f64, f64) {
-    let (mut e, id) = body("elastic");
+    let (mut e, id) = body("jelly");
     set(&mut e, "melts value:on");
     set(&mut e, "meltingPoint value:100");
     set(&mut e, "softening value:20");
@@ -206,7 +189,7 @@ fn a_hot_body_flows_and_a_cold_one_keeps_its_shape() {
 fn melting_where_the_solver_cant_is_left_out_and_kept() {
     // A liquid, and a Position Based solid, simulate as before; the
     // setting stays for when the body can melt again.
-    for (kind, method) in [("slurry", None), ("elastic", Some("positionBased"))] {
+    for (kind, method) in [("slurry", None), ("jelly", Some("positionBased"))] {
         let (mut e, id) = body(kind);
         if let Some(m) = method {
             set(&mut e, &format!("method value:{m}"));
@@ -222,7 +205,7 @@ fn melting_where_the_solver_cant_is_left_out_and_kept() {
 
 #[test]
 fn query_lists_melting() {
-    let (mut e, _) = body("elastic");
+    let (mut e, _) = body("jelly");
     set(&mut e, "melts value:on");
     let answer = command_line::run_line(&mut e, "operandi.physics.query")
         .expect("headless")
@@ -230,7 +213,7 @@ fn query_lists_melting() {
         .expect("json");
     let doc: Value = serde_json::from_str(&answer).unwrap();
     let row = &doc["continua"][0];
-    assert_eq!(row["type"], "elastic");
+    assert_eq!(row["type"], "jelly");
     assert_eq!(row["melting"]["meltingPoint"], 300.0);
 }
 
@@ -238,7 +221,7 @@ fn query_lists_melting() {
 /// it, built only from menu commands; and the same block without the
 /// fire. Returns the block's top after `frame`.
 fn wax_over_fire(with_fire: bool, frame: i64) -> f64 {
-    let (mut e, wax) = body("elastic");
+    let (mut e, wax) = body("jelly");
     set(&mut e, "melts value:on");
     set(&mut e, "meltingPoint value:15");
     set(&mut e, "softening value:20");

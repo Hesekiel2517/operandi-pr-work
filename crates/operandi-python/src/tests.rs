@@ -7,7 +7,7 @@ use std::sync::Mutex;
 mod meshop_bulk;
 
 /// One Python thread serves one script at a time; tests take turns.
-static TURN: Mutex<()> = Mutex::new(());
+pub(crate) static TURN: Mutex<()> = Mutex::new(());
 
 fn run(e: &mut Editor, code: &str) -> Outcome {
     let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
@@ -194,6 +194,32 @@ except operandi.CommandError as err:
     let mesh = e.scene.item(id).unwrap().mesh.open();
     assert_eq!(mesh.vertices.len(), 4);
     assert_eq!(mesh.faces.len(), 1);
+}
+
+/// `evaluated=True` reads what the Mesh Operations make, as the bridge does.
+#[test]
+fn mesh_get_evaluated_reads_the_finished_mesh() {
+    let (mut e, _) = triangle();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.mesh_get(evaluated=True) == operandi.mesh_get())
+",
+    );
+    assert_eq!(out, "True\n");
+    // The step adds a cube to the triangle.
+    e.dispatch(operandi_core::Command::MeshOpCreate(
+        "prim.cube.item".into(),
+    ))
+    .unwrap();
+    let out = ok(
+        &mut e,
+        "import operandi
+after = operandi.mesh_get(evaluated=True, data=True)
+print(len(operandi.mesh_get()['polygons']), len(after['polygons']), len(after['materials']))
+",
+    );
+    assert_eq!(out, "1 7 7\n");
 }
 
 #[test]
@@ -748,6 +774,7 @@ impl Host for AnsweringHost<'_> {
             .collect();
         Some(Ok(KitCall {
             kit: "answer_toy".into(),
+            query: command.starts_with("ask"),
             command,
             args,
         }))
@@ -864,8 +891,278 @@ hit = operandi.raycast((0.25, 0.25, 3), (0, 0, -1), items=[operandi.selection()[
 print(hit['item'], hit['face'], hit['distance'])
 print(operandi.raycast((9, 9, 9), (0, 0, 1)))
 print('poly.flip' in operandi.commands('poly.'))
-print(operandi.command_help('poly.flip')['class'])",
+print(operandi.command_help('poly.flip')['class'])
+print(operandi.vertex_maps()['item'], operandi.vertex_maps(operandi.selection()['item'])['uv'])",
     );
-    let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n");
+    let read = format!("None None\nTrue False\n3\n{id} 0 3.0\nNone\nTrue\nundoable\n{id} None\n");
     assert_eq!(out, read);
+}
+
+/// With no window a script still runs to its end: words are printed and
+/// questions take their default.
+#[test]
+fn questions_answer_themselves_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+operandi.message('Saved', kind='warning')
+operandi.status('Halfway')
+print(operandi.ask('Replace?', ('Replace', 'Keep'), default=1))
+print(operandi.ask_values('Scatter', [
+    dict(key='count', kind='count', default=5),
+    dict(key='far_away', kind='distance'),
+    dict(key='name')]))
+print(operandi.pick_file(), operandi.pick_file('folder'))",
+    );
+    assert_eq!(
+        out,
+        "Saved\nHalfway\n1\n{'count': 5, 'far_away': 0.0, 'name': ''}\nNone None\n"
+    );
+    for (bad, why) in [
+        ("message('x', kind='loud')", "kind must be"),
+        ("ask('x', ())", "at least one button"),
+        ("ask('x', ('A',), default=1)", "default must be"),
+        ("ask_values('T', [])", "at least one field"),
+        (
+            "ask_values('T', [dict(key='a', kind='file')])",
+            "kind must be",
+        ),
+        ("ask_values('T', [dict(key='a', hint='b')])", "has no hint"),
+        (
+            "ask_values('T', [dict(key='a', kind='choice')])",
+            "index of one",
+        ),
+        (
+            "ask_values('T', [dict(key='a', kind='count', default=-1)])",
+            "outside",
+        ),
+        ("pick_file('look')", "mode must be"),
+        ("pick_file('save', multiple=True)", "only with mode"),
+    ] {
+        let out = run(&mut e, &format!("import operandi\noperandi.{bad}"));
+        let error = out.error.unwrap_or_default();
+        assert!(
+            error.contains("ValueError") && error.contains(why),
+            "{bad}: {error}"
+        );
+    }
+}
+
+/// `operandi.Cancelled` takes back everything the script did, also past
+/// Max Undo Level when it reports progress; any other error keeps it, as
+/// before.
+#[test]
+fn a_canceled_script_undoes_what_it_did() {
+    let (mut e, id) = triangle();
+    let steps = e.history.undo.len();
+    let y = |e: &Editor| e.scene.item(id).unwrap().transform.translation.y;
+    let moves = |end: &str| {
+        format!(
+            "import operandi\nfor y in range(1, 6):\n    operandi.set_channel({id}, 'pos.Y', y)\n{end}"
+        )
+    };
+    let out = run(&mut e, &moves("raise operandi.Cancelled"));
+    assert_eq!(out.canceled, Some(Canceled::Undone));
+    assert!(!out.ok);
+    assert_eq!((y(&e), e.history.undo.len()), (0., steps));
+    assert!(e.history.redo.is_empty());
+
+    let out = run(&mut e, &moves("raise ValueError('x')"));
+    assert_eq!(out.canceled, None);
+    assert_eq!((y(&e), e.history.undo.len()), (5., steps + 1));
+
+    // More steps than Undo keeps: it says that some changes remain.
+    e.history.settings.max_undo_level = 3;
+    let out = run(&mut e, &moves("raise operandi.Cancelled"));
+    assert_eq!(out.canceled, Some(Canceled::SomeRemain));
+}
+
+#[test]
+fn progress_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+with operandi.progress('Bake', total=2) as bar:
+    bar.step('One')
+    bar.set(2)
+    print(bar.cancelled)",
+    );
+    assert_eq!(out, "False\n");
+}
+
+/// A host with a folder for kits' settings.
+struct KeepingHost(Editor, std::path::PathBuf);
+
+impl Host for KeepingHost {
+    fn run(&mut self, line: &str) -> Result<Option<String>, String> {
+        EditorHost(&mut self.0).run(line)
+    }
+    fn editor(&mut self) -> &mut Editor {
+        &mut self.0
+    }
+    fn kit_settings_folder(&mut self) -> Option<std::path::PathBuf> {
+        Some(self.1.clone())
+    }
+}
+
+#[test]
+fn a_kit_keeps_settings_between_runs() {
+    let folder = std::env::temp_dir().join(format!("operandi-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut host = KeepingHost(Editor::default(), folder.clone());
+    let mut run = |code: &str| {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let code = format!("from operandi import settings\n{code}");
+        run_blocking(&mut host, Source::file_text(code, "<test>"))
+    };
+    let out = run("settings.set('at', {'x': [1, 2.5], 'on': True}, kit='toy')
+settings.set('none', None, kit='toy')
+settings.set('gone', 1, kit='toy')
+settings.remove('gone', kit='toy')");
+    assert!(out.ok, "{:?}", out.error);
+    let out = run(
+        "print(settings.all(kit='toy'), settings.get('at', kit='other'))
+print(settings.get('none', 5, kit='toy'), settings.get('gone', 5, kit='toy'))",
+    );
+    assert_eq!(
+        out.output, "{'at': {'on': True, 'x': [1, 2.5]}, 'none': None} None\nNone 5\n",
+        "{:?}",
+        out.error
+    );
+    let bad = run("settings.set('a', 1)");
+    assert!(bad.error.is_some_and(|e| e.contains("settings needs kit=")));
+    let bad = run("settings.set('a', 1, kit='../toy')");
+    assert!(bad.error.is_some_and(|e| e.contains("Kit id")));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The rows of a kit's Preferences page are its settings too.
+#[test]
+fn a_kits_rows_answer_their_defaults_to_its_code() {
+    use operandi_core::kit_manifest::KitManifest;
+    use operandi_core::kits::kit_setting_rows;
+    let folder = std::env::temp_dir().join(format!("operandi-setting-rows-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let kit = KitManifest::parse(
+        "[kit]\nid = \"rows_kit\"\nname = \"R\"\nversion = \"1\"\napi_version = 2\nlicence = \"MIT\"
+[[setting]]\nkey = \"size\"\nlabel = \"Size\"\nkind = \"number\"\ndefault = 2
+[[setting]]\nkey = \"mode\"\nlabel = \"Mode\"\nkind = \"choice\"\nchoices = [\"Fast\", \"Good\"]",
+    )
+    .unwrap();
+    kit_setting_rows::set_kit("rows_kit", "R", &kit.settings);
+    let mut host = KeepingHost(Editor::default(), folder.clone());
+    let mut run = |code: &str| {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let code = format!("from operandi import settings\n{code}");
+        run_blocking(&mut host, Source::file_text(code, "<test>"))
+    };
+    let out = run("print(settings.get('size', 9, kit='rows_kit'))
+settings.set('mode', 'Good', kit='rows_kit')
+print(settings.get('mode', kit='rows_kit'))
+settings.remove('mode', kit='rows_kit')
+print(settings.get('mode', kit='rows_kit'))");
+    assert_eq!(out.output, "2.0\n1\n0\n", "{:?}", out.error);
+    let bad = run("settings.set('size', 'big', kit='rows_kit')");
+    assert!(bad.error.is_some_and(|e| e.contains("size must be")));
+    kit_setting_rows::forget_kit("rows_kit");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn settings_last_for_the_session_without_a_folder() {
+    let mut e = Editor::default();
+    let set = "from operandi import settings\nsettings.set('a', [1], kit='session_toy')";
+    ok(&mut e, set);
+    let read = "from operandi import settings\nprint(settings.get('a', kit='session_toy'))\nsettings.remove('a', kit='session_toy')\nprint(settings.get('a', 2, kit='session_toy'))";
+    assert_eq!(ok(&mut e, read), "[1]\n2\n");
+}
+
+#[test]
+fn a_kit_keeps_data_in_the_scene_as_part_of_the_scripts_undo_step() {
+    let mut e = Editor::default();
+    let steps = e.history.undo.len();
+    let out = ok(
+        &mut e,
+        "from operandi import scene_data
+scene_data.set('at', {'x': [1, 2.5]}, kit='toy')
+scene_data.set('none', None, kit='toy')
+scene_data.set('gone', 1, kit='toy')
+scene_data.remove('gone', kit='toy')
+print(scene_data.all(kit='toy'), scene_data.get('at', kit='other'))
+print(scene_data.get('none', 5, kit='toy'), scene_data.get('gone', 5, kit='toy'))",
+    );
+    assert_eq!(out, "{'at': {'x': [1, 2.5]}, 'none': None} None\nNone 5\n");
+    assert_eq!(e.history.undo.len(), steps + 1);
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    let left = "from operandi import scene_data\nprint(scene_data.all(kit='toy'))";
+    assert_eq!(ok(&mut e, left), "{}\n");
+    let bad = run(
+        &mut e,
+        "from operandi import scene_data\nscene_data.set('', 1, kit='toy')",
+    );
+    assert!(bad.error.is_some_and(|e| e.contains("a name")));
+    let bad = run(
+        &mut e,
+        "from operandi import scene_data\nscene_data.set('a', 1, kit='../toy')",
+    );
+    assert!(bad.error.is_some_and(|e| e.contains("Kit id")));
+}
+
+/// The kinds `operandi.on` checks are the ones the app looks for, and a
+/// host that doesn't look says so instead of staying silent.
+#[test]
+fn on_knows_every_kind_of_change_and_needs_the_app() {
+    let mut e = Editor::default();
+    let kinds = operandi_core::kits::scene_changes::KINDS;
+    let out = ok(
+        &mut e,
+        "import json, operandi
+print(json.dumps(operandi._CHANGE_KINDS))
+for args in (('weather', print), ('item_added', 3), ('item_added', print)):
+    try:
+        operandi.on(*args, kit='deaf')
+    except (ValueError, TypeError, operandi.CommandError) as err:
+        print(type(err).__name__)
+print(operandi._kit_heard['deaf'])",
+    );
+    let expected = serde_json::to_string(kinds).unwrap().replace(",", ", ");
+    assert_eq!(
+        out,
+        format!("{expected}\nValueError\nTypeError\nCommandError\n[]\n")
+    );
+}
+
+#[test]
+fn a_listener_hears_only_the_items_and_parts_it_asked_for() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+S = operandi._Subscription
+event = {'kind': 'item_changed', 'cause': 'edit', 'items': [
+    {'id': 1, 'what': ['name']}, {'id': 2, 'what': ['mesh', 'transform']}]}
+print([i['id'] for i in S('k', 'item_changed', print, None, None)._wanted(event)['items']])
+print([i['id'] for i in S('k', 'item_changed', print, None, 'transform')._wanted(event)['items']])
+print(S('k', 'item_changed', print, [1], ['mesh'])._wanted(event))
+print(S('k', 'item_added', print, None, None)._wanted(event))
+print(S('k', 'item_added', print, None, None)._wanted({'kind': 'resync', 'cause': 'edit'})['kind'])",
+    );
+    assert_eq!(out, "[1, 2]\n[2]\nNone\nNone\nresync\n");
+}
+
+/// Without a window there is no button to change, so a kit's `start` that
+/// greys one still runs.
+#[test]
+fn command_state_does_nothing_without_a_window() {
+    let mut e = Editor::default();
+    let out = ok(
+        &mut e,
+        "import operandi
+print(operandi.command_state('toy.go', enabled=False, reason='Connect first', lit=True))
+print(operandi.command_state('go', enabled=True, kit='toy'))",
+    );
+    assert_eq!(out, "None\nNone\n");
+    assert!(e.history.undo.is_empty());
 }

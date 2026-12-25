@@ -1,6 +1,6 @@
 //! What only the window knows, as JSON for scripts and kits (UIC-163,
-//! docs/KITS.md): the views, what is under a point of one, snapping, and
-//! whether a command can run now. Like `operandi.view.camera`, the app
+//! docs/KITS.md): the views, what is under a point of one, snapping,
+//! whether a command can run now, and what window_state.rs reads. Like `operandi.view.camera`, the app
 //! answers these; a script outside the app gets "isn't a query".
 use crate::command_handlers::Commands;
 use crate::*;
@@ -11,6 +11,13 @@ pub(crate) const VIEW_LIST: &str = "operandi.view.list";
 pub(crate) const VIEW_PICK: &str = "operandi.view.pick";
 pub(crate) const SNAPPING: &str = "operandi.snapping.query";
 pub(crate) const COMMAND_STATE: &str = "operandi.command.state";
+pub(crate) const PREF: &str = "operandi.pref.query";
+pub(crate) const LAYOUT: &str = "operandi.layout.query";
+pub(crate) const SHADER_SELECTION: &str = "operandi.shader.selection";
+pub(crate) const NODE_SELECTION: &str = "operandi.graph.selection";
+pub(crate) const PAINT: &str = "operandi.paint.query";
+pub(crate) const ITEM_GROUPS: &str = "operandi.itemGroup.query";
+pub(crate) const RENDER_STATUS: &str = "operandi.render.status";
 
 type Answer = std::result::Result<Value, String>;
 
@@ -24,6 +31,13 @@ impl Operandi {
             VIEW_PICK => Self::view_pick,
             SNAPPING => |a, _| Ok(a.snapping_answer()),
             COMMAND_STATE => Self::command_state,
+            PREF => Self::pref_query,
+            LAYOUT => |a, _| Ok(a.layout_answer()),
+            SHADER_SELECTION => |a, _| Ok(a.shader_selection_answer()),
+            NODE_SELECTION => |a, _| Ok(a.node_selection_answer()),
+            ITEM_GROUPS => |a, _| Ok(a.item_groups_answer()),
+            PAINT => |a, _| Ok(a.paint_answer()),
+            RENDER_STATUS => |a, _| Ok(a.render_status_answer()),
             _ => return None,
         };
         Some(crate::python_ui::words(&line[name.len()..]).and_then(|words| ask(self, &words)))
@@ -167,6 +181,16 @@ impl Operandi {
         })
     }
 
+    /// The layout showing and the ones there are, in the switcher's order.
+    fn layout_answer(&self) -> Value {
+        json!({"name": self.layouts.current, "names": self.layouts.names()})
+    }
+
+    fn pref_query(&self, words: &[(String, String)]) -> Answer {
+        let name = words.iter().find(|(k, _)| k == "name");
+        self.pref_answer(name.map(|(_, v)| v.as_str()).ok_or("Give name:")?)
+    }
+
     /// What a button running the line would show (UIC-223).
     fn command_state(&self, words: &[(String, String)]) -> Answer {
         let line = words
@@ -198,6 +222,7 @@ const PICK_ARGS: &[table::Arg] = &[
     table::opt("x", ArgType::Float, Unit::None, None),
     table::opt("y", ArgType::Float, Unit::None, None),
 ];
+const PREF_ARGS: &[table::Arg] = &[table::arg("name", ArgType::Text, Unit::None)];
 const STATE_ARGS: &[table::Arg] = &[table::arg("line", ArgType::Text, Unit::None)];
 
 /// Registers the queries, so they are listed and typing one shows its
@@ -228,6 +253,43 @@ pub(crate) fn register(r: &mut Commands) {
         )
         .args(STATE_ARGS)
         .example("operandi.command.state line:{poly.flip}"),
+        table::script(
+            PREF,
+            Area::Preferences,
+            "Reads one preference as JSON, by its pref.value name and in the same units: percentages as fractions, angles in radians, colors as #rrggbb.",
+        )
+        .args(PREF_ARGS)
+        .example("operandi.pref.query name:updates.channel"),
+        table::script(
+            LAYOUT,
+            Area::View,
+            "Reads the layout showing as JSON: its name, and the names of every layout.",
+        ),
+        table::script(
+            SHADER_SELECTION,
+            Area::Shading,
+            "Reads the Shader Tree's selected rows as JSON: layers in the order they were clicked, render, environment and graph.",
+        ),
+        table::script(
+            NODE_SELECTION,
+            Area::Items,
+            "Reads the nodes selected in the Schematic used last as JSON: the level it shows, and their keys.",
+        ),
+        table::script(
+            ITEM_GROUPS,
+            Area::Items,
+            "Reads the item groups as JSON: picked (the one picked in the Groups tab, or null) and every group's id, name and members.",
+        ),
+        table::script(
+            PAINT,
+            Area::Tools,
+            "Reads the paint tool that is on and its brush settings as JSON, under the names operandi.paint.set takes.",
+        ),
+        table::script(
+            RENDER_STATUS,
+            Area::Render,
+            "Reads whether a render runs as JSON: its file, its progress in samples, and how the last render ended.",
+        ),
     ];
     for entry in queries {
         r.add_host_command(entry.operandi().query(), |a, c| a.show_window_query(c.line))

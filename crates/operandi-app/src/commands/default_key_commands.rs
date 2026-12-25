@@ -252,7 +252,7 @@ fn audit_commands(r: &mut Commands) {
         a.run(Command::StepSubdivisionLevel(Toggle::CatmullClark, false))
     });
     on(r, &["work plane settings"], |a, _| {
-        a.show_plane = !a.show_plane
+        a.open_option_popover(OptionPopover::WorkPlane, None)
     });
     on(r, &["lux view"], |a, _| {
         a.display.set_style(Style::Advanced, false)
