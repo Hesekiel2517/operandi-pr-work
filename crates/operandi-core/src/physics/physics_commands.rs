@@ -410,6 +410,9 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
         ),
         "goalStrength" => BodyEdit::GoalStiffness(number(a)?),
         "goalDamping" => BodyEdit::GoalDamping(number(a)?),
+        "linearDamping" => BodyEdit::LinearDamping(number(a)?),
+        "angularDamping" => BodyEdit::AngularDamping(number(a)?),
+        "gravityScale" => BodyEdit::GravityScale(number(a)?),
         "goalTurn" => BodyEdit::GoalTurn(boolean(a)?),
         "link" => BodyEdit::Link(
             if text(a).is_ok_and(|t| ["none", "off", ""].contains(&t.to_ascii_lowercase().as_str()))
@@ -605,6 +608,9 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "sleep": b.may_sleep,
                 "asleep": b.start_asleep,
                 "reshape": b.reshape,
+                "linearDamping": b.linear_damping,
+                "angularDamping": b.angular_damping,
+                "gravityScale": b.gravity_scale,
                 "group": b.group,
                 "filter": b.filter,
                 "size": b.size,

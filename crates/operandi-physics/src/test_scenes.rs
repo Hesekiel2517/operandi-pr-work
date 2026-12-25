@@ -94,6 +94,9 @@ pub fn body(id: u64, kind: BodyKind, position: Vec3) -> BodyDesc {
         start_velocity: Velocity::default(),
         may_sleep: true,
         start_asleep: false,
+        linear_damping: 0.0,
+        angular_damping: 0.0,
+        gravity_scale: 1.0,
         reshape: None,
     }
 }

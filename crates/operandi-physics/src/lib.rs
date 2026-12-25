@@ -177,6 +177,8 @@ mod avbd_fast_tests;
 #[cfg(test)]
 mod avbd_tests;
 #[cfg(test)]
+mod body_damping_tests;
+#[cfg(test)]
 mod body_rules_tests;
 #[cfg(test)]
 mod bond_tests;

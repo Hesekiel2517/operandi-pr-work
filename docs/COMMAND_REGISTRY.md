@@ -472,7 +472,9 @@ refused, and every one of them holds keys.
   capsule | convexHull | mesh | decomposition), `bodyMassMode` (enum
   density | mass), `bodyDensity`, `bodyMass`, `bodyFriction`,
   `bodyVelocityX/Y/Z`, `bodySpinX/Y/Z`, `bodyGoalStrength`,
-  `bodyGoalDamping` (float), `bodyMargin`, `bodySize` (distance),
+  `bodyGoalDamping`, `bodyLinearDamping`, `bodyAngularDamping`,
+  `bodyGravityScale` (float),
+  `bodyMargin`, `bodySize` (distance),
   `bodyBounce` (percent), `bodyMaySleep`, `bodyStartAsleep`,
   `bodyGoalTurns` (bool). Keyed values are read at the solver's start
   frame. Collision group and filter, the solver and the goal aren't

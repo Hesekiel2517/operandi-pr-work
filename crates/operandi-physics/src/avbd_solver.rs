@@ -59,6 +59,11 @@ struct BodyConst {
     /// The centre of mass in the body's frame.
     com: Vector,
     may_sleep: bool,
+    /// Per second (BodyDesc), as Rapier applies it.
+    linear_damping: f32,
+    angular_damping: f32,
+    /// Share of the solver's gravity that pulls it.
+    gravity_scale: f32,
     track: Option<KinematicTrack>,
     /// How far any of its colliders reaches from the centre of mass.
     radius: f32,
@@ -343,10 +348,11 @@ impl AvbdSolver {
     /// (VBD's adaptive warm start). Returns the start poses and, for moving
     /// bodies, where inertia alone would take them.
     fn start_bodies(&mut self, frame: i32, t: f32) -> Vec<Start> {
-        let (h, g) = (self.h, self.gravity);
-        let g_len = g.length();
+        let h = self.h;
         let mut starts = Vec::with_capacity(self.bodies.len());
         for (body, m) in self.bodies.iter().zip(&mut self.motions) {
+            let g = self.gravity * body.gravity_scale;
+            let g_len = g.length();
             let start = Start {
                 x: m.x,
                 q: m.q,
@@ -609,6 +615,10 @@ impl AvbdSolver {
             }
             m.v = (m.x - s.x) / h;
             m.w = rotation_between(s.q, m.q) / h;
+            if body.kind == BodyKind::Dynamic {
+                m.v /= 1.0 + h * body.linear_damping;
+                m.w /= 1.0 + h * body.angular_damping;
+            }
         }
     }
 
@@ -1068,6 +1078,13 @@ fn build_body(
         inertia,
         com,
         may_sleep: desc.may_sleep,
+        linear_damping: desc.linear_damping.max(0.0),
+        angular_damping: desc.angular_damping.max(0.0),
+        gravity_scale: if desc.gravity_scale.is_finite() {
+            desc.gravity_scale
+        } else {
+            1.0
+        },
         track,
         radius,
     };

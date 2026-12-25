@@ -448,6 +448,9 @@ pub(crate) fn push_body(
         },
         may_sleep: body.may_sleep,
         start_asleep: body.start_asleep,
+        linear_damping: body.linear_damping as f32,
+        angular_damping: body.angular_damping as f32,
+        gravity_scale: body.gravity_scale as f32,
         reshape: None,
     });
     out.setup.colliders.push(op::ColliderDesc {

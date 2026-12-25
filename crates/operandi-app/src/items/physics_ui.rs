@@ -1078,6 +1078,41 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool, light: RowLig
             &mut next.spin,
             "Turning speed at the first frame, radians/s",
         );
+        light(
+            &["bodyLinearDamping"],
+            next.linear_damping != new.linear_damping,
+        );
+        number(
+            ui,
+            "Linear Damping",
+            &mut next.linear_damping,
+            None,
+            "How fast its motion dies away, per second; 0 keeps it",
+        );
+        light(
+            &["bodyAngularDamping"],
+            next.angular_damping != new.angular_damping,
+        );
+        number(
+            ui,
+            "Angular Damping",
+            &mut next.angular_damping,
+            None,
+            "How fast its spin dies away, per second; 0 keeps it",
+        );
+        light(
+            &["bodyGravityScale"],
+            next.gravity_scale != new.gravity_scale,
+        );
+        crate::option_row::field_row(ui, "Gravity Scale", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.gravity_scale)
+                    .speed(0.01)
+                    .range(-100.0..=100.0)
+                    .max_decimals(3),
+            )
+            .on_hover_text("How much of the solver's gravity pulls it; 0 floats, 1 falls normally");
+        });
         light(&["bodyMaySleep"], next.may_sleep != new.may_sleep);
         crate::option_row::check(ui, "Allow Sleep", &mut next.may_sleep)
             .on_hover_text("A body at rest stops being simulated until something touches it");
@@ -1350,6 +1385,12 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
         (old.may_sleep != new.may_sleep).then_some(BodyEdit::MaySleep(new.may_sleep)),
         (old.start_asleep != new.start_asleep).then_some(BodyEdit::StartAsleep(new.start_asleep)),
         (old.reshape != new.reshape).then_some(BodyEdit::Reshape(new.reshape)),
+        (old.linear_damping != new.linear_damping)
+            .then_some(BodyEdit::LinearDamping(new.linear_damping)),
+        (old.angular_damping != new.angular_damping)
+            .then_some(BodyEdit::AngularDamping(new.angular_damping)),
+        (old.gravity_scale != new.gravity_scale)
+            .then_some(BodyEdit::GravityScale(new.gravity_scale)),
         (old.size != new.size).then_some(BodyEdit::Size(new.size)),
         (old.solver != new.solver).then_some(BodyEdit::Solver(new.solver)),
         (old.goal != new.goal).then_some(BodyEdit::Goal(new.goal)),

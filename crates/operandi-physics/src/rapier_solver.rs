@@ -1068,7 +1068,10 @@ fn body_builder(desc: &BodyDesc) -> RigidBodyBuilder {
     let builder = builder
         .pose(rapier_pose(desc.start_pose))
         .user_data(u128::from(desc.id.0))
-        .can_sleep(desc.may_sleep);
+        .can_sleep(desc.may_sleep)
+        .linear_damping(desc.linear_damping.max(0.0))
+        .angular_damping(desc.angular_damping.max(0.0))
+        .gravity_scale(desc.gravity_scale);
     if desc.kind == BodyKind::Dynamic {
         builder
             .linvel(vector(desc.start_velocity.linear))

@@ -200,6 +200,18 @@ pub enum MassSpec {
     Mass(f32),
 }
 
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
+}
+
 /// One body (one item made dynamic, kinematic or a collider).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BodyDesc {
@@ -214,6 +226,16 @@ pub struct BodyDesc {
     /// (gravity doesn't move it) until something hits it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub start_asleep: bool,
+    /// How fast the body's motion and spin die away as in still air (per
+    /// second, 0 for none): each step divides its velocity by 1 + step
+    /// length × damping.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub linear_damping: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub angular_damping: f32,
+    /// How much of the solver's gravity pulls the body (1 all, 0 none).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gravity_scale: f32,
     /// The body's shape changes during the run (reshape.rs): its polygons
     /// in its own frame at the start. It needs exactly one collider, a
     /// convex hull, which follows the shape the shape hook gives after

@@ -1472,13 +1472,18 @@ const DYN: [&str; 12] = [
     "numIterations",
     "physicsRate",
 ];
-const DYN_MORE: [&str; 6] = [
+const DYN_MORE: [&str; 11] = [
     "reBounce",
     "reImpulseOn",
     "strength",
     "speed",
     "enable",
     "fps",
+    "reLinearDamping",
+    "reAngularDamping",
+    "reUseGravity",
+    "rePressure",
+    "rePoseMatch",
 ];
 
 fn dyn_names() -> Vec<&'static str> {
@@ -1655,6 +1660,57 @@ fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
         summary.contains("approximated: 1 plane shapes"),
         "{summary}"
     );
+}
+
+#[test]
+fn modo_damping_gravity_and_soft_bodies_come_in() {
+    use operandi_core::physics_items::PhysicsData;
+    let names = dyn_names();
+    let mut f = File::new(&["Default"], &names);
+    dyn_body(
+        &mut f,
+        1,
+        "Floater",
+        1.,
+        &[
+            string_channel(at("reState"), "dynamic"),
+            float_channel(at("reLinearDamping"), 0.5),
+            float_channel(at("reAngularDamping"), 0.1),
+            float_channel(at("reUseGravity"), 0.),
+        ],
+    );
+    dyn_body(
+        &mut f,
+        2,
+        "Jelly",
+        2.,
+        &[
+            string_channel(at("reType"), "softbody"),
+            float_channel(at("rePressure"), 0.5),
+            float_channel(at("rePoseMatch"), 0.3),
+            float_channel(at("reLinearDamping"), 0.5),
+        ],
+    );
+    f.item("solver", "Dynamics", 50, &[]);
+    let c = import(&f.bytes()).unwrap_or_else(|e| panic!("{e}"));
+    let by = |n: &str| c.scene.items.iter().find(|i| i.name == n).unwrap();
+    let b = by("Floater").physics_body().unwrap();
+    // Bullet's damping, a share of speed lost per second: -ln(1 - d).
+    assert!(
+        (b.linear_damping - 2f64.ln()).abs() < 1e-6,
+        "{}",
+        b.linear_damping
+    );
+    assert!((b.angular_damping + 0.9f64.ln()).abs() < 1e-6);
+    assert_eq!(b.gravity_scale, 0.);
+    let Some(PhysicsData::Cloth(jelly)) = by("Jelly").common.physics.as_deref() else {
+        panic!("not a soft body");
+    };
+    assert!((jelly.pressure - 1.5).abs() < 1e-6 && (jelly.shape - 0.3).abs() < 1e-6);
+    assert!((jelly.damping - 2f64.ln()).abs() < 1e-6);
+    let summary = c.report.summary();
+    assert!(summary.contains("Modo dynamics: 2 bodies"), "{summary}");
+    assert!(summary.contains("approximated: 1 soft bodies"), "{summary}");
 }
 
 #[cfg(feature = "physics")]
