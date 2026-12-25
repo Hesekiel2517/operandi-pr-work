@@ -37,19 +37,35 @@ pub const CALLS: &[&str] = &[
 /// tool answers; calls that change the scene answer with the selection
 /// afterwards (mode, active item and each mode's list), plus what they
 /// made (`environment`, `layer`).
+///
+/// A refused call leaves `e` as it was, as the tool does: one is several
+/// commands (`select` opens a selection gesture, `tool_run` a tool), and
+/// stopping halfway would leave the app inside it.
 pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
-    let changed = match name {
-        "item_get" => return crate::properties::item_get(e, args),
+    match name {
+        "item_get" => crate::properties::item_get(e, args),
         "scene_info" => {
             let mut info = crate::bridge::scene_info_of(e);
             crate::scene_info_filter::apply(&mut info, args)?;
-            return Ok(info);
+            Ok(info)
         }
-        "mesh_check" => return crate::mesh_check::mesh_check(e, args),
-        "material_get" => return crate::shading::material_get(e, args),
-        "render_outputs_get" => return crate::render_outputs::outputs_get(e, args),
-        "render_settings_get" => return crate::properties::render_settings_get(e, args),
-        "shader_tree_get" => return crate::shading::tree_get(e, args),
+        "mesh_check" => crate::mesh_check::mesh_check(e, args),
+        "material_get" => crate::shading::material_get(e, args),
+        "render_outputs_get" => crate::render_outputs::outputs_get(e, args),
+        "render_settings_get" => crate::properties::render_settings_get(e, args),
+        "shader_tree_get" => crate::shading::tree_get(e, args),
+        _ => {
+            let mut staged = e.clone();
+            let answer = change(&mut staged, name, args)?;
+            *e = staged;
+            Ok(answer)
+        }
+    }
+}
+
+/// [`call`]'s calls that change the scene.
+fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
+    let changed = match name {
         "environment_set" => {
             let id = crate::environment::environment_set(e, args)?;
             let mut out = crate::bridge::selection_json(e);

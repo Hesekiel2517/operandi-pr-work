@@ -32,7 +32,7 @@ pub const KNOWN: [(&str, &str); 8] = [
     ),
     (
         "cohesion",
-        "Sand and soil: pascals that hold the grains together, on top of the material's own",
+        "Pascals that hold together: sand and soil grains on top of the material's own; particles with Keep Apart stick to the particles they touch",
     ),
     (
         "swell",

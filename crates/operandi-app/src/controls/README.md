@@ -9,7 +9,8 @@ reasons, user-facing text rules, typography and branding.
 
 - `tree_list.rs`: the one shared tree list (Items, Shader Tree, ...; UI
   bible section 10).
-- `colour_field.rs`, `colour_picker.rs`, `os_color.rs`, `value_display.rs`:
+- `colour_field.rs`, `colour_picker.rs`, `os_color.rs`,
+  `os_color_place.rs`, `value_display.rs`:
   every colour in Operandi goes through the colour field.
 - `scrub.rs`, `detents.rs`, `numeric_tab.rs`, `range_labels.rs`: number
   fields.

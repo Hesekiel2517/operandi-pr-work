@@ -722,12 +722,14 @@ fn emitter_rows(
 }
 
 /// What an Element Values emitter can emit from: Particles items, cloths,
-/// Material Bodies, rigid bodies and Dynamics Solvers (all their bodies).
+/// Material Bodies, Whitewaters, rigid bodies and Dynamics Solvers (all
+/// their bodies).
 fn element_sources(scene: &operandi_core::Scene) -> Vec<ItemChoice> {
     let fits = |i: &&operandi_core::Item| {
         i.is_particles()
             || i.cloth().is_some()
             || i.continuum().is_some()
+            || i.whitewater().is_some()
             || i.physics_body().is_some()
     };
     let solvers = scene
@@ -758,7 +760,7 @@ fn element_rows(ui: &mut Ui, id: u64, next: &mut ParticleEmitter, sources: &[Ite
         )
         .response
         .on_hover_text(
-            "The particles, cloth points, material points or bodies new particles are born at",
+            "The particles, cloth points, material points, whitewater or bodies new particles are born at",
         );
         by_value_row(ui, id, next);
         crate::option_row::check(ui, "Inherit Values", &mut next.inherit_values).on_hover_text(

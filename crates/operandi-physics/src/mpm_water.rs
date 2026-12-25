@@ -11,9 +11,18 @@
 //! kept out of the heap); it is dragged towards the velocity of the water
 //! around it, or towards rest where none is.
 //!
-//! Own design, provisional: the drag rate is a guess, the water doesn't
-//! feel the drag back, and water above a dry heap that a wall holds up
-//! would buoy the heap too.
+//! A point the water touches gets wet (its `wet` value) and stays so;
+//! sand and soil lose that share of their cohesion (`Law::wetted`), so a
+//! wave washes a damp sandcastle down while its dry top holds together.
+//! The water touching a point is looked for just outside the voxels the
+//! point keeps it out of (`Water::touching`): at the point itself there
+//! is next to none, so before, no point ever got wet. Inside a heap the
+//! water doesn't reach the points, so they stay as damp as they were.
+//!
+//! Own design, provisional: the drag rate and the soaking time are
+//! guesses, a wet point never dries and water doesn't seep into a heap
+//! from point to point (only the points the water reaches soak), the water doesn't feel the drag back, and water
+//! above a dry heap that a wall holds up would buoy the heap too.
 
 use std::collections::HashMap;
 
@@ -21,8 +30,9 @@ use parry3d::math::Vector;
 use rayon::prelude::*;
 
 use super::{MpmRun, MpmWorld, POINTS_PER_TASK, State};
-use crate::cloth_liquid::{LiquidField, LiquidOf};
+use crate::cloth_liquid::{LiquidField, LiquidOf, Wet};
 use crate::flip::FlipFrame;
+use crate::flip_matter::REACH;
 
 /// Water's density, kg/m³ (until a liquid has its own).
 const WATER_DENSITY: f32 = 1000.0;
@@ -33,6 +43,11 @@ const LEVEL_COLUMNS: i32 = 4;
 /// Provisional: sand then settles at about 0.3 m/s.
 const WATER_DRAG: f32 = 12.0;
 
+/// How long a point takes to soak through where water covers it all
+/// round, seconds. Provisional: wet sand at a wave's edge gives way
+/// within moments.
+const SOAK_SECONDS: f32 = 0.2;
+
 /// The water the material meets this frame.
 #[derive(Default)]
 pub(super) struct Water {
@@ -40,6 +55,9 @@ pub(super) struct Water {
     /// Per liquid, its voxel size and, per column of voxels (x, z), the
     /// highest particle in it.
     tops: Vec<(f32, HashMap<[i32; 2], f32>)>,
+    /// The largest voxel of the liquids: how far past the voxels a point
+    /// keeps the liquid out of the water touching it is looked for.
+    outside: f32,
 }
 
 impl Water {
@@ -57,7 +75,9 @@ impl Water {
                 Some((l.dx, top))
             })
             .collect();
+        let outside = of.iter().map(|l| l.dx).fold(0.0, f32::max);
         Water {
+            outside,
             field: LiquidField::of_frames(of, flips),
             tops,
         }
@@ -77,6 +97,29 @@ impl Water {
                         best = best.max(((y - x.y) / size.max(1.0e-6) + 0.5).clamp(0.0, 1.0));
                     }
                 }
+            }
+        }
+        best
+    }
+
+    /// The water touching a point at `x` of a material `spacing` apart:
+    /// the wettest just outside the voxels the point keeps the water out
+    /// of (`flip_matter.rs`), on each side. So the outer points of a heap
+    /// touch the water, the inner ones don't.
+    fn touching(&self, x: Vector, spacing: f32) -> Wet {
+        let reach = REACH * spacing + self.outside;
+        let mut best = self.field.at(x);
+        for side in [
+            Vector::X,
+            Vector::NEG_X,
+            Vector::Y,
+            Vector::NEG_Y,
+            Vector::Z,
+            Vector::NEG_Z,
+        ] {
+            let wet = self.field.at(x + side * reach);
+            if wet.share > best.share {
+                best = wet;
             }
         }
         best
@@ -106,20 +149,25 @@ impl MpmWorld {
         let lighter = WATER_DENSITY / d.density.max(1.0e-6);
         let lift = -self.gravity * d.gravity_scale * (lighter * dt);
         let water = &self.water;
+        s.wet.resize(s.x.len(), 0.0);
+        let soaks = dt / SOAK_SECONDS;
         // Every point on its own: all cores.
-        (&s.x[..], &mut s.v[..])
+        (&s.x[..], &mut s.v[..], &mut s.wet[..])
             .into_par_iter()
             .with_min_len(POINTS_PER_TASK)
-            .for_each(|(x, v)| {
+            .for_each(|(x, v, soaked)| {
                 let under = water.under(*x, d.spacing);
                 if under <= 0.0 {
                     return;
                 }
-                let wet = water.field.at(*x);
-                let flow = wet.velocity * wet.share;
+                // Dragged towards the water at the point, or towards rest
+                // where little of it is (inside a heap under water).
+                let here = water.field.at(*x);
                 let rate = WATER_DRAG * under * dt;
                 *v += lift * under;
-                *v += (flow - *v) * (rate / (1.0 + rate));
+                *v += (here.velocity * here.share - *v) * (rate / (1.0 + rate));
+                let wet = water.touching(*x, d.spacing);
+                *soaked = (*soaked + wet.share * soaks).min(1.0);
             });
     }
 }

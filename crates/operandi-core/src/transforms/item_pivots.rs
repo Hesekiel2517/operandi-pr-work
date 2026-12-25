@@ -223,7 +223,7 @@ pub fn handle_frame(
     // with World arrows a child of a turned parent slid off the arrow
     // while dragged.
     let several = scene.item_transform_targets().is_some();
-    if item_edit(context, scene, placed, several) == ItemEdit::Channels
+    if item_edit(context, scene, placed, several, None) == ItemEdit::Channels
         && let Some(parent) = scene.item(primary).and_then(|item| item.parent)
     {
         frame.basis = own_axes(scene.world_matrix(parent)?);
@@ -265,17 +265,26 @@ pub(super) fn channel_axes(scene: &Scene, targets: &[ItemTarget]) -> Result<Opti
 const CHANNEL_AXIS_VOLUME_FLOOR: f64 = 1e-12;
 
 /// How the items take the tool's values under `context`. (none) writes
-/// straight into the channels (ACR-Q31) while its axes are the World's;
-/// with the work plane set off world its axes are the work plane's
-/// (A-NONE is "as A-AUTO", ACR-Q38), so the items take the values in that
-/// frame.
+/// straight into the channels (ACR-Q31) while its axes are the World's.
+/// With the work plane on YZ or XY its axes are the work plane's (A-NONE
+/// is "as A-AUTO", ACR-Q38), so the items take the values in that frame.
+/// With the plane tilted any other way only Move follows it (WPT-20 to
+/// 22, 30): Rotate and Scale still write into the item's own channels
+/// (WPT-31, WPT-33). `tool` is `None` for the handle, which Move draws.
 fn item_edit(
     context: ActionContext,
     scene: &Scene,
     placed: Option<DVec3>,
     several: bool,
+    tool: Option<Tool>,
 ) -> ItemEdit {
-    if context != ActionContext::default() || placed.is_some() || scene.workplane_axes().is_some() {
+    let tilted_move =
+        scene.workplane_axes().is_some() && tool.is_none_or(|tool| tool == Tool::Move);
+    if context != ActionContext::default()
+        || placed.is_some()
+        || scene.workplane_upright()
+        || tilted_move
+    {
         ItemEdit::About
     } else if several {
         ItemEdit::ChannelsWorldMove
@@ -289,7 +298,13 @@ impl PivotRequest<'_> {
     /// channels take the values. Empty when every selected item is locked.
     pub fn item_targets(&self) -> Result<Vec<ItemTarget>> {
         let (ids, several) = target_ids(self.scene)?;
-        let edit = item_edit(self.context, self.scene, self.placed, several);
+        let edit = item_edit(
+            self.context,
+            self.scene,
+            self.placed,
+            several,
+            Some(self.tool),
+        );
         ids.into_iter()
             .map(|item| {
                 Ok(ItemTarget {

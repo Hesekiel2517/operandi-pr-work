@@ -56,6 +56,7 @@ impl Editor {
             &mut b.session.relax_constraints,
         );
         swap(&mut a.session.armed, &mut b.session.armed);
+        swap(&mut a.session.falloff_owed, &mut b.session.falloff_owed);
         swap(
             &mut a.session.extend_from_click,
             &mut b.session.extend_from_click,
@@ -242,6 +243,7 @@ fn every_session_field_is_sorted(t: crate::ToolSession) {
         relax_preview: _,
         relax_constraints: _,
         armed: _,
+        falloff_owed: _,
         extend_from_click: _,
         preset: _,
         tweaks: _,

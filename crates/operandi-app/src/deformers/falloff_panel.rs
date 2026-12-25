@@ -3,6 +3,7 @@
 //! clears (FO-15, FO-20..23, FO-Q10); every option lives in Tool Properties,
 //! one section per layer under the active tool (FO-10..14, `FalloffFields`).
 //! Every change goes through the falloff commands, so a live tool re-applies.
+use super::kit_falloff_panel;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
 use crate::unavailable::Gate;
@@ -150,6 +151,12 @@ impl FalloffP {
         let first = editor.spatial_falloff?;
         let mut layers = vec![(first, editor.spatial_falloff_mix)];
         layers.extend(editor.added_falloffs.iter().copied());
+        for (falloff, _) in &mut layers {
+            if let Falloff::Kit(f) = falloff {
+                // As its kit has it now.
+                *f = f.resolved();
+            }
+        }
         Some(Self { layers })
     }
 }
@@ -174,15 +181,16 @@ pub(crate) fn section_name(f: Falloff) -> &'static str {
         Falloff::Path(_) => "Path Falloff",
         Falloff::Curvature(_) => "Curvature Falloff",
         Falloff::Random(_) => "Random Falloff",
+        Falloff::Kit(f) => kit_falloff_panel::section_name(f),
         Falloff::Invert => "Invert Falloff",
     }
 }
 
 /// Layer `i` of the stack (it exists while the form built for it is shown).
-fn layer(p: &FalloffP, i: usize) -> Falloff {
+pub(super) fn layer(p: &FalloffP, i: usize) -> Falloff {
     p.layers.get(i).map_or(Falloff::Invert, |l| l.0)
 }
-fn layer_mut(p: &mut FalloffP, i: usize) -> Option<&mut Falloff> {
+pub(super) fn layer_mut(p: &mut FalloffP, i: usize) -> Option<&mut Falloff> {
     p.layers.get_mut(i).map(|l| &mut l.0)
 }
 
@@ -302,14 +310,14 @@ fn set_layer(app: &mut Operandi, i: usize, next: Falloff) {
 /// One layer's rows while they are gathered: fields first, then buttons,
 /// then a note.
 #[derive(Default)]
-struct LayerRows {
-    fields: Vec<tf::Field<FalloffP>>,
+pub(super) struct LayerRows {
+    pub(super) fields: Vec<tf::Field<FalloffP>>,
     buttons: Vec<tf::Button<FalloffP>>,
-    note: Option<String>,
+    pub(super) note: Option<String>,
 }
 
 /// FO-35.
-fn world_check(i: usize) -> tf::Field<FalloffP> {
+pub(super) fn world_check(i: usize) -> tf::Field<FalloffP> {
     tf::check(
         &format!("falloff{i}_world"),
         "Use World Transforms",
@@ -324,6 +332,7 @@ fn world_check(i: usize) -> tf::Field<FalloffP> {
             Some(Falloff::Noise(n)) => n.world = on,
             Some(Falloff::Path(n)) => n.world = on,
             Some(Falloff::Image(m)) => m.world = on,
+            Some(Falloff::Kit(f)) => f.set_world(on),
             _ => {}
         },
     )
@@ -1395,6 +1404,7 @@ fn layer_items(app: &Operandi, i: usize, f: Falloff) -> Vec<tf::Item<FalloffP>> 
         Falloff::Path(_) => path_rows(app, i, &mut rows),
         Falloff::Curvature(_) => curvature_rows(i, &mut rows),
         Falloff::Random(_) => random_rows(i, &mut rows),
+        Falloff::Kit(f) => kit_falloff_panel::rows(i, f, &mut rows),
         // FO-33: no options and no Mix Mode.
         Falloff::Invert => {}
     }
@@ -1614,6 +1624,9 @@ impl Operandi {
                         next = Some(kind);
                     }
                 }
+                if let Some(kits) = Self::kit_falloff_entries(ui, current) {
+                    next = Some(kits);
+                }
                 if next != current {
                     self.choose_tool_falloff(next);
                 }
@@ -1628,7 +1641,8 @@ impl Operandi {
                 );
                 ui.gated_ui(none, |ui| {
                     ui.menu_button("Add", |ui| {
-                        for f in self.add_choices() {
+                        let own = self.add_choices();
+                        for f in own.into_iter().chain(kit_falloff_panel::add_choices()) {
                             if ui.button(f.label()).clicked() {
                                 let mut added = self.editor.added_falloffs.clone();
                                 added.push((f, MixMode::Multiply));
@@ -1919,6 +1933,7 @@ pub(crate) fn falloff_word(falloff: Option<Falloff>) -> &'static str {
         None => "Falloff",
         Some(Falloff::VertexMap(_)) => "Map",
         Some(Falloff::SoftSelection(_)) => "Soft",
+        Some(kit @ Falloff::Kit(_)) => kit.label().split_whitespace().next().unwrap_or("Kit"),
         Some(kind) => kind.label(),
     }
 }
