@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     const auto open = reinterpret_cast<decltype(&op_kit_open)>(dlsym(library, "op_kit_open"));
 #endif
     assert(open);
-    FutureHost host = { {{sizeof(FutureHost), OP_API_MAJOR, 1}, query}, 0 };
+    FutureHost host = { {{sizeof(FutureHost), OP_API_MAJOR, 1}, query, nullptr, nullptr}, 0 };
     FutureKit kit = { {{sizeof(FutureKit), OP_API_MAJOR, 1}}, 0 };
     assert(open(&host.previous, &kit.previous) == OP_OK);
     assert(kit.previous.header.byte_size == sizeof(OpKitV4));

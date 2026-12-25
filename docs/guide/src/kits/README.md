@@ -62,8 +62,9 @@ Knowing this before you start saves an afternoon:
 - draw its own dialogs. It can ask through Operandi's
   (`operandi.ask_values` and others in the
   [Python reference](../scripting/python-reference.md));
-- add compiled plug-ins to Operandi itself. That code goes in a helper
-  program.
+- add compiled plug-ins to Operandi itself. Compiled code goes in a helper
+  program, or in the kit's own library for a
+  [tool or Mesh Stack step](native-tools.md).
 
 ## Looking things up
 
@@ -88,6 +89,7 @@ Knowing this before you start saves an afternoon:
 | [`command_macro`](https://github.com/operandi3d/operandi/tree/main/examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
 | [`panel_press`](https://github.com/operandi3d/operandi/tree/main/examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
+| [`native_demo`](https://github.com/operandi3d/operandi/tree/main/examples/kits/native_demo) | Two modeling tools written in C (API 4). |
 | [`stud_placer`](https://github.com/operandi3d/operandi/tree/main/examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |

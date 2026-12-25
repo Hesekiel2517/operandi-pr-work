@@ -1,6 +1,9 @@
 //! API 4 bootstrapping for trusted native code inside a kit worker.
 
+mod mesh;
 mod positions;
+
+pub use mesh::{Field, ValueKind};
 
 use libloading::Library;
 use operandi_kit_api::abi::{
@@ -14,7 +17,8 @@ use std::sync::OnceLock;
 pub struct NativeKit {
     library: Library,
     positions: std::collections::BTreeMap<String, operandi_kit_api::abi::EvaluatePositions>,
-    _host: Box<HostV4>,
+    meshes: mesh::Evaluators,
+    host: Box<HostV4>,
     _kit: Box<KitV4>,
 }
 
@@ -35,6 +39,8 @@ impl NativeKit {
         let host = Box::new(HostV4 {
             header: header::<HostV4>(),
             capability: Some(query),
+            reserve_result: Some(mesh::reserve_result),
+            explain: Some(mesh::explain),
         });
         let mut kit = Box::new(KitV4 {
             header: header::<KitV4>(),
@@ -58,7 +64,8 @@ impl NativeKit {
         Ok(Self {
             library,
             positions: Default::default(),
-            _host: host,
+            meshes: Default::default(),
+            host,
             _kit: kit,
         })
     }

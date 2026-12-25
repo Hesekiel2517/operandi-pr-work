@@ -695,3 +695,251 @@ fn kit_worker_runs_an_item_drawing_callback() {
         Ok(())
     );
 }
+
+/// Compiled kits' tools and whole-mesh steps (`op_mesh_evaluate_<name>`),
+/// with the example kit `examples/kits/native_demo`.
+#[cfg(unix)]
+mod native_mesh {
+    use super::*;
+    use glam::{DVec2, DVec3};
+    use operandi_core::kits::mesh_packet::{Applied, Outgoing, apply};
+    use operandi_core::meshop_types::SelElement;
+    use operandi_core::{Face, Mesh};
+    use operandi_kit_api::fixture::{EvaluationKind, Request, Target};
+    use operandi_kit_api::interaction::Input;
+    use serde_json::{Value, json};
+
+    const BASIS: u64 = 41;
+
+    /// The example kit, compiled for this computer the way its package.py
+    /// does it.
+    fn demo(root: &Scratch) -> Worker {
+        let path = &root.0;
+        let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/kits");
+        let library = format!("native_demo{}", std::env::consts::DLL_SUFFIX);
+        let compiled = Command::new("cc")
+            .args([
+                "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
+            ])
+            .arg("-I")
+            .arg(example.join("../../crates/operandi-kit-api/include"))
+            .arg(example.join("native_demo/native_demo.c"))
+            .arg("-o")
+            .arg(path.join(&library))
+            .arg("-lm")
+            .status()
+            .unwrap();
+        assert!(compiled.success());
+        fs::copy(example.join("native_demo/kit.toml"), path.join("kit.toml")).unwrap();
+        let bytes = fs::read(path.join(&library)).unwrap();
+        fs::write(
+            path.join(LOCK_FILE),
+            format!(
+                "target = {:?}\n{}",
+                this_platform(),
+                lock_entry(&library, &bytes, "1.0.0")
+            ),
+        )
+        .unwrap();
+        start(WorkerPackage::read(path).unwrap())
+    }
+
+    /// Two quads side by side, points 0-5, with a UV map and a weight map:
+    /// "Red" on the left, "Blue" on the right.
+    fn quads() -> Mesh {
+        let face = |vertices: [u32; 4], material: &str| Face {
+            vertices: vertices.to_vec(),
+            uv: None,
+            material: material.into(),
+            smooth: true,
+            part: None,
+            material_label: None,
+        };
+        let mut mesh = Mesh {
+            vertices: (0..6)
+                .map(|i| DVec3::new(f64::from(i % 3), 0.0, f64::from(i / 3)))
+                .collect(),
+            faces: vec![face([0, 3, 4, 1], "Red"), face([1, 4, 5, 2], "Blue")].into(),
+            ..Default::default()
+        };
+        let corner = |p: &u32| {
+            let at = mesh.vertices[*p as usize];
+            Some(DVec2::new(at.x, at.z))
+        };
+        let uvs: Vec<Vec<_>> = mesh
+            .faces
+            .iter()
+            .map(|f| f.vertices.iter().map(corner).collect())
+            .collect();
+        mesh.uv_maps.insert("Texture".into(), uvs);
+        mesh.attributes
+            .point_weights
+            .insert("Bend".into(), [(1, 0.25), (5, 1.0)].into());
+        mesh.validate().unwrap();
+        mesh
+    }
+
+    struct Session {
+        worker: Worker,
+        sequence: u64,
+        _root: Scratch,
+    }
+
+    impl Session {
+        fn new(tag: &str) -> Self {
+            let root = Scratch::new(tag);
+            Self {
+                worker: demo(&root),
+                sequence: 0,
+                _root: root,
+            }
+        }
+
+        fn request(&mut self, callback: &str, arguments: Value) -> Request {
+            self.sequence += 1;
+            let mut request = serde_json::from_str::<Recording>(RECORDING)
+                .unwrap()
+                .exchanges
+                .remove(0)
+                .request;
+            request.stamp.generation = self.worker.generation();
+            request.stamp.sequence = Sequence(self.sequence);
+            request.target = Target::Evaluate {
+                callback: callback.into(),
+                kind: EvaluationKind::Mesh,
+            };
+            request.input = Input::Evaluate { arguments };
+            request
+        }
+
+        /// The reply packet of `callback` for `arguments` and the mesh
+        /// packet `packet` (empty: one the kit already has).
+        fn call(&mut self, callback: &str, arguments: Value, packet: &[u8]) -> Vec<u8> {
+            let request = self.request(callback, arguments);
+            let page = (!packet.is_empty()).then(|| {
+                let page = operandi_kit_worker::publish(
+                    self.worker.pages(),
+                    &request.target,
+                    packet.into(),
+                );
+                page.unwrap()
+            });
+            self.worker
+                .submit_bulk(request.clone(), page, WAIT)
+                .unwrap();
+            if let Some(page) = page {
+                self.worker.pages().release(page);
+            }
+            let Event::BulkReply(reply, page) = wait(&mut self.worker, Some(request.basis)) else {
+                panic!("expected a mesh packet");
+            };
+            assert_eq!(reply.stamp, request.stamp);
+            let bytes = self.worker.pages().read(page).unwrap().as_ref().to_vec();
+            self.worker.pages().release(page);
+            bytes
+        }
+
+        /// What `callback` makes of `mesh` with polygon 1 selected.
+        fn step(&mut self, callback: &str, mesh: &Mesh, height: f64) -> Applied {
+            let mut out = Outgoing::new(mesh, BASIS);
+            out.selection = Some((SelElement::Polygon, &[1]));
+            out.falloff = Some((0..mesh.vertices.len()).map(|p| p as f64 / 5.0).collect());
+            let arguments = json!({ "values": { "height": height }, "seconds": null });
+            let reply = self.call(callback, arguments, &out.encode().unwrap());
+            apply(&reply, mesh, BASIS).unwrap()
+        }
+    }
+
+    #[test]
+    fn a_compiled_step_moves_points_and_keeps_everything_else() {
+        let mut kit = Session::new("native-lift");
+        let mesh = quads();
+        let made = kit.step("lift", &mesh, 2.0);
+        assert!(made.same_elements);
+        // Polygon 1 has points 1, 2, 4 and 5; each moves by its falloff.
+        for (p, (now, was)) in made.mesh.vertices.iter().zip(&mesh.vertices).enumerate() {
+            let moved = if [1, 2, 4, 5].contains(&p) {
+                2.0 * p as f64 / 5.0
+            } else {
+                0.0
+            };
+            assert_eq!(*now, *was + DVec3::Y * moved, "point {p}");
+        }
+        assert_eq!(made.mesh.uv_maps, mesh.uv_maps);
+        assert_eq!(made.mesh.attributes, mesh.attributes);
+        assert_eq!(made.mesh.faces, mesh.faces);
+        // No result at all means "as it was".
+        let same = kit.step("lift", &mesh, 0.0);
+        assert!(same.same_elements);
+        assert_eq!(same.mesh, mesh);
+    }
+
+    #[test]
+    fn a_compiled_step_adds_points_and_polygons_and_maps_follow() {
+        let mut kit = Session::new("native-poke");
+        let mesh = quads();
+        let made = kit.step("poke", &mesh, 0.0);
+        assert!(!made.same_elements);
+        let new = &made.mesh;
+        new.validate().unwrap();
+        assert_eq!((new.vertices.len(), new.faces.len()), (7, 5));
+        assert_eq!(new.vertices[6], DVec3::new(1.5, 0.0, 0.5));
+        assert_eq!(new.faces[0], mesh.faces[0]);
+        for face in &new.faces[1..] {
+            assert_eq!(face.material, mesh.faces[1].material);
+            assert_eq!(face.vertices[2], 6);
+        }
+        // Old corners keep their UVs; the new middle has none yet.
+        let uvs = &new.uv_maps["Texture"];
+        assert_eq!(uvs[0], mesh.uv_maps["Texture"][0]);
+        assert_eq!(uvs[1][..2], mesh.uv_maps["Texture"][1][..2]);
+        assert_eq!(uvs[1][2], None);
+        assert_eq!(new.attributes.point_weights, mesh.attributes.point_weights);
+    }
+
+    #[test]
+    fn a_compiled_tool_keeps_its_mesh_between_values_and_says_why_it_fails() {
+        let mut kit = Session::new("native-tool");
+        let mesh = quads();
+        let out = Outgoing::new(&mesh, BASIS);
+        let tool = |height: f64| {
+            json!({
+                "values": { "height": height },
+                "seconds": null,
+                "tool": { "input": BASIS, "context": {} },
+            })
+        };
+        let first = kit.call("lift", tool(1.0), &out.encode().unwrap());
+        let first = apply(&first, &mesh, BASIS).unwrap();
+        assert_eq!(first.mesh.vertices[0].y, 1.0);
+        // The same mesh again: only the values travel.
+        let second = kit.call("lift", tool(3.0), &[]);
+        let second = apply(&second, &mesh, BASIS).unwrap();
+        assert_eq!(second.mesh.vertices[0].y, 3.0);
+        let forget = json!({ "tool": { "forget": [BASIS] } });
+        let request = kit.request("lift", forget);
+        kit.worker.submit_bulk(request.clone(), None, WAIT).unwrap();
+        assert!(matches!(
+            wait(&mut kit.worker, Some(request.basis)),
+            Event::Reply(_)
+        ));
+        // A mesh with nothing to poke: the kit's own sentence comes back.
+        let points = Mesh {
+            vertices: vec![DVec3::ZERO],
+            ..Default::default()
+        };
+        let packet = Outgoing::new(&points, BASIS).encode().unwrap();
+        let request = kit.request("poke", json!({ "values": { "height": 0.0 } }));
+        let page = operandi_kit_worker::publish(kit.worker.pages(), &request.target, packet.into());
+        let basis = request.basis;
+        kit.worker.submit_bulk(request, page, WAIT).unwrap();
+        let error = loop {
+            match kit.worker.poll(Some(basis)) {
+                Ok(None) => std::thread::sleep(Duration::from_millis(1)),
+                Ok(Some(event)) => panic!("unexpected {event:?}"),
+                Err(error) => break error.to_string(),
+            }
+        };
+        assert_eq!(error, "Poke needs a polygon with three or more points");
+    }
+}

@@ -144,8 +144,10 @@ isolated interpreter.
 For native startup, use `[runtime.native]` with the target as the key and
 the library's package-relative path as the value. Use a lock for that target
 without `python_tag`. API 4.0 calls `op_kit_open` and checks the returned
-table. The echo probe is supplied by the worker. Native scene callbacks
-require additional table slots.
+table. The echo probe is supplied by the worker. A native library can move
+points (`op_mesh_positions_<callback>`) and, since API 4.1, run a tool or a
+whole-mesh step ([tools in C or C++](native-tools.md)). Other native scene
+callbacks require additional table slots.
 
 ## Call Operandi from the worker
 
