@@ -796,6 +796,18 @@ fn mesh_set(
     Ok(text_reply(reply))
 }
 
+/// An entry's `rotation_order`, by the name Rotation Order shows.
+fn rotation_order(n: usize, word: &str) -> PyResult<operandi_core::RotationOrder> {
+    let mut orders = operandi_core::RotationOrder::ALL.into_iter();
+    orders
+        .find(|o| o.label().eq_ignore_ascii_case(word))
+        .ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err(format!(
+                "entry {n}: rotation_order is XYZ, ZXY, XZY, YXZ, YZX or ZYX, not {word}"
+            ))
+        })
+}
+
 /// One `operandi.put_items` entry, from its dict.
 fn item_put_of(
     py: Python<'_>,
@@ -804,13 +816,14 @@ fn item_put_of(
 ) -> PyResult<operandi_core::item_put::ItemPut> {
     use operandi_core::item_put::{ItemPut, PutKind, PutParent, PutRef};
     use pyo3::exceptions::PyValueError;
-    const KEYS: [&str; 18] = [
+    const KEYS: [&str; 19] = [
         "item",
         "instance_of",
         "instance_of_entry",
         "mesh_from",
         "mesh_from_entry",
         "rotation",
+        "rotation_order",
         "scale",
         "kind",
         "name",
@@ -1011,6 +1024,10 @@ fn item_put_of(
         tags,
         visible: get("visible")?.map(|v| v.extract()).transpose()?,
         rotation: get("rotation")?.map(|v| v.extract()).transpose()?,
+        rotation_order: match get("rotation_order")?.map(|v| v.extract::<String>()) {
+            None => None,
+            Some(word) => Some(rotation_order(n, &word?)?),
+        },
         scale: get("scale")?.map(|v| v.extract()).transpose()?,
         instance_of: match (get("instance_of")?, get("instance_of_entry")?) {
             (Some(_), Some(_)) => {

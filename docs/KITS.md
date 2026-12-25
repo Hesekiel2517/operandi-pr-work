@@ -632,7 +632,11 @@ changes (once the pointer is let go), so the panel applies itself.
   adding `key:value` for each panel value whose key is an argument of that
   command (the kit's `[[python.command]] args`, or an Operandi command's own
   arguments) and isn't on the line already. Angles are in degrees,
-  percentages as shown, choices by index. A panel needs a field, a button
+  percentages as shown, choices by index, except where the argument has a
+  type (a kit's `[[command.arg]]` or an Operandi command's own): a
+  `percent` argument gets the fraction (0.5 for 50) and a `choice` argument
+  the chosen name, when it is one of that argument's choices. A
+  `[[python.command]]`'s arguments have no type. A panel needs a field, a button
   or a status; `status` can't be a field's key. A `file` value is text
   with a Browse… button under it; the chosen path replaces the text. The
   kit can give a choice other names while it runs (a renderer's passes, a

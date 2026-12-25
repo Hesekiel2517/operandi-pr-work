@@ -202,7 +202,7 @@ pub(crate) fn canonical_pen_payload(text: &str) -> Option<&str> {
 }
 
 /// Report a refused command-line entry in the status bar.
-fn fail(app: &mut Operandi, message: &str) {
+pub(crate) fn fail(app: &mut Operandi, message: &str) {
     app.status = message.into();
     app.last_failure = Some(message.into());
 }
@@ -745,6 +745,10 @@ impl Operandi {
                 } else {
                     fail(self, "No tool is active, so there is nothing to reset");
                 }
+            }
+            // `a: b: t:` name one edge: core's form of the same command.
+            "edge.addloop" | "edge.addpoint" if edge_panel::names_one_edge(&args[1..]) => {
+                self.headless_command(trimmed);
             }
             "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
             "edge.growquads" => {
