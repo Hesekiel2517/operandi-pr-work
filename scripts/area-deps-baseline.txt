@@ -505,7 +505,6 @@ core/painting -> core/uv
 core/physics -> core/meshops
 core/polygons -> core/commands
 core/polygons -> core/curve_tools
-core/polygons -> core/deformers
 core/polygons -> core/duplication
 core/polygons -> core/edges
 core/polygons -> core/editor
