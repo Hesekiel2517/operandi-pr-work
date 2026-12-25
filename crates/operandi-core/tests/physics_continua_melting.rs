@@ -262,3 +262,62 @@ fn a_fire_melts_a_wax_block_and_without_it_the_block_stands() {
     // sags by a few centimetres rather than running out flat.
     assert!(hot < cold - 0.02, "with fire {hot}, without {cold}");
 }
+
+/// A jelly block that melts at 60 K, resting on a Collider plate at
+/// `kelvin`: returns its top after `frame`, and the editor with the plate.
+fn block_on_plate(kelvin: f64, frame: i64) -> (f64, Editor, u64) {
+    let (mut e, block) = body("jelly");
+    // The domain reaches below the plate, so the block rests on the plate.
+    set(&mut e, "domain value:[-0.8,-0.3,-0.8,0.8,0.8,0.8]");
+    set(&mut e, "melts value:on");
+    set(&mut e, "meltingPoint value:60");
+    set(&mut e, "softening value:20");
+    set(&mut e, "meltViscosity value:0.05");
+    set(&mut e, "heatExchange value:10");
+    set(&mut e, "conduction value:20");
+    e.dispatch(Command::NewMesh).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    // Thick enough (three grid cells) that the material can't pass it.
+    item.mesh = cube_geometry(DVec3::ZERO, dvec3(1.2, 0.3, 1.2))
+        .unwrap()
+        .into();
+    item.transform.translation = dvec3(0., -0.15, 0.);
+    let plate = item.id;
+    ok(
+        &mut e,
+        &format!("operandi.physics.makeCollider item:{plate}"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.set item:{plate} attr:temperature value:{kelvin}"),
+    );
+    let top = top_and_width(&mut e, block, frame).0;
+    (top, e, plate)
+}
+
+#[test]
+fn a_hot_plate_melts_what_rests_on_it_and_saves() {
+    let (cold, _, _) = block_on_plate(0.0, 48);
+    let (hot, e, plate) = block_on_plate(400.0, 48);
+    assert!(cold > 0.3, "on a plate at the air's temperature {cold}");
+    assert!(
+        hot < cold - 0.05,
+        "on a hot plate {hot}, on a cold one {cold}"
+    );
+    let body = |s: &Scene| s.item(plate).unwrap().physics_body().unwrap().temperature;
+    assert_eq!(body(&e.scene), 400.0);
+    let bytes = persistence::encode(&e.scene).unwrap();
+    assert_eq!(body(&persistence::decode(&bytes).unwrap()), 400.0);
+    let mut doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let wanted = u64::from(version_of("body_temperature").expect("a scene-features file"));
+    assert!(doc["version"].as_u64().unwrap() >= wanted);
+    doc["version"] = (wanted - 1).into();
+    let older = serde_json::to_vec(&doc).unwrap();
+    assert!(persistence::decode(&older).is_err());
+    let mut e = e;
+    let refused = err(
+        &mut e,
+        &format!("operandi.physics.set item:{plate} attr:temperature value:1e6"),
+    );
+    assert!(refused.contains("between"), "{refused}");
+}

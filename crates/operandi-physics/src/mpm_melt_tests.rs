@@ -104,6 +104,36 @@ fn smoke_heats_the_points_it_reaches() {
     assert!(far < 1.0, "out of its reach it doesn't ({far})");
 }
 
+/// A hot plate under the block heats the points that touch it and melts
+/// them; the top, out of its reach, stays cold. A plate at the air's
+/// temperature (0) heats nothing.
+#[test]
+fn a_hot_body_heats_the_points_that_touch_it() {
+    let end = SECOND;
+    let plate = |kelvin: f32| {
+        let mut s = scene(cube(0.0, 4.0), end);
+        s.bodies[0].temperature = kelvin;
+        let p = points(&run(s, end), end);
+        let t = temperatures(&p);
+        let (low, high): (Vec<f32>, Vec<f32>) = (0..t.len())
+            .filter(|&i| p.positions[i][1] < 0.03 || p.positions[i][1] > 0.3)
+            .fold((Vec::new(), Vec::new()), |(mut low, mut high), i| {
+                if p.positions[i][1] < 0.03 {
+                    low.push(t[i]);
+                } else {
+                    high.push(t[i]);
+                }
+                (low, high)
+            });
+        let hottest = |v: &[f32]| v.iter().copied().fold(0.0, f32::max);
+        (hottest(&low), hottest(&high))
+    };
+    let (bottom, top) = plate(400.0);
+    assert!(bottom > 100.0, "the bottom melts ({bottom})");
+    assert!(top < 1.0, "the top stays cold ({top})");
+    assert_eq!(plate(0.0), (0.0, 0.0), "a plate at the air's temperature");
+}
+
 /// Without smoke or heat exchange, a hot half of a block of points warms
 /// the cold half through conduction, and the total heat stays about the
 /// same.

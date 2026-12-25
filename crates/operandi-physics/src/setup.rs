@@ -220,6 +220,16 @@ pub struct BodyDesc {
     /// each frame. Rapier only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reshape: Option<crate::reshape::BodyShape>,
+    /// Kelvin above the ambient air, as smoke's temperature: melting
+    /// material that touches the body takes on this temperature instead of
+    /// the air's (`mpm_melt.rs`). 0 (the default) is the air's own: the
+    /// body neither heats nor cools.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub temperature: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// A collision shape in the collider's own space, centred on its origin.

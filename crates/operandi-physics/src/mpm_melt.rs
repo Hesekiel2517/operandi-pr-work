@@ -168,9 +168,15 @@ pub(crate) fn melts(
 }
 
 /// One frame of heat for a melting body's points: each takes on some of
-/// the hottest smoke or fire around it (`fields`), and neighbours about
+/// the temperature around it (`fields`: a warm body it touches, else the
+/// hottest smoke or fire), and neighbours about
 /// `cell` apart even out. `temperature` is its channel, `positions` the
 /// points'.
+/// Grid cells: how near a body's surface a point counts as touching it.
+/// Material comes to rest up to about a cell from a body (the grid holds
+/// it there), so a little more than one.
+const TOUCH_CELLS: f32 = 1.5;
+
 pub(crate) fn exchange_heat(
     m: &MpmMelting,
     (positions, temperature): (&[[f32; 3]], &mut [f32]),
@@ -180,7 +186,7 @@ pub(crate) fn exchange_heat(
     let take = 1.0 - (-m.heat_exchange * seconds).exp();
     if take > 0.0 {
         for (p, t) in positions.iter().zip(temperature.iter_mut()) {
-            let air = fields.hottest_smoke(*p);
+            let air = fields.surroundings(*p, TOUCH_CELLS * cell);
             *t += (air - *t) * take;
         }
     }

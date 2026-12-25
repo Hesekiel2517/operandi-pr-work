@@ -1090,6 +1090,19 @@ fn motion_rows(ui: &mut Ui, next: &mut PhysicsBody, locator: bool, light: RowLig
              map \"hit\" on the polygons that touch something; the result is its next shape",
         );
     });
+    crate::option_row::field_row(ui, "Temperature", |ui| {
+        let range = operandi_core::physics_items::BODY_TEMPERATURE_RANGE;
+        ui.add(
+            crate::numeric_tab::DragValue::new(&mut next.temperature)
+                .speed(1.0)
+                .range(range)
+                .suffix(" K"),
+        )
+        .on_hover_text(
+            "Kelvin above the air: melting material that touches it takes on this \
+             temperature (a hot plate, a cold mould). 0 neither heats nor cools",
+        );
+    });
     ui.gated_ui((!locator).then_some(LOCATOR_ONLY), |ui| {
         light(&["bodySize"], next.size != new.size);
         crate::option_row::field_row(ui, "Collider Size", |ui| {
@@ -1359,6 +1372,7 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
         (old.goal_turn != new.goal_turn).then_some(BodyEdit::GoalTurn(new.goal_turn)),
         (old.link != new.link).then_some(BodyEdit::Link(new.link)),
         (old.link_closed != new.link_closed).then_some(BodyEdit::LinkClosed(new.link_closed)),
+        (old.temperature != new.temperature).then_some(BodyEdit::Temperature(new.temperature)),
     ];
     edits.into_iter().flatten().next()
 }

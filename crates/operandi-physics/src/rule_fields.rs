@@ -66,20 +66,30 @@ struct Collider {
     offset: RPose,
 }
 
-/// The colliders of the bodies rules measure to.
+/// The colliders of the bodies rules measure to, and of the bodies with
+/// a temperature that melting material can touch.
 pub(crate) struct FieldShapes {
     colliders: Vec<Collider>,
+    /// Bodies with a temperature, and that temperature (`mpm_melt.rs`).
+    warm: Vec<(BodyId, f32)>,
 }
 
 impl FieldShapes {
-    /// `None` when no rule measures to a body.
+    /// `None` when no rule measures to a body and no body warms melting
+    /// material.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Option<FieldShapes> {
+        let melts = setup.mpms.iter().any(|m| m.melting.is_some());
+        let warm: Vec<(BodyId, f32)> = (setup.bodies.iter())
+            .filter(|b| melts && b.temperature != 0.0 && b.temperature.is_finite())
+            .map(|b| (b.id, b.temperature))
+            .collect();
         let bodies: Vec<BodyId> = (setup.rules.iter())
             .flat_map(|r| r.fields.iter())
             .filter_map(|f| match f.source {
                 FieldSource::Body(b) => Some(b),
                 FieldSource::Smoke(_) => None,
             })
+            .chain(warm.iter().map(|w| w.0))
             .collect();
         if bodies.is_empty() {
             return None;
@@ -95,7 +105,16 @@ impl FieldShapes {
                 })
             })
             .collect();
-        Some(FieldShapes { colliders })
+        Some(FieldShapes { colliders, warm })
+    }
+
+    /// The temperature of the hottest body with one whose surface is at
+    /// most `reach` from `at` (or that holds it), or `None` when none is.
+    fn touching_temperature(&self, state: &FrameState, at: Vec3, reach: f32) -> Option<f32> {
+        (self.warm.iter())
+            .filter(|(body, _)| self.distance(state, *body, at) <= reach)
+            .map(|w| w.1)
+            .reduce(f32::max)
     }
 
     /// How far `at` is from `body`'s surface where `state` has the body:
@@ -161,6 +180,15 @@ impl<'a> Fields<'a> {
 
     /// The highest smoke temperature any domain holds at `at`; 0 (the
     /// ambient air) outside them all or without smoke.
+    /// The temperature of the surroundings at `at` for melting material:
+    /// a body with a temperature that the point touches (within `reach`),
+    /// else the hottest smoke there (0 outside every domain).
+    pub(crate) fn surroundings(&self, at: Vec3, reach: f32) -> f32 {
+        self.shapes
+            .and_then(|(shapes, state)| shapes.touching_temperature(state, at, reach))
+            .unwrap_or_else(|| self.hottest_smoke(at))
+    }
+
     pub(crate) fn hottest_smoke(&self, at: Vec3) -> f32 {
         self.smoke
             .map_or(0.0, |(world, grids)| world.hottest(grids, at))

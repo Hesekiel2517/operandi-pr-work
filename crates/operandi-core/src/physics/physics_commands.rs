@@ -423,6 +423,7 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
             },
         ),
         "linkClosed" => BodyEdit::LinkClosed(boolean(a)?),
+        "temperature" => BodyEdit::Temperature(number(a)?),
         other => return Err(format!("Unknown body setting {other}")),
     })
 }
@@ -589,7 +590,7 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
         .iter()
         .filter_map(|item| {
             let b = item.physics_body()?;
-            Some(json!({
+            let mut row = json!({
                 "item": item.id,
                 "name": item.name,
                 "type": b.role.word(),
@@ -615,7 +616,10 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "goalTurn": b.goal_turn,
                 "link": b.link,
                 "linkClosed": b.link_closed,
-            }))
+            });
+            // Apart: one json! this long passes the macro's recursion limit.
+            row["temperature"] = json!(b.temperature);
+            Some(row)
         })
         .collect();
     let constraints = crate::physics_constraint_commands::query(e);

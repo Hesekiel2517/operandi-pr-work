@@ -95,6 +95,7 @@ pub fn body(id: u64, kind: BodyKind, position: Vec3) -> BodyDesc {
         may_sleep: true,
         start_asleep: false,
         reshape: None,
+        temperature: 0.0,
     }
 }
 

@@ -234,7 +234,22 @@ pub struct PhysicsBody {
     /// tank's track, a necklace).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub link_closed: bool,
+    /// Kelvin above the air, as smoke's temperature: melting material
+    /// that touches the body takes on this temperature (a hot plate, an
+    /// iron, a cold mould). 0 is the air's own (scene feature
+    /// `body_temperature`, PHYS-Q63).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub temperature: f64,
 }
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// Kelvin a body's temperature stays within, either way from the air's.
+pub const BODY_TEMPERATURE_RANGE: std::ops::RangeInclusive<f64> =
+    -crate::physics_continua_melting::MAX_MELTING_POINT
+        ..=crate::physics_continua_melting::MAX_MELTING_POINT;
 
 /// A goal's pull until it is set, 1/s² (about a 1.6 Hz spring).
 pub const DEFAULT_GOAL_STIFFNESS: f64 = 100.0;
@@ -286,6 +301,7 @@ impl Default for PhysicsBody {
             goal_turn: false,
             link: None,
             link_closed: false,
+            temperature: 0.0,
         }
     }
 }
@@ -448,6 +464,8 @@ pub enum BodyEdit {
     /// The constraint item that joins an Instancer's copies, or none.
     Link(Option<u64>),
     LinkClosed(bool),
+    /// Kelvin above the air that melting material touching it takes on.
+    Temperature(f64),
 }
 
 impl BodyEdit {
@@ -477,6 +495,7 @@ impl BodyEdit {
             BodyEdit::GoalTurn(_) => "Goal Turns",
             BodyEdit::Link(_) => "Link Copies",
             BodyEdit::LinkClosed(_) => "Close the Loop",
+            BodyEdit::Temperature(_) => "Body Temperature",
         }
     }
 
@@ -513,6 +532,7 @@ impl BodyEdit {
             BodyEdit::Spin(v) => speed("Start Spin", *v),
             BodyEdit::GoalStiffness(v) => range("Goal Strength", *v, &GOAL_RANGE),
             BodyEdit::GoalDamping(v) => range("Goal Damping", *v, &GOAL_RANGE),
+            BodyEdit::Temperature(v) => range("Temperature", *v, &BODY_TEMPERATURE_RANGE),
             _ => Ok(()),
         }
     }
@@ -542,6 +562,7 @@ impl BodyEdit {
             BodyEdit::GoalTurn(v) => body.goal_turn = v,
             BodyEdit::Link(v) => body.link = v,
             BodyEdit::LinkClosed(v) => body.link_closed = v,
+            BodyEdit::Temperature(v) => body.temperature = v,
         }
     }
 }
@@ -848,4 +869,11 @@ pub(crate) fn has_replica_links(scene: &crate::Scene) -> bool {
     (scene.items.iter())
         .filter_map(|i| i.physics_body())
         .any(|b| b.link.is_some() || b.link_closed)
+}
+
+/// Whether a body has a temperature (scene feature `body_temperature`).
+pub(crate) fn has_body_temperature(scene: &crate::Scene) -> bool {
+    (scene.items.iter())
+        .filter_map(|i| i.physics_body())
+        .any(|b| b.temperature != 0.0)
 }

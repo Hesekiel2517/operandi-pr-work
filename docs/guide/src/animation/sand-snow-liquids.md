@@ -70,7 +70,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 - **Melting Point**: the temperature, in kelvin above the air, where the material is half molten.
 - **Softening Range**: how many kelvin it takes to go from solid to fully molten. Wide makes it soften slowly, like butter; 0 melts it at once, like ice.
 - **Melt Viscosity**: how thick the melt is, in Pa·s. Wax is about 0.01, honey 10.
-- **Heat Exchange**: how fast a point takes on the temperature around it, per second. Inside a fire or hot smoke that is the hottest one there; outside, the air cools it back toward 0.
+- **Heat Exchange**: how fast a point takes on the temperature around it, per second. Touching a body with a **Temperature** (on its Physics tab) that is the body's; inside a fire or hot smoke it is the hottest one there; elsewhere the air cools it back toward 0.
 - **Heat Conduction**: how fast heat spreads from point to point inside the material, per second.
 
 While a point is molten it forgets its shape and flows; once it is solid again it holds the shape it has then. Melts off forgets these settings (undo brings them back). The **temperature** value can be read in rules as `@temperature`, for example to colour hot points.
@@ -143,5 +143,5 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 - While a Dynamic body is near, material with Push Bodies takes at least 20 steps a frame (at 24 frames per second) and runs on the CPU, so it is slower than without.
 - To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
 - To add spray, foam and bubbles to a liquid, add [Whitewater](whitewater.md).
-- Melting is heated only by smoke and fire, and by rules or a start temperature; a hot body doesn't heat it, and the melting material doesn't heat or cool the smoke. A molten layer thinner than about two grid cells (Resolution × 2) stays put instead of dripping: give a drip a few cells or use a finer Resolution. Melting runs on the CPU.
+- Melting is heated by smoke and fire, by bodies with a Temperature, and by rules or a start temperature. The melting material doesn't heat or cool the smoke or the bodies. A molten layer thinner than about two grid cells (Resolution × 2) stays put instead of dripping: give a drip a few cells or use a finer Resolution. Melting runs on the CPU.
 - Names, defaults and ranges are Operandi's own and may still change.
