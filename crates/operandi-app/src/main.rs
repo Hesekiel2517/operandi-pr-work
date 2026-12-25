@@ -506,6 +506,8 @@ struct PanelPopovers {
     offsets: Option<window_layout::popover_offset::PopoverOffsets>,
     /// The popover whose title strip is being dragged (popover_offset.rs).
     moved: Option<panel_popover::PopPanel>,
+    /// Cmd+F's search window (find_window/).
+    find: window_layout::find_window::Find,
     /// The tab each toolbox popover showed last (tool_set_popover.rs).
     tool_tabs: Vec<(toolbox::ToolSet, toolbox::Category)>,
     /// Mesh Constraint's popover (background_ui.rs).
@@ -835,6 +837,8 @@ operandi_state! {
     /// is next drawn.
     focus_command_line: bool,
     show_diagnostics: bool,
+    /// The Tips window (tips_window/).
+    tips: window_layout::tips_window::TipsWindow,
     /// Help > About Operandi (about.rs).
     show_about: bool,
     /// Text a command wants on the clipboard; the next frame copies it
@@ -2890,6 +2894,11 @@ impl Operandi {
         if self.uv_view_frame(selection) {
             return;
         }
+        self.frame_views(selection);
+    }
+
+    /// Frames the 3D view on everything, or on the selection.
+    pub(crate) fn frame_views(&mut self, selection: bool) {
         // Frame what the views show: an open tool's preview included, and
         // for items with a Mesh Stack their result (AR-01), not their Base
         // Mesh, which may be empty.

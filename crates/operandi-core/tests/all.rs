@@ -176,6 +176,8 @@ mod big_scene_save;
 mod boolean_smoothed_cuts;
 #[path = "booleans.rs"]
 mod booleans;
+#[path = "borrowed_selection.rs"]
+mod borrowed_selection;
 #[path = "box_haul.rs"]
 mod box_haul;
 #[path = "bridge_clean_spec.rs"]
@@ -1401,6 +1403,8 @@ mod shader_layer_menu;
 mod shader_settings;
 #[path = "shader_tree_stale_selection.rs"]
 mod shader_tree_stale_selection;
+#[path = "shapes_on_work_plane.rs"]
+mod shapes_on_work_plane;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
 #[path = "shots.rs"]
