@@ -83,6 +83,17 @@ auto = true
     assert!(!p.buttons[0].auto && p.buttons[1].auto);
 }
 
+/// A command only the app has (it needs its window) is Operandi's too; a
+/// misspelled one still refuses the kit.
+#[test]
+fn a_menu_can_name_a_command_only_the_app_has() {
+    let with = |line: &str| UI_KIT.replacen("operandi.kit.manager", line, 1);
+    let popover = with("operandi.panel.popover panel:kit.ui_toy.link");
+    assert_eq!(KitManifest::parse(&popover).unwrap().menus.len(), 2);
+    let e = KitManifest::parse(&with("operandi.panel.popovr panel:x")).unwrap_err();
+    assert!(e.contains("nor an Operandi command"), "{e}");
+}
+
 #[test]
 fn bad_menus_and_panels_are_refused_with_a_reason() {
     let bad = |from: &str, to: &str, says: &str| {

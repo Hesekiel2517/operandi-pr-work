@@ -21,6 +21,9 @@ pub const CALLS: &[&str] = &[
     "material_set",
     "mesh_check",
     "meshop_set",
+    "render_outputs_get",
+    "render_settings_get",
+    "scene_info",
     "select",
     "selection_op",
     "shader_layer_add",
@@ -34,12 +37,35 @@ pub const CALLS: &[&str] = &[
 /// tool answers; calls that change the scene answer with the selection
 /// afterwards (mode, active item and each mode's list), plus what they
 /// made (`environment`, `layer`).
+///
+/// A refused call leaves `e` as it was, as the tool does: one is several
+/// commands (`select` opens a selection gesture, `tool_run` a tool), and
+/// stopping halfway would leave the app inside it.
 pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
+    match name {
+        "item_get" => crate::properties::item_get(e, args),
+        "scene_info" => {
+            let mut info = crate::bridge::scene_info_of(e);
+            crate::scene_info_filter::apply(&mut info, args)?;
+            Ok(info)
+        }
+        "mesh_check" => crate::mesh_check::mesh_check(e, args),
+        "material_get" => crate::shading::material_get(e, args),
+        "render_outputs_get" => crate::render_outputs::outputs_get(e, args),
+        "render_settings_get" => crate::properties::render_settings_get(e, args),
+        "shader_tree_get" => crate::shading::tree_get(e, args),
+        _ => {
+            let mut staged = e.clone();
+            let answer = change(&mut staged, name, args)?;
+            *e = staged;
+            Ok(answer)
+        }
+    }
+}
+
+/// [`call`]'s calls that change the scene.
+fn change(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Value> {
     let changed = match name {
-        "item_get" => return crate::properties::item_get(e, args),
-        "mesh_check" => return crate::mesh_check::mesh_check(e, args),
-        "material_get" => return crate::shading::material_get(e, args),
-        "shader_tree_get" => return crate::shading::tree_get(e, args),
         "environment_set" => {
             let id = crate::environment::environment_set(e, args)?;
             let mut out = crate::bridge::selection_json(e);
@@ -74,17 +100,24 @@ pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Val
 
 /// An editor as a script's host with the bridge's calls: what
 /// `python_run` runs scripts on.
-pub struct BridgeHost<'a>(pub &'a mut Editor);
+pub struct BridgeHost<'a> {
+    pub editor: &'a mut Editor,
+    /// The kits whose functions its lines may run.
+    pub kits: &'a operandi_kit_host::KitCalls,
+}
 
 impl operandi_python::Host for BridgeHost<'_> {
     fn run(&mut self, line: &str) -> std::result::Result<Option<String>, String> {
-        operandi_python::EditorHost(self.0).run(line)
+        operandi_python::EditorHost(self.editor).run(line)
     }
     fn editor(&mut self) -> &mut Editor {
-        self.0
+        self.editor
+    }
+    fn kit_script(&mut self, line: &str) -> Option<Result<operandi_python::Script>> {
+        self.kits.line(self.editor, line)
     }
     fn bridge(&mut self, name: &str, args: &Map<String, Value>) -> Result<Value> {
-        call(self.0, name, args)
+        call(self.editor, name, args)
     }
 }
 

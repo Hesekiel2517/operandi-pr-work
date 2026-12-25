@@ -359,7 +359,7 @@ impl Operandi {
         }
     }
 
-    fn render_progress(&self) -> Value {
+    pub(super) fn render_progress(&self) -> Value {
         match self.render.control() {
             Some(c) => {
                 let p = c.progress();
@@ -415,6 +415,7 @@ impl Operandi {
                 ..Default::default()
             },
             attached: true,
+            kits: self.kit_pythons.workers.calls(),
         };
         let response = protocol::handle(&mut bridge, &message);
         self.editor = bridge.editor;
@@ -610,18 +611,7 @@ impl Operandi {
             Ok(image) => image,
             Err(e) => return protocol::refusal(message, &e),
         };
-        let mut status = json!({
-            "rendering": self.render.busy(),
-            "path": self.render.rendering_to.as_ref().filter(|_| self.render.busy()),
-            "progress": self.render_progress(),
-            "last": match &self.render.last {
-                None => Value::Null,
-                Some(_) => match render_outcome(&self.render) {
-                    Ok(v) => v,
-                    Err(e) => json!({"error": e}),
-                },
-            },
-        });
+        let mut status = self.render_status_answer();
         if let Some(max) = image
             && let Some(Ok(done)) = &self.render.last
         {
@@ -652,6 +642,7 @@ impl Operandi {
         let mut bridge = operandi_mcp::Bridge {
             editor: std::mem::take(&mut self.editor),
             attached: true,
+            kits: self.kit_pythons.workers.calls(),
             ..Default::default()
         };
         let response = protocol::handle(&mut bridge, message);
@@ -1328,7 +1319,9 @@ fn samples_asked(render: &crate::render_ui::RenderState) -> Option<u32> {
 }
 
 /// The last render as an MCP result.
-fn render_outcome(render: &crate::render_ui::RenderState) -> std::result::Result<Value, String> {
+pub(super) fn render_outcome(
+    render: &crate::render_ui::RenderState,
+) -> std::result::Result<Value, String> {
     match &render.last {
         Some(Ok(done)) => Ok(json!({
             "status": "done",

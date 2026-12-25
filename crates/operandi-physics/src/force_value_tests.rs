@@ -8,6 +8,11 @@ use crate::*;
 
 const H: f32 = 0.01;
 
+/// No smoke for Flow forces to read.
+fn still() -> crate::rule_fields::Fields<'static> {
+    Default::default()
+}
+
 fn up(by_value: Option<&str>) -> ForceField {
     let force = ForceDesc {
         id: ForceId(1),
@@ -43,7 +48,8 @@ fn probes(n: usize) -> Vec<Probe> {
 fn a_force_pushes_each_point_by_its_value() {
     let mut values = Values::default();
     *values.channel_mut("windy", 4) = vec![1.0, 0.5, 0.0, 3.0];
-    let pushes = up(Some("windy")).pushes_on_points(&probes(4), Some(&values), 2, 1.0, H);
+    let pushes =
+        up(Some("windy")).pushes_on_points(&probes(4), (Some(&values), &still()), 2, 1.0, H);
     let ys: Vec<f32> = pushes.iter().map(|p| p.linear[1]).collect();
     let full = 10.0 * H;
     for (y, want) in ys.iter().zip([full, 0.5 * full, 0.0, full]) {
@@ -55,9 +61,9 @@ fn a_force_pushes_each_point_by_its_value() {
 fn without_the_value_or_values_nothing_is_pushed() {
     let field = up(Some("windy"));
     let none = Values::default();
-    let pushes = field.pushes_on_points(&probes(2), Some(&none), 2, 1.0, H);
+    let pushes = field.pushes_on_points(&probes(2), (Some(&none), &still()), 2, 1.0, H);
     assert!(pushes.iter().all(|p| p.is_zero()), "no such value");
-    let pushes = field.pushes_on_points(&probes(2), None, 2, 1.0, H);
+    let pushes = field.pushes_on_points(&probes(2), (None, &still()), 2, 1.0, H);
     assert!(pushes.iter().all(|p| p.is_zero()), "no values at all");
     assert!(field.pushes(&probes(1), 2, 1.0, H)[0].is_zero(), "a body");
     assert!(field.by_value());
@@ -66,7 +72,7 @@ fn without_the_value_or_values_nothing_is_pushed() {
 #[test]
 fn a_force_without_scale_by_value_pushes_all() {
     let field = up(None);
-    let pushes = field.pushes_on_points(&probes(2), None, 2, 1.0, H);
+    let pushes = field.pushes_on_points(&probes(2), (None, &still()), 2, 1.0, H);
     assert!(pushes.iter().all(|p| (p.linear[1] - 10.0 * H).abs() < 1e-6));
     assert!(!field.by_value());
 }

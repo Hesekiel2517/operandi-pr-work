@@ -26,11 +26,12 @@ key = "Ctrl+Shift+P"                  # optional, not used yet
 - `command` is one of the kit's own `[[command]]`s or an Operandi command,
   with arguments. Another kit's commands are refused. The entry is greyed,
   with the reason in its tooltip, when the line can't run now.
-- Kits add to the Kits menu only. A path starting with one of Operandi's
-  own menus (`File/`, `Render/` ...) is refused.
+- `[[menu]]` adds to the Kits menu only. A path starting with one of
+  Operandi's own menus (`File/`, `Render/` ...) is refused; use a
+  [form](forms-and-keys.md) for those.
 - At most three submenus deep; the same path twice is refused.
-- `key` is checked and kept but not used yet: shortcuts come from the
-  Input Map.
+- `key` is checked and kept but not used: a kit's keys come from
+  [`[[keymap]]`](forms-and-keys.md#keys).
 
 ## Panels
 
@@ -67,7 +68,11 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   side by side. Run the line again to close it.
 - A button runs its line, adding `key:value` for each panel value whose key
   is an argument of that command (a kit command's `[[command.arg]]`s, or an
-  Operandi command's own arguments) and isn't on the line already.
+  Operandi command's own arguments) and isn't on the line already. A
+  `[[python.command]]` gets a choice as its index and a percentage as shown
+  (50). A `[[command]]` or an Operandi command gets what its argument's type
+  asks for: a `choice` the chosen name, a `percent` the fraction (0.5).
+  Give the panel's choice the same names as the argument's.
 - A button with `auto = true` isn't shown: the panel applies itself. It
   runs whenever you change one of the panel's values, once you let go of
   the mouse, so a dragged number runs it once.
@@ -77,6 +82,9 @@ icon = "duplicate-item"     # optional: a built-in icon, by its icon-grid name
   button that fills in the path. Add `extensions` to filter by file type,
   `save = true` to pick a new file, or `folder = true` to pick a folder.
   A field can't be called `status`.
+- A button that runs one of the kit's own commands is grey while the
+  command can't run, with the reason in its tooltip. The kit decides when:
+  see [Grey out or light a button](python.md#grey-out-or-light-a-button).
 - A panel needs a field, a button or a status.
 - **Sections:** a value or button with `section` sits in that foldable
   section, its values above its buttons; rows without one come first,
@@ -132,6 +140,52 @@ label = "Access Token"
 kind = "text"
 remember = false            # starts at its default every time
 ```
+
+## A Preferences page
+
+Settings people choose once, such as where a program is installed, belong
+in the Preferences window. Each `[[setting]]` in `kit.toml` is one row of
+the kit's own page, **Preferences > Kits >** the kit's name:
+
+```toml
+[[setting]]
+key = "library"
+label = "Library Folder"
+kind = "file"
+folder = true
+hint = "Where the texture library is"
+
+[[setting]]
+key = "quality"
+label = "Preview Quality"
+kind = "choice"
+choices = ["Draft", "Good", "Best"]
+default = 1
+section = "Preview"
+```
+
+Your Python code reads and sets them by key:
+
+```python
+folder = operandi.settings.get("library")
+operandi.settings.set("quality", "Best")
+```
+
+- `get` gives the default from `kit.toml` until someone changes the row. A
+  choice is its place in the list, counting from 0. `set` takes the place
+  or the name.
+- `set` refuses a value that doesn't fit the row, such as text for a
+  number.
+- Angles are in radians and percentages are fractions (0.5 is 50 %).
+- A script or a key can set a row too: `pref.value kit.my_kit.quality Best`.
+  With `?` in place of the value it answers what the row holds.
+- **Reset Panel** puts the rows back to your defaults. Anything else your
+  kit keeps with `operandi.settings` stays.
+- The page is there while the kit is on. Turning the kit off keeps the
+  values.
+
+The rows and their fields are in the [kit.toml
+reference](manifest.md#setting).
 
 ## Pictures in a panel
 
@@ -225,5 +279,6 @@ to the selected layer, or to all layers if none is selected.
 ## Related
 
 - [Tutorial 1: your first kit](first-kit.md) and [Tutorial 2: a panel with Python behind it](python-panel.md)
+- [Kit forms and keys](forms-and-keys.md)
 - [Kit views](views.md)
 - [kit.toml reference](manifest.md#panel)

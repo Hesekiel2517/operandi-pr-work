@@ -63,7 +63,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         ).undo(),
     script("edge.join", Modeling, "Joins the selected edges (average:true averages them).")
         .headless(
-            "Join each selected edge's ends.",
+            "Join the selected edges in pairs, by selection order from the last one back.",
             &[jopt(
             "average",
             "boolean",

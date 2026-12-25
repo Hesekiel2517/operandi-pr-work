@@ -10,6 +10,9 @@ pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
 pub(crate) mod floating;
 pub(crate) mod floating_level;
+pub(crate) mod floating_props;
+#[cfg(test)]
+pub(crate) mod floating_props_tests;
 pub(crate) mod form;
 pub(crate) mod form_app;
 pub(crate) mod form_editor;
@@ -45,6 +48,7 @@ pub(crate) mod layouts_edit;
 pub(crate) mod layouts_edit_tests;
 #[cfg(test)]
 pub(crate) mod layouts_tests;
+pub(crate) mod mode_bar_kits;
 #[cfg(test)]
 pub(crate) mod mode_bar_on_text_tests;
 pub(crate) mod mode_bar_overflow;
@@ -53,6 +57,9 @@ pub(crate) mod narrow_window_tests;
 pub(crate) mod nested_buttons;
 #[cfg(test)]
 pub(crate) mod nested_buttons_tests;
+pub(crate) mod option_popovers;
+#[cfg(test)]
+pub(crate) mod option_popovers_tests;
 pub(crate) mod option_row;
 pub(crate) mod palettes;
 #[cfg(test)]
@@ -91,6 +98,7 @@ pub(crate) mod selection_toggles;
 pub(crate) mod selection_toggles_tests;
 pub(crate) mod side_copies;
 pub(crate) mod side_tabs;
+pub(crate) mod symmetry_popover;
 pub(crate) mod tool_form;
 pub(crate) mod tool_form_haul;
 pub(crate) mod tool_set_cycle;
@@ -149,6 +157,7 @@ pub(crate) mod window_pie;
 #[cfg(test)]
 pub(crate) mod window_pie_tests;
 pub(crate) mod window_state;
+pub(crate) mod work_plane_popover;
 pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;

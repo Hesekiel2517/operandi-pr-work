@@ -13,6 +13,7 @@ older kits can't do:
 | Word that the scene changed | `scene.events@1` | [Try a live tool and panel](#try-a-live-tool-and-panel) |
 | Channel drivers and Schematic modifiers | `scene.channels.driver@1` | [Run channel drivers](#run-channel-drivers-in-the-schematic) |
 | Mesh operations that move points and keep UVs and materials | `mesh.positions@1` | [Run a Mesh Stack callback](#run-a-mesh-stack-callback) |
+| Mesh operations that change anything in a mesh | none: `effect = "mesh"` says it | [Whole meshes](mesh-packet.md) |
 | Items that draw themselves | `item.draw@1` | [Item kinds](items.md#items-that-draw-themselves-api-4) |
 
 **This part is still changing.** For a kit you want to share widely, use
@@ -385,6 +386,9 @@ The Python worker requests `tool.input@1`, `ui.widget@1`, `scene.events@1`
 and `scene.channels.edit@1` in its manifest. The host still verifies the
 request's document, generation and revision. The edit capability permits
 built-in item channel edits. Event replies are read-only acknowledgements.
+For a tool that changes a mesh, a `[[tool]]` table is less work: see
+[modeling tools](tools.md).
+
 ## Run channel drivers in the Schematic
 
 A channel driver reads sampled channels and supplies values to other channels.
@@ -527,6 +531,10 @@ positions. It keeps the saved type ID `toy_ops.lift.item` and the
   step passes its input through. When the kit is available again, the
   same fields return to Properties. Freeze bakes a resolved result that
   you can use with the kit off.
+
+A step that adds, removes or retags anything uses `effect = "mesh"`
+instead: [steps that get the whole
+mesh](mesh-operations.md#steps-that-get-the-whole-mesh).
 
 Existing API 2 Python kits keep using `function(mesh, values, time)`.
 To exercise both installed API 4 callbacks on macOS or Linux, run

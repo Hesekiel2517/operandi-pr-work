@@ -99,7 +99,9 @@ fn value(name: &str, kind: &str, text: &str) -> Result<Value> {
             .map_err(|_| bad("a whole number"))?,
         // A Mesh Stack row (op:<item>:<op>, op:<item>:base): the command
         // checks it.
-        "item reference" if text.trim().starts_with("op:") => Value::String(text.trim().to_owned()),
+        "item reference" if ["op:", "selop:"].iter().any(|p| text.trim().starts_with(p)) => {
+            Value::String(text.trim().to_owned())
+        }
         "item reference" => integer(text)?,
         "number" => number(text)?,
         "boolean" => boolean(text)?,

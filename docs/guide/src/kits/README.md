@@ -30,8 +30,13 @@ tutorial closest to what you want.
 | A button that runs a few existing commands | `[[command]]` | 2 | [Kit commands](commands.md) |
 | A command that works something out | `[python]`, `[[python.command]]` | 2 | [The Python part](python.md) |
 | Entries in the **Kits** menu, a panel | `[[menu]]`, `[[panel]]` | 2 | [Menus and panels](ui.md) |
+| Buttons in Operandi's own menus, toolbox and pies; keys | `[[form]]`, `[[keymap]]` | 2 | [Forms and keys](forms-and-keys.md) |
+| Rows and buttons in an item's or a tool's Properties | `[[properties]]` | 2 | [Sections in Properties](forms-and-keys.md#sections-in-properties) |
+| A page in the Preferences window | `[[setting]]` | 2 | [A Preferences page](ui.md#a-preferences-page) |
 | A pane in the layout with a picture or a stack of layers | `[[view]]` | 2 | [Kit views](views.md) |
 | An operation in the Mesh Stack | `[[meshop]]` | 2 | [Mesh operations](mesh-operations.md) |
+| A selection rule for the steps in the Mesh Stack | `[[selection_op]]` | 4 | [Selection steps](selection-steps.md) |
+| To read or change UVs, weights, colors or morphs | `operandi.mesh_read` | 2 | [Whole meshes](mesh-packet.md) |
 | A link to another program | `[python]`, `[permissions]` | 2 | [Timers and threads](python.md#timers-and-threads) |
 | A new file type to import | `[[importer]]` | 1 | [Importers](importers.md) |
 | A way to export | `[python]` and a panel | 2 | [Reading the scene](scene-data.md) |
@@ -39,7 +44,8 @@ tutorial closest to what you want.
 | A new kind of material | `[[material]]` | 3 | [Kit materials](materials.md) |
 | Another renderer | `[[renderer]]` | 3 | [Renderers](renderers.md) |
 | A Hydra renderer plug-in | `[hydra]` | 3 | [kit.toml reference](manifest.md#hydra) |
-| A tool you drag in the 3D view, a channel driver, an item that draws itself | a worker | 4 | [API 4 worker kits](api4-contract.md) |
+| A modeling tool with drags, handles and Tool Properties | `[[tool]]` | 4 | [Modeling tools](tools.md) |
+| A channel driver, an item that draws itself, a tool that reacts to every click | a worker | 4 | [API 4 worker kits](api4-contract.md) |
 
 **API** is the `api_version` your `kit.toml` needs. Write the lowest one
 that has everything you use, so the kit runs on more versions of Operandi.
@@ -51,13 +57,12 @@ changing.
 
 Knowing this before you start saves an afternoon:
 
-- add entries to Operandi's own menus, to **File > Export**, or set keys.
-  A person can put a kit's command on any menu or key themselves;
+- add a file type to **File > Export**;
+- bring its own icons;
 - dock a panel into the layout (a view can);
-- open dialogs or show progress bars, except while importing;
-- read which points, edges or polygons are selected from Python. A mesh
-  operation can have a **Selection** input;
-- be told when something changes in the scene, outside API 4;
+- draw its own dialogs. It can ask through Operandi's
+  (`operandi.ask_values` and others in the
+  [Python reference](../scripting/python-reference.md));
 - add compiled plug-ins to Operandi itself. That code goes in a helper
   program.
 
@@ -82,6 +87,10 @@ Knowing this before you start saves an afternoon:
 | [`tri_import`](https://github.com/operandi3d/operandi/tree/main/examples/kits/tri_import) | Tutorial 4: a Python helper importer plus a command (API 2). |
 | [`off_import`](https://github.com/operandi3d/operandi/tree/main/examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`command_macro`](https://github.com/operandi3d/operandi/tree/main/examples/kits/command_macro) | Commands only, no helper (API 2). |
+| [`block_shop`](https://github.com/operandi3d/operandi/tree/main/examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key, no code (API 2). |
+| [`panel_press`](https://github.com/operandi3d/operandi/tree/main/examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
+| [`stud_placer`](https://github.com/operandi3d/operandi/tree/main/examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`same_way`](https://github.com/operandi3d/operandi/tree/main/examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`snapshot_preview`](https://github.com/operandi3d/operandi/tree/main/examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
 | [`fixtures/kits/reference_demo`](https://github.com/operandi3d/operandi/tree/main/fixtures/kits/reference_demo) | A hand-written reference-style kit for `operandi.kit.check`. |
 

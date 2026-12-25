@@ -1,3 +1,33 @@
+== in-repo/examples/block_shop
+install: Installed kit block_shop, off. Turn it on with operandi.kit.enable id:block_shop if you trust it: kits can run programs.
+list: 1 kits: block_shop 1.0.0 (off, commands block_shop.blockout)
+turn on
+  said "Kit block_shop is on: commands block_shop.blockout" refused false
+  finished true undo steps [] items 1
+problems: []
+command Help: block_shop.blockout [name:text=Blockout] — Adds an empty mesh to block out in, named Blockout. [undoable, runs without a window, undoable]
+form kit.block_shop.itemMenu slot Some("menu.item")
+form kit.block_shop.modeBar slot Some("bar.mode")
+form kit.block_shop.pie slot None
+form kit.block_shop.tab slot None
+properties item:mesh "Block" in "Blocks": ["rotOrder"] ["block_shop.blockout"]
+tab "Blocks" Model -> kit.block_shop.tab
+key Ctrl+Shift+Alt+B -> operandi.pie.open kit.block_shop.pie: Works
+after use:
+command Help: block_shop.blockout [name:text=Blockout] — Adds an empty mesh to block out in, named Blockout. [undoable, runs without a window, undoable]
+form kit.block_shop.itemMenu slot Some("menu.item")
+form kit.block_shop.modeBar slot Some("bar.mode")
+form kit.block_shop.pie slot None
+form kit.block_shop.tab slot None
+properties item:mesh "Block" in "Blocks": ["rotOrder"] ["block_shop.blockout"]
+tab "Blocks" Model -> kit.block_shop.tab
+key Ctrl+Shift+Alt+B -> operandi.pie.open kit.block_shop.pie: Works
+turn off
+  said "Kit block_shop is off" refused false
+  finished true undo steps [] items 1
+after a restart: 1 kits: block_shop 1.0.0 (on, commands block_shop.blockout)
+remove: Removed kit block_shop
+
 == in-repo/examples/command_macro
 install: Installed kit command_macro, off. Turn it on with operandi.kit.enable id:command_macro if you trust it: kits can run programs.
 list: 1 kits: command_macro 1.0.0 (off, commands command_macro.pair macroDemo.namedMesh)
@@ -147,6 +177,14 @@ turn off
 after a restart: 1 kits: off_import 1.0.0 (on, imports .off)
 remove: Removed kit off_import
 
+== in-repo/examples/panel_press
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
+== in-repo/examples/same_way
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/save_reminder
 install: Installed kit save_reminder, off. Turn it on with operandi.kit.enable id:save_reminder if you trust it: kits can run programs.
 list: 1 kits: save_reminder 1.0.0 (off, Python, commands save_reminder.check)
@@ -241,6 +279,10 @@ turn off
   finished true undo steps [] items 2
 after a restart: 1 kits: spawn_points 1.0.0 (on, Python, commands spawn_points.export)
 remove: Removed kit spawn_points
+
+== in-repo/examples/stud_placer
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
 
 == in-repo/examples/tri_import
 install: Installed kit tri_import, off. Turn it on with operandi.kit.enable id:tri_import if you trust it: kits can run programs.

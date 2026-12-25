@@ -20,6 +20,8 @@
 //! nothing. A kit written for a newer contract is refused with a message
 //! saying which Operandi it needs, never half-loaded.
 use crate::Result;
+use crate::kits::kit_command_needs::Needs;
+use crate::kits::kit_commands::Effect;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
@@ -149,6 +151,21 @@ pub struct KitManifest {
     /// kit API 3; `kit_materials`).
     #[serde(default, rename = "material")]
     pub materials: Vec<MaterialKindDecl>,
+    /// Forms the kit adds to Operandi's menus, toolbox, toolbars and pies
+    /// (`[[form]]`, API 2; `kit_interface`).
+    #[serde(default, rename = "form")]
+    pub forms: Vec<crate::kits::kit_interface::FormDecl>,
+    /// Keys for command lines (`[[keymap]]`, API 2; `kit_interface`).
+    #[serde(default, rename = "keymap")]
+    pub keymaps: Vec<crate::kits::kit_interface::KeymapDecl>,
+    /// Sections in an item's or a tool's Properties (`[[properties]]`,
+    /// API 2; `kit_properties`).
+    #[serde(default)]
+    pub properties: Vec<crate::kits::kit_properties::SectionDecl>,
+    /// The kit's page in the Preferences window (`[[setting]]`, API 2;
+    /// `kit_setting_rows`).
+    #[serde(default, rename = "setting")]
+    pub settings: Vec<crate::kits::kit_setting_rows::SettingDecl>,
 }
 
 /// One `[[material]]`: a material kind a kit's renderer draws (an Octane
@@ -499,9 +516,21 @@ pub struct MeshOpDecl {
     /// Its result depends on the scene time.
     #[serde(default)]
     pub time: bool,
+    /// How much of the mesh the function gets (API 1 to 3). Without it,
+    /// the points and polygons alone.
+    #[serde(default)]
+    pub data: Option<MeshOpData>,
     /// Its values, in Properties order.
     #[serde(default, rename = "field")]
     pub fields: Vec<MeshOpField>,
+}
+
+/// `data = "full"`: the function gets an `operandi.Mesh` with every map,
+/// and what it leaves alone stays (mesh_packet.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MeshOpData {
+    Full,
 }
 
 pub(crate) fn check_meshop_decls<'a>(
@@ -591,6 +620,24 @@ pub struct PythonCommandDecl {
     /// the command runs after the script, as it always has.
     #[serde(default)]
     pub answers: bool,
+    /// `edit` when left out. `query` answers and changes nothing: a change
+    /// it tries is refused, so it never adds an undo step.
+    #[serde(default)]
+    pub effect: Option<Effect>,
+    /// When it can run; its buttons are grey otherwise.
+    #[serde(default)]
+    pub needs: Needs,
+}
+
+impl PythonCommandDecl {
+    pub fn is_query(&self) -> bool {
+        self.effect == Some(Effect::Query)
+    }
+
+    /// Its function's value reaches who ran it.
+    pub fn answers(&self) -> bool {
+        self.answers || self.is_query()
+    }
 }
 
 /// `[permissions]`: what the kit says it reaches outside its folder.
@@ -1004,6 +1051,14 @@ pub struct MeshOpField {
     pub port: Option<String>,
 }
 
+impl MeshOpField {
+    /// The least and most a `count` may be.
+    pub fn count_range(&self) -> (u32, u32) {
+        const MOST: u32 = 1000;
+        (self.min.unwrap_or(0), self.max.unwrap_or(MOST))
+    }
+}
+
 /// The kinds a field may be.
 pub const FIELD_KINDS: [&str; 10] = [
     "distance", "angle", "percent", "number", "count", "choice", "check", "text", "item", "items",
@@ -1090,7 +1145,7 @@ impl KitManifest {
 
     /// A `[[menu]]` command or `[[panel.button]]` line: the kit's own
     /// command (arguments it declares) or an Operandi command.
-    fn check_line(&self, line: &str, what: &str) -> Result<()> {
+    pub(super) fn check_line(&self, line: &str, what: &str) -> Result<()> {
         let head = line
             .split_whitespace()
             .next()
@@ -1115,7 +1170,9 @@ impl KitManifest {
                 ))
             };
         }
-        if crate::command_registry::find(head).is_some() {
+        if crate::command_registry::find(head).is_some()
+            || crate::command_registry::is_window_command(head)
+        {
             return Ok(());
         }
         Err(format!(
@@ -1145,6 +1202,13 @@ impl KitManifest {
             if c.label.trim().is_empty() {
                 return Err(format!("Command {} needs a label", c.name));
             }
+            if matches!(c.effect, Some(Effect::Ui | Effect::SideEffect)) {
+                return Err(format!(
+                    "Command {}: effect is \"edit\" or \"query\" here",
+                    c.name
+                ));
+            }
+            c.needs.check(&c.name)?;
             for a in &c.args {
                 if a.is_empty() || !a.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_') {
                     return Err(format!(
@@ -1417,10 +1481,11 @@ impl KitManifest {
             || !self.menus.is_empty()
             || !self.panels.is_empty()
             || !self.views.is_empty()
+            || !self.settings.is_empty()
             || !self.permissions.is_empty();
         if api2 && k.api_version < 2 {
             return Err(
-                "[python], [[meshop]], [[menu]], [[panel]], [[view]] and [permissions] need api_version = 2"
+                "[python], [[meshop]], [[menu]], [[panel]], [[view]], [[setting]] and [permissions] need api_version = 2"
                     .into(),
             );
         }
@@ -1435,6 +1500,9 @@ impl KitManifest {
         self.check_menus()?;
         self.check_panels()?;
         self.check_views()?;
+        self.check_interface()?;
+        self.check_properties()?;
+        crate::kits::kit_setting_rows::check_decls(&self.settings)?;
         let mut seen = std::collections::BTreeSet::new();
         for imp in &self.importers {
             if imp.label.trim().is_empty() {
@@ -1686,7 +1754,11 @@ pub(crate) fn check_item_decls(items: &[ItemKindDecl]) -> Result<()> {
 /// Checks `[[meshop.field]]` or `[[importer.option]]` tables: keys are
 /// letters, digits or `_` and unique, kinds are among `kinds`, a choice
 /// has choices, and each default fits its kind. Errors start with `owner`.
-fn check_fields(owner: &str, fields: &[MeshOpField], kinds: &[&str]) -> Result<()> {
+pub(crate) fn check_fields<'a>(
+    owner: &str,
+    fields: impl IntoIterator<Item = &'a MeshOpField>,
+    kinds: &[&str],
+) -> Result<()> {
     let mut keys = std::collections::BTreeSet::new();
     for field in fields {
         if field.key.is_empty()
@@ -1746,7 +1818,7 @@ fn check_helpers(helper: &BTreeMap<String, String>) -> Result<()> {
 
 /// Lower-case letters, digits and `_`, starting with a letter, at most
 /// [`MAX_ID_LEN`] long: the shape of kit ids and renderer names.
-fn id_shaped(id: &str) -> bool {
+pub(super) fn id_shaped(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ID_LEN
         && id.starts_with(|c: char| c.is_ascii_lowercase())
@@ -1797,7 +1869,7 @@ fn check_extension(ext: &str) -> Result<()> {
 }
 
 /// A relative path that stays inside the kit's folder.
-pub(crate) fn check_inside(path: &str) -> Result<()> {
+pub fn check_inside(path: &str) -> Result<()> {
     let p = Path::new(path);
     let inside = !path.is_empty()
         && !path.contains('\\')

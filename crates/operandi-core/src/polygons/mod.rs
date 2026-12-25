@@ -13,6 +13,7 @@ pub(crate) mod convex_partition;
 pub mod correspondence;
 pub mod detriangulate;
 pub mod extrude;
+pub mod extrude_curve_ribbon;
 pub(crate) mod extrude_weld;
 pub mod falloff_topology;
 pub mod fix_black_dots;

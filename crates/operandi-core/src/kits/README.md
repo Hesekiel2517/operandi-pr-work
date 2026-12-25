@@ -17,18 +17,40 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 - `kit_import.rs` (+ `kit_progress.rs`, `kit_structure.rs`): importers and
   helper protocol 1.
 - `command_query.rs`: the commands there are, kits' ones included, as JSON.
+- `kit_command_needs.rs`: what a command needs before it can run.
 - `kit_commands.rs`, `kit_meshop.rs`, `kit_panel.rs`, `kit_fields.rs`:
   kit API 2 (commands, mesh ops, panels and their values).
+- `kit_settings.rs`, `kit_setting_rows.rs`: what a kit keeps between
+  sessions, and the `[[setting]]` rows of its Preferences page.
+- `kit_interface.rs`, `kit_properties.rs`: what a kit adds to Operandi's
+  own menus and bars (`[[form]]`, `[[keymap]]`) and to Properties
+  (`[[properties]]`).
 - `kit_render.rs`, `render_snapshot.rs` ("ORS"), `kit_live.rs`,
   `live_delta.rs`, `render_renderer.rs`: kit renderers and helper
   protocol 2.
+- `kit_settings.rs`: what a kit keeps between sessions (what it keeps in
+  the scene is `scene_items/kit_scene_data.rs`).
+- `kit_selection_op.rs`: `[[selection_op]]`, a kit's rule for a Mesh Stack
+  step's Selection. A row holds a `KitPick` (`SelKind::Kit`), which keeps
+  its values with the kit off, and the last answers per mesh, so drawing
+  never waits for the kit.
+- `kit_tool_decl.rs`, `kit_tools.rs`, `kit_tool_background.rs`: `[[tool]]`,
+  a modeling tool from a kit. Its live preview is
+  `editor/preview_kit.rs`; the kit's process is asked by
+  `operandi-kit-host`.
+- `kit_tool_events.rs`: a `[[tool]]` with `events`, which hears presses,
+  drags and keys: its plan, its state and the events that wait. The live
+  tool is `editor/kit_event_tool.rs`, the command `tool.event` is
+  `commands/kit_event_command.rs`, the pointer the app's
+  `viewport/kit_event_tool.rs`.
 - `kit_reference.rs`: reading reference-style kit folders and printing a
   port report (`operandi.kit.check`).
 
 ## Testing
 
 `tests/kits.rs`, `kit_commands.rs`, `kit_packages.rs`, `kit_reference.rs`,
-`kit_renderers.rs`, `kit_live.rs`, `kit_reach.rs`, `taz_kits.rs`.
+`kit_renderers.rs`, `kit_live.rs`, `kit_reach.rs`, `kit_tools.rs`,
+`kit_event_tools.rs`, `kit_selection_steps.rs`, `taz_kits.rs`.
 
 ## Gotchas
 
@@ -59,4 +81,14 @@ item drawings, each with its own profile (spaces, handles, byte budget).
 
 `kit_meshop_bulk.rs`
 owns the API 4 position batch, validation and registration lifetime. Its
-runner is supplied by the binding for the enabled worker.
+runners (positions, whole mesh) are supplied by the binding for the enabled
+worker.
+
+`mesh_packet.rs` writes a mesh with all its maps, a step's selection,
+falloff and linked items as one packet; `mesh_packet/reply.rs` puts a kit's
+packet back onto the mesh it was made from (keep, replace, remove). Every
+way a kit gets a whole mesh goes through these two: `effect = "mesh"`,
+`data = "full"`, and `mesh_packet/item.rs` for `operandi.mesh_read` and
+`mesh_write`. A new vertex map kind needs a stream in
+`operandi-kit-api/src/mesh_packet.rs`, both files here and
+`operandi_mesh.py`; until it has one it is carried but kits don't see it.

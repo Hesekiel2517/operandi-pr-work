@@ -120,6 +120,9 @@ impl Editor {
                 {
                     return Err("That item isn't a Dynamics Solver".into());
                 }
+                if let ContinuumEdit::TakeFrom(Some(id)) = edit {
+                    self.check_take_source(id)?;
+                }
                 let items = self.continua_among(items)?;
                 let before = self.scene.clone();
                 for id in items {
@@ -130,6 +133,23 @@ impl Editor {
                 self.record(edit.label().into(), before);
                 Ok(())
             }
+        }
+    }
+
+    /// A liquid takes in a Particles item, a cloth or a Material Body that
+    /// isn't liquid.
+    fn check_take_source(&self, id: u64) -> Result<()> {
+        let fits = |i: &crate::Item| {
+            i.is_particles()
+                || i.cloth().is_some()
+                || i.continuum().is_some_and(|c| !c.kind.is_flip())
+        };
+        if self.scene.item(id).is_some_and(fits) {
+            Ok(())
+        } else {
+            Err(format!(
+                "Item {id} isn't a Particles item, cloth or Material Body that isn't liquid"
+            ))
         }
     }
 
@@ -221,6 +241,9 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "surfaceTension" => ContinuumEdit::SurfaceTension(number(a)?),
         "liquidViscosity" => ContinuumEdit::LiquidViscosity(number(a)?),
         "liquidDensity" => ContinuumEdit::LiquidDensity(number(a)?),
+        "keepFull" => ContinuumEdit::KeepFull(boolean(a)?),
+        "keepFullStart" => ContinuumEdit::KeepFullStart(auto_or_frame(a)?),
+        "keepFullEnd" => ContinuumEdit::KeepFullEnd(auto_or_frame(a)?),
         "narrowBand" => ContinuumEdit::NarrowBand(whole(number(a)?)?),
         "cfl" => ContinuumEdit::Cfl(number(a)?),
         "maxSubsteps" => ContinuumEdit::MaxSubsteps(whole(number(a)?)?),
@@ -235,8 +258,21 @@ fn continuum_edit(a: &Args) -> Result<ContinuumEdit> {
         "criticalStretch" => ContinuumEdit::CriticalStretch(own_or_number(a)?),
         "hardening" => ContinuumEdit::Hardening(own_or_number(a)?),
         "bulkModulus" => ContinuumEdit::BulkModulus(own_or_number(a)?),
+        "fillMesh" => ContinuumEdit::FillMesh(boolean(a)?),
+        "takeFrom" => ContinuumEdit::TakeFrom(optional_id(a)?),
+        "takeBy" => ContinuumEdit::TakeBy(take_by(a)?),
         "preset" => ContinuumEdit::Preset(preset_of(&text(a)?)?),
         other => return Err(format!("Unknown material setting {other}")),
+    })
+}
+
+/// `value:none` (no value) or a value's name.
+fn take_by(a: &Args) -> Result<String> {
+    let name = text(a)?;
+    Ok(if name.eq_ignore_ascii_case("none") {
+        String::new()
+    } else {
+        name
     })
 }
 
@@ -246,6 +282,20 @@ fn whole(v: f64) -> Result<u32> {
         Ok(v as u32)
     } else {
         Err(format!("{v} is not a whole number"))
+    }
+}
+
+/// `value:auto` (the solver's own) or a whole frame.
+fn auto_or_frame(a: &Args) -> Result<Option<i32>> {
+    if text(a).is_ok_and(|t| t.eq_ignore_ascii_case("auto")) {
+        return Ok(None);
+    }
+    let frame = number(a)
+        .ok()
+        .filter(|v| v.fract() == 0.0 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(v));
+    match frame {
+        Some(v) => Ok(Some(v as i32)),
+        None => Err("value is a frame, or auto".into()),
     }
 }
 
@@ -270,8 +320,9 @@ fn method_of(word: &str) -> Result<ContinuumMethod> {
 }
 
 fn kind_of(word: &str) -> Result<ContinuumKind> {
-    ContinuumKind::from_word(word)
-        .ok_or_else(|| format!("Unknown material {word}: sand, snow, soil, slurry or liquid"))
+    ContinuumKind::from_word(word).ok_or_else(|| {
+        format!("Unknown material {word}: sand, snow, soil, slurry, liquid or jelly")
+    })
 }
 
 /// The handler of `operandi.physics.continuum.*`.
@@ -304,7 +355,18 @@ pub fn query(e: &Editor) -> Vec<Value> {
             let c = item.continuum().expect("filtered");
             // The values the solver uses, the type's own filled in.
             let v = c.material_values();
-            json!({
+            // On its own: one json! with every key passes the macro's
+            // recursion limit.
+            let material = json!({
+                "youngsModulus": v.youngs_modulus,
+                "poissonRatio": v.poisson_ratio,
+                "density": v.density,
+                "criticalCompression": v.critical_compression,
+                "criticalStretch": v.critical_stretch,
+                "hardening": v.hardening,
+                "bulkModulus": v.bulk_modulus,
+            });
+            let mut row = json!({
                 "item": item.id,
                 "name": item.name,
                 "enable": c.enabled,
@@ -332,23 +394,23 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "surfaceTension": c.surface_tension,
                 "liquidViscosity": c.liquid_viscosity,
                 "liquidDensity": c.liquid_density,
+                "keepFull": c.keep_full,
+                "keepFullStart": c.keep_full_start,
+                "keepFullEnd": c.keep_full_end,
                 "narrowBand": c.narrow_band,
                 "cfl": c.cfl,
                 "maxSubsteps": c.max_substeps,
                 "method": c.method.word(),
                 "iterations": c.iterations,
                 "values": c.values,
-                "material": {
-                    "youngsModulus": v.youngs_modulus,
-                    "poissonRatio": v.poisson_ratio,
-                    "density": v.density,
-                    "criticalCompression": v.critical_compression,
-                    "criticalStretch": v.critical_stretch,
-                    "hardening": v.hardening,
-                    "bulkModulus": v.bulk_modulus,
-                },
+                "material": material,
                 "simulated": e.scene.particle_points.get(item.id).is_some(),
-            })
+            });
+            // Apart: one json! this long passes the macro's recursion limit.
+            row["fillMesh"] = json!(c.fill_mesh);
+            row["takeFrom"] = json!(c.take_from);
+            row["takeBy"] = json!(c.take_by);
+            row
         })
         .collect()
 }

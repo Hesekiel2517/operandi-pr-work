@@ -67,9 +67,8 @@ fn a_light_sheet_dropped_on_water_floats() {
     assert!(mean_height(&free, FRAMES) < 0.0);
 }
 
-#[test]
-fn a_hammock_holds_the_water_poured_into_it() {
-    // A membrane across the whole tank, held at the walls, 15 cm up.
+/// A membrane across the whole tank, held at the walls, 15 cm up.
+fn hammock() -> ClothDesc {
     let (nx, nz) = (25usize, 11usize);
     let (lo, hi) = ([-0.05, -0.05], [0.65, 0.3]);
     let points: Vec<Vec3> = (0..nz)
@@ -104,7 +103,18 @@ fn a_hammock_holds_the_water_poured_into_it() {
         })
         .map(|p| p as u32)
         .collect();
-    let water = vec![block_fill([0.23, 0.17, 0.055], [0.37, 0.27, 0.195])];
+    desc
+}
+
+/// The water poured into the hammock.
+fn hammock_water() -> Vec<FlipFill> {
+    vec![block_fill([0.23, 0.17, 0.055], [0.37, 0.27, 0.195])]
+}
+
+#[test]
+fn a_hammock_holds_the_water_poured_into_it() {
+    let desc = hammock();
+    let water = hammock_water();
     let sim = run(wet_scene(water, desc, FRAMES), FRAMES);
     let held = |f: i32| {
         let w = liquid(&sim, f);
@@ -141,6 +151,36 @@ fn a_hammock_holds_the_water_poured_into_it() {
     assert!(
         (above as f32) < 0.2 * w.positions.len() as f32,
         "{above} held without"
+    );
+}
+
+#[test]
+fn a_hammock_torn_open_lets_the_water_through() {
+    // From frame 20 the middle of the hammock tears: its springs give at
+    // any stretch.
+    let mut setup = wet_scene(hammock_water(), hammock(), FRAMES);
+    setup.rules = vec![crate::rules::RuleDesc {
+        every_substep: false,
+        name: "tear".into(),
+        target: crate::rules::RuleTarget::Cloth(ClothId(CLOTH)),
+        when: "frame >= 20 && abs(@x - 0.3) < 0.08 && abs(@z - 0.125) < 0.06".into(),
+        set: crate::values::BREAK_STRETCH.into(),
+        to: "0.0001".into(),
+        points: Vec::new(),
+        fields: Vec::new(),
+    }];
+    let sim = run(setup, FRAMES);
+    assert!(!cloth(&sim, FRAMES).torn.is_empty(), "it tore");
+    let above = |f: i32| {
+        let w = liquid(&sim, f);
+        w.positions.iter().filter(|p| p[1] > 0.08).count() as f32 / w.positions.len().max(1) as f32
+    };
+    assert!(above(19) > 0.9, "held before the tear: {}", above(19));
+    // Torn triangles walled it in still: 0.78 stayed.
+    assert!(
+        above(FRAMES) < 0.7,
+        "it runs out through the hole: {}",
+        above(FRAMES)
     );
 }
 
@@ -191,6 +231,63 @@ fn a_sheet_swept_through_the_tank_pushes_the_water() {
         behind(&free, 30) > 1.5 * start,
         "without, the water stays put"
     );
+}
+
+#[test]
+fn a_sheet_sliding_along_itself_leaves_the_water_be() {
+    // A sheet standing in the water, turned 45° about Y, held all over and
+    // slid 6 cm along its own plane over two frames (0.7 m/s).
+    let along = [
+        std::f32::consts::FRAC_1_SQRT_2,
+        0.0,
+        std::f32::consts::FRAC_1_SQRT_2,
+    ];
+    let (nu, ny) = (6usize, 9usize);
+    let points: Vec<Vec3> = (0..ny)
+        .flat_map(|j| {
+            (0..nu).map(move |i| {
+                let s = 0.03 * i as f32;
+                [
+                    0.15 + s * along[0],
+                    -0.02 + 0.06 * j as f32,
+                    0.03 + s * along[2],
+                ]
+            })
+        })
+        .collect();
+    let mut triangles = Vec::new();
+    for j in 0..ny - 1 {
+        for i in 0..nu - 1 {
+            let a = (j * nu + i) as u32;
+            let (b, c, d) = (a + 1, a + nu as u32, a + nu as u32 + 1);
+            triangles.push([a, b, c]);
+            triangles.push([b, d, c]);
+        }
+    }
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.mass_per_area = 0.3;
+    desc.thickness = 0.01;
+    desc.pinned = (0..(nu * ny) as u32).collect();
+    let slid = |f: i32| 0.06 * ((f - 1) as f32 / 2.0).min(1.0);
+    desc.track = (1..=24)
+        .map(|f| Pose::at(along.map(|a| a * slid(f))))
+        .collect();
+    desc.track_first_frame = 1;
+    let water = vec![block_fill([0.0; 3], [0.6, 0.15, 0.25])];
+    let sim = run(wet_scene(water, desc, 24), 3);
+    let w = liquid(&sim, 3);
+    // The water within two voxels of the sheet, at its speed along it.
+    let at = cloth(&sim, 3).positions[0];
+    let near = |p: &Vec3| ((p[0] - at[0]) * along[0] - (p[2] - at[2]) * along[2]).abs() < 0.04;
+    let (sum, n) = (w.positions.iter().zip(&w.velocities))
+        .filter(|(p, _)| near(p))
+        .fold((0.0f32, 0usize), |(s, n), (_, v)| {
+            (s + (v[0] * along[0] + v[2] * along[2]).abs(), n + 1)
+        });
+    let swept = sum / n.max(1) as f32;
+    // Shut with the sheet's whole velocity along the face, the faces it
+    // crossed swept the water beside it along at 0.10 m/s.
+    assert!(swept < 0.03, "the water stays put: {swept} m/s");
 }
 
 #[test]

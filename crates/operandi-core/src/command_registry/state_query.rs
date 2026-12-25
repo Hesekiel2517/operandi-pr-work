@@ -1,6 +1,7 @@
 //! What a tool works with, as JSON for scripts and kits (UIC-163,
 //! docs/KITS.md): the open tool, the Action Center, the work plane,
-//! Symmetry, the falloff's weights and what a ray hits. Each answer comes
+//! Symmetry, the falloff's weights, the picked vertex maps and what a ray
+//! hits. Each answer comes
 //! from the code the tools themselves ask, and reading changes nothing.
 use crate::active_task::ActiveTask;
 use crate::kit_tool::{FaceFilter, WorldRay};
@@ -21,6 +22,7 @@ pub fn answer(e: &Editor, name: &str, a: &Map<String, Value>) -> Option<Result<S
         "operandi.symmetry.query" => Ok(symmetry(e)),
         "operandi.falloff.weights" => falloff_weights(e, a),
         "operandi.scene.raycast" => raycast(e, a),
+        "operandi.vertexMap.query" => vertex_maps(e, a),
         _ => return None,
     };
     Some(value.map(|v| v.to_string()))
@@ -43,6 +45,12 @@ fn tool(e: &Editor) -> Value {
         "action_center": action_center(e),
         "symmetry": symmetry(e),
     })
+}
+
+/// The open tool's name and values, for telling when they change.
+pub(crate) fn tool_and_values(e: &Editor) -> Option<(String, Value)> {
+    let task = e.session.active_task()?;
+    Some((tool_name(task), open_tool(e, task).1))
 }
 
 /// The tool's name in scripts. A live tool keeps the name its values are
@@ -236,6 +244,22 @@ fn falloff_weights(e: &Editor, a: &Map<String, Value>) -> Result<Value> {
         Some(v) => item_id(e, v)?,
     };
     Ok(json!(e.falloff_weights(&e.scene, id)?))
+}
+
+/// The maps edits go to. Weight, morph and colour maps are picked by name
+/// for every mesh; each mesh keeps its own UV map.
+fn vertex_maps(e: &Editor, a: &Map<String, Value>) -> Result<Value> {
+    let item = match a.get("item") {
+        None | Some(Value::Null) => e.scene.active(),
+        Some(v) => e.scene.item(item_id(e, v)?),
+    };
+    Ok(json!({
+        "weight": e.selected_weight_map,
+        "morphs": e.picked_morphs,
+        "colors": e.picked_color_maps,
+        "item": item.map(|i| i.id),
+        "uv": item.and_then(|i| crate::uv_maps::current_map(&i.mesh)),
+    }))
 }
 
 fn item_id(e: &Editor, v: &Value) -> Result<u64> {

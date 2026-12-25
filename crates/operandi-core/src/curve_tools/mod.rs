@@ -12,6 +12,7 @@ pub mod curve_fit;
 pub mod curve_ops;
 pub mod curve_pieces;
 pub(crate) mod curve_point_delete;
+pub mod curve_tool_samples;
 pub mod curves;
 pub mod edges_to_curves;
 pub mod patch;

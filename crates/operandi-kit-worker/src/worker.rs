@@ -48,6 +48,8 @@ pub enum Event {
     Ready,
     Reply(Box<Response>),
     BulkReply(Box<Response>, PageRange),
+    /// The kit's function said no to the call, and why. The kit runs on.
+    Refused(String),
 }
 
 struct InFlight {
@@ -223,7 +225,7 @@ impl Worker {
             .transpose()?;
         if page
             .as_ref()
-            .is_some_and(|page| page.as_ref().len() > protocol::MAX_BULK_BYTES)
+            .is_some_and(|page| !fits(&request.target, page.as_ref().len()))
         {
             return Err(WorkerError::BulkQuota);
         }
@@ -303,11 +305,20 @@ impl Worker {
                 let Some(packet) = packet else {
                     return Ok(Some(Event::Reply(reply)));
                 };
-                let page = self
-                    .pages
-                    .publish_owned(packet)
+                if !fits(&work.request.target, packet.len()) {
+                    return Err(WorkerError::BulkQuota);
+                }
+                let page = publish(&mut self.pages, &work.request.target, packet)
                     .ok_or(WorkerError::BulkQuota)?;
                 Ok(Some(Event::BulkReply(reply, page)))
+            }
+            Message::Refused(reason) => {
+                let work = self
+                    .pending
+                    .take()
+                    .ok_or(WorkerError::Protocol("Unsolicited reply"))?;
+                let current = current == Some(work.request.basis);
+                Ok(current.then_some(Event::Refused(reason)))
             }
             Message::Failed(error) => Err(WorkerError::Callback(error)),
             _ => Err(WorkerError::Protocol("Unexpected worker message")),
@@ -339,6 +350,32 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Whether a callback may send or answer with this many bytes. A whole mesh
+/// may be as big as it is; there is never more than one on its way.
+pub(crate) fn fits(target: &Target, bytes: usize) -> bool {
+    bytes <= protocol::MAX_BULK_BYTES || carries_mesh(target)
+}
+
+/// Whether the packets of a request to `target` are whole meshes.
+pub fn carries_mesh(target: &Target) -> bool {
+    matches!(
+        target,
+        Target::Evaluate {
+            kind: EvaluationKind::Mesh | EvaluationKind::ToolEvent | EvaluationKind::Selection,
+            ..
+        }
+    )
+}
+
+/// Puts a packet for or from `target` in the pool.
+pub fn publish(pages: &mut Pages, target: &Target, packet: Arc<[u8]>) -> Option<PageRange> {
+    if carries_mesh(target) {
+        pages.publish_unmetered(packet)
+    } else {
+        pages.publish_owned(packet)
     }
 }
 
@@ -412,15 +449,9 @@ fn read_worker(
                     continue;
                 }
                 Routed::Callback(message, packet) => {
-                    if packet.len() > protocol::MAX_BULK_BYTES {
-                        Err(io::Error::new(
-                            io::ErrorKind::InvalidData,
-                            "Kit bulk packet is too large",
-                        ))
-                    } else {
-                        let packet = (!packet.is_empty()).then(|| Arc::from(packet));
-                        Ok(Some((message, packet)))
-                    }
+                    // `Worker::poll` knows what was asked, so it checks the size.
+                    let packet = (!packet.is_empty()).then(|| Arc::from(packet));
+                    Ok(Some((message, packet)))
                 }
             },
             Ok(None) => Ok(None),

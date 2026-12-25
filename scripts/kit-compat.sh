@@ -35,13 +35,16 @@ mkdir -p "$CORPUS/kits"
 while read -r repo commit; do
     case "$repo" in "" | "#"*) continue ;; esac
     git=$CORPUS/git/$repo
-    if ! git -C "$git" cat-file -e "$commit^{commit}" 2>/dev/null; then
-        [ -d "$git" ] || git init --quiet --bare "$git"
-        git -C "$git" fetch --quiet --depth 1 \
+    # --git-dir, not -C: the cloud's saved copy of target/ keeps this folder
+    # but empties it, and from there -C finds Operandi's own repository, whose
+    # archive of an untracked folder is empty and no error.
+    if ! git --git-dir="$git" cat-file -e "$commit^{commit}" 2>/dev/null; then
+        git init --quiet --bare "$git"
+        git --git-dir="$git" fetch --quiet --depth 1 \
             "https://github.com/operandi3d/$repo" "$commit"
     fi
     mkdir "$CORPUS/kits/$repo"
-    git -C "$git" archive "$commit" | tar -x -C "$CORPUS/kits/$repo"
+    git --git-dir="$git" archive "$commit" | tar -x -C "$CORPUS/kits/$repo"
 done <fixtures/kit-corpus/kits.txt
 mkdir "$CORPUS/kits/in-repo"
 cp -R examples/kits "$CORPUS/kits/in-repo/examples"

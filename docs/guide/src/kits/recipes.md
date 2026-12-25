@@ -71,7 +71,8 @@ def flatten():
 ```
 
 `mesh_get()` without an item reads the active mesh. `mesh_set` with only
-points keeps the polygons, UVs and materials as they were.
+points keeps the polygons, UVs and materials as they were. To change those
+too, use [`mesh_read` and `mesh_write`](mesh-packet.md).
 
 ## Undo several changes together in a script
 
@@ -128,13 +129,65 @@ same = operandi.items(tag="MYKT", value="source-42")
 
 ## Keep a setting between sessions
 
-Panel values go back to their defaults when Operandi restarts. Keep what
-matters in a small file of your own, and declare the folder:
+Panel values are kept by themselves ([Kit menus and panels](ui.md)), and
+settings people choose go on [a Preferences page](ui.md#a-preferences-page).
+For anything else, use `operandi.settings` in your kit's Python code:
 
-```toml
-[permissions]
-folders = ["{data}/my_kit"]
+```python
+folder = operandi.settings.get("last_folder", "")
+operandi.settings.set("last_folder", "/renders/shot_010")
 ```
+
+Values are numbers, text, `True`, `False`, `None`, lists and dicts. They
+are kept in a plain text file, so don't put a password there. Removing the
+kit forgets them, unless the person ticks **Keep Its Settings**.
+
+## Keep a value with the scene
+
+What belongs to one scene goes in `operandi.scene_data`. It is saved in
+the scene file and follows undo:
+
+```python
+seed = operandi.scene_data.get("seed", 1)
+operandi.scene_data.set("seed", seed + 1)
+```
+
+It holds the same kinds of values as `operandi.settings`. It stays in the
+scene when your kit is off or not installed, so a scene that comes back
+still has it.
+
+## Do something when the scene changes
+
+Ask for the kind of change with `operandi.on`, usually in `start(kit)`:
+
+```python
+import operandi
+
+def start(kit):
+    operandi.on("selection_changed", show_count)
+    operandi.on("item_changed", moved, what="transform")
+
+def show_count(event):
+    count = len(operandi.selection()["items"])
+    operandi.panel_set("main", "status", f"{count} selected")
+
+def moved(event):
+    for item in event["items"]:
+        print("moved:", item["id"])
+```
+
+The function can read and set your panel, but not edit the scene. To edit,
+hand the edit over with `operandi.post`. Your own edits are changes too, so
+pass over them or the kit answers itself for ever:
+
+```python
+def added(event):
+    if event["cause"] != "kit:my_kit":
+        operandi.post(tidy_up, "Tidy Up")
+```
+
+`operandi.on` in the [Python reference](../scripting/python-reference.md)
+lists every kind of change.
 
 ## Talk to a program on the same computer
 

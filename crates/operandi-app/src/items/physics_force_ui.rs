@@ -80,6 +80,9 @@ impl Operandi {
                     .map(|i| (Some(i.id), i.name.clone())),
             )
             .collect();
+        let domains: Vec<(Option<u64>, String)> = std::iter::once((None, "None".to_string()))
+            .chain((self.editor.scene.smoke_domains()).map(|i| (Some(i.id), i.name.clone())))
+            .collect();
         let mut next = old.clone();
         // UIC-112: each row is a channel (physics_channels.rs).
         let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
@@ -87,6 +90,9 @@ impl Operandi {
             force_rows(ui, item.id, &mut next, &light);
             if next.kind == ForceType::Surface {
                 surface_row(ui, item.id, &mut next, &meshes);
+            }
+            if next.kind == ForceType::Flow {
+                domain_row(ui, item.id, &mut next, &domains);
             }
         });
         crate::form::rows::section(ui, "Falloff", false, |ui| {
@@ -231,6 +237,25 @@ fn force_glyph(frame: glam::DMat4, f: &PhysicsForce, half: f64) -> Vec<Mark> {
                 &mut marks,
             );
         }
+        ForceType::Flow => {
+            // Three wisps rising, as a plume's air carries what is in it.
+            let n = 12;
+            for x in [-0.4, 0.0, 0.4] {
+                let wisp = |k: usize| {
+                    let t = k as f64 / n as f64;
+                    let sway = (t * std::f64::consts::TAU + x * 4.0).sin() * 0.1;
+                    DVec3::new(x + sway, t * 1.6 - 0.8, 0.0)
+                };
+                for k in 0..n {
+                    marks.push(Mark::Dotted([p(wisp(k)), p(wisp(k + 1))]));
+                }
+                arrow(
+                    wisp(n) - DVec3::Y * 0.2,
+                    wisp(n) + DVec3::Y * 0.2,
+                    &mut marks,
+                );
+            }
+        }
         ForceType::Directional | ForceType::Wind => {
             let sign = if f.strength >= 0.0 { 1.0 } else { -1.0 };
             arrow(-DVec3::Y * sign, DVec3::Y * sign, &mut marks);
@@ -339,7 +364,7 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
     .on_hover_text(
         "Directional pushes along Y; Wind pulls bodies to its speed; Radial pushes out; \
              Newton pulls in; Drag slows; Vortex turns around Y; Turbulence pushes at random; \
-             Surface pulls to a mesh",
+             Surface pulls to a mesh; Smoke Flow moves things with a Smoke Domain's air",
     );
     let unit = format!(" {}", next.kind.strength_unit(next.per_mass));
     light(&["forceStrength"], next.strength != new.strength);
@@ -432,7 +457,8 @@ fn force_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, light: RowLights) {
                 " m/s",
             );
         }
-        ForceType::Directional | ForceType::Radial => {}
+        // Flow Domain has its own row (`domain_row`).
+        ForceType::Directional | ForceType::Radial | ForceType::Flow => {}
     }
 }
 
@@ -448,6 +474,23 @@ fn surface_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, meshes: &[(Option<
     )
     .response
     .on_hover_text("The mesh it pulls particles and bodies to, as it is at the start frame");
+}
+
+/// Smoke Flow: the Smoke Domain whose air it moves with (PHYS-Q50).
+fn domain_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, domains: &[(Option<u64>, String)]) {
+    let choices: Vec<(Option<u64>, &str)> = domains.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(
+        ui,
+        &format!("force-domain-{id}"),
+        "Flow Domain",
+        &mut next.domain,
+        &choices,
+    )
+    .response
+    .on_hover_text(
+        "The Smoke Domain whose air carries what is inside it, as the frame before left it; \
+         outside its box the force does nothing",
+    );
 }
 
 /// Falloff, Size, Curve, Invert.
@@ -629,6 +672,7 @@ fn force_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
         (old.bodies != new.bodies).then_some(ForceEdit::Bodies(new.bodies.clone())),
         (old.surface != new.surface).then_some(ForceEdit::Surface(new.surface)),
         (old.by_value != new.by_value).then_some(ForceEdit::ByValue(new.by_value.clone())),
+        (old.domain != new.domain).then_some(ForceEdit::Domain(new.domain)),
     ];
     edits.into_iter().flatten().next()
 }

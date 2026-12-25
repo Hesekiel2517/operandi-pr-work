@@ -85,7 +85,7 @@ fn spin_kept(desc: FlipDesc, rate: f32, frames: i32) -> f64 {
             &mut particles,
             (&state, &state),
             Vec::new(),
-            frame,
+            (frame, &Default::default()),
             &crate::abort::Abort::never(),
         );
     }
@@ -119,7 +119,7 @@ fn sheet_holes(keep: bool, frames: i32) -> (usize, usize) {
             &mut particles,
             (&state, &state),
             Vec::new(),
-            frame,
+            (frame, &Default::default()),
             &crate::abort::Abort::never(),
         );
     }
