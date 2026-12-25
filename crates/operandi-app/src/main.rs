@@ -826,9 +826,8 @@ operandi_state! {
     /// suggests (`rename_scene`).
     scene_save_name: Option<String>,
     scene_root_rect: Option<Rect>,
-    /// Work Plane Settings is a floating palette (UIC-183), so the 3D view
-    /// and its shortcuts stay available while it is open.
-    show_plane: bool,
+    /// Work Plane Settings, a popover that can be pinned (UIC-181).
+    work_plane_popover: window_layout::work_plane_popover::WorkPlanePopover,
     /// Go to Command Line ran: the command line takes the cursor when it
     /// is next drawn.
     focus_command_line: bool,
@@ -1691,7 +1690,7 @@ impl Operandi {
         app.dots.locks = panel_dot::LayoutLocks::load(&app.environment.paths().layout_locks());
         app.start_layouts();
         app.load_view_properties();
-        app.restore_snapping_popover();
+        app.restore_pinned_popovers();
         app.load_mesh_constraint();
         app.load_palettes();
         app.load_form_groups();
