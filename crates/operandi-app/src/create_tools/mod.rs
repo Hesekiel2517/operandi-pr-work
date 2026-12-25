@@ -49,6 +49,9 @@ pub(crate) mod radius_feedback;
 #[cfg(test)]
 pub(crate) mod radius_feedback_tests;
 pub(crate) mod shape_panel;
+pub(crate) mod shape_plane;
+#[cfg(test)]
+pub(crate) mod shape_plane_tests;
 pub(crate) mod solid_sketch_ui;
 #[cfg(test)]
 pub(crate) mod solid_sketch_ui_tests;
