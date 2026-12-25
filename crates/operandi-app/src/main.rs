@@ -2348,6 +2348,7 @@ impl Operandi {
             Command::SelectItem(_)
                 | Command::SelectItems(_)
                 | Command::ToggleItemSelection(_)
+                | Command::AddItemSelection(_)
                 | Command::SelectGroup(_)
         );
         let reset_ellipsoid = matches!(

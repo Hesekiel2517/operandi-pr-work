@@ -116,6 +116,9 @@ pub enum Command {
     /// Add an item to the item selection or take it out (Ctrl/Shift-click
     /// in the Scenes list).
     ToggleItemSelection(u64),
+    /// Makes an item the newest pick and the active one, beside the items
+    /// already selected. Each keeps its own points, edges and polygons.
+    AddItemSelection(u64),
     /// Align group (align_tools.rs).
     GroundAlign(crate::GroundAlign),
     /// Tack (TC-20..22): the selection onto a picked polygon, one step.

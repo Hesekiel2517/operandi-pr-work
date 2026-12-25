@@ -118,7 +118,7 @@ Checks meshes for mistakes, as the MCP bridge's mesh_check does, and changes not
 
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
-Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
+Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True, which also keeps what is selected on other meshes. One undo step. The item becomes the active one, so tool_run() works on it.
 
 ### `operandi.selection(item=None)`
 

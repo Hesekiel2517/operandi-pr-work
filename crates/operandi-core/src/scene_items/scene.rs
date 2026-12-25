@@ -980,6 +980,15 @@ impl Scene {
             self.select_item(Some(id));
         }
     }
+    /// Makes `id` the primary item, as the newest pick, without letting go
+    /// of the others. Every mesh keeps its components.
+    pub(crate) fn add_item_pick(&mut self, id: u64) {
+        if self.selection.item != Some(id) {
+            // Its components wait in `others`, where `toggle_item` finds them.
+            self.selection.also.retain(|&a| a != id);
+            self.toggle_item(id);
+        }
+    }
     pub(crate) fn validate_for_import(&self) -> std::result::Result<(), SceneValidationError> {
         let mut finite_transform_range = false;
         self.validate_with_range_marker(&mut finite_transform_range)

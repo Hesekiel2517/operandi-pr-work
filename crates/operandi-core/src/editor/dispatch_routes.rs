@@ -261,6 +261,7 @@ impl Editor {
             Command::SelectItem(_)
                 | Command::SelectItems(_)
                 | Command::ToggleItemSelection(_)
+                | Command::AddItemSelection(_)
                 | Command::SelectGroup(_)
                 | Command::MoveItems { .. }
         ) && self.selection_keeps_tool()

@@ -833,6 +833,13 @@ impl Editor {
                 }
                 self.scene.toggle_item(id);
             }
+            Command::AddItemSelection(id) => {
+                self.require_idle()?;
+                if self.scene.item(id).is_none() {
+                    return Err("Missing item".into());
+                }
+                self.scene.add_item_pick(id);
+            }
             cmd => return self.run_item_command(cmd),
         }
         self.revision = self.revision.wrapping_add(1);
