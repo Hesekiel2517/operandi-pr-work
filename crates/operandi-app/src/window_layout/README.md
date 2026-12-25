@@ -37,6 +37,8 @@ workbenches, per-layout keys, viewport zones and the Windows pie.
   `toolbar_scroll_bars.rs`: the opt-in Tool Bar Scroll Bars preference.
   `tool_tab_order.rs` handles tab drags and the saved order for each tool set.
 
+- `work_plane_popover.rs`: Work Plane Settings, a pinnable popover in the
+  Snapping popover's frame.
 - `mode_bar_overflow.rs`: the mode bar's parts and its » menu;
   `mode_bar_kits.rs`: the slot kits add buttons to.
 

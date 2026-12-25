@@ -153,6 +153,9 @@ pub(crate) mod window_pie;
 #[cfg(test)]
 pub(crate) mod window_pie_tests;
 pub(crate) mod window_state;
+pub(crate) mod work_plane_popover;
+#[cfg(test)]
+pub(crate) mod work_plane_popover_tests;
 pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;
