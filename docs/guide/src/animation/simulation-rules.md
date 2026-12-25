@@ -87,7 +87,7 @@ A rule runs once a frame, after the solver's small steps (substeps) for that fra
 
 ## Forces that push only some
 
-A force's **Scale by Value** row (see [Rigid-body physics](rigid-body-physics.md#push-bodies-with-forces)) names a value: the force then pushes each particle, cloth point or grain by that value, from 0 to 1. A rule decides where:
+A force's **Scale by Value** row (see [Rigid-body physics](rigid-body-physics.md#push-bodies-with-forces)) names a value: the force then pushes each particle, cloth point, grain, liquid particle or dynamic body by that value, from 0 to 1. A rule decides where:
 
 - Hot smoke particles rise, cold ones don't: a Directional force up with **Scale by Value** `hot`, and a rule **Set** `hot`, **To** `smoothstep(0.2, 0.8, @heat)`.
 - A leaf blower only reaches what it touches first: **Set** `blown`, **To** `max(@blown, near(Blower) < 0.5)`.

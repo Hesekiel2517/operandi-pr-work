@@ -947,6 +947,10 @@ impl Solver for RapierSolver {
         );
     }
 
+    fn set_force_values(&mut self, ids: &[BodyId], values: &crate::values::Values) {
+        self.field.set_body_values(ids, values);
+    }
+
     fn set_active(&mut self, body: BodyId, active: bool) {
         let Ok(i) = self.bodies.binary_search_by_key(&body, |s| s.id) else {
             return;

@@ -897,11 +897,11 @@ impl Stepper {
         world.take_in(&mut self.flip_state, takes, frame);
         let air = Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &solved.state)
             .with_free_air(self.free_air.as_ref());
-        let pushes = world.step(
+        let pushes = world.step_with_values(
             &mut self.flip_state,
             (before, &solved.state),
             movers,
-            (frame, &air),
+            (frame, &air, &taken),
             abort,
         );
         if abort.gave_up() {
