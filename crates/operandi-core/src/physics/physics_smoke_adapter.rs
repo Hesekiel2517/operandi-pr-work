@@ -184,6 +184,11 @@ fn follow(
             flip: op::FlipId(id),
             radius,
         }
+    } else if setup.whitewaters.iter().any(|w| w.id.0 == id) {
+        op::SmokeFrom::Whitewater {
+            whitewater: op::WhitewaterId(id),
+            radius,
+        }
     } else if setup.cloths.iter().any(|c| c.id.0 == id) {
         op::SmokeFrom::Cloth {
             cloth: op::ClothId(id),

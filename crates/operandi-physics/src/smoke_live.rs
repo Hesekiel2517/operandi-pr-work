@@ -1,7 +1,7 @@
 //! Sources that follow the simulation ([`SmokeFrom`]): what a source
 //! covers, and how that moves, part-way through a step. The smoke steps
-//! last in a frame, so the particles, material, liquid, cloth and bodies
-//! of the frame being stepped are there to read.
+//! last in a frame, so the particles, material, liquid, whitewater, cloth
+//! and bodies of the frame being stepped are there to read.
 //!
 //! Points and cloth are only known at whole frames. Within a step they
 //! are put back along their own velocity (`p - v (1 - t) frame`), which
@@ -145,6 +145,23 @@ pub(crate) fn cover(d: &Dims, s: &SmokeSource, live: &Live, at: &Moment) -> Cove
                 d,
                 moved,
                 points.map(|(x, v)| (put_back(*x, *v, back), *radius, *v, w)),
+            )
+        }
+        Some(SmokeFrom::Whitewater { whitewater, radius }) => {
+            let Some(w) = at
+                .now
+                .whitewaters
+                .iter()
+                .find(|w| w.whitewater == *whitewater)
+            else {
+                return Cover::none();
+            };
+            let weight = weights(s, &w.values, w.positions.len());
+            let points = w.positions.iter().zip(&w.velocities).zip(weight);
+            balls(
+                d,
+                moved,
+                points.map(|((x, v), w)| (put_back(*x, *v, back), *radius, *v, w)),
             )
         }
         Some(SmokeFrom::Cloth { cloth, thickness }) => {

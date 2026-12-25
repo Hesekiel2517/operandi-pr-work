@@ -67,7 +67,7 @@ Pick one with **Add Value**, or type a name of your own in **New Value** and pre
 
 An **Element Values** emitter makes new particles where other elements have a value above 0. A rule sets the value, so the rule decides when and where:
 
-- **Elements From** picks what emits: a Particles item (**Its Own** is the one the emitter feeds), a cloth, a Material Body (sand, snow, soil or liquid), a rigid body, or **All Bodies** of a Dynamics Solver.
+- **Elements From** picks what emits: a Particles item (**Its Own** is the one the emitter feeds), a cloth, a Material Body (sand, snow, soil or liquid), a [Whitewater](whitewater.md#rules-mist-and-emitters), a rigid body, or **All Bodies** of a Dynamics Solver.
 - **Emit by Value** names the value. Each element emits **Rate** particles per unit of it each frame: a rule that sets `burst` to 1 for one frame makes Rate particles there once; a value of 0.25 makes one every fourth frame on average, the same every time you simulate.
 - New particles start where the element was at the end of the frame before, with the emitter's **Speed** and **Spread** around its Y axis, plus the element's own motion times **Inherit Motion**. A Spread of 180 sprays every way.
 - **Inherit Values** (on by default): new particles take their element's values, except the one that made them emit and `remove`. The emitter's own **Values** come on top.

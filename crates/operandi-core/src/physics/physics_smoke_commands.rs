@@ -184,7 +184,7 @@ impl Editor {
                     }
                     if !self.scene.item(id).is_some_and(|i| i.can_emit_smoke()) {
                         return Err(
-                            "Emit From takes a Particles item, a Material Body, a cloth or a rigid body"
+                            "Emit From takes a Particles item, a Material Body, a cloth, a Whitewater or a rigid body"
                                 .into(),
                         );
                     }

@@ -57,6 +57,7 @@ The **Smoke Source** tab of a source sets:
 A source can emit from something the same Dynamics Solver simulates, where it is in each frame. In the **Emit From** section of the Smoke Source tab, pick the item:
 
 - **Particles** or a **Material Body** (sand, snow, soil, slurry or liquid): smoke comes from a ball of **Radius** around every point. A particle's own size scales its ball, so big particles smoke more.
+- A **Whitewater**: smoke comes from a ball of **Radius** around every spray, foam and bubble particle. With **Emit by Value** only the ones a rule marks emit, so spray can turn into mist.
 - A **cloth**: smoke comes from a shell of **Thickness** around the cloth as it hangs or blows.
 - A **rigid body**: the source's own ball or mesh rides the body, from where it sits on the body at the start frame. Put a small source at the tip of a falling or tumbling object to trail smoke from it.
 
@@ -64,7 +65,7 @@ A source can emit from something the same Dynamics Solver simulates, where it is
 
 **Inherit Motion** (0 to 1) lets the air take that share of the motion of what it emits from, on top of **Velocity**. At 0 the smoke is left where it was made; at 1 it starts off moving with the particles, cloth or body.
 
-**Emit by Value** names a [simulation value](particles.md#values) of the particles, Material Body points or cloth points: each one emits as much as that value says, from 0 (none) to 1 (fully). Set it with a [rule](simulation-rules.md), for example `fire` on the points of a cloth that burn right now, and the flames move with the burning edge. A cloth triangle emits as much as its three corners on average, and burnt cloth (**remove**) emits nothing. Leave the field empty to emit from all alike. Liquids carry no values, so a liquid with Emit by Value emits nothing.
+**Emit by Value** names a [simulation value](particles.md#values) of the particles, Material Body points or cloth points: each one emits as much as that value says, from 0 (none) to 1 (fully). Set it with a [rule](simulation-rules.md), for example `fire` on the points of a cloth that burn right now, and the flames move with the burning edge. A cloth triangle emits as much as its three corners on average, and burnt cloth (**remove**) emits nothing. Leave the field empty to emit from all alike. Liquids carry no values, so a liquid with Emit by Value emits nothing. [Whitewater](whitewater.md#rules-mist-and-emitters) does: a rule can mark its spray as `mist`.
 
 When the picked item isn't simulated by the source's solver, the Dynamics Solver tab says so and the source emits nothing. Between two frames the smoke follows points along their own speed, so fast particles leave an unbroken trail.
 
