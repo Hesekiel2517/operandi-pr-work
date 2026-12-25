@@ -12,6 +12,7 @@ use crate::physics_cloth::{
     ClothAttach, ClothEdit, ClothSettings, attach_map, local_points, pinned_points, set_pins,
     set_weights, weighted_points,
 };
+use crate::physics_cloth_solid::SolidEdit;
 use crate::physics_commands::{PhysicsCommand, boolean, id_arg, number, text};
 use crate::physics_items::PhysicsData;
 use crate::{Command, Editor, Result};
@@ -350,6 +351,11 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "massPerLength" => ClothEdit::MassPerLength(number(a)?),
         "substeps" => ClothEdit::Substeps(whole(a, "substeps")?),
         "passes" => ClothEdit::Passes(whole(a, "passes")?),
+        "solid" => ClothEdit::Solid(SolidEdit::On(boolean(a)?)),
+        "tetSize" => ClothEdit::Solid(SolidEdit::TetSize(number(a)?)),
+        "density" => ClothEdit::Solid(SolidEdit::Density(number(a)?)),
+        "stiffness" => ClothEdit::Solid(SolidEdit::Stiffness(number(a)?)),
+        "poisson" => ClothEdit::Solid(SolidEdit::Poisson(number(a)?)),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)
@@ -511,6 +517,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "massPerLength": c.mass_per_length,
                 "method": c.method.name(),
                 "passes": c.passes,
+                "fill": crate::physics_cloth_solid::SolidEdit::json(&c.solid),
                 "pinned": pinned_points(&item.mesh),
                 "attachments": c.attachments.iter().map(|a| json!({
                     "body": a.body,
