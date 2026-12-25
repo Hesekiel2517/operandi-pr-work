@@ -127,6 +127,7 @@ mod usd_samples;
 pub mod values;
 pub mod water_float;
 mod water_float_world;
+pub mod water_particles;
 pub mod water_surface;
 pub mod water_wake;
 mod whitewater;
@@ -137,6 +138,8 @@ mod whitewater_world;
 mod ocean_tests;
 #[cfg(test)]
 mod water_float_tests;
+#[cfg(test)]
+mod water_particles_tests;
 #[cfg(test)]
 mod water_wake_tests;
 

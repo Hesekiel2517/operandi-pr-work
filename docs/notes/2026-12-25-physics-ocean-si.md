@@ -47,3 +47,12 @@
 - One-way: bodies make the wake but don't feel it. Two-way coupling fed back on itself (a resting box grew a 0.4 m swell); left out until there's a stable scheme.
 - The wake rides the float world's grid (`wake`, `wake_before`, `wake_held`, `water_height` = sea + wake, so other solvers can read it as a water surface). The runtime copies it into `Scene::water_wakes`; the Ocean op reads the wake of each Water force on its item (part of its cache key) and adds it to the waves.
 - Tests: `water_wake_tests.rs` (deep-water speed, a gliding body leaves a wake, a resting body leaves calm water, the same run twice matches, bad settings refused) and `a_wake_shows_on_the_sea_it_floats_on`.
+
+### Spray and foam from crests
+
+- New emitter type **Water Crests** (`crests`, menu **Add Particles (Water Crests Emitter)**): on the sea of a mesh with an Ocean op (its Surface), over the emitter's X–Z square, where the sea's foam is above **Crest Foam** (`crestFoam`, channel `emitterCrestFoam`, default 0.3). Rate is particles a second if the whole square foamed; each try picks a point and emits with probability (foam − Crest Foam)/(1 − Crest Foam). Particles leave along the water's normal with its velocity × Inherit Motion. Saved data: `scene-features/water_crests.feature`.
+- The Water force now lifts and carries particles too (`operandi-physics/src/water_particles.rs`): each particle is a ball of its system's radius and mass; the part under the surface is lifted by the water it displaces and pulled to the water's velocity, lighter ones faster (the floating bodies' model). With All Dynamic Bodies off, a Particles item in its list is reached. Particles read the sea at the scene's time (slow motion as for bodies), not the wake and not another solver's surface (`WaterRef::Surface` is skipped).
+- Systems lifted by water or fed by crests run on the processor.
+- Agreed with the Whitewater thread: this is the general particle path (any Particles item), not the Whitewater solver; a rule can tell spray from foam.
+- Tests: `water_particles_tests.rs` (light ones float, heavy ones sink, a current carries, a body list names systems, crests only where it foams and on the surface, same run twice matches, bad settings refused) and `water_crests_give_off_spray_that_floats_on_the_sea` (a scene from nodes alone).
+- Fixed in the guide: the Ocean's Foam Threshold makes more foam when higher, not lower.

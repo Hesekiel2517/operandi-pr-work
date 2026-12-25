@@ -334,6 +334,86 @@ fn a_wake_shows_on_the_sea_it_floats_on() {
     assert_eq!(off.wake, None, "each wake row is one undo step");
 }
 
+/// Spray and foam from nodes alone: a stormy sea, a Particles item with a
+/// Water Crests emitter on it and a Water force. Particles are born only
+/// on the sea, and the light foam that falls back floats near it; the
+/// emitter's Crest Foam is one undo step and saves.
+#[test]
+fn water_crests_give_off_spray_that_floats_on_the_sea() {
+    let mut e = Editor::default();
+    let storm = json!({"windSpeed": 18.0, "chop": 1.4, "foamThreshold": 0.9});
+    let sea_id = sea(&mut e, DVec3::ZERO, storm);
+    e.scene.select_item(Some(sea_id));
+    ok(&mut e, "operandi.physics.particles.add type:crests");
+    let emitter = (e.scene.items.iter())
+        .find(|i| i.particle_emitter().is_some())
+        .unwrap()
+        .id;
+    let system = (e.scene.items.iter())
+        .find(|i| i.is_particles())
+        .unwrap()
+        .id;
+    let em = e
+        .scene
+        .item(emitter)
+        .unwrap()
+        .particle_emitter()
+        .unwrap()
+        .clone();
+    assert_eq!(em.surface, Some(sea_id), "it emits from the selected sea");
+    for (attr, value) in [("crestFoam", "0.2"), ("speed", "1"), ("lifetime", "0")] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.emitter.set item:{emitter} attr:{attr} value:{value}"),
+        );
+    }
+    // Foam a fifth as dense as water.
+    ok(
+        &mut e,
+        &format!("operandi.physics.particles.set item:{system} attr:radius value:0.05"),
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.particles.set item:{system} attr:mass value:0.1"),
+    );
+    e.scene.select_item(Some(sea_id));
+    ok(&mut e, "operandi.physics.force.add type:water");
+    ok(&mut e, "operandi.physics.simulate frame:60");
+    let solver = e.scene.dynamics_solvers().next().unwrap().id;
+    assert!(
+        e.physics_problems(solver).is_empty(),
+        "{:?}",
+        e.physics_problems(solver)
+    );
+    let shown = shown(&mut e, system, 60);
+    let points = &shown.vertices;
+    assert!(points.len() > 20, "a storm throws spray: {}", points.len());
+    assert!(
+        points.iter().all(|p| p.x.abs() < 21.0 && p.z.abs() < 21.0),
+        "born over the emitter's square"
+    );
+    let near = points.iter().filter(|p| p.y.abs() < 2.5).count();
+    assert!(
+        near * 10 >= points.len() * 9,
+        "{near} of {} near the sea",
+        points.len()
+    );
+    let f = |s: &Scene| {
+        s.item(emitter)
+            .unwrap()
+            .particle_emitter()
+            .unwrap()
+            .crest_foam
+    };
+    let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(f(&back), 0.2);
+    // Back past the three settings and the force: Crest Foam is undone alone.
+    for _ in 0..6 {
+        e.dispatch(Command::Undo).unwrap();
+    }
+    assert_eq!(f(&e.scene), physics_particles::CREST_FOAM);
+}
+
 #[test]
 fn water_rows_are_one_undo_step_and_save_as_their_version() {
     let version = scene_features::version_of("water_force").expect("a feature");

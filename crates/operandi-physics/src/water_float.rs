@@ -60,6 +60,11 @@ pub struct FloatDesc {
     /// Only these bodies; every dynamic body when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bodies: Option<Vec<BodyId>>,
+    /// With `bodies` set, the particle systems it lifts too (none when
+    /// unset); with `bodies` unset it lifts every system
+    /// (water_particles.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub systems: Option<Vec<crate::particles::ParticleSystemId>>,
     /// kg/m³ of the water (1000 fresh, about 1025 sea).
     pub density: f32,
     /// 1/s: how fast the water takes a body's speed to its own, for a body
@@ -83,6 +88,7 @@ impl Default for FloatDesc {
                 velocity: [0.0; 3],
             },
             bodies: None,
+            systems: None,
             density: 1000.0,
             drag: 1.0,
             strength: 1.0,

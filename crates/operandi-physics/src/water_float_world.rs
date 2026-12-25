@@ -213,7 +213,7 @@ impl SolverWorld for FloatWorld {
 
 /// `surface` with its water's velocity times `speed` (1 leaves it as it
 /// is): the sea in a slowed or sped-up simulation.
-fn sped(surface: Arc<dyn WaterSurface>, speed: f32) -> Arc<dyn WaterSurface> {
+pub(crate) fn sped(surface: Arc<dyn WaterSurface>, speed: f32) -> Arc<dyn WaterSurface> {
     if speed == 1.0 {
         return surface;
     }

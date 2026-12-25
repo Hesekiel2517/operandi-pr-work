@@ -22,13 +22,14 @@ use crate::{Item, Result, Scene};
 const SAMPLES: u32 = 6;
 
 /// Adds a floating force for every enabled Water force that reaches one
-/// of this solver's dynamic bodies, and the oceans they read.
+/// of this solver's dynamic bodies or particle systems, and the oceans
+/// they read.
 pub(crate) fn add_floats(start: &Scene, out: &mut SolverSetup) {
     let dynamic: BTreeSet<u64> = (out.setup.bodies.iter())
         .filter(|b| b.kind == op::BodyKind::Dynamic)
         .map(|b| b.id.0)
         .collect();
-    if dynamic.is_empty() {
+    if dynamic.is_empty() && out.setup.particles.is_empty() {
         return;
     }
     for item in &start.items {
@@ -57,18 +58,22 @@ fn float_desc(
     dynamic: &BTreeSet<u64>,
     out: &SolverSetup,
 ) -> Result<Option<FloatDesc>> {
-    let bodies = if f.bodies.is_empty() {
-        None
+    let (bodies, systems) = if f.bodies.is_empty() {
+        (None, None)
     } else {
         let mine: Vec<op::BodyId> = (f.bodies.iter())
             .flat_map(|b| out.replicas.get(b).cloned().unwrap_or_else(|| vec![*b]))
             .filter(|b| dynamic.contains(b))
             .map(op::BodyId)
             .collect();
-        if mine.is_empty() {
+        let systems: Vec<op::ParticleSystemId> = (out.setup.particles.iter())
+            .map(|p| p.id)
+            .filter(|p| f.bodies.contains(&p.0))
+            .collect();
+        if mine.is_empty() && systems.is_empty() {
             return Ok(None);
         }
-        Some(mine)
+        (Some(mine), (!systems.is_empty()).then_some(systems))
     };
     let water = match f.water {
         Some(id) => {
@@ -95,6 +100,7 @@ fn float_desc(
     Ok(Some(FloatDesc {
         water,
         bodies,
+        systems,
         density: f.water_density as f32,
         drag: f.water_drag as f32,
         strength: f.strength.max(0.0) as f32,

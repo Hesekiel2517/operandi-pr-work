@@ -37,7 +37,7 @@ The sea stays put in the world: moving the plane shows another part of the same 
 - **Seed**: picks another sea with the same settings.
 
 **Foam**
-- **Foam Threshold**: how hard a crest has to pinch before it foams. Lower makes more foam.
+- **Foam Threshold**: how little a crest has to pinch before it foams (1 is a flat sea). Higher makes more foam.
 - **Foam Softness**: how gently foam fades in above the threshold.
 - **Foam Half-Life (s)**: how long foam lingers. After this many seconds half of it is gone. 0 shows only the foam on the crest right now.
 - **Foam Build-Up**: how fast foam gathers on a crest.
@@ -72,8 +72,20 @@ Script: `operandi.physics.force.add type:water`, then `operandi.physics.force.se
 
 The wake's waves run as deep-water waves do (longer ones faster), but the bodies don't feel their own wake: a boat isn't slowed or rocked by the waves it makes. The wake shows on the ocean plane only where it has vertices, so give the plane enough segments near the bodies.
 
+## Spray and foam
+
+Breaking crests can throw particles: spray that flies off and falls back, and foam that floats and drifts.
+
+1. Select the ocean plane and choose **Animate > Dynamics > Particles > Add Particles (Water Crests Emitter)**. The emitter covers a 40 × 40 m square around itself; move it to where the camera looks and set its **Size**.
+2. Set **Crest Foam**: the sea emits where its foam is above this (0 to 0.99). Lower gives more spray. The Ocean operator's **Foam Threshold** decides how much of the sea foams at all (higher: more).
+3. For foam that stays on the water, add a **Water force** on the same plane (as above) and make the particles lighter than water: a **Radius** of 0.05 m and a **Mass** of 0.1 kg is a fifth as dense. Spray that falls back then settles and drifts with the waves.
+4. Simulate.
+
+The emitter's **Rate** is particles a second if the whole square foamed, so only a share of it comes out. A [rule](simulation-rules.md) can tell spray from foam, for example by setting a value when a particle is near the water.
+
 ## Good to know
 
+- Particles feel the sea but not the wake of floating bodies, and a Water Crests emitter emits from the sea's own foam only (not the lasting foam of **Foam Half-Life**).
 - The bodies feel the sea that the Ocean operator shows, at the same time. Changing an Ocean setting makes the simulation out of date.
 - In slow motion (the solver's **Time Scale** below 1) the sea keeps the scene's time, as an animated item does: the bodies still meet the waves drawn at each frame, and in simulated time the water moves faster.
 - With the camera's **Motion Blur** on, a final render blurs the moving waves too.
