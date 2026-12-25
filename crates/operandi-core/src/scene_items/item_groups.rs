@@ -148,7 +148,7 @@ impl Scene {
         Ok(())
     }
 
-    /// KC-30: puts `copy` in every group `source` is in.
+    /// KC-30, KC-32: puts `copy` in every group `source` is in.
     pub(crate) fn join_groups_of(&mut self, source: u64, copy: u64) {
         for group in &mut self.groups {
             if group.members.contains(&source) && !group.members.contains(&copy) {
