@@ -91,6 +91,12 @@ pub struct SmokeDomain {
     /// flame is only where fuel burns, as in files from before it.
     #[serde(skip_serializing_if = "is_no_rich_limit")]
     pub flame_life: f64,
+    /// Metres a second the flame moves on through fuel beside it: the flame
+    /// heats the fuel next to it to ignition, so a gas layer or a trail of
+    /// fuel lit at one end burns along. 0: fuel catches only from the hot
+    /// air, as in files from before it.
+    #[serde(skip_serializing_if = "is_no_rich_limit")]
+    pub flame_speed: f64,
     /// The fewest steps per frame.
     pub substeps: u32,
     /// Faster air takes more steps: none moves it further than this many
@@ -122,6 +128,11 @@ pub const MAX_RICH_LIMIT: f64 = 1.0e4;
 /// (`operandi_physics::MAX_FLAME_LIFE`, checked where the adapter builds
 /// the solver's setup).
 pub const MAX_FLAME_LIFE: f64 = 10.0;
+
+/// The fastest a flame may move on through fuel, in metres a second: the
+/// solver's own limit (`operandi_physics::MAX_FLAME_SPEED`, checked where
+/// the adapter builds the solver's setup).
+pub const MAX_FLAME_SPEED: f64 = 20.0;
 
 /// The most gas a unit of fuel may make: the solver's own limit
 /// (`operandi_physics::MAX_SMOKE_EXPANSION`, checked where the adapter
@@ -238,6 +249,7 @@ impl Default for SmokeDomain {
             burn_mode: BurnMode::Proportional,
             rich_limit: 0.0,
             flame_life: 0.0,
+            flame_speed: 0.0,
             substeps: 1,
             cfl: DEFAULT_CFL,
             max_substeps: DEFAULT_MAX_SUBSTEPS,
@@ -412,6 +424,7 @@ pub enum DomainEdit {
     BurnMode(BurnMode),
     RichLimit(f64),
     FlameLife(f64),
+    FlameSpeed(f64),
     Substeps(u32),
     Cfl(f64),
     MaxSubsteps(u32),
@@ -448,6 +461,7 @@ impl DomainEdit {
             DomainEdit::BurnMode(_) => "Burn Mode",
             DomainEdit::RichLimit(_) => "Rich Limit",
             DomainEdit::FlameLife(_) => "Flame Life",
+            DomainEdit::FlameSpeed(_) => "Flame Speed",
             DomainEdit::Substeps(_) => "Smoke Substeps",
             DomainEdit::Cfl(_) => "Smoke CFL Number",
             DomainEdit::MaxSubsteps(_) => "Smoke Max Substeps",
@@ -476,6 +490,7 @@ impl DomainEdit {
             DomainEdit::Expansion(v) => between("Expansion", *v, 0.0, MAX_EXPANSION)?,
             DomainEdit::RichLimit(v) => between("Rich Limit", *v, 0.0, MAX_RICH_LIMIT)?,
             DomainEdit::FlameLife(v) => between("Flame Life", *v, 0.0, MAX_FLAME_LIFE)?,
+            DomainEdit::FlameSpeed(v) => between("Flame Speed", *v, 0.0, MAX_FLAME_SPEED)?,
             DomainEdit::Substeps(v) if !(1..=MAX_SUBSTEPS).contains(v) => {
                 return Err("Substeps must be between 1 and 64".into());
             }
@@ -518,6 +533,7 @@ impl DomainEdit {
             DomainEdit::BurnMode(v) => d.burn_mode = *v,
             DomainEdit::RichLimit(v) => d.rich_limit = *v,
             DomainEdit::FlameLife(v) => d.flame_life = *v,
+            DomainEdit::FlameSpeed(v) => d.flame_speed = *v,
             // The fewest steps are never more than the most.
             DomainEdit::Substeps(v) => {
                 d.substeps = *v;
@@ -695,6 +711,15 @@ pub(crate) fn has_lasting_flame(scene: &Scene) -> bool {
     // Without fuel nothing burns, so there is no flame to last.
     let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
     fuel && (scene.smoke_domains()).any(|i| i.smoke_domain().is_some_and(|d| d.flame_life != 0.0))
+}
+
+/// Whether `scene` has a fire whose flame moves on through fuel beside it
+/// (Flame Speed, PHYS-Q66), which an older build would leave to catch only
+/// from the hot air (`scene-features/flame_speed.feature`).
+pub(crate) fn has_flame_speed(scene: &Scene) -> bool {
+    // Without fuel nothing burns, so there is no flame to move on.
+    let fuel = (scene.smoke_sources()).any(|i| i.smoke_source().is_some_and(|s| s.fuel != 0.0));
+    fuel && (scene.smoke_domains()).any(|i| i.smoke_domain().is_some_and(|d| d.flame_speed != 0.0))
 }
 
 /// The written `.vdb` file of each domain at the current time

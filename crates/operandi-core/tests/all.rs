@@ -1072,6 +1072,8 @@ mod physics_fire_burn;
 mod physics_fire_expansion;
 #[path = "physics_flame_life.rs"]
 mod physics_flame_life;
+#[path = "physics_flame_speed.rs"]
+mod physics_flame_speed;
 #[path = "physics_flow_force.rs"]
 mod physics_flow_force;
 #[path = "physics_forces.rs"]

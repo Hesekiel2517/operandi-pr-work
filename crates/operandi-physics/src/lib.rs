@@ -101,6 +101,7 @@ mod shape_cache;
 mod simulation;
 mod smoke;
 mod smoke_advect;
+mod smoke_flame_speed;
 mod smoke_frame_tiles;
 mod smoke_free_air;
 #[cfg(feature = "gpu")]
@@ -162,9 +163,9 @@ pub use setup::{
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
     BurnMode, FRAME_TILE, FRAME_TILE_VOXELS, FireSettings, MAX_DOMAIN_VOXELS,
-    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS,
-    MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId,
-    SmokeShape, SmokeSource,
+    MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_FLAME_SPEED,
+    MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS, MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc,
+    SmokeFrame, SmokeFrom, SmokeId, SmokeShape, SmokeSource,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
@@ -232,6 +233,8 @@ mod fire_burn_tests;
 mod fire_expansion_tests;
 #[cfg(test)]
 mod flame_life_tests;
+#[cfg(test)]
+mod flame_speed_tests;
 #[cfg(test)]
 mod flip_apic_tests;
 #[cfg(test)]
