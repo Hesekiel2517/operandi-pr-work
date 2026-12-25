@@ -226,6 +226,7 @@
     - [Playblast](animation/playblast.md)
     - [Rigid-body physics](animation/rigid-body-physics.md)
     - [Sand, snow, soil and liquids](animation/sand-snow-liquids.md)
+    - [Ocean](animation/ocean.md)
     - [Particles](animation/particles.md)
     - [Particle Surface](animation/particle-surface.md)
     - [Whitewater](animation/whitewater.md)
