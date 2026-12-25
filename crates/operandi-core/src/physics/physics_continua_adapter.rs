@@ -161,6 +161,7 @@ fn mpm_material(c: &ContinuumSettings) -> op::MpmMaterial {
             friction_angle: v.friction_angle as f32,
             cohesion: v.cohesion as f32,
         },
+        ContinuumKind::Elastic => op::MpmMaterial::Elastic,
         ContinuumKind::Slurry | ContinuumKind::Liquid => op::MpmMaterial::Liquid {
             bulk_modulus: v.bulk_modulus as f32,
             viscosity: v.viscosity as f32,
@@ -199,6 +200,16 @@ fn mpm_desc(
     d.push_bodies = c.push_bodies;
     d.friction = c.friction as f32;
     d.values = crate::physics_values::to_physics(&c.values);
+    // The Melting rows say why a liquid or a Position Based body can't melt;
+    // its settings stay for when it can again.
+    let can_melt = c.kind.is_mpm_solid() && c.method == ContinuumMethod::Mls;
+    d.melting = c.melting.filter(|_| can_melt).map(|m| op::MpmMelting {
+        melting_point: m.melting_point as f32,
+        softening: m.softening as f32,
+        viscosity: m.viscosity as f32,
+        heat_exchange: m.heat_exchange as f32,
+        conduction: m.conduction as f32,
+    });
     d.solver = match c.method {
         ContinuumMethod::Mls => op::MpmSolver::Mls,
         ContinuumMethod::PositionBased => op::MpmSolver::PositionBased {
@@ -305,6 +316,7 @@ mod tests {
             (ContinuumKind::Snow, op::MpmMaterial::snow()),
             (ContinuumKind::Soil, op::MpmMaterial::soil()),
             (ContinuumKind::Slurry, op::MpmMaterial::liquid()),
+            (ContinuumKind::Elastic, op::MpmMaterial::Elastic),
         ] {
             let own = kind.own_values();
             let (e, nu, rho) = material.defaults();
@@ -342,6 +354,7 @@ mod tests {
                     friction_angle: c.friction_angle as f32,
                     cohesion: c.cohesion as f32,
                 },
+                ContinuumKind::Elastic => op::MpmMaterial::Elastic,
                 ContinuumKind::Slurry | ContinuumKind::Liquid => op::MpmMaterial::Liquid {
                     bulk_modulus: 2.0e5,
                     viscosity: c.viscosity as f32,
@@ -349,6 +362,18 @@ mod tests {
             };
             assert_eq!(mpm_material(&c), before, "{kind:?}");
         }
+    }
+
+    /// The core's melting defaults are the solver's.
+    #[test]
+    fn melting_defaults_are_the_solvers() {
+        let core = crate::physics_continua::ContinuumMelting::default();
+        let solver = op::MpmMelting::default();
+        assert_eq!(core.melting_point as f32, solver.melting_point);
+        assert_eq!(core.softening as f32, solver.softening);
+        assert_eq!(core.viscosity as f32, solver.viscosity);
+        assert_eq!(core.heat_exchange as f32, solver.heat_exchange);
+        assert_eq!(core.conduction as f32, solver.conduction);
     }
 
     /// New snow hardens less than snow saved without a hardening, which

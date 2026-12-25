@@ -16,7 +16,7 @@ pub type GivenValues = BTreeMap<String, f64>;
 
 /// The names the solvers and the shown points read, with what they do
 /// (the Values rows' hover text).
-pub const KNOWN: [(&str, &str); 7] = [
+pub const KNOWN: [(&str, &str); 8] = [
     (
         "stick",
         "0 to 1: at 1 a particle stays where it touches a body and rides it; less cuts its sliding and bouncing",
@@ -33,6 +33,10 @@ pub const KNOWN: [(&str, &str); 7] = [
     (
         "cohesion",
         "Sand and soil: pascals that hold the grains together, on top of the material's own",
+    ),
+    (
+        "temperature",
+        "Kelvin above the air: a melting body's start temperature; fire and smoke heat it, the air cools it",
     ),
     (
         "scale",

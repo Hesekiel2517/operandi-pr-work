@@ -75,6 +75,9 @@ impl Operandi {
         crate::form::rows::section(ui, "Material Values", false, |ui| {
             material_value_rows(ui, &mut next);
         });
+        crate::form::rows::section(ui, "Melting", false, |ui| {
+            super::physics_continua_melting_ui::melting_rows(ui, &mut next);
+        });
         crate::form::rows::section(ui, "Domain", false, |ui| {
             domain_rows(ui, &mut next, bounds, &light);
         });
@@ -285,7 +288,8 @@ fn material_rows(
     )
     .response
     .on_hover_text(
-        "Sand, Snow, Soil and Slurry run on the material-point solver; Liquid on the FLIP solver",
+        "Sand, Snow, Soil, Slurry and Elastic run on the material-point solver; \
+         Liquid on the FLIP solver",
     );
     light(&["continuumResolution"], next.resolution != new.resolution);
     distance(
@@ -838,7 +842,11 @@ pub(crate) fn continuum_change(
         (old.method != new.method).then_some(ContinuumEdit::Method(new.method)),
         (old.iterations != new.iterations).then_some(ContinuumEdit::Iterations(new.iterations)),
     ];
-    edits.into_iter().flatten().next()
+    edits
+        .into_iter()
+        .flatten()
+        .next()
+        .or_else(|| super::physics_continua_melting_ui::melting_change(old, new))
 }
 
 #[cfg(test)]

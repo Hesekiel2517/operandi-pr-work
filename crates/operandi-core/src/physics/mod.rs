@@ -32,6 +32,7 @@ pub mod physics_continua;
 #[cfg(feature = "physics")]
 pub mod physics_continua_adapter;
 pub mod physics_continua_commands;
+pub mod physics_continua_melting;
 pub mod physics_continua_presets;
 pub mod physics_continuum_channels;
 pub mod physics_emitter_channels;

@@ -1040,6 +1040,8 @@ mod physics_constraints;
 mod physics_continua;
 #[path = "physics_continua_ground.rs"]
 mod physics_continua_ground;
+#[path = "physics_continua_melting.rs"]
+mod physics_continua_melting;
 #[path = "physics_continua_values.rs"]
 mod physics_continua_values;
 #[path = "physics_core.rs"]

@@ -84,6 +84,7 @@ mod physics_constraint_axes_ui_tests;
 pub(crate) mod physics_constraint_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_constraint_ui_tests;
+pub(crate) mod physics_continua_melting_ui;
 pub(crate) mod physics_continua_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_continua_ui_tests;

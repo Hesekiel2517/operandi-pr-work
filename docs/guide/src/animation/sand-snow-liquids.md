@@ -16,6 +16,7 @@ Material bodies belong to a Dynamics Solver, like [rigid bodies](rigid-body-phys
    - **Make Snow** for snow that packs and breaks into clumps.
    - **Make Soil** for damp earth that holds together.
    - **Make Slurry** for a thick liquid such as mud or honey.
+   - **Make Elastic** for a soft solid that springs back to its shape, such as jelly or rubber. With **Melts** on it can be wax or metal that melts in a fire.
    - **Make Liquid** for water that keeps its volume and splashes.
 
    The scene gets a Dynamics Solver if it has none, and the mesh gets a **Material Body** tab.
@@ -43,7 +44,7 @@ While the material body is selected, the view shows its domain as a box: with Gr
 **Material**
 - **Enable**: off leaves the mesh as it is.
 - **Solver**: the Dynamics Solver it belongs to.
-- **Type**: Sand, Snow, Soil, Slurry or Liquid. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
+- **Type**: Sand, Snow, Soil, Slurry, Liquid or Elastic. The type picks how the material behaves (its material law); the numbers that tune it are under Material Values.
 - **Preset**: fills in the type and every material value for a common material, as a starting point. It shows the preset's name while the values match it, and **Custom** once you change one.
 - **Resolution**: the distance between grains, or the voxel size for Liquid, from 0.1 mm to 10 m. Smaller is finer and much slower: half the distance makes eight times the points. Close-ups need very fine values: a 4 mm milk drop wants about 0.16 mm, and then the domain has to stay small (a few centimetres). A new material starts with a value that suits the size of its mesh, about 20 grains along the side of a cube, or 10 to 20 voxels for Liquid: 5 cm for a 1 m cube, 5 mm for a 10 cm heap of sand, 1 cm for a 10 cm glass of water. After that it stays as it is, also when you scale the mesh. **Estimate** below it says about how many grains or particles that makes, and **Frame Size** how much memory each simulated frame takes; a red line says so when it is more than the solver takes.
 - **Start Velocity**: how fast the material moves at the start, in m/s.
@@ -55,14 +56,24 @@ While the material body is selected, the view shows its domain as a box: with Gr
 
 **Material Values**. Rows the type doesn't use are greyed, and hovering tells you why. Until you change a value, the row shows the type's own.
 - **Density** (all but Liquid): mass per cubic metre, in kg/m³. A liquid's own Density is under Behaviour.
-- **Stiffness** (sand, snow, soil, MLS): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
-- **Poisson's Ratio** (sand, snow, soil): how much it bulges sideways when squeezed, from 0 to 0.49.
+- **Stiffness** (sand, snow, soil, elastic, MLS): Young's modulus in Pa, how hard the material springs back. Stiffer material takes more small steps per frame, so it simulates more slowly.
+- **Poisson's Ratio** (sand, snow, soil, elastic): how much it bulges sideways when squeezed, from 0 to 0.49.
 - **Friction Angle** (sand and soil): how steep a pile can stand, in degrees.
 - **Cohesion** (soil): how much it holds together, in Pa.
 - **Critical Compression** and **Critical Stretch** (snow): how far snow can be squeezed or pulled, as a share of its size, before it packs or breaks for good. Smaller values make it crumble sooner.
 - **Hardening** (snow): how much harder snow gets where it was packed. Low values make it mushy, high values make it hold its clumps.
 - **Bulk Modulus** (slurry): how hard it resists being squeezed, in Pa. Higher keeps its volume better and simulates more slowly.
 - **Viscosity** (slurry): how thick it is, in Pa·s. A liquid's own Viscosity is under Behaviour.
+
+**Melting** (sand, snow, soil and elastic, with the MLS method). With **Melts** on, the material softens and flows when it gets hot and sets again in its new shape when it cools: wax that drips from a candle flame, chocolate that runs in the sun, a metal bar that sags in a fire.
+- Each point has a temperature, in kelvin above the air, the same scale as a [smoke or fire's](smoke-and-fire.md) temperature. It starts at the body's **temperature** value (under Values; 0 when it has none), so a body can start hot, or a [rule](simulation-rules.md) can heat part of it.
+- **Melting Point**: the temperature, in kelvin above the air, where the material is half molten.
+- **Softening Range**: how many kelvin it takes to go from solid to fully molten. Wide makes it soften slowly, like butter; 0 melts it at once, like ice.
+- **Melt Viscosity**: how thick the melt is, in Pa·s. Wax is about 0.01, honey 10.
+- **Heat Exchange**: how fast a point takes on the temperature around it, per second. Inside a fire or hot smoke that is the hottest one there; outside, the air cools it back toward 0.
+- **Heat Conduction**: how fast heat spreads from point to point inside the material, per second.
+
+While a point is molten it forgets its shape and flows; once it is solid again it holds the shape it has then. Melts off forgets these settings (undo brings them back). The **temperature** value can be read in rules as `@temperature`, for example to colour hot points.
 
 **Domain** shows Grow, and with Grow off Automatic and Margin, or Min and Max.
 
@@ -85,7 +96,7 @@ The liquid's surface sits between its particles at sub-voxel precision, and the 
 
 ### Values
 
-The **Values** section gives every point of the body numbers the solver reads, the same as on a Particle Emitter (see [Particles](particles.md)). **cohesion** (sand and soil, in pascals) holds the grains together on top of the material's own, so a rule can make a patch wet and sticky. **sleep** above 0.5 holds the body still where it is: other material still lands on it, so a heap can wait until something wakes it. **scale** and **member** size the points and pick a Replicator's mesh for each, as on particles, without changing the simulation. A liquid's particles take values too: they follow each particle while the liquid adds and thins out particles, and a particle the liquid adds starts with the values given here. A liquid reads **remove** (above 0.5 takes the particle out); other names are yours, for [rules](simulation-rules.md). In scripts: `operandi.physics.continuum.set attr:value name:sleep value:1`.
+The **Values** section gives every point of the body numbers the solver reads, the same as on a Particle Emitter (see [Particles](particles.md)). **cohesion** (sand and soil, in pascals) holds the grains together on top of the material's own, so a rule can make a patch wet and sticky. **sleep** above 0.5 holds the body still where it is: other material still lands on it, so a heap can wait until something wakes it. **temperature** is a melting body's start temperature (see Melting). **scale** and **member** size the points and pick a Replicator's mesh for each, as on particles, without changing the simulation. A liquid's particles take values too: they follow each particle while the liquid adds and thins out particles, and a particle the liquid adds starts with the values given here. A liquid reads **remove** (above 0.5 takes the particle out); other names are yours, for [rules](simulation-rules.md). In scripts: `operandi.physics.continuum.set attr:value name:sleep value:1`.
 
 ### Presets
 
@@ -95,6 +106,7 @@ The **Values** section gives every point of the body numbers the solver reads, t
 | Snow | Packed Snow, Powder Snow, Wet Snow, Crusty Snow |
 | Soil | Damp Soil, Wet Sand, Clay |
 | Slurry | Slurry, Mud, Honey |
+| Elastic | Jelly, Rubber |
 | Liquid | Water |
 
 The first preset of each type holds the type's own values. Changing the type alone keeps values you set yourself and uses the new type's own values for the rest.
@@ -107,7 +119,7 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 
 ## Scripts
 
-`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `operandi.physics.query` lists the material bodies under `continua`.
+`operandi.physics.continuum.make type:sand` (or snow, soil, slurry, liquid, elastic), `operandi.physics.continuum.set attr:<setting> value:<v>` and `operandi.physics.continuum.remove`. `attr:preset value:wetSnow` applies a preset; `poissonRatio`, `criticalCompression`, `criticalStretch`, `hardening` and `bulkModulus` take `value:own` to go back to the type's own value. `attr:method value:positionBased` (or `mls`) and `attr:iterations value:6` set the method. `attr:cfl value:4` and `attr:maxSubsteps value:4` set a liquid's steps. `attr:liquidViscosity value:0.2` and `attr:liquidDensity value:1330` make a liquid thick and heavy (channels `continuumLiquidViscosity` and `continuumLiquidDensity`). `attr:melts value:on` turns Melting on; `meltingPoint`, `softening`, `meltViscosity`, `heatExchange` and `conduction` set its rows. `operandi.physics.query` lists the material bodies under `continua`.
 
 ## Good to know
 
@@ -122,4 +134,5 @@ The Material Body tab's settings are channels (`continuumFrictionAngle`, `contin
 - While a Dynamic body is near, material with Push Bodies takes at least 20 steps a frame (at 24 frames per second) and runs on the CPU, so it is slower than without.
 - To render liquid (or sand) as one smooth body instead of points, add a [Particle Surface](particle-surface.md).
 - To add spray, foam and bubbles to a liquid, add [Whitewater](whitewater.md).
+- Melting is heated only by smoke and fire, and by rules or a start temperature; a hot body doesn't heat it, and the melting material doesn't heat or cool the smoke. A molten layer thinner than about two grid cells (Resolution × 2) stays put instead of dripping: give a drip a few cells or use a finer Resolution. Melting runs on the CPU.
 - Names, defaults and ranges are Operandi's own and may still change.

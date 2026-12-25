@@ -69,6 +69,9 @@ const fn own(kind: ContinuumKind) -> MaterialValues {
         ContinuumKind::Sand => (3.5e5, 0.3, 1600.0, 30.0),
         ContinuumKind::Snow => (1.4e5, 0.2, 400.0, 30.0),
         ContinuumKind::Soil => (5.0e5, 0.3, 1800.0, 35.0),
+        // Firm jelly: soft enough to wobble, stiff enough to keep its
+        // shape under its own weight (`operandi_physics`'s own).
+        ContinuumKind::Elastic => (5.0e4, 0.4, 1050.0, 30.0),
         ContinuumKind::Slurry | ContinuumKind::Liquid => (0.0, 0.0, 1000.0, 30.0),
     };
     MaterialValues {
@@ -193,6 +196,25 @@ pub const CONTINUUM_PRESETS: &[ContinuumPreset] = &[
             friction_angle: 25.0,
             cohesion: 10000.0,
             ..own(ContinuumKind::Soil)
+        },
+    ),
+    preset(
+        "jelly",
+        "Jelly",
+        ContinuumKind::Elastic,
+        own(ContinuumKind::Elastic),
+    ),
+    // Soft rubber (an eraser, a bouncy ball): about 1 MPa, nearly
+    // incompressible.
+    preset(
+        "rubber",
+        "Rubber",
+        ContinuumKind::Elastic,
+        MaterialValues {
+            youngs_modulus: 1.0e6,
+            poisson_ratio: 0.45,
+            density: 1100.0,
+            ..own(ContinuumKind::Elastic)
         },
     ),
     preset(

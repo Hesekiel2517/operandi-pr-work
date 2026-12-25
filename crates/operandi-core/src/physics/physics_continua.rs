@@ -27,6 +27,7 @@ use crate::physics_values::GivenValues;
 pub use crate::physics::physics_continua_presets::{
     CONTINUUM_PRESETS, ContinuumPreset, MaterialValues, continuum_preset,
 };
+pub use crate::physics_continua_melting::{ContinuumMelting, MeltingEdit};
 use crate::physics_items::PhysicsData;
 use crate::scene::{Item, Scene};
 
@@ -44,17 +45,22 @@ pub enum ContinuumKind {
     /// A thick liquid on the MPM solver (slightly squeezable, viscous):
     /// mud, honey, slime.
     Slurry,
+    /// An elastic solid on the MPM solver that springs back to its shape:
+    /// jelly, rubber; with Melting wax, chocolate or metal.
+    Elastic,
     /// A liquid on the FLIP solver: keeps its volume, splashes.
     Liquid,
 }
 
 impl ContinuumKind {
-    pub const ALL: [ContinuumKind; 5] = [
+    pub const ALL: [ContinuumKind; 6] = [
         ContinuumKind::Sand,
         ContinuumKind::Snow,
         ContinuumKind::Soil,
         ContinuumKind::Slurry,
         ContinuumKind::Liquid,
+        // Last, so the Type channel's older keys keep their meaning.
+        ContinuumKind::Elastic,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -62,6 +68,7 @@ impl ContinuumKind {
             ContinuumKind::Snow => "snow",
             ContinuumKind::Soil => "soil",
             ContinuumKind::Slurry => "slurry",
+            ContinuumKind::Elastic => "elastic",
             ContinuumKind::Liquid => "liquid",
         }
     }
@@ -71,6 +78,7 @@ impl ContinuumKind {
             ContinuumKind::Snow => "Snow",
             ContinuumKind::Soil => "Soil",
             ContinuumKind::Slurry => "Slurry",
+            ContinuumKind::Elastic => "Elastic",
             ContinuumKind::Liquid => "Liquid",
         }
     }
@@ -88,12 +96,16 @@ impl ContinuumKind {
     pub fn default_friction_angle(self) -> f64 {
         self.own_values().friction_angle
     }
-    /// Whether it is a solid on the MPM solver (sand, snow, soil): only
-    /// those have a stiffness and a Poisson's ratio.
+    /// Whether it is a solid on the MPM solver (sand, snow, soil,
+    /// elastic): only those have a stiffness and a Poisson's ratio, and
+    /// only those can melt.
     pub fn is_mpm_solid(self) -> bool {
         matches!(
             self,
-            ContinuumKind::Sand | ContinuumKind::Snow | ContinuumKind::Soil
+            ContinuumKind::Sand
+                | ContinuumKind::Snow
+                | ContinuumKind::Soil
+                | ContinuumKind::Elastic
         )
     }
 }
@@ -274,6 +286,10 @@ pub struct ContinuumSettings {
     /// native version 162); sand, snow, soil and slurry only.
     #[serde(skip_serializing_if = "GivenValues::is_empty")]
     pub values: GivenValues,
+    /// It melts when hot and sets when it cools
+    /// (`physics_continua_melting.rs`); MPM solids with the MLS method.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub melting: Option<ContinuumMelting>,
 }
 
 fn is_mls(value: &ContinuumMethod) -> bool {
@@ -349,6 +365,7 @@ impl Default for ContinuumSettings {
             method: ContinuumMethod::Mls,
             iterations: DEFAULT_ITERATIONS,
             values: GivenValues::new(),
+            melting: None,
         }
     }
 }
@@ -481,6 +498,11 @@ pub enum ContinuumEdit {
     Iterations(u32),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    /// Melting on (the default melting settings when it had none) or off
+    /// (its settings go), and one melting setting
+    /// (`physics_continua_melting.rs`).
+    Melts(bool),
+    Melting(MeltingEdit),
     /// Fills the type and every material value from a preset
     /// (`physics_continua_presets.rs`); the values stay editable.
     Preset(&'static ContinuumPreset),
@@ -562,6 +584,8 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(_) => "Iterations",
             ContinuumEdit::Preset(_) => "Material Preset",
             ContinuumEdit::Value(..) => "Material Value",
+            ContinuumEdit::Melts(_) => "Melts",
+            ContinuumEdit::Melting(m) => m.label(),
         }
     }
 
@@ -627,6 +651,7 @@ impl ContinuumEdit {
                 Err(format!("Iterations must be between 1 and {MAX_ITERATIONS}"))
             }
             ContinuumEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            ContinuumEdit::Melting(m) => m.check(),
             _ => Ok(()),
         }
     }
@@ -675,6 +700,10 @@ impl ContinuumEdit {
             ContinuumEdit::Iterations(v) => c.iterations = *v,
             ContinuumEdit::Preset(p) => p.apply(c),
             ContinuumEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ContinuumEdit::Melts(on) => {
+                c.melting = on.then(|| c.melting.unwrap_or_default());
+            }
+            ContinuumEdit::Melting(m) => m.apply(c.melting.get_or_insert_with(Default::default)),
         }
     }
 }
