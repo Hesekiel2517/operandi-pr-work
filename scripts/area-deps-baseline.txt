@@ -351,6 +351,7 @@ core/curve_tools -> core/uv
 core/deformers -> core/edges
 core/deformers -> core/editor
 core/deformers -> core/geometry
+core/deformers -> core/kits
 core/deformers -> core/materials
 core/deformers -> core/meshops
 core/deformers -> core/polygons

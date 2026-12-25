@@ -21,6 +21,7 @@ mod handles;
 pub(crate) mod instance_batches;
 mod item_frame_markers;
 pub(crate) mod kit_event_tool;
+mod kit_falloff_view;
 pub(crate) mod kit_tool;
 mod lasso_select;
 pub(crate) mod nav_cursor;

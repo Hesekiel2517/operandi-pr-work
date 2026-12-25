@@ -240,6 +240,10 @@ z]}`, `drag`, `release` and `{"kind": "key", "key": "backspace"}`, with what
 the tool reads beside them (`hit`, `handle`, `shift`...). While such a tool
 is on, the command `tool.event <tool> {[...]}` sends it the same list.
 
+A kit's `[[falloff]]` goes in `falloffs` by its name, with its values beside
+it: `{"type": "falloff.kit.box_falloff.box", "sizeX": 2}`. A choice is its
+place in the list or its name.
+
 `tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
 across each ring in one undo step. Its options go in `params.slice` and
 start from the tool's Reset values each call: `rings` (`[[a, b], ...]`,
@@ -873,7 +877,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `category` (string): Accepted, not used yet.
   - `applyDefaultPreset` (boolean): Accepted, not used yet.
 - **`meshop.falloffAdd`** — Add a new falloff item (Linear, Radial, Cylinder or Noise) placed where the mesh is and fitted to the operation's shape, and link it into the operation's Falloffs as a new row on top. The falloff shapes only the operations it is linked to.
-  - `type` (string, required): linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); group adds a new, empty falloff group.
+  - `type` (string, required): linear, radial, cylinder or noise; weightmap adds a Weight Map Falloff (set its map with meshop.falloffSet map:); the name of a kit's falloff (falloff.kit.loom.box) adds that one while its kit is on; group adds a new, empty falloff group.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
 - **`meshop.falloffGroup`** — Wrap falloff rows in a new falloff group where the lowest of them was, as the row menu's Group does. The rows keep their order and settings; the group row gets a new row's settings.
@@ -896,11 +900,12 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `position` (integer, required): The row's new place, 0 = bottom.
   - `op` (string): The op, op:<item>:<op>; default the selected one.
   - `group` (integer): A falloff group's item id: work on that group's rows instead of the op's own.
-- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead.
+- **`meshop.falloffSet`** — Set a falloff item's layers: {"first": <falloff>, "added": [[<falloff>, <mix>], ...]}, as scene files save them. Only Linear, Radial, Cylinder and Noise layers (and Invert) are taken. For a Weight Map Falloff, give map and/or strength instead; for a falloff from a kit, give values.
   - `falloff` (integer, required): The falloff item's id.
   - `layers` (object): The layers, as JSON.
   - `map` (string): A Weight Map Falloff's weight map, by name; none reads no map (every point weighs 1).
   - `strength` (number): A Weight Map Falloff's Strength, percent (100 = full).
+  - `values` (object): Values of a kit's falloff, by key; the others stay.
 - **`meshop.falloffUnlink`** — Take a falloff item out of a mesh operation's Falloffs. The falloff item stays in the scene (delete it with item.delete).
   - `falloff` (integer, required): The falloff item's id.
   - `op` (string): The op, op:<item>:<op>; default the selected one.

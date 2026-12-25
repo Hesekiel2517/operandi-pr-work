@@ -73,6 +73,7 @@ pub(crate) mod meshop_grow_shrink;
 pub(crate) mod meshop_grow_weight;
 pub(crate) mod meshop_hard_edge;
 pub(crate) mod meshop_jitter_weight;
+pub mod meshop_kit_falloff;
 pub(crate) mod meshop_lace;
 pub mod meshop_lattice;
 pub(crate) mod meshop_loop_ring;

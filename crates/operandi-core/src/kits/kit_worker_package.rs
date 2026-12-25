@@ -174,6 +174,7 @@ impl WorkerPackage {
             || !drivers.is_empty()
             || !contract.meshops.is_empty()
             || !contract.tools.is_empty()
+            || !contract.falloffs.is_empty()
             || !contract.selection_ops.is_empty()
             || contract.asks_capabilities()
             || items.iter().any(|item| item.draw.is_some())
@@ -189,6 +190,9 @@ impl WorkerPackage {
         }
         if !matches!(entry, EntryPoint::Python { .. }) && !contract.tools.is_empty() {
             return Err("[[tool]] evaluate needs a Python [runtime] for now".into());
+        }
+        if !matches!(entry, EntryPoint::Python { .. }) && !contract.falloffs.is_empty() {
+            return Err("[[falloff]] weights needs a Python [runtime] for now".into());
         }
         if !matches!(entry, EntryPoint::Python { .. }) && !contract.selection_ops.is_empty() {
             return Err("[[selection_op]] callback needs a Python [runtime] for now".into());
@@ -213,7 +217,7 @@ impl WorkerPackage {
 
 /// The tables an API 4 manifest shares with API 1-3: the same fields, checks
 /// and loaders ([`KitManifest::with_parts`]). They need no worker. The other
-/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`,
+/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`, `[[falloff]]`,
 /// `[[selection_op]]`, `[[item]]`, `[[channel_driver]]`) are API 4's own.
 const SHARED_TABLES: [&str; 13] = [
     "importer",
