@@ -732,6 +732,8 @@ operandi_state! {
     key_hold: Option<key_toggles::KeyHold>,
     /// The Drop key held down after it suspended a tool (drop_hold.rs).
     drop_hold: Option<input_devices::drop_hold::DropHold>,
+    /// The Mini Properties key while it is down (space_hold.rs).
+    space_hold: Option<input_devices::space_hold::SpaceHold>,
     /// Status when this frame began, and whether `run` dispatched an action in
     /// this frame. Together they identify feedback an action (for example a
     /// Commands-row refusal) produced earlier in the same frame, so a numeric
@@ -3285,6 +3287,7 @@ impl Operandi {
         // MN-02: a held tool key's release, before anything can return.
         self.key_hold_frame(ctx);
         self.drop_hold_frame(ctx);
+        self.space_hold_frame(ctx);
         let held_tab = std::mem::take(&mut self.held_tab);
         // The quick layout switcher owns the keys while it is open (UIC-18).
         if self.switcher_input(ctx, &held_tab) {
@@ -3474,36 +3477,9 @@ impl Operandi {
                 return true;
             }
         }
-        // CV-03 / MP-01 / UIC-66: the Mini Properties key (Space by default,
-        // remappable) shows and hides the floating Tool Properties panel.
-        let mini_chord = self
-            .bindings
-            .get(mini_properties::ACTION)
-            .cloned()
-            .unwrap_or_default();
-        let mini_hit = ctx.input(|i| {
-            i.events.iter().find_map(|event| match event {
-                Event::Key {
-                    key,
-                    pressed: true,
-                    repeat: false,
-                    modifiers,
-                    ..
-                } if input::matches_chord(&mini_chord, *key, *modifiers) => {
-                    Some((*modifiers, *key))
-                }
-                _ => None,
-            })
-        });
-        if let Some((modifiers, key)) = mini_hit
-            && ctx.input_mut(|i| i.consume_key(modifiers, key))
-        {
-            self.mini_properties_anchor = ctx.pointer_hover_pos();
-            self.execute(mini_properties::SPACE_LINE);
-            ctx.request_repaint();
-            return true;
-        }
-        false
+        // UIC-66: the Mini Properties key (Space by default, remappable): a
+        // tap shows and hides Tool Properties, a hold the Dynamic Toolbox.
+        self.space_hold_key(ctx)
     }
     /// Runs the commands the input map binds to this frame's key presses
     /// (and the window's Cut/Copy/Paste events), with `held_tab`'s
@@ -4094,6 +4070,7 @@ impl eframe::App for Operandi {
         // Alt+Tab / Alt+Shift+Tab switch tool sets (tool_set_cycle.rs).
         self.take_tool_set_keys(ctx, input);
         self.hold_bound_tab(ctx, input);
+        self.space_hold_take_repeats(input);
         // The drag benchmark's scripted pointer events.
         if let Some(bench) = &mut self.drag_bench {
             input.events.append(&mut bench.events);
