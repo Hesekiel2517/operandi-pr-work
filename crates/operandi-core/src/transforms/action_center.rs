@@ -196,6 +196,13 @@ pub struct ActionContext {
 impl Scene {
     /// The fixed work plane's axes, with its normal on Y. `None` when the
     /// plane is automatic or its axes already match the world's.
+    /// Whether the work plane is fixed to YZ or XY (Work Plane > Plane).
+    /// Item-mode (none) turns and scales along those planes (ACR-Q38);
+    /// a plane tilted any other way is measured only for Move (#2306,
+    /// WPT-31, WPT-33), so the other tools keep the item's own channels.
+    pub fn workplane_upright(&self) -> bool {
+        self.workplane.fixed && matches!(self.workplane.plane, 1 | 2)
+    }
     pub fn workplane_axes(&self) -> Option<DMat3> {
         let axes = self.workplane_origin_axes();
         (axes != DMat3::IDENTITY).then_some(axes)

@@ -50,7 +50,7 @@ The **Center** and **Axis** submenus change one half of an Action Center and kee
 
 **Origin** follows the work plane once you fix it or align it to a selection: its center is the work plane's center and its axes are the work plane's, tilted with it. With the automatic work plane, Origin is the world origin with the World axes. Align the work plane to a part (a tuft of hair on a head, say) and choose **Origin** to turn and scale about the base of that part, along its own directions.
 
-In **Items** mode, **(none)** moves, turns and scales each item along the fixed work plane's axes when the plane is turned away from the world axes.
+In **Items** mode, **(none)** moves each item along the fixed work plane's axes when the plane is turned away from the world axes. With the plane on **YZ** or **XY**, it also turns and scales along them. With the plane tilted any other way, **Rotate** and **Scale** under **(none)** go straight into the item's own channels; choose **Automatic** to turn an item about the plane's axes.
 
 **Element** in either list makes a press in the view pick: choose **Center > Element** and each press moves the center to what you pressed and keeps your axes; choose **Axis > Element** and each press takes its axes from what you pressed and keeps your center.
 

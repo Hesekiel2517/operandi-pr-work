@@ -3,24 +3,6 @@
 //! next. Were the last arm of `dispatch_after_mesh_stack`
 //! (split-the-giants, 2026-12-01).
 use super::*;
-use crate::item_list::AddItemKind;
-
-fn creates_item_in_workplane(cmd: &Command) -> bool {
-    let kind = match cmd {
-        Command::NewMesh
-        | Command::NewMeshBeside
-        | Command::NewNamedMesh(_)
-        | Command::NewBackdrop
-        | Command::AddBackdrop { .. }
-        | Command::NewCamera
-        | Command::NewLight(_) => return true,
-        Command::AddItem(kind) => Some(*kind),
-        Command::AddItemUnder { kind, .. } => AddItemKind::from_key(kind),
-        _ => None,
-    };
-    // Environments and muscles use their own placement rules.
-    kind.is_some_and(|kind| !matches!(kind, AddItemKind::Environment | AddItemKind::Muscle))
-}
 
 impl Editor {
     /// Scene item commands: each changes the scene as one undo step, named
@@ -29,12 +11,7 @@ impl Editor {
         self.require_idle()?;
         let before = self.scene.clone();
         let edits_pivots = self.edits_pivots(&cmd);
-        let orient = self.scene.workplane.fixed && creates_item_in_workplane(&cmd);
         let label = self.item_command_meshes_and_backdrops(cmd)?;
-        if orient && let Err(error) = self.orient_new_item() {
-            self.scene = before;
-            return Err(error);
-        }
         // Deleted items leave every group.
         self.scene.prune_groups();
         if let Err(e) = self.identities.validate_scene(&self.scene) {
@@ -50,20 +27,6 @@ impl Editor {
         }
         self.revision = self.revision.wrapping_add(1);
         Ok(())
-    }
-
-    /// Set the new item's world orientation after parenting, preserving
-    /// the position and shape given to it by its creation command (#2306).
-    fn orient_new_item(&mut self) -> Result<()> {
-        let id = self.scene.selection.item.ok_or("Missing new item")?;
-        let world = self.scene.world_matrix(id)?;
-        let Some((_, shape)) = crate::item_shear::turn_and_shape(world) else {
-            // A flattened parent leaves no usable world orientation.
-            return Ok(());
-        };
-        let axes = self.scene.workplane_origin_axes();
-        let oriented = crate::item_shear::placed(axes * shape, world.w_axis.truncate());
-        self.scene.set_matched_world(id, oriented)
     }
 
     /// New meshes, backdrops and images.
@@ -197,6 +160,7 @@ impl Editor {
         kind: crate::item_list::AddItemKind,
         anchor: Option<u64>,
     ) -> Result<&'static str> {
+        use crate::item_list::AddItemKind;
         let next = self.scene.next_id.max(self.next_item_id);
         if next >= u64::MAX - 1 || self.scene.items.len() >= crate::MAX_SCENE_ITEMS {
             return Err("Scene item/identity budget exhausted".into());
