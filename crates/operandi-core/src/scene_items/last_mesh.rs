@@ -261,6 +261,7 @@ fn item_level(cmd: &Command) -> bool {
             | Command::MergeItems
             | Command::UnmergeItem
             | Command::ToggleItemSelection { .. }
+            | Command::AddItemSelection(_)
             | Command::ShaderTree { .. }
             | Command::LoadPreset { .. }
             | Command::ImportScene { .. }

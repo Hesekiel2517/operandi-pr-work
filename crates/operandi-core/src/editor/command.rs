@@ -1258,6 +1258,17 @@ pub enum Command {
 }
 
 impl Command {
+    /// Whether this only changes which items are selected.
+    pub fn selects_items(&self) -> bool {
+        matches!(
+            self,
+            Self::SelectItem(_)
+                | Self::SelectItems(_)
+                | Self::ToggleItemSelection(_)
+                | Self::AddItemSelection(_)
+                | Self::SelectGroup(_)
+        )
+    }
     /// Build the shared falloff edit used by properties and channel setters.
     pub(crate) fn falloff_values(falloff: u64, layers: crate::ShapeWeights) -> Self {
         Self::MeshOpFalloff(Box::new(crate::meshop_tool_chain::FalloffEdit::Set {

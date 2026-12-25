@@ -2343,14 +2343,7 @@ impl Operandi {
         let was_live = self.editor.session.has_active_task();
         // A tree click re-targets a live transform tool (editor.rs): its
         // fields restart at zero like after Undo/Redo.
-        let item_select = matches!(
-            c,
-            Command::SelectItem(_)
-                | Command::SelectItems(_)
-                | Command::ToggleItemSelection(_)
-                | Command::AddItemSelection(_)
-                | Command::SelectGroup(_)
-        );
+        let item_select = c.selects_items();
         let reset_ellipsoid = matches!(
             c,
             Command::ResetEllipsoid

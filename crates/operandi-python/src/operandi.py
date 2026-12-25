@@ -368,8 +368,8 @@ def select_items(ids, mode="set"):
         if mode == "set":
             run("select.item")
             mode = "add"
-        # Added last-to-first, so the first id ends up primary.
-        for item in (reversed(ids) if mode == "add" else ids):
+        # The last one added is the primary one, so the first id goes last.
+        for item in (ids[1:] + ids[:1] if mode == "add" else ids):
             run("select.item", item=item, mode=mode)
 
 
