@@ -8,6 +8,7 @@
   spray (`kind` 0).
 - Whitewater points always carry `kind`.
 - A test for a Smoke Flow force on whitewater.
+- Whitewater balls in the viewport follow Size.
 
 ## Build log
 
@@ -23,3 +24,4 @@
   (core, whitewater), `only_where_copies_on_the_points_a_weight_map_picks`
   (core, replicator), `a_smoke_flow_force_carries_spray_with_the_air`
   (physics). The new rows are not hand-checked in the GUI yet.
+- The viewport draws whitewater points as balls a fifth of the liquid's cell across, times each one's size, so Size and Size Random show (before, every whitewater ball was the smallest size).
