@@ -17,7 +17,7 @@
 //! out), so it can move into a kit. Every name, default and range is
 //! Operandi's own and provisional.
 
-mod fft;
+pub(crate) mod fft;
 mod foam;
 pub mod spectrum;
 mod tile;

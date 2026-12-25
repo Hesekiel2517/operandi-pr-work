@@ -216,6 +216,10 @@ fn force_edit(a: &Args) -> Result<ForceEdit> {
         }),
         "waterDensity" => ForceEdit::WaterDensity(number(a)?),
         "waterDrag" => ForceEdit::WaterDrag(number(a)?),
+        "wake" => ForceEdit::Wake(boolean(a)?),
+        "wakeSize" => ForceEdit::WakeSize(number(a)?),
+        "wakeCell" => ForceEdit::WakeCell(number(a)?),
+        "wakeDamping" => ForceEdit::WakeDamping(number(a)?),
         "byValue" => ForceEdit::ByValue(match a.get("value") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if s.trim().is_empty() || s.eq_ignore_ascii_case("none") => None,
@@ -299,6 +303,7 @@ pub fn query(e: &Editor) -> Vec<Value> {
                 "water": f.water,
                 "waterDensity": f.water_density,
                 "waterDrag": f.water_drag,
+                "wake": f.wake,
             })
         })
         .collect()

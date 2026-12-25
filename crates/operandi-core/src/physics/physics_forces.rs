@@ -272,6 +272,32 @@ pub struct PhysicsForce {
     /// Water: how fast it takes a body to its own speed, 1/s.
     #[serde(skip_serializing_if = "is_unit_drag")]
     pub water_drag: f64,
+    /// Water: the waves the floating bodies make, over a square around
+    /// the force item; `None` makes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<ForceWake>,
+}
+
+/// A Water force's wake: where it is worked out and how waves die away.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ForceWake {
+    /// The square's side around the force item, m.
+    pub size: f64,
+    /// A cell's edge, m.
+    pub cell: f64,
+    /// How quickly waves die away, per second.
+    pub damping: f64,
+}
+
+impl Default for ForceWake {
+    fn default() -> Self {
+        Self {
+            size: 40.0,
+            cell: 0.25,
+            damping: 0.3,
+        }
+    }
 }
 
 impl Default for PhysicsForce {
@@ -299,6 +325,7 @@ impl Default for PhysicsForce {
             water: None,
             water_density: FRESH_WATER,
             water_drag: UNIT_DRAG,
+            wake: None,
         }
     }
 }
@@ -386,6 +413,11 @@ pub enum ForceEdit {
     Water(Option<u64>),
     WaterDensity(f64),
     WaterDrag(f64),
+    /// Water: on makes a wake (with its last or default settings).
+    Wake(bool),
+    WakeSize(f64),
+    WakeCell(f64),
+    WakeDamping(f64),
 }
 
 impl ForceEdit {
@@ -413,6 +445,10 @@ impl ForceEdit {
             ForceEdit::Water(_) => "Water Surface",
             ForceEdit::WaterDensity(_) => "Water Density",
             ForceEdit::WaterDrag(_) => "Water Drag",
+            ForceEdit::Wake(_) => "Wake",
+            ForceEdit::WakeSize(_) => "Wake Size",
+            ForceEdit::WakeCell(_) => "Wake Cell",
+            ForceEdit::WakeDamping(_) => "Wake Damping",
         }
     }
 
@@ -433,6 +469,9 @@ impl ForceEdit {
             ForceEdit::Inward(v) => between("Inward Pull", *v, 0.0, 1.0),
             ForceEdit::WaterDensity(v) => between("Water Density", *v, 0.0, 100_000.0),
             ForceEdit::WaterDrag(v) => between("Water Drag", *v, 0.0, STRENGTH_LIMIT),
+            ForceEdit::WakeSize(v) => between("Wake Size", *v, 0.1, SIZE_LIMIT),
+            ForceEdit::WakeCell(v) => between("Wake Cell", *v, 0.001, SIZE_LIMIT),
+            ForceEdit::WakeDamping(v) => between("Wake Damping", *v, 0.0, STRENGTH_LIMIT),
             ForceEdit::Frequency(v) => between(
                 "Frequency",
                 *v,
@@ -486,6 +525,14 @@ impl ForceEdit {
             ForceEdit::Water(v) => f.water = *v,
             ForceEdit::WaterDensity(v) => f.water_density = *v,
             ForceEdit::WaterDrag(v) => f.water_drag = *v,
+            ForceEdit::Wake(on) => {
+                f.wake = on.then(|| f.wake.clone().unwrap_or_default());
+            }
+            ForceEdit::WakeSize(v) => f.wake.get_or_insert_with(Default::default).size = *v,
+            ForceEdit::WakeCell(v) => f.wake.get_or_insert_with(Default::default).cell = *v,
+            ForceEdit::WakeDamping(v) => {
+                f.wake.get_or_insert_with(Default::default).damping = *v;
+            }
         }
     }
 }

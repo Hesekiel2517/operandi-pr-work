@@ -53,6 +53,89 @@ impl std::fmt::Debug for BodyShapes {
     }
 }
 
+/// One Water force's wake at the current time (`Scene::water_wakes`): the
+/// height of the waves its floating bodies made, per cell of a square
+/// grid, cell centres from `origin` (world XZ of the first cell's
+/// corner). The Ocean op adds it to its sea (physics_ocean.rs).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WakeGrid {
+    pub origin: [f64; 2],
+    pub cell: f64,
+    pub side: usize,
+    pub heights: Vec<f32>,
+}
+
+impl WakeGrid {
+    /// The wake at world `(x, z)`, between cell centres; 0 outside.
+    pub fn height(&self, x: f64, z: f64) -> f64 {
+        let n = self.side;
+        if n < 2 || self.cell <= 0.0 || self.heights.len() < n * n {
+            return 0.0;
+        }
+        let fx = (x - self.origin[0]) / self.cell - 0.5;
+        let fz = (z - self.origin[1]) / self.cell - 0.5;
+        let last = (n - 1) as f64;
+        if !(fx >= 0.0 && fz >= 0.0 && fx < last && fz < last) {
+            return 0.0;
+        }
+        let (i, k) = (fx as usize, fz as usize);
+        let (tx, tz) = (fx - i as f64, fz - k as f64);
+        let at = |i: usize, k: usize| f64::from(self.heights[k * n + i]);
+        let a = at(i, k) + (at(i + 1, k) - at(i, k)) * tx;
+        let b = at(i, k + 1) + (at(i + 1, k + 1) - at(i, k + 1)) * tx;
+        a + (b - a) * tz
+    }
+
+    /// As numbers, for a Mesh Stack op's scene reads (its cache key).
+    pub fn to_reads(&self, out: &mut Vec<f64>) {
+        out.extend([self.origin[0], self.origin[1], self.cell, self.side as f64]);
+        out.extend(self.heights.iter().map(|&h| f64::from(h)));
+    }
+
+    /// Back from [`WakeGrid::to_reads`]; `None` when `reads` is too short.
+    pub fn from_reads(reads: &[f64]) -> Option<WakeGrid> {
+        let [x, z, cell, side] = <[f64; 4]>::try_from(reads.get(..4)?).ok()?;
+        let side = side as usize;
+        let heights = reads.get(4..4 + side * side)?;
+        Some(WakeGrid {
+            origin: [x, z],
+            cell,
+            side,
+            heights: heights.iter().map(|&h| h as f32).collect(),
+        })
+    }
+}
+
+/// Every Water force's wake at the current time, by force item. Shared by
+/// scene copies, never saved, equal to any other (the Ocean op's reads
+/// carry the heights).
+#[derive(Clone, Default)]
+pub struct WaterWakes(Arc<std::collections::BTreeMap<u64, Arc<WakeGrid>>>);
+
+impl WaterWakes {
+    pub fn new(wakes: std::collections::BTreeMap<u64, Arc<WakeGrid>>) -> Self {
+        Self(Arc::new(wakes))
+    }
+    pub fn get(&self, force: u64) -> Option<&Arc<WakeGrid>> {
+        self.0.get(&force)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl PartialEq for WaterWakes {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for WaterWakes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "WaterWakes({} forces)", self.0.len())
+    }
+}
+
 /// The scene with every reshaped body showing its simulated shape;
 /// `None` when no body has one (`meshops/evaluate.rs`).
 pub fn with_body_shapes(scene: &Scene) -> Option<Scene> {

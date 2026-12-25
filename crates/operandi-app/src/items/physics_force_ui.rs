@@ -578,6 +578,48 @@ fn water_rows(
         (0.0, 1.0e4),
         " 1/s",
     );
+    wake_rows(ui, next);
+}
+
+/// Wake, and its square's Size, Cell and Damping while it is on.
+fn wake_rows(ui: &mut Ui, next: &mut PhysicsForce) {
+    let mut on = next.wake.is_some();
+    crate::option_row::check(ui, "Wake", &mut on).on_hover_text(
+        "The floating bodies make waves that spread over the Water Surface \
+         (bow waves, wakes, splashes), in a square around the force",
+    );
+    if on != next.wake.is_some() {
+        next.wake = on.then(Default::default);
+    }
+    let Some(wake) = next.wake.as_mut() else {
+        return;
+    };
+    number(ui, "Wake Size", &mut wake.size, 0.1, (0.1, 1.0e4), " m");
+    number(ui, "Wake Cell", &mut wake.cell, 0.01, (0.01, 100.0), " m");
+    number(
+        ui,
+        "Wake Damping",
+        &mut wake.damping,
+        0.01,
+        (0.0, 100.0),
+        " 1/s",
+    );
+}
+
+/// A change of the Wake rows, as an edit.
+fn wake_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
+    let (a, b) = match (&old.wake, &new.wake) {
+        (None, None) => return None,
+        (Some(_), None) => return Some(ForceEdit::Wake(false)),
+        (None, Some(_)) => return Some(ForceEdit::Wake(true)),
+        (Some(a), Some(b)) => (a, b),
+    };
+    let edits = [
+        (a.size != b.size).then_some(ForceEdit::WakeSize(b.size)),
+        (a.cell != b.cell).then_some(ForceEdit::WakeCell(b.cell)),
+        (a.damping != b.damping).then_some(ForceEdit::WakeDamping(b.damping)),
+    ];
+    edits.into_iter().flatten().next()
 }
 
 /// Falloff, Size, Curve, Invert.
@@ -765,5 +807,38 @@ fn force_change(old: &PhysicsForce, new: &PhysicsForce) -> Option<ForceEdit> {
             .then_some(ForceEdit::WaterDensity(new.water_density)),
         (old.water_drag != new.water_drag).then_some(ForceEdit::WaterDrag(new.water_drag)),
     ];
-    edits.into_iter().flatten().next()
+    edits
+        .into_iter()
+        .flatten()
+        .next()
+        .or_else(|| wake_change(old, new))
+}
+
+#[cfg(test)]
+mod wake_tests {
+    use super::*;
+    use operandi_core::physics_forces::ForceWake;
+
+    /// Each Wake row is its own edit: turning it on, then each number.
+    #[test]
+    fn each_wake_row_is_its_own_edit() {
+        let off = PhysicsForce::new(ForceType::Water);
+        let mut on = off.clone();
+        on.wake = Some(ForceWake::default());
+        assert_eq!(force_change(&off, &on), Some(ForceEdit::Wake(true)));
+        assert_eq!(force_change(&on, &off), Some(ForceEdit::Wake(false)));
+        let mut wider = on.clone();
+        wider.wake.as_mut().unwrap().size = 60.0;
+        assert_eq!(force_change(&on, &wider), Some(ForceEdit::WakeSize(60.0)));
+        let mut finer = on.clone();
+        finer.wake.as_mut().unwrap().cell = 0.1;
+        assert_eq!(force_change(&on, &finer), Some(ForceEdit::WakeCell(0.1)));
+        let mut calmer = on.clone();
+        calmer.wake.as_mut().unwrap().damping = 1.0;
+        assert_eq!(
+            force_change(&on, &calmer),
+            Some(ForceEdit::WakeDamping(1.0))
+        );
+        assert_eq!(force_change(&on, &on.clone()), None);
+    }
 }

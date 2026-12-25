@@ -63,8 +63,14 @@ Without an ocean, the force is flat water at the force item's height. Rotate the
 | **Water Drag** | How strongly the water carries bodies along and calms their bobbing. 0 lets them bounce freely. |
 | **Current** | Flat water only: how fast it flows, in m/s. |
 | **All Dynamic Bodies** | Off, only the bodies switched on below float. |
+| **Wake** | The floating bodies make waves of their own: rings where something drops in, a bow wave and a V-shaped wake behind a moving boat. They show on the ocean plane. |
+| **Wake Size** | The wake is worked out over a square this wide, centred on the force item. Move the force to where things happen. |
+| **Wake Cell** | The square's detail. Smaller shows finer ripples and takes longer; 0.25 m suits boats, 0.05 m small objects. |
+| **Wake Damping** | How quickly the wake's waves die away. 0 lets them run until they reach the square's edge, where they fade. |
 
-Script: `operandi.physics.force.add type:water`, then `operandi.physics.force.set attr:water value:<ocean item id>`, `attr:waterDensity` and `attr:waterDrag`.
+Script: `operandi.physics.force.add type:water`, then `operandi.physics.force.set attr:water value:<ocean item id>`, `attr:waterDensity`, `attr:waterDrag`, `attr:wake value:true`, `attr:wakeSize`, `attr:wakeCell` and `attr:wakeDamping`.
+
+The wake's waves run as deep-water waves do (longer ones faster), but the bodies don't feel their own wake: a boat isn't slowed or rocked by the waves it makes. The wake shows on the ocean plane only where it has vertices, so give the plane enough segments near the bodies.
 
 ## Good to know
 

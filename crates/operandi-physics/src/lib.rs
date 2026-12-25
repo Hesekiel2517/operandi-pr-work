@@ -128,6 +128,7 @@ pub mod values;
 pub mod water_float;
 mod water_float_world;
 pub mod water_surface;
+pub mod water_wake;
 mod whitewater;
 mod whitewater_field;
 mod whitewater_world;
@@ -136,6 +137,8 @@ mod whitewater_world;
 mod ocean_tests;
 #[cfg(test)]
 mod water_float_tests;
+#[cfg(test)]
+mod water_wake_tests;
 
 pub use cache::{CacheMemory, DEFAULT_CACHE_BUDGET};
 pub use cloth::{ClothAttachment, ClothDesc, ClothFrame, ClothId, ClothSolver, DEFAULT_VBD_PASSES};

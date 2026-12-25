@@ -1222,6 +1222,7 @@ impl Editor {
             && self.scene.particle_points.is_empty()
             && self.scene.cloth_points.is_empty()
             && self.scene.body_shapes.is_empty()
+            && self.scene.water_wakes.is_empty()
             && self.scene.smoke_files.is_empty()
         {
             return;
@@ -1241,6 +1242,14 @@ impl Editor {
         let cloth = cloth_at(&state, frame);
         let motion = motion_at(&state, frame);
         let shapes = shapes_at(&state, frame);
+        let wakes = crate::physics::physics_water_adapter::wakes_at(
+            state
+                .order
+                .iter()
+                .filter_map(|id| state.runs.get(id))
+                .map(|r| &r.sim),
+            frame,
+        );
         let smoke = smoke_at(&runtime, &mut state, &self.scene, frame);
         state.trim();
         drop(state);
@@ -1256,6 +1265,7 @@ impl Editor {
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_cuts(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
         self.scene.body_shapes = shown_shapes(&self.scene, shapes);
+        self.scene.water_wakes = wakes;
         // The items' places with the bodies where they were just put.
         key.worlds = shown_worlds(&self.scene, &items);
         self.scene.physics_shown = PhysicsShown::of(key, &self.scene);
@@ -1628,6 +1638,7 @@ impl Editor {
         shown.particle_points = Default::default();
         shown.cloth_points = Default::default();
         shown.body_shapes = Default::default();
+        shown.water_wakes = Default::default();
         shown.smoke_files = Default::default();
         for (id, track) in &tracks {
             crate::physics_bake::bake_track(&mut shown, *id, track)?;

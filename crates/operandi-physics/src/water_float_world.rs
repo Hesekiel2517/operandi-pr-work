@@ -10,13 +10,14 @@ use crate::clock::Clock;
 use crate::error::Result;
 use crate::hooks::StepHook;
 use crate::ocean::{Ocean, OceanTile};
-use crate::setup::{BodyKind, SimSetup};
+use crate::setup::{BodyKind, SimSetup, Vec3};
 use crate::shape_cache::ShapeCache;
 use crate::solver_world::{
     Coupling, Grid, SolverWorld, WATER_DEPTH, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep,
 };
-use crate::water_float::{FLOAT_KIND, FloatDesc, FloatField, WaterRef};
+use crate::water_float::{FLOAT_KIND, FloatBody, FloatDesc, FloatField, WaterRef};
 use crate::water_surface::{FlatWater, WaterSample, WaterSpan, WaterSurface};
+use crate::water_wake::{WAKE, Wake};
 
 pub(crate) struct FloatWorld {
     id: u64,
@@ -32,6 +33,8 @@ pub(crate) struct FloatWorld {
     last_tile: Option<(f32, Arc<OceanTile>)>,
     /// The surface another world gave at the end of the frame before.
     surface: Option<Grid>,
+    /// The waves the bodies make, as the last frame left them.
+    wake: Option<Arc<Wake>>,
 }
 
 /// The registry's maker (solver_registry.rs).
@@ -54,12 +57,13 @@ pub(crate) fn make(
     Ok(Box::new(FloatWorld {
         id: desc.id,
         field: FloatField::new(&float, &dynamic, &setup.colliders, setup.settings.gravity),
-        water: float.water,
+        water: float.water.clone(),
         ocean,
         clock: Clock::new(&setup.settings),
         frame_seconds: setup.settings.frame_rate.frame_seconds(),
         last_tile: None,
         surface: None,
+        wake: float.wake.as_ref().map(|w| Arc::new(Wake::new(w))),
     }))
 }
 
@@ -76,6 +80,7 @@ impl FloatWorld {
         Some(tile)
     }
 
+    /// The water through the step into `frame`.
     fn span(&mut self, frame: i32) -> Option<WaterSpan> {
         match &self.water {
             WaterRef::Flat { height, velocity } => Some(WaterSpan::still(Arc::new(FlatWater {
@@ -101,12 +106,56 @@ impl FloatWorld {
         }
     }
 
-    /// The frame it gives: the surface it read, for a resume.
+    /// The frame it gives: the surface it read and its wake, for a resume.
     fn frame(&self) -> WorldFrame {
+        let wake = self.wake.as_ref().map(|w| w.grid().clone());
         WorldFrame {
-            grids: self.surface.iter().cloned().collect(),
+            grids: self.surface.iter().cloned().chain(wake).collect(),
             ..WorldFrame::of(self)
         }
+    }
+
+    /// Steps the wake into `at.frame` from where the bodies are now; at
+    /// the start, only notes what they hold down.
+    fn step_wake(&mut self, at: &Coupling) {
+        if self.wake.is_none() {
+            return;
+        }
+        let Some(water) = self.span(at.frame).map(|s| s.end) else {
+            return;
+        };
+        let bodies = self.bodies_now(at);
+        let g = self.field.gravity();
+        let gravity = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+        let wake = Arc::make_mut(self.wake.as_mut().expect("checked"));
+        let held = self.field.held(&bodies, water.as_ref(), wake);
+        if at.seconds > 0.0 {
+            wake.step(&held, at.seconds, gravity);
+        } else {
+            wake.set_held(&held);
+        }
+        wake.set_surface(water.as_ref());
+    }
+
+    /// The floating bodies where `at` has them, in id order.
+    fn bodies_now(&self, at: &Coupling) -> Vec<FloatBody> {
+        let mut out: Vec<FloatBody> = (at.now.bodies.iter())
+            .filter_map(|b| {
+                let com = self.field.local_com(b.id)?;
+                let (origin, rotation) = (b.pose.position, b.pose.rotation);
+                Some(FloatBody {
+                    id: b.id,
+                    origin,
+                    rotation,
+                    com: add(origin, crate::forces::rotate(rotation, com)),
+                    linear: b.velocity.linear,
+                    angular: b.velocity.angular,
+                    mass: 0.0,
+                })
+            })
+            .collect();
+        out.sort_by_key(|b| b.id);
+        out
     }
 
     /// Takes the water surface its world left in `now`.
@@ -138,11 +187,13 @@ impl SolverWorld for FloatWorld {
 
     fn start(&mut self, at: &Coupling) -> Result<WorldFrame> {
         self.read_surface(at);
+        self.step_wake(at);
         Ok(self.frame())
     }
 
     fn step(&mut self, at: &Coupling, _abort: &Abort) -> Result<WorldStep> {
         self.read_surface(at);
+        self.step_wake(at);
         Ok(WorldStep {
             frame: self.frame(),
             pushes: Vec::new(),
@@ -150,7 +201,11 @@ impl SolverWorld for FloatWorld {
     }
 
     fn resume(&mut self, from: &WorldFrame) -> Result<()> {
-        self.surface = from.grids.first().cloned();
+        let is_wake = |g: &&Grid| g.values.get(WAKE).is_some();
+        self.surface = from.grids.iter().find(|g| !is_wake(g)).cloned();
+        if let (Some(wake), Some(grid)) = (&mut self.wake, from.grids.iter().find(is_wake)) {
+            Arc::make_mut(wake).resume(grid);
+        }
         self.last_tile = None;
         Ok(())
     }
@@ -202,4 +257,8 @@ impl WaterSurface for GridWater {
             foam: g.sample_xz("foam", x, z).unwrap_or(0.0),
         })
     }
+}
+
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }

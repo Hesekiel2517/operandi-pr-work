@@ -12,6 +12,7 @@ use glam::DVec3;
 use operandi_physics as op;
 use operandi_physics::solver_world::WorldDesc;
 use operandi_physics::water_float::{FLOAT_KIND, FloatDesc, WaterRef};
+use operandi_physics::water_wake::WakeDesc;
 
 use crate::physics_adapter::SolverSetup;
 use crate::physics_forces::{ForceType, PhysicsForce};
@@ -98,5 +99,59 @@ fn float_desc(
         drag: f.water_drag as f32,
         strength: f.strength.max(0.0) as f32,
         samples: SAMPLES,
+        wake: wake_desc(scene, item, f)?,
     }))
+}
+
+/// The force's wake, a square around the force item's place.
+fn wake_desc(scene: &Scene, item: &Item, f: &PhysicsForce) -> Result<Option<WakeDesc>> {
+    let Some(w) = &f.wake else {
+        return Ok(None);
+    };
+    let (_, _, at) = crate::physics_force_adapter::frame_parts(scene, item.id)?;
+    let desc = WakeDesc {
+        center: [at.x as f32, at.z as f32],
+        size: w.size as f32,
+        cell: w.cell as f32,
+        damping: w.damping as f32,
+        strength: 1.0,
+    };
+    Ok(Some(desc))
+}
+
+/// Every Water force's wake in `sims` at `frame`, by force item (the
+/// float world's id); none at or before a solver's start.
+pub(crate) fn wakes_at<'a>(
+    sims: impl Iterator<Item = &'a op::Simulation>,
+    frame: i64,
+) -> crate::physics::physics_shown::WaterWakes {
+    use crate::physics::physics_shown::{WakeGrid, WaterWakes};
+    use operandi_physics::water_wake::WAKE;
+    let mut out = std::collections::BTreeMap::new();
+    for sim in sims {
+        let s = &sim.setup().settings;
+        if frame <= i64::from(s.frame_start) {
+            continue;
+        }
+        let at = frame.min(i64::from(s.frame_end)) as i32;
+        let Some(view) = sim.frame(at) else {
+            continue;
+        };
+        for w in view.state.worlds.iter().filter(|w| w.kind == FLOAT_KIND) {
+            let Some(g) = w.grids.iter().find(|g| g.values.get(WAKE).is_some()) else {
+                continue;
+            };
+            let heights = g.values.get(WAKE).unwrap_or_default().to_vec();
+            out.insert(
+                w.id,
+                std::sync::Arc::new(WakeGrid {
+                    origin: [f64::from(g.origin[0]), f64::from(g.origin[2])],
+                    cell: f64::from(g.cell),
+                    side: g.dims[0] as usize,
+                    heights,
+                }),
+            );
+        }
+    }
+    WaterWakes::new(out)
 }

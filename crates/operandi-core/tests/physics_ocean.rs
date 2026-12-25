@@ -260,6 +260,80 @@ fn a_water_force_on_an_ocean_item_rides_its_waves() {
     assert!(problems.contains("has no Ocean op"), "{problems}");
 }
 
+/// A raft dropped on the sea with Wake on leaves rings that the Ocean op
+/// shows on the sea; with Wake off the sea is the ocean's alone. The
+/// setting is one undo step and is saved.
+#[test]
+fn a_wake_shows_on_the_sea_it_floats_on() {
+    let run = |wake: bool| {
+        let mut e = Editor::default();
+        let sea_id = sea(&mut e, DVec3::ZERO, json!({"windSpeed": 3.0}));
+        let raft = add_box(&mut e, dvec3(0.0, 1.5, 0.0));
+        e.scene.select_item(Some(sea_id));
+        ok(&mut e, "operandi.physics.force.add type:water");
+        let force = e.scene.active().unwrap().id;
+        if wake {
+            ok(
+                &mut e,
+                &format!("operandi.physics.force.set item:{force} attr:wake value:true"),
+            );
+            ok(
+                &mut e,
+                &format!("operandi.physics.force.set item:{force} attr:wakeSize value:30"),
+            );
+        }
+        height_at(&mut e, raft, 30);
+        let solver = e.scene.dynamics_solvers().next().unwrap().id;
+        assert!(
+            e.physics_problems(solver).is_empty(),
+            "{:?}",
+            e.physics_problems(solver)
+        );
+        let mesh = shown(&mut e, sea_id, 30);
+        (e, force, mesh)
+    };
+    let (_, _, plain) = run(false);
+    let (mut e, force, waked) = run(true);
+    let near = |m: &Mesh| -> Vec<f64> {
+        (m.vertices.iter())
+            .filter(|p| p.x.abs() < 8.0 && p.z.abs() < 8.0)
+            .map(|p| p.y)
+            .collect()
+    };
+    let most = (near(&plain).iter().zip(near(&waked)))
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
+    assert!(most > 0.005, "the raft's rings show on the sea: {most}");
+    let far = |m: &Mesh| -> Vec<f64> {
+        (m.vertices.iter())
+            .filter(|p| p.x.abs() > 16.0)
+            .map(|p| p.y)
+            .collect()
+    };
+    assert_eq!(
+        far(&plain),
+        far(&waked),
+        "outside the wake the sea is unchanged"
+    );
+    let f = e
+        .scene
+        .item(force)
+        .unwrap()
+        .physics_force()
+        .unwrap()
+        .clone();
+    assert_eq!(f.wake.as_ref().map(|w| w.size), Some(30.0));
+    let back = persistence::decode(&persistence::encode(&e.scene).unwrap()).unwrap();
+    assert_eq!(
+        back.item(force).unwrap().physics_force().unwrap().wake,
+        f.wake
+    );
+    e.dispatch(Command::Undo).unwrap();
+    e.dispatch(Command::Undo).unwrap();
+    let off = e.scene.item(force).unwrap().physics_force().unwrap();
+    assert_eq!(off.wake, None, "each wake row is one undo step");
+}
+
 #[test]
 fn water_rows_are_one_undo_step_and_save_as_their_version() {
     let version = scene_features::version_of("water_force").expect("a feature");

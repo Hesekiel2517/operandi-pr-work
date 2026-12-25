@@ -39,3 +39,11 @@
   (`motion_blur_sees_the_waves_move_across_the_shutter`).
 - Shallow Water lifts its own bodies, so a Water force only floats on an
   Ocean item (agreed with the Shallow Water branch).
+
+### Wakes (bow waves, wakes, splashes)
+
+- A Water force has a **Wake** switch with Wake Size, Wake Cell and Wake Damping (commands `wake`, `wakeSize`, `wakeCell`, `wakeDamping`; saved only when on). The floating bodies push water aside; the change in what they hold down each step makes linear deep-water waves on a square grid around the force (`operandi-physics/src/water_wake.rs`).
+- Each wave mode is stepped exactly (`h' = 2d·cos(ωΔt)·h − d²·h₋`, ω = √(g|k|)) with the ocean's FFT, so waves of every length run at their right speed whatever the step; a sponge border lets them leave.
+- One-way: bodies make the wake but don't feel it. Two-way coupling fed back on itself (a resting box grew a 0.4 m swell); left out until there's a stable scheme.
+- The wake rides the float world's grid (`wake`, `wake_before`, `wake_held`, `water_height` = sea + wake, so other solvers can read it as a water surface). The runtime copies it into `Scene::water_wakes`; the Ocean op reads the wake of each Water force on its item (part of its cache key) and adds it to the waves.
+- Tests: `water_wake_tests.rs` (deep-water speed, a gliding body leaves a wake, a resting body leaves calm water, the same run twice matches, bad settings refused) and `a_wake_shows_on_the_sea_it_floats_on`.

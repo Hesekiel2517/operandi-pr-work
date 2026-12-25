@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::hooks::{HookPush, HookStep, StepHook};
 use crate::ocean::OceanDesc;
 use crate::setup::{BodyId, ColliderDesc, Vec3};
-use crate::water_surface::WaterSpan;
+use crate::water_surface::{WaterSpan, WaterSurface};
 
 /// The registry's name of the floating world.
 pub const FLOAT_KIND: &str = "float";
@@ -70,6 +70,9 @@ pub struct FloatDesc {
     /// Sample points along each side of each collider (1 to
     /// [`MAX_FLOAT_SAMPLES`]); more: smoother, slower.
     pub samples: u32,
+    /// Waves the bodies make as they move (water_wake.rs); none without.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<crate::water_wake::WakeDesc>,
 }
 
 impl Default for FloatDesc {
@@ -84,6 +87,7 @@ impl Default for FloatDesc {
             drag: 1.0,
             strength: 1.0,
             samples: 6,
+            wake: None,
         }
     }
 }
@@ -110,6 +114,9 @@ impl FloatDesc {
                 return bad("its water height is not a number");
             }
             _ => {}
+        }
+        if let Some(Err(m)) = self.wake.as_ref().map(|w| w.validate()) {
+            return bad(&m);
         }
         if let Some(b) = self
             .bodies
@@ -237,6 +244,45 @@ impl FloatField {
             }
         }
         out
+    }
+
+    /// The water each of `bodies` (in id order) holds down in `water`,
+    /// m³, added into `held` cell by cell through `wake`.
+    pub(crate) fn held(
+        &self,
+        bodies: &[FloatBody],
+        water: &dyn WaterSurface,
+        wake: &crate::water_wake::Wake,
+    ) -> Vec<f32> {
+        let mut held = vec![0.0; wake.grid().len()];
+        for s in self.samples.iter() {
+            let Ok(i) = bodies.binary_search_by_key(&s.body, |b| b.id) else {
+                continue;
+            };
+            let b = &bodies[i];
+            for p in &s.points {
+                let at = add(b.origin, rotate(b.rotation, p.at));
+                let Some(w) = water.sample(at[0], at[2]) else {
+                    continue;
+                };
+                let wet = ((w.height - at[1]) / p.reach + 0.5).clamp(0.0, 1.0);
+                if wet > 0.0 {
+                    wake.hold(&mut held, at, p.volume * wet);
+                }
+            }
+        }
+        held
+    }
+
+    /// The bodies' sample points' centre of mass in their own frame, by
+    /// body: where floating takes their centre from.
+    pub(crate) fn local_com(&self, body: BodyId) -> Option<Vec3> {
+        let i = self.samples.binary_search_by_key(&body, |s| s.body).ok()?;
+        Some(self.samples[i].com)
+    }
+
+    pub(crate) fn gravity(&self) -> Vec3 {
+        self.gravity
     }
 
     fn push_points(

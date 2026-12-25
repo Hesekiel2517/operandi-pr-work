@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use glam::{DMat4, DVec3};
 use operandi_physics::ocean::{Ocean, OceanDesc, OceanFoam, OceanFoamFrame, OceanId, SpectrumKind};
 use serde::{Deserialize, Serialize};
+
+use crate::physics::physics_shown::WakeGrid;
 use serde_json::Value;
 
 use crate::mesh_stack_builtin::choice;
@@ -152,19 +154,28 @@ impl TypedOp for OceanOp {
             .map_err(|e| e.to_string())
     }
 
-    /// Its item's world placement: the waves are laid out in the world.
+    /// Its item's world placement (the waves are laid out in the world),
+    /// then the wake of each Water force floating bodies on this item.
     fn scene_reads(_values: &Value, scene: &Scene, item: u64) -> Vec<f64> {
-        scene
-            .world_matrix(item)
-            .map(|m| m.to_cols_array().into())
-            .unwrap_or_default()
+        let Ok(m) = scene.world_matrix(item) else {
+            return Vec::new();
+        };
+        let mut out: Vec<f64> = m.to_cols_array().into();
+        for force in scene.physics_forces() {
+            let floats_here = force.physics_force().is_some_and(|f| f.water == Some(item));
+            if let Some(w) = scene.water_wakes.get(force.id).filter(|_| floats_here) {
+                w.to_reads(&mut out);
+            }
+        }
+        out
     }
 
     fn run(&self, ctx: &OpContext) -> Result<Mesh> {
-        let world = match <[f64; 16]>::try_from(ctx.reads) {
-            Ok(m) => DMat4::from_cols_array(&m),
-            Err(_) => DMat4::IDENTITY,
+        let world = match ctx.reads.get(..16).map(<[f64; 16]>::try_from) {
+            Some(Ok(m)) => DMat4::from_cols_array(&m),
+            _ => DMat4::IDENTITY,
         };
+        let wakes = wakes_in(ctx.reads.get(16..).unwrap_or_default());
         if world.determinant() == 0.0 || !world.is_finite() {
             return Err("The Ocean needs an item whose transform isn't flattened".into());
         }
@@ -181,7 +192,9 @@ impl TypedOp for OceanOp {
             let p = world.transform_point3(*v);
             let at = tile.at_rest(p.x as f32, p.z as f32);
             let o = at.offset;
-            let moved = p + DVec3::new(f64::from(o[0]), f64::from(o[1]), f64::from(o[2]));
+            let wake: f64 = wakes.iter().map(|w| w.height(p.x, p.z)).sum();
+            let rise = f64::from(o[1]) + wake;
+            let moved = p + DVec3::new(f64::from(o[0]), rise, f64::from(o[2]));
             *v = to_local.transform_point3(moved);
             let f = tile.foam_at_rest(p.x as f32, p.z as f32, at.jacobian);
             if f > 0.0 {
@@ -194,6 +207,16 @@ impl TypedOp for OceanOp {
         }
         Ok(out)
     }
+}
+
+/// The wakes after the world matrix in an Ocean op's reads.
+fn wakes_in(mut reads: &[f64]) -> Vec<WakeGrid> {
+    let mut out = Vec::new();
+    while let Some(w) = WakeGrid::from_reads(reads) {
+        reads = &reads[4 + w.side * w.side..];
+        out.push(w);
+    }
+    out
 }
 
 /// The ocean for these settings, drawn once and kept (drawing its waves
