@@ -19,8 +19,11 @@
 //! push gave two soft balls squashed together more energy each frame than
 //! it took, until they passed into each other and turned inside out.
 //!
-//! Own design, provisional: the push is a slice late, and a cloth meets
-//! another's triangles only (a rope doesn't meet cloth yet).
+//! Two cloths attached to the same body don't meet (`tied_together`).
+//!
+//! Own design, provisional: the push is a slice late, a cloth meets
+//! another's triangles only (a rope doesn't meet cloth yet), and cloths
+//! tied to one body pass through each other.
 
 use parry3d::math::Vector;
 
@@ -53,7 +56,7 @@ impl ClothWorld {
             return None;
         }
         let others: Vec<ClothSheet> = (self.sheets.iter())
-            .filter(|s| s.cloth != d.id)
+            .filter(|s| s.cloth != d.id && !self.tied_together(d.id, s.cloth))
             .cloned()
             .collect();
         if others.is_empty() {
@@ -69,6 +72,23 @@ impl ClothWorld {
             walls,
             ids: others.iter().map(|s| s.cloth).collect(),
         })
+    }
+
+    /// Whether cloths `a` and `b` are attached to one body: then they
+    /// don't meet. They grow from the same place (the leaves round a
+    /// lettuce core), so at their roots each starts inside the other's
+    /// gap; pushed apart there while the ties held them, the leaves flew
+    /// off within a few frames.
+    pub(super) fn tied_together(&self, a: ClothId, b: ClothId) -> bool {
+        let bodies = |id: ClothId| {
+            (self.cloths.iter().zip(&self.attached))
+                .find(|(run, _)| run.desc.id == id)
+                .map_or(&[][..], |(_, attached)| attached.as_slice())
+        };
+        let theirs = bodies(b);
+        bodies(a)
+            .iter()
+            .any(|x| theirs.iter().any(|y| y.body == x.body))
     }
 
     /// Keeps the points of `run` off the other cloths after a substep of

@@ -131,7 +131,7 @@ class Mesh(object):
 
     __slots__ = ("points", "polygons", "materials", "parts", "kinds", "weights",
                  "colors", "morphs", "uvs", "creases", "rotations", "scales",
-                 "members", "selected", "falloff", "name", "item")
+                 "members", "selected", "falloff", "name", "item", "particles")
 
     def __init__(self, points=None, polygons=None, materials=None):
         self.points = list(points) if points is not None else []
@@ -152,6 +152,7 @@ class Mesh(object):
         self.falloff = None
         self.name = ""
         self.item = 0
+        self.particles = Particles({})
 
     def add_point(self, x, y=None, z=None):
         """Adds a point, (x, y, z) or x, y, z; returns its index."""
@@ -184,6 +185,7 @@ class Mesh(object):
         m.members = dict(self.members)
         m.name = self.name
         m.item = self.item
+        m.particles = self.particles
         return m
 
     def selection(self):
@@ -298,6 +300,152 @@ def _extra_of(m, n):
         "members": {str(int(p)): int(i) for p, i in m.members.items()},
     }
     return _json.dumps(out)
+
+
+class Particle(dict):
+    """One particle: "position" (also "pos"), "velocity", "id", "size",
+    "scale", "rotation" (XYZ angles), "orientation" (quaternion x, y, z,
+    w), "matrix" (its three axes, scaled, as rows) and every value the
+    source carries by name ("age", a weight map ...)."""
+
+    __slots__ = ()
+
+    @property
+    def matrix(self):
+        return self["matrix"]
+
+
+def _axes(q, scale):
+    """The rows of the rotation matrix of quaternion q (x, y, z, w), each
+    axis times its scale."""
+    x, y, z, w = q
+    rows = ((1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)),
+            (2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)),
+            (2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)))
+    return tuple(tuple(c * k for c in r) for r, k in zip(rows, scale))
+
+
+class Particles(object):
+    """The particles of one input, in this item's space: a sequence of
+    Particle dicts, and the columns as lists (positions, velocities, ids,
+    sizes, scales, rotations, orientations, values = {name: [...]}).
+    simulated is True for a physics Particles item."""
+
+    __slots__ = ("positions", "velocities", "ids", "sizes", "scales", "rotations",
+                 "orientations", "values", "simulated", "name", "item", "_list")
+
+    def __init__(self, columns, name="", item=0):
+        def col(key, size):
+            return [tuple(v) if size else v for v in columns.get(key) or []]
+        self.positions = col("position", 3)
+        self.velocities = col("velocity", 3)
+        self.ids = col("id", 0)
+        self.sizes = col("size", 0)
+        self.scales = col("scale", 3)
+        self.rotations = col("rotation", 3)
+        self.orientations = col("orientation", 4)
+        self.values = {k: list(v) for k, v in (columns.get("values") or {}).items()}
+        self.simulated = bool(columns.get("simulated"))
+        self.name = name
+        self.item = item
+        self._list = None
+
+    def __len__(self):
+        return len(self.positions)
+
+    def __repr__(self):
+        return "<%d particles of %r>" % (len(self), self.name)
+
+    def _particles(self):
+        if self._list is None:
+            out = []
+            for i, p in enumerate(self.positions):
+                q = self.orientations[i] if i < len(self.orientations) else (0.0, 0.0, 0.0, 1.0)
+                k = self.scales[i] if i < len(self.scales) else (1.0, 1.0, 1.0)
+                one = Particle(
+                    position=p, pos=p,
+                    velocity=self.velocities[i] if i < len(self.velocities) else (0.0, 0.0, 0.0),
+                    id=self.ids[i] if i < len(self.ids) else i,
+                    size=self.sizes[i] if i < len(self.sizes) else 1.0,
+                    scale=k, orientation=q,
+                    rotation=self.rotations[i] if i < len(self.rotations) else (0.0, 0.0, 0.0),
+                    matrix=_axes(q, k))
+                for name, v in self.values.items():
+                    if i < len(v):
+                        one.setdefault(name, v[i])
+                out.append(one)
+            self._list = out
+        return self._list
+
+    def __iter__(self):
+        return iter(self._particles())
+
+    def __getitem__(self, i):
+        return self._particles()[i]
+
+
+class Gradient(object):
+    """A gradient channel: keys (input, output, shape) the script samples
+    with gradient(x) (or gradient.value(x)). Before the first key and
+    after the last it holds the end value. Sampled exactly as Operandi's
+    gradients are (operandi-core materials/gradient.rs, Curve::sample)."""
+
+    __slots__ = ("keys",)
+
+    def __init__(self, keys):
+        self.keys = [(float(k["at"]), float(k["out"]), str(k.get("shape", "Smooth")))
+                     for k in keys]
+
+    def __repr__(self):
+        return "Gradient(%r)" % ([(a, o) for a, o, _s in self.keys],)
+
+    def __call__(self, x):
+        return self.value(x)
+
+    def value(self, x):
+        keys = self.keys
+        if not keys:
+            return 0.0
+        x = float(x)
+        if x <= keys[0][0] or len(keys) == 1:
+            return keys[0][1]
+        if x >= keys[-1][0]:
+            return keys[-1][1]
+        i = 0
+        while i + 1 < len(keys) and keys[i + 1][0] <= x:
+            i += 1
+        (a_at, a_out, shape), (b_at, b_out, _b) = keys[i], keys[i + 1]
+        w = b_at - a_at
+        if w <= 0.0:
+            return b_out
+        t = (x - a_at) / w
+        if shape == "Stepped":
+            return a_out
+        if shape == "Linear":
+            return a_out + (b_out - a_out) * t
+
+        def slope(j):
+            if j == 0 or j + 1 >= len(keys):
+                return 0.0
+            dx = keys[j + 1][0] - keys[j - 1][0]
+            return 0.0 if dx <= 0.0 else (keys[j + 1][1] - keys[j - 1][1]) / dx
+
+        h00 = 2.0 * t ** 3 - 3.0 * t * t + 1.0
+        h10 = t ** 3 - 2.0 * t * t + t
+        h01 = -2.0 * t ** 3 + 3.0 * t * t
+        h11 = t ** 3 - t * t
+        v = h00 * a_out + h10 * w * slope(i) + h01 * b_out + h11 * w * slope(i + 1)
+        return min(max(v, min(a_out, b_out)), max(a_out, b_out))
+
+
+def _channel_value(v):
+    """A channel's value as a script reads it: vectors as tuples, a
+    gradient's keys as a Gradient."""
+    if isinstance(v, list):
+        if v and isinstance(v[0], dict):
+            return Gradient(v)
+        return tuple(v)
+    return v
 
 
 class Channels(dict):
@@ -695,7 +843,12 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
             m = _mesh_from(i["points"], i["polygons"], i["materials"], i)
             m.name = i.get("name", "")
             m.item = i.get("item", 0)
+            m.particles = Particles(i.get("particles") or {}, m.name, m.item)
             inputs.append(m)
+        # The inputs that are point sources: Particles items, and meshes
+        # that are only points (a point cloud for a Replicator).
+        particles = [m.particles for m in inputs
+                     if m.particles.simulated or (m.points and not m.polygons)]
         history = extra.get("history")
         state_info = extra.get("state")
         if state_info and state_start is not None:
@@ -710,6 +863,9 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
             "math": _math,
             "scene_time": float(scene_time),
             "inputs": inputs,
+            "particles": particles,
+            # pyMop's name for the same list, so its scripts port.
+            "particle_list": particles,
             "history": History(history) if history else None,
             "state": state,
             "state_reset": state_reset,
@@ -718,8 +874,7 @@ def run(code, points, polygons, materials, channels_json, scene_time, extra_json
         mesh = _mesh_from(points, polygons, materials, extra)
         channels = Channels(_json.loads(channels_json))
         for k, v in list(channels.items()):
-            if isinstance(v, list):
-                channels[k] = tuple(v)
+            channels[k] = _channel_value(v)
         result = namespace["run"](mesh, channels)
         pts, polys, mats, extra_out = _result_mesh(result, mesh)
         kept, kept_bytes = None, 0

@@ -11,13 +11,18 @@
 //!   topped up to it;
 //! * an empty voxel with liquid on both sides along two or more axes (a
 //!   pinhole in a sheet or a bubble one voxel wide) gets half a share;
-//! * a voxel holding more than twice its share loses the extra ones.
+//! * a voxel holding more than twice its share hands on the extra ones.
 //!
-//! Topping up moves liquid, it doesn't make any: each new particle takes
-//! one from the most crowded voxels (more than a full share), and when
-//! none is crowded nothing is added. Without that a puddle spreading one
-//! voxel thin kept gaining particles, and so volume, for as long as it
-//! ran.
+//! Both move liquid, they don't make or lose any. Each particle that tops
+//! up a voxel takes one from the most crowded voxels (more than a full
+//! share), and when none is crowded nothing is added. Without that a
+//! puddle spreading one voxel thin kept gaining particles, and so volume,
+//! for as long as it ran. The extra ones no voxel needs go to the nearest
+//! liquid voxel with room for them, or else into the air beside the liquid
+//! ([`Outlets`]). Dropping them cost a shallow splash a tenth of its
+//! volume in a few seconds. Only where there is no room at all within
+//! [`OUTLET_REACH`] voxels (an emitter running in a full tank) are they
+//! dropped.
 //!
 //! New particles sit at random spots in their voxel (outside every body)
 //! and take the grid's velocity there. Every random number is a hash of
@@ -27,6 +32,8 @@
 //! bit. This is the usual particle-count reseeding of FLIP solvers (see
 //! Bridson's "Fluid Simulation for Computer Graphics", 2nd ed., on
 //! keeping particles well distributed).
+
+use std::collections::{HashMap, HashSet};
 
 use crate::flip::{FlipDesc, FlipFrame, FlipTransfer};
 use crate::flip_apic::affine_at;
@@ -38,6 +45,10 @@ use crate::smoke_advect::Dims;
 const LOW_SHARE: f32 = 0.25;
 /// A voxel above this share loses the extra particles.
 const HIGH_SHARE: f32 = 2.0;
+/// How many voxels away a crowded voxel's extra particles may go. Six
+/// kept every particle of the splashes in `flip_shallow_tests.rs`; three
+/// still lost a few percent of some.
+const OUTLET_REACH: usize = 6;
 /// The share a pinhole voxel gets.
 const PINHOLE_SHARE: f32 = 0.5;
 /// Axes along which a pinhole has liquid on both sides.
@@ -180,17 +191,33 @@ pub(crate) fn reseed(
         .map(|(c, _)| (unit(&[keys[0], keys[1], keys[3], keys[4], c as u64]), c))
         .collect();
     thin.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let spots: Vec<[f32; 3]> = thin
+    let mut spots: Vec<[f32; 3]> = thin
         .iter()
         .flat_map(|&(_, c)| (0..change[c] as u64).map(move |s| (c, s)))
         .filter_map(|(c, s)| spot(d, &keys, c, s, bodies))
         .take(spare.len())
         .collect();
-    // Past twice a share a particle goes whether or not one is added.
-    let over: usize = change.iter().map(|&n| (-n).max(0) as usize).sum();
     let mut keep = vec![true; particles.len()];
-    for &i in &spare[..spots.len().max(over).min(spare.len())] {
+    for &i in &spare[..spots.len()] {
         keep[i] = false;
+    }
+    // Past twice a share a particle goes even when no voxel needs it.
+    let over: usize = change.iter().map(|&n| (-n).max(0) as usize).sum();
+    if over > spots.len() {
+        let mut outlets = Outlets::new(desc, d, &count, solid);
+        for &i in spare.iter().take(over).skip(spots.len()) {
+            let from = cell_of(d, particles.positions[i]);
+            let Some((c, held)) = outlets.next(from) else {
+                keep[i] = false;
+                continue;
+            };
+            // Without a free spot there (a body covers most of the voxel)
+            // it stays where it is.
+            if let Some(p) = spot(d, &keys, c, u64::from(held), bodies) {
+                keep[i] = false;
+                spots.push(p);
+            }
+        }
     }
     if keep.iter().any(|k| !k) {
         particles.retain(&keep);
@@ -207,6 +234,88 @@ pub(crate) fn reseed(
             *last = affine_at(d, vel, g);
         }
     }
+}
+
+/// Where crowded voxels' extra particles go.
+struct Outlets<'a> {
+    d: &'a Dims,
+    solid: &'a [bool],
+    /// Particles a voxel takes in before it is full.
+    share: u32,
+    /// Particles per voxel, with the ones handed on so far.
+    count: Vec<u32>,
+    /// Each crowded voxel's outlets still to try, the best one last.
+    open: HashMap<usize, Vec<usize>>,
+}
+
+impl<'a> Outlets<'a> {
+    fn new(desc: &FlipDesc, d: &'a Dims, count: &[u32], solid: &'a [bool]) -> Self {
+        Outlets {
+            d,
+            solid,
+            share: desc.particles_per_cell,
+            count: count.to_vec(),
+            open: HashMap::new(),
+        }
+    }
+
+    /// The voxel the next extra particle of voxel `from` goes to and how
+    /// many it held before, or `None` when everything in reach is full.
+    fn next(&mut self, from: usize) -> Option<(usize, u32)> {
+        if !self.open.contains_key(&from) {
+            let near = self.near(from);
+            self.open.insert(from, near);
+        }
+        let open = self.open.get_mut(&from)?;
+        while let Some(&c) = open.last() {
+            let held = self.count[c];
+            if held < self.share {
+                self.count[c] += 1;
+                return Some((c, held));
+            }
+            open.pop();
+        }
+        None
+    }
+
+    /// The voxels with room within [`OUTLET_REACH`] steps of `from` through
+    /// the liquid, the best one last: liquid ones before the air beside
+    /// them, then the nearest, then the emptiest.
+    fn near(&self, from: usize) -> Vec<usize> {
+        let mut seen = HashSet::from([from]);
+        let mut ring = vec![from];
+        let mut found: Vec<(bool, usize, u32, usize)> = Vec::new();
+        for step in 1..=OUTLET_REACH {
+            let mut next = Vec::new();
+            for m in ring.iter().flat_map(|&c| face_neighbours(self.d, c)) {
+                if self.solid[m] || !seen.insert(m) {
+                    continue;
+                }
+                let held = self.count[m];
+                if held < self.share {
+                    found.push((held == 0, step, held, m));
+                }
+                if held > 0 {
+                    next.push(m);
+                }
+            }
+            ring = next;
+        }
+        found.sort_unstable_by(|a, b| b.cmp(a));
+        found.into_iter().map(|(.., m)| m).collect()
+    }
+}
+
+/// The up to six face neighbours of voxel `c`.
+fn face_neighbours(d: &Dims, c: usize) -> impl Iterator<Item = usize> + use<> {
+    let n = d.n;
+    let ijk = [c % n[0], (c / n[0]) % n[1], c / (n[0] * n[1])];
+    let stride = [1, n[0], n[0] * n[1]];
+    (0..3).flat_map(move |a| {
+        let below = (ijk[a] > 0).then(|| c - stride[a]);
+        let above = (ijk[a] + 1 < n[a]).then(|| c + stride[a]);
+        [below, above].into_iter().flatten()
+    })
 }
 
 /// A random spot in voxel `c` outside every body, if one turns up.

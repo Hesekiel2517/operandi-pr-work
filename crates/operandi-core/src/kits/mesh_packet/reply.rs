@@ -94,6 +94,12 @@ impl Applied {
     }
 }
 
+/// Only the selection of the reply `bytes`, for a kit that was asked for no
+/// more. It is one of `input`, whatever else the reply says about its mesh.
+pub fn picked(bytes: &[u8], input: &Mesh, basis: u64) -> Result<Option<Picked>> {
+    Reply::read(bytes, input, basis)?.picked(input)
+}
+
 /// The mesh of the reply `bytes`. `input` is the mesh the kit got, and
 /// `basis` the one its packet had.
 pub fn apply(bytes: &[u8], input: &Mesh, basis: u64) -> Result<Applied> {

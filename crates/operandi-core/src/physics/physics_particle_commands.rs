@@ -181,13 +181,15 @@ impl Editor {
     }
 
     /// An Event System or the item an Element Values emitter emits from:
-    /// a Particles item, a cloth, a Material Body, a rigid body or a
-    /// Dynamics Solver (the adapter says when it doesn't fit the type).
+    /// a Particles item, a cloth, a Material Body, a Whitewater, a rigid
+    /// body or a Dynamics Solver (the adapter says when it doesn't fit the
+    /// type).
     fn check_event_source(&self, id: u64) -> Result<()> {
         let fits = |i: &crate::Item| {
             i.is_particles()
                 || i.cloth().is_some()
                 || i.continuum().is_some()
+                || i.whitewater().is_some()
                 || i.physics_body().is_some()
                 || i.dynamics_solver().is_some()
         };
@@ -195,7 +197,7 @@ impl Editor {
             Ok(())
         } else {
             Err(format!(
-                "Item {id} isn't a Particles item, cloth, Material Body, body or Dynamics Solver"
+                "Item {id} isn't a Particles item, cloth, Material Body, Whitewater, body or Dynamics Solver"
             ))
         }
     }
