@@ -65,6 +65,7 @@ mod flip_thin;
 mod flip_values;
 mod flip_viscosity;
 mod flip_world;
+pub mod foam_field;
 mod forces;
 mod hits;
 pub mod hooks;
@@ -97,6 +98,13 @@ pub mod rule_fields;
 pub mod rules;
 pub mod runner;
 mod setup;
+mod shallow;
+mod shallow_bed;
+mod shallow_bodies;
+mod shallow_grid;
+#[cfg(test)]
+mod shallow_tests;
+mod shallow_world;
 mod shape_cache;
 mod simulation;
 mod smoke;
@@ -125,6 +133,7 @@ mod stepper;
 pub mod test_worlds;
 mod usd_samples;
 pub mod values;
+pub mod water_surface;
 mod whitewater;
 mod whitewater_field;
 mod whitewater_world;
@@ -164,6 +173,10 @@ pub use setup::{
     BodyDesc, BodyId, BodyKind, ColliderDesc, ColliderShape, CollisionGroup, Compute, FrameRate,
     IDENTITY_QUAT, KinematicTrack, MassSpec, Pose, Quat, SimSetup, SolverMethod, SolverSettings,
     Vec3, Velocity,
+};
+pub use shallow::{
+    MAX_SHALLOW_CELLS, ShallowDesc, ShallowFill, ShallowFrame, ShallowId, ShallowSides, ShallowSource,
+    WaterAt,
 };
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{
