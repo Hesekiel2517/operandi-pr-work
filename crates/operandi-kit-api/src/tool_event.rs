@@ -182,6 +182,22 @@ pub enum PlanEntry {
         /// Where its packet starts among the answer's bytes, and its length.
         packet: [usize; 2],
     },
+    /// What is selected now, in place of what was: elements of the active
+    /// mesh, as it is after the entries before this one, or items. One of
+    /// the four; the selection mode follows.
+    Select {
+        key: String,
+        #[serde(default)]
+        points: Option<Vec<u32>>,
+        /// Each by its two points.
+        #[serde(default)]
+        edges: Option<Vec<[u32; 2]>>,
+        #[serde(default)]
+        polygons: Option<Vec<u32>>,
+        /// The first becomes the active one.
+        #[serde(default)]
+        items: Option<Vec<ItemRef>>,
+    },
 }
 
 impl PlanEntry {
@@ -190,7 +206,8 @@ impl PlanEntry {
             Self::Keep { key }
             | Self::Item { key, .. }
             | Self::Channel { key, .. }
-            | Self::Mesh { key, .. } => key,
+            | Self::Mesh { key, .. }
+            | Self::Select { key, .. } => key,
         }
     }
 }

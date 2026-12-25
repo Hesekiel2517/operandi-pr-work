@@ -87,6 +87,9 @@ pub fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>> {
     for tool in &package.contract().tools {
         details.push(format!("Modeling tool: {}", tool.label));
     }
+    for op in &package.contract().selection_ops {
+        details.push(format!("Mesh Stack selection step: {}", op.label));
+    }
     for item in package.items() {
         details.push(match &item.draw {
             Some(callback) => format!("Item kind: {} (draws itself: {callback})", item.label),

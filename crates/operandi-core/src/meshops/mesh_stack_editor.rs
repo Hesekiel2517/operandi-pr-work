@@ -496,18 +496,19 @@ impl Editor {
             .kind
             .def()
             .map_or(SelElement::Polygon, |d| d.selection_element());
-        let rows: Vec<SelOp> = op.selection_rows(&self.scene.selection_items)[..=n]
+        let mut rows: Vec<SelOp> = op.selection_rows(&self.scene.selection_items)[..=n]
             .iter()
             .flatten()
             .cloned()
             .collect();
+        crate::meshop_selection::set_time(&mut rows, self.scene.time.current.seconds());
         let level = self.stack_level(r.item)?;
         // #731: with the lower ops' named groups, as the stack resolves
         // the rows, or Select by Previous Operation finds none.
         let mesh = self.stack_level_mesh_with_groups(r.item, level)?;
         let scene = self.stack_scene();
         let world = scene.world_matrix(r.item).ok()?;
-        let picked = crate::meshop_selection::resolve_in(&rows, &mesh, element, world).ok()?;
+        let picked = crate::meshop_selection::resolve_known(&rows, &mesh, element, world).ok()?;
         Some((r.item, element, picked.unwrap_or_default()))
     }
 

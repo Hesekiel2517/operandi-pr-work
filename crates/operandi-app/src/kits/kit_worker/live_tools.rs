@@ -1,6 +1,7 @@
-//! One frame of the kits' `[[tool]]` tools.
+//! One frame of the kits' `[[tool]]` tools and `[[falloff]]` falloffs.
 use super::Operandi;
 use eframe::egui;
+use operandi_core::kit_falloff_weights::Weighed;
 use operandi_core::kit_tool_background::Progress;
 
 impl Operandi {
@@ -29,5 +30,18 @@ impl Operandi {
             Progress::Failed(problem) => self.status = problem,
         }
         self.log_kit_events();
+        self.kit_falloff_frame(ctx);
+    }
+
+    /// Shows weights a kit's falloff worked out and asks for the missing
+    /// ones, without waiting for either.
+    fn kit_falloff_frame(&mut self, ctx: &egui::Context) {
+        let wake = ctx.clone();
+        let weights = &mut self.kit_pythons.adapters.weights;
+        match weights.poll(&mut self.editor, move || wake.request_repaint()) {
+            Weighed::Idle | Weighed::Working => {}
+            Weighed::Shown => ctx.request_repaint(),
+            Weighed::Failed(problem) => self.status = problem,
+        }
     }
 }
