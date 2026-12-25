@@ -17,6 +17,18 @@ use crate::values::Values;
 
 pub const TEST_KIND: &str = "test_rain";
 pub const READER_KIND: &str = "test_gauge";
+/// Rain again, under another name, for a kit's kind in kit_world_tests.rs
+/// (hidden there to stand for the kit missing).
+pub const KIT_KIND: &str = "test_kit_rain";
+
+pub(crate) fn make_kit_rain(
+    desc: &WorldDesc,
+    setup: &SimSetup,
+    shapes: &mut ShapeCache,
+) -> Result<Box<dyn SolverWorld>> {
+    let _ = shapes;
+    rain_of(KIT_KIND, desc, setup)
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Rain {
@@ -50,6 +62,7 @@ impl crate::hooks::StepHook for Float {
 }
 
 struct RainWorld {
+    kind: &'static str,
     id: u64,
     desc: Rain,
     gravity: f32,
@@ -63,7 +76,12 @@ pub(crate) fn make(
     setup: &SimSetup,
     _: &mut ShapeCache,
 ) -> Result<Box<dyn SolverWorld>> {
+    rain_of(TEST_KIND, desc, setup)
+}
+
+fn rain_of(kind: &'static str, desc: &WorldDesc, setup: &SimSetup) -> Result<Box<dyn SolverWorld>> {
     Ok(Box::new(RainWorld {
+        kind,
         id: desc.id,
         desc: desc.read()?,
         gravity: setup.settings.gravity[1],
@@ -84,7 +102,7 @@ impl RainWorld {
 
 impl SolverWorld for RainWorld {
     fn kind(&self) -> &'static str {
-        TEST_KIND
+        self.kind
     }
     fn id(&self) -> u64 {
         self.id
@@ -135,6 +153,11 @@ impl SolverWorld for RainWorld {
     }
     fn resume(&mut self, from: &WorldFrame) -> Result<()> {
         self.points = from.points.clone().unwrap_or_default();
+        // The frame holds the steps too, so a kit world resumes from it
+        // alone.
+        if let Ok(steps) = from.state.as_slice().try_into() {
+            self.steps = u64::from_le_bytes(steps);
+        }
         Ok(())
     }
     fn snapshot(&self) -> Result<Vec<u8>> {

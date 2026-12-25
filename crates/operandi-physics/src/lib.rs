@@ -73,6 +73,8 @@ mod hits;
 pub mod hooks;
 pub mod joint_axes;
 pub mod joint_couple;
+#[cfg(test)]
+mod kit_world_tests;
 mod mpm;
 mod mpm_axes;
 mod mpm_fill;

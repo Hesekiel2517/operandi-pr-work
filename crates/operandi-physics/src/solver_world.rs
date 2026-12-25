@@ -46,9 +46,91 @@ pub struct WorldDesc {
     /// in the setup hash like every other field.
     #[serde(default)]
     pub desc: serde_json::Value,
+    /// The kit that brings the kind, for a kind outside this build. A kit
+    /// world is one-way: it reads the frame but pushes nothing back, so
+    /// with the kit off or missing the rest simulates as before, and its
+    /// cached frames are kept as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kit: Option<KitSource>,
 }
 
+/// Which kit, at which version, a world's kind comes from. Part of the
+/// world's key: a new version makes that world's frames stale, and only
+/// those.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KitSource {
+    pub kit: String,
+    pub version: String,
+}
+
+/// One world's frame as its own postcard bytes in a file, so one that
+/// doesn't read is dropped alone (`opsim_read.rs`).
+pub(crate) struct FrameBytes(pub Vec<u8>);
+
+impl Serialize for FrameBytes {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        s.serialize_bytes(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for FrameBytes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct Bytes;
+        impl serde::de::Visitor<'_> for Bytes {
+            type Value = FrameBytes;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a world's frame as bytes")
+            }
+            fn visit_bytes<E: serde::de::Error>(
+                self,
+                v: &[u8],
+            ) -> std::result::Result<FrameBytes, E> {
+                Ok(FrameBytes(v.to_vec()))
+            }
+            fn visit_byte_buf<E: serde::de::Error>(
+                self,
+                v: Vec<u8>,
+            ) -> std::result::Result<FrameBytes, E> {
+                Ok(FrameBytes(v))
+            }
+        }
+        d.deserialize_byte_buf(Bytes)
+    }
+}
+
+impl FrameBytes {
+    /// Each of `frames` on its own.
+    pub(crate) fn pack(frames: &[WorldFrame]) -> Result<Vec<FrameBytes>> {
+        (frames.iter())
+            .map(|f| {
+                postcard::to_allocvec(f)
+                    .map(FrameBytes)
+                    .map_err(|e| PhysicsError::Format(format!("a world's frame: {e}")))
+            })
+            .collect()
+    }
+
+    /// The frame, when it reads, is no bigger than a frame may be and
+    /// its grids add up.
+    pub(crate) fn unpack(&self) -> Option<WorldFrame> {
+        if self.0.len() > MAX_WORLD_FRAME_BYTES {
+            return None;
+        }
+        let frame: WorldFrame = postcard::from_bytes(&self.0).ok()?;
+        (frame.is_consistent() && frame.bytes() <= MAX_WORLD_FRAME_BYTES).then_some(frame)
+    }
+}
+
+/// The most one world's frame may take, bytes: a bigger one isn't kept
+/// (a kit world's is dropped; a built-in world's fails the step).
+pub const MAX_WORLD_FRAME_BYTES: usize = 256 << 20;
+
 impl WorldDesc {
+    /// Whether it comes from a kit (`kit`): one-way.
+    pub fn is_kit(&self) -> bool {
+        self.kit.is_some()
+    }
+
     /// A world of `kind` with `desc`, serialised.
     pub fn new<T: Serialize>(kind: &str, id: u64, desc: &T) -> Result<WorldDesc> {
         let desc = serde_json::to_value(desc).map_err(|e| invalid(kind, id, e))?;
@@ -56,6 +138,7 @@ impl WorldDesc {
             kind: kind.to_owned(),
             id,
             desc,
+            kit: None,
         })
     }
 
@@ -176,6 +259,10 @@ pub trait SolverWorld: Send {
 pub struct WorldFrame {
     pub kind: String,
     pub id: u64,
+    /// The world's key when it was made (`SimSetup::world_key`): a frame
+    /// with another key is of an older setup or kit version.
+    #[serde(default)]
+    pub key: u64,
     /// The version of the kind's own layout of what follows, so a newer
     /// build can still read an older file's frames.
     #[serde(default)]
@@ -206,6 +293,11 @@ impl WorldFrame {
             id: world.id(),
             ..WorldFrame::default()
         }
+    }
+
+    /// Whether its grids hold as many cells as they say.
+    pub fn is_consistent(&self) -> bool {
+        self.grids.iter().all(Grid::is_consistent)
     }
 
     /// About how much memory it takes, for the cache.

@@ -455,17 +455,34 @@ impl SimSetup {
         hash_json(&setup)
     }
 
-    /// The fingerprint of everything but the whitewater. When only the
-    /// whitewater changes, every frame keeps its bodies, liquid and the
-    /// rest, and only its whitewater is made again.
-    pub fn hash_without_whitewater(&self) -> u64 {
-        let mut setup = self.clone().normalized();
-        // A registered world may read the whitewater: with one, a change
-        // to it is a change to everything.
+    /// The fingerprint of everything but the one-way layers: the
+    /// whitewater and the kit worlds, which read the frame and push
+    /// nothing back. When only those change, every frame keeps its bodies,
+    /// liquid and the rest, and only the layers that changed are made
+    /// again.
+    pub fn hash_without_layers(&self) -> u64 {
+        let mut setup = self.without_kit_worlds().normalized();
+        // A built-in world may read the whitewater and push the bodies:
+        // with one, a change to it is a change to everything.
         if setup.worlds.is_empty() {
             setup.whitewaters.clear();
         }
         hash_json(&setup)
+    }
+
+    /// The setup without its kit worlds (`WorldDesc::kit`): everything
+    /// they read, and all that simulates with the kits missing.
+    pub fn without_kit_worlds(&self) -> SimSetup {
+        let mut setup = self.clone();
+        setup.worlds.retain(|w| !w.is_kit());
+        setup
+    }
+
+    /// The key of world `desc` (`WorldFrame::key`): its description, its
+    /// kit and version, and the rest of the setup it reads. A frame made
+    /// with another key is stale.
+    pub fn world_key(&self, desc: &crate::solver_world::WorldDesc) -> u64 {
+        hash_json(&(desc, self.without_kit_worlds().setup_hash()))
     }
 
     /// Checks everything a solver relies on and says what is wrong.

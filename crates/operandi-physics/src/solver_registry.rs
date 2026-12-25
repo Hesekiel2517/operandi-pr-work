@@ -52,6 +52,12 @@ pub static KINDS: &[Kind] = &[
     },
     #[cfg(any(test, feature = "test-worlds"))]
     Kind {
+        name: crate::test_worlds::KIT_KIND,
+        stage: Stage::Main,
+        make: crate::test_worlds::make_kit_rain,
+    },
+    #[cfg(any(test, feature = "test-worlds"))]
+    Kind {
         name: crate::test_worlds::ITEM_KIND,
         stage: Stage::Main,
         make: crate::test_worlds::make_drip,
@@ -60,14 +66,28 @@ pub static KINDS: &[Kind] = &[
 
 /// The kind named `name`.
 pub fn kind(name: &str) -> Option<&'static Kind> {
+    #[cfg(test)]
+    if hidden::is(name) {
+        return None;
+    }
     KINDS.iter().find(|k| k.name == name)
 }
 
-/// The place of `desc` in the order worlds step in.
-fn order(desc: &WorldDesc) -> (Stage, usize, u64) {
+/// The place of `desc` in the order worlds step in. Kit worlds step
+/// after every other: they read the frame and push nothing back.
+fn order(desc: &WorldDesc) -> (bool, Stage, usize, u64) {
     let place = KINDS.iter().position(|k| k.name == desc.kind);
     let stage = place.map_or(Stage::Last, |i| KINDS[i].stage);
-    (stage, place.unwrap_or(usize::MAX), desc.id)
+    (desc.is_kit(), stage, place.unwrap_or(usize::MAX), desc.id)
+}
+
+/// A world made for a setup, with what the stepper needs to know of it.
+pub(crate) struct Made {
+    pub world: Box<dyn SolverWorld>,
+    /// `SimSetup::world_key`.
+    pub key: u64,
+    /// One-way (`WorldDesc::kit`): its pushes and body hook are left out.
+    pub kit: bool,
 }
 
 /// The setup's worlds in the order they step.
@@ -78,23 +98,27 @@ pub(crate) fn in_order(worlds: &[WorldDesc]) -> Vec<&WorldDesc> {
 }
 
 /// Makes every world of `setup`, in the order they step.
-pub(crate) fn make_all(
-    setup: &SimSetup,
-    shapes: &mut ShapeCache,
-) -> Result<Vec<Box<dyn SolverWorld>>> {
+pub(crate) fn make_all(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Vec<Made>> {
     in_order(&setup.worlds)
         .into_iter()
-        .map(|desc| {
-            let kind = kind(&desc.kind).ok_or_else(|| unknown(desc))?;
-            (kind.make)(desc, setup, shapes)
+        .filter_map(|desc| match kind(&desc.kind) {
+            Some(kind) => Some((kind.make)(desc, setup, shapes).map(|world| Made {
+                world,
+                key: setup.world_key(desc),
+                kit: desc.is_kit(),
+            })),
+            // A kit that is missing: its frames stay as they are cached.
+            None if desc.is_kit() => None,
+            None => Some(Err(unknown(desc))),
         })
         .collect()
 }
 
-/// Checks that every world is of a known kind and named once.
+/// Checks that every world is of a known kind, or a kit's, and named
+/// once.
 pub(crate) fn validate(worlds: &[WorldDesc]) -> Result<()> {
     for desc in worlds {
-        if kind(&desc.kind).is_none() {
+        if kind(&desc.kind).is_none() && !desc.is_kit() {
             return Err(unknown(desc));
         }
     }
@@ -114,4 +138,23 @@ fn unknown(desc: &WorldDesc) -> PhysicsError {
         "world {} is of a kind this build doesn't have: {}",
         desc.id, desc.kind
     ))
+}
+
+/// Kinds a test hides on its own thread, to stand for a kit that is
+/// missing.
+#[cfg(test)]
+pub(crate) mod hidden {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static HIDDEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(crate) fn set(kinds: &[&str]) {
+        HIDDEN.with(|h| *h.borrow_mut() = kinds.iter().map(|k| k.to_string()).collect());
+    }
+
+    pub(super) fn is(name: &str) -> bool {
+        HIDDEN.with(|h| h.borrow().iter().any(|k| k == name))
+    }
 }
