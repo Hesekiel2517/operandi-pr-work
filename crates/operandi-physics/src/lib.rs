@@ -61,6 +61,7 @@ mod flip_seed;
 mod flip_sheet;
 mod flip_solid_cache;
 mod flip_source;
+mod flip_step_values;
 mod flip_take;
 mod flip_thin;
 mod flip_values;
@@ -240,6 +241,8 @@ mod flip_apic_tests;
 mod flip_couple_tests;
 #[cfg(test)]
 mod flip_density_tests;
+#[cfg(test)]
+mod flip_force_value_tests;
 #[cfg(all(test, feature = "gpu"))]
 mod flip_gpu_tests;
 #[cfg(test)]
