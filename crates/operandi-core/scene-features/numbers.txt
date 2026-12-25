@@ -11,3 +11,5 @@
 211 kit_scene_data
 212 liquid_take
 213 kit_selection_ops
+214 flame_speed
+215 kit_falloffs
