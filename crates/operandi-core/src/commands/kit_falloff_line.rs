@@ -8,9 +8,6 @@ use crate::kits::kit_manifest::MeshOpField;
 use crate::{Falloff, MixMode, Result};
 use serde_json::{Map, Value, json};
 
-/// Arguments every kit's falloff takes beside its own values.
-pub(crate) const COMMON_ARGUMENTS: [&str; 3] = ["type", "mix", "world"];
-
 /// The falloff `name` of a kit that is on, with the values of `arguments`:
 /// JSON, or text as it is typed. `type` and `mix` are the caller's.
 pub fn kit_falloff(name: &str, arguments: &Map<String, Value>) -> Result<KitFalloff> {
@@ -23,7 +20,10 @@ pub fn kit_falloff(name: &str, arguments: &Map<String, Value>) -> Result<KitFall
             "world" => {
                 let world = switch(value).ok_or("world is true or false")?;
                 if !falloff.reads_places() {
-                    return Err(format!("{} reads no places, so it has no world", kind.info().title));
+                    return Err(format!(
+                        "{} reads no places, so it has no world",
+                        kind.info().title
+                    ));
                 }
                 falloff.set_world(world);
             }

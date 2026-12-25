@@ -94,9 +94,9 @@ struct OfItem {
     wanted: Vec<(WeightsCall, u64)>,
 }
 
-/// How many askings something is remembered for. A frame of a drag asks
-/// twice, for the tool and for the view's tint.
-const REMEMBERED_TURNS: u64 = 4;
+/// How many askings something is remembered for. A frame of a drag asks for
+/// the tool and for every view's tint, once per falloff in the stack.
+const REMEMBERED_TURNS: u64 = 12;
 
 impl OfItem {
     fn next_turn(&mut self) {
@@ -438,7 +438,7 @@ pub fn sparing<T>(spare: bool, f: impl FnOnce() -> T) -> (T, bool) {
 /// the window's thread.
 #[derive(Default)]
 pub struct WeightsInBackground {
-    running: Option<Receiver<()>>,
+    running: Option<Receiver<Result<()>>>,
 }
 
 /// What [`WeightsInBackground::poll`] did.
@@ -461,13 +461,15 @@ impl WeightsInBackground {
         POLLS.set(true);
         let arrived = match self.running.as_ref().map(Receiver::try_recv) {
             Some(Err(TryRecvError::Empty)) => return Weighed::Working,
-            Some(_) => {
-                self.running = None;
-                true
-            }
-            None => false,
+            Some(Err(TryRecvError::Disconnected)) => Some(Ok(())),
+            Some(Ok(outcome)) => Some(outcome),
+            None => None,
         };
-        let shown = arrived.then(|| editor.show_kit_weights());
+        let shown = arrived.map(|outcome| {
+            self.running = None;
+            // The live tool says more about what went wrong.
+            editor.show_kit_weights().and(outcome)
+        });
         self.start(wake);
         if self.running.is_none() && !editor.uses_kit_falloff() {
             // Nothing needs the meshes any more, which may be big.
@@ -492,14 +494,15 @@ impl WeightsInBackground {
         }
         let (done, running) = channel();
         std::thread::spawn(move || {
+            let mut outcome = Ok(());
             for (wanted, binding) in work {
                 for call in wanted {
-                    // A failure is remembered, and told by whoever asks.
-                    let _ = binding.wait_for(&call);
+                    // Also remembered, for whoever asks again.
+                    outcome = outcome.and(binding.wait_for(&call).map(drop));
                 }
             }
             // Nobody listens any more once the window is gone.
-            let _ = done.send(());
+            let _ = done.send(outcome);
             wake();
         });
         self.running = Some(running);

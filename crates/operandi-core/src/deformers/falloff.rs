@@ -1046,13 +1046,10 @@ impl Falloff {
             Self::SoftSelection(_) | Self::Element(_) | Self::Coplanar(_)
         )
     }
-    /// Whether it has viewport handles (VMF-02: Vertex Map has none).
+    /// Whether a drag in the view draws it (FO-05). These have handles
+    /// too; a kit's falloff may, but isn't drawn.
     pub fn has_handles(self) -> bool {
-        match self {
-            Self::Linear(_) | Self::Radial(_) | Self::Cylinder(_) => true,
-            Self::Kit(f) => !f.resolved().info().decl.handles.is_empty(),
-            _ => false,
-        }
+        matches!(self, Self::Linear(_) | Self::Radial(_) | Self::Cylinder(_))
     }
     /// The same type, whatever its settings; two falloffs from kits are
     /// only when they are the same one.

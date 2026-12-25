@@ -23,7 +23,7 @@ impl Editor {
     }
 
     /// Whether the tool falloff has a kit's falloff in it.
-    pub(crate) fn uses_kit_falloff(&self) -> bool {
+    pub fn uses_kit_falloff(&self) -> bool {
         let added = self.added_falloffs.iter().map(|(falloff, _)| falloff);
         self.spatial_falloff
             .iter()

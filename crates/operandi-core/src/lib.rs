@@ -93,7 +93,7 @@ mod commands;
 #[allow(unused_imports)]
 pub use commands::{
     clipboard, command_args, command_exec, command_line, command_names, command_record,
-    command_runtime, journal_parts, persistence, scene_features, user_defaults,
+    command_runtime, journal_parts, kit_falloff_line, persistence, scene_features, user_defaults,
 };
 #[allow(unused_imports)]
 pub(crate) use commands::{
@@ -115,6 +115,7 @@ pub use meshops::meshop_cable_geometry;
 pub(crate) use meshops::meshop_cable_grow;
 #[allow(unused_imports)]
 pub use meshops::meshop_cable_sim;
+pub use meshops::meshop_kit_falloff;
 pub use meshops::meshop_mdd;
 #[allow(unused_imports)]
 pub use meshops::meshop_python;

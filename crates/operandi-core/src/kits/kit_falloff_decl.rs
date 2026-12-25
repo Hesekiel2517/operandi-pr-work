@@ -23,6 +23,10 @@ const FIELD_KINDS: [&str; 7] = [
 /// copy the stack for every point they weigh.
 pub const MAX_FALLOFF_FIELDS: usize = 16;
 
+/// Arguments every falloff takes in a command beside its own values
+/// (`commands/kit_falloff_line.rs`).
+const COMMON_ARGUMENTS: [&str; 3] = ["type", "mix", "world"];
+
 /// One `[[falloff]]` table.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]

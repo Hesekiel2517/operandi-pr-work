@@ -11,6 +11,8 @@ use serde_json::json;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KitHandle {
     pub place: DVec3,
+    /// Where it is measured from; for a place of its own, 0.
+    pub from: DVec3,
     /// The axis it moves along; `None` for a place, which moves freely.
     pub axis: Option<usize>,
     /// It sets how far the falloff reaches, like Radial's Size.
@@ -89,8 +91,10 @@ impl KitFalloff {
             .map(|(handle, axis)| {
                 let reach = self.reach(handle);
                 let reach = axis.map_or(reach, |axis| DVec3::AXES[axis] * reach[axis]);
+                let from = self.origin(handle);
                 KitHandle {
-                    place: self.origin(handle) + reach,
+                    place: from + reach,
+                    from,
                     axis,
                     size: handle.is_size(),
                 }
