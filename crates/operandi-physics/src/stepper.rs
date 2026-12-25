@@ -745,7 +745,7 @@ impl Stepper {
         if abort.gave_up() {
             return;
         }
-        if turns {
+        if self.material_takes_turns() {
             self.finish_mpms(solved, frame);
         }
         if let (Some(flips), Some(was), Some(start)) = (&self.flips, &was, self.flip_start.take()) {
@@ -826,7 +826,7 @@ impl Stepper {
         if abort.asked() {
             return;
         }
-        if self.takes_turns() {
+        if self.material_takes_turns() {
             // Stepped with the cloth (`stepper_slices.rs`).
             return;
         }

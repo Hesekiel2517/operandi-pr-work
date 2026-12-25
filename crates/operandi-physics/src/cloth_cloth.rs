@@ -13,7 +13,12 @@
 //! the push the same whichever cloth comes first. The push waits in the
 //! cloth's `pushedX/Y/Z` values, so a resumed run gives the same result.
 //!
-//! Own design, provisional: the push is a frame late, and a cloth meets
+//! Cloths that meet step the frame in slices (`stepper_slices.rs`), so
+//! "the next frame" above is the next slice. A whole frame late, the
+//! push gave two soft balls squashed together more energy each frame than
+//! it took, until they passed into each other and turned inside out.
+//!
+//! Own design, provisional: the push is a slice late, and a cloth meets
 //! another's triangles only (a rope doesn't meet cloth yet).
 
 use parry3d::math::Vector;

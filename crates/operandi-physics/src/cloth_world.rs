@@ -379,6 +379,15 @@ impl ClothWorld {
             .max(1)
     }
 
+    /// Whether two cloths here meet each other (`cloth_cloth.rs`): both
+    /// push bodies and collide.
+    pub(crate) fn meets_itself(&self) -> bool {
+        let meets = |c: &&ClothRun| {
+            c.desc.push_bodies && c.desc.collide && self.sheets.iter().any(|s| s.cloth == c.desc.id)
+        };
+        self.cloths.iter().filter(meets).nth(1).is_some()
+    }
+
     /// `None` when the setup has no cloth.
     pub fn new(setup: &SimSetup, shapes: &mut ShapeCache) -> Result<Option<ClothWorld>> {
         if setup.cloths.is_empty() {
