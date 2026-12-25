@@ -132,6 +132,9 @@ The function can also be compiled: see [tools in C or C++](native-tools.md).
 `time = true`. A step that takes longer than 10 seconds is stopped; a mesh
 over 4 MB gets a second more for every 4 MB.
 
+A kit can also decide *where* a step works, with a rule for its
+**Selection**: see [selection steps](selection-steps.md).
+
 ## What is kept and what is lost
 
 Without `data = "full"`:

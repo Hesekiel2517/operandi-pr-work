@@ -295,10 +295,11 @@ mod window_layout;
 #[allow(unused_imports)]
 use window_layout::{
     button_variants, dialog_place, floating, floating_level, form, form_app, form_editor,
-    form_icons, layout, layout_keys, layouts_edit, option_row, palettes, panel_close, panel_dot,
-    panel_maximize, panel_popover, panel_presets, panel_registry, panels, part_center_menu,
-    side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed, toolbar_mode, toolbox,
-    toolbox_form, view_tab_presets, views, window_pie, window_state, workbench, workspace,
+    form_icons, layout, layout_keys, layouts_edit, option_popovers::OptionPopover, option_row,
+    palettes, panel_close, panel_dot, panel_maximize, panel_popover, panel_presets, panel_registry,
+    panels, part_center_menu, side_tabs, tool_form, tool_split, tool_tab_cycle, toolbar_collapsed,
+    toolbar_mode, toolbox, toolbox_form, view_tab_presets, views, window_pie, window_state,
+    workbench, workspace,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -826,9 +827,8 @@ operandi_state! {
     /// suggests (`rename_scene`).
     scene_save_name: Option<String>,
     scene_root_rect: Option<Rect>,
-    /// Work Plane Settings is a floating palette (UIC-183), so the 3D view
-    /// and its shortcuts stay available while it is open.
-    show_plane: bool,
+    /// Symmetry's and Work Plane's options, popovers that can be pinned.
+    option_popovers: window_layout::option_popovers::OptionPopovers,
     /// Go to Command Line ran: the command line takes the cursor when it
     /// is next drawn.
     focus_command_line: bool,
@@ -989,6 +989,9 @@ operandi_state! {
     /// The Items list's isolate (UIC-138): the items Alt+click left shown
     /// and Shift+click added, a layer over the eyes; `None` when off.
     isolate: Option<std::collections::BTreeSet<u64>>,
+    /// The item group picked in the Groups tab; it may be gone
+    /// (`Operandi::picked_group`).
+    group_picked: Option<u64>,
     /// The Groups list's view state.
     groups_tree: Box<tree_list::TreeState<groups_ui::GroupKey>>,
     /// The UV Maps panel's list state and its picked rows (uv_edit_ui.rs).
@@ -1691,7 +1694,7 @@ impl Operandi {
         app.dots.locks = panel_dot::LayoutLocks::load(&app.environment.paths().layout_locks());
         app.start_layouts();
         app.load_view_properties();
-        app.restore_snapping_popover();
+        app.restore_pinned_popovers();
         app.load_mesh_constraint();
         app.load_palettes();
         app.load_form_groups();
@@ -2343,13 +2346,7 @@ impl Operandi {
         let was_live = self.editor.session.has_active_task();
         // A tree click re-targets a live transform tool (editor.rs): its
         // fields restart at zero like after Undo/Redo.
-        let item_select = matches!(
-            c,
-            Command::SelectItem(_)
-                | Command::SelectItems(_)
-                | Command::ToggleItemSelection(_)
-                | Command::SelectGroup(_)
-        );
+        let item_select = c.selects_items();
         let reset_ellipsoid = matches!(
             c,
             Command::ResetEllipsoid

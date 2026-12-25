@@ -7,14 +7,21 @@ use operandi_core::kits::mesh_packet::{Outgoing, Picked, apply};
 use operandi_core::{Command, Mesh};
 use operandi_kit_api::tool_event::{PlanEntry, ToolStep, pack, unpack};
 
+/// Runs `source` when no other test's script holds the one script slot
+/// (`tests::TURN`); without it a test elsewhere finds the slot taken.
+fn script(e: &mut Editor, source: Source) -> Outcome {
+    let _turn = crate::tests::TURN.lock().unwrap_or_else(|p| p.into_inner());
+    run_blocking(&mut EditorHost(e), source)
+}
+
 fn ok(e: &mut Editor, code: &str) -> String {
-    let out = run_blocking(&mut EditorHost(e), Source::file_text(code, "t.py"));
+    let out = script(e, Source::file_text(code, "t.py"));
     assert!(out.ok, "{:?}", out.error);
     out.output
 }
 
 fn fails(e: &mut Editor, code: &str) -> String {
-    let out = run_blocking(&mut EditorHost(e), Source::file_text(code, "t.py"));
+    let out = script(e, Source::file_text(code, "t.py"));
     assert!(!out.ok, "{}", out.output);
     out.error.unwrap()
 }
@@ -322,7 +329,7 @@ def plain(mesh, values, time):
         &dir.join("python").to_string_lossy(),
     ));
     while let Some(job) = kit_jobs::next() {
-        let out = run_blocking(&mut EditorHost(&mut e), Source::file_text(job.code, "kit"));
+        let out = script(&mut e, Source::file_text(job.code, "kit"));
         assert!(out.ok, "{:?}", out.error);
     }
     kit_jobs::install_meshop_runner();
@@ -578,7 +585,7 @@ fn a_listener_reads_a_mesh_but_cannot_write_it() {
         "t.py",
     );
     listener.reads_only = true;
-    let out = run_blocking(&mut EditorHost(&mut e), listener);
+    let out = script(&mut e, listener);
     assert_eq!(out.output.trim(), "6");
     assert!(out.error.unwrap().contains("can only read"));
     assert_eq!((mesh(&e, id), e.history.undo.len()), (before, steps));
@@ -754,4 +761,129 @@ fn the_stud_placer_example_places_moves_and_removes() {
     assert_eq!(made(6), Some((6, 0.75, 1.25)));
     assert_eq!(made(7), None);
     assert_eq!(steps[7].0.plan, Some(Vec::new()), "nothing is left");
+}
+
+/// What a `[[selection_op]]` function picks, as Operandi reads it.
+fn picks(
+    code: &str,
+    input: &Mesh,
+    below: (operandi_core::meshop_types::SelElement, &[u32]),
+) -> Result<Picked, String> {
+    use pyo3::prelude::*;
+    use pyo3::types::PyModule;
+    embed::ensure().unwrap();
+    let code = std::ffi::CString::new(code).unwrap();
+    let function = Python::attach(|py| {
+        let module = PyModule::from_code(py, &code, c"rule.py", c"a_rule").unwrap();
+        module.getattr("step").unwrap().unbind()
+    });
+    let mut out = Outgoing::new(input, 5);
+    out.selection = Some(below);
+    let arguments = serde_json::json!({"values": {"angle": 0.0}, "seconds": 2.0});
+    let reply = whole_mesh::selection(&function, &arguments, &out.encode()?)?;
+    let picked = operandi_core::kits::mesh_packet::picked(&reply, input, 5)?;
+    picked.ok_or_else(|| "nothing said".into())
+}
+
+#[test]
+fn a_selection_step_answers_with_numbers_or_yes_and_no() {
+    use operandi_core::meshop_types::SelElement::{Edge, Point, Polygon};
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let step = |body: &str| format!("def step(mesh, values, context):\n    {body}");
+    let polygons = |numbers: &[u32]| Picked::Polygons(numbers.to_vec());
+    for (body, expected) in [
+        ("return [1]", polygons(&[1])),
+        ("return {1, 0}", polygons(&[0, 1])),
+        ("return (f for f in mesh.selected)", polygons(&[0])),
+        ("return [False, True]", polygons(&[1])),
+        (
+            "return [m == 'Blue' for m in mesh.materials]",
+            polygons(&[1]),
+        ),
+        ("return []", polygons(&[])),
+        // What it does to the mesh stays with it.
+        ("del mesh.polygons[0]; return [1]", polygons(&[1])),
+        (
+            "assert (values, context.time) == ({'angle': 0.0}, 2.0); return [0]",
+            polygons(&[0]),
+        ),
+    ] {
+        let made = picks(&step(body), &input, (Polygon, &[0]));
+        assert_eq!(made.unwrap(), expected, "{body}");
+    }
+    let points = "return [x > 1 for x, y, z in mesh.points]";
+    let made = picks(&step(points), &input, (Point, &[])).unwrap();
+    assert_eq!(made, Picked::Points(vec![2, 5]));
+    let made = picks(&step("return [(1, 0)]"), &input, (Edge, &[])).unwrap();
+    assert_eq!(made, Picked::Edges(vec![(0, 1)]));
+
+    for (body, element, why) in [
+        ("pass", Polygon, "return the polygon numbers it picks"),
+        ("return mesh", Polygon, "not Mesh"),
+        ("return {'polygons': [0]}", Polygon, "not dict"),
+        ("return 'all'", Polygon, "not str"),
+        ("return [True]", Polygon, "there are 2"),
+        ("return [True]", Edge, "by their two points"),
+        ("return [2]", Polygon, "2"),
+        ("return [(0, 5)]", Edge, "0"),
+        ("mesh.points[9]", Polygon, "IndexError"),
+    ] {
+        let said = picks(&step(body), &input, (element, &[])).unwrap_err();
+        assert!(said.contains(why) && !said.contains('\n'), "{body}: {said}");
+    }
+}
+
+/// The example kit's rule, as a step and as a tool that answers a click.
+#[test]
+fn the_same_way_example_selects_edges_by_the_way_they_run() {
+    use operandi_core::meshop_types::SelElement::Edge;
+    let kit = include_str!("../../../examples/kits/same_way/same_way.py");
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let across: Vec<[u32; 2]> = vec![[0, 1], [3, 4], [1, 2], [4, 5]];
+    let up: Vec<[u32; 2]> = vec![[0, 3], [1, 4], [2, 5]];
+    let sorted = |mut edges: Vec<[u32; 2]>| {
+        edges.sort_unstable();
+        edges
+    };
+    let edges = input.edges();
+    let number = edges.iter().position(|&edge| edge == (1, 4)).unwrap() as u32;
+    let Picked::Edges(made) = picks(kit, &input, (Edge, &[number])).unwrap() else {
+        panic!("not edges");
+    };
+    let made = made.into_iter().map(|(a, b)| [a, b]).collect();
+    assert_eq!(sorted(made), up);
+    let none = picks(kit, &input, (Edge, &[])).unwrap();
+    assert_eq!(none, Picked::Edges(Vec::new()));
+
+    let sent = Outgoing::new(&input, 76).encode().unwrap();
+    let world = glam::DMat4::IDENTITY.to_cols_array();
+    let at = |x: f64, y: f64, more: serde_json::Value| {
+        let mut event = serde_json::json!({"kind": "press", "position": [x, y, 0.0],
+            "hit": {"item": 9, "polygon": 0, "position": [x, y, 0.0], "normal": [0.0, 0.0, 1.0]}});
+        for (name, value) in more.as_object().unwrap() {
+            event[name] = value.clone();
+        }
+        serde_json::json!({"event": event, "input": 76, "values": {"angle": 0.0},
+            "context": {"item": 9, "world": world}})
+    };
+    let calls = [
+        at(0.5, 0.1, serde_json::json!({})),
+        at(0.9, 0.5, serde_json::json!({"shift": true})),
+        at(0.9, 0.5, serde_json::json!({})),
+        at(0.9, 0.5, serde_json::json!({"kind": "release"})),
+        at(0.9, 0.5, serde_json::json!({"hit": null})),
+    ];
+    let code = format!("{kit}\ntool = click\n");
+    let steps = event_calls(&code, &sent, &calls);
+    let selected = |n: usize| match steps[n].0.plan.as_deref() {
+        Some([PlanEntry::Select { edges, .. }]) => sorted(edges.clone().unwrap()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(selected(0), sorted(across.clone()));
+    assert_eq!(selected(1), sorted([across, up.clone()].concat()));
+    assert_eq!(selected(2), up);
+    assert_eq!(steps[3].0, ToolStep::default());
+    assert_eq!(steps[4].0, ToolStep::default());
 }

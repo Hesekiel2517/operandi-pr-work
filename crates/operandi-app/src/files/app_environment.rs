@@ -434,6 +434,14 @@ impl AppPaths {
     pub fn mesh_constraint_preferences(&self) -> PathBuf {
         self.data_root.join("mesh-constraint-preferences.json")
     }
+    /// Where the Symmetry options are pinned (option_popovers.rs).
+    pub fn symmetry_popover(&self) -> PathBuf {
+        self.data_root.join("symmetry-popover.json")
+    }
+    /// Where Work Plane Settings is pinned (option_popovers.rs).
+    pub fn work_plane_popover(&self) -> PathBuf {
+        self.data_root.join("work-plane-popover.json")
+    }
     /// Vertex Normal Tools options (vertex_normal_ui.rs, G9 VN-6).
     pub fn vertex_normal_preferences(&self) -> PathBuf {
         self.data_root.join("vertex-normal-preferences.json")

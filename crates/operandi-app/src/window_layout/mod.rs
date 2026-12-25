@@ -57,6 +57,9 @@ pub(crate) mod narrow_window_tests;
 pub(crate) mod nested_buttons;
 #[cfg(test)]
 pub(crate) mod nested_buttons_tests;
+pub(crate) mod option_popovers;
+#[cfg(test)]
+pub(crate) mod option_popovers_tests;
 pub(crate) mod option_row;
 pub(crate) mod palettes;
 #[cfg(test)]
@@ -95,6 +98,7 @@ pub(crate) mod selection_toggles;
 pub(crate) mod selection_toggles_tests;
 pub(crate) mod side_copies;
 pub(crate) mod side_tabs;
+pub(crate) mod symmetry_popover;
 pub(crate) mod tool_form;
 pub(crate) mod tool_form_haul;
 pub(crate) mod tool_set_cycle;
@@ -153,6 +157,7 @@ pub(crate) mod window_pie;
 #[cfg(test)]
 pub(crate) mod window_pie_tests;
 pub(crate) mod window_state;
+pub(crate) mod work_plane_popover;
 pub(crate) mod workbench;
 #[cfg(test)]
 pub(crate) mod workbench_tests;

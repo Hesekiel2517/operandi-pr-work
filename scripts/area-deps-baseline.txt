@@ -469,6 +469,7 @@ core/meshops -> core/edges
 core/meshops -> core/editor
 core/meshops -> core/geometry
 core/meshops -> core/interchange
+core/meshops -> core/kits
 core/meshops -> core/materials
 core/meshops -> core/meshblend
 core/meshops -> core/physics
@@ -505,7 +506,6 @@ core/painting -> core/uv
 core/physics -> core/meshops
 core/polygons -> core/commands
 core/polygons -> core/curve_tools
-core/polygons -> core/deformers
 core/polygons -> core/duplication
 core/polygons -> core/edges
 core/polygons -> core/editor

@@ -52,6 +52,7 @@ when it has a command: kit commands and Python run any command line.
 | Commands that run a function of an API 4 worker (`callback`) | Yes | `[[command]]` | `kits/kit_commands.rs`, app `kits/kit_command_run.rs` |
 | A Python part: commands and timers | Yes | `[python]` | `kits/kit_manifest.rs` |
 | Mesh operations | Yes | `[[meshop]]` | `meshops/meshop_types.rs` |
+| Selection rules for Mesh Stack steps | Yes | `[[selection_op]]` | `kits/kit_selection_op.rs` |
 | Entries in the Kits menu | Yes | `[[menu]]` | `kits/kit_manifest.rs` |
 | Panels | Yes | `[[panel]]` | `kits/kit_manifest.rs` |
 | Views | Yes | `[[view]]` | `kits/kit_manifest.rs` |
@@ -82,6 +83,61 @@ when it has a command: kit commands and Python run any command line.
 
 Paths are under `crates/operandi-core/src/` unless they say app
 (`crates/operandi-app/src/`).
+
+## Kit sight
+
+What the interface shows, and whether a kit can see it too. Read and
+change name an `operandi` function (`selection()`) or a command line;
+hear names the `operandi.on` kinds. A `-` is a gap, and the last column
+says what is missing. When a change shows new state on screen, add its row
+here and in `crates/operandi-core/tests/kit_sight/rows.rs`: `kit_sight.rs`
+fails when the two disagree, when a named function, command or event
+doesn't exist, when `operandi.on` gains a kind no row names, or when a
+row's code has moved. It can't notice new state by itself.
+
+| What you see | Read | Hear | Change | What's missing |
+|---|---|---|---|---|
+| Component and item selection | `selection()` | `selection_changed` | `select()` | - |
+| Selection mode | `selection()` | `mode_changed` | `select()` | - |
+| Items in the scene | `items()` | `item_added`, `item_removed`, `scene_loaded` | `create_item()` | - |
+| An item's name, visibility, place and settings | `item_get()` | `item_changed` | `set_channel()` | - |
+| Item groups and the picked one | `item_groups()` | - | `operandi.itemGroup.add` | No event, and nothing sets the picked one: it is the window's own. |
+| Meshes, vertex maps and polygon tags | `mesh_read()` | `item_changed` | `mesh_write()` | - |
+| Current weight map | `vertex_maps()` | - | `select.vertexMap` | No event when another map is picked: nothing watches for it. |
+| Current UV map | `vertex_maps()` | - | `operandi.uvMap.select` | No event. |
+| Current morph and colour maps | `vertex_maps()` | - | `select.vertexMap` | No event. |
+| Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
+| Shader Tree's selected layer | `shader_selection()` | - | - | No event, and nothing sets it: the selected row is the window's own. |
+| Render output settings | `render_outputs_get()` | `material_changed` | - | No script function sets an output's file name, format or antialiasing (MCP has render_output_set). |
+| Open tool | `tool()` | `tool_changed` | `tool.set` | - |
+| Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
+| Action Center | `action_center()` | - | `Action Center` | No event. |
+| Work plane | `work_plane()` | - | `operandi.workPlane.edit` | No event. |
+| Symmetry | `symmetry()` | - | `symmetry.set` | No event. |
+| Snapping | `snapping()` | - | `Snapping Toggle` | No event. Only the toggle has a command: targets and ranges can't be set. |
+| Falloffs | `falloff_weights()` | - | `tool.set` | No event. |
+| Current time | `operandi.anim.query` | `time_changed` | `set_time()` | - |
+| Playback | `operandi.anim.query` | `playback` | `operandi.time.play` | - |
+| Selected channels and keys | `operandi.anim.query` | - | `operandi.key.select` | No event. |
+| Selected nodes in the Schematic | `node_selection()` | - | - | No event, and nothing sets it. Selected wires can't be read. |
+| 3D view camera | `views()` | - | `viewport.fit` | No event. A script can frame the view but not place or turn its camera. |
+| 3D view shading and display options | `views()` | - | `view3d.shadingStyle` | No event, and only the shading style's name is read: none of the display options (MCP view_set sets them). |
+| What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
+| Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
+| Layout | `layout()` | - | `layout.restore` | No event. |
+| Preferences | `pref()` | - | `pref.value` | No event for Operandi's own preferences. |
+| A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
+| Paint tool and brush settings | `paint()` | - | `operandi.paint.set` | No event. |
+| Render settings | `render_settings_get()` | - | - | No event, and no script function sets them (MCP has render_settings_set). |
+| Render in progress and finished | `render_status()` | `render_started`, `render_finished` | `render` | No event for progress: ask again. The finished picture is read from its file. |
+| Undo history | `history()` | - | `undo()` | No event. |
+| Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
+| Project folders | `project_paths()` | - | `operandi.project.set` | No event. |
+
+Scripts and kits can also do what an MCP client can:
+`crates/operandi-mcp/tests/script_parity.rs` fails when a bridge tool has
+no `operandi` function and no written reason. Its rows marked `Gap` are
+the list of what is still missing.
 
 ## The guide
 
@@ -127,6 +183,7 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`examples/kits/panel_press`](../examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`examples/kits/stud_placer`](../examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`examples/kits/same_way`](../examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
@@ -489,6 +546,19 @@ answers these (`operandi.view.list`, `operandi.view.pick`,
 `operandi.layout.query`). `scene_info(...)` is the MCP bridge's, with its
 filters, and works everywhere.
 
+**What the person has picked.** `shader_selection()` reads the Shader
+Tree's selected rows, `node_selection()` the nodes selected in the
+Schematic used last, `item_groups()` the item groups with the one picked in
+the Groups tab, `paint()` the paint tool and its brush settings, and
+`render_status()` the render under way and how the last one ended. Only the
+app answers these (`operandi.shader.selection`, `operandi.graph.selection`,
+`operandi.itemGroup.query`, `operandi.paint.query`,
+`operandi.render.status`; code:
+`operandi-app/src/commands/window_state.rs`). `vertex_maps(item)` names the
+picked weight, morph, color and UV maps, and `render_settings_get()` and
+`render_outputs_get()` read what the Render item and the Render Outputs
+hold; those three work everywhere. All of them only read.
+
 **Asking the person.** A kit's command, timer or `post`ed job, and any
 script, can stop to ask. The dialogs are Operandi's own, so a kit gives
 words and values and never draws one:
@@ -636,7 +706,11 @@ changes (once the pointer is let go), so the panel applies itself.
   adding `key:value` for each panel value whose key is an argument of that
   command (the kit's `[[python.command]] args`, or an Operandi command's own
   arguments) and isn't on the line already. Angles are in degrees,
-  percentages as shown, choices by index. A panel needs a field, a button
+  percentages as shown, choices by index, except where the argument has a
+  type (a kit's `[[command.arg]]` or an Operandi command's own): a
+  `percent` argument gets the fraction (0.5 for 50) and a `choice` argument
+  the chosen name, when it is one of that argument's choices. A
+  `[[python.command]]`'s arguments have no type. A panel needs a field, a button
   or a status; `status` can't be a field's key. A `file` value is text
   with a Browse… button under it; the chosen path replaces the text. The
   kit can give a choice other names while it runs (a renderer's passes, a
