@@ -10,7 +10,7 @@
 //! With `events` in place of `evaluate` the function hears the presses,
 //! drags and keys itself (tier 2, `kit_tool_events.rs`).
 use super::kit_fields::default_value;
-use super::kit_manifest::{MeshOpDecl, MeshOpField, check_fields, id_shaped};
+use super::kit_manifest::{MeshOpDecl, MeshOpField, check_fields, check_inside, id_shaped};
 use super::kit_meshop_bulk::{WorkerMeshOp, is_callback_name};
 use crate::Result;
 use crate::haul::{Axis, Button, Pair, Row};
@@ -51,6 +51,9 @@ pub struct ToolDecl {
     /// A sentence of help, shown as the button's tooltip.
     #[serde(default)]
     pub hint: Option<String>,
+    /// A square picture in the kit's folder for the buttons that start it.
+    #[serde(default)]
+    pub icon: Option<String>,
     /// The selection modes it starts in; every component mode when left out.
     #[serde(default)]
     pub modes: Vec<ToolMode>,
@@ -439,6 +442,9 @@ impl ToolDecl {
             return Err(format!(
                 "{owner} needs a label of 1 to {MAX_LABEL} characters"
             ));
+        }
+        if let Some(icon) = &self.icon {
+            check_inside(icon).map_err(|why| format!("{owner}: icon {why}"))?;
         }
         match &self.events {
             Some(events) => self.check_events(&owner, events)?,

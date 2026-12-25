@@ -954,7 +954,7 @@ impl Operandi {
         self.form_button(ui, control, icons, Place::Row(width));
     }
 
-    /// The picture file `control` wears (`iconFile`), unless a held key
+    /// The picture `control` wears (`iconFile`, or its kit tool's), unless a held key
     /// shows another command on the button.
     pub(crate) fn control_picture(
         &mut self,
@@ -962,8 +962,11 @@ impl Operandi {
         control: &Control,
         shown: Option<&Variant>,
     ) -> Option<TextureId> {
-        let path = control.icon_file.as_deref().filter(|_| shown.is_none())?;
-        self.workbench_icon(ctx, path)
+        if shown.is_some() {
+            return None;
+        }
+        let path = self.control_picture_file(control)?;
+        self.workbench_icon(ctx, &path)
     }
 
     /// The tooltip a form button running `line` shows.

@@ -1198,7 +1198,7 @@ impl Operandi {
             control.no_label = false;
             control.label = default_label(&control);
         }
-        if let Some(path) = control.icon_file.clone()
+        if let Some(path) = self.control_picture_file(&control)
             && control.toggle == ToggleStyle::Default
             && let Some(texture) = self.workbench_icon(ui.ctx(), &path)
             && let Some(state) = self.line_state(&line)
@@ -1274,10 +1274,9 @@ impl Operandi {
         if !c.no_label || c.toggle != ToggleStyle::Default || self.line_state(line).is_none() {
             return false;
         }
-        let picture = c
-            .icon_file
-            .as_deref()
-            .is_some_and(|p| self.workbench_icon(ctx, p).is_some());
+        let picture = self
+            .control_picture_file(c)
+            .is_some_and(|p| self.workbench_icon(ctx, &p).is_some());
         picture
             || c.icon.as_deref().and_then(icons::Icon::from_slug).is_some()
             || tool_info::by_name(&line.trim().to_lowercase()).is_some()
@@ -1292,9 +1291,8 @@ impl Operandi {
         let name = default_label(c);
         let size = vec2(width, crate::toolbox::cell_height());
         let shortcut = (!c.no_shortcut).then_some(line);
-        let picture = c
-            .icon_file
-            .clone()
+        let picture = self
+            .control_picture_file(c)
             .and_then(|p| self.workbench_icon(ui.ctx(), &p));
         let slug = c.icon.as_deref().and_then(icons::Icon::from_slug);
         let tool = tool_info::by_name(&line.trim().to_lowercase());

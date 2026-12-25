@@ -4,11 +4,13 @@
 //! (kit_property_ui.rs).
 use super::kit_icons;
 use super::kit_interface_tests::{put_kit, start, tempfile_root::Root, turn};
+use crate::form::command_form::Control;
 use crate::layouts_tests::data_root;
 use crate::tests::{draw, pointer};
 use crate::window_layout::mode_bar_overflow::ModeBarPart;
 use crate::*;
 use operandi_core::editor::kit_edit::{Edit, EditPlan, PackageRecord};
+use operandi_core::kits::kit_folder::KitState;
 use operandi_core::kits::kit_setting_rows::SettingDecl;
 use operandi_kit_api::identity::ItemId;
 use serde_json::json;
@@ -147,6 +149,56 @@ fn light_colours_show_the_light_picture_when_there_is_one() {
     assert_eq!(shown("a.png", false), dir.join("a.png"));
     assert_eq!(shown("a.png", true), dir.join("a.light.png"));
     assert_eq!(shown("b.png", true), dir.join("b.png"));
+}
+
+/// A button that starts a kit's tool wears the tool's picture, unless it
+/// has an icon of its own.
+#[test]
+fn a_kits_tool_brings_its_picture_to_every_button() {
+    let root = Root(data_root());
+    let tool = |id: &str, icon: &str| {
+        format!(
+            "[[tool]]\nid = \"{id}\"\nlabel = \"{id}\"\nevaluate = \"run\"\nicon = \"{icon}\"\n"
+        )
+    };
+    let manifest = format!(
+        "[kit]\nid = \"toy\"\nname = \"Toy\"\nversion = \"1.0.0\"\napi_version = 4\n\
+         licence = \"MIT\"\n{}{}",
+        tool("press", "press.svg"),
+        tool("wide", "wide.svg")
+    );
+    write(&root.0, "kit.toml", manifest);
+    write(&root.0, "press.svg", SQUARE);
+    write(&root.0, "wide.svg", WIDE);
+    let (mut a, _ctx) = start(&root.0);
+    let found = operandi_core::kits::kit_folder::discover(&root.0.join("Kits"));
+    let mut state = KitState::default();
+    assert!(a.sync_kit_tool_pictures(&found, &state).is_empty());
+    assert!(a.kit_ui.tool_pictures.is_empty(), "the kit is off");
+
+    state.checked.insert("toy".into());
+    let problems = a.sync_kit_tool_pictures(&found, &state);
+    let [(kit, why)] = &problems[..] else {
+        panic!("{problems:?}");
+    };
+    assert_eq!(kit, "toy");
+    assert!(why.contains("Tool wide") && why.contains("square"), "{why}");
+
+    let button = |command: &str, icon: Option<&str>, file: Option<&str>| Control {
+        command: Some(command.into()),
+        icon: icon.map(str::to_owned),
+        icon_file: file.map(str::to_owned),
+        ..Default::default()
+    };
+    let press = root.0.join("Kits/toy/press.svg").display().to_string();
+    let wears = |c: Control| a.control_picture_file(&c);
+    let line = "tool.set kit.Toy.press on";
+    assert_eq!(wears(button(line, None, None)), Some(press));
+    assert_eq!(wears(button(line, Some("cube"), None)), None);
+    let own = wears(button(line, None, Some("own.png")));
+    assert_eq!(own.as_deref(), Some("own.png"));
+    assert_eq!(wears(button("tool.set kit.toy.wide on", None, None)), None);
+    assert_eq!(wears(button("tool.set xfrm.move on", None, None)), None);
 }
 
 // ---------------------------------------------------------------- mode bar

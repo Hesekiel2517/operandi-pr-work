@@ -162,6 +162,7 @@ impl Operandi {
         let mut added = self.sync_kit_forms(&found, &state);
         added.extend(self.sync_kit_sections(&found, &state));
         added.extend(self.sync_kit_keys(&found, &state));
+        added.extend(self.sync_kit_tool_pictures(&found, &state));
         problems.extend(added.iter().map(|(id, why)| format!("Kit {id}: {why}")));
         self.kits.problems.extend(added);
         problems.extend(self.sync_kit_pythons(&found, &state, restart));

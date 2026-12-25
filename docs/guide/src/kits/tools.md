@@ -79,6 +79,7 @@ middle. Run its `package.py` to make a folder you can install.
 | `id` | yes | Lower-case letters, digits and `_`. The tool's name in commands is `kit.<kit id>.<id>`. |
 | `label` | yes | Its name on buttons and in the menu, 64 characters at most. |
 | `hint` | no | A sentence of help, shown as a tooltip. |
+| `icon` | no | A square `.png`, `.jpg` or `.svg` picture in the kit's folder. Buttons that start the tool show it when they have no icon of their own. In a pie, name it with `iconFile`. |
 | `evaluate` | yes | The function in the kit's Python file. |
 | `takes` | no | `"points"`, `"edges"` or `"polygons"`: what it works on. A selection of another kind is converted. Without it the function gets whatever is selected. |
 | `modes` | no | The selection modes it starts in: a list of `"vertex"`, `"edge"`, `"polygon"` and `"item"`. Without it, the mode that fits `takes`. |

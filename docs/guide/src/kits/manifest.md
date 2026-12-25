@@ -230,6 +230,7 @@ clicks](click-tools.md).
 |---|---|---|---|
 | `id` | text | yes | Lower-case letters, digits and `_`; the tool is `kit.<kit id>.<id>` in commands. |
 | `label`, `hint` | text | `label` | Its name, and its tooltip. |
+| `icon` | text | no | A square picture in the kit's folder, for the buttons that start it. |
 | `evaluate` | text | this or `events` | The Python function that changes the mesh. |
 | `events` | text | this or `evaluate` | The Python function that hears clicks and keys. |
 | `keys` | list of text | no | With `events`: `"enter"`, `"backspace"`, `"delete"`, `"up"`, `"down"`, `"left"`, `"right"`. |

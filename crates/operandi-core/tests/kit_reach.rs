@@ -231,7 +231,7 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
-            "Pictures on the kit's own buttons (`iconFile`, `icon`)",
+            "Pictures on the kit's own buttons and tools (`iconFile`, `icon`)",
             Yes,
             "",
             ("crates/operandi-app/src/kits/kit_icons.rs", "fn picture("),

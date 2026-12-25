@@ -18,7 +18,12 @@
 - The command `tool.event` sends events to the tool that is on; the history
   has one for each press or key that changed something. `tool_run` (MCP and
   Python) takes `events`.
+- `[[tool]] icon`: a kit's own picture on the buttons that start its tool
+  (`Operandi::control_picture_file`, `kits/kit_tool_commands.rs`).
 - Example kit: `examples/kits/stud_placer`.
+- Clicked through on Linux (Stud Placer: menu, clicks, drags, a mark taken
+  hold of, typed values, Backspace, undo, drop, one undo for all, history).
+  Not hand-checked on a Mac or Windows.
 - Tests: core `tests/kit_event_tools.rs`; app
   `viewport/kit_event_tool_tests.rs`; `whole_mesh_tests.rs`;
   `a_kits_click_tool_with_the_app_program`.

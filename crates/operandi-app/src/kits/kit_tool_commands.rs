@@ -2,9 +2,12 @@
 //! its entry in the Kits menu. `tool.attr` then sets its values like any
 //! tool's (`tools/kit_tool_form.rs` lists them).
 use super::kit_ui::KitMenu;
+use crate::form::command_form::Control;
 use crate::*;
-use operandi_core::kit_manifest::{KITS_MENU, MenuDecl};
+use operandi_core::kit_manifest::{KITS_MENU, MANIFEST_FILE, MenuDecl};
 use operandi_core::kit_tools;
+use operandi_core::kits::kit_contract::KitContract;
+use operandi_core::kits::kit_folder::{FoundKit, KitState};
 use operandi_kit_host::RunningKit;
 
 /// The menu entries of the kit's tools that none of the `written`
@@ -29,12 +32,15 @@ fn menu_entries(kit: &RunningKit<'_>, written: &[KitMenu]) -> Vec<KitMenu> {
 
 /// Whether menu line `line` starts the tool `name`.
 fn starts(line: &str, name: &str) -> bool {
+    started_tool(line).is_some_and(|tool| tool.eq_ignore_ascii_case(name))
+}
+
+/// The kit's tool that `line` is about, when it is a `tool.set` line.
+fn started_tool(line: &str) -> Option<&str> {
     let mut words = line.split_whitespace();
-    words.next() == Some("tool.set")
-        && words.any(|word| {
-            word.trim_start_matches("preset:")
-                .eq_ignore_ascii_case(name)
-        })
+    (words.next() == Some("tool.set"))
+        .then(|| words.map(|word| word.trim_start_matches("preset:")))?
+        .find(|word| kit_tools::is_name(word))
 }
 
 /// A slash would make one more submenu.
@@ -50,6 +56,50 @@ impl Operandi {
         let running = self.kit_pythons.workers.running();
         let tools = running.flat_map(|kit| menu_entries(&kit, written));
         written.iter().cloned().chain(tools).collect()
+    }
+
+    /// Looks up the pictures of the tools of the kits that are on. Returns
+    /// what couldn't be shown, as (kit id, problem).
+    pub(super) fn sync_kit_tool_pictures(
+        &mut self,
+        found: &[FoundKit],
+        state: &KitState,
+    ) -> Vec<(String, String)> {
+        let mut problems = Vec::new();
+        self.kit_ui.tool_pictures.clear();
+        for kit in found.iter().filter(|kit| state.is_on(kit)) {
+            // A kit that can't be read says so where its worker starts.
+            let Some(contract) = std::fs::read_to_string(kit.dir.join(MANIFEST_FILE))
+                .ok()
+                .and_then(|text| KitContract::parse(&text).ok())
+            else {
+                continue;
+            };
+            let id = &contract.kit.id;
+            for tool in &contract.tools {
+                let Some(icon) = &tool.icon else { continue };
+                match super::kit_icons::picture(&kit.dir, icon) {
+                    Ok(path) => {
+                        let name = kit_tools::name(id, &tool.id).to_ascii_lowercase();
+                        let path = path.display().to_string();
+                        self.kit_ui.tool_pictures.insert(name, path);
+                    }
+                    Err(why) => problems.push((id.clone(), format!("Tool {}: {why}", tool.id))),
+                }
+            }
+        }
+        problems
+    }
+
+    /// The picture file a button wears: its own, or without any icon its
+    /// kit tool's.
+    pub(crate) fn control_picture_file(&self, control: &Control) -> Option<String> {
+        if control.icon_file.is_some() || control.icon.is_some() {
+            return control.icon_file.clone();
+        }
+        let tool = started_tool(control.command.as_deref()?)?;
+        let pictures = &self.kit_ui.tool_pictures;
+        pictures.get(&tool.to_ascii_lowercase()).cloned()
     }
 
     /// `tool.set kit.<kit id>.<tool id> on|off|?`.
