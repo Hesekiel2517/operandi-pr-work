@@ -4,6 +4,7 @@
 //! Colors panel, which the field follows while it stays open, or the
 //! Windows colour dialog (modal). Off, and on Linux, it opens Operandi's
 //! own picker, which also handles values above 1 (HDR).
+use crate::controls::os_color_place::Caller;
 use eframe::egui::Id;
 use std::cell::Cell;
 
@@ -11,6 +12,8 @@ thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
     /// The swatch the system panel is open for.
     static OWNER: Cell<Option<Id>> = const { Cell::new(None) };
+    /// Where the field that last opened the system panel is.
+    static CALLER: Cell<Option<Caller>> = const { Cell::new(None) };
     /// Windows: the colour the modal dialog picked for a field, until the
     /// field takes it.
     static PENDING: Cell<Option<(Id, [f64; 3])>> = const { Cell::new(None) };
@@ -55,9 +58,9 @@ fn enabled() -> bool {
 }
 
 /// The shared colour field's click with the preference on: open the system
-/// panel for field `owner` on linear `rgb`. False (nothing opened) when the
-/// preference is off, so the field opens its own picker.
-pub(crate) fn open_system_for(owner: Id, rgb: [f64; 3]) -> bool {
+/// panel for field `owner` on linear `rgb`, next to `caller`. False (nothing
+/// opened) when the preference is off, so the field opens its own picker.
+pub(crate) fn open_system_for(owner: Id, rgb: [f64; 3], caller: Option<Caller>) -> bool {
     // A colour brighter than white (HDR) opens Operandi's own picker: the
     // system pickers stop at 1 and would clip it (#1513).
     if !enabled() || rgb.iter().any(|c| *c > 1.) {
@@ -66,18 +69,28 @@ pub(crate) fn open_system_for(owner: Id, rgb: [f64; 3]) -> bool {
     if cfg!(target_os = "windows") {
         // Modal: the pick (if any) waits for the field's next
         // `follow_system`.
-        if let SystemDialog::Picked(c) = open_dialog_for(owner, rgb) {
+        if let SystemDialog::Picked(c) = open_dialog_for(owner, rgb, caller) {
             PENDING.with(|p| p.set(Some((owner, c))));
         }
         return true;
     }
-    let srgb = rgb.map(to_dialog);
-    if color_panel::open(srgb) {
+    open_panel(owner, rgb, caller)
+}
+
+/// Open the macOS Colors panel for `owner`, next to `caller`. One already
+/// open for a field in the same panel stays where it is (you may have moved
+/// it).
+fn open_panel(owner: Id, rgb: [f64; 3], caller: Option<Caller>) -> bool {
+    let before = CALLER.with(|c| c.replace(caller));
+    let stay = OWNER.with(Cell::get).is_some()
+        && before
+            .zip(caller)
+            .is_some_and(|(before, now)| before.same_panel(&now));
+    let opened = color_panel::open(rgb.map(to_dialog), caller, stay);
+    if opened {
         OWNER.with(|o| o.set(Some(owner)));
-        true
-    } else {
-        false
     }
+    opened
 }
 
 /// What opening the system colour dialog from the picker's swatch did
@@ -103,17 +116,15 @@ pub(crate) const fn system_dialog_available() -> bool {
 /// CS-01: the Colour Picker's main swatch was clicked: open the system
 /// colour dialog on linear `rgb` for field `owner`, whatever the Use OS
 /// Color Picker preference says (that one is about fields).
-pub(crate) fn open_dialog_for(owner: Id, rgb: [f64; 3]) -> SystemDialog {
-    let srgb = rgb.map(to_dialog);
+pub(crate) fn open_dialog_for(owner: Id, rgb: [f64; 3], caller: Option<Caller>) -> SystemDialog {
     if cfg!(target_os = "windows") {
-        return match windows_dialog::choose(srgb) {
+        return match windows_dialog::choose(rgb.map(to_dialog)) {
             Some(Some(picked)) => SystemDialog::Picked(picked.map(from_dialog)),
             Some(None) => SystemDialog::Cancelled,
             None => SystemDialog::Unavailable,
         };
     }
-    if color_panel::open(srgb) {
-        OWNER.with(|o| o.set(Some(owner)));
+    if open_panel(owner, rgb, caller) {
         SystemDialog::Following
     } else {
         SystemDialog::Unavailable
@@ -170,7 +181,7 @@ mod tests {
         let owner = Id::new("field");
         set_enabled(false);
         assert!(!enabled());
-        assert!(!open_system_for(owner, [0.5; 3]));
+        assert!(!open_system_for(owner, [0.5; 3], None));
         assert!(!system_open_for(owner));
         assert_eq!(follow_system(owner, [0.5; 3]), None);
         set_enabled(true);
@@ -200,9 +211,11 @@ mod tests {
 /// sRGB, or linear with Affect System Color Dialog off (RP-06).
 #[cfg(target_os = "macos")]
 mod color_panel {
+    use super::Caller;
+    use eframe::egui::{Rect, pos2, vec2};
     use objc2::rc::Retained;
-    use objc2_app_kit::{NSColor, NSColorPanel, NSColorSpace};
-    use objc2_foundation::MainThreadMarker;
+    use objc2_app_kit::{NSColor, NSColorPanel, NSColorSpace, NSScreen};
+    use objc2_foundation::{MainThreadMarker, NSPoint};
 
     fn panel() -> Option<Retained<NSColorPanel>> {
         let mtm = MainThreadMarker::new()?;
@@ -215,8 +228,35 @@ mod color_panel {
         // SAFETY: a plain class constructor taking finite components.
         unsafe { NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, 1.0) }
     }
-    /// Shows the panel with `rgb`. False when there is no main thread.
-    pub fn open(rgb: [f32; 3]) -> bool {
+    /// Moves the panel next to `caller`. AppKit counts y up from the bottom
+    /// of the first (menu bar) screen; `Caller` counts down from its top.
+    fn move_to(panel: &NSColorPanel, caller: Caller) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let screens = NSScreen::screens(mtm);
+        let Some(main) = screens.iter().next() else {
+            return;
+        };
+        let main_height = main.frame().size.height;
+        let areas: Vec<Rect> = screens
+            .iter()
+            .map(|screen| {
+                let f = screen.visibleFrame();
+                let top = main_height - (f.origin.y + f.size.height);
+                Rect::from_min_size(
+                    pos2(f.origin.x as f32, top as f32),
+                    vec2(f.size.width as f32, f.size.height as f32),
+                )
+            })
+            .collect();
+        let size = panel.frame().size;
+        let at = caller.place(vec2(size.width as f32, size.height as f32), &areas);
+        panel.setFrameTopLeftPoint(NSPoint::new(f64::from(at.x), main_height - f64::from(at.y)));
+    }
+    /// Shows the panel with `rgb`, next to `caller`; with `stay`, a panel
+    /// that is already up isn't moved. False when there is no main thread.
+    pub fn open(rgb: [f32; 3], caller: Option<Caller>, stay: bool) -> bool {
         let Some(panel) = panel() else {
             return false;
         };
@@ -226,6 +266,11 @@ mod color_panel {
             panel.setShowsAlpha(false);
             panel.setContinuous(true);
             panel.setColor(&ns_color(rgb));
+        }
+        if let Some(caller) = caller
+            && !(stay && panel.isVisible())
+        {
+            move_to(&panel, caller);
         }
         panel.orderFront(None);
         true
@@ -274,7 +319,7 @@ mod color_panel {
 /// back to egui's own color picker.
 #[cfg(not(target_os = "macos"))]
 mod color_panel {
-    pub fn open(_: [f32; 3]) -> bool {
+    pub fn open(_: [f32; 3], _: Option<super::Caller>, _: bool) -> bool {
         false
     }
     #[allow(dead_code)]

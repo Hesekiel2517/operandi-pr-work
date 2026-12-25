@@ -1170,7 +1170,9 @@ impl KitManifest {
                 ))
             };
         }
-        if crate::command_registry::find(head).is_some() {
+        if crate::command_registry::find(head).is_some()
+            || crate::command_registry::is_window_command(head)
+        {
             return Ok(());
         }
         Err(format!(

@@ -1,6 +1,6 @@
 //! Unit Cone, Torus and Capsule (Ctrl-click / Shift-click on their Create
 //! panel cells), like the unit Cube, Sphere, Cylinder and Ellipsoid: a
-//! primitive about 1 m across at the mesh's origin, made at once as one
+//! primitive about 1 m across at the work plane's centre, made at once as one
 //! undo step. Ctrl-click adds it to the active mesh; Shift-click makes a
 //! new mesh for it. Each is its tool's reset shape (unit-primitive-2026-11-05):
 //! Cone ±0.5 × ±0.75, Torus 1.5 m across, Capsule 1.5 m tall.
@@ -84,8 +84,8 @@ impl Editor {
         }
         let item_id = item.id;
         let geometry = crate::user_defaults::primitive_symmetry(self.active_symmetry())
-            .doubled(self.unit_shape_geometry(shape)?)?;
-        // At the world origin, mapped into a moved mesh's local space
+            .doubled(scene.mesh_from_workplane(self.unit_shape_geometry(shape)?))?;
+        // At the work plane's centre (WPT-11, WPT-14), mapped into a moved mesh's local space
         // (provisional, PRIM-MOVED-Q01).
         let geometry = scene.mesh_world_to_local(item_id, geometry)?;
         geometry.validate()?;
