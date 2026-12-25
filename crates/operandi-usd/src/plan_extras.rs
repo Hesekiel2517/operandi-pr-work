@@ -507,7 +507,7 @@ pub fn extras(slice: &PrimSlice, taken: &[String]) -> MeshExtras {
             custom: named(part),
         });
     }
-    for (name, set) in &a.polygon_sets {
+    for (name, set) in operandi_core::workplane_bookmarks::named_polygon_sets(a) {
         let mut faces: Vec<i32> = set
             .iter()
             .filter_map(|&f| local_face.get(f as usize).copied().filter(|&l| l >= 0))

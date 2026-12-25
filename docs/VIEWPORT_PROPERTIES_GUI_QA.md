@@ -97,6 +97,13 @@ the left view to Top.
     rows grey while the mode is Normal or the style is Wireframe; the
     Inactive tab has the same rows (no Overlay).
 
+22. **Every row shows.** In a tall window press O and click each tab: the
+    panel is tall enough for the tab's last row without scrolling
+    (Visibility ends with Performance > Mesh Smoothing).
+23. **Displacements (GS-45).** Lux style, a material with a displacement
+    texture: Visibility > Performance > Displacements off puts the surface
+    back where the mesh is, in this view only. The render doesn't change.
+
 ## Advanced shading
 
 1. Press **O** in each split view and check that **Advanced Options** is

@@ -1654,6 +1654,8 @@ mod weight_map_values;
 mod weld_drag;
 #[path = "workflow.rs"]
 mod workflow;
+#[path = "workplane_bookmarks.rs"]
+mod workplane_bookmarks;
 #[path = "workplane_edit.rs"]
 mod workplane_edit;
 #[path = "workplane_fit.rs"]

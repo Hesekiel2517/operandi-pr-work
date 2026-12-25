@@ -410,11 +410,18 @@ fn visibility_tab() -> panel::Tab {
             ),
             Section::new(
                 "Performance",
-                vec![check(
-                    key::SMOOTHING,
-                    "Mesh Smoothing",
-                    "Off: every polygon in this view faceted",
-                )],
+                vec![
+                    check(
+                        key::DISPLACEMENTS,
+                        "Displacements",
+                        "Off: materials don't move the surface in this view, which keeps heavy scenes quick. Only the Lux style shows displacement",
+                    ),
+                    check(
+                        key::SMOOTHING,
+                        "Mesh Smoothing",
+                        "Off: every polygon in this view faceted",
+                    ),
+                ],
             ),
         ],
     )
@@ -592,6 +599,7 @@ pub(super) fn panel_values(
         (key::SELECTED_FILLING, d.selected_filling),
         (key::SELECTED_OUTLINE, d.selected_outline),
         (key::SMOOTHING, d.smoothing),
+        (key::DISPLACEMENTS, d.displacements),
         (key::SHADOWS, d.shadows),
         (key::UV_SEAMS, d.uv_seams),
         (key::WEIGHTS, d.weights),
@@ -787,6 +795,7 @@ pub(super) fn apply_value(
         key::SELECTED_OUTLINE => d.selected_outline = flag(values),
         key::WORK_PLANE => d.work_plane = SHOW_WORK_PLANE[values.choice(k).min(2)].0,
         key::SMOOTHING => d.smoothing = flag(values),
+        key::DISPLACEMENTS => d.displacements = flag(values),
         key::SHADOWS => d.shadows = flag(values),
         key::UV_SEAMS => d.uv_seams = flag(values),
         key::WEIGHTS => d.weights = flag(values),

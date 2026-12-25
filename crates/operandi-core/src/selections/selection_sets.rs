@@ -10,6 +10,7 @@
 //!
 //! Provisional choices are logged as SET-Q01..Q08 in
 //! `docs/SPECIFICATION_QUESTIONS.md`.
+use crate::workplane_bookmarks::named_polygon_sets;
 use crate::{Editor, Mesh, Result, Scene, SetKind, SetRef};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +38,7 @@ pub enum UseSetMode {
 const MAX_NAME: usize = 256;
 
 /// A trimmed, non-empty name of at most `MAX_NAME` characters.
-fn clean_name(name: &str, what: &str) -> Result<String> {
+pub(crate) fn clean_name(name: &str, what: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err(format!("Give the {what} a name"));
@@ -68,7 +69,7 @@ pub fn set_names(mesh: &Mesh, kind: SetKind) -> Vec<String> {
             .filter(|n| !is_reserved_edge_key(n))
             .cloned()
             .collect(),
-        SetKind::Polygon => a.polygon_sets.keys().cloned().collect(),
+        SetKind::Polygon => named_polygon_sets(a).map(|(n, _)| n.clone()).collect(),
     }
 }
 
