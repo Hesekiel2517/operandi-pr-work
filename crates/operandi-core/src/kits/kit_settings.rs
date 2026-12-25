@@ -25,8 +25,9 @@ pub fn all(folder: &Path, kit: &str) -> Result<Map<String, Value>> {
     serde_json::from_str(&text).map_err(|e| format!("{} isn't valid: {e}", path.display()))
 }
 
-/// Keeps `value` under `key`; `None` forgets the key.
-pub fn set(folder: &Path, kit: &str, key: &str, value: Option<Value>) -> Result<()> {
+/// Keeps `value` under `key`; `None` forgets the key. Whether that changed
+/// anything.
+pub fn set(folder: &Path, kit: &str, key: &str, value: Option<Value>) -> Result<bool> {
     if key.is_empty() {
         return Err("Give the setting a name".into());
     }
@@ -36,15 +37,15 @@ pub fn set(folder: &Path, kit: &str, key: &str, value: Option<Value>) -> Result<
         None => kept.remove(key),
     };
     if before == value {
-        return Ok(());
+        return Ok(false);
     }
     if kept.is_empty() {
-        return forget(folder, kit);
+        return forget(folder, kit).map(|()| true);
     }
     std::fs::create_dir_all(folder)
         .map_err(|e| format!("Couldn't make {}: {e}", folder.display()))?;
     let text = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
-    crate::persistence::write_atomic(&file(folder, kit)?, &text)
+    crate::persistence::write_atomic(&file(folder, kit)?, &text).map(|()| true)
 }
 
 /// Whether kit `kit` keeps anything.

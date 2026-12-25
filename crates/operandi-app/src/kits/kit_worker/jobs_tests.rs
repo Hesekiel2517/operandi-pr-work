@@ -394,6 +394,69 @@ fn a_kits_whole_mesh_step_and_command_with_the_app_program() {
     assert_eq!(shown(&bench.app).faces.len(), 1);
 }
 
+const PICKY_TABLES: &str = r#"
+[[tool]]
+id = "raise"
+label = "Raise"
+evaluate = "raise_points"
+
+[[tool.field]]
+key = "height"
+kind = "distance"
+default = 0.0
+"#;
+
+const PICKY_ENTRY: &str = r#"
+def raise_points(mesh, values, context):
+    if values['height'] > 5:
+        raise ValueError('Raise goes no higher than 5 m')
+    for p, (x, y, z) in enumerate(mesh.points):
+        mesh.points[p] = (x, y + values['height'], z)
+"#;
+
+/// A tool that says no to a value is still there for the next value: the
+/// sentence shows, the mesh keeps its last good result and the kit stays on.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_tool_that_refuses_a_value_stays_on_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut bench = Bench::new("picky");
+    bench.turn_on("jobs_picky", PICKY_TABLES, PICKY_ENTRY);
+    let editor = &mut bench.app.editor;
+    editor.dispatch(Command::NewMesh).unwrap();
+    let id = editor.scene.selection.item.unwrap();
+    editor.scene.item_mut(id).unwrap().mesh = crate::drag_anywhere_tests::grid().into();
+    let base = editor.scene.item(id).unwrap().mesh.vertices[0].y;
+    let height =
+        move |app: &Operandi| app.editor.scene.item(id).unwrap().mesh.open().vertices[0].y - base;
+    bench.app.execute("tool.set kit.jobs_picky.raise on");
+    bench
+        .app
+        .execute("tool.attr kit.jobs_picky.raise height 2m");
+    bench.until("the first value", |app| (height(app) - 2.).abs() < 1e-9);
+    bench
+        .app
+        .execute("tool.attr kit.jobs_picky.raise height 6m");
+    bench.until("the kit's sentence", |app| {
+        app.status.contains("Raise goes no higher than 5 m")
+    });
+    assert!(
+        (height(&bench.app) - 2.).abs() < 1e-9,
+        "the last good result stays"
+    );
+    bench
+        .app
+        .execute("tool.attr kit.jobs_picky.raise height 3m");
+    bench.until("the next value", |app| (height(app) - 3.).abs() < 1e-9);
+    assert_eq!(
+        bench.app.kit_pythons.workers.status("jobs_picky"),
+        (true, "Worker on")
+    );
+    bench.app.execute("tool.set kit.jobs_picky.raise off");
+}
+
 const ASKS: &str = r#"
 import operandi
 
