@@ -1800,6 +1800,13 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `attr` (string, required): enable, source, waveCrestRate, trappedAirRate, waveCrestFrom, waveCrestTo, trappedAirFrom, trappedAirTo, speedFrom, speedTo, foamLifetimeFrom, foamLifetimeTo, buoyancy, bubbleDrag, sprayDrag, maxParticles or seed.
   - `value` (any, required): The new value: a number, on/off or an item id (source: a liquid). SI units: the rates are particles a voxel makes a second (0 to 100000); the From and To of trappedAir and speed are m/s; waveCrest From and To are a crest's sharpness (0 flat, about 3 a thin sheet's edge); foamLifetime seconds; buoyancy times gravity (-100 to 100); the drags 1/s; maxParticles at most 16000000. A From above its To moves the To with it, and the other way round.
   - `item` (integer): The item; default the selected items.
+- **`operandi.physics.world.add`** — Add a World item: a new mesh item that runs a simulation of the given kind in a Dynamics Solver (the scene's first) and shows what it makes at every simulated frame, points or a mesh in place of its own, or values on the items it reads as weight maps. It reads the selected (or given) items. Selects it. One undo step.
+  - `kind` (string, required): The kind of simulation, by its name in this build (operandi.physics.query lists the World items and their kinds).
+  - `links` (any): The items it reads: an item id or a list of them; default the selected items.
+- **`operandi.physics.world.set`** — Set one setting of the selected (or given) World items: their own (enable, solver, links) or one of their kind's settings. One undo step.
+  - `attr` (string, required): enable, solver, links, or the name of one of its kind's settings.
+  - `value` (any, required): The new value: on/off for enable, a Dynamics Solver's id (or null for the scene's first) for solver, an item id or a list for links; for a setting, the value as its kind reads it (a number, a word, a list), or null to take the kind's default again.
+  - `item` (integer): The item; default the selected items.
 - **`operandi.physics.simulate`** — Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.
   - `frame` (integer): Simulate up to this frame; default each solver's last.
 - **`operandi.physics.cancel`** — Stop the Simulate that is running in the window (playback too, when that started it): the frames done are kept, and simulating again goes on from there. No arguments.
