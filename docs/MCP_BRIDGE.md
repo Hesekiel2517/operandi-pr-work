@@ -2038,14 +2038,14 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.adjust`** — Change a weight map over the points, one undo step: additive (default) adds weight (negative lowers), off sets it; normalize lowers the other maps so totals stay at most 100%.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `weight` (number, required): The amount (0-1; negative lowers when additive).
   - `additive` (boolean): Add (default true) or set.
   - `normalize` (boolean): Keep totals at most 100% by lowering the other maps.
 - **`operandi.weight.isolate`** — Remove the map's values outside the points (default the selected points), one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
 - **`operandi.weight.merge`** — Add map from into map into (default the selected map), capped at 1, and remove from unless remove is false; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `from` (string, required): The map merged in.
@@ -2062,7 +2062,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.normalize`** — Scale each point's weights (the skin's joint maps on a bound mesh, else every weight map) to add up to 1, over the points (default selected, else all); one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
 - **`operandi.weight.query`** — Read weight maps as JSON: item, maps, skin (its joint maps), selected; with map, values (point: weight) or with vertex its value; with vertex alone, weights (map: weight) and total.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
@@ -2077,7 +2077,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.smooth`** — Blur the map once over the points (default selected, else all): each moves amount (default 0.5) of the way to its neighbours' mean; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `amount` (number): 0 to 1 (default 0.5).
 - **`operandi.weight.split`** — Split map by the side of axis (default X): + side into map_L, − side into map_R, points on the plane half to each; removes the map unless remove is false; one undo step.
   - `item` (integer): The mesh (default the selected one).
@@ -2089,7 +2089,7 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.weight.transfer`** — Copy every weight map (or map) of mesh from onto this mesh's points (default selected, else all): each takes the nearest source point's weights in world space; one undo step.
   - `item` (integer): The mesh (default the selected one).
   - `map` (string): The weight map (default the selected one).
-  - `points` (string): Point indices, comma separated (default the selected points, else all).
+  - `points` (string): Point indices, comma separated (default the points of the selected points, edges or polygons, else all).
   - `from` (integer, required): The source mesh item.
 - **`operandi.eval.graph`** — Read the evaluation graph as JSON: nodes (id, kind time/channel/field/transform/shownMesh, item, name, label, dirty) and edges [from, to] (to reads from). item limits it to one item's nodes and the edges touching them.
   - `item` (integer): Only this item's nodes.
