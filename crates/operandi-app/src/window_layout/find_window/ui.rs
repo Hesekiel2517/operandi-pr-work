@@ -207,7 +207,8 @@ impl Operandi {
         picked
     }
 
-    /// The search field. It keeps the keyboard while Find is open.
+    /// The search field. It keeps the keyboard while Find is open. Not
+    /// registered with numeric_tab: Tab switches the tabs here.
     fn find_field(&mut self, ui: &mut Ui, open: &mut Open) {
         let mut margin = egui::Margin::symmetric(6, 4);
         margin.right += CLEAR_WIDTH;
