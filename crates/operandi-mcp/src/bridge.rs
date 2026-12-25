@@ -103,6 +103,8 @@ pub struct Bridge {
     /// Inside the running app (attached): app-only jobs such as frame
     /// renders and playblasts are left for the app to run.
     pub attached: bool,
+    /// The kits that run in their own processes (the app's, or `kits.rs`).
+    pub kits: operandi_kit_host::KitCalls,
 }
 
 /// Which file the headless session is, and the scene as last saved.
@@ -117,6 +119,66 @@ pub(crate) fn scene_save_args(args: &Map<String, Value>) -> Result<(&str, bool)>
     let path = req_str(args, "path")?;
     let copy = opt_bool(args, "copy")?.unwrap_or(false);
     Ok((path, copy))
+}
+
+/// A direct edit refused because of the mesh's stack names a button of the
+/// panel; the bridge's caller needs the command.
+fn name_base_mesh_command(why: String) -> String {
+    use operandi_core::mesh_stack_editor::DIRECT_EDIT_REFUSED;
+    if !why.contains(DIRECT_EDIT_REFUSED) {
+        return why;
+    }
+    format!(
+        "{why}. Here: command_run deformer.selectBaseMesh turns Edit Base Mesh on, and with select false off again; meshop.create adds a step instead, such as pmodel.materialTag.item (Material Tag) for a material"
+    )
+}
+
+/// `scene_info` before the document fields, which the app fills from
+/// its own document. Scripts get this.
+pub(crate) fn scene_info_of(e: &Editor) -> Value {
+    let bounds = crate::item_bounds::world_bounds(e);
+    let items: Vec<Value> = e
+        .scene
+        .items
+        .iter()
+        .map(|i| {
+            let mut entry = json!({
+                "id": i.id,
+                "name": i.name,
+                "kind": operandi_core::item_query::kind(i),
+                "parent": i.parent,
+                "visible": i.visible,
+                "shown": e.scene.shows(i),
+                "display_visible": i.common.display.visible.label(),
+                "bounds": bounds.get(&i.id).map(|b| b.json()),
+                "transform": {
+                    "translation": v3(i.transform.translation),
+                    "rotation": v3(i.transform.rotation),
+                    "scale": v3(i.transform.scale),
+                    "shear": v3(i.transform.shear),
+                },
+                "vertices": i.mesh.vertices.len(),
+                "edges": i.mesh.edges().len(),
+                "faces": i.mesh.faces.len(),
+            });
+            if let Some(counts) = evaluated_counts(e, i) {
+                entry["evaluated"] = counts;
+            }
+            entry
+        })
+        .collect();
+    json!({
+        "revision": e.revision,
+        "items": items,
+        "selection": selection_json(e),
+        "live_tool": e.session.live.as_ref().map(|l| l.tool.label()),
+        "symmetry": {"axis": e.symmetry.axis, "offset": e.symmetry.offset},
+        "undo": e.history.undo.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+        "redo": e.history.redo.iter().rev().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+        // Old steps the undo memory budget dropped this session (#1964).
+        "undo_dropped": e.history.memory_dropped,
+        "references": crate::references::references_json(&e.scene),
+    })
 }
 
 impl Bridge {
@@ -134,6 +196,7 @@ impl Bridge {
             editor,
             document: Document { path: None, saved },
             attached: false,
+            kits: Default::default(),
         }
     }
 
@@ -146,11 +209,11 @@ impl Bridge {
         vec![
             def(
                 "scene_info",
-                "Items (id, name, kind: mesh, camera, light, backdrop or groupLocator; parent, visibility, transform, element counts, world bounds),  the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as the view shows it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry; exact for moved and scaled items, a little larger for rotated ones. A big scene can be read in parts: under, name, kind and within filter the items, brief and history:false shrink them, offset and limit page them (the answer then has total, and next_offset while more remain).",
+                "Items (id, name, kind: mesh, camera, light, backdrop, environment, groupLocator, locator, falloff, replicator (an Instancer), generator, push_apart, volume, splats, texture_locator or kit; parent, visibility, transform, element counts, world bounds), the selection, the active tool, symmetry, and undo/redo history labels. Transforms: translation metres, rotation radians (Euler X, Y, Z), scale factors, shear (the lean XY, XZ, YZ; 0 = none). item_get gives one item's camera, light or backdrop properties. Visibility: visible is the item's eye (hides it everywhere, renders too), shown is whether it is shown after its parents' eyes, display_visible is the Display tab's Visible row (Default, Yes, No, No (Hide Children); the 3D view only, renders ignore it). bounds: the item's geometry in world space {min, max, size} in metres, as renders show it (Mesh Stacks, deformers, a Reference item's whole file); null without geometry, and for an Instancer, whose copies aren't counted; exact for moved and scaled items, a little larger for rotated ones. vertices, edges and faces count the Base Mesh; an item with Mesh Operations also has evaluated {vertices, edges, faces}, the counts after them. A big scene can be read in parts: under, name, kind and within filter the items, brief and history:false shrink them, offset and limit page them (the answer then has total, and next_offset while more remain).",
                 json!({"type": "object", "properties": {
                     "under": {"type": "integer", "description": "Only this item and everything below it."},
                     "name": {"type": "string", "description": "Only items whose name matches, case-blind: * stands for any run of characters (R3_Crate_*), without * any part of the name matches."},
-                    "kind": {"type": "string", "description": "Only items of this kind (mesh, groupLocator, camera, light, backdrop ...)."},
+                    "kind": {"type": "string", "description": "Only items of this kind (mesh, groupLocator, camera, light, backdrop, falloff ...)."},
                     "within": {"type": "object", "description": "Only items whose world bounds meet this box, {min: [x, y, z], max: [x, y, z]} in metres; items without geometry never do.", "properties": {"min": {"type": "array", "items": {"type": "number"}}, "max": {"type": "array", "items": {"type": "number"}}}},
                     "brief": {"type": "boolean", "description": "Each item with only id, name, kind, parent and bounds (default false)."},
                     "history": {"type": "boolean", "description": "Include the undo and redo labels (default true)."},
@@ -160,7 +223,7 @@ impl Bridge {
             ),
             def(
                 "mesh_get",
-                "Vertices, polygons and edges of one mesh item (default: the active item), in item space unless world is true, plus the scene's smooth-shading rule (smoothing). Faces carry vertices, material and part; they no longer carry a per-face smooth flag (it never changed shading): shading comes from smoothing, set with command_run smoothing.set. Lengths are metres.",
+                "Vertices, polygons and edges of one mesh item (default: the active item), in item space unless world is true, plus the scene's smooth-shading rule (smoothing). Faces carry vertices, material and part; they no longer carry a per-face smooth flag (it never changed shading): shading comes from smoothing, set with command_run smoothing.set. uvs:true adds uv_maps, every UV map with one [u, v] per polygon corner. Lengths are metres.",
                 json!({"type": "object", "properties": {
                     "item": {"type": "integer"},
                     "world": {"type": "boolean"},
@@ -181,8 +244,11 @@ impl Bridge {
             ),
             def(
                 "scene_load",
-                "Open an Operandi scene file (.opscene) and clear history.",
-                json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}),
+                "Open an Operandi scene file (.opscene) and clear history. In the running app it is refused while the document has unsaved changes, unless discard is true, which throws them away; the answer's discarded_unsaved_changes says whether any were.",
+                json!({"type": "object", "properties": {
+                    "path": {"type": "string"},
+                    "discard": {"type": "boolean", "description": "true: throw away unsaved changes (never done without it)."}
+                }, "required": ["path"]}),
             ),
             def(
                 "scene_save",
@@ -216,7 +282,7 @@ impl Bridge {
             ),
             def(
                 "python_run",
-                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get()/mesh_set(points, polygons) read and write a mesh in bulk, operandi.put_items(entries) makes many items at once, operandi.keys_set(item, {channel: [(frame, value), ...]}) writes many keys in one call, and operandi.item_get(id), select(mode, item, vertices/edges/faces), selection_op(op), tool_run(tool, params), meshop_set(op, values), material_get/material_set, shader_tree_get, shader_layer_add/shader_layer_set, light_set, camera_set, backdrop_set, environment_set and subdivision_set make this bridge's calls of the same names (transforms, component selection, interactive tools such as edge.chamfer, materials, lights, cameras). The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
+                "Run a Python script (kits plan K3). It imports operandi: operandi.run(line) runs any command (raises operandi.CommandError with the command's own message on failure), operandi.query(line) answers a query (JSON answers as Python values), with operandi.undo_group(name): folds steps into one, operandi.mesh_get(item) and mesh_set(points, polygons, item, materials, parts, kinds, uvs, weights, colors, morphs, creases) read and write a mesh in bulk (all but points optional; materials, parts and kinds: one entry per polygon; kinds are face, subdiv, catmull_clark, patch, line, curve, bspline or bezier, the line kinds also closed_..., and without kinds a mesh that is all subdiv or all catmull_clark stays so; uvs: {map: per polygon [(u, v) per corner]}; weights, colors, morphs: {map: {point index: value}}; creases: [(a, b, weight)]), operandi.put_items(entries) makes many items at once, operandi.keys_set(item, {channel: [(frame, value), ...]}) writes many keys in one call, and operandi.item_get(id), mesh_check(items, gap), select(mode, item, vertices/edges/faces), selection_op(op), tool_run(tool, params), meshop_set(op, values), material_get/material_set, shader_tree_get, shader_layer_add/shader_layer_set, light_set, camera_set, backdrop_set, environment_set and subdivision_set make this bridge's calls of the same names (transforms, mesh checks, component selection, interactive tools such as edge.chamfer, materials, lights, cameras). The whole script is one undo step (UIC-227). Returns what it printed; a Python exception is an error with its traceback and leaves the scene as it was.",
                 json!({"type": "object", "properties": {
                     "code": {"type": "string", "description": "The script's Python source."}
                 }, "required": ["code"], "additionalProperties": false}),
@@ -257,12 +323,12 @@ impl Bridge {
             ),
             def(
                 "command_help",
-                "What command_run's commands take: each argument's name, type, unit, default and meaning. Pass command for one, or nothing for all.",
-                json!({"type": "object", "properties": {"command": {"enum": ids(&commands())}}, "additionalProperties": false}),
+                "What command_run's commands take: each argument's name, type, unit, default and meaning. Pass command for one, find for every command with those words in its name or description, or nothing for a short list of all. command also takes a Mesh Operation's type (curve.sweep) or a selection operation's (operandi.edgeAngle.selop) and answers its values with their units and defaults; command_help meshop.create and selop.create list the types.",
+                json!({"type": "object", "properties": {"command": {"type": "string", "description": "A command_run command, or a type id meshop.create or selop.create takes."}, "find": {"type": "string", "description": "Words to look for, such as uv pack."}}, "additionalProperties": false}),
             ),
             def(
                 "item_get",
-                "One item's kind (mesh, camera, light, backdrop), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
+                "One item's kind (as scene_info names it), transform and own properties: for a camera its lens, film, clipping, depth of field and render resolution; for a light its type, intensity, colour and shape; for a mesh its counts (evaluated: after its mesh_stack; smoothed: with its smoothed polygons refined, as the view draws and renders and smooth exports read it) and mesh_stack, each step with its values, selection rows (command_help with a row's type gives its units), falloffs (the falloff items it uses, bottom row first, with enable, invert and blend) and status (ok, off, failed or notes); for a backdrop its image (file, pixel size), projection, sizes, flip/invert/blend, contrast, brightness, transparency and show in perspective; for an Instancer (replicator), Surface or Curve Generator (generator) or Push Apart (push_apart) its settings as the matching operandi.*.set command takes them (merge:true there changes only the fields given); an Instancer also answers picked_copies (instance ids picked with operandi.replicator.pickCopies or a double-click), and with copies:true each copy the view shows (instance id, item copied, world position, rotation in radians, scale, override; hidden copies by their override; at most 10,000). Every field's unit is listed next to it (camera_units / light_units / backdrop_units).",
                 json!({"type": "object", "properties": {"item": {"type": "integer", "description": "Item id; default the active item."}, "copies": {"type": "boolean", "description": "Instancers: also list the copies the view shows (default false)."}}, "additionalProperties": false}),
             ),
         ]
@@ -272,6 +338,7 @@ impl Bridge {
         .chain([
             crate::layout_check::definition(),
             crate::layout_tags::definition(),
+            crate::mesh_check::definition(),
         ])
         .chain(crate::render_outputs::definitions())
         .chain(crate::graph::definitions())
@@ -355,12 +422,12 @@ impl Bridge {
                 "panel_show",
                 "Running app only: bring a side panel to the front of its tab group so a viewport_capture or a screen shot shows it, as clicking its tab does; a panel that was closed is added back to its group (Properties to the lower group, the others to the upper). Panel layout only: no undo step, no scene change, never opens a dialog. Answers each group's tabs and which is in front.",
                 json!({"type": "object", "properties": {
-                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), images (Images), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), statistics (Statistics), tool_presets (Tool Presets), import_structure (Import Structure), render_passes (Render Passes), bake_items (Bake Items), shots (Shots), tool_properties (Tool Properties), node_view (Node View), schematic (Schematic), preview (Preview), render (Render)."}
+                    "panel": {"enum": PANEL_NAMES, "description": "items (Items list), shader_tree (Shader Tree), groups, properties, mesh_stack (Mesh Stack), images (Images), preset_browser (Preset Browser), uv_maps (UV Maps), vertex_maps (Vertex Maps), command_history (Command History), vertex_normal_tools (Vertex Normal Tools), statistics (Statistics), tool_presets (Tool Presets), import_structure (Import Structure), render_passes (Render Passes), bake_items (Bake Items), shots (Shots), tool_properties (Tool Properties), schematic (Schematic, also the material Node View), preview (Preview), render (Render)."}
                 }, "required": ["panel"], "additionalProperties": false}),
             ),
             def(
                 "app_command",
-                "Running app only: run one of the app's own command lines, as typed on its command line: the paint tools (operandi.paint.airbrush, operandi.paint.set size:30 fg:1,1,1), image commands (operandi.paint.addTexture kind:color resolution:1024 color:0,0,0, operandi.image.new resolution:512 name:Skin, operandi.image.saveAs filename:/x/skin.png, operandi.image.save) and every other app command that command_run can't reach. Recorded in the History tab as a bridge line. A line that would open a dialog (a bare operandi.image.new) is an error and the dialog waits in the app for the person: give the command its values. Runs while a tool is on (it may be what turns the tool on). Answers the scene echo, the line and the status line.",
+                "Running app only: run one of the app's own command lines, as typed on its command line: the paint tools (operandi.paint.airbrush, operandi.paint.set size:30 fg:1,1,1), image commands (operandi.paint.addTexture kind:color resolution:1024 color:0,0,0, operandi.image.new resolution:512 name:Skin, operandi.image.saveAs filename:/x/skin.png, operandi.image.save) and every other app command that command_run can't reach (Duplicate Item, Duplicate Hierarchy, Instance and Instance Without Children copy the selected items; without the app, python_run's operandi.put_items makes copies with instance_of or mesh_from). Recorded in the History tab as a bridge line. A line that would open a dialog (a bare operandi.image.new) is an error and the dialog waits in the app for the person: give the command its values. Runs while a tool is on (it may be what turns the tool on). Answers the scene echo, the line and the status line.",
                 json!({"type": "object", "properties": {
                     "line": {"type": "string", "description": "The command line, e.g. \"operandi.paint.smudge\"."}
                 }, "required": ["line"], "additionalProperties": false}),
@@ -387,21 +454,22 @@ impl Bridge {
                     "include_image": {"type": "boolean", "description": "Return the picture in the result (default true)."},
                     "max_size": {"type": "integer", "description": "Longest side of the returned image in pixels (default 1024; the saved file keeps full size)."},
                     "frame_item": {"description": "An item id or a list of them: the view fits them (with their children and an Instancer's copies) for this picture, like Fit Selected, then goes back."},
-                    "full_copies": {"type": "boolean", "description": "Draw every Instancer copy in full for this picture instead of as wire boxes (the Instancers drawing setting goes back afterwards)."}
+                    "full_copies": {"type": "boolean", "description": "Draw every Instancer copy in full for this picture instead of as wire boxes (the Instancers drawing setting goes back afterwards)."},
+                    "clean": {"type": "boolean", "description": "Only the shaded surfaces in this picture: no wireframe, points, selection colors, light and camera glyphs or grids (the display settings go back afterwards)."}
                 }, "additionalProperties": false}),
             ),
             def(
                 "render",
                 "A final Cycles render (Render > Render Viewport) to an image file, from the scene's render camera (or the given camera). In the running app it waits for the picture up to timeout seconds and returns it as an image (scaled to max_size; include_image false leaves it out), or returns while the render goes on; render_status reports it (include_image for its picture). Headless it always waits, renders with renderer (Storm from the bundled Hydra kit needs no Cycles; cycles needs operandi-mcp built with --features cycles), writes a .png (default a new file in the temporary folder) and, without a render camera, frames every mesh from the default perspective angle at 960 x 540. Needs a build with Cycles.",
                 json!({"type": "object", "properties": {
-                    "path": {"type": "string", "description": "Output file (.png, .jpg); default the next 'Render NNN' in ~/Pictures/Operandi Renders."},
+                    "path": {"type": "string", "description": "Output file (.png, .jpg), best as a full path: a relative one starts from the folder the program runs in. The answer's path is always the full one. Default the next 'Render NNN' in ~/Pictures/Operandi Renders."},
                     "renderer": {"type": "string", "description": "Headless only: the renderer, e.g. hydra.storm (Storm, fast, no Cycles needed) or cycles; default the scene's. The app renders with the scene's renderer."},
                     "width": {"type": "integer", "description": "Picture width in pixels (default the camera's render size). Give both width and height, or neither."},
                     "height": {"type": "integer", "description": "Picture height in pixels."},
                     "samples": {"type": "integer", "description": "Samples per pixel (default the renderer's)."},
                     "camera": {"type": "integer", "description": "Render through this camera instead of the render camera."},
                     "wait": {"type": "boolean", "description": "Wait for the render (default true)."},
-                    "timeout": {"type": "number", "description": "Seconds to wait (default 300, at most 3600)."},
+                    "timeout": {"type": "number", "description": "Running app only: seconds to wait (default 120, at most 3600). The render goes on after it; the answer then has status rendering, and the file is written when render_status says rendering is false."},
                     "include_image": {"type": "boolean", "description": "Return the finished picture in the result (default true; the saved file keeps full size)."},
                     "max_size": {"type": "integer", "description": "Longest side of the returned image in pixels (default 1024, 16 to 8192)."}
                 }, "additionalProperties": false}),
@@ -437,7 +505,7 @@ impl Bridge {
             ),
             def(
                 "material_set",
-                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). A material tag that has no Material yet gets one (Material Group and Material, as poly.setMaterial makes them) in the same step. An unknown channel is an error listing the right names.",
+                "Set a Material's channels as the Shading panel does (one undo step). Channels go at the top level or under channels, by material_get's names, e.g. {\"material\": \"Red\", \"diffuse_color\": [0.8, 0.05, 0.05], \"roughness\": 0.25, \"metallic\": 1}. Units: fractions 0-1 (the panel's percent), radians, metres, linear RGB 0-1. Also name, enable, opacity, blend, invert, shading_model (Principled, Physically Based, Traditional, Energy Conserving). A material tag that has no Material yet gets one (Material Group and Material, as poly.setMaterial makes them) in the same step. An unknown channel is an error listing the right names. For glass set transparent_amount and refractive_index 1.5: it starts at 1, which can't be seen.",
                 json!({"type": "object", "properties": {
                     "material": {"type": "string", "description": "Material tag or Material layer name; default \"Default\"."},
                     "layer": {"type": "integer", "description": "Material layer id (instead of material)."},
@@ -447,7 +515,7 @@ impl Bridge {
             ),
             def(
                 "shader_layer_add",
-                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color. Settings are shader_layer_set's.",
+                "Add a shader tree layer, as Add Layer does, and set its settings (one undo step); returns its id in layer. type: material, group, folder, shader, constant, image_map, gradient, vertex_map, variation, process, occlusion, or a procedural (checker, grid, dots, noise...). Where: inside parent (a Material Group or Folder id), or with material (a material tag) in that material's group above the Material, else at the top level below the Base Shader. A new texture's effect is Diffuse Color; two textures with one effect: the upper one covers the lower. Bump is 5 mm deep at first (the material's bump_amplitude, metres). Settings are shader_layer_set's.",
                 {
                     let mut s = layer_settings_schema();
                     let p = s["properties"].as_object_mut().expect("an object");
@@ -476,9 +544,11 @@ impl Bridge {
             ),
             def(
                 "subdivision_set",
-                "Subdivision surfaces on a mesh (one undo step): toggle polygons between Face and Subdivision (Tab) or Catmull-Clark (Shift+Tab), and set the mesh's display and render levels and boundary rules. item_get reports the levels and how many polygons of each kind. Fields: item (default the active mesh), toggle, subdivision_level, catmull_clark_level, subdivision_render_level, catmull_clark_render_level (0-6), boundary_rule, uv_boundary_rule, linear_uvs.",
+                "Subdivision surfaces on a mesh (one undo step): make polygons Face, Subdivision or Catmull-Clark (polygon_type), toggle them as Tab and Shift+Tab do (toggle), and set the mesh's display and render levels and boundary rules. item_get reports the levels and how many polygons of each kind. Fields: item (default the active mesh), polygon_type, toggle, subdivision_level, catmull_clark_level, subdivision_render_level, catmull_clark_render_level (0-6), boundary_rule, uv_boundary_rule, linear_uvs.",
                 {
                     let mut s = crate::properties::schema(crate::shading::SUBDIVISION_FIELDS);
+                    s["properties"]["polygon_type"]["enum"] =
+                        json!(["face", "subdivision", "catmull_clark"]);
                     s["properties"]["toggle"]["enum"] = json!(["subdivision", "catmull_clark"]);
                     s
                 },
@@ -517,6 +587,8 @@ impl Bridge {
     /// `scene_load`: opens a scene file as the new document.
     fn scene_load(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let path = req_str(args, "path")?;
+        opt_bool(args, "discard")?;
+        let discarded = self.editor.scene != self.document.saved;
         // BRQ-60: a mesh with polygons Mesh Cleanup fixes opens as-is.
         let scene = persistence::load_for_bridge(std::path::Path::new(path))?;
         self.editor = Editor {
@@ -530,7 +602,9 @@ impl Bridge {
             path: Some(path.into()),
             saved: scene,
         };
-        Ok(self.summary())
+        let mut answer = self.summary();
+        answer["discarded_unsaved_changes"] = json!(discarded);
+        Ok(answer)
     }
 
     /// `scene_save`: writes the scene and, beside it, its simulation cache
@@ -603,9 +677,13 @@ impl Bridge {
     fn python_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let code = req_str(args, "code")?.to_owned();
         let mut printed = String::new();
+        let kits = self.kits.clone();
         let mut out = self.staged(|e| {
             let outcome = operandi_python::run_blocking(
-                &mut crate::script_host::BridgeHost(e),
+                &mut crate::script_host::BridgeHost {
+                    editor: e,
+                    kits: &kits,
+                },
                 operandi_python::Source::file_text(code, "<bridge>"),
             );
             printed = outcome.output;
@@ -663,6 +741,7 @@ impl Bridge {
             Ok(())
         })?;
         out["layer"] = json!(id);
+        out["locator"] = crate::shading::locator_of(&self.editor.scene, id);
         Ok(out)
     }
 
@@ -685,6 +764,31 @@ impl Bridge {
         self.staged(|e| (0..count).try_for_each(|_| e.dispatch(cmd.clone())))
     }
 
+    /// `command_run` of a command that a kit's function runs: to its end,
+    /// answering what it returned as `value`.
+    fn kit_function(&mut self, script: operandi_python::Script) -> Result<Value> {
+        let kits = self.kits.clone();
+        let mut outcome = operandi_python::Outcome::default();
+        let mut out = self.staged(|e| {
+            let mut host = crate::script_host::BridgeHost {
+                editor: e,
+                kits: &kits,
+            };
+            outcome = operandi_python::run_to_end(&mut host, script);
+            match outcome.error.take() {
+                None => Ok(()),
+                Some(error) => Err(format!("{}{error}", outcome.output)),
+            }
+        })?;
+        if !outcome.output.is_empty() {
+            out["output"] = json!(outcome.output);
+        }
+        if let Some(answer) = &outcome.answer {
+            out["value"] = serde_json::from_str(answer).map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
+
     fn command_run(&mut self, args: &Map<String, Value>) -> Result<Value> {
         let given = req_str(args, "command")?;
         let empty = Map::new();
@@ -702,6 +806,12 @@ impl Bridge {
                 .standardize_auto_rig(self.document.path.as_deref(), given_args)?;
             return Ok(json!({ "path": path.to_string_lossy() }));
         }
+        if let Some(kit) = operandi_core::kit_commands::find(&self.editor, given) {
+            let values = kit.bind_json(given_args)?;
+            if let Some(started) = self.kits.command(&self.editor, &kit, &values) {
+                return self.kit_function(started?);
+            }
+        }
         let given_args = script_defaults(given, given_args);
         self.staged(|e| operandi_core::command_exec::run(e, given, &given_args))
     }
@@ -709,6 +819,10 @@ impl Bridge {
     /// MCP `tools/call`. Returns structured JSON, or an error message that
     /// the protocol layer reports with `isError: true`.
     pub fn call(&mut self, name: &str, args: &Value) -> Result<Value> {
+        self.run_tool(name, args).map_err(name_base_mesh_command)
+    }
+
+    fn run_tool(&mut self, name: &str, args: &Value) -> Result<Value> {
         let args = match args {
             Value::Null => &Map::new(),
             Value::Object(m) => m,
@@ -744,8 +858,16 @@ impl Bridge {
             "primitive_add" => self.staged(|e| crate::primitives::primitive_add(e, args)),
             "scene_import" => self.scene_import(args),
             "command_help" => {
-                crate::commands::check_keys(name, args, &["command"])?;
-                crate::commands::help(&self.editor, args.get("command").and_then(Value::as_str))
+                crate::commands::check_keys(name, args, &["command", "find"])?;
+                match (args.get("command"), args.get("find")) {
+                    (None | Some(Value::Null), Some(Value::String(words))) => {
+                        Ok(operandi_core::command_exec::help_find(words))
+                    }
+                    (command, None | Some(Value::Null)) => {
+                        crate::commands::help(&self.editor, command.and_then(Value::as_str))
+                    }
+                    _ => Err("Give command or find (text), not both".into()),
+                }
             }
             "item_get" => crate::properties::item_get(&self.editor, args),
             "camera_set" => self.staged(|e| crate::properties::camera_set(e, args)),
@@ -755,6 +877,7 @@ impl Bridge {
             "meshop_set" => self.staged(|e| crate::properties::meshop_set(e, args)),
             "layout_check" => crate::layout_check::layout_check(&self.editor, args),
             "layout_get" => crate::layout_tags::layout_get(&self.editor, args),
+            "mesh_check" => crate::mesh_check::mesh_check(&self.editor, args),
             "render_outputs_get" => crate::render_outputs::outputs_get(&self.editor, args),
             "render_output_set" => self.render_output_set(args),
             "render_settings_get" => crate::properties::render_settings_get(&self.editor, args),
@@ -778,21 +901,28 @@ impl Bridge {
 
     pub(crate) fn staged(&mut self, f: impl FnOnce(&mut Editor) -> Result<()>) -> Result<Value> {
         let mut staged = self.editor.clone();
+        staged.command_note = None;
         f(&mut staged)?;
         // Frame renders and playblasts (TL-70/71) need the app's renderer
         // and views.
         if !self.attached && !staged.anim.requests.is_empty() {
             return Err(APP_ONLY.into());
         }
+        // What a command that ran wants said about its result.
+        let note = staged.command_note.take();
         self.editor = staged;
-        Ok(self.summary())
+        let mut out = self.summary();
+        if let Some(note) = note {
+            out["note"] = json!(note);
+        }
+        Ok(out)
     }
 
     /// The short state echo returned after every edit.
     pub fn summary(&self) -> Value {
         let e = &self.editor;
         let mesh = e.scene.active().map(|i| {
-            json!({"item": i.id, "vertices": i.mesh.vertices.len(),
+            json!({"item": i.id, "name": i.name, "vertices": i.mesh.vertices.len(),
                    "edges": i.mesh.edges().len(), "faces": i.mesh.faces.len()})
         });
         json!({
@@ -815,49 +945,9 @@ impl Bridge {
         info
     }
 
-    /// `scene_info` before the document fields, which the app fills from
-    /// its own document.
+    /// [`scene_info_of`] this bridge's editor.
     pub fn scene_info_without_document(&self) -> Value {
-        let e = &self.editor;
-        let bounds = crate::item_bounds::world_bounds(e);
-        let items: Vec<Value> = e
-            .scene
-            .items
-            .iter()
-            .map(|i| {
-                json!({
-                    "id": i.id,
-                    "name": i.name,
-                    "kind": item_kind(i),
-                    "parent": i.parent,
-                    "visible": i.visible,
-                    "shown": e.scene.shows(i),
-                    "display_visible": i.common.display.visible.label(),
-                    "bounds": bounds.get(&i.id).map(|b| b.json()),
-                    "transform": {
-                        "translation": v3(i.transform.translation),
-                        "rotation": v3(i.transform.rotation),
-                        "scale": v3(i.transform.scale),
-                        "shear": v3(i.transform.shear),
-                    },
-                    "vertices": i.mesh.vertices.len(),
-                    "edges": i.mesh.edges().len(),
-                    "faces": i.mesh.faces.len(),
-                })
-            })
-            .collect();
-        json!({
-            "revision": e.revision,
-            "items": items,
-            "selection": selection_json(e),
-            "live_tool": e.session.live.as_ref().map(|l| l.tool.label()),
-            "symmetry": {"axis": e.symmetry.axis, "offset": e.symmetry.offset},
-            "undo": e.history.undo.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
-            "redo": e.history.redo.iter().rev().map(|c| c.label.as_str()).collect::<Vec<_>>(),
-            // Old steps the undo memory budget dropped this session (#1964).
-            "undo_dropped": e.history.memory_dropped,
-            "references": crate::references::references_json(&e.scene),
-        })
+        scene_info_of(&self.editor)
     }
 
     fn mesh_get(&self, args: &Map<String, Value>) -> Result<Value> {
@@ -1043,21 +1133,37 @@ pub fn op_status(s: &operandi_core::mesh_stack::OpStatus) -> Value {
     }
 }
 
-/// An item's kind, as `item_get` names it (BRQ-30).
-fn item_kind(i: &operandi_core::Item) -> &'static str {
-    if i.camera.is_some() {
-        "camera"
-    } else if i.light.is_some() {
-        "light"
-    } else if i.backdrop.is_some() {
-        "backdrop"
-    } else if i.is_group_locator() {
-        "groupLocator"
-    } else if i.is_plain_locator() {
-        "locator"
-    } else {
-        "mesh"
+/// The element counts of `i` after its Mesh Operations, as `mesh_get`
+/// with `evaluated` gives them; `None` for an item without any.
+pub(crate) fn evaluated_counts(e: &Editor, i: &operandi_core::Item) -> Option<Value> {
+    let result = e.mesh_stack.current(&e.scene, i)?;
+    Some(json!({
+        "vertices": result.mesh.vertices.len(),
+        "edges": result.mesh.edges().len(),
+        "faces": result.mesh.faces.len(),
+    }))
+}
+
+/// How many polygons `i`'s smoothed polygons bring its finished mesh to, in
+/// the 3D view and in renders and smooth exports. `None` for a mesh without
+/// smoothed polygons, whose own count is the one drawn.
+pub(crate) fn smoothed_counts(e: &Editor, i: &operandi_core::Item) -> Option<Value> {
+    use operandi_core::subdivision;
+    let evaluated = e.mesh_stack.current(&e.scene, i);
+    let mesh = (evaluated.as_ref()).map_or_else(|| i.mesh.open(), |r| &r.mesh);
+    if !subdivision::has_smooth(mesh) {
+        return None;
     }
+    let view = i.subdivision.clone().unwrap_or_default();
+    let render = subdivision::SubdivisionSettings {
+        subdivision_level: view.subdivision_render_level,
+        catmull_clark_level: view.catmull_clark_render_level,
+        ..view.clone()
+    };
+    Some(json!({
+        "view_faces": subdivision::drawn_polygons(mesh, &view),
+        "render_faces": subdivision::drawn_polygons(mesh, &render),
+    }))
 }
 
 /// Views `view_set` and `viewport_capture` name.
@@ -1092,7 +1198,7 @@ pub const SHADING_STYLES: [&str; 12] = [
 
 /// Side panels `panel_show` names (the app's panel registry; a test there
 /// keeps the two alike).
-pub const PANEL_NAMES: [&str; 23] = [
+pub const PANEL_NAMES: [&str; 22] = [
     "items",
     "shader_tree",
     "groups",
@@ -1112,7 +1218,6 @@ pub const PANEL_NAMES: [&str; 23] = [
     "bake_items",
     "shots",
     "tool_properties",
-    "node_view",
     "schematic",
     "preview",
     "render",
@@ -1130,11 +1235,12 @@ fn layer_settings_schema() -> Value {
         "effect": {"type": "string", "description": "Texture effect: Diffuse Color, Diffuse Amount, Roughness, Metallic, Bump, Displacement..."},
         "shading_model": {"type": "string"},
         "tag": {"type": "string", "description": "Material Group: polygon material tag, or (all)."},
-        "input": {"type": "string", "description": "Gradient input: Incidence, Slope, Texture Value, Distance to Camera, Texture U..."},
+        "input": {"type": "string", "description": format!("Gradient input: {}.", crate::shading::gradient_inputs())},
         "value_keys": described(&keys, "Gradient/Variation value curve: [{at, value, shape?}]."),
         "color_keys": described(&keys, "Gradient/Variation colour curve: [{at, color [r, g, b], alpha?, shape?}]."),
         "map": {"type": ["object", "null"], "description": "Vertex Map: {name, kind: weight or color}."},
         "source": {"type": "string", "description": "Variation source: Mesh Part, Item, Particle, Texture Particle."},
+        "texture_size": {"type": ["number", "array"], "description": "Textures not placed by UVs: metres one repeat takes, one number or [x, y, z] (a new pattern starts at a tenth of the longest side of the shapes its material is on, a Gradient or Constant at their whole box; 1 m when their Base Mesh is empty). It is the scale of the layer's locator item, whose number the answer and shader_tree_get give as locator; that item's rotation turns the texture."},
         "image": {"type": ["string", "integer", "null"], "description": "Image Map: PNG/JPEG path, scene image id, or null."},
         "channels": {"type": "object", "description": "Channel values by name (shader_tree_get layer lists them with units). A channel can also be given at the top level, e.g. \"roughness\": 0.3."}
     }, "additionalProperties": true})
@@ -1167,9 +1273,11 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
     let ids = |v: &[&str]| json!(v);
     def(
         "tool_run",
-        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); Extrude uses extent (m); Bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); Smooth Shift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice, poly.julienne (Polygon Axis Slice, the Edit panel's Dice) and poly.loopSlice (Loop Slice: several edge loops across each ring at once, e.g. {\"tool\": \"poly.loopSlice\", \"params\": {\"slice\": {\"count\": 3}}} on a selected edge) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min.",
+        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); poly.extrude uses extent (m); poly.bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); poly.smshift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice, poly.julienne (Polygon Axis Slice, the Edit panel's Dice) and poly.loopSlice (Loop Slice: several edge loops across each ring at once, e.g. {\"tool\": \"poly.loopSlice\", \"params\": {\"slice\": {\"count\": 3}}} on a selected edge) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min. A kit's tool is kit.<kit id>.<tool id>; its params are its own values by key (metres, radians, fractions, a choice as its index), and a wrong name answers with the right ones. Some kit tools react to clicks and keys: give those events.",
         json!({"type": "object", "properties": {
-            "tool": {"enum": ids(tool_ids)},
+            // A kit can be turned on after this list was read, so its tools
+            // match by their shape; tool_run checks the name and the values.
+            "tool": {"anyOf": [{"enum": ids(tool_ids)}, {"type": "string", "pattern": "^kit\\."}]},
             "params": {"type": "object", "properties": {
                 "position": described(&vec3, "Primitive centre, metres."),
                 "size": described(&vec3, "prim.cube: FULL edge lengths, metres."),
@@ -1200,7 +1308,7 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                 "bridge": bridge_schema(),
             "transform_options": crate::transform_options::schema(),
                 "tweak": tweak_schema()
-            }, "additionalProperties": false},
+            }},
             "action_center": {"type": "object", "description": "Run this call under this Action Center (the earlier one comes back after): mode none, auto, selection, selection_auto_axis, border, element or screen (both need center [x, y, z], world metres: a manual centre), origin, local, parent, pivot, pivot_center_parent_axis, item_world, item_local, item_parent, or part (each part about a spot on its own world box: box center, bottom, top, back, front, left or right; source island, partTag or allSel); axis world (default; each mode's own for border, local, parent, pivot and the item modes), origin (World always), selection, parent, item, local, xz, yz, xy, or element with normal [x, y, z].", "properties": {
                 "mode": {"type": "string"}, "center": vec3, "axis": {"type": "string"}, "normal": vec3,
                 "box": {"type": "string"}, "source": {"type": "string"}
@@ -1220,9 +1328,42 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                 "mode": {"enum": ["magnitude", "component"], "description": "vertexMap only; default magnitude."},
                 "index": {"type": "integer", "description": "vertexMap only: component index (a weight map reads its one value at every index); default 0."},
                 "mix": {"enum": ["multiply", "add", "subtract", "max", "min"], "description": "How an added vertexMap combines with the weight so far; default multiply."}
-            }, "required": ["type"]}}
+            }, "required": ["type"]}},
+            "events": kit_events_schema(),
         }, "required": ["tool"]}),
     )
+}
+
+/// `tool_run`'s `events`, for the kit tools that hear them.
+fn kit_events_schema() -> Value {
+    let point = json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
+    json!({
+        "type": "array",
+        "description": "Only for a kit's tool that reacts to clicks and keys: what the pointer and the keyboard do, in order. A click is a press and a release at one place; drags go between them. The kit answers each before the next. The tool is dropped after the last, so everything is one undo step.",
+        "items": {"type": "object", "properties": {
+            "kind": {"enum": ["press", "drag", "release", "key"]},
+            "position": described(&point, "The point meant, world metres."),
+            "hit": {"type": "object", "description": "The surface there, for a tool that asks which one: {item, polygon, position, normal}."},
+            "handle": {"type": "integer", "description": "The id of a mark the tool drew, to take hold of it."},
+            "key": {"type": "string", "description": "One of the tool's own keys, e.g. backspace."},
+            "shift": {"type": "boolean"}, "control": {"type": "boolean"},
+            "alt": {"type": "boolean"}, "command": {"type": "boolean"}
+        }, "required": ["kind"]}
+    })
+}
+
+/// Sends `tool_run`'s `events` to the kit's tool that is on.
+fn send_kit_events(e: &mut Editor, tool: Tool, events: &Value) -> Result<()> {
+    let hears = match tool {
+        Tool::Kit(tool) if tool.hears_events() => tool,
+        _ => return Err("events are for a kit's tool that reacts to clicks".into()),
+    };
+    let events = serde_json::from_value(events.clone()).map_err(|e| format!("events: {e}"))?;
+    e.dispatch(Command::KitToolEvents {
+        tool: hears.info().name.clone(),
+        events,
+        record: true,
+    })
 }
 
 fn def(name: &str, description: &str, schema: Value) -> Value {
@@ -1241,7 +1382,7 @@ pub(crate) fn selection_json(e: &Editor) -> Value {
     json!({
         "item": s.item,
         "items": e.scene.selected_items(),
-        "mode": mode_name(s.mode),
+        "mode": operandi_core::selection_query::mode_name(s.mode),
         "vertices": &s.vertices,
         "edges": edges,
         "faces": &s.faces,
@@ -1256,17 +1397,6 @@ fn smoothing_json(s: &operandi_core::shading::SmoothingSettings) -> Value {
         "crease_by_angle": s.crease_by_angle,
         "groups": format!("{:?}", s.groups).to_lowercase(),
     })
-}
-
-fn mode_name(m: Mode) -> &'static str {
-    match m {
-        Mode::Vertex => "vertex",
-        Mode::Edge => "edge",
-        Mode::Polygon => "polygon",
-        Mode::Item => "item",
-        Mode::Center => "center",
-        Mode::Pivot => "pivot",
-    }
 }
 
 fn parse_mode(s: &str) -> Result<Mode> {
@@ -2236,7 +2366,7 @@ pub(crate) fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> 
     crate::commands::check_keys(
         "tool_run",
         args,
-        &["tool", "params", "falloffs", "action_center"],
+        &["tool", "params", "falloffs", "action_center", "events"],
     )?;
     let falloffs = falloff_list(args.get("falloffs"))?;
     let context = action_center(args.get("action_center"))?;
@@ -2260,6 +2390,18 @@ pub(crate) fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> 
     e.action_context = context_before;
     e.auto_activate_flags = auto_activate;
     out
+}
+
+/// `tool_run`'s refusal of a name it doesn't have: the names it does.
+fn unknown_tool(given: &str) -> String {
+    let mut names: Vec<&str> = TOOLS.iter().map(|(name, _)| *name).collect();
+    names.extend(SESSION_TOOLS);
+    let kits = operandi_core::kit_tools::on();
+    names.extend(kits.iter().map(|tool| tool.info().name.as_str()));
+    format!(
+        "Unknown tool {given}; tool_run's tools: {}",
+        names.join(", ")
+    )
 }
 
 fn tool_run_with(
@@ -2294,7 +2436,8 @@ fn tool_run_with(
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(id))
         .map(|&(_, t)| t)
-        .ok_or(format!("Unknown tool {id}"))?;
+        .or_else(|| operandi_core::kit_tools::named(id).map(Tool::Kit))
+        .ok_or_else(|| unknown_tool(id))?;
     e.dispatch(Command::Activate(tool))?;
     // BRQ-01 / PF-12: options not given take the tool's Reset values, not
     // what an earlier use left behind (MN-05's Reset Tool Attributes).
@@ -2366,6 +2509,9 @@ fn tool_run_with(
         Command::Preview(p)
     };
     e.dispatch(configure)?;
+    if let Some(events) = args.get("events").filter(|v| !v.is_null()) {
+        send_kit_events(e, tool, events)?;
+    }
     // Primitives and Smooth Shift/Thicken commit a numeric stage with Apply;
     // the other tools commit their live preview on Drop.
     if tool.is_primitive() || tool.is_smooth_shift() {
@@ -2384,6 +2530,11 @@ fn apply_tool_param(
     key: &str,
     value: &Value,
 ) -> Result<()> {
+    if let Tool::Kit(_) = tool {
+        // The kit's own values; the preview refuses what it doesn't have.
+        p.kit.insert(key.to_owned(), value.clone());
+        return Ok(());
+    }
     match key {
         "slide" => {}
         "slice" if !crate::slices::keys(tool).is_empty() => {}

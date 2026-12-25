@@ -19,12 +19,14 @@ const OTHER: BodyId = BodyId(101);
 
 fn rule(target: RuleTarget, when: &str, set: &str, to: &str) -> RuleDesc {
     RuleDesc {
+        every_substep: false,
         name: set.into(),
         target,
         when: when.into(),
         set: set.into(),
         to: to.into(),
         points: Vec::new(),
+        fields: Vec::new(),
     }
 }
 

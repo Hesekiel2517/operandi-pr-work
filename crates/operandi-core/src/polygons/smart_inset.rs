@@ -190,6 +190,7 @@ fn group_inset(source: &Mesh, selected: &[u32], offset: f64) -> Result<SmartInse
     let crate::BevelResult {
         mesh,
         selected: caps,
+        ..
     } = crate::bevel_geometry(source, selected, 0.0, offset, true, &options, None)
         .map_err(|e| e.replace("Bevel", "Smart Inset"))?;
     Ok(SmartInsetResult {

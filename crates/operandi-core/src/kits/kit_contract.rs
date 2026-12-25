@@ -1,9 +1,11 @@
-//! API 4 manifest preflight for the future worker activation path.
-//! The installed-kit loader continues to use the API 1–3 manifest.
+//! The part of an API 4 manifest only its worker needs: `[kit]` with its
+//! capability lists, `[[meshop]]` and `[[tool]]`. The tables API 4 shares with API 1–3
+//! are read as API 1–3 reads them (`kit_worker_package.rs`).
 use crate::Result;
 use crate::kits::kit_manifest::check_meshop_decls;
 use crate::kits::kit_manifest::{KitInfo, MANIFEST_FILE, refuse_newer};
 use crate::kits::kit_meshop_bulk::WorkerMeshOp;
+use crate::kits::kit_tool_decl::{self, ToolDecl};
 use operandi_kit_api::MANIFEST_API;
 use operandi_kit_api::capability::{Catalog, Requirements};
 use serde::Deserialize;
@@ -12,7 +14,9 @@ use toml::Value;
 #[derive(Clone, Debug)]
 pub struct KitContract {
     pub kit: KitInfo,
+    /// The `[[meshop]]`s, then the steps of tools with `meshop = true`.
     pub meshops: Vec<WorkerMeshOp>,
+    pub tools: Vec<ToolDecl>,
     requirements: Requirements,
 }
 
@@ -22,6 +26,8 @@ struct RawContract {
     kit: toml::Table,
     #[serde(default, rename = "meshop")]
     meshops: Vec<toml::Table>,
+    #[serde(default, rename = "tool")]
+    tools: Vec<toml::Table>,
 }
 
 fn capability_list(kit: &mut toml::Table, name: &str) -> Result<Vec<String>> {
@@ -46,7 +52,11 @@ impl KitContract {
         if let Some(kit) = value.get("kit") {
             refuse_newer(kit, MANIFEST_API)?;
         }
-        let RawContract { mut kit, meshops } = value.try_into().map_err(decode_error)?;
+        let RawContract {
+            mut kit,
+            meshops,
+            tools,
+        } = value.try_into().map_err(decode_error)?;
         let required = capability_list(&mut kit, "required_capabilities")?;
         let optional = capability_list(&mut kit, "optional_capabilities")?;
         let kit: KitInfo = Value::Table(kit).try_into().map_err(decode_error)?;
@@ -57,16 +67,24 @@ impl KitContract {
         }
         kit.check_metadata()?;
         let requirements = Requirements::parse(&required, &optional)?;
-        let meshops = meshops
+        let mut meshops = meshops
             .into_iter()
             .map(WorkerMeshOp::parse)
             .collect::<Result<Vec<_>>>()?;
+        let (tools, steps) = kit_tool_decl::parse(tools)?;
+        meshops.extend(steps);
         check_meshop_decls(meshops.iter().map(|op| &op.decl))?;
         Ok(Self {
             kit,
             meshops,
+            tools,
             requirements,
         })
+    }
+
+    /// Whether the kit names any capability, required or optional.
+    pub fn asks_capabilities(&self) -> bool {
+        !self.requirements.is_empty()
     }
 
     /// Call with the capabilities available to this generation before publishing anything.

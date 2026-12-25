@@ -506,6 +506,14 @@ pub fn engine() -> Option<Arc<dyn ScriptEngine>> {
 /// and sandbox rules in the engine. Fails only without an engine.
 pub fn check(code: &str) -> Result<CheckReport> {
     let (_, mut header) = declared_channels(code);
+    let (history, mut history_issues) = crate::meshop_python_history::spec(code);
+    header.append(&mut history_issues);
+    if history.is_none() && (code.contains("history.") || code.contains("history[")) {
+        header.push(Issue::warning(
+            None,
+            "history is None without a '# history:' or '# watch:' header line",
+        ));
+    }
     let mut report = engine().ok_or(NO_PYTHON)?.check(code)?;
     header.append(&mut report.issues);
     report.issues = header;
@@ -547,8 +555,12 @@ pub fn declared_channels(code: &str) -> (Vec<Channel>, Vec<Issue>) {
         let Some(body) = t.strip_prefix('#') else {
             break;
         };
-        // A declaration is indented under the header; a bare comment ends it.
-        if !body.starts_with(char::is_whitespace) || body.trim().is_empty() {
+        // A declaration is indented under the header; a bare comment or
+        // another header (`# history:`, `# watch:`) ends it.
+        if !body.starts_with(char::is_whitespace)
+            || body.trim().is_empty()
+            || crate::meshop_python_history::keyword(body.trim()).is_some()
+        {
             break;
         }
         match parse_declaration(body.trim()) {
@@ -744,6 +756,11 @@ pub fn presets() -> Vec<Preset> {
             code: include_str!("python_presets/jitter.py"),
         },
         Preset {
+            name: "Jiggle Follow",
+            description: "The mesh's middle lags behind the item's own motion and wobbles back (history and state).",
+            code: include_str!("python_presets/jiggle_follow.py"),
+        },
+        Preset {
             name: "Matrix",
             description: "Moves, turns and scales the selected polygons' points about their centre.",
             code: include_str!("python_presets/matrix.py"),
@@ -887,7 +904,14 @@ impl OpDef for PythonMeshOp {
     fn uses_time_with(&self, values: &Value) -> bool {
         values["code"]
             .as_str()
-            .is_some_and(|c| c.contains("scene_time"))
+            .is_some_and(crate::meshop_python_history::uses_time)
+    }
+    /// The history window and the state's op and frame
+    /// (meshop_python_history.rs); nothing for other scripts.
+    fn scene_reads(&self, values: &Value, scene: &crate::Scene, item: u64) -> Vec<f64> {
+        values["code"].as_str().map_or_else(Vec::new, |code| {
+            crate::meshop_python_history::scene_reads(code, scene, item)
+        })
     }
     fn run(&self, ctx: &OpContext, values: &Value) -> Result<Mesh> {
         let v = PyOpValues::read(values)?;
@@ -904,15 +928,27 @@ impl OpDef for PythonMeshOp {
         }
         let engine = engine().ok_or(NO_PYTHON)?;
         let input = ctx.input;
+        let mut extra = crate::meshop_python_data::input_extra(ctx);
+        let channels = v.channel_map();
+        if let Value::Object(e) = &mut extra {
+            let history = crate::meshop_python_history::history_json(&v.code, ctx.reads)?;
+            e.insert("history".into(), history);
+            let state = crate::meshop_python_history::state_extra(
+                ctx,
+                &v.code,
+                &Value::Object(channels.clone()),
+            );
+            e.insert("state".into(), state);
+        }
         let run = engine.run(
             &v.code,
             &ScriptInput {
                 points: input.vertices.iter().map(|p| p.to_array()).collect(),
                 polygons: input.faces.iter().map(|f| f.vertices.clone()).collect(),
                 materials: input.faces.iter().map(|f| f.material.to_string()).collect(),
-                channels: v.channel_map(),
+                channels,
                 time: ctx.time.seconds(),
-                extra: crate::meshop_python_data::input_extra(ctx),
+                extra,
             },
         );
         if !run.printed.trim().is_empty() {

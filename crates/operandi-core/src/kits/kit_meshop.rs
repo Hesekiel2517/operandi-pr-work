@@ -13,11 +13,14 @@
 //! Python: the app installs a [`Runner`] (operandi-python) that calls it.
 //! The function must be pure: it gets plain data and gives plain data
 //! back, and can't call Operandi (evaluation may run at any time).
+//! With `data = "full"` the function gets the whole mesh as a packet
+//! (`mesh_packet.rs`) and what it leaves alone stays.
 //! The API 4 adapter uses `kit_meshop_bulk` and the same operation table.
-use super::kit_meshop_bulk::{WorkerBinding, WorkerMeshOp};
+use super::kit_meshop_bulk::{Effect, WorkerBinding, WorkerMeshOp};
+use super::mesh_packet::{self, Outgoing};
 use crate::Result;
-use crate::kit_manifest::{MeshOpDecl, MeshOpField};
-use crate::meshop_types::{Field, FieldKind, OpContext, OpDef};
+use crate::kit_manifest::{MeshOpData, MeshOpDecl, MeshOpField};
+use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, OpNote};
 use crate::script_mesh::MeshData;
 use crate::{Face, Mesh};
 use glam::DVec3;
@@ -51,6 +54,27 @@ pub fn set_runner(runner: Box<Runner>) {
     let _ = RUNNER.set(runner);
 }
 
+/// One call into a kit's op function that gets the whole mesh.
+pub struct FullOpCall<'a> {
+    pub kit: &'a str,
+    pub function: &'a str,
+    /// The input, selection, falloff and linked items (mesh_packet.rs).
+    pub packet: Vec<u8>,
+    pub values: &'a Value,
+    /// The scene time, seconds.
+    pub time: f64,
+}
+
+/// Computes a kit op with `data = "full"`: the reply's packet.
+pub type FullRunner = dyn Fn(&FullOpCall<'_>) -> Result<Vec<u8>> + Send + Sync;
+
+static FULL_RUNNER: OnceLock<Box<FullRunner>> = OnceLock::new();
+
+/// Installs the runner for whole meshes, beside [`set_runner`]'s.
+pub fn set_full_runner(runner: Box<FullRunner>) {
+    let _ = FULL_RUNNER.set(runner);
+}
+
 /// Kits whose ops may run now (on, Python started).
 static ON: std::sync::Mutex<std::collections::BTreeSet<String>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
@@ -82,7 +106,9 @@ pub struct KitOp {
     label: String,
     folder: String,
     function: String,
-    worker: Option<Arc<WorkerBinding>>,
+    worker: Option<(Arc<WorkerBinding>, Effect)>,
+    /// `data = "full"`.
+    full: bool,
     selection: bool,
     time: bool,
     fields: Vec<Field>,
@@ -190,6 +216,7 @@ impl KitOp {
             folder: decl.folder.clone(),
             function: decl.function.clone().unwrap_or_else(|| decl.name.clone()),
             worker: None,
+            full: decl.data == Some(MeshOpData::Full),
             selection: decl.selection,
             time: decl.time,
             fields: decl
@@ -212,13 +239,45 @@ impl KitOp {
     ) -> Result<Self> {
         let mut def = Self::new(kit, kit_name, &op.decl)?;
         def.function = op.callback().into();
-        def.worker = Some(worker);
+        def.worker = Some((worker, op.effect()));
         Ok(def)
+    }
+
+    /// Whether the function sees the falloffs and may start from nothing.
+    /// An op that gets only points and polygons can do neither.
+    fn sees_everything(&self) -> bool {
+        self.worker.is_some() || self.full
+    }
+
+    /// Runs the function of an op with `data = "full"`.
+    fn run_full(&self, ctx: &OpContext, values: &Value) -> Result<Mesh> {
+        let runner = FULL_RUNNER.get().ok_or("Python scripting isn't on")?;
+        let outgoing = Outgoing::step(ctx)?;
+        let reply = runner(&FullOpCall {
+            kit: &self.kit,
+            function: &self.function,
+            packet: outgoing.encode()?,
+            values,
+            time: ctx.time.seconds(),
+        })?;
+        step_result(ctx, mesh_packet::apply(&reply, ctx.input, outgoing.basis)?)
     }
 
     fn decl_field(&self, key: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.key == key)
     }
+}
+
+/// A step's new mesh, with what couldn't follow said on its row.
+pub(super) fn step_result(ctx: &OpContext, applied: mesh_packet::Applied) -> Result<Mesh> {
+    for text in applied.notes {
+        ctx.note(OpNote {
+            item: 0,
+            text,
+            problem: false,
+        });
+    }
+    Ok(applied.mesh)
 }
 
 fn data_of(mesh: &Mesh) -> MeshData {
@@ -276,7 +335,7 @@ fn field_check(field: &Field, v: &Value) -> Result<()> {
         FieldKind::Check => ("check", None, None, Vec::new()),
         FieldKind::Text | FieldKind::LongText | FieldKind::Font => ("text", None, None, Vec::new()),
         FieldKind::Item | FieldKind::AnyItem => ("item", None, None, Vec::new()),
-        FieldKind::Items | FieldKind::Locators | FieldKind::Hidden => {
+        FieldKind::Items | FieldKind::Locators | FieldKind::AlongPath | FieldKind::Hidden => {
             ("items", None, None, Vec::new())
         }
     };
@@ -314,18 +373,18 @@ impl OpDef for KitOp {
         self.selection
     }
     fn takes_falloffs(&self) -> bool {
-        self.worker.is_some()
+        self.sees_everything()
     }
     fn applies_falloff_weights(&self) -> bool {
-        self.worker.is_some()
+        self.sees_everything()
     }
     fn runs_without_polygons(&self) -> bool {
-        self.worker.is_some()
+        self.sees_everything()
     }
     fn scene_reads(&self, _: &Value, _: &crate::Scene, _: u64) -> Vec<f64> {
         self.worker
             .as_ref()
-            .map(|worker| worker.revision())
+            .map(|(worker, _)| worker.revision())
             .into_iter()
             .collect()
     }
@@ -359,14 +418,19 @@ impl OpDef for KitOp {
         self.time
     }
     fn run(&self, ctx: &OpContext, values: &Value) -> Result<Mesh> {
-        if let Some(worker) = &self.worker {
+        if let Some((worker, effect)) = &self.worker {
             let values = self.read(self.version(), values)?;
             return worker
-                .run(&self.function, self.time, ctx, &values)
+                .run(*effect, &self.function, self.time, ctx, &values)
                 .map_err(|error| format!("{}: {error}", self.label));
         }
         if !kit_on(&self.kit) {
             return Err(format!("{} needs the kit {} on", self.label, self.kit_name));
+        }
+        if self.full {
+            return self
+                .run_full(ctx, values)
+                .map_err(|error| format!("{}: {error}", self.label));
         }
         let runner = RUNNER
             .get()

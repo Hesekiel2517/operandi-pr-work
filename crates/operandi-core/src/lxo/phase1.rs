@@ -185,7 +185,7 @@ pub(super) fn read(
     if let Some(shaders) = shaders {
         // The tree was validated separately. Item masks name the same
         // mesh IDs as the scene conversion above.
-        candidate.scene.shader_tree = shaders.tree;
+        candidate.scene.shader_tree = shaders.tree.into();
     }
     super::render_pass_import::apply(&mut candidate.scene, passes, &mut candidate.report);
     super::acs3_import::rebuild(&mut candidate, acs3);
@@ -1080,39 +1080,14 @@ pub(super) fn layer_item(id: u64, name: String, mesh: Mesh) -> Item {
     Item {
         id,
         name,
-        source_id: None,
-        source_display_name: None,
-        subdivision: None,
-        backdrop: None,
-        camera: None,
-        light: None,
-        texture: None,
-        locator: None,
-        environment: None,
-        common: Default::default(),
-        elements: Default::default(),
-        hides_children: false,
-        mesh_stack: None,
-        kit: None,
-        volume: None,
-        splats: None,
-        instance_of: None,
-        replicator: None,
-        generator: None,
-        push_apart: None,
-        falloff: None,
-        multires: None,
-        usd_origin: None,
-        reference: None,
         visible: true,
-        parent: None,
-        transform_stack: None,
         transform: Transform {
             zxy: true,
             order: None,
             ..Default::default()
         },
         mesh: mesh.into(),
+        ..Default::default()
     }
 }
 

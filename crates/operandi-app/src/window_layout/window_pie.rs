@@ -157,7 +157,7 @@ pub enum Content {
 }
 
 /// The contents a zone offers, in strip order: name and icon slug.
-pub const CONTENTS: [(Content, &str, &str); 12] = [
+pub const CONTENTS: [(Content, &str, &str); 11] = [
     (Content::View3d, "3D View", "cube"),
     (Content::Uv, "UV View", "uv-unwrap"),
     (Content::Panel(PanelKind::Preview), "Preview", "eye"),
@@ -171,11 +171,6 @@ pub const CONTENTS: [(Content, &str, &str); 12] = [
         Content::Panel(PanelKind::Schematic),
         "Schematic",
         "schematic",
-    ),
-    (
-        Content::Panel(PanelKind::NodeView),
-        "Node View",
-        "tree-node-material",
     ),
     (
         Content::Panel(PanelKind::ShaderTree),
@@ -217,6 +212,15 @@ impl Content {
             },
         }
     }
+    /// The name people see: a kit panel's label, else [`Self::name`].
+    pub(crate) fn label(self) -> String {
+        match self {
+            Content::Panel(kind @ PanelKind::Kit(_)) => {
+                crate::window_layout::kit_panel_tab::label(kind)
+            }
+            content => content.name().to_owned(),
+        }
+    }
     /// The content called `name`: one of the strip's, or any registered
     /// panel (#1454: a zone shows any panel, as a normal viewport does).
     pub fn named(name: &str) -> Option<Content> {
@@ -231,6 +235,7 @@ impl Content {
                     .find(|t| t.name.eq_ignore_ascii_case(name))
                     .map(|t| Content::Panel(t.kind))
             })
+            .or_else(|| crate::window_layout::kit_panel_tab::kind_named(name).map(Content::Panel))
     }
     /// One of the strip's quick contents (the zone's presets).
     pub fn quick(self) -> bool {
@@ -515,7 +520,7 @@ impl Operandi {
                     if group.tabs.len() < 2 {
                         return Err(format!(
                             "{} is its group's only tab",
-                            panel_registry::panel_type(kind).name
+                            crate::window_layout::kit_panel_tab::label(kind)
                         ));
                     }
                     let front = group.front() == Some(kind);
@@ -602,14 +607,8 @@ impl Operandi {
             }
         }
         for content in want.values() {
-            match content {
-                Content::Panel(PanelKind::Schematic) => self.schematic.open = false,
-                Content::Panel(PanelKind::NodeView) => {
-                    if let Some(group) = self.node_view_group() {
-                        self.node_view_tab_show_group(group);
-                    }
-                }
-                _ => {}
+            if *content == Content::Panel(PanelKind::Schematic) {
+                self.schematic.open = false;
             }
         }
         // The Preview runs while a zone shows it, and stops when none does
@@ -819,7 +818,7 @@ impl Operandi {
             }
         }
         self.status = if on {
-            format!("{} shows {}", zone.title(), content.name())
+            format!("{} shows {}", zone.title(), content.label())
         } else {
             format!("{} closed", zone.title())
         };
@@ -1011,7 +1010,7 @@ pub(crate) fn register(r: &mut Commands) {
         table::script(
             ZONE,
             Area::View,
-            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Node View, Shader Tree, Items, or any other panel by name, such as Properties or Channels) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
+            "Opens or closes viewport zone: (left, right or lower) around the view area, or with show: makes it show that (3D View, UV View, Preview, Render, Mesh Stack, Schematic, Shader Tree, Items, or any other panel by name, such as Properties or Channels) and opens it. Closing gives the views exactly their room back; each layout keeps its zones. Bare: toggles.",
         )
         .args(ZONE_ARGS)
         .example("operandi.layout.zone zone:left show:Preview")

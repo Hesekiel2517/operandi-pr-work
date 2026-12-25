@@ -52,7 +52,12 @@ pub fn run(e: &mut Editor, _name: &str, a: &Args) -> Result<Option<Command>> {
     let before = e.scene.clone();
     let mark = e.history_mark();
     for id in &converted {
+        // It takes a copy of the stack it showed (instance_stacks.rs).
+        let stack = (e.scene.instance_stack_source(*id)).and_then(|s| s.mesh_stack.clone());
         if let Some(item) = e.scene.item_mut(*id) {
+            if stack.is_some() {
+                item.mesh_stack = stack;
+            }
             // The mesh is already the source's, shared until either is edited.
             item.instance_of = None;
         }

@@ -224,6 +224,10 @@ fn kit_worker_native_child_loads_lane_a_frozen_binary() {
 }
 
 #[cfg(feature = "python")]
+#[path = "kit_worker/jobs.rs"]
+mod jobs;
+
+#[cfg(feature = "python")]
 mod live_sample {
     use super::*;
     use operandi_core::editor::kit_edit::{Unit, describe};
@@ -651,7 +655,7 @@ fn kit_worker_runs_an_item_drawing_callback() {
         arguments: json!({
             "item": 5,
             "name": "Ring Marker",
-            "values": { "radius": 2.0, "spokes": 3, "outline": true },
+            "values": { "radius": 2.0, "spokes": 3, "outline": true, "solid": true },
         }),
     };
     worker.submit(request.clone(), WAIT).unwrap();
@@ -663,8 +667,9 @@ fn kit_worker_runs_an_item_drawing_callback() {
         panic!("expected a drawn reply");
     };
     assert_eq!(basis, request.basis);
-    // Ring, centre, label, three spokes and the dashed outline.
-    assert_eq!(draw.len(), 7);
+    // Ring, centre, label, three spokes, the dashed outline and the
+    // shaded pyramid.
+    assert_eq!(draw.len(), 8);
     assert!(draw.iter().all(|mark| mark.space == Space::ItemMetres));
     assert!(matches!(
         draw[0].primitive,
@@ -673,6 +678,17 @@ fn kit_worker_runs_an_item_drawing_callback() {
     assert!(matches!(
         &draw[6].primitive,
         Primitive::Polyline { points, closed: true, dashed: true } if points.len() == 4
+    ));
+    assert_eq!(
+        draw[6].color,
+        Some([1., 0.5, 0.]),
+        "the outline's own colour"
+    );
+    assert_eq!(draw[0].color, None, "the ring keeps the theme's");
+    assert!(matches!(
+        &draw[7].primitive,
+        Primitive::Mesh { points, triangles, colors }
+            if points.len() == 5 && triangles.len() == 6 && colors.len() == 5
     ));
     assert_eq!(
         kit_draw_check::check(&draw, &Profile::item(1 << 20)),

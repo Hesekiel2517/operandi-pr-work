@@ -205,8 +205,14 @@ Edge step) is used first.
 A rule or random pick often gives patches that touch only at a corner,
 or every polygon of a closed shape. With **Group Polygons** on, a
 **Polygon Bevel** step bevels each patch as its own group, and a patch
-that can't be grouped (a whole closed shape) polygon by polygon. A rule
-that picks nothing leaves the mesh as it is.
+that can't be grouped (a whole closed shape) polygon by polygon.
+
+## When nothing is picked
+
+A step whose selection picks nothing leaves the mesh as it is. Rest the
+pointer on the step's row and its tip says so. If a **Select by Previous Operation** asks for a group the other
+step doesn't make, the message lists the groups it does make. Group names
+are case-sensitive.
 
 ## Order
 

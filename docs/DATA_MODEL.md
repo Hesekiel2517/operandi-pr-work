@@ -394,8 +394,10 @@ Command History panel shows.
   default value, so a simple scene stays small and readable.
 - `deny_unknown_fields` is on throughout: a file with a field this build
   doesn't know is refused cleanly instead of losing data.
-- **Versions.** Each new kind of saved data gets a version number
-  (`CURRENT_VERSION`, 66 today: channel sets). A save writes the **lowest**
+- **Versions.** Each new kind of saved data gets a version number, in the
+  order it lands on `main`
+  ([scene-features](../crates/operandi-core/scene-features/README.md);
+  versions up to 203 are constants in `persistence.rs`). A save writes the **lowest**
   version that can hold what the scene actually uses, so a scene that uses
   nothing new still opens in older builds. A file newer than the build
   reading it is refused.
@@ -435,8 +437,10 @@ in [USD_DIRECTION.md](USD_DIRECTION.md).
   undo, the command history, scripting and the MCP bridge in one go.
 - **Adding a saved field:** give it `#[serde(default, skip_serializing_if
   = …)]` so older files still load and scenes that don't use it don't
-  change, then add a native version for it in `persistence.rs` (and a
-  `has_vNN_…` check so only scenes that use it get the new number).
+  change, then add a `.feature` file for it
+  ([scene-features](../crates/operandi-core/scene-features/README.md)) with
+  a check, so only scenes that use it get the new version. Don't pick the
+  number: it is given when the feature lands.
 - **Computed data stays out of `Scene`.** If it can be rebuilt from the
   scene, keep it in a cache or the runtime, so it never lands in undo or
   the file.

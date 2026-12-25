@@ -145,6 +145,12 @@ pub static TABLES: &[&[Channel]] = &[
     crate::physics::physics_channels::FORCE,
     crate::physics::physics_cloth_channels::CLOTH,
     crate::physics::physics_constraint_channels::CONSTRAINT,
+    &crate::physics::physics_constraint_axis_channels::MOVE_X,
+    &crate::physics::physics_constraint_axis_channels::MOVE_Y,
+    &crate::physics::physics_constraint_axis_channels::MOVE_Z,
+    &crate::physics::physics_constraint_axis_channels::TURN_X,
+    &crate::physics::physics_constraint_axis_channels::TURN_Y,
+    &crate::physics::physics_constraint_axis_channels::TURN_Z,
     crate::physics::physics_continuum_channels::CONTINUUM,
     crate::physics::physics_particles_channels::PARTICLES,
     crate::physics::physics_smoke_channels::DOMAIN,
@@ -479,6 +485,11 @@ pub fn command_for(scene: &Scene, target: Target, name: &str, value: &str) -> Re
         return command;
     }
     if let Some(command) = scene.kit_value_command(target, name, value) {
+        return command;
+    }
+    if let Target::Item(id) = target
+        && let Some(command) = super::kit_channels::saved_field_command(scene, id, name, value)
+    {
         return command;
     }
     if find(scene, target, name).is_none()
