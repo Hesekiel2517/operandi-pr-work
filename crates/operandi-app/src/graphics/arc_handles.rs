@@ -51,7 +51,7 @@ impl Operandi {
         ]
         .into_iter()
         .filter_map(|(id, at, label)| {
-            let (point, _) = self.camera.project(at, r)?;
+            let point = self.project_shape(at, r)?;
             Some((id, point, point, label.to_owned()))
         })
         .collect()
@@ -73,10 +73,13 @@ impl Operandi {
             return;
         };
         let mut arc = arc.clone();
-        let (Some(pressed), Some(now)) = (
-            self.ray_on_plane(from, r, arc.center, arc.normal),
-            self.ray_on_plane(pos, r, arc.center, arc.normal),
-        ) else {
+        let center = self.shape_to_world(arc.center);
+        let normal = self.shape_to_world(arc.center + arc.normal) - center;
+        let under = |at| {
+            let hit = self.ray_on_plane(at, r, center, normal)?;
+            Some(self.shape_from_world(hit))
+        };
+        let (Some(pressed), Some(now)) = (under(from), under(pos)) else {
             self.status = "This arc is viewed edge-on. Orbit or use the numeric fields.".into();
             return;
         };
@@ -85,9 +88,7 @@ impl Operandi {
             ArcEnd::End => ends[1],
         };
         let point = grabbed + (now - pressed);
-        let point = self
-            .snap_draw_point(point, &[], &[arc.center], None, r)
-            .unwrap_or(point);
+        let point = self.snap_shape_point(point, &[arc.center], r);
         // A snap target off the arc's plane must not tilt the arc.
         let point = point - arc.normal * arc.normal.dot(point - arc.center);
         match end {
@@ -109,7 +110,7 @@ impl Operandi {
         if !self.handles(r).iter().any(|h| h.0 == START_HANDLE) {
             return;
         }
-        let project = |p| self.camera.project(p, r).map(|(at, _)| at);
+        let project = |p| self.project_shape(p, r);
         let (Some(center), Some(start), Some(middle)) = (
             project(arc.center),
             project(arc.start()),

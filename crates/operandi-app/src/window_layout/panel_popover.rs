@@ -358,6 +358,7 @@ impl Operandi {
         rects.extend(self.open_popover_frame(ctx));
         self.remember_popover_offset(ctx);
         rects.extend(self.add_item_browser_frame(ctx));
+        rects.extend(self.find_frame(ctx));
         rects
     }
 

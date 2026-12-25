@@ -922,6 +922,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `Align Selected` | Aligns the view to the selection. Needs the window. | `Align Selected` |
 | `Back View` | Back view (again: front). Needs the window. | `Back View` |
 | `Bottom View` | Bottom view (again: top). Needs the window. | `Bottom View` |
+| `Find` | Finds a command, an item or a material by name. Needs the window. | `Find` |
 | `First Panel Tab` | Opens the first tab of the panel under the pointer. Needs the window. | `First Panel Tab` |
 | `Fit and Align Selected` | Fits and aligns the view to the selection. Needs the window. | `Fit and Align Selected` |
 | `Front View` | Front view (again: back). Needs the window. | `Front View` |
@@ -1880,6 +1881,7 @@ Typing `help <command>` in the command line shows one command's help, and `comma
 | `operandi.help.documentation` | Opens the User Guide for this version of Operandi in the browser (the test guide for a test build). Needs the window. | `operandi.help.documentation` |
 | `operandi.help.navigation` | Shows the mouse navigation of the current preset in the status line. Needs the window. | `operandi.help.navigation` |
 | `operandi.help.reportBug [screenshot:bool=true] [toolState:bool=true] [commands:bool=true] [log:bool=true]` | Opens the bug report form on GitHub in the browser, filled in with this build and system and, as chosen, the tool and selection, recent commands and recent log; a screenshot of the window is saved in the reports folder and put on the clipboard to paste in. The form links to the idea form. Nothing is sent until you submit it there. Give all four options to skip the dialog. Needs the window. | `operandi.help.reportBug screenshot:false toolState:true commands:true log:true` |
+| `operandi.help.tips` | Opens the Tips window with every tip in it, from the one seen last. Needs the window. | `operandi.help.tips` |
 | `operandi.help.whatsThis` | Help mode: the next click on any control, panel or view opens its page in the User Guide instead of using it. Esc or a right-click leaves without opening anything; run it again to leave too. Needs the window. Also: `What's This?`. | `operandi.help.whatsThis` |
 | `operandi.update.check` | Asks GitHub for the newest build on the Update Channel (Preferences > Defaults > Application) and offers to open its download page when it is newer than this one. Always reports back. Nothing is downloaded or installed. Needs the window. | `operandi.update.check` |
 

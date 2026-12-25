@@ -17,6 +17,8 @@ active meshes, and geometry lock and quick hide.
 - `select_tools.rs`, `select_conditional.rs`: the Select tab tools and
   conditional rules.
 - `selection_inference.rs`: what a tool started in another mode infers.
+- `borrowed_selection.rs`: one command on the converted selection, then the
+  user's own back (Find's Convert To rows).
 - `selection_sets.rs`, `tag_selection.rs`: sets and tag modes.
 - `multi_active.rs`: every selected mesh item is active.
 - `element_state.rs`: locks and hides.
