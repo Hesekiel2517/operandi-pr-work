@@ -269,6 +269,7 @@
         - [Modeling tools](kits/tools.md)
         - [Tools that react to clicks](kits/click-tools.md)
         - [Falloffs](kits/falloffs.md)
+        - [Tools in C or C++](kits/native-tools.md)
         - [Item kinds](kits/items.md)
         - [Kit materials](kits/materials.md)
         - [Reading the scene](kits/scene-data.md)
