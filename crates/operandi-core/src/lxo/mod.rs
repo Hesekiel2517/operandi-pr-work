@@ -13,6 +13,7 @@ pub(crate) mod center_pivot;
 mod channel_set_import;
 mod convert;
 mod decode;
+mod dynamics_import;
 mod envelope;
 pub mod export;
 mod import_extras;

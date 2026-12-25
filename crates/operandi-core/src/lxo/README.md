@@ -21,6 +21,9 @@ Export writes the minimal "LXE" profile Operandi reads back.
 - `anim_import.rs`, `envelope.rs`, `actions.rs`: keys, envelopes, action
   layers.
 - `channel_set_import.rs`: channel sets (spec lxo-channel-sets).
+- `dynamics_import.rs`: Modo's dynamics setup (rigid bodies, the
+  solver, Hinge/Point/Spring constraints, forces) as Operandi physics
+  items and body blocks; what has no equivalent is listed in the report.
 - `sim_cache_import.rs`: a dynamics simulation Modo saved with the scene
   (`BAKE` chunks) played back as position and rotation keys on the
   bodies, thinned by Bake to Keys (needs the `physics` feature). Soft-body

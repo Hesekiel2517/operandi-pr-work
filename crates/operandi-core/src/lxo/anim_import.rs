@@ -284,7 +284,10 @@ pub fn apply(
         curves += 1;
     }
     super::channel_set_import::apply(scene, items, extras, pieces, report);
-    // A simulation Modo cached with the scene, as keys on its bodies.
+    // Modo's dynamics setup as Operandi physics, then a simulation Modo
+    // cached with the scene as keys on its bodies.
+    let cached = cfg!(feature = "physics") && !extras.sim_cache.matrices.is_empty();
+    super::dynamics_import::apply(scene, items, cached, report);
     super::sim_cache_import::apply(scene, items, &extras.sim_cache, report);
     // The fields show the curves at the saved time.
     animation::pose(scene, scene.time.current);

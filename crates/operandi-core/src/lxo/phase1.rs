@@ -1124,7 +1124,9 @@ fn split_layers(
 }
 
 /// Transform items grouped by the item they move (LINK graph xfrmCore), in stack order.
-fn transform_stacks(items: &BTreeMap<u32, RawItem>) -> BTreeMap<u32, Vec<(u32, &RawItem)>> {
+pub(super) fn transform_stacks(
+    items: &BTreeMap<u32, RawItem>,
+) -> BTreeMap<u32, Vec<(u32, &RawItem)>> {
     let mut stacks: BTreeMap<u32, Vec<(u32, &RawItem)>> = BTreeMap::new();
     for item in items.values() {
         if !matches!(
