@@ -93,6 +93,16 @@ impl Operandi {
                 free_axis_rows(ui, &mut next, &light);
             });
         }
+        let leads: Vec<(Option<u64>, String)> = std::iter::once((None, "Nothing".to_string()))
+            .chain(
+                (self.editor.scene.physics_constraints())
+                    .filter(|i| i.id != item.id)
+                    .map(|i| (Some(i.id), i.name.clone())),
+            )
+            .collect();
+        crate::form::rows::section(ui, "Follow", false, |ui| {
+            follow_rows(ui, item.id, &mut next, &leads, &light);
+        });
         let at = self
             .editor
             .scene
@@ -320,6 +330,33 @@ fn axis_value(ui: &mut Ui, label: &str, value: &mut f64, hinge: bool) {
     });
 }
 
+/// Follows and Ratio: gears, racks and pulleys without teeth or ropes.
+fn follow_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut PhysicsConstraint,
+    leads: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let choices: Vec<(Option<u64>, &str)> = leads.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(ui, &format!("constraint-follow-{id}"), "Follows", &mut next.follow, &choices)
+        .response
+        .on_hover_text("Another hinge, slider or Custom constraint whose motion this one follows: two hinges are gears or a belt, a slider after a hinge a rack, two sliders a rope over a pulley");
+    let new = PhysicsConstraint::default();
+    ui.gated_ui(next.follow.is_none().then_some("Pick a constraint to follow first"), |ui| {
+        light(&["constraintFollowRatio"], next.follow_ratio != new.follow_ratio);
+        crate::option_row::field_row(ui, "Ratio", |ui| {
+            ui.add(
+                crate::numeric_tab::DragValue::new(&mut next.follow_ratio)
+                    .speed(0.01)
+                    .range(-1.0e4..=1.0e4)
+                    .max_decimals(4),
+            )
+            .on_hover_text("Its motion per unit of the other's: -1 turns a gear of the same size the other way, -0.5 one twice as big; for a rack, metres per radian (the pinion's radius)");
+        });
+    });
+}
+
 /// Spring End, Rest Length, Stiffness, Damping.
 fn spring_rows(ui: &mut Ui, next: &mut PhysicsConstraint, at: DVec3, light: RowLights) {
     let new = PhysicsConstraint::default();
@@ -422,6 +459,9 @@ fn constraint_change(old: &PhysicsConstraint, new: &PhysicsConstraint) -> Option
         (old.body_b != new.body_b).then_some(ConstraintEdit::BodyB(new.body_b)),
         (old.collide != new.collide).then_some(ConstraintEdit::Collide(new.collide)),
         (old.enabled != new.enabled).then_some(ConstraintEdit::Enabled(new.enabled)),
+        (old.follow != new.follow).then_some(ConstraintEdit::Follow(new.follow)),
+        (old.follow_ratio != new.follow_ratio && new.follow_ratio != 0.0)
+            .then_some(ConstraintEdit::FollowRatio(new.follow_ratio)),
         (old.limited != new.limited).then_some(ConstraintEdit::Limited(new.limited)),
         (old.lower != new.lower).then_some(ConstraintEdit::Lower(new.lower)),
         (old.upper != new.upper).then_some(ConstraintEdit::Upper(new.upper)),

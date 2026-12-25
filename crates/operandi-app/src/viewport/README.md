@@ -41,7 +41,8 @@ The owner file `../viewport.rs` declares the files and shared helpers.
 - `gesture.rs`, `nav_cursor.rs`: navigation gestures and the pointer they
   show (its orbit, pan and zoom shapes: `input_devices/nav_pointer.rs`).
 - `falloff_view.rs`, `falloff_screen_view.rs`, `falloff_drag.rs`:
-  falloffs in the view.
+  falloffs in the view. `kit_falloff_view.rs`: the handles of falloffs from
+  kits.
 - `base_memo.rs`: values computed once per drag (`BaseMemo`).
 
 ## Testing

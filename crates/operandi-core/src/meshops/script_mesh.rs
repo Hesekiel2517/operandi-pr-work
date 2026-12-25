@@ -21,12 +21,13 @@
 //! instead of a round-trip through an OBJ file.
 pub mod material;
 
-use crate::{Editor, Face, Mesh, MeshSlot, Result};
+use crate::{Editor, Face, Mesh, MeshSlot, PolygonRepresentation, Result};
 use glam::DVec3;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 
 /// A mesh's points and polygons, in item space (metres).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MeshData {
     pub points: Vec<[f64; 3]>,
     pub polygons: Vec<Vec<u32>>,
@@ -44,11 +45,30 @@ pub(crate) fn mesh_item(e: &Editor, item: Option<u64>) -> Result<u64> {
     }
 }
 
-/// The points and polygons of `item` (default the active item).
-pub fn mesh_data(e: &Editor, item: Option<u64>) -> Result<MeshData> {
-    let id = mesh_item(e, item)?;
-    let mesh = e.scene.item(id).expect("checked").mesh.open();
-    Ok(MeshData {
+/// Runs `read` on the mesh of `item` (default the active item): the Base
+/// Mesh, or with `evaluated` what its Mesh Operations make of it (the Base
+/// Mesh when it has none).
+fn read_mesh<T>(
+    e: &Editor,
+    item: Option<u64>,
+    evaluated: bool,
+    read: impl FnOnce(&Mesh) -> T,
+) -> Result<T> {
+    let item = (e.scene.item(mesh_item(e, item)?)).expect("checked");
+    if !evaluated || item.mesh_stack.is_none() {
+        return Ok(read(item.mesh.open()));
+    }
+    let result = e
+        .mesh_stack
+        .current(&e.scene, item)
+        .ok_or("The Mesh Operations could not be evaluated")?;
+    Ok(read(&result.mesh))
+}
+
+/// The points and polygons of `item` (default the active item);
+/// `evaluated` reads them after its Mesh Operations.
+pub fn mesh_data(e: &Editor, item: Option<u64>, evaluated: bool) -> Result<MeshData> {
+    read_mesh(e, item, evaluated, |mesh| MeshData {
         points: mesh.vertices.iter().map(|p| p.to_array()).collect(),
         polygons: mesh.faces.iter().map(|f| f.vertices.clone()).collect(),
     })
@@ -58,9 +78,9 @@ pub fn mesh_data(e: &Editor, item: Option<u64>) -> Result<MeshData> {
 /// item) in the shapes a write takes: `materials` (one tag per polygon),
 /// `parts`, `kinds`, `uvs`, `weights`, `colors`, `morphs` and `creases`.
 /// A script reads a mesh, changes what it needs and writes it back.
-pub fn mesh_extra(e: &Editor, item: Option<u64>) -> Result<Map<String, Value>> {
-    let id = mesh_item(e, item)?;
-    Ok(polygon_data(e.scene.item(id).expect("checked").mesh.open()))
+/// `evaluated` reads it after the item's Mesh Operations.
+pub fn mesh_extra(e: &Editor, item: Option<u64>, evaluated: bool) -> Result<Map<String, Value>> {
+    read_mesh(e, item, evaluated, polygon_data)
 }
 
 /// [`mesh_extra`] for any mesh, not just one in the open scene.
@@ -172,6 +192,18 @@ fn check_polygon_lists(data: &Map<String, Value>, faces: usize) -> Result<()> {
     Ok(())
 }
 
+/// Subdivision Surface or Catmull-Clark when every polygon of `mesh` is
+/// that kind.
+pub(crate) fn shared_subdivision(mesh: &Mesh) -> Option<PolygonRepresentation> {
+    use PolygonRepresentation::{CatmullClark, Subdivs};
+    let kinds = &mesh.attributes.representations;
+    let first = *kinds.first()?;
+    (matches!(first, Subdivs | CatmullClark)
+        && kinds.len() >= mesh.faces.len()
+        && kinds.iter().all(|k| *k == first))
+    .then_some(first)
+}
+
 impl Editor {
     /// Sets `item`'s points, and its polygons when `polygons` is given, as
     /// one undo step "Set Mesh Data". A bad mesh (index out of range,
@@ -188,7 +220,9 @@ impl Editor {
 
     /// [`Editor::set_mesh_data`] that also writes per-polygon data
     /// ([`POLYGON_DATA`]: materials, parts, kinds, UVs, point maps) in the
-    /// same undo step. Keys outside that list are refused.
+    /// same undo step. Keys outside that list are refused. New polygons on
+    /// a mesh that was all Subdivision Surfaces (or all Catmull-Clark)
+    /// stay that kind unless `kinds` is given.
     pub fn set_mesh_data_with(
         &mut self,
         item: Option<u64>,
@@ -238,11 +272,18 @@ impl Editor {
                         material_label: None,
                     })
                     .collect::<Vec<_>>();
-                Mesh {
+                let mut mesh = Mesh {
                     vertices: points,
                     faces: crate::Shared::new(faces),
                     ..Default::default()
+                };
+                // A smoothed mesh stays smoothed unless kinds say otherwise.
+                if !data.contains_key("kinds")
+                    && let Some(kind) = shared_subdivision(&old)
+                {
+                    mesh.attributes.representations = vec![kind; mesh.faces.len()];
                 }
+                mesh
             }
         };
         if !data.is_empty() {
@@ -254,33 +295,47 @@ impl Editor {
         mesh.validate_explained()?;
         // Each material tag given gets its Material in the Shader Tree, in
         // the same step, as put_items and poly.setMaterial make them (#1960).
-        let tags: std::collections::BTreeSet<String> = if data.contains_key("materials") {
+        let tags: BTreeSet<String> = if data.contains_key("materials") {
             mesh.faces.iter().map(|f| f.material.to_string()).collect()
         } else {
             Default::default()
         };
         self.anim_step("Set Mesh Data", move |e| {
-            if !tags.is_empty() {
-                e.scene.map_materials_into_default_tree()?;
-                for tag in &tags {
-                    let shown = e.scene.material_or_default(tag);
-                    e.scene.shader_tree.ensure_material(tag, &shown)?;
-                }
-            }
-            let i = e.scene.item_mut(id).expect("checked");
-            i.mesh = MeshSlot::from(mesh);
-            if topology {
-                // Lock and hide number the old elements (#1517).
-                i.elements = Default::default();
-            }
-            if topology && e.scene.selection.item == Some(id) {
-                let s = &mut e.scene.selection;
-                s.vertices.clear();
-                s.edges.clear();
-                s.faces.clear();
-            }
+            ensure_materials(e, &tags)?;
+            put_mesh(e, id, mesh, topology);
             Ok(true)
         })
+    }
+}
+
+/// Gives each material tag its Material in the Shader Tree.
+pub(crate) fn ensure_materials(e: &mut Editor, tags: &BTreeSet<String>) -> Result<()> {
+    if tags.is_empty() {
+        return Ok(());
+    }
+    e.scene.map_materials_into_default_tree()?;
+    for tag in tags {
+        let shown = e.scene.material_or_default(tag);
+        e.scene.shader_tree.ensure_material(tag, &shown)?;
+    }
+    Ok(())
+}
+
+/// Puts `mesh` on the item `id`. `new_elements`: its points and polygons
+/// aren't numbered as before.
+pub(crate) fn put_mesh(e: &mut Editor, id: u64, mesh: Mesh, new_elements: bool) {
+    let i = e.scene.item_mut(id).expect("checked");
+    i.mesh = MeshSlot::from(mesh);
+    if !new_elements {
+        return;
+    }
+    // Lock and hide number the old elements (#1517).
+    i.elements = Default::default();
+    if e.scene.selection.item == Some(id) {
+        let s = &mut e.scene.selection;
+        s.vertices.clear();
+        s.edges.clear();
+        s.faces.clear();
     }
 }
 
@@ -338,7 +393,7 @@ pub fn run(e: &mut Editor, _name: &str, a: &Map<String, Value>) -> Result<Option
 /// The mesh as JSON (`{"item", "points", "polygons"}`), for scripts.
 pub fn to_json(e: &Editor, item: Option<u64>) -> Result<Value> {
     let id = mesh_item(e, item)?;
-    let d = mesh_data(e, Some(id))?;
+    let d = mesh_data(e, Some(id), false)?;
     Ok(json!({"item": id, "points": d.points, "polygons": d.polygons}))
 }
 

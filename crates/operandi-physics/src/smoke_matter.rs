@@ -23,7 +23,9 @@
 //!
 //! What one of the domain's own sources follows (`SmokeFrom`) is left
 //! out: the smoke comes from it, and the source's `inherit` says how much
-//! of its motion the air takes.
+//! of its motion the air takes. What a Smoke Flow force reading the
+//! domain pushes (`ForceKind::Flow`, PHYS-Q50) moves the air like the
+//! rest, and reads the air past itself (`smoke_free_air.rs`).
 //!
 //! The smoke doesn't push back on any of them (smoke is far lighter than
 //! what it meets). Own design. One thread, points in order: the same input gives the

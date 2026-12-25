@@ -40,6 +40,8 @@ A mesh source emits from a thin shell around its surface (**Thickness**). A loca
 - **Burn Rate**, **Flame Heat** and **Flame Smoke**: how fast fuel burns, how much heat it makes, and how much smoke it leaves. With Share of Fuel, a lower Burn Rate makes a taller flame.
 - **Expansion** (0 by default, up to 50): how much gas each unit of burnt fuel makes. Burning gas then swells: the flame balloons out, pushes the air around it away and folds at its edge, the way a real fire puffs up. 0 burns without swelling, as fires did before this setting. Start low: the gas made grows with **Burn Rate** too, so a fire that burns fast needs a much smaller Expansion, and too much turns a flame into a fireball. Swelling fire moves the air faster, so it takes more steps per frame (up to Max Substeps) and simulates more slowly.
 - **Rich Limit** (0 by default): fuel this thick has no air left to burn with. A rich fire then burns only where the air mixes into its fuel: the flame is a thin, folded sheet around the fuel, the way a real flame looks, instead of a glowing cloud. Set it below the fuel in the fire's core, which is about the source's **Fuel** divided by **Burn Rate**; a smaller limit gives a thinner sheet. Thick fuel travels further before it burns, so the flame also gets taller. Air mixing in cools the fuel as much as it thins it, so if the fire doesn't catch, raise Rich Limit or the source's **Temperature**, or lower **Ignition**. 0 burns fuel wherever it is hot enough, as fires did before this setting.
+- **Flame Life** (0 by default, seconds): how long the flame lasts once fuel burns. The air carries the flame on and it fades over that time, so the thin sheet where fuel burns shows as tongues and folds of flame trailing off the fire, and a burst of fuel becomes a filled fireball instead of a hollow shell. A few hundredths of a second suits a match or a candle; bigger fires take longer. Only the flame lasts: the fire's heat, smoke, swelling and air move exactly as without it. 0 shows the flame only where fuel burns in that step, as fires did before this setting.
+- **Flame Speed** (0 by default, metres a second): how fast the flame moves on through fuel beside it. A burning voxel heats the cold fuel next to it until that catches too, so a layer of gas, a puddle of fuel or a trail of it lit at one end burns along from there, the way a flame runs through a gas cloud or down a fuse. About 0.4 m/s suits a gas in air and a few centimetres a second a slow fuse; the flame moves about that fast, a little slower on a coarse grid. It only lights fuel: how the fire burns, rises and swells once lit is as without it. 0 lets fuel catch only where the hot air reaches it, as fires did before this setting, so a still layer of fuel often burns only where it was lit.
 
 ## Smoke sources
 
@@ -56,6 +58,7 @@ The **Smoke Source** tab of a source sets:
 A source can emit from something the same Dynamics Solver simulates, where it is in each frame. In the **Emit From** section of the Smoke Source tab, pick the item:
 
 - **Particles** or a **Material Body** (sand, snow, soil, slurry or liquid): smoke comes from a ball of **Radius** around every point. A particle's own size scales its ball, so big particles smoke more.
+- A **Whitewater**: smoke comes from a ball of **Radius** around every spray, foam and bubble particle. With **Emit by Value** only the ones a rule marks emit, so spray can turn into mist.
 - A **cloth**: smoke comes from a shell of **Thickness** around the cloth as it hangs or blows.
 - A **rigid body**: the source's own ball or mesh rides the body, from where it sits on the body at the start frame. Put a small source at the tip of a falling or tumbling object to trail smoke from it.
 
@@ -63,7 +66,7 @@ A source can emit from something the same Dynamics Solver simulates, where it is
 
 **Inherit Motion** (0 to 1) lets the air take that share of the motion of what it emits from, on top of **Velocity**. At 0 the smoke is left where it was made; at 1 it starts off moving with the particles, cloth or body.
 
-**Emit by Value** names a [simulation value](particles.md#values) of the particles, Material Body points or cloth points: each one emits as much as that value says, from 0 (none) to 1 (fully). Set it with a [rule](simulation-rules.md), for example `fire` on the points of a cloth that burn right now, and the flames move with the burning edge. A cloth triangle emits as much as its three corners on average, and burnt cloth (**remove**) emits nothing. Leave the field empty to emit from all alike. Liquids carry no values, so a liquid with Emit by Value emits nothing.
+**Emit by Value** names a [simulation value](particles.md#values) of the particles, Material Body points or cloth points: each one emits as much as that value says, from 0 (none) to 1 (fully). Set it with a [rule](simulation-rules.md), for example `fire` on the points of a cloth that burn right now, and the flames move with the burning edge. A cloth triangle emits as much as its three corners on average, and burnt cloth (**remove**) emits nothing. Leave the field empty to emit from all alike. Liquids carry no values, so a liquid with Emit by Value emits nothing. [Whitewater](whitewater.md#rules-mist-and-emitters) does: a rule can mark its spray as `mist`.
 
 When the picked item isn't simulated by the source's solver, the Dynamics Solver tab says so and the source emits nothing. Between two frames the smoke follows points along their own speed, so fast particles leave an unbroken trail.
 
@@ -78,6 +81,10 @@ With **Temperature Grid** set to **(automatic)**, the simulation uses its `flame
 ## Animate and wire the settings
 
 A Smoke Domain's settings (`smokeBuoyancy`, `smokeSwirl`, `smokeBurnRate`…) and a source's (`smokeSourceDensity`, `smokeSourceFuel`, `smokeSourceTemperature`…) are channels: key them, set them with `item.channel`, or map them on the item's node in the **Schematic**. Keyed values are read at the solver's **Start Frame**. A source's frame range and **Emit From** aren't channels.
+
+## Let the smoke push things
+
+Choose **Animate > Dynamics > Forces > Add Smoke Flow Force**. It reads the selected Smoke Domain, or the scene's first; pick another in its **Flow Domain** row. Particles, cloth, sand, snow, liquid and dynamic bodies inside the domain then move with its air: sparks rise with a flame, ash drifts off in the smoke, a jet blows a cloth aside. See [forces](rigid-body-physics.md#push-bodies-with-forces) for its settings. The smoke itself doesn't feel what it pushes.
 
 ## Scripts
 
@@ -94,6 +101,6 @@ A Smoke Domain's settings (`smokeBuoyancy`, `smokeSwirl`, `smokeBurnRate`…) an
 
 - Smoke runs on every core of the CPU and gives the same result every time. With **Compute** set to **Graphics Card** on the Dynamics Solver, the smoke's motion and the air's pressure are worked out on the graphics card; the result then lands very close to the CPU's, and is the same every time on the same machine.
 - The solver works only in a box around the smoke and the sources that are on, and the box grows as the smoke spreads. A big domain with a small fire costs about the time and memory the fire needs, and with **Grow** on you don't have to size it for the plume. Outside that box the air stands still. Fires that stand well apart (about 16 voxels of clear air or more between them) each get a box of their own, so the empty space between them costs nothing; they join one box when their smoke comes close, and only then feel each other's air.
-- Smoke doesn't push rigid bodies, cloth, particles, sand or liquid back: they move the air, but the air doesn't move them.
+- Rigid bodies, cloth, particles, sand and liquid move the air, but the air moves them only through a **Smoke Flow** force (see [Let the smoke push things](#let-the-smoke-push-things)). With **Collide** on, cloth, particles, sand and liquid fill the voxels they are in, so a Smoke Flow force reads the air just past them, where the wind still blows; a point deep inside a liquid feels no wind.
 - Final renders in Cycles (**F9**, **Render Range**) include the smoke and fire as the domain's VDB Volume shows them (see [VDB Volumes](../reference/vdb-volumes.md)). The Preview and the Cycles viewport don't show them yet; for those, or for another program, export the VDB sequence.
 - Names, defaults and ranges are Operandi's own and may still change.

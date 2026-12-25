@@ -12,6 +12,25 @@ pub fn run(
     Ok(None)
 }
 
+/// Every word [`kind`] gives.
+pub const KINDS: [&str; 15] = [
+    "backdrop",
+    "camera",
+    "environment",
+    "falloff",
+    "generator",
+    "groupLocator",
+    "kit",
+    "light",
+    "locator",
+    "mesh",
+    "push_apart",
+    "replicator",
+    "splats",
+    "texture_locator",
+    "volume",
+];
+
 /// What kind of item it is: the one list of words `operandi.item.list`,
 /// `scene_info` and `item_get` share. "mesh" is only an item that holds a
 /// mesh ([`crate::ItemData::is_mesh`]).

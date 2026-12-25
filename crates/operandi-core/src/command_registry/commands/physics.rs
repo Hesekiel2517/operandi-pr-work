@@ -84,7 +84,7 @@ const CONTINUUM_MAKE_ARGS: &[JsonArg] = &[
     jopt(
         "type",
         "string",
-        "sand (default), snow, soil, slurry (a thick liquid on the material-point solver) or liquid (the FLIP solver).",
+        "sand (default), snow, soil, slurry (a thick liquid on the material-point solver), liquid (the FLIP solver) or jelly (an elastic solid: jelly, rubber, foam).",
     ),
     ITEM,
 ];
@@ -92,12 +92,12 @@ const CONTINUUM_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, narrowBand, cfl, maxSubsteps, method, iterations or value.",
+        "enable, solver, type, preset, resolution, domainMargin, domain, grow, velocity, gravityScale, collide, pushBodies, friction, frictionAngle, cohesion, stiffness, density, poissonRatio, criticalCompression, criticalStretch, hardening, bulkModulus, viscosity, splash, noSlip, openTop, apic, reseed, surfaceTension, liquidViscosity, liquidDensity, keepFull, keepFullStart, keepFullEnd, narrowBand, cfl, maxSubsteps, method, iterations, value, fillMesh, takeFrom or takeBy.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000) (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.",
+        "The new value: a number, on/off, a type word, [x, y, z] (velocity), auto or [minX, minY, minZ, maxX, maxY, maxZ] (domain), or an item id (solver; none for the first). SI units: resolution and domainMargin m, frictionAngle degrees, cohesion and stiffness Pa (0 the material's own), density kg/m³ (0 the material's own), poissonRatio 0 to 0.49, criticalCompression and criticalStretch shares of 1 (snow), hardening (snow), bulkModulus Pa (slurry) (these five: own for the type's own value), viscosity Pa·s (slurry), surfaceTension N/m, liquidViscosity Pa·s (0 to 10000) and liquidDensity kg/m³ (1 to 25000, water 1000), keepFull on/off, keepFullStart and keepFullEnd a frame or auto (liquid); splash 0 calm to 1 lively; narrowBand 0 (off) or 2 to 16 voxels; cfl 0.5 to 16 voxels a step and maxSubsteps 1 to 64 steps a frame (liquid); method mls or positionBased (sand, snow, soil, slurry); iterations 1 to 64 (positionBased); value a number or none (with name); fillMesh on/off, takeFrom the Particles item, Material Body or cloth a liquid takes in (none for nothing) and takeBy the value that turns them into liquid (none for none). preset fills the type and every material value: drySand, gravel, fineSand, packedSnow, powderSnow, wetSnow, crustySnow, dampSoil, wetSand, clay, slurry, mud, honey or water.",
     ),
     VALUE_NAME,
     ITEM,
@@ -151,12 +151,12 @@ const SMOKE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, substeps, cfl or maxSubsteps.",
+        "enable, solver, voxelSize, size, buoyancy, weight, fade, cooling, swirl, collide, closedFloor, grow, ignition, burnMode, burnRate, flameHeat, flameSmoke, expansion, richLimit, flameLife, flameSpeed, substeps, cfl or maxSubsteps.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.",
+        "The new value: a number, on/off, [x, y, z] (size, m), or an item id (solver; none for the first). voxelSize m; buoyancy m/s² per kelvin; weight m/s² per density; fade and cooling share lost per second; ignition and flameHeat kelvin; burnMode proportional (burnRate is the share of the fuel burnt a second) or fixed (burnRate units a second); expansion 0 to 50 (gas made per unit of fuel burnt); richLimit the fuel too thick to burn, 0 (none) to 10000; flameLife seconds the flame lasts, 0 (only where fuel burns) to 10; flameSpeed metres a second the flame moves on through fuel beside it, 0 (it catches only from the hot air) to 20; substeps the fewest and maxSubsteps the most steps a frame (1 to 64); cfl 0.5 to 16 voxels a step.",
     ),
     ITEM,
 ];
@@ -321,7 +321,7 @@ const CONSTRAINT_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide or enabled; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
+        "type, bodyA, bodyB, limits, lower, upper, motor, motorSpeed, motorStrength, springEnd, restLength, stiffness, damping, breakForce, breakTorque, collide, enabled, follow (a constraint item to follow, or none) or followRatio; for a custom constraint also <axis>.<field>, axis moveX, moveY, moveZ, turnX, turnY or turnZ and field mode (free, locked, limited), lower, upper, drive (none, motor, spring), velocity, maxForce, target, stiffness or damping.",
     ),
     jreq(
         "value",
@@ -339,7 +339,7 @@ const FORCE_ADD_ARGS: &[JsonArg] = &[
     jopt(
         "type",
         "string",
-        "directional, wind, radial, newton, drag, vortex, turbulence or surface; default directional.",
+        "directional, wind, radial, newton, drag, vortex, turbulence, surface or flow (a Smoke Domain's air); default directional.",
     ),
     jopt(
         "position",
@@ -351,12 +351,12 @@ const FORCE_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
         "string",
-        "type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface or byValue.",
+        "type, strength, ignoreMass, speed, softening, spinDrag, inward, frequency, octaves, seed, falloff, falloffSize, curve, invert, bodies, enable, surface, domain or byValue.",
     ),
     jreq(
         "value",
         "any",
-        "The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.",
+        "The new value: a word, a number, on/off, [x, y, z] for falloffSize, a list of body item ids (or all) for bodies, a mesh item id (or none) for surface, a Smoke Domain item id (or none) for domain, a simulation value's name (or none) for byValue (the push on each particle, cloth point or grain is scaled by that value, 0 to 1). SI units: strength in N (m/s² with ignoreMass; wind and flow 1/s), speed m/s, sizes m; softening is where a Surface force fades out near the surface.",
     ),
     jopt("item", "integer", "The force; default the selected ones."),
 ];
@@ -555,7 +555,7 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.glue"),
-    script("operandi.physics.force.add", Items, "Adds a Dynamics Force (directional, wind, radial, newton, drag, vortex, turbulence or surface) and selects it.")
+    script("operandi.physics.force.add", Items, "Adds a Dynamics Force (directional, wind, radial, newton, drag, vortex, turbulence, surface or flow) and selects it.")
         .on_editor(
             "Add a Dynamics Force of the given type at the middle of the selection (or position), its axis along world Y; it pushes every dynamic body of every solver until its falloff or body list says otherwise. One undo step.",
             FORCE_ADD_ARGS,
@@ -681,9 +681,9 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.cloth.freeze"),
-    script("operandi.physics.continuum.make", Items, "Makes the selected closed meshes sand, snow, soil or liquid that the solver fills them with; adds a Dynamics Solver when the scene has none.")
+    script("operandi.physics.continuum.make", Items, "Makes the selected closed meshes sand, snow, soil, liquid or jelly that the solver fills them with; adds a Dynamics Solver when the scene has none.")
         .on_editor(
-            "Make the selected (or given) closed meshes sand, snow, soil, slurry or liquid: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.",
+            "Make the selected (or given) closed meshes sand, snow, soil, slurry, liquid or jelly: at the solver's start frame their inside fills with material points (liquid: FLIP particles) that fall, pile, splash and collide with the physics bodies inside a box around the mesh. The simulated frames show the mesh as one point per grain, which a Replicator can instance. A mesh that already is one changes type. Adds a Dynamics Solver when the scene has none. One undo step.",
             CONTINUUM_MAKE_ARGS,
             crate::physics_commands::run,
         )

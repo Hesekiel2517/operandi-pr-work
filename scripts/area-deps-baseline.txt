@@ -351,6 +351,7 @@ core/curve_tools -> core/uv
 core/deformers -> core/edges
 core/deformers -> core/editor
 core/deformers -> core/geometry
+core/deformers -> core/kits
 core/deformers -> core/materials
 core/deformers -> core/meshops
 core/deformers -> core/polygons
@@ -367,6 +368,7 @@ core/duplication -> core/physics
 core/duplication -> core/polygons
 core/duplication -> core/primitives
 core/duplication -> core/render
+core/duplication -> core/rigging
 core/duplication -> core/scene_items
 core/duplication -> core/tools
 core/duplication -> core/transforms
@@ -388,6 +390,7 @@ core/editor -> core/deformers
 core/editor -> core/duplication
 core/editor -> core/edges
 core/editor -> core/geometry
+core/editor -> core/kits
 core/editor -> core/materials
 core/editor -> core/meshblend
 core/editor -> core/meshops
@@ -466,8 +469,11 @@ core/meshops -> core/duplication
 core/meshops -> core/edges
 core/meshops -> core/editor
 core/meshops -> core/geometry
+core/meshops -> core/interchange
+core/meshops -> core/kits
 core/meshops -> core/materials
 core/meshops -> core/meshblend
+core/meshops -> core/physics
 core/meshops -> core/polygons
 core/meshops -> core/primitives
 core/meshops -> core/rigging
@@ -501,7 +507,6 @@ core/painting -> core/uv
 core/physics -> core/meshops
 core/polygons -> core/commands
 core/polygons -> core/curve_tools
-core/polygons -> core/deformers
 core/polygons -> core/duplication
 core/polygons -> core/edges
 core/polygons -> core/editor
@@ -602,6 +607,7 @@ core/slicing -> core/duplication
 core/slicing -> core/edges
 core/slicing -> core/editor
 core/slicing -> core/geometry
+core/slicing -> core/interchange
 core/slicing -> core/polygons
 core/slicing -> core/scene_items
 core/slicing -> core/tools

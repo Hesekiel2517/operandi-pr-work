@@ -572,7 +572,7 @@ fn every_panel_of_the_zone_menu_opens_and_draws_in_each_zone() {
     let (mut a, ctx) = app();
     let groups = (a.upper_frame.clone(), a.lower_frame.clone());
     for zone in Zone::BUILD {
-        for (_, contents) in crate::window_layout::zone_menu::all_panels() {
+        for (_, contents) in crate::window_layout::zone_menu::all_panels(&[]) {
             for content in contents {
                 let line = crate::window_layout::zone_menu::show_line(zone, content);
                 run(&mut a, &ctx, &line);

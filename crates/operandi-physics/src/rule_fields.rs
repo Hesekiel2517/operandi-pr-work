@@ -121,6 +121,8 @@ impl FieldShapes {
 pub struct Fields<'a> {
     smoke: Option<(&'a SmokeWorld, &'a [Vec<SmokeGrid>])>,
     shapes: Option<(&'a FieldShapes, &'a FrameState)>,
+    /// Where matter fills the smoke's voxels: Flow forces read past it.
+    free: Option<&'a crate::smoke_free_air::FreeAir>,
 }
 
 impl<'a> Fields<'a> {
@@ -135,6 +137,25 @@ impl<'a> Fields<'a> {
         Fields {
             smoke: world.map(|w| (w, grids)),
             shapes: shapes.map(|s| (s, state)),
+            free: None,
+        }
+    }
+
+    /// These fields, with Flow forces reading the air past the matter
+    /// `free` marks (`smoke_free_air.rs`).
+    pub(crate) fn with_free_air(self, free: Option<&'a crate::smoke_free_air::FreeAir>) -> Self {
+        Fields { free, ..self }
+    }
+
+    /// How the air of smoke domain `id` moves at `at` (m/s, world):
+    /// `None` outside the domain's box or without smoke; still where no
+    /// smoke has been yet. Past the matter where matter fills the voxel
+    /// (`smoke_free_air.rs`). Flow forces read it (forces.rs).
+    pub(crate) fn flow(&self, id: SmokeId, at: Vec3) -> Option<Vec3> {
+        let (world, grids) = self.smoke?;
+        match self.free {
+            Some(free) => free.flow(world, grids, id, at),
+            None => world.flow(grids, id, at),
         }
     }
 
@@ -149,6 +170,14 @@ impl<'a> Fields<'a> {
                 .map_or(FAR, |(shapes, state)| shapes.distance(state, body, at)),
         }
     }
+}
+
+/// Whether `at` is inside the box of the grid `d`.
+pub(crate) fn inside(d: &Dims, at: Vec3) -> bool {
+    (0..3).all(|a| {
+        let g = (at[a] - d.origin[a]) / d.dx;
+        g >= 0.0 && g < d.n[a] as f32
+    })
 }
 
 /// What one smoke domain (grid `d`, boxes `boxes`) holds for `read` at

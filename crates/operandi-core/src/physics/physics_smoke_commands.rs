@@ -184,7 +184,7 @@ impl Editor {
                     }
                     if !self.scene.item(id).is_some_and(|i| i.can_emit_smoke()) {
                         return Err(
-                            "Emit From takes a Particles item, a Material Body, a cloth or a rigid body"
+                            "Emit From takes a Particles item, a Material Body, a cloth, a Whitewater or a rigid body"
                                 .into(),
                         );
                     }
@@ -277,6 +277,8 @@ fn domain_edit(a: &Args) -> Result<DomainEdit> {
             )
         }
         "richLimit" => DomainEdit::RichLimit(number(a)?),
+        "flameLife" => DomainEdit::FlameLife(number(a)?),
+        "flameSpeed" => DomainEdit::FlameSpeed(number(a)?),
         "substeps" => {
             let v = number(a)?;
             if v.fract() != 0.0 || !(1.0..=64.0).contains(&v) {
@@ -415,6 +417,8 @@ pub fn query(e: &Editor) -> (Vec<Value>, Vec<Value>) {
                 "expansion": d.expansion,
                 "burnMode": d.burn_mode.word(),
                 "richLimit": d.rich_limit,
+                "flameLife": d.flame_life,
+                "flameSpeed": d.flame_speed,
                 "substeps": d.substeps,
                 "cfl": d.cfl,
                 "maxSubsteps": d.max_substeps,

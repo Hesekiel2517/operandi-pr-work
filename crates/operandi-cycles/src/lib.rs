@@ -7382,6 +7382,7 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
+            sequence: None,
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -7688,6 +7689,11 @@ mod tests {
         }))
         .unwrap();
         set_projection(&mut e, locator, |l| l.axis = 2);
+        // New patterns start at a tenth of the model (MLF-Q05); the
+        // reference renders were made with the locator at 1 m, centred.
+        let item = e.scene.item_mut(locator).unwrap();
+        item.transform.translation = glam::DVec3::ZERO;
+        item.transform.scale = glam::DVec3::ONE;
         (e, layer)
     }
 
@@ -9089,6 +9095,7 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
+            sequence: None,
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -9189,6 +9196,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: Default::default(),
+            sequence: None,
         });
         let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
         let mut settings = Settings::studio(32, 24, view());
@@ -9315,6 +9323,7 @@ mod tests {
                 width: 2,
                 height: 2,
                 colorspace: *colorspace,
+                sequence: None,
             });
             let tex = scene.shader_tree.add(NewLayer::ImageMap, Some(4)).unwrap();
             let mut t = scene.shader_tree.get(tex).unwrap().clone();
@@ -9554,6 +9563,7 @@ mod tests {
             width: 16,
             height: 1,
             colorspace: Default::default(),
+            sequence: None,
         });
         let mut base = bumped.shader_tree.get(4).unwrap().clone();
         if let NodeKind::Material(m) = &mut base.kind {
@@ -9693,6 +9703,7 @@ mod tests {
             width: 4,
             height: 4,
             colorspace: Default::default(),
+            sequence: None,
         });
         // Two layers read the same picture with different filtering.
         for (filter, effect) in [

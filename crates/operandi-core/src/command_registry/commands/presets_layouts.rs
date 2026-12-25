@@ -271,7 +271,7 @@ pub(super) const COMMANDS: &[Entry] = &[
     // Layouts stage 3 (UIC-221/223): a toolbox placeholder for a command
     // Operandi doesn't have yet. Its state answer greys it with that
     // reason, so the button needs no UI-side logic.
-    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon); a form's showWhen names it. Running it says which mode is on.")
+    script("operandi.mode.is", View, "Available only while the selection mode is one of these (item, vertex, edge, polygon, material); a form's showWhen names it. Running it says which mode is on.")
         .operandi()
         .args(&[arg("modes", TEXT, N)])
         .example("operandi.mode.is vertex edge")
@@ -404,6 +404,10 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.help.reportBug screenshot:false toolState:true commands:true log:true")
         .ui().side_effect(),
     script("operandi.help.documentation", Help, "Opens the User Guide for this version of Operandi in the browser (the test guide for a test build).")
+        .operandi()
+        .ui(),
+    // Help > Tips (the maintainer, 2026-12-25; tips_window/).
+    script("operandi.help.tips", Help, "Opens the Tips window with every tip in it, from the one seen last.")
         .operandi()
         .ui(),
     // Help > What's This? and F1 (UIC-06, help_mode.rs).

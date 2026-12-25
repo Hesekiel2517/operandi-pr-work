@@ -294,7 +294,7 @@ fn help_lists_the_new_commands() {
     }
     let tools = Bridge::tool_definitions();
     let run = tools.iter().find(|t| t["name"] == "tool_run").unwrap();
-    let ids = run["inputSchema"]["properties"]["tool"]["enum"].to_string();
+    let ids = run["inputSchema"]["properties"]["tool"]["anyOf"][0]["enum"].to_string();
     for id in ["Curve Slice", "Primitive Slice", "poly.julienne"] {
         assert!(ids.contains(id), "{id}");
     }

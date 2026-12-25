@@ -1493,6 +1493,7 @@ fn rewritten_presets_keep_beside_maps_relative() {
         width: 4,
         height: 4,
         colorspace: Default::default(),
+        sequence: None,
     };
     preset.scene.images = vec![
         image(1, "Wood_Color.jpg"),

@@ -255,7 +255,7 @@ pub(super) fn field(
             text_field(ui, rect, id, row, suggestions, text, fields)
         }
         (Kind::Colour, Value::Colour(rgb)) => colour(ui, rect, rgb),
-        (Kind::Button, _) => button(ui, rect, id, &row.label, row.icon),
+        (Kind::Button, _) => button(ui, rect, id, row),
         (Kind::Message, _) => message(ui, rect, &row.label),
         _ => {
             // A value of the wrong kind; `check_rows` refuses these, so
@@ -897,10 +897,11 @@ fn colour(ui: &mut Ui, rect: Rect, rgb: &mut [f64; 3]) -> Out {
 }
 
 /// UIC-116: a button the full width of the field column.
-fn button(ui: &mut Ui, rect: Rect, id: Id, text: &str, icon: Option<crate::icons::Icon>) -> Out {
+fn button(ui: &mut Ui, rect: Rect, id: Id, row: &Row) -> Out {
     let response = ui.interact(rect, id, Sense::click());
-    let Some(icon) = icon else {
-        paint_button(ui, rect, &response, text, None, false);
+    let text = row.label.as_str();
+    let Some(icon) = row.icon else {
+        paint_button_lit(ui, rect, &response, text, None, false, row.lit);
         let changed = response.clicked();
         return Out { response, changed };
     };
@@ -911,7 +912,7 @@ fn button(ui: &mut Ui, rect: Rect, id: Id, text: &str, icon: Option<crate::icons
         pos2(rect.left() + INSET, rect.center().y - side / 2.),
         vec2(side, side),
     );
-    paint_button(ui, rect, &response, "", None, false);
+    paint_button_lit(ui, rect, &response, "", None, false, row.lit);
     // paint_text_only starts the text INSET + 1 in: 3 px after the icon.
     let after = Rect::from_min_max(pos2(at.right() + 3. - INSET - 1., rect.top()), rect.max);
     paint_text_only(ui, after, &response, text);

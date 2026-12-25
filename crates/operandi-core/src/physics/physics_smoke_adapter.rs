@@ -14,6 +14,16 @@ const _: () = assert!(
     "the setting's expansion limit is the solver's"
 );
 
+const _: () = assert!(
+    crate::physics_smoke::MAX_FLAME_LIFE as f32 == op::MAX_FLAME_LIFE,
+    "the setting's flame life limit is the solver's"
+);
+
+const _: () = assert!(
+    crate::physics_smoke::MAX_FLAME_SPEED as f32 == op::MAX_FLAME_SPEED,
+    "the setting's flame speed limit is the solver's"
+);
+
 /// Adds every enabled Smoke Domain of solver `solver_id`, with the sources
 /// that feed it. `start` is the scene at the start frame; `scene` the
 /// scene to animate sources from.
@@ -68,6 +78,8 @@ pub(crate) fn add_smokes(
                     BurnMode::Proportional => op::BurnMode::Proportional,
                 },
                 rich_limit: d.rich_limit as f32,
+                flame_life: d.flame_life as f32,
+                flame_speed: d.flame_speed as f32,
             });
         }
         out.setup.smokes.push(desc);
@@ -176,6 +188,11 @@ fn follow(
     } else if setup.flips.iter().any(|f| f.id.0 == id) {
         op::SmokeFrom::Liquid {
             flip: op::FlipId(id),
+            radius,
+        }
+    } else if setup.whitewaters.iter().any(|w| w.id.0 == id) {
+        op::SmokeFrom::Whitewater {
+            whitewater: op::WhitewaterId(id),
             radius,
         }
     } else if setup.cloths.iter().any(|c| c.id.0 == id) {

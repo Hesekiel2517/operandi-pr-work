@@ -12,11 +12,15 @@ This page lists everything the `operandi` module offers, the commands a script c
 
 A command refused or failed; the message is the command's own.
 
+### `Cancelled` (exception)
+
+Raise it to end the script or kit job and undo everything it did, usually when a progress bar's cancelled is True.
+
 ### `operandi.run(command, check=True, **args)`
 
 Runs a command line, e.g. run("operandi.time.set frame:12") or run("operandi.time.set", frame=12).
 
-Returns True, or the command's answer text for a line that answers. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
+Returns True, or the command's answer text for a line that answers. A kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once, as part of this script, and returns its answer as a Python value. A command that refuses or fails raises CommandError with its own message; with check=False it returns False instead.
 
 ### `operandi.query(command, **args)`
 
@@ -26,11 +30,13 @@ Runs a query (it changes nothing) and returns its answer: a Python value for a J
 
 Every undo step the block makes becomes one, named name. Groups nest: only the outermost one makes the step.
 
-### `operandi.mesh_get(item=None, flat=False, data=False)`
+### `operandi.mesh_get(item=None, flat=False, data=False, evaluated=False)`
 
 A mesh item's points and polygons (item space, metres) as {"item", "points", "polygons"}. points is a list of (x, y, z), or with flat=True one memoryview of doubles x0, y0, z0, x1, ...
 
 data=True adds the rest of the mesh in the shapes mesh_set takes: materials (a tag per polygon), parts, kinds, uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases. So a script can read a mesh, change part of it and write it back.
+
+evaluated=True reads the mesh after its Mesh Operations, as renders and exports do, instead of the Base Mesh. A mesh without operations gives its own points and polygons.
 
 ### `operandi.file_meshes(path)`
 
@@ -54,9 +60,21 @@ Sets a mesh item's points, and its polygons when given, as one undo step. points
 
 Per-polygon data, in the same step and the same shapes as a Python Mesh Op's Mesh: materials and parts (one name or None per polygon; None keeps the default material, or no part), kinds ("face", "subdiv", "curve" ... per polygon), uvs ({map name: per polygon a list of (u, v) per corner, or None}), weights / colors / morphs ({map name: {point index: value}}) and creases ([(a, b, weight), ...]). Each one given replaces what the mesh had of that kind.
 
+### `operandi.mesh_read(item=None, evaluated=False, subdivided=False, world=False)`
+
+A mesh item (default the active item) whole, as an operandi.Mesh: points, polygons, materials, parts, UVs, weights, colors, morphs and edge weights. Change it and give it to mesh_write.
+
+evaluated=True gives the result of its Mesh Stack, subdivided=True the smooth surface as displayed (or a level from 0 to 6; `cage_polygons` says which polygon each came from), world=True world positions.
+
+### `operandi.mesh_write(mesh, item=None)`
+
+Puts an operandi.Mesh on a mesh item as one undo step: the item it was read from, or `item`. What the kit didn't touch stays as it is, selection sets and normals included. A mesh made from nothing goes to `item`, or the active item.
+
+Refused when the item changed after the mesh was read. Returns a list of sentences about data that couldn't follow, usually empty.
+
 ### `operandi.put_items(entries, label="Put Items", instances=False)`
 
-Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag), tags ({type: value}; "" removes), visible, position, rotation (radians, XYZ order) and scale ([x, y, z] each), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
+Creates and changes many items as one undo step and returns their ids, in order. Much faster than one command per item for a bridge bringing a whole file in. Each entry is a dict: item (an id to change; left out makes a new item), kind ("mesh" or "group"), name, parent (an id, or "root"), parent_entry (the index of an earlier or later entry in this list), points and polygons (as for mesh_set), or weld instead of them: {"positions": x, y, z per loop corner as array("f"), "indices": array("i"), "faces": array("i") face id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up": False}, welded into shared points by Operandi; material (every polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible, position, rotation (radians about X, Y and Z, in the item's own Rotation Order, as item_get gives them; a new item's is XYZ) and scale ([x, y, z] each), rotation_order ("XYZ", "ZXY" ...: sets that order), instance_of (a mesh item's id) or instance_of_entry (an entry's index): the item becomes a Mesh Instance showing that mesh; mesh_from or mesh_from_entry instead: it gets its own copy of that mesh (normals, hard edges, UVs), which later edits don't share. instances=True finds copies among the entries' meshes (the same polygons, the points turned, moved, scaled or mirrored) and makes them instances of the first, placed by position, rotation and scale. Any problem refuses the whole call.
 
 ### `operandi.cloud_set(points, rotations=None, scales=None, item=None)`
 
@@ -66,17 +84,21 @@ Makes mesh item `item` (default the active item) a points-only cloud for Replica
 
 Adds the meshes of an interchange file (OBJ, STL, glTF/GLB, PLY, FBX, Alembic, 3MF, USD ...) to the open scene as one undo step, as File > Import does but without a dialog, and returns the new items' ids. The new items become the item selection.
 
-### `operandi.export_file(path, format=None, items=None, local=False, selected=False)`
+### `operandi.export_file(path, format=None, items=None, local=False, selected=False, smooth=None)`
 
-Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
+Writes the scene to an interchange file as File > Export does (the format from format, e.g. "obj", "glb", "fbx", "usd", or from the file's extension). The document keeps its own file name and saved state. With items (a list of item ids) only those items are written, in that order; local=True writes each in its own coordinates (no parent, no placement). selected=True instead writes only the selected items, what is under them and the items above them. smooth=True writes smoothed meshes as their smooth shape in formats that hold plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as their rough cage; left out, stl and 3mf are smooth and the others follow the File I/O preference (the cage unless it is on). Returns the export's notes: a list of what it left out or approximated (empty when nothing was).
 
 ### `operandi.select_items(ids, mode="set")`
 
 Selects items by id for Merge Meshes, Parent to Group Locator or Delete: mode "set" makes them the item selection (the first one primary), "add" adds them, "remove" takes them out, "toggle" flips each. One step for the whole list.
 
+### `operandi.scene_info(under=None, name=None, kind=None, within=None, brief=False, history=True, offset=None, limit=None)`
+
+The scene as a dict, as the MCP bridge's scene_info answers: items (id, name, kind, parent, visible, shown, transform, element counts and world bounds), selection, live_tool, symmetry, undo and redo (labels) and references. under (an item id), name ("Crate*"), kind ("mesh") and within ({"min": [x, y, z], "max": [x, y, z]} in metres) choose items; brief and history=False leave things out; offset and limit give a part, with total and, while more remain, next_offset. Changes nothing.
+
 ### `operandi.item_get(item, copies=False)`
 
-One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians XYZ, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
+One item as a dict: id, name, kind, parent, visible and its local transform (translation m, rotation radians about X, Y and Z in rotation_order, scale, shear), plus a mesh's counts and Mesh Operations, as the MCP bridge's item_get answers. An Instancer also answers picked_copies and, with copies=True, its copies (see instancer_copies). Changes nothing.
 
 ### `operandi.instancer_copies(item)`
 
@@ -96,15 +118,55 @@ Checks meshes for mistakes, as the MCP bridge's mesh_check does, and changes not
 
 ### `operandi.select(mode, item=None, vertices=None, edges=None, faces=None, add=False)`
 
-Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True. One undo step. The item becomes the active one, so tool_run() works on it.
+Sets the selection mode ("vertex", "edge", "polygon" or "item") and selects components of `item` (default the active item) by index: vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the selection unless add is True, which also keeps what is selected on other meshes. One undo step. The item becomes the active one, so tool_run() works on it.
+
+### `operandi.selection(item=None)`
+
+What is selected, as a dict: mode ("vertex", "edge", "polygon", "item", "center" or "pivot"), tag_mode ("material", "part", "selection_set" or None), item (the active item's id, or None), items (every selected item, the active one first), and the active mesh's vertices [i, ...], edges [[a, b], ...] and faces [i, ...] in the order they were picked. Each mode keeps its own list, also while another mode is on, so read the one that mode names. meshes lists the same three for every active mesh: [{"item", "vertices", "edges", "faces"}, ...]. on_stack is None, or components picked on the active mesh's Mesh Stack result: {"level", "vertices", "edges", "faces"}, whose numbers are that result's and not the mesh's. With item, the lists are that mesh's own. Changes nothing.
+
+### `operandi.tool()`
+
+The open tool as a dict, or None with no tool: name (use this one in code; it stays when the label is reworded), label, preset (a tool preset's id, or None), armed (True while it waits for its first click), error (why it shows no result, or None), values (its settings as {name: value}, or None), falloffs [{"type", "mix", "values"}, ...], and action_center and symmetry as the functions of those names give them. Changes nothing.
+
+### `operandi.action_center()`
+
+The Action Center as a dict: name (as its menu says, or None for a mixed pair), center_mode and axis_mode, center [x, y, z] in world metres, axes (the X, Y and Z axes, each a world direction), and groups [{"item", "center", "axes"}, ...]: one per piece under Local, and one per item in Items mode. With a transform tool open they are that tool's, otherwise the ones Move would start with. With nothing to act on, center and axes are None and reason says why. Changes nothing.
+
+### `operandi.work_plane()`
+
+The work plane as a dict: automatic, center [x, y, z], axes (X and Z lie in the plane, Y is its normal) and normal. While automatic is True each view picks its own plane, and the rest are None.
+
+### `operandi.symmetry()`
+
+The Symmetry setting as a dict: on, axis ("x", "y", "z", "arbitrary" or None), normal and offset (the plane is normal . p = offset in the mesh's own space, metres), work_plane and topology.
+
+### `operandi.vertex_maps(item=None)`
+
+The vertex maps edits go to, as a dict: weight (a name or None), morphs and colors (lists of names; edits write the first), item (the mesh read, default the active one) and uv (its current UV map, or None). Weight, morph and color maps are picked by name for every mesh, so a mesh may not have them; mesh_read() gives the values.
+
+### `operandi.falloff_weights(item=None)`
+
+The active falloff's weight for each point of a mesh (default: the active one), in point order, or None with no falloff. Scale an edit by it and the command respects falloff as the tools do.
+
+### `operandi.raycast(origin, direction, near=0.0, far=None, items=None)`
+
+The nearest visible polygon a ray crosses: {"item", "face", "distance", "position", "normal"}, or None for a miss. origin and direction are [x, y, z] in world space (direction can be any length); near and far limit the distance in metres; items tests only those ids. It tests meshes as modelled, not a Mesh Stack's or a subdivision's result, and hidden polygons don't stop the ray.
+
+### `operandi.commands(filter=None)`
+
+Every command's name, or with filter the ones in that area or with that word in their name. Kits' [[command]] ones are in it, their [[python.command]] ones are not.
+
+### `operandi.command_help(name)`
+
+Everything about one command, as a dict: name, area, help, about, usage, example, aliases, args (what a typed line takes), json_args (what it takes without a window), class ("undoable", ...), query (it can answer) and headless (it needs no window). An unknown name raises CommandError.
 
 ### `operandi.selection_op(op, **args)`
 
 Grows, shrinks, loops ... the current component selection, as the MCP bridge's selection_op does (op "grow", "shrink", "loop", ...).
 
-### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None)`
+### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None, events=None)`
 
-Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}).
+Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}). A kit's tool that reacts to clicks also takes events, e.g. [{"kind": "press", "position": [0, 0, 0]}, {"kind": "release", "position": [0, 0, 0]}].
 
 ### `operandi.meshop_set(op, values)`
 
@@ -125,6 +187,14 @@ Sets a Material's channels by material_get's names (one undo step), e.g. materia
 ### `operandi.shader_tree_get(layer=None)`
 
 The Shader Tree, top row first, or one layer in full.
+
+### `operandi.render_settings_get()`
+
+The final render's settings as a dict: samples, denoise, frame (the picture's size), resolution (the render camera's), render_camera, bloom, glare, exposure, the cycles dict and the rest. units says what each one is measured in. Changes nothing.
+
+### `operandi.render_outputs_get()`
+
+The Shader Tree's Render Outputs as a dict: outputs, top to bottom, each {"output", "name", "effect", "enable", "settings"} (output is its layer id; settings has filename, format, antialiasing and more), and effects, the kinds there are. Changes nothing.
 
 ### `operandi.shader_layer_add(type, **settings)`
 
@@ -222,6 +292,74 @@ The evaluated scene for a bridge to an outside renderer, as a dict: time, render
 
 The active 3D view's eye, in the shape scene_snapshot() gives the render camera (world rows, horizontal fov, projection, ortho_width), with the view's aspect, size and name: for a bridge whose renderer follows the viewport. Only the app answers it.
 
+### `operandi.views()`
+
+Every 3D view, as a list of dicts: view_camera()'s for that view, plus id, active and style (its Display button's text). Only the app answers it.
+
+### `operandi.pick(point=None, view=None)`
+
+What is under a point of a 3D view. point is (x, y) in the view, counted from its top left corner as view_camera()'s size is; without it, the pointer's last place over a view. view is an id from views() (default: the active view for a point, any view for the pointer). Returns None outside the views, else {"view", "x", "y", "origin", "direction", "hit"}: the world ray through the point, and None or the nearest polygon {"item", "face", "distance", "position"}. In Items mode face is None, because what is drawn there can differ from the mesh. Only the app answers it.
+
+### `operandi.snapping()`
+
+Snapping as a dict: on, targets {name: ticked} for the selection mode in use, inner_range and outer_range (screen pixels), and fixed_grid (its size in metres, or None). Only the app answers it.
+
+### `operandi.enabled(line)`
+
+Whether a command line can run now: {"enabled", "reason", "lit"}. reason says why it can't (what its greyed button's tooltip says) and lit is True when its button shows as on. An unknown command raises CommandError. Only the app answers it.
+
+### `operandi.pref(name)`
+
+A preference's value, by the name pref.value takes ("updates.channel"; help pref.value lists them): True or False, a number, text or a list. Percentages are fractions, angles are radians and colors are "#rrggbb", as pref.value takes them. A kit's Preferences page is there too, while the kit is on: "kit.<kit id>.<key>". An unknown name raises CommandError. Only the app answers it.
+
+### `operandi.layout()`
+
+The window's layout as a dict: name, and names (every layout, which run("layout.restore", name) shows). Only the app answers it.
+
+### `operandi.shader_selection()`
+
+The rows selected in the Shader Tree, as a dict: layers (layer ids in the order they were clicked; material_get(layer=) reads one), render (the Render row), environment (None or {"item", "row", "layer"}, row being "item", "material" or "layer") and graph (a node graph's id, or None). Only the app answers it.
+
+### `operandi.node_selection()`
+
+The nodes selected in the Schematic panel used last, as a dict: level (what it shows, like "rig" or "material:12") and nodes (their keys, as query("operandi.graph.query") lists them). Selected wires aren't in it. Only the app answers it.
+
+### `operandi.item_groups()`
+
+The scene's item groups as a dict: picked (the id of the one picked in the Groups tab, or None) and groups, each {"id", "name", "members"} (item ids). Only the app answers it.
+
+### `operandi.paint()`
+
+The paint brush as a dict: tool (the one that is on, or None), command (what turns it on), tip (what operandi.paint.tip calls it) and settings, by the names operandi.paint.set takes: size in screen pixels, colors as [r, g, b], percentages as fractions. With no tool on they are the Airbrush's. Only the app answers it.
+
+### `operandi.render_status()`
+
+Whether a final render runs, as a dict: rendering, path (the file it will write, or None), progress (None or {"samples_done", "samples_total", "paused"}) and last (None before the first render, {"error"} when the last one failed, else its path, width, height, samples, seconds and more). Open the file at last's path for the picture. Only the app answers it.
+
+### `operandi.message(text, title=None, kind="info")`
+
+Shows text in a dialog and waits until it is closed. kind is "info", "warning" or "error"; without a title the dialog is named after the kind, or after the command or script for "info". Without a window (headless, or python_run over the MCP bridge) the text is printed.
+
+### `operandi.ask(text, buttons=("OK", "Cancel"), default=0, title=None)`
+
+Asks a question in a dialog; returns the index of the button pressed. Return presses the first button. Escape, or closing the dialog, presses the one named Cancel, else the last one. Without a window the answer is default.
+
+### `operandi.ask_values(title, fields)`
+
+Asks for values in a dialog; returns {key: value}, or None when it is canceled. fields is a list of dicts written like a kit panel's fields: key, label, kind (distance, angle, percent, number, count, choice, check, text or color), default, min and max for numbers, choices for a choice, and tooltip. Distances are metres, angles degrees, and a choice is the index of its name. The dialog opens with the values last accepted under the same title. Without a window the answer is the defaults. Use pick_file for a path.
+
+### `operandi.pick_file(mode="open", filters=(), start=None, multiple=False, title=None)`
+
+Shows the system's file panel; returns the chosen path, or None when it is canceled. mode is "open", "save" or "folder". filters are the file extensions offered (["exr", "png"]; none offers every file). start is the folder or file to begin at ("~/" is the home folder). With multiple, for "open", the answer is a list of paths. Without a window the answer is None.
+
+### `operandi.status(text)`
+
+Shows text in the status line. It doesn't wait, and a finished script's own message replaces it. Without a window it is printed.
+
+### `operandi.progress(title, total=None)`
+
+Shows a progress window with a Cancel button, for a job of a few seconds or more; it appears once the job has run for half a second. Use it as "with operandi.progress(...) as bar:"; the window goes away when the block ends, or with bar.close(). total is the number of steps; without it the bar only moves. bar.step(text) counts one more step (or by=), bar.set(done, text) says how many are done, and text shows under the bar. bar.cancelled becomes True after Cancel: raise operandi.Cancelled to undo what the job did, or finish normally to keep it. Without a window nothing shows and bar.cancelled stays False.
+
 ### `operandi.project_paths()`
 
 The active project, read-only, as a dict: name, root and folders (renders, cache, sourceimages, exports, ...) as full paths; None without a project. For a kit that saves renders or caches where the project keeps them. Only the app answers it.
@@ -237,6 +375,18 @@ Runs fn() on Operandi's turn, as its own undo step named label. Any thread may p
 ### `operandi.every(seconds, fn, label="Kit", kit=None)`
 
 Calls fn() every `seconds` (at least 0.05) on Operandi's turn, each call its own undo step named label. Returns a Timer; a kit's timers stop when it is turned off.
+
+### `operandi.on(kind, fn, items=None, what=None, kit=None)`
+
+Calls fn(event) after something changed, on Operandi's turn; the answer's close() ends it, and so does turning the kit off. kind and what event (a dict) carries besides "kind" and "cause": "item_added" and "item_removed": items [id, ...]. "item_changed": items [{"id", "what"}, ...], what being some of "name", "visibility", "transform" (its own, not its parent's), "hierarchy" (its parent), "mesh", "keys" (its animation) and "channels" (any other setting). "selection_changed": nothing; ask selection(). "mode_changed": mode and was. "material_changed": layers (Shader Tree layer ids) and materials (tags). "tool_changed": tool and was, as tool() names them, or None. "tool_values": tool and values. "time_changed": frame. "playback": playing. "scene_loaded" (opened, new, or another tab) and "scene_saved": path. "render_started": path. "render_finished": path, error (None when it worked) and seconds. "settings_changed": keys, of this kit's own settings. cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a kit's own job, so a kit can pass over what it did itself. With items= (a list of ids) and what= (a word or a list) fn hears only about those. Several changes in a row can come as one. An event of kind "resync" means too many were waiting: read again what you need. fn can only read; to edit, it calls post().
+
+### `operandi.settings`
+
+What a kit remembers between sessions. operandi.settings.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. Each kit has its own, kept in a plain text file, so don't keep passwords there. A row of the kit's Preferences page ([[setting]] in kit.toml) is one of them: get() gives its default until it is changed, and set() refuses a value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the app, they last only until Python ends.
+
+### `operandi.scene_data`
+
+What a kit keeps in the scene. operandi.scene_data.get(key, default=None) gives a value back, set(key, value) keeps one, remove(key) forgets it and all() gives every one as a dict. Values are what JSON holds: numbers, text, True, False, None, lists and dicts. They are saved with the scene and undone with it, and stay in it when the kit is off or not installed. Each kit has its own; inside a kit's code kit= is known, a script gives it. For what belongs to the person and not to one scene, use operandi.settings.
 
 ### `operandi.panel_set(panel, key, value)`
 
@@ -254,6 +404,10 @@ Shows every value of a kit's panel but the ones in the list keys (a renderer's s
 
 A value of a kit's panel (a number, True/False, a choice's index or text); "status" is its status line. Without key, every value as a dict.
 
+### `operandi.command_state(command, enabled=None, reason=None, lit=None, kit=None)`
+
+Greys or lights every button and menu entry of a kit's own command. enabled=False greys it, with reason as its tooltip, and it can't run until enabled=True; lit=True shows it as on. What you leave out stays as it is. command is "<kit>.<command>", or just the command's name inside the kit's own code. Call it when something changes: Operandi remembers it until the kit stops. Without a window it does nothing.
+
 ## Queries
 
 These commands answer a question and change nothing. Ask them with `operandi.query(...)`; a JSON answer comes back as Python lists and dictionaries. `item.channel` and `transform.channel` are queries only when `value` is `"?"`.
@@ -263,12 +417,15 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `item.channel` | Sets (or with ? reads) one channel of an item or shader layer; one undo step. Channel names are Operandi's own for now. | `item.channel intensity ?` |
 | `operandi.acs.bindMap` | Reads a mesh's bind map as JSON: each joint of the rig and the weight map Bind from Maps would give it. | `operandi.acs.bindMap` |
 | `operandi.acs.query` | Reads the scene's character rigs as JSON: context, options, modules, guides, joints, controllers, the spline spine's items, controller spaces, bound meshes and retargeting. | `operandi.acs.query` |
+| `operandi.actionCenter.query` | Reads the Action Center as JSON: its name, and the centre and axes it gives on this selection. | `operandi.actionCenter.query` |
 | `operandi.anim.query` | Reads the scene's time settings, playback, pending edits, markers and animated channels with their keys and values, as JSON. | `operandi.anim.query frames:0,12,24` |
 | `operandi.bake.item.query` | Reads the bake items with their settings, lists and what is wrong with them, as JSON. | `operandi.bake.item.query` |
 | `operandi.cage.query` | Reads every Cage Deformer step as JSON: its cage, strength and binding. | `operandi.cage.query` |
 | `operandi.channel.state` | Reads keyable channels' values and states (static, animated, key, edited, driven, driver), as JSON: an item's, a shader layer's or the listed ones. | `operandi.channel.state item:3` |
+| `operandi.command.query` | Reads the commands as JSON: every name, those a filter: matches, or everything about one name:. | `operandi.command.query name:poly.flip` |
 | `operandi.curveDeformer.query` | Reads every curve deformer step and where its curve comes from, as JSON. | `operandi.curveDeformer.query` |
 | `operandi.eval.graph` | Reads the scene's evaluation graph (who reads whom: time, channels, fields, transforms, shown meshes) as JSON nodes and edges (the Schematic's data). | `operandi.eval.graph` |
+| `operandi.falloff.weights` | Reads the active falloff's weight for every point of a mesh as JSON; null with no falloff. | `operandi.falloff.weights` |
 | `operandi.graph.canConnect` | Says whether an output port can be wired to an input port, and why not (node graph 1.9, NG-22, NG-34). | `operandi.graph.canConnect from:item:3.pos.X to:piece:7.a` |
 | `operandi.graph.groups` | Reads the rig level's groups and their ports as JSON (node graph, NG-53, NG-54). | `operandi.graph.groups` |
 | `operandi.graph.kinds` | Reads the kinds of node a level's Add menu makes, with their ports and types, as JSON (node graph 1.9, NG-170). | `operandi.graph.kinds level:rig` |
@@ -290,12 +447,18 @@ These commands answer a question and change nothing. Ask them with `operandi.que
 | `operandi.rig.query` | Reads the rig pieces (all, or one item's) with their channels, inputs, outputs and state, and the item's evaluated world, driven channels and pivot, as JSON. | `operandi.rig.query` |
 | `operandi.rig.schematic` | Reads the Schematic's nodes (items and rig pieces), their ports and wires as JSON. | `operandi.rig.schematic` |
 | `operandi.rig.workspaces` | Reads the Schematic workspaces and their node places as JSON. | `operandi.rig.workspaces` |
+| `operandi.scene.raycast` | Reads the nearest visible polygon a world ray crosses as JSON; null for a miss. | `operandi.scene.raycast origin:[0,5,0] direction:[0,-1,0]` |
 | `operandi.scene.sample` | Reads chosen items' world matrices, and cameras' lenses and lights' values, on every frame of a range as JSON, for exporters that bake animation; the document's time doesn't move. | `operandi.scene.sample items:12,14 start:0 end:120` |
 | `operandi.scene.snapshot` | Reads the evaluated scene for a bridge to an outside renderer as JSON: render size, render camera, shown meshes with world matrix and revision, materials by tag, environment, lights, Replicators as scatters, Render Outputs; geometry: adds points, polygons, tags, UVs and normals; maps: all (or map names) adds those meshes' vertex maps. | `operandi.scene.snapshot geometry:all` |
+| `operandi.selection.query` | Reads what is selected as JSON: the mode, the active item, the selected items and each active mesh's vertices, edges and polygons; item: reads one mesh's. | `operandi.selection.query` |
 | `operandi.shader.tree` | Reads the Shader Tree's layers as JSON, top row first: id (layer), parent, depth, name, type, enable, library; a Material Group its tag_type and tag, a kit's material its kit kind. | `operandi.shader.tree` |
 | `operandi.skel.query` | Reads the skeleton's joints as JSON: parent, children, first child, world position, bone length and axes. | `operandi.skel.query` |
 | `operandi.skin.query` | Reads a bound mesh's skin as JSON: channels and joints; with vertex, its weights and deformed position at a time. | `operandi.skin.query vertex:0` |
+| `operandi.symmetry.query` | Reads the Symmetry setting as JSON. | `operandi.symmetry.query` |
+| `operandi.tool.query` | Reads the open tool as JSON: its name, values, falloffs, Action Center and Symmetry; null with no tool. | `operandi.tool.query` |
+| `operandi.vertexMap.query` | Reads the picked weight, morph, colour and UV maps as JSON. | `operandi.vertexMap.query` |
 | `operandi.weight.query` | Reads weight maps as JSON: the mesh's maps, one map's values, or every map's value at a point. | `operandi.weight.query vertex:0` |
+| `operandi.workPlane.query` | Reads the work plane as JSON: automatic, or its centre and axes. | `operandi.workPlane.query` |
 | `transform.channel` | Sets (or with ? reads) one transform channel: pos.X/Y/Z, rot.X/Y/Z, scl.X/Y/Z, shearXY/XZ/YZ; one undo step. | `transform.channel name:scl.X value:2` |
 
 ## Script commands

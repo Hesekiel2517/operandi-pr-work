@@ -121,8 +121,14 @@ report a problem.
     one **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane**, or press **Shift+End**, to
-    open **Work Plane Settings**.
-    You can navigate the 3D view and use tools while the settings stay open.
+    open **Work Plane Settings**. The panel closes when you click outside
+    it. Click the circle at its top right to pin it: it then stays open
+    while you navigate and use tools, moves when you drag its top strip,
+    and comes back the next time you start Operandi. Click the circle
+    again to close it.
+    **Work Plane Opacity**, at the bottom of the panel, sets how strongly
+    the work plane's grid draws, from 0% to 100%. **Show Work Plane** above
+    it turns the grid on or off. Both are also in Preferences > Display.
     Use **Position and Rotation** to enter the centre and angles in world
     coordinates. The angles apply in Y, X, Z order. Set all six fields to
     zero to return to Automatic. In **Rotate and Offset**, choose one of
@@ -139,8 +145,12 @@ report a problem.
     | Shift+Page Up / Shift+Page Down | Rotate 90° about the plane's X / Z axis. |
     | Alt+O | Move the centre to the surface under the pointer and keep the orientation. |
 
-    With a tilted work plane, placement tools use the nearest major plane
-    through its centre. The grid follows the full tilt.
+    New shapes and **Create** points lie along the work plane once you fix
+    it, moved or tilted: **Position**, size and **Axis** count along the
+    plane's own X, Y and Z, from its centre. Only the points are turned, so
+    the item keeps its own rotation. With Automatic they are world values.
+    The curve and pen tools still draw on the nearest upright or flat plane
+    through the centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),
@@ -186,6 +196,11 @@ report a problem.
     Constraint** to turn it on or off (**Symmetry** comes back on with
     its last axis, **X** the first time). Hold **Option**: they read
     **Options**, and a click opens their options (right-click does too).
+    **Symmetry**'s options open as a panel under the button: choose the
+    **Axis**, its **Offset** and the rest there, or run a command such as
+    **Symmetrize Positive**. A click outside closes the panel. To keep it
+    open, click the circle at its top right; it then comes back in the
+    same place the next time you start Operandi.
 23. **Render and Preview**: make a finished picture of your scene
     (**F9**), or open a live preview of it (**F8**). **Shift+F9** renders
     only the selected meshes and Instancers, hidden ones too: the other
@@ -265,7 +280,7 @@ and the tool starts again on what is selected now. The Render,
 environment, camera, light and backdrop settings work this way too, and so
 do an item's transform fields, parenting, **Tab**, and the Smoothing and
 Subdivision settings, the UV tab's buttons, the UV map lists and the
-**Symmetry** options' Symmetrize rows. Clicks in the 3D view
+**Symmetry** panel's Symmetrize buttons. Clicks in the 3D view
 still don't select while a tool is on: select first, then pick the tool.
 
 ## Common tasks

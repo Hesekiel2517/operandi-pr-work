@@ -22,7 +22,8 @@ Chamfer Edit and the one-shot edge commands.
   `edge_crease.rs`, `edge_zip.rs`, `diagonal_redirect.rs`.
 - `edge_slide_duplicate.rs`: Slide's Duplicate (a copy slid off the
   edges, cut into the rails through `edge_insert.rs`).
-- `bridge.rs`, `bridge_editor.rs`, `bridge_commands.rs`: Bridge.
+- `bridge.rs`, `bridge_editor.rs`, `bridge_commands.rs`: Bridge;
+  `bridge/bridge_curve.rs` joins a face to a curve (#1868).
 - `chamfer.rs`: Chamfer Edit (rework an existing bevel's width and shape).
 
 ## Testing

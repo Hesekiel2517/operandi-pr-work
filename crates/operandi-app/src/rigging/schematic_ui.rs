@@ -66,7 +66,7 @@ pub(crate) struct SchematicView {
     pub(super) canvas: crate::node_canvas::gesture::CanvasState,
     /// The nodes and wires selected on the canvas, for the session
     /// (NG-160..165; Delete deletes the nodes, NG-200).
-    pub(super) selected_nodes: BTreeSet<String>,
+    pub(crate) selected_nodes: BTreeSet<String>,
     /// The Mesh Stack level this panel shows, when it shows one (plan
     /// 4.1, `items/stack_canvas.rs`).
     pub(crate) stack: super::stack_canvas::StackLevel,

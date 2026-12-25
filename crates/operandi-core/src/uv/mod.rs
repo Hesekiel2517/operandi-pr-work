@@ -21,6 +21,7 @@ pub mod uv_peel;
 pub mod uv_pipe;
 pub mod uv_project;
 pub mod uv_relax;
+pub(crate) mod uv_run;
 pub mod uv_seams;
 pub mod uv_straighten;
 pub mod uv_symmetry;

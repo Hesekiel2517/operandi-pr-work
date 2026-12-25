@@ -49,10 +49,14 @@ pub enum ForceType {
     Turbulence,
     /// Towards the nearest point of a mesh's surface.
     Surface,
+    /// Air moving as a Smoke Domain's air moves; pulls everything in the
+    /// domain to the smoke's speed (`scene-features/flow_force.feature`,
+    /// PHYS-Q50).
+    Flow,
 }
 
 impl ForceType {
-    pub const ALL: [ForceType; 8] = [
+    pub const ALL: [ForceType; 9] = [
         ForceType::Directional,
         ForceType::Wind,
         ForceType::Radial,
@@ -61,6 +65,7 @@ impl ForceType {
         ForceType::Vortex,
         ForceType::Turbulence,
         ForceType::Surface,
+        ForceType::Flow,
     ];
     pub fn word(self) -> &'static str {
         match self {
@@ -72,6 +77,7 @@ impl ForceType {
             ForceType::Vortex => "vortex",
             ForceType::Turbulence => "turbulence",
             ForceType::Surface => "surface",
+            ForceType::Flow => "flow",
         }
     }
     pub fn label(self) -> &'static str {
@@ -84,6 +90,7 @@ impl ForceType {
             ForceType::Vortex => "Vortex",
             ForceType::Turbulence => "Turbulence",
             ForceType::Surface => "Surface",
+            ForceType::Flow => "Smoke Flow",
         }
     }
     pub fn from_word(word: &str) -> Option<Self> {
@@ -98,7 +105,7 @@ impl ForceType {
     /// What its strength means, for the panel.
     pub fn strength_unit(self, per_mass: bool) -> &'static str {
         match (self, per_mass) {
-            (ForceType::Wind, _) => "1/s",
+            (ForceType::Wind | ForceType::Flow, _) => "1/s",
             (ForceType::Drag, true) => "1/s",
             (ForceType::Drag, false) => "N·s/m",
             (_, true) => "m/s²",
@@ -242,6 +249,10 @@ pub struct PhysicsForce {
     /// version 190, PHYS-Q42). `None` pushes everything fully.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_value: Option<String>,
+    /// Smoke Flow: the Smoke Domain item whose air it moves with
+    /// (`scene-features/flow_force.feature`, PHYS-Q50).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub domain: Option<u64>,
 }
 
 impl Default for PhysicsForce {
@@ -265,6 +276,7 @@ impl Default for PhysicsForce {
             enabled: true,
             surface: None,
             by_value: None,
+            domain: None,
         }
     }
 }
@@ -298,6 +310,8 @@ impl PhysicsForce {
                 f.strength = 10.0;
                 f.softening = 0.05;
             }
+            // Close behind the air: sparks and ash ride a plume.
+            ForceType::Flow => f.strength = 10.0,
         }
         f
     }
@@ -326,6 +340,8 @@ pub enum ForceEdit {
     Surface(Option<u64>),
     /// Scale by Value: a value name, or `None` for a full push.
     ByValue(Option<String>),
+    /// Smoke Flow: the Smoke Domain item it reads.
+    Domain(Option<u64>),
 }
 
 impl ForceEdit {
@@ -349,6 +365,7 @@ impl ForceEdit {
             ForceEdit::Enabled(_) => "Force Enabled",
             ForceEdit::Surface(_) => "Force Surface",
             ForceEdit::ByValue(_) => "Scale by Value",
+            ForceEdit::Domain(_) => "Flow Domain",
         }
     }
 
@@ -416,6 +433,7 @@ impl ForceEdit {
             ForceEdit::Enabled(v) => f.enabled = *v,
             ForceEdit::Surface(v) => f.surface = *v,
             ForceEdit::ByValue(v) => f.by_value = v.clone(),
+            ForceEdit::Domain(v) => f.domain = *v,
         }
     }
 }
@@ -467,6 +485,16 @@ impl Scene {
         item.common.physics = Some(Box::new(PhysicsData::Force(PhysicsForce::new(kind))));
         Ok(id)
     }
+}
+
+/// Whether a scene has a Smoke Flow force, or a force naming a Smoke
+/// Domain: an older Operandi doesn't know either
+/// (`scene-features/flow_force.feature`).
+pub(crate) fn has_flow_forces(scene: &Scene) -> bool {
+    scene
+        .physics_forces()
+        .filter_map(Item::physics_force)
+        .any(|f| f.kind == ForceType::Flow || f.domain.is_some())
 }
 
 /// What happened, for `Editor::physics_events` (stage 3 events).

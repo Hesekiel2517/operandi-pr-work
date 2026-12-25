@@ -106,6 +106,43 @@ fn growing_sand_falls_to_a_ground_far_below() {
     assert!(low > -5.05 && low < -4.9, "on the ground: {low}");
 }
 
+/// Water poured on a one-polygon ground, facing up or down, lies on it
+/// (it fell through: the liquid's grid saw only bodies with an inside).
+#[test]
+fn water_lies_on_a_flat_ground() {
+    for turn in [0.0, std::f64::consts::PI] {
+        let mut e = Editor::default();
+        let ground = add_ground(&mut e, 0.0);
+        e.scene.item_mut(ground).unwrap().transform.rotation = dvec3(turn, 0., 0.);
+        e.dispatch(Command::NewMesh).unwrap();
+        let item = e.scene.active_mut().unwrap();
+        item.mesh = cube_geometry(DVec3::ZERO, DVec3::splat(0.4))
+            .unwrap()
+            .into();
+        item.transform.translation = dvec3(0., 0.5, 0.);
+        let block = item.id;
+        ok(
+            &mut e,
+            &format!("operandi.physics.continuum.make item:{block} type:liquid"),
+        );
+        ok(&mut e, "operandi.physics.simulate frame:30");
+        let t = e.scene.time.rate.tick_of(30);
+        e.set_current_time(t, false).unwrap();
+        let scene = e.evaluated(Purpose::Final);
+        let world = scene.world_matrix(block).unwrap();
+        // Some of the splash runs off the ground's edges, 3 m out.
+        let on: Vec<DVec3> = (scene.item(block).unwrap().mesh.vertices.iter())
+            .map(|p| world.transform_point3(*p))
+            .filter(|p| p.x.abs() < 2.9 && p.z.abs() < 2.9)
+            .collect();
+        let low = on.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+        let high = on.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+        assert!(on.len() > 4000, "on the ground: {}", on.len());
+        assert!(low > -0.001 && low < 0.02, "on the ground: {low}");
+        assert!(high < 0.4, "it spread: {high}");
+    }
+}
+
 /// How high a 0.3 m wooden box dropped on a block of sand lies after 40
 /// frames.
 fn box_on_sand(push: bool) -> f64 {
