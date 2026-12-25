@@ -14,6 +14,7 @@ const COMMANDS_SHOWN: usize = 5;
 const CONVERTED_SHOWN: usize = 3;
 const ITEMS_SHOWN: usize = 6;
 const SHADER_ROWS_SHOWN: usize = 4;
+const WINDOWS_SHOWN: usize = 4;
 const OTHER_MODES_SHOWN: usize = 4;
 /// Rows a section shows on its own tab: more than anyone reads, few enough
 /// to lay out every frame.
@@ -24,6 +25,9 @@ const RECENT_SHOWN: usize = 4;
 /// Counting what a selection turns into walks the selection and the mesh
 /// once. Above this many elements the header leaves the number out.
 const COUNTED: usize = 200_000;
+
+/// The section of the panels, windows, layouts and files.
+pub(super) const WINDOWS: &str = "Panels, Layouts and Files";
 
 /// What a row does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +52,8 @@ pub(super) struct Row {
     /// At the right: the key, or Hidden / Locked.
     pub note: String,
     pub icon: RowIcon,
+    /// A kit's picture file, drawn instead of `icon`.
+    pub picture: Option<String>,
     /// Why it can't be picked now.
     pub why: Option<String>,
 }
@@ -178,12 +184,12 @@ impl Operandi {
         }
         let words = search::words(&open.text);
         let mut results = Results::default();
-        let mut elsewhere = None;
+        let mut after = None;
         if matches!(open.scope, Scope::All | Scope::Commands) {
             if words.is_empty() {
                 self.commands_untyped(open, &mut results);
             } else {
-                elsewhere = self.matching_commands(open, &words, &mut results);
+                after = Some(self.matching_commands(open, &words, &mut results));
             }
         }
         let typed = open.scope == Scope::All && !words.is_empty();
@@ -193,7 +199,7 @@ impl Operandi {
         if typed || open.scope == Scope::ShaderTree {
             matching_shader_rows(open, &words, &mut results);
         }
-        results.sections.extend(elsewhere);
+        results.sections.extend(after.into_iter().flatten());
         results.sections.retain(|s| !s.rows.is_empty());
         open.results = results;
         open.marked = open
@@ -233,14 +239,10 @@ impl Operandi {
         out.sections.push(section(&format!("{tab} commands"), own));
     }
 
-    /// Commands and Convert To; returns the commands that need another
-    /// mode, which come after the scene's sections.
-    fn matching_commands(
-        &self,
-        open: &Open,
-        words: &[String],
-        out: &mut Results,
-    ) -> Option<Section> {
+    /// Commands and Convert To; returns the panels, layouts and files, and
+    /// the commands that need another mode, which come after the scene's
+    /// sections.
+    fn matching_commands(&self, open: &Open, words: &[String], out: &mut Results) -> [Section; 2] {
         let mode = self.editor.scene.selection.mode;
         let recent = &self.panel_popovers.find.recent;
         let mut hits: Vec<_> = open
@@ -257,8 +259,13 @@ impl Operandi {
         hits.sort_unstable();
         let targets = conversions(mode);
         let (mut here, mut greyed, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
+        let mut windows = Vec::new();
         let mut converted: Vec<Vec<usize>> = vec![Vec::new(); targets.len()];
         for (.., i) in hits {
+            if open.commands[i].window {
+                windows.push(self.command_result(open, i, None));
+                continue;
+            }
             match self.place(&open.commands[i]) {
                 Place::Here(None) => here.push(self.command_result(open, i, None)),
                 Place::Here(why) => greyed.push(self.command_result(open, i, why)),
@@ -282,7 +289,11 @@ impl Operandi {
             }
         }
         elsewhere.truncate(shown(OTHER_MODES_SHOWN));
-        Some(section("Commands in other modes", elsewhere))
+        cut(&mut windows, shown(WINDOWS_SHOWN));
+        [
+            section(WINDOWS, windows),
+            section("Commands in other modes", elsewhere),
+        ]
     }
 
     fn converted_section(&self, open: &Open, to: Mode, commands: &[usize], max: usize) -> Section {
@@ -364,6 +375,7 @@ impl Operandi {
             kind: c.place.clone(),
             note: key.map(|k| input::display_chord(k)).unwrap_or_default(),
             icon: c.icon.map_or(RowIcon::None, RowIcon::Icon),
+            picture: c.picture.clone(),
             why,
         }
     }
@@ -387,6 +399,7 @@ impl Operandi {
                     (true, false) => String::new(),
                 },
                 icon: item_icons::row_icon(item),
+                picture: None,
                 why: None,
             })
             .collect();
@@ -411,6 +424,7 @@ fn matching_shader_rows(open: &Open, words: &[String], out: &mut Results) {
             kind: all[i].kind.clone(),
             note: if all[i].enabled { "" } else { "Off" }.into(),
             icon: RowIcon::Icon(all[i].icon),
+            picture: None,
             why: None,
         })
         .collect();
@@ -444,6 +458,7 @@ fn more(count: usize, scope: Scope) -> Row {
         kind: String::new(),
         note: String::new(),
         icon: RowIcon::None,
+        picture: None,
         why: None,
     }
 }

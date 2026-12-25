@@ -4,8 +4,9 @@
 //!
 //! - The sections always come in the same order: Commands (what fits the
 //!   selection mode), Convert To (the other component modes' commands, run
-//!   on the converted selection), Scene, Shader Tree, and last the commands
-//!   that need another mode, greyed with the reason.
+//!   on the converted selection), Scene, Shader Tree, the panels, layouts
+//!   and files, and last the commands that need another mode, greyed with
+//!   the reason.
 //! - It opens at the pointer (UIC-181) and stays until something is picked,
 //!   Esc, the key again or a click outside. Force Roll-Off (UIC-62) leaves
 //!   it alone: the pointer drifting off must not lose what was typed (the
@@ -14,10 +15,12 @@
 //!   list does, and shows it there: closed groups open, and the panel comes
 //!   to the front of its tabs.
 //!
-//! `catalog.rs` lists the commands, `search.rs` ranks and finds,
+//! `catalog.rs` lists the commands and `lists.rs` what kits add, the falloffs
+//! and the panels, layouts and files; `search.rs` ranks and finds,
 //! `results.rs` makes the sections, `run.rs` carries out a pick and
 //! `ui.rs` draws.
 mod catalog;
+mod lists;
 mod results;
 mod run;
 mod search;

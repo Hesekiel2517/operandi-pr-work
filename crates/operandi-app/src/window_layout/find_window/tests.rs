@@ -10,7 +10,9 @@
 //! 5. Hidden and locked items are found, marked and left as they are.
 //! 6. Every Shader Tree row is found with its group; a picked one is
 //!    selected and shown, its panel in front.
-//! 7. A scene of 100,000 items searches within a frame or two.
+//! 7. What kits add is found while they are on; falloffs, panels, layouts
+//!    and recent files are found too.
+//! 8. A scene of 100,000 items searches within a frame or two.
 use super::results::{Pick, Row, Section};
 use super::ui::RECTS;
 use super::*;
@@ -725,5 +727,170 @@ fn print_what_find_lists() {
                 }
             }
         }
+    }
+}
+
+/// Copies the example kit `id` into the Kits folder of `root` and turns it
+/// on for the next launch.
+fn add_example_kit(root: &std::path::Path, id: &str) {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/kits")
+        .join(id);
+    let mut folders = vec![(from, root.join("Kits").join(id))];
+    while let Some((from, to)) = folders.pop() {
+        std::fs::create_dir_all(&to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap().flatten() {
+            let to = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                folders.push((entry.path(), to));
+            } else {
+                std::fs::copy(entry.path(), to).unwrap();
+            }
+        }
+    }
+    let path = root.join("kits.toml");
+    let mut state = operandi_core::kit_folder::KitState::read(&path);
+    state.known.insert(id.into());
+    state.enabled.insert(id.into());
+    state.write(&path).unwrap();
+}
+
+#[test]
+fn what_a_kit_adds_is_found_while_it_is_on() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let root = crate::layouts_tests::data_root();
+    let kits = ["block_shop", "line_up", "mesh_toys"];
+    for id in kits {
+        add_example_kit(&root, id);
+    }
+    let ctx = Context::default();
+    let mut a = crate::layouts_tests::launch(&root, &ctx);
+    a.load_kits();
+    crate::layouts_tests::frames(&mut a, &ctx, 3);
+    let mut t = Test { a, ctx };
+    t.frame(vec![Event::PointerMoved(AT)]);
+    t.open();
+    let from_kits = |t: &Test| -> Vec<(String, String, bool)> {
+        let all = t.find().commands.iter();
+        all.filter(|c| {
+            ["Block Shop", "Line Up", "Mesh Toys"]
+                .iter()
+                .any(|k| c.place.contains(k))
+                || c.name == "Line Up"
+        })
+        .map(|c| (c.name.clone(), c.place.clone(), c.picture.is_some()))
+        .collect()
+    };
+    let found = from_kits(&t);
+    let has = |name: &str, place: &str| found.iter().any(|(n, p, _)| n == name && p == place);
+    assert!(has("New Blockout", "Block Shop"), "a button of its tab");
+    assert!(has("Open Panel", "Line Up"), "its menu entry");
+    assert!(has("Line Up", "Panel"), "its panel");
+    assert!(
+        has("Ripple", "Mesh Stack, Mesh Toys"),
+        "its Mesh Stack step"
+    );
+
+    let button = found.iter().find(|(n, ..)| n == "New Blockout");
+    assert!(button.unwrap().2, "with the kit's own picture");
+
+    // A pick runs it.
+    let meshes = t.a.editor.scene.items.len();
+    t.search("blockout");
+    t.pick("Commands", "New Blockout");
+    assert_eq!(t.a.editor.scene.items.len(), meshes + 1);
+
+    for id in kits {
+        t.a.execute(&format!("operandi.kit.disable id:{id}"));
+    }
+    t.frame(vec![]);
+    t.open();
+    assert_eq!(from_kits(&t), []);
+}
+
+#[test]
+fn a_kits_falloff_is_found_with_operandis_own() {
+    let mut t = Test::opened(Mode::Polygon);
+    // Each falloff's row sets that falloff.
+    for (kind, _) in t.a.falloff_types() {
+        if !t.is_open() {
+            t.open();
+        }
+        t.search(&format!("{} falloff", kind.label()));
+        t.pick("Commands", kind.label());
+        let now = t.a.editor.spatial_falloff.expect("a falloff");
+        assert_eq!(now.label(), kind.label());
+    }
+    let (_on, name) = crate::deformers::kit_falloff_tests::turn_on("find_falloff");
+    t.open();
+    t.search("box falloff");
+    let i = t
+        .find()
+        .commands
+        .iter()
+        .position(|c| c.line == format!("Falloff {name}"));
+    assert_eq!(
+        t.find().commands[i.expect("listed")].place,
+        "Falloff, Box Falloff"
+    );
+}
+
+#[test]
+fn panels_layouts_and_recent_files_have_a_section_of_their_own() {
+    use super::results::WINDOWS;
+    let mut a = box_app();
+    a.recent_scenes = vec![
+        "/scenes/Old Barn.opscene".into(),
+        "/scenes/Tractor.opscene".into(),
+    ];
+    let mut t = Test::of(a);
+    t.open();
+    t.search("statistics");
+    let rows = &t.section(WINDOWS).rows;
+    assert_eq!(
+        (rows[0].name.as_str(), rows[0].kind.as_str()),
+        ("Statistics", "Panel")
+    );
+    assert_eq!(rows.iter().filter(|r| r.name == "Statistics").count(), 1);
+    t.pick(WINDOWS, "Statistics");
+    assert!(t.a.front_panel(PanelKind::Statistics));
+    assert!(t.a.panel_popovers.find.recent.is_empty(), "not a command");
+
+    t.open();
+    t.search("barn");
+    let row = &t.section(WINDOWS).rows[0];
+    assert_eq!(
+        (row.name.as_str(), row.kind.as_str()),
+        ("Old Barn.opscene", "Recent Scene")
+    );
+    let layout = t.a.layouts.names().into_iter().next().expect("a layout");
+    t.search(&layout);
+    assert!(
+        t.section(WINDOWS)
+            .rows
+            .iter()
+            .any(|r| r.kind == "Layout" && r.name == layout)
+    );
+
+    // Picking an open window keeps it open.
+    for _ in 0..2 {
+        if !t.is_open() {
+            t.open();
+        }
+        t.search("preset browser");
+        let commands = &t.find().commands;
+        let window = commands.iter().find(|c| c.place == "Window" && c.window);
+        let line = window.expect("a window").line.clone();
+        t.a.execute(&line);
+        let hash = line
+            .split("hash:")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap();
+        assert!(t.a.palette_shown(hash), "{line}");
     }
 }

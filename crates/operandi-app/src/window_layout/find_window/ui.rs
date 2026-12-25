@@ -339,7 +339,19 @@ fn find_row(ui: &mut Ui, row: &Row, marked: bool, words: &[String]) -> Done {
         pos2(rect.left() + 4. + ROW_ICON / 2., rect.center().y),
         Vec2::splat(ROW_ICON),
     );
-    paint_icon(ui, icon, &row.icon, live);
+    let picture = row.picture.as_deref();
+    match picture.and_then(|path| crate::kit_ui::kit_icon(ui.ctx(), path)) {
+        Some(picture) => {
+            let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
+            let tint = if live {
+                Color32::WHITE
+            } else {
+                Color32::WHITE.gamma_multiply(0.4)
+            };
+            ui.painter().image(picture.id(), icon, uv, tint);
+        }
+        None => paint_icon(ui, icon, &row.icon, live),
+    }
 
     let mut framed = false;
     let mut right = rect.right() - 6.;
