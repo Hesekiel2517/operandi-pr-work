@@ -416,6 +416,10 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "followFrequency" => ClothEdit::Follow(FollowEdit::Frequency(number(a)?)),
         "followDamping" => ClothEdit::Follow(FollowEdit::Damping(number(a)?)),
         "followMap" => ClothEdit::Follow(FollowEdit::Map(text(a)?)),
+        "followBones" => {
+            ClothEdit::Follow(FollowEdit::Bones(crate::physics_cloth_follow::bone_ids(a)?))
+        }
+        "followBoneMargin" => ClothEdit::Follow(FollowEdit::BoneMargin(number(a)?)),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)

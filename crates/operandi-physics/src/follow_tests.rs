@@ -30,6 +30,7 @@ fn follow(frames: Vec<Vec<Vec3>>, frequency: f32, damping: f32) -> FollowDesc {
         weights: Vec::new(),
         first_frame: 1,
         frames,
+        bones: Vec::new(),
     }
 }
 
@@ -197,4 +198,81 @@ fn a_followed_run_resumes_exactly() {
     let no = std::sync::atomic::AtomicBool::new(false);
     loaded.advance_to(end, &no, |_| {}).unwrap();
     assert_eq!(cloth(&loaded, end), cloth(&straight, end));
+}
+
+/// A solid 40 cm box with a 12 cm bone box in its middle that slides
+/// 0.5 m along X over the first second and then stops; no Follow spring.
+fn boned_box() -> (ClothDesc, FollowBone) {
+    let (points, triangles) = box_points(2);
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles);
+    let mut s = SolidDesc::new(0.08);
+    s.stiffness = 5.0e4;
+    desc.extensions.push(s.extension());
+    let last = 3 * SECOND;
+    let slide = |f: i32| 0.5 * ((f - 1) as f32 / SECOND as f32).min(1.0);
+    let (bone_points, bone_triangles) = boxed(1, [0.12; 3], [0.0, 1.0, 0.0]);
+    let bone = FollowBone {
+        triangles: bone_triangles,
+        frames: slid(&bone_points, last, slide),
+        margin: 0.0,
+    };
+    let mut f = follow(slid(&points, last, |_| 0.0), 0.0, 0.0);
+    f.bones.push(bone.clone());
+    desc.extensions.push(f.extension());
+    desc.gravity_scale = 0.0;
+    desc.drag_normal = 0.0;
+    desc.drag_tangent = 0.0;
+    desc.substeps = 10;
+    desc.damping = 1.0;
+    (desc, bone)
+}
+
+#[test]
+fn a_bone_inside_holds_its_flesh_and_carries_the_rest() {
+    let (desc, _) = boned_box();
+    let n = desc.points.len();
+    let last = 3 * SECOND;
+    let sim = run(scene(desc, last), last);
+    let start = cloth(&sim, 1);
+    // The interior points inside the bone at the start.
+    let inside: Vec<usize> = (n..start.positions.len())
+        .filter(|&i| {
+            start.positions[i]
+                .iter()
+                .zip([0.0, 1.0, 0.0])
+                .all(|(v, c)| (v - c).abs() < 0.06)
+        })
+        .collect();
+    assert!(!inside.is_empty(), "the fill has points inside the bone");
+    let mid = cloth(&sim, SECOND / 2 + 1);
+    let moved = 0.5 * (SECOND / 2) as f32 / SECOND as f32;
+    for &i in &inside {
+        let dx = mid.positions[i][0] - start.positions[i][0];
+        assert!(
+            (dx - moved).abs() < 1e-3,
+            "held exactly by the bone: {dx} vs {moved}"
+        );
+    }
+    // The skin isn't held: it swings round the bone on its own.
+    let swing = (2..=SECOND)
+        .map(|f| {
+            let bone = 0.5 * (f - 1) as f32 / SECOND as f32;
+            (mean_x(&cloth(&sim, f).positions[..n]) - bone).abs()
+        })
+        .fold(0.0, f32::max);
+    assert!(swing > 0.003, "the skin moves on its own: {swing}");
+    let _ = mid;
+    let end = mean_x(&cloth(&sim, last).positions[..n]);
+    assert!((end - 0.5).abs() < 0.05, "the flesh came along: {end}");
+}
+
+#[test]
+fn a_bone_has_to_match_its_frames() {
+    let (mut desc, mut bone) = boned_box();
+    bone.frames.pop();
+    let e = desc.extensions.last_mut().unwrap();
+    let mut f: FollowDesc = e.read().unwrap();
+    f.bones = vec![bone];
+    *e = f.extension();
+    assert!(Simulation::new(scene(desc, 5)).is_err());
 }

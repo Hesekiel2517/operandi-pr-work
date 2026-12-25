@@ -2,28 +2,37 @@
 //! pull the cloth or solid toward its item's own animation (keys, skin,
 //! morphs, Mesh Stack) with a damped spring, so flesh moves with the rig
 //! and jiggles where its Follow map is weak (core:
-//! `physics_cloth_follow.rs`). Every edit is `ClothEdit::Follow`, the
-//! same as `operandi.physics.cloth.set
-//! attr:follow|followFrequency|followDamping|followMap` (UIC-225).
+//! `physics_cloth_follow.rs`). Bones are closed meshes inside the flesh
+//! that hold the points round them exactly. Every edit is
+//! `ClothEdit::Follow`, the same as `operandi.physics.cloth.set
+//! attr:follow|followFrequency|followDamping|followMap|followBones|followBoneMargin`
+//! (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q15).
 use crate::physics_force_ui::RowLights;
 use crate::unavailable::Gate;
 use crate::*;
 use operandi_core::physics_cloth::{ClothEdit, ClothSettings};
 use operandi_core::physics_cloth_follow::{
-    FollowAnimation, FollowEdit, MAX_DAMPING, MAX_FREQUENCY,
+    FollowAnimation, FollowEdit, MAX_BONE_MARGIN, MAX_DAMPING, MAX_FREQUENCY,
 };
 
 const FOLLOW_OFF: &str = "Switch Follow Animation on first";
 
-/// Follow Animation, Frequency, Damping, Map. `maps` are the mesh's
-/// one-value maps (weight maps) by name.
+/// What the Follow rows choose from: the mesh's one-value maps (weight
+/// maps) by name, and the other mesh items that can be bones.
+pub(crate) struct FollowChoices {
+    pub maps: Vec<String>,
+    pub meshes: Vec<(u64, String)>,
+}
+
+/// Follow Animation, Frequency, Damping, Map, then the bones.
 pub(crate) fn follow_rows(
     ui: &mut Ui,
     next: &mut ClothSettings,
-    maps: &[String],
+    choices: &FollowChoices,
     light: RowLights,
 ) {
+    let maps = &choices.maps;
     let new = FollowAnimation::default();
     let f = &mut next.follow;
     light(&["clothFollow"], f.on != new.on);
@@ -57,7 +66,65 @@ pub(crate) fn follow_rows(
                  the animation, lower swings looser, 0 is free. Without the map every point is \
                  pulled by the full spring",
             );
+        bone_rows(ui, f, &choices.meshes);
     });
+}
+
+/// Each bone with Remove, a mesh to add as a bone, and Bone Margin.
+fn bone_rows(ui: &mut Ui, f: &mut FollowAnimation, meshes: &[(u64, String)]) {
+    let name = |id: u64| {
+        (meshes.iter().find(|m| m.0 == id)).map_or_else(|| "(gone)".into(), |m| m.1.clone())
+    };
+    let mut gone = None;
+    for &bone in &f.bones {
+        ui.horizontal(|ui| {
+            ui.label(format!("Bone: {}", name(bone)));
+            if ui.small_button("Remove").clicked() {
+                gone = Some(bone);
+            }
+        });
+    }
+    if let Some(bone) = gone {
+        f.bones.retain(|b| *b != bone);
+    }
+    let free: Vec<&(u64, String)> = meshes.iter().filter(|m| !f.bones.contains(&m.0)).collect();
+    if let Some(first) = free.first() {
+        let key = ui.id().with("cloth-follow-bone");
+        let mut pick: u64 = ui.data(|d| d.get_temp(key)).unwrap_or(first.0);
+        if !free.iter().any(|m| m.0 == pick) {
+            pick = first.0;
+        }
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("cloth-follow-bone")
+                .selected_text(name(pick))
+                .width(120.)
+                .show_ui(ui, |ui| {
+                    for (id, label) in &free {
+                        ui.selectable_value(&mut pick, *id, label);
+                    }
+                });
+            if ui
+                .button("Add Bone")
+                .on_hover_text(
+                    "A closed mesh inside the flesh, such as a bone or a skull: the points in it \
+                     or near it move exactly with it, the rest is carried along",
+                )
+                .clicked()
+            {
+                f.bones.push(pick);
+            }
+        });
+        ui.data_mut(|d| d.insert_temp(key, pick));
+    }
+    number(
+        ui,
+        "Bone Margin",
+        &mut f.bone_margin,
+        0.002,
+        MAX_BONE_MARGIN,
+        " m",
+    )
+    .on_hover_text("Points this close outside a bone are held by it too");
 }
 
 /// A number row with a unit, 0 to `max`.
@@ -88,8 +155,19 @@ pub(crate) fn follow_change(old: &FollowAnimation, new: &FollowAnimation) -> Opt
         (old.frequency != new.frequency).then_some(FollowEdit::Frequency(new.frequency)),
         (old.damping != new.damping).then_some(FollowEdit::Damping(new.damping)),
         (old.map != new.map).then(|| FollowEdit::Map(new.map.clone())),
+        (old.bones != new.bones).then(|| FollowEdit::Bones(new.bones.clone())),
+        (old.bone_margin != new.bone_margin).then_some(FollowEdit::BoneMargin(new.bone_margin)),
     ];
     edits.into_iter().flatten().next().map(ClothEdit::Follow)
+}
+
+/// The mesh items other than `own` with polygons, the ones that can be
+/// bones, by id and name.
+pub(crate) fn bone_meshes(scene: &operandi_core::Scene, own: u64) -> Vec<(u64, String)> {
+    (scene.items.iter())
+        .filter(|i| i.id != own && !i.mesh.faces.is_empty())
+        .map(|i| (i.id, i.name.clone()))
+        .collect()
 }
 
 /// The names of `mesh`'s one-value maps, the ones Follow can read.

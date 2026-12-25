@@ -51,8 +51,12 @@ impl Operandi {
             crate::physics_cloth_solid_ui::solid_rows(ui, &mut next, &light);
         });
         crate::form::rows::section(ui, "Follow Animation", false, |ui| {
-            let maps = crate::physics_cloth_follow_ui::weight_maps(&item.mesh);
-            crate::physics_cloth_follow_ui::follow_rows(ui, &mut next, &maps, &light);
+            use crate::physics_cloth_follow_ui as follow;
+            let choices = follow::FollowChoices {
+                maps: follow::weight_maps(&item.mesh),
+                meshes: follow::bone_meshes(&self.editor.scene, item.id),
+            };
+            follow::follow_rows(ui, &mut next, &choices, &light);
         });
         crate::form::rows::section(ui, "Air", false, |ui| {
             air_rows(ui, &mut next, &light);

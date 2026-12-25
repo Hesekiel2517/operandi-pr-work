@@ -27,6 +27,8 @@ pub const DAMPING: f64 = 0.3;
 pub const MAX_FREQUENCY: f64 = 1000.0;
 /// The most damping (well past settling without overshoot at 1).
 pub const MAX_DAMPING: f64 = 10.0;
+/// The widest Bone Margin, metres.
+pub const MAX_BONE_MARGIN: f64 = 10.0;
 
 /// A cloth's pull toward its animation. Left out of the file while it is
 /// the default.
@@ -43,6 +45,13 @@ pub struct FollowAnimation {
     /// exactly with the animation, lower swings looser, 0 is free).
     /// Missing from the mesh: every point is pulled by the full spring.
     pub map: String,
+    /// Closed meshes that move with the rig (bones, a skull, a jaw):
+    /// the flesh inside them, or within Bone Margin of them, moves
+    /// exactly with them. Left out of the file while empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bones: Vec<u64>,
+    /// How far outside a bone flesh is still held, metres.
+    pub bone_margin: f64,
 }
 
 impl Default for FollowAnimation {
@@ -52,6 +61,8 @@ impl Default for FollowAnimation {
             frequency: FREQUENCY,
             damping: DAMPING,
             map: FOLLOW_MAP.to_string(),
+            bones: Vec::new(),
+            bone_margin: 0.0,
         }
     }
 }
@@ -69,6 +80,8 @@ pub enum FollowEdit {
     Frequency(f64),
     Damping(f64),
     Map(String),
+    Bones(Vec<u64>),
+    BoneMargin(f64),
 }
 
 impl FollowEdit {
@@ -78,6 +91,8 @@ impl FollowEdit {
             FollowEdit::Frequency(_) => "Follow Frequency",
             FollowEdit::Damping(_) => "Follow Damping",
             FollowEdit::Map(_) => "Follow Map",
+            FollowEdit::Bones(_) => "Follow Bones",
+            FollowEdit::BoneMargin(_) => "Bone Margin",
         }
     }
 
@@ -98,6 +113,8 @@ impl FollowEdit {
                 Err("Name the Follow weight map".into())
             }
             FollowEdit::Map(_) => Ok(()),
+            FollowEdit::BoneMargin(v) => between("Bone Margin", *v, MAX_BONE_MARGIN),
+            FollowEdit::Bones(_) => Ok(()),
         }
     }
 
@@ -107,6 +124,13 @@ impl FollowEdit {
             FollowEdit::Frequency(v) => f.frequency = *v,
             FollowEdit::Damping(v) => f.damping = *v,
             FollowEdit::Map(v) => f.map = v.trim().to_string(),
+            FollowEdit::Bones(v) => {
+                let mut v = v.clone();
+                v.sort_unstable();
+                v.dedup();
+                f.bones = v;
+            }
+            FollowEdit::BoneMargin(v) => f.bone_margin = *v,
         }
     }
 
@@ -117,6 +141,8 @@ impl FollowEdit {
             "followFrequency": f.frequency,
             "followDamping": f.damping,
             "followMap": f.map,
+            "followBones": f.bones,
+            "followBoneMargin": f.bone_margin,
         })
     }
 }
@@ -145,6 +171,32 @@ pub fn follow_weights(mesh: &crate::Mesh, name: &str) -> Vec<f32> {
     out
 }
 
+/// The bone items of `followBones`'s value: an id, a list of ids, or
+/// their text ("3, 5"); empty or null clears them.
+pub(crate) fn bone_ids(a: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<u64>> {
+    use serde_json::Value;
+    let bad = || "followBones takes item ids".to_string();
+    let one = |v: &Value| -> Result<u64> {
+        match v {
+            Value::Number(n) => n.as_u64().ok_or_else(bad),
+            Value::String(s) => s.trim().parse().map_err(|_| bad()),
+            _ => Err(bad()),
+        }
+    };
+    match a.get("value") {
+        None => Err("value is missing".into()),
+        Some(Value::Null) => Ok(Vec::new()),
+        // A command line spells "no bones" as text.
+        Some(Value::String(s)) if matches!(s.trim(), "null" | "none") => Ok(Vec::new()),
+        Some(Value::Array(list)) => list.iter().map(one).collect(),
+        Some(Value::String(s)) => (s.split([',', ' ']))
+            .filter(|p| !p.is_empty())
+            .map(|p| p.parse().map_err(|_| bad()))
+            .collect(),
+        Some(v) => Ok(vec![one(v)?]),
+    }
+}
+
 #[cfg(feature = "physics")]
 pub(crate) use sampler::add_follow;
 
@@ -170,6 +222,10 @@ mod sampler {
         let item = scene.item(id).ok_or("the cloth item is gone")?;
         let weights = follow_weights(&item.mesh, &follow.map);
         let frames = animated_points(scene, id, (first, last))?;
+        let bones = (follow.bones.iter())
+            .filter(|&&b| b != id)
+            .map(|&b| bone(scene, b, follow.bone_margin, (first, last)))
+            .collect::<Result<Vec<_>>>()?;
         if frames[0].len() != cloth.points.len() {
             return Err("Follow Animation: the animation changes the mesh's points".into());
         }
@@ -180,9 +236,33 @@ mod sampler {
             weights,
             first_frame: first,
             frames,
+            bones,
         };
         cloth.extensions.push(desc.extension());
         Ok(())
+    }
+
+    /// Bone item `id` as the solver takes it: its triangles and its
+    /// points once per frame.
+    fn bone(scene: &Scene, id: u64, margin: f64, range: (i32, i32)) -> Result<op::FollowBone> {
+        let item = scene.item(id).ok_or("a Follow bone is gone")?;
+        let mesh = &item.mesh;
+        let mut triangles = Vec::new();
+        for (f, face) in mesh.faces.iter().enumerate() {
+            if mesh.is_polyline(f) || face.vertices.len() < 3 {
+                continue;
+            }
+            let v = &face.vertices;
+            triangles.extend(v[1..].windows(2).map(|pair| [v[0], pair[0], pair[1]]));
+        }
+        if triangles.is_empty() {
+            return Err(format!("the Follow bone {} has no polygons", item.name));
+        }
+        Ok(op::FollowBone {
+            triangles,
+            frames: animated_points(scene, id, range)?,
+            margin: margin as f32,
+        })
     }
 
     /// Item `id`'s points in world space, once per frame from `first` to

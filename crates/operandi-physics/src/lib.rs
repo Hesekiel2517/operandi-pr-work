@@ -68,6 +68,7 @@ mod flip_thin;
 mod flip_values;
 mod flip_viscosity;
 mod flip_world;
+mod follow_bones;
 mod follow_extension;
 #[cfg(test)]
 mod follow_tests;
@@ -153,6 +154,7 @@ pub use flip::{
     MAX_FLIP_VISCOSITY, MAX_FLIP_VOXELS, MAX_LIQUID_DENSITY, MAX_NARROW_BAND, MIN_LIQUID_DENSITY,
     WATER_DENSITY,
 };
+pub use follow_bones::FollowBone;
 pub use follow_extension::FollowDesc;
 pub use forces::{
     FalloffCurve, FalloffRegion, ForceDesc, ForceFalloff, ForceId, ForceKind, ForceSurface,

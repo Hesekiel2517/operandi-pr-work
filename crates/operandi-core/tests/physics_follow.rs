@@ -268,3 +268,85 @@ fn follow_settings_undo_check_query_and_save() {
     assert_eq!(c.follow.map, physics_cloth_follow::FOLLOW_MAP);
     assert!(c.follow.on);
 }
+
+/// A 40 cm solid box with a 12 cm bone box inside, the bone parented
+/// to a locator keyed 0.5 m along X over frames 1 to 12.
+fn boned_solid() -> (Editor, u64, u64) {
+    let mut e = Editor::default();
+    let add = |e: &mut Editor, name: &str, size: f64| {
+        e.dispatch(Command::NewMesh).unwrap();
+        let item = e.scene.active_mut().unwrap();
+        item.name = name.into();
+        item.mesh = cube_geometry(DVec3::ZERO, DVec3::splat(size))
+            .unwrap()
+            .into();
+        item.transform.translation = DVec3::new(0., 1., 0.);
+        item.id
+    };
+    let flesh = add(&mut e, "Flesh", 0.4);
+    let bone = add(&mut e, "Bone", 0.12);
+    for (frame, x) in [(1, 0.0), (12, 0.5)] {
+        ok(
+            &mut e,
+            &format!("operandi.key.add channel:{bone}:pos.X frame:{frame} value:{x}"),
+        );
+    }
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.make item:{flesh} preset:solidBody"),
+    );
+    for set in [
+        "attr:tetSize value:0.08".to_string(),
+        "attr:follow value:true".to_string(),
+        "attr:followFrequency value:0".to_string(),
+        format!("attr:followBones value:{bone}"),
+        "attr:gravityScale value:0".to_string(),
+        "attr:drag value:0".to_string(),
+        "attr:dragAlong value:0".to_string(),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.cloth.set item:{flesh} {set}"),
+        );
+    }
+    (e, flesh, bone)
+}
+
+#[test]
+fn a_bone_inside_carries_the_flesh_round_it() {
+    let (mut e, flesh, _) = boned_solid();
+    ok(&mut e, "operandi.physics.simulate frame:60");
+    let mean_x = |p: &[DVec3]| p.iter().map(|q| q.x).sum::<f64>() / p.len() as f64;
+    let start = mean_x(&shown_at(&mut e, flesh, 1));
+    let end = mean_x(&shown_at(&mut e, flesh, 60));
+    assert!(start.abs() < 1e-3, "starts where it is: {start}");
+    assert!(
+        (end - 0.5).abs() < 0.05,
+        "the bone took the flesh along: {end}"
+    );
+}
+
+#[test]
+fn follow_bones_set_list_and_clear() {
+    let (mut e, flesh, bone) = boned_solid();
+    let q = answer(&mut e, "operandi.physics.query");
+    assert_eq!(
+        q["cloths"][0]["followAnimation"]["followBones"],
+        serde_json::json!([bone])
+    );
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{flesh} attr:followBoneMargin value:0.02"),
+    );
+    let why = err(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{flesh} attr:followBones value:x"),
+    );
+    assert!(why.contains("item ids"), "{why}");
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{flesh} attr:followBones value:null"),
+    );
+    let c = e.scene.item(flesh).unwrap().cloth().unwrap();
+    assert!(c.follow.bones.is_empty() && c.follow.bone_margin == 0.02);
+}

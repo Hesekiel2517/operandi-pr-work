@@ -34,6 +34,7 @@ use crate::cloth_extension::{
     ClothExtension, ClothExtensionDesc, ClothExtensionFrame, ClothSubstep,
 };
 use crate::error::{PhysicsError, Result};
+use crate::follow_bones::{FollowBone, Held};
 use crate::setup::Vec3;
 
 /// The kind name a cloth lists Follow Animation by. Never changes once a
@@ -64,6 +65,10 @@ pub struct FollowDesc {
     /// Per whole frame from `first_frame`, every mesh point's animated
     /// place, world space.
     pub frames: Vec<Vec<Vec3>>,
+    /// Closed meshes moving with the rig that hold the flesh inside or
+    /// near them exactly (`follow_bones.rs`), on the same frames.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bones: Vec<FollowBone>,
 }
 
 impl FollowDesc {
@@ -111,6 +116,9 @@ impl FollowDesc {
         if !self.weights.iter().all(|w| w.is_finite()) {
             return bad("a weight isn't finite");
         }
+        for bone in &self.bones {
+            bone.validate(id, self.frames.len())?;
+        }
         Ok(())
     }
 }
@@ -122,6 +130,7 @@ pub(crate) fn make(desc: &ClothExtensionDesc) -> Result<Box<dyn ClothExtension>>
         added: Vec::new(),
         weight: Vec::new(),
         unweighted: true,
+        held: Vec::new(),
     }))
 }
 
@@ -143,6 +152,8 @@ struct Follow {
     weight: Vec<f32>,
     /// No weights were given: every point springs at the full frequency.
     unweighted: bool,
+    /// The points the bones hold, in point order.
+    held: Vec<Held>,
 }
 
 impl Follow {
@@ -155,6 +166,13 @@ impl Follow {
         };
         let (a, b) = (at(frame - 1), at(frame));
         a + (b - a) * t
+    }
+
+    /// The frame indices of the step into `frame`.
+    fn step(&self, frame: i32) -> (usize, usize) {
+        let last = self.desc.frames.len() as i32 - 1;
+        let k = |f: i32| (f - self.desc.first_frame).clamp(0, last) as usize;
+        (k(frame - 1), k(frame))
     }
 
     /// Point `i`'s target `t` through the step into `frame`.
@@ -197,6 +215,8 @@ impl ClothExtension for Follow {
             .map(|a| a.by.iter().map(|&(j, w)| mesh_weight(j as usize) * w).sum())
             .collect();
         self.weight.extend(added_weights);
+        let rest: Vec<Vector> = cloth.points.iter().map(|&p| p.into()).collect();
+        self.held = crate::follow_bones::bind(&rest, &self.desc.bones);
         Ok(())
     }
 
@@ -242,13 +262,20 @@ impl ClothExtensionFrame for FollowFrame<'_> {
         let f = self.follow;
         // Where the substep began, as a share of the frame.
         let t0 = std::mem::replace(&mut self.t, s.t);
+        let step = f.step(s.frame);
+        let mut next_held = f.held.iter().peekable();
         let omega = std::f32::consts::TAU * f.desc.frequency;
-        if omega <= 0.0 || s.h <= 0.0 {
-            return;
-        }
         for i in 0..s.x.len().min(f.weight.len()) {
+            if s.inv_mass.get(i).is_none_or(|m| *m <= 0.0) {
+                continue;
+            }
+            while next_held.next_if(|h| (h.point as usize) < i).is_some() {}
+            if let Some(h) = next_held.next_if(|h| h.point as usize == i) {
+                s.x[i] = crate::follow_bones::place_at(h, &f.desc.bones, step, s.t);
+                continue;
+            }
             let w = f.weight[i];
-            if w <= 0.0 || s.inv_mass.get(i).is_none_or(|m| *m <= 0.0) {
+            if w <= 0.0 || omega <= 0.0 || s.h <= 0.0 {
                 continue;
             }
             let (to, from) = (f.target(s.frame, s.t, i), f.target(s.frame, t0, i));

@@ -59,7 +59,9 @@ A cloth or solid body can also follow its own item's animation: keys, a skin rig
 
 The simulation starts from the animated shape at the solver's start frame, not from the base mesh. On a solid body the points inside follow too, by the motion of the mesh points nearest them, so the whole volume moves with the rig and only the weakly weighted flesh wobbles. Gravity, collisions and everything else still act, so a weak pull also sags under its weight. The animation may not change the mesh's point count while it plays.
 
-The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping` and `attr:followMap`.
+**Bones** hold flesh from the inside. Model the bone, skull or rib cage as a closed mesh inside the body and animate it (parent it to the rig or key it). Under **Follow Animation**, pick the mesh and choose **Add Bone**; **Remove** takes it off again. Every point inside a bone, or within **Bone Margin** of its surface, moves exactly with it, wherever it sits on the bone. The rest of the body is carried along by the solid's own stiffness, so flesh far from the bones lags and wobbles even without a Follow map. Bones work with **Frequency** 0 too, when only the bones should move the flesh. A bone's point count must not change while it plays.
+
+The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping`, `attr:followMap`, `attr:followBones` (an item id or a list such as `value:"3,5"`; `value:none` clears them) and `attr:followBoneMargin` (metres).
 
 ## Pin points
 
