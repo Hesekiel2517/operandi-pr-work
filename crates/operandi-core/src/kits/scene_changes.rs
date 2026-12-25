@@ -24,6 +24,7 @@ pub const KINDS: &[&str] = &[
     "scene_loaded",
     "scene_saved",
     "selection_changed",
+    "settings_changed",
     "time_changed",
     "tool_changed",
     "tool_values",

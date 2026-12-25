@@ -1316,8 +1316,8 @@ def every(seconds, fn, label="Kit", kit=None):
 _CHANGE_KINDS = (
     "item_added", "item_changed", "item_removed", "material_changed",
     "mode_changed", "playback", "render_finished", "render_started",
-    "scene_loaded", "scene_saved", "selection_changed", "time_changed",
-    "tool_changed", "tool_values")
+    "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
+    "time_changed", "tool_changed", "tool_values")
 
 
 class _Subscription:
@@ -1374,7 +1374,8 @@ def on(kind, fn, items=None, what=None, kit=None):
     "tool_values": tool and values. "time_changed": frame. "playback":
     playing. "scene_loaded" (opened, new, or another tab) and
     "scene_saved": path. "render_started": path. "render_finished": path,
-    error (None when it worked) and seconds.
+    error (None when it worked) and seconds. "settings_changed": keys, of
+    this kit's own settings.
     cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
     kit's own job, so a kit can pass over what it did itself.
     With items= (a list of ids) and what= (a word or a list) fn hears only

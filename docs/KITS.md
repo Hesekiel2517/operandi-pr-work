@@ -815,6 +815,9 @@ changes (once the pointer is let go), so the panel applies itself.
     Python has its own thread, so the window doesn't wait for it.
   - `item_changed` names an item's own changes only. A child of a moved
     parent isn't in it, and polygon tags count as `mesh`.
+  - `settings_changed` goes only to the kit whose settings they are, from
+    its Preferences page, `pref.value`, Reset or its own code
+    (`operandi.settings`). Its cause is `edit` or `kit:<id>`.
   - Only the app looks for changes: `on` raises `CommandError` in the
     headless bridge. `scene_closing` is left out on purpose: a kit's turn
     comes after the scene is gone, and `scene_loaded` already says so.
