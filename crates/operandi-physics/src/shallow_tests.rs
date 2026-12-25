@@ -361,3 +361,108 @@ fn wave_probe() {
         println!("t {} peak at {} expected {}", n as f32 / 24.0, f.corner[0] + (peak as f32 + 0.5) * f.cell, (9.81f32*0.1).sqrt() * n as f32 / 24.0);
     }
 }
+
+#[test]
+fn the_surface_mesh_faces_up_and_meets_the_ground_at_the_shore() {
+    let setup = setup_with(vec![block(2, [0.5, 0.25, 0.0], [0.5, 0.25, 1.0])]);
+    let mut desc = pool(0.1);
+    desc.fills.push(ShallowFill {
+        min: [-1.0, -1.0],
+        max: [1.0, 1.0],
+        level: 0.2,
+        velocity: [0.0; 2],
+    });
+    let frame = run(desc, &setup, 0).remove(0);
+    let mesh = frame.surface_mesh();
+    assert!(!mesh.triangles.is_empty());
+    for t in &mesh.triangles {
+        let [a, b, c] = t.map(|i| mesh.positions[i as usize]);
+        let (e1, e2) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let ny = e1[2] * e2[0] - e1[0] * e2[2];
+        assert!(ny > 0.0, "a triangle faces down");
+    }
+    // Wet points are at the level; dry ones under the block's top.
+    for (p, h) in mesh.positions.iter().zip(&mesh.depth) {
+        if *h > 0.0 {
+            assert!((p[1] - 0.2).abs() < 1.0e-4);
+        } else {
+            assert!(p[1] < 0.5, "a dry point shows over the ground: {p:?}");
+        }
+    }
+    // Nothing over the dry block away from the shore.
+    assert!(mesh.positions.iter().all(|p| p[0] < 0.2));
+}
+
+/// Writes frames of a river running down a hilly terrain mesh to
+/// `$SHALLOW_DUMP` for a look (not a check).
+#[test]
+#[ignore]
+fn terrain_probe() {
+    let Ok(dir) = std::env::var("SHALLOW_DUMP") else {
+        return;
+    };
+    // A height field mesh: two hills and a valley running down along X.
+    let n = 80usize;
+    let size = 4.0f32;
+    let height = |x: f32, z: f32| {
+        let valley = 0.35 * (z / 1.2).powi(2);
+        let slope = -0.12 * x;
+        let hill = 0.5 * (-((x - 0.6).powi(2) + (z + 0.9).powi(2)) / 0.3).exp()
+            + 0.4 * (-((x + 0.8).powi(2) + (z - 1.1).powi(2)) / 0.25).exp();
+        let bump = 0.25 * (-((x - 0.2).powi(2) + (z - 0.1).powi(2)) / 0.05).exp();
+        valley + slope + hill + bump + 0.6
+    };
+    let mut points = Vec::new();
+    for j in 0..=n {
+        for i in 0..=n {
+            let (x, z) = (-size / 2.0 + size * i as f32 / n as f32, -size / 2.0 + size * j as f32 / n as f32);
+            points.push([x, height(x, z), z]);
+        }
+    }
+    let mut triangles = Vec::new();
+    for j in 0..n as u32 {
+        for i in 0..n as u32 {
+            let a = i + j * (n as u32 + 1);
+            let (b, c, d) = (a + 1, a + n as u32 + 2, a + n as u32 + 1);
+            triangles.push([a, c, b]);
+            triangles.push([a, d, c]);
+        }
+    }
+    let terrain = body(2, BodyKind::Static, [0.0; 3]);
+    let shape = ColliderShape::TriMesh { points, triangles };
+    let mut setup = setup_with(vec![(terrain, collider(BodyId(2), shape))]);
+    setup.settings.frame_end = 120;
+    let mut desc = ShallowDesc::new(POOL, [-2.0, -0.5, -2.0], [2.0, 2.0, 2.0], 0.02);
+    desc.open_sides.max_x = true;
+    desc.sources.push(ShallowSource {
+        position: [-1.7, 0.0, 0.0],
+        radius: 0.1,
+        rate: 0.01,
+        velocity: [0.0; 2],
+        frames: None,
+        track: Vec::new(),
+        track_first: 0,
+    });
+    desc.fills.push(ShallowFill { min: [-2.0, -2.0], max: [2.0, 2.0], level: 0.55, velocity: [0.0; 2] });
+    let world = ShallowWorld::new(&[desc.clone()], &setup, &mut ShapeCache::default()).unwrap().unwrap();
+    let bed = world.runs[0].bed.clone();
+    let started = std::time::Instant::now();
+    let frames = run(desc, &setup, 120);
+    println!("120 frames of {}x{} in {:?}", frames[0].nx, frames[0].nz, started.elapsed());
+    let mut out = Vec::new();
+    let f0 = &frames[0];
+    out.extend_from_slice(&(f0.nx as u32).to_le_bytes());
+    out.extend_from_slice(&(f0.nz as u32).to_le_bytes());
+    for v in &bed {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for k in [0usize, 24, 48, 72, 120] {
+        let f = &frames[k];
+        for c in 0..f.depth.len() {
+            for v in [f.depth[c], f.surface[c], f.foam[c], { let [u, w] = f.velocity_at(c); (u * u + w * w).sqrt() }] {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
+    std::fs::write(format!("{dir}/terrain.bin"), out).unwrap();
+}

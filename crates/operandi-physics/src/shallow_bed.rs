@@ -90,14 +90,35 @@ pub(crate) fn bed(
         .into_par_iter()
         .map(|c| {
             let (x, z) = centre(d, corner, c);
-            let ray = Ray::new(Vector::new(x, top, z), Vector::new(0.0, -1.0, 0.0));
             let first = placed
                 .iter()
-                .filter_map(|(pose, wc)| wc.shape.cast_ray(pose, &ray, drop, true))
+                .filter_map(|(pose, wc)| {
+                    let down = |x: f32, z: f32| {
+                        let ray = Ray::new(Vector::new(x, top, z), Vector::new(0.0, -1.0, 0.0));
+                        wc.shape.cast_ray(pose, &ray, drop, true)
+                    };
+                    nudged(d, x, z, down)
+                })
                 .fold(f32::INFINITY, f32::min);
             if first.is_finite() { top - first } else { bottom }
         })
         .collect()
+}
+
+/// How far a ray that slipped between two triangles is moved for another
+/// try, as a share of a cell.
+const NUDGE_SHARE: f32 = 1.0e-3;
+
+/// `cast` at `(x, z)`, and when that misses, at four points a hair
+/// around it: a ray straight through a mesh's edge or corner can slip
+/// between its triangles, and a grid laid like the mesh meets them all.
+fn nudged(d: Dims, x: f32, z: f32, cast: impl Fn(f32, f32) -> Option<f32>) -> Option<f32> {
+    let e = NUDGE_SHARE * d.dx;
+    cast(x, z).or_else(|| {
+        [(e, 0.3 * e), (-0.3 * e, e), (-e, -0.3 * e), (0.3 * e, -e)]
+            .iter()
+            .find_map(|(dx, dz)| cast(x + dx, z + dz))
+    })
 }
 
 /// What of a body is over one cell: its lowest and highest point there.
@@ -130,18 +151,16 @@ pub(crate) fn columns(d: Dims, corner: [f32; 2], shape: &SharedShape, pose: &RPo
         for i in i0..i1 {
             let c = i + j * d.nx;
             let (x, z) = centre(d, corner, c);
-            let down = Ray::new(
-                Vector::new(x, aabb.maxs.y + d.dx, z),
-                Vector::new(0.0, -1.0, 0.0),
-            );
-            let Some(from_top) = shape.cast_ray(pose, &down, reach, true) else {
+            let cast = |y: f32, dir: f32| {
+                move |x: f32, z: f32| {
+                    let ray = Ray::new(Vector::new(x, y, z), Vector::new(0.0, dir, 0.0));
+                    shape.cast_ray(pose, &ray, reach, true)
+                }
+            };
+            let Some(from_top) = nudged(d, x, z, cast(aabb.maxs.y + d.dx, -1.0)) else {
                 continue;
             };
-            let up = Ray::new(
-                Vector::new(x, aabb.mins.y - d.dx, z),
-                Vector::new(0.0, 1.0, 0.0),
-            );
-            let Some(from_bottom) = shape.cast_ray(pose, &up, reach, true) else {
+            let Some(from_bottom) = nudged(d, x, z, cast(aabb.mins.y - d.dx, 1.0)) else {
                 continue;
             };
             let (top, bottom) = (aabb.maxs.y + d.dx - from_top, aabb.mins.y - d.dx + from_bottom);
