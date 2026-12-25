@@ -137,13 +137,7 @@ impl Operandi {
         if !self.handle_preferences.selected_shown() {
             return Vec::new();
         }
-        // On-screen handle lengths follow Handle Scale: Standard, and with
-        // original-compatible A1 the zoom at the handle's centre.
-        let s_at = |center: DVec3| {
-            let zoom = self.handle_zoom_at(center);
-            self.handle_zoom.set(zoom);
-            self.handle_preferences.scale * zoom
-        };
+        let s_at = |center: DVec3| self.note_handle_scale(center);
         // The handle layout is on the tool's card. Tools without handles
         // grab, paint, draw or click (Tweak's click-to-show handle is TWK-3).
         let card = l.tool.card().handles;
@@ -151,68 +145,7 @@ impl Operandi {
             return Vec::new();
         }
         if card.kind == HandleKind::RadialBounds {
-            let Some(radial) = l.params.radial else {
-                return Vec::new();
-            };
-            if !l.applied && radial.radius.min_element() > 0. {
-                return Vec::new();
-            }
-            let mut out = Vec::new();
-            // N21 (Jason, 2026-11-17; provisional, Q-DC-04): once the shape
-            // is drawn, three move arrows at its centre position it, as the
-            // Cube's do; the squares still shape it.
-            if radial.radius.max_element() > 0.
-                && let Some((center, _)) = self.camera.project(l.params.position, r)
-            {
-                self.handle_origin.set(Some(l.params.position));
-                let s = s_at(l.params.position);
-                for axis in 0..3 {
-                    let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
-                    if let Some((_, arrow)) =
-                        self.handle_arrow(l.params.position, direction, 72. * s, r)
-                    {
-                        out.push((axis, center, center + arrow, ["X", "Y", "Z"][axis].into()));
-                    }
-                }
-            }
-            for axis in 0..3 {
-                let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
-                let (Some((center, _)), Some((per_unit, false))) = (
-                    self.camera.project(l.params.position, r),
-                    self.axis_per_unit(l.params.position, direction, r),
-                ) else {
-                    continue;
-                };
-                for maximum in [false, true] {
-                    let sign = if maximum { 1. } else { -1. };
-                    let point = l.params.position + direction * radial.radius[axis] * sign;
-                    if let Some((mut point, _)) = self.camera.project(point, r) {
-                        if radial.radius[axis] == 0. {
-                            point = center
-                                + per_unit.normalized()
-                                    * 22.
-                                    * s_at(l.params.position)
-                                    * sign as f32;
-                        }
-                        out.push((
-                            3 + axis * 2 + usize::from(maximum),
-                            point,
-                            point,
-                            format!(
-                                "{}{} {}",
-                                if maximum { "+" } else { "−" },
-                                ["X", "Y", "Z"][axis],
-                                if l.tool == Tool::Sphere {
-                                    "radius"
-                                } else {
-                                    "bound"
-                                }
-                            ),
-                        ));
-                    }
-                }
-            }
-            return out;
+            return self.radial_bound_handles(l, r);
         }
         if l.tool == Tool::EdgeExtend {
             return self.edge_extend_handles(l, r);
@@ -221,41 +154,7 @@ impl Operandi {
             return self.twist_bevel_handles(l, r);
         }
         if l.tool == Tool::Transform {
-            let center = self.transform_handle_center();
-            let Some((origin, _)) = self.camera.project(center, r) else {
-                return Vec::new();
-            };
-            let s = s_at(center);
-            let mut out = Vec::new();
-            for axis in 0..3 {
-                let direction = self.handle_axis(axis);
-                if let Some((_, arrow)) = self.handle_arrow(center, direction, 72. * s, r) {
-                    out.push((
-                        axis,
-                        origin,
-                        origin + arrow,
-                        format!("Move {}", ["X", "Y", "Z"][axis]),
-                    ));
-                    out.push((
-                        6 + axis,
-                        origin + arrow * (30. / 72.),
-                        origin + arrow * (44. / 72.),
-                        format!("Scale {}", ["X", "Y", "Z"][axis]),
-                    ));
-                }
-                if let Some(end) = self.ring_handle_end(axis, r) {
-                    out.push((
-                        3 + axis,
-                        origin,
-                        end,
-                        format!("Rotate {}", ["X", "Y", "Z"][axis]),
-                    ));
-                }
-            }
-            // PH-32: the move part's plane circles.
-            out.extend(self.plane_handles(l.tool, r));
-            out.push((FREE_HANDLE, origin, origin, "Free move".into()));
-            return out;
+            return self.transform_tool_handles(l.tool, r);
         }
         if l.tool == Tool::Box && !l.applied {
             return Vec::new();
@@ -268,6 +167,186 @@ impl Operandi {
         if l.tool == Tool::Extrude && !l.applied && !self.editor.i2_active() {
             return Vec::new();
         }
+        let origin = self.live_handle_origin(l);
+        let s = s_at(origin);
+        self.handle_origin.set(Some(origin));
+        let mut out = Vec::new();
+        for axis in 0..card.kind.axis_count() {
+            if l.tool == Tool::Rotate {
+                let ring = self.rotation_ring(axis, r);
+                if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r)
+                    && let Some(end) = ring.get(RING_HANDLE_AT)
+                {
+                    out.push((axis, o, *end, ["X", "Y", "Z"][axis].into()));
+                }
+                continue;
+            }
+            let direction = self.handle_axis(axis);
+            if let Some((a, arrow)) = self.handle_arrow(origin, direction, 72. * s, r) {
+                // ACS-Q-HANDLE1: the box-centre tools' arms start about
+                // 25 px out from the centre. The Bevels' arrows start on the
+                // selection (2026-11-23): set off, an edge's arrows floated
+                // beside the edge and read as pointing the wrong way.
+                // The gap shortens with the arrow, as part of the same 3D line.
+                let gap = if operandi_core::handle_pick(l.tool)
+                    == operandi_core::HandlePick::BoxCentre
+                    && card.anchor != HandleAnchor::PolygonStage
+                    && card.axes != HandleAxes::SelectionNormal
+                {
+                    25. / 72.
+                } else {
+                    0.
+                };
+                let a = a + arrow * gap;
+                out.push((
+                    axis,
+                    a,
+                    a + arrow,
+                    axis_handle_label(l.tool, &l.params, axis),
+                ));
+            }
+        }
+        if matches!(l.tool, Tool::Move | Tool::Rotate)
+            && let Some((center, _)) = self.camera.project(self.transform_handle_center(), r)
+        {
+            out.push((
+                FREE_HANDLE,
+                center,
+                center,
+                if l.tool == Tool::Move {
+                    "Free move"
+                } else {
+                    "Free rotate"
+                }
+                .into(),
+            ));
+        }
+        // The Scale tool's center handle (where the three axis
+        // handles meet) scales the selection uniformly.
+        if l.tool == Tool::Scale
+            && let Some((center, _)) = self.camera.project(origin, r)
+        {
+            out.push((SCALE_UNIFORM_HANDLE, center, center, "Uniform".into()));
+        }
+        // PH-30/31: Move's and Scale's plane circles.
+        out.extend(self.plane_handles(l.tool, r));
+        if l.tool == Tool::Box {
+            out.extend(self.box_bound_handles(l, r));
+        }
+        out
+    }
+    /// The size handles at `center` draw at, remembered for this draw:
+    /// Handle Scale: Standard, times (with original-compatible A1) the zoom
+    /// at the handle's centre.
+    fn note_handle_scale(&self, center: DVec3) -> f32 {
+        let zoom = self.handle_zoom_at(center);
+        self.handle_zoom.set(zoom);
+        self.handle_preferences.scale * zoom
+    }
+    /// A Sphere's or Cylinder's handles: its move arrows and bound squares.
+    fn radial_bound_handles(&self, l: &Live, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
+        let s_at = |center: DVec3| self.note_handle_scale(center);
+        let Some(radial) = l.params.radial else {
+            return Vec::new();
+        };
+        if !l.applied && radial.radius.min_element() > 0. {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        // N21 (Jason, 2026-11-17; provisional, Q-DC-04): once the shape
+        // is drawn, three move arrows at its centre position it, as the
+        // Cube's do; the squares still shape it.
+        if radial.radius.max_element() > 0.
+            && let Some((center, _)) = self.camera.project(l.params.position, r)
+        {
+            self.handle_origin.set(Some(l.params.position));
+            let s = s_at(l.params.position);
+            for axis in 0..3 {
+                let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
+                if let Some((_, arrow)) =
+                    self.handle_arrow(l.params.position, direction, 72. * s, r)
+                {
+                    out.push((axis, center, center + arrow, ["X", "Y", "Z"][axis].into()));
+                }
+            }
+        }
+        for axis in 0..3 {
+            let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
+            let (Some((center, _)), Some((per_unit, false))) = (
+                self.camera.project(l.params.position, r),
+                self.axis_per_unit(l.params.position, direction, r),
+            ) else {
+                continue;
+            };
+            for maximum in [false, true] {
+                let sign = if maximum { 1. } else { -1. };
+                let point = l.params.position + direction * radial.radius[axis] * sign;
+                if let Some((mut point, _)) = self.camera.project(point, r) {
+                    if radial.radius[axis] == 0. {
+                        point = center
+                            + per_unit.normalized() * 22. * s_at(l.params.position) * sign as f32;
+                    }
+                    out.push((
+                        3 + axis * 2 + usize::from(maximum),
+                        point,
+                        point,
+                        format!(
+                            "{}{} {}",
+                            if maximum { "+" } else { "−" },
+                            ["X", "Y", "Z"][axis],
+                            if l.tool == Tool::Sphere {
+                                "radius"
+                            } else {
+                                "bound"
+                            }
+                        ),
+                    ));
+                }
+            }
+        }
+        out
+    }
+    /// The Transform tool's arrows, rings, scale ends and centre.
+    fn transform_tool_handles(&self, tool: Tool, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
+        let center = self.transform_handle_center();
+        let Some((origin, _)) = self.camera.project(center, r) else {
+            return Vec::new();
+        };
+        let s = self.note_handle_scale(center);
+        let mut out = Vec::new();
+        for axis in 0..3 {
+            let direction = self.handle_axis(axis);
+            if let Some((_, arrow)) = self.handle_arrow(center, direction, 72. * s, r) {
+                out.push((
+                    axis,
+                    origin,
+                    origin + arrow,
+                    format!("Move {}", ["X", "Y", "Z"][axis]),
+                ));
+                out.push((
+                    6 + axis,
+                    origin + arrow * (30. / 72.),
+                    origin + arrow * (44. / 72.),
+                    format!("Scale {}", ["X", "Y", "Z"][axis]),
+                ));
+            }
+            if let Some(end) = self.ring_handle_end(axis, r) {
+                out.push((
+                    3 + axis,
+                    origin,
+                    end,
+                    format!("Rotate {}", ["X", "Y", "Z"][axis]),
+                ));
+            }
+        }
+        // PH-32: the move part's plane circles.
+        out.extend(self.plane_handles(tool, r));
+        out.push((FREE_HANDLE, origin, origin, "Free move".into()));
+        out
+    }
+    /// Where the live tool's axis handles start, in the world.
+    fn live_handle_origin(&self, l: &Live) -> DVec3 {
+        let card = l.tool.card().handles;
         let item = self.editor.scene.active();
         // The pivot service's handle under Symmetry (ACS-01): the polygon
         // stage follows the primary side's live caps.
@@ -368,7 +447,7 @@ impl Operandi {
         };
         // With Symmetry on, the handle sits on the primary pivot (the pivot
         // service, ACS-01/03), not halfway between the two halves.
-        let origin = if matches!(
+        if matches!(
             card.anchor,
             HandleAnchor::Edge | HandleAnchor::Vertex | HandleAnchor::EdgeRail
         ) && !l.tool.transforms_items()
@@ -376,92 +455,32 @@ impl Operandi {
             self.editor.symmetry_handle_centre().unwrap_or(origin)
         } else {
             origin
-        };
-        let s = s_at(origin);
-        self.handle_origin.set(Some(origin));
+        }
+    }
+    /// A Cube's six side squares.
+    fn box_bound_handles(&self, l: &Live, r: Rect) -> Vec<(usize, Pos2, Pos2, String)> {
         let mut out = Vec::new();
-        for axis in 0..card.kind.axis_count() {
-            if l.tool == Tool::Rotate {
-                let ring = self.rotation_ring(axis, r);
-                if let Some((o, _)) = self.camera.project(self.transform_handle_center(), r)
-                    && let Some(end) = ring.get(RING_HANDLE_AT)
-                {
-                    out.push((axis, o, *end, ["X", "Y", "Z"][axis].into()));
+        for axis in 0..3 {
+            for maximum in [false, true] {
+                // At zero depth both bounds coincide. One positive-bound
+                // square owns the center hit so upward/outward hauling can
+                // grow a solid instead of selecting the crossed min bound.
+                if l.params.size[axis] == 0. && !maximum {
+                    continue;
                 }
-                continue;
-            }
-            let direction = self.handle_axis(axis);
-            if let Some((a, arrow)) = self.handle_arrow(origin, direction, 72. * s, r) {
-                // ACS-Q-HANDLE1: the box-centre tools' arms start about
-                // 25 px out from the centre. The Bevels' arrows start on the
-                // selection (2026-11-23): set off, an edge's arrows floated
-                // beside the edge and read as pointing the wrong way.
-                // The gap shortens with the arrow, as part of the same 3D line.
-                let gap = if operandi_core::handle_pick(l.tool)
-                    == operandi_core::HandlePick::BoxCentre
-                    && card.anchor != HandleAnchor::PolygonStage
-                    && card.axes != HandleAxes::SelectionNormal
-                {
-                    25. / 72.
-                } else {
-                    0.
-                };
-                let a = a + arrow * gap;
-                out.push((
-                    axis,
-                    a,
-                    a + arrow,
-                    axis_handle_label(l.tool, &l.params, axis),
-                ));
-            }
-        }
-        if matches!(l.tool, Tool::Move | Tool::Rotate)
-            && let Some((center, _)) = self.camera.project(self.transform_handle_center(), r)
-        {
-            out.push((
-                FREE_HANDLE,
-                center,
-                center,
-                if l.tool == Tool::Move {
-                    "Free move"
-                } else {
-                    "Free rotate"
-                }
-                .into(),
-            ));
-        }
-        // The Scale tool's center handle (where the three axis
-        // handles meet) scales the selection uniformly.
-        if l.tool == Tool::Scale
-            && let Some((center, _)) = self.camera.project(origin, r)
-        {
-            out.push((SCALE_UNIFORM_HANDLE, center, center, "Uniform".into()));
-        }
-        // PH-30/31: Move's and Scale's plane circles.
-        out.extend(self.plane_handles(l.tool, r));
-        if l.tool == Tool::Box {
-            for axis in 0..3 {
-                for maximum in [false, true] {
-                    // At zero depth both bounds coincide. One positive-bound
-                    // square owns the center hit so upward/outward hauling can
-                    // grow a solid instead of selecting the crossed min bound.
-                    if l.params.size[axis] == 0. && !maximum {
-                        continue;
-                    }
-                    let mut point = l.params.position;
-                    point[axis] += l.params.size[axis] * if maximum { 0.5 } else { -0.5 };
-                    if let Some((point, _)) = self.camera.project(point, r) {
-                        out.push((
-                            3 + axis * 2 + usize::from(maximum),
-                            point,
-                            point,
-                            format!(
-                                "{}{}",
-                                if maximum { "+" } else { "−" },
-                                ["X", "Y", "Z"][axis]
-                            ),
-                        ));
-                    }
+                let mut point = l.params.position;
+                point[axis] += l.params.size[axis] * if maximum { 0.5 } else { -0.5 };
+                if let Some((point, _)) = self.camera.project(point, r) {
+                    out.push((
+                        3 + axis * 2 + usize::from(maximum),
+                        point,
+                        point,
+                        format!(
+                            "{}{}",
+                            if maximum { "+" } else { "−" },
+                            ["X", "Y", "Z"][axis]
+                        ),
+                    ));
                 }
             }
         }
