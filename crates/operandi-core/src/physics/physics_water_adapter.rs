@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 
 use glam::DVec3;
 use operandi_physics as op;
-use operandi_physics::water_float::{FloatDesc, FloatId, WaterRef};
+use operandi_physics::solver_world::WorldDesc;
+use operandi_physics::water_float::{FLOAT_KIND, FloatDesc, WaterRef};
 
 use crate::physics_adapter::SolverSetup;
 use crate::physics_forces::{ForceType, PhysicsForce};
@@ -33,8 +34,10 @@ pub(crate) fn add_floats(start: &Scene, out: &mut SolverSetup) {
         let Some(f) = item.physics_force().filter(|f| f.enabled && f.kind == ForceType::Water) else {
             continue;
         };
-        match float_desc(start, item, f, &dynamic, out) {
-            Ok(Some(desc)) => out.setup.floats.push(desc),
+        let world = float_desc(start, item, f, &dynamic, out)
+            .and_then(|d| d.map(|d| WorldDesc::new(FLOAT_KIND, item.id, &d).map_err(|e| e.to_string())).transpose());
+        match world {
+            Ok(Some(world)) => out.setup.worlds.push(world),
             Ok(None) => {}
             Err(e) => out.problems.push(format!("{}: {e}", item.name)),
         }
@@ -46,7 +49,7 @@ fn float_desc(
     item: &Item,
     f: &PhysicsForce,
     dynamic: &BTreeSet<u64>,
-    out: &mut SolverSetup,
+    out: &SolverSetup,
 ) -> Result<Option<FloatDesc>> {
     let bodies = if f.bodies.is_empty() {
         None
@@ -66,10 +69,7 @@ fn float_desc(
             let sea = scene.item(id).ok_or("its Water Surface item is missing")?;
             let desc = crate::physics::physics_ocean::ocean_of(scene, sea, id)
                 .ok_or_else(|| format!("{} has no Ocean op to float on", sea.name))?;
-            if !out.setup.oceans.iter().any(|o| o.id == desc.id) {
-                out.setup.oceans.push(desc);
-            }
-            WaterRef::Ocean(op::ocean::OceanId(id))
+            WaterRef::Ocean(Box::new(desc))
         }
         None => {
             let (_, rotation, position) = crate::physics_force_adapter::frame_parts(scene, item.id)?;
@@ -81,7 +81,6 @@ fn float_desc(
         }
     };
     Ok(Some(FloatDesc {
-        id: FloatId(item.id),
         water,
         bodies,
         density: f.water_density as f32,

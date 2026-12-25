@@ -96,8 +96,6 @@ pub fn build_setup(scene: &Scene, solver_id: u64) -> Result<Option<SolverSetup>>
             whitewaters: Vec::new(),
             worlds: Vec::new(),
             rules: Vec::new(),
-            oceans: Vec::new(),
-            floats: Vec::new(),
         },
         scales: BodyScales::new(),
         problems: Vec::new(),
