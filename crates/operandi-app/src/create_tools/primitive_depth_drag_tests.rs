@@ -97,7 +97,9 @@ fn cylinder_drawn_on_a_side_plane_keeps_facing_it() {
     let Some(flat) = flat else {
         panic!("the base is flat: {radius:?} ({})", a.status);
     };
-    assert_eq!(flat, 2, "drawn on the XY plane: {radius:?}");
+    // The radius runs along the plane's axes (WPT-15): its Y is world Z.
+    assert_eq!(flat, 1, "drawn on the XY plane: {radius:?}");
+    assert_eq!(a.shape_axis(flat).abs(), DVec3::Z);
     assert_eq!(
         live.params.radial_axis, flat,
         "the axis is the base's normal"

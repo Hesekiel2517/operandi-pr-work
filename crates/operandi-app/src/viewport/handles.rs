@@ -252,39 +252,37 @@ impl Operandi {
         if !l.applied && radial.radius.min_element() > 0. {
             return Vec::new();
         }
+        let origin = self.shape_to_world(l.params.position);
         let mut out = Vec::new();
         // N21 (Jason, 2026-11-17; provisional, Q-DC-04): once the shape
         // is drawn, three move arrows at its centre position it, as the
         // Cube's do; the squares still shape it.
         if radial.radius.max_element() > 0.
-            && let Some((center, _)) = self.camera.project(l.params.position, r)
+            && let Some((center, _)) = self.camera.project(origin, r)
         {
-            self.handle_origin.set(Some(l.params.position));
-            let s = s_at(l.params.position);
+            self.handle_origin.set(Some(origin));
+            let s = s_at(origin);
             for axis in 0..3 {
-                let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
-                if let Some((_, arrow)) =
-                    self.handle_arrow(l.params.position, direction, 72. * s, r)
-                {
+                let direction = self.shape_axis(axis);
+                if let Some((_, arrow)) = self.handle_arrow(origin, direction, 72. * s, r) {
                     out.push((axis, center, center + arrow, ["X", "Y", "Z"][axis].into()));
                 }
             }
         }
         for axis in 0..3 {
-            let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
+            let direction = self.shape_axis(axis);
             let (Some((center, _)), Some((per_unit, false))) = (
-                self.camera.project(l.params.position, r),
-                self.axis_per_unit(l.params.position, direction, r),
+                self.camera.project(origin, r),
+                self.axis_per_unit(origin, direction, r),
             ) else {
                 continue;
             };
             for maximum in [false, true] {
                 let sign = if maximum { 1. } else { -1. };
-                let point = l.params.position + direction * radial.radius[axis] * sign;
+                let point = origin + direction * radial.radius[axis] * sign;
                 if let Some((mut point, _)) = self.camera.project(point, r) {
                     if radial.radius[axis] == 0. {
-                        point = center
-                            + per_unit.normalized() * 22. * s_at(l.params.position) * sign as f32;
+                        point = center + per_unit.normalized() * 22. * s_at(origin) * sign as f32;
                     }
                     out.push((
                         3 + axis * 2 + usize::from(maximum),
@@ -381,7 +379,7 @@ impl Operandi {
                         .map(|&face| item.mesh.center(face as usize))
                 })
                 .unwrap_or(DVec3::ZERO),
-            HandleAnchor::Position => l.params.position,
+            HandleAnchor::Position => self.shape_to_world(l.params.position),
             HandleAnchor::PolygonStage => polygon_symmetry_centre.unwrap_or_else(|| {
                 let frame = l.action_frame;
                 if self.editor.action_context.center == CenterMode::Origin {
@@ -470,7 +468,7 @@ impl Operandi {
                 }
                 let mut point = l.params.position;
                 point[axis] += l.params.size[axis] * if maximum { 0.5 } else { -0.5 };
-                if let Some((point, _)) = self.camera.project(point, r) {
+                if let Some(point) = self.project_shape(point, r) {
                     out.push((
                         3 + axis * 2 + usize::from(maximum),
                         point,
@@ -535,6 +533,10 @@ impl Operandi {
         let Some(l) = &self.editor.session.live else {
             return DVec3::ZERO;
         };
+        // A shape's arrows run along its own axes (WPT-13).
+        if l.tool.is_primitive() {
+            return self.shape_axis(axis);
+        }
         let a = [DVec3::X, DVec3::Y, DVec3::Z][axis];
         // Chamfer Edit's single (blue) widget points along the strip normal.
         if l.tool == Tool::Chamfer
