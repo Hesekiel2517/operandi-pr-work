@@ -121,8 +121,8 @@ Besides **remove**, the cloth solver reads six values on each point. Add them un
 | Value | What it does |
 |---|---|
 | **inflate** | Pushes the point along the cloth's normal with this pressure in pascals; below 0 it sucks in. On a closed mesh whose normals face out, a positive value blows it up. Try 1 to 20 for light cloth. |
-| **stiffness** | How stiff the cloth is at the point, times its **Stretch** and **Bend** settings: 1 is as set, 2 stiffer, 0.1 much softer, 0 lets go there. Below 1 even a cloth that doesn't stretch gives. |
-| **restScale** | How long the cloth wants to be at the point, times its modelled size: 1 is as modelled, 0.5 pulls in to half like stretched rubber or shrink film, 1.5 grows and wrinkles. Tearing goes by this length too. |
+| **stiffness** | How stiff the cloth is at the point, times its **Stretch** and **Bend** settings (or a solid's **Stiffness**): 1 is as set, 2 stiffer, 0.1 much softer, 0 lets go there. Below 1 even a cloth that doesn't stretch gives. |
+| **restScale** | How long the cloth wants to be at the point, times its modelled size: 1 is as modelled, 0.5 pulls in to half like stretched rubber or shrink film, 1.5 grows and wrinkles. A solid grows or shrinks there in every direction. Tearing goes by this length too. |
 | **pin** | Above 0.5 the point is held and the cloth hangs from it. On its own it stays where it is. With **pinX**, **pinY** or **pinZ** it moves there over the frame, on each axis that has one. |
 | **goal** | 0 to 1: how much of the way the point is pulled each frame to **goalX**, **goalY**, **goalZ**, or to its start place on an axis without one. At 1 it holds its start shape. |
 | **breakStretch** | Above 0 the cloth tears at the point once it stretches that much past its own length: 0.5 tears where it gets half as long again. The polygons on the tear are gone, and both points get **torn** 1, which rules can read. 0 never tears. |
