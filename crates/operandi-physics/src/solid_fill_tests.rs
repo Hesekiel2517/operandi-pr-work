@@ -255,7 +255,7 @@ fn a_cage_holds_every_point_of_a_detailed_ball() {
     let v: Vec<rapier3d::math::Vector> = all.iter().map(|p| (*p).into()).collect();
     let mut desc = SolidDesc::new(0.1);
     desc.tets = f.tets.clone();
-    let solid = crate::solid_tets::SolidTets::new(&v, &desc);
+    let solid = crate::solid_tets::SolidTets::new(&v, &triangles, &desc);
     let followers: Vec<u32> = solid.follower_points().collect();
     assert_eq!(followers.len(), points.len(), "every surface point rides");
     let mut moved = v.clone();

@@ -76,12 +76,17 @@ pub(crate) struct SolidTets {
     /// Built as a cage (`SolidDesc::cage`): its own points reach past the
     /// mesh.
     cage: bool,
+    /// Per point, the volume of the body it stands for (a quarter of each
+    /// of its tetrahedra; a cage's scaled down to the mesh's volume): the
+    /// liquid it displaces (`cloth_liquid.rs`).
+    displaced: Vec<f32>,
 }
 
 impl SolidTets {
-    /// The tetrahedra `desc.tets` over `points` (the rest shape). Flat ones
-    /// are left out and inside-out ones turned round.
-    pub(crate) fn new(points: &[Vector], desc: &SolidDesc) -> SolidTets {
+    /// The tetrahedra `desc.tets` over `points` (the rest shape) of the
+    /// mesh `triangles`. Flat ones are left out and inside-out ones turned
+    /// round.
+    pub(crate) fn new(points: &[Vector], triangles: &[[u32; 3]], desc: &SolidDesc) -> SolidTets {
         let (mu, lambda) = desc.lame();
         let mut tets = Vec::new();
         let mut grads = Vec::new();
@@ -129,9 +134,42 @@ impl SolidTets {
             reach,
             followers: Vec::new(),
             cage: desc.cage,
+            displaced: Vec::new(),
         };
         solid.followers = solid.find_followers(points);
+        solid.displaced = solid.displaced_volumes(points, triangles);
         solid
+    }
+
+    /// Each point's share of the body's volume (`displaced`).
+    fn displaced_volumes(&self, points: &[Vector], triangles: &[[u32; 3]]) -> Vec<f32> {
+        let mut out = vec![0.0; points.len()];
+        for (t, v) in self.tets.iter().zip(&self.volume) {
+            for &c in t {
+                out[c as usize] += v / 4.0;
+            }
+        }
+        if self.cage {
+            let body: f32 = (triangles.iter())
+                .map(|t| {
+                    let [a, b, c] = t.map(|v| points[v as usize]);
+                    a.dot(b.cross(c)) / 6.0
+                })
+                .sum();
+            let cage: f32 = self.volume.iter().sum();
+            let share = if cage > 0.0 {
+                (body.abs() / cage).min(1.0)
+            } else {
+                0.0
+            };
+            out.iter_mut().for_each(|v| *v *= share);
+        }
+        out
+    }
+
+    /// Per point, the volume of the body it stands for (`displaced`).
+    pub(crate) fn displaced(&self) -> &[f32] {
+        &self.displaced
     }
 
     /// This solid for one frame of its points' values: each tetrahedron

@@ -804,15 +804,25 @@ impl ClothWorld {
             g.apply(run, d.substeps, self.gravity * d.gravity_scale * h, &mut dv);
         }
         if let Some((field, pressed)) = outside.liquid {
-            let sheet = Sheet {
-                triangles: &d.triangles,
-                pressed,
-                substeps: d.substeps,
-                thickness: d.thickness,
-                mass: &run.mass,
-                inv_mass: &run.inv_mass,
-            };
-            wet_cloth(field, &sheet, (x, v), self.gravity, h, &mut dv);
+            if let Some(solid) = run.solid.as_deref() {
+                // A solid floats by its volume, not its skin.
+                let body = crate::solid_float::Body {
+                    displaced: solid.displaced(),
+                    mass: &run.mass,
+                    inv_mass: &run.inv_mass,
+                };
+                crate::solid_float::float(field, &body, (x, v), self.gravity, h, &mut dv);
+            } else {
+                let sheet = Sheet {
+                    triangles: &d.triangles,
+                    pressed,
+                    substeps: d.substeps,
+                    thickness: d.thickness,
+                    mass: &run.mass,
+                    inv_mass: &run.inv_mass,
+                };
+                wet_cloth(field, &sheet, (x, v), self.gravity, h, &mut dv);
+            }
         }
         dv
     }
@@ -1307,7 +1317,7 @@ fn prepare(desc: ClothDesc) -> ClothRun {
     let mass = point_masses(&desc, |_| true);
     let solid = (desc.solid.as_ref())
         .filter(|s| !s.tets.is_empty())
-        .map(|s| Arc::new(crate::solid_tets::SolidTets::new(&p, s)));
+        .map(|s| Arc::new(crate::solid_tets::SolidTets::new(&p, &desc.triangles, s)));
     let mut edge_tris: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
     for (t, tri) in desc.triangles.iter().enumerate() {
         for (i, j) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {

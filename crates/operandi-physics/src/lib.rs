@@ -116,6 +116,7 @@ mod smoke_window;
 mod smoke_world;
 mod solid;
 mod solid_fill;
+mod solid_float;
 mod solid_tets;
 pub mod solver;
 mod spill;
@@ -351,6 +352,8 @@ mod smoke_reflection_tests;
 mod smoke_tests;
 #[cfg(test)]
 mod smoke_tile_tests;
+#[cfg(test)]
+mod solid_couple_tests;
 #[cfg(test)]
 mod solid_fill_tests;
 #[cfg(test)]
