@@ -57,7 +57,9 @@ pub const ACTIVE: &str = "active";
 pub const BREAK_STRETCH: &str = "breakStretch";
 /// Read by material bodies of sand and soil: extra cohesion in pascals
 /// on top of the material's own, so a wet patch holds together
-/// (PHYS-Q44).
+/// (PHYS-Q44). Read by particles with Keep Apart: pascals over the
+/// smaller one's cross-section that pull a pair within reach together
+/// and hold it against sliding (`particle_cohesion.rs`, PHYS-Q72).
 pub const COHESION: &str = "cohesion";
 /// Material points (`mpm_water.rs`): 0 to 1, how wet the point is. It
 /// gets wetter while it touches a liquid (both with Push Bodies on) and

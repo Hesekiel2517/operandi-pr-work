@@ -83,6 +83,7 @@ mod mpm_swell;
 mod mpm_world;
 pub mod opsim;
 mod opsim_read;
+mod particle_cohesion;
 #[cfg(feature = "gpu")]
 mod particle_gpu;
 mod particle_world;
@@ -310,6 +311,8 @@ mod opsim_stream_tests;
 mod opsim_tests;
 #[cfg(test)]
 mod output_tests;
+#[cfg(test)]
+mod particle_cohesion_tests;
 #[cfg(test)]
 mod particle_couple_tests;
 #[cfg(all(test, feature = "gpu"))]
