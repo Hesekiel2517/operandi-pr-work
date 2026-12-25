@@ -13,7 +13,8 @@ use operandi_core::shapes::ShapeParameters;
 const HEIGHT_HANDLE_PIXELS: f32 = 14.;
 
 impl Operandi {
-    /// The flat session base's centre (world) and normal axis, if any.
+    /// The flat session base's centre and normal axis, if any, in the
+    /// shapes' axes (`shape_plane.rs`).
     pub(crate) fn session_flat_base(&self) -> Option<(DVec3, usize)> {
         if let Some(s) = &self.editor.session.cone {
             let p = &s.requested;
@@ -36,7 +37,7 @@ impl Operandi {
     /// The flat base's height handle on screen.
     pub(crate) fn session_height_handle(&self, r: Rect) -> Option<Pos2> {
         let (center, _) = self.session_flat_base()?;
-        self.camera.project(center, r).map(|(p, _)| p)
+        self.project_shape(center, r)
     }
 
     /// A press on the height handle starts the height drag.
