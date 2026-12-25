@@ -124,6 +124,14 @@ fn cloth_desc(
         crate::physics_cloth::ClothMethod::Vbd => op::ClothSolver::Vbd { passes: c.passes },
     };
     d.values = crate::physics_values::to_physics(&c.values);
+    d.solid = c.solid.on.then(|| op::SolidDesc {
+        cell: c.solid.tet_size as f32,
+        density: c.solid.density as f32,
+        stiffness: c.solid.stiffness as f32,
+        poisson: c.solid.poisson as f32,
+        cage: c.solid.cage,
+        ..op::SolidDesc::new(c.solid.tet_size as f32)
+    });
     Ok(d)
 }
 

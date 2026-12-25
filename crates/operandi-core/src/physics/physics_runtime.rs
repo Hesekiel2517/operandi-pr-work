@@ -829,7 +829,8 @@ fn motion_at(state: &State, frame: i64) -> MotionParts {
         };
         let v3 = |v: &op::Vec3| DVec3::from_array(v.map(f64::from));
         for c in &view.state.cloths {
-            let velocities = c.velocities.iter().map(v3).collect();
+            let n = surface_points(run, c);
+            let velocities = c.velocities[..n].iter().map(v3).collect();
             parts.cloth.insert(c.cloth.0, Arc::new(velocities));
             parts.seconds.insert(c.cloth.0, seconds);
         }
@@ -934,6 +935,16 @@ fn shown_shapes(
     crate::physics::physics_shown::BodyShapes::new(meshes)
 }
 
+/// How many of cloth `c`'s points are its mesh's: all but a solid's
+/// interior points, which the solver adds after them.
+fn surface_points(run: &SolverRun, c: &op::ClothFrame) -> usize {
+    let setup = run.sim.setup();
+    let desc = setup.cloths.iter().find(|d| d.id == c.cloth);
+    desc.map_or(c.positions.len(), |d| d.points.len())
+        .min(c.positions.len())
+        .min(c.velocities.len())
+}
+
 fn cloth_at(state: &State, frame: i64) -> ClothAt {
     let mut out: ClothAt = Default::default();
     for id in &state.order {
@@ -949,18 +960,21 @@ fn cloth_at(state: &State, frame: i64) -> ClothAt {
             continue;
         };
         for c in &view.state.cloths {
-            let points = c
-                .positions
+            // A solid's interior points come after the mesh's: not shown.
+            let n = surface_points(run, c);
+            let points = c.positions[..n]
                 .iter()
                 .map(|p| DVec3::from_array(p.map(f64::from)))
                 .collect();
             out.0.insert(c.cloth.0, Arc::new(points));
-            let burnt = c.removed();
-            if !burnt.is_empty() || !c.torn.is_empty() {
-                let cut = crate::physics_cloth::ClothCut {
-                    burnt,
-                    torn: c.torn.clone(),
-                };
+            let mut burnt = c.removed();
+            burnt.truncate(n);
+            let torn: Vec<[u32; 2]> = (c.torn.iter())
+                .filter(|t| (t[1] as usize) < n)
+                .copied()
+                .collect();
+            if burnt.iter().any(|&b| b) || !torn.is_empty() {
+                let cut = crate::physics_cloth::ClothCut { burnt, torn };
                 out.1.insert(c.cloth.0, Arc::new(cut));
             }
         }

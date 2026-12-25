@@ -117,6 +117,10 @@ mod smoke_multigrid;
 mod smoke_pressure;
 mod smoke_window;
 mod smoke_world;
+mod solid;
+mod solid_fill;
+mod solid_float;
+mod solid_tets;
 pub mod solver;
 pub(crate) mod solver_registry;
 pub mod solver_world;
@@ -174,6 +178,10 @@ pub use smoke::{
     MAX_EXPANSION as MAX_SMOKE_EXPANSION, MAX_FLAME_LIFE, MAX_SUBSTEPS as MAX_SMOKE_SUBSTEPS,
     MAX_VOXELS, SmokeAdvection, SmokeChannel, SmokeDesc, SmokeFrame, SmokeFrom, SmokeId,
     SmokeShape, SmokeSource,
+};
+pub use solid::{
+    DEFAULT_DENSITY as DEFAULT_SOLID_DENSITY, DEFAULT_POISSON,
+    DEFAULT_STIFFNESS as DEFAULT_SOLID_STIFFNESS, MAX_POISSON, SolidDesc,
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
@@ -353,6 +361,12 @@ mod smoke_reflection_tests;
 mod smoke_tests;
 #[cfg(test)]
 mod smoke_tile_tests;
+#[cfg(test)]
+mod solid_couple_tests;
+#[cfg(test)]
+mod solid_fill_tests;
+#[cfg(test)]
+mod solid_tests;
 #[cfg(test)]
 mod spacing_tests;
 #[cfg(test)]

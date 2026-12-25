@@ -114,6 +114,10 @@ pub struct ClothSettings {
     /// file while there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<ClothAttach>,
+    /// Filled with tetrahedra: a closed mesh becomes a solid soft body
+    /// (`physics_cloth_solid.rs`). Left out of the file at its default.
+    #[serde(skip_serializing_if = "crate::physics_cloth_solid::SolidFill::is_default")]
+    pub solid: crate::physics_cloth_solid::SolidFill,
 }
 
 /// How a cloth's springs are solved (`operandi_physics::ClothSolver`).
@@ -217,6 +221,7 @@ impl Default for ClothSettings {
             passes: PASSES,
             values: crate::physics_values::GivenValues::new(),
             attachments: Vec::new(),
+            solid: Default::default(),
         }
     }
 }
@@ -248,6 +253,7 @@ pub enum ClothEdit {
     Passes(u32),
     /// A simulation value, or `None` to take it away.
     Value(String, Option<f64>),
+    Solid(crate::physics_cloth_solid::SolidEdit),
 }
 
 /// The most substeps a cloth may ask for.
@@ -287,6 +293,7 @@ impl ClothEdit {
             ClothEdit::Method(_) => "Cloth Method",
             ClothEdit::Passes(_) => "Cloth Passes",
             ClothEdit::Value(..) => "Cloth Value",
+            ClothEdit::Solid(e) => e.label(),
         }
     }
 
@@ -313,6 +320,7 @@ impl ClothEdit {
                 Err(format!("Passes must be between 1 and {MAX_PASSES}"))
             }
             ClothEdit::Value(name, v) => crate::physics_values::check(name, *v),
+            ClothEdit::Solid(e) => e.check(),
             _ => Ok(()),
         }
     }
@@ -342,6 +350,7 @@ impl ClothEdit {
             ClothEdit::Method(v) => c.method = *v,
             ClothEdit::Passes(v) => c.passes = *v,
             ClothEdit::Value(name, v) => crate::physics_values::set(&mut c.values, name, *v),
+            ClothEdit::Solid(e) => e.apply(&mut c.solid),
         }
     }
 }
