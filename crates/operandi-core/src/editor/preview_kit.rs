@@ -7,10 +7,10 @@
 //! `kit_tool_background.rs` gets it and shows it. Apply and Drop, and
 //! everything without a window, wait for the kit instead.
 use super::*;
+use crate::Symmetry;
 use crate::kit_tools::{Call, Input, InputOf, KitTool, Made};
 use crate::kits::kit_tool_decl::ToolLayer;
 use crate::kits::mesh_packet::{Picked, Place};
-use crate::Symmetry;
 use glam::DMat4;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;

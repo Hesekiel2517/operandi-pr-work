@@ -127,6 +127,24 @@ impl Editor {
         Ok(Some((*id, call)))
     }
 
+    /// [`Self::next_kit_event`] for the kit to work on while the window goes
+    /// on. An event it can't be asked about is dropped with the rest.
+    pub(crate) fn send_kit_event(&mut self) -> Option<(u64, EventCall)> {
+        let next = self.next_kit_event();
+        let queue = &mut self.session.live.as_mut()?.kit_events;
+        match next {
+            Ok(next) => {
+                let (id, call) = next?;
+                queue.sent(id);
+                Some((id, call))
+            }
+            Err(_) => {
+                queue.clear();
+                None
+            }
+        }
+    }
+
     /// Waits for the kit to answer every event. The first problem comes
     /// back, after the rest was answered.
     pub(crate) fn settle_kit_events(&mut self) -> Result<()> {

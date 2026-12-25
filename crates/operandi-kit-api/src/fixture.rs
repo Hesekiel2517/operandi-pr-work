@@ -72,6 +72,9 @@ pub enum EvaluationKind {
     /// A Mesh Stack step that returns a whole mesh. The packets both ways
     /// are [`crate::mesh_packet`]s.
     Mesh,
+    /// A press, drag or key for an event tool. Everything is in the packets,
+    /// both ways ([`crate::tool_event::pack`]).
+    ToolEvent,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

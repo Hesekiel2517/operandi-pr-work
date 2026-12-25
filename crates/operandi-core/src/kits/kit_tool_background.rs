@@ -3,7 +3,9 @@
 //! One evaluation runs at a time. When it is done its result is shown, and
 //! if the values moved on meanwhile, the newest ones go next: a slow kit
 //! lags behind a drag, but the window never waits for it and the last
-//! values always win.
+//! values always win. An event tool gets its events the same way, one after
+//! the other (`editor/kit_event_tool.rs`).
+use super::kit_tool_events::{EventCall, Heard};
 use super::kit_tools::{Binding, Call, KitTool, Made};
 use crate::{Command, Editor, Parameters, Result, Tool};
 use std::sync::Arc;
@@ -20,9 +22,34 @@ pub struct Background {
 struct Running {
     tool: KitTool,
     binding: Arc<Binding>,
-    /// The values it is for.
-    params: Parameters,
-    results: Receiver<Vec<(Call, Result<Made>)>>,
+    results: Receiver<Done>,
+}
+
+enum Work {
+    /// The meshes of a preview, and the values it is for.
+    Meshes(Vec<Call>, Parameters),
+    /// The event with this number.
+    Event(u64, EventCall),
+}
+
+enum Done {
+    Meshes(Vec<(Call, Result<Made>)>, Parameters),
+    Event(u64, Result<Heard>),
+}
+
+impl Work {
+    fn run(self, kit: &Binding) -> Done {
+        match self {
+            Self::Meshes(calls, params) => {
+                let made = calls.into_iter().map(|call| {
+                    let made = kit.evaluate(&call);
+                    (call, made)
+                });
+                Done::Meshes(made.collect(), params)
+            }
+            Self::Event(id, call) => Done::Event(id, kit.hear(&call)),
+        }
+    }
 }
 
 /// What [`Background::poll`] did.
@@ -58,8 +85,8 @@ impl Background {
     }
 
     fn show(&mut self, editor: &mut Editor) -> Option<Result<()>> {
-        let results = match self.running.as_ref()?.results.try_recv() {
-            Ok(results) => results,
+        let done = match self.running.as_ref()?.results.try_recv() {
+            Ok(done) => done,
             Err(TryRecvError::Empty) => return None,
             // The thread panicked. The values are tried again by a drag.
             Err(TryRecvError::Disconnected) => {
@@ -67,12 +94,23 @@ impl Background {
                 return Some(Err("The kit's tool stopped working".into()));
             }
         };
-        let done = self.running.take()?;
+        let ran = self.running.take()?;
         let live = editor.session.live.as_ref()?;
-        if live.tool != Tool::Kit(done.tool) || live.kit_waiting.is_empty() {
+        if live.tool != Tool::Kit(ran.tool) {
             return None;
         }
-        Some(editor.show_kit_result(&done.binding, results, done.params))
+        match done {
+            Done::Meshes(..) if live.kit_waiting.is_empty() => None,
+            Done::Meshes(results, params) => {
+                Some(editor.show_kit_result(&ran.binding, results, params))
+            }
+            Done::Event(id, heard) => match editor.kit_event_answered(id, heard) {
+                Ok(true) => Some(Ok(())),
+                // Undo or Apply waited for it already.
+                Ok(false) => None,
+                Err(e) => Some(Err(e)),
+            },
+        }
     }
 
     /// Once the tool is gone nothing needs its meshes, which may be big.
@@ -94,7 +132,7 @@ impl Background {
         }
     }
 
-    fn start(&mut self, editor: &Editor, wake: impl FnOnce() + Send + 'static) {
+    fn start(&mut self, editor: &mut Editor, wake: impl FnOnce() + Send + 'static) {
         if self.running.is_some() {
             return;
         }
@@ -102,28 +140,25 @@ impl Background {
             return;
         };
         let Tool::Kit(tool) = live.tool else { return };
-        if live.kit_waiting.is_empty() {
-            return;
-        }
         let Ok(binding) = tool.binding() else { return };
+        let work = if live.kit_waiting.is_empty() {
+            match editor.send_kit_event() {
+                Some((id, call)) => Work::Event(id, call),
+                None => return,
+            }
+        } else {
+            Work::Meshes(live.kit_waiting.clone(), live.params.clone())
+        };
         let (send, results) = channel();
-        let (calls, worker) = (live.kit_waiting.clone(), binding.clone());
+        let worker = binding.clone();
         std::thread::spawn(move || {
-            let made = calls
-                .into_iter()
-                .map(|call| {
-                    let made = worker.evaluate(&call);
-                    (call, made)
-                })
-                .collect();
             // Nobody listens any more once the window is gone.
-            let _ = send.send(made);
+            let _ = send.send(work.run(&worker));
             wake();
         });
         self.running = Some(Running {
             tool,
             binding,
-            params: live.params.clone(),
             results,
         });
     }

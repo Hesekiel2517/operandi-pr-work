@@ -138,7 +138,10 @@ pub(crate) enum Step {
         value: Value,
     },
     /// The active item's mesh, or that of the new item with this key.
-    Mesh { item: Option<String>, made: Made },
+    Mesh {
+        item: Option<String>,
+        made: Made,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
