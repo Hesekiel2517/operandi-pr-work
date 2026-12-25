@@ -118,6 +118,7 @@ impl Parameters {
         p.tweak = rest.tweak;
         p.tweak_plan = rest.tweak_plan;
         p.uv = rest.uv;
+        p.kit_event = rest.kit_event;
         p.relax_session = rest.relax_session;
         p.uv_unwrap_applied = rest.uv_unwrap_applied;
         // Pins hold one mesh's points; Save Constraints keeps them apart.

@@ -131,6 +131,8 @@ impl Editor {
                 "Apply is unavailable during a live polygon preview; Drop or Continue this stage"
                     .into(),
             );
+        } else if let Some(tool) = self.live_event_tool() {
+            self.apply_event_tool(tool)?;
         } else if self.primitive_not_started() {
             self.apply_unstarted_primitive()?;
         } else if self.duplicate_not_placed() {

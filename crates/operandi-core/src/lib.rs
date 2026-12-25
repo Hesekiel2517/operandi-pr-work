@@ -376,7 +376,7 @@ pub use kits::kit_structure;
 #[allow(unused_imports)]
 pub use kits::{
     command_query, kit_commands, kit_folder, kit_import, kit_live, kit_manifest, kit_reference,
-    kit_render, kit_tool_background, kit_tool_decl, kit_tools, live_delta, render_renderer,
+    kit_render, kit_tool_background, kit_tool_decl, kit_tool_events, kit_tools, live_delta, render_renderer,
     render_snapshot,
 };
 pub mod meshblend;

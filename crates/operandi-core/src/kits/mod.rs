@@ -30,6 +30,7 @@ pub mod kit_settings;
 pub mod kit_structure;
 pub mod kit_tool_background;
 pub mod kit_tool_decl;
+pub mod kit_tool_events;
 pub mod kit_tools;
 pub mod kit_worker_package;
 pub mod live_delta;

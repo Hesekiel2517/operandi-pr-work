@@ -7,15 +7,21 @@
 //! `kit_tool_background.rs` gets it and shows it. Apply and Drop, and
 //! everything without a window, wait for the kit instead.
 use super::*;
-use crate::kit_tools::{Call, InputOf, KitTool, Made};
+use crate::kit_tools::{Call, Input, InputOf, KitTool, Made};
 use crate::kits::kit_tool_decl::ToolLayer;
 use crate::kits::mesh_packet::{Picked, Place};
-use serde_json::{Value, json};
+use crate::Symmetry;
+use glam::DMat4;
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
 
 impl Editor {
     /// Previews `p`, or changes only the values while the kit still has to
     /// work it out. With `wait` it waits for the kit.
     pub(super) fn preview_kit(&mut self, tool: KitTool, p: Parameters, wait: bool) -> Result<()> {
+        if tool.hears_events() {
+            return self.preview_event_tool(tool, p);
+        }
         tool.binding()?.next_turn();
         let shown = self.scene.clone();
         let live = self.session.live.as_mut().ok_or("No active tool")?;
@@ -64,46 +70,65 @@ impl Editor {
     /// What the kit's function gets for the active mesh.
     fn kit_call(&self, tool: KitTool, scene: &Scene, live: &Live, p: &Parameters) -> Result<Call> {
         let decl = &tool.info().decl;
+        let (input, world) = self.kit_input(tool, scene)?;
+        Ok(Call {
+            callback: decl.evaluate.clone(),
+            input,
+            values: Value::Object(tool.checked(&p.kit)?),
+            context: Value::Object(self.kit_context(tool, live, world)),
+            time: decl.time.then(|| self.scene.time.current.seconds()),
+        })
+    }
+
+    /// The active mesh of `scene` for the kit, and its world matrix.
+    pub(super) fn kit_input(&self, tool: KitTool, scene: &Scene) -> Result<(Arc<Input>, DMat4)> {
+        let decl = &tool.info().decl;
         let item = scene.active().ok_or("Select a mesh")?;
         let world = scene.world_matrix(item.id)?;
         let falloff = decl
             .uses(ToolLayer::Falloff)
             .then(|| self.active_falloff())
             .flatten();
-        let symmetry = Some(self.active_symmetry())
-            .filter(|s| s.axis.is_some() && decl.uses(ToolLayer::Symmetry));
-        let input = tool.binding()?.input(
-            scene,
-            item.mesh.shared(),
-            InputOf {
-                stamp: item.mesh.stamp(),
-                selection: selection_of(scene),
-                falloff,
-                symmetry,
-                place: Place {
-                    item: item.id,
-                    name: item.name.clone(),
-                    world,
-                },
+        let of = InputOf {
+            stamp: item.mesh.stamp(),
+            selection: selection_of(scene),
+            falloff,
+            symmetry: self.kit_symmetry(tool),
+            place: Place {
+                item: item.id,
+                name: item.name.clone(),
+                world,
             },
-        );
-        let mut context = serde_json::Map::new();
+        };
+        let input = tool.binding()?.input(scene, item.mesh.shared(), of);
+        Ok((input, world))
+    }
+
+    fn kit_symmetry(&self, tool: KitTool) -> Option<Symmetry> {
+        Some(self.active_symmetry())
+            .filter(|s| s.axis.is_some() && tool.info().decl.uses(ToolLayer::Symmetry))
+    }
+
+    /// The action centre and the symmetry plane, in the space of a mesh
+    /// that stands at `world`.
+    pub(super) fn kit_context(
+        &self,
+        tool: KitTool,
+        live: &Live,
+        world: DMat4,
+    ) -> Map<String, Value> {
+        let mut context = Map::new();
         if let Some(frame) = live.action_frame {
             context.insert("action_center".into(), in_mesh_space(frame, world));
         }
+        let symmetry = self.kit_symmetry(tool);
         if let Some((symmetry, normal)) = symmetry.and_then(|s| Some((s, s.normal()?))) {
             context.insert(
                 "symmetry".into(),
                 json!({ "normal": normal.to_array(), "offset": symmetry.offset }),
             );
         }
-        Ok(Call {
-            callback: decl.evaluate.clone(),
-            input,
-            values: Value::Object(tool.checked(&p.kit)?),
-            context: Value::Object(context),
-            time: decl.time.then(|| self.scene.time.current.seconds()),
-        })
+        context
     }
 
     /// Before Apply, Drop or a switch to another tool: waits for the result
@@ -112,6 +137,9 @@ impl Editor {
         let Some(live) = self.session.live.as_ref() else {
             return Ok(());
         };
+        if !live.kit_events.is_empty() {
+            return self.settle_kit_events();
+        }
         if live.kit_waiting.is_empty() {
             return Ok(());
         }
@@ -139,7 +167,7 @@ fn selection_of(scene: &Scene) -> Option<Picked> {
 
 /// A world frame as the kit gets it: a point and three unit axes in the
 /// mesh's own space.
-fn in_mesh_space(frame: crate::ActionFrame, world: glam::DMat4) -> Value {
+fn in_mesh_space(frame: crate::ActionFrame, world: DMat4) -> Value {
     let inverse = world.inverse();
     let axis = |axis: DVec3| {
         inverse
@@ -154,7 +182,7 @@ fn in_mesh_space(frame: crate::ActionFrame, world: glam::DMat4) -> Value {
 }
 
 /// The kit's mesh and selection, on the active item.
-fn put(scene: &mut Scene, made: Made) {
+pub(super) fn put(scene: &mut Scene, made: Made) {
     if let Some(item) = scene.active_mut() {
         item.mesh = made.mesh.into();
     }

@@ -21,7 +21,7 @@ impl Editor {
 
     /// One new item of `kind` as the last child of `parent`, or at the end
     /// of the root list, alone selected.
-    fn add_item_under(&mut self, kind: &str, parent: Option<u64>) -> Result<&'static str> {
+    pub(super) fn add_item_under(&mut self, kind: &str, parent: Option<u64>) -> Result<&'static str> {
         if let Some(p) = parent
             && self.scene.item(p).is_none()
         {

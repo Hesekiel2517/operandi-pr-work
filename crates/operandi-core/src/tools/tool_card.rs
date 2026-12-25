@@ -402,6 +402,8 @@ pub(crate) struct KitLayers {
     /// Its manifest lists handles; the app draws them
     /// (`viewport/kit_tool_handles.rs`).
     pub handles: bool,
+    /// With several active meshes it runs on each.
+    pub multi_mesh: bool,
 }
 
 /// The card of a kit's tool.
@@ -416,7 +418,8 @@ pub(crate) fn kit_card(tool: Tool, modes: Modes, takes: Takes, layers: KitLayers
     } else {
         card
     };
-    card.takes(takes)
+    let card = card
+        .takes(takes)
         .layers(
             if layers.action_centre {
                 ActionCentre::Frame
@@ -431,8 +434,12 @@ pub(crate) fn kit_card(tool: Tool, modes: Modes, takes: Takes, layers: KitLayers
                 Snap::None
             },
         )
-        .drag_anywhere()
-        .multi_mesh()
+        .drag_anywhere();
+    if layers.multi_mesh {
+        card.multi_mesh()
+    } else {
+        card
+    }
 }
 
 /// The card of `tool`.

@@ -6,6 +6,9 @@
 //! `evaluate(mesh, values, context)`. Operandi does the rest: picking the
 //! tool, the drags, Tool Properties, undo, Apply, Drop and Cancel
 //! (`kit_tools.rs`, `editor/preview_kit.rs`).
+//!
+//! With `events` in place of `evaluate` the function hears the presses,
+//! drags and keys itself (tier 2, `kit_tool_events.rs`).
 use super::kit_fields::default_value;
 use super::kit_manifest::{MeshOpDecl, MeshOpField, check_fields, id_shaped};
 use super::kit_meshop_bulk::{WorkerMeshOp, is_callback_name};
@@ -20,6 +23,18 @@ use std::collections::BTreeSet;
 /// other items, which a tool's function doesn't get.
 const TOOL_FIELD_KINDS: [&str; 8] = [
     "distance", "angle", "percent", "number", "count", "choice", "check", "text",
+];
+
+/// The keys an event tool may ask for. None of them is a letter or a
+/// number, so a kit can't take a shortcut away while its tool is on.
+pub const EVENT_KEYS: [&str; 7] = [
+    "enter",
+    "backspace",
+    "delete",
+    "up",
+    "down",
+    "left",
+    "right",
 ];
 
 /// The most characters a tool's label has; it stands on a button.
@@ -48,8 +63,21 @@ pub struct ToolDecl {
     /// The shared layers it uses; it refuses or ignores the others.
     #[serde(default)]
     pub layers: Vec<ToolLayer>,
-    /// The kit's function.
+    /// The kit's function that makes the mesh; empty for an event tool.
+    #[serde(default)]
     pub evaluate: String,
+    /// The kit's function that hears events, in place of `evaluate`.
+    #[serde(default)]
+    pub events: Option<String>,
+    /// An event tool also hears the pointer move with no button down.
+    #[serde(default)]
+    pub hover: bool,
+    /// The keys an event tool hears ([`EVENT_KEYS`]).
+    #[serde(default)]
+    pub keys: Vec<String>,
+    /// An event tool gets the active mesh and may change it.
+    #[serde(default)]
+    pub mesh: bool,
     /// The result depends on the scene time.
     #[serde(default)]
     pub time: bool,
@@ -314,6 +342,8 @@ impl ToolDecl {
             Some(ToolTakes::Points) => Modes::VERTEX,
             Some(ToolTakes::Edges) => Modes::EDGE,
             Some(ToolTakes::Polygons) => Modes::POLYGON,
+            // It needs no selection.
+            None if self.events.is_some() => Modes::ALL,
             None => Modes::COMPONENTS,
         })
     }
@@ -410,8 +440,9 @@ impl ToolDecl {
                 "{owner} needs a label of 1 to {MAX_LABEL} characters"
             ));
         }
-        if !is_callback_name(&self.evaluate) {
-            return Err(format!("{owner}: evaluate must name a worker callback"));
+        match &self.events {
+            Some(events) => self.check_events(&owner, events)?,
+            None => self.check_evaluate(&owner)?,
         }
         if self.folder.is_some() && !self.meshop {
             return Err(format!("{owner}: folder is for meshop = true"));
@@ -425,6 +456,56 @@ impl ToolDecl {
         self.handles
             .iter()
             .try_for_each(|handle| self.check_handle(&owner, handle))
+    }
+
+    fn check_evaluate(&self, owner: &str) -> Result<()> {
+        if self.hover || self.mesh || !self.keys.is_empty() {
+            return Err(format!(
+                "{owner}: hover, keys and mesh are for a tool with events"
+            ));
+        }
+        if !is_callback_name(&self.evaluate) {
+            return Err(format!(
+                "{owner}: evaluate (or events) must name a worker callback"
+            ));
+        }
+        Ok(())
+    }
+
+    /// An event tool has the pointer to itself and works on the scene, so
+    /// what belongs to a drag or to a Mesh Stack step has no meaning.
+    fn check_events(&self, owner: &str, events: &str) -> Result<()> {
+        if !is_callback_name(events) {
+            return Err(format!("{owner}: events must name a worker callback"));
+        }
+        let hauls = self.fields.iter().any(|f| f.haul.is_some());
+        let mixed = [
+            (!self.evaluate.is_empty(), "evaluate"),
+            (self.meshop, "meshop"),
+            (self.start != ToolStart::default(), "start"),
+            (hauls, "haul"),
+            (!self.handles.is_empty(), "handle"),
+        ];
+        if let Some((_, name)) = mixed.iter().find(|(used, _)| *used) {
+            return Err(format!("{owner}: a tool with events can't have {name}"));
+        }
+        if self.uses(ToolLayer::Falloff) && !self.mesh {
+            return Err(format!(
+                "{owner}: the falloff layer weighs the points of a mesh, so it needs mesh = true"
+            ));
+        }
+        for (n, key) in self.keys.iter().enumerate() {
+            if !EVENT_KEYS.contains(&key.as_str()) {
+                return Err(format!(
+                    "{owner}: \"{key}\" isn't a key a tool can have; they are {}",
+                    EVENT_KEYS.join(", ")
+                ));
+            }
+            if self.keys[..n].contains(key) {
+                return Err(format!("{owner}: the key {key} is listed twice"));
+            }
+        }
+        Ok(())
     }
 
     fn check_hauls(&self, owner: &str) -> Result<()> {
