@@ -192,7 +192,7 @@ impl Pair {
         };
         let a = space.transform_point3(TYPED);
         let mesh = Mesh {
-            vertices: vec![a, mirror(a)].into(),
+            vertices: vec![a, mirror(a)],
             ..Default::default()
         };
         e.scene.active_mut().unwrap().mesh = mesh.into();
