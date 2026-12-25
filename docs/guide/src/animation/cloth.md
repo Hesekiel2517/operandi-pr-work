@@ -50,7 +50,7 @@ Points can also hang on a rigid body: a rope on a crane's hook with a load at it
 2. Select the cloth's points to attach.
 3. On the Cloth tab, under **Attachments**, pick the body and choose **Attach Selected Points**.
 
-The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. Ropes, cloth and soft bodies all attach the same way.
+The points move with the body. On a Dynamic body the pull goes both ways: a load hangs from its rope, swings on it and stretches it no further than the rope is long, and a cloth tied to a box drags the box along. Each attached body gets a weight map (**Attach** and the body's id), so you can paint it too. **Detach** takes all of a body's points off again. An attached point isn't pinned, and a point hangs on one body only. A cloth doesn't collide with a body it is attached to, and cloths attached to the same body don't collide with each other, so leaves rooted in a lettuce core can start inside it and inside each other. They can also pass through each other further out. Ropes, cloth and soft bodies all attach the same way.
 
 The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `attached:false`).
 
