@@ -301,7 +301,9 @@ Version 1, 2026-11-07. Behaviour only. Open questions and exceptions are tracked
   it. [ref] Popover vs floating window: section 13.
 - **UIC-62** An unpinned panel popover stays open until a click outside
   (the maintainer, 2026-12-10). **Force Roll-Off** in Preferences > Defaults > UI
-  also closes it when the pointer leaves by more than 8 px. Field menus and
+  also closes it when the pointer leaves by more than 8 px. Exception: the
+  Dynamic Toolbox while Space is held (UIC-66) stays until the key comes up.
+  Field menus and
   colour pickers have their own dismissal rules.
 - **UIC-63** Alt+Space (Option+Space on macOS) opens the **Windows pie**
   (fold-away Left/Right/Lower viewport zones and layout switching, PR #129).
@@ -1210,7 +1212,9 @@ Added 2026-11-14, the maintainer's OK.
   moving one pinned with its circle, or being edited, isn't remembered. The
   strip's circle and pencil take only a click let go without a drag; a drag
   from them moves the popover
-  (the maintainer, 2026-12-24).
+  (the maintainer, 2026-12-24). Exception: dragging the Dynamic Toolbox
+  while Space is held (UIC-66) moves it without pinning it
+  (the maintainer, 2026-12-25).
 - **UIC-187** **Popovers never tear off.** No grip, no dragging out into a
   floating window, no leaving the main window (this overrides UIC-71 for
   popovers). Only floating panels tear off or move outside the main window.

@@ -11,4 +11,4 @@
   (`HOLD_SECONDS` is the number to tune). A held popover is
   `PanelPopover::held`. The tap now acts on the key's release. Tool
   Properties that open by themselves wait for the release
-  (`props_wait_for_toolbox`). Tests: `space_hold_tests.rs`. Not hand-checked.
+  (`props_wait_for_toolbox`). Tests: `space_hold_tests.rs`. Hand-checked by the maintainer in the Mac test app.

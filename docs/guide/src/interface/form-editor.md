@@ -141,8 +141,7 @@ right before you let go to keep the toolbox open. If you turn off **Key
 Toggles** (**Edit > Preferences… > Input > Keys**), holding Space does
 nothing extra.
 
-You can
-edit that one here too.
+You can edit that one here too.
 
 ### The Items tools
 
