@@ -239,6 +239,8 @@ impl ClothRun {
                 ],
             )
         });
+        let solid = (self.solid.as_ref())
+            .map(|s| Arc::new(s.driven(drive.stiffness.as_deref(), drive.rest_scale.as_deref())));
         ClothRun {
             inv_mass,
             edges,
@@ -248,6 +250,7 @@ impl ClothRun {
             edge_scale,
             bend_scale,
             springs,
+            solid,
             ..self.frame_copy()
         }
     }

@@ -52,6 +52,7 @@ const XPBD_PASSES: usize = 2;
 const TINY: f32 = 1.0e-12;
 
 /// A solid's tetrahedra with what is worked out once from the rest shape.
+#[derive(Clone)]
 pub(crate) struct SolidTets {
     tets: Vec<[u32; 4]>,
     /// Per tetrahedron and corner, `g`: the deformation gradient is
@@ -61,6 +62,9 @@ pub(crate) struct SolidTets {
     volume: Vec<f32>,
     mu: f32,
     lambda: f32,
+    /// Per tetrahedron, its share of the stiffness (the mean of its
+    /// corners' `stiffness` value); empty when all are 1.
+    scale: Vec<f32>,
     /// Per point, the tetrahedra it is a corner of (and which corner).
     around: Vec<Vec<(u32, u8)>>,
     /// Per point, how far one Newton step may take it.
@@ -117,12 +121,43 @@ impl SolidTets {
             volume,
             mu,
             lambda,
+            scale: Vec::new(),
             around,
             reach,
             followers: Vec::new(),
         };
         solid.followers = solid.find_followers(points);
         solid
+    }
+
+    /// This solid for one frame of its points' values: each tetrahedron
+    /// as stiff as the mean of its corners' `stiffness` (1 as set, 0 lets
+    /// go) and as big as the mean of their `restScale`.
+    pub(crate) fn driven(&self, stiffness: Option<&[f32]>, rest: Option<&[f32]>) -> SolidTets {
+        let mut out = self.clone();
+        let mean = |values: &[f32], t: &[u32; 4]| {
+            t.iter()
+                .map(|&v| values.get(v as usize).copied().unwrap_or(1.0))
+                .sum::<f32>()
+                / 4.0
+        };
+        if let Some(stiffness) = stiffness {
+            out.scale = self.tets.iter().map(|t| mean(stiffness, t)).collect();
+        }
+        if let Some(rest) = rest {
+            for (k, t) in self.tets.iter().enumerate() {
+                let r = mean(rest, t).max(1.0e-3);
+                out.grads[k] = self.grads[k].map(|g| g / r);
+                out.volume[k] = self.volume[k] * r * r * r;
+            }
+        }
+        out
+    }
+
+    /// Tetrahedron `t`'s Lamé parameters.
+    fn lame(&self, t: usize) -> (f32, f32) {
+        let s = self.scale.get(t).copied().unwrap_or(1.0);
+        (self.mu * s, self.lambda * s)
     }
 
     /// Every tetrahedron edge once, lower point first, with its rest length.
@@ -181,14 +216,15 @@ impl SolidTets {
         f
     }
 
-    /// One tetrahedron's energy, its first Piola-Kirchhoff stress and the
-    /// cofactor of `F`.
-    fn stress(&self, f: Matrix, r: Matrix) -> (f32, Matrix, Matrix) {
+    /// Tetrahedron `t`'s energy density, first Piola-Kirchhoff stress and
+    /// the cofactor of `F`.
+    fn stress(&self, t: usize, f: Matrix, r: Matrix) -> (f32, Matrix, Matrix) {
+        let (mu, lambda) = self.lame(t);
         let cof = cofactor(f);
         let j = f.determinant();
         let shape = f - r;
-        let e = self.mu * frobenius2(shape) + 0.5 * self.lambda * (j - 1.0) * (j - 1.0);
-        let p = shape * (2.0 * self.mu) + cof * (self.lambda * (j - 1.0));
+        let e = mu * frobenius2(shape) + 0.5 * lambda * (j - 1.0) * (j - 1.0);
+        let p = shape * (2.0 * mu) + cof * (lambda * (j - 1.0));
         (e, p, cof)
     }
 
@@ -247,7 +283,8 @@ impl SolidTets {
         let corners = self.tets[t];
         let v = self.volume[t];
         let g = self.grads[t];
-        for (c, stiffness) in [(0, 2.0 * self.mu), (1, self.lambda)] {
+        let (mu, lambda) = self.lame(t);
+        for (c, stiffness) in [(0, 2.0 * mu), (1, lambda)] {
             if stiffness <= 0.0 {
                 continue;
             }
@@ -301,12 +338,13 @@ impl crate::cloth_vbd::PointEnergy for SolidStep<'_> {
             let v = s.volume[t];
             let f = s.deformation(t, x, Some((i, at)));
             let r = Matrix::from_quat(polar(f, self.rot[t], WARM_PASSES));
-            let (energy, p, cof) = s.stress(f, r);
+            let (energy, p, cof) = s.stress(t, f, r);
+            let (mu, lambda) = s.lame(t);
             e += v * energy;
             force -= (p * g) * v;
             let c = cof * g;
-            hessian += Matrix::IDENTITY * (2.0 * s.mu * v * g.length_squared());
-            hessian += outer(c, c) * (s.lambda * v);
+            hessian += Matrix::IDENTITY * (2.0 * mu * v * g.length_squared());
+            hessian += outer(c, c) * (lambda * v);
         }
         (force, hessian, e)
     }
@@ -318,7 +356,7 @@ impl crate::cloth_vbd::PointEnergy for SolidStep<'_> {
             let t = t as usize;
             let f = s.deformation(t, x, Some((i, at)));
             let r = Matrix::from_quat(polar(f, self.rot[t], WARM_PASSES));
-            e += s.volume[t] * s.stress(f, r).0;
+            e += s.volume[t] * s.stress(t, f, r).0;
         }
         e
     }

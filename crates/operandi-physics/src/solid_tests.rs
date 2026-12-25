@@ -217,3 +217,23 @@ fn a_solid_lands_on_a_dynamic_box_and_pushes_it() {
         .fold(f32::INFINITY, f32::min);
     assert!(low > -0.02, "the solid stays above the ground: {low}");
 }
+
+/// The points' `stiffness` value scales the tetrahedra like it scales a
+/// skin's springs, and `restScale` grows the solid's rest shape.
+#[test]
+fn values_soften_and_grow_a_solid() {
+    let height_with = |values: Vec<(String, f32)>| {
+        let mut desc = solid_box(ClothSolver::VBD, 1.0e5, 0.0);
+        desc.damping = 2.0;
+        desc.values = values;
+        height(&settled(desc, SECOND))
+    };
+    let plain = height_with(Vec::new());
+    let soft = height_with(vec![("stiffness".into(), 0.05)]);
+    assert!(soft < plain - 0.02, "softer squats more: {soft} vs {plain}");
+    let grown = height_with(vec![("restScale".into(), 1.25)]);
+    assert!(
+        grown > plain + 0.05,
+        "a bigger rest shape stands taller: {grown} vs {plain}"
+    );
+}
