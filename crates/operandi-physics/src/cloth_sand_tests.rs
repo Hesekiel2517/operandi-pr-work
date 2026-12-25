@@ -339,3 +339,34 @@ fn a_sheet_dropped_on_resting_sand_lands_on_it() {
         );
     }
 }
+
+/// The same drop with the cloth as the app makes it: XPBD, stiff (no
+/// stretch), light and with air drag. XPBD cloth stepped the frame in 4
+/// slices while sand ran several substeps against the same sheet in each,
+/// so the sheet was flung up off the bed and the sand blew apart by
+/// frame 24.
+#[test]
+fn an_app_sheet_dropped_on_resting_sand_lands_on_it() {
+    let frames = 36;
+    let mut sheet = loose_sheet(13, 0.3, 0.45);
+    sheet.pinned.clear();
+    sheet.solver = ClothSolver::Xpbd;
+    sheet.mass_per_area = 0.2;
+    sheet.stretch_compliance = 0.0;
+    sheet.bend_compliance = 0.01;
+    sheet.drag_normal = 0.2;
+    let setup = sandy([-0.6, 0.0, -0.25], [0.6, 0.2, 0.25], sheet, frames);
+    let sim = run(setup, frames);
+    for f in [12, 16, 20, 24, 30, frames] {
+        let (middle, sheet) = (cloth(&sim, f).positions[84][1], cloth(&sim, f));
+        let sand = fastest(&points(&sim, f).velocities);
+        println!("frame {f}: sheet's middle at {middle:.3}, fastest sand {sand:.2} m/s");
+        let shakes = fastest(&sheet.velocities);
+        assert!(
+            (0.14..0.3).contains(&middle),
+            "frame {f}: sheet's middle at {middle}"
+        );
+        assert!(shakes < 5.0, "frame {f}: the sheet shakes at {shakes} m/s");
+        assert!(sand < 1.5, "frame {f}: the sand flies at {sand} m/s");
+    }
+}

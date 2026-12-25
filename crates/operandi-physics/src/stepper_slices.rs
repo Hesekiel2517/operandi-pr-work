@@ -31,14 +31,13 @@ use crate::solver::SolvedFrame;
 use crate::stepper::Stepper;
 
 /// The most slices a frame is cut into: one per cloth substep at the
-/// cloth's default 20. A heap on a VBD hammock came to rest only at one
-/// slice a substep; at 4 it kept shaking at over 1 m/s.
+/// cloth's default 20, for XPBD and VBD cloth alike. A heap on a VBD
+/// hammock came to rest only at one slice a substep; at 4 it kept shaking
+/// at over 1 m/s. XPBD cloth had 4 while its load was what a push would
+/// hold up; laden with the material's own mass (`cloth_grains.rs`), the
+/// sand pushed the same stale sheet over a quarter frame, and a sheet
+/// dropped on resting sand was flung up and blew the bed apart.
 const MOST_SLICES: u32 = 20;
-/// The same for XPBD cloth. Under a load many times its points' mass it
-/// gives and shakes (`cloth_grains.rs`); with the load changing every
-/// substep that shaking grew until the hammock blew apart, at 4 slices
-/// (5 substeps each) it holds the heap.
-const MOST_XPBD_SLICES: u32 = 4;
 
 impl Stepper {
     /// Whether the cloth steps the frame in slices: with a material that
@@ -65,7 +64,7 @@ impl Stepper {
         let Some(cloths) = &self.cloths else {
             return;
         };
-        let count = cloths.slices((MOST_SLICES, MOST_XPBD_SLICES));
+        let count = cloths.slices(MOST_SLICES);
         let pressed = self.flips.as_ref().map(|f| f.take_cloth_push());
         if let (Some(cloths), Some(pressed)) = (&mut self.cloths, pressed) {
             // The liquid's push is for the whole frame: given once.

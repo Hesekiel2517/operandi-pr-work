@@ -371,15 +371,11 @@ impl ClothWorld {
 
     /// How many slices the frame is cut into when the cloth takes turns
     /// with a material (`stepper_slices.rs`): one per substep, at most
-    /// `most` for VBD cloth and `most_xpbd` for XPBD cloth, the fewest any
-    /// cloth that pushes takes.
-    pub(crate) fn slices(&self, (most, most_xpbd): (u32, u32)) -> u32 {
+    /// `most`, the fewest any cloth that pushes takes.
+    pub(crate) fn slices(&self, most: u32) -> u32 {
         (self.cloths.iter())
             .filter(|c| c.desc.push_bodies || c.desc.meets_cloths())
-            .map(|c| match c.desc.solver {
-                ClothSolver::Vbd { .. } => c.desc.substeps.min(most),
-                ClothSolver::Xpbd => c.desc.substeps.min(most_xpbd),
-            })
+            .map(|c| c.desc.substeps.min(most))
             .min()
             .unwrap_or(1)
             .max(1)
