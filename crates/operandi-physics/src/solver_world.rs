@@ -280,6 +280,9 @@ pub struct WorldFrame {
     /// Triangle meshes (a surface it makes).
     #[serde(default)]
     pub meshes: Vec<Mesh>,
+    /// Values in texture space (a wet map finer than a mesh's points).
+    #[serde(default)]
+    pub images: Vec<WorldImage>,
     /// The rest of its state, in the kind's own form, for `resume`.
     #[serde(default)]
     pub state: Vec<u8>,
@@ -295,9 +298,11 @@ impl WorldFrame {
         }
     }
 
-    /// Whether its grids hold as many cells as they say.
+    /// Whether its grids hold as many cells, and its images as many
+    /// pixels, as they say.
     pub fn is_consistent(&self) -> bool {
         self.grids.iter().all(Grid::is_consistent)
+            && self.images.iter().all(WorldImage::is_consistent)
     }
 
     /// About how much memory it takes, for the cache.
@@ -309,9 +314,15 @@ impl WorldFrame {
         });
         let grids: usize = self.grids.iter().map(|g| values_bytes(&g.values)).sum();
         let meshes: usize = (self.meshes.iter())
-            .map(|m| m.positions.len() * 12 + m.triangles.len() * 12 + values_bytes(&m.values))
+            .map(|m| {
+                m.positions.len() * 12
+                    + m.triangles.len() * 12
+                    + m.uvs.len() * 8
+                    + values_bytes(&m.values)
+            })
             .sum();
-        points + self.poses.len() * 36 + grids + meshes + self.state.len()
+        let images: usize = self.images.iter().map(|i| values_bytes(&i.values)).sum();
+        points + self.poses.len() * 36 + grids + meshes + images + self.state.len()
     }
 }
 
@@ -412,6 +423,50 @@ pub struct Mesh {
     /// Per point.
     #[serde(default)]
     pub values: Values,
+    /// Texture coordinates, three per triangle (one per corner, in
+    /// `triangles` order: 6 numbers a triangle), when the mesh has them.
+    /// Any other length reads as none (`Mesh::corner_uvs`).
+    #[serde(default)]
+    pub uvs: Vec<[f32; 2]>,
+}
+
+impl Mesh {
+    /// Its texture coordinates, three per triangle, when it has a full
+    /// set.
+    pub fn corner_uvs(&self) -> Option<&[[f32; 2]]> {
+        (!self.uvs.is_empty() && self.uvs.len() == self.triangles.len() * 3)
+            .then_some(&self.uvs[..])
+    }
+}
+
+/// Values in an item's texture space: one per pixel, x fastest, rows from
+/// the bottom (texture coordinate v = 0, the UV origin at the bottom left)
+/// up, each pixel's centre at `((x + 0.5) / width, (y + 0.5) / height)`.
+/// Core can write them as images that a shader reads through the item's
+/// UVs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorldImage {
+    /// The scene item whose UVs it follows; `None`: the world item's own.
+    #[serde(default)]
+    pub item: Option<u64>,
+    pub width: u32,
+    pub height: u32,
+    pub values: Values,
+}
+
+impl WorldImage {
+    /// The pixel count.
+    pub fn len(&self) -> usize {
+        self.width as usize * self.height as usize
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Whether every channel holds one value per pixel.
+    pub fn is_consistent(&self) -> bool {
+        let len = self.len();
+        self.values.channels.iter().all(|c| c.data.len() == len)
+    }
 }
 
 /// What core gives a world made from a scene item (the general World

@@ -166,12 +166,21 @@ fn mesh_of(item: &Item, to: DMat4) -> Mesh {
         .map(|p| to.transform_point3(*p).as_vec3().to_array())
         .collect();
     let mut triangles = Vec::new();
+    let mut uvs = Vec::new();
+    // Texture coordinates only when every face has one per corner.
+    let with_uvs =
+        (mesh.faces.iter()).all(|f| f.uv.as_ref().is_some_and(|uv| uv.len() == f.vertices.len()));
     for face in &mesh.faces {
         let Some((&first, rest)) = face.vertices.split_first() else {
             continue;
         };
-        for pair in rest.windows(2) {
+        for (k, pair) in rest.windows(2).enumerate() {
             triangles.push([first, pair[0], pair[1]]);
+            if let Some(uv) = face.uv.as_ref().filter(|_| with_uvs) {
+                for c in [0, k + 1, k + 2] {
+                    uvs.push(uv[c].as_vec2().to_array());
+                }
+            }
         }
     }
     let n = mesh.vertices.len();
@@ -211,5 +220,6 @@ fn mesh_of(item: &Item, to: DMat4) -> Mesh {
         positions,
         triangles,
         values,
+        uvs,
     }
 }
