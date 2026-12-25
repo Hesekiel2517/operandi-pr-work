@@ -65,6 +65,10 @@ pub enum FieldKind {
     /// An item of any kind, by its id; 0 = none. Its place is read, not
     /// its mesh, so it is not an item link (muscle.rs).
     AnyItem,
+    /// Keys along a path (`gradient::Curve<f64>`): each a position on the
+    /// path and a value, both fractions shown as percentages, and a shape
+    /// (ring_shape.rs).
+    AlongPath,
     /// Saved and loaded as it is, never shown (a value only files use).
     Hidden,
 }
@@ -349,6 +353,13 @@ pub trait OpDef: Send + Sync {
     fn created(&self, values: &mut serde_json::Value, picked: &[u64]) {
         let _ = (values, picked);
     }
+    /// The values a newly added op starts with, before anything picked is
+    /// taken in: what the panel resets a value to.
+    fn starting_values(&self) -> serde_json::Value {
+        let mut values = self.defaults();
+        self.created(&mut values, &[]);
+        values
+    }
     /// [`OpDef::created`] with the scene and the item the op goes on, for
     /// a type that measures something when it is made (Muscle's Rest
     /// Length, MU-12).
@@ -448,6 +459,11 @@ pub trait TypedOp: Serialize + DeserializeOwned + Default + Send + Sync + 'stati
     fn scene_reads(_values: &serde_json::Value, _scene: &crate::Scene, _item: u64) -> Vec<f64> {
         Vec::new()
     }
+    /// [`OpDef::created`]: values a newly added op starts with that differ
+    /// from the defaults, which also stand for values missing in files.
+    fn created(values: &mut serde_json::Value, picked: &[u64]) {
+        let _ = (values, picked);
+    }
     fn run(&self, ctx: &OpContext) -> Result<Mesh>;
     fn run_on_shared(&self, ctx: &OpContext, input: Option<&Shared<Mesh>>) -> Result<Mesh> {
         let _ = input;
@@ -524,6 +540,9 @@ impl<T: TypedOp> OpDef for Typed<T> {
     }
     fn defaults(&self) -> serde_json::Value {
         serde_json::to_value(T::default()).unwrap_or(serde_json::Value::Null)
+    }
+    fn created(&self, values: &mut serde_json::Value, picked: &[u64]) {
+        T::created(values, picked)
     }
     fn version(&self) -> u32 {
         T::VERSION

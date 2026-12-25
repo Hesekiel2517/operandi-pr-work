@@ -103,6 +103,15 @@ impl Editor {
                 {
                     return Err("That item isn't a Dynamics Solver".into());
                 }
+                if let BodyEdit::Link(Some(id)) = edit
+                    && self
+                        .scene
+                        .item(id)
+                        .and_then(|i| i.physics_constraint())
+                        .is_none()
+                {
+                    return Err("Link copies with a Dynamics Constraint item".into());
+                }
                 let items = bodies_among(&self.scene, &items)?;
                 if let BodyEdit::Role(BodyRole::Dynamic) = edit {
                     self.refuse_dynamic_meshes(&items)?;
@@ -402,6 +411,18 @@ fn body_edit(a: &Args) -> Result<BodyEdit> {
         "goalStrength" => BodyEdit::GoalStiffness(number(a)?),
         "goalDamping" => BodyEdit::GoalDamping(number(a)?),
         "goalTurn" => BodyEdit::GoalTurn(boolean(a)?),
+        "link" => BodyEdit::Link(
+            if text(a).is_ok_and(|t| ["none", "off", ""].contains(&t.to_ascii_lowercase().as_str()))
+            {
+                None
+            } else {
+                match whole::<u64>(a)? {
+                    0 => None,
+                    id => Some(id),
+                }
+            },
+        ),
+        "linkClosed" => BodyEdit::LinkClosed(boolean(a)?),
         other => return Err(format!("Unknown body setting {other}")),
     })
 }
@@ -428,6 +449,7 @@ fn solver_edit(a: &Args) -> Result<SolverEdit> {
         "gravity" => SolverEdit::Gravity(vector(a)?),
         "seed" => SolverEdit::Seed(whole(a)?),
         "checkpoint" => SolverEdit::CheckpointInterval(whole(a)?),
+        "timeScale" => SolverEdit::TimeScale(number(a)?),
         "method" => SolverEdit::Method(
             SolverMethod::from_word(&text(a)?).ok_or("method is rapier or avbd")?,
         ),
@@ -478,6 +500,10 @@ pub fn run(e: &mut Editor, name: &str, a: &Args) -> Result<Option<Command>> {
                 Some(_) => whole_arg(a, "frame")?,
             };
             e.physics_simulate_headless(to)?;
+            Ok(None)
+        }
+        "operandi.physics.cancel" => {
+            e.physics.ask_cancel()?;
             Ok(None)
         }
         "operandi.physics.clearCache" => {
@@ -587,6 +613,8 @@ pub fn answer(e: &Editor, name: &str, a: &Args) -> Option<Result<String>> {
                 "goalStrength": b.goal_stiffness,
                 "goalDamping": b.goal_damping,
                 "goalTurn": b.goal_turn,
+                "link": b.link,
+                "linkClosed": b.link_closed,
             }))
         })
         .collect();

@@ -220,6 +220,9 @@ struct Layer {
     latest: Vec<Option<usize>>,
     /// (type, name) → values, in file order of first appearance.
     maps: Vec<(([u8; 4], String), VMap)>,
+    /// LWO3 edge weights: the per-polygon map named like LightWave's
+    /// (`lwo_edge_weight`), kept out of `maps`.
+    edge_weights: VMap,
 }
 impl Layer {
     fn map(&mut self, kind: [u8; 4], name: String, dim: usize) -> &mut VMap {
@@ -429,7 +432,7 @@ fn parse_lwo2(body: &[u8], kind: Flavour, file: &mut File) -> Result<()> {
                     }
                 }
             }
-            b"VMAP" | b"VMAD" => read_map(file, &mut r, &id == b"VMAD")?,
+            b"VMAP" | b"VMAD" => read_map(file, &mut r, &id == b"VMAD", kind == Flavour::Lwo3)?,
             b"FORM" if kind == Flavour::Lwo3 => match &r.id()? {
                 b"CLIP" => {
                     if let Err(reason) = lwo3::read_color(&data[4..], file) {
@@ -535,7 +538,7 @@ fn read_polygons(file: &mut File, r: &mut Rd<'_>) -> Result<()> {
     Ok(())
 }
 
-fn read_map(file: &mut File, r: &mut Rd<'_>, corner: bool) -> Result<()> {
+fn read_map(file: &mut File, r: &mut Rd<'_>, corner: bool, lwo3: bool) -> Result<()> {
     let kind = r.id()?;
     let dim = usize::from(r.u16()?);
     let name = r.s0()?;
@@ -548,7 +551,13 @@ fn read_map(file: &mut File, r: &mut Rd<'_>, corner: bool) -> Result<()> {
     let layer = file.layer();
     let points = layer.points.len();
     let latest = layer.latest.clone();
-    let map = layer.map(kind, name, dim);
+    let edges = lwo3 && corner && &kind == b"WGHT" && name == super::lwo_edge_weight::MAP_NAME;
+    let map = if edges {
+        layer.edge_weights.dim = dim;
+        &mut layer.edge_weights
+    } else {
+        layer.map(kind, name, dim)
+    };
     if map.dim != dim {
         return Err("Inconsistent LightWave vertex map dimensions".into());
     }
@@ -1274,6 +1283,22 @@ impl Maps<'_> {
             .collect()
     }
 
+    /// A weight map's VMAD values become per-polygon weights: only the
+    /// corners the file names are set, the rest follow the point weight.
+    fn add_corner_weights(&self, mesh: &mut Mesh, map: &VMap, label: &str) {
+        let rows: Vec<Vec<Option<f64>>> = (self.kept.iter())
+            .map(|(f, corners)| {
+                (corners.iter())
+                    .map(|&v| map.corners.get(&(v, *f)).map(|w| w[0]))
+                    .map(|w| w.filter(|w| w.is_finite()))
+                    .collect()
+            })
+            .collect();
+        if rows.iter().flatten().any(Option::is_some) {
+            (mesh.attributes.corner_weights).insert(label.to_owned(), rows);
+        }
+    }
+
     // A VMAD seam overrides only this polygon's corner. The same handedness
     // change as the positions applies, without translating by the layer pivot.
     fn add_normals(&self, mesh: &mut Mesh, map: &VMap, label: String) {
@@ -1333,7 +1358,9 @@ impl Maps<'_> {
                     }
                 }
                 b"WGHT" | b"MNVW" if map.dim >= 1 => {
-                    if !map.corners.is_empty() {
+                    if kind == b"WGHT" && !map.corners.is_empty() {
+                        self.add_corner_weights(mesh, map, &label);
+                    } else if !map.corners.is_empty() {
                         notes.insert(format!(
                             "{name}: per-polygon values of weight map '{label}' left out"
                         ));
@@ -1348,7 +1375,9 @@ impl Maps<'_> {
                             "{name}: subpatch weight map '{label}' kept as a weight map"
                         ));
                     }
-                    mesh.attributes.point_weights.insert(label, values);
+                    if !values.is_empty() || map.corners.is_empty() {
+                        mesh.attributes.point_weights.insert(label, values);
+                    }
                 }
                 b"PICK" => {
                     let set: BTreeSet<u32> = per_point(map).into_keys().collect();
@@ -1428,6 +1457,30 @@ impl Maps<'_> {
     }
 }
 
+/// LightWave's edge weights as Operandi edge weights (`lwo_edge_weight`):
+/// each value sits on the corner where the edge starts in that polygon.
+/// Values without a crease in LightWave (0, above 1) are skipped.
+fn add_edge_weights(mesh: &mut Mesh, map: &VMap, kept: &Kept, remap: &[u32]) {
+    let mut weights = BTreeMap::new();
+    for (f, corners) in kept {
+        for (c, &v) in corners.iter().enumerate() {
+            let Some(value) = map.corners.get(&(v, *f)) else {
+                continue;
+            };
+            let next = corners[(c + 1) % corners.len()];
+            let (a, b) = (remap[v as usize], remap[next as usize]);
+            if let Some(w) = value
+                .first()
+                .and_then(|&v| super::lwo_edge_weight::from_lightwave(v))
+            {
+                weights.entry((a.min(b), a.max(b))).or_insert(w);
+            }
+        }
+    }
+    (mesh.attributes.creases)
+        .extend((weights.into_iter()).map(|((a, b), weight)| crate::MeshCrease { a, b, weight }));
+}
+
 /// One layer's mesh, its points relative to the layer's pivot.
 fn build(
     layer: Layer,
@@ -1459,6 +1512,7 @@ fn build(
         turn,
     };
     maps.add(&mut mesh, notes);
+    add_edge_weights(&mut mesh, &layer.edge_weights, &kept, &remap);
     let mut more = Vec::new();
     finish_mesh(&mut mesh, name, &mut more)?;
     notes.extend(more);

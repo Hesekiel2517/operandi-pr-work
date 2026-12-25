@@ -5,10 +5,13 @@
 //! once per drawing, selection colour and placement: orbiting re-uses
 //! them, and a drag moves them through a matrix. Depth-tested points are
 //! camera-facing crosses of constant size, built each frame like a tool's.
+//! Preview meshes become a shaded geometry kept with the meshes
+//! (`WorldDraw::items`), drawn and selected like one but never editable.
 //! Overlay marks and labels are painted on top with the locators.
 use super::Drawing;
+use crate::gpu_scene::{EdgeVertex, ItemGeometry, Tint, WorldVertex};
 use crate::viewport::kit_tool::draw::color;
-use crate::{Camera, DVec3, Pos2, Rect, egui, gpu_scene::EdgeVertex};
+use crate::{Camera, DVec3, Pos2, Rect, egui};
 use glam::DMat4;
 use operandi_core::fxhash::FxHashMap;
 use operandi_core::kits::kit_draw_check;
@@ -38,6 +41,22 @@ pub(crate) fn role_color(role: ThemeRole, selected: bool) -> egui::Color32 {
     } else {
         color(role)
     }
+}
+
+/// The colour `draw` is drawn in (UIC-331): the kit's own colour when it
+/// gives one, else its role's; a selected item's selection colour wins
+/// over the kit's, so selecting an item looks the same with or without.
+pub(crate) fn draw_color(draw: &DrawPrimitive, selected: bool) -> egui::Color32 {
+    match draw.color {
+        Some(rgb) if !selected => srgb(rgb),
+        _ => role_color(draw.role, selected),
+    }
+}
+
+/// An sRGB colour from 0-1 channels, as kits give them.
+fn srgb([r, g, b]: [f32; 3]) -> egui::Color32 {
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    egui::Color32::from_rgb(byte(r), byte(g), byte(b))
 }
 
 /// Where a mark's coordinates are, as a world matrix.
@@ -128,7 +147,7 @@ impl StrokeCache {
             .iter()
             .filter(|draw| draw.depth == Depth::Tested)
         {
-            let color = role_color(draw.role, selected);
+            let color = draw_color(draw, selected);
             for [a, b] in world_segments(draw, world) {
                 crate::gpu_scene::stroke_width(&mut out, a, b, GUIDE_WIDTH, color);
             }
@@ -147,6 +166,110 @@ impl StrokeCache {
             },
         );
         (strokes, generation, glam::Mat4::IDENTITY)
+    }
+}
+
+struct MeshEntry {
+    drawing: u64,
+    palette: u64,
+    matrix: DMat4,
+    geometry: Arc<ItemGeometry>,
+    generation: u64,
+}
+
+/// Each drawn item's preview meshes as one shaded geometry, kept on the
+/// graphics card with the meshes (`WorldDraw::items`).
+#[derive(Default)]
+pub(crate) struct MeshCache(FxHashMap<u64, MeshEntry>);
+
+impl MeshCache {
+    pub(super) fn retain(&mut self, keep: impl Fn(u64) -> bool) {
+        self.0.retain(|id, _| keep(*id));
+    }
+
+    /// `item`'s preview meshes, their generation and the matrix to draw
+    /// them through, or `None` when the drawing has none. Built in world
+    /// space once per drawing, colours and (outside a drag) placement,
+    /// like the strokes; selection draws on the graphics card.
+    pub(crate) fn mesh(
+        &mut self,
+        item: u64,
+        drawing: &Drawing,
+        world: DMat4,
+        live: bool,
+    ) -> Option<(Arc<ItemGeometry>, u64, glam::Mat4)> {
+        if !drawing.has_mesh() {
+            self.0.remove(&item);
+            return None;
+        }
+        let palette = crate::theme::viewport_generation();
+        if let Some(entry) = self.0.get(&item)
+            && entry.drawing == drawing.id
+            && entry.palette == palette
+            && let Some(d) = crate::gpu_scene::delta(world, entry.matrix, live)
+        {
+            return Some((entry.geometry.clone(), entry.generation, d));
+        }
+        let mut fill = Vec::new();
+        for draw in &drawing.list {
+            if let Primitive::Mesh {
+                points,
+                triangles,
+                colors,
+            } = &draw.primitive
+            {
+                let matrix = placement(draw, world);
+                let base = draw_color(draw, false);
+                append_fill(&mut fill, matrix, points, triangles, colors, base);
+            }
+        }
+        let geometry = Arc::new(ItemGeometry {
+            fill,
+            ..Default::default()
+        });
+        let generation = crate::gpu_scene::fresh_generation();
+        self.0.insert(
+            item,
+            MeshEntry {
+                drawing: drawing.id,
+                palette,
+                matrix: world,
+                geometry: geometry.clone(),
+                generation,
+            },
+        );
+        Some((geometry, generation, glam::Mat4::IDENTITY))
+    }
+}
+
+/// A preview mesh's triangles as flat-shaded fill corners in world space,
+/// wound for the placement (a mirroring matrix turns them over).
+fn append_fill(
+    fill: &mut Vec<WorldVertex>,
+    matrix: DMat4,
+    points: &[[f64; 3]],
+    triangles: &[[u32; 3]],
+    colors: &[[f32; 3]],
+    base: egui::Color32,
+) {
+    let flip = matrix.determinant() < 0.;
+    let color = |c: u32| colors.get(c as usize).copied().map_or(base, srgb);
+    for &[a, b, c] in triangles {
+        let order = if flip { [a, c, b] } else { [a, b, c] };
+        let p = order.map(|k| matrix.transform_point3(DVec3::from(points[k as usize])));
+        let normal = (p[1] - p[0]).cross(p[2] - p[0]).normalize_or_zero();
+        for (k, at) in order.into_iter().zip(p) {
+            let color = color(k);
+            fill.push(WorldVertex {
+                position: at.as_vec3().to_array(),
+                normal: normal.as_vec3().to_array(),
+                color,
+                map: color,
+                uv: crate::uv_checker::NO_UV,
+                program: 0,
+                tint: Tint::default(),
+            });
+        }
     }
 }
 
@@ -173,7 +296,7 @@ pub(crate) fn append_tested_points(
         let Some(scale) = camera.metres_per_pixel(point, rect) else {
             continue;
         };
-        let color = role_color(draw.role, selected);
+        let color = draw_color(draw, selected);
         for axis in [right, up] {
             let delta = axis * scale * f64::from(POINT_RADIUS);
             crate::gpu_scene::stroke_width(edges, point - delta, point + delta, GUIDE_WIDTH, color);
@@ -196,7 +319,7 @@ pub(crate) fn paint(
         if draw.depth == Depth::Tested && !tested {
             continue;
         }
-        let color = role_color(draw.role, selected);
+        let color = draw_color(draw, selected);
         let stroke = egui::Stroke::new(GUIDE_WIDTH, color);
         let at = |p: [f64; 3]| {
             camera.project(
@@ -254,7 +377,7 @@ pub(crate) fn paint(
 }
 
 /// How far `p` is from `drawing`'s nearest line, ring, polyline or point
-/// on screen, in points (labels don't pick).
+/// on screen, in points (labels don't pick); 0 over its preview mesh.
 pub(crate) fn distance(
     drawing: &Drawing,
     world: DMat4,
@@ -267,6 +390,13 @@ pub(crate) fn distance(
     for draw in &drawing.list {
         match &draw.primitive {
             Primitive::Label { .. } => {}
+            Primitive::Mesh {
+                points, triangles, ..
+            } => {
+                if mesh_covers(placement(draw, world), points, triangles, camera, rect, p) {
+                    near(0.);
+                }
+            }
             Primitive::Point { position } => {
                 let point = placement(draw, world).transform_point3(DVec3::from(*position));
                 if let Some((q, _)) = camera.project(point, rect) {
@@ -285,6 +415,36 @@ pub(crate) fn distance(
     nearest
 }
 
+/// Whether a preview mesh covers `p` on screen: a triangle with all three
+/// corners in front of the camera holds it. Hidden triangles count too, as
+/// a locator's shape picks through what is in front of it.
+fn mesh_covers(
+    matrix: DMat4,
+    points: &[[f64; 3]],
+    triangles: &[[u32; 3]],
+    camera: &Camera,
+    rect: Rect,
+    p: Pos2,
+) -> bool {
+    let screen: Vec<Option<Pos2>> = points
+        .iter()
+        .map(|q| {
+            camera
+                .project(matrix.transform_point3(DVec3::from(*q)), rect)
+                .map(|(s, _)| s)
+        })
+        .collect();
+    let corner = |c: u32| screen.get(c as usize).copied().flatten();
+    triangles.iter().any(|[a, b, c]| {
+        let (Some(a), Some(b), Some(c)) = (corner(*a), corner(*b), corner(*c)) else {
+            return false;
+        };
+        let side = |u: Pos2, v: Pos2| (v - u).x * (p - u).y - (v - u).y * (p - u).x;
+        let (ab, bc, ca) = (side(a, b), side(b, c), side(c, a));
+        (ab >= 0. && bc >= 0. && ca >= 0.) || (ab <= 0. && bc <= 0. && ca <= 0.)
+    })
+}
+
 impl crate::viewport::KitItemDrawings for super::ItemDraws {
     fn add_to_world(
         &mut self,
@@ -300,6 +460,23 @@ impl crate::viewport::KitItemDrawings for super::ItemDraws {
         if !strokes.is_empty() {
             draw.kit_drawings
                 .push((item.id, generation, strokes, placement));
+        }
+        if let Some((geometry, generation, placement)) =
+            self.meshes.mesh(item.id, &drawing, item.world, item.live)
+        {
+            // Drawn like an inactive mesh, highlighted whole when
+            // selected; nothing edits it.
+            draw.items.push((
+                item.id,
+                generation,
+                geometry,
+                None,
+                crate::gpu::LookGroup::Inactive,
+                placement,
+            ));
+            if item.selected {
+                draw.whole_selected.insert(item.id);
+            }
         }
         append_tested_points(
             &drawing,

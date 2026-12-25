@@ -18,4 +18,6 @@ pub mod laplacian_smooth;
 pub mod poly_haul;
 pub mod poly_haul_modes;
 pub(crate) mod poly_haul_pick;
+pub(crate) mod smooth_preserve;
+pub(crate) mod smooth_step;
 pub mod tweak;

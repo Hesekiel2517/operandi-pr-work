@@ -217,6 +217,10 @@ fn set_form_attr(f: &mut Form, attr: &str, value: &str) -> std::result::Result<S
         }
         // LAY-Q53: the "Customizable Workbench" setting.
         "workbench" => f.workbench = operandi_core::command_args::boolean("workbench", text)?,
+        // Jason, 2026-12-24: any toolbox form can follow the selection mode.
+        "dynamic" => {
+            dynamic::set_dynamic(f, operandi_core::command_args::boolean("dynamic", text)?)?
+        }
         "exported" => f.exported = operandi_core::command_args::boolean("exported", text)?,
         "compactkeys" => {
             f.compact_keys = operandi_core::command_args::boolean("compactKeys", text)?
@@ -262,7 +266,7 @@ fn set_form_attr(f: &mut Form, attr: &str, value: &str) -> std::result::Result<S
         }
         other => {
             return Err(format!(
-                "No form attr \"{other}\" (label, style, icons, iconSize, workbench, compactKeys, exported, showWhen, slot, slotAt, slotSort, columns, group)"
+                "No form attr \"{other}\" (label, style, icons, iconSize, workbench, dynamic, compactKeys, exported, showWhen, slot, slotAt, slotSort, columns, group)"
             ));
         }
     }
@@ -346,8 +350,9 @@ impl Operandi {
             .find(|g| g.forms.iter().any(|f| f == id))
             .map_or_else(
                 // Pies sit together whatever their ids (UIC-308).
-                || match self.forms.get(id) {
-                    Some(f) if f.style == Style::Pie => "Pies".to_owned(),
+                || match (self.forms.kit_form(id), self.forms.get(id)) {
+                    (Some(kit), _) => kit.kit_name.clone(),
+                    (_, Some(f)) if f.style == Style::Pie => "Pies".to_owned(),
                     _ => default_group(id).to_owned(),
                 },
                 |g| g.name.clone(),
@@ -372,9 +377,10 @@ impl Operandi {
             .map(str::to_owned)
             .into_iter()
             .collect();
-        for g in &self.form_editor.groups {
-            if !names.contains(&g.name) {
-                names.push(g.name.clone());
+        let kits = self.forms.kit_forms().map(|k| &k.kit_name);
+        for name in kits.chain(self.form_editor.groups.iter().map(|g| &g.name)) {
+            if !names.contains(name) {
+                names.push(name.clone());
             }
         }
         names

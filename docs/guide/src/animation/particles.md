@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Particles (physics stage 4). Provisional names: PHYS-Q13. -->
+<!-- Operandi User Guide: Particles (physics stage 4). Provisional names: PHYS-Q13, PHYS-Q49. -->
 <!-- requires-feature: physics -->
 # Particles
 
@@ -8,7 +8,7 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 
 ## Add particles
 
-1. Choose **Animate > Dynamics > Add Particles (Point Emitter)**, or another emitter type. Two items appear:
+1. Choose **Animate > Dynamics > Particles > Add Particles (Point Emitter)**, or another emitter type. Two items appear:
    - a **Particles** item, which holds the particles and their settings;
    - a **Particle Emitter** at the middle of what is selected (or at the origin), with an arrow along its Y axis: new particles start here and fly that way.
 
@@ -29,12 +29,13 @@ Particles are part of [rigid-body physics](rigid-body-physics.md): they belong t
 | **Body Impacts** | Where two rigid bodies hit each other at least **Min Impulse** hard: dust where a crate lands. |
 | **Particle Hits**, **Particle Deaths** | Where particles of a system (**Event System**, its own by default) hit a body or die: sparks that spray where rain lands. |
 | **Bond Breaks** | Where a Dynamics Constraint breaks, such as a [shattered](shatter.md) object's bonds: crumbs and dust where it cracks. **Rate** is particles per break; they start with the broken piece's motion times **Inherit Motion**. |
+| **Element Values** | Where particles, cloth points, material points or bodies have a value a [rule](simulation-rules.md) sets: sparks that burst from sparks, ash that falls from a burning flag, steam that leaves a popping kernel. See [Particles born from elements](#particles-born-from-elements). |
 
 ## Emitter settings
 
 | Row | What it does |
 |---|---|
-| **Rate** | Particles per second; for impact, hit and death emitters, particles per event. |
+| **Rate** | Particles per second; for impact, hit and death emitters, particles per event; for Element Values, particles per element and unit of its value. |
 | **Burst** | Extra particles all at once on the first frame it emits. |
 | **Start Frame**, **End Frame** | When it emits; by default the solver's whole range. |
 | **Lifetime**, **Lifetime Random** | Seconds a particle lives (0: until the end), and how much that varies. |
@@ -53,6 +54,7 @@ The **Values** section gives every particle the emitter makes a few numbers the 
 - **stick** (0 to 1): at 1 a particle stays where it first touches a body and rides along with it, moving or not. Between 0 and 1 it slides and bounces less.
 - **sleep**: above 0.5 a particle holds still where it was made, until something changes the value.
 - **remove**: above 0.5 the particle is taken out.
+- **radius**: above 0, the particle's radius in metres. It sets the particle's size, so it also weighs more or less and collides at that size. A rule can grow or shrink particles with it.
 
 Two more change only how particles look, never how they fly:
 
@@ -60,6 +62,26 @@ Two more change only how particles look, never how they fly:
 - **member**: which of an Instancer's meshes the particle shows: 0 the first, 1 the second, and so on (rounded; past the last mesh it shows the last). A rule can pick it from a value, for example `if(@temp > 500, 1, 0)` to swap a kernel for popped corn.
 
 Pick one with **Add Value**, or type a name of your own in **New Value** and press Enter; your own values travel with the particles for [rules](simulation-rules.md) to read and change. The ✕ takes a value away. Particles with values are simulated on the processor, not the graphics card. In scripts: `operandi.physics.emitter.set attr:value name:stick value:1` (and `value:none` to take it away).
+
+## Particles born from elements
+
+An **Element Values** emitter makes new particles where other elements have a value above 0. A rule sets the value, so the rule decides when and where:
+
+- **Elements From** picks what emits: a Particles item (**Its Own** is the one the emitter feeds), a cloth, a Material Body (sand, snow, soil or liquid), a rigid body, or **All Bodies** of a Dynamics Solver.
+- **Emit by Value** names the value. Each element emits **Rate** particles per unit of it each frame: a rule that sets `burst` to 1 for one frame makes Rate particles there once; a value of 0.25 makes one every fourth frame on average, the same every time you simulate.
+- New particles start where the element was at the end of the frame before, with the emitter's **Speed** and **Spread** around its Y axis, plus the element's own motion times **Inherit Motion**. A Spread of 180 sprays every way.
+- **Inherit Values** (on by default): new particles take their element's values, except the one that made them emit and `remove`. The emitter's own **Values** come on top.
+- Every new particle's `generation` is its element's plus one, so a rule can tell a rocket (0) from its sparks (1) and their sparks (2).
+
+A firework in three stages, all in one Particles item:
+
+1. The Particles item's first emitter makes one rocket: **Burst** 1, **Rate** 0, **Speed** 8.
+2. Add an Element Values emitter for the same Particles item: **Elements From** Its Own, **Emit by Value** `burst`, **Rate** 30, **Speed** 4, **Spread** 180.
+3. On the Dynamics Solver, add two rules on the Particles item: **Set** `burst`, **To** `@age > 1 && @generation < 2`; then **Set** `remove`, **To** `@burst`.
+
+The rocket rises for a second and bursts into 30 sparks; each of them bursts into 30 more a second later.
+
+Element Values emitters run on the processor. In scripts: `operandi.physics.emitter.set attr:type value:elements`, `attr:eventSystem value:<item>` (Elements From), `attr:byValue value:burst`, `attr:inheritValues value:off`.
 
 ## Particles settings
 
@@ -73,6 +95,7 @@ Pick one with **Add Value**, or type a name of your own in **New Value** and pre
 | **Collide**, **Bounce**, **Friction** | Bounce off bodies, how much speed they keep, and how much they slide. |
 | **Roll** | Friction makes particles roll and tumble rather than only slide. |
 | **Die on Hit** | A particle disappears when it touches a body. |
+| **Push Bodies** | Particles push the Dynamic bodies they hit: a hail of balls knocks a light box over, a stream of grit shoves a crate along, a heavy shot spins a door on its hinge. What a particle loses when it bounces off, the body gains, so light particles nudge and heavy ones shove. A body much lighter than the particles hitting it is carried along at their speed rather than thrown off. Off by default. A system that pushes bodies runs on the processor. Script: `operandi.physics.particles.set attr:pushBodies value:on`. |
 | **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
 | **Prototypes**, **Seed** | How many meshes an Instancer picks from, and which pattern of random values the particles get. |
 | **Display Size** | How big the viewport draws the particles, times their own radius and size (1 is their real size). Only the drawing changes: the simulation and its cache stay as they are. Script: `operandi.physics.particles.set attr:displaySize value:3`. |
@@ -92,7 +115,7 @@ With many particles, set **Compute** to **Graphics Card** on the Dynamics Solver
 ## Put meshes on particles
 
 1. Select the Particles item, then one or more meshes.
-2. Choose **Animate > Dynamics > Replicate on Particles**. An Instancer appears and shows a copy of a mesh on every particle, turning and scaling with it. With several meshes, each particle picks one.
+2. Choose **Animate > Dynamics > Particles > Replicate on Particles**. An Instancer appears and shows a copy of a mesh on every particle, turning and scaling with it. With several meshes, each particle picks one.
 3. Hide the original meshes if they shouldn't show at their own place.
 
 The copies render, export to USD and follow the Instancer's own settings, including **Density** and random offsets. In a render with motion blur, each copy blurs along its particle's path. The particles' **scale** and **member** [values](#values) size the copies and pick their meshes, and every value shows on the particles' points as a weight map of the same name.

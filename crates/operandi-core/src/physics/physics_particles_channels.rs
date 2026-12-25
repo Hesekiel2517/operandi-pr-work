@@ -97,6 +97,12 @@ pub(crate) static PARTICLES: &[Channel] = &[
         |v| boolean(v).map(SystemEdit::KeepApart)
     ),
     particles!(
+        "particlesPushBodies",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.push_bodies),
+        |v| boolean(v).map(SystemEdit::PushBodies)
+    ),
+    particles!(
         "particlesMaxCount",
         ChannelType::Int,
         |x| ChannelValue::Int(i64::from(x.max_particles)),
