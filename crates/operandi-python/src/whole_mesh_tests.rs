@@ -731,6 +731,19 @@ fn the_stud_placer_example_places_moves_and_removes() {
                 x.fold(f64::MIN, f64::max),
             );
             assert!(made.vertices.iter().all(|p| p.y == 0.0 || p.y == 2.0));
+            for face in &made.faces {
+                let at = |n: usize| made.vertices[face.vertices[n] as usize];
+                let normal = (at(1) - at(0)).cross(at(2) - at(1));
+                let studs = [low + 0.25, high - 0.25].map(|x| glam::DVec3::new(x, 1.0, 0.0));
+                let middle = (at(0) + at(2)) / 2.0;
+                let own = studs
+                    .into_iter()
+                    .min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)));
+                assert!(
+                    normal.dot(middle - own.unwrap()) > 0.0,
+                    "inside out: {face:?}"
+                );
+            }
             (made.faces.len(), low, high)
         })
     };

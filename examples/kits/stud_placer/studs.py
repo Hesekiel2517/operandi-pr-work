@@ -36,11 +36,12 @@ def add_stud(mesh, stud, size, height):
                 for i in range(3)
             ]))
     low, high = corners[:4], corners[4:]
-    mesh.add_polygon(low)
-    mesh.add_polygon(high[::-1])
+    # Seen from outside, a polygon's corners go round anticlockwise.
+    mesh.add_polygon(low[::-1])
+    mesh.add_polygon(high)
     for n in range(4):
         m = (n + 1) % 4
-        mesh.add_polygon((low[n], high[n], high[m], low[m]))
+        mesh.add_polygon((low[n], low[m], high[m], high[n]))
 
 
 def place(event, values, context):
