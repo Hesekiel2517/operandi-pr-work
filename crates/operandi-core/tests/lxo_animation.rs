@@ -1555,6 +1555,31 @@ fn dynamics_scene() -> File {
             float_channel(at("enable"), 0.),
         ],
     );
+    f.item(
+        "force.radial",
+        "Radial Force",
+        71,
+        &[float_channel(at("strength"), 2.)],
+    );
+    // A Linear force under a locator 5 up and turned a quarter about Z.
+    f.item("locator", "Rig", 80, &[]);
+    transform(&mut f, 180, "translation", 80, 0, [0., 5., 0.], &[]);
+    transform(
+        &mut f,
+        181,
+        "rotation",
+        80,
+        1,
+        [0., 0., std::f64::consts::FRAC_PI_2],
+        &[],
+    );
+    f.item(
+        "force.linear",
+        "Push",
+        90,
+        &[float_channel(at("strength"), 4.), link("parent", 80)],
+    );
+    transform(&mut f, 190, "translation", 90, 0, [1., 0., 0.], &[]);
     f
 }
 
@@ -1566,11 +1591,17 @@ fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
     let c = import(&dynamics_scene().bytes()).unwrap_or_else(|e| panic!("{e}"));
     let s = &c.scene;
     let by = |n: &str| s.items.iter().find(|i| i.name == n).unwrap();
-    let floor = by("Floor").physics_body().unwrap();
+    // Modo's endless plane: a 1 km box under the floor, its top on it.
+    assert!(by("Floor").physics_body().is_none());
+    let ground = by("Floor Plane");
+    assert_eq!(ground.parent, Some(by("Floor").id));
+    let g = ground.physics_body().unwrap();
     assert_eq!(
-        (floor.role, floor.shape),
-        (BodyRole::Collider, ColliderChoice::Box)
+        (g.role, g.shape, g.size),
+        (BodyRole::Collider, ColliderChoice::Box, 1000.)
     );
+    let top = s.world_matrix(ground.id).unwrap().w_axis.y + 500.;
+    assert!(top.abs() < 1e-9, "{top}");
     let ball = by("Ball").physics_body().unwrap();
     assert_eq!(
         (ball.role, ball.shape),
@@ -1587,21 +1618,37 @@ fn modo_dynamics_come_in_as_bodies_a_solver_a_constraint_and_a_force() {
     };
     assert_eq!(h.kind, ConstraintType::Hinge);
     // Modo's Body B (the ball) moves; ours is A.
-    assert_eq!(
-        (h.body_a, h.body_b),
-        (Some(by("Ball").id), Some(by("Floor").id))
-    );
+    assert_eq!((h.body_a, h.body_b), (Some(by("Ball").id), Some(ground.id)));
     assert!((hinge.transform.translation.y - 1.).abs() < 1e-9);
-    // Modo's hinge turns about Z, ours about X: X now points along Z.
+    // Modo's hinge angle turns Body B about -Z (measured), ours about X.
     let x = hinge.transform.rotation_quat() * glam::DVec3::X;
-    assert!((x.z.abs() - 1.).abs() < 1e-6, "{x}");
+    assert!((x.z + 1.).abs() < 1e-6, "{x}");
     let wind = by("Wind Force").physics_force().unwrap();
     assert_eq!(wind.kind, ForceType::Wind);
     assert!(!wind.enabled);
-    assert!((wind.strength - 0.5).abs() < 1e-6 && (wind.speed - 0.25).abs() < 1e-6);
+    // Strengths act per physics step: × 30 fps / 120 steps a second.
+    assert!(
+        (wind.strength - 0.5 * 0.25 * 0.07).abs() < 1e-9,
+        "{}",
+        wind.strength
+    );
+    assert!((wind.speed - 0.25).abs() < 1e-6);
+    // Modo's Radial pulls in for a positive strength; ours pushes out.
+    let radial = by("Radial Force").physics_force().unwrap();
+    assert!((radial.strength + 0.5).abs() < 1e-9 && !radial.per_mass);
+    // Under its parent: 1 along the turned X is 1 up from (0, 5, 0), and
+    // it pushes along its Y, which the parent turned to -X.
+    let push = by("Push");
+    let m = s.world_matrix(push.id).unwrap();
+    assert!(
+        (m.w_axis.truncate() - glam::dvec3(0., 6., 0.)).length() < 1e-6,
+        "{m}"
+    );
+    assert!((m.y_axis.truncate().normalize() + glam::DVec3::X).length() < 1e-6);
+    assert!((push.physics_force().unwrap().strength - 1.).abs() < 1e-9);
     let summary = c.report.summary();
     assert!(
-        summary.contains("Modo dynamics: 2 bodies, 1 constraints and 1 forces imported"),
+        summary.contains("Modo dynamics: 2 bodies, 1 constraints and 3 forces imported"),
         "{summary}"
     );
     assert!(
