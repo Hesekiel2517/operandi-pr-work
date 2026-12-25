@@ -52,6 +52,10 @@ pub struct FollowAnimation {
     pub bones: Vec<u64>,
     /// How far outside a bone flesh is still held, metres.
     pub bone_margin: f64,
+    /// How freely the mesh slides along its animated surface, 0 to 1: a
+    /// skin layer that rides out and in with the flesh under it but
+    /// slides over it.
+    pub slide: f64,
 }
 
 impl Default for FollowAnimation {
@@ -63,6 +67,7 @@ impl Default for FollowAnimation {
             map: FOLLOW_MAP.to_string(),
             bones: Vec::new(),
             bone_margin: 0.0,
+            slide: 0.0,
         }
     }
 }
@@ -82,6 +87,7 @@ pub enum FollowEdit {
     Map(String),
     Bones(Vec<u64>),
     BoneMargin(f64),
+    Slide(f64),
 }
 
 impl FollowEdit {
@@ -93,6 +99,7 @@ impl FollowEdit {
             FollowEdit::Map(_) => "Follow Map",
             FollowEdit::Bones(_) => "Follow Bones",
             FollowEdit::BoneMargin(_) => "Bone Margin",
+            FollowEdit::Slide(_) => "Follow Slide",
         }
     }
 
@@ -115,6 +122,7 @@ impl FollowEdit {
             FollowEdit::Map(_) => Ok(()),
             FollowEdit::BoneMargin(v) => between("Bone Margin", *v, MAX_BONE_MARGIN),
             FollowEdit::Bones(_) => Ok(()),
+            FollowEdit::Slide(v) => between("Follow Slide", *v, 1.0),
         }
     }
 
@@ -131,6 +139,7 @@ impl FollowEdit {
                 f.bones = v;
             }
             FollowEdit::BoneMargin(v) => f.bone_margin = *v,
+            FollowEdit::Slide(v) => f.slide = *v,
         }
     }
 
@@ -143,6 +152,7 @@ impl FollowEdit {
             "followMap": f.map,
             "followBones": f.bones,
             "followBoneMargin": f.bone_margin,
+            "followSlide": f.slide,
         })
     }
 }
@@ -223,7 +233,8 @@ mod sampler {
         let weights = follow_weights(&item.mesh, &follow.map);
         let bone_ids: Vec<u64> = follow.bones.iter().copied().filter(|&b| b != id).collect();
         let mut shapes = animated(scene, id, &bone_ids, range)?;
-        let frames = shapes.remove(0).frames;
+        let own = shapes.remove(0);
+        let (frames, triangles) = (own.frames, own.triangles);
         let bones = (shapes.into_iter().zip(&bone_ids))
             .map(|(shape, &b)| bone(scene, b, shape, follow.bone_margin))
             .collect::<Result<Vec<_>>>()?;
@@ -238,6 +249,12 @@ mod sampler {
             first_frame: range.0,
             frames,
             bones,
+            slide: follow.slide as f32,
+            triangles: if follow.slide > 0.0 {
+                triangles
+            } else {
+                Vec::new()
+            },
         };
         cloth.extensions.push(desc.extension());
         Ok(())

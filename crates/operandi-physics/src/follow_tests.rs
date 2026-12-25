@@ -31,6 +31,8 @@ fn follow(frames: Vec<Vec<Vec3>>, frequency: f32, damping: f32) -> FollowDesc {
         first_frame: 1,
         frames,
         bones: Vec::new(),
+        slide: 0.0,
+        triangles: Vec::new(),
     }
 }
 
@@ -275,4 +277,65 @@ fn a_bone_has_to_match_its_frames() {
     f.bones = vec![bone];
     *e = f.extension();
     assert!(Simulation::new(scene(desc, 5)).is_err());
+}
+
+/// A flat 40 cm sheet whose targets rise 10 cm and move 20 cm along X
+/// over the first half second; with `slide` it keeps to the surface's
+/// height but not to its place along it. Returns the sheet's mean rise
+/// and mean shift along X at the end.
+fn sheet_moved(slide: f32) -> (f32, f32) {
+    let (points, triangles) = grid(6, 0.4, [0.0, 1.0, 0.0], false);
+    let last = SECOND;
+    let frames: Vec<Vec<Vec3>> = (1..=last)
+        .map(|f| {
+            let k = ((f - 1) as f32 / (SECOND / 2) as f32).min(1.0);
+            points
+                .iter()
+                .map(|p| [p[0] + 0.2 * k, p[1] + 0.1 * k, p[2]])
+                .collect()
+        })
+        .collect();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles.clone());
+    let mut f = follow(frames, 20.0, 1.0);
+    f.slide = slide;
+    f.triangles = triangles;
+    desc.extensions.push(f.extension());
+    desc.gravity_scale = 0.0;
+    desc.drag_normal = 0.0;
+    desc.drag_tangent = 0.0;
+    let sim = run(scene(desc, last), last);
+    let end = cloth(&sim, last).positions;
+    let mean = |k: usize| {
+        let moved: f32 = end.iter().zip(&points).map(|(e, p)| e[k] - p[k]).sum();
+        moved / points.len() as f32
+    };
+    (mean(1), mean(0))
+}
+
+#[test]
+fn a_sliding_layer_keeps_to_the_surface_but_not_to_its_place_on_it() {
+    let (rise, shift) = sheet_moved(0.0);
+    assert!(
+        (rise - 0.1).abs() < 0.01 && (shift - 0.2).abs() < 0.01,
+        "{rise} {shift}"
+    );
+    let (rise, shift) = sheet_moved(1.0);
+    assert!(
+        (rise - 0.1).abs() < 0.01,
+        "it still rides up with the surface: {rise}"
+    );
+    assert!(shift < 0.02, "it slides instead of moving along: {shift}");
+}
+
+#[test]
+fn slide_is_checked() {
+    let (points, triangles) = box_points(1);
+    let mut f = follow(vec![points.clone()], 5.0, 0.5);
+    f.slide = 0.5;
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.extensions.push(f.extension());
+    assert!(
+        Simulation::new(scene(desc, 5)).is_err(),
+        "sliding needs triangles"
+    );
 }

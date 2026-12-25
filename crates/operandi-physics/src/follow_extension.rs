@@ -23,6 +23,13 @@
 //! (like a pin), so the bones' region of a figure can be held while the
 //! flesh round it swings.
 //!
+//! **Slide** lets a layer keep to its animated surface but move along
+//! it: the share `slide` of the pull along the surface is dropped, and
+//! only the pull along the surface's normal (from the mesh's triangles
+//! at each frame) stays whole. A skin layer then rides out and in with
+//! the flesh and muscles under it but slides over them, and bunches into
+//! wrinkles where it is pushed together (the cloth's own bending).
+//!
 //! Names and defaults are Operandi's own and *provisional* (PHYS-Q15).
 //! Operandi's own code.
 
@@ -69,6 +76,18 @@ pub struct FollowDesc {
     /// near them exactly (`follow_bones.rs`), on the same frames.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bones: Vec<FollowBone>,
+    /// How freely the mesh points slide along their animated surface, 0
+    /// (not at all) to 1 (only the pull along the normal is left).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub slide: f32,
+    /// The mesh's triangles, for the surface's normals; needed when
+    /// `slide` is above 0.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub triangles: Vec<[u32; 3]>,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 impl FollowDesc {
@@ -119,6 +138,15 @@ impl FollowDesc {
         for bone in &self.bones {
             bone.validate(id, self.frames.len())?;
         }
+        if !(0.0..=1.0).contains(&self.slide) {
+            return bad("the slide is between 0 and 1");
+        }
+        if self.slide > 0.0 && self.triangles.is_empty() {
+            return bad("sliding needs the mesh's triangles");
+        }
+        if self.triangles.iter().flatten().any(|&v| v as usize >= n) {
+            return bad("a triangle names a point the mesh doesn't have");
+        }
         Ok(())
     }
 }
@@ -131,6 +159,7 @@ pub(crate) fn make(desc: &ClothExtensionDesc) -> Result<Box<dyn ClothExtension>>
         weight: Vec::new(),
         unweighted: true,
         held: Vec::new(),
+        normals: Vec::new(),
     }))
 }
 
@@ -154,6 +183,9 @@ struct Follow {
     unweighted: bool,
     /// The points the bones hold, in point order.
     held: Vec<Held>,
+    /// Per frame, each mesh point's surface normal (empty unless it
+    /// slides).
+    normals: Vec<Vec<Vector>>,
 }
 
 impl Follow {
@@ -217,6 +249,11 @@ impl ClothExtension for Follow {
         self.weight.extend(added_weights);
         let rest: Vec<Vector> = cloth.points.iter().map(|&p| p.into()).collect();
         self.held = crate::follow_bones::bind(&rest, &self.desc.bones);
+        if self.desc.slide > 0.0 {
+            self.normals = (self.desc.frames.iter())
+                .map(|f| normals(f, &self.desc.triangles))
+                .collect();
+        }
         Ok(())
     }
 
@@ -226,6 +263,20 @@ impl ClothExtension for Follow {
             t: 0.0,
         })
     }
+}
+
+/// Each of `points`' normals: the area-weighted sum of its triangles'
+/// (zero for a point on none).
+fn normals(points: &[Vec3], triangles: &[[u32; 3]]) -> Vec<Vector> {
+    let mut out = vec![Vector::ZERO; points.len()];
+    for t in triangles {
+        let [a, b, c] = t.map(|v| Vector::from(points[v as usize]));
+        let n = (b - a).cross(c - a);
+        for v in t {
+            out[*v as usize] += n;
+        }
+    }
+    out.iter().map(|n| n.normalize_or_zero()).collect()
 }
 
 /// The mesh points nearest `p` among `points`, weighed by inverse
@@ -279,16 +330,37 @@ impl ClothExtensionFrame for FollowFrame<'_> {
                 continue;
             }
             let (to, from) = (f.target(s.frame, s.t, i), f.target(s.frame, t0, i));
-            if w >= HELD && !f.unweighted {
-                s.x[i] = to;
-                continue;
-            }
-            let om = omega * w.sqrt();
-            let a = om * om * s.h * s.h;
-            let b = 2.0 * f.desc.damping * om * s.h;
-            let off = to - s.x[i];
-            let slip = (to - from) - (s.x[i] - s.prev[i]);
-            s.x[i] += (off * a + slip * b) / (1.0 + a + b);
+            let pull = if w >= HELD && !f.unweighted {
+                to - s.x[i]
+            } else {
+                let om = omega * w.sqrt();
+                let a = om * om * s.h * s.h;
+                let b = 2.0 * f.desc.damping * om * s.h;
+                let off = to - s.x[i];
+                let slip = (to - from) - (s.x[i] - s.prev[i]);
+                (off * a + slip * b) / (1.0 + a + b)
+            };
+            s.x[i] += f.slid(pull, step, s.t, i);
         }
+    }
+}
+
+impl Follow {
+    /// `pull` on mesh point `i` with the share `slide` of it along the
+    /// animated surface dropped; other points' pull is whole.
+    fn slid(&self, pull: Vector, (k0, k1): (usize, usize), t: f32, i: usize) -> Vector {
+        let Some((a, b)) = (self.normals.get(k0)).zip(self.normals.get(k1)) else {
+            return pull;
+        };
+        let Some(n) =
+            (a.get(i).zip(b.get(i))).map(|(a, b)| (*a + (*b - *a) * t).normalize_or_zero())
+        else {
+            return pull;
+        };
+        if n == Vector::ZERO {
+            return pull;
+        }
+        let along_normal = n * n.dot(pull);
+        along_normal + (pull - along_normal) * (1.0 - self.desc.slide)
     }
 }

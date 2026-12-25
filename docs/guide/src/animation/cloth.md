@@ -63,7 +63,9 @@ The simulation starts from the animated shape at the solver's start frame, not f
 
 A [Muscle](../rigging/muscles.md) works as a bone too, since a bone is read as its Mesh Stack shapes it. Put muscles inside the solid body and add them as bones: as a muscle shortens, swells or tenses (its **Tension** keyed for a flex), it pushes the flesh round it out, and the solid carries the push on to the surface with its own softness and wobble.
 
-The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping`, `attr:followMap`, `attr:followBones` (an item id or a list such as `value:"3,5"`; `value:none` clears them) and `attr:followBoneMargin` (metres).
+**Slide** lets a layer keep to its animated surface but move along it. At 0 every point is pulled to its own place; at 1 only the pull out from or into the surface is left, so the layer rides out and in with what is under it but slides over it. Use it for skin: give the skin mesh its rig and **Muscle Push** as usual, make it cloth, turn on **Follow Animation** with **Slide** near 1, and it swells over the muscles and slides across them, bunching into folds where it is pushed together (more **Bend** gives broader folds). Slide works on the mesh's own points; the inside of a solid body follows in full.
+
+The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping`, `attr:followMap`, `attr:followBones` (an item id or a list such as `value:"3,5"`; `value:none` clears them) `attr:followBoneMargin` (metres) and `attr:followSlide` (0 to 1).
 
 ## Pin points
 

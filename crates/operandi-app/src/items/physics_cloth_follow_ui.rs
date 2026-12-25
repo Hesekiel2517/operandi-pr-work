@@ -5,7 +5,7 @@
 //! `physics_cloth_follow.rs`). Bones are closed meshes inside the flesh
 //! that hold the points round them exactly. Every edit is
 //! `ClothEdit::Follow`, the same as `operandi.physics.cloth.set
-//! attr:follow|followFrequency|followDamping|followMap|followBones|followBoneMargin`
+//! attr:follow|followFrequency|followDamping|followMap|followBones|followBoneMargin|followSlide`
 //! (UIC-225).
 //! Labels and defaults are provisional (PHYS-Q15).
 use crate::physics_force_ui::RowLights;
@@ -66,6 +66,11 @@ pub(crate) fn follow_rows(
                  the animation, lower swings looser, 0 is free. Without the map every point is \
                  pulled by the full spring",
             );
+        number(ui, "Slide", &mut f.slide, 0.01, 1.0, "").on_hover_text(
+            "How freely the mesh slides along its animated surface: 0 keeps every point to its \
+             place, 1 only keeps it on the surface, so a skin layer rides out and in with the \
+             flesh and muscles under it but slides over them",
+        );
         bone_rows(ui, f, &choices.meshes);
     });
 }
@@ -157,6 +162,7 @@ pub(crate) fn follow_change(old: &FollowAnimation, new: &FollowAnimation) -> Opt
         (old.map != new.map).then(|| FollowEdit::Map(new.map.clone())),
         (old.bones != new.bones).then(|| FollowEdit::Bones(new.bones.clone())),
         (old.bone_margin != new.bone_margin).then_some(FollowEdit::BoneMargin(new.bone_margin)),
+        (old.slide != new.slide).then_some(FollowEdit::Slide(new.slide)),
     ];
     edits.into_iter().flatten().next().map(ClothEdit::Follow)
 }

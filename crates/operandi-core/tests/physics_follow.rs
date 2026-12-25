@@ -433,3 +433,92 @@ fn a_muscle_as_a_bone_swells_the_flesh_round_it() {
         "without the muscle as a bone it stays: {still}"
     );
 }
+
+/// A flat 60 cm sheet of 6 x 6 quads, facing up.
+fn sheet() -> Mesh {
+    const N: usize = 6;
+    let at = |i: usize, k: usize| DVec3::new(i as f64 * 0.1 - 0.3, 0., k as f64 * 0.1 - 0.3);
+    let vertices = (0..=N)
+        .flat_map(|k| (0..=N).map(move |i| at(i, k)))
+        .collect();
+    let face = |vertices| Face {
+        vertices,
+        uv: None,
+        material: "m".into(),
+        smooth: false,
+        part: None,
+        material_label: None,
+    };
+    let id = |i: usize, k: usize| (k * (N + 1) + i) as u32;
+    let faces: Vec<Face> = (0..N)
+        .flat_map(|k| (0..N).map(move |i| (i, k)))
+        .map(|(i, k)| face(vec![id(i, k), id(i, k + 1), id(i + 1, k + 1), id(i + 1, k)]))
+        .collect();
+    Mesh {
+        vertices,
+        faces: faces.into(),
+        ..Default::default()
+    }
+}
+
+/// The sheet as cloth, its item keyed 20 cm along X and 10 cm up over
+/// frames 1 to 10, with Follow Slide `slide`. Returns how far its
+/// points moved along X and up by frame 30, on average.
+fn slid_sheet(slide: f64) -> (f64, f64) {
+    let mut e = Editor::default();
+    e.scene.new_mesh().unwrap();
+    let id = last(&e);
+    e.scene.item_mut(id).unwrap().mesh = sheet().into();
+    for (frame, x, y) in [(1, 0.0, 1.0), (10, 0.2, 1.1)] {
+        for (axis, v) in [("X", x), ("Y", y)] {
+            ok(
+                &mut e,
+                &format!("operandi.key.add channel:{id}:pos.{axis} frame:{frame} value:{v}"),
+            );
+        }
+    }
+    ok(&mut e, &format!("operandi.physics.cloth.make item:{id}"));
+    for set in [
+        "attr:follow value:true".to_string(),
+        "attr:followFrequency value:15".to_string(),
+        "attr:followDamping value:1".to_string(),
+        format!("attr:followSlide value:{slide}"),
+        "attr:gravityScale value:0".to_string(),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.cloth.set item:{id} {set}"),
+        );
+    }
+    ok(&mut e, "operandi.physics.simulate frame:30");
+    let rest = shown_at(&mut e, id, 1);
+    let end = shown_at(&mut e, id, 30);
+    let moved: DVec3 = end.iter().zip(&rest).map(|(e, r)| *e - *r).sum();
+    let moved = moved / rest.len() as f64;
+    (moved.x, moved.y)
+}
+
+#[test]
+fn a_sliding_skin_rides_up_with_its_surface_but_slides_along_it() {
+    let (along, up) = slid_sheet(0.0);
+    assert!(
+        (along - 0.2).abs() < 0.02 && (up - 0.1).abs() < 0.01,
+        "{along} {up}"
+    );
+    let (along, up) = slid_sheet(1.0);
+    assert!(
+        (up - 0.1).abs() < 0.01,
+        "it rides up with the surface: {up}"
+    );
+    assert!(
+        along.abs() < 0.03,
+        "it slides instead of moving along: {along}"
+    );
+    let (mut e, id) = bending_arm();
+    ok(&mut e, &format!("operandi.physics.cloth.make item:{id}"));
+    let set = format!("operandi.physics.cloth.set item:{id} attr:followSlide value:");
+    assert!(err(&mut e, &format!("{set}1.5")).contains("between 0 and 1"));
+    ok(&mut e, &format!("{set}0.4"));
+    let shown = answer(&mut e, "operandi.physics.query");
+    assert_eq!(shown["cloths"][0]["followAnimation"]["followSlide"], 0.4);
+}
