@@ -221,6 +221,29 @@ impl Operandi {
         }
         let selection = self.selected_items();
         let spec = groups_spec();
+        let mut rows = self.item_group_rows(&ctx, picked, &selection);
+        rows.extend(self.pass_group_rows(&ctx, &selection));
+        let mut editors = std::mem::take(&mut self.text_editors);
+        let mut hooks = GroupHooks {
+            app: self,
+            selection: selection.clone(),
+        };
+        let events = tree_list::show(ui, &spec, &mut state, &rows, &mut hooks, &mut editors);
+        self.text_editors = editors;
+        self.groups_tree = state;
+        self.pass_group_drops(ui);
+        for event in events {
+            self.group_event(&ctx, event);
+        }
+    }
+
+    /// Every group's row, and its members' rows while it is open.
+    fn item_group_rows(
+        &self,
+        ctx: &egui::Context,
+        picked: Option<u64>,
+        selection: &[u64],
+    ) -> Vec<TreeRow<GroupKey>> {
         let mut rows = Vec::new();
         for g in &self.editor.scene.groups {
             let members = self.editor.scene.group_members(g.id);
@@ -261,99 +284,96 @@ impl Operandi {
                     let Some(item) = self.editor.scene.item(*m) else {
                         continue;
                     };
-                    let mut row = TreeRow::new(GroupKey::Member(g.id, *m), 1, item.name.clone(), 2);
-                    row.icon = RowIcon::Icon(icons::Icon::Cube);
-                    row.tint = item.common.editor_color.map(theme::editor_color);
-                    row.style.dimmed = !item.visible;
-                    row.selected = if self.editor.scene.selection.item == Some(*m) {
-                        Selected::Primary
-                    } else if selection.contains(m) {
-                        Selected::Yes
-                    } else {
-                        Selected::No
-                    };
-                    row.cells[0] = Cell::Toggle {
-                        dimmed: false,
-                        on: item.visible,
-                        tip: "Show or hide this item".into(),
-                    };
-                    rows.push(row);
+                    rows.push(self.member_row(g.id, item, selection));
                 }
             }
         }
-        rows.extend(self.pass_group_rows(&ctx, &selection));
-        let mut editors = std::mem::take(&mut self.text_editors);
-        let mut hooks = GroupHooks {
-            app: self,
-            selection: selection.clone(),
+        rows
+    }
+
+    fn member_row(&self, group: u64, item: &Item, selection: &[u64]) -> TreeRow<GroupKey> {
+        let mut row = TreeRow::new(GroupKey::Member(group, item.id), 1, item.name.clone(), 2);
+        row.icon = RowIcon::Icon(icons::Icon::Cube);
+        row.tint = item.common.editor_color.map(theme::editor_color);
+        row.style.dimmed = !item.visible;
+        row.selected = if self.editor.scene.selection.item == Some(item.id) {
+            Selected::Primary
+        } else if selection.contains(&item.id) {
+            Selected::Yes
+        } else {
+            Selected::No
         };
-        let events = tree_list::show(ui, &spec, &mut state, &rows, &mut hooks, &mut editors);
-        self.text_editors = editors;
-        self.groups_tree = state;
-        self.pass_group_drops(ui);
-        for event in events {
-            match event {
-                TreeEvent::Click { key, how } if Operandi::is_pass_key(key) => {
-                    self.pass_group_click(key, how)
+        row.cells[0] = Cell::Toggle {
+            dimmed: false,
+            on: item.visible,
+            tip: "Show or hide this item".into(),
+        };
+        row
+    }
+
+    /// What a click, rename or eye in the Groups tab does.
+    fn group_event(&mut self, ctx: &egui::Context, event: TreeEvent<GroupKey>) {
+        match event {
+            TreeEvent::Click { key, how } if Operandi::is_pass_key(key) => {
+                self.pass_group_click(key, how)
+            }
+            TreeEvent::Disclosure { key, .. } if Operandi::is_pass_key(key) => {
+                Operandi::pass_group_disclosure(ctx, key)
+            }
+            TreeEvent::Rename { key, name } if Operandi::is_pass_key(key) => {
+                self.pass_group_rename(key, &name)
+            }
+            TreeEvent::Toggle { key, .. } if Operandi::is_pass_key(key) => {
+                self.pass_group_toggle(key)
+            }
+            TreeEvent::Click {
+                key: GroupKey::Group(g),
+                ..
+            }
+            | TreeEvent::DoubleClick(GroupKey::Group(g)) => self.pick_group(ctx, g),
+            TreeEvent::Click {
+                key: GroupKey::Member(_, m),
+                how,
+            } => match how {
+                ClickHow::Toggle => self.run(Command::ToggleItemSelection(m)),
+                _ => self.run(Command::SelectItem(Some(m))),
+            },
+            TreeEvent::Click { .. } => {}
+            TreeEvent::DoubleClick(_) | TreeEvent::Attributes(_) | TreeEvent::Drop { .. } => {}
+            TreeEvent::Disclosure {
+                key: GroupKey::Group(g),
+                ..
+            } => {
+                let open: bool = ctx.data(|d| d.get_temp(open_key(g)).unwrap_or(false));
+                ctx.data_mut(|d| d.insert_temp(open_key(g), !open));
+            }
+            TreeEvent::Disclosure { .. } => {}
+            TreeEvent::Rename {
+                key: GroupKey::Group(g),
+                name,
+            } => self.run(Command::RenameGroup { group: g, name }),
+            TreeEvent::Rename { .. } => {}
+            TreeEvent::Toggle { key, .. } => {
+                let (items, on) = self.group_eye(key);
+                if !items.is_empty() {
+                    self.run(Command::SetItemsVisible {
+                        items,
+                        visible: !on,
+                        hides_children: false,
+                    });
                 }
-                TreeEvent::Disclosure { key, .. } if Operandi::is_pass_key(key) => {
-                    Operandi::pass_group_disclosure(&ctx, key)
+            }
+            TreeEvent::Sweep { keys, on, .. } => {
+                let mut items = Vec::new();
+                for k in keys.into_iter().filter(|k| !Operandi::is_pass_key(*k)) {
+                    items.extend(self.group_eye(k).0);
                 }
-                TreeEvent::Rename { key, name } if Operandi::is_pass_key(key) => {
-                    self.pass_group_rename(key, &name)
-                }
-                TreeEvent::Toggle { key, .. } if Operandi::is_pass_key(key) => {
-                    self.pass_group_toggle(key)
-                }
-                TreeEvent::Click {
-                    key: GroupKey::Group(g),
-                    ..
-                }
-                | TreeEvent::DoubleClick(GroupKey::Group(g)) => self.pick_group(&ctx, g),
-                TreeEvent::Click {
-                    key: GroupKey::Member(_, m),
-                    how,
-                } => match how {
-                    ClickHow::Toggle => self.run(Command::ToggleItemSelection(m)),
-                    _ => self.run(Command::SelectItem(Some(m))),
-                },
-                TreeEvent::Click { .. } => {}
-                TreeEvent::DoubleClick(_) | TreeEvent::Attributes(_) | TreeEvent::Drop { .. } => {}
-                TreeEvent::Disclosure {
-                    key: GroupKey::Group(g),
-                    ..
-                } => {
-                    let open: bool = ctx.data(|d| d.get_temp(open_key(g)).unwrap_or(false));
-                    ctx.data_mut(|d| d.insert_temp(open_key(g), !open));
-                }
-                TreeEvent::Disclosure { .. } => {}
-                TreeEvent::Rename {
-                    key: GroupKey::Group(g),
-                    name,
-                } => self.run(Command::RenameGroup { group: g, name }),
-                TreeEvent::Rename { .. } => {}
-                TreeEvent::Toggle { key, .. } => {
-                    let (items, on) = self.group_eye(key);
-                    if !items.is_empty() {
-                        self.run(Command::SetItemsVisible {
-                            items,
-                            visible: !on,
-                            hides_children: false,
-                        });
-                    }
-                }
-                TreeEvent::Sweep { keys, on, .. } => {
-                    let mut items = Vec::new();
-                    for k in keys.into_iter().filter(|k| !Operandi::is_pass_key(*k)) {
-                        items.extend(self.group_eye(k).0);
-                    }
-                    if !items.is_empty() {
-                        self.run(Command::SetItemsVisible {
-                            items,
-                            visible: on,
-                            hides_children: false,
-                        });
-                    }
+                if !items.is_empty() {
+                    self.run(Command::SetItemsVisible {
+                        items,
+                        visible: on,
+                        hides_children: false,
+                    });
                 }
             }
         }
