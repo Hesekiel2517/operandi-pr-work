@@ -467,7 +467,7 @@ pub fn collapse_tiny_edges(part: &mut Part) {
 }
 
 /// Keeps the polygons (and their per-polygon data) marked in `keep`.
-fn retain_polys(part: &mut Part, keep: &[bool]) {
+pub fn retain_polys(part: &mut Part, keep: &[bool]) {
     fn retain<T>(list: &mut Vec<T>, keep: &[bool]) {
         let mut it = keep.iter();
         list.retain(|_| *it.next().unwrap_or(&true));

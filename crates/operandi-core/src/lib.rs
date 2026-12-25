@@ -152,8 +152,9 @@ pub(crate) use meshops::{
     meshop_set_edge_weight, meshop_set_rgb, meshop_set_seam, meshop_set_vertex_normals,
     meshop_set_weight, meshop_spline_deformer, meshop_text, meshop_thicken,
     meshop_transform_effector, meshop_twist, meshop_uv_flip, meshop_uv_relax, meshop_uv_to_mesh,
-    meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_fill, screw_heads,
-    screw_lock_washers, screw_marks, screw_nuts, screw_shells, screw_uv,
+    meshop_uv_unwrap_relax, meshop_vertex_map_common, primitive_ops, screw_extrude, screw_eye_bolt,
+    screw_fill, screw_heads, screw_lock_washers, screw_marks, screw_nuts, screw_shells,
+    screw_special_nuts, screw_uv,
 };
 mod scene_items;
 pub use clipboard::{Clipboard, PastePlacement};

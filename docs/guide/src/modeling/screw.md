@@ -1,7 +1,7 @@
 <!-- help-ids: qk.screws ; template: tool ; since: 0.1.0 -->
 # Screw
 
-**Screw** is a Mesh Stack step that builds a screw, nut, washer or hex standoff with a real thread, as one closed body of clean quads with UVs. Its resolution goes from a few hundred polygons for a background part up to a close-up model.
+**Screw** is a Mesh Stack step that builds a screw, nut, washer, hex standoff or eye bolt with a real thread, as one closed body of clean quads with UVs. Its resolution goes from a few hundred polygons for a background part up to a close-up model.
 
 ## How to use
 
@@ -16,9 +16,9 @@ The part stands on the Y axis. With **Pivot** set to **Seat**, the underside of 
 
 | Name | What it does | Default |
 |---|---|---|
-| **Part** | Screw, Hex Nut (ISO 4032), Washer (ISO 7089), Hex Standoff (Female/Female), Large Washer (ISO 7093), Thin Hex Nut (ISO 4035), Square Nut (DIN 562), Hex Flange Nut (ISO 4161), Nylon Insert Lock Nut (DIN 985), Acorn Nut (DIN 1587), Spring Lock Washer (DIN 127 B) or Toothed Lock Washer (DIN 6798 A). | Screw |
+| **Part** | Screw, Hex Nut (ISO 4032), Washer (ISO 7089), Hex Standoff (Female/Female), Large Washer (ISO 7093), Thin Hex Nut (ISO 4035), Square Nut (DIN 562), Hex Flange Nut (ISO 4161), Nylon Insert Lock Nut (DIN 985), Acorn Nut (DIN 1587), Spring Lock Washer (DIN 127 B), Toothed Lock Washer (DIN 6798 A), Wing Nut (DIN 315), Tee Nut with 4 prongs (DIN 1624) or Blind Rivet Nut with a flat head. | Screw |
 | **Thread** | The size: M1 to M12, M2.5, M16 and M20, the sheet metal sizes ST2.2 to ST6.3, and the wood screw sizes W3.0 to W6.0. | M3 |
-| **Head** | 31 head shapes, each with its norm: Torx, Polydrive, slotted (cheese, pan, countersunk, raised countersunk), hex head, hex flange bolt, hex socket (also low head, flange button head and shoulder screw), Phillips, Pozidriv (pan and countersunk), countersunk, drywall screw (bugle head), carriage bolt with its square neck, knurled thumb screw, set screw and threaded pin. | Torx Flange Screw |
+| **Head** | 32 head shapes, each with its norm: Torx, Polydrive, slotted (cheese, pan, countersunk, raised countersunk), hex head, hex flange bolt, hex socket (also low head, flange button head and shoulder screw), Phillips, Pozidriv (pan and countersunk), countersunk, drywall screw (bugle head), carriage bolt with its square neck, lifting eye bolt (DIN 580), knurled thumb screw, set screw and threaded pin. | Torx Flange Screw |
 | **Serrated** | A serrated bearing surface under the head, on heads that have one. | Off |
 | **End** | Cone Point, Point, Chamfer, Dog Point or Cup Point. | Cone Point |
 | **Nominal Length** | From the underside of the head to the tip. Countersunk heads count the head too, and set screws are measured end to end. A shoulder screw counts its shoulder, as ISO 7379 does: the thread comes on top. A standoff uses it as its length. | 10 mm |
@@ -52,6 +52,8 @@ The step's row in the stack shows the part's designation, for example "ISO 7380-
 - For a low poly part, set **Resolution** to **Custom**, **Segments** to 6 or 12, **Flank Points** to 0 and **Thread Model** to **Plain**. **Rings** keeps the look of a thread with fewer polygons than **Helix**.
 - Lettering knows 0 to 9, A to Z, dash, dot, slash and space. Other characters are left out, with a note.
 - Thread pitches and the thread profile follow the norms. Head sizes, length ranges and wrench sizes are guide values.
+- The wing nut's span, height and hub follow DIN 315, the eye bolt's ring and collar DIN 580; the wing outline and the place where the ring meets the collar are drawn to look right, not measured. The eye bolt's collar grows a little where the ring would stick out over it. Tee nuts and rivet nuts use common guide sizes.
+- The wings, prongs and the eye bolt's ring are part of the same closed body as the nut or collar, so they have no seams or hidden faces either.
 - Scripts add it with `meshop.create type:qk.screws`.
 
 ## Related

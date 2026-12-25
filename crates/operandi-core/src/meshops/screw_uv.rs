@@ -23,6 +23,9 @@ pub const CHART_NUT: u16 = 6;
 pub const CHART_INNER: u16 = 7;
 pub const CHART_WASHER: u16 = 8;
 pub const CHART_INSERT: u16 = 9;
+/// Swept and pulled-out surfaces (an eye bolt's ring, wings, prongs):
+/// the builder gives each corner its unrolled coordinates in metres.
+pub const CHART_SWEPT: u16 = 10;
 
 /// A polygon whose normal is steeper than this (|n·y|) is a disc.
 const DISC_SLOPE: f64 = 0.6;
@@ -37,12 +40,15 @@ enum Class {
     /// A marking's side wall, projected on its own plane: the walls of
     /// raised letters overlap in any shared projection.
     Wall,
+    /// Coordinates the builder gave (`Part::push_poly_uv`).
+    Given,
 }
 
 /// How a group's polygons are sorted.
 fn policy(group: u16) -> Option<Class> {
     match group {
         CHART_THREAD | CHART_SHANK | CHART_INNER => Some(Class::Strip),
+        CHART_SWEPT => Some(Class::Given),
         _ => None,
     }
 }
@@ -168,6 +174,12 @@ fn raw_corners(part: &Part, i: usize, class: Class) -> Vec<RawCorner> {
                 })
                 .collect()
         }
+        Class::Given => (0..poly.len())
+            .map(|c| {
+                let uv = part.poly_uvs[i][c].map_or([0., 0.], |t| part.uvs[t as usize]);
+                (poly[c], uv)
+            })
+            .collect(),
         Class::Strip => {
             let ang = corner_angles(part, i);
             (0..poly.len())
@@ -208,15 +220,33 @@ pub fn unwrap(part: &mut Part) {
     }
     let mut charts: Vec<Vec<usize>> = charts.into_values().collect();
     charts.sort_by_key(|c| c[0]);
-    let mut laid: Vec<Chart> = Vec::with_capacity(charts.len());
-    for polys in &charts {
-        let chart = lay_out(part, &raw, &classes, polys);
-        if classes[polys[0]] == Class::Strip && chart.size[1] > TALL * chart.size[0] {
-            for band in split_tall(&raw, &chart) {
-                laid.push(lay_out(part, &raw, &classes, &band));
+    let whole: Vec<Chart> = charts
+        .iter()
+        .map(|polys| lay_out(part, &raw, &classes, polys))
+        .collect();
+    let area: f64 = whole.iter().map(|c| c.size[0] * c.size[1]).sum();
+    let mut laid: Vec<Chart> = Vec::with_capacity(whole.len());
+    for chart in whole {
+        let class = classes[chart.polys[0]];
+        let [w, h] = chart.size;
+        // Tall strips (a thread) are cut across their length, and so are
+        // long strips and swept charts (a collar's side, an eye's ring)
+        // that would set the square's size on their own.
+        let big = w.max(h) > BIG_SHARE * area.sqrt();
+        let axis = match class {
+            Class::Strip if h > TALL * w => Some(1),
+            Class::Strip if big && w > LONG_SWEPT * h => Some(0),
+            Class::Given if big && w > LONG_SWEPT * h => Some(0),
+            Class::Given if big && h > LONG_SWEPT * w => Some(1),
+            _ => None,
+        };
+        match axis {
+            Some(axis) => {
+                for band in split_long(&raw, &chart, axis) {
+                    laid.push(lay_out(part, &raw, &classes, &band));
+                }
             }
-        } else {
-            laid.push(chart);
+            None => laid.push(chart),
         }
     }
     let side = pack(&mut laid);
@@ -226,20 +256,25 @@ pub fn unwrap(part: &mut Part) {
 /// A strip taller than this many times its width (a long thread) is cut
 /// into bands across it, so the square fills instead of one tall column.
 const TALL: f64 = 1.2;
+/// A swept chart longer than this many times its width, and longer than
+/// `BIG_SHARE` of the square all charts would fill, is cut too.
+const LONG_SWEPT: f64 = 2.5;
+const BIG_SHARE: f64 = 0.6;
 const MAX_BANDS: f64 = 8.;
 
-/// The chart's polygons in about square bands along v, by each polygon's
-/// mean v.
-fn split_tall(raw: &[Vec<RawCorner>], chart: &Chart) -> Vec<Vec<usize>> {
-    let bands = (chart.size[1] / chart.size[0].max(1e-12))
-        .sqrt()
-        .ceil()
-        .clamp(1., MAX_BANDS) as usize;
+/// The chart's polygons in about square bands along `axis` (0 = u,
+/// 1 = v), by each polygon's mean coordinate on it.
+fn split_long(raw: &[Vec<RawCorner>], chart: &Chart, axis: usize) -> Vec<Vec<usize>> {
+    let (long, short) = (chart.size[axis], chart.size[1 - axis]);
+    let bands = (long / short.max(1e-12)).sqrt().ceil().clamp(1., MAX_BANDS) as usize;
     let mut out = vec![Vec::new(); bands];
     for &i in &chart.polys {
         let c = &raw[i];
-        let v = c.iter().map(|x| x.1[1]).sum::<f64>() / c.len() as f64;
-        let t = ((v - chart.lo[1]) / chart.size[1]).clamp(0., 1. - 1e-12);
+        let mut m = c.iter().map(|x| x.1[axis]).sum::<f64>() / c.len() as f64;
+        if axis == 0 {
+            m *= chart.u_scale * if chart.mirror { -1. } else { 1. };
+        }
+        let t = ((m - chart.lo[axis]) / long).clamp(0., 1. - 1e-12);
         out[(t * bands as f64) as usize].push(i);
     }
     out.retain(|b| !b.is_empty());

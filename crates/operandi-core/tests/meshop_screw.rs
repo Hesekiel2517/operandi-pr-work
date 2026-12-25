@@ -345,7 +345,7 @@ fn rings_and_plain_threads_are_all_quads() {
 
 #[test]
 fn every_part_builds_a_clean_body_in_every_size_it_is_made_in() {
-    for part in 1..12 {
+    for part in 1..15 {
         let mut built = 0;
         for size in 0..26 {
             for res in [0, 2] {
@@ -374,6 +374,9 @@ fn new_parts_have_their_designations() {
         (9, "DIN 1587"),
         (10, "DIN 127"),
         (11, "DIN 6798 A"),
+        (12, "similar to DIN 315  ·  Wing Nut M6"),
+        (13, "similar to DIN 1624  ·  Tee Nut M6"),
+        (14, "Blind Rivet Nut M6"),
     ] {
         let (_, label, _) = op(json!({ "bauteil": part, "gewinde": 5 }))
             .build()
@@ -445,6 +448,11 @@ fn uvs_fill_the_square_without_overlaps_or_mirrored_charts() {
         json!({ "bauteil": 9, "gewinde": 5 }),
         json!({ "bauteil": 10, "gewinde": 5 }),
         json!({ "aufloesung": 3, "segments": 6, "flankPoints": 0, "threadModel": 2 }),
+        json!({ "bauteil": 12, "gewinde": 5 }),
+        json!({ "bauteil": 13, "gewinde": 5 }),
+        json!({ "bauteil": 14, "gewinde": 5 }),
+        json!({ "kopf": 31, "gewinde": 6, "laenge": 0.013 }),
+        json!({ "kopf": 31, "gewinde": 6, "laenge": 0.013, "aufloesung": 0 }),
     ] {
         let what = values.to_string();
         let (m, _, _) = op(values).build().unwrap();
@@ -723,7 +731,7 @@ fn norm_check_warns_or_snaps_the_length() {
 #[test]
 fn values_out_of_range_fail_the_op() {
     for bad in [
-        json!({ "bauteil": 12 }),
+        json!({ "bauteil": 15 }),
         json!({ "gewinde": 99 }),
         json!({ "kopf": 99 }),
         json!({ "ende": 9 }),
@@ -873,6 +881,9 @@ fn uvs_fill_most_of_the_square() {
         json!({}),
         json!({ "kopf": 10, "gewinde": 5, "laenge": 0.06 }),
         json!({ "kopf": 23, "gewinde": 3 }),
+        json!({ "bauteil": 12, "gewinde": 5 }),
+        json!({ "bauteil": 13, "gewinde": 5 }),
+        json!({ "kopf": 31, "gewinde": 6, "laenge": 0.013 }),
     ] {
         let (m, _, _) = op(values.clone()).build().unwrap();
         let used: f64 = m.uv_maps[PRIMITIVE_UV_MAP]
@@ -888,5 +899,145 @@ fn uvs_fill_most_of_the_square() {
         // Half the square or more holds polygons (the rest is padding and
         // the gaps between round charts).
         assert!(used > 0.45, "{values}: {used}");
+    }
+}
+
+/// The largest distance from the Y axis.
+fn reach(m: &Mesh) -> f64 {
+    m.vertices
+        .iter()
+        .map(|p| DVec2::new(p.x, p.z).length())
+        .fold(0., f64::max)
+}
+
+#[test]
+fn a_wing_nut_has_two_wings_as_wide_and_tall_as_the_norm() {
+    for res in [0, 1, 2] {
+        let (m, label, _) = op(json!({ "bauteil": 12, "gewinde": 5, "aufloesung": res }))
+            .build()
+            .unwrap();
+        assert_clean(&m, &label);
+        let (lo, hi) = bounds(&m);
+        // DIN 315 M6: span e 30–33, height h 15–17 mm (means used).
+        assert!(
+            (hi.x - lo.x - 0.0315).abs() < 2e-4,
+            "{label}: span {}",
+            hi.x - lo.x
+        );
+        assert!((hi.y - 0.016).abs() < 2e-4, "{label}: height {}", hi.y);
+        assert!(lo.y.abs() < 1e-12, "{label}: {lo}");
+        // The wings are flat plates about g = 1.9 mm thick at the hub.
+        let near_root: Vec<&DVec3> = m
+            .vertices
+            .iter()
+            .filter(|p| p.x.abs() > 0.0075 && p.x.abs() < 0.008)
+            .collect();
+        let thick = near_root.iter().map(|p| p.z.abs()).fold(0., f64::max);
+        assert!(
+            thick < 0.0011 && thick > 0.0008,
+            "{label}: wing half thickness {thick}"
+        );
+    }
+}
+
+#[test]
+fn a_tee_nut_has_four_prongs_below_its_flange() {
+    for res in [0, 1] {
+        let (m, label, _) = op(json!({ "bauteil": 13, "gewinde": 5, "aufloesung": res }))
+            .build()
+            .unwrap();
+        assert_clean(&m, &label);
+        let (lo, hi) = bounds(&m);
+        assert!((hi.y - 0.009).abs() < 1e-9, "{label}: {hi}");
+        // Prongs: points below the flange outside it, one group per
+        // quarter turn.
+        let mut quarters = [0usize; 4];
+        for p in &m.vertices {
+            let r = DVec2::new(p.x, p.z).length();
+            if r > 0.0095 && p.y < 0.0075 {
+                let q = ((-p.z).atan2(p.x).rem_euclid(std::f64::consts::TAU)
+                    / std::f64::consts::FRAC_PI_2
+                    + 0.5) as usize
+                    % 4;
+                quarters[q] += 1;
+            }
+        }
+        assert!(quarters.iter().all(|&c| c > 0), "{label}: {quarters:?}");
+        assert!(lo.y > -1e-12, "{label}: prongs below the barrel {lo}");
+    }
+}
+
+#[test]
+fn a_rivet_nut_is_threaded_in_its_lower_half_only() {
+    let (m, label, _) = op(json!({ "bauteil": 14, "gewinde": 5 })).build().unwrap();
+    assert_clean(&m, &label);
+    let (lo, hi) = bounds(&m);
+    assert!(
+        (hi.y - 0.0155).abs() < 1e-9 && lo.y.abs() < 1e-12,
+        "{label}"
+    );
+    assert!(
+        (reach(&m) - 0.0065).abs() < 1e-9,
+        "{label}: head {}",
+        reach(&m)
+    );
+    let thread = m
+        .faces
+        .iter()
+        .filter(|f| f.part.as_deref() == Some("Thread"));
+    let top = thread
+        .flat_map(|f| f.vertices.iter().map(|&v| m.vertices[v as usize].y))
+        .fold(0., f64::max);
+    assert!(top <= 0.5 * 0.0155 + 1e-9, "{label}: thread up to {top}");
+}
+
+#[test]
+fn an_eye_bolt_stands_its_ring_on_the_collar() {
+    for (size, res) in [(5, 0), (6, 1), (7, 1), (8, 2), (15, 0), (16, 1)] {
+        let (m, label, _) =
+            op(json!({ "kopf": 31, "gewinde": size, "aufloesung": res, "laenge": 0.02 }))
+                .build()
+                .unwrap();
+        assert_clean(&m, &label);
+        assert!(label.contains("Lifting Eye Bolt"), "{label}");
+    }
+    // M8: ring 20/36 mm, 36 mm over the seat, on a 13 mm thread.
+    let (m, label, _) = op(json!({ "kopf": 31, "gewinde": 6, "laenge": 0.013, "norm": 0 }))
+        .build()
+        .unwrap();
+    let (lo, hi) = bounds(&m);
+    assert!((hi.y - lo.y - 0.049).abs() < 2e-4, "{label}: {lo} {hi}");
+    assert!(
+        (hi.x - lo.x - 0.036).abs() < 2e-4,
+        "{label}: ring {}",
+        hi.x - lo.x
+    );
+    // The ring's hole: no point inside its inner circle, in the XY plane
+    // above the collar.
+    let centre = DVec2::new(0., hi.y - 0.018);
+    let inside = m
+        .vertices
+        .iter()
+        .filter(|p| p.z.abs() < 1e-4 && (DVec2::new(p.x, p.y) - centre).length() < 0.0099)
+        .count();
+    assert_eq!(inside, 0, "{label}: the ring's hole is filled");
+}
+
+#[test]
+fn pulled_out_parts_build_clean_down_to_six_segments() {
+    for segments in [6, 12, 18, 30] {
+        for model in 0..3 {
+            for (part, head) in [(12, 0), (13, 0), (14, 0), (0, 31)] {
+                let o = op(json!({
+                    "bauteil": part, "kopf": head, "gewinde": 6, "laenge": 0.013,
+                    "aufloesung": 3, "segments": segments, "flankPoints": 0,
+                    "threadModel": model, "subd": 2,
+                }));
+                let what = format!("part {part} head {head} segments {segments} model {model}");
+                let (m, _, _) = o.build().unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_clean(&m, &what);
+                assert_eq!(uv_overlaps(&m, 512), 0, "{what}: overlapping UVs");
+            }
+        }
     }
 }
