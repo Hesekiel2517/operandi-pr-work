@@ -988,6 +988,9 @@ operandi_state! {
     /// The Items list's isolate (UIC-138): the items Alt+click left shown
     /// and Shift+click added, a layer over the eyes; `None` when off.
     isolate: Option<std::collections::BTreeSet<u64>>,
+    /// The item group picked in the Groups tab; it may be gone
+    /// (`Operandi::picked_group`).
+    group_picked: Option<u64>,
     /// The Groups list's view state.
     groups_tree: Box<tree_list::TreeState<groups_ui::GroupKey>>,
     /// The UV Maps panel's list state and its picked rows (uv_edit_ui.rs).

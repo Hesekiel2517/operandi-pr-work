@@ -21,6 +21,8 @@ pub const CALLS: &[&str] = &[
     "material_set",
     "mesh_check",
     "meshop_set",
+    "render_outputs_get",
+    "render_settings_get",
     "scene_info",
     "select",
     "selection_op",
@@ -45,6 +47,8 @@ pub fn call(e: &mut Editor, name: &str, args: &Map<String, Value>) -> Result<Val
         }
         "mesh_check" => return crate::mesh_check::mesh_check(e, args),
         "material_get" => return crate::shading::material_get(e, args),
+        "render_outputs_get" => return crate::render_outputs::outputs_get(e, args),
+        "render_settings_get" => return crate::properties::render_settings_get(e, args),
         "shader_tree_get" => return crate::shading::tree_get(e, args),
         "environment_set" => {
             let id = crate::environment::environment_set(e, args)?;

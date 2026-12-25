@@ -76,6 +76,9 @@ pub(crate) mod view_camera;
 pub(crate) mod window_query;
 #[cfg(test)]
 mod window_query_tests;
+mod window_state;
+#[cfg(test)]
+mod window_state_tests;
 #[cfg(test)]
 pub(crate) mod wiring_sweep_tests;
 pub(crate) mod work_plane_commands;
