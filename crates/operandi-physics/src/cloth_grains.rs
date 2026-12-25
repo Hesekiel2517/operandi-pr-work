@@ -28,6 +28,9 @@ use std::sync::Mutex;
 use super::ClothRun;
 use crate::cloth::ClothId;
 
+/// A push on one cloth point: the cloth, the point, the impulse (N·s).
+pub(crate) type PointPush = (ClothId, u32, [f32; 3]);
+
 /// Below this (m/s²) the load is counted as if gravity were this strong,
 /// so that without gravity a push still meets a mass.
 const LEAST_FALL: f32 = 1.0;
@@ -47,11 +50,11 @@ pub(super) struct Grains {
 }
 
 impl Grains {
-    /// The pushes in `all` on cloth `id` with `n` points; `None` when
-    /// there is none. `gravity`: on the cloth, `frame_seconds`: the
-    /// frame's length.
+    /// The pushes on cloth `id` with `n` points, from material in `all`
+    /// and from other cloths in `cloths`; `None` when there is none.
+    /// `gravity`: on the cloth, `frame_seconds`: the frame's length.
     pub fn of(
-        all: &[(ClothId, u32, [f32; 3])],
+        (all, cloths): (&[PointPush], &[PointPush]),
         (id, n): (ClothId, usize),
         fall: Vector,
         frame_seconds: f32,
@@ -61,6 +64,16 @@ impl Grains {
         for (cloth, p, v) in all {
             if *cloth == id && (*p as usize) < n {
                 push[*p as usize] += Vector::from_array(*v);
+                any = true;
+            }
+        }
+        // Another cloth's push is only the share of the hit that cloth
+        // didn't take itself (`cloth_cloth.rs`): the point takes it on its
+        // own mass, with no load.
+        let mut hit = vec![Vector::ZERO; n];
+        for (cloth, p, v) in cloths {
+            if *cloth == id && (*p as usize) < n {
+                hit[*p as usize] += Vector::from_array(*v);
                 any = true;
             }
         }
@@ -80,6 +93,9 @@ impl Grains {
                 false => j.dot(down).max(0.0) / per_kg,
             })
             .collect();
+        for (p, h) in push.iter_mut().zip(hit) {
+            *p += h;
+        }
         Some(Grains { push, load, weight })
     }
 
