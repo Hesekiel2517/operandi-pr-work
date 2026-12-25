@@ -17,7 +17,7 @@ pub type MakeWorld = fn(&WorldDesc, &SimSetup, &mut ShapeCache) -> Result<Box<dy
 /// stage in [`KINDS`] order, worlds of one kind in id order. All of them
 /// step after the built-in worlds.
 // Until the first kind outside tests registers, nothing names a stage.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(test, feature = "test-worlds")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
     /// Most kinds.
@@ -38,17 +38,23 @@ pub struct Kind {
 
 /// Every registered kind. One line per kind.
 pub static KINDS: &[Kind] = &[
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-worlds"))]
     Kind {
-        name: crate::solver_world_tests::TEST_KIND,
+        name: crate::test_worlds::TEST_KIND,
         stage: Stage::Main,
-        make: crate::solver_world_tests::make,
+        make: crate::test_worlds::make,
     },
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-worlds"))]
     Kind {
-        name: crate::solver_world_tests::READER_KIND,
+        name: crate::test_worlds::READER_KIND,
         stage: Stage::Last,
-        make: crate::solver_world_tests::make_reader,
+        make: crate::test_worlds::make_reader,
+    },
+    #[cfg(any(test, feature = "test-worlds"))]
+    Kind {
+        name: crate::test_worlds::ITEM_KIND,
+        stage: Stage::Main,
+        make: crate::test_worlds::make_drip,
     },
 ];
 

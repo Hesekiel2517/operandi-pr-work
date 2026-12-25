@@ -121,6 +121,8 @@ pub mod solver_world;
 mod solver_world_tests;
 mod spill;
 mod stepper;
+#[cfg(any(test, feature = "test-worlds"))]
+pub mod test_worlds;
 mod usd_samples;
 pub mod values;
 mod whitewater;

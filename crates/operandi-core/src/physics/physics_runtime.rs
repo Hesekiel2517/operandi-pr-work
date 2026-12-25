@@ -737,6 +737,7 @@ fn shown_key(state: &State, frame: i64) -> (ShownKey, Vec<u64>) {
         items.extend(setup.mpms.iter().map(|m| m.id.0));
         items.extend(setup.flips.iter().map(|f| f.id.0));
         items.extend(setup.whitewaters.iter().map(|w| w.id.0));
+        items.extend(setup.worlds.iter().map(|w| w.id));
         items.extend(setup.smokes.iter().map(|s| s.id.0));
     }
     (key, items)
@@ -920,14 +921,16 @@ fn shapes_at(state: &State, frame: i64) -> Vec<(u64, op::reshape::BodyShape, DVe
 fn shown_shapes(
     scene: &Scene,
     shapes: Vec<(u64, op::reshape::BodyShape, DVec3)>,
+    worlds: Vec<crate::physics::physics_world_shown::WorldMesh>,
 ) -> crate::physics::physics_shown::BodyShapes {
-    let meshes = (shapes.into_iter())
-        .filter_map(|(id, shape, scale)| {
-            let item = scene.item(id)?;
-            let mesh = crate::physics::physics_reshape::shown_mesh(&shape, scale, item);
-            Some((id, Arc::new(mesh)))
-        })
-        .collect();
+    // The worlds' first: a reshaped body's own shape wins.
+    let mut meshes = crate::physics::physics_world_shown::shown_meshes(scene, worlds);
+    let shapes = (shapes.into_iter()).filter_map(|(id, shape, scale)| {
+        let item = scene.item(id)?;
+        let mesh = crate::physics::physics_reshape::shown_mesh(&shape, scale, item);
+        Some((id, Arc::new(mesh)))
+    });
+    meshes.extend(shapes);
     crate::physics::physics_shown::BodyShapes::new(meshes)
 }
 
@@ -1019,7 +1022,42 @@ fn continua_at(state: &State, frame: i64, out: &mut BTreeMap<u64, Arc<PointData>
             points.prototypes = crate::physics::physics_whitewater::KINDS;
             out.insert(w.whitewater.0, Arc::new(points));
         }
+        // A registered world's points, world space (physics_world.rs).
+        for w in &view.state.worlds {
+            let Some(p) = &w.points else {
+                continue;
+            };
+            let mut points = data(p.ids.clone(), &p.positions, &p.velocities);
+            crate::physics_point_values::apply(&mut points, &p.values);
+            out.insert(w.id, Arc::new(points));
+        }
     }
+}
+
+/// Every registered world's meshes at `frame`, by the item each shows on
+/// (physics_world_shown.rs). Nothing before a solver's first stepped
+/// frame.
+fn world_meshes_at(
+    state: &State,
+    frame: i64,
+) -> Vec<crate::physics::physics_world_shown::WorldMesh> {
+    let mut out = Vec::new();
+    for id in &state.order {
+        let Some(run) = state.runs.get(id) else {
+            continue;
+        };
+        let s = &run.sim.setup().settings;
+        let (start, end) = (i64::from(s.frame_start), i64::from(s.frame_end));
+        if frame <= start {
+            continue;
+        }
+        if let Some(view) = run.sim.frame(frame.min(end) as i32) {
+            out.extend(crate::physics::physics_world_shown::world_meshes(
+                &view.state.worlds,
+            ));
+        }
+    }
+    out
 }
 
 /// Marks the stand-in points of a narrow band's deep liquid, whose ids
@@ -1241,6 +1279,7 @@ impl Editor {
         let cloth = cloth_at(&state, frame);
         let motion = motion_at(&state, frame);
         let shapes = shapes_at(&state, frame);
+        let world_meshes = world_meshes_at(&state, frame);
         let smoke = smoke_at(&runtime, &mut state, &self.scene, frame);
         state.trim();
         drop(state);
@@ -1255,7 +1294,7 @@ impl Editor {
         self.scene.particle_points = ParticlePoints::new(points);
         self.scene.cloth_points = crate::physics_cloth::ClothPoints::with_cuts(cloth.0, cloth.1);
         self.scene.smoke_files = crate::physics_smoke::SmokeFiles::new(smoke);
-        self.scene.body_shapes = shown_shapes(&self.scene, shapes);
+        self.scene.body_shapes = shown_shapes(&self.scene, shapes, world_meshes);
         // The items' places with the bodies where they were just put.
         key.worlds = shown_worlds(&self.scene, &items);
         self.scene.physics_shown = PhysicsShown::of(key, &self.scene);
@@ -1310,6 +1349,28 @@ impl Editor {
         }
         self.physics.last_read().domains = out.clone();
         out
+    }
+
+    /// World item `item`'s frame `frame` from its solver's cache
+    /// (physics_world.rs): what a panel or a tool reads of a world beyond
+    /// what the item shows, such as its grids. `None` when the frame isn't
+    /// cached or the runtime is busy stepping.
+    pub fn physics_world_frame(
+        &self,
+        item: u64,
+        frame: i64,
+    ) -> Option<op::solver_world::WorldFrame> {
+        let state = self.physics.try_lock()?;
+        for run in state.runs.values() {
+            let frame = i32::try_from(frame).ok()?;
+            let Some(view) = run.sim.frame(frame) else {
+                continue;
+            };
+            if let Some(w) = view.state.worlds.iter().find(|w| w.id == item) {
+                return Some(w.clone());
+            }
+        }
+        None
     }
 
     /// The physics runtime's revision: changes whenever a cache does.

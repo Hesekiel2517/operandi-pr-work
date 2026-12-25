@@ -100,3 +100,12 @@ pub mod physics_whitewater;
 #[cfg(feature = "physics")]
 pub(crate) mod physics_whitewater_adapter;
 pub mod physics_whitewater_commands;
+pub mod physics_world;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_world_adapter;
+pub mod physics_world_commands;
+pub mod physics_world_kinds;
+#[cfg(feature = "physics")]
+pub(crate) mod physics_world_shown;
+#[cfg(all(test, feature = "physics"))]
+mod physics_world_tests;

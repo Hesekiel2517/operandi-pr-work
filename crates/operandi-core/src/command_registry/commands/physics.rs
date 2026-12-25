@@ -121,6 +121,31 @@ const SURFACE_SET_ARGS: &[JsonArg] = &[
     ),
     ITEM,
 ];
+const WORLD_ADD_ARGS: &[JsonArg] = &[
+    jreq(
+        "kind",
+        "string",
+        "The kind of simulation, by its name in this build (operandi.physics.query lists the World items and their kinds).",
+    ),
+    jopt(
+        "links",
+        "any",
+        "The items it reads: an item id or a list of them; default the selected items.",
+    ),
+];
+const WORLD_SET_ARGS: &[JsonArg] = &[
+    jreq(
+        "attr",
+        "string",
+        "enable, solver, links, or the name of one of its kind's settings.",
+    ),
+    jreq(
+        "value",
+        "any",
+        "The new value: on/off for enable, a Dynamics Solver's id (or null for the scene's first) for solver, an item id or a list for links; for a setting, the value as its kind reads it (a number, a word, a list), or null to take the kind's default again.",
+    ),
+    ITEM,
+];
 const WHITEWATER_SET_ARGS: &[JsonArg] = &[
     jreq(
         "attr",
@@ -816,6 +841,24 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.physics.whitewater.set attr:waveCrestRate value:400"),
+    script("operandi.physics.world.add", Items, "Adds a simulation of a given kind as a new World item, reading the selected items.")
+        .on_editor(
+            "Add a World item: a new mesh item that runs a simulation of the given kind in a Dynamics Solver (the scene's first) and shows what it makes at every simulated frame, points or a mesh in place of its own, or values on the items it reads as weight maps. It reads the selected (or given) items. Selects it. One undo step.",
+            WORLD_ADD_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.world.add kind:shallow_water"),
+    script("operandi.physics.world.set", Items, "Sets one setting of the selected World items.")
+        .on_editor(
+            "Set one setting of the selected (or given) World items: their own (enable, solver, links) or one of their kind's settings. One undo step.",
+            WORLD_SET_ARGS,
+            crate::physics_commands::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.physics.world.set attr:enable value:false"),
     script("operandi.physics.simulate", Items, "Simulates every Dynamics Solver to the end of its range (or to frame:). Not undoable; the scene isn't changed.")
         .on_editor(
             "Simulate every Dynamics Solver from its start to its last frame (or to frame), filling the simulation cache. The scene itself doesn't change and nothing is undone; the cache is saved beside the scene as <scene>.opsim.",
