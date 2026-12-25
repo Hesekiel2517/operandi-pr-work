@@ -8,6 +8,7 @@ pub(crate) mod button_variants_tests;
 pub(crate) mod diagnostics_window;
 pub(crate) mod dialog_place;
 pub(crate) mod falloff_curve_ui;
+pub(crate) mod find_window;
 pub(crate) mod floating;
 pub(crate) mod floating_level;
 pub(crate) mod floating_props;
