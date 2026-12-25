@@ -9,6 +9,7 @@ three places:
 |---|---|
 | A step in the **Mesh Stack** | A `[[meshop]]` with `effect = "mesh"` (API 4) or `data = "full"` (API 2 and 3). See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
 | A modeling tool | A `[[tool]]` (API 4). See [modeling tools](tools.md). |
+| A falloff | A `[[falloff]]` (API 4). It reads the mesh and answers weights. See [falloffs](falloffs.md). |
 | A command, a timer or a script | `operandi.mesh_read()` and `operandi.mesh_write(mesh)` |
 
 One rule holds everywhere: **what you leave alone stays as it is.** Change

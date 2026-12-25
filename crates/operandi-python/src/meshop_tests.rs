@@ -8,7 +8,7 @@ use operandi_core::mesh_stack_editor::OpRef;
 use operandi_core::meshop_python::{self as py, PYTHON_MESHOP, PyOpValues};
 
 /// An editor with a unit cube, active, and a Python Mesh Op on it.
-fn cube_with_op() -> (Editor, OpRef) {
+pub(crate) fn cube_with_op() -> (Editor, OpRef) {
     install_meshop_engine();
     let mut e = Editor::default();
     operandi_core::command_line::run_line(&mut e, "mesh.new")
@@ -45,7 +45,7 @@ fn cube_with_op() -> (Editor, OpRef) {
 
 /// Sets the op's code (approved unless `approve` is false) with the
 /// channels its header declares.
-fn set(e: &mut Editor, r: OpRef, code: &str, approve: bool) {
+pub(crate) fn set(e: &mut Editor, r: OpRef, code: &str, approve: bool) {
     let mut v = PyOpValues::default();
     py::add_declared(&mut v, code);
     v.code = code.into();
@@ -59,7 +59,7 @@ fn set(e: &mut Editor, r: OpRef, code: &str, approve: bool) {
 }
 
 /// The stack's result and the op's status.
-fn evaluate(e: &Editor, r: OpRef) -> (operandi_core::Mesh, OpStatus) {
+pub(crate) fn evaluate(e: &Editor, r: OpRef) -> (operandi_core::Mesh, OpStatus) {
     let item = e.scene.item(r.item).unwrap();
     let ev = e.mesh_stack.current(&e.scene, item).unwrap();
     (ev.mesh.to_owned_value(), ev.statuses[0].clone())
@@ -347,7 +347,7 @@ fn the_wave_preset_follows_the_scene_time() {
 // ---- what a script sees besides points and polygons (meshop_python_data.rs) ----
 
 /// Sets the op's values from `v`.
-fn put(e: &mut Editor, r: OpRef, v: &PyOpValues) {
+pub(crate) fn put(e: &mut Editor, r: OpRef, v: &PyOpValues) {
     let serde_json::Value::Object(values) = v.to_value() else {
         unreachable!()
     };
@@ -355,7 +355,7 @@ fn put(e: &mut Editor, r: OpRef, v: &PyOpValues) {
 }
 
 /// The op's values.
-fn values_of(e: &Editor, r: OpRef) -> PyOpValues {
+pub(crate) fn values_of(e: &Editor, r: OpRef) -> PyOpValues {
     let item = e.scene.item(r.item).unwrap();
     let op = item
         .mesh_stack
@@ -635,7 +635,7 @@ fn replicator_merge_puts_the_input_on_every_point() {
 }
 
 /// `set`, keeping the op's input items.
-fn set_keep_sources(e: &mut Editor, r: OpRef, code: &str) {
+pub(crate) fn set_keep_sources(e: &mut Editor, r: OpRef, code: &str) {
     let mut v = values_of(e, r);
     py::add_declared(&mut v, code);
     v.code = code.into();

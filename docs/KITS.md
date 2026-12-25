@@ -52,6 +52,7 @@ when it has a command: kit commands and Python run any command line.
 | Commands that run a function of an API 4 worker (`callback`) | Yes | `[[command]]` | `kits/kit_commands.rs`, app `kits/kit_command_run.rs` |
 | A Python part: commands and timers | Yes | `[python]` | `kits/kit_manifest.rs` |
 | Mesh operations | Yes | `[[meshop]]` | `meshops/meshop_types.rs` |
+| Selection rules for Mesh Stack steps | Yes | `[[selection_op]]` | `kits/kit_selection_op.rs` |
 | Entries in the Kits menu | Yes | `[[menu]]` | `kits/kit_manifest.rs` |
 | Panels | Yes | `[[panel]]` | `kits/kit_manifest.rs` |
 | Views | Yes | `[[view]]` | `kits/kit_manifest.rs` |
@@ -74,7 +75,7 @@ when it has a command: kit commands and Python run any command line.
 | Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs` |
 | Tools that react to clicks, drags and keys | Yes | `[[tool]]` | `kits/kit_tool_events.rs`, `editor/kit_event_tool.rs`, app `viewport/kit_event_tool.rs` |
 | One recorded viewport tool per API 4 kit | Yes | `[interaction]` | app `viewport/kit_tool.rs` |
-| Falloff kinds | No | - | `deformers/falloff.rs` |
+| Falloff kinds | Yes | `[[falloff]]` | `kits/kit_falloffs.rs`, `kits/kit_falloff_weights.rs`, `meshops/meshop_kit_falloff.rs`, app `deformers/kit_falloff_panel.rs`, `viewport/kit_falloff_view.rs` |
 | Other Shader Tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
@@ -182,6 +183,9 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`examples/kits/panel_press`](../examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`examples/kits/stud_placer`](../examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`examples/kits/box_falloff`](../examples/kits/box_falloff) | A falloff with handles in the view (API 4). |
+| [`examples/kits/random_falloff`](../examples/kits/random_falloff) | Yoshiaki Tazaki's RandomFalloff, brought over (API 4, MPL-2.0). |
+| [`examples/kits/same_way`](../examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
 | [`examples/kits/snapshot_preview`](../examples/kits/snapshot_preview) | A renderer: a Rust helper that reads the render snapshot and writes EXR (API 3). |
@@ -459,6 +463,18 @@ failure makes the op pass its input through with the message, as any op
 does. A scene with the op opens without the kit: the op loads as a
 placeholder that keeps its values and runs once the kit is on.
 
+**Falloffs** (API 4). A `[[falloff]]` names a worker function,
+`weights(mesh, values, context)`, that answers one number a point, in the
+order of the points: 0 to 1, or -1 to 1 with `signed = true`. It gets the
+whole mesh packet with the points in the falloff's own space (`space =
+"item"`, `"world"` or `"none"`), is called once per mesh, selection and set
+of values, and must give the same answer for the same input. Its
+`[[falloff.handle]]` tables are data: Operandi draws them, and a drag only
+changes values. In commands and scene files it is
+`falloff.kit.<kit id>.<id>`; a scene keeps the values without the kit, and
+leaves the falloff out until the kit is on. Guide:
+[Falloffs](guide/src/kits/falloffs.md).
+
 **Permissions.** `network` names programs on this computer
 (`localhost`, `127.0.0.1` or `[::1]` with a port); kit API 2 allows no
 other host. `folders` start with `{cache}`, `{data}`, `{documents}`,
@@ -700,7 +716,11 @@ changes (once the pointer is let go), so the panel applies itself.
   adding `key:value` for each panel value whose key is an argument of that
   command (the kit's `[[python.command]] args`, or an Operandi command's own
   arguments) and isn't on the line already. Angles are in degrees,
-  percentages as shown, choices by index. A panel needs a field, a button
+  percentages as shown, choices by index, except where the argument has a
+  type (a kit's `[[command.arg]]` or an Operandi command's own): a
+  `percent` argument gets the fraction (0.5 for 50) and a `choice` argument
+  the chosen name, when it is one of that argument's choices. A
+  `[[python.command]]`'s arguments have no type. A panel needs a field, a button
   or a status; `status` can't be a field's key. A `file` value is text
   with a Browse… button under it; the chosen path replaces the text. The
   kit can give a choice other names while it runs (a renderer's passes, a

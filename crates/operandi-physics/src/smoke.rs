@@ -191,6 +191,11 @@ pub const MAX_EXPANSION: f32 = 50.0;
 /// is no longer a flame but glowing smoke.
 pub const MAX_FLAME_LIFE: f32 = 10.0;
 
+/// The fastest a flame may creep into the fuel next to it, in m/s: past a
+/// few metres a second a front is a blast, not a flame, and above one
+/// voxel a step it can't go faster anyway.
+pub const MAX_FLAME_SPEED: f32 = 20.0;
+
 /// How fuel burns (Nguyen, Fedkiw and Jensen 2002, simplified): in a voxel
 /// at or above the ignition temperature, fuel burns at `burn_rate` (as
 /// [`BurnMode`] says); each unit burned heats the voxel by `heat` and
@@ -204,7 +209,9 @@ pub const MAX_FLAME_LIFE: f32 = 10.0;
 /// is a thin sheet around the fuel, as in a real flame. With a
 /// `flame_life` the flame outlasts the burning: the air carries it on and
 /// it fades over that many seconds, so a thin burning sheet shows as the
-/// tongues and folds of a flame.
+/// tongues and folds of a flame. With a `flame_speed` the flame creeps into
+/// cold fuel next to it at that speed (`smoke_flame_speed.rs`), so a flame
+/// lit at one end of a layer of gas runs along it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FireSettings {
     /// Kelvin above ambient.
@@ -232,6 +239,11 @@ pub struct FireSettings {
     /// fuel burns in the step, as in setups from before it.
     #[serde(default, skip_serializing_if = "no_rich_limit")]
     pub flame_life: f32,
+    /// How fast the flame creeps into cold fuel next to it, m/s (0 to
+    /// [`MAX_FLAME_SPEED`]). 0: fuel catches only where the air carries
+    /// heat to it, as in setups from before it.
+    #[serde(default, skip_serializing_if = "no_rich_limit")]
+    pub flame_speed: f32,
 }
 
 /// Whether a setting is off (0), so it isn't written and older setups
@@ -298,6 +310,7 @@ impl Default for FireSettings {
             burn: BurnMode::Fixed,
             rich_limit: 0.0,
             flame_life: 0.0,
+            flame_speed: 0.0,
         }
     }
 }
@@ -768,6 +781,7 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
             f.expansion,
             f.rich_limit,
             f.flame_life,
+            f.flame_speed,
         ];
         if !values.iter().all(|v| v.is_finite())
             || f.burn_rate <= 0.0
@@ -776,6 +790,7 @@ pub(crate) fn validate_smoke(s: &SmokeDesc, pose_ok: impl Fn(&Pose) -> bool) -> 
             || !(0.0..=MAX_EXPANSION).contains(&f.expansion)
             || f.rich_limit < 0.0
             || !(0.0..=MAX_FLAME_LIFE).contains(&f.flame_life)
+            || !(0.0..=MAX_FLAME_SPEED).contains(&f.flame_speed)
         {
             return bad(format!("smoke {id} has a fire setting out of range"));
         }

@@ -2,6 +2,7 @@
 //! screen: its handles, shape and per-point weights (drawn as surface
 //! shading, FS-01).
 use super::*;
+use operandi_core::kit_falloff_weights::sparing;
 
 impl Operandi {
     /// Falloff handles in world space: Linear Start (0) and End (1); Radial
@@ -174,7 +175,14 @@ impl Operandi {
             .as_ref()
             .filter(|l| l.base.item(item.id).is_some())
             .map_or(&self.editor.scene, |l| &l.base);
-        let prepared = stack.prepare(base, item.id).unwrap_or_default();
+        // A kit's weights are shown when they come, not waited for.
+        let (prepared, _) = sparing(true, || stack.prepare(base, item.id));
+        let prepared = match prepared {
+            Ok(prepared) => prepared,
+            // Its function failed: there is no weight to show.
+            Err(_) if self.editor.uses_kit_falloff() => return None,
+            Err(_) => Default::default(),
+        };
         let inputs = prepared.inputs();
         // FO-47/48 Show Vertex and Show Edge on the first layer.
         let (show_vertex, show_edge) = match field {

@@ -16,7 +16,8 @@ groups.
   `../render/item_icons.rs` matches Add Item icons to scene rows.
 - `item_common_ui.rs`, `item_extras_ui.rs`, `item_transform_ui.rs`: the
   shared item tabs.
-- `mesh_stack_ui.rs`, `mesh_stack_falloff_ui.rs`: the Mesh Stack tab. Op
+- `mesh_stack_ui.rs`, `mesh_stack_falloff_ui.rs`,
+  `mesh_stack_kit_falloff_ui.rs`: the Mesh Stack tab. Op
   rows are drawn from each op's `OpDef` fields in core, so most ops need
   no code here.
 - `generator_ui.rs`, `push_apart_ui.rs`, `replicator_ui.rs`: point
