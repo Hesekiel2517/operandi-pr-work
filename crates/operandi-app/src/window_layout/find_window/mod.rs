@@ -4,9 +4,9 @@
 //!
 //! - The sections always come in the same order: Commands (what fits the
 //!   selection mode), Convert To (the other component modes' commands, run
-//!   on the converted selection), Scene, Shader Tree, the panels, layouts
-//!   and files, and last the commands that need another mode, greyed with
-//!   the reason.
+//!   on the converted selection), Scene, Sets, Parts and Maps, Shader Tree,
+//!   the panels, layouts and files, and last the commands that need another
+//!   mode, greyed with the reason.
 //! - It opens at the pointer (UIC-181) and stays until something is picked,
 //!   Esc, the key again or a click outside. Force Roll-Off (UIC-62) leaves
 //!   it alone: the pointer drifting off must not lose what was typed (the
