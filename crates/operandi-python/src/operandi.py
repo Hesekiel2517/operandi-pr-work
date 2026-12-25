@@ -18,10 +18,16 @@ import contextlib as _contextlib
 import json as _json
 
 import _operandi
+from operandi_mesh import Mesh  # noqa: F401 (operandi.Mesh)
 
 
 class CommandError(Exception):
     """A command refused or failed; the message is the command's own."""
+
+
+class Cancelled(Exception):
+    """Raise it to end the script or kit job and undo everything it did,
+    usually when a progress bar's cancelled is True."""
 
 
 def _line(command, args):
@@ -57,17 +63,15 @@ def run(command, check=True, **args):
     run("operandi.time.set", frame=12).
 
     Returns True, or the command's answer text for a line that answers. A
-    kit command that answers (answers = true in its kit.toml) runs at once,
+    kit command that answers (answers = true or effect = "query" in its kit.toml) runs at once,
     as part of this script, and returns its answer as a Python value.
     A command that refuses or fails raises CommandError with its own
     message; with check=False it returns False instead.
     """
     ok, text = _operandi.call("run", _line(command, args))
-    if ok == "answer":
-        return _json.loads(text) if text else None
-    if ok == "kit":
+    if ok in ("answer", "kit"):
         try:
-            return _kit_answer(**_json.loads(text))
+            return _kit_value(ok, text)
         except CommandError:
             if check:
                 raise
@@ -79,11 +83,21 @@ def run(command, check=True, **args):
     return True if text is None else text
 
 
+def _kit_value(how, text):
+    """What a kit's command answers: it ran elsewhere ("answer"), or its
+    function is called here ("kit")."""
+    if how == "answer":
+        return _json.loads(text) if text else None
+    return _kit_answer(**_json.loads(text))
+
+
 def query(command, **args):
     """Runs a query (it changes nothing) and returns its answer: a Python
     value for a JSON answer, else the text. Raises CommandError when the
     line isn't a query or the query fails."""
     ok, text = _operandi.call("query", _line(command, args))
+    if ok in ("answer", "kit"):
+        return _kit_value(ok, text)
     if not ok:
         raise CommandError(text)
     try:
@@ -105,7 +119,7 @@ def undo_group(name="Script"):
         _operandi.call("group_end", "")
 
 
-def mesh_get(item=None, flat=False, data=False):
+def mesh_get(item=None, flat=False, data=False, evaluated=False):
     """A mesh item's points and polygons (item space, metres) as
     {"item", "points", "polygons"}. points is a list of (x, y, z), or with
     flat=True one memoryview of doubles x0, y0, z0, x1, ...
@@ -114,15 +128,19 @@ def mesh_get(item=None, flat=False, data=False):
     materials (a tag per polygon), parts, kinds, uvs ({map name: per
     polygon a list of (u, v) per corner, or None}), weights / colors /
     morphs ({map name: {point index: value}}) and creases. So a script can
-    read a mesh, change part of it and write it back."""
-    ok, found, points, polygons = _operandi.mesh_get(item, flat)
+    read a mesh, change part of it and write it back.
+
+    evaluated=True reads the mesh after its Mesh Operations, as renders and
+    exports do, instead of the Base Mesh. A mesh without operations gives
+    its own points and polygons."""
+    ok, found, points, polygons = _operandi.mesh_get(item, flat, evaluated)
     if not ok:
         raise CommandError(found)
     if flat:
         points = memoryview(points).cast("d")
     out = {"item": found, "points": points, "polygons": polygons}
     if data:
-        ok, text = _operandi.mesh_extra(found)
+        ok, text = _operandi.mesh_extra(found, evaluated)
         if not ok:
             raise CommandError(text)
         extra = _json.loads(text)
@@ -212,6 +230,44 @@ def mesh_set(points, polygons=None, item=None, materials=None, parts=None, kinds
         raise CommandError(text)
 
 
+def mesh_read(item=None, evaluated=False, subdivided=False, world=False):
+    """A mesh item (default the active item) whole, as an operandi.Mesh:
+    points, polygons, materials, parts, UVs, weights, colors, morphs and
+    edge weights. Change it and give it to mesh_write.
+
+    evaluated=True gives the result of its Mesh Stack, subdivided=True the
+    smooth surface as displayed (or a level from 0 to 6; `cage_polygons` says
+    which polygon each came from), world=True world positions."""
+    ok, packet = _operandi.packet_read(item, evaluated, subdivided, world)
+    if not ok:
+        raise CommandError(packet)
+    return Mesh._read(packet)
+
+
+def mesh_write(mesh, item=None):
+    """Puts an operandi.Mesh on a mesh item as one undo step: the item it
+    was read from, or `item`. What the kit didn't touch stays as it is,
+    selection sets and normals included. A mesh made from nothing goes to
+    `item`, or the active item.
+
+    Refused when the item changed after the mesh was read. Returns a list
+    of sentences about data that couldn't follow, usually empty."""
+    if not isinstance(mesh, Mesh):
+        raise TypeError("mesh_write takes an operandi.Mesh (mesh_set takes lists)")
+    if item is None:
+        if mesh.item is not None and not mesh._basis:
+            raise CommandError("This mesh isn't the item's own (evaluated, subdivided or in "
+                               "world space): give the item to write it to")
+        item = mesh.item
+    source = mesh.item if mesh._basis else None
+    error, basis, notes = _operandi.packet_write(mesh._write(source is not None), source, item)
+    if error:
+        raise CommandError(error)
+    if source is not None and item == source and basis is not None:
+        mesh._written(basis)
+    return notes
+
+
 def put_items(entries, label="Put Items", instances=False):
     """Creates and changes many items as one undo step and returns their
     ids, in order. Much faster than one command per item for a bridge
@@ -223,7 +279,7 @@ def put_items(entries, label="Put Items", instances=False):
     corner as array("f"), "indices": array("i"), "faces": array("i") face
     id per loop (left out: triangles), "scale": 1.0, "z_up_to_y_up":
     False}, welded into shared points by Operandi; material (every
-    polygon's material tag), tags ({type: value}; "" removes), visible,
+    polygon's material tag, also of a mesh the item already has), tags ({type: value}; "" removes), visible,
     position, rotation (radians, XYZ order) and scale ([x, y, z] each),
     instance_of (a mesh item's id) or instance_of_entry (an entry's
     index): the item becomes a Mesh Instance showing that mesh;
@@ -272,15 +328,19 @@ def import_file(path):
     return sorted(_item_ids() - before)
 
 
-def export_file(path, format=None, items=None, local=False, selected=False):
+def export_file(path, format=None, items=None, local=False, selected=False, smooth=None):
     """Writes the scene to an interchange file as File > Export does (the
     format from format, e.g. "obj", "glb", "fbx", "usd", or from the
     file's extension). The document keeps its own file name and saved
     state. With items (a list of item ids) only those items are written,
     in that order; local=True writes each in its own coordinates (no
     parent, no placement). selected=True instead writes only the selected
-    items, what is under them and the items above them. Returns the
-    export's notes: a list of what it left out or approximated (empty
+    items, what is under them and the items above them. smooth=True
+    writes smoothed meshes as their smooth shape in formats that hold
+    plain polygons (obj, stl, ply, glb, fbx, abc, 3mf), smooth=False as
+    their rough cage; left out, stl and 3mf are smooth and the others
+    follow the File I/O preference (the cage unless it is on). Returns
+    the export's notes: a list of what it left out or approximated (empty
     when nothing was)."""
     args = {"filename": str(path)}
     if format is not None:
@@ -291,6 +351,8 @@ def export_file(path, format=None, items=None, local=False, selected=False):
         args["local"] = True
     if selected:
         args["selected"] = True
+    if smooth is not None:
+        args["smooth"] = bool(smooth)
     ok, text = _operandi.export(_json.dumps(args))
     if not ok:
         raise CommandError(text)
@@ -319,6 +381,24 @@ def _bridge(name, args):
     if not ok:
         raise CommandError(text)
     return _json.loads(text) if text else None
+
+
+def scene_info(under=None, name=None, kind=None, within=None, brief=False, history=True, offset=None, limit=None):
+    """The scene as a dict, as the MCP bridge's scene_info answers: items
+    (id, name, kind, parent, visible, shown, transform, element counts and
+    world bounds), selection, live_tool, symmetry, undo and redo (labels)
+    and references. under (an item id), name ("Crate*"), kind ("mesh") and
+    within ({"min": [x, y, z], "max": [x, y, z]} in metres) choose items;
+    brief and history=False leave things out; offset and limit give a part,
+    with total and, while more remain, next_offset. Changes nothing."""
+    args = {"under": under, "name": name, "kind": kind, "within": within,
+            "offset": offset, "limit": limit}
+    args = {k: v for k, v in args.items() if v is not None}
+    if brief:
+        args["brief"] = True
+    if not history:
+        args["history"] = False
+    return _bridge("scene_info", args)
 
 
 def item_get(item, copies=False):
@@ -481,14 +561,16 @@ def selection_op(op, **args):
     return _bridge("selection_op", dict(args, op=op))
 
 
-def tool_run(tool, params=None, falloffs=None, action_center=None):
+def tool_run(tool, params=None, falloffs=None, action_center=None, events=None):
     """Runs an interactive tool once on the current selection and drops it
     (one undo step): activate, set params, apply. Parameters not given take
     the tool's Reset values. Same tools and params as the MCP bridge's
     tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}})
-    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01})."""
-    return _bridge("tool_run", {"tool": tool, "params": params,
-                                "falloffs": falloffs, "action_center": action_center})
+    or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}). A kit's tool that
+    reacts to clicks also takes events, e.g. [{"kind": "press", "position":
+    [0, 0, 0]}, {"kind": "release", "position": [0, 0, 0]}]."""
+    return _bridge("tool_run", {"tool": tool, "params": params, "falloffs": falloffs,
+                                "action_center": action_center, "events": events})
 
 
 def meshop_set(op, values):
@@ -841,6 +923,263 @@ def enabled(line):
     return query("operandi.command.state", line=str(line))
 
 
+def pref(name):
+    """A preference's value, by the name pref.value takes ("updates.channel";
+    help pref.value lists them): True or False, a number, text or a list.
+    Percentages are fractions, angles are radians and colors are "#rrggbb",
+    as pref.value takes them. A kit's Preferences page is there too, while the
+    kit is on: "kit.<kit id>.<key>". An unknown name raises CommandError. Only
+    the app answers it."""
+    return query("operandi.pref.query", name=str(name))
+
+
+def layout():
+    """The window's layout as a dict: name, and names (every layout, which
+    run("layout.restore", name) shows). Only the app answers it."""
+    return query("operandi.layout.query")
+
+
+def _ask(kind, headless, **what):
+    """Asks the person through the window: their answer, or headless() where
+    there is no window."""
+    ok, text = _operandi.call("ask", _json.dumps(dict(what, kind=kind)))
+    if not ok:
+        raise CommandError(text)
+    return headless() if text is None else _json.loads(text)
+
+
+_MESSAGE_KINDS = ("info", "warning", "error")
+
+
+def message(text, title=None, kind="info"):
+    """Shows text in a dialog and waits until it is closed. kind is "info",
+    "warning" or "error"; without a title the dialog is named after the
+    kind, or after the command or script for "info". Without a window
+    (headless, or python_run over the MCP bridge) the text is printed."""
+    if kind not in _MESSAGE_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(_MESSAGE_KINDS)}")
+    text = str(text)
+    _ask(
+        "message",
+        lambda: print(text),
+        text=text,
+        title=None if title is None else str(title),
+        level=kind,
+    )
+
+
+def ask(text, buttons=("OK", "Cancel"), default=0, title=None):
+    """Asks a question in a dialog; returns the index of the button
+    pressed. Return presses the first button. Escape, or closing the
+    dialog, presses the one named Cancel, else the last one. Without a
+    window the answer is default."""
+    if isinstance(buttons, str):
+        raise ValueError("buttons must be a list of names")
+    names = [str(b) for b in buttons]
+    if not names or not all(n.strip() for n in names):
+        raise ValueError("Give at least one button, each with a name")
+    default = int(default)
+    if not 0 <= default < len(names):
+        raise ValueError(f"default must be 0 to {len(names) - 1}")
+    return _ask(
+        "ask",
+        lambda: default,
+        text=str(text),
+        buttons=names,
+        title=None if title is None else str(title),
+    )
+
+
+_FIELD_DEFAULTS = {
+    "distance": 0.0,
+    "angle": 0.0,
+    "percent": 0.0,
+    "number": 0.0,
+    "count": 0,
+    "choice": 0,
+    "check": False,
+    "text": "",
+    "color": (0.8, 0.8, 0.8),
+}
+_FIELD_KEYS = {"key", "label", "kind", "default", "min", "max", "choices", "tooltip"}
+
+
+def _ask_field(field):
+    """One field of ask_values, checked and filled in."""
+    f = dict(field)
+    key = f.get("key")
+    if not isinstance(key, str) or not key:
+        raise ValueError("Each field needs a key")
+    unknown = sorted(set(f) - _FIELD_KEYS)
+    if unknown:
+        raise ValueError(f"{key}: a field has no {', '.join(unknown)}")
+    kind = f.setdefault("kind", "text")
+    if kind not in _FIELD_DEFAULTS:
+        raise ValueError(f"{key}: kind must be one of {', '.join(_FIELD_DEFAULTS)}")
+    f["label"] = str(f.get("label") or key.replace("_", " ").title())
+    default = f.get("default")
+    default = _FIELD_DEFAULTS[kind] if default is None else default
+    low, high = f.get("min"), f.get("max")
+    if kind == "count" and low is None:
+        low = 0
+    if kind == "choice":
+        f["choices"] = [str(c) for c in f.get("choices") or ()]
+        default = int(default)
+        if not 0 <= default < len(f["choices"]):
+            raise ValueError(f"{key}: default must be the index of one of its choices")
+    elif kind == "check":
+        default = bool(default)
+    elif kind == "text":
+        default = str(default)
+    elif kind == "color":
+        default = [float(c) for c in default]
+        if len(default) != 3:
+            raise ValueError(f"{key}: a color is three numbers")
+    else:
+        default = int(default) if kind == "count" else float(default)
+        if low is not None and high is not None and low > high:
+            raise ValueError(f"{key}: min is above max")
+        if (low is not None and default < low) or (high is not None and default > high):
+            raise ValueError(f"{key}: default is outside min and max")
+        f["min"], f["max"] = low, high
+    f["default"] = default
+    return f
+
+
+def ask_values(title, fields):
+    """Asks for values in a dialog; returns {key: value}, or None when it is
+    canceled. fields is a list of dicts written like a kit panel's fields:
+    key, label, kind (distance, angle, percent, number, count, choice,
+    check, text or color), default, min and max for numbers, choices for a
+    choice, and tooltip. Distances are metres, angles degrees, and a choice
+    is the index of its name. The dialog opens with the values last
+    accepted under the same title. Without a window the answer is the
+    defaults. Use pick_file for a path."""
+    title = str(title).strip()
+    if not title:
+        raise ValueError("Give the dialog a title")
+    rows = [_ask_field(f) for f in fields]
+    keys = [r["key"] for r in rows]
+    if not rows or len(set(keys)) != len(keys):
+        raise ValueError("Give at least one field, each with its own key")
+    return _ask(
+        "values",
+        lambda: {r["key"]: r["default"] for r in rows},
+        title=title,
+        fields=rows,
+    )
+
+
+_PICK_MODES = ("open", "save", "folder")
+
+
+def pick_file(mode="open", filters=(), start=None, multiple=False, title=None):
+    """Shows the system's file panel; returns the chosen path, or None when
+    it is canceled. mode is "open", "save" or "folder". filters are the
+    file extensions offered (["exr", "png"]; none offers every file). start
+    is the folder or file to begin at ("~/" is the home folder). With
+    multiple, for "open", the answer is a list of paths. Without a window
+    the answer is None."""
+    if mode not in _PICK_MODES:
+        raise ValueError(f"mode must be one of {', '.join(_PICK_MODES)}")
+    if multiple and mode != "open":
+        raise ValueError("multiple works only with mode 'open'")
+    if isinstance(filters, str):
+        filters = (filters,)
+    return _ask(
+        "file",
+        lambda: None,
+        mode=mode,
+        filters=[str(f).removeprefix("*").removeprefix(".") for f in filters],
+        start="" if start is None else str(start),
+        multiple=bool(multiple),
+        title=None if title is None else str(title),
+    )
+
+
+def status(text):
+    """Shows text in the status line. It doesn't wait, and a finished
+    script's own message replaces it. Without a window it is printed."""
+    text = str(text)
+    _ask("status", lambda: print(text), text=text)
+
+
+class _Progress:
+    """What progress() returns."""
+
+    _ids = 0
+
+    def __init__(self, title, total=None):
+        _Progress._ids += 1
+        self._id = _Progress._ids
+        self._title = str(title)
+        self._total = None if total is None else float(total)
+        self._done = 0.0
+        self._text = ""
+        self._cancelled = False
+        self._sent = 0.0
+        self._quiet = False
+        self._tell()
+
+    def _tell(self, close=False):
+        """Tells the window; a job with many small steps only does so ten
+        times a second."""
+        if self._quiet:
+            return
+        now = _time.monotonic()
+        if not close and self._sent and now - self._sent < 0.1:
+            return
+        self._sent = now
+        answer = _ask(
+            "progress",
+            lambda: None,
+            id=self._id,
+            title=self._title,
+            total=self._total,
+            done=self._done,
+            text=self._text,
+            close=close,
+        )
+        self._quiet = close or answer is None
+        self._cancelled = self._cancelled or bool(answer)
+
+    def step(self, text=None, by=1):
+        self.set(self._done + by, text)
+
+    def set(self, done, text=None):
+        self._done = float(done)
+        if text is not None:
+            self._text = str(text)
+        self._tell()
+
+    @property
+    def cancelled(self):
+        self._tell()
+        return self._cancelled
+
+    def close(self):
+        self._tell(close=True)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+def progress(title, total=None):
+    """Shows a progress window with a Cancel button, for a job of a few
+    seconds or more; it appears once the job has run for half a second. Use
+    it as "with operandi.progress(...) as bar:"; the window goes away when
+    the block ends, or with bar.close(). total is the number of steps;
+    without it the bar only moves. bar.step(text) counts one more step (or
+    by=), bar.set(done, text) says how many are done, and text shows under
+    the bar. bar.cancelled becomes True after Cancel: raise
+    operandi.Cancelled to undo what the job did, or finish normally to keep
+    it. Without a window nothing shows and bar.cancelled stays False."""
+    return _Progress(title, total)
+
+
 def project_paths():
     """The active project, read-only, as a dict: name, root and folders
     (renders, cache, sourceimages, exports, ...) as full paths; None
@@ -864,12 +1203,15 @@ import itertools as _itertools
 import sys as _sys
 import threading as _threading
 import time as _time
+import traceback as _traceback
 
 _kit_lock = _threading.Lock()
 _kit_posted = {}     # kit id -> deque of functions waiting for their job
 _kit_timers = {}     # kit id -> {timer id: Timer}
 _kit_timer_ids = _itertools.count(1)
 _kit_local = _threading.local()
+# Each kit's on() subscriptions, touched only on Operandi's turn.
+_kit_heard = {}
 _kit_own = {}        # in a kit's own process: its id -> (module, _Kit)
 
 
@@ -886,10 +1228,10 @@ class _Kit:
         return "Kit({!r})".format(self.id)
 
 
-def _current_kit(kit):
+def _current_kit(kit, call="post()"):
     kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
     if not kit:
-        raise CommandError("post() needs kit= outside a kit's own code")
+        raise CommandError(f"{call} needs kit= outside a kit's own code")
     return kit
 
 
@@ -973,6 +1315,194 @@ def every(seconds, fn, label="Kit", kit=None):
     return t
 
 
+_CHANGE_KINDS = (
+    "item_added", "item_changed", "item_removed", "material_changed",
+    "mode_changed", "playback", "render_finished", "render_started",
+    "scene_loaded", "scene_saved", "selection_changed", "settings_changed",
+    "time_changed", "tool_changed", "tool_values")
+
+
+class _Subscription:
+    """What on() returns: close() ends it."""
+
+    def __init__(self, kit, kind, fn, items, what):
+        self.kit, self.kind, self._fn = kit, kind, fn
+        self._items = None if items is None else {int(i) for i in items}
+        self._what = None if what is None else (
+            {what} if isinstance(what, str) else set(what))
+
+    def close(self):
+        """Stops calling the function. Closing twice does no harm."""
+        if self in _kit_heard.get(self.kit, []):
+            _kit_heard[self.kit].remove(self)
+            _listen(self.kit)
+
+    def _wanted(self, event):
+        """event as this one asked for it, or None."""
+        if event["kind"] == "resync":
+            return event
+        if event["kind"] != self.kind:
+            return None
+        if "items" not in event:
+            return event
+        items = event["items"]
+        if self.kind == "item_changed":
+            items = [i for i in items
+                     if (self._items is None or i["id"] in self._items)
+                     and (self._what is None or self._what & set(i["what"]))]
+        elif self._items is not None:
+            items = [i for i in items if i in self._items]
+        return dict(event, items=items) if items else None
+
+
+def _listen(kit):
+    kinds = sorted({s.kind for s in _kit_heard.get(kit, [])})
+    ok, answer = _operandi.call("listen", _json.dumps([kit, kinds]))
+    if not ok:
+        raise CommandError(answer)
+
+
+def on(kind, fn, items=None, what=None, kit=None):
+    """Calls fn(event) after something changed, on Operandi's turn; the
+    answer's close() ends it, and so does turning the kit off. kind and
+    what event (a dict) carries besides "kind" and "cause":
+    "item_added" and "item_removed": items [id, ...]. "item_changed":
+    items [{"id", "what"}, ...], what being some of "name", "visibility",
+    "transform" (its own, not its parent's), "hierarchy" (its parent),
+    "mesh", "keys" (its animation) and "channels" (any other setting).
+    "selection_changed": nothing; ask selection(). "mode_changed": mode and
+    was. "material_changed": layers (Shader Tree layer ids) and materials
+    (tags). "tool_changed": tool and was, as tool() names them, or None.
+    "tool_values": tool and values. "time_changed": frame. "playback":
+    playing. "scene_loaded" (opened, new, or another tab) and
+    "scene_saved": path. "render_started": path. "render_finished": path,
+    error (None when it worked) and seconds. "settings_changed": keys, of
+    this kit's own settings.
+    cause is "edit", "undo", "redo", "load", "time", or "kit:<id>" for a
+    kit's own job, so a kit can pass over what it did itself.
+    With items= (a list of ids) and what= (a word or a list) fn hears only
+    about those. Several changes in a row can come as one. An event of kind
+    "resync" means too many were waiting: read again what you need. fn can
+    only read; to edit, it calls post()."""
+    if kind not in _CHANGE_KINDS:
+        raise ValueError("{!r} isn't a kind of change; they are: {}".format(
+            kind, ", ".join(_CHANGE_KINDS)))
+    if not callable(fn):
+        raise TypeError("Give on() a function to call")
+    kit = _current_kit(kit, "on()")
+    sub = _Subscription(kit, kind, fn, items, what)
+    _kit_heard.setdefault(kit, []).append(sub)
+    try:
+        _listen(kit)
+    except Exception:
+        _kit_heard[kit].remove(sub)
+        raise
+    return sub
+
+
+def _kit_changes(kit):
+    """Hands a kit the changes waiting for it. One function that fails
+    doesn't keep the others from hearing; the first error is reported."""
+    ok, answer = _operandi.call("changes", kit)
+    if not ok:
+        raise CommandError(answer)
+    failed = None
+    for event in _json.loads(answer):
+        for sub in list(_kit_heard.get(kit, [])):
+            mine = sub._wanted(event)
+            # An earlier function may have closed this one.
+            if mine is None or sub not in _kit_heard.get(kit, []):
+                continue
+            try:
+                _as_kit(kit, sub._fn, dict(mine))
+            except Exception as e:
+                if failed is None:
+                    failed = e
+                else:
+                    _traceback.print_exc()
+    if failed is not None:
+        raise failed
+
+
+_session_settings = {}
+
+
+class settings:
+    """What a kit remembers between sessions. operandi.settings.get(key,
+    default=None) gives a value back, set(key, value) keeps one, remove(key)
+    forgets it and all() gives every one as a dict. Values are what JSON
+    holds: numbers, text, True, False, None, lists and dicts. Each kit has
+    its own, kept in a plain text file, so don't keep passwords there.
+    A row of the kit's Preferences page ([[setting]] in kit.toml) is one of
+    them: get() gives its default until it is changed, and set() refuses a
+    value that doesn't fit it. Inside a kit's code kit= is known; a script gives it. Run without the
+    app, they last only until Python ends."""
+
+    @staticmethod
+    def _call(call, text):
+        ok, answer = _operandi.call(call, text)
+        if not ok:
+            raise CommandError(answer)
+        return None if answer is None else _json.loads(answer)
+
+    @staticmethod
+    def all(kit=None):
+        kit = _current_kit(kit, "settings")
+        kept = settings._call("settings", kit)
+        if kept is None:
+            kept = _json.loads(_json.dumps(_session_settings.get(kit, {})))
+        return kept
+
+    @staticmethod
+    def get(key, default=None, kit=None):
+        return settings.all(kit).get(str(key), default)
+
+    @staticmethod
+    def set(key, value, kit=None):
+        kit, key = _current_kit(kit, "settings"), str(key)
+        if not key:
+            raise ValueError("Give the setting a name")
+        text = _json.dumps([kit, key, [value]], allow_nan=False)
+        if settings._call("settings_set", text) is None:
+            _session_settings.setdefault(kit, {})[key] = _json.loads(text)[2][0]
+
+    @staticmethod
+    def remove(key, kit=None):
+        kit, key = _current_kit(kit, "settings"), str(key)
+        if settings._call("settings_set", _json.dumps([kit, key, []])) is None:
+            _session_settings.get(kit, {}).pop(key, None)
+
+
+class scene_data:
+    """What a kit keeps in the scene. operandi.scene_data.get(key,
+    default=None) gives a value back, set(key, value) keeps one, remove(key)
+    forgets it and all() gives every one as a dict. Values are what JSON
+    holds: numbers, text, True, False, None, lists and dicts. They are saved
+    with the scene and undone with it, and stay in it when the kit is off or
+    not installed. Each kit has its own; inside a kit's code kit= is known,
+    a script gives it. For what belongs to the person and not to one scene,
+    use operandi.settings."""
+
+    @staticmethod
+    def all(kit=None):
+        return settings._call("scene_data", _current_kit(kit, "scene_data"))
+
+    @staticmethod
+    def get(key, default=None, kit=None):
+        return scene_data.all(kit).get(str(key), default)
+
+    @staticmethod
+    def set(key, value, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps(
+            [kit, str(key), [value]], allow_nan=False))
+
+    @staticmethod
+    def remove(key, kit=None):
+        kit = _current_kit(kit, "scene_data")
+        settings._call("scene_data_set", _json.dumps([kit, str(key), []]))
+
+
 def _panel(panel):
     """A panel's full id: "<kit>.<panel>", or a bare panel id inside a
     kit's own code."""
@@ -1015,6 +1545,27 @@ def panel_get(panel, key=None):
     if key is None:
         return query("operandi.kit.panelGet", panel=_panel(panel))
     return query("operandi.kit.panelGet", panel=_panel(panel), key=key)
+
+
+def command_state(command, enabled=None, reason=None, lit=None, kit=None):
+    """Greys or lights every button and menu entry of a kit's own command.
+    enabled=False greys it, with reason as its tooltip, and it can't run
+    until enabled=True; lit=True shows it as on. What you leave out stays
+    as it is. command is "<kit>.<command>", or just the command's name
+    inside the kit's own code. Call it when something changes: Operandi
+    remembers it until the kit stops. Without a window it does nothing."""
+    if reason is not None and enabled is not False:
+        raise ValueError("reason goes with enabled=False")
+    change = {
+        "command": str(command),
+        "enabled": None if enabled is None else bool(enabled),
+        "reason": None if reason is None else str(reason),
+        "lit": None if lit is None else bool(lit),
+    }
+    kit = kit or getattr(_kit_local, "kit", None) or next(iter(_kit_own), None)
+    ok, text = _operandi.call("command_state", _json.dumps([kit, change]))
+    if not ok:
+        raise CommandError(text)
 
 
 def _kit_adopt(kit, name, folder, python_folder, mod):
@@ -1062,6 +1613,7 @@ def _kit_stop(kit):
     with _kit_lock:
         timers = _kit_timers.pop(kit, {})
         _kit_posted.pop(kit, None)
+    _kit_heard.pop(kit, None)
     for t in timers.values():
         t.stop()
     mod = _kit_find(kit)
@@ -1096,11 +1648,29 @@ def _kit_command_answer(kit, name, args_json):
     _operandi.kit_answer(_plain(kit, name, value))
 
 
-def _kit_answer(kit, command, args):
+@_contextlib.contextmanager
+def _only_answers(kit, name, whole):
+    """Operandi refuses every change the block tries."""
+    start = {"command": "{}.{}".format(kit, name), "whole": whole}
+    _operandi.call("query_begin", _json.dumps(start))
+    try:
+        yield
+    finally:
+        _operandi.call("query_end", "")
+
+
+def _kit_command_query(kit, name, args_json):
+    with _only_answers(kit, name, True):
+        _kit_command_answer(kit, name, args_json)
+
+
+def _kit_answer(kit, command, args, query):
     """Runs a kit command that answers inside the running script."""
     fn = _kit_function(kit, command)
+    guard = _only_answers(kit, command, False) if query else _contextlib.nullcontext()
     try:
-        value = _as_kit(kit, fn, **args)
+        with guard:
+            value = _as_kit(kit, fn, **args)
     except CommandError:
         raise
     except Exception as e:

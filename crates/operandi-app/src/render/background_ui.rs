@@ -370,6 +370,7 @@ impl Operandi {
         if self.corner.properties.view.is_some() && !self.corner.properties.pinned {
             self.close_view_properties();
         }
+        self.close_unpinned_work_plane_settings();
         self.panel_popovers.mesh_constraint = Some(Pos2::new(f32::NAN, f32::NAN));
         self.panel_popovers.mesh_constraint_entered = false;
     }

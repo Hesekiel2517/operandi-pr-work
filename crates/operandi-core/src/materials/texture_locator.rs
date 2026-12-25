@@ -303,6 +303,10 @@ pub fn implicit_uv(corners: usize, corner: usize) -> glam::DVec2 {
     }
 }
 
+/// A new procedural texture's size next to the longest side of what it's
+/// on (MLF-Q05).
+const PATTERN_SHARE: f64 = 0.1;
+
 /// Name of the group item new locators go into.
 pub const TEXTURE_GROUP_NAME: &str = "Texture Group";
 
@@ -602,6 +606,38 @@ impl Scene {
             | TextureSource::StitchHoles(_) => Projection::Solid,
         };
         TextureLocator::new(projection)
+    }
+    /// The size and place new layer `layer`'s locator starts with (measured,
+    /// MLF-Q05 in docs/questions/materials-findings-2026-12-24.md): from the
+    /// box round everything the layer applies to, in the meshes' own space.
+    /// A procedural pattern takes a tenth of the longest side on every axis;
+    /// a Gradient or Constant fills the box, 1 m where it is flat. The rest,
+    /// and layers on no polygon, keep 1 m. Set once: later edits don't move
+    /// it.
+    pub(crate) fn size_new_locator(&mut self, layer: NodeId, locator: u64) {
+        let fills = match self.shader_tree.get(layer).map(|n| &n.kind) {
+            Some(NodeKind::Texture(t)) => match t.source {
+                TextureSource::Procedural(_) => false,
+                TextureSource::Gradient(_) | TextureSource::Constant { .. } => true,
+                _ => return,
+            },
+            _ => return,
+        };
+        let Some((centre, size)) = self.auto_size_box(layer, false) else {
+            return;
+        };
+        let scale = if fills {
+            DVec3::from_array(
+                size.to_array()
+                    .map(|side| if side > 0. { side } else { 1. }),
+            )
+        } else {
+            DVec3::splat(size.max_element() * PATTERN_SHARE)
+        };
+        if let Some(item) = self.item_mut(locator) {
+            item.transform.translation = centre;
+            item.transform.scale = clamp_size(scale);
+        }
     }
     /// Give every texture layer without a locator one (older files and
     /// layers added outside the Shading panel): UV Map, repeat 1, so they

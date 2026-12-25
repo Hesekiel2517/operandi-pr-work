@@ -480,7 +480,8 @@ impl Editor {
                 if let Err(error) = self.preview(p, false) {
                     if let Some(live) = self.session.live.as_mut()
                         && (matches!(live.tool, Tool::Bevel | Tool::TwistBevel | Tool::Extrude)
-                            || live.tool.is_smooth_shift())
+                            || live.tool.is_smooth_shift()
+                            || matches!(live.tool, Tool::Kit(tool) if !tool.hears_events()))
                     {
                         live.preview_error = Some(error.clone());
                     }

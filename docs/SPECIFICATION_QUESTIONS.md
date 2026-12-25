@@ -9401,9 +9401,9 @@ extrude, smooth-shift-thicken, split, quadruple and flip case).
   Per Edge, Bezier Tangent Weight shapes the handles, no Selection uses
   every edge. Bezier always works, per edge too (E2C-Q1, Jason).
 - **MOQ-45b Edges To Curves command, provisional.** Selection afterwards
-  is measured (E2C-40..42). Still open: the dialog's first Curve Type
-  before anything is remembered (E2C-Q2; the form's first row, Polyline,
-  until answered). Branch points are answered (E2C-54, Jason: the
+  is measured (E2C-40..42). The dialog's first Curve Type is answered
+  (E2C-Q2, Jason 2026-12-24): Polyline the first time, then the last pick
+  is remembered. Branch points are answered (E2C-54, Jason: the
   straightest pair joins). A new Curve Mesh made from a mesh under a parent gets
   the source's world place in its points (it is top level, E2C-40).
 - **MOQ-46 Curve Rebuild op, provisional.** Evenly spaced by length along
@@ -12205,7 +12205,7 @@ The original Base property detects the `rootMotion` piece. Import currently dete
 
 ### Mini Properties for every tool (PF-03, video review 2026-12-14)
 
-- **PF-03-Q01 (provisional).** Press Space with any tool on. Which rows does the reference's short view list per tool? Provisionally: the fields the tool's factory hauls (and its own left drag) drive, plus its mode pick and main values, listed per tool in `tools/mini_fields.rs`. Tools with no haul table row (Push, the align tools, the UV tools ...) use a hand-picked list that needs a hands-on check.
+- **PF-03-Q01 (closed 2026-12-24: Mini Properties is now the floating Tool Properties panel with every row, UIC-66, so no list per tool is needed. `mini_fields.rs` is kept, switched off.)** Press Space with any tool on. Which rows does the reference's short view list per tool? Provisionally: the fields the tool's factory hauls (and its own left drag) drive, plus its mode pick and main values, listed per tool in `tools/mini_fields.rs`. Tools with no haul table row (Push, the align tools, the UV tools ...) use a hand-picked list that needs a hands-on check.
 
 ## Pie fill-out part A (PIE-xx, 2026-12-14, provisional)
 

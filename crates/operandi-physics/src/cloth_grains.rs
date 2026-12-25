@@ -118,6 +118,8 @@ impl ClothRun {
             pins: self.pins.clone(),
             tethers: self.tethers.clone(),
             volume: self.volume,
+            closed: self.closed,
+            hold: self.hold,
             neighbours: self.neighbours.clone(),
             rest: self.rest.clone(),
             edge_scale: self.edge_scale.clone(),

@@ -24,6 +24,9 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const ECHO_CAPABILITY: &str = "fixture.echo@1";
 /// What a kit whose `[[item]]`s draw themselves must require.
 pub const ITEM_DRAW_CAPABILITY: &str = "item.draw@1";
+/// Whole meshes, for a Python program. A `[[meshop]]` that returns one says
+/// so itself, so a kit needn't require it.
+pub const MESH_CAPABILITY: &str = "mesh.packet@1";
 pub const LOCK_FILE: &str = "runtime.lock";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -170,6 +173,7 @@ impl WorkerPackage {
         let needs_worker = !interaction.is_empty()
             || !drivers.is_empty()
             || !contract.meshops.is_empty()
+            || !contract.tools.is_empty()
             || contract.asks_capabilities()
             || items.iter().any(|item| item.draw.is_some())
             || has_callback_command(&parts);
@@ -181,6 +185,9 @@ impl WorkerPackage {
             && manifest.commands.iter().any(|c| c.callback.is_some())
         {
             return Err("[[command]] callback needs a Python [runtime]".into());
+        }
+        if !matches!(entry, EntryPoint::Python { .. }) && !contract.tools.is_empty() {
+            return Err("[[tool]] evaluate needs a Python [runtime] for now".into());
         }
         if interaction.widget.is_some() {
             check_widget_id(&manifest)?;
@@ -202,9 +209,9 @@ impl WorkerPackage {
 
 /// The tables an API 4 manifest shares with API 1-3: the same fields, checks
 /// and loaders ([`KitManifest::with_parts`]). They need no worker. The other
-/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[item]]`,
+/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`, `[[item]]`,
 /// `[[channel_driver]]`) are API 4's own.
-const SHARED_TABLES: [&str; 9] = [
+const SHARED_TABLES: [&str; 13] = [
     "importer",
     "command",
     "permissions",
@@ -214,6 +221,10 @@ const SHARED_TABLES: [&str; 9] = [
     "renderer",
     "hydra",
     "material",
+    "form",
+    "keymap",
+    "properties",
+    "setting",
 ];
 
 /// Whether a `[[command]]` names a function of the kit's program.

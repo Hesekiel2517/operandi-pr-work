@@ -144,6 +144,41 @@ fn a_fine_thick_sheet_at_rest_stays_put() {
     }
 }
 
+#[test]
+fn layers_that_start_too_close_are_parted_without_being_thrown() {
+    // Two 10 × 10 sheets, points over points, 2 mm apart where the cloth
+    // keeps 1 cm (a point a tear just cut loose beside its old
+    // neighbours starts like this). The lower one is pinned and nothing
+    // pulls on the upper one: parting them must not fling it. The
+    // point-to-point pass turned the whole 8 mm push into speed: 3.7 m/s.
+    let (mut points, mut triangles) = grid(10, 0.5, [0.0, 0.3, 0.0], false);
+    let lower = points.len();
+    let (upper, upper_triangles) = grid(10, 0.5, [0.0, 0.302, 0.0], false);
+    points.extend(upper);
+    triangles.extend(upper_triangles.iter().map(|t| t.map(|i| i + lower as u32)));
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles);
+    desc.pinned = (0..lower as u32).collect();
+    desc.self_collide = true;
+    desc.thickness = 0.005;
+    desc.collide = false;
+    desc.gravity_scale = 0.0;
+    let sim = run(scene(desc, 4), 4);
+    // Frame 1 is where they start.
+    for frame in 2..=4 {
+        let c = cloth(&sim, frame);
+        let fastest = c.velocities[lower..]
+            .iter()
+            .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
+            .fold(0.0f32, f32::max);
+        assert!(fastest < 0.05, "frame {frame}: thrown at {fastest} m/s");
+        let low = lowest_upper(&c, lower);
+        assert!(
+            low > 0.3095,
+            "frame {frame}: still too close, lowest y {low}"
+        );
+    }
+}
+
 /// Not a check: how long a 60 × 60 sheet falling in a heap on the ground
 /// takes with self-collision, for a speed probe
 /// (`cargo test --release cloth_self_speed -- --ignored --nocapture`).

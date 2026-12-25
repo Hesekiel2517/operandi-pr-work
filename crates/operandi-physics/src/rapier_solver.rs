@@ -886,6 +886,38 @@ impl Solver for RapierSolver {
         self.field.set_hook(hook);
     }
 
+    fn read_air(&mut self, air: &crate::forces::AirAt) {
+        let flows: Vec<_> = self.field.flows().collect();
+        if flows.is_empty() {
+            return;
+        }
+        let mut table = Vec::new();
+        for slot in &self.bodies {
+            let Some(body) = self.world.bodies.get(slot.handle) else {
+                continue;
+            };
+            // As the forces see bodies: a compound as its lowest piece.
+            if !body.is_dynamic() || body.user_data != u128::from(slot.id.0) {
+                continue;
+            }
+            let com = body.center_of_mass();
+            // How far the body reaches from its centre of mass.
+            let reach = (body.colliders().iter())
+                .filter_map(|&h| self.world.colliders.get(h))
+                .map(|c| {
+                    let aabb = c.compute_aabb();
+                    aabb.half_extents().length() + (aabb.center() - com).length()
+                })
+                .fold(0.0f32, f32::max);
+            for &(force, domain) in &flows {
+                if let Some(a) = air(domain, array(com), reach) {
+                    table.push(((force, slot.id), a));
+                }
+            }
+        }
+        self.field.set_body_air(table);
+    }
+
     fn snapshot(&self) -> Result<Vec<u8>> {
         let mut bytes = postcard::to_stdvec(&(&self.world, self.bond_state()))
             .map_err(|e| PhysicsError::Solver(format!("snapshot: {e}")))?;

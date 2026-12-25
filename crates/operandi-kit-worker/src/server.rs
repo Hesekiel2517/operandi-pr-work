@@ -38,10 +38,12 @@ impl Outbox {
         self.send(&Message::JobAnswer, answer.as_bytes())
     }
 
-    /// The running job ended, with the error that ended it.
-    pub fn job_done(&self, error: Option<&str>) -> io::Result<()> {
+    /// The running job ended, with the error that ended it. `canceled`: it
+    /// wants what it did undone.
+    pub fn job_done(&self, error: Option<&str>, canceled: bool) -> io::Result<()> {
         let message = Message::JobDone {
             ok: error.is_none(),
+            canceled,
         };
         self.send(&message, error.unwrap_or_default().as_bytes())
     }
@@ -134,7 +136,7 @@ pub fn serve_kit(
             (ToKit::Job, Some(jobs)) => jobs.run(packet),
             (ToKit::Answer, Some(jobs)) => jobs.answer(packet),
             (ToKit::Cancel, Some(jobs)) => jobs.cancel(),
-            (ToKit::Job, None) => outbox.job_done(Some("This kit has no Python to run"))?,
+            (ToKit::Job, None) => outbox.job_done(Some("This kit has no Python to run"), false)?,
             (ToKit::Answer | ToKit::Cancel, None) => {}
         }
     }
@@ -148,8 +150,9 @@ fn reply(
     input: Vec<u8>,
 ) -> io::Result<()> {
     let stamp = request.stamp;
+    let target = request.target.clone();
     match callback(request, input) {
-        Ok((body, packet)) if packet.len() <= protocol::MAX_BULK_BYTES => {
+        Ok((body, packet)) if crate::worker::fits(&target, packet.len()) => {
             outbox.send(&Message::Reply(Box::new(Response { stamp, body })), &packet)
         }
         Ok(_) => outbox.send(&Message::Failed("Kit bulk reply is too large".into()), &[]),

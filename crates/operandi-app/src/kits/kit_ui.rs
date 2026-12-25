@@ -12,12 +12,15 @@
 //!   `kit_panel` table (`operandi.kit.panelGet` / `panelSet`).
 use crate::app_menu::{Entry, Menu, line_action};
 use crate::menu_forms::Maker;
+use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::command_runtime::CommandState;
 use operandi_core::kit_folder::{FoundKit, KitState};
 use operandi_core::kit_manifest::{
     KITS_MENU, MenuDecl, PANEL_STATUS, PanelButton, PanelField, PythonDecl,
 };
 use operandi_core::kit_panel::{self, KitPanel};
+use operandi_core::kits::kit_setting_rows;
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -35,6 +38,17 @@ pub(crate) fn palette_hash(panel_id: &str) -> String {
 pub(crate) struct KitUi {
     pub(crate) widgets: super::kit_widget::Host,
     pub(crate) menus: Vec<KitMenu>,
+    /// The toolbox tabs kits add (kit_forms.rs).
+    pub(crate) tabs: Vec<super::kit_forms::KitTab>,
+    /// The sections kits add to Properties (kit_property_ui.rs).
+    pub(crate) sections: Vec<super::kit_property_ui::KitSection>,
+    /// The pictures of the kits' tools, by the tool's name in commands
+    /// (kit_tool_commands.rs).
+    pub(crate) tool_pictures: std::collections::BTreeMap<String, String>,
+    /// The `[[python.command]]`s of the kits that are on, by full name.
+    python_commands: std::collections::BTreeSet<String>,
+    /// The kits' own keys (kit_keys.rs).
+    pub(crate) keys: Vec<super::kit_keys::KitKey>,
     pub(crate) panel_revision: u64,
     /// The kits whose panels this app put in the (process-wide) panel
     /// table, so it takes out only its own.
@@ -46,6 +60,8 @@ pub(crate) struct KitUi {
     /// Panels with a changed value whose `auto` buttons run when the
     /// pointer is let go.
     auto_due: std::collections::BTreeSet<String>,
+    /// Edits on a kit's Preferences page during a press.
+    pub(crate) setting_edits: super::kit_setting_page::Edits,
 }
 
 /// The key of the Browse… button beside file value `key`.
@@ -69,6 +85,11 @@ fn runs_kit_python(kit: &str, python: Option<&PythonDecl>, command: &str) -> boo
     head.split_once('.').is_some_and(|(ns, name)| {
         ns == kit && python.is_some_and(|p| p.commands.iter().any(|c| c.name == name))
     })
+}
+
+/// Why a kit's Python commands can't run now.
+fn not_running(kit: &str) -> String {
+    format!("Kit {kit} isn't running (its Python part hasn't started)")
 }
 
 /// The kits menu's tree from `entries`: submenus by name, in the order
@@ -279,6 +300,7 @@ impl Operandi {
         self.save_kit_panels();
         let mut menus = Vec::new();
         let mut on = std::collections::BTreeSet::new();
+        let mut python_commands = std::collections::BTreeSet::new();
         for kit in found {
             let Ok(m) = &kit.manifest else {
                 continue;
@@ -287,6 +309,8 @@ impl Operandi {
                 continue;
             }
             on.insert(m.kit.id.clone());
+            let python = m.python.iter().flat_map(|p| &p.commands);
+            python_commands.extend(python.map(|c| format!("{}.{}", m.kit.id, c.name)));
             menus.extend(m.menus.iter().map(|d| KitMenu {
                 kit: m.kit.id.clone(),
                 decl: d.clone(),
@@ -299,23 +323,26 @@ impl Operandi {
             for v in &mut views {
                 resolve_icons(&kit.dir, &mut v.buttons);
             }
-            if self.kit_pythons.workers.has_widget(&m.kit.id) {
+            if self.kit_pythons.adapters.has_widget(&m.kit.id) {
                 let (widget, view) = super::kit_worker::widget_surfaces(&m.kit.id);
                 panels.extend(widget);
                 views.extend(view);
             }
             self.show_kit_panels(&m.kit.id, &m.kit.name, &panels);
             kit_panel::set_kit_views(&m.kit.id, &m.kit.name, &views);
+            kit_setting_rows::set_kit(&m.kit.id, &m.kit.name, &m.settings);
         }
         for kit in self.kit_ui.panel_kits.difference(&on) {
             kit_panel::forget_kit(kit);
             kit_panel::forget_kit_views(kit);
+            kit_setting_rows::forget_kit(kit);
             self.kit_ui
                 .auto_due
                 .retain(|panel| !panel.split_once('.').is_some_and(|(owner, _)| owner == kit));
         }
         self.kit_ui.panel_kits = on;
         self.kit_ui.menus = menus;
+        self.kit_ui.python_commands = python_commands;
         self.sync_kit_palettes();
         self.kit_manager.stale();
     }
@@ -330,7 +357,7 @@ impl Operandi {
             .into_iter()
             .filter(|p| {
                 self.kit_ui.panel_kits.contains(&p.kit)
-                    || self.kit_pythons.workers.has_widget(&p.kit)
+                    || self.kit_pythons.adapters.has_widget(&p.kit)
             })
             .collect();
         let wanted: Vec<crate::palettes::Palette> = panels
@@ -366,6 +393,16 @@ impl Operandi {
             .sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.name.cmp(&b.name)));
     }
 
+    /// A `[[python.command]]` of a kit that is on but whose Python isn't
+    /// running: grey, and why. `kit_python_state` answers for a running one.
+    pub(crate) fn kit_python_waiting(&self, line: &str) -> Option<CommandState> {
+        let head = line.split_whitespace().next()?;
+        let (kit, _) = head.split_once('.')?;
+        let waiting = self.kit_ui.python_commands.contains(head)
+            && !self.kit_pythons.running.contains_key(kit);
+        waiting.then(|| CommandState::unless(Some(&not_running(kit))))
+    }
+
     /// Adds the Kits menu before Help when kits that are on add entries.
     pub(crate) fn kit_menus(&self, menus: &mut Vec<Menu>, item: Maker<'_>) {
         let make = |e: &KitMenu, label: &str| {
@@ -373,28 +410,16 @@ impl Operandi {
             // (kit_command_run.rs), so one answer covers both kinds. A
             // `[[python.command]]` runs only while the kit's Python does.
             let line = e.decl.command.trim();
-            let why = if e.python {
-                (!self.kit_pythons.running.contains_key(&e.kit)).then(|| {
-                    format!(
-                        "Kit {} isn't running (its Python part hasn't started)",
-                        e.kit
-                    )
-                })
-            } else {
-                match self.line_state(line) {
-                    Some(s) => s.unavailable,
-                    None => Some(format!("{line} isn't a command")),
-                }
+            let own = self.kit_button_state(line);
+            let lit = own.as_ref().is_some_and(|state| state.on);
+            let why = match own.or_else(|| self.line_state(line)) {
+                Some(state) => state.unavailable,
+                None if e.python => Some(not_running(&e.kit)),
+                None => Some(format!("{line} isn't a command")),
             };
-            item(
-                line_action(line),
-                label.to_owned(),
-                why,
-                false,
-                String::new(),
-            )
+            item(line_action(line), label.to_owned(), why, lit, String::new())
         };
-        if let Some(menu) = kits_menu(&self.kit_ui.menus, &make) {
+        if let Some(menu) = kits_menu(&self.kit_menu_entries(), &make) {
             let at = menus
                 .iter()
                 .position(|m| m.id == "menu.help")
@@ -415,33 +440,14 @@ impl Operandi {
             ui.ctx().request_repaint();
         }
         self.kit_widget_ui(ui, super::kit_widget::Surface::Panel, panel_id);
-        let (sections, mut values) = panel_sections(&p);
+        let (mut sections, mut values) = panel_sections(&p);
+        self.show_button_states(&p, &mut sections);
         let tabs = vec![form::panel::Tab::new(&p.decl.label, sections)];
-        // Folded sections stay folded across restarts (UIC-106).
-        let memory_key = format!("Kit Panel: {panel_id}");
-        let mut state = self.dialog_memory.panel(&memory_key);
-        let changes = form::panel::show(
-            ui,
-            panel_id,
-            &tabs,
-            &mut state,
-            &mut values,
-            &Default::default(),
-        );
-        self.text_editors.extend(changes.text_ids.iter().copied());
-        if changes.state {
-            self.dialog_memory.set_panel(&memory_key, state);
-            if let Err(error) = self
-                .dialog_memory
-                .save(&self.environment.paths().dialog_values())
-            {
-                self.status = format!("Could not keep the panel's folds: {error}");
-            }
-        }
+        let changed = self.kept_form_panel(ui, panel_id, &tabs, &mut values);
         for img in &p.decl.images {
             panel_image(ui, img);
         }
-        for key in changes.keys {
+        for key in changed {
             if let Some(i) = key.strip_prefix("button").and_then(|i| i.parse().ok()) {
                 self.press_kit_panel_button(panel_id, i);
             } else if let Some(field) = key.strip_prefix(BROWSE) {
@@ -461,6 +467,51 @@ impl Operandi {
         if !ui.input(|i| i.pointer.any_down()) && self.kit_ui.auto_due.remove(panel_id) {
             self.apply_kit_panel(&p, panel_id);
         }
+    }
+
+    /// Greys and lights the panel's buttons that run a kit's command.
+    pub(crate) fn show_button_states(&self, p: &KitPanel, sections: &mut [form::panel::Section]) {
+        for row in sections.iter_mut().flat_map(|section| &mut section.rows) {
+            let button = row.key.strip_prefix("button").and_then(|i| i.parse().ok());
+            let Some(state) = button
+                .filter(|_| row.kind == form::Kind::Button)
+                .and_then(|i: usize| p.decl.buttons.get(i))
+                .and_then(|b| self.kit_button_state(&b.command))
+            else {
+                continue;
+            };
+            row.lit = state.on;
+            if let Some(why) = state.unavailable {
+                row.when = form::When::Never;
+                row.tooltip = why;
+            }
+        }
+    }
+
+    /// Draws `tabs` as a kit's form panel `id`; the rows changed and
+    /// buttons pressed. Folded sections stay folded across restarts
+    /// (UIC-106).
+    pub(crate) fn kept_form_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &str,
+        tabs: &[form::panel::Tab],
+        values: &mut form::Values,
+    ) -> Vec<String> {
+        let memory_key = format!("Kit Panel: {id}");
+        let mut state = self.dialog_memory.panel(&memory_key);
+        let changes = form::panel::show(ui, id, tabs, &mut state, values, &Default::default());
+        self.text_editors.extend(changes.text_ids.iter().copied());
+        if changes.state {
+            self.dialog_memory.set_panel(&memory_key, state);
+            if let Err(error) = self
+                .dialog_memory
+                .save(&self.environment.paths().dialog_values())
+            {
+                self.status = format!("Could not keep the panel's folds: {error}");
+            }
+        }
+        changes.keys
     }
 
     fn apply_kit_panel(&mut self, panel: &KitPanel, panel_id: &str) {
@@ -517,16 +568,7 @@ impl Operandi {
             return;
         };
         let current = p.values.get(key).and_then(Value::as_str).unwrap_or("");
-        // A kit's default may start at the home folder ("~/Documents/…").
-        let current = match (current.strip_prefix("~/"), crate::backdrop_ui::dirs_home()) {
-            (Some(rest), Some(home)) => home.join(rest).to_string_lossy().into_owned(),
-            _ => current.to_owned(),
-        };
-        let (folder, name) = crate::file_chooser::split(&current);
-        let folder = Some(folder)
-            .filter(|f| f.is_dir())
-            .or_else(crate::backdrop_ui::dirs_home)
-            .unwrap_or_default();
+        let (folder, name) = crate::file_chooser::panel_start(current);
         let request = crate::file_chooser::Choose::KitFile {
             folder,
             name,
@@ -712,17 +754,24 @@ pub(crate) fn resolve_icons(dir: &std::path::Path, buttons: &mut [PanelButton]) 
 }
 
 thread_local! {
-    static ICONS: std::cell::RefCell<HashMap<String, Option<egui::TextureHandle>>> =
+    static ICONS: std::cell::RefCell<HashMap<(String, bool), Option<egui::TextureHandle>>> =
         std::cell::RefCell::default();
+}
+
+/// Reads the kits' pictures again when they are next drawn.
+pub(crate) fn forget_icons() {
+    ICONS.with(|cell| cell.borrow_mut().clear());
 }
 
 /// A kit button's icon (an absolute `.svg` or `.png` path), drawn once.
 pub(crate) fn kit_icon(ctx: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+    let light = crate::theme::is_light();
     ICONS.with(|cell| {
         cell.borrow_mut()
-            .entry(path.to_owned())
+            .entry((path.to_owned(), light))
             .or_insert_with(|| {
-                let picture = crate::workbench::custom_icon_picture(std::path::Path::new(path))?;
+                let shown = super::kit_icons::for_colours(std::path::Path::new(path), light);
+                let picture = crate::workbench::custom_icon_picture(&shown)?;
                 Some(ctx.load_texture(
                     format!("kit-icon:{path}"),
                     picture,
@@ -734,37 +783,25 @@ pub(crate) fn kit_icon(ctx: &egui::Context, path: &str) -> Option<egui::TextureH
 }
 
 /// A kit button: its icon and label (or with `icon_only`, the icon with
-/// the label as tooltip); `selected` draws it pressed.
+/// the label as tooltip); `selected` draws it pressed, and `off` grey with
+/// that reason as its tooltip.
 pub(crate) fn kit_button(
     ui: &mut egui::Ui,
     b: &PanelButton,
     icon_only: bool,
     selected: bool,
+    off: Option<&str>,
 ) -> egui::Response {
     let icon = b.icon.as_deref().and_then(|p| kit_icon(ui.ctx(), p));
-    match icon {
-        Some(tex) => {
-            let image = egui::Image::new(egui::load::SizedTexture::new(
-                tex.id(),
-                egui::vec2(18., 18.),
-            ));
-            let button = if icon_only {
-                egui::Button::image(image)
-            } else {
-                egui::Button::image_and_text(image, &b.label)
-            };
-            let r = ui.add(crate::theme::lit::button(button, selected));
-            if icon_only {
-                r.on_hover_text(&b.label)
-            } else {
-                r.on_hover_text(&b.command)
-            }
-        }
-        None => ui
-            .add(crate::theme::lit::button(
-                egui::Button::new(&b.label),
-                selected,
-            ))
-            .on_hover_text(&b.command),
-    }
+    let icon = icon.map(|tex| {
+        let size = egui::vec2(18., 18.);
+        egui::Image::new(egui::load::SizedTexture::new(tex.id(), size))
+    });
+    let (button, hint) = match icon {
+        Some(image) if icon_only => (egui::Button::image(image), &b.label),
+        Some(image) => (egui::Button::image_and_text(image, &b.label), &b.command),
+        None => (egui::Button::new(&b.label), &b.command),
+    };
+    ui.gated(off, crate::theme::lit::button(button, selected))
+        .on_hover_text(hint)
 }

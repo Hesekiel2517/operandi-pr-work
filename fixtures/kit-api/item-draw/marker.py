@@ -8,9 +8,15 @@ item, so moving it never calls this again.
 
 import math
 
+# The dashed outline's own colour instead of the theme's guide colour.
+ORANGE = [1.0, 0.5, 0.0]
 
-def mark(depth, role, primitive):
-    return {"space": "item_metres", "depth": depth, "role": role, "primitive": primitive}
+
+def mark(depth, role, primitive, color=None):
+    out = {"space": "item_metres", "depth": depth, "role": role, "primitive": primitive}
+    if color is not None:
+        out["color"] = color  # sRGB, 0 to 1; the selection colour still wins
+    return out
 
 
 def draw_marker(arguments):
@@ -40,7 +46,7 @@ def draw_marker(arguments):
                        [radius, 0, radius], [-radius, 0, radius]],
             "closed": True,
             "dashed": True,
-        }))
+        }, color=ORANGE))
     if values.get("solid", False):
         out.append(pyramid(radius / 4))
     return out

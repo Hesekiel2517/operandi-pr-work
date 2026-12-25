@@ -45,6 +45,12 @@ fn tool(e: &Editor) -> Value {
     })
 }
 
+/// The open tool's name and values, for telling when they change.
+pub(crate) fn tool_and_values(e: &Editor) -> Option<(String, Value)> {
+    let task = e.session.active_task()?;
+    Some((tool_name(task), open_tool(e, task).1))
+}
+
 /// The tool's name in scripts. A live tool keeps the name its values are
 /// remembered under, which stays the same when its label is reworded.
 fn tool_name(task: ActiveTask) -> String {

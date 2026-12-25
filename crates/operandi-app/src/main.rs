@@ -71,7 +71,7 @@ use commands::qa;
 #[allow(unused_imports)]
 use commands::{
     command, command_handlers, command_history, command_history_ui, i2_route, identity_audit, mcp,
-    mcp_pointer, project_query, python_ui, view_camera, window_query,
+    mcp_pointer, project_query, python_ui, script_ask, view_camera, window_query,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -313,9 +313,9 @@ use window_layout::{
 mod tools;
 #[allow(unused_imports)]
 use tools::{
-    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode, link_mode,
-    live_fields, mini_properties, numeric_draft, poly_haul_drag, tag_mode_ui, tool_exit_hint,
-    tool_framing, tool_info, tool_memory_sync, weld_drag,
+    click_finish, drag_readout, drop_action_ui, empty_expand, field_handoff, help_mode,
+    kit_tool_form, link_mode, live_fields, mini_properties, numeric_draft, poly_haul_drag,
+    tag_mode_ui, tool_exit_hint, tool_framing, tool_info, tool_memory_sync, weld_drag,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
@@ -610,6 +610,9 @@ operandi_state! {
         (operandi_core::Symmetry, operandi_core::NormalOf),
         Option<DVec3>,
     )>,
+    /// Where a kit tool's handles stand on the selection, once per base
+    /// (kit_tool_handles.rs).
+    kit_handle_centre_memo: viewport::BaseMemo<Option<DVec3>>,
     /// Twist Bevel's first tube frame, Group off and on (twist_bevel_handles.rs).
     twist_bevel_frame_memo: viewport::BaseMemo<[Option<operandi_core::TubeFrame>; 2]>,
     /// A twist or Bend Direction ring drag's turn so far, in degrees, so
@@ -823,9 +826,8 @@ operandi_state! {
     /// suggests (`rename_scene`).
     scene_save_name: Option<String>,
     scene_root_rect: Option<Rect>,
-    /// Work Plane Settings is a floating palette (UIC-183), so the 3D view
-    /// and its shortcuts stay available while it is open.
-    show_plane: bool,
+    /// Work Plane Settings, a popover that can be pinned (UIC-181).
+    work_plane_popover: window_layout::work_plane_popover::WorkPlanePopover,
     /// Go to Command Line ran: the command line takes the cursor when it
     /// is next drawn.
     focus_command_line: bool,
@@ -1688,7 +1690,7 @@ impl Operandi {
         app.dots.locks = panel_dot::LayoutLocks::load(&app.environment.paths().layout_locks());
         app.start_layouts();
         app.load_view_properties();
-        app.restore_snapping_popover();
+        app.restore_pinned_popovers();
         app.load_mesh_constraint();
         app.load_palettes();
         app.load_form_groups();
@@ -2845,6 +2847,7 @@ impl Operandi {
                 self.remember_scene(&path);
                 self.status = "Scene saved".into();
                 self.physics_after_save(&path);
+                self.kit_pythons.changes.saved(&path);
                 self.path = Some(path);
                 self.after_scene_save();
                 true
@@ -3147,6 +3150,9 @@ impl Operandi {
             (self.file_error.is_some(), "file error"),
             (self.unify.is_some(), "Unify dialog"),
             (self.flip_it.is_some(), "Flip It dialog"),
+            (self.kits.asking.is_some(), "kit command's dialog"),
+            (self.python.ask.on_screen(), "script's question"),
+            (self.python.ask.progress_on_screen(), "script's progress"),
             (self.report_bug.is_modal(), "Report Bug or Idea dialog"),
             (self.unify_count.is_some(), "Unify result"),
             (self.preset_dialog.is_some(), "preset dialog"),
@@ -3368,6 +3374,10 @@ impl Operandi {
             ctx.request_repaint();
             return true;
         }
+        // Only the keys its manifest lists, and only over a 3D view.
+        if self.kit_event_keys(ctx) {
+            return true;
+        }
         // CP-A04: arrow keys walk between items in Item mode.
         if self.pick_walk_key(ctx) {
             ctx.request_repaint();
@@ -3467,7 +3477,7 @@ impl Operandi {
             }
         }
         // CV-03 / MP-01 / UIC-66: the Mini Properties key (Space by default,
-        // remappable) opens it at the pointer; the same key again closes it.
+        // remappable) shows and hides the floating Tool Properties panel.
         let mini_chord = self
             .bindings
             .get(mini_properties::ACTION)
@@ -3908,6 +3918,7 @@ impl Operandi {
         }
         overlay_rects.extend(self.channel_panel(ctx));
         overlay_rects.extend(self.mini_properties_window(ctx));
+        overlay_rects.extend(self.floating_props_frame(ctx));
         overlay_rects.extend(self.value_strip_frame(ctx));
         overlay_rects.extend(self.space_offer_ui(ctx));
         overlay_rects.extend(self.panel_popover_frame(ctx));
@@ -3938,6 +3949,9 @@ impl Operandi {
         self.obj_import_dialog(ctx);
         self.export_selected_dialog(ctx);
         self.flip_it_dialog(ctx);
+        self.kit_args_dialog(ctx);
+        self.script_ask_dialog(ctx);
+        self.script_progress_window(ctx);
         self.report_bug_frame(ctx);
         self.update_check_dialogs(ctx);
         self.subdivide_dialogs(ctx);
@@ -4359,7 +4373,7 @@ static GLOBAL: files::out_of_memory::Watched<std::alloc::System> =
 fn main() -> eframe::Result {
     let args = command_line_words(std::env::args_os().skip(1));
     files::windows_console::prepare(&args);
-    crate::kits::kit_worker::run_child_if_requested(&args);
+    operandi_kit_host::run_child_if_requested(&args);
     // Alembic files are read by the app started again as a helper: a
     // damaged one can crash the C++ library, and then only the helper ends.
     operandi_core::interchange::serve_alembic_if_asked();

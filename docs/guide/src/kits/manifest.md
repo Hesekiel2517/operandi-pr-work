@@ -14,9 +14,9 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | API | Adds | Operandi |
 |---|---|---|
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
-| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]` | kit commands; the Kits menu, panels and views; Python in kits; mesh operations |
+| 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]`, `[[properties]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
-| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
+| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
 API 4 is a preview: kits whose code runs in its own process
 ([API 4 contract preview](api4-contract.md)). An API 4 `kit.toml` takes
@@ -139,6 +139,7 @@ queries, names) is in [kit commands](commands.md).
 | `callback` | text | no | API 4, instead of `run`: the function in the kit's Python program that runs it. See [run a function of the kit](commands.md#run-a-function-of-the-kit). |
 | `effect` | text | no | With `callback`: `edit` (default), `ui`, `side_effect` or `query`. Replaces `undo`. |
 | `label` | text | no | With `callback`: the name of its undo step. The command's name when left out. |
+| `needs` | table | no | When it can run; see [needs](#needs). |
 | `[[command.arg]]` | tables | no | The arguments, in order (also the positional order). |
 
 ### [[command.arg]]
@@ -150,6 +151,24 @@ queries, names) is in [kit commands](commands.md).
 | `default` | text | no | Written as the user would type it (`"0.1mm"`, `"true"`). Checked against the type when the kit loads. No default means the argument is required. A default of `?` makes the bare command a query. |
 | `label` | text | no | Shown in help. |
 | `choices` | list of text | only for `choice` | The allowed values; any case when typed. Refused on other types. |
+
+### needs
+
+On a `[[command]]` or a `[[python.command]]`: what must be true before it
+runs. Its buttons and menu entries are grey until then, with the reason in
+the tooltip.
+
+```toml
+needs = { modes = ["edge", "polygon"], selection = 1 }
+```
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `modes` | list of text | no | Runs in any of these selection modes: `vertex`, `edge`, `polygon`, `item`, `center`, `pivot`. |
+| `selection` | whole number | no | How many must be selected at least: vertices, edges or polygons in those modes, else items. |
+| `item_kinds` | list of text | no | At least one selected item is of one of these kinds: `backdrop`, `camera`, `environment`, `falloff`, `generator`, `groupLocator`, `kit`, `light`, `locator`, `mesh`, `push_apart`, `replicator`, `splats`, `texture_locator`, `volume`, or a kit's own kind (`my_kit.kind`). In the item modes, `selection` counts only these items. |
+
+Put it before the command's `[[command.arg]]` tables, like its other keys.
 
 ## [python]
 
@@ -169,6 +188,9 @@ Python part of a kit](python.md).
 | `label` | text | yes | Shown in the undo list and the status line. |
 | `description` | text | no | One sentence. |
 | `args` | list of text | no | The names of the values it takes. |
+| `answers` | true/false | no | `true` hands the function's return value to the script that ran the command. |
+| `effect` | text | no | `edit` (default), or `query` for a command that [only answers](python.md#commands-that-only-answer). |
+| `needs` | table | no | When it can run; see [needs](#needs). |
 
 ## [permissions]
 
@@ -194,12 +216,39 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `function` | text | no | The Python function; default the name. |
 | `selection` | true/false | no | It has a Selection input for polygons. |
 | `time` | true/false | no | The result depends on the scene time. |
+| `data` | text | no | `"full"`: the function gets and returns a [whole mesh](mesh-packet.md). API 2 and 3. |
+| `callback`, `effect` | text | API 4 | The function in the kit's program, and `"positions"` or `"mesh"`. See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
 | `[[meshop.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
+
+## [[tool]]
+
+API 4. One table per modeling tool; needs `[runtime]` with Python. The full
+behaviour is on [modeling tools](tools.md) and [tools that react to
+clicks](click-tools.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | text | yes | Lower-case letters, digits and `_`; the tool is `kit.<kit id>.<id>` in commands. |
+| `label`, `hint` | text | `label` | Its name, and its tooltip. |
+| `icon` | text | no | A square picture in the kit's folder, for the buttons that start it. |
+| `evaluate` | text | this or `events` | The Python function that changes the mesh. |
+| `events` | text | this or `evaluate` | The Python function that hears clicks and keys. |
+| `keys` | list of text | no | With `events`: `"enter"`, `"backspace"`, `"delete"`, `"up"`, `"down"`, `"left"`, `"right"`. |
+| `hover`, `mesh` | true/false | no | With `events`: also hears the pointer move; gets the active mesh and may change it. |
+| `takes` | text | no | `"points"`, `"edges"` or `"polygons"`. |
+| `modes` | list of text | no | `"vertex"`, `"edge"`, `"polygon"`, `"item"`. |
+| `start` | text | no | `"live"` (default) or `"click"`. |
+| `layers` | list of text | no | `"action_center"`, `"falloff"`, `"symmetry"`, `"snapping"`. |
+| `time` | true/false | no | The result depends on the scene time. |
+| `meshop`, `folder` | true/false, text | no | Also a Mesh Stack step, and its folder in Add Operator. |
+| `[[tool.field]]` | tables | no | Its values; see [field kinds](#field-kinds). `haul` names the drag that sets one. |
+| `[[tool.handle]]` | tables | no | [Handles in the 3D view](tools.md#toolhandle): `kind`, `field` or `fields`, `anchor`, `axis`. |
 
 ## Field kinds
 
-`[[meshop.field]]`, `[[item.field]]`, `[[material.field]]`,
-`[[importer.option]]` and `[[panel.field]]` describe a value the same way:
+`[[meshop.field]]`, `[[tool.field]]`, `[[item.field]]`, `[[material.field]]`,
+`[[importer.option]]`, `[[setting]]` and `[[panel.field]]` describe a value
+the same way:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -207,7 +256,7 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `label` | text | yes | What the person sees. |
 | `kind` | text | yes | See below. |
 | `default` | by kind | no | The kind's own default when left out. |
-| `min`, `max` | integer | no | Only for `count`. Default 0 to 1000. |
+| `min`, `max` | integer | no | Only for `count`. Default 0 to 1000. In `[[setting]]`, for every kind of number. |
 | `choices` | list of text | for `choice` | The names to choose from. |
 | `hint` | text | no | A tooltip. Not on panel fields. |
 
@@ -224,7 +273,24 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `item` | An item's id | mesh operations, items, materials |
 | `items` | A list of item ids | mesh operations, items, materials |
 | `color` | Three numbers | materials |
-| `file` | A path, with a **Browse…** button | panels |
+| `file` | A path, with a **Browse…** button | panels, settings |
+
+## [[setting]]
+
+API 2. One row of the kit's own page in the Preferences window: **Preferences >
+Kits >** the kit's name. How to use it: [A Preferences
+page](ui.md#a-preferences-page). Operandi releases from before this
+table refuse a kit with it (`unknown field`), so set
+[`min_operandi`](#which-operandi-min_operandi).
+
+The keys of [field kinds](#field-kinds), and:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `min`, `max` | number | no | The range, for `count`, `number`, `distance`, `angle` and `percent`, in the unit the value is kept in. Give a default inside it. |
+| `extensions` | list of text | no | `file`: the types **Browse…** offers. |
+| `folder` | true/false | no | `file`: **Browse…** asks for a folder. |
+| `section` | text | no | The foldable section the row sits in. |
 
 ## [[menu]]
 
@@ -235,7 +301,61 @@ API 2. One entry in the Kits menu. Details: [kit menus and panels](ui.md).
 | `path` | text | yes | Submenus and the label, split by `/` (`Kits/Toy/Add Pair`; `Kits/` may be left out). At most 3 submenus; not one of Operandi's own menus. |
 | `command` | text | yes | The line it runs: one of the kit's `[[command]]`s or an Operandi command. |
 | `separator_before` | boolean | no | A separator above the entry. |
-| `key` | text | no | Checked and kept, not used yet. |
+| `key` | text | no | Checked and kept, not used. A key is a [`[[keymap]]`](#keymap). |
+
+## [[form]]
+
+API 2, from December 2026. A form in Operandi's own menus, toolbox, tool bars or pies. Details: [kit forms and keys](forms-and-keys.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `file` | text | yes | A `.json` form file inside the kit folder. Its `id` starts `kit.<kit id>.`; its `slot` says which form it joins. |
+| `tab` | text | no | Makes the form a toolbox tab of this name, up to 24 characters. |
+| `tool_set` | text | no | The tool set the tab is in. Default `Model`. Needs `tab`. |
+
+## [[keymap]]
+
+API 2, from December 2026. A key for a command line. It never takes a key in use. Details: [keys](forms-and-keys.md#keys).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `line` | text | yes | As `command` for `[[menu]]`. |
+| `chord` | text | yes | The key, as the Input Map writes it (`Ctrl+Shift+Alt+N`). |
+| `layout` | text | no | Works only in the layout of this name. |
+| `panel` | text | no | Where the pointer must be: `anywhere` (default), `view`, `itemsList`, `meshStack` or `channelsList`. |
+| `modes` | text | no | Selection modes, split by commas: `vertex`, `edge`, `polygon`, `item`. Default: every mode the command works in. |
+| `tool` | text | no | `any` (default), `idle` (no tool active) or `live`. |
+| `active_tool` | text | no | Works only while this tool is active. |
+
+## [[properties]]
+
+API 2, from December 2026. A section in an item's or a tool's Properties. Details: [sections in Properties](forms-and-keys.md#sections-in-properties).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `target` | text | yes | `item:<kind>` (the kinds `operandi.item.list` answers, or a kit's own, `splat.cloud`), `item:any` or `tool:<command>`. |
+| `label` | text | yes | The section's name. |
+| `tab` | text | no | Items only: a tab the item has or a new one, up to 24 characters. Default: the kit's name. |
+| `when` | text | no | A command line; the section shows while it can run. |
+
+A section needs a field or a button.
+
+`[[properties.field]]` has either `channel` or `setting`:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `channel` | text | - | Items only: a channel's name, as `item.channel` takes it, or a user channel's. |
+| `setting` | text | - | The `key` of a [`[[setting]]`](#setting). Only `label` and `hint` go with it. |
+| `label`, `kind`, `default`, `min`, `max`, `choices`, `hint` | - | - | For a `channel`, as in `[[setting]]`; every kind but `file`. `kind` is required. |
+
+`[[properties.button]]`:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `label` | text | yes | The button's name. |
+| `command` | text | yes | As for `[[menu]]`. `{items}` becomes the selected items' ids, with commas. |
+| `icon` | text | no | A square picture inside the kit folder. |
+| `hint` | text | no | The tooltip. Default: the command. |
 
 ## [[panel]]
 

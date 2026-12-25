@@ -121,6 +121,7 @@ fn mark(space: Space, depth: Depth, primitive: Primitive) -> DrawPrimitive {
         role: ThemeRole::Guide,
         handle: None,
         primitive,
+        color: None,
     }
 }
 
@@ -527,3 +528,36 @@ fn item_drawing_speed_probe() {
 use glam::DMat4;
 
 mod mesh_tests;
+
+/// A ring in the kit's own orange and a label in its role's colour.
+fn orange_ring(arguments: &Value) -> Vec<DrawPrimitive> {
+    let mut list = ring_and_label(arguments);
+    list[0].color = Some([1., 0.5, 0.]);
+    list
+}
+
+#[test]
+fn a_kits_own_colour_draws_unless_the_item_is_selected() {
+    let mut rig = Rig::new("colour", false, Box::new(orange_ring));
+    let id = rig.add();
+    rig.a.run(Command::ClearSelection);
+    rig.frame();
+    let drawing = rig.a.kit_pythons.item_draws.drawing(id).unwrap().clone();
+    let world = rig.a.editor.scene.world_matrix(id).unwrap();
+    let orange = egui::Color32::from_rgb(255, 128, 0);
+    assert_eq!(view::draw_color(&drawing.list[0], false), orange);
+    // The label gave none: its role's theme colour, as before (compared
+    // loosely: other tests switch the theme while this one runs).
+    assert_eq!(drawing.list[1].color, None);
+    assert_ne!(view::draw_color(&drawing.list[1], false), orange);
+    let strokes = &mut rig.a.kit_pythons.item_draws.strokes;
+    let (plain, ..) = strokes.strokes(id, &drawing, world, false, false);
+    assert!(plain.iter().all(|corner| corner.color == orange));
+    // UIC-331: selected, the item draws in the selection colour anyway.
+    let (picked, ..) = strokes.strokes(id, &drawing, world, true, false);
+    assert!(
+        picked
+            .iter()
+            .all(|corner| corner.color == crate::theme::viewport::selection())
+    );
+}

@@ -17,6 +17,7 @@
 //! The edits are the `operandi.workbench.*` commands (workbench.rs). Given
 //! the toolbox's id they act on the group showing now; the rows name
 //! theirs by address (`toolbox.dynamic#1`, form/inline_path.rs).
+use crate::form::command_form::gives_way;
 use crate::form::command_form::{Control, End, Form, FormRef, IconMode, Style, Width};
 use crate::form::inline_path as ip;
 use crate::form_editor::dynamic::{is_dynamic, mode_group};
@@ -87,9 +88,10 @@ impl Operandi {
             .iter()
             .enumerate()
             .filter(|(_, c)| {
-                mode_group(c)
-                    .and_then(|g| g.show_when.as_deref())
-                    .is_some_and(|l| self.line_enabled(l))
+                mode_group(c).is_some_and(|g| {
+                    g.show_when.as_deref().is_some_and(|l| self.line_enabled(l))
+                        && !gives_way(form, g, &|l| self.line_enabled(l))
+                })
             })
             .map(|(i, _)| ip::child(id, i))
             .collect()

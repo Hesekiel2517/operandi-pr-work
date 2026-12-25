@@ -93,7 +93,10 @@ Color Output**, a **Base Shader** and a **Base Material**, plus the
   the right edge of **Properties**, under the layer's own tab), set **Position**,
   **Rotation** and **Size**. The chain button on each group's first row
   links X, Y and Z, as on an item's transform: off, same value, scale
-  together or add together.
+  together or add together. A new pattern starts in the middle of the
+  shapes its material is on, at a tenth of their longest side. A new
+  **Gradient** or **Constant** starts at their full size. That happens
+  once: change **Size** yourself if the model grows later.
 
 ## Add Image Maps from files
 

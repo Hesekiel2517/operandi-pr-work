@@ -99,7 +99,16 @@ impl Stepper {
             Vec::new()
         };
         let (from, to) = slice_states(before, &solved.state, slice);
-        let pushes = mpms.step(&mut self.mpm_state, (&from, &to), movers, frame, abort);
+        let air =
+            crate::rule_fields::Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &to)
+                .with_free_air(self.free_air.as_ref());
+        let pushes = mpms.step(
+            &mut self.mpm_state,
+            (&from, &to),
+            movers,
+            (frame, &air),
+            abort,
+        );
         if abort.gave_up() {
             return;
         }
@@ -123,7 +132,16 @@ impl Stepper {
         // The liquid the cloth floats in (`cloth_liquid.rs`).
         to.flips = std::mem::take(&mut solved.state.flips);
         let was = self.cloth_state.clone();
-        let pushes = cloths.step(&mut self.cloth_state, (&from, &to), movers, frame, abort);
+        let air =
+            crate::rule_fields::Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &to)
+                .with_free_air(self.free_air.as_ref());
+        let pushes = cloths.step(
+            &mut self.cloth_state,
+            (&from, &to),
+            movers,
+            (frame, &air),
+            abort,
+        );
         solved.state.flips = to.flips;
         if abort.gave_up() {
             return;

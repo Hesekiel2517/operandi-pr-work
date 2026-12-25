@@ -378,3 +378,63 @@ For Jason or Codex (Claude can't click in Operandi). QA build:
     upward and the flame looks fuller; the smoke and the way the fire
     rises don't change. Undo puts 0 back. Save, reopen: Flame Life is
     0.05 s.
+67. Smoke that pushes things (plan section 10). Make a 0.3 m box a Fire
+    Source at y = 0.3 and give the source Velocity [0, 2, 0]. Add
+    Particles (Point Emitter) at y = 0.8 with Gravity Scale 0, Rate 0,
+    Burst 50, Speed 0. Choose Animate > Dynamics > Forces > Add Smoke Flow Force:
+    the Force tab shows Type Smoke Flow and Flow Domain the fire's domain,
+    and the viewport draws three rising wisps. Play: the particles rise
+    with the flame and spread where it curls; switch the force off: they
+    hang still. Put a pinned cloth and a small dynamic box in the plume:
+    both are blown up. Set Flow Domain to None: the solver's tab names the
+    force. Save, reopen: Type and Flow Domain stay.
+68. A water balloon (plan section 10). Make a 1 m box a Liquid Material
+    Body with its domain around a 0.3 m cube, and switch Fill Mesh off:
+    playing shows no liquid. Make the 0.3 m cube a cloth. On the liquid's
+    Take In rows, set Take In From to the cube and Take In by Value to
+    pop. Add a rule on the cube that sets pop to frame == 10. Play: on
+    frame 11 the cube is full of water, which falls out of its shape.
+    Set Take In From to Nothing: Take In by Value greys out and no water
+    comes. Undo: the rows come back, one step each. Save, reopen: the
+    three rows stay.
+69. Stretched rubber (restScale). Add a 1 m plane with 10 × 10 segments
+    standing upright and make it cloth with its top edge pinned. In the
+    Cloth tab's **Values**, Add Value **restScale**: it starts at 1 and its
+    hover text explains it. Set it to 0.6 and play: the cloth hangs
+    clearly shorter and pulls in at the sides. Set it to 1.4: it hangs
+    lower and folds. Add **breakStretch** 0.5 with restScale 0.5: the cloth
+    tears along the pinned top edge in the first frames. Undo each. Save,
+    reopen: the values are kept.
+70. A water balloon. Add a sphere 8 cm across (24 segments) and make it
+    cloth with Push Bodies on, its top vertices pinned, **restScale** 0.8
+    and **breakStretch** 0.6. Add a slightly smaller sphere inside it and
+    make it a Liquid Material Body with Push Bodies on (Resolution 5 mm).
+    Play: the balloon hangs full and keeps its size, no water runs out.
+    Add a rule on the cloth: When `frame >= 20 && @x > 0.03`, Set
+    `breakStretch`, To `0.01`. Play again: at frame 20 the rubber tears on
+    that side and snaps away, and the water falls out. Key the solver's
+    Time Scale to 0.02 from frame 19 to watch it in slow motion.
+71. Swelling sand. Make a 0.4 m cube at y = 0.2 a Sand Material Body and
+    add the value **swell** from the Values list: it starts at 1. Set it
+    to 1.5 and play: over the first frame the sand grows and its grains
+    push apart, so the pile ends wider than the same sand without swell.
+    Add a rule on the body: When `frame >= 10`, Set `swell`, To `0.7`.
+    The sand doesn't pull back together. Try to add a value named
+    **swollen**: it is refused, the solver writes it.
+72. A tap (plan section 15). Add a cube 0.1 m wide at y = 0.6 and make it
+    a Liquid Material Body; Domain: Automatic off, Min −0.5, 0, −0.5, Max
+    0.5, 0.8, 0.5; Start Velocity 0, −1, 0. Under Behaviour, Keep Full
+    Start and Keep Full End are grey and say to switch Keep Full on. Switch
+    it on: they light up, both Auto. Play: a square stream pours from the
+    cube and pools on the floor, and the cube stays full. Keep Full Start
+    10: the cube is empty until frame 10, then pours. Keep Full End 30: it
+    stops pouring after frame 30 and the last of it falls. Undo three
+    times: Keep Full is off and the cube only falls. Save, reopen: the rows
+    stay.
+73. Jelly. Make a 0.4 m cube at y = 0.8 and choose Animate > Dynamics >
+    Materials > Make Jelly. On the Material Body tab the Type reads Jelly,
+    Stiffness 50000 Pa, Poisson's Ratio 0.4 and Density 1050 kg/m³;
+    Friction Angle, Cohesion, the snow rows and Bulk Modulus are greyed.
+    Play: the cube drops, squashes as it lands, wobbles and keeps its
+    shape. Preset > Rubber makes it bounce stiffly, Preset > Foam makes it
+    light and soft. Save, reopen: it is still jelly.
