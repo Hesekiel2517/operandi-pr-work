@@ -368,8 +368,8 @@ def select_items(ids, mode="set"):
         if mode == "set":
             run("select.item")
             mode = "add"
-        # Added last-to-first, so the first id ends up primary.
-        for item in (reversed(ids) if mode == "add" else ids):
+        # The last one added is the primary one, so the first id goes last.
+        for item in (ids[1:] + ids[:1] if mode == "add" else ids):
             run("select.item", item=item, mode=mode)
 
 
@@ -454,8 +454,9 @@ def select(mode, item=None, vertices=None, edges=None, faces=None, add=False):
     """Sets the selection mode ("vertex", "edge", "polygon" or "item") and
     selects components of `item` (default the active item) by index:
     vertices [i, ...], edges [[a, b], ...], faces [i, ...]. Replaces the
-    selection unless add is True. One undo step. The item becomes the
-    active one, so tool_run() works on it."""
+    selection unless add is True, which also keeps what is selected on
+    other meshes. One undo step. The item becomes the active one, so
+    tool_run() works on it."""
     return _bridge("select", {"mode": mode, "item": item, "vertices": vertices,
                               "edges": edges, "faces": faces, "add": add or None})
 

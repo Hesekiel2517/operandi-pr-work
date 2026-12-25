@@ -19,7 +19,7 @@
 175 crates/operandi-app/src/kits/kit_commands.rs kit_command_result
 178 crates/operandi-app/src/layouts.rs apply_layout_doc
 157 crates/operandi-app/src/main.rs execute_line
-298 crates/operandi-app/src/main.rs run_ok_inner
+292 crates/operandi-app/src/main.rs run_ok_inner
 253 crates/operandi-app/src/materials/shading_panel/menus.rs layer_menu
 173 crates/operandi-app/src/menus/pie_forms.rs pie_run
 313 crates/operandi-app/src/painting_ui/mesh_paint_ui.rs mesh_paint_form

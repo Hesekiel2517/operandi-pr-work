@@ -186,8 +186,8 @@ fn select_item_modes_add_remove_and_toggle() {
     run(&mut e, "select.item", json!({"item": c, "mode": 1})).unwrap();
     assert_eq!(
         e.scene.selected_items(),
-        vec![c, b, a],
-        "the added item is primary"
+        vec![c, a, b],
+        "the added item is primary, the earlier ones oldest first, as with clicks"
     );
     run(&mut e, "select.item", json!({"item": b, "mode": "remove"})).unwrap();
     assert_eq!(e.scene.selected_items(), vec![c, a]);
