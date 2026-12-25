@@ -68,7 +68,7 @@ when it has a command: kit commands and Python run any command line.
 | Entries in Operandi's own menus, pies and toolbars | Yes | `[[form]]` | app `kits/kit_forms.rs` |
 | Buttons at the end of the mode bar | Yes | `[[form]]` | app `window_layout/mode_bar_kits.rs` |
 | Sections in item and tool Properties | Yes | `[[properties]]` | `kits/kit_properties.rs`, app `kits/kit_property_ui.rs` |
-| Pictures on the kit's own buttons | Yes | `iconFile`, `icon` | app `kits/kit_icons.rs` |
+| Pictures on the kit's own buttons (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
 | Interactive tools | No | - | `command_registry/tool_ids.rs` |
