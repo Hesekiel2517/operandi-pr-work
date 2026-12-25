@@ -983,7 +983,10 @@ impl Operandi {
             let Some(item) = scene.item(id).filter(|i| i.is_mesh()) else {
                 continue;
             };
-            let world = scene.world_matrix(id).ok()?;
+            // One mesh without a usable place is left out, not the readout.
+            let Ok(world) = scene.world_matrix(id) else {
+                continue;
+            };
             let mesh = &item.mesh;
             let points = selection.points_of(id, mesh);
             let to_world = |&p| world.transform_point3(p);
