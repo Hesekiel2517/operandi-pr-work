@@ -135,7 +135,8 @@ fn only_cold_fuel_next_to_a_flame_heats_and_a_corner_away_heats_slower() {
     };
     let h = 0.005;
     spread(&d, &fire, &mut grid, &burning, h);
-    // A face away the front crosses one voxel: ignition × speed × h / dx.
+    // A face away the front crosses one voxel: 1.1 × ignition × speed × h
+    // / dx (heated 10 % past ignition, `OVERSHOOT`).
     let target = fire.ignition_temperature * 1.1;
     let step = target * 0.5 * h / 0.01;
     assert!(
