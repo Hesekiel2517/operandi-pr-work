@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::setup::{BodyId, SimSetup, Vec3};
+use crate::setup::{BodyId, Pose, SimSetup, Vec3};
 use crate::shallow::{ShallowDesc, ShallowFill, ShallowId, ShallowSides, ShallowSource};
 use crate::solver_world::{ItemDesc, Link};
 
@@ -115,23 +115,51 @@ pub(crate) fn desc_of(id: u64, item: &ItemDesc<ShallowSettings>, setup: &SimSetu
 }
 
 /// Where a linked item is over the run: the first frame of its track, its
-/// positions per frame (empty when it stays put) and where it starts.
+/// centre per frame (empty when it stays put) and where it starts. The
+/// centre is its mesh's middle, so geometry built away from the item's
+/// own origin pours where it is seen; without a mesh, its origin.
 fn whereabouts(link: &Link, setup: &SimSetup) -> Option<(i32, Vec<Vec3>, Vec3)> {
-    let track: Vec<Vec3> = link.poses.iter().map(|p| p.position).collect();
-    if let Some(&first) = track.first() {
-        return Some((link.first_frame, track, first));
+    let centre = link.mesh.as_ref().and_then(|m| middle(&m.positions));
+    if let Some(body) = link
+        .body
+        .and_then(|b| setup.bodies.iter().find(|d| d.id == b))
+    {
+        // A body's mesh is in its own frame.
+        let pose = body.start_pose;
+        let at = centre.map_or(pose.position, |c| at_pose(pose, c));
+        return Some((link.first_frame, Vec::new(), at));
     }
-    if let Some(body) = link.body.and_then(|b| setup.bodies.iter().find(|d| d.id == b)) {
-        return Some((link.first_frame, Vec::new(), body.start_pose.position));
-    }
-    let mesh = link.mesh.as_ref().filter(|m| !m.positions.is_empty())?;
+    let first = link.poses.first().copied();
+    let (Some(start), centre) = (first, centre) else {
+        return centre.map(|c| (link.first_frame, Vec::new(), c));
+    };
+    // The mesh is world space at the start: carry its middle along.
+    let local = centre.map_or([0.0; 3], |c| to_local(start, c));
+    let track: Vec<Vec3> = link.poses.iter().map(|&p| at_pose(p, local)).collect();
+    let at = track[0];
+    let track = if track.len() > 1 { track } else { Vec::new() };
+    Some((link.first_frame, track, at))
+}
+
+/// The middle of `points`' bounds; `None` without points.
+fn middle(points: &[Vec3]) -> Option<Vec3> {
     let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-    for p in &mesh.positions {
+    for p in points {
         for a in 0..3 {
             lo[a] = lo[a].min(p[a]);
             hi[a] = hi[a].max(p[a]);
         }
     }
-    let centre = [0, 1, 2].map(|a| 0.5 * (lo[a] + hi[a]));
-    Some((link.first_frame, Vec::new(), centre))
+    (!points.is_empty()).then(|| [0, 1, 2].map(|a| 0.5 * (lo[a] + hi[a])))
+}
+
+fn at_pose(pose: Pose, local: Vec3) -> Vec3 {
+    let p = crate::forces::rotate(pose.rotation, local);
+    [0, 1, 2].map(|a| p[a] + pose.position[a])
+}
+
+fn to_local(pose: Pose, world: Vec3) -> Vec3 {
+    let [x, y, z, w] = pose.rotation;
+    let d = [0, 1, 2].map(|a| world[a] - pose.position[a]);
+    crate::forces::rotate([-x, -y, -z, w], d)
 }

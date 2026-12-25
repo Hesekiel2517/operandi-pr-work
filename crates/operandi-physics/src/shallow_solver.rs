@@ -20,7 +20,8 @@ use crate::shallow_item::ShallowSettings;
 use crate::shallow_world::ShallowWorld;
 use crate::shape_cache::ShapeCache;
 use crate::solver_world::{
-    Coupling, Grid, ItemDesc, Mesh, SolverWorld, WATER_DEPTH, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep,
+    Coupling, Grid, ItemDesc, Mesh, SolverWorld, WATER_DEPTH, WATER_HEIGHT, WorldDesc, WorldFrame,
+    WorldStep,
 };
 use crate::values::{Channel, Values};
 

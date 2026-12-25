@@ -1,8 +1,9 @@
 //! The water of a [`ShallowFrame`] as a mesh to show and render: a point
 //! over every cell's centre at the surface, two triangles between every
-//! four that have water. Where a corner is dry its point sinks a little
-//! under the ground, so the mesh meets the ground along the shore instead
-//! of ending in a step.
+//! four that have water. Where a corner is dry its point carries the
+//! water's level on under a bank, or sinks a little under the ground on
+//! the flat, so the ground cuts the mesh along a smooth shore instead of
+//! the cells' steps.
 //!
 //! Each point carries the water's depth, speed and foam there, for
 //! shading (deep water darker, foam white, wet sand where it is thin).
@@ -49,7 +50,8 @@ impl ShallowFrame {
                 let y = if wet(c) {
                     self.surface[c]
                 } else {
-                    self.surface[c] - SINK_SHARE * self.cell
+                    let sunk = self.surface[c] - SINK_SHARE * self.cell;
+                    self.level_near(c).map_or(sunk, |level| level.min(sunk))
                 };
                 let [u, w] = self.velocity_at(c);
                 mesh.positions.push([x, y, z]);
@@ -79,5 +81,36 @@ impl ShallowFrame {
             }
         }
         mesh
+    }
+}
+
+impl ShallowFrame {
+    /// The mean water level of the wet cells around cell `c` (its eight
+    /// neighbours); `None` when none is wet.
+    fn level_near(&self, c: usize) -> Option<f32> {
+        let (nx, nz) = (self.nx as i64, self.nz as i64);
+        let (i, j) = (c as i64 % nx, c as i64 / nx);
+        let (mut sum, mut n) = (0.0, 0);
+        for (di, dj) in [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ] {
+            let (a, b) = (i + di, j + dj);
+            if a < 0 || b < 0 || a >= nx || b >= nz {
+                continue;
+            }
+            let k = (a + b * nx) as usize;
+            if self.depth[k] > DRY {
+                sum += self.surface[k];
+                n += 1;
+            }
+        }
+        (n > 0).then(|| sum / n as f32)
     }
 }

@@ -511,3 +511,39 @@ fn terrain_probe() {
     }
     std::fs::write(format!("{dir}/terrain.bin"), out).unwrap();
 }
+
+#[test]
+fn a_linked_item_pours_from_its_mesh_s_middle_and_carries_it_along() {
+    use crate::solver_world::{ItemDesc, ItemPlace, Link, Mesh};
+    let setup = setup_with(Vec::new());
+    // Geometry built 2 m off the item's origin, which moves 1 m in X.
+    let mesh = Mesh {
+        positions: vec![[1.9, 0.4, 0.9], [2.1, 0.6, 1.1]],
+        ..Mesh::default()
+    };
+    let pose = |x: f32| Pose {
+        position: [x, 0.0, 0.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+    };
+    let item = ItemDesc {
+        settings: ShallowSettings::default(),
+        item: ItemPlace {
+            bounds: [[-3.0, 0.0, -3.0], [3.0, 1.0, 3.0]],
+            ..ItemPlace::default()
+        },
+        mesh: None,
+        links: vec![Link {
+            item: 7,
+            body: None,
+            first_frame: 1,
+            poses: vec![pose(0.0), pose(1.0)],
+            mesh: Some(mesh),
+        }],
+        extra: serde_json::Value::Null,
+    };
+    let desc = crate::shallow_item::desc_of(1, &item, &setup);
+    let source = &desc.sources[0];
+    assert_eq!(source.position, [2.0, 0.5, 1.0]);
+    assert_eq!(source.centre_at(1), [2.0, 0.5, 1.0]);
+    assert_eq!(source.centre_at(2), [3.0, 0.5, 1.0]);
+}

@@ -233,6 +233,7 @@
     - [Shatter](animation/shatter.md)
     - [Simulation rules](animation/simulation-rules.md)
     - [Smoke and fire](animation/smoke-and-fire.md)
+    - [Shallow water](animation/shallow-water.md)
     - [Time settings](animation/time-settings.md)
 - [Rigging]()
     - [Auto Rig](rigging/auto-rig.md)
