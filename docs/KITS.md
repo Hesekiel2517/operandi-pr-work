@@ -83,6 +83,60 @@ when it has a command: kit commands and Python run any command line.
 Paths are under `crates/operandi-core/src/` unless they say app
 (`crates/operandi-app/src/`).
 
+## Kit sight
+
+What the interface shows, and whether a kit can see it too. Read and
+change name an `operandi` function (`selection()`) or a command line;
+hear names the `operandi.on` kinds. A `-` is a gap, and the last column
+says what is missing. When a change shows new state on screen, add its row
+here and in `crates/operandi-core/tests/kit_sight/rows.rs`: `kit_sight.rs`
+fails when the two disagree, when a named function, command or event
+doesn't exist, when `operandi.on` gains a kind no row names, or when a
+row's code has moved. It can't notice new state by itself.
+
+| What you see | Read | Hear | Change | What's missing |
+|---|---|---|---|---|
+| Component and item selection | `selection()` | `selection_changed` | `select()` | - |
+| Selection mode | `selection()` | `mode_changed` | `select()` | - |
+| Items in the scene | `items()` | `item_added`, `item_removed`, `scene_loaded` | `create_item()` | - |
+| An item's name, visibility, place and settings | `item_get()` | `item_changed` | `set_channel()` | - |
+| Meshes, vertex maps and polygon tags | `mesh_read()` | `item_changed` | `mesh_write()` | - |
+| Current weight map | `operandi.weight.query` | - | `select.vertexMap` | No event when another map is picked: nothing watches for it. |
+| Current UV map | `scene_snapshot()` | - | `operandi.uvMap.select` | No event. Read only by asking for the meshes' maps in a snapshot, where the current one says selected. |
+| Current morph and colour maps | - | - | `select.vertexMap` | Can't be read or heard: no query reports which map is picked. |
+| Shader Tree layers and materials | `shader_tree_get()` | `material_changed` | `shader_layer_set()` | - |
+| Shader Tree's selected layer | - | - | - | Can't be read, heard or set: the selected row is the window's own. |
+| Render output settings | - | `material_changed` | - | The layers list, but no script function reads or sets an output's file name, format or antialiasing (MCP has render_outputs_get and render_output_set). |
+| Open tool | `tool()` | `tool_changed` | `tool.set` | - |
+| Open tool's values | `tool()` | `tool_values` | `tool.attr` | - |
+| Action Center | `action_center()` | - | `Action Center` | No event. |
+| Work plane | `work_plane()` | - | `operandi.workPlane.edit` | No event. |
+| Symmetry | `symmetry()` | - | `symmetry.set` | No event. |
+| Snapping | `snapping()` | - | `Snapping Toggle` | No event. Only the toggle has a command: targets and ranges can't be set. |
+| Falloffs | `falloff_weights()` | - | `tool.set` | No event. |
+| Current time | `operandi.anim.query` | `time_changed` | `set_time()` | - |
+| Playback | `operandi.anim.query` | `playback` | `operandi.time.play` | - |
+| Selected channels and keys | `operandi.anim.query` | - | `operandi.key.select` | No event. |
+| Selected nodes in the Schematic | - | - | - | Can't be read, heard or set: the graph queries list nodes and wires, not which are selected. |
+| 3D view camera | `views()` | - | `viewport.fit` | No event. A script can frame the view but not place or turn its camera. |
+| 3D view shading and display options | `views()` | - | `view3d.shadingStyle` | No event, and only the shading style's name is read: none of the display options (MCP view_set sets them). |
+| What is under the pointer | `pick()` | - | - | No event: a kit's own tool gets clicks and hovers, nothing else does. Nothing to change. |
+| Whether a command is greyed or lit | `enabled()` | - | `command_state()` | No event: ask again. command_state() sets it for the kit's own commands only. |
+| Layout | `layout()` | - | `layout.restore` | No event. |
+| Preferences | `pref()` | - | `pref.value` | No event for Operandi's own preferences. |
+| A kit's own settings | `settings.get()` | `settings_changed` | `settings.set()` | - |
+| Paint tool and brush settings | - | - | `operandi.paint.set` | Can't be read or heard: the command only sets. |
+| Render settings | - | - | - | Can't be read, heard or set from a script (MCP has render_settings_get and render_settings_set). |
+| Render in progress and finished | - | `render_started`, `render_finished` | `render` | The events say when; nothing reads progress or the finished picture on demand (MCP has render_status). |
+| Undo history | `history()` | - | `undo()` | No event. |
+| Scene file | `scene_file()` | `scene_loaded`, `scene_saved` | `scene.save` | - |
+| Project folders | `project_paths()` | - | `operandi.project.set` | No event. |
+
+Scripts and kits can also do what an MCP client can:
+`crates/operandi-mcp/tests/script_parity.rs` fails when a bridge tool has
+no `operandi` function and no written reason. Its rows marked `Gap` are
+the list of what is still missing.
+
 ## The guide
 
 The pages live in the User Guide, so they are published with it at
