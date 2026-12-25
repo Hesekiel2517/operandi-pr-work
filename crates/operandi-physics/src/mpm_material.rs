@@ -9,6 +9,7 @@
 use parry3d::math::{Matrix, Vector};
 
 use crate::mpm::{MpmDesc, MpmMaterial};
+use crate::mpm_melt::Melt;
 
 /// Snow's plastic volume ratio stays in here, so its hardening factor
 /// stays finite (provisional).
@@ -148,21 +149,35 @@ impl Law {
         }
     }
 
-    /// The Kirchhoff stress of a point as it is.
-    pub fn stress(&self, f: Matrix, plastic: f32, c: Matrix) -> Matrix {
+    /// The shear modulus μ, Pa (0 for liquids).
+    fn shear_modulus(&self) -> f32 {
+        match *self {
+            Law::Snow { mu, .. } | Law::DruckerPrager { mu, .. } | Law::Elastic { mu, .. } => mu,
+            Law::Liquid { .. } => 0.0,
+        }
+    }
+
+    /// The Kirchhoff stress of a point as it is, `melt` its melt.
+    pub fn stress(&self, f: Matrix, plastic: f32, c: Matrix, melt: Melt) -> Matrix {
         match *self {
             Law::Liquid { bulk, viscosity } => liquid_stress(bulk, viscosity, plastic, c),
             _ => {
                 let (u, s, _) = svd3(f);
-                self.solid_stress(u, s, plastic)
+                self.solid_stress(u, s, plastic) + melt.viscous(c, s.x * s.y * s.z)
             }
         }
     }
 
     /// Moves a point's deformation on by one substep of velocity gradient
-    /// `c`, applies plasticity, and returns the new deformation, plastic
-    /// number and stress.
-    pub fn advance(&self, f: Matrix, plastic: f32, c: Matrix, dt: f32) -> (Matrix, f32, Matrix) {
+    /// `c`, applies plasticity and the melt (`mpm_melt.rs`), and returns
+    /// the new deformation, plastic number and stress.
+    pub fn advance(
+        &self,
+        (f, plastic): (Matrix, f32),
+        c: Matrix,
+        dt: f32,
+        melt: Melt,
+    ) -> (Matrix, f32, Matrix) {
         if let Law::Liquid { bulk, viscosity } = *self {
             let j = (plastic * (1.0 + dt * trace(c))).clamp(LIQUID_J_RANGE.0, LIQUID_J_RANGE.1);
             return (Matrix::IDENTITY, j, liquid_stress(bulk, viscosity, j, c));
@@ -184,8 +199,10 @@ impl Law {
             Law::Elastic { .. } => (s, plastic),
             Law::Liquid { .. } => unreachable!("handled above"),
         };
+        let s = melt.relax(s, self.shear_modulus(), dt);
         let f = u * Matrix::from_diagonal(s) * v.transpose();
-        (f, plastic, self.solid_stress(u, s, plastic))
+        let tau = self.solid_stress(u, s, plastic) + melt.viscous(c, s.x * s.y * s.z);
+        (f, plastic, tau)
     }
 
     /// τ = U diag(..) Uᵀ from the deformation's SVD.

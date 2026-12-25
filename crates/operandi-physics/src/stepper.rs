@@ -757,6 +757,9 @@ impl Stepper {
             self.field_shapes.as_ref(),
             &solved.state,
         );
+        if let Some(world) = &self.mpms {
+            world.exchange_heat(&mut self.mpm_state, &fields);
+        }
         self.rules
             .apply_material(&mut self.mpm_state, frame, &fields);
         solved.state.mpms = self.mpm_state.clone();

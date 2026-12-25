@@ -48,11 +48,13 @@ use crate::mpm::{
 use crate::mpm_axes::Axis;
 use crate::mpm_fill::{fill_mesh, mix};
 use crate::mpm_material::Law;
+use crate::mpm_melt::Melt;
 use crate::mpm_pb::{Constants, constrain, longest_step, settle};
 use crate::particle_world::blend;
 use crate::rapier_solver::{rapier_pose, shared_shape};
 use crate::rest;
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
 use crate::setup::{BodyId, ColliderShape, IDENTITY_QUAT, SimSetup};
 use crate::shape_cache::ShapeCache;
 use crate::smoke::GROW_REACH;
@@ -231,6 +233,26 @@ impl MpmWorld {
         }))
     }
 
+    /// One frame of heat for every melting body (`mpm_melt.rs`): its
+    /// points take up heat from the smoke and fire in `fields` and share
+    /// it, in their `temperature` values.
+    pub fn exchange_heat(&self, state: &mut [MpmFrame], fields: &Fields) {
+        for (run, p) in self.runs.iter().zip(state) {
+            let Some(m) = &run.desc.melting else {
+                continue;
+            };
+            let n = p.positions.len();
+            let temperature = p.values.channel_mut(crate::values::TEMPERATURE, n);
+            let cell = run.desc.cell_size;
+            crate::mpm_melt::exchange_heat(
+                m,
+                (&p.positions, temperature),
+                (fields, cell),
+                self.frame_seconds,
+            );
+        }
+    }
+
     /// Every material body at the start frame.
     pub fn start(&self) -> Vec<MpmFrame> {
         self.runs.iter().map(|r| r.start.clone()).collect()
@@ -306,7 +328,9 @@ impl MpmWorld {
         let wave = run.law.wave_speed_sq(d.density, plastic_min).sqrt();
         let speed = wave + motion;
         let mut dt = d.cfl * d.cell_size / speed.max(TINY);
-        let viscosity = run.law.viscosity();
+        // A melt is as thick as its viscosity says once a point is molten.
+        let melt_viscosity = d.melting.map_or(0.0, |m| m.viscosity);
+        let viscosity = run.law.viscosity().max(melt_viscosity);
         if viscosity > 0.0 {
             // Explicit viscosity's own limit.
             dt = dt.min(d.density * d.cell_size * d.cell_size / (8.0 * viscosity));
@@ -344,7 +368,7 @@ impl MpmWorld {
         }
         let dt = self.frame_seconds / substeps as f32;
         let mls = d.solver == MpmSolver::Mls;
-        let mut s = State::from_frame(points, &run.law, mls);
+        let mut s = State::from_frame(points, run, mls);
         let held = Held::of(points, &s);
         let mut grid = Grid::new(d);
         grid.still = StillContacts::new(&self.colliders, (before, now), grid.dims);
@@ -576,6 +600,9 @@ struct State {
     /// Each point's extra cohesion in pascals (its `cohesion` value);
     /// empty when no point has one.
     cohesion: Vec<f32>,
+    /// Each point's melt from its temperature (`mpm_melt.rs`), for the
+    /// whole frame; empty when the body doesn't melt.
+    melt: Vec<Melt>,
 }
 
 impl State {
@@ -583,8 +610,11 @@ impl State {
     /// resumed frame starts exactly like a straight run.
     /// `stress`: work out each point's stress (MLS-MPM needs it,
     /// position-based MPM doesn't).
-    fn from_frame(p: &MpmFrame, law: &Law, stress: bool) -> State {
-        let n = p.positions.len();
+    fn from_frame(p: &MpmFrame, run: &MpmRun, stress: bool) -> State {
+        let (law, n) = (&run.law, p.positions.len());
+        let temperature = p.values.get(crate::values::TEMPERATURE);
+        let melt = crate::mpm_melt::melts(run.desc.melting.as_ref(), temperature, n);
+        let melt_of = |i: usize| melt.get(i).copied().unwrap_or(Melt::SOLID);
         let c: Vec<Matrix> = p.affine.iter().map(Matrix::from_cols_array).collect();
         let f: Vec<Matrix> = if p.deformation.is_empty() {
             vec![Matrix::IDENTITY; n]
@@ -593,7 +623,7 @@ impl State {
         };
         let tau = if stress {
             (0..n)
-                .map(|i| law.stress(f[i], p.plastic[i], c[i]))
+                .map(|i| law.stress(f[i], p.plastic[i], c[i], melt_of(i)))
                 .collect()
         } else {
             Vec::new()
@@ -607,6 +637,7 @@ impl State {
             tau,
             cohesion: (p.values.get(crate::values::COHESION))
                 .map_or_else(Vec::new, <[f32]>::to_vec),
+            melt,
         }
     }
 
@@ -1130,7 +1161,7 @@ impl Grid {
     /// G2P: every point's velocity and velocity gradient from the grid;
     /// then it moves and its material advances.
     fn gather(&self, run: &MpmRun, s: &mut State, dt: f32) {
-        let cohesion = &s.cohesion;
+        let (cohesion, melt) = (&s.cohesion, &s.melt);
         // Every point reads the grid and writes only itself: all cores.
         (
             &mut s.x[..],
@@ -1152,7 +1183,9 @@ impl Grid {
                     Some(&pa) => run.law.with_cohesion(pa),
                     None => run.law,
                 };
-                let (next_f, next_plastic, next_tau) = law.advance(*f, *plastic, affine, dt);
+                let melt = melt.get(i).copied().unwrap_or(Melt::SOLID);
+                let (next_f, next_plastic, next_tau) =
+                    law.advance((*f, *plastic), affine, dt, melt);
                 *f = next_f;
                 *plastic = next_plastic;
                 *tau = next_tau;

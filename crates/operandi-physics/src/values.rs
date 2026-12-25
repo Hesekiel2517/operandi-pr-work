@@ -54,6 +54,11 @@ pub const BREAK_STRETCH: &str = "breakStretch";
 /// on top of the material's own, so a wet patch holds together
 /// (PHYS-Q44).
 pub const COHESION: &str = "cohesion";
+/// Read by material bodies that melt (`mpm_melt.rs`): the point's
+/// temperature in kelvin above the ambient air; the solver also writes it
+/// as the point takes up heat from smoke and fire and shares it
+/// (PHYS-Q63).
+pub const TEMPERATURE: &str = "temperature";
 /// Read by particles: the particle's radius in metres; above 0 it sets
 /// the particle's scale (size, mass and collisions) before each frame
 /// (PHYS-Q44).

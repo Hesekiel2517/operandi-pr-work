@@ -138,6 +138,13 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// The highest smoke temperature any domain holds at `at`; 0 (the
+    /// ambient air) outside them all or without smoke.
+    pub(crate) fn hottest_smoke(&self, at: Vec3) -> f32 {
+        self.smoke
+            .map_or(0.0, |(world, grids)| world.hottest(grids, at))
+    }
+
     /// What `source` holds for `read` at `at`.
     pub(crate) fn sample(&self, source: FieldSource, read: FieldRead, at: Vec3) -> f32 {
         match source {
