@@ -28,6 +28,7 @@ mod preview_deform;
 mod preview_edges;
 mod preview_extrude;
 mod preview_extrude_curves;
+pub(crate) mod preview_falloff;
 mod preview_kit;
 mod preview_polygons;
 mod preview_primitives;

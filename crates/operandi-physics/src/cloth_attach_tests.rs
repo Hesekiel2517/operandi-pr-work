@@ -218,3 +218,141 @@ fn bad_attachments_are_refused() {
     let e = setup.validate().unwrap_err().to_string();
     assert!(e.contains("attached twice"), "{e}");
 }
+
+/// A strip of cloth `nx` × `ny` points standing up from `base`, `size`
+/// long, leaning out along `dir` (x, z); its first row is its base.
+fn leaf(id: u64, base: Vec3, dir: [f32; 2], size: f32) -> ClothDesc {
+    let (nx, ny) = (5usize, 9usize);
+    let width = 0.5 * size;
+    let points = (0..nx * ny)
+        .map(|p| {
+            let (u, v) = (
+                (p % nx) as f32 / (nx - 1) as f32 - 0.5,
+                (p / nx) as f32 / (ny - 1) as f32,
+            );
+            let out = 0.5 * v * size;
+            [
+                base[0] + dir[0] * out - dir[1] * u * width,
+                base[1] + v * size,
+                base[2] + dir[1] * out + dir[0] * u * width,
+            ]
+        })
+        .collect();
+    let mut triangles = Vec::new();
+    for j in 0..ny - 1 {
+        for i in 0..nx - 1 {
+            let a = (j * nx + i) as u32;
+            let (b, c, d) = (a + 1, a + nx as u32, a + nx as u32 + 1);
+            triangles.push([a, c, b]);
+            triangles.push([b, c, d]);
+        }
+    }
+    let mut desc = ClothDesc::new(ClothId(id), points, triangles);
+    desc.mass_per_area = 0.25;
+    desc.collide = false;
+    // No air, so nothing but the attachment holds a leaf back.
+    desc.damping = 0.0;
+    desc.drag_normal = 0.0;
+    desc.drag_tangent = 0.0;
+    desc.attachments = vec![tie(LOAD, (0..nx as u32).collect())];
+    desc
+}
+
+both_solvers! {
+    fn leaves_tied_to_one_falling_core_fall_with_it() {
+        // A lettuce: light leaves tied to a small dynamic core. In free
+        // fall nothing pulls them apart, so they keep falling with it.
+        let frames = 16;
+        let drop = 3.0;
+        let mut setup = scene(leaf(CLOTH, [0.0, drop, 0.0], [1.0, 0.0], 0.12), frames);
+        setup.cloths.push(leaf(CLOTH + 1, [0.0, drop, 0.0], [-1.0, 0.0], 0.12));
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        core.may_sleep = false;
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        for frame in [4, 8, frames] {
+            let v = state(&sim, frame, LOAD).velocity.linear;
+            let all = &sim.frame(frame).unwrap().state.cloths;
+            let off = (all.iter().flat_map(|c| c.velocities.iter()))
+                .map(|p| length(*p, v))
+                .fold(0.0f32, f32::max);
+            let fall = (frame - 1) as f32 / SECOND as f32 * 9.81;
+            println!("frame {frame}: core falls at {:.2} m/s (free fall {fall:.2}), leaves off it by {off:.3} m/s", -v[1]);
+            assert!(off < 0.2, "frame {frame}: a leaf moves {off} m/s off the core");
+            assert!((-v[1] - fall).abs() < 0.3, "frame {frame}: the core falls at {} m/s", -v[1]);
+        }
+    }
+}
+
+both_solvers! {
+    fn leaves_touching_their_core_dont_push_it_away() {
+        // The same lettuce with Push Bodies and collisions on: the leaves
+        // grow from the same spot inside the core, so their roots start
+        // inside it and inside each other. Neither the core nor the other
+        // leaf may push them off.
+        let frames = 16;
+        let drop = 3.0;
+        let touching = |id, dir| {
+            let mut leaf = leaf(id, [0.0, drop, 0.0], dir, 0.12);
+            leaf.collide = true;
+            leaf.push_bodies = true;
+            leaf
+        };
+        let mut setup = scene(touching(CLOTH, [1.0, 0.0]), frames);
+        setup.cloths.push(touching(CLOTH + 1, [-1.0, 0.0]));
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        core.may_sleep = false;
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        for frame in [2, 4, 8, frames] {
+            let v = state(&sim, frame, LOAD).velocity.linear;
+            let all = &sim.frame(frame).unwrap().state.cloths;
+            let off = (all.iter().flat_map(|c| c.velocities.iter()))
+                .map(|p| length(*p, v))
+                .fold(0.0f32, f32::max);
+            let fall = (frame - 1) as f32 / SECOND as f32 * 9.81;
+            println!("frame {frame}: core falls at {:.2} m/s (free fall {fall:.2}), leaves off it by {off:.3} m/s", -v[1]);
+            assert!(off < 0.2, "frame {frame}: a leaf moves {off} m/s off the core");
+            assert!((-v[1] - fall).abs() < 0.3, "frame {frame}: the core falls at {} m/s", -v[1]);
+        }
+    }
+}
+
+both_solvers! {
+    fn a_lettuce_lands_and_settles() {
+        // Ten leaves round a core dropped 0.8 m land and stay down.
+        let frames = 36;
+        let drop = 0.8;
+        let mut setup = scene(leaf(CLOTH, [0.0, drop, 0.0], [1.0, 0.0], 0.12), frames);
+        setup.cloths.clear();
+        for n in 0..10 {
+            let a = n as f32 * 2.399 + 0.3;
+            let mut leaf = leaf(CLOTH + n, [0.0, drop - 0.02, 0.0], [a.cos(), a.sin()], 0.12);
+            leaf.collide = true;
+            leaf.thickness = 0.002;
+            setup.cloths.push(leaf);
+        }
+        let mut core = body(LOAD, BodyKind::Dynamic, [0.0, drop, 0.0]);
+        core.mass = MassSpec::Density(900.0);
+        setup.bodies.push(core);
+        setup.colliders.push(collider(BodyId(LOAD), ColliderShape::Sphere { radius: 0.03 }));
+        let sim = run(setup, frames);
+        for frame in [18, 24, frames] {
+            let core = state(&sim, frame, LOAD);
+            let all = &sim.frame(frame).unwrap().state.cloths;
+            let fastest = (all.iter().flat_map(|c| c.velocities.iter()))
+                .map(|p| length(*p, [0.0; 3]))
+                .fold(0.0f32, f32::max);
+            let y = core.pose.position[1];
+            println!("frame {frame}: core at {y:.3} m, fastest leaf point {fastest:.2} m/s");
+            // Each leaf moved the core as if it hung there alone: they
+            // all corrected the same sag and threw it 70 m up.
+            assert!((0.0..0.1).contains(&y), "frame {frame}: the core is at {y} m");
+            assert!(fastest < 8.0, "frame {frame}: a leaf moves {fastest} m/s");
+        }
+    }
+}

@@ -106,6 +106,10 @@ pub struct Source {
     /// Source local → this item's local in the source's setup (rest)
     /// pose (ACS-API-31): the skin's bind pose (skin.rs).
     pub rest: DMat4,
+    /// A Particles item's simulated points now (world space), with what
+    /// they carry (velocity, size, values); `mesh` is then those points.
+    /// `None` for any other item. The Python Mesh Op reads it.
+    pub points: Option<std::sync::Arc<crate::physics_particles::PointData>>,
 }
 impl Source {
     /// The source's mesh moved into the reading item's space. Vertex
@@ -141,6 +145,11 @@ impl Linked {
                     && match (&a.source, &b.source) {
                         (Ok(x), Ok(y)) => {
                             Shared::same(&x.mesh, &y.mesh)
+                                && match (&x.points, &y.points) {
+                                    (Some(p), Some(q)) => std::sync::Arc::ptr_eq(p, q),
+                                    (None, None) => true,
+                                    _ => false,
+                                }
                                 && x.to_local == y.to_local
                                 && x.world == y.world
                                 && x.rest == y.rest
