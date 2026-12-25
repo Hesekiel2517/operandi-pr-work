@@ -237,3 +237,60 @@ fn values_soften_and_grow_a_solid() {
         "a bigger rest shape stands taller: {grown} vs {plain}"
     );
 }
+
+/// A detailed ball carried by a coarse cage falls, lands, keeps its
+/// shape and rests its own surface on the ground (the cage's corners
+/// reach past it and go through), at a fraction of the cost of simulating every point.
+#[test]
+fn a_caged_ball_lands_and_keeps_its_shape() {
+    let (points, triangles) = crate::solid_fill_tests::ball(0.25, [0.0, 0.5, 0.0], 4);
+    let n = points.len();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points, triangles.clone());
+    let mut solid = SolidDesc::new(0.1);
+    solid.cage = true;
+    desc.solid = Some(solid);
+    desc.solver = ClothSolver::VBD;
+    desc.substeps = 10;
+    desc.damping = 1.0;
+    let c = settled(desc.clone(), SECOND);
+    assert!(c.positions.len() < n + n / 4, "the cage adds few points");
+    let low = c.positions[..n]
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min);
+    assert!(low > -0.005 && low < 0.03, "it rests on the ground: {low}");
+    let v = volume(&c.positions[..n], &triangles);
+    let rest = volume(&desc.points, &triangles);
+    assert!(
+        (v / rest - 1.0).abs() < 0.1,
+        "keeps its volume: {v} of {rest}"
+    );
+}
+
+/// A caged bar pinned at one end holds itself out: the pins carry the
+/// cage's corners round them.
+#[test]
+fn a_pinned_caged_bar_holds_itself_out() {
+    let (points, triangles) = boxed(10, [1.0, 0.2, 0.2], [0.5, 1.0, 0.0]);
+    let pinned: Vec<u32> = (0..points.len() as u32)
+        .filter(|&i| points[i as usize][0] < 1.0e-4)
+        .collect();
+    let tip = (0..points.len())
+        .max_by(|&a, &b| points[a][0].total_cmp(&points[b][0]))
+        .unwrap();
+    let mut desc = ClothDesc::new(ClothId(CLOTH), points.clone(), triangles);
+    let mut solid = SolidDesc::new(0.1);
+    solid.cage = true;
+    solid.stiffness = 1.0e7;
+    desc.solid = Some(solid);
+    desc.solver = ClothSolver::VBD;
+    desc.pinned = pinned;
+    desc.damping = 2.0;
+    desc.substeps = 40;
+    let c = settled(desc, SECOND);
+    let dropped = points[tip][1] - c.positions[tip][1];
+    assert!(
+        dropped > 0.0 && dropped < 0.2,
+        "the tip droops a little: {dropped} m"
+    );
+}

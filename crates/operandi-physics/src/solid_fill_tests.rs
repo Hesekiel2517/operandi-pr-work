@@ -160,3 +160,110 @@ fn a_solid_needs_a_closed_mesh() {
     let e = crate::solid_fill::filled(desc).err().unwrap();
     assert!(e.to_string().contains("closed"), "{e}");
 }
+
+/// An icosphere of radius `r` round `centre`, `level` subdivisions,
+/// triangles facing out.
+pub(crate) fn ball(r: f32, centre: Vec3, level: u32) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+    let t = (1.0 + 5f32.sqrt()) / 2.0;
+    let mut v: Vec<[f32; 3]> = vec![
+        [-1., t, 0.],
+        [1., t, 0.],
+        [-1., -t, 0.],
+        [1., -t, 0.],
+        [0., -1., t],
+        [0., 1., t],
+        [0., -1., -t],
+        [0., 1., -t],
+        [t, 0., -1.],
+        [t, 0., 1.],
+        [-t, 0., -1.],
+        [-t, 0., 1.],
+    ];
+    let mut f: Vec<[u32; 3]> = vec![
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
+    ];
+    let unit = |p: [f32; 3]| {
+        let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        p.map(|x| x / l)
+    };
+    v = v.into_iter().map(unit).collect();
+    for _ in 0..level {
+        let mut mid = std::collections::HashMap::new();
+        let mut next = Vec::new();
+        for [a, b, c] in f {
+            let mut m = |i: u32, j: u32| {
+                *mid.entry((i.min(j), i.max(j))).or_insert_with(|| {
+                    let (p, q) = (v[i as usize], v[j as usize]);
+                    v.push(unit([p[0] + q[0], p[1] + q[1], p[2] + q[2]]));
+                    (v.len() - 1) as u32
+                })
+            };
+            let (ab, bc, ca) = (m(a, b), m(b, c), m(c, a));
+            next.extend([[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]);
+        }
+        f = next;
+    }
+    let points = v
+        .iter()
+        .map(|p| {
+            [
+                centre[0] + r * p[0],
+                centre[1] + r * p[1],
+                centre[2] + r * p[2],
+            ]
+        })
+        .collect();
+    (points, f)
+}
+
+/// A cage covers a detailed ball with far fewer points than its own,
+/// every surface point inside one of its tetrahedra, and weighs as the
+/// ball would.
+#[test]
+fn a_cage_holds_every_point_of_a_detailed_ball() {
+    let (points, triangles) = ball(0.25, [0.0, 1.0, 0.0], 4);
+    let f = crate::solid_fill::cage(&points, &triangles, 0.1).unwrap();
+    assert!(
+        f.interior.len() < points.len() / 4,
+        "{} nodes",
+        f.interior.len()
+    );
+    let all: Vec<Vec3> = points.iter().chain(&f.interior).copied().collect();
+    let caged: f32 = f.tets.iter().map(|t| tet_volume(&all, t)).sum();
+    let body = volume(&points, &triangles);
+    assert!(caged > body, "the cage covers the ball");
+    assert!((f.mass_share * caged / body - 1.0).abs() < 1.0e-3);
+    let v: Vec<rapier3d::math::Vector> = all.iter().map(|p| (*p).into()).collect();
+    let mut desc = SolidDesc::new(0.1);
+    desc.tets = f.tets.clone();
+    let solid = crate::solid_tets::SolidTets::new(&v, &desc);
+    let followers: Vec<u32> = solid.follower_points().collect();
+    assert_eq!(followers.len(), points.len(), "every surface point rides");
+    let mut moved = v.clone();
+    solid.follow(&mut moved);
+    for p in 0..points.len() {
+        assert!(
+            (moved[p] - v[p]).length() < 1.0e-5,
+            "point {p} stays where it is at rest"
+        );
+    }
+}

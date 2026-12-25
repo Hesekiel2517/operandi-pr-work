@@ -356,6 +356,7 @@ fn cloth_edit(a: &Args) -> Result<ClothEdit> {
         "density" => ClothEdit::Solid(SolidEdit::Density(number(a)?)),
         "stiffness" => ClothEdit::Solid(SolidEdit::Stiffness(number(a)?)),
         "poisson" => ClothEdit::Solid(SolidEdit::Poisson(number(a)?)),
+        "cage" => ClothEdit::Solid(SolidEdit::Cage(boolean(a)?)),
         "value" => {
             let (name, v) = crate::physics_values::args(a)?;
             ClothEdit::Value(name, v)

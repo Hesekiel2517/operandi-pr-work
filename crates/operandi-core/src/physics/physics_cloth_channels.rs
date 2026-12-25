@@ -190,6 +190,12 @@ pub(crate) static CLOTH: &[Channel] = &[
         |x| ChannelValue::Float(x.solid.poisson),
         |v| float(v).map(|v| ClothEdit::Solid(SolidEdit::Poisson(v)))
     ),
+    cloth!(
+        "clothCage",
+        ChannelType::Bool,
+        |x| ChannelValue::Bool(x.solid.cage),
+        |v| boolean(v).map(|v| ClothEdit::Solid(SolidEdit::Cage(v)))
+    ),
 ];
 
 /// Applies a cloth edit straight to `items` with no undo step

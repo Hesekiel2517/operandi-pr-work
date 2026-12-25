@@ -45,7 +45,9 @@ A soft body made this way is a skin. For something with real volume inside, such
 
 Its mesh moves directly: the mesh's own points are corners of the tetrahedra, and the points inside are not shown. Everything else works as for any cloth: pins, attachments, collisions, Push Bodies, liquid and sand. **VBD** is the better method for solids. Stiff or large solids need more **Substeps** (40 for a stiff 1 m bar), and finer tetrahedra make a softer, slower body.
 
-The commands are `operandi.physics.cloth.set attr:solid value:true`, and `attr:tetSize`, `attr:density`, `attr:stiffness` and `attr:poisson`.
+For a detailed mesh, turn on **Cage**: the solver then fills a coarse cage of cubes, **Tetrahedron Size** apart, round the mesh and carries the mesh's points inside it, so a mesh of many thousand points simulates as fast as its cage. The mesh's own points do the colliding and push the cage round them, so the body rests on what it lands on while the cage's corners pass through. Pinned points pin the corners round them.
+
+The commands are `operandi.physics.cloth.set attr:solid value:true`, and `attr:tetSize`, `attr:cage`, `attr:density`, `attr:stiffness` and `attr:poisson`.
 
 ## Pin points
 
@@ -89,6 +91,7 @@ The command is `operandi.physics.cloth.attach body:<item>` (`points:`, `map:`, `
 | **Mass per Length** | kg per metre of the mesh's lines (ropes). |
 | **Solid** | Fill the closed mesh with tetrahedra: a solid soft body with volume inside (see [Solid soft bodies](#solid-soft-bodies)). |
 | **Tetrahedron Size** | About how far apart the solid's inside points are. Smaller is finer and slower. |
+| **Cage** | Simulate a coarse cage round the mesh and carry the mesh inside it, for detailed meshes. |
 | **Density** | A solid's weight, kg per cubic metre (water is 1000). |
 | **Stiffness** | A solid's Young's modulus in pascals: higher is harder. |
 | **Poisson's Ratio** | How much a solid bulges when squeezed, 0 to 0.49. |
@@ -158,7 +161,7 @@ A tear checks the cloth at the end of each frame and opens a gap one polygon wid
 - Cloth only tears where points burn (**remove**); it doesn't tear by stretching yet.
 - Cloth and ropes collide along their triangles and segments too, so a thin rod or a sharp edge can't slip between two points. Thickness and Friction work there as at the points.
 - A soft body's inside isn't filled unless **Solid** is on: otherwise it is its surface keeping its shape, and very fast hits can still dent it for a moment.
-- A solid needs a closed mesh; an open one shows "a solid needs a closed mesh" on the Cloth tab. Every point of the mesh is a corner of the tetrahedra, so a very detailed mesh is slow: simulate a simple one.
+- A solid needs a closed mesh; an open one shows "a solid needs a closed mesh" on the Cloth tab. Without **Cage**, every point of the mesh is a corner of the tetrahedra, so a very detailed mesh is slow: turn **Cage** on for it.
 - A solid doesn't tear or burn apart into pieces yet, and it simulates on the CPU even with Compute set to GPU.
 
 ## Related

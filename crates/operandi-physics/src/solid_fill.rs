@@ -53,10 +53,22 @@ pub(crate) fn filled(mut desc: ClothDesc) -> Result<ClothDesc> {
                 "cloth {id}: a solid needs a closed mesh"
             )));
         }
-        let made = fill(&desc.points, &desc.triangles, solid.cell)
-            .map_err(|e| PhysicsError::InvalidSetup(format!("cloth {id}: {e}")))?;
+        let made = if solid.cage {
+            cage(&desc.points, &desc.triangles, solid.cell)
+        } else {
+            fill(&desc.points, &desc.triangles, solid.cell)
+        };
+        let mut made = made.map_err(|e| PhysicsError::InvalidSetup(format!("cloth {id}: {e}")))?;
+        if solid.cage {
+            made.pinned = cage_pins(&desc.points, &made, &desc.pinned);
+        }
         solid.interior = made.interior;
         solid.tets = made.tets;
+        // A cage holds more than the body: it weighs what the body would.
+        solid.density *= made.mass_share;
+        desc.pinned.extend(made.pinned);
+        desc.pinned.sort_unstable();
+        desc.pinned.dedup();
     }
     if solid.tets.is_empty() {
         return Err(PhysicsError::InvalidSetup(format!(
@@ -72,6 +84,11 @@ pub(crate) fn filled(mut desc: ClothDesc) -> Result<ClothDesc> {
 pub(crate) struct Fill {
     pub interior: Vec<[f32; 3]>,
     pub tets: Vec<[u32; 4]>,
+    /// The share of the tetrahedra's volume the body fills (1 for a fill,
+    /// less for a cage), to keep the body's own weight.
+    pub mass_share: f32,
+    /// More points to pin: a cage's corners round pinned surface points.
+    pub pinned: Vec<u32>,
 }
 
 /// Fills the closed surface `triangles` over `points` at about `cell`.
@@ -97,6 +114,137 @@ pub(crate) fn fill(
     Ok(compact(n, &interior, kept))
 }
 
+/// A cage round the closed surface `triangles` over `points`: cubes
+/// `cell` apart whose middle is inside it or within half a cube's
+/// diagonal of it, each split into six tetrahedra along its main diagonal
+/// (Kuhn's split, so neighbours share faces). The surface's points are in
+/// no tetrahedron: they ride in the one holding them (`solid_tets.rs`).
+/// `pinned` are the surface's pinned points: the corners of their cubes
+/// are pinned too.
+pub(crate) fn cage(
+    points: &[[f32; 3]],
+    triangles: &[[u32; 3]],
+    cell: f32,
+) -> std::result::Result<Fill, String> {
+    let surface: Vec<D3> = points.iter().map(|p| D3::of(*p)).collect();
+    let cell = f64::from(cell);
+    let inside = Inside::new(&surface, triangles, cell);
+    let (lo, hi) = bounds(&surface);
+    let count = |a: f64, b: f64| ((b - a) / cell).ceil().max(1.0) as i64 + 2;
+    let dims = [count(lo.x, hi.x), count(lo.y, hi.y), count(lo.z, hi.z)];
+    if dims.iter().product::<i64>() > 8 * MAX_INTERIOR as i64 {
+        return Err("the cage's cubes are too small for this body".into());
+    }
+    let span = |d: i64| d as f64 * cell;
+    let start = D3::new(
+        0.5 * (lo.x + hi.x - span(dims[0])),
+        0.5 * (lo.y + hi.y - span(dims[1])),
+        0.5 * (lo.z + hi.z - span(dims[2])),
+    );
+    let corner = |c: [i64; 3]| start + D3::new(c[0] as f64, c[1] as f64, c[2] as f64) * cell;
+    let reach = 0.5 * 3f64.sqrt() * cell;
+    let n = points.len();
+    let mut index: HashMap<[i64; 3], u32> = HashMap::new();
+    let mut interior = Vec::new();
+    let mut tets = Vec::new();
+    let mut node = |c: [i64; 3], interior: &mut Vec<[f32; 3]>| -> u32 {
+        *index.entry(c).or_insert_with(|| {
+            interior.push(corner(c).to_f32());
+            (n + interior.len() - 1) as u32
+        })
+    };
+    let mut cubes = 0usize;
+    for k in 0..dims[2] {
+        for j in 0..dims[1] {
+            for i in 0..dims[0] {
+                let mid = corner([i, j, k]) + D3::splat(0.5 * cell);
+                if !inside.contains(mid) && inside.farther_than(mid, reach) {
+                    continue;
+                }
+                cubes += 1;
+                for path in KUHN {
+                    let mut c = [i, j, k];
+                    let mut tet = [node(c, &mut interior); 4];
+                    for (step, &axis) in path.iter().enumerate() {
+                        c[axis] += 1;
+                        tet[step + 1] = node(c, &mut interior);
+                    }
+                    tets.push(tet);
+                }
+            }
+        }
+    }
+    if interior.len() > MAX_INTERIOR {
+        return Err("the cage's cubes are too small for this body".into());
+    }
+    let body = signed_volume(&surface, triangles).abs();
+    let caged = cubes as f64 * cell * cell * cell;
+    let mass_share = if caged > 0.0 {
+        (body / caged).min(1.0)
+    } else {
+        1.0
+    };
+    Ok(Fill {
+        interior,
+        tets,
+        mass_share: mass_share as f32,
+        pinned: Vec::new(),
+    })
+}
+
+/// The six paths from a cube's first corner to its last, one axis at a
+/// time: Kuhn's six tetrahedra.
+const KUHN: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+
+fn signed_volume(p: &[D3], triangles: &[[u32; 3]]) -> f64 {
+    (triangles.iter())
+        .map(|t| {
+            let [a, b, c] = t.map(|v| p[v as usize]);
+            a.dot(b.cross(c))
+        })
+        .sum::<f64>()
+        / 6.0
+}
+
+/// The corners of the cage tetrahedra holding each pinned point (the
+/// cage's nodes are pinned with them, so the body hangs where it is
+/// pinned).
+fn cage_pins(points: &[[f32; 3]], fill: &Fill, pinned: &[u32]) -> Vec<u32> {
+    let all: Vec<D3> = (points.iter().chain(&fill.interior))
+        .map(|p| D3::of(*p))
+        .collect();
+    let mut out = Vec::new();
+    for &p in pinned {
+        let q = all[p as usize];
+        let holding = fill.tets.iter().find(|t| holds_point(&all, t, q));
+        if let Some(t) = holding {
+            out.extend_from_slice(t);
+        }
+    }
+    out
+}
+
+/// Whether `q` is in tetrahedron `t` (on its faces counts).
+fn holds_point(p: &[D3], t: &[u32; 4], q: D3) -> bool {
+    let [a, b, c, d] = t.map(|v| p[v as usize]);
+    let total = orient(a, b, c, d);
+    let parts = [
+        orient(q, b, c, d),
+        orient(a, q, c, d),
+        orient(a, b, q, d),
+        orient(a, b, c, q),
+    ];
+    let eps = 1.0e-9 * total.abs();
+    parts.iter().all(|&w| w * total.signum() >= -eps)
+}
+
 /// Keeps only the interior points some tetrahedron uses, renumbered.
 fn compact(n: usize, interior: &[D3], tets: Vec<[usize; 4]>) -> Fill {
     let mut index = vec![NONE; interior.len()];
@@ -115,6 +263,8 @@ fn compact(n: usize, interior: &[D3], tets: Vec<[usize; 4]>) -> Fill {
     Fill {
         interior: out,
         tets,
+        mass_share: 1.0,
+        pinned: Vec::new(),
     }
 }
 

@@ -140,6 +140,7 @@ fn solid_settings_undo_check_query_and_save() {
         "attr:density value:600",
         "attr:stiffness value:20000",
         "attr:poisson value:0.3",
+        "attr:cage value:true",
     ] {
         ok(
             &mut e,
@@ -147,7 +148,7 @@ fn solid_settings_undo_check_query_and_save() {
         );
     }
     let s = e.scene.item(id).unwrap().cloth().unwrap().solid.clone();
-    assert!(s.on);
+    assert!(s.on && s.cage);
     assert_eq!(
         (s.tet_size, s.density, s.stiffness, s.poisson),
         (0.08, 600.0, 2.0e4, 0.3)
@@ -168,8 +169,8 @@ fn solid_settings_undo_check_query_and_save() {
 
     e.dispatch(Command::Undo).unwrap();
     let c = e.scene.item(id).unwrap().cloth().unwrap().clone();
-    assert_eq!(c.solid.poisson, physics_cloth_solid::POISSON);
-    for _ in 0..4 {
+    assert!(!c.solid.cage);
+    for _ in 0..5 {
         e.dispatch(Command::Undo).unwrap();
     }
     assert!(
@@ -194,4 +195,47 @@ fn solid_settings_undo_check_query_and_save() {
         );
         assert!(refused.contains("between"), "{bad}: {refused}");
     }
+}
+
+/// A detailed sphere with Cage on simulates on a coarse cage and shows
+/// all of its own points.
+#[test]
+fn a_caged_sphere_lands_whole() {
+    let mut e = Editor::default();
+    let floor = add_box(&mut e, "Floor", dvec3(0., -0.25, 0.), dvec3(4., 0.5, 4.));
+    ok(
+        &mut e,
+        &format!("operandi.physics.makeCollider item:{floor}"),
+    );
+    e.dispatch(Command::NewMesh).unwrap();
+    let item = e.scene.active_mut().unwrap();
+    let mut mesh = cube_geometry(DVec3::ZERO, DVec3::splat(0.4)).unwrap();
+    for _ in 0..3 {
+        mesh = subdivision::subdivide(&mesh, &Default::default()).unwrap();
+    }
+    let own = mesh.vertices.len();
+    item.mesh = mesh.into();
+    item.transform.translation = dvec3(0., 0.5, 0.);
+    let id = item.id;
+    ok(&mut e, &format!("operandi.physics.cloth.make item:{id}"));
+    for set in [
+        "attr:solid value:true",
+        "attr:cage value:true",
+        "attr:tetSize value:0.1",
+        "attr:method value:vbd",
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.cloth.set item:{id} {set}"),
+        );
+    }
+    ok(&mut e, "operandi.physics.simulate frame:30");
+    go_to(&mut e, 30);
+    let shown = e.evaluated(Purpose::Final).item(id).unwrap().mesh.clone();
+    assert_eq!(shown.vertices.len(), own);
+    let world = e.scene.world_matrix(id).unwrap();
+    let low = (shown.vertices.iter())
+        .map(|p| world.transform_point3(*p).y)
+        .fold(f64::MAX, f64::min);
+    assert!(low > -0.02 && low < 0.03, "it rests on the floor: {low}");
 }

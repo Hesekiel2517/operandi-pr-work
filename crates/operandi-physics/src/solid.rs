@@ -32,6 +32,12 @@ pub struct SolidDesc {
     /// Poisson's ratio, 0 to below 0.5: 0 squeezes without bulging, 0.45
     /// keeps nearly all of its volume.
     pub poisson: f32,
+    /// Fill a coarse cage of tetrahedra round the surface instead: a grid
+    /// of cubes `cell` apart covering it, each split into six
+    /// tetrahedra, with the surface's points riding inside them (embedding:
+    /// a detailed mesh costs no more than its cage). Off: the surface's own points are corners.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cage: bool,
     /// Interior points the setup gives itself, in world space at the start
     /// frame, after the cloth's points (index `points.len()` onwards).
     /// Empty: the solver fills the surface at `cell`.
@@ -51,6 +57,7 @@ impl SolidDesc {
             density: DEFAULT_DENSITY,
             stiffness: DEFAULT_STIFFNESS,
             poisson: DEFAULT_POISSON,
+            cage: false,
             interior: Vec::new(),
             tets: Vec::new(),
         }

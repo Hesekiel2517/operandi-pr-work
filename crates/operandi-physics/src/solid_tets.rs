@@ -73,6 +73,9 @@ pub(crate) struct SolidTets {
     /// tetrahedron across a concave part was dropped): each rides in the
     /// tetrahedron nearest at rest, with its barycentric weights there.
     followers: Vec<(u32, u32, [f32; 4])>,
+    /// Built as a cage (`SolidDesc::cage`): its own points reach past the
+    /// mesh.
+    cage: bool,
 }
 
 impl SolidTets {
@@ -125,6 +128,7 @@ impl SolidTets {
             around,
             reach,
             followers: Vec::new(),
+            cage: desc.cage,
         };
         solid.followers = solid.find_followers(points);
         solid
@@ -194,6 +198,19 @@ impl SolidTets {
             .collect()
     }
 
+    /// Whether point `i` is one of a cage's own points (a corner of its
+    /// cubes, not a point of the mesh).
+    pub(crate) fn cage_point(&self, i: usize) -> bool {
+        self.cage && self.around.get(i).is_some_and(|a| !a.is_empty())
+    }
+
+    /// Each follower: its point, the four points of its tetrahedron and
+    /// its weights there.
+    pub(crate) fn riders(&self) -> impl Iterator<Item = (usize, [usize; 4], [f32; 4])> + '_ {
+        (self.followers.iter())
+            .map(|&(p, t, w)| (p as usize, self.tets[t as usize].map(|v| v as usize), w))
+    }
+
     /// Puts each follower where its tetrahedron has it.
     pub(crate) fn follow(&self, x: &mut [Vector]) {
         for &(p, t, w) in &self.followers {
@@ -231,26 +248,33 @@ impl SolidTets {
     /// For each point in no tetrahedron, the tetrahedron that comes
     /// nearest to holding it at rest and its weights there.
     fn find_followers(&self, points: &[Vector]) -> Vec<(u32, u32, [f32; 4])> {
-        let mut out = Vec::new();
-        if self.tets.is_empty() {
-            return out;
+        let free: Vec<usize> = (0..self.around.len())
+            .filter(|&p| self.around[p].is_empty())
+            .collect();
+        if self.tets.is_empty() || free.is_empty() {
+            return Vec::new();
         }
-        for (p, around) in self.around.iter().enumerate() {
-            if !around.is_empty() {
-                continue;
-            }
-            let weights = |t: usize| {
-                let w123 = (0..3).map(|k| {
-                    self.grads[t][k + 1].dot(points[p] - points[self.tets[t][0] as usize])
-                });
-                let [w1, w2, w3]: [f32; 3] =
-                    w123.collect::<Vec<_>>().try_into().unwrap_or([0.0; 3]);
-                [1.0 - w1 - w2 - w3, w1, w2, w3]
+        let weights = |t: usize, q: Vector| {
+            let a = points[self.tets[t][0] as usize];
+            let [w1, w2, w3] = [1, 2, 3].map(|k| self.grads[t][k].dot(q - a));
+            [1.0 - w1 - w2 - w3, w1, w2, w3]
+        };
+        let worst = |w: &[f32; 4]| w.iter().copied().fold(f32::INFINITY, f32::min);
+        let pick = |q: Vector, tets: &mut dyn Iterator<Item = usize>| {
+            tets.map(|t| (t, weights(t, q)))
+                .max_by(|a, b| worst(&a.1).total_cmp(&worst(&b.1)))
+        };
+        let grid = TetGrid::new(&self.tets, points);
+        let mut out = Vec::new();
+        for p in free {
+            let q = points[p];
+            // The tetrahedra round the point first; all of them when none
+            // there holds it (a point outside every one).
+            let near = pick(q, &mut grid.near(q).iter().map(|&t| t as usize));
+            let best = match near {
+                Some(b) if worst(&b.1) >= -HOLDS => Some(b),
+                _ => pick(q, &mut (0..self.tets.len())),
             };
-            let worst = |w: &[f32; 4]| w.iter().copied().fold(f32::INFINITY, f32::min);
-            let best = (0..self.tets.len())
-                .map(|t| (t, weights(t)))
-                .max_by(|a, b| worst(&a.1).total_cmp(&worst(&b.1)));
             if let Some((t, w)) = best {
                 out.push((p as u32, t as u32, w));
             }
@@ -316,6 +340,54 @@ impl SolidTets {
                 x[p] += grads[k] * (w[p] * delta);
             }
         }
+    }
+}
+
+/// How far outside a tetrahedron (in barycentric weight) a point may be
+/// and still count as held by it, for round-off.
+const HOLDS: f32 = 1.0e-4;
+
+/// Tetrahedra in cells about one tetrahedron edge across, by their boxes,
+/// to find the one holding a point quickly.
+struct TetGrid {
+    cell: f32,
+    cells: std::collections::HashMap<[i32; 3], Vec<u32>>,
+}
+
+impl TetGrid {
+    fn new(tets: &[[u32; 4]], points: &[Vector]) -> TetGrid {
+        let edge = |t: &[u32; 4]| (points[t[0] as usize] - points[t[1] as usize]).length();
+        let mean = tets.iter().map(edge).sum::<f32>() / tets.len() as f32;
+        let mut grid = TetGrid {
+            cell: mean.max(1.0e-6),
+            cells: Default::default(),
+        };
+        for (k, t) in tets.iter().enumerate() {
+            let corners = t.map(|v| points[v as usize]);
+            let lo = corners
+                .iter()
+                .fold(Vector::splat(f32::INFINITY), |a, b| a.min(*b));
+            let hi = corners
+                .iter()
+                .fold(Vector::splat(f32::NEG_INFINITY), |a, b| a.max(*b));
+            let (lo, hi) = (grid.key(lo), grid.key(hi));
+            for x in lo[0]..=hi[0] {
+                for y in lo[1]..=hi[1] {
+                    for z in lo[2]..=hi[2] {
+                        grid.cells.entry([x, y, z]).or_default().push(k as u32);
+                    }
+                }
+            }
+        }
+        grid
+    }
+
+    fn key(&self, q: Vector) -> [i32; 3] {
+        (q / self.cell).floor().to_array().map(|v| v as i32)
+    }
+
+    fn near(&self, q: Vector) -> &[u32] {
+        self.cells.get(&self.key(q)).map_or(&[], Vec::as_slice)
     }
 }
 

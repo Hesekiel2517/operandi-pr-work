@@ -14,7 +14,7 @@ const SOLID_OFF: &str = "Switch Solid on first";
 /// Why the skin's rows are greyed while the mesh is filled.
 pub(crate) const SOLID_ON: &str = "A solid takes Density, Stiffness and Poisson's Ratio instead";
 
-/// Solid, Tetrahedron Size, Density, Stiffness, Poisson's Ratio.
+/// Solid, Tetrahedron Size, Cage, Density, Stiffness, Poisson's Ratio.
 pub(crate) fn solid_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights) {
     let new = SolidFill::default();
     let s = &mut next.solid;
@@ -34,6 +34,11 @@ pub(crate) fn solid_rows(ui: &mut Ui, next: &mut ClothSettings, light: RowLights
             )
             .on_hover_text("About how far apart the points inside are; smaller is finer and slower");
         });
+        light(&["clothCage"], s.cage != new.cage);
+        crate::option_row::check(ui, "Cage", &mut s.cage).on_hover_text(
+            "Simulate a coarse cage of tetrahedra round the mesh and carry the mesh inside it: \
+             for detailed meshes",
+        );
         light(&["clothDensity"], s.density != new.density);
         number(ui, "Density", &mut s.density, 10.0, (1.0, 1.0e5), " kg/m³", 0);
         light(&["clothStiffness"], s.stiffness != new.stiffness);
@@ -75,6 +80,7 @@ pub(crate) fn solid_change(old: &SolidFill, new: &SolidFill) -> Option<ClothEdit
         (old.density != new.density).then_some(SolidEdit::Density(new.density)),
         (old.stiffness != new.stiffness).then_some(SolidEdit::Stiffness(new.stiffness)),
         (old.poisson != new.poisson).then_some(SolidEdit::Poisson(new.poisson)),
+        (old.cage != new.cage).then_some(SolidEdit::Cage(new.cage)),
     ];
     edits.into_iter().flatten().next().map(ClothEdit::Solid)
 }

@@ -30,6 +30,10 @@ pub struct SolidFill {
     pub stiffness: f64,
     /// How much it bulges when squeezed, 0 to 0.49.
     pub poisson: f64,
+    /// Simulate a coarse cage of tetrahedra round the mesh, Tetrahedron
+    /// Size apart, and carry the mesh inside it: a detailed mesh costs no
+    /// more than its cage. Off: the mesh's own points are corners.
+    pub cage: bool,
 }
 
 /// 5 cm: a fist-sized body gets a few points across.
@@ -50,6 +54,7 @@ impl Default for SolidFill {
             density: DENSITY,
             stiffness: STIFFNESS,
             poisson: POISSON,
+            cage: false,
         }
     }
 }
@@ -68,6 +73,7 @@ pub enum SolidEdit {
     Density(f64),
     Stiffness(f64),
     Poisson(f64),
+    Cage(bool),
 }
 
 impl SolidEdit {
@@ -78,6 +84,7 @@ impl SolidEdit {
             SolidEdit::Density(_) => "Solid Density",
             SolidEdit::Stiffness(_) => "Solid Stiffness",
             SolidEdit::Poisson(_) => "Poisson's Ratio",
+            SolidEdit::Cage(_) => "Solid Cage",
         }
     }
 
@@ -91,7 +98,7 @@ impl SolidEdit {
             }
         };
         match self {
-            SolidEdit::On(_) => Ok(()),
+            SolidEdit::On(_) | SolidEdit::Cage(_) => Ok(()),
             SolidEdit::TetSize(v) => between("Tetrahedron Size", *v, 1.0e-4, 100.0),
             SolidEdit::Density(v) => between("Density", *v, 1.0, 1.0e5),
             SolidEdit::Stiffness(v) => between("Stiffness", *v, 1.0, 1.0e10),
@@ -106,6 +113,7 @@ impl SolidEdit {
             SolidEdit::Density(v) => s.density = *v,
             SolidEdit::Stiffness(v) => s.stiffness = *v,
             SolidEdit::Poisson(v) => s.poisson = *v,
+            SolidEdit::Cage(v) => s.cage = *v,
         }
     }
 
@@ -117,6 +125,7 @@ impl SolidEdit {
             "density": s.density,
             "stiffness": s.stiffness,
             "poisson": s.poisson,
+            "cage": s.cage,
         })
     }
 }

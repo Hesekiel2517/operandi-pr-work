@@ -129,6 +129,7 @@ fn cloth_desc(
         density: c.solid.density as f32,
         stiffness: c.solid.stiffness as f32,
         poisson: c.solid.poisson as f32,
+        cage: c.solid.cage,
         ..op::SolidDesc::new(c.solid.tet_size as f32)
     });
     Ok(d)

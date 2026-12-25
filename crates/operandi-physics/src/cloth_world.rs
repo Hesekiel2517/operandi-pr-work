@@ -865,7 +865,7 @@ impl ClothWorld {
         // put them there): just past it they still touch.
         let reach = r * (1.0 + TOUCH_SLACK);
         for i in 0..x.len() {
-            if run.inv_mass[i] <= 0.0 {
+            if run.inv_mass[i] <= 0.0 || caged(run, i) {
                 continue;
             }
             for (ci, pose, lin, ang, aabb) in colliders {
@@ -952,6 +952,78 @@ impl ClothWorld {
             h,
             (afloat, reaction),
         );
+        self.collide_riders(run, (x, prev), colliders, h, (afloat, reaction));
+    }
+
+    /// Pushes a caged solid's surface out of bodies: its points ride in
+    /// the cage and can't move themselves, so a point that comes closer
+    /// than `thickness` moves the four cage points around it (an XPBD
+    /// contact on the barycentric point, like a triangle's). Without it
+    /// the cage's corners rested on the ground and the mesh floated up to
+    /// half a cube over it.
+    fn collide_riders(
+        &self,
+        run: &ClothRun,
+        (x, prev): (&mut [Vector], &[Vector]),
+        colliders: &[PosedCollider],
+        h: f32,
+        (afloat, reaction): (&Afloat, &mut Reaction),
+    ) {
+        let Some(solid) = run.solid.as_deref() else {
+            return;
+        };
+        let d = &run.desc;
+        let r = d.thickness;
+        for (p, corners, weights) in solid.riders() {
+            for (ci, pose, lin, ang, aabb) in colliders {
+                let at: Vector = corners.iter().zip(weights).map(|(&i, b)| x[i] * b).sum();
+                if !aabb.loosened(r).contains_local_point(at) {
+                    continue;
+                }
+                let proj = self.colliders[*ci].shape.project_point(pose, at, false);
+                let offset = at - proj.point;
+                let distance = offset.length();
+                if distance <= TINY {
+                    continue;
+                }
+                let signed = if proj.is_inside { -distance } else { distance };
+                let depth = r - signed;
+                if depth <= 0.0 {
+                    continue;
+                }
+                let normal = if proj.is_inside { -offset } else { offset } / distance;
+                let contact = Contact {
+                    pose,
+                    lin: *lin,
+                    ang: *ang,
+                    friction: d.friction,
+                    h,
+                };
+                let was = corners.map(|i| x[i]);
+                contact.resolve(
+                    &corners,
+                    &weights,
+                    at,
+                    normal,
+                    depth,
+                    &run.inv_mass,
+                    x,
+                    prev,
+                );
+                if reaction.carries(*ci) {
+                    let mass: f32 = corners
+                        .iter()
+                        .zip(weights)
+                        .map(|(&i, b)| run.mass[i] * b)
+                        .sum();
+                    let gained: Vec<(usize, Vector)> = (corners.iter().zip(was))
+                        .map(|(&i, w)| (i, (x[i] - w) * (run.mass[i] / h)))
+                        .collect();
+                    reaction.add(afloat, *ci, proj.point, &gained, mass);
+                }
+            }
+            x[p] = corners.iter().zip(weights).map(|(&i, b)| x[i] * b).sum();
+        }
     }
 
     /// For VBD: each point's nearest body surface within twice the
@@ -967,7 +1039,7 @@ impl ClothWorld {
         x.iter()
             .enumerate()
             .map(|(i, &p)| {
-                if run.inv_mass[i] <= 0.0 {
+                if run.inv_mass[i] <= 0.0 || caged(run, i) {
                     return None;
                 }
                 let mut best: Option<(f32, crate::cloth_vbd::Plane)> = None;
@@ -1086,6 +1158,14 @@ impl ClothWorld {
             }
         }
     }
+}
+
+/// Whether point `i` is one of a caged solid's own points: the cage
+/// reaches past the mesh, so only the mesh's points riding in it touch
+/// bodies (`collide_riders`); a cage corner on the ground held a ball up
+/// to half a cube over it.
+fn caged(run: &ClothRun, i: usize) -> bool {
+    run.solid.as_ref().is_some_and(|s| s.cage_point(i))
 }
 
 /// A body collider at a moment of the step: its index, pose, linear and
