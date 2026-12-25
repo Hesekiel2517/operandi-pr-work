@@ -1018,6 +1018,8 @@ impl Script {
                     && e.steps_since(mark) > least
                 {
                     operandi_core::command_exec::fold_steps(e, mark, &self.label);
+                } else if let Some(mark) = self.start {
+                    operandi_core::command_exec::keep_last_selection(e, mark);
                 }
                 self.done = Some(finished);
             }
