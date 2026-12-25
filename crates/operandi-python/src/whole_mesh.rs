@@ -21,8 +21,10 @@ pub(crate) fn setup(py: Python<'_>) -> PyResult<()> {
 }
 
 /// Calls a step's `function(mesh, values, last)` with the packet's mesh and
-/// gives its answer's packet.
+/// gives its answer's packet. `run` is what operandi_mesh.py makes of the
+/// answer: `_run` or `_run_selection`.
 fn step<'py>(
+    run: &str,
     function: &Bound<'py, PyAny>,
     packet: &[u8],
     values: &serde_json::Value,
@@ -34,7 +36,7 @@ fn step<'py>(
         .call_method1("loads", (values.to_string(),))?;
     let answer = py
         .import("operandi_mesh")?
-        .call_method1("_run", (function, PyBytes::new(py, packet), values, last))?;
+        .call_method1(run, (function, PyBytes::new(py, packet), values, last))?;
     bytes_of(&answer)
 }
 
@@ -66,10 +68,14 @@ pub(crate) fn evaluate(
             if let Some(tool) = arguments.get("tool") {
                 return run_tool(callback.bind(py), packet, &arguments["values"], time, tool);
             }
-            let context = py
-                .import("operandi_mesh")?
-                .call_method1("Context", (time,))?;
-            step(callback.bind(py), packet, &arguments["values"], context)
+            let context = context(py, arguments)?;
+            step(
+                "_run",
+                callback.bind(py),
+                packet,
+                &arguments["values"],
+                context,
+            )
         };
         run().map_err(|e| short(py, &e))
     })
@@ -98,6 +104,60 @@ fn run_tool(
         (function, data, read(values)?, time, read(tool)?),
     )?;
     bytes_of(&answer)
+}
+
+/// A kit's falloff: `(mesh, values, context)`, for a weight at every point.
+pub(crate) fn falloff(
+    callback: &Py<PyAny>,
+    arguments: &serde_json::Value,
+    packet: &[u8],
+) -> Result<Vec<u8>, String> {
+    Python::attach(|py| {
+        let run = || {
+            let (function, tool) = (callback.bind(py), &arguments["tool"]);
+            if tool.get("forget").is_some() {
+                return run_tool(function, packet, &serde_json::Value::Null, None, tool);
+            }
+            let json = py.import("json")?;
+            let read = |value: &serde_json::Value| json.call_method1("loads", (value.to_string(),));
+            let data = PyBytes::new(py, packet);
+            let answer = py.import("operandi_mesh")?.call_method1(
+                "_run_weights",
+                (function, data, read(&arguments["values"])?, read(tool)?),
+            )?;
+            bytes_of(&answer)
+        };
+        run().map_err(|e| short(py, &e))
+    })
+}
+
+/// A worker kit's selection step (`[[selection_op]]`):
+/// `(mesh, values, context)`, answering what it picks.
+pub(crate) fn selection(
+    callback: &Py<PyAny>,
+    arguments: &serde_json::Value,
+    packet: &[u8],
+) -> Result<Vec<u8>, String> {
+    Python::attach(|py| {
+        let run = || {
+            let context = context(py, arguments)?;
+            step(
+                "_run_selection",
+                callback.bind(py),
+                packet,
+                &arguments["values"],
+                context,
+            )
+        };
+        run().map_err(|e| short(py, &e))
+    })
+}
+
+/// The `operandi.Context` of a Mesh Stack step.
+fn context<'py>(py: Python<'py>, arguments: &serde_json::Value) -> PyResult<Bound<'py, PyAny>> {
+    py.import("operandi_mesh")?
+        .getattr("Context")?
+        .call1((arguments["seconds"].as_f64(),))
 }
 
 /// An event for a kit's tool: `(event, values, context)`. Both packets are
@@ -140,6 +200,7 @@ pub(crate) fn run_step(call: &FullOpCall<'_>) -> Result<Vec<u8>, String> {
                 })?;
             let time = call.time.into_pyobject(py)?.into_any();
             step(
+                "_run",
                 &module.getattr(call.function)?,
                 &call.packet,
                 call.values,

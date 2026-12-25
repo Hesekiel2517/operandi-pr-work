@@ -1,0 +1,203 @@
+//! Cloth and material taking turns through a frame.
+//!
+//! Stepped one after the other once a frame, sand met a sheet where the
+//! sheet was at the frame's start, and the sheet felt the sand's weight
+//! only in its own step after. A light sheet under a heap then sprang back
+//! a few centimetres a frame through grains that had already settled, and
+//! some ended up under it. So when a material meets the cloth, the frame
+//! is cut into slices, one for each cloth substep up to `MOST_SLICES`
+//! (fewer for XPBD cloth):
+//! in each, the material steps against the cloth where the last slice
+//! left it, moving on along its velocities (a slice's worth is less than
+//! a cell), the cloth steps with what the material did to it in that
+//! slice, and points the cloth passed go back to their side. The sheet's
+//! springs and the sand's weight then meet every slice, not once a frame.
+//!
+//! The bodies in a slice are blended between the frame before and where
+//! the solver has them now, which moves on with every push. The material
+//! steps here, at the cloth's turn, so the liquid (stepped between them)
+//! sees it where the frame before left it.
+
+use crate::abort::Abort;
+use crate::clock::Slice;
+use crate::particle_world::blend;
+use crate::results::{BodyState, FrameState};
+use crate::solver::SolvedFrame;
+use crate::stepper::Stepper;
+
+/// The most slices a frame is cut into: one per cloth substep at the
+/// cloth's default 20. A heap on a VBD hammock came to rest only at one
+/// slice a substep; at 4 it kept shaking at over 1 m/s.
+const MOST_SLICES: u32 = 20;
+/// The same for XPBD cloth. Under a load many times its points' mass it
+/// gives and shakes (`cloth_grains.rs`); with the load changing every
+/// substep that shaking grew until the hammock blew apart, at 4 slices
+/// (5 substeps each) it holds the heap.
+const MOST_XPBD_SLICES: u32 = 4;
+
+impl Stepper {
+    /// Whether the cloth and the material take turns through the frame.
+    pub(crate) fn takes_turns(&self) -> bool {
+        matches!((&self.cloths, &self.mpms), (Some(_), Some(m)) if m.meets_cloth())
+    }
+
+    /// Steps the material and the cloth into `frame` in turns, slice by
+    /// slice, against the bodies of the frame before (`before`) and of
+    /// `solved`, which moves on as either pushes them.
+    pub(crate) fn step_in_turns(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: &FrameState,
+        frame: i32,
+        abort: &Abort,
+    ) {
+        let Some(cloths) = &self.cloths else {
+            return;
+        };
+        let count = cloths.slices((MOST_SLICES, MOST_XPBD_SLICES));
+        let pressed = self.flips.as_ref().map(|f| f.take_cloth_push());
+        if let (Some(cloths), Some(pressed)) = (&mut self.cloths, pressed) {
+            // The liquid's push is for the whole frame: given once.
+            cloths.push_by_liquid(pressed);
+        }
+        for n in 0..count {
+            if abort.asked() {
+                break;
+            }
+            self.step_slice(solved, before, (frame, Slice::nth(n, count)), abort);
+            if let Some(cloths) = &mut self.cloths {
+                cloths.push_by_liquid(Vec::new());
+            }
+        }
+        if let Some(w) = &mut self.mpms {
+            w.pace(frame);
+        }
+        if let Some(w) = &mut self.cloths {
+            w.pace(frame);
+        }
+    }
+
+    /// One slice: the material, then the cloth, then the points the cloth
+    /// passed back to their side.
+    fn step_slice(
+        &mut self,
+        solved: &mut SolvedFrame,
+        before: &FrameState,
+        (frame, slice): (i32, Slice),
+        abort: &Abort,
+    ) {
+        let (Some(mpms), Some(cloths)) = (&mut self.mpms, &mut self.cloths) else {
+            return;
+        };
+        mpms.pace_slice(frame, slice);
+        cloths.pace_slice(frame, slice);
+        mpms.see_cloths(&self.cloth_state);
+        let start = self.mpm_state.clone();
+        let movers = if mpms.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let (from, to) = slice_states(before, &solved.state, slice);
+        let air =
+            crate::rule_fields::Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &to)
+                .with_free_air(self.free_air.as_ref());
+        let pushes = mpms.step(
+            &mut self.mpm_state,
+            (&from, &to),
+            movers,
+            (frame, &air),
+            abort,
+        );
+        if abort.gave_up() {
+            return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        let Some(mpms) = &self.mpms else {
+            return;
+        };
+        let Some(cloths) = &mut self.cloths else {
+            return;
+        };
+        cloths.push_by_grains(mpms.take_cloth_grains());
+        let movers = if cloths.pushes_bodies() {
+            self.solver.movers()
+        } else {
+            Vec::new()
+        };
+        let (from, mut to) = slice_states(before, &solved.state, slice);
+        // The liquid the cloth floats in (`cloth_liquid.rs`).
+        to.flips = std::mem::take(&mut solved.state.flips);
+        let was = self.cloth_state.clone();
+        let air =
+            crate::rule_fields::Fields::new(self.smokes.as_ref(), &self.smoke_state, None, &to)
+                .with_free_air(self.free_air.as_ref());
+        let pushes = cloths.step(
+            &mut self.cloth_state,
+            (&from, &to),
+            movers,
+            (frame, &air),
+            abort,
+        );
+        solved.state.flips = to.flips;
+        if abort.gave_up() {
+            return;
+        }
+        if !pushes.is_empty() {
+            self.solver.push(&pushes);
+            solved.state.bodies = self.solver.current(frame).state.bodies;
+        }
+        if let Some(mpms) = &self.mpms {
+            mpms.resettle(&mut self.mpm_state, &start, (&was, &self.cloth_state));
+        }
+    }
+}
+
+/// The bodies at the start and the end of `slice`: blended between the
+/// frame before (`before`) and `now`. Only the bodies, what was broken
+/// and the reshaped bodies are kept.
+fn slice_states(before: &FrameState, now: &FrameState, slice: Slice) -> (FrameState, FrameState) {
+    let at = |t: f32| FrameState {
+        frame: now.frame,
+        bodies: bodies_at(before, now, t),
+        broken: now.broken.clone(),
+        flips: Vec::new(),
+        particles: Vec::new(),
+        cloths: Vec::new(),
+        mpms: Vec::new(),
+        smokes: Vec::new(),
+        whitewaters: Vec::new(),
+        worlds: Vec::new(),
+        shapes: now.shapes.clone(),
+        body_values: Default::default(),
+        constraint_values: Default::default(),
+    };
+    (at(slice.from), at(slice.to))
+}
+
+/// Every body of `now`, `t` of the way there from `before`.
+fn bodies_at(before: &FrameState, now: &FrameState, t: f32) -> Vec<BodyState> {
+    (now.bodies.iter())
+        .map(|b| {
+            let a = before.body(b.id).unwrap_or(b);
+            if t >= 1.0 {
+                return *b;
+            }
+            if t <= 0.0 {
+                return BodyState { pose: a.pose, ..*b };
+            }
+            let pose = blend(a, b, t);
+            let q = pose.rotation;
+            BodyState {
+                pose: crate::setup::Pose {
+                    position: [pose.translation.x, pose.translation.y, pose.translation.z],
+                    rotation: [q.x, q.y, q.z, q.w],
+                },
+                ..*b
+            }
+        })
+        .collect()
+}

@@ -3,8 +3,8 @@
 //! `rotation: None` and its axes come from `plane` alone, as before; a
 //! plane aligned onto a slanted selection stores its turn in `rotation`
 //! (native version 95) and `plane` names the major plane nearest it, which
-//! the tools that only know major planes still use (WP-60..69 aren't built
-//! on a turned plane yet).
+//! the curve and pen tools still use. New shapes lie along the full turn
+//! (`primitives/on_work_plane.rs`, WPT-10..16).
 use crate::Workplane;
 use glam::{DMat3, DQuat, DVec3};
 

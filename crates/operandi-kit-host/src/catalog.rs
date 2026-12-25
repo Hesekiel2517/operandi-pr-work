@@ -18,6 +18,7 @@ pub(crate) fn catalog(package: &WorkerPackage) -> Result<Catalog> {
     offer(ECHO_CAPABILITY);
     if !matches!(package.entry, EntryPoint::None | EntryPoint::Echo) {
         offer("mesh.positions@1");
+        offer(MESH_CAPABILITY);
     }
     if matches!(package.entry, EntryPoint::Python { .. }) {
         for name in [
@@ -27,7 +28,6 @@ pub(crate) fn catalog(package: &WorkerPackage) -> Result<Catalog> {
             "scene.channels.edit@1",
             DRIVER_CAPABILITY,
             ITEM_DRAW_CAPABILITY,
-            MESH_CAPABILITY,
         ] {
             offer(name);
         }
@@ -37,8 +37,9 @@ pub(crate) fn catalog(package: &WorkerPackage) -> Result<Catalog> {
     if effects().any(|e| e == Effect::Positions) && !has(&catalog, "mesh.positions") {
         return Err("Mesh Stack contributions need mesh.positions@1".into());
     }
-    // The table says it all; only a program that can't do it is refused.
-    if effects().any(|e| e == Effect::Mesh) && !matches!(package.entry, EntryPoint::Python { .. }) {
+    // The table says it all; only a kit with no program of its own is refused.
+    let no_program = matches!(package.entry, EntryPoint::None | EntryPoint::Echo);
+    if effects().any(|e| e == Effect::Mesh) && no_program {
         return Err("Mesh operations with effect = \"mesh\" need a Python entry".into());
     }
     if !package.drivers().is_empty() && !has(&catalog, "scene.channels.driver") {
@@ -86,6 +87,9 @@ pub fn interaction_review(package: &WorkerPackage) -> Result<Vec<String>> {
     }
     for tool in &package.contract().tools {
         details.push(format!("Modeling tool: {}", tool.label));
+    }
+    for op in &package.contract().selection_ops {
+        details.push(format!("Mesh Stack selection step: {}", op.label));
     }
     for item in package.items() {
         details.push(match &item.draw {

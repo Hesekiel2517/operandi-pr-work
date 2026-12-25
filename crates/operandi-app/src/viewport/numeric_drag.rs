@@ -49,8 +49,8 @@ impl Operandi {
             return input::GestureKind::Numeric(NumericDrag::Reduction(session.parameters, count));
         }
         if self.editor.session.shape.is_some() {
-            let plane = self.actual_plane();
-            return match self.work_point(pos, r, plane, self.workplane_center()) {
+            let (plane, center) = self.shape_plane();
+            return match self.shape_point(pos, r, plane, center) {
                 Some(anchor) if self.tube_points().is_some() => {
                     self.begin_tube_point(plane, anchor, pos, r)
                 }
@@ -132,7 +132,7 @@ impl Operandi {
                 self.shape_draw(*plane, *anchor, pos, r, uniform)
             }
             NumericDrag::TubePoint { plane, index } => {
-                if let Some(q) = self.work_point(pos, r, *plane, self.workplane_center()) {
+                if let Some(q) = self.shape_point(pos, r, *plane, self.shape_plane().1) {
                     let q = self.tube_snap(q, Some(*index), r);
                     self.set_tube_points(|points| {
                         if let Some(p) = points.get_mut(*index) {
@@ -194,8 +194,7 @@ impl Operandi {
             .filter(|&(i, _)| Some(i) != index)
             .map(|(_, &p)| p)
             .collect();
-        self.snap_draw_point(point, &[], &own, None, r)
-            .unwrap_or(point)
+        self.snap_shape_point(point, &own, r)
     }
 
     fn set_tube_points(&mut self, edit: impl FnOnce(&mut Vec<DVec3>)) {
@@ -224,7 +223,7 @@ impl Operandi {
             .iter()
             .enumerate()
             .filter_map(|(i, &p)| {
-                let (screen, _) = self.camera.project(p, r)?;
+                let screen = self.project_shape(p, r)?;
                 let d = screen.distance(pos);
                 (d <= GRAB_PIXELS).then_some((i, d))
             })
@@ -254,7 +253,7 @@ impl Operandi {
         let deleting = self.point_modes.tube == DrawMode::Delete;
         let active = theme::viewport::handle_active();
         for (i, &point) in points.iter().enumerate() {
-            let Some((q, _)) = self.camera.project(point, r) else {
+            let Some(q) = self.project_shape(point, r) else {
                 continue;
             };
             // UIC-01: fill the current point; use the same hover and Delete
@@ -354,7 +353,7 @@ impl Operandi {
     fn shape_draw_even(&mut self, plane: u8, anchor: DVec3, pos: Pos2, r: Rect) {
         let radius = self
             .level_with(anchor, pos, r)
-            .and_then(|level| self.work_point(level, r, plane, self.workplane_center()))
+            .and_then(|level| self.shape_point(level, r, plane, self.shape_plane().1))
             .and_then(|side| self.distance_across(anchor, side));
         let (Some(radius), Some(session)) = (radius, &self.editor.session.shape) else {
             return;
@@ -406,7 +405,7 @@ impl Operandi {
         if uniform && sized_evenly {
             return self.shape_draw_even(plane, anchor, pos, r);
         }
-        let Some(q) = self.work_point(pos, r, plane, self.workplane_center()) else {
+        let Some(q) = self.shape_point(pos, r, plane, self.shape_plane().1) else {
             return;
         };
         let size = q.distance(anchor);

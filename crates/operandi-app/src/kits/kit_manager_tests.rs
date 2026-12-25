@@ -274,7 +274,8 @@ fn a_panel_button_runs_its_line_and_the_panel_shows_the_new_status() {
         serde_json::json!("Marked")
     );
     // Values are passed only to arguments the command takes.
-    let line = crate::kit_ui::button_line(&p, 0, &["note".into()]).unwrap();
+    let line = crate::kit_ui::button_line(&p, 0, &crate::kit_ui::Takes::untyped(&["note".into()]))
+        .unwrap();
     assert!(line.ends_with(" note:{hello}"), "{line}");
     let line = crate::kit_ui::button_line(&p, 0, &[]).unwrap();
     assert!(!line.contains("note:"), "{line}");

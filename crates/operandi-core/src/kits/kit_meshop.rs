@@ -115,7 +115,7 @@ pub struct KitOp {
     defaults: Value,
 }
 
-fn kind_of(f: &MeshOpField) -> FieldKind {
+pub(super) fn kind_of(f: &MeshOpField) -> FieldKind {
     match f.kind.as_str() {
         "distance" => FieldKind::Distance,
         "angle" => FieldKind::Angle,
