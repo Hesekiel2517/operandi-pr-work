@@ -212,16 +212,14 @@ impl VolumeCache {
             }
         });
         entry.used = frame;
-        if entry.pending.is_none() {
-            if entry.checked.elapsed() >= CHECK_EVERY {
-                entry.checked = Instant::now();
-                let now = FileStamp::of(path);
-                if now != entry.stamp {
-                    entry.stamp = now;
-                    match start_read(source) {
-                        Ok(rx) => entry.pending = Some(rx),
-                        Err(e) => entry.state = VolumeState::Failed(e),
-                    }
+        if entry.pending.is_none() && entry.checked.elapsed() >= CHECK_EVERY {
+            entry.checked = Instant::now();
+            let now = FileStamp::of(path);
+            if now != entry.stamp {
+                entry.stamp = now;
+                match start_read(source) {
+                    Ok(rx) => entry.pending = Some(rx),
+                    Err(e) => entry.state = VolumeState::Failed(e),
                 }
             }
         }
