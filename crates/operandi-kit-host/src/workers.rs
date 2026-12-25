@@ -346,8 +346,9 @@ impl Workers {
                 State::Probing(worker) => match worker.poll(Some(probe_basis())) {
                     Ok(Some(Event::Reply(_))) => {
                         let contract = kit.contract.as_ref().expect("probed worker has a contract");
+                        let edits_channels = kit.writes_channels;
                         transition(&mut kit.state, |worker| {
-                            match evaluation::Running::new(worker, contract) {
+                            match evaluation::Running::new(worker, contract, edits_channels) {
                                 Ok(running) => {
                                     if running.abilities.start {
                                         kit_jobs::push(kit_jobs::start_own_job(id, &kit.name));

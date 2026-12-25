@@ -42,6 +42,9 @@ pub(crate) struct KitUi {
     pub(crate) tabs: Vec<super::kit_forms::KitTab>,
     /// The sections kits add to Properties (kit_property_ui.rs).
     pub(crate) sections: Vec<super::kit_property_ui::KitSection>,
+    /// The pictures of the kits' tools, by the tool's name in commands
+    /// (kit_tool_commands.rs).
+    pub(crate) tool_pictures: std::collections::BTreeMap<String, String>,
     /// The `[[python.command]]`s of the kits that are on, by full name.
     python_commands: std::collections::BTreeSet<String>,
     /// The kits' own keys (kit_keys.rs).

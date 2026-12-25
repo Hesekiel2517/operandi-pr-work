@@ -223,13 +223,18 @@ behaviour is on [mesh operations](mesh-operations.md).
 ## [[tool]]
 
 API 4. One table per modeling tool; needs `[runtime]` with Python. The full
-behaviour is on [modeling tools](tools.md).
+behaviour is on [modeling tools](tools.md) and [tools that react to
+clicks](click-tools.md).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `id` | text | yes | Lower-case letters, digits and `_`; the tool is `kit.<kit id>.<id>` in commands. |
 | `label`, `hint` | text | `label` | Its name, and its tooltip. |
-| `evaluate` | text | yes | The Python function. |
+| `icon` | text | no | A square picture in the kit's folder, for the buttons that start it. |
+| `evaluate` | text | this or `events` | The Python function that changes the mesh. |
+| `events` | text | this or `evaluate` | The Python function that hears clicks and keys. |
+| `keys` | list of text | no | With `events`: `"enter"`, `"backspace"`, `"delete"`, `"up"`, `"down"`, `"left"`, `"right"`. |
+| `hover`, `mesh` | true/false | no | With `events`: also hears the pointer move; gets the active mesh and may change it. |
 | `takes` | text | no | `"points"`, `"edges"` or `"polygons"`. |
 | `modes` | list of text | no | `"vertex"`, `"edge"`, `"polygon"`, `"item"`. |
 | `start` | text | no | `"live"` (default) or `"click"`. |

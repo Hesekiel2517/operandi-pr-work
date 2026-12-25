@@ -1,7 +1,7 @@
 //! Evaluation calls share the supervised process and ordering of kit UI callbacks.
 use crate::callbacks::{CALLBACK_DEADLINE, CallbackHost, CallbackPort};
 use crate::tool_meshes::ToolMeshes;
-use operandi_core::kit_tools::KitTools;
+use operandi_core::kit_tools::{self, KitTools};
 use operandi_core::kits::{
     kit_contract::KitContract,
     kit_meshop_bulk::{MeshCall, Runners, WorkerMeshOps},
@@ -38,7 +38,12 @@ pub struct EvaluationPort {
 }
 
 impl Running {
-    pub(crate) fn new(worker: Worker, contract: &KitContract) -> Result<Self, String> {
+    /// `edits_channels`: the kit may change channels of the scene's items.
+    pub(crate) fn new(
+        worker: Worker,
+        contract: &KitContract,
+        edits_channels: bool,
+    ) -> Result<Self, String> {
         let generation = worker.generation();
         let mut running = Self {
             mesh_ops: None,
@@ -61,8 +66,13 @@ impl Running {
         if !contract.tools.is_empty() {
             let meshes = Arc::new(ToolMeshes::new(running.port()));
             let runner = meshes.clone();
-            let run = Box::new(move |call: &_| runner.run(call));
-            let tools = KitTools::register(&contract.kit, &contract.tools, run, true);
+            let hears = meshes.clone();
+            let runners = kit_tools::Runners {
+                evaluate: Box::new(move |call| runner.run(call)),
+                event: Box::new(move |call| hears.run_event(call)),
+                edits_channels,
+            };
+            let tools = KitTools::register_all(&contract.kit, &contract.tools, runners, true);
             running.tools = Some((tools, meshes));
         }
         Ok(running)
@@ -154,27 +164,27 @@ impl EvaluationPort {
         self.wait(stamp)
     }
 
-    /// Runs a function that returns a whole mesh. `size` is that of the mesh
-    /// it works on, which `bytes` may leave out.
+    /// Runs a tool's function, which works on a whole mesh. `size` is that of
+    /// the mesh, which `bytes` may leave out.
     pub(crate) fn run_mesh(
         &self,
+        kind: EvaluationKind,
         callback: &str,
         arguments: serde_json::Value,
         bytes: Vec<u8>,
         size: usize,
     ) -> Result<PageRead, String> {
-        let kind = EvaluationKind::Mesh;
         let request = self.request(kind, callback, None, arguments)?;
         let stamp = request.stamp;
         self.callbacks
             .send_bulk(request, bytes, patience(kind, size))?;
         let (_, bytes) = self.wait(stamp)?;
-        bytes.ok_or_else(|| "The kit's function returned no mesh".into())
+        bytes.ok_or_else(|| "The kit's function returned nothing".into())
     }
 
     /// Tells the kit something about its meshes without waiting for it.
-    pub(crate) fn tell(&self, callback: &str, arguments: serde_json::Value) {
-        if let Ok(request) = self.request(EvaluationKind::Mesh, callback, None, arguments) {
+    pub(crate) fn tell(&self, kind: EvaluationKind, callback: &str, arguments: serde_json::Value) {
+        if let Ok(request) = self.request(kind, callback, None, arguments) {
             self.callbacks.notify(request);
         }
     }
@@ -262,7 +272,7 @@ impl EvaluationPort {
 fn patience(kind: EvaluationKind, bytes: usize) -> Duration {
     const MESH: Duration = Duration::from_secs(10);
     const BYTES_PER_SECOND: usize = 4 * 1024 * 1024;
-    if kind == EvaluationKind::Mesh {
+    if matches!(kind, EvaluationKind::Mesh | EvaluationKind::ToolEvent) {
         MESH + Duration::from_secs((bytes / BYTES_PER_SECOND) as u64)
     } else {
         CALLBACK_DEADLINE

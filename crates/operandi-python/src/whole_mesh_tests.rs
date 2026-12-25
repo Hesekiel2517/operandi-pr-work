@@ -5,6 +5,7 @@ use operandi_core::command_line::run_line;
 use operandi_core::evaluate::Purpose;
 use operandi_core::kits::mesh_packet::{Outgoing, Picked, apply};
 use operandi_core::{Command, Mesh};
+use operandi_kit_api::tool_event::{PlanEntry, ToolStep, pack, unpack};
 
 fn ok(e: &mut Editor, code: &str) -> String {
     let out = run_blocking(&mut EditorHost(e), Source::file_text(code, "t.py"));
@@ -581,4 +582,176 @@ fn a_listener_reads_a_mesh_but_cannot_write_it() {
     assert_eq!(out.output.trim(), "6");
     assert!(out.error.unwrap().contains("can only read"));
     assert_eq!((mesh(&e, id), e.history.undo.len()), (before, steps));
+}
+
+/// An event tool's function as the kit's process calls it: what it answered,
+/// and its meshes.
+fn event_calls(code: &str, mesh: &[u8], calls: &[serde_json::Value]) -> Vec<(ToolStep, Vec<u8>)> {
+    use pyo3::prelude::*;
+    use pyo3::types::PyModule;
+    embed::ensure().unwrap();
+    let code = std::ffi::CString::new(code).unwrap();
+    let function = Python::attach(|py| {
+        let module = PyModule::from_code(py, &code, c"tool.py", c"an_event_tool").unwrap();
+        module.getattr("tool").unwrap().unbind()
+    });
+    let mut state = serde_json::Value::Null;
+    let mut sent = false;
+    let mut call = |more: &serde_json::Value| {
+        let mut told = serde_json::json!({
+            "values": {"size": 0.5, "height": 2.0}, "seconds": null, "input": null,
+            "context": {}, "state": state,
+        });
+        for (name, value) in more.as_object().unwrap() {
+            told[name] = value.clone();
+        }
+        let with_mesh = !told["input"].is_null() && !std::mem::replace(&mut sent, true);
+        let packet = pack(&told.to_string(), if with_mesh { mesh } else { &[] });
+        let answer = whole_mesh::tool_event(&function, &serde_json::json!({}), &packet).unwrap();
+        let (step, meshes) = unpack(&answer).unwrap();
+        let step: ToolStep = serde_json::from_str(step).unwrap();
+        if let Some(new) = &step.state {
+            state = new.clone();
+        }
+        (step, meshes.to_vec())
+    };
+    calls.iter().map(&mut call).collect()
+}
+
+#[test]
+fn an_event_tool_hears_its_event_and_gets_its_state_back() {
+    let code = "def tool(event, values, context):
+    if event.kind == 'start':
+        assert context.state is None and event.position is None and event.hit is None
+        return {'state': {'clicks': 1}, 'values': {'size': 3}, 'draw': [
+            {'handle': 4, 'primitive': {'kind': 'point', 'position': (1, 2, 3)}}]}
+    if event.kind == 'press':
+        assert event.position == (1.0, 2.0, 3.0) and event.hit.normal == (0.0, 1.0, 0.0)
+        assert event.hit.item == 9 and event.shift and not event.alt
+        context.state['clicks'] += 1
+        return {'state': context.state}
+    assert context.state == {'clicks': 2}, 'what it answered last'
+    context.state['clicks'] = 7";
+    let press = serde_json::json!({"kind": "press", "position": [1.0, 2.0, 3.0], "shift": true,
+        "hit": {"item": 9, "position": [1.0, 2.0, 3.0], "normal": [0.0, 1.0, 0.0]}});
+    let release = serde_json::json!({"event": {"kind": "release"}});
+    let steps = event_calls(
+        code,
+        &[],
+        &[
+            serde_json::json!({"event": {"kind": "start"}}),
+            serde_json::json!({"event": press}),
+            release.clone(),
+            release,
+        ],
+    );
+    let start = &steps[0].0;
+    assert_eq!(start.values.as_ref().unwrap()["size"], 3);
+    assert_eq!(
+        start.draw.as_ref().unwrap()[0].handle.map(|id| id.0),
+        Some(4)
+    );
+    assert_eq!(start.plan, None);
+    assert_eq!(
+        steps[1].0.state,
+        Some(serde_json::json!({"clicks": 2})),
+        "it answered with a new one"
+    );
+    assert_eq!(steps[3].0, ToolStep::default(), "None changes nothing");
+}
+
+#[test]
+fn an_event_tools_plan_brings_the_changed_mesh_and_a_new_one() {
+    let (e, id) = quads();
+    let input = mesh(&e, id);
+    let sent = Outgoing::new(&input, 76).encode().unwrap();
+    let code = "import operandi
+def tool(event, values, context):
+    assert context.mesh.points[0][2] == 0.0, 'every event gets the mesh as it was sent'
+    context.mesh.points[0] = (0, 0, values['height'])
+    made = operandi.Mesh()
+    made.add_polygon([made.add_point(p) for p in ((0, 0, 0), (1, 0, 0), (0, 1, 0))])
+    return {'plan': [
+        {'kind': 'mesh', 'key': 'a', 'mesh': context.mesh},
+        {'kind': 'item', 'key': 'new', 'type': 'mesh', 'name': 'New'},
+        {'kind': 'mesh', 'key': 'b', 'item': 'new', 'mesh': made}]}";
+    let call = serde_json::json!({"event": {"kind": "press"}, "input": 76});
+    for (step, meshes) in event_calls(code, &sent, &[call.clone(), call]) {
+        let plan = step.plan.unwrap();
+        assert_eq!(plan.len(), 3);
+        let part = |entry: &PlanEntry| match entry {
+            PlanEntry::Mesh { packet, .. } => meshes[packet[0]..packet[0] + packet[1]].to_vec(),
+            _ => panic!("{entry:?}"),
+        };
+        let made = apply(&part(&plan[0]), &input, 76).unwrap().mesh;
+        assert_eq!(made.vertices[0].z, 2.0);
+        assert_eq!(made.faces, input.faces);
+        let made = apply(&part(&plan[2]), &Mesh::default(), 0).unwrap().mesh;
+        assert_eq!((made.vertices.len(), made.faces.len()), (3, 1));
+    }
+}
+
+/// The example kit's function: two clicks, the second one moved, one taken
+/// back with the key.
+#[test]
+fn the_stud_placer_example_places_moves_and_removes() {
+    let studs = include_str!("../../../examples/kits/stud_placer/studs.py");
+    let code = format!("{studs}\ntool = place\n");
+    let at = |kind: &str, x: f64, handle: Option<u64>| {
+        serde_json::json!({"event":
+            {"kind": kind, "position": [x, 0.0, 0.0], "handle": handle}})
+    };
+    let steps = event_calls(
+        &code,
+        &[],
+        &[
+            at("press", 0.0, None),
+            at("release", 0.0, None),
+            at("press", 4.0, None),
+            at("drag", 6.0, None),
+            at("press", 0.0, Some(0)),
+            at("drag", 1.0, Some(0)),
+            serde_json::json!({"event": {"kind": "key", "key": "backspace"}}),
+            serde_json::json!({"event": {"kind": "key", "key": "backspace"}}),
+        ],
+    );
+    let made = |n: usize| {
+        let (step, meshes) = &steps[n];
+        let packet = step.plan.as_ref().unwrap().iter().find_map(|e| match e {
+            PlanEntry::Mesh { packet, .. } => Some(*packet),
+            _ => None,
+        });
+        packet.map(|[start, length]| {
+            let made = apply(&meshes[start..start + length], &Mesh::default(), 0);
+            let made = made.unwrap().mesh;
+            made.validate().unwrap();
+            let x = made.vertices.iter().map(|p| p.x);
+            let (low, high) = (
+                x.clone().fold(f64::MAX, f64::min),
+                x.fold(f64::MIN, f64::max),
+            );
+            assert!(made.vertices.iter().all(|p| p.y == 0.0 || p.y == 2.0));
+            for face in &made.faces {
+                let at = |n: usize| made.vertices[face.vertices[n] as usize];
+                let normal = (at(1) - at(0)).cross(at(2) - at(1));
+                let studs = [low + 0.25, high - 0.25].map(|x| glam::DVec3::new(x, 1.0, 0.0));
+                let middle = (at(0) + at(2)) / 2.0;
+                let own = studs
+                    .into_iter()
+                    .min_by(|a, b| a.distance(middle).total_cmp(&b.distance(middle)));
+                assert!(
+                    normal.dot(middle - own.unwrap()) > 0.0,
+                    "inside out: {face:?}"
+                );
+            }
+            (made.faces.len(), low, high)
+        })
+    };
+    assert_eq!(made(0), Some((6, -0.25, 0.25)));
+    assert_eq!(steps[1].0, ToolStep::default());
+    assert_eq!(made(3), Some((12, -0.25, 6.25)));
+    assert_eq!(made(5), Some((12, 0.75, 6.25)));
+    assert_eq!(made(6), Some((6, 0.75, 1.25)));
+    assert_eq!(made(7), None);
+    assert_eq!(steps[7].0.plan, Some(Vec::new()), "nothing is left");
 }

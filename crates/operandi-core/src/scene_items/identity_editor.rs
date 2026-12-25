@@ -131,6 +131,14 @@ impl Editor {
             self.cancel_channel_haul_drag();
             self.scene.items.rebase();
         }
+        // A click the kit is still working on comes before its Undo.
+        if self.session.dispatch_depth == 0
+            && matches!(cmd, Command::Undo | Command::Redo)
+            && self.live_event_tool().is_some()
+        {
+            // One it can't answer changed nothing.
+            let _ = self.settle_kit_events();
+        }
         let kit_events = self.kit_event_before(&cmd);
         let result = match self.point_command_through_morph(&cmd) {
             Some(result) => result,

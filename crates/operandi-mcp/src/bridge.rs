@@ -1273,7 +1273,7 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
     let ids = |v: &[&str]| json!(v);
     def(
         "tool_run",
-        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); poly.extrude uses extent (m); poly.bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); poly.smshift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice, poly.julienne (Polygon Axis Slice, the Edit panel's Dice) and poly.loopSlice (Loop Slice: several edge loops across each ring at once, e.g. {\"tool\": \"poly.loopSlice\", \"params\": {\"slice\": {\"count\": 3}}} on a selected edge) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min. A kit's tool is kit.<kit id>.<tool id>; its params are its own values by key (metres, radians, fractions, a choice as its index), and a wrong name answers with the right ones.",
+        "Activate an interactive tool, set its parameters, and drop it (one undo step). Parameters not given keep the tool's starting values (for prim.* that is the last-used segment counts; primitive_add starts from Reset values instead). Units: metres, radians, factors. TransformMove delta is an offset in metres; TransformRotate delta is radians about X, Y, Z; TransformScale delta is factors; Transform uses delta (m), rotation_delta (rad) and scale_delta (factors); poly.extrude uses extent (m); poly.bevel uses inset and shift (m); vert.bevel uses inset (m) and round_level; prim.cube uses position (centre) and size (FULL edge lengths) and segments [x, y, z]; prim.sphere and prim.cylinder use position (centre), radius (HALF extents [x, y, z]), sides (around the axis) and radial_segments (divisions along the Y axis: latitude bands for the sphere, height rows for the cylinder); poly.smshift and Thicken use smooth_shift {offset m, scale factor, angle rad, thicken, sharp, angle_weight, both_sides}; edge.bevel/edge.chamfer use chamfer {offset m, segments, depth 0-1}; ElementMove/tweak moves the element in tweak (on the active mesh) by the world offset delta (m), with tweak_options {mode, range (m), connect (Ignore / Use Connectivity / Rigid Connections / Edge Loops), shape (Linear / Ease-In / Ease-Out / Smooth)}. edge.bridge bridges the selection (two edge runs, or two polygons or clusters) with bridge {segments, mode (linear, curve, smooth), twist, tension, remove, flip, reverse}, applied at once; Bridge's other panel options aren't built and are refused. Curve Slice, Primitive Slice, poly.julienne (Polygon Axis Slice, the Edit panel's Dice) and poly.loopSlice (Loop Slice: several edge loops across each ring at once, e.g. {\"tool\": \"poly.loopSlice\", \"params\": {\"slice\": {\"count\": 3}}} on a selected edge) take their options in slice {...} and start from Reset values each call. falloffs [{type, ...options, mix?}] runs the tool under that falloff stack for this call only: linear {start, end, shape, in, out, symmetric, world}, radial {center, size, shape, in, out, world}, cylinder {center, size, axis, shape, world}, vertexMap {mode, index}, invert, selection {steps, shape, p0, p1}, softSelection {radius, connectivity, shape}, element {mode, range, connect, shape}, coplanar {angle, connectivity, shape}, noise {scale, world}, curvature {scale}; mix multiply (default), add, subtract, max or min. A kit's tool is kit.<kit id>.<tool id>; its params are its own values by key (metres, radians, fractions, a choice as its index), and a wrong name answers with the right ones. Some kit tools react to clicks and keys: give those events.",
         json!({"type": "object", "properties": {
             // A kit can be turned on after this list was read, so its tools
             // match by their shape; tool_run checks the name and the values.
@@ -1328,9 +1328,42 @@ fn tool_run_definition(tool_ids: &[&str]) -> Value {
                 "mode": {"enum": ["magnitude", "component"], "description": "vertexMap only; default magnitude."},
                 "index": {"type": "integer", "description": "vertexMap only: component index (a weight map reads its one value at every index); default 0."},
                 "mix": {"enum": ["multiply", "add", "subtract", "max", "min"], "description": "How an added vertexMap combines with the weight so far; default multiply."}
-            }, "required": ["type"]}}
+            }, "required": ["type"]}},
+            "events": kit_events_schema(),
         }, "required": ["tool"]}),
     )
+}
+
+/// `tool_run`'s `events`, for the kit tools that hear them.
+fn kit_events_schema() -> Value {
+    let point = json!({"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3});
+    json!({
+        "type": "array",
+        "description": "Only for a kit's tool that reacts to clicks and keys: what the pointer and the keyboard do, in order. A click is a press and a release at one place; drags go between them. The kit answers each before the next. The tool is dropped after the last, so everything is one undo step.",
+        "items": {"type": "object", "properties": {
+            "kind": {"enum": ["press", "drag", "release", "key"]},
+            "position": described(&point, "The point meant, world metres."),
+            "hit": {"type": "object", "description": "The surface there, for a tool that asks which one: {item, polygon, position, normal}."},
+            "handle": {"type": "integer", "description": "The id of a mark the tool drew, to take hold of it."},
+            "key": {"type": "string", "description": "One of the tool's own keys, e.g. backspace."},
+            "shift": {"type": "boolean"}, "control": {"type": "boolean"},
+            "alt": {"type": "boolean"}, "command": {"type": "boolean"}
+        }, "required": ["kind"]}
+    })
+}
+
+/// Sends `tool_run`'s `events` to the kit's tool that is on.
+fn send_kit_events(e: &mut Editor, tool: Tool, events: &Value) -> Result<()> {
+    let hears = match tool {
+        Tool::Kit(tool) if tool.hears_events() => tool,
+        _ => return Err("events are for a kit's tool that reacts to clicks".into()),
+    };
+    let events = serde_json::from_value(events.clone()).map_err(|e| format!("events: {e}"))?;
+    e.dispatch(Command::KitToolEvents {
+        tool: hears.info().name.clone(),
+        events,
+        record: true,
+    })
 }
 
 fn def(name: &str, description: &str, schema: Value) -> Value {
@@ -2333,7 +2366,7 @@ pub(crate) fn tool_run(e: &mut Editor, args: &Map<String, Value>) -> Result<()> 
     crate::commands::check_keys(
         "tool_run",
         args,
-        &["tool", "params", "falloffs", "action_center"],
+        &["tool", "params", "falloffs", "action_center", "events"],
     )?;
     let falloffs = falloff_list(args.get("falloffs"))?;
     let context = action_center(args.get("action_center"))?;
@@ -2476,6 +2509,9 @@ fn tool_run_with(
         Command::Preview(p)
     };
     e.dispatch(configure)?;
+    if let Some(events) = args.get("events").filter(|v| !v.is_null()) {
+        send_kit_events(e, tool, events)?;
+    }
     // Primitives and Smooth Shift/Thicken commit a numeric stage with Apply;
     // the other tools commit their live preview on Drop.
     if tool.is_primitive() || tool.is_smooth_shift() {

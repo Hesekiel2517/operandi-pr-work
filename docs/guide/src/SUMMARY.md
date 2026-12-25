@@ -266,6 +266,7 @@
         - [Mesh operations](kits/mesh-operations.md)
             - [Whole meshes](kits/mesh-packet.md)
         - [Modeling tools](kits/tools.md)
+        - [Tools that react to clicks](kits/click-tools.md)
         - [Item kinds](kits/items.md)
         - [Kit materials](kits/materials.md)
         - [Reading the scene](kits/scene-data.md)

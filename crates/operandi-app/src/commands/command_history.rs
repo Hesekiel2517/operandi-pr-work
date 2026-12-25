@@ -114,7 +114,7 @@ impl Default for CommandHistory {
 }
 
 impl CommandHistory {
-    fn now(&self) -> f64 {
+    pub(crate) fn now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
     }
 }

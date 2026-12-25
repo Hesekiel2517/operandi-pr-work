@@ -233,7 +233,12 @@ the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
 and `radial_handle`...); an option the tool doesn't have is refused.
 
 `tool_run kit.<kit id>.<tool id>` runs a kit's `[[tool]]` while the kit is
-on; `params` holds the tool's own values by key.
+on; `params` holds the tool's own values by key. A kit tool that reacts to
+clicks and keys (`events` in its manifest) also takes `events`, a list of
+what the pointer and the keyboard do: `{"kind": "press", "position": [x, y,
+z]}`, `drag`, `release` and `{"kind": "key", "key": "backspace"}`, with what
+the tool reads beside them (`hit`, `handle`, `shift`...). While such a tool
+is on, the command `tool.event <tool> {[...]}` sends it the same list.
 
 `tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
 across each ring in one undo step. Its options go in `params.slice` and
@@ -349,6 +354,9 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`operandi.command.query`** — Read the commands as JSON. With name, one command in full: name, area, help, usage, example, aliases, args (what a typed line takes: name, type, choices, unit, default, required), json_args (what it takes without a window: name, type, required, help), class (undoable, UI, side effect or quiet), query and headless. Otherwise a list of names; filter keeps the ones in that area or with that word in their name. Commands a kit writes as [[command]] are in it; its [[python.command]] ones are not.
   - `name` (string): One command, by name or alias.
   - `filter` (string): An area (command.list shows them) or part of a name.
+- **`tool.event`** — Use a kit's event tool that is on (tool.set starts it) as the pointer and the keyboard would, one event after the other; every answer of the kit is there when the command returns. A press, its drags and its release are one undo step.
+  - `tool` (string, required): The tool, as kit.<kit id>.<tool id>.
+  - `events` (array, required): Objects with kind (press, drag, release or key) and what the tool reads of: position [x, y, z] (world metres; left out, it is snapped, hit.position or plane), snapped, plane, hit {item, polygon, position, normal}, ray {origin, direction}, screen [x, y], handle (the id of a mark the tool drew), button (left), key (one of the tool's keys), shift, control, alt, command. A press needs its release.
 - **`operandi.tool.query`** — Read the open tool as JSON, or null with no tool: name (stays the same when the label is reworded), label, preset (the tool preset's id, or null), armed (waiting for its first click), error (why there is no preview, or null), values (as its Properties hold them; null for a tool with none), falloffs [{type, mix, values}], action_center and symmetry (as operandi.actionCenter.query and operandi.symmetry.query answer). No arguments.
 - **`operandi.actionCenter.query`** — Read the Action Center as JSON: name (the menu's name, or null for a mixed pair), center_mode, axis_mode, center [x, y, z] in world metres, axes (the X, Y and Z axes as world directions), and groups [{item, center, axes}], one per piece that moves about its own centre (Local) or per item in Items mode. With a transform tool open these are that tool's; otherwise the ones Move would start with. With nothing to act on, center and axes are null and reason says why. No arguments.
 - **`operandi.falloff.weights`** — Read the whole falloff stack's weight for every point of a mesh, in point order, or null with no falloff.

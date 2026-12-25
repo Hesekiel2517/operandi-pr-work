@@ -160,9 +160,9 @@ Everything about one command, as a dict: name, area, help, about, usage, example
 
 Grows, shrinks, loops ... the current component selection, as the MCP bridge's selection_op does (op "grow", "shrink", "loop", ...).
 
-### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None)`
+### `operandi.tool_run(tool, params=None, falloffs=None, action_center=None, events=None)`
 
-Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}).
+Runs an interactive tool once on the current selection and drops it (one undo step): activate, set params, apply. Parameters not given take the tool's Reset values. Same tools and params as the MCP bridge's tool_run, e.g. tool_run("edge.chamfer", {"chamfer": {"offset": 0.01}}) or tool_run("Bevel", {"inset": 0.02, "shift": 0.01}). A kit's tool that reacts to clicks also takes events, e.g. [{"kind": "press", "position": [0, 0, 0]}, {"kind": "release", "position": [0, 0, 0]}].
 
 ### `operandi.meshop_set(op, values)`
 

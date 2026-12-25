@@ -29,6 +29,7 @@ protocols are in core's [`kits/`](../../../operandi-core/src/kits/README.md).
 - `kit_tool_commands.rs`: starting a kit's `[[tool]]` and its place in the
   Kits menu. Its previews run from `kit_worker/live_tools.rs`; the panel is
   `tools/kit_tool_form.rs`, the handles `viewport/kit_tool_handles.rs`.
+  A tool with `events` gets its clicks from `viewport/kit_event_tool.rs`.
 - `kit_picture.rs`: keeps a broken kit picture from taking the app down.
 
 ## Testing

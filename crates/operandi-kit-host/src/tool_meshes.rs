@@ -3,9 +3,13 @@
 //! While a live tool's values change its mesh doesn't, so the worker gets
 //! it once and keeps it until Operandi says it is done with it.
 use crate::evaluation::EvaluationPort;
+use operandi_core::kit_tool_events::{EventAnswer, EventCall};
 use operandi_core::kit_tools::{Call, Input};
+use operandi_kit_api::fixture::EvaluationKind;
+use operandi_kit_api::tool_event::{pack, unpack};
+use operandi_kit_worker::pages::PageRead;
 use serde_json::json;
-use std::sync::{Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 pub(crate) struct ToolMeshes {
     port: EvaluationPort,
@@ -20,7 +24,20 @@ struct Sent {
     /// Its packet's size, which says how long the kit may take.
     size: usize,
     /// Any function of the kit, to say that the mesh can go.
+    kind: EvaluationKind,
     callback: String,
+}
+
+/// An event's answer after its text.
+struct Meshes {
+    answer: PageRead,
+    start: usize,
+}
+
+impl AsRef<[u8]> for Meshes {
+    fn as_ref(&self) -> &[u8] {
+        &self.answer.as_ref()[self.start..]
+    }
 }
 
 impl ToolMeshes {
@@ -35,39 +52,81 @@ impl ToolMeshes {
         self.sent.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The packet to send for `input` and its size. Empty when the worker
+    /// has it.
+    fn packet(&self, input: &Input) -> Result<(Vec<u8>, usize), String> {
+        let sent = self.sent();
+        if let Some(sent) = sent.iter().find(|sent| sent.basis == input.basis) {
+            return Ok((Vec::new(), sent.size));
+        }
+        drop(sent);
+        let packet = input.packet()?;
+        let size = packet.len();
+        Ok((packet, size))
+    }
+
+    /// The worker has `input` now.
+    fn arrived(&self, input: &Arc<Input>, size: usize, by: (EvaluationKind, &str)) {
+        let mut sent = self.sent();
+        if sent.iter().all(|sent| sent.basis != input.basis) {
+            sent.push(Sent {
+                basis: input.basis,
+                input: Arc::downgrade(input),
+                size,
+                kind: by.0,
+                callback: by.1.to_owned(),
+            });
+        }
+    }
+
     /// Runs the tool's function and waits for its mesh.
     pub(crate) fn run(&self, call: &Call) -> Result<Box<dyn AsRef<[u8]>>, String> {
-        let basis = call.input.basis;
-        let known = self
-            .sent()
-            .iter()
-            .find(|sent| sent.basis == basis)
-            .map(|sent| sent.size);
-        let (packet, size) = match known {
-            Some(size) => (Vec::new(), size),
-            None => {
-                let packet = call.input.packet()?;
-                let size = packet.len();
-                (packet, size)
-            }
-        };
+        const KIND: EvaluationKind = EvaluationKind::Mesh;
+        let (packet, size) = self.packet(&call.input)?;
         let arguments = json!({
             "values": call.values,
             "seconds": call.time,
-            "tool": { "input": basis, "context": call.context },
+            "tool": { "input": call.input.basis, "context": call.context },
         });
         let made = self
             .port
-            .run_mesh(&call.callback, arguments, packet, size)?;
-        if known.is_none() {
-            self.sent().push(Sent {
-                basis,
-                input: std::sync::Arc::downgrade(&call.input),
-                size,
-                callback: call.callback.clone(),
-            });
-        }
+            .run_mesh(KIND, &call.callback, arguments, packet, size)?;
+        self.arrived(&call.input, size, (KIND, &call.callback));
         Ok(Box::new(made))
+    }
+
+    /// Tells an event tool's function about an event and waits for what it
+    /// answers.
+    pub(crate) fn run_event(&self, call: &EventCall) -> Result<EventAnswer, String> {
+        const KIND: EvaluationKind = EvaluationKind::ToolEvent;
+        let (mesh, size) = match &call.input {
+            Some(input) => self.packet(input)?,
+            None => (Vec::new(), 0),
+        };
+        let told = json!({
+            "values": call.values,
+            "seconds": call.time,
+            "input": call.input.as_ref().map(|input| input.basis),
+            "context": call.context,
+            "event": call.event,
+            "state": call.last.state,
+        });
+        let packet = pack(&told.to_string(), &mesh);
+        let size = size.max(packet.len());
+        let answer = self
+            .port
+            .run_mesh(KIND, &call.callback, json!({}), packet, size)?;
+        if let Some(input) = &call.input {
+            self.arrived(input, size, (KIND, &call.callback));
+        }
+        let (step, meshes) = unpack(answer.as_ref())?;
+        let step =
+            serde_json::from_str(step).map_err(|e| format!("its answer was refused: {e}"))?;
+        let start = answer.as_ref().len() - meshes.len();
+        Ok(EventAnswer {
+            step,
+            bytes: Box::new(Meshes { answer, start }),
+        })
     }
 
     /// Lets the worker drop what no preview needs. Never waits.
@@ -79,8 +138,11 @@ impl ToolMeshes {
         drop(sent);
         if let Some(any) = done.first() {
             let numbers: Vec<u64> = done.iter().map(|sent| sent.basis).collect();
-            self.port
-                .tell(&any.callback, json!({ "tool": { "forget": numbers } }));
+            self.port.tell(
+                any.kind,
+                &any.callback,
+                json!({ "tool": { "forget": numbers } }),
+            );
         }
     }
 }

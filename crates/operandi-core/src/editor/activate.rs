@@ -55,6 +55,12 @@ impl Editor {
             self.activate_on_meshes(t, &targets)?;
             return Ok(AfterCommand::BumpRevision);
         }
+        if let Tool::Kit(tool) = t
+            && tool.hears_events()
+        {
+            self.activate_event_tool(tool)?;
+            return Ok(AfterCommand::BumpRevision);
+        }
         // A Backdrop is moved, rotated and scaled like any item (BD-41),
         // whatever the selection mode: its transform tools switch to Item
         // mode (Jason, 2026-11-04). It has no components to keep.
@@ -97,6 +103,7 @@ impl Editor {
             applied: false,
             preview_error: None,
             kit_waiting: Vec::new(),
+            kit_events: Default::default(),
             point_copy_drag: false,
             pivots: Default::default(),
             morph_on_base: false,
