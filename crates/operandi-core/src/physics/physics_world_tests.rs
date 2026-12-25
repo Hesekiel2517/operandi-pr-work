@@ -104,6 +104,12 @@ fn add_set_and_undo_are_one_step_each() {
         &format!("operandi.physics.world.set item:{w} attr:drop value:null"),
     );
     assert_eq!(settings(&e, w), json!({}));
+    // An object typed on the line: the tokenizer takes its braces off.
+    ok(
+        &mut e,
+        &format!(r#"operandi.physics.world.set item:{w} attr:sides value:{{"maxX":true}}"#),
+    );
+    assert_eq!(settings(&e, w), json!({ "sides": { "maxX": true } }));
     let query: Value = serde_json::from_str(
         &command_line::run_line(&mut e, "operandi.physics.query")
             .unwrap()

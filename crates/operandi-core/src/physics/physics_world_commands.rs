@@ -93,10 +93,14 @@ fn items_arg(e: &Editor, a: &Args) -> Result<Vec<u64>> {
 }
 
 /// A command line's word as the JSON it spells (`0.25`, `true`, `[1,2]`,
-/// `null`), else as the word itself.
+/// `null`), else as the word itself. The line's tokenizer takes the outer
+/// braces off a group (`value:{"maxX":true}` comes as `"maxX":true`), so
+/// what reads as an object's inside is one.
 fn parsed(value: Value) -> Value {
     match value {
-        Value::String(s) => serde_json::from_str(&s).unwrap_or(Value::String(s)),
+        Value::String(s) => serde_json::from_str(&s)
+            .or_else(|_| serde_json::from_str::<Value>(&format!("{{{s}}}")))
+            .unwrap_or(Value::String(s)),
         v => v,
     }
 }
