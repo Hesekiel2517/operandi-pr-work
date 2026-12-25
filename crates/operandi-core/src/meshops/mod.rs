@@ -82,6 +82,7 @@ pub mod meshop_mdd;
 pub mod meshop_morph_influence;
 pub(crate) mod meshop_part_tag;
 pub(crate) mod meshop_pen_slice;
+pub mod meshop_point_cache;
 pub(crate) mod meshop_polygon_bevel;
 pub(crate) mod meshop_polygon_type;
 pub(crate) mod meshop_primitive_slice;

@@ -5,6 +5,9 @@
   or feel only part of gravity.
 - **LXO import** brings Modo's damping and Affected by Gravity across, and
   Modo soft bodies come in as Soft Bodies.
+- A Modo scene saved after a soft-body simulation plays the soft body's
+  points as Modo computed them, through a new **Point Cache Playback**
+  row that keeps the points in the scene file.
 
 ## Build log
 
@@ -20,7 +23,14 @@
   swing as in Modo's cache to 3 decimals over 90 frames.
 - `lxo/soft_body_import.rs`: soft bodies as Cloth soft bodies; Bullet's
   stiffness shares, pressure, Pose Match and drag are mapped roughly
-  (reported as approximated, not measured). Modo's per-frame soft-body
-  point cache is still not imported (no scene-embedded point cache).
+  (reported as approximated, not measured).
+- Embedded point cache (`meshops/meshop_point_cache.rs`, scene feature
+  `embedded_point_cache`): frames on `ItemCommon::point_cache`, packed
+  like big meshes' points, found by content digest; the row checks the
+  rest mesh as MDD Playback does. `lxo/sim_cache_import.rs` reads Modo's
+  `mesh`/`tgroup` BAKE with its `3GRP`/`3SRF`/`VRTS` chunks into it.
+  Tests: `a_cached_soft_body_plays_its_points_and_keeps_them_through_a_save`,
+  `a_point_cache_refuses_a_mesh_that_changed`. Not yet: embedding or
+  saving out an `.mdd` by command, Alembic and FBX point animation.
 - Test: `modo_damping_gravity_and_soft_bodies_come_in`. Not checked in
   the app GUI.

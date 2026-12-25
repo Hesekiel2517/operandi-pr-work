@@ -99,7 +99,7 @@ fn mesh_item(scene: &Scene, item: u64) -> Result<&Item> {
     Ok(target)
 }
 
-fn rest_signature(mesh: &Mesh) -> String {
+pub(crate) fn rest_signature(mesh: &Mesh) -> String {
     // Exact native coordinates also catch reordering points that are not
     // referenced by a polygon. Stable byte order keeps bindings portable.
     let mut bytes = Vec::new();
@@ -121,9 +121,9 @@ fn rest_signature(mesh: &Mesh) -> String {
     sha256_hex(&bytes)
 }
 
-struct RestSignature(String);
+pub(crate) struct RestSignature(pub(crate) String);
 
-fn cached_rest(mesh: &Shared<Mesh>) -> Arc<RestSignature> {
+pub(crate) fn cached_rest(mesh: &Shared<Mesh>) -> Arc<RestSignature> {
     mesh.derived(|mesh| RestSignature(rest_signature(mesh)))
 }
 

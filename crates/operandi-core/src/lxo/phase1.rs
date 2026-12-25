@@ -462,6 +462,9 @@ fn gather(chunks: &[Chunk<'_>], c: &mut Control<'_>) -> Result<Gathered> {
                 extras.not_utf8 += super::actions::read(ch, &names, &mut extras.actions, c)?;
             }
             b"BAKE" => super::sim_cache_import::read(&mut r, &mut extras.sim_cache, c)?,
+            b"3GRP" | b"3SRF" | b"VRTS" if extras.sim_cache.reading_points() => {
+                super::sim_cache_import::read_points(&mut r, &ch.id, &mut extras.sim_cache, c)?;
+            }
             other => {
                 *skipped_chunks
                     .entry(String::from_utf8_lossy(other).into_owned())
