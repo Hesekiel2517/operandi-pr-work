@@ -1398,6 +1398,7 @@ fn smoothing_json(s: &operandi_core::shading::SmoothingSettings) -> Value {
         "amount": s.amount / 100.,
         "angle": s.angle.to_radians(),
         "crease_by_angle": s.crease_by_angle,
+        "crease_by_hard_edges": s.crease_by_hard_edges,
         "groups": format!("{:?}", s.groups).to_lowercase(),
     })
 }

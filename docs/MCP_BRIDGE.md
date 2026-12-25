@@ -750,6 +750,12 @@ used in the app; `primitive_add` always starts from the Reset values.
 - **`edge.split`** — Split the mesh along the selected edges.
   - `caps` (boolean): Cap Sections: close both sides of a closed loop with a polygon (default false).
   - `gap` (number): Distance between the two sides, in metres (default 0).
+- **`hardedge.select`** — Select the edges marked hard with hardedge.set, or with type soft every edge that isn't, on every selected mesh. Switches to Edges mode. One undo step.
+  - `type` (string): hard (default) or soft.
+  - `mode` (string): set (default) replaces the edge selection; add or remove changes it.
+- **`hardedge.set`** — Mark edges hard or soft on every selected mesh, one undo step. Smooth shading breaks at hard edges with no normal map needed; a vertex normal map wins over them. Edges mode: the selected edges. Vertices mode: every edge touching a selected point. Polygons mode: the selection's outline goes hard (or soft) and the edges inside go soft, leaving the mesh's own border alone. Nothing selected, or Items mode: every edge; in Polygons mode with nothing selected every polygon counts, so every inside edge goes soft.
+  - `type` (string): hard (default) or soft.
+  - `mode` (string): Which edges: default or auto, by the selection as described.
 - **`edge.spinQuads`** — Spin the selected edges. No arguments.
 - **`edge.join`** — Join the selected edges in pairs, by selection order from the last one back.
   - `average` (boolean): At their average position (true) or not (false, default).
@@ -2466,6 +2472,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `amount` (number): How far corners bend toward the averaged normal: 0 flat, 1 fully smooth (the default); -1..2 allowed.
   - `angle` (number): Smoothing angle, radians: neighbouring polygons within this angle blend (default 40° = 0.698).
   - `crease_by_angle` (boolean): Off blends every connected polygon (creases only from groups); default true.
+  - `crease_by_hard_edges` (boolean): Smoothing breaks at hard edges (hardedge.set); default true.
   - `groups` (string): Smoothing groups: "off", "crease" (default) or "force".
 - **`operandi.shader.tree`** — Read the Shader Tree as JSON: layers [{layer, parent, depth, name, type, enable, library, tag_type and tag (Material Groups), kit (a kit's material kind)}], top row first. The ids work with layer: arguments (operandi.shader.create, operandi.shader.addGroup, item.channel, mask.setPTag). No arguments.
 - **`Center`** — Center selection mode. No arguments.
