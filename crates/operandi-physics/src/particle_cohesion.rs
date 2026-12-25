@@ -18,14 +18,17 @@ pub(crate) const REACH: f32 = 0.25;
 /// towards touching. The pair's cohesion is the mean of its two
 /// particles' (either one sticky is enough); times the cross-section of
 /// the smaller particle it gives the pull in newtons, so a particle
-/// hangs under another when `cohesion · π r²` beats its weight. The
-/// pull never moves a pair closer than touching in one substep (Keep
-/// Apart does the rest), and with the same pull as the load the
-/// system's Friction holds it against sliding (Coulomb). Asleep and
-/// stuck particles don't move but hold others. The pair's velocity
-/// change also moves it this substep, since the move is done already.
-/// Pairs are taken in order of index, so the result is the same on
-/// every run.
+/// hangs under another when `cohesion · π r²` beats its weight. A pair
+/// ends the substep closing no faster than brings it to touching (Keep
+/// Apart does the rest): faster closing is taken out, like a sticky
+/// contact that doesn't bounce. With the same pull as the load the
+/// system's Friction holds the pair against sliding (Coulomb). A
+/// particle takes the mean of its pairs' pulls, like Keep Apart's
+/// pushes, so a crowd can't squash itself into a lump, and the sum of
+/// their holds. Asleep and stuck particles don't move but hold others.
+/// The velocity change also moves the particle this substep, since the
+/// move is done already. Every pair reads the particles as they came
+/// in, so the result is the same on every run.
 pub(crate) fn cohere(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
     let n = p.len();
     if n < 2 || s.radius <= 0.0 || !(h > 0.0 && h.is_finite()) {
@@ -62,6 +65,9 @@ pub(crate) fn cohere(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
     for (i, q) in p.positions.iter().enumerate() {
         grid.entry(key(*q)).or_default().push(i);
     }
+    let mut change = vec![[0.0f32; 3]; n];
+    let mut grip = vec![[0.0f32; 3]; n];
+    let mut count = vec![0u32; n];
     for i in 0..n {
         let [cx, cy, cz] = key(p.positions[i]);
         for d in 0..27i64 {
@@ -73,50 +79,66 @@ pub(crate) fn cohere(s: &ParticleSystemDesc, p: &mut ParticleFrame, h: f32) {
                 let c = 0.5 * (cohesion[i] + cohesion[j]);
                 if c > 0.0 {
                     let r = (radius[i], radius[j]);
-                    hold_pair(p, (i, j), (give[i], give[j]), (c, r, s.friction), h);
+                    let pair = (give[i], give[j]);
+                    if let Some((pull, hold)) = hold_pair(p, (i, j), pair, (c, r, s.friction), h) {
+                        change[i] = add(change[i], scale(pull, give[i]));
+                        change[j] = sub(change[j], scale(pull, give[j]));
+                        grip[i] = add(grip[i], scale(hold, give[i]));
+                        grip[j] = sub(grip[j], scale(hold, give[j]));
+                        count[i] += 1;
+                        count[j] += 1;
+                    }
                 }
             }
         }
+    }
+    // Like Keep Apart, a particle takes the mean of its pairs, so a crowd
+    // doesn't pull itself into one spot faster than Keep Apart parts it.
+    for i in 0..n {
+        if count[i] == 0 {
+            continue;
+        }
+        let v = add(scale(change[i], 1.0 / count[i] as f32), grip[i]);
+        p.velocities[i] = add(p.velocities[i], v);
+        p.positions[i] = add(p.positions[i], scale(v, h));
     }
 }
 
 /// The pull and the hold of one pair `(i, j)` whose shares are `give`,
 /// with cohesion `c`, radii `r` and Friction `mu`.
 fn hold_pair(
-    p: &mut ParticleFrame,
+    p: &ParticleFrame,
     (i, j): (usize, usize),
     (gi, gj): (f32, f32),
     (c, r, mu): (f32, (f32, f32), f32),
     h: f32,
-) {
+) -> Option<(Vec3, Vec3)> {
     let gap = sub(p.positions[j], p.positions[i]);
     let d = length(gap);
     let touch = r.0 + r.1;
     // On one spot Keep Apart parts them first.
     if d >= touch * (1.0 + REACH) || d <= f32::EPSILON {
-        return;
+        return None;
     }
     let normal = scale(gap, 1.0 / d);
     let pull = c * std::f32::consts::PI * r.0.min(r.1).powi(2) * h;
     let pair_mass = 1.0 / (gi + gj);
     let relative = sub(p.velocities[j], p.velocities[i]);
     let apart = dot(relative, normal);
-    // The speed that closes the gap in this substep, and no faster.
-    let closing = -(d - touch).max(0.0) / h;
-    let along = ((apart - closing) * pair_mass).clamp(0.0, pull);
+    // Closing no faster than brings it to touching (0 once it touches).
+    let closing = ((touch - d) / h).min(0.0);
+    let along = ((apart - closing) * pair_mass).min(pull);
     let sliding = sub(relative, scale(normal, apart));
     let slide = length(sliding);
     let across = (slide * pair_mass).min(mu * pull);
-    let mut push = scale(normal, along);
-    if slide > f32::EPSILON {
-        push = add(push, scale(sliding, across / slide));
-    }
-    // `push` is what i takes from j: i towards j, j back.
-    let (vi, vj) = (scale(push, gi), scale(push, -gj));
-    p.velocities[i] = add(p.velocities[i], vi);
-    p.velocities[j] = add(p.velocities[j], vj);
-    p.positions[i] = add(p.positions[i], scale(vi, h));
-    p.positions[j] = add(p.positions[j], scale(vj, h));
+    let hold = if slide > f32::EPSILON {
+        scale(sliding, across / slide)
+    } else {
+        [0.0; 3]
+    };
+    // What i takes from j (i towards j, j back): the pull along the
+    // normal, and the hold across it.
+    Some((scale(normal, along), hold))
 }
 
 fn add(a: Vec3, b: Vec3) -> Vec3 {

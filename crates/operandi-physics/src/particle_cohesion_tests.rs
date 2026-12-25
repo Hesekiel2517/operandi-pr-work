@@ -116,3 +116,44 @@ fn a_sticky_pour_heaps_up_instead_of_spreading() {
     assert!(wet_top > dry_top + RADIUS, "{wet_top} vs {dry_top}");
     assert!(wet_wide < dry_wide, "{wet_wide} vs {dry_wide}");
 }
+
+/// A pour of many light, small sticky particles (foam bubbles) stays
+/// about as far apart as dry ones: the pull of a crowd doesn't beat Keep
+/// Apart and squash it into a few lumps.
+#[test]
+fn a_crowd_of_sticky_bubbles_does_not_squash_into_lumps() {
+    let r = 0.0012;
+    let spacing = |c: f32| {
+        let mut e = one(200, [0.0, 0.05, 0.0], &[(COHESION, c)]);
+        e.burst = 0;
+        e.rate = 480.0;
+        e.end = 30;
+        e.speed = 0.05;
+        e.spread = 1.0;
+        let mut setup = scene(vec![e]);
+        let s = &mut setup.particles[0];
+        s.radius = r;
+        s.mass = 1e-7;
+        s.drag = 4.0;
+        s.max_particles = 10_000;
+        let p = run(setup, 36);
+        let n = p.len();
+        assert!(n > 400, "{n}");
+        let mut nearest = vec![f32::MAX; n];
+        for i in 0..n {
+            for j in i + 1..n {
+                let d = (0..3)
+                    .map(|k| (p.positions[i][k] - p.positions[j][k]).powi(2))
+                    .sum::<f32>()
+                    .sqrt();
+                nearest[i] = nearest[i].min(d);
+                nearest[j] = nearest[j].min(d);
+            }
+        }
+        nearest.sort_by(f32::total_cmp);
+        nearest[n / 2] / (2.0 * r)
+    };
+    let dry = spacing(0.0);
+    let wet = spacing(2.0);
+    assert!(wet > 0.8 * dry, "{wet} vs {dry} of touching");
+}
