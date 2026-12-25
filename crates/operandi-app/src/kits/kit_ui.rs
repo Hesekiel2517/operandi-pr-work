@@ -14,10 +14,11 @@ use crate::app_menu::{Entry, Menu, line_action};
 use crate::menu_forms::Maker;
 use crate::unavailable::Gate;
 use crate::*;
+use operandi_core::command_registry::{Arg, ArgType, Unit};
 use operandi_core::command_runtime::CommandState;
 use operandi_core::kit_folder::{FoundKit, KitState};
 use operandi_core::kit_manifest::{
-    KITS_MENU, MenuDecl, PANEL_STATUS, PanelButton, PanelField, PythonDecl,
+    KITS_MENU, MenuDecl, PANEL_STATUS, PanelButton, PanelField, PythonCommandDecl, PythonDecl,
 };
 use operandi_core::kit_panel::{self, KitPanel};
 use operandi_core::kits::kit_setting_rows;
@@ -46,7 +47,9 @@ pub(crate) struct KitUi {
     /// (kit_tool_commands.rs).
     pub(crate) tool_pictures: std::collections::BTreeMap<String, String>,
     /// The `[[python.command]]`s of the kits that are on, by full name.
-    python_commands: std::collections::BTreeSet<String>,
+    python_commands: std::collections::BTreeMap<String, PythonCommandDecl>,
+    /// The names of the kits that are on, by id.
+    names: std::collections::BTreeMap<String, String>,
     /// The kits' own keys (kit_keys.rs).
     pub(crate) keys: Vec<super::kit_keys::KitKey>,
     pub(crate) panel_revision: u64,
@@ -62,6 +65,23 @@ pub(crate) struct KitUi {
     auto_due: std::collections::BTreeSet<String>,
     /// Edits on a kit's Preferences page during a press.
     pub(crate) setting_edits: super::kit_setting_page::Edits,
+}
+
+impl KitUi {
+    /// The name of kit `id` when it is on, else its id.
+    pub(crate) fn name_of(&self, id: &str) -> String {
+        self.names.get(id).map_or(id, String::as_str).to_owned()
+    }
+
+    /// The `[[python.command]]`s that work without arguments, by the line
+    /// that runs them, with their labels. The others get theirs from the
+    /// kit's own panel.
+    pub(crate) fn lone_python_commands(&self) -> impl Iterator<Item = (&String, &str)> {
+        let commands = self.python_commands.iter();
+        commands
+            .filter(|(_, c)| c.args.is_empty())
+            .map(|(line, c)| (line, c.label.as_str()))
+    }
 }
 
 /// The key of the Browse… button beside file value `key`.
@@ -268,9 +288,53 @@ pub(crate) fn panel_sections(p: &KitPanel) -> (Vec<form::panel::Section>, form::
     (sections, values)
 }
 
+/// An argument of the command a panel button runs.
+pub(crate) struct Takes {
+    pub(crate) name: String,
+    /// Its type and unit. A `[[python.command]]`'s arguments have none:
+    /// they get the panel's value as it is (docs/KITS.md).
+    typed: Option<(ArgType, Unit)>,
+}
+
+impl Takes {
+    /// The arguments of a command that types them.
+    fn typed(args: &[Arg]) -> Vec<Self> {
+        let takes = |a: &Arg| Self {
+            name: a.name.to_owned(),
+            typed: Some((a.ty, a.unit)),
+        };
+        args.iter().map(takes).collect()
+    }
+
+    /// A Python command's arguments, by name alone.
+    pub(crate) fn untyped(names: &[String]) -> Vec<Self> {
+        let takes = |name: &String| Self {
+            name: name.clone(),
+            typed: None,
+        };
+        names.iter().map(takes).collect()
+    }
+}
+
+/// Field `f`'s value `v` as an argument of type `typed` reads it, where the
+/// panel keeps it another way: a percentage as shown (50) where a command
+/// takes a fraction (0.5), a choice as its index where a command takes a
+/// name. `None`: the value as it is.
+fn typed_text(f: &PanelField, v: &Value, typed: Option<(ArgType, Unit)>) -> Option<String> {
+    match (f.kind.as_str(), typed?) {
+        ("percent", (_, Unit::Percent)) => Some((v.as_f64()? / 100.).to_string()),
+        ("choice", (ArgType::Choice(names), _)) => {
+            let shown = f.choices.get(usize::try_from(v.as_u64()?).ok()?)?;
+            let name = names.iter().find(|n| n.eq_ignore_ascii_case(shown))?;
+            Some((*name).to_owned())
+        }
+        _ => None,
+    }
+}
+
 /// The line a panel button runs: its own line, plus the panel's values
 /// for the arguments that command takes and the line doesn't give.
-pub(crate) fn button_line(p: &KitPanel, index: usize, takes: &[String]) -> Option<String> {
+pub(crate) fn button_line(p: &KitPanel, index: usize, takes: &[Takes]) -> Option<String> {
     let b = p.decl.buttons.get(index)?;
     let mut line = b.command.trim().to_owned();
     let given: Vec<String> = line
@@ -279,14 +343,19 @@ pub(crate) fn button_line(p: &KitPanel, index: usize, takes: &[String]) -> Optio
         .filter_map(|w| w.split_once(':').map(|(k, _)| k.to_owned()))
         .collect();
     for f in &p.decl.fields {
-        if !takes.contains(&f.key) || given.contains(&f.key) {
+        let Some(arg) = takes.iter().find(|a| a.name == f.key) else {
+            continue;
+        };
+        if given.contains(&f.key) {
             continue;
         }
-        let text = match p.values.get(&f.key) {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Null) | None => String::new(),
-            Some(v) => v.to_string(),
-        };
+        let text = p.values.get(&f.key).map_or_else(String::new, |v| {
+            typed_text(f, v, arg.typed).unwrap_or_else(|| match v {
+                Value::String(s) => s.clone(),
+                Value::Null => String::new(),
+                v => v.to_string(),
+            })
+        });
         line.push_str(&format!(" {}:{{{text}}}", f.key));
     }
     Some(line)
@@ -300,7 +369,8 @@ impl Operandi {
         self.save_kit_panels();
         let mut menus = Vec::new();
         let mut on = std::collections::BTreeSet::new();
-        let mut python_commands = std::collections::BTreeSet::new();
+        let mut python_commands = std::collections::BTreeMap::new();
+        let mut names = std::collections::BTreeMap::new();
         for kit in found {
             let Ok(m) = &kit.manifest else {
                 continue;
@@ -309,8 +379,9 @@ impl Operandi {
                 continue;
             }
             on.insert(m.kit.id.clone());
+            names.insert(m.kit.id.clone(), m.kit.name.clone());
             let python = m.python.iter().flat_map(|p| &p.commands);
-            python_commands.extend(python.map(|c| format!("{}.{}", m.kit.id, c.name)));
+            python_commands.extend(python.map(|c| (format!("{}.{}", m.kit.id, c.name), c.clone())));
             menus.extend(m.menus.iter().map(|d| KitMenu {
                 kit: m.kit.id.clone(),
                 decl: d.clone(),
@@ -343,6 +414,7 @@ impl Operandi {
         self.kit_ui.panel_kits = on;
         self.kit_ui.menus = menus;
         self.kit_ui.python_commands = python_commands;
+        self.kit_ui.names = names;
         self.sync_kit_palettes();
         self.kit_manager.stale();
     }
@@ -398,7 +470,7 @@ impl Operandi {
     pub(crate) fn kit_python_waiting(&self, line: &str) -> Option<CommandState> {
         let head = line.split_whitespace().next()?;
         let (kit, _) = head.split_once('.')?;
-        let waiting = self.kit_ui.python_commands.contains(head)
+        let waiting = self.kit_ui.python_commands.contains_key(head)
             && !self.kit_pythons.running.contains_key(kit);
         waiting.then(|| CommandState::unless(Some(&not_running(kit))))
     }
@@ -543,18 +615,19 @@ impl Operandi {
                 .and_then(|k| k.commands.iter().find(|c| c.name == name))
                 .map(|c| c.args.clone())
         });
-        let takes: Vec<String> = match self
+        let takes: Vec<Takes> = match self
             .kits
             .commands
             .iter()
             .find(|c| c.decl.name.eq_ignore_ascii_case(&head))
         {
-            Some(c) => c.decl.args.iter().map(|a| a.name.clone()).collect(),
-            None => python_args.unwrap_or_else(|| {
-                operandi_core::command_registry::find(&head)
-                    .map(|e| e.args.iter().map(|a| a.name.to_owned()).collect())
-                    .unwrap_or_default()
-            }),
+            Some(c) => Takes::typed(c.entry.args),
+            None => match python_args {
+                Some(names) => Takes::untyped(&names),
+                None => operandi_core::command_registry::find(&head)
+                    .map(|e| Takes::typed(e.args))
+                    .unwrap_or_default(),
+            },
         };
         if let Some(line) = button_line(&p, index, &takes) {
             self.execute(&line);

@@ -389,7 +389,47 @@ pub(crate) fn selop_kind_rows(
             "A group: its rows are under it in the Mesh Stack list. They combine into one \
              selection first, then this row blends it in.",
         ),
+        SelKind::Kit(pick) => kit_rule_rows(ui, pick),
         _ => rule_kind_rows(ui, kind, active_falloff),
+    }
+}
+
+/// The values of a kit's rule, as the kit declares them (KIT-4).
+fn kit_rule_rows(ui: &mut Ui, pick: &mut operandi_core::kits::kit_selection_op::KitPick) {
+    use crate::form::rows;
+    let Some(rule) = pick.rule() else {
+        // UIC-92: the values stay as they are; without the kit there is no
+        // form for them.
+        rows::note(
+            ui,
+            &format!(
+                "This selection needs the kit {} on. Its values are kept.",
+                pick.kit
+            ),
+        );
+        return;
+    };
+    let defaults = rule.defaults();
+    let mut changes = serde_json::Map::new();
+    for (field, declared) in rule.fields().iter().zip(&rule.decl().fields) {
+        let key: &str = &field.key;
+        let default = &defaults[key];
+        plain_field_row(
+            ui,
+            &field.kind,
+            &FieldRow {
+                key,
+                label: &field.label,
+                value: pick.values.get(key).unwrap_or(default),
+                default,
+                tip: declared.hint.as_deref().unwrap_or(&field.label),
+            },
+            &mut changes,
+        );
+    }
+    pick.values.extend(changes);
+    if let Some(hint) = &rule.decl().hint {
+        rows::note(ui, hint);
     }
 }
 

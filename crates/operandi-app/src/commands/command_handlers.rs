@@ -2488,6 +2488,9 @@ fn snapping_and_view_phrases(r: &mut Commands) {
         }));
     });
     on_words(r, &["Falloff"], |a, c| {
+        if operandi_core::kit_falloffs::is_name(c.rest) {
+            return a.choose_kit_falloff(c.rest);
+        }
         let falloff = match c.rest.to_ascii_lowercase().as_str() {
             "linear" => Some(a.editor.linear_falloff_preset.into()),
             "radial" => Some(a.editor.radial_falloff_preset.into()),

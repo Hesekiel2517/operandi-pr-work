@@ -466,8 +466,8 @@ impl Operandi {
         if !creating {
             return false;
         }
-        let plane = (self.actual_plane(), self.workplane_center());
-        let Some(point) = self.work_point(p, r, plane.0, plane.1) else {
+        let (plane, center) = self.shape_plane();
+        let Some(point) = self.shape_point(p, r, plane, center) else {
             self.status = "Create: click where the pointer meets the work plane".into();
             return true;
         };
@@ -475,7 +475,7 @@ impl Operandi {
         // VX-CR02: a placed point snaps (after Coordinate Rounding); the
         // points placed so far are targets too.
         self.snap_session = Default::default();
-        let point = self.snap_placement(point, &params.sketch_path, r);
+        let point = self.snap_shape_point(point, &params.sketch_path, r);
         params.sketch_path.push(point);
         let succeeded = self.run_ok(Command::Preview(params));
         self.clear_fields();
@@ -674,7 +674,8 @@ pub(crate) fn vertex_tool_form(tool: Tool, p: &Parameters, f: &mut ToolForm<Para
             if p.sketch_path.is_empty() {
                 f.heading("Click on the work plane to add a point.");
             } else {
-                // Create's X/Y/Z fields edit the last clicked point (world).
+                // Create's X/Y/Z fields edit the last clicked point, along the
+                // work plane's axes (WPT-10).
                 vec3(
                     f,
                     "create_point",

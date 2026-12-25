@@ -22,7 +22,7 @@ pub mod item;
 mod reply;
 #[cfg(test)]
 mod tests;
-pub use reply::{Applied, Picked, apply};
+pub use reply::{Applied, Picked, apply, picked};
 
 /// A mesh linked to a step, already in the space of the step's item.
 pub struct LinkedMesh {
