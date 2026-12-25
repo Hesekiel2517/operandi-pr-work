@@ -145,6 +145,29 @@ struct Node {
     bounds: Bounds,
     children: Children,
 }
+
+fn visit_ray_leaves(
+    nodes: &[Node],
+    node: usize,
+    origin: DVec3,
+    direction: DVec3,
+    far: f64,
+    visit: &mut impl FnMut(std::ops::Range<usize>),
+) {
+    let Some(node) = nodes.get(node) else {
+        return;
+    };
+    if node.bounds.entry(origin, direction, far).is_none() {
+        return;
+    }
+    match &node.children {
+        Children::Leaf(range) => visit(range.clone()),
+        Children::Branch(a, b) => {
+            visit_ray_leaves(nodes, *b, origin, direction, far, visit);
+            visit_ray_leaves(nodes, *a, origin, direction, far, visit);
+        }
+    }
+}
 /// One item's share of the picking surface, in world space, with its own
 /// bounds tree. Kept per item so that editing one mesh rebuilds only that
 /// mesh's part, not every mesh in the scene (bug report "Lag after
@@ -255,6 +278,22 @@ impl Placed {
             ),
             None => (o, d, camera::TRIANGLE_HIT_LEAST),
         }
+    }
+    fn visit_crossings(&self, o: DVec3, d: DVec3, far: f64, mut visit: impl FnMut(u32, f64)) {
+        let (o, d, least) = self.ray(o, d);
+        let part = &self.part;
+        visit_ray_leaves(&part.nodes, 0, o, d, far, &mut |range| {
+            for triangle in &part.triangles[range] {
+                let [a, b, c] = part.triangle_points(triangle);
+                let hit = camera::triangle_hit_over(o, d, a, b, c, least)
+                    .or_else(|| camera::triangle_hit_over(o, d, a, c, b, least));
+                if let Some(at) = hit
+                    && at <= far
+                {
+                    visit(triangle.face, at);
+                }
+            }
+        });
     }
     /// A point of the part in the world.
     fn world(&self, p: DVec3) -> DVec3 {
@@ -434,6 +473,53 @@ type Warming = std::sync::Arc<std::sync::OnceLock<Option<std::sync::Arc<Part>>>>
 /// edits aren't slowed by it.
 const WARM_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
 impl SurfaceCache {
+    /// Lets go of the open copies of packed meshes (`MeshSlot::has_spare_open`)
+    /// in the items the kept surfaces and parts were built from, as
+    /// `Editor::shed_open_copies` does for the scene: a copy of the item's
+    /// data, equal to it, without the open form. Otherwise the surfaces
+    /// keep every packed mesh's open form alive (huge-scene E3e: 1,937 of
+    /// 2,003 meshes on scene b). Says how many items it copied.
+    ///
+    /// An item the scene still holds unchanged is replaced by the scene's
+    /// own handle, so the cache's per-frame comparisons stay pointer checks
+    /// (a copy of its own made every orbit frame compare item contents:
+    /// 3 -> 8-12 s on scene b's orbit).
+    pub fn shed_open_copies(&self, scene: &Scene) -> usize {
+        let mut shed = 0;
+        let mut one = |item: &mut operandi_core::Item| {
+            if item.mesh.has_spare_open() {
+                *item = match scene.item(item.id) {
+                    Some(now) if now == item && !now.mesh.has_spare_open() => now.clone(),
+                    _ => item.deep_copy(),
+                };
+                shed += 1;
+            }
+        };
+        for (picked, _) in self.entry.borrow_mut().iter_mut() {
+            picked.items.iter_mut().for_each(&mut one);
+        }
+        if let Some(seen) = self.rollover_seen.borrow_mut().as_mut() {
+            seen.items.iter_mut().for_each(&mut one);
+        }
+        for kept in self.parts.borrow_mut().values_mut() {
+            kept.iter_mut().for_each(|(key, _)| one(&mut key.item));
+        }
+        // Big meshes' parts keep the slot they were built from.
+        let mut slot = |mesh: &mut operandi_core::MeshSlot| {
+            if mesh.has_spare_open() {
+                // A copy of a slot with a packed form leaves the open one.
+                *mesh = mesh.clone();
+                shed += 1;
+            }
+        };
+        for kept in self.shared.borrow_mut().values_mut() {
+            kept.iter_mut().for_each(|(key, ..)| slot(&mut key.mesh));
+        }
+        for (key, _) in self.warming.borrow_mut().iter_mut() {
+            slot(&mut key.mesh);
+        }
+        shed
+    }
     pub fn builds(&self) -> u64 {
         self.builds.get()
     }
@@ -1745,42 +1831,41 @@ impl Surface {
         }
         let d = (b - a) / length;
         for placed in &self.parts {
-            let part = &placed.part;
-            // The segment as the part sees it, the same distances along it.
-            let (a, d, least) = placed.ray(a, d);
-            let mut stack = vec![0usize];
-            while let Some(node) = stack.pop() {
-                let Some(n) = part.nodes.get(node) else {
-                    continue;
-                };
-                if n.bounds.entry(a, d, length).is_none() {
-                    continue;
+            placed.visit_crossings(a, d, length, |face, at| {
+                if at > length * 1e-6 && at < length * (1. - 1e-6) {
+                    out.push((placed.item, face, at / length));
                 }
-                match &n.children {
-                    Children::Leaf(range) => {
-                        for t in &part.triangles[range.clone()] {
-                            let [p, q, r] = part.triangle_points(t);
-                            // Either side: an edge may pass through from behind.
-                            let hit = camera::triangle_hit_over(a, d, p, q, r, least)
-                                .or_else(|| camera::triangle_hit_over(a, d, p, r, q, least));
-                            if let Some(at) = hit
-                                && at > length * 1e-6
-                                && at < length * (1. - 1e-6)
-                            {
-                                out.push((placed.item, t.face, at / length));
-                            }
-                        }
-                    }
-                    Children::Branch(x, y) => {
-                        stack.push(*x);
-                        stack.push(*y);
-                    }
-                }
-            }
+            });
         }
         out.sort_by(|x, y| x.2.total_cmp(&y.2));
         out.dedup_by(|x, y| x.0 == y.0 && x.1 == y.1);
         out
+    }
+    /// All polygon layers under a wireframe paint sample, including back faces.
+    pub(crate) fn paint_through_polygons(
+        &self,
+        camera: &Camera,
+        p: Pos2,
+        r: Rect,
+        only: Option<&[u64]>,
+        mut visit: impl FnMut(u64, u32),
+    ) {
+        let (o, d) = camera.ray(p, r);
+        let far = f64::INFINITY;
+        visit_ray_leaves(&self.nodes, 0, o, d, far, &mut |range| {
+            for &part in &self.order[range] {
+                let placed = &self.parts[part];
+                if only.is_none_or(|only| only.contains(&placed.item)) {
+                    placed.visit_crossings(o, d, far, |face, _| visit(placed.item, face));
+                }
+            }
+        });
+        // Curves and polylines are also polygon elements in selection mode.
+        if !self.lined.is_empty()
+            && let Some((id, element, _)) = self.pick_in(camera, p, r, only)
+        {
+            visit(id, element);
+        }
     }
     /// The polygon under `p` (item, face, distance along the pointer's
     /// ray), ignoring curves and polylines: what Polygon snapping lands on.

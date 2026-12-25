@@ -124,7 +124,7 @@ crates/operandi-app/    egui app: panels, viewport, input, rendering
 ../Operandi-specs       private behavior specs + oracle data (cfg `operandi_specs`)
 kits/hydra/             bundled Hydra renderer kit
 tools/icon-studio/      icon studio (all new icons)
-docs/                   PROGRESS.md, SPECIFICATION_QUESTIONS.md, CODEMAP.md, agents/
+docs/                   notes/, questions/, SPECIFICATION_QUESTIONS.md, CODEMAP.md, agents/
 fixtures/               original test scenes
 development/            local QA builds and output (git-ignored)
 ```
@@ -139,12 +139,14 @@ Find files with [docs/CODEMAP.md](docs/CODEMAP.md) before searching.
    command. No unreachable functions, no buttons with nothing behind them.
 3. One focused test per criterion; bugs become regression tests.
 4. Run the checks. 5. Add the main gesture to the GUI checklist.
-6. Short status entry (a line or two). 7. Move on.
+6. One note file for the PR in `docs/notes/`
+   ([how](docs/notes/README.md)); never edit `PROGRESS.md` or `CHANGELOG.md`.
+7. Move on.
 
 Never call a stub or approximation Modo parity.
 **Gaps in a spec:** never guess what the reference does. Log the question
-in `docs/SPECIFICATION_QUESTIONS.md`, ask the maintainer for research, leave
-that part out (today's behaviour stays), and carry on with the parts that
+in its own file in `docs/questions/` ([how](docs/questions/README.md)), ask
+the maintainer for research, leave that part out (today's behaviour stays), and carry on with the parts that
 are measured. (Contributors: record it in the PR under "Decisions I made".)
 **Time box:** blocked ~45 minutes on one problem? Tell the maintainer in
 three lines: what's blocking, what you tried, what needs deciding.
@@ -176,6 +178,8 @@ Core rules (details, sorted-list rules, icons and fast drags:
   change item state.
 - Every change is a command whose result depends only on the scene and its
   recorded args; ids never reused; new saved data optional and versioned.
+  **Never pick a scene file version**: add a file to
+  `crates/operandi-core/scene-features/`; it gets its number at landing.
 - Preview, commit, undo/redo and save/reopen agree; cancel/errors leave the
   scene unchanged. Buttons, menus, shortcuts and commands share one path.
 - Every new command has a class (UIC-225). Names follow the reference name

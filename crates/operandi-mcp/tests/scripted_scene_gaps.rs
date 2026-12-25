@@ -287,3 +287,27 @@ fn scene_info_reports_undo_steps_the_memory_budget_dropped() {
     let info = call(&mut b, "scene_info", json!({"brief": true})).unwrap();
     assert_eq!(info["undo_dropped"], before - 1);
 }
+
+/// `item_get` says how many polygons a smoothed mesh is drawn and rendered
+/// with, not only how many its cage has.
+#[test]
+fn item_get_counts_a_smoothed_mesh_as_drawn() {
+    let mut b = Bridge::new();
+    call(&mut b, "primitive_add", json!({"shape": "cube"})).unwrap();
+    let mesh = |b: &mut Bridge| call(b, "item_get", json!({})).unwrap()["mesh"].clone();
+    assert!(mesh(&mut b).get("smoothed").is_none());
+    call(
+        &mut b,
+        "subdivision_set",
+        json!({"polygon_type": "catmull_clark", "catmull_clark_level": 2,
+               "catmull_clark_render_level": 3}),
+    )
+    .unwrap();
+    let mesh = mesh(&mut b);
+    assert_eq!(mesh["faces"], 6);
+    // Four quads a side, then each in four.
+    assert_eq!(
+        mesh["smoothed"],
+        json!({"view_faces": 96, "render_faces": 384})
+    );
+}

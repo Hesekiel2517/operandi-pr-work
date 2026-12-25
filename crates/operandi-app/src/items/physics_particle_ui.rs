@@ -37,6 +37,9 @@ const COLLIDE_OFF: &str = "Switch Collide on first";
 const SURFACE_ONLY: &str = "Only a Surface emitter emits from a mesh";
 const EVENTS_ONLY: &str = "Only a Particle Hits or Deaths emitter follows another system";
 const IMPACTS_ONLY: &str = "Only a Body Impacts emitter has a minimum";
+const ELEMENTS_ONLY: &str = "Only an Element Values emitter emits from elements";
+/// Width of the Emit by Value field.
+const VALUE_NAME_WIDTH: f32 = 120.;
 const SIZE_OFF: &str = "A Point, Surface or event emitter has no size";
 
 /// The particle commands' answers (UIC-03): greyed, with the reason, in a
@@ -146,8 +149,10 @@ impl Operandi {
         // UIC-112: each row but the links and the frame range is a
         // channel (physics_emitter_channels.rs).
         let light = |names: &[&str], changed: bool| self.physics_row_light(names, changed);
+        let sources = element_sources(scene);
         crate::form::rows::section(ui, "Emitter", false, |ui| {
             emitter_rows(ui, item.id, &mut next, (&systems, &meshes), &light);
+            element_rows(ui, item.id, &mut next, &sources);
         });
         crate::form::rows::section(ui, "Emission", false, |ui| {
             emission_rows(ui, &mut next, range, &light);
@@ -550,7 +555,7 @@ fn system_rows(
     whole(ui, "Seed", &mut next.seed, 1.0, (0, u32::MAX));
 }
 
-/// Collide, Bounce, Friction, Roll, Die on Hit, Keep Apart.
+/// Collide, Bounce, Friction, Roll, Die on Hit, Push Bodies, Keep Apart.
 fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem, light: RowLights) {
     let new = ParticleSystem::default();
     light(&["particlesCollide"], next.collide != new.collide);
@@ -567,6 +572,14 @@ fn collision_rows(ui: &mut Ui, next: &mut ParticleSystem, light: RowLights) {
         light(&["particlesDieOnHit"], next.die_on_hit != new.die_on_hit);
         crate::option_row::check(ui, "Die on Hit", &mut next.die_on_hit)
             .on_hover_text("A particle dies the moment it hits a body");
+        light(
+            &["particlesPushBodies"],
+            next.push_bodies != new.push_bodies,
+        );
+        crate::option_row::check(ui, "Push Bodies", &mut next.push_bodies).on_hover_text(
+            "Particles push the Dynamic bodies they hit: a hail of balls knocks a light box \
+             over, a stream of grit shoves a crate along",
+        );
     });
     light(&["particlesKeepApart"], next.keep_apart != new.keep_apart);
     crate::option_row::check(ui, "Keep Apart", &mut next.keep_apart)
@@ -627,7 +640,8 @@ fn emitter_rows(
     .response
     .on_hover_text(
         "Point, Sphere, Box and Disc emit from the emitter; Surface from a mesh; \
-         Body Impacts, Particle Hits and Deaths, and Bond Breaks where those happen",
+         Body Impacts, Particle Hits and Deaths, and Bond Breaks where those happen; \
+         Element Values where particles, cloth points or bodies have a value",
     );
     let sized = matches!(
         next.shape,
@@ -707,6 +721,82 @@ fn emitter_rows(
     );
 }
 
+/// What an Element Values emitter can emit from: Particles items, cloths,
+/// Material Bodies, rigid bodies and Dynamics Solvers (all their bodies).
+fn element_sources(scene: &operandi_core::Scene) -> Vec<ItemChoice> {
+    let fits = |i: &&operandi_core::Item| {
+        i.is_particles()
+            || i.cloth().is_some()
+            || i.continuum().is_some()
+            || i.physics_body().is_some()
+    };
+    let solvers = scene
+        .dynamics_solvers()
+        .map(|s| (Some(s.id), format!("All Bodies of {}", s.name)));
+    std::iter::once((None, "Its Own".into()))
+        .chain(
+            (scene.items.iter())
+                .filter(fits)
+                .map(|i| (Some(i.id), i.name.clone())),
+        )
+        .chain(solvers)
+        .collect()
+}
+
+/// Element Values: Elements From, Emit by Value, Inherit Values.
+fn element_rows(ui: &mut Ui, id: u64, next: &mut ParticleEmitter, sources: &[ItemChoice]) {
+    let off = (next.shape != EmitterShape::Elements).then_some(ELEMENTS_ONLY);
+    ui.gated_ui(off, |ui| {
+        let choices: Vec<(Option<u64>, &str)> =
+            sources.iter().map(|(i, n)| (*i, n.as_str())).collect();
+        crate::option_row::choice(
+            ui,
+            &format!("emitter-elements-{id}"),
+            "Elements From",
+            &mut next.events_from,
+            &choices,
+        )
+        .response
+        .on_hover_text(
+            "The particles, cloth points, material points or bodies new particles are born at",
+        );
+        by_value_row(ui, id, next);
+        crate::option_row::check(ui, "Inherit Values", &mut next.inherit_values).on_hover_text(
+            "New particles take their element's values (not the one that made them emit)",
+        );
+    });
+}
+
+/// Emit by Value: a simulation value's name, committed with Enter.
+fn by_value_row(ui: &mut Ui, id: u64, next: &mut ParticleEmitter) {
+    let key = egui::Id::new(("emitter-by-value", id));
+    let shown = next.by_value.clone().unwrap_or_default();
+    let mut text: String = ui.data_mut(|d| d.get_temp(key).unwrap_or(shown));
+    crate::option_row::row(ui, "Emit by Value", |ui| {
+        let r = ui.add(
+            crate::controls::field_edit::singleline(&mut text)
+                .desired_width(VALUE_NAME_WIDTH)
+                .hint_text("a value"),
+        );
+        crate::numeric_tab::register(ui, &r, Some(&text));
+        if r.changed() {
+            ui.data_mut(|d| d.insert_temp(key, text.clone()));
+        }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(key));
+            if crate::numeric_tab::accepted(&r) {
+                let name = text.trim();
+                next.by_value = (!name.is_empty()).then(|| name.to_owned());
+            }
+        }
+    })
+    .response
+    .on_hover_text(
+        "A simulation value a rule sets: each element emits Rate particles per unit of it, \
+         for example burst set to 1 for one frame",
+    );
+}
+
 /// Rate, Burst, Start/End Frame (Auto follows the solver), Lifetime.
 fn emission_rows(
     ui: &mut Ui,
@@ -715,10 +805,10 @@ fn emission_rows(
     light: RowLights,
 ) {
     let new = ParticleEmitter::default();
-    let unit = if next.shape.is_event() {
-        " per event"
-    } else {
-        " /s"
+    let unit = match next.shape {
+        EmitterShape::Elements => " per element",
+        shape if shape.is_event() => " per event",
+        _ => " /s",
     };
     light(&["emitterRate"], next.rate != new.rate);
     number(
@@ -836,6 +926,7 @@ fn system_change(old: &ParticleSystem, new: &ParticleSystem) -> Option<SystemEdi
         (old.roll != new.roll).then_some(SystemEdit::Roll(new.roll)),
         (old.die_on_hit != new.die_on_hit).then_some(SystemEdit::DieOnHit(new.die_on_hit)),
         (old.keep_apart != new.keep_apart).then_some(SystemEdit::KeepApart(new.keep_apart)),
+        (old.push_bodies != new.push_bodies).then_some(SystemEdit::PushBodies(new.push_bodies)),
         (old.display_size != new.display_size).then_some(SystemEdit::DisplaySize(new.display_size)),
         (old.max_particles != new.max_particles)
             .then_some(SystemEdit::MaxParticles(new.max_particles)),
@@ -854,6 +945,9 @@ fn emitter_change(old: &ParticleEmitter, new: &ParticleEmitter) -> Option<Emitte
         (old.extent != new.extent).then_some(EmitterEdit::Extent(new.extent)),
         (old.surface != new.surface).then_some(EmitterEdit::Surface(new.surface)),
         (old.events_from != new.events_from).then_some(EmitterEdit::EventsFrom(new.events_from)),
+        (old.by_value != new.by_value).then_some(EmitterEdit::ByValue(new.by_value.clone())),
+        (old.inherit_values != new.inherit_values)
+            .then_some(EmitterEdit::InheritValues(new.inherit_values)),
         (old.min_impulse != new.min_impulse).then_some(EmitterEdit::MinImpulse(new.min_impulse)),
         (old.rate != new.rate).then_some(EmitterEdit::Rate(new.rate)),
         (old.burst != new.burst).then_some(EmitterEdit::Burst(new.burst)),

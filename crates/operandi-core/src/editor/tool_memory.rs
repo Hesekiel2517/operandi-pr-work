@@ -32,9 +32,13 @@ impl PresetKey for LiveToolMemory {
 }
 
 /// A tool's name in the memory: its variant name, which never changes
-/// meaning (a renamed variant only forgets its old values).
+/// meaning (a renamed variant only forgets its old values). A kit tool's is
+/// its command name.
 pub fn memory_name(tool: Tool) -> String {
-    format!("{tool:?}")
+    match tool {
+        Tool::Kit(tool) => tool.info().name.clone(),
+        tool => format!("{tool:?}"),
+    }
 }
 
 /// The amounts a live tool's own drag sets (`tool_form_haul::OWN_DRAGS`
@@ -114,6 +118,7 @@ impl Parameters {
         p.tweak = rest.tweak;
         p.tweak_plan = rest.tweak_plan;
         p.uv = rest.uv;
+        p.kit_event = rest.kit_event;
         p.relax_session = rest.relax_session;
         p.uv_unwrap_applied = rest.uv_unwrap_applied;
         // Pins hold one mesh's points; Save Constraints keeps them apart.
@@ -133,6 +138,9 @@ impl Parameters {
             return p;
         }
         let mut kept = p.without_amounts();
+        if let Tool::Kit(tool) = tool {
+            kept.kit = tool.start_values(&self.kit);
+        }
         // SW-06: Edge Weight's Weight field starts at its last value (an
         // amount it keeps, unlike other tools' amounts).
         if tool == Tool::EdgeCrease {

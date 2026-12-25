@@ -1,0 +1,208 @@
+//! Two cloths meet (`ClothDesc::push_bodies` on both): a sheet dropped on
+//! another lies on it and weighs it down, a flag can't pass through a
+//! curtain.
+//!
+//! Each cloth meets the others where the frame before left them, held
+//! still (`flip_cloth.rs`'s walls). A point whose move goes through one
+//! of their triangles stops on its side, and a point closer to one than
+//! twice its cloth's Thickness goes out to that, with Coulomb friction
+//! along it. What that took from the point's momentum goes to the other
+//! cloth's points, which take it in the next frame, laden as with sand
+//! (`cloth_grains.rs`): the cloths step one after the other, so a cloth
+//! already stepped this frame can't take it now, and the next frame keeps
+//! the push the same whichever cloth comes first. The push waits in the
+//! cloth's `pushedX/Y/Z` values, so a resumed run gives the same result.
+//!
+//! Own design, provisional: the push is a frame late, and a cloth meets
+//! another's triangles only (a rope doesn't meet cloth yet).
+
+use parry3d::math::Vector;
+
+use super::{ClothRun, ClothWorld};
+use crate::cloth::{ClothFrame, ClothId};
+use crate::flip_cloth::{ClothSheet, ClothWalls};
+use crate::values::PUSHED_AT;
+
+/// Two cloths keep this many Thicknesses apart.
+const GAP_THICKNESSES: f32 = 2.0;
+/// The walls' buckets, in the cloth's mean edge lengths.
+const BUCKET_EDGES: f32 = 2.0;
+/// The bucket when a cloth has no edges, metres.
+const BUCKET: f32 = 0.05;
+/// Shorter than this a move counts as none, metres.
+const TINY: f32 = 1.0e-9;
+
+/// The other cloths one cloth meets this frame, and which cloth each of
+/// the walls' sheets is.
+pub(super) struct Others {
+    walls: ClothWalls,
+    ids: Vec<ClothId>,
+}
+
+impl ClothWorld {
+    /// The cloths other than `run` that it meets, where `start` has them.
+    pub(super) fn others(&self, run: &ClothRun, start: &[ClothFrame]) -> Option<Others> {
+        let d = &run.desc;
+        if !(d.push_bodies && d.collide) || !self.sheets.iter().any(|s| s.cloth == d.id) {
+            return None;
+        }
+        let others: Vec<ClothSheet> = (self.sheets.iter())
+            .filter(|s| s.cloth != d.id)
+            .cloned()
+            .collect();
+        if others.is_empty() {
+            return None;
+        }
+        let edge = if run.edges.is_empty() {
+            BUCKET
+        } else {
+            run.edges.iter().map(|e| e.2).sum::<f32>() / run.edges.len() as f32
+        };
+        let walls = ClothWalls::still(&others, start, (BUCKET_EDGES * edge).max(TINY));
+        (!walls.is_empty()).then(|| Others {
+            walls,
+            ids: others.iter().map(|s| s.cloth).collect(),
+        })
+    }
+
+    /// Keeps the points of `run` off the other cloths after a substep of
+    /// `h` from `prev` to `x`, and keeps what that pushed for them.
+    pub(super) fn meet_cloths(
+        &self,
+        run: &ClothRun,
+        others: &Others,
+        (x, prev): (&mut [Vector], &mut [Vector]),
+        h: f32,
+    ) {
+        let d = &run.desc;
+        let gap = GAP_THICKNESSES * d.thickness.max(TINY);
+        let mut pushes = self.between.lock().unwrap_or_else(|e| e.into_inner());
+        for i in 0..x.len().min(prev.len()) {
+            if run.inv_mass[i] <= 0.0 {
+                continue;
+            }
+            let was = x[i];
+            let went = was - prev[i];
+            let mut v = went / h;
+            let crossed = others.walls.stop_with(prev[i], (&mut x[i], &mut v), h, 0.0);
+            let near = others.walls.keep_apart(prev[i], &mut x[i], gap);
+            let moved = x[i] - was;
+            let size = moved.length();
+            let Some(hit) = near.or(crossed) else {
+                continue;
+            };
+            if size <= TINY {
+                continue;
+            }
+            // Coulomb: the slip along the other cloth loses at most
+            // `friction` times how far the point was put out.
+            let n = moved / size;
+            let step = x[i] - prev[i];
+            let slip = step - n * step.dot(n);
+            let along = slip.length();
+            if d.friction > 0.0 && along > TINY {
+                x[i] -= slip * ((d.friction * size).min(along) / along);
+            }
+            // Put out, it keeps no speed away from the other cloth that
+            // the putting out gave it (its velocity comes from how far it
+            // moved).
+            let away = (x[i] - prev[i]).dot(n);
+            if away > 0.0 {
+                prev[i] += n * away;
+            }
+            let push = -((x[i] - prev[i]) - went) * (run.mass[i] / h);
+            let Some(&cloth) = others.ids.get(hit.sheet as usize) else {
+                continue;
+            };
+            for (p, w) in hit.points.iter().zip(hit.weights) {
+                pushes.push((cloth, *p, push * w));
+            }
+        }
+    }
+
+    /// Every cloth has stepped from `start` to `state`: a point of one
+    /// that ended on the other side of another cloth than it started goes
+    /// back to its side (`ClothWalls::resettle`), since each met the
+    /// others where they started the frame.
+    pub(super) fn resettle_cloths(&self, start: &[ClothFrame], state: &mut [ClothFrame]) {
+        for i in 0..state.len() {
+            let id = state[i].cloth;
+            let Some(run) = self.cloths.iter().find(|r| r.desc.id == id) else {
+                continue;
+            };
+            let Some(Others { walls: before, .. }) = self.others(run, start) else {
+                continue;
+            };
+            let others: Vec<ClothSheet> = (self.sheets.iter())
+                .filter(|s| s.cloth != id)
+                .cloned()
+                .collect();
+            let after = ClothWalls::new(&others, state, 0.0, before.dx());
+            let Some(first) = start.iter().find(|c| c.cloth == id) else {
+                continue;
+            };
+            let from = &first.positions;
+            let c = &mut state[i];
+            if from.len() != c.positions.len() {
+                continue;
+            }
+            before.resettle(
+                &after,
+                |p| from.get(p).copied(),
+                (&mut c.positions, &mut c.velocities),
+            );
+        }
+    }
+
+    /// The pushes kept this frame, left on their cloths for the next.
+    pub(super) fn leave_pushes(&self, state: &mut [ClothFrame]) {
+        let all = std::mem::take(&mut *self.between.lock().unwrap_or_else(|e| e.into_inner()));
+        if all.is_empty() {
+            return;
+        }
+        for cloth in state.iter_mut() {
+            let n = cloth.positions.len();
+            let mine: Vec<&(ClothId, u32, Vector)> = (all.iter())
+                .filter(|(c, p, _)| *c == cloth.cloth && (*p as usize) < n)
+                .collect();
+            if mine.is_empty() {
+                continue;
+            }
+            for (a, name) in PUSHED_AT.iter().enumerate() {
+                let channel = cloth.values.channel_mut(name, n);
+                channel.iter_mut().for_each(|c| *c = 0.0);
+                for (_, p, push) in &mine {
+                    channel[*p as usize] += push[a];
+                }
+            }
+        }
+    }
+}
+
+/// The pushes other cloths left on `cloth` in the frame before, taken off
+/// it.
+pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3])> {
+    let values = &mut cloth.values;
+    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter())
+        .map(|name| values.get(name).map(<[f32]>::to_vec))
+        .collect();
+    if channels.iter().all(Option::is_none) {
+        return Vec::new();
+    }
+    values
+        .channels
+        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()));
+    let n = cloth.positions.len();
+    let at = |a: usize, i: usize| {
+        (channels[a].as_ref())
+            .and_then(|c| c.get(i))
+            .copied()
+            .unwrap_or(0.0)
+    };
+    (0..n)
+        .map(|i| [at(0, i), at(1, i), at(2, i)])
+        .enumerate()
+        .filter(|(_, p)| p.iter().any(|c| *c != 0.0))
+        .map(|(i, p)| (cloth.cloth, i as u32, p))
+        .collect()
+}

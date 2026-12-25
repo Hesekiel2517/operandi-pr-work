@@ -443,8 +443,10 @@ ranges are refused, and every one of them holds keys.
 - **Dynamics Solver:** `solverEnable` (bool), `solverSubsteps`,
   `solverIterations`, `solverSeed`, `solverCheckpoint` (int),
   `solverGravityX`, `solverGravityY`, `solverGravityZ` (float, m/s²),
-  `solverMethod` (enum rapier | avbd), `solverCompute` (enum cpu | gpu).
-  Keyed values are read at the solver's start frame. Start and End Frame
+  `solverTimeScale` (float, simulated time per frame), `solverMethod`
+  (enum rapier | avbd), `solverCompute` (enum cpu | gpu). Keyed values
+  are read at the solver's start frame, except Time Scale, which is read
+  on every frame. Start and End Frame
   aren't channels yet (they can follow the scene's range).
 - **Dynamics Force:** `forceType` (enum directional | wind | radial |
   newton | drag | vortex | turbulence), `forceStrength`, `forceSpeed`,
@@ -499,8 +501,9 @@ every one of them holds keys. Keyed values are read at the solver's start
 frame, except a Particle Surface's, which are read on the shown frame.
 
 - **Particles:** `particlesEnable`, `particlesCollide`, `particlesRoll`,
-  `particlesDieOnHit`, `particlesKeepApart` (bool), `particlesRadius`
-  (distance), `particlesMass`, `particlesDrag`, `particlesGravityScale`,
+  `particlesDieOnHit`, `particlesKeepApart`, `particlesPushBodies` (bool),
+  `particlesRadius` (distance), `particlesMass`, `particlesDrag`,
+  `particlesGravityScale`,
   `particlesFriction` (float), `particlesBounce` (percent),
   `particlesMaxCount`, `particlesPrototypes`, `particlesSeed` (int).
 - **Constraint:** `constraintType` (enum fixed | ball | hinge | slider |
@@ -511,7 +514,7 @@ frame, except a Particle Surface's, which are read on the shown frame.
   two bodies, the pivot, rest length and break force/torque aren't
   channels.
 - **Cloth:** `clothEnable`, `clothTethers`, `clothCollide`,
-  `clothSelfCollide` (bool), `clothMethod` (enum xpbd | vbd),
+  `clothSelfCollide`, `clothPushBodies` (bool), `clothMethod` (enum xpbd | vbd),
   `clothMassPerArea`, `clothMassPerLength`, `clothStretch`, `clothBend`,
   `clothStrainLimit`, `clothPressure`, `clothDrag`, `clothDragAlong`,
   `clothDamping`, `clothGravityScale`, `clothFriction` (float),
@@ -620,6 +623,11 @@ every row of the group runs the command.
 **Colours:** `pref.value color.<key> <#rrggbb|default|?>`, one key per
 Display > Colors colour, generated from the colour table (`theme::COLORS`
 keys such as `color.viewport.background`).
+
+**Kits:** `pref.value kit.<kit id>.<key> <value|?>`, one key per
+`[[setting]]` of a kit that is on (`kits/kit_setting_page.rs`), in map
+units; a choice goes by its name. The kit's page runs it for every edit,
+once the press that makes the edit is over.
 
 Still click-only on the Preferences pages (15): the buttons (Choose…,
 Clear, Browse…, Default, Input Map…, the colour Scheme row) and five rows

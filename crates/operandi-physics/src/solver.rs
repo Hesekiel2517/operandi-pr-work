@@ -58,6 +58,12 @@ pub trait Solver: Send {
     fn current(&self, frame: i32) -> SolvedFrame;
     /// Attaches (or takes away) the user's step hook (hooks.rs).
     fn set_hook(&mut self, hook: Option<std::sync::Arc<dyn crate::hooks::StepHook>>);
+    /// Reads, for each Flow force, the smoke's air around each dynamic
+    /// body where it is now (`air`: domain, centre of mass and reach to
+    /// velocity, `None` outside the domain); the force pushes the body
+    /// with that air through the next frame. Not kept in a snapshot: the
+    /// stepper reads it again before every frame.
+    fn read_air(&mut self, air: &crate::forces::AirAt);
     /// Everything needed to carry on later from exactly here.
     fn snapshot(&self) -> Result<Vec<u8>>;
     /// Goes back to a snapshot this solver (with the same setup) made.
@@ -67,6 +73,18 @@ pub trait Solver: Send {
     /// `active`). Not kept in a snapshot: the stepper sets it again before
     /// every frame.
     fn set_active(&mut self, body: crate::setup::BodyId, active: bool);
+    /// Gives a constraint the settings of `desc` (its own id, bodies and
+    /// frame; only its numbers and modes change) and turns it on or off,
+    /// from the next step on (constraint_drive.rs); `wake` wakes its
+    /// bodies when anything changed. A broken constraint stays broken
+    /// and a bond in a compound is left alone. The stepper sets it again
+    /// after every restore.
+    fn set_constraint(
+        &mut self,
+        desc: &crate::constraint::ConstraintDesc,
+        enabled: bool,
+        wake: bool,
+    );
     /// Gives a body (one with `BodyDesc::reshape`) the convex hull of
     /// `points`, in its own frame, as its collider, with its mass spread
     /// as the setup says. Only Rapier can.

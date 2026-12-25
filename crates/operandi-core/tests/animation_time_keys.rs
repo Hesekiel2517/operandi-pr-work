@@ -558,3 +558,43 @@ fn the_scene_snapshot_reads_another_time() {
             .is_err()
     );
 }
+
+/// Every command makes copies of the scene and undo keeps two per step, so
+/// they must share the keys: a motion clip of 549,000 keys used to be
+/// copied several times by a command that changed nothing, and 100 undo
+/// steps held 6 GB of it.
+#[test]
+fn commands_and_undo_steps_share_the_keys_they_do_not_change() {
+    let mut e = one_item();
+    let id = e.scene.items[0].id;
+    let (px, py) = (ChannelKey::new(id, "pos.X"), ChannelKey::new(id, "pos.Y"));
+    e.key_channels(&[px.clone(), py.clone()], "Set Key")
+        .unwrap();
+    let keys = |s: &Scene, k: &ChannelKey| s.animation.channels[k].curve.keys.clone();
+
+    // A command that leaves the animation alone copies none of it.
+    let before = e.scene.clone();
+    e.dispatch(Command::Mode(Mode::Polygon)).unwrap();
+    assert!(Shared::same(&before.animation, &e.scene.animation));
+
+    // Keying one channel copies that channel's keys only.
+    let at = frame(&e, 10);
+    e.set_key_time(Some(at));
+    e.key_channels(std::slice::from_ref(&px), "Set Key")
+        .unwrap();
+    assert_eq!(keys(&e.scene, &px).len(), 2);
+    assert_eq!(keys(&before, &px).len(), 1, "the older copy keeps its keys");
+    assert!(Shared::same(&keys(&before, &py), &keys(&e.scene, &py)));
+    let step = e.history.undo.last().unwrap();
+    assert!(Shared::same(
+        &keys(&step.before, &py),
+        &keys(&step.after, &py)
+    ));
+
+    // Undo and redo give back the very same data.
+    let keyed = e.scene.clone();
+    e.dispatch(Command::Undo).unwrap();
+    assert_eq!(keys(&e.scene, &px), keys(&before, &px));
+    e.dispatch(Command::Redo).unwrap();
+    assert_eq!(e.scene, keyed);
+}

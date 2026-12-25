@@ -1567,30 +1567,50 @@ impl From<Shared<Mesh>> for MeshRef {
 /// against it, and holding the open copy here kept that copy alive for
 /// as long as the item was drawn: the packed store saved nothing, and a
 /// view of the mesh opened it again every frame.
-#[derive(Clone, PartialEq)]
+///
+/// An open key also carries the slot's `MeshSlot::content_id`, so a mesh
+/// the idle packer packed (huge-scene E3e) keeps its geometry: the open key
+/// it was built under and the packed key it has now name the same content.
+/// `Resident::reused` then swaps the stored key for the packed one, which
+/// lets go of the open copy.
+#[derive(Clone)]
 enum KeyMesh {
-    Open(MeshRef),
+    Open(MeshRef, usize),
     Packed(usize),
+}
+impl PartialEq for KeyMesh {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Open(a, _), Self::Open(b, _)) => a == b,
+            (Self::Packed(a), Self::Packed(b)) => a == b,
+            (Self::Open(_, a), Self::Packed(b)) | (Self::Packed(b), Self::Open(_, a)) => a == b,
+        }
+    }
 }
 impl KeyMesh {
     fn of(item: &Item) -> Self {
         if item.mesh.has_packed() {
             Self::Packed(item.mesh.cache_id())
         } else {
-            Self::Open(MeshRef(item.mesh.shared().clone()))
+            Self::Open(MeshRef(item.mesh.shared().clone()), item.mesh.content_id())
         }
+    }
+    /// An open key met by the same content packed: the packed key, which
+    /// holds no open copy.
+    fn packed_instead(&self, now: &Self) -> bool {
+        matches!((self, now), (Self::Open(..), Self::Packed(_)))
     }
     /// The open mesh an edit is patched against, for an editable mesh.
     fn open(&self) -> Option<&Shared<Mesh>> {
         match self {
-            Self::Open(mesh) => Some(&mesh.0),
+            Self::Open(mesh, _) => Some(&mesh.0),
             Self::Packed(_) => None,
         }
     }
     /// `MeshSlot::cache_id` of the mesh the key was made from.
     fn cache_id(&self) -> usize {
         match self {
-            Self::Open(mesh) => mesh.0.addr(),
+            Self::Open(mesh, _) => mesh.0.addr(),
             Self::Packed(id) => *id,
         }
     }
@@ -1769,7 +1789,9 @@ impl MaterialLooks {
                 tree
             }
             // The Library left out, references resolved (layer menu §4).
-            _ => scene.shader_tree.resolved().into_owned(),
+            _ => scene
+                .with_shown_images(scene.shader_tree.resolved())
+                .into_owned(),
         });
         looks.mapped &= untouched;
         looks.untextured_tree = looks.tree.as_ref().and_then(untextured_tree);
@@ -1800,6 +1822,7 @@ impl MaterialLooks {
                     width: 0,
                     height: 0,
                     colorspace: Default::default(),
+                    sequence: None,
                 };
                 looks.images.insert(id, image(&picture));
                 looks.graph_images.insert(path, id);
@@ -2277,7 +2300,10 @@ impl MaterialLooks {
     /// surface the item shows. Says no whenever that isn't cheap to tell
     /// (selection-set masks, a changed image or locator), and when `old`'s
     /// instance numbers aren't this table's (`ProgramTable::follows`).
-    fn same_surfaces(&self, old: &Self, item: &Item) -> bool {
+    /// `moving`: items move through matrices this frame, so an item's
+    /// Texture Locator frames may differ only because it moved; its
+    /// geometry is built again when it settles (`Resident::set_moving`).
+    fn same_surfaces(&self, old: &Self, item: &Item, moving: bool) -> bool {
         let same_images = self.images.len() == old.images.len()
             && self.images.iter().zip(&old.images).all(|(a, b)| {
                 a.0 == b.0
@@ -2295,7 +2321,7 @@ impl MaterialLooks {
             || !same_images
             || self.graph_images != old.graph_images
             || self.locators != old.locators
-            || self.frames.get(&id) != old.frames.get(&id)
+            || (!moving && self.frames.get(&id) != old.frames.get(&id))
             || self.graph_spaces.get(&id) != old.graph_spaces.get(&id)
         {
             return false;
@@ -2830,6 +2856,11 @@ impl Default for ProgramTable {
 /// material edits starts over (one whole rebuild) rather than grow the
 /// table without end.
 const CARRY_INSTANCES: usize = 1 << 16;
+/// Generated functions past which a table isn't carried on: a material
+/// value baked into a texture's function makes a new one each time it
+/// changes (an animated value, every frame), and the old ones are never
+/// taken out.
+const CARRY_PROGRAMS: usize = 256;
 /// Earlier tables a carried table remembers (`ProgramTable::line`): an
 /// item not drawn for this many material edits is built again.
 const CARRY_LINE: usize = 64;
@@ -2864,6 +2895,7 @@ impl ProgramTable {
     fn carried(&self, keep_textures: bool) -> Option<Self> {
         let rows = self.lock();
         if rows.instances.len() > CARRY_INSTANCES
+            || rows.bodies.len() + rows.lists.len() > CARRY_PROGRAMS
             || (!keep_textures
                 && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
         {
@@ -3079,10 +3111,10 @@ pub struct GpuMaterials {
 /// frame so the tree is folded again only when one changes.
 #[derive(Clone, Default, PartialEq)]
 struct LookInputs {
-    tree: operandi_core::shader_tree::ShaderTree,
-    materials: std::collections::BTreeMap<String, operandi_core::Material>,
+    tree: operandi_core::Shared<operandi_core::shader_tree::ShaderTree>,
+    materials: operandi_core::Shared<std::collections::BTreeMap<String, operandi_core::Material>>,
     parents: Vec<(u64, Option<u64>)>,
-    images: Vec<operandi_core::backdrop::SceneImage>,
+    images: operandi_core::Shared<Vec<operandi_core::backdrop::SceneImage>>,
     /// Painted images' pixels (compared by buffer, not by pixel).
     paint: operandi_core::paint::PaintImages,
     locators: Vec<(
@@ -3330,6 +3362,9 @@ pub struct Resident {
     /// it was set for.
     settle_budget: usize,
     settle_pass: Option<u64>,
+    /// Items move this frame through matrices (playback, scrubbing, a
+    /// live drag: `set_moving`), and settle at their places afterwards.
+    moving: bool,
     /// Each item's selected polygons as a shared set (`picked_set`).
     picked_sets: operandi_core::fxhash::FxHashMap<u64, PickedMemo>,
     /// Whether an item kept its old geometry through a matrix this frame
@@ -3738,7 +3773,7 @@ impl Resident {
             if let Some(table) = self
                 .materials
                 .programs
-                .carried(looks.only_diffuse_edit(&self.materials))
+                .carried(looks.only_material_values_edit(&self.materials))
             {
                 looks.programs = Arc::new(table);
             }
@@ -3769,7 +3804,7 @@ impl Resident {
             // A newly assigned uniform material needs its draw reference even
             // when it starts at exactly the same colour as the old fill.
             if looks.diffuse_tag(item, entry.key.patched).is_some()
-                || !looks.same_surfaces(old, item)
+                || !looks.same_surfaces(old, item, self.moving)
             {
                 return;
             }
@@ -3887,6 +3922,11 @@ impl Resident {
         drop(table);
         self.gpu_materials = Some((ptr, version, m.clone()));
         Some(m)
+    }
+    /// The average colour of scene image `id` as the viewport reads it now.
+    #[cfg(test)]
+    pub(crate) fn shown_average(&self, id: u64) -> Option<[f64; 4]> {
+        self.materials.images.get(&id)?.as_ref()?.average
     }
     /// `set_materials` for the viewport: folds `scene`'s shader tree again
     /// only when the tree, the stored materials, the item hierarchy or the
@@ -4825,7 +4865,11 @@ impl Resident {
     /// The cached geometry when nothing it depends on changed: as it is,
     /// or, when only its placement did, through a matrix (`delta`).
     fn reused(&mut self, item: &Item, key: &Key, matrix: DMat4, live: bool) -> Option<Drawn> {
-        let entry = self.items.get(&item.id).filter(|e| e.key == *key)?;
+        let entry = self.items.get_mut(&item.id).filter(|e| e.key == *key)?;
+        if entry.key.mesh.packed_instead(&key.mesh) {
+            entry.key.mesh = key.mesh.clone();
+        }
+        let entry = &*entry;
         if let Some(d) = delta(matrix, entry.matrix, live) {
             return Some((entry.geometry.clone(), entry.generation, None, d));
         }
@@ -5067,6 +5111,13 @@ impl Resident {
         (geometry, generation, None, glam::Mat4::IDENTITY)
     }
 
+    /// Whether items move through matrices this frame (the view's
+    /// `live`): a material edit then keeps the geometry of an item whose
+    /// Texture Locator frames changed only because it moved
+    /// (`MaterialLooks::same_surfaces`); it settles once time stops.
+    pub fn set_moving(&mut self, moving: bool) {
+        self.moving = moving;
+    }
     /// Starts frame `pass` (egui's pass number): placement-only rebuilds get
     /// a fresh budget. Several views drawing in one frame share it.
     pub fn begin_frame(&mut self, pass: u64) {
@@ -9821,6 +9872,7 @@ mod tests {
             width: 1,
             height: 1,
             colorspace: Default::default(),
+            sequence: None,
         });
         let green_image = Arc::new(ImageData::new(1, 1, vec![0, 255, 0, 255]));
         let green = |_: &operandi_core::backdrop::SceneImage| Some(green_image.clone());
@@ -9876,6 +9928,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: Default::default(),
+            sequence: None,
         });
         scene
     }

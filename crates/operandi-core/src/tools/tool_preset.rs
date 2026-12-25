@@ -551,6 +551,9 @@ pub fn auto_activate(tool: Tool, preset: Option<&str>) -> bool {
     if let Some(flag) = preset.and_then(row).and_then(|r| r.auto_activate) {
         return flag;
     }
+    if let Tool::Kit(tool) = tool {
+        return !tool.waits_for_click();
+    }
     let name = format!("{tool:?}");
     tool_flags()
         .iter()
@@ -799,6 +802,14 @@ impl crate::Editor {
             iterations,
             ..Default::default()
         }))
+    }
+
+    /// Whether Smooth Brush is the open row.
+    pub fn smooth_brush_open(&self) -> bool {
+        self.session
+            .preset
+            .as_ref()
+            .is_some_and(|p| p.row().actor.iterations.is_some())
     }
 
     /// Give back every slot the open row took (TP-12) and close it.
