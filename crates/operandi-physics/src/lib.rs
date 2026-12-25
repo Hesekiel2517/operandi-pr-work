@@ -102,6 +102,7 @@ mod shallow;
 mod shallow_bed;
 mod shallow_bodies;
 mod shallow_grid;
+mod shallow_item;
 mod shallow_mesh;
 #[cfg(test)]
 mod shallow_sim_tests;
@@ -182,6 +183,7 @@ pub use shallow::{
     MAX_SHALLOW_CELLS, ShallowDesc, ShallowFill, ShallowFrame, ShallowId, ShallowSides,
     ShallowSource, WaterAt,
 };
+pub use shallow_item::ShallowSettings;
 pub use shallow_mesh::WaterMesh;
 pub use simulation::{FrameEnd, FrameView, Simulation};
 pub use smoke::{

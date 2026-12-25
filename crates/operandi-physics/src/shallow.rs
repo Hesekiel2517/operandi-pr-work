@@ -96,6 +96,7 @@ impl ShallowSource {
 
 /// Which sides of the domain let water out. Closed sides are walls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ShallowSides {
     #[serde(default)]
     pub min_x: bool,

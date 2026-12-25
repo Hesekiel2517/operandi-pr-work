@@ -16,10 +16,11 @@ use crate::abort::Abort;
 use crate::error::{PhysicsError, Result};
 use crate::setup::SimSetup;
 use crate::shallow::{ShallowDesc, ShallowFrame, ShallowId};
+use crate::shallow_item::ShallowSettings;
 use crate::shallow_world::ShallowWorld;
 use crate::shape_cache::ShapeCache;
 use crate::solver_world::{
-    Coupling, Grid, Mesh, SolverWorld, WATER_DEPTH, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep,
+    Coupling, Grid, ItemDesc, Mesh, SolverWorld, WATER_DEPTH, WATER_HEIGHT, WorldDesc, WorldFrame, WorldStep,
 };
 use crate::values::{Channel, Values};
 
@@ -57,7 +58,13 @@ pub(crate) fn make(
     setup: &SimSetup,
     shapes: &mut ShapeCache,
 ) -> Result<Box<dyn SolverWorld>> {
-    let mut d: ShallowDesc = desc.read()?;
+    // From a scene item (core's World item), or given whole.
+    let mut d: ShallowDesc = if desc.desc.get("item").is_some() {
+        let item: ItemDesc<ShallowSettings> = desc.read()?;
+        crate::shallow_item::desc_of(desc.id, &item, setup)
+    } else {
+        desc.read()?
+    };
     d.id = ShallowId(desc.id);
     if let Some(why) = d.problem() {
         return Err(PhysicsError::InvalidSetup(format!(
@@ -175,6 +182,7 @@ fn surface(water: &ShallowFrame) -> Mesh {
         data,
     };
     Mesh {
+        item: None,
         positions: m.positions,
         triangles: m.triangles,
         values: Values {
