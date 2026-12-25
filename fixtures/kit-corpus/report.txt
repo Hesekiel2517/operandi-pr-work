@@ -161,6 +161,10 @@ turn off
 after a restart: 1 kits: mesh_toys 1.0.0 (on, Python, mesh operations Ripple, Spikes)
 remove: Removed kit mesh_toys
 
+== in-repo/examples/native_demo
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/off_import
 install: Installed kit off_import, off. Turn it on with operandi.kit.enable id:off_import if you trust it: kits can run programs.
 list: 1 kits: off_import 1.0.0 (off, imports .off)

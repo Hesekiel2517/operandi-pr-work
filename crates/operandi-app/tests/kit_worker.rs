@@ -933,13 +933,12 @@ mod native_mesh {
         let page = operandi_kit_worker::publish(kit.worker.pages(), &request.target, packet.into());
         let basis = request.basis;
         kit.worker.submit_bulk(request, page, WAIT).unwrap();
-        let error = loop {
-            match kit.worker.poll(Some(basis)) {
-                Ok(None) => std::thread::sleep(Duration::from_millis(1)),
-                Ok(Some(event)) => panic!("unexpected {event:?}"),
-                Err(error) => break error.to_string(),
-            }
+        let Event::Refused(why) = wait(&mut kit.worker, Some(basis)) else {
+            panic!("expected the kit's reason");
         };
-        assert_eq!(error, "Poke needs a polygon with three or more points");
+        assert_eq!(why, "Poke needs a polygon with three or more points");
+        // Saying no is an answer like any other: the kit takes the next call.
+        let after = kit.step("lift", &mesh, 1.0);
+        assert_eq!(after.mesh.vertices[5].y, 1.0);
     }
 }
