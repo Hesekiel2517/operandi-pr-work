@@ -95,7 +95,7 @@ impl Operandi {
                 domain_row(ui, item.id, &mut next, &domains);
             }
             if next.kind == ForceType::Water {
-                water_rows(ui, item.id, &mut next, &meshes);
+                water_rows(ui, item.id, &mut next, &meshes, &light);
             }
         });
         // Water floats whole bodies on its surface: no falloff, and no
@@ -536,7 +536,14 @@ fn domain_row(ui: &mut Ui, id: u64, next: &mut PhysicsForce, domains: &[(Option<
 
 /// Water: the item whose Ocean op makes the sea (none: flat water at the
 /// force's height), the water's density and drag.
-fn water_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, meshes: &[(Option<u64>, String)]) {
+fn water_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut PhysicsForce,
+    meshes: &[(Option<u64>, String)],
+    light: RowLights,
+) {
+    let new = PhysicsForce::new(ForceType::Water);
     let choices: Vec<(Option<u64>, &str)> = meshes.iter().map(|(i, n)| (*i, n.as_str())).collect();
     crate::option_row::choice(
         ui,
@@ -550,6 +557,10 @@ fn water_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, meshes: &[(Option<u
         "A mesh with an Ocean op in its Mesh Stack: bodies float on its waves. \
          None: still water at the force's height, flowing at Current along its Z axis",
     );
+    light(
+        &["forceWaterDensity"],
+        next.water_density != new.water_density,
+    );
     number(
         ui,
         "Water Density",
@@ -558,6 +569,7 @@ fn water_rows(ui: &mut Ui, id: u64, next: &mut PhysicsForce, meshes: &[(Option<u
         (0.0, 100_000.0),
         " kg/m³",
     );
+    light(&["forceWaterDrag"], next.water_drag != new.water_drag);
     number(
         ui,
         "Water Drag",

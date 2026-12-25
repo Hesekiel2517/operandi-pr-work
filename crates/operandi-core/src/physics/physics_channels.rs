@@ -232,6 +232,18 @@ pub(crate) static FORCE: &[Channel] = &[
         |v| { whole(v).map(ForceEdit::Seed) }
     ),
     force!(
+        "forceWaterDensity",
+        ChannelType::Float,
+        |f| ChannelValue::Float(f.water_density),
+        |v| { float(v).map(ForceEdit::WaterDensity) }
+    ),
+    force!(
+        "forceWaterDrag",
+        ChannelType::Float,
+        |f| ChannelValue::Float(f.water_drag),
+        |v| { float(v).map(ForceEdit::WaterDrag) }
+    ),
+    force!(
         "forceFalloff",
         ChannelType::Enum(FALLOFF_WORDS),
         |f| ChannelValue::Enum(index_of(&FalloffKind::ALL, f.falloff)),

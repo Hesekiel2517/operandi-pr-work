@@ -323,14 +323,14 @@ fn solver_and_force_rows_are_keyable_and_listed() {
     a.editor.scene.select_item(Some(force));
     // Each type shows its own settings; together they are all of them.
     let mut rows = Vec::new();
-    for kind in ["wind", "newton", "drag", "vortex", "turbulence"] {
+    for kind in ["wind", "newton", "drag", "vortex", "turbulence", "water"] {
         a.run_command_line(&format!(
             "item.channel item:{force} name:forceType value:{kind}"
         ));
         rows.extend(row_channels(&mut a, &ctx, Operandi::physics_force_tab));
     }
     let listed = of(&a, force, "force");
-    assert_eq!(listed.len(), 17, "{listed:?}");
+    assert_eq!(listed.len(), 19, "{listed:?}");
     for name in &listed {
         assert!(rows.contains(name), "{name} has no key light: {rows:?}");
     }
