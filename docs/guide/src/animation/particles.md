@@ -1,4 +1,4 @@
-<!-- Operandi User Guide: Particles (physics stage 4). Provisional names: PHYS-Q13, PHYS-Q49. -->
+<!-- Operandi User Guide: Particles (physics stage 4). Provisional names: PHYS-Q13, PHYS-Q49, PHYS-Q72. -->
 <!-- requires-feature: physics -->
 # Particles
 
@@ -55,6 +55,7 @@ The **Values** section gives every particle the emitter makes a few numbers the 
 - **sleep**: above 0.5 a particle holds still where it was made, until something changes the value.
 - **remove**: above 0.5 the particle is taken out.
 - **radius**: above 0, the particle's radius in metres. It sets the particle's size, so it also weighs more or less and collides at that size. A rule can grow or shrink particles with it.
+- **cohesion**: pascals that make particles with **Keep Apart** stick to each other. A particle pulls the ones it touches, or nearly touches (up to a quarter of their radii apart), and holds them so they don't slide off; the Particles item's **Friction** sets how firmly. Foam stacks into a head, wet crumbs clump, a pour heaps up instead of spreading. A particle hangs under another when its cohesion times its cross-section (π r²) is more than its weight: with the default 0.1 kg and 5 cm radius that is about 125. A pair takes the mean of its two particles' cohesion, so a sticky particle also holds a dry one. A [rule](simulation-rules.md) can make particles sticky as they get wet or let go as they age. Without Keep Apart it does nothing.
 
 Two more change only how particles look, never how they fly:
 
@@ -96,7 +97,7 @@ Element Values emitters run on the processor. In scripts: `operandi.physics.emit
 | **Roll** | Friction makes particles roll and tumble rather than only slide. |
 | **Die on Hit** | A particle disappears when it touches a body. |
 | **Push Bodies** | Particles push the Dynamic bodies they hit: a hail of balls knocks a light box over, a stream of grit shoves a crate along, a heavy shot spins a door on its hinge. What a particle loses when it bounces off, the body gains, so light particles nudge and heavy ones shove. A body much lighter than the particles hitting it is carried along at their speed rather than thrown off. Off by default. A system that pushes bodies runs on the processor. Script: `operandi.physics.particles.set attr:pushBodies value:on`. |
-| **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
+| **Keep Apart** | Particles push each other apart to their radius instead of passing through. Particles made at one point spread out, and particles pulled onto a surface spread over it. Held particles (asleep or stuck) don't move but still push others. With a **cohesion** value they also stick to each other (see [Values](#values)). Runs on the processor only. Script: `operandi.physics.particles.set attr:keepApart value:on`. |
 | **Prototypes**, **Seed** | How many meshes an Instancer picks from, and which pattern of random values the particles get. |
 | **Display Size** | How big the viewport draws the particles, times their own radius and size (1 is their real size). Only the drawing changes: the simulation and its cache stay as they are. Script: `operandi.physics.particles.set attr:displaySize value:3`. |
 

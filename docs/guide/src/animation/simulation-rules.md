@@ -11,7 +11,7 @@ Rules belong to a Dynamics Solver. Select the solver; its **Rules** section list
 | **Rule 1**, **Rule 2**… | Turns the rule on or off. The ✕ deletes it. |
 | **Target** | The Particles item, the Material Body (liquids too), the cloth, the dynamic body or the constraint it changes. Pick the Dynamics Solver itself for all its dynamic bodies. |
 | **When** | The condition. Empty means everywhere. |
-| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, sand's `cohesion` and `swell`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
+| **Set** | The value it sets: a name such as `sleep`, `stick`, `remove`, a particle's `radius`, `cohesion` (sand and soil, and particles that stick to each other), sand's `swell`, a cloth's `inflate`, `stiffness`, `pin`, `goal`, a body's `active` and `goal`, a constraint's `enabled` or `motorSpeed` (see [Rules on constraints](#rules-on-constraints)), or one of your own, or `vx`, `vy`, `vz` for the speed along an axis. |
 | **To** | The new value. |
 | **Every Substep** | Runs the rule after every small step of the solver instead of once a frame. Only for rules on particles. |
 
