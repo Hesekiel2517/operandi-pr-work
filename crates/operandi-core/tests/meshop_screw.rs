@@ -382,7 +382,16 @@ fn uv_overlaps(m: &Mesh, grid: usize) -> usize {
     let mut cells = vec![u32::MAX; grid * grid];
     let mut overlaps = 0;
     for (i, uv) in m.uv_maps[PRIMITIVE_UV_MAP].iter().enumerate() {
-        let t: Vec<DVec2> = uv.iter().map(|t| t.unwrap()).collect();
+        let mut t: Vec<DVec2> = uv.iter().map(|t| t.unwrap()).collect();
+        // A concave quad is cut along its inner diagonal, as a renderer
+        // does: start the fan at the reflex corner.
+        if t.len() == 4 {
+            let turn = |k: usize| (t[k] - t[(k + 3) % 4]).perp_dot(t[(k + 1) % 4] - t[k]);
+            let total: f64 = (0..4).map(turn).sum();
+            if let Some(k) = (0..4).find(|&k| turn(k) * total < 0.) {
+                t.rotate_left(k);
+            }
+        }
         for k in 1..t.len() - 1 {
             let (a, b, c) = (t[0], t[k], t[k + 1]);
             let lo = a.min(b).min(c) * grid as f64;
@@ -843,4 +852,28 @@ fn a_toothed_lock_washer_twists_its_teeth() {
         .build()
         .unwrap();
     assert_eq!(low.faces.len(), 6 * 9 * 5);
+}
+
+#[test]
+fn uvs_fill_most_of_the_square() {
+    for values in [
+        json!({}),
+        json!({ "kopf": 10, "gewinde": 5, "laenge": 0.06 }),
+        json!({ "kopf": 23, "gewinde": 3 }),
+    ] {
+        let (m, _, _) = op(values.clone()).build().unwrap();
+        let used: f64 = m.uv_maps[PRIMITIVE_UV_MAP]
+            .iter()
+            .map(|uv| {
+                let t: Vec<DVec2> = uv.iter().map(|t| t.unwrap()).collect();
+                0.5 * (0..t.len())
+                    .map(|i| t[i].perp_dot(t[(i + 1) % t.len()]))
+                    .sum::<f64>()
+                    .abs()
+            })
+            .sum();
+        // Half the square or more holds polygons (the rest is padding and
+        // the gaps between round charts).
+        assert!(used > 0.45, "{values}: {used}");
+    }
 }

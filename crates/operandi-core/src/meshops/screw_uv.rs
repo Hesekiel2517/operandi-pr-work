@@ -208,12 +208,42 @@ pub fn unwrap(part: &mut Part) {
     }
     let mut charts: Vec<Vec<usize>> = charts.into_values().collect();
     charts.sort_by_key(|c| c[0]);
-    let mut laid: Vec<Chart> = charts
-        .iter()
-        .map(|polys| lay_out(part, &raw, &classes, polys))
-        .collect();
+    let mut laid: Vec<Chart> = Vec::with_capacity(charts.len());
+    for polys in &charts {
+        let chart = lay_out(part, &raw, &classes, polys);
+        if classes[polys[0]] == Class::Strip && chart.size[1] > TALL * chart.size[0] {
+            for band in split_tall(&raw, &chart) {
+                laid.push(lay_out(part, &raw, &classes, &band));
+            }
+        } else {
+            laid.push(chart);
+        }
+    }
     let side = pack(&mut laid);
     write_uvs(part, &raw, &laid, side);
+}
+
+/// A strip taller than this many times its width (a long thread) is cut
+/// into bands across it, so the square fills instead of one tall column.
+const TALL: f64 = 1.2;
+const MAX_BANDS: f64 = 8.;
+
+/// The chart's polygons in about square bands along v, by each polygon's
+/// mean v.
+fn split_tall(raw: &[Vec<RawCorner>], chart: &Chart) -> Vec<Vec<usize>> {
+    let bands = (chart.size[1] / chart.size[0].max(1e-12))
+        .sqrt()
+        .ceil()
+        .clamp(1., MAX_BANDS) as usize;
+    let mut out = vec![Vec::new(); bands];
+    for &i in &chart.polys {
+        let c = &raw[i];
+        let v = c.iter().map(|x| x.1[1]).sum::<f64>() / c.len() as f64;
+        let t = ((v - chart.lo[1]) / chart.size[1]).clamp(0., 1. - 1e-12);
+        out[(t * bands as f64) as usize].push(i);
+    }
+    out.retain(|b| !b.is_empty());
+    out
 }
 
 /// One chart in metres: its polygons, scale for u and its placement.
@@ -308,20 +338,16 @@ fn settle(charts: &mut [Chart], order: &[usize], width: f64) -> f64 {
     for _ in 0..6 {
         let pad = PADDING * side;
         let w_max = width.max(widest + 2. * pad);
-        let (mut x, mut y, mut row_h, mut right) = (pad, pad, 0f64, 0f64);
+        let mut sky = Skyline::new(pad, w_max);
+        let (mut right, mut top) = (0f64, 0f64);
         for &i in order {
             let [w, h] = charts[i].size;
-            if x + w + pad > w_max && x > pad {
-                x = pad;
-                y += row_h + pad;
-                row_h = 0.;
-            }
+            let (x, y) = sky.place(w + pad, h + pad);
             charts[i].offset = [x, y];
-            x += w + pad;
-            right = right.max(x);
-            row_h = row_h.max(h);
+            right = right.max(x + w + pad);
+            top = top.max(y + h + pad);
         }
-        let total = right.max(y + row_h + pad);
+        let total = right.max(top);
         let settled = (total - side).abs() <= 1e-3 * side;
         side = total;
         if settled {
@@ -329,6 +355,74 @@ fn settle(charts: &mut [Chart], order: &[usize], width: f64) -> f64 {
         }
     }
     side
+}
+
+/// Bottom-left packing on a skyline: each chart goes where it ends
+/// lowest, so short charts fill in beside tall ones.
+struct Skyline {
+    /// Segments (x, width, height) from left to right.
+    segs: Vec<(f64, f64, f64)>,
+}
+
+impl Skyline {
+    fn new(pad: f64, width: f64) -> Self {
+        Self {
+            segs: vec![(pad, width - pad, pad)],
+        }
+    }
+
+    /// The lowest spot for a w × h box (its lower left corner), taken.
+    fn place(&mut self, w: f64, h: f64) -> (f64, f64) {
+        let right = self.segs.last().map_or(w, |s| s.0 + s.1);
+        let mut best: Option<(f64, f64)> = None;
+        for k in 0..self.segs.len() {
+            let x = self.segs[k].0;
+            if x + w > right + 1e-12 && k > 0 {
+                break;
+            }
+            let y = self
+                .segs
+                .iter()
+                .filter(|s| s.0 < x + w - 1e-12 && s.0 + s.1 > x + 1e-12)
+                .map(|s| s.2)
+                .fold(0., f64::max);
+            if best.is_none_or(|b| y < b.1 - 1e-12) {
+                best = Some((x, y));
+            }
+        }
+        let (x, y) = best.unwrap_or((self.segs[0].0, 0.));
+        self.raise(x, w, y + h);
+        (x, y)
+    }
+
+    /// Sets the skyline to `y` over [x, x + w].
+    fn raise(&mut self, x: f64, w: f64, y: f64) {
+        let x1 = x + w;
+        let mut segs = Vec::with_capacity(self.segs.len() + 2);
+        let mut placed = false;
+        for &(sx, sw, sy) in &self.segs {
+            let sx1 = sx + sw;
+            if sx1 <= x || sx >= x1 {
+                segs.push((sx, sw, sy));
+                continue;
+            }
+            if sx < x {
+                segs.push((sx, x - sx, sy));
+            }
+            if !placed {
+                segs.push((x, w, y));
+                placed = true;
+            }
+            if sx1 > x1 {
+                segs.push((x1, sx1 - x1, sy));
+            }
+        }
+        if !placed {
+            segs.push((x, w, y));
+        }
+        segs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.segs = segs;
+    }
 }
 
 fn write_uvs(part: &mut Part, raw: &[Vec<RawCorner>], charts: &[Chart], side: f64) {
