@@ -168,8 +168,9 @@ pub use smoke::{
 };
 pub use stepper::{FrameStep, Stepped};
 pub use whitewater::{
-    MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc, WhitewaterDomain, WhitewaterFrame,
-    WhitewaterId, WhitewaterKind, WhitewaterWorld, whitewater_step,
+    KIND as WHITEWATER_KIND, MAX_WHITEWATER_PARTICLES, WhitewaterBodies, WhitewaterDesc,
+    WhitewaterDomain, WhitewaterFrame, WhitewaterId, WhitewaterKind, WhitewaterWorld,
+    whitewater_step,
 };
 
 #[cfg(test)]
@@ -360,6 +361,8 @@ mod test_scenes;
 mod track_tests;
 #[cfg(test)]
 mod values_tests;
+#[cfg(test)]
+mod whitewater_rules_tests;
 #[cfg(test)]
 mod whitewater_sim_tests;
 #[cfg(test)]

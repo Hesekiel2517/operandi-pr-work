@@ -602,11 +602,13 @@ impl SourceEdit {
 
 impl Item {
     /// Whether a smoke source can emit from it: a Particles item, a
-    /// Material Body, a cloth or a rigid body (not an Instancer's).
+    /// Material Body, a cloth, a Whitewater or a rigid body (not an
+    /// Instancer's).
     pub fn can_emit_smoke(&self) -> bool {
         self.particles().is_some()
             || self.continuum().is_some()
             || self.cloth().is_some()
+            || self.whitewater().is_some()
             || self.physics_body().is_some() && self.replicator.is_none()
     }
 

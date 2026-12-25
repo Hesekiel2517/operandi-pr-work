@@ -468,8 +468,10 @@ impl Stepper {
         self.step_flips(&mut solved, (before, &takes), frame, abort);
         self.step_particles(setup, &mut solved, (before, &parents), frame, abort);
         self.step_cloths(&mut solved, before, frame, abort);
-        self.step_smokes(&mut solved, before, frame, abort);
+        // Before the smoke: a source may follow it. It reads the smoke of
+        // the frame before, like every rule.
         self.step_whitewaters(&mut solved, frame, abort);
+        self.step_smokes(&mut solved, before, frame, abort);
         Ok((!abort.gave_up()).then_some(solved))
     }
 
@@ -622,6 +624,7 @@ impl Stepper {
             cloths: &self.cloth_state,
             mpms: &self.mpm_state,
             flips: &self.flip_state,
+            whitewaters: &self.whitewater_state,
             bodies: before.map(|b| &b.state),
             body_values: &self.body_values,
         };
@@ -953,7 +956,20 @@ impl Stepper {
             return;
         }
         let state = &solved.state;
-        runs.step(&mut self.whitewater_state, &state.flips, state, frame);
+        let fields = Fields::new(
+            self.smokes.as_ref(),
+            &self.smoke_state,
+            self.field_shapes.as_ref(),
+            state,
+        );
+        let around = (&self.rules, &fields);
+        runs.step(
+            &mut self.whitewater_state,
+            &state.flips,
+            state,
+            frame,
+            around,
+        );
         solved.state.whitewaters = self.whitewater_state.clone();
     }
 }
@@ -1127,7 +1143,10 @@ impl FrameStep {
         let Remake { mut state, held } = remake;
         let remade = (!abort.asked()).then(|| {
             if let Some(runs) = &self.stepper.whitewaters {
-                runs.step(&mut state, &held.flips, &held, self.frame);
+                // Its rules read no field: one that does makes the
+                // whitewater reach out, and it is never made on its own.
+                let around = (&self.stepper.rules, &Fields::default());
+                runs.step(&mut state, &held.flips, &held, self.frame, around);
             }
             state
         });

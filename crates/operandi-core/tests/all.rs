@@ -1156,6 +1156,8 @@ mod physics_test_scenes;
 mod physics_time_scale;
 #[path = "physics_whitewater.rs"]
 mod physics_whitewater;
+#[path = "physics_whitewater_mist.rs"]
+mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]

@@ -103,6 +103,13 @@ pub enum SmokeFrom {
     Material { mpm: MpmId, radius: f32 },
     /// Every particle of a liquid: a ball of `radius` around it.
     Liquid { flip: FlipId, radius: f32 },
+    /// Every particle of a whitewater (spray, foam and bubbles): a ball
+    /// of `radius` around it. With `by_value` only the ones a rule marks
+    /// emit, so spray can turn into mist.
+    Whitewater {
+        whitewater: crate::whitewater::WhitewaterId,
+        radius: f32,
+    },
     /// A cloth as it hangs in that frame: a shell `thickness` around its
     /// triangles.
     Cloth { cloth: ClothId, thickness: f32 },
@@ -790,7 +797,8 @@ fn validate_source(
         None | Some(SmokeFrom::Body { .. }) => None,
         Some(SmokeFrom::Particles { radius, .. })
         | Some(SmokeFrom::Material { radius, .. })
-        | Some(SmokeFrom::Liquid { radius, .. }) => Some(*radius),
+        | Some(SmokeFrom::Liquid { radius, .. })
+        | Some(SmokeFrom::Whitewater { radius, .. }) => Some(*radius),
         Some(SmokeFrom::Cloth { thickness, .. }) => Some(*thickness),
     };
     if size.is_some_and(|size| !positive(size)) {
