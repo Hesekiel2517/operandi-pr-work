@@ -32,7 +32,7 @@ pub const KNOWN: [(&str, &str); 8] = [
     ),
     (
         "cohesion",
-        "Pascals that hold together: sand and soil grains on top of the material's own; particles with Keep Apart stick to the particles they touch",
+        "Pascals that hold together: sand and soil grains on top of the material's own; particles stick to the bodies they touch and, with Keep Apart, to other particles",
     ),
     (
         "swell",
@@ -94,9 +94,25 @@ pub fn start_of(name: &str) -> f64 {
 }
 
 /// Names the solver writes itself.
-const WRITTEN: [&str; 17] = [
-    "hit", "hitNX", "hitNY", "hitNZ", "hitSpeed", "hitX", "hitY", "hitZ", "pushedX", "pushedY",
-    "pushedZ", "stuck", "stuckX", "stuckY", "stuckZ", "swollen", "torn",
+const WRITTEN: [&str; 18] = [
+    "cohesionLoad",
+    "hit",
+    "hitNX",
+    "hitNY",
+    "hitNZ",
+    "hitSpeed",
+    "hitX",
+    "hitY",
+    "hitZ",
+    "pushedX",
+    "pushedY",
+    "pushedZ",
+    "stuck",
+    "stuckX",
+    "stuckY",
+    "stuckZ",
+    "swollen",
+    "torn",
 ];
 
 /// Refuses a name the solver can't take or a value that isn't finite.
