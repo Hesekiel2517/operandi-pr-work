@@ -1,7 +1,7 @@
 //! The Work Plane button (WP-10..12) and its command lines: grey aligns
 //! the plane to the selection (`operandi.workPlane.alignToSelection`), lit
-//! resets it (`operandi.workPlane.reset`), and a click always shows the
-//! plane (Jason, 2026-12-06).
+//! resets it (`operandi.workPlane.reset`). On shows the work plane's own
+//! grid, off hides it; the ground grid stays (Jason, 2026-12-25).
 use crate::*;
 use operandi_core::workplane_fit::ALIGN_TO_SELECTION;
 
@@ -79,7 +79,7 @@ fn the_align_line_fits_the_work_plane() {
 }
 
 #[test]
-fn the_button_toggles_and_always_shows_the_plane() {
+fn the_button_shows_the_plane_when_on_and_hides_it_when_off() {
     let mut a = cube_app();
     a.viewport_preferences.workplane_display = false;
     a.display.settings.drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
@@ -100,7 +100,14 @@ fn the_button_toggles_and_always_shows_the_plane() {
         operandi_core::Workplane::default(),
         "lit click resets: grey"
     );
-    assert!(a.viewport_preferences.workplane_display, "still shown");
+    assert!(
+        !a.viewport_preferences.workplane_display,
+        "off hides the grid"
+    );
+    assert!(
+        a.display.settings.drawing.floor_grid(false, false),
+        "the ground grid stays"
+    );
     assert_eq!(a.editor.history.undo.len(), history + 1, "an undo step");
 }
 
@@ -228,7 +235,7 @@ fn work_plane_relative_commands_use_local_axes_and_grid_spacing() {
 }
 
 #[test]
-fn work_plane_edit_and_reset_show_the_grid_even_in_automatic() {
+fn a_placed_work_plane_shows_its_grid_and_automatic_hides_it() {
     use crate::view::view_display::WorkPlaneShow;
     let mut app = surface_app();
     for line in [
@@ -237,16 +244,18 @@ fn work_plane_edit_and_reset_show_the_grid_even_in_automatic() {
         "operandi.workPlane.alignToSelection",
         "operandi.workPlane.reset",
     ] {
-        app.viewport_preferences.workplane_display = false;
-        app.display.settings.drawing.work_plane = WorkPlaneShow::Never;
+        let fixes = !line.ends_with("0 0 0 0 0 0") && !line.ends_with(".reset");
+        app.viewport_preferences.workplane_display = !fixes;
+        app.display.settings.drawing.work_plane = if fixes {
+            WorkPlaneShow::Never
+        } else {
+            WorkPlaneShow::Always
+        };
         let count = app.editor.history.undo.len();
         app.execute(line);
         let plane = &app.editor.scene.workplane;
-        assert_eq!(
-            plane.fixed,
-            !line.ends_with("0 0 0 0 0 0") && !line.ends_with(".reset")
-        );
-        assert!(app.viewport_preferences.workplane_display);
+        assert_eq!(plane.fixed, fixes);
+        assert_eq!(app.viewport_preferences.workplane_display, fixes);
         assert!(app.display.settings.drawing.work_plane_grid(plane.fixed));
         assert_eq!(app.editor.history.undo.len(), count + 1);
         assert_eq!(app.editor.history.undo.last().unwrap().label, "Work Plane");

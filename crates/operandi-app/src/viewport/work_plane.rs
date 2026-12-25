@@ -21,9 +21,8 @@ impl Operandi {
         );
     }
     /// The top bar's Work Plane button (WP-10..12): grey (automatic) aligns
-    /// the plane to the selection, lit (fixed) resets it. Either way the
-    /// work plane is shown (Jason, 2026-12-06: "if someone clicks the
-    /// button it should unhide it").
+    /// the plane to the selection and shows its grid, lit (fixed) resets it
+    /// and hides the grid.
     pub(crate) fn toggle_workplane(&mut self) {
         if self.editor.scene.workplane.fixed {
             self.execute("operandi.workPlane.reset");
@@ -42,7 +41,7 @@ impl Operandi {
             drawing.work_plane = crate::view::view_display::WorkPlaneShow::Never;
         } else {
             drawing.work_plane = crate::view::view_display::WorkPlaneShow::Always;
-            self.enable_workplane_display();
+            self.set_workplane_display(true);
         }
     }
     /// Turn on the work plane's grid: Show Work Plane in the display
@@ -54,19 +53,21 @@ impl Operandi {
         if drawing.work_plane == WorkPlaneShow::Never {
             drawing.work_plane = WorkPlaneShow::Always;
         }
-        self.enable_workplane_display();
+        self.set_workplane_display(true);
     }
 
-    fn enable_workplane_display(&mut self) {
-        if self.viewport_preferences.workplane_display {
+    /// Set and save Show Work Plane, the display preference.
+    pub(super) fn set_workplane_display(&mut self, shown: bool) {
+        if self.viewport_preferences.workplane_display == shown {
             return;
         }
-        self.viewport_preferences.workplane_display = true;
+        self.viewport_preferences.workplane_display = shown;
         if let Err(error) = self
             .viewport_preferences
             .save(&self.environment.paths().viewport_display())
         {
-            self.status = format!("Work plane shown; could not save display preference: {error}");
+            self.status =
+                format!("Work plane display changed; could not save display preference: {error}");
         }
     }
     pub(crate) fn actual_plane(&self) -> u8 {

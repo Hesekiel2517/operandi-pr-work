@@ -116,9 +116,11 @@ report a problem.
     selection is slanted, and stays there while you orbit. One polygon
     puts the plane on that polygon, with its lines along the polygon's
     longest side; points, edges and items work too, and with nothing
-    selected it lies on the visible mesh. Click it while it's lit to go
-    back to the automatic plane. Each edit shows the grid and gives you
-    one **Work Plane** undo step. A fixed plane is saved with the scene.
+    selected it lies on the visible mesh. Click it while it's lit to turn
+    it off: the plane goes back to automatic and its grid is hidden. The
+    ground grid stays.
+    **End** and **Reset / Automatic** do the same. Each edit gives you one
+    **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane**, or press **Shift+End**, to
     open **Work Plane Settings**. The panel closes when you click outside
