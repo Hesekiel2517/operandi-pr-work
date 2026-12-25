@@ -6,6 +6,7 @@ use operandi_core::kit_tools::{self, KitTools};
 use operandi_core::kits::{
     kit_contract::KitContract,
     kit_meshop_bulk::{MeshCall, Runners, WorkerMeshOps},
+    kit_selection_op::KitSelectionOps,
 };
 use operandi_kit_api::{
     fixture::{EvaluationKind, Reply, Request, Target},
@@ -21,6 +22,7 @@ use std::time::Duration;
 pub(crate) struct Running {
     // Unregister operations before the worker connection is released.
     mesh_ops: Option<WorkerMeshOps>,
+    selection_ops: Option<KitSelectionOps>,
     tools: Option<KitTools>,
     falloffs: Option<KitFalloffs>,
     /// The meshes the worker keeps for its tools and falloffs.
@@ -61,6 +63,7 @@ impl Running {
         };
         let mut running = Self {
             mesh_ops: None,
+            selection_ops: None,
             tools: None,
             falloffs: None,
             meshes: Arc::new(ToolMeshes::new(port)),
@@ -75,9 +78,18 @@ impl Running {
             let (positions, mesh) = (running.port(), running.port());
             let runners = Runners {
                 positions: Box::new(move |call| crate::mesh_positions::run(&positions, call)),
-                mesh: Box::new(move |call| whole_mesh(&mesh, call)),
+                mesh: Box::new(move |call| whole_mesh(&mesh, EvaluationKind::Mesh, call)),
             };
             running.mesh_ops = Some(WorkerMeshOps::register_all(contract, runners)?);
+        }
+        if !contract.selection_ops.is_empty() {
+            let port = running.port();
+            let run = move |call: MeshCall<'_>| whole_mesh(&port, EvaluationKind::Selection, call);
+            running.selection_ops = Some(KitSelectionOps::register(
+                &contract.kit,
+                &contract.selection_ops,
+                Box::new(run),
+            ));
         }
         if !contract.tools.is_empty() {
             let runner = running.meshes.clone();
@@ -116,8 +128,9 @@ impl Running {
         self.meshes.release();
     }
 
+    /// Whether Mesh Stacks may hold something of this kit's.
     pub(crate) fn has_mesh_ops(&self) -> bool {
-        self.mesh_ops.is_some()
+        self.mesh_ops.is_some() || self.selection_ops.is_some() || self.falloffs.is_some()
     }
 
     pub(crate) fn jobs(&self) -> Jobs {
@@ -296,7 +309,10 @@ fn patience(kind: EvaluationKind, bytes: usize) -> Duration {
     const BYTES_PER_SECOND: usize = 4 * 1024 * 1024;
     if matches!(
         kind,
-        EvaluationKind::Mesh | EvaluationKind::ToolEvent | EvaluationKind::Falloff
+        EvaluationKind::Mesh
+            | EvaluationKind::ToolEvent
+            | EvaluationKind::Falloff
+            | EvaluationKind::Selection
     ) {
         MESH + Duration::from_secs((bytes / BYTES_PER_SECOND) as u64)
     } else {
@@ -304,16 +320,14 @@ fn patience(kind: EvaluationKind, bytes: usize) -> Duration {
     }
 }
 
-/// Runs a step that returns a whole mesh.
-fn whole_mesh(port: &EvaluationPort, call: MeshCall<'_>) -> Result<Box<dyn AsRef<[u8]>>, String> {
+/// Runs a step that returns a whole mesh, or a selection of one.
+fn whole_mesh(
+    port: &EvaluationPort,
+    kind: EvaluationKind,
+    call: MeshCall<'_>,
+) -> Result<Box<dyn AsRef<[u8]>>, String> {
     let arguments = serde_json::json!({ "values": call.values, "seconds": call.time });
-    let (values, bytes) = port.run(
-        EvaluationKind::Mesh,
-        call.callback,
-        None,
-        arguments,
-        call.packet,
-    )?;
+    let (values, bytes) = port.run(kind, call.callback, None, arguments, call.packet)?;
     if !values.is_empty() {
         return Err("A Mesh Stack callback returned channel values".into());
     }

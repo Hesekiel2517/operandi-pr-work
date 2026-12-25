@@ -289,7 +289,7 @@ impl Bridge {
             ),
             def(
                 "select",
-                "Set the selection mode and select components by index, as one undo step. Replaces the selection unless add is true. item makes that item the active one in any mode (the mesh later tools and primitive_add work on). The echoed selection gives the mode and every mode's own list; tools work on the current mode's.",
+                "Set the selection mode and select components by index, as one undo step. Replaces the selection unless add is true, which also keeps what is selected on other meshes. item makes that item the active one in any mode (the mesh later tools and primitive_add work on). The echoed selection gives the mode and every mode's own list; tools work on the current mode's.",
                 json!({"type": "object", "properties": {
                     "mode": {"enum": ["vertex", "edge", "polygon", "item"]},
                     "item": {"type": "integer", "description": "Item id to make active (default the active item)."},
@@ -1432,20 +1432,20 @@ pub(crate) fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
         // add: the item joins the selection as the newest pick (and the
         // primary), so pick-order commands read it last (rig-pick-order).
         if opt_bool(args, "add")?.unwrap_or(false) {
-            if e.scene.selected_items().contains(&item) && e.scene.selection.item != Some(item) {
-                // Already picked earlier: picking it again makes it newest.
-                e.dispatch(Command::ToggleItemSelection(item))?;
-            } else if e.scene.selection.item == Some(item) {
-                return Ok(());
-            }
-            return e.dispatch(Command::ToggleItemSelection(item));
+            return e.dispatch(Command::AddItemSelection(item));
         }
         return e.dispatch(Command::SelectItem(Some(item)));
     }
     // The item becomes the active one in component modes too, so later
-    // tools and primitive_add work on it.
+    // tools and primitive_add work on it. With add, the meshes picked on
+    // before stay active and keep what is selected on them.
+    let add = opt_bool(args, "add")?.unwrap_or(false);
     if e.scene.selection.item != Some(item) {
-        e.dispatch(Command::SelectItem(Some(item)))?;
+        e.dispatch(if add {
+            Command::AddItemSelection(item)
+        } else {
+            Command::SelectItem(Some(item))
+        })?;
     }
     let mut hits = Vec::new();
     for v in u32_list(args, "vertices")? {
@@ -1468,7 +1468,7 @@ pub(crate) fn select(e: &mut Editor, args: &Map<String, Value>) -> Result<()> {
     let axis = e.symmetry.axis.take();
     let picked = (|| {
         e.dispatch(Command::BeginSelection)?;
-        if !opt_bool(args, "add")?.unwrap_or(false) {
+        if !add {
             e.dispatch(Command::ClearSelection)?;
         }
         for hit in hits {

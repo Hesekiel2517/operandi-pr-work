@@ -265,6 +265,7 @@
         - [Kit views](kits/views.md)
         - [Mesh operations](kits/mesh-operations.md)
             - [Whole meshes](kits/mesh-packet.md)
+            - [Selection steps](kits/selection-steps.md)
         - [Modeling tools](kits/tools.md)
         - [Tools that react to clicks](kits/click-tools.md)
         - [Falloffs](kits/falloffs.md)

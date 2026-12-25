@@ -79,6 +79,9 @@ pub enum EvaluationKind {
     /// [`crate::mesh_packet`], the one back a little-endian `f64` for every
     /// point.
     Falloff,
+    /// A Mesh Stack selection step. A whole mesh goes out, with what is
+    /// selected so far, and its selection comes back.
+    Selection,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

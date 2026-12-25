@@ -103,6 +103,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Selection rules for Mesh Stack steps",
+            Yes,
+            "[[selection_op]]",
+            (
+                "crates/operandi-core/src/kits/kit_selection_op.rs",
+                "pub fn register(",
+            ),
+        ),
+        r(
             "Entries in the Kits menu",
             Yes,
             "[[menu]]",

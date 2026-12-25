@@ -1619,6 +1619,38 @@ def _answer(mesh, answer):
     return answer
 
 
+def _run_selection(function, data, *rest):
+    """Calls a kit's selection step with the packet's mesh; what it picks as
+    a packet. What the function does to the mesh itself is left behind."""
+    mesh = Mesh._read(data)
+    element = mesh.selected_element
+    count = {"point": len(mesh.points), "polygon": len(mesh.polygons)}.get(element)
+    picked = _picks(function(mesh, *rest), element, count)
+    answer = Mesh._read(data)
+    answer.selected, answer.selected_element = picked, element
+    return answer._write(answer._basis != 0, True)
+
+
+def _picks(answer, element, count):
+    """What a selection step returned, as numbers or pairs of points."""
+    what = "pairs of points" if element == "edge" else f"{element} numbers"
+    if answer is None or isinstance(answer, (Mesh, _Mapping, str)):
+        raise TypeError(
+            f"return the {what} it picks (an empty list for none), not {type(answer).__name__}")
+    if not _is_array(answer):
+        answer = list(answer)
+        flags = bool(answer) and all(isinstance(value, bool) for value in answer)
+    else:
+        flags = answer.dtype.kind == "b"
+    if not flags:
+        return answer
+    # One True or False for each, rather than numbers.
+    if count is None or len(answer) != count:
+        need = "edges are picked by their two points" if count is None else f"there are {count}"
+        raise ValueError(f"{len(answer)} times True or False, but {need}")
+    return [n for n, picked in enumerate(answer) if picked]
+
+
 # The packets a live tool goes on from, by their number: while its values
 # change, Operandi sends the mesh once.
 _inputs = {}
@@ -1723,7 +1755,7 @@ def _plain(value):
     """What JSON has no word for: rows, arrays and NumPy numbers."""
     if hasattr(value, "tolist"):
         return value.tolist()
-    if isinstance(value, _MutableSequence):
+    if isinstance(value, (_MutableSequence, set, frozenset)):
         return list(value)
     raise TypeError(f"a tool can't answer with a {type(value).__name__}")
 

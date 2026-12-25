@@ -619,6 +619,8 @@ mod kit_reach;
 mod kit_reference;
 #[path = "kit_renderers.rs"]
 mod kit_renderers;
+#[path = "kit_selection_steps.rs"]
+mod kit_selection_steps;
 #[path = "kit_sight.rs"]
 mod kit_sight;
 #[path = "kit_tools.rs"]

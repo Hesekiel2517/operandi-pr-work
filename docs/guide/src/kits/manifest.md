@@ -16,7 +16,7 @@ written for. A newer Operandi keeps loading older kits unchanged.
 | 1 | `[kit]`, `[[importer]]`, helper protocol 1 | first kit release |
 | 2 | `[[command]]`, `[[menu]]`, `[[panel]]`, `[[view]]`, `[python]`, `[[meshop]]`, `[permissions]`, `[[importer.option]]`; `[[setting]]`, `[[form]]`, `[[keymap]]`, `[[properties]]` (December 2026) | kit commands; the Kits menu, panels and views; a Preferences page; Python in kits; mesh operations |
 | 3 | `[[renderer]]`, helper protocol 2; `[hydra]`, `[[item]]`, `[[material]]` (December 2026) | renderer kits; Hydra plug-in kits; kit item kinds and materials |
-| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, `[[falloff]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
+| 4 | `[runtime]`, `[interaction]`, `[[channel_driver]]`, `[[tool]]`, `[[falloff]]`, `[[selection_op]]`, and its own `[[item]]` and `[[meshop]]` keys | worker kits; still changing |
 
 API 4 is a preview: kits whose code runs in its own process
 ([API 4 contract preview](api4-contract.md)). An API 4 `kit.toml` takes
@@ -220,6 +220,22 @@ behaviour is on [mesh operations](mesh-operations.md).
 | `callback`, `effect` | text | API 4 | The function in the kit's program, and `"positions"` or `"mesh"`. See [mesh operations](mesh-operations.md#steps-that-get-the-whole-mesh). |
 | `[[meshop.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
 
+## [[selection_op]]
+
+API 4. One table per rule for a step's **Selection** in the Mesh Stack; needs
+`[runtime]` with Python. The full behaviour is on [selection
+steps](selection-steps.md).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | text | yes | Lower-case letters, digits and `_`; the type is `<kit id>.<id>.selop`. |
+| `label`, `hint` | text | `label` | Its name, and a line under its values. |
+| `callback` | text | yes | The Python function. |
+| `picks` | text | no | `"points"`, `"edges"` or `"polygons"`. |
+| `blend` | text | no | `"add"` (default), `"override"`, `"subtract"` or `"multiply"`. |
+| `space`, `time` | true/false | no | It has a Space; its result depends on the scene time. |
+| `[[selection_op.field]]` | tables | no | Its values; see [field kinds](#field-kinds). |
+
 ## [[tool]]
 
 API 4. One table per modeling tool; needs `[runtime]` with Python. The full
@@ -261,7 +277,7 @@ behaviour is on [falloffs](falloffs.md).
 
 ## Field kinds
 
-`[[meshop.field]]`, `[[tool.field]]`, `[[falloff.field]]`, `[[item.field]]`, `[[material.field]]`,
+`[[meshop.field]]`, `[[selection_op.field]]`, `[[tool.field]]`, `[[falloff.field]]`, `[[item.field]]`, `[[material.field]]`,
 `[[importer.option]]`, `[[setting]]` and `[[panel.field]]` describe a value
 the same way:
 

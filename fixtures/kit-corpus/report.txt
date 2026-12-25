@@ -189,6 +189,10 @@ list: No kits installed (Kits folder: <data>/data/Kits)
 install: Missing runtime.lock
 list: No kits installed (Kits folder: <data>/data/Kits)
 
+== in-repo/examples/same_way
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/save_reminder
 install: Installed kit save_reminder, off. Turn it on with operandi.kit.enable id:save_reminder if you trust it: kits can run programs.
 list: 1 kits: save_reminder 1.0.0 (off, Python, commands save_reminder.check)

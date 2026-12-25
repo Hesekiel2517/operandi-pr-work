@@ -76,7 +76,10 @@ mod binding_impl {
                     .ok_or("Worker callback was not declared")?;
                 match kind {
                     EvaluationKind::ItemDraw => return draw_item(callable, request),
-                    EvaluationKind::Mesh | EvaluationKind::ToolEvent | EvaluationKind::Falloff => {
+                    EvaluationKind::Mesh
+                    | EvaluationKind::ToolEvent
+                    | EvaluationKind::Falloff
+                    | EvaluationKind::Selection => {
                         return whole_mesh(callable, *kind, request, &bytes);
                     }
                     _ => {}
@@ -158,6 +161,7 @@ mod binding_impl {
                 crate::whole_mesh::tool_event(callback, &arguments, bytes)?
             }
             EvaluationKind::Falloff => crate::whole_mesh::falloff(callback, &arguments, bytes)?,
+            EvaluationKind::Selection => crate::whole_mesh::selection(callback, &arguments, bytes)?,
             _ => crate::whole_mesh::evaluate(callback, &arguments, bytes)?,
         };
         Ok((

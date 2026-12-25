@@ -119,8 +119,8 @@ fn items_dragged_from_the_view_join_a_group() {
     a.run(Command::SelectItem(Some(mesh)));
     // An empty group to drop on.
     a.run(Command::SelectItems(vec![]));
-    a.new_group_from_selection(&ctx);
-    let group = a.picked_group(&ctx).expect("a group");
+    a.new_group_from_selection();
+    let group = a.picked_group().expect("a group");
     assert!(a.editor.scene.group_members(group).is_empty());
     a.run(Command::SelectItem(Some(mesh)));
     a.upper_frame.show_page(crate::groups_ui::GROUPS_PAGE);
