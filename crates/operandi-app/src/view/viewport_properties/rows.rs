@@ -339,7 +339,7 @@ fn visibility_tab() -> panel::Tab {
                 "General Visibility",
                 vec![
                     Row::choice(key::WORK_PLANE, "Show Work Plane", &names(&SHOW_WORK_PLANE), 1)
-                        .tip("When this view draws the work plane, while Show Work Plane is on (Work Plane Settings or Preferences > Display). Active: only while the work plane is on; Always: the automatic plane too; Never")
+                        .tip("When this view draws the work plane's grid. Active: only while the work plane is on; Always: the automatic plane too; Never")
                         .not_channel(),
                     Row::choice(key::GRID, "Show Grid", &names(&SHOW_GRID), 0)
                         .tip("The ground grid. Inactive Work Plane: hide it while the work plane is on, so only one grid shows")
@@ -352,7 +352,7 @@ fn visibility_tab() -> panel::Tab {
                     check(
                         key::GRID_AXES,
                         "Faded Grid Color Axes",
-                        "The floor's main axis lines in the axis colours (with View > Ground Axes on)",
+                        "The ground grid's X and Z lines in red and blue; off, or with Draw Faded Grid off, they are grey",
                     ),
                     check(
                         key::BACKDROPS,

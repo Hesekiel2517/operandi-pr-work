@@ -1,7 +1,7 @@
 ## What's new
 
 - The **Work Plane** button is a plain on/off now. On adds the work plane's
-  grid; off (or **End**, or **Reset / Automatic**) removes it. Before, the grid
+  grid; off (or **End**, or **Reset Work Plane**) removes it. Before, the grid
   stayed on screen after you turned the work plane off.
 - The ground grid no longer disappears while the work plane is on. Only
   **Show Grid** in **Viewport Properties** hides it.

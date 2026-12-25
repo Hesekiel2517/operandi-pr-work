@@ -996,7 +996,7 @@ fn faded_grid_reaches_the_grid_shader() {
                 plane: 0,
                 turn: None,
                 center: DVec3::ZERO,
-                axes: false,
+                axes: crate::grid::Axes::Hidden,
                 workplane: false,
                 visible: true,
                 opacity: 1.,

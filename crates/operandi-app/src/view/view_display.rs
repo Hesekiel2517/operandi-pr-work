@@ -424,7 +424,7 @@ pub struct Drawing {
     #[serde(default = "shown")]
     pub faded_grid: bool,
     /// Faded Grid Color Axes: the floor's main axis lines in the axis
-    /// colours (with View > Ground Axes on).
+    /// colours. Off, they are grey (GS-31).
     #[serde(default = "shown")]
     pub grid_axes: bool,
     /// Show Texture Locators: every texture locator's gizmo draws, not only
