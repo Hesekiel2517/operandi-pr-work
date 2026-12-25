@@ -87,6 +87,13 @@ impl Operandi {
         close
     }
 
+    /// At launch: Snapping and Work Plane Settings come back where they
+    /// were pinned (UIC-64). Mesh Constraint loads with its settings.
+    pub(crate) fn restore_pinned_popovers(&mut self) {
+        self.restore_snapping_popover();
+        self.restore_work_plane_settings();
+    }
+
     /// At launch: a popover pinned at the last quit comes back.
     pub(crate) fn restore_work_plane_settings(&mut self) {
         let saved = PinnedPlace::load(&self.environment.paths().work_plane_popover());

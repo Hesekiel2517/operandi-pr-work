@@ -1690,9 +1690,8 @@ impl Operandi {
         app.dots.locks = panel_dot::LayoutLocks::load(&app.environment.paths().layout_locks());
         app.start_layouts();
         app.load_view_properties();
-        app.restore_snapping_popover();
+        app.restore_pinned_popovers();
         app.load_mesh_constraint();
-        app.restore_work_plane_settings();
         app.load_palettes();
         app.load_form_groups();
         app.load_preset_browser();
