@@ -10,6 +10,9 @@ pub enum Command {
         /// `kit.<kit id>.<tool id>`.
         tool: String,
         events: Vec<operandi_kit_api::tool_event::ToolEvent>,
+        /// Write them in the history too. A line that sends them is there
+        /// already.
+        record: bool,
     },
     /// 3D painting: New Image, Add … Texture and the image commands.
     Paint(crate::paint::PaintEdit),

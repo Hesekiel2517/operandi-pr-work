@@ -240,6 +240,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Tools that react to clicks, drags and keys",
+            Yes,
+            "[[tool]]",
+            (
+                "crates/operandi-core/src/editor/kit_event_tool.rs",
+                "pub fn kit_event(",
+            ),
+        ),
+        r(
             "One recorded viewport tool per API 4 kit",
             Yes,
             "[interaction]",

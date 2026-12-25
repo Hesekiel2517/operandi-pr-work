@@ -31,6 +31,11 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
   a modeling tool from a kit. Its live preview is
   `editor/preview_kit.rs`; the kit's process is asked by
   `operandi-kit-host`.
+- `kit_tool_events.rs`: a `[[tool]]` with `events`, which hears presses,
+  drags and keys: its plan, its state and the events that wait. The live
+  tool is `editor/kit_event_tool.rs`, the command `tool.event` is
+  `commands/kit_event_command.rs`, the pointer the app's
+  `viewport/kit_event_tool.rs`.
 - `kit_reference.rs`: reading reference-style kit folders and printing a
   port report (`operandi.kit.check`).
 
@@ -38,7 +43,7 @@ The app side (commands, Kit Manager, Kits menu, panels) is in
 
 `tests/kits.rs`, `kit_commands.rs`, `kit_packages.rs`, `kit_reference.rs`,
 `kit_renderers.rs`, `kit_live.rs`, `kit_reach.rs`, `kit_tools.rs`,
-`taz_kits.rs`.
+`kit_event_tools.rs`, `taz_kits.rs`.
 
 ## Gotchas
 

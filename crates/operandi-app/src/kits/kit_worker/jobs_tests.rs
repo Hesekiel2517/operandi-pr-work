@@ -564,6 +564,84 @@ fn a_kits_modeling_tool_with_the_app_program() {
     assert_eq!((faces(&bench.app), middle(&bench.app).z), (13, 2.));
 }
 
+/// The example kit that hears clicks: studs from a script's events, undone
+/// one by one, dropped, and made again by an AI app in one call.
+#[test]
+#[ignore = "needs the app program: scripts/kit-compat.sh"]
+fn a_kits_click_tool_with_the_app_program() {
+    let _turn = crate::render_kit_tests::TABLE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    const MANIFEST: &str = include_str!("../../../../../examples/kits/stud_placer/kit.toml");
+    const STUDS: &str = include_str!("../../../../../examples/kits/stud_placer/studs.py");
+    let (_, tables) = MANIFEST.split_once("python = \"studs.py\"").unwrap();
+    let mut bench = Bench::new("clicks");
+    bench.turn_on("jobs_clicks", tables, STUDS);
+    let before = bench.app.editor.scene.items.len();
+    let studs = |app: &Operandi| {
+        let items = &app.editor.scene.items;
+        let made = items.iter().find(|i| i.name == "Studs");
+        made.map_or(0, |i| i.mesh.faces.len() / 6)
+    };
+    bench.app.execute("tool.set kit.jobs_clicks.place on");
+    let click = |x: f64| {
+        format!(
+            "{{\"kind\":\"press\",\"position\":[{x},0,0]}},\
+             {{\"kind\":\"drag\",\"position\":[{x},0,1]}},\
+             {{\"kind\":\"release\",\"position\":[{x},0,1]}}"
+        )
+    };
+    let line = |events: &str| format!("tool.event kit.jobs_clicks.place {{[{events}]}}");
+    bench.app.execute(&line(&click(0.)));
+    assert_eq!(studs(&bench.app), 1, "{}", bench.app.status);
+    bench.app.execute(&line(&click(2.)));
+    assert_eq!(studs(&bench.app), 2, "{}", bench.app.status);
+    let drawn = |app: &Operandi| {
+        let live = app.editor.session.live.as_ref().unwrap();
+        live.params.kit_event.as_ref().unwrap().draw.len()
+    };
+    assert_eq!(drawn(&bench.app), 2);
+    // Taking hold of the first one's mark moves it.
+    let hold = r#"{"kind":"press","handle":0,"position":[0,0,1]},
+        {"kind":"drag","handle":0,"position":[5,0,0]},{"kind":"release","handle":0}"#;
+    bench.app.execute(&line(hold));
+    let far = |app: &Operandi| {
+        let made = app.editor.scene.items.iter().find(|i| i.name == "Studs");
+        let mesh = made.unwrap().mesh.open();
+        mesh.vertices.iter().map(|p| p.x).fold(f64::MIN, f64::max)
+    };
+    assert!((far(&bench.app) - 5.05).abs() < 1e-9, "{}", far(&bench.app));
+    bench.app.execute("app.undo");
+    assert!((far(&bench.app) - 2.05).abs() < 1e-9);
+    // A new value goes to every stud, when the kit gets to it.
+    bench
+        .app
+        .execute("tool.attr kit.jobs_clicks.place size 20cm");
+    bench.until("wider studs", |app| (far(app) - 2.1).abs() < 1e-9);
+    let backspace = r#"{"kind":"key","key":"backspace"}"#;
+    bench.app.execute(&line(backspace));
+    assert_eq!(studs(&bench.app), 1);
+    bench.app.execute("app.undo");
+    assert_eq!(studs(&bench.app), 2);
+    let steps = bench.labels().len();
+    bench.app.execute("tool.set kit.jobs_clicks.place off");
+    assert_eq!(bench.labels().len(), steps + 1, "{:?}", bench.labels());
+    bench.app.execute("app.undo");
+    assert_eq!(bench.app.editor.scene.items.len(), before);
+
+    let events: serde_json::Value =
+        serde_json::from_str(&format!("[{},{}]", click(0.), click(3.))).unwrap();
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "tool_run", "arguments":
+            {"tool": "kit.jobs_clicks.place", "params": {"height": 0.5}, "events": events}}});
+    let answer = bench.app.mcp_answer(&call.to_string()).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(studs(&bench.app), 2, "{answer}");
+    assert!(bench.app.editor.session.live.is_none());
+    bench.app.execute("app.undo");
+    assert_eq!(bench.app.editor.scene.items.len(), before);
+}
+
 const HEARS: &str = r#"
 import operandi
 

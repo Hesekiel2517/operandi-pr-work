@@ -9,7 +9,9 @@ cancel.
 
 The function gets the mesh as it was when the tool started, and the tool's
 values. It never sees the mouse. That is why the same function can also be a
-[Mesh Stack](mesh-operations.md) step and something a script runs.
+[Mesh Stack](mesh-operations.md) step and something a script runs. A tool
+that has to know where you click is made
+[a little differently](click-tools.md).
 
 Tools need `api_version = 4`, and their code runs in the kit's own program
 ([API 4 worker kits](api4-contract.md#bundle-a-python-callback)).
@@ -197,7 +199,4 @@ A tool that one of your own `[[menu]]` lines starts isn't added to the
 
 ## Not yet
 
-- A tool can't react to single clicks, or draw its own shapes in the view.
-  The recorded [viewport tool](api4-viewport.md) of API 4 can, and stays as
-  it is.
 - Tools need Python. A kit with a native library can't add one yet.

@@ -8,6 +8,7 @@ mod live_tools;
 mod surfaces;
 mod tool;
 
+use crate::viewport::kit_event_tool::EventPointer;
 use crate::{Operandi, Result, command};
 use eframe::egui;
 use operandi_core::kit_tool_background::Background;
@@ -28,6 +29,8 @@ pub(crate) struct Adapters {
     document: Option<Document>,
     /// The previews the kits' `[[tool]]` tools still work on.
     previews: Background,
+    /// The pointer, for the event tool that is on.
+    pub(crate) event_pointer: EventPointer,
 }
 
 impl Adapters {

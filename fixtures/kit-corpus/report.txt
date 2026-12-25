@@ -272,6 +272,10 @@ turn off
 after a restart: 1 kits: spawn_points 1.0.0 (on, Python, commands spawn_points.export)
 remove: Removed kit spawn_points
 
+== in-repo/examples/stud_placer
+install: Missing runtime.lock
+list: No kits installed (Kits folder: <data>/data/Kits)
+
 == in-repo/examples/tri_import
 install: Installed kit tri_import, off. Turn it on with operandi.kit.enable id:tri_import if you trust it: kits can run programs.
 list: 1 kits: tri_import 1.0.0 (off, imports .tri, commands tri_import.weld)

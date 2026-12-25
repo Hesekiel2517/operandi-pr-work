@@ -191,6 +191,7 @@ impl<'a> WorldFrame<'a> {
         self.add_edge_mode_edges(&mut draw, selection, &pass);
         self.add_tag_outline(&mut draw, selection);
         self.add_kit_drawings(&mut draw, &pass);
+        super::kit_event_tool::add_tested(self.editor, self.camera, self.r, &mut draw);
         self.resident_cache.retain(&self.sets.held);
         self.gpu_memory
             .restoring

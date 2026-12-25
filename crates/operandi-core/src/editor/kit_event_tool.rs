@@ -265,7 +265,12 @@ impl Editor {
     }
 
     /// `tool.event`: the events one after the other, waiting for each.
-    pub(super) fn run_kit_events(&mut self, name: &str, events: &[ToolEvent]) -> Result<()> {
+    pub(super) fn run_kit_events(
+        &mut self,
+        name: &str,
+        events: &[ToolEvent],
+        record: bool,
+    ) -> Result<()> {
         let tool = self
             .live_event_tool()
             .filter(|tool| tool.info().name.eq_ignore_ascii_case(name.trim()))
@@ -288,7 +293,7 @@ impl Editor {
         let mut result = Ok(());
         for event in events {
             let live = self.session.live.as_mut().ok_or("No active tool")?;
-            live.kit_events.replaying = true;
+            live.kit_events.replaying = !record;
             live.kit_events.push(with_position(event));
             result = self.settle_kit_events();
             if result.is_err() {

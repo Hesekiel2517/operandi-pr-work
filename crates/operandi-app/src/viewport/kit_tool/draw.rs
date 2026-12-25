@@ -7,6 +7,7 @@ use operandi_kit_api::{
     identity::HandleId,
     interaction::{Depth, DrawPrimitive, Primitive, Space, ThemeRole},
 };
+use std::sync::Arc;
 
 const HANDLE_RADIUS: f32 = 5.;
 const GUIDE_WIDTH: f32 = 1.5;
@@ -16,7 +17,7 @@ const DASH: f32 = 4.;
 const GAP: f32 = 3.;
 
 #[derive(Default, Debug)]
-pub(crate) struct KitDraw(Vec<DrawPrimitive>);
+pub(crate) struct KitDraw(Arc<Vec<DrawPrimitive>>);
 
 impl KitDraw {
     pub(crate) fn validate(
@@ -24,7 +25,12 @@ impl KitDraw {
         declared: &[HandleId],
     ) -> Result<Self, DrawError> {
         kit_draw_check::check(&list, &Profile::tool(declared))?;
-        Ok(Self(list))
+        Ok(Self(Arc::new(list)))
+    }
+
+    /// What a kit's event tool drew; core checked it when it came.
+    pub(crate) fn of_event_tool(list: &Arc<Vec<DrawPrimitive>>) -> Self {
+        Self(list.clone())
     }
 
     pub(crate) fn paint(&self, camera: &Camera, rect: Rect, painter: &egui::Painter) {

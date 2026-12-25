@@ -233,7 +233,12 @@ the stored-only rows (`morph`, `pivot`, `haul`, Radial Align's `center`
 and `radial_handle`...); an option the tool doesn't have is refused.
 
 `tool_run kit.<kit id>.<tool id>` runs a kit's `[[tool]]` while the kit is
-on; `params` holds the tool's own values by key.
+on; `params` holds the tool's own values by key. A kit tool that reacts to
+clicks and keys (`events` in its manifest) also takes `events`, a list of
+what the pointer and the keyboard do: `{"kind": "press", "position": [x, y,
+z]}`, `drag`, `release` and `{"kind": "key", "key": "backspace"}`, with what
+the tool reads beside them (`hit`, `handle`, `shift`...). While such a tool
+is on, the command `tool.event <tool> {[...]}` sends it the same list.
 
 `tool_run poly.loopSlice` (Loop Slice, #2006) cuts several edge loops
 across each ring in one undo step. Its options go in `params.slice` and

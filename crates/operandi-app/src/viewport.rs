@@ -20,6 +20,7 @@ mod handle_drag;
 mod handles;
 pub(crate) mod instance_batches;
 mod item_frame_markers;
+pub(crate) mod kit_event_tool;
 pub(crate) mod kit_tool;
 mod lasso_select;
 pub(crate) mod nav_cursor;
@@ -91,6 +92,8 @@ mod instancer_move_tests;
 pub(crate) mod item_outline_tests;
 #[cfg(test)]
 pub(crate) mod item_rollover_tests;
+#[cfg(test)]
+mod kit_event_tool_tests;
 pub(crate) mod kit_tool_handles;
 #[cfg(test)]
 mod lasso_select_tests;

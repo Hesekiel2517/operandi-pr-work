@@ -39,6 +39,7 @@ fn parse(_: &mut Editor, _: &str, args: &Map<String, Value>) -> Result<Option<Co
     Ok(Some(Command::KitToolEvents {
         tool: tool.ok_or("tool.event needs a tool")?.to_owned(),
         events,
+        record: false,
     }))
 }
 
@@ -65,7 +66,10 @@ mod tests {
         let events = vec![press, ToolEvent::new(EventKind::Release)];
         let line = line("kit.a.b", &events);
         let command = crate::command_line::command_for_line(&mut Editor::default(), &line);
-        let Some(Ok(Some(Command::KitToolEvents { tool, events: back }))) = command else {
+        let Some(Ok(Some(Command::KitToolEvents {
+            tool, events: back, ..
+        }))) = command
+        else {
             panic!("{line}");
         };
         assert_eq!((tool.as_str(), back), ("kit.a.b", events));
