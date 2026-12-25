@@ -93,6 +93,9 @@ open.
 Choose **File > Import…** to add a model to the current scene. Supported
 formats include OBJ, STL, glTF, FBX, USD and [Alembic](reference/abc-files.md).
 
+If Operandi says a file is **probably damaged**, nothing was imported and
+your scene is as it was. Export or download the file again.
+
 A scene saved by a newer Operandi than the one you are running may not
 open: Operandi then says the scene was saved by a newer version. Update
 Operandi to open it. Scenes from older versions always open.

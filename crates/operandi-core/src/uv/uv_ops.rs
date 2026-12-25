@@ -28,6 +28,7 @@ pub use crate::uv::uv_errors::ErrorTests;
 use crate::{Mesh, Mode, Result, Scene, Selection};
 use glam::{DMat2, DVec2, DVec3};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 mod move_sew;
 
@@ -962,13 +963,13 @@ impl crate::Editor {
         if faces.is_empty() {
             return Err(format!("{label}: select polygons with UVs"));
         }
-        self.uv_clipboard = Some(UvClipboard {
+        self.uv_clipboard = Some(Arc::new(UvClipboard {
             rows: faces
                 .iter()
                 .map(|&f| rows[f as usize].iter().flatten().copied().collect())
                 .collect(),
             source: Some((mesh.clone(), faces.clone())),
-        });
+        }));
         Ok(faces)
     }
 

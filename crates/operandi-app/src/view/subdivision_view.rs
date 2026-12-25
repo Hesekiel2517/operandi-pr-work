@@ -92,8 +92,27 @@ pub(super) struct Made {
     net: Arc<operandi_core::subdivision::patches::PatchNet>,
 }
 /// The mesh an item's patches were asked for, the rule they were asked
-/// under, and the patches if it draws so.
-type PatchEntry = (Shared<Mesh>, PatchRule, Option<Arc<Made>>);
+/// under, and the patches if it draws so. The mesh is kept only with
+/// patches (a drag updates them from it); its `MeshSlot::content_id` is
+/// always kept, so a mesh the idle packer packed (huge-scene E3e) is
+/// known again without opening it, and an entry without patches doesn't
+/// hold its open copy alive.
+struct PatchEntry {
+    mesh: Option<Shared<Mesh>>,
+    content: usize,
+    rule: PatchRule,
+    made: Option<Arc<Made>>,
+}
+impl PatchEntry {
+    fn new(slot: &operandi_core::MeshSlot, rule: PatchRule, made: Option<Arc<Made>>) -> Self {
+        Self {
+            mesh: made.as_ref().map(|_| slot.shared().clone()),
+            content: slot.content_id(),
+            rule,
+            made,
+        }
+    }
+}
 
 /// What decides whether a mesh draws as patches, and which patches,
 /// besides the mesh itself.
@@ -236,15 +255,29 @@ impl SubdivisionCache {
         let rule = self.rule(item, &settings);
         let level = rule.key;
         let mut entries = self.patches.borrow_mut();
-        if let Some((mesh, r, made)) = entries.get_mut(&item.id)
+        if let Some(PatchEntry {
+            mesh,
+            content,
+            rule: r,
+            made,
+        }) = entries.get_mut(&item.id)
             && *r == rule
         {
+            if *content == item.mesh.content_id() {
+                return made.as_ref().map(|made| made.net.clone());
+            }
+            let Some(mesh) = mesh else {
+                // No patches: nothing to update near moved points.
+                return self.patches_anew(item, &settings, rule, &mut entries);
+            };
             if Shared::same(mesh, item.mesh.shared()) {
+                *content = item.mesh.content_id();
                 return made.as_ref().map(|made| made.net.clone());
             }
             // Only points moved (a drag): update the patches near them.
             if let Some(moved) = patches::moved(mesh, &item.mesh) {
                 *mesh = item.mesh.shared().clone();
+                *content = item.mesh.content_id();
                 let Some(made) = made else {
                     return None;
                 };
@@ -264,11 +297,25 @@ impl SubdivisionCache {
                 return Some(made.net.clone());
             }
         }
+        self.patches_anew(item, &settings, rule, &mut entries)
+    }
+
+    /// `patches` for a mesh it has nothing usable for: built (or shared)
+    /// and remembered.
+    fn patches_anew(
+        &self,
+        item: &Item,
+        settings: &SubdivisionSettings,
+        rule: PatchRule,
+        entries: &mut BTreeMap<u64, PatchEntry>,
+    ) -> Option<Arc<operandi_core::subdivision::patches::PatchNet>> {
+        use operandi_core::subdivision::patches;
+        let level = rule.key;
         let made = self
-            .wanted(item, &settings, &rule)
+            .wanted(item, settings, &rule)
             .then(|| {
                 self.shared_for(item, level).or_else(|| {
-                    let (state, net) = patches::PatchState::for_settings(&item.mesh, &settings)?;
+                    let (state, net) = patches::PatchState::for_settings(&item.mesh, settings)?;
                     self.patch_builds.set(self.patch_builds.get() + 1);
                     let made = Arc::new(Made {
                         mesh: item.mesh.shared().clone(),
@@ -281,7 +328,7 @@ impl SubdivisionCache {
             })
             .flatten();
         let net = made.as_ref().map(|made| made.net.clone());
-        entries.insert(item.id, (item.mesh.shared().clone(), rule, made));
+        entries.insert(item.id, PatchEntry::new(&item.mesh, rule, made));
         net
     }
     /// Builds, on worker threads, the patches `patches` would otherwise
@@ -317,17 +364,18 @@ impl SubdivisionCache {
                 {
                     continue;
                 }
-                jobs.push((item.id, item.mesh.shared().clone(), settings, rule));
+                jobs.push((item.id, item.mesh.clone(), settings, rule));
             }
         }
         // A few at a time, so `until` is looked at between them.
         for some in jobs.chunks(2 * rayon::current_num_threads().max(1)) {
             let built: Vec<_> = some
                 .par_iter()
-                .map(|(_, mesh, settings, _)| patches::PatchState::for_settings(mesh, settings))
+                .map(|(_, slot, settings, _)| patches::PatchState::for_settings(slot, settings))
                 .collect();
             let mut entries = self.patches.borrow_mut();
-            for ((id, mesh, _, rule), built) in some.iter().zip(built) {
+            for ((id, slot, _, rule), built) in some.iter().zip(built) {
+                let mesh = slot.shared();
                 let made = built.map(|(state, net)| {
                     self.patch_builds.set(self.patch_builds.get() + 1);
                     let made = Arc::new(Made {
@@ -338,7 +386,7 @@ impl SubdivisionCache {
                     self.share(mesh, rule.key, &made);
                     made
                 });
-                entries.insert(*id, (mesh.clone(), *rule, made));
+                entries.insert(*id, PatchEntry::new(slot, *rule, made));
             }
             if until.is_some_and(|t| std::time::Instant::now() >= t) {
                 break;

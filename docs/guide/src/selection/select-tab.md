@@ -23,7 +23,13 @@ The **Select** tool tab holds every command that changes the selection. Each but
 | **Symmetrical** |  | Selects the mirror partners of the selection (with **Symmetry** on). |
 | **Lazy Selection** |  | On: a click picks the nearest point or edge from further away. |
 
-**More** follows an **Edge Slice** cut through points inside the original polygon when only two edges meet at each point.
+In **Vertices** and **Edges** mode, **More** walks on from the last element you picked, so pick two in the direction you want to go. At each point the walk decides like this:
+
+- Where an even number of edges meet, it goes straight on. Points along an **Edge Slice** cut inside a polygon count too.
+- Where an odd number meet, it turns toward the larger of the two polygons beside it, so it goes all the way round the cap of a cylinder. If both have the same number of corners, it turns left.
+- At an open border it turns onto the border and follows it, corners included.
+
+It stops when the next element is already selected. If you skip elements between your last two picks, **More** keeps skipping the same number.
 
 **Connected**, **Grow**, **More** and **Loop** also work on polygon geometry in a mesh layer that contains separate curves. These commands require the selected piece to be disconnected from the curves.
 

@@ -7,11 +7,12 @@
 
 ## How to use
 
-1. Make sure the mesh you want to work on is selected in the **Items list**.
+1. Select the meshes you want to measure in the **Items list**.
 2. Click **Dimensions** in the **Measure** section of the **Create** tool tab.
-3. Select what you want to measure. The sizes appear along its edges in
-   the view, and in **Tool Properties**. A flat selection has two sizes, not
-   three.
+3. Pick vertices, edges or polygons to measure those components across the
+   active meshes. With no components picked, **Dimensions** measures the
+   whole meshes together. The sizes appear along the edges of one box in
+   the view and in **Tool Properties**. A flat selection has two sizes.
 4. Keep working. **Dimensions** stays on beside your other tools, and the
    sizes follow as you move, scale or bevel.
 5. To turn it off, click **Dimensions** again, or press **Esc** over the

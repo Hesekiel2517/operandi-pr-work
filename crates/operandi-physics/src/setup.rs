@@ -14,9 +14,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::clock::{MAX_TIME_SCALE, MIN_TIME_SCALE};
-use crate::constraint::{ConstraintDesc, ConstraintId, validate_constraint};
+use crate::constraint::{
+    ConstraintDesc, ConstraintId, ConstraintKind, ConstraintTrack, validate_constraint,
+    validate_constraint_tracks,
+};
 use crate::error::{PhysicsError, Result};
-use crate::forces::{ForceDesc, ForceId, GoalDesc, validate_force, validate_goal};
+use crate::forces::{ForceDesc, ForceId, ForceKind, GoalDesc, validate_force, validate_goal};
 use crate::particles::{ParticleSystemDesc, ParticleSystemId, validate_system};
 
 /// A point or direction in metres, metres per second or radians per second.
@@ -131,15 +134,17 @@ pub struct SolverSettings {
 
 /// Where a simulation computes what it can. The CPU is the reference; the
 /// graphics card gives the same result on the same machine and driver and
-/// stays within a small tolerance of the CPU elsewhere, so a cache records
-/// which made it (`solver::ComputePath`). Without a usable card, or in a
+/// stays within a small tolerance of the CPU elsewhere (cloth: close, not
+/// within a tolerance, since the card solves it in another order), so a
+/// cache records which made it (`solver::ComputePath`). Without a usable card, or in a
 /// build without the `gpu` feature, everything runs on the CPU.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Compute {
     #[default]
     Cpu,
-    /// Particles on the graphics card; bodies and cloth stay on the CPU.
+    /// Particles, smoke, material bodies and VBD cloth on the graphics
+    /// card where they can; bodies stay on the CPU.
     Gpu,
 }
 
@@ -350,6 +355,10 @@ pub struct SimSetup {
     /// before constraints existed keep their hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<ConstraintDesc>,
+    /// The constraints whose settings are animated (constraint_drive.rs).
+    /// Left out while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub constraint_tracks: Vec<ConstraintTrack>,
     /// FLIP liquid domains (stage 10), stepped after the smoke each frame.
     /// Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -405,6 +414,7 @@ impl SimSetup {
         self.colliders.sort_by_key(|c| c.body);
         self.kinematic_tracks.sort_by_key(|t| t.body);
         self.constraints.sort_by_key(|c| c.id);
+        self.constraint_tracks.sort_by_key(|t| t.constraint);
         self.flips.sort_by_key(|f| f.id);
         self.forces.sort_by_key(|f| f.id);
         self.goals.sort_by_key(|g| g.body);
@@ -433,6 +443,7 @@ impl SimSetup {
     pub fn static_hash(&self) -> u64 {
         let mut setup = self.clone().normalized();
         setup.kinematic_tracks.clear();
+        setup.constraint_tracks.clear();
         setup.settings.frame_end = setup.settings.frame_start;
         hash_json(&setup)
     }
@@ -492,6 +503,8 @@ impl SimSetup {
         for constraint in &self.constraints {
             validate_constraint(constraint, |b| ids.binary_search(&b).is_ok(), pose_ok)?;
         }
+        validate_constraint_tracks(&self.constraint_tracks, &self.constraints)?;
+        crate::joint_couple::validate_follows(&self.constraints)?;
         self.validate_reshapes()?;
         self.validate_forces(&ids, &kinds)?;
         self.validate_particles(&ids)?;
@@ -500,15 +513,10 @@ impl SimSetup {
         self.validate_mpms(&ids)?;
         self.validate_smokes(&ids)?;
         self.validate_whitewaters(&ids)?;
-        crate::rules::validate(&self.rules, |t| match t {
-            crate::rules::RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
-            crate::rules::RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
-            crate::rules::RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
-            crate::rules::RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
-            crate::rules::RuleTarget::Bodies => true,
-            crate::rules::RuleTarget::Body(id) => {
-                (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
-            }
+        crate::rules::validate(&self.rules, |t| self.has_target(t))?;
+        crate::rule_fields::validate(&self.rules, |f| match f {
+            crate::rule_fields::FieldSource::Smoke(id) => self.smokes.iter().any(|s| s.id == id),
+            crate::rule_fields::FieldSource::Body(id) => ids.binary_search(&id).is_ok(),
         })
     }
 
@@ -605,6 +613,38 @@ impl SimSetup {
         }
         for flip in &self.flips {
             crate::flip::validate_flip(flip, pose_ok)?;
+            for take in &flip.takes {
+                self.validate_take(flip.id, take)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A liquid takes in particles, material points or a cloth this setup
+    /// has, by a value's name.
+    fn validate_take(&self, id: crate::flip::FlipId, take: &crate::flip::FlipTake) -> Result<()> {
+        use crate::rules::RuleTarget;
+        if !crate::values::valid_name(&take.value) {
+            return invalid(format!(
+                "liquid {}: takes in by value {:?}, which needs a name of letters, digits and _",
+                id.0, take.value
+            ));
+        }
+        let kind_ok = matches!(
+            take.from,
+            RuleTarget::Particles(_) | RuleTarget::Material(_) | RuleTarget::Cloth(_)
+        );
+        if !kind_ok {
+            return invalid(format!(
+                "liquid {}: a liquid takes in particles, material points or a cloth",
+                id.0
+            ));
+        }
+        if !self.has_target(take.from) {
+            return invalid(format!(
+                "liquid {} takes in elements this setup doesn't have",
+                id.0
+            ));
         }
         Ok(())
     }
@@ -740,6 +780,7 @@ impl SimSetup {
         }
         for cloth in &self.cloths {
             crate::cloth::validate_cloth(cloth, pose_ok)?;
+            crate::cloth::validate_attachments(cloth, bodies)?;
         }
         Ok(())
     }
@@ -763,8 +804,36 @@ impl SimSetup {
         }
         for system in &self.particles {
             validate_system(system, |s| ids.binary_search(&s).is_ok(), pose_ok)?;
+            for e in &system.emitters {
+                if let crate::particles::EmitterSource::Elements { from, .. } = e.source
+                    && (!self.has_target(from) || from.is_constraint())
+                {
+                    return invalid(format!(
+                        "emitter {} emits from elements this setup doesn't have",
+                        e.id.0
+                    ));
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Whether the elements a rule or an emitter names are in the setup.
+    fn has_target(&self, target: crate::rules::RuleTarget) -> bool {
+        use crate::rules::RuleTarget;
+        match target {
+            RuleTarget::Particles(id) => self.particles.iter().any(|p| p.id == id),
+            RuleTarget::Material(id) => self.mpms.iter().any(|m| m.id == id),
+            RuleTarget::Liquid(id) => self.flips.iter().any(|f| f.id == id),
+            RuleTarget::Cloth(id) => self.cloths.iter().any(|c| c.id == id),
+            RuleTarget::Bodies | RuleTarget::Constraints => true,
+            RuleTarget::Constraint(id) => {
+                (self.constraints.iter()).any(|c| c.id == id && c.kind != ConstraintKind::Bond)
+            }
+            RuleTarget::Body(id) => {
+                (self.bodies.iter()).any(|b| b.id == id && b.kind == BodyKind::Dynamic)
+            }
+        }
     }
 
     fn validate_forces(
@@ -799,6 +868,14 @@ impl SimSetup {
                     || mpms.binary_search(&crate::mpm::MpmId(b.0)).is_ok()
                     || smokes.binary_search(&crate::smoke::SmokeId(b.0)).is_ok()
             })?;
+            if let ForceKind::Flow { domain } = force.kind
+                && smokes.binary_search(&domain).is_err()
+            {
+                return invalid(format!(
+                    "force {} reads smoke domain {}, which the setup doesn't have",
+                    force.id.0, domain.0
+                ));
+            }
         }
         let mut goal_bodies: Vec<BodyId> = self.goals.iter().map(|g| g.body).collect();
         goal_bodies.sort();

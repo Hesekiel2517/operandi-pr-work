@@ -113,12 +113,7 @@ impl Operandi {
     /// Every frame: once Smooth Brush is down, the constraint is what it was
     /// before it (SBR-06).
     pub(crate) fn settle_smooth_brush(&mut self) {
-        let up = self
-            .editor
-            .session
-            .preset
-            .as_ref()
-            .is_some_and(|p| p.row().actor.iterations.is_some());
+        let up = self.editor.smooth_brush_open();
         if up {
             return;
         }

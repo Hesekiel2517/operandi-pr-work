@@ -240,8 +240,8 @@ fn a_curve_on_a_bevelled_polygons_point_stays_put() {
     assert_eq!(curves(&x.mesh), curves(&welded));
 }
 
-/// Extrude acts on a selected curve in the measured behaviour (CM-05), not
-/// built yet: refused, not silently skipped.
+/// Extrude's face part takes polygons only: the tool sweeps a selected
+/// curve separately (CM-05, `curve_extrude_bridge_1868.rs`).
 #[test]
 fn extrude_refuses_a_selected_curve_for_now() {
     let mixed = with_curve(false);

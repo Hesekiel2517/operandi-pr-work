@@ -557,33 +557,9 @@ impl Scene {
             name,
             visible: true,
             transform: Transform::default(),
-            transform_stack: None,
             mesh: crate::Mesh::default().into(),
-            parent: None,
-            source_id: None,
-            source_display_name: None,
-            subdivision: None,
-            backdrop: None,
-            camera: None,
-            light: None,
-            texture: None,
-            locator: None,
             environment: Some(Box::new(Environment::new(material))),
-            common: Default::default(),
-            elements: Default::default(),
-            hides_children: false,
-            mesh_stack: None,
-            kit: None,
-            volume: None,
-            splats: None,
-            instance_of: None,
-            replicator: None,
-            falloff: None,
-            multires: None,
-            usd_origin: None,
-            reference: None,
-            generator: None,
-            push_apart: None,
+            ..Default::default()
         }));
         Ok(id)
     }
@@ -1188,7 +1164,9 @@ impl Scene {
             else {
                 return None;
             };
-            let image = self.image(*id).filter(|i| !i.path.is_empty())?;
+            let image = self
+                .image(*id)
+                .filter(|i| !i.path.is_empty() && !i.is_blank())?;
             let light_probe = t
                 .locator
                 .and_then(|l| self.texture_locator(l))

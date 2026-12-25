@@ -50,7 +50,9 @@ fn a_narrow_window_moves_the_mode_bars_last_parts_into_its_menu() {
     // The parts leave from the end, in order. The timeline clock is
     // pinned to the window's right edge with the zone toggles
     // (2026-12-21), so it never goes into the menu.
-    let all = &ModeBarPart::ALL[..ModeBarPart::ALL.len() - 1];
+    let mut all = ModeBarPart::ALL.to_vec();
+    // Nothing is in the kits' slot here.
+    all.retain(|p| ![ModeBarPart::Kits, ModeBarPart::Timeline].contains(p));
     assert!(!hidden.contains(&ModeBarPart::Timeline));
     assert_eq!(hidden, all[all.len() - hidden.len()..].to_vec());
     let button = a.layouts.mode_bar_overflow_rect.expect("the » button");

@@ -10,7 +10,8 @@
 //! a new mesh; Polygon Remove). Append: `append.rs`. Part of a mesh as a
 //! new mesh: `subset.rs` (Clipboard). New polygons from old ones, with
 //! copied and averaged points: `rebuilt.rs` (the edge commands' `rebuild`,
-//! Polygon Subdivide).
+//! Polygon Subdivide). A mesh a kit built, from a list of which old point
+//! and polygon each element came from: `sourced.rs`.
 //!
 //! Every field of `Mesh` and `MeshAttributes` is named in [`carry_faces`]
 //! with no `..`: a field added to either doesn't build until it has a rule
@@ -21,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod append;
 pub(crate) mod morph_carry;
 pub(crate) mod rebuilt;
+pub(crate) mod sourced;
 mod subset;
 pub(crate) use append::append;
 pub(crate) use rebuilt::{

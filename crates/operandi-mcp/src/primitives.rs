@@ -36,7 +36,7 @@ pub const SHAPE_PARAMS: [(&str, &str); 9] = [
     ),
     (
         "cylinder",
-        "position; radius [x,y,z] HALF extents m (Y = half the height), or one number (default 0.5, 0.75, 0.5); sides (around Y, default 24); segments (rows along the height, default 1); make_uvs",
+        "position; radius [x,y,z] HALF extents m (Y = half the height), or one number (default 0.5, 0.75, 0.5; with another axis the numbers stay in x, y, z); axis (default y); sides (around the axis, default 24); segments (rows along the axis, default 1); make_uvs",
     ),
     (
         "cone",
@@ -241,6 +241,7 @@ fn interactive_primitive(
     p.radial = reset.radial;
     p.make_uvs = reset.make_uvs;
     p.cylinder_caps = reset.cylinder_caps;
+    p.radial_axis = reset.radial_axis;
     fields.vec3("position", &mut p.position)?;
     fields.flag("make_uvs", &mut p.make_uvs)?;
     if tool == Tool::Box {
@@ -260,6 +261,9 @@ fn interactive_primitive(
         fields.radius("radius", &mut r.radius)?;
         fields.count("sides", &mut r.sides)?;
         fields.count("segments", &mut r.segments)?;
+        if tool == Tool::Cylinder {
+            fields.axis(&mut p.radial_axis)?;
+        }
     }
     if let Some(unused) = given.keys().find(|k| !fields.used.contains(&k.as_str())) {
         return Err(format!(

@@ -3361,6 +3361,7 @@ dependencies = [
  "operandi-cycles",
  "operandi-files",
  "operandi-kit-api",
+ "operandi-kit-host",
  "operandi-kit-worker",
  "operandi-layout",
  "operandi-mcp",
@@ -3431,6 +3432,7 @@ dependencies = [
  "glam 0.30.10",
  "image",
  "operandi-core",
+ "operandi-physics",
  "png",
  "serde_json",
 ]
@@ -3465,6 +3467,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "operandi-kit-host"
+version = "0.1.0"
+dependencies = [
+ "operandi-core",
+ "operandi-kit-api",
+ "operandi-kit-worker",
+ "operandi-python",
+ "serde_json",
+]
+
+[[package]]
 name = "operandi-kit-worker"
 version = "0.1.0"
 dependencies = [
@@ -3493,6 +3506,8 @@ dependencies = [
  "glam 0.30.10",
  "operandi-core",
  "operandi-cycles",
+ "operandi-files",
+ "operandi-kit-host",
  "operandi-python",
  "png",
  "serde_json",
@@ -3542,8 +3557,11 @@ dependencies = [
  "glam 0.30.10",
  "operandi-core",
  "operandi-kit-api",
+ "operandi-kit-worker",
+ "postcard",
  "pyo3",
  "pyo3-build-config",
+ "serde",
  "serde_json",
  "tempfile",
  "vdb-rs",

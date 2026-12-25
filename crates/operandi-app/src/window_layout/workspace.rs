@@ -286,12 +286,13 @@ impl Operandi {
                 .values()
                 .filter_map(|slot| layouts::kind_named(&slot.kind))
                 .collect();
+            let kits = self.kit_panel_kinds();
             let group = if lower {
                 &mut self.lower_frame
             } else {
                 &mut self.upper_frame
             };
-            let (tabs, mut action) = Operandi::group_tabs(group, ui, &other, &detached);
+            let (tabs, mut action) = Operandi::group_tabs(group, ui, &other, &detached, &kits);
             self.dock_panel_tab_row(ui, float, header);
             for (kind, tab) in tabs {
                 self.track_tab_drag(
@@ -320,7 +321,7 @@ impl Operandi {
                     } else {
                         self.status = format!(
                             "{} is the other group's only tab",
-                            panel_registry::panel_type(kind).name
+                            crate::window_layout::kit_panel_tab::label(kind)
                         );
                     }
                 }
@@ -361,8 +362,13 @@ impl Operandi {
     ) {
         use panel_registry::PanelKind;
         self.help_region(area, crate::help_mode::panel_help_id(kind));
+        if kind == PanelKind::Properties {
+            crate::input_devices::key_dispatch::note_properties_rect(ui.ctx(), area);
+        }
         // UIC-20 / D-12: only a drawn list may take scene-list focus.
-        if kind != PanelKind::Properties && !matches!(kind, PanelKind::Missing(_)) {
+        if kind != PanelKind::Properties
+            && !matches!(kind, PanelKind::Missing(_) | PanelKind::Kit(_))
+        {
             let first_list = self.visible_scene_lists.is_empty();
             self.visible_scene_lists.insert(kind, area);
             if first_list {
@@ -385,7 +391,7 @@ impl Operandi {
             || !self.docked_while_popped(ui, body, crate::panel_popover::PopPanel::Kind(kind))
         {
             let mut inner = ui.new_child(UiBuilder::new().max_rect(body));
-            (panel_registry::panel_type(kind).draw)(self, &mut inner, body);
+            kind.draw(self, &mut inner, body);
         }
     }
 
@@ -400,6 +406,7 @@ impl Operandi {
             self.property_tabs()
                 .into_iter()
                 .map(str::to_owned)
+                .chain(self.kit_property_tabs())
                 .collect()
         };
         let tabs: Vec<&str> = owned.iter().map(String::as_str).collect();
@@ -494,7 +501,13 @@ impl Operandi {
         } else if self.mesh_op_tab() {
             self.mesh_op_properties_panel(ui, tab);
         } else {
-            self.item_properties(ui, tab);
+            // A tab only kits fill has no rows of Operandi's.
+            if self.kit_property_tabs().iter().any(|t| t == tab) {
+                self.item_name_row(ui);
+            } else {
+                self.item_properties(ui, tab);
+            }
+            self.kit_item_sections(ui, tab);
         }
     }
     /// The Properties panel's categories for what is selected now.
@@ -1729,6 +1742,7 @@ impl Operandi {
             .on_hover_text(tip);
         if let Some(options) = self.option_click(ui, "Snapping", &snapping) {
             if options {
+                self.close_unpinned_work_plane_settings();
                 // Below the button, like a popover.
                 self.snapping_options = Some(snapping.rect.left_bottom() + vec2(0., 4.));
                 self.snapping_entered = false;
@@ -1764,15 +1778,17 @@ impl Operandi {
         let workplane = ui.add(workplane).on_hover_text(format!(
             "{tip}\nOption-click or right-click: Work Plane Settings"
         ));
+        // Below the button, like the Snapping popover.
+        let below = workplane.rect.left_bottom() + vec2(0., 4.);
         if let Some(settings) = self.option_click(ui, "Work Plane", &workplane) {
             if settings {
-                self.show_plane = true;
+                self.open_work_plane_settings(Some(below));
             } else {
                 self.toggle_workplane();
             }
         }
         if workplane.secondary_clicked() {
-            self.show_plane = !self.show_plane;
+            self.open_work_plane_settings(Some(below));
         }
     }
     /// SEL-IT-01..03: Parent To and Unparent, each with or without keeping
@@ -2062,108 +2078,7 @@ impl Operandi {
         }
     }
     pub(crate) fn workspace_dialogs(&mut self, ctx: &Context) {
-        let mut open = self.show_plane;
-        if open {
-            let (still_open, _) = self.palette_window(ctx, "work-plane", "Work Plane Settings", [330., 420.], None, |app, ui| {
-                    use crate::form::{Unit, rows};
-                    ui.set_width(300.);
-                    rows::scope(ui, "work-plane-settings", |ui| {
-                        let mut plane = app.editor.scene.workplane.clone();
-                        rows::status(plane.fixed);
-                        rows::check(ui, "Fixed", &mut plane.fixed)
-                            .on_hover_text("Keep the work plane where it is instead of following the view");
-                        // UIC-113: a choice is a dropdown here; picking a
-                        // plane fixes it.
-                        let mut axis = if plane.fixed {
-                            plane.plane
-                        } else {
-                            app.actual_plane()
-                        };
-                        let shown = axis;
-                        rows::choice_d(
-                            ui,
-                            "Plane",
-                            &mut axis,
-                            &shown,
-                            &[(0, "XZ"), (1, "YZ"), (2, "XY")],
-                            "The major plane the work plane lies in",
-                        );
-                        if axis != shown {
-                            plane.plane = axis;
-                            plane.fixed = true;
-                            plane.rotation = None;
-                        }
-                        // UIC-04/160: the tooltips use the editable shortcuts,
-                        // and the buttons run the same commands as those keys.
-                        let align = rows::button(ui, "Align to Selection")
-                            .on_hover_text(format!(
-                                "Align to Selection{}\nFits the selection or visible polygons",
-                                app.shortcut("Align Work Plane to Selection"),
-                            ))
-                            .clicked();
-                        let reset = rows::button(ui, "Reset / Automatic")
-                            .on_hover_text(format!(
-                                "Reset / Automatic{}\nRestores the view-following plane",
-                                app.shortcut("Reset Work Plane"),
-                            ))
-                            .clicked();
-                        if reset || (!plane.fixed && app.editor.scene.workplane.fixed) {
-                            app.execute("operandi.workPlane.reset");
-                        } else if align {
-                            app.execute(operandi_core::workplane_fit::ALIGN_TO_SELECTION);
-                        } else if plane != app.editor.scene.workplane {
-                            app.set_workplane(plane, "Work plane set");
-                        }
-                        app.work_plane_settings_rows(ui);
-                        rows::section(ui, "Display", false, |ui| {
-                            rows::check(ui, "Ground Grid", &mut app.display.settings.drawing.grid)
-                                .on_hover_text("Draw the ground grid in this view");
-                            rows::check(ui, "Ground X/Z Axes", &mut app.ground_axes)
-                                .on_hover_text("World X and Z axes, fading toward the viewport edges. Independent of workplane opacity.");
-                            if rows::check(
-                                ui,
-                                "Show Work Plane",
-                                &mut app.viewport_preferences.workplane_display,
-                            )
-                            .on_hover_text("Draw the work plane's own grid, apart from the ground grid")
-                            .changed()
-                                && let Err(error) = app
-                                    .viewport_preferences
-                                    .save(&app.environment.paths().viewport_display())
-                            {
-                                app.status = format!(
-                                    "Work plane display changed; could not save display preference: {error}"
-                                );
-                            }
-                            let d = crate::viewport_preferences::ViewportPreferences::default();
-                            if rows::number_d(
-                                ui,
-                                "Work Plane Opacity",
-                                &mut app.viewport_preferences.workplane_opacity,
-                                d.workplane_opacity,
-                                Unit::Percent,
-                                0..=100,
-                                "Workplane grid opacity. Ground grid and tool handles are unaffected.",
-                            )
-                            .changed()
-                                && let Err(error) = app
-                                    .viewport_preferences
-                                    .save(&app.environment.paths().viewport_display())
-                            {
-                                app.status = format!(
-                                    "Opacity changed; could not save display preference: {error}"
-                                );
-                            }
-                            rows::check(ui, "Work Plane Axes", &mut app.axes)
-                                .on_hover_text("Draw the work plane's own axes");
-                            rows::check(ui, "Actual Plane Badge", &mut app.plane_widget)
-                                .on_hover_text("Show which plane the work plane is on");
-                        });
-                    });
-                });
-            open = open && still_open;
-        }
-        self.show_plane = open;
+        self.work_plane_settings_window(ctx);
         self.diagnostics_window(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
