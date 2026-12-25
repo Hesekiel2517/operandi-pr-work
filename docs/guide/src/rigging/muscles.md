@@ -87,6 +87,7 @@ Select a muscle and its settings are in Properties. They are the same settings y
 - Otherwise, with nothing animated, **Jiggle** does nothing. Muscles need something to react to, like the rest of us.
 - **Mirror Muscle** works from the setup pose, so you can run it on any frame.
 - **Collide** is worked out afresh on every frame from where the muscles are, so it never builds up or drifts, and frame 37 still always looks the same.
+- For flesh that is simulated, add the muscles as bones of a solid body instead of using **Muscle Push**: the muscles then push the volume from inside and the flesh wobbles on its own (see [Cloth: Follow the animation](../animation/cloth.md#follow-the-animation-jiggle)).
 - Muscles without **Collide** that overlap simply pass through each other, and their pushes on the skin add up. That is sometimes what you want, for a deliberately big swell.
 - A red note on the **Muscle** row means it has no **Start** or **End**, or the two sit in the same place.
 

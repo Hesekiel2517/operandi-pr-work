@@ -350,3 +350,86 @@ fn follow_bones_set_list_and_clear() {
     let c = e.scene.item(flesh).unwrap().cloth().unwrap();
     assert!(c.follow.bones.is_empty() && c.follow.bone_margin == 0.02);
 }
+
+/// A 30 x 16 x 16 cm solid with a Muscle along its middle, its ends on
+/// two empty meshes, its tension keyed from 0 at frame 1 to 1.5 at
+/// frame 10. Returns the editor, the flesh and the muscle.
+fn tensing_muscle() -> (Editor, u64, u64) {
+    let mut e = Editor::default();
+    let add = |e: &mut Editor, name: &str, at: DVec3| {
+        e.dispatch(Command::NewMesh).unwrap();
+        let item = e.scene.active_mut().unwrap();
+        item.name = name.into();
+        item.transform.translation = at;
+        item.id
+    };
+    let flesh = add(&mut e, "Flesh", DVec3::new(0., 1., 0.));
+    let item = e.scene.item_mut(flesh).unwrap();
+    let box_ = primitive::segmented_cube(DVec3::ZERO, DVec3::new(0.3, 0.16, 0.16), [6, 4, 4]);
+    item.mesh = box_.unwrap().into();
+    let start = add(&mut e, "Start", DVec3::new(-0.13, 1., 0.));
+    let end = add(&mut e, "End", DVec3::new(0.13, 1., 0.));
+    ok(
+        &mut e,
+        &format!("operandi.muscle.add start:{start} end:{end}"),
+    );
+    let muscle = last(&e);
+    for (frame, v) in [(1, 0.0), (10, 1.5)] {
+        ok(
+            &mut e,
+            &format!("operandi.key.add channel:{muscle}:muscleTension frame:{frame} value:{v}"),
+        );
+    }
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.make item:{flesh} preset:solidBody"),
+    );
+    for set in [
+        "attr:tetSize value:0.04".to_string(),
+        "attr:follow value:true".to_string(),
+        "attr:followFrequency value:0".to_string(),
+        format!("attr:followBones value:{muscle}"),
+        "attr:followBoneMargin value:0.01".to_string(),
+        "attr:gravityScale value:0".to_string(),
+    ] {
+        ok(
+            &mut e,
+            &format!("operandi.physics.cloth.set item:{flesh} {set}"),
+        );
+    }
+    (e, flesh, muscle)
+}
+
+#[test]
+fn a_muscle_as_a_bone_swells_the_flesh_round_it() {
+    // How far the top middle of the flesh rises as the muscle tenses,
+    // and how far its far end moves.
+    let rise = |bones: bool| {
+        let (mut e, flesh, _) = tensing_muscle();
+        if !bones {
+            ok(
+                &mut e,
+                &format!("operandi.physics.cloth.set item:{flesh} attr:followBones value:none"),
+            );
+        }
+        ok(&mut e, "operandi.physics.simulate frame:20");
+        let rest = shown_at(&mut e, flesh, 1);
+        let tensed = shown_at(&mut e, flesh, 20);
+        let up = |p: &DVec3| p.y - p.x.abs() - p.z.abs();
+        let top = (0..rest.len()).max_by(|&a, &b| up(&rest[a]).total_cmp(&up(&rest[b])));
+        let end = (0..rest.len()).max_by(|&a, &b| rest[a].x.total_cmp(&rest[b].x));
+        let (top, end) = (top.unwrap(), end.unwrap());
+        (
+            tensed[top].y - rest[top].y,
+            (tensed[end] - rest[end]).length(),
+        )
+    };
+    let (swell, end) = rise(true);
+    assert!(swell > 0.005, "the muscle pushed the top out: {swell}");
+    assert!(end < swell, "the far end moves less: {end}");
+    let (still, _) = rise(false);
+    assert!(
+        still.abs() < 0.001,
+        "without the muscle as a bone it stays: {still}"
+    );
+}

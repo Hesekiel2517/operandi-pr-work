@@ -217,14 +217,15 @@ mod sampler {
         id: u64,
         follow: &FollowAnimation,
         cloth: &mut op::ClothDesc,
-        (first, last): (i32, i32),
+        range: (i32, i32),
     ) -> Result<()> {
         let item = scene.item(id).ok_or("the cloth item is gone")?;
         let weights = follow_weights(&item.mesh, &follow.map);
-        let frames = animated_points(scene, id, (first, last))?;
-        let bones = (follow.bones.iter())
-            .filter(|&&b| b != id)
-            .map(|&b| bone(scene, b, follow.bone_margin, (first, last)))
+        let bone_ids: Vec<u64> = follow.bones.iter().copied().filter(|&b| b != id).collect();
+        let mut shapes = animated(scene, id, &bone_ids, range)?;
+        let frames = shapes.remove(0).frames;
+        let bones = (shapes.into_iter().zip(&bone_ids))
+            .map(|(shape, &b)| bone(scene, b, shape, follow.bone_margin))
             .collect::<Result<Vec<_>>>()?;
         if frames[0].len() != cloth.points.len() {
             return Err("Follow Animation: the animation changes the mesh's points".into());
@@ -234,7 +235,7 @@ mod sampler {
             frequency: follow.frequency as f32,
             damping: follow.damping as f32,
             weights,
-            first_frame: first,
+            first_frame: range.0,
             frames,
             bones,
         };
@@ -242,60 +243,87 @@ mod sampler {
         Ok(())
     }
 
-    /// Bone item `id` as the solver takes it: its triangles and its
-    /// points once per frame.
-    fn bone(scene: &Scene, id: u64, margin: f64, range: (i32, i32)) -> Result<op::FollowBone> {
-        let item = scene.item(id).ok_or("a Follow bone is gone")?;
-        let mesh = &item.mesh;
-        let mut triangles = Vec::new();
+    /// One item as its animation shapes it: its triangles at the first
+    /// frame and its world-space points once per frame.
+    struct Shape {
+        triangles: Vec<[u32; 3]>,
+        frames: Vec<Vec<op::Vec3>>,
+    }
+
+    /// Bone item `id` as the solver takes it. Its triangles come from
+    /// the evaluated mesh, so a mesh made by its Mesh Stack (a Muscle,
+    /// which swells and shortens as it plays) is a bone too.
+    fn bone(scene: &Scene, id: u64, shape: Shape, margin: f64) -> Result<op::FollowBone> {
+        if shape.triangles.is_empty() {
+            let name = scene.item(id).map_or("", |i| i.name.as_str());
+            return Err(format!("the Follow bone {name} has no polygons"));
+        }
+        Ok(op::FollowBone {
+            triangles: shape.triangles,
+            frames: shape.frames,
+            margin: margin as f32,
+        })
+    }
+
+    /// Item `id` and then each of `bones` as their animation, rig and
+    /// Mesh Stack shape them from `first` to `last`, without the scene's
+    /// simulated points (so the cloth doesn't read itself back). The
+    /// scene is evaluated once per frame for all of them.
+    fn animated(
+        scene: &Scene,
+        id: u64,
+        bones: &[u64],
+        (first, last): (i32, i32),
+    ) -> Result<Vec<Shape>> {
+        let runtime = crate::mesh_stack::Runtime::default();
+        let eval = crate::eval_state::EvalState::default();
+        let mut unsimulated = scene.clone();
+        unsimulated.cloth_points = Default::default();
+        let ids: Vec<u64> = std::iter::once(id).chain(bones.iter().copied()).collect();
+        for &b in bones {
+            scene.item(b).ok_or("a Follow bone is gone")?;
+        }
+        let mut shapes: Vec<Shape> = Vec::new();
+        for frame in first..=last.max(first) {
+            let tick = scene.time.rate.tick_of(frame.into());
+            let posed = crate::animation::evaluate_at(&unsimulated, tick);
+            let shown = evaluate(&posed, &runtime, &eval, tick, Purpose::Final);
+            for (n, &item_id) in ids.iter().enumerate() {
+                let world = shown.world_matrix(item_id)?;
+                let mesh = &shown.item(item_id).ok_or("a Follow item is gone")?.mesh;
+                let points: Vec<op::Vec3> = (mesh.vertices.iter())
+                    .map(|p| world.transform_point3(*p).as_vec3().to_array())
+                    .collect();
+                if !points.iter().flatten().all(|v| v.is_finite()) {
+                    return Err("Follow Animation: a point isn't finite".into());
+                }
+                match shapes.get_mut(n) {
+                    None => shapes.push(Shape {
+                        triangles: triangles(mesh),
+                        frames: vec![points],
+                    }),
+                    Some(s) if s.frames[0].len() != points.len() => {
+                        return Err(
+                            "Follow Animation: the animation changes a mesh's points".into()
+                        );
+                    }
+                    Some(s) => s.frames.push(points),
+                }
+            }
+        }
+        Ok(shapes)
+    }
+
+    /// `mesh`'s polygons as a fan of triangles; lines are left out.
+    fn triangles(mesh: &crate::Mesh) -> Vec<[u32; 3]> {
+        let mut out = Vec::new();
         for (f, face) in mesh.faces.iter().enumerate() {
             if mesh.is_polyline(f) || face.vertices.len() < 3 {
                 continue;
             }
             let v = &face.vertices;
-            triangles.extend(v[1..].windows(2).map(|pair| [v[0], pair[0], pair[1]]));
+            out.extend(v[1..].windows(2).map(|pair| [v[0], pair[0], pair[1]]));
         }
-        if triangles.is_empty() {
-            return Err(format!("the Follow bone {} has no polygons", item.name));
-        }
-        Ok(op::FollowBone {
-            triangles,
-            frames: animated_points(scene, id, range)?,
-            margin: margin as f32,
-        })
-    }
-
-    /// Item `id`'s points in world space, once per frame from `first` to
-    /// `last`, as its animation, rig and Mesh Stack shape them: without
-    /// its own simulated points.
-    fn animated_points(
-        scene: &Scene,
-        id: u64,
-        (first, last): (i32, i32),
-    ) -> Result<Vec<Vec<op::Vec3>>> {
-        let runtime = crate::mesh_stack::Runtime::default();
-        let eval = crate::eval_state::EvalState::default();
-        let mut unsimulated = scene.clone();
-        unsimulated.cloth_points = Default::default();
-        let rate = scene.time.rate;
-        let mut frames: Vec<Vec<op::Vec3>> = Vec::new();
-        for frame in first..=last.max(first) {
-            let tick = rate.tick_of(frame.into());
-            let posed = crate::animation::evaluate_at(&unsimulated, tick);
-            let shown = evaluate(&posed, &runtime, &eval, tick, Purpose::Final);
-            let world = shown.world_matrix(id)?;
-            let item = shown.item(id).ok_or("the cloth item is gone")?;
-            let points: Vec<op::Vec3> = (item.mesh.vertices.iter())
-                .map(|p| world.transform_point3(*p).as_vec3().to_array())
-                .collect();
-            if !points.iter().flatten().all(|v| v.is_finite()) {
-                return Err("Follow Animation: a point isn't finite".into());
-            }
-            if frames.first().is_some_and(|f| f.len() != points.len()) {
-                return Err("Follow Animation: the animation changes the mesh's points".into());
-            }
-            frames.push(points);
-        }
-        Ok(frames)
+        out
     }
 }

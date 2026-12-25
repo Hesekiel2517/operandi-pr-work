@@ -61,6 +61,8 @@ The simulation starts from the animated shape at the solver's start frame, not f
 
 **Bones** hold flesh from the inside. Model the bone, skull or rib cage as a closed mesh inside the body and animate it (parent it to the rig or key it). Under **Follow Animation**, pick the mesh and choose **Add Bone**; **Remove** takes it off again. Every point inside a bone, or within **Bone Margin** of its surface, moves exactly with it, wherever it sits on the bone. The rest of the body is carried along by the solid's own stiffness, so flesh far from the bones lags and wobbles even without a Follow map. Bones work with **Frequency** 0 too, when only the bones should move the flesh. A bone's point count must not change while it plays.
 
+A [Muscle](../rigging/muscles.md) works as a bone too, since a bone is read as its Mesh Stack shapes it. Put muscles inside the solid body and add them as bones: as a muscle shortens, swells or tenses (its **Tension** keyed for a flex), it pushes the flesh round it out, and the solid carries the push on to the surface with its own softness and wobble.
+
 The commands are `operandi.physics.cloth.set attr:follow value:true`, and `attr:followFrequency`, `attr:followDamping`, `attr:followMap`, `attr:followBones` (an item id or a list such as `value:"3,5"`; `value:none` clears them) and `attr:followBoneMargin` (metres).
 
 ## Pin points
