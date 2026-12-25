@@ -21,9 +21,12 @@ impl Operandi {
                 return false;
             }
             Pick::Command(i) => {
-                let line = open.commands[i].line.clone();
-                self.remember_found(&line);
-                self.execute(&line);
+                let command = &open.commands[i];
+                // "Recent scene 2" is another file the next time.
+                if !command.window {
+                    self.remember_found(&command.line);
+                }
+                self.execute(&command.line);
             }
             Pick::Convert(i, to) => {
                 let command = open.commands[i].clone();

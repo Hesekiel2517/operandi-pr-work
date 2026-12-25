@@ -1187,8 +1187,9 @@ Added 2026-11-14, the maintainer's OK.
 - **UIC-333** **Find** (Cmd+F, Ctrl+F on Windows and Linux) is one search at
   the pointer for commands, items and Shader Tree rows. Its sections keep one
   order: Commands (the mode's own first), Convert To (the other component
-  modes' commands), Scene, Shader Tree, Commands in other modes. It stays
-  open until a pick, Esc, its key or a click outside; Force Roll-Off (UIC-62)
+  modes' commands), Scene, Shader Tree, Panels, Layouts and Files,
+  Commands in other modes. Kits' commands are in Commands, each with its
+  kit's name, while the kit is on. It stays open until a pick, Esc, its key or a click outside; Force Roll-Off (UIC-62)
   doesn't apply. A Convert To header says what the selection gives before
   the click (polygons give their outline). The user's selection and mode
   come back afterwards, except going up to polygons, which takes only whole

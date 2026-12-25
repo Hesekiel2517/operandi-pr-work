@@ -177,7 +177,9 @@ impl Operandi {
                     for row in &section.rows {
                         let at = row.why.is_none().then_some(index);
                         let marked = at == Some(open.marked);
-                        let done = find_row(ui, row, marked, &words);
+                        let picture = row.picture.as_deref();
+                        let picture = picture.and_then(|p| self.workbench_icon(ui.ctx(), p));
+                        let done = find_row(ui, row, picture, marked, &words);
                         if let Some(at) = at {
                             index += 1;
                             // Moving the pointer marks; one lying still
@@ -308,7 +310,13 @@ struct Done {
     picked: Option<bool>,
 }
 
-fn find_row(ui: &mut Ui, row: &Row, marked: bool, words: &[String]) -> Done {
+fn find_row(
+    ui: &mut Ui,
+    row: &Row,
+    picture: Option<TextureId>,
+    marked: bool,
+    words: &[String],
+) -> Done {
     let live = row.why.is_none();
     let sense = if live { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), sense);
@@ -339,7 +347,18 @@ fn find_row(ui: &mut Ui, row: &Row, marked: bool, words: &[String]) -> Done {
         pos2(rect.left() + 4. + ROW_ICON / 2., rect.center().y),
         Vec2::splat(ROW_ICON),
     );
-    paint_icon(ui, icon, &row.icon, live);
+    match picture {
+        Some(picture) => {
+            let uv = Rect::from_min_max(Pos2::ZERO, pos2(1., 1.));
+            let tint = if live {
+                Color32::WHITE
+            } else {
+                Color32::WHITE.gamma_multiply(0.4)
+            };
+            ui.painter().image(picture, icon, uv, tint);
+        }
+        None => paint_icon(ui, icon, &row.icon, live),
+    }
 
     let mut framed = false;
     let mut right = rect.right() - 6.;

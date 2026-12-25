@@ -1,5 +1,6 @@
 //! The commands Find lists: every button of the tool bar's forms and every
-//! menu entry, once each, with the name, icon and key they show there.
+//! menu entry, once each, with the name, icon and key they show there;
+//! `lists.rs` adds the kits', the falloffs and the menus' live lists.
 use crate::form::command_form::{Control, Form, FormRef};
 use crate::icons::Icon;
 use crate::input_devices::input;
@@ -12,7 +13,7 @@ use operandi_core::tool_card::Takes;
 pub(super) struct Modes(u8);
 
 impl Modes {
-    const EVERY: Modes = Modes(0b1111);
+    pub(super) const EVERY: Modes = Modes(0b1111);
     pub(super) const LISTED: [Mode; 4] = [Mode::Vertex, Mode::Edge, Mode::Polygon, Mode::Item];
 
     fn bit(mode: Mode) -> u8 {
@@ -54,6 +55,8 @@ pub(super) struct CommandRow {
     /// The Input Map action whose key it shows.
     pub keys: String,
     pub icon: Option<Icon>,
+    /// A kit's own picture file, worn instead of `icon`.
+    pub picture: Option<String>,
     pub modes: Modes,
     /// The component tab it sits on: the mode it needs when `modes` doesn't
     /// say and it can't run in the current one.
@@ -63,6 +66,9 @@ pub(super) struct CommandRow {
     pub infers: bool,
     /// It starts a tool, so an open tool is simply left for it.
     pub starts_tool: bool,
+    /// A panel, layout or file to open, not a command: it has a section of
+    /// its own and isn't offered again as a recent command.
+    pub window: bool,
 }
 
 /// The tool bar's tabs in the order they are searched, so a command on
@@ -137,9 +143,25 @@ fn identity(line: &str) -> String {
 
 /// The list as it is being gathered.
 #[derive(Default)]
-struct Gather {
-    rows: Vec<CommandRow>,
+pub(super) struct Gather {
+    pub rows: Vec<CommandRow>,
     seen: std::collections::HashSet<String>,
+}
+
+impl Gather {
+    /// Adds `row` unless its command is listed already. A kit may give only
+    /// one of a command's buttons its picture; the row wears that one.
+    pub(super) fn add(&mut self, row: CommandRow) {
+        let command = identity(&row.line);
+        if self.seen.insert(command.clone()) {
+            self.rows.push(row);
+        } else if row.picture.is_some()
+            && let Some(listed) = self.rows.iter_mut().find(|r| identity(&r.line) == command)
+            && listed.icon.is_none()
+        {
+            listed.picture = listed.picture.take().or(row.picture);
+        }
+    }
 }
 
 impl Operandi {
@@ -161,12 +183,15 @@ impl Operandi {
                 self.gather_form(&mut out, form, form, 0);
             }
         }
+        self.gather_falloffs(&mut out);
+        self.gather_kits(&mut out);
+        self.gather_lists(&mut out);
         out.rows
     }
 
     /// The commands of `form` and the forms written inside it. Forms it
     /// names by id come on their own turn.
-    fn gather_form(&self, out: &mut Gather, outer: &Form, form: &Form, depth: usize) {
+    pub(super) fn gather_form(&self, out: &mut Gather, outer: &Form, form: &Form, depth: usize) {
         if depth >= MAX_DEPTH {
             return;
         }
@@ -183,9 +208,7 @@ impl Operandi {
             if left_out || self.line_state(line).is_none() {
                 continue;
             }
-            if out.seen.insert(identity(line)) {
-                out.rows.push(self.command_row(outer, control, line));
-            }
+            out.add(self.command_row(outer, control, line));
         }
     }
 
@@ -221,10 +244,12 @@ impl Operandi {
                 let slug = control.compact_icon.as_deref()?;
                 Icon::from_slug(slug)
             }),
+            picture: self.control_picture_file(control),
             modes,
             tab_mode: tab_mode(&form.id),
             starts_tool: tool.is_some(),
             infers: matches!(takes, Some(Takes::Points | Takes::Edges)),
+            window: false,
         }
     }
 }
