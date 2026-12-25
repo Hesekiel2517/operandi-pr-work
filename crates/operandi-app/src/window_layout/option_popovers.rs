@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 /// The same width as the Snapping popover.
 const WIDTH: f32 = 300.;
+/// With the popup frame's margin and edge around it.
+pub(crate) const OUTER_WIDTH: f32 = WIDTH + 14.;
 /// Kept free above and below the rows, so a short window scrolls them
 /// instead of cutting off the last ones.
 const SCREEN_MARGIN: f32 = 60.;

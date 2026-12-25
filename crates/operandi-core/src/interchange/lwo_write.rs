@@ -875,13 +875,21 @@ fn left_out(item: &str, mesh: &crate::Mesh, modern: bool, notes: &mut BTreeSet<S
             "polygon selection set",
             a.polygon_sets.keys().collect::<Vec<_>>(),
         ),
-        ("edge selection set", a.edge_sets.keys().collect()),
+        (
+            "edge selection set",
+            (a.edge_sets.keys())
+                .filter(|k| *k != crate::hard_edge_map::HARD_EDGE_KEY)
+                .collect(),
+        ),
         ("vertex map", a.typed_maps.keys().collect()),
     ] {
         if !names.is_empty() {
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
             lost.push(format!("{what} '{}'", names.join("', '")));
         }
+    }
+    if let Some(hard) = crate::hard_edge_map::hard_edges(mesh) {
+        lost.push(format!("{} hard edge(s)", hard.len()));
     }
     if !lost.is_empty() {
         notes.insert(format!("{item}: {} not exported", lost.join(", ")));

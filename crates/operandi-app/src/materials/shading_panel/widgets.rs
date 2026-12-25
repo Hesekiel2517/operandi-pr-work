@@ -3,7 +3,7 @@ use super::gang;
 use super::*;
 
 /// A layer's type icon (generator batch 19b, in place of letter badges).
-pub(super) fn type_icon(node: &Node) -> crate::icons::Icon {
+pub(crate) fn type_icon(node: &Node) -> crate::icons::Icon {
     use crate::icons::Icon;
     match &node.kind {
         NodeKind::RenderOutput(_) => Icon::TreeOutput,

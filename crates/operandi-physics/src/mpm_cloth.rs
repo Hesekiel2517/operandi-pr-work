@@ -52,11 +52,20 @@ impl MpmWorld {
     /// cloth's velocities, as liquid meets it, a heap on a sheet followed
     /// the sheet's bounce of the frame before and fed it back, and the
     /// sheet never came to rest.
-    pub(super) fn cloth_walls(&self, run: &MpmRun) -> Option<ClothWalls> {
+    ///
+    /// Taking turns with the cloth through the frame
+    /// (`stepper_slices.rs`), the cloth moves on only a slice's worth, so
+    /// it moves on along its velocities, `since` seconds into the slice.
+    pub(super) fn cloth_walls(&self, run: &MpmRun, since: f32) -> Option<ClothWalls> {
         if !self.meets(run) || self.cloths.is_empty() {
             return None;
         }
-        let walls = ClothWalls::still(&self.sheets, &self.cloths, run.desc.cell_size);
+        let dx = run.desc.cell_size;
+        let walls = if self.slice == crate::clock::Slice::WHOLE {
+            ClothWalls::still(&self.sheets, &self.cloths, dx)
+        } else {
+            ClothWalls::new(&self.sheets, &self.cloths, since, dx)
+        };
         (!walls.is_empty()).then_some(walls)
     }
 

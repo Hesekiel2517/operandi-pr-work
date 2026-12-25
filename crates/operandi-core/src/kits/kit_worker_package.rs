@@ -24,7 +24,7 @@ const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 pub const ECHO_CAPABILITY: &str = "fixture.echo@1";
 /// What a kit whose `[[item]]`s draw themselves must require.
 pub const ITEM_DRAW_CAPABILITY: &str = "item.draw@1";
-/// Whole meshes, for a Python program. A `[[meshop]]` that returns one says
+/// Whole meshes, for a kit's program. A `[[meshop]]` that returns one says
 /// so itself, so a kit needn't require it.
 pub const MESH_CAPABILITY: &str = "mesh.packet@1";
 pub const LOCK_FILE: &str = "runtime.lock";
@@ -174,6 +174,7 @@ impl WorkerPackage {
             || !drivers.is_empty()
             || !contract.meshops.is_empty()
             || !contract.tools.is_empty()
+            || !contract.falloffs.is_empty()
             || !contract.selection_ops.is_empty()
             || contract.asks_capabilities()
             || items.iter().any(|item| item.draw.is_some())
@@ -187,8 +188,15 @@ impl WorkerPackage {
         {
             return Err("[[command]] callback needs a Python [runtime]".into());
         }
-        if !matches!(entry, EntryPoint::Python { .. }) && !contract.tools.is_empty() {
-            return Err("[[tool]] evaluate needs a Python [runtime] for now".into());
+        // A compiled kit's tools are functions of the mesh (`evaluate`,
+        // operandi_kit_v4.h); hearing clicks has no C interface yet.
+        if !matches!(entry, EntryPoint::Python { .. })
+            && contract.tools.iter().any(|tool| tool.events.is_some())
+        {
+            return Err("[[tool]] events needs a Python [runtime] for now".into());
+        }
+        if !matches!(entry, EntryPoint::Python { .. }) && !contract.falloffs.is_empty() {
+            return Err("[[falloff]] weights needs a Python [runtime] for now".into());
         }
         if !matches!(entry, EntryPoint::Python { .. }) && !contract.selection_ops.is_empty() {
             return Err("[[selection_op]] callback needs a Python [runtime] for now".into());
@@ -213,7 +221,7 @@ impl WorkerPackage {
 
 /// The tables an API 4 manifest shares with API 1-3: the same fields, checks
 /// and loaders ([`KitManifest::with_parts`]). They need no worker. The other
-/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`,
+/// tables (`[runtime]`, `[interaction]`, `[[meshop]]`, `[[tool]]`, `[[falloff]]`,
 /// `[[selection_op]]`, `[[item]]`, `[[channel_driver]]`) are API 4's own.
 const SHARED_TABLES: [&str; 13] = [
     "importer",

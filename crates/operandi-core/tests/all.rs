@@ -176,6 +176,8 @@ mod big_scene_save;
 mod boolean_smoothed_cuts;
 #[path = "booleans.rs"]
 mod booleans;
+#[path = "borrowed_selection.rs"]
+mod borrowed_selection;
 #[path = "box_haul.rs"]
 mod box_haul;
 #[path = "bridge_clean_spec.rs"]
@@ -495,6 +497,8 @@ mod group_locators;
 mod group_material_extras;
 #[path = "grow_shrink_keeps_tool.rs"]
 mod grow_shrink_keeps_tool;
+#[path = "hard_edge_map.rs"]
+mod hard_edge_map;
 #[path = "haul.rs"]
 mod haul;
 #[path = "haul_assignments.rs"]
@@ -593,6 +597,10 @@ mod kit_commands;
 mod kit_compatibility;
 #[path = "kit_event_tools.rs"]
 mod kit_event_tools;
+#[path = "kit_falloffs.rs"]
+mod kit_falloffs;
+#[path = "kit_falloffs_stack.rs"]
+mod kit_falloffs_stack;
 #[path = "kit_guide.rs"]
 mod kit_guide;
 #[path = "kit_hydra.rs"]
@@ -1074,6 +1082,8 @@ mod physics_fire_burn;
 mod physics_fire_expansion;
 #[path = "physics_flame_life.rs"]
 mod physics_flame_life;
+#[path = "physics_flame_speed.rs"]
+mod physics_flame_speed;
 #[path = "physics_flow_force.rs"]
 mod physics_flow_force;
 #[path = "physics_forces.rs"]
@@ -1158,6 +1168,8 @@ mod physics_test_scenes;
 mod physics_time_scale;
 #[path = "physics_whitewater.rs"]
 mod physics_whitewater;
+#[path = "physics_whitewater_mist.rs"]
+mod physics_whitewater_mist;
 #[path = "pick_order.rs"]
 mod pick_order;
 #[cfg(operandi_specs)]
@@ -1389,6 +1401,8 @@ mod shader_layer_menu;
 mod shader_settings;
 #[path = "shader_tree_stale_selection.rs"]
 mod shader_tree_stale_selection;
+#[path = "shapes_on_work_plane.rs"]
+mod shapes_on_work_plane;
 #[path = "shared_payloads.rs"]
 mod shared_payloads;
 #[path = "shots.rs"]
@@ -1444,6 +1458,8 @@ mod stab02c_activation;
 mod stack_falloff_drag_probe;
 #[path = "stack_graph_layout.rs"]
 mod stack_graph_layout;
+#[path = "stack_leftovers.rs"]
+mod stack_leftovers;
 #[path = "stack_level.rs"]
 mod stack_level;
 #[path = "stack_steps.rs"]

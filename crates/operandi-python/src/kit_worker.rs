@@ -78,6 +78,7 @@ mod binding_impl {
                     EvaluationKind::ItemDraw => return draw_item(callable, request),
                     EvaluationKind::Mesh
                     | EvaluationKind::ToolEvent
+                    | EvaluationKind::Falloff
                     | EvaluationKind::Selection => {
                         return whole_mesh(callable, *kind, request, &bytes);
                     }
@@ -144,7 +145,8 @@ mod binding_impl {
         ))
     }
 
-    /// A step that returns a mesh gets an `operandi.Mesh`, an event tool may.
+    /// A step that returns a mesh and a falloff get an `operandi.Mesh`, an
+    /// event tool may.
     fn whole_mesh(
         callback: &Py<PyAny>,
         kind: EvaluationKind,
@@ -154,10 +156,11 @@ mod binding_impl {
         let operandi_kit_api::interaction::Input::Evaluate { arguments } = request.input else {
             return Err("Invalid evaluation callback input".into());
         };
-        let mesh = match kind {
+        let answer = match kind {
             EvaluationKind::ToolEvent => {
                 crate::whole_mesh::tool_event(callback, &arguments, bytes)?
             }
+            EvaluationKind::Falloff => crate::whole_mesh::falloff(callback, &arguments, bytes)?,
             EvaluationKind::Selection => crate::whole_mesh::selection(callback, &arguments, bytes)?,
             _ => crate::whole_mesh::evaluate(callback, &arguments, bytes)?,
         };
@@ -166,7 +169,7 @@ mod binding_impl {
                 basis: request.basis,
                 values: Vec::new(),
             },
-            mesh,
+            answer,
         ))
     }
 
