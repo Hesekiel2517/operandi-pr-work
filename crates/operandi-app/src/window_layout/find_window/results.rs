@@ -2,19 +2,18 @@
 use super::catalog::{CommandRow, Modes};
 use super::search::{self, SceneIndex};
 use super::{Open, Scope};
-use crate::icons::Icon;
+use crate::materials::shading_panel::ShaderKey;
 use crate::render::item_icons;
 use crate::tree_list::RowIcon;
 use crate::unavailable::TOOL_ACTIVE;
 use crate::*;
 use operandi_core::borrowed_selection::Conversion;
-use operandi_core::shader_tree::NodeId;
 
 /// Rows a section shows on the All tab before "more".
 const COMMANDS_SHOWN: usize = 5;
 const CONVERTED_SHOWN: usize = 3;
 const ITEMS_SHOWN: usize = 6;
-const MATERIALS_SHOWN: usize = 3;
+const SHADER_ROWS_SHOWN: usize = 4;
 const OTHER_MODES_SHOWN: usize = 4;
 /// Rows a section shows on its own tab: more than anyone reads, few enough
 /// to lay out every frame.
@@ -34,7 +33,8 @@ pub(super) enum Pick {
     /// The same, on the selection converted to this mode.
     Convert(usize, Mode),
     Item(u64),
-    Material(NodeId),
+    /// A row of the Shader Tree.
+    Shader(ShaderKey),
     /// "12 more in Scene": opens that tab.
     More(Scope),
 }
@@ -179,15 +179,19 @@ impl Operandi {
         let words = search::words(&open.text);
         let mut results = Results::default();
         let mut elsewhere = None;
-        if open.scope != Scope::Scene {
+        if matches!(open.scope, Scope::All | Scope::Commands) {
             if words.is_empty() {
                 self.commands_untyped(open, &mut results);
             } else {
                 elsewhere = self.matching_commands(open, &words, &mut results);
             }
         }
-        if open.scope == Scope::Scene || (open.scope == Scope::All && !words.is_empty()) {
+        let typed = open.scope == Scope::All && !words.is_empty();
+        if typed || open.scope == Scope::Scene {
             self.matching_items(open, &words, &mut results);
+        }
+        if typed || open.scope == Scope::ShaderTree {
+            matching_shader_rows(open, &words, &mut results);
         }
         results.sections.extend(elsewhere);
         results.sections.retain(|s| !s.rows.is_empty());
@@ -368,7 +372,7 @@ impl Operandi {
         let tab = open.scope == Scope::Scene;
         let items = &open.index.items;
         let max = if tab { ITEMS_TAB_SHOWN } else { ITEMS_SHOWN };
-        let (count, found) = search::best(items.iter().map(|(_, t)| t.as_str()), words, max);
+        let (count, found) = search::best(items.iter().map(|(_, t)| (t.as_str(), "")), words, max);
         let scene = &self.editor.scene;
         let mut rows: Vec<Row> = found
             .into_iter()
@@ -391,26 +395,29 @@ impl Operandi {
         }
         out.items = Some((count, items.len()));
         out.sections.push(section("Scene", rows));
-        if words.is_empty() {
-            return;
-        }
-        let all = &open.index.materials;
-        let max = if tab {
-            ITEMS_TAB_SHOWN
-        } else {
-            MATERIALS_SHOWN
-        };
-        let (_, found) = search::best(all.iter().map(|(.., t)| t.as_str()), words, max);
-        let rows = found.into_iter().map(|i| Row {
-            pick: Pick::Material(all[i].0),
-            name: all[i].1.clone(),
-            kind: "Material".into(),
-            note: String::new(),
-            icon: RowIcon::Icon(Icon::TreeMaterial),
-            why: None,
-        });
-        out.sections.push(section("Materials", rows.collect()));
     }
+}
+
+fn matching_shader_rows(open: &Open, words: &[String], out: &mut Results) {
+    let tab = open.scope == Scope::ShaderTree;
+    let all = &open.index.shader_rows;
+    let max = if tab { TAB_SHOWN } else { SHADER_ROWS_SHOWN };
+    let (count, found) = search::best(all.iter().map(|r| r.find()), words, max);
+    let mut rows: Vec<Row> = found
+        .into_iter()
+        .map(|i| Row {
+            pick: Pick::Shader(all[i].key),
+            name: all[i].name.clone(),
+            kind: all[i].kind.clone(),
+            note: if all[i].enabled { "" } else { "Off" }.into(),
+            icon: RowIcon::Icon(all[i].icon),
+            why: None,
+        })
+        .collect();
+    if !tab && count > rows.len() {
+        rows.push(more(count - rows.len(), Scope::ShaderTree));
+    }
+    out.sections.push(section("Shader Tree", rows));
 }
 
 fn section(title: &str, rows: Vec<Row>) -> Section {

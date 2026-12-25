@@ -88,7 +88,7 @@ impl ShadingFilter {
             Self::OnSelection => "Filter on Selection",
         }
     }
-    fn shows(self, node: &Node) -> bool {
+    pub(super) fn shows(self, node: &Node) -> bool {
         match self {
             Self::None | Self::OnSelection => true,
             Self::Material => matches!(node.kind, NodeKind::Material(_)),
@@ -259,7 +259,7 @@ pub(crate) struct ShadingPanel {
     pub(crate) selected: Vec<NodeId>,
     pub(crate) anchor: Option<NodeId>,
     collapsed: BTreeSet<NodeId>,
-    render_collapsed: bool,
+    pub(super) render_collapsed: bool,
     /// The Render row is selected (RI-02); it counts only while no layer
     /// or environment row is (`Operandi::render_item_selected`).
     pub(crate) render_selected: bool,
@@ -403,6 +403,13 @@ impl ShadingPanel {
     #[cfg(test)]
     pub(crate) fn is_collapsed(&self, id: NodeId) -> bool {
         self.collapsed.contains(&id)
+    }
+    /// Makes a node graph under Nodes the selected row.
+    pub(crate) fn pick_graph(&mut self, id: u64) {
+        self.environment = None;
+        self.selected.clear();
+        self.anchor = None;
+        self.graph = Some(id);
     }
     /// Show environment `id`'s rows (section open, row expanded).
     pub(crate) fn environments_open(&mut self, id: u64) {

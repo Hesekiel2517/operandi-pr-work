@@ -1,8 +1,11 @@
 //! Matching and ranking. Every typed word must be in the name (or, for a
 //! command, its tab; for an item, its type). A word at the start of the
 //! name counts most, then one at the start of a word inside it.
+use crate::icons::Icon;
+use crate::materials::shading_panel::{ShaderKey, type_icon};
 use operandi_core::Scene;
-use operandi_core::shader_tree::{NodeId, NodeKind, TagMask, TagType};
+use operandi_core::shader_tree::{NodeId, NodeKind, TagMask, TextureSource};
+use std::collections::HashMap;
 
 /// A word at the very start, at the start of a later word, in the middle
 /// of one, or only in the tab's name: lower is better.
@@ -43,22 +46,24 @@ pub(super) fn command_score(name: &str, place: &str, words: &[String]) -> Option
     Some((score, name.len()))
 }
 
-/// Up to `max` of `all` (each its searched text) that match, best first
-/// and in list order within a score, and how many match in all.
+/// Up to `max` of `all` (each its name and what else it can be found by,
+/// lower case) that match, best first and in list order within a score,
+/// and how many match in all.
 pub(super) fn best<'a>(
-    all: impl Iterator<Item = &'a str>,
+    all: impl Iterator<Item = (&'a str, &'a str)>,
     words: &[String],
     max: usize,
 ) -> (usize, Vec<usize>) {
-    let mut by_score: Vec<Vec<usize>> = vec![Vec::new(); words.len() * INSIDE + 1];
+    let mut by_score: Vec<Vec<usize>> = vec![Vec::new(); words.len() * IN_PLACE_NAME + 1];
     let mut count = 0;
-    'all: for (i, text) in all.enumerate() {
+    'all: for (i, (name, more)) in all.enumerate() {
         let mut score = 0;
         for word in words {
-            match text.find(word.as_str()) {
-                Some(at) => score += rank(text, at),
+            score += match name.find(word.as_str()) {
+                Some(at) => rank(name, at),
+                None if more.contains(word.as_str()) => IN_PLACE_NAME,
                 None => continue 'all,
-            }
+            };
         }
         count += 1;
         if by_score[score].len() < max {
@@ -91,16 +96,63 @@ pub(super) fn matched(name: &str, words: &[String]) -> Vec<std::ops::Range<usize
     out
 }
 
+/// A row of the Shader Tree.
+pub(super) struct ShaderRow {
+    pub key: ShaderKey,
+    pub name: String,
+    /// Its type and the group it is in ("Image Map in Body Paint"): many
+    /// layers share a name.
+    pub kind: String,
+    pub icon: Icon,
+    pub enabled: bool,
+    /// The name in lower case, and what else finds it.
+    find: (String, String),
+}
+
+impl ShaderRow {
+    fn new(key: ShaderKey, name: &str, kind: &str, parent: &str, icon: Icon) -> ShaderRow {
+        let kind = match parent {
+            "" => kind.to_owned(),
+            parent => format!("{kind} in {parent}"),
+        };
+        ShaderRow {
+            key,
+            name: name.to_owned(),
+            icon,
+            enabled: true,
+            find: (name.to_lowercase(), kind.to_lowercase()),
+            kind,
+        }
+    }
+
+    /// Also found by `text`, which the row doesn't show.
+    fn also(mut self, text: Option<&str>) -> ShaderRow {
+        if let Some(text) = text {
+            self.find.1.push(' ');
+            self.find.1.push_str(&text.to_lowercase());
+        }
+        self
+    }
+
+    fn enabled(mut self, enabled: bool) -> ShaderRow {
+        self.enabled = enabled;
+        self
+    }
+
+    pub(super) fn find(&self) -> (&str, &str) {
+        (&self.find.0, &self.find.1)
+    }
+}
+
 /// The scene's names ready to search. Building it is one pass over the
-/// items, so it is made when Find opens and again only after an edit.
+/// items and the Shader Tree, so it is made when Find opens and again only
+/// after an edit.
 #[derive(Default)]
 pub(super) struct SceneIndex {
     pub revision: Option<u64>,
     /// Item id, and its name and type in lower case.
     pub items: Vec<(u64, String)>,
-    /// A material's row in the Shader Tree, its name, and that in lower
-    /// case.
-    pub materials: Vec<(NodeId, String, String)>,
+    pub shader_rows: Vec<ShaderRow>,
 }
 
 impl SceneIndex {
@@ -115,37 +167,73 @@ impl SceneIndex {
         SceneIndex {
             revision: Some(revision),
             items,
-            materials: materials(scene),
+            shader_rows: shader_rows(scene),
         }
     }
 }
 
-/// The scene's materials: each material tag's group under the tag's name,
-/// each node material, and a material layer outside any such group.
-fn materials(scene: &Scene) -> Vec<(NodeId, String, String)> {
+/// Every named row of the Shader Tree, top to bottom, closed ones too. Its
+/// lights are left out: they are items, which Scene lists.
+fn shader_rows(scene: &Scene) -> Vec<ShaderRow> {
     let tree = &scene.shader_tree;
-    let tag = |kind: &NodeKind| match kind {
-        NodeKind::Group(g) if g.tag_type == TagType::Material => match &g.tag {
-            TagMask::Name(name) => Some(name.clone()),
+    let names: HashMap<NodeId, &str> = tree.nodes.iter().map(|n| (n.id, n.name.as_str())).collect();
+    let render = ShaderKey::Section("Render");
+    let mut rows = vec![ShaderRow::new(
+        render,
+        "Render",
+        "Render settings",
+        "",
+        Icon::TreeOutput,
+    )];
+    rows.extend(tree.rows(&|_| false).into_iter().map(|(n, _)| {
+        let parent = match n.parent.and_then(|p| names.get(&p)) {
+            Some(parent) => parent,
+            None if tree.in_library(n.id) => "the Library",
+            None => "",
+        };
+        // A renamed group is still found by its material's name, and an
+        // image layer by its picture's.
+        let also = match &n.kind {
+            NodeKind::Group(g) => match &g.tag {
+                TagMask::Name(tag) => Some(tag.as_str()),
+                _ => None,
+            },
+            NodeKind::Texture(t) => match &t.source {
+                TextureSource::ImageMap { image, .. } => image
+                    .and_then(|id| scene.image(id))
+                    .map(|i| i.name.as_str()),
+                _ => None,
+            },
             _ => None,
-        },
-        _ => None,
-    };
-    let in_group = |parent: Option<NodeId>| {
-        parent
-            .and_then(|p| tree.get(p))
-            .is_some_and(|p| tag(&p.kind).is_some())
-    };
-    tree.nodes
-        .iter()
-        .filter_map(|n| {
-            let name = match &n.kind {
-                NodeKind::NodeMaterial(_) => n.name.clone(),
-                NodeKind::Material(_) if !in_group(n.parent) => n.name.clone(),
-                kind => tag(kind)?,
-            };
-            let lower = name.to_lowercase();
-            Some((n.id, name, lower))
-        })
-        .collect()
+        };
+        let key = ShaderKey::Layer(n.id);
+        ShaderRow::new(key, &n.name, n.type_label(), parent, type_icon(n))
+            .also(also)
+            .enabled(n.layer.enable)
+    }));
+    rows.extend(tree.node_graphs.graphs.iter().map(|g| {
+        let (key, icon) = (ShaderKey::Graph(g.id), Icon::TreeNodeMaterial);
+        ShaderRow::new(key, &g.material.name, "Node Graph", "", icon)
+    }));
+    for item in scene.environments() {
+        let Some(env) = item.environment.as_ref() else {
+            continue;
+        };
+        let key = ShaderKey::Environment(item.id);
+        let row = ShaderRow::new(key, &item.name, "Environment", "", Icon::Environment);
+        rows.push(row.enabled(item.visible));
+        rows.extend(env.layers.iter().map(|n| {
+            let key = ShaderKey::EnvironmentLayer(item.id, n.id);
+            ShaderRow::new(key, &n.name, n.type_label(), &item.name, Icon::TreeTexture)
+                .enabled(n.layer.enable)
+        }));
+        rows.push(ShaderRow::new(
+            ShaderKey::EnvironmentMaterial(item.id),
+            &env.material.name,
+            "Environment Material",
+            &item.name,
+            Icon::TreeMaterial,
+        ));
+    }
+    rows
 }

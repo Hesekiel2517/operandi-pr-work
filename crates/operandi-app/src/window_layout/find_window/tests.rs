@@ -8,13 +8,17 @@
 //! 4. A picked item is selected and shown in the Items list; the view moves
 //!    only with Shift or the Frame button.
 //! 5. Hidden and locked items are found, marked and left as they are.
-//! 6. A picked material is selected in the Shader Tree.
+//! 6. Every Shader Tree row is found with its group; a picked one is
+//!    selected and shown, its panel in front.
 //! 7. A scene of 100,000 items searches within a frame or two.
 use super::results::{Pick, Row, Section};
 use super::ui::RECTS;
 use super::*;
+use crate::materials::shading_panel::ShaderKey;
+use crate::panel_registry::PanelKind;
 use crate::tests::{PLATFORM_CMD, box_app, draw, draw_held, key, pointer};
 use glam::DVec3;
+use operandi_core::shader_tree::{NewLayer, Node, NodeId, NodeKind, ShaderTree, TagMask};
 
 const SIZE: Vec2 = vec2(1440., 900.);
 const AT: Pos2 = pos2(500., 200.);
@@ -464,24 +468,141 @@ fn hidden_and_locked_items_are_found_marked_and_left_alone() {
     assert!(t.a.editor.scene.items == items);
 }
 
+fn layer_mut(tree: &mut ShaderTree, id: NodeId) -> &mut Node {
+    tree.nodes.iter_mut().find(|n| n.id == id).unwrap()
+}
+
+/// Two materials, each a group with its own image layer called "Dirt",
+/// both groups closed.
+fn painted() -> (Test, [NodeId; 2]) {
+    let mut a = box_app();
+    let tree = &mut a.editor.scene.shader_tree;
+    let dirt = ["Body", "Wheels"].map(|name| {
+        let group = tree.add(NewLayer::Group, None).unwrap();
+        let node = layer_mut(tree, group);
+        node.name = format!("{name} group");
+        if let NodeKind::Group(g) = &mut node.kind {
+            g.tag = TagMask::Name(format!("{name} paint"));
+        }
+        let layer = tree.add(NewLayer::ImageMap, Some(group)).unwrap();
+        layer_mut(tree, layer).name = "Dirt".into();
+        layer
+    });
+    let mut t = Test::of(a);
+    for layer in dirt {
+        let group = t.a.editor.scene.shader_tree.get(layer).unwrap().parent;
+        t.a.shading.collapsed_for_test(group.unwrap());
+    }
+    (t, dirt)
+}
+
 #[test]
-fn a_picked_material_is_selected_in_the_shader_tree() {
-    let mut t = four_meshes();
+fn every_kind_of_shader_tree_row_is_found_with_its_group() {
+    let (mut t, dirt) = painted();
+    layer_mut(&mut t.a.editor.scene.shader_tree, dirt[1])
+        .layer
+        .enable = false;
     t.open();
-    let (id, name, _) = t
-        .find()
-        .index
-        .materials
-        .first()
-        .cloned()
-        .unwrap_or_else(|| {
-            let scene = &t.a.editor.scene;
-            super::search::SceneIndex::of(scene, 0).materials[0].clone()
-        });
-    t.search(&name.to_lowercase());
-    assert_eq!(t.row("Materials", &name).pick, Pick::Material(id));
-    t.pick("Materials", &name);
-    assert_eq!(t.a.shading.selected, vec![id]);
+    t.search("dirt");
+    let rows = &t.section("Shader Tree").rows;
+    let shown = rows.iter().map(|r| (r.kind.as_str(), r.note.as_str()));
+    let mut shown: Vec<_> = shown.collect();
+    shown.sort_unstable();
+    let want = [
+        ("Image Map in Body group", ""),
+        ("Image Map in Wheels group", "Off"),
+    ];
+    assert_eq!(shown, want);
+    // A group is found by its material, a layer also by its group.
+    t.search("wheels paint");
+    assert_eq!(t.section("Shader Tree").rows[0].name, "Wheels group");
+    t.search("body dirt");
+    assert_eq!(t.section("Shader Tree").rows.len(), 1);
+
+    // Every row the tree draws, but its lights, is in Find's list.
+    let s = &mut t.a.shading;
+    s.open_sections.extend(["Library", "Nodes", "Environments"]);
+    let found: Vec<ShaderKey> = t.find().index.shader_rows.iter().map(|r| r.key).collect();
+    for layer in dirt {
+        assert!(found.contains(&ShaderKey::Layer(layer)), "a closed group's");
+    }
+    for row in t.a.shading_tree_rows() {
+        let heading = matches!(row.key, ShaderKey::Section(s) if s != "Render");
+        assert!(heading || found.contains(&row.key), "{:?}", row.key);
+    }
+}
+
+#[test]
+fn a_picked_shader_tree_row_is_selected_and_shown() {
+    let (mut t, dirt) = painted();
+    t.a.shading.filter = crate::materials::shading_panel::ShadingFilter::Shader;
+    assert!(!t.a.front_panel(PanelKind::ShaderTree), "behind Items");
+    t.open();
+    t.search("wheels dirt");
+    let pick = t.section("Shader Tree").rows[0].pick;
+    assert_eq!(pick, Pick::Shader(ShaderKey::Layer(dirt[1])));
+    t.pick("Shader Tree", "Dirt");
+    t.frame(vec![]);
+    assert_eq!(t.a.shading.selected, vec![dirt[1]]);
+    let shows = |t: &Test, layer| {
+        let rows = t.a.shading_tree_rows();
+        rows.iter().any(|r| r.key == ShaderKey::Layer(layer))
+    };
+    assert!(
+        shows(&t, dirt[1]),
+        "its group is open and the filter is off"
+    );
+    assert!(!shows(&t, dirt[0]), "the other group stays closed");
+    assert!(t.a.front_panel(PanelKind::ShaderTree));
+
+    // A closed right side opens again for it.
+    t.a.layouts.right_collapsed = true;
+    t.open();
+    t.search("wheels dirt");
+    t.pick("Shader Tree", "Dirt");
+    assert!(!t.a.layouts.right_collapsed);
+
+    // An item brings the Items list back to the front, but a closed list
+    // stays closed.
+    let name = t.a.editor.scene.active().unwrap().name.clone();
+    t.open();
+    t.search(&name);
+    t.pick("Scene", &name);
+    assert!(t.a.front_panel(PanelKind::Items));
+    t.a.upper_frame.tabs.retain(|&k| k != PanelKind::Items);
+    t.open();
+    t.search(&name);
+    t.pick("Scene", &name);
+    assert!(!t.a.registry_panel_open(PanelKind::Items));
+}
+
+#[test]
+fn environments_and_the_render_row_can_be_picked() {
+    let mut a = box_app();
+    a.run(Command::AddItem(
+        operandi_core::item_list::AddItemKind::Environment,
+    ));
+    let mut t = Test::of(a);
+    let env = t.a.editor.scene.environments().next().unwrap();
+    let (id, name) = (env.id, env.name.clone());
+    for (text, key) in [
+        (name.as_str(), ShaderKey::Environment(id)),
+        ("render settings", ShaderKey::Section("Render")),
+    ] {
+        t.open();
+        t.a.panel_popovers.find.open.as_mut().unwrap().scope = Scope::ShaderTree;
+        t.search(text);
+        let row = t
+            .section("Shader Tree")
+            .rows
+            .iter()
+            .find(|r| r.pick == Pick::Shader(key));
+        let row = row.expect("the row").name.clone();
+        t.pick("Shader Tree", &row);
+        let rows = t.a.shading_tree_rows();
+        let row = rows.iter().find(|r| r.key == key).expect("shown");
+        assert_eq!(row.selected, crate::tree_list::Selected::Primary, "{text}");
+    }
 }
 
 #[test]
@@ -494,6 +615,10 @@ fn tab_switches_the_scope_and_the_arrows_go_round() {
     t.frame(vec![key(Key::Tab)]);
     assert_eq!(t.find().scope, Scope::Scene);
     assert_eq!(t.titles(), ["Scene"]);
+    t.frame(vec![key(Key::Tab)]);
+    assert_eq!(t.find().scope, Scope::ShaderTree);
+    t.frame(vec![chord(Key::Tab, Modifiers::SHIFT)]);
+    assert_eq!(t.find().scope, Scope::Scene);
     t.frame(vec![key(Key::ArrowUp)]);
     assert_eq!(t.find().marked, 2, "round the end");
     t.frame(vec![key(Key::ArrowDown)]);
@@ -566,7 +691,7 @@ fn a_huge_scene_searches_at_once() {
     let made = start.elapsed();
     let start = std::time::Instant::now();
     let words = search::words("99 bol");
-    let names = index.items.iter().map(|(_, text)| text.as_str());
+    let names = index.items.iter().map(|(_, text)| (text.as_str(), ""));
     let (count, found) = search::best(names, &words, 6);
     let searched = start.elapsed();
     println!("{ITEMS} items: list {made:?}, search {searched:?}");

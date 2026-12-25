@@ -1,6 +1,7 @@
 //! What picking a row does.
 use super::Open;
 use super::results::Pick;
+use crate::panel_registry::PanelKind;
 use crate::*;
 
 /// How many picked commands Find remembers while the app runs.
@@ -30,9 +31,11 @@ impl Operandi {
                 self.run_converted(&command.line, command.infers, to);
             }
             Pick::Item(id) => self.show_found_item(id, framed),
-            Pick::Material(layer) => {
-                self.shading.pick_layer(layer);
-                self.show_selection_in_shader_tree();
+            Pick::Shader(key) => {
+                if self.confirm_fields() {
+                    self.pick_shader_row(key);
+                    self.bring_to_front(PanelKind::ShaderTree);
+                }
             }
         }
         true
@@ -56,11 +59,26 @@ impl Operandi {
             return;
         }
         self.show_selection_in_items_list();
+        if self.registry_panel_open(PanelKind::Items) {
+            self.bring_to_front(PanelKind::Items);
+        }
         if framed {
             // The item itself, whatever the selection mode.
             let mode = std::mem::replace(&mut self.editor.scene.selection.mode, Mode::Item);
             self.frame_views(true);
             self.editor.scene.selection.mode = mode;
+        }
+    }
+
+    /// Shows the list the picked row is in: to the front of its tabs, and
+    /// opened as the Window menu does when it is closed.
+    fn bring_to_front(&mut self, panel: PanelKind) {
+        // Undocked side columns (no `mixed_dock` yet) hide as one.
+        let hidden = !self.layouts.mixed_dock && self.layouts.right_collapsed;
+        if (hidden || !self.front_panel(panel))
+            && let Err(e) = self.reveal_registry_panel(panel)
+        {
+            self.status = e.to_string();
         }
     }
 

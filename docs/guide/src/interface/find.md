@@ -1,7 +1,7 @@
 <!-- help-ids: find ; template: concept ; since: 0.1.0 -->
 # Find
 
-**Find** looks for commands, items and materials by name, in one window at the
+**Find** looks for commands, items and Shader Tree rows by name, in one window at the
 pointer. Press **Cmd+F** (**Ctrl+F** on Windows and Linux) and type a few
 letters of the name.
 
@@ -19,12 +19,16 @@ out.
    commands for the other component modes. See below.
 3. **Scene**: the scene's items, hidden and locked ones too. They are marked
    **Hidden** or **Locked**, and finding one doesn't change that.
-4. **Materials**: the materials in the Shader Tree.
+4. **Shader Tree**: material groups, textures, images, shaders, render
+   outputs, node graphs, environments and what is in the Library. Each row
+   says what it is and the group it is in, such as "Image Map in Body Paint".
+   Layers that are switched off are marked **Off**.
 5. **Commands in other modes**: in Items mode, commands that need a component
    mode, with the mode to switch to.
 
 You can type words in any order, and part of a type or a tab's name counts
-too: `light key` finds a light named "Key". Before you type, Find offers the
+too: `light key` finds a light named "Key", and `body dirt` finds the "Dirt" layer in the "Body Paint"
+group. An image layer is also found by its image's name. Before you type, Find offers the
 commands you picked last and the ones on your mode's own tab.
 
 ## Pick a row
@@ -36,9 +40,14 @@ Click it, or move with the Up and Down arrows and press Enter.
 | A command | It runs, the same as its button. |
 | An item | It is selected and shown in the Items list. The view stays. |
 | An item, with Shift+Enter, Shift+click or its **Frame** button | The view also moves to it. |
-| A material | It is selected and shown in the Shader Tree. |
+| A Shader Tree row | It is selected in the Shader Tree, and closed groups open to show it. |
 
-Tab switches between **All**, **Commands** and **Scene**; Shift+Tab goes back.
+The panel comes to the front if it is behind another tab. If the Shader Tree
+is closed, it opens. If its Filter hides the row, the Filter goes back to
+**(none)**.
+
+Tab switches between **All**, **Commands**, **Scene** and **Shader Tree**;
+Shift+Tab goes back.
 
 ## Convert To
 
@@ -68,4 +77,5 @@ end in Polygons mode, with those polygons selected.
 ## Related
 
 - [Items list](../panels/items-list.md)
+- [Shader Tree](../panels/shader-tree.md)
 - [The tool bar](tool-bar.md)
