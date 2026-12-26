@@ -61,6 +61,16 @@ const OTHER: &[(&str, Instead)] = &[
         ),
     ),
     (
+        "pyexpress_list",
+        Gap("listing the scene's Python Expressions with their scripts and results"),
+    ),
+    (
+        "pyexpress_set",
+        Gap(
+            "writing a Python Expression's script; it also approves it, which a kit must not do unasked",
+        ),
+    ),
+    (
         "pymeshop_channels",
         Gap("adding and changing a Python Mesh Op's channels"),
     ),

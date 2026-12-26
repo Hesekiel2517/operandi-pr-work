@@ -125,7 +125,7 @@ fn tool_result(result: Result<Value, String>) -> Value {
 /// Tools that leave the scene, selection and history unchanged.
 /// Kept in sorted order (case-insensitive), so parallel branches add
 /// lines in different places (AGENTS.md, "Code"); a test checks it.
-pub const NON_EDITING_TOOLS: [&str; 25] = [
+pub const NON_EDITING_TOOLS: [&str; 26] = [
     "command_help",
     "graph_can_connect",
     "graph_kinds",
