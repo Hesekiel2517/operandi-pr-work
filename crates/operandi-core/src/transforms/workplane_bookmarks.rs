@@ -214,7 +214,7 @@ fn rename(e: &mut Editor, name: &str, to: &str) -> Result<()> {
 
 /// Select the bookmark's polygons on every selected mesh and align the
 /// work plane to them together, one undo step. `view_plane` is the
-/// fallback for polygons facing every way (`workplane_fit::fit_across`).
+/// fallback when none of them can be fitted (`workplane_fit::fit_across`).
 fn use_bookmark(e: &mut Editor, name: &str, view_plane: u8) -> Result<()> {
     let found: Vec<(u64, Vec<u32>)> = (found(e, name)?.into_iter())
         .map(|(id, polygons)| (id, polygons.into_iter().collect()))
