@@ -335,6 +335,7 @@ impl ParticleWorld {
                     let ways = (starts.as_deref(), h);
                     let keep = self.collide(system, p, &colliders[k as usize], ways, None);
                     self.stick_to_bodies(system, p, &colliders[k as usize], h);
+                    self.keep_off_walls(p, &colliders[k as usize], starts.as_deref());
                     retain(p, keep);
                 } else if system.collide {
                     // With bodies carried, every body where this substep
@@ -349,6 +350,7 @@ impl ParticleWorld {
                         (p.scales.iter()).map(|s| system.mass * s.powi(3)).collect();
                     reaction.hand_over(&mut afloat, h, &masses, p);
                     self.stick_to_bodies(system, p, &posed, h);
+                    self.keep_off_walls(p, &posed, starts.as_deref());
                     retain(p, keep);
                 }
                 age(p, h);
@@ -851,6 +853,36 @@ impl ParticleWorld {
 }
 
 impl ParticleWorld {
+    /// Puts a sticky particle back where it started the substep when its
+    /// hold on a wall pulled it through to the other side.
+    fn keep_off_walls(
+        &self,
+        p: &mut ParticleFrame,
+        colliders: &[(usize, RPose, Vector, Vector)],
+        starts: Option<&[Vec3]>,
+    ) {
+        let Some(starts) = starts else {
+            return;
+        };
+        if p.values.get(crate::values::COHESION).is_none() {
+            return;
+        }
+        let boxes: Vec<_> = colliders
+            .iter()
+            .map(|(i, pose, _, _)| self.colliders[*i].shape.compute_aabb(pose))
+            .collect();
+        for (i, start) in starts.iter().enumerate().take(p.len()) {
+            if p.values.value(STUCK, i) > 0.0 {
+                continue; // riding its body
+            }
+            let (from, to) = (vector(*start), vector(p.positions[i]));
+            if self.passes_a_wall(colliders, &boxes, from, to) {
+                p.positions[i] = *start;
+                p.velocities[i] = [0.0; 3];
+            }
+        }
+    }
+
     /// Whether the way from `from` to `to` still goes through one of
     /// `colliders` (`boxes` around them) after the pushes out of them.
     fn passes_a_wall(
