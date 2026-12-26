@@ -14,9 +14,10 @@
 //! to the place it was bound to, by the share `1 - slide`: at slide 1 it
 //! is free to slide over the body and bunch up.
 //!
-//! The body is read one frame start at a time, so the layer follows a
-//! fast body a little late (by the motion within one frame), and the
-//! layer doesn't push back on the body.
+//! Cloths step in id order. A body that steps after the layer (one with
+//! a higher id) is read at the frame's start only, so the layer follows
+//! its changes of speed a frame late. The layer doesn't push back on the
+//! body.
 //!
 //! Operandi's own code.
 
@@ -97,8 +98,10 @@ pub(crate) fn bind(points: &[Vector], surface: &FollowSurface) -> Vec<Bound> {
 /// The surface through one frame, as read where the frame started.
 pub(crate) struct Moving {
     start: Vec<Vector>,
-    /// Each point's velocity, metres per second.
+    /// Each point's velocity, metres per second, when its end isn't known.
     velocity: Vec<Vector>,
+    /// How far each point moves over the frame, when its end is known.
+    run: Vec<Vector>,
     /// How long the frame is, seconds; known from the first substep.
     seconds: f32,
     /// Per layer point, the triangle nearest where it was when the frame
@@ -107,12 +110,13 @@ pub(crate) struct Moving {
 }
 
 impl Moving {
-    /// The surface of `read`, with the triangle under each of `layer`
-    /// (the layer's points where the frame starts); `None` when `read`
-    /// doesn't have the surface's points.
+    /// The surface of the body at the frame's `start` and, when it has
+    /// stepped already, its `end`, with the triangle under each of
+    /// `layer` (the layer's points where the frame starts); `None` when
+    /// the body doesn't have the surface's points.
     pub(crate) fn of(
         surface: &FollowSurface,
-        read: &ClothFrame,
+        (read, end): (&ClothFrame, Option<&ClothFrame>),
         layer: &[Vector],
     ) -> Option<Moving> {
         let n = surface.rest.len();
@@ -120,13 +124,25 @@ impl Moving {
             return None;
         }
         let start: Vec<Vector> = read.positions[..n].iter().map(|&p| p.into()).collect();
-        let velocity = read.velocities[..n].iter().map(|&v| v.into()).collect();
+        let (velocity, run) = match end.filter(|e| e.positions.len() >= n) {
+            Some(e) => {
+                let run = (e.positions[..n].iter().zip(&start))
+                    .map(|(&b, &a)| Vector::from(b) - a)
+                    .collect();
+                (Vec::new(), run)
+            }
+            None => (
+                read.velocities[..n].iter().map(|&v| v.into()).collect(),
+                Vec::new(),
+            ),
+        };
         let under = (layer.iter())
             .map(|&p| nearest(p, &start, &surface.triangles).0 as u32)
             .collect();
         Some(Moving {
             start,
             velocity,
+            run,
             seconds: 0.0,
             under,
         })
@@ -141,7 +157,11 @@ impl Moving {
     }
 
     fn at(&self, j: u32, t: f32) -> Vector {
-        self.start[j as usize] + self.velocity[j as usize] * (t * self.seconds)
+        let j = j as usize;
+        match self.run.get(j) {
+            Some(run) => self.start[j] + *run * t,
+            None => self.start[j] + self.velocity[j] * (t * self.seconds),
+        }
     }
 
     fn corners(&self, surface: &FollowSurface, triangle: u32, t: f32) -> [Vector; 3] {

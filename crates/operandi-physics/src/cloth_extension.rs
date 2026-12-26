@@ -156,11 +156,14 @@ pub trait ClothExtension: Send + Sync {
 
     /// [`frame`](Self::frame) with where the cloth of
     /// [`reads_cloth`](Self::reads_cloth) was when the frame started (its
-    /// positions and velocities), when it is in the same world.
+    /// positions and velocities), when it is in the same world, and where
+    /// it ended the frame when it has already stepped it (it comes before
+    /// this cloth).
     fn frame_reading(
         &self,
         x: &[Vector],
-        _read: Option<&ClothFrame>,
+        _start: Option<&ClothFrame>,
+        _end: Option<&ClothFrame>,
     ) -> Box<dyn ClothExtensionFrame + '_> {
         self.frame(x)
     }
@@ -273,16 +276,20 @@ pub(crate) type Extensions = Vec<Arc<dyn ClothExtension>>;
 pub(crate) type Frames<'a> = Vec<Box<dyn ClothExtensionFrame + 'a>>;
 
 /// The frames of `extensions`, each that reads another cloth given its
-/// frame-start state from `cloths` (every cloth of the world, when one
-/// is read at all).
+/// state from `cloths`: every cloth where the frame started and the ones
+/// already stepped where they ended it (when one is read at all).
 pub(crate) fn frames<'a>(
     extensions: &'a Extensions,
     x: &[Vector],
-    cloths: Option<&[ClothFrame]>,
+    cloths: Option<(&[ClothFrame], &[ClothFrame])>,
 ) -> Frames<'a> {
     (extensions.iter())
         .map(|e| match (e.reads_cloth(), cloths) {
-            (Some(id), Some(all)) => e.frame_reading(x, all.iter().find(|c| c.cloth == id)),
+            (Some(id), Some((start, ended))) => {
+                let a = start.iter().find(|c| c.cloth == id);
+                let b = ended.iter().find(|c| c.cloth == id);
+                e.frame_reading(x, a, b)
+            }
             _ => e.frame(x),
         })
         .collect()

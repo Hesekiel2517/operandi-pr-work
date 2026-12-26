@@ -71,9 +71,10 @@ struct Outside<'a> {
     grains: Option<&'a Grains>,
     /// The other cloths (`cloth_cloth.rs`).
     cloths: Option<&'a Others>,
-    /// Every cloth where the frame started, for an extension that reads
-    /// another cloth (`ClothExtension::reads_cloth`).
-    read: Option<&'a [ClothFrame]>,
+    /// Every cloth where the frame started, and the cloths already
+    /// stepped this frame where they ended it, for an extension that
+    /// reads another cloth (`ClothExtension::reads_cloth`).
+    read: Option<(&'a [ClothFrame], &'a [ClothFrame])>,
 }
 use crate::cloth_liquid::{LiquidField, LiquidOf, Sheet, wet_cloth};
 use couple::{Press, Reaction};
@@ -517,6 +518,8 @@ impl ClothWorld {
         let read = (self.cloths.iter())
             .any(|r| extension::reads_cloths(&r.extensions))
             .then(|| state.to_vec());
+        // The cloths stepped so far this frame, as they ended it.
+        let mut stepped: Vec<ClothFrame> = Vec::new();
         let cloths = self.cloths.iter().zip(&self.attached).zip(&self.spans);
         for (((run, attached), spans), cloth) in cloths.zip(state.iter_mut()) {
             let removed = cloth.removed();
@@ -560,7 +563,7 @@ impl ClothWorld {
                     .map(|f| (f, pressed.as_slice())),
                 grains: grains.as_ref(),
                 cloths: others.as_ref(),
-                read: read.as_deref(),
+                read: read.as_deref().map(|r| (r, stepped.as_slice())),
             };
             // The card can't tell a body how hard the cloth pushed it, feel
             // a liquid, sand or another cloth or hold points on bodies, so
@@ -589,6 +592,9 @@ impl ClothWorld {
             }
             if !abort.asked() {
                 cloth_tear::tear(&run.edges, cloth);
+            }
+            if read.is_some() {
+                stepped.push(cloth.clone());
             }
             let pushed = carry::pushes(&afloat.carried, &movers, |m| self.wakes_at(m));
             if !pushed.is_empty() {

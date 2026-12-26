@@ -455,7 +455,28 @@ fn a_fibre_has_to_match_its_frames() {
 /// following the body's simulated surface with `slide`. Returns the
 /// skin's mean rise and mean shift along X at the end, and the body's.
 fn skin_on_body(slide: f32) -> ((f32, f32), (f32, f32)) {
-    const BODY: u64 = CLOTH + 1;
+    let (sim, skin_points, points) = skin_and_body(slide, false);
+    let state = &sim.frame(SECOND).unwrap().state.cloths;
+    let moved = |id: u64, from: &[Vec3]| {
+        let end = &state.iter().find(|c| c.cloth.0 == id).unwrap().positions;
+        let mean = |k: usize| {
+            end.iter().zip(from).map(|(e, p)| e[k] - p[k]).sum::<f32>() / from.len() as f32
+        };
+        (mean(1), mean(0))
+    };
+    (moved(CLOTH, &skin_points), moved(BODY, &points))
+}
+
+/// The cloth that `skin_and_body` makes the body: one that comes after
+/// the skin, or before it.
+const BODY: u64 = CLOTH + 1;
+const BODY_FIRST: u64 = CLOTH - 1;
+
+/// The setup of [`skin_on_body`], simulated for a second, with the body
+/// a cloth that steps before the skin each frame when `body_first`
+/// (cloths step in id order) or after it. Returns the simulation and the skin's
+/// and the body's points at rest.
+fn skin_and_body(slide: f32, body_first: bool) -> (Simulation, Vec<Vec3>, Vec<Vec3>) {
     let (points, triangles) = grid(6, 0.4, [0.0, 1.0, 0.0], false);
     let last = SECOND;
     let frames: Vec<Vec<Vec3>> = (1..=last)
@@ -472,7 +493,8 @@ fn skin_on_body(slide: f32) -> ((f32, f32), (f32, f32)) {
         d.drag_tangent = 0.0;
         d.collide = false;
     };
-    let mut body = ClothDesc::new(ClothId(BODY), points.clone(), triangles.clone());
+    let id = if body_first { BODY_FIRST } else { BODY };
+    let mut body = ClothDesc::new(ClothId(id), points.clone(), triangles.clone());
     body.extensions.push(follow(frames, 30.0, 1.0).extension());
     calm(&mut body);
     let skin_points: Vec<Vec3> = points.iter().map(|p| [p[0], p[1] + 0.02, p[2]]).collect();
@@ -480,7 +502,7 @@ fn skin_on_body(slide: f32) -> ((f32, f32), (f32, f32)) {
     let mut f = follow(vec![skin_points.clone(); last as usize], 15.0, 1.0);
     f.slide = slide;
     f.surface = Some(FollowSurface {
-        cloth: ClothId(BODY),
+        cloth: ClothId(id),
         triangles,
         rest: points.clone(),
     });
@@ -488,16 +510,24 @@ fn skin_on_body(slide: f32) -> ((f32, f32), (f32, f32)) {
     calm(&mut skin);
     let mut setup = scene(skin, last);
     setup.cloths.push(body);
-    let sim = run(setup, last);
-    let state = &sim.frame(last).unwrap().state.cloths;
-    let moved = |id: u64, from: &[Vec3]| {
-        let end = &state.iter().find(|c| c.cloth.0 == id).unwrap().positions;
-        let mean = |k: usize| {
-            end.iter().zip(from).map(|(e, p)| e[k] - p[k]).sum::<f32>() / from.len() as f32
-        };
-        (mean(1), mean(0))
+    (run(setup, last), skin_points, points)
+}
+
+/// How far, at most over the second of [`skin_and_body`], the skin's
+/// mean height strays from 2 cm over the body's.
+fn skin_lag(body_first: bool) -> f32 {
+    let (sim, _, _) = skin_and_body(0.0, body_first);
+    let body = if body_first { BODY_FIRST } else { BODY };
+    let height = |state: &[ClothFrame], id: u64| {
+        let c = state.iter().find(|c| c.cloth.0 == id).unwrap();
+        c.positions.iter().map(|p| p[1]).sum::<f32>() / c.positions.len() as f32
     };
-    (moved(CLOTH, &skin_points), moved(BODY, &points))
+    (1..=SECOND)
+        .map(|f| {
+            let state = &sim.frame(f).unwrap().state.cloths;
+            (height(state, CLOTH) - height(state, body) - 0.02).abs()
+        })
+        .fold(0.0, f32::max)
 }
 
 #[test]
@@ -517,6 +547,15 @@ fn a_skin_rides_on_a_simulated_body_and_slides_over_it() {
         "it still rides up with the body: {skin:?}"
     );
     assert!(skin.1.abs() < 0.03, "it slides over the body: {skin:?}");
+}
+
+#[test]
+fn a_skin_keeps_closer_to_a_body_that_steps_before_it() {
+    let (before, after) = (skin_lag(true), skin_lag(false));
+    assert!(
+        before < 0.6 * after,
+        "read where the body ends the frame, it lags less: {before} {after}"
+    );
 }
 
 #[test]

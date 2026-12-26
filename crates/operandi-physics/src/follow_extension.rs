@@ -309,12 +309,13 @@ impl ClothExtension for Follow {
     fn frame_reading(
         &self,
         x: &[Vector],
-        read: Option<&ClothFrame>,
+        start: Option<&ClothFrame>,
+        end: Option<&ClothFrame>,
     ) -> Box<dyn ClothExtensionFrame + '_> {
         let n = self.desc.points().min(x.len());
         let on = (self.desc.surface.as_ref())
-            .zip(read)
-            .and_then(|(s, r)| Moving::of(s, r, &x[..n]));
+            .zip(start)
+            .and_then(|(s, r)| Moving::of(s, (r, end), &x[..n]));
         Box::new(FollowFrame {
             follow: self,
             t: 0.0,
