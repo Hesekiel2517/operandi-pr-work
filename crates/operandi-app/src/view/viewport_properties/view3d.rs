@@ -35,6 +35,9 @@ pub(crate) const VIEW3D: &[(&str, &str)] = &[
     ("operandi.view3d.backdropOverlay", key::BACKDROP_OVERLAY),
     // An Operandi extra (Jason, 2026-11-14): hide the symmetry plane outline.
     ("operandi.view3d.showSymmetryPlane", key::SYMMETRY_PLANE),
+    // Operandi extras, moved here from Work Plane Settings.
+    ("operandi.view3d.showGroundAxes", key::GROUND_AXES),
+    ("operandi.view3d.showPlaneBadge", key::PLANE_BADGE),
     ("view3d.useTrackball", key::TRACKBALL),
     ("view3d.orbitSelected", key::ORBIT_SELECTED),
     ("view3d.gnzAmbientIntensity", key::AMBIENT_INTENSITY),

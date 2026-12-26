@@ -628,8 +628,9 @@ showing its key. Nothing else.
   stays the same width and no label runs past its edge (e.g. "Skip This
   Build") [OP, the maintainer 2026-11-27].
 - **UIC-85** Keys: Enter = OK and Esc = Cancel, wherever focus is in the
-  dialog. [ref] While a field is being typed in, the first Enter only
-  commits that field; the next Enter is OK [OP][Q].
+  dialog, also while a field is being typed in: one Enter takes the typed
+  value and is OK. [ref; the maintainer, 2026-12-26] Text the field can't
+  read keeps the dialog open.
 
 ### Form
 - **UIC-86** One control per row, in two columns: **labels right-aligned**
@@ -847,7 +848,10 @@ small header row at the top holds the preset pop-ups.
   and stacked one per row. A button that opens a list shows ▾ at its
   right end (pop-up button, UIC-25). A button that belongs to a field sits
   on the row right under that field (e.g. a file path field, then
-  "Browse…"). [ref]
+  "Browse…"). [ref] In a popover made mostly of buttons (Work Plane
+  Settings), buttons and checkboxes span the whole popover instead, and
+  the rows with a label keep it beside their field (the maintainer,
+  2026-12-26).
 - **UIC-117** **Greyed, never hidden:** a setting that doesn't apply
   (because of another setting, or because it is read-only) keeps its row.
   Its label, circle and field dim and stop responding, and this updates

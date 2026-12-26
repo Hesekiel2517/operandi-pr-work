@@ -34,3 +34,4 @@ pub mod workplane_bookmarks;
 pub mod workplane_edit;
 pub mod workplane_fit;
 pub mod workplane_frame;
+mod workplane_mesh_fit;

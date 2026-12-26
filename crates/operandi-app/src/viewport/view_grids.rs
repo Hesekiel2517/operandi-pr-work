@@ -116,7 +116,7 @@ impl Operandi {
         } else {
             grid::Axes::Grey
         };
-        if self.ground_axes && floor_grid && zero_plane != Some(ground_plane) {
+        if drawing.ground_axes && floor_grid && zero_plane != Some(ground_plane) {
             grids.push(grid::PlaneGrid::new(
                 &self.camera,
                 r,
