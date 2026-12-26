@@ -70,23 +70,70 @@ Unless a line says otherwise: 30 fps, gravity off for force tests, balls of
   in the item's own space as 32-bit floats, in the mesh's point order).
   Played as an embedded point cache; the cube of
   `modo_dynamics_test_simulated.lxo` falls and settles as in Modo.
+- **LXOD-Q21 (answered 2026-12-26, measured).** Drag slows a moving body
+  as v × e^(-c t) with c = strength × frame rate / physics rate per
+  second, the same for 1 kg and 4 kg bodies (1 m/s at 30 fps and 120
+  steps a second: 0.607 after 2 s at strength 1, 0.366 at strength 2).
+  Its Torque setting doesn't slow spin (a spinning body keeps 0.24 rad/s
+  at Torque 0, 1 and 2). Imported as Operandi's Drag per kilogram with
+  no spin drag.
+- **LXOD-Q22 (answered 2026-12-26, measured).** A constraint's Stress
+  Break is an impulse per physics step: a 1 kg body held against 9.8
+  m/s² by a Point breaks at Stress Break 0.08 and holds at 0.085 with
+  120 steps a second (9.8 / 120 = 0.082), and breaks at 0.039, holds at
+  0.043 with 240 (9.8 / 240 = 0.041). Imported as a break force of Stress
+  Break × physics rate newtons.
+- **LXOD-Q23 (answered 2026-12-26, measured).** The hinge motor's Target
+  Velocity is rad/s the same way round as the hinge angle (Q03): 1 turns
+  Body B at 1 rad/s about the hinge's -Z, -1 the other way. Max Force is
+  an impulse per physics step: at 0.0001 a cube of 1 kg and 0.5 m (0.0417
+  kg·m² about its axis) speeds up by 0.288 rad/s² at 120 steps a second
+  and 0.576 at 240 (0.0001 × 120 / 0.0417 = 0.288). Imported as a motor of
+  that speed and a most of Max Force × physics rate N·m.
+- **LXOD-Q24 (answered 2026-12-26, measured).** Constraint types: Modo
+  has Hinge, Point, Spring, Pin and Slide Hinge (no Slider). A Pin holds
+  Body B to Body A in every direction and turn (no push or spin in X, Y
+  or Z moved it): imported as Fixed. A Slide Hinge lets Body B slide along
+  and turn about the constraint's X axis only, and its limits are of
+  Body A against Body B: with linear limits -0.1 to 0.3 the body slides
+  from -0.3 to 0.1, with turn limits -0.05 to 0.2 it turns from -0.2 to
+  0.05. Imported as Custom with Move X and Turn X free or limited
+  (mirrored), the rest locked. An end Modo leaves open becomes 10 km.
+- **LXOD-Q25 (answered 2026-12-26, measured).** Torque Impulse is
+  angular momentum (N·m·s) given on wake: 0.01 about Z turns a 1 kg cube
+  of 0.5 m (0.0417 kg·m²) at 0.24 rad/s, counter-clockwise looking down
+  +Z. Not imported yet: Operandi's start spin is rad/s, and the import
+  doesn't know the body's inertia (see Q14).
 
 ## Not measured (open; left out and listed in the import report)
 
-- **LXOD-Q11 (open).** Wind (along +Y, depends on mass, one reading only),
-  Drag (one reading on a 1 kg body), Vortex (grows with distance from its
-  axis, Operandi's doesn't) and Turbulence: not imported.
+- **LXOD-Q11 (measured 2026-12-26, no Operandi counterpart).** Wind
+  doesn't pull a body's velocity towards the air's as Operandi's Wind
+  does. At strength 1 and speed 0.5 it gives a 1 kg body 0.0042 m/s in
+  its first step (strength × speed / physics rate) and then speeds it up
+  by only 0.0005 m/s² (0.0024 at speed 1, 0.011 at speed 2), a 4 kg body
+  a quarter of the first and a sixteenth of the rest, and a body already
+  flying along at 1 m/s keeps its speed. Vortex pushes around its Y axis
+  (counter-clockwise looking down it) with 0.0739 × strength × frame
+  rate / physics rate × distance from the axis newtons (1 kg: 0.037 at
+  0.5 m, 0.074 at 1 m, 0.222 at 3 m; a quarter for 4 kg), with a small
+  pull in, and Inward 1 pulls in with 0.5 at 1 m and doesn't push
+  around; Operandi's Vortex is the same at every distance. Turbulence is
+  Modo's own noise, which no Operandi pattern repeats. All three stay
+  out and are reported.
 - **LXOD-Q12 (open, needs a yes as a stated difference).** Operandi has no
   endless collision shape: a Plane becomes a 1 km box locator under the
   plane mesh, its top face on the plane. A Mesh shape on a moving body
   becomes a convex hull (Operandi moves only convex shapes). Both are
   imported and named in the report as approximated until Jason says yes
   or no.
-- **LXOD-Q13 (open).** Constraint Stress Break (units) and the hinge motor
-  (units and direction): not imported.
-- **LXOD-Q14 (open).** Torque impulse: not imported.
-- **LXOD-Q15 (open).** Wake rules other than Start: not imported (the body
-  starts awake).
+- **LXOD-Q13 (answered, see Q22 and Q23).**
+- **LXOD-Q14 (open).** Torque impulse (measured, Q25): not imported until
+  the import can turn angular momentum into a start spin.
+- **LXOD-Q15 (open).** Wake rules other than Start (Collision Velocity,
+  Collision Force, Velocity, Trigger, Frame, Time, Force): not imported
+  (the body starts awake). Operandi has only Start Asleep, which wakes on
+  a touch.
 - **LXOD-Q16 (open).** Constraints under a parent (forces under a parent
   were measured): not imported.
 - **LXOD-Q17 (open).** Friction and Bounce are copied as the same 0-1
@@ -95,5 +142,5 @@ Unless a line says otherwise: 30 fps, gravity off for force tests, balls of
 - **LXOD-Q18 (open).** Not read at all yet: soft bodies' settings (their
   cached points play, Q20), dynamic curves, shatter, compounds and glue,
   stickiness, Affected by Gravity (Operandi has Gravity Scale now),
-  continuous impulses, Slider and the other constraint types, Curve Force,
-  falloffs.
+  continuous impulses, Curve Force, falloffs (Q24 covers the constraint
+  types).
