@@ -772,9 +772,6 @@ impl ClothWorld {
                 project_tethers(run, &mut x);
             }
             after_constraints(run, &mut more, (frame, t, h), (&mut x, &prev));
-            if let Some(extras) = run.extras.as_deref() {
-                extension::place_carried(extras, &mut x);
-            }
             cloth_attach::limit(spans, &run.inv_mass, &mut x);
             if let Some(goal) = drive.and_then(|d| d.goal.as_deref()) {
                 cloth_drive::pull(goal, &run.inv_mass, substeps, &mut x);
@@ -1420,21 +1417,25 @@ fn after_constraints(
     (frame, t, h): (i32, f32, f32),
     (x, prev): (&mut [Vector], &[Vector]),
 ) {
-    if more.is_empty() {
-        return;
+    if !more.is_empty() {
+        let (cloth, mass, inv_mass) = (run.desc.id, &run.mass[..], &run.inv_mass[..]);
+        let mut s = extension::ClothSubstep {
+            cloth,
+            frame,
+            t,
+            h,
+            x,
+            prev,
+            mass,
+            inv_mass,
+        };
+        extension::after_constraints(more, &mut s);
     }
-    let (cloth, mass, inv_mass) = (run.desc.id, &run.mass[..], &run.inv_mass[..]);
-    let mut s = extension::ClothSubstep {
-        cloth,
-        frame,
-        t,
-        h,
-        x,
-        prev,
-        mass,
-        inv_mass,
-    };
-    extension::after_constraints(more, &mut s);
+    // Carried points go where their tetrahedra (or other carriers) put
+    // them, after every constraint has moved those.
+    if let Some(extras) = run.extras.as_deref() {
+        extension::place_carried(extras, x);
+    }
 }
 
 /// [`prepare`] after the cloth's extensions have added to it.
