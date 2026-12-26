@@ -248,4 +248,6 @@ drag is its own undo step.
   frame your model.
 - How to undo and redo.
 
-Next, meet the rest of the window in [Interface](interface/window.md).
+Next, meet the rest of the window in [Interface](interface/window.md), or make
+something move, bend or shine: [Animation basics](animation/basics.md),
+[Rigging basics](rigging/basics.md), [Rendering basics](rendering/basics.md).

@@ -254,7 +254,7 @@ pub mod deformers;
 pub use deformers::{
     bend, deform, deform_finish, falloff, falloff_path, falloff_pattern, falloff_random,
     falloff_reach, falloff_screen, heat_weight, laplacian_smooth, poly_haul, poly_haul_modes,
-    tweak,
+    tweak, tweak_maps,
 };
 pub mod interchange;
 pub mod lxo;

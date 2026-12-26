@@ -200,6 +200,9 @@ same way. When a stack has more than one step of a kind, the stack and
 the **Source Item** list number them from the bottom (**Polygon Bevel**,
 **Polygon Bevel 2**), so you can tell which one you pick. A Selection Set of the step's own kind (an edge set for an
 Edge step) is used first.
+For a polygon step, an edge or point set with no matching polygon set
+reports an error. Use **Convert From** to select polygons that are fully
+covered by the set.
 
 ## With Polygon Bevel
 

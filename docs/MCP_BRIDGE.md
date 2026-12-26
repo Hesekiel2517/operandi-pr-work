@@ -46,6 +46,11 @@ Protocol revisions 2025-06-18, 2025-03-26 and 2024-11-05 are accepted;
 an unknown request gets the newest. No async runtime and no new third-party
 dependencies (only `serde_json` and `glam`, already in the workspace).
 
+Successful MCP tool replies carry a JSON object in `structuredContent`.
+For tools that return a list, such as `graph_kinds` and `graph_types`,
+the list is at `structuredContent.value`. The text content carries the
+original JSON result.
+
 ```bash
 cargo build -p operandi-mcp
 # Claude Code / any MCP client:

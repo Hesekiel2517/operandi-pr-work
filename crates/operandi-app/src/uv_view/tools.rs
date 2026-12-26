@@ -174,7 +174,9 @@ impl Operandi {
             _ => {}
         }
         params.tweak = Some(grab);
-        params.delta = glam::DVec3::new(d.x, d.y, 0.);
+        // A UV view places the handle itself; this only marks the hold.
+        params.tweak_at = Some(glam::DVec3::ZERO);
+        params.delta += glam::DVec3::new(d.x, d.y, 0.);
         // What moves was worked out at the first frame; keep it.
         let live = self.editor.session.live.as_ref();
         params.tweak_plan = live.and_then(|l| l.params.tweak_plan.clone());
@@ -189,6 +191,21 @@ impl Operandi {
         }
         self.run(Command::Preview(params));
         self.clear_fields();
+    }
+
+    /// EMV-33/34 in a UV view: a click holds the element unmoved, so
+    /// Position starts again at 0.
+    pub(super) fn uv_hold_element(&mut self, grab: TweakGrab) {
+        let live = self.editor.session.live.as_ref();
+        let Some(mut params) = live.map(|l| l.params.clone()) else {
+            return;
+        };
+        params.tweak = Some(grab);
+        params.tweak_at = Some(glam::DVec3::ZERO);
+        params.delta = glam::DVec3::ZERO;
+        if self.run_ok(Command::Preview(params)) {
+            self.run(Command::CommitViewportTransformStep);
+        }
     }
 
     /// TWR-06..08 in a UV view: a right-drag grows (right) or shrinks
