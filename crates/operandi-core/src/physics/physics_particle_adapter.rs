@@ -141,6 +141,7 @@ fn emitter_desc(
             }
         }
         EmitterShape::Elements => element_source(scene, e, (solver, system), systems, setup)?,
+        EmitterShape::Crests => crest_source(scene, e, size)?,
     };
     let frame_of = |f: Option<i64>, or: i32| -> Result<i32> {
         f.map_or(Ok(or), |f| {
@@ -152,6 +153,10 @@ fn emitter_desc(
     if last < first {
         return Err("its start frame is after its end frame".into());
     }
+    // The solver steps into frames after its start frame, and a burst
+    // goes off in the step into the emitter's start: an emitter starting
+    // at (or Auto, at) the solver's start fires in the first step.
+    let first = first.max(settings.frame_start + 1);
     let mut d = op::EmitterDesc::new(op::EmitterId(item.id), frame, first, last);
     d.source = source;
     d.track_first_frame = settings.frame_start;
@@ -169,6 +174,20 @@ fn emitter_desc(
     d.random_rotation = e.random_rotation;
     d.values = crate::physics_values::to_physics(&e.values);
     Ok((d, follows))
+}
+
+/// A Water Crests emitter's source: the sea of its Surface item's Ocean
+/// op over the emitter's X–Z square.
+fn crest_source(scene: &Scene, e: &ParticleEmitter, size: DVec3) -> Result<op::EmitterSource> {
+    let id = e.surface.ok_or("pick the sea it emits from (Surface)")?;
+    let sea = scene.item(id).ok_or("its Surface item is missing")?;
+    let desc = crate::physics::physics_ocean::ocean_of(scene, sea, id)
+        .ok_or_else(|| format!("{} has no Ocean op to emit from", sea.name))?;
+    Ok(op::EmitterSource::Water {
+        water: op::water_float::WaterRef::Ocean(Box::new(desc)),
+        half_extents: [size.x as f32, size.z as f32],
+        threshold: e.crest_foam as f32,
+    })
 }
 
 /// An Element Values emitter's source: the elements of its Event Source

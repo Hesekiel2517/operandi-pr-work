@@ -48,7 +48,7 @@ impl TryIt {
     pub(super) fn width(self) -> f32 {
         match self {
             Self::Find => window_layout::find_window::WIDTH,
-            Self::Symmetry => window_layout::option_popovers::OUTER_WIDTH,
+            Self::Symmetry => window_layout::option_popovers::OptionPopover::Symmetry.outer_width(),
         }
     }
 }

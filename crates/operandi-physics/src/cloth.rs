@@ -113,6 +113,11 @@ pub struct ClothDesc {
     /// body knocks others over. Off: the bodies don't feel the cloth.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub push_bodies: bool,
+    /// The cloth meets other cloths that meet cloths (`cloth_cloth.rs`):
+    /// a sheet lies on a hammock, two soft balls bounce apart. `None`
+    /// follows `push_bodies`, as it did before this had its own switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meet_cloths: Option<bool>,
     /// Points held to bodies (cloth_attach.rs). Left out while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<ClothAttachment>,
@@ -160,6 +165,12 @@ impl ClothSolver {
 pub const DEFAULT_VBD_PASSES: u32 = 8;
 
 impl ClothDesc {
+    /// Whether the cloth meets other cloths (`meet_cloths`, else
+    /// `push_bodies`); it must collide too.
+    pub fn meets_cloths(&self) -> bool {
+        self.collide && self.meet_cloths.unwrap_or(self.push_bodies)
+    }
+
     /// A cloth of these points and triangles with the provisional defaults
     /// (PHYS-Q15): light cotton, no stretch, soft bending, a little air
     /// drag, colliding with bodies at 1 cm, 20 substeps.
@@ -190,6 +201,7 @@ impl ClothDesc {
             friction: 0.3,
             self_collide: false,
             push_bodies: false,
+            meet_cloths: None,
             attachments: Vec::new(),
             substeps: 20,
             solver: ClothSolver::Xpbd,
@@ -225,6 +237,14 @@ pub struct ClothFrame {
     /// none.
     #[serde(default)]
     pub torn: Vec<[u32; 2]>,
+    /// Per point, the turn (a unit quaternion, x y z w) of the rope piece
+    /// it keeps as a Cosserat rod (`cloth_rod.rs`), and its spin (rad/s);
+    /// empty for a cloth without lines. Format 4 of the cache's cloth
+    /// chunk; the formats before have none (the ropes start at rest).
+    #[serde(default)]
+    pub turns: Vec<[f32; 4]>,
+    #[serde(default)]
+    pub spins: Vec<Vec3>,
 }
 
 impl ClothFrame {
@@ -232,7 +252,9 @@ impl ClothFrame {
     pub(crate) fn is_consistent(&self) -> bool {
         let n = self.positions.len();
         let torn = (self.torn.iter()).all(|&[i, j]| i < j && (j as usize) < n);
-        self.velocities.len() == n && self.values.is_consistent(n) && torn
+        let turns = (self.turns.is_empty() || self.turns.len() == n)
+            && self.spins.len() == self.turns.len();
+        self.velocities.len() == n && self.values.is_consistent(n) && torn && turns
     }
 
     /// Which points are burnt away (`remove` above 0.5); empty when none.

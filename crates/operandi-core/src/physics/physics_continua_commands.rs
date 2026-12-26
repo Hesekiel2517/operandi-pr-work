@@ -70,11 +70,14 @@ impl Editor {
                     let start = (self.scene.item(id))
                         .and_then(|i| self.scene.mesh_world_size(i))
                         .and_then(|size| physics_start_size::material(kind, size));
+                    let restart = self.start_size_for_type(id, kind);
                     if let Some(item) = self.scene.item_mut(id) {
                         // Changing kind keeps the body's other settings.
                         let settings = match item.continuum() {
                             Some(c) => ContinuumSettings {
                                 kind,
+                                resolution: restart.map_or(c.resolution, |r| r.0),
+                                domain_margin: restart.map_or(c.domain_margin, |r| r.1),
                                 friction_angle: kind.default_friction_angle(),
                                 // Turned into snow it starts as new snow.
                                 hardening: match c.kind == kind {
@@ -126,14 +129,43 @@ impl Editor {
                 let items = self.continua_among(items)?;
                 let before = self.scene.clone();
                 for id in items {
+                    let restart = match edit {
+                        ContinuumEdit::Kind(kind) => self.start_size_for_type(id, kind),
+                        _ => None,
+                    };
                     if let Some(c) = self.scene.item_mut(id).and_then(|i| i.continuum_mut()) {
                         edit.apply(c);
+                        if let Some((resolution, margin)) = restart {
+                            (c.resolution, c.domain_margin) = (resolution, margin);
+                        }
                     }
                 }
                 self.record(edit.label().into(), before);
                 Ok(())
             }
         }
+    }
+
+    /// The Resolution and Domain Margin material body `id` takes when its
+    /// type becomes `kind`: each one still at the old type's starting
+    /// value for this mesh takes the new type's (a 10 cm sand cube's 5 mm
+    /// becomes liquid's 1 cm); one the person set stays. `None` when
+    /// nothing changes.
+    fn start_size_for_type(&self, id: u64, kind: ContinuumKind) -> Option<(f64, f64)> {
+        let item = self.scene.item(id)?;
+        let c = item.continuum()?;
+        if c.kind == kind {
+            return None;
+        }
+        let size = self.scene.mesh_world_size(item)?;
+        let old = physics_start_size::material(c.kind, size)?;
+        let new = physics_start_size::material(kind, size)?;
+        let pick = |now: f64, old: f64, new: f64| if now == old { new } else { now };
+        let next = (
+            pick(c.resolution, old.0, new.0),
+            pick(c.domain_margin, old.1, new.1),
+        );
+        (next != (c.resolution, c.domain_margin)).then_some(next)
     }
 
     /// A liquid takes in a Particles item, a cloth or a Material Body that

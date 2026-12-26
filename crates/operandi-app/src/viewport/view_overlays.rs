@@ -314,9 +314,10 @@ impl Operandi {
         if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
-        if self.plane_widget {
+        if self.display.settings.drawing.plane_badge {
             let origin = r.left_bottom() + vec2(43., -48.);
-            let (_, right, up, _) = self.camera.basis();
+            // The view's usual axes, also while it is turned (WP-96).
+            let (_, right, up, _) = self.camera.unturned().basis();
             let project_axis = |a: DVec3| {
                 vec2(
                     a.dot(right) as f32 * PLANE_WIDGET_AXIS,

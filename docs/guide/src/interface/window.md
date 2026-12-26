@@ -1,4 +1,4 @@
-<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close, operandi.workPlane.alignToGeometry, operandi.workPlane.alignToSelection, operandi.workPlane.alignToView, operandi.workPlane.offsetToSurface, operandi.workPlane.reset, operandi.workPlane.walk, operandi.workPlane.rotate, operandi.workPlane.offset, operandi.workPlane.edit, operandi.workPlane.matchPosition, operandi.workPlane.matchRotation, operandi.workPlane.matchItemPosition, operandi.workPlane.matchItemRotation, operandi.workPlane.matchCenterPosition, operandi.workPlane.matchCenterRotation, operandi.workPlane.matchPivotPosition, operandi.workPlane.matchPivotRotation ; template: panel ; since: 0.1.0 -->
+<!-- help-ids: Interface, 3D View, operandi.help.whatsThis, viewport.split, viewport.maximize, viewport.detach, operandi.viewport.close ; template: panel ; since: 0.1.0 -->
 # Interface
 
 The Operandi window has the same parts every time you open it: tools on
@@ -7,10 +7,9 @@ bar of modes along the bottom.
 
 ![The Operandi window with numbered parts](../images/window.png)
 
-This is the window on a Mac, with the default **Model** tool set, a new
-scene, no tool active and nothing selected. **Show Work Plane** is turned
-on and **Work Plane Opacity** raised to 60% so the work plane shows. The
-numbers match the list below.
+This is a new scene on a Mac. The numbers match the list below. The work
+plane's grid (15) is switched on for the picture. Yours stays hidden until you
+fix the plane.
 
 ## Parts of the window
 
@@ -37,12 +36,10 @@ report a problem.
    wrap round at the ends.
    The **Setup** tab in the **Setup** set also has **Locator** (adds a Locator,
    **L**; the **Animation** set has it too), the **Match** buttons and a
-   **Work Plane** row. For **Match**, **Position**, **Rotation** and
+   [Work Plane](work-plane.md) row. For **Match**, **Position**, **Rotation** and
    **Scale**, select the items to change, then the item to match last:
    the others take its world position, rotation and scale (or just the
-   one you clicked), in one undo step. **Align to Selection** and
-   **Reset** in the **Work Plane** row do what the same buttons in the
-   work plane settings do.
+   one you clicked), in one undo step.
 3. **Tool Tabs**: a strip of tabs (**Create**, **Select**, **Deform**, …)
    beside the **Toolbox**, on the side facing the views. It shows while
    the pointer is over the tool bar, floating over the edge of the view,
@@ -107,52 +104,11 @@ report a problem.
     view. Colored lines mark the ground axes in angled views. **Grid**
     in the **Readout** gives the size of one square. Models hide the grid
     where they are in front of it, including the work plane's grid.
-15. **Work Plane**: the plane that new shapes are drawn and placed on.
-    Unless you fix it, Operandi turns it to face the view; here it is the
-    upright **XY** plane. The **Work Plane** button in the **Mode bar**
-    is grey while the plane is automatic and lit while it is fixed.
-    Click it while it's grey to lay the plane on what you have selected:
-    it moves onto the selection and turns to face it, even when the
-    selection is slanted, and stays there while you orbit. One polygon
-    puts the plane on that polygon, with its lines along the polygon's
-    longest side; points, edges and items work too, and with nothing
-    selected it lies on the visible mesh. Click it while it's lit to go
-    back to the automatic plane. Each edit shows the grid and gives you
-    one **Work Plane** undo step. A fixed plane is saved with the scene.
-
-    Option-click or right-click **Work Plane**, or press **Shift+End**, to
-    open **Work Plane Settings**. The panel closes when you click outside
-    it. Click the circle at its top right to pin it: it then stays open
-    while you navigate and use tools, moves when you drag its top strip,
-    and comes back the next time you start Operandi. Click the circle
-    again to close it.
-    **Work Plane Opacity**, at the bottom of the panel, sets how strongly
-    the work plane's grid draws, from 0% to 100%. **Show Work Plane** above
-    it turns the grid on or off. Both are also in Preferences > Display.
-    Use **Position and Rotation** to enter the centre and angles in world
-    coordinates. The angles apply in Y, X, Z order. Set all six fields to
-    zero to return to Automatic. In **Rotate and Offset**, choose one of
-    the plane's own axes, then enter an angle and click **Rotate**, or
-    enter a distance and click **Offset**.
-
-    | Key | Work Plane action |
-    | --- | --- |
-    | Home | Align the plane to the surface under the pointer. |
-    | Shift+Home | Align the plane to the selection, or fit the visible polygons when nothing is selected. |
-    | Control+Home | Align the plane to the view through the camera target. |
-    | End | Reset to Automatic. |
-    | Page Up / Page Down | Walk out / in by one grid step along the plane's normal. |
-    | Shift+Page Up / Shift+Page Down | Rotate 90° about the plane's X / Z axis. |
-    | Alt+O | Move the centre to the surface under the pointer and keep the orientation. |
-
-    New shapes and **Create** points lie along the work plane once you fix
-    it, moved or tilted: **Position**, size and **Axis** count along the
-    plane's own X, Y and Z, from its centre. Only the points are turned, so
-    the item keeps its own rotation. With Automatic they are world values.
-    The curve and pen tools still draw on the nearest upright or flat plane
-    through the centre. The grid follows the full tilt.
+15. **Work Plane**: an adaptive grid that new shapes land on. It turns to suit
+    your view. See [Work Plane](work-plane.md).
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
-    names the work plane (here **XY**, picked automatically).
+    names the work plane (here **XY**, picked automatically). Turn it off
+    with **Actual Plane Badge** in **Viewport Properties > Visibility**.
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),
     and the size of one grid square.
 18. **Command entry**: type a command and press **Return** to run it, the
@@ -198,7 +154,9 @@ report a problem.
     **Options**, and a click opens their options (right-click does too).
     **Symmetry**'s options open as a panel under the button: choose the
     **Axis**, its **Offset** and the rest there, or run a command such as
-    **Symmetrize Positive**. A click outside closes the panel. To keep it
+    **Symmetrize Positive**. On a moved or tilted work plane, see
+    [where the mirror plane is](action-centers.md#where-the-mirror-plane-is).
+    A click outside closes the panel. To keep it
     open, click the circle at its top right; it then comes back in the
     same place the next time you start Operandi.
 23. **Render and Preview**: make a finished picture of your scene
@@ -207,32 +165,6 @@ report a problem.
     meshes are left out, with their shadows and reflections, while the
     lights and the environment stay. **Cmd+F9** renders everything visible,
     as **F9** does.
-
-## Place a locator on the work plane
-
-1. Select an edge loop in the 3D view.
-2. In **Setup**, click **Work Plane > Align to Selection**.
-3. Switch to **Items**.
-4. Select the locator.
-5. In **Setup > Set > Work Plane**, click **To Work Plane Position** to put
-   its origin at the loop's center.
-6. Click **To Work Plane Rotation** to line up its axes with the plane.
-7. Press **End** to return the work plane to **Automatic**.
-
-Each button changes one part of the transform and gives you one undo step.
-With several subjects selected, each matches the same plane. In a component
-mode, the buttons match the whole item that owns the selected components.
-In [Center or Pivot mode](../modeling/center-pivot.md), the buttons match
-the selected frame. With the plane in **Automatic**, the buttons use the
-world origin and axes.
-
-The Input Map also offers `operandi.workPlane.matchItemPosition` and
-`operandi.workPlane.matchItemRotation` to act on the item selection in any
-mode. The `matchCenterPosition` and `matchCenterRotation` commands keep the
-points of an independent base mesh in place while moving or turning its
-origin. The `matchPivotPosition` and `matchPivotRotation` commands change
-the pivot while holding the item in place. Use the `operandi.workPlane.`
-prefix when typing these commands.
 
 ## Windows and Linux
 
