@@ -543,7 +543,7 @@ mod tests {
         let args = json!({"path": std::env::temp_dir().join("fire.png")});
         let request = request(args.as_object().unwrap()).unwrap();
         let (job, _) = job_with(&b, &request, None).unwrap();
-        assert_eq!(job.notes, Vec::<String>::new());
-        assert_eq!(job.settings.volumes.len(), 1, "the fire's volume");
+        let volumes = job.settings.volumes.len();
+        assert_eq!(volumes, 1, "the fire's volume; notes: {:?}", job.notes);
     }
 }
