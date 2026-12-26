@@ -103,6 +103,13 @@ impl ClothWorld {
     ) {
         let d = &run.desc;
         let gap = GAP_THICKNESSES * d.thickness.max(TINY);
+        // The cloth's own masses, without what other cloths laid on it
+        // this frame (`run` is laden): pushing with those, two cloths
+        // that pressed on each other passed each other's mass back and
+        // forth, ever more of it, until they flew apart (#2530).
+        let own = (self.cloths.iter())
+            .find(|r| r.desc.id == d.id)
+            .map_or(&run.mass[..], |r| &r.mass[..]);
         let mut pushes = self.between.lock().unwrap_or_else(|e| e.into_inner());
         // This substep's: summed over the points that hit, then the most
         // of any substep kept.
@@ -142,13 +149,14 @@ impl ClothWorld {
             if away > 0.0 {
                 prev[i] += n * away;
             }
-            let push = -((x[i] - prev[i]) - went) * (run.mass[i] / h);
+            let mass = own.get(i).copied().unwrap_or(run.mass[i]);
+            let push = -((x[i] - prev[i]) - went) * (mass / h);
             let Some(&cloth) = others.ids.get(hit.sheet as usize) else {
                 continue;
             };
             for (p, w) in hit.points.iter().zip(hit.weights) {
                 pushes.push((cloth, *p, push * w));
-                *leant.entry((cloth, *p)).or_default() += run.mass[i] * w;
+                *leant.entry((cloth, *p)).or_default() += mass * w;
             }
         }
         drop(pushes);
