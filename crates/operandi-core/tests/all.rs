@@ -367,6 +367,8 @@ mod edge_chamfer_boundary_extend;
 mod edge_chamfer_flat_ends;
 #[path = "edge_chamfer_mitering.rs"]
 mod edge_chamfer_mitering;
+#[path = "edge_chamfer_pocket.rs"]
+mod edge_chamfer_pocket;
 #[path = "edge_commands.rs"]
 mod edge_commands;
 #[path = "edge_delete_border_points.rs"]

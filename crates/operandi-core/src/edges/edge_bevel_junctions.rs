@@ -589,6 +589,10 @@ fn fold_across(v: DVec3, far: DVec3, a: DVec3, b: DVec3) -> f64 {
 /// carrying it on (the tester's rounded hole, 2026-11-24).
 const IN_LINE_DEGREES: f64 = 15.;
 
+/// Two polygons turning by less than this at their shared edge are one flat
+/// surface to Edge Chamfer (`Strips::flat_mitre`).
+const FLAT_DEGREES: f64 = 0.1;
+
 /// Where the lines `x + s·d1` and `y + t·d2` meet: the midpoint of their
 /// closest points (they meet exactly when they share a plane). `None` when
 /// they're parallel.
@@ -1803,6 +1807,25 @@ impl<'a> Strips<'a> {
         });
         Some((q, def))
     }
+    /// Edge Chamfer: where unselected (v, s) only splits a flat surface
+    /// between two selected edges, the point where the strips' two sides
+    /// cross, as in one unsplit polygon (`inside_corner_point`). Kept on
+    /// (v, s) it was the Offset from one edge only, and the corner's rows
+    /// folded over (issue #2227). `None` where the surface bends at (v, s).
+    fn flat_mitre(&self, v: u32, s: u32) -> Option<(DVec3, Def)> {
+        let beside: Vec<DVec3> = self.corners[&v]
+            .iter()
+            .filter(|c| c.prev == s || c.next == s)
+            .map(|c| newell(self.mesh, c.face).normalize_or_zero())
+            .collect();
+        let [n1, n2] = beside[..] else {
+            return None;
+        };
+        if n1.dot(n2) < FLAT_DEGREES.to_radians().cos() {
+            return None;
+        }
+        self.even_point(v, s)
+    }
     /// EBC-B3-06: a point on an open border keeps its border open.
     fn on_border(&self, v: u32) -> bool {
         let corners = &self.corners;
@@ -2057,6 +2080,16 @@ fn slide_edge_point(facts: &Strips, build: &mut Build, v: u32, s: u32) -> Result
     if !chamfer
         && (in_line() || facts.moved.contains(&s) || runs_off())
         && let Some((q, def)) = even_point(v, s)
+    {
+        let id = push(out, q)?;
+        defs.insert(id, def);
+        on_edge.insert((v, s), id);
+        return Ok(());
+    }
+    if chamfer
+        && parallel
+        && let Some((q, def)) = facts.flat_mitre(v, s)
+        && (q - p(v)).dot(dir) < len
     {
         let id = push(out, q)?;
         defs.insert(id, def);
