@@ -366,19 +366,11 @@ pub fn fold_steps(e: &mut Editor, mark: u64, label: &str) {
         return;
     }
     use std::sync::Arc;
-    let mut steps = e.history.undo.split_off(from);
-    let last = Arc::unwrap_or_clone(steps.pop().expect("more than one step"));
-    let mut steps = steps.into_iter();
+    let mut steps = e.history.undo.split_off(from).into_iter();
     let mut first = Arc::unwrap_or_clone(steps.next().expect("more than one step"));
     for step in steps {
-        let step = Arc::unwrap_or_clone(step);
-        first.records.0.extend(step.records.0);
-        merge_falloff_changes(&mut first, step.falloff);
+        first.join(Arc::unwrap_or_clone(step), usize::MAX);
     }
-    first.records.0.extend(last.records.0);
-    first.after = last.after;
-    first.identity_after = last.identity_after;
-    merge_falloff_changes(&mut first, last.falloff);
     first.label = label.into();
     e.history.undo.push(Arc::new(first));
 }
@@ -396,19 +388,6 @@ pub fn keep_last_selection(e: &mut Editor, mark: u64) {
         && last.after.selection != e.scene.selection
     {
         std::sync::Arc::make_mut(last).after.selection = e.scene.selection.clone();
-    }
-}
-
-fn merge_falloff_changes(
-    step: &mut crate::Checkpoint,
-    next: Option<crate::editor::falloff_history::FalloffChange>,
-) {
-    if let Some(next) = next {
-        if let Some(change) = &mut step.falloff {
-            change.after = next.after;
-        } else {
-            step.falloff = Some(next);
-        }
     }
 }
 

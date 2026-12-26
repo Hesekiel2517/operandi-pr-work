@@ -264,6 +264,8 @@ are.
 A whole script is one undo step, so one **Ctrl+Z** takes back everything
 it did. The step is named *Script* and the file's name, or *Console:* and
 the line. A script that made just one step keeps that step's own name.
+This holds for long scripts too: however many changes a script makes, it
+counts as one step towards **Max Undo Levels**.
 
 Inside a script, `undo_group` bundles part of the work into one step with a
 name of your own:

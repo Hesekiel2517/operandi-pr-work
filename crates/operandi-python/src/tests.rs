@@ -952,8 +952,7 @@ print(operandi.pick_file(), operandi.pick_file('folder'))",
 }
 
 /// `operandi.Cancelled` takes back everything the script did, also past
-/// Max Undo Level when it reports progress; any other error keeps it, as
-/// before.
+/// Max Undo Level; any other error keeps it, as before.
 #[test]
 fn a_canceled_script_undoes_what_it_did() {
     let (mut e, id) = triangle();
@@ -974,10 +973,93 @@ fn a_canceled_script_undoes_what_it_did() {
     assert_eq!(out.canceled, None);
     assert_eq!((y(&e), e.history.undo.len()), (5., steps + 1));
 
-    // More steps than Undo keeps: it says that some changes remain.
+    // More steps than Undo keeps are taken back too (#2219).
     e.history.settings.max_undo_level = 3;
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    assert_eq!(y(&e), 0.);
     let out = run(&mut e, &moves("raise operandi.Cancelled"));
-    assert_eq!(out.canceled, Some(Canceled::SomeRemain));
+    assert_eq!(out.canceled, Some(Canceled::Undone));
+    assert_eq!(y(&e), 0.);
+}
+
+/// GitHub #2219: a script that makes more steps than Max Undo Level is
+/// still one undo step, and the steps from before it stay.
+#[test]
+fn a_script_longer_than_the_undo_limit_is_one_whole_step() {
+    let script = "import operandi
+for n in range(12):
+    operandi.create_item('mesh', name='B%d' % n)
+";
+    let grouped = "import operandi
+with operandi.undo_group('Many'):
+    for n in range(12):
+        operandi.create_item('mesh', name='B%d' % n)
+";
+    for (source, label) in [(script, "Script <test>"), (grouped, "Many")] {
+        let (mut e, id) = triangle();
+        for y in 1..=3 {
+            ok(
+                &mut e,
+                &format!("import operandi\noperandi.set_channel({id}, 'pos.Y', {y})"),
+            );
+        }
+        e.history.settings.max_undo_level = 4;
+        let before = e.scene.clone();
+        ok(&mut e, source);
+        let after = e.scene.clone();
+        assert_eq!(after.items.len(), before.items.len() + 12);
+        assert_eq!(e.history.undo.len(), 4, "three from before and the script");
+        assert_eq!(e.history.undo.last().unwrap().label, label);
+        e.dispatch(operandi_core::Command::Undo).unwrap();
+        assert_eq!(e.scene, before, "one Undo takes the whole script back");
+        e.dispatch(operandi_core::Command::Redo).unwrap();
+        assert_eq!(e.scene, after, "one Redo brings it all back");
+        for _ in 0..2 {
+            e.dispatch(operandi_core::Command::Undo).unwrap();
+        }
+        assert_eq!(
+            e.scene.item(id).unwrap().transform.translation.y,
+            2.,
+            "the step before the script can still be undone"
+        );
+        assert_eq!(e.history.open_group, None);
+    }
+}
+
+/// The same when the undo memory budget is what runs out.
+#[test]
+fn a_script_past_the_undo_memory_budget_is_one_whole_step() {
+    let (mut e, _) = triangle();
+    e.history.undo_memory_budget = Some(1);
+    let before = e.scene.clone();
+    ok(
+        &mut e,
+        "import operandi
+for n in range(6):
+    operandi.create_item('mesh', name='B%d' % n)
+",
+    );
+    assert_eq!(e.history.undo.len(), 1);
+    e.dispatch(operandi_core::Command::Undo).unwrap();
+    assert_eq!(e.scene, before);
+}
+
+/// Inside the script, Undo still goes back one command at a time.
+#[test]
+fn undo_inside_a_long_script_takes_back_one_command() {
+    let (mut e, id) = triangle();
+    e.history.settings.max_undo_level = 3;
+    ok(
+        &mut e,
+        &format!(
+            "import operandi
+for y in range(1, 9):
+    operandi.set_channel({id}, 'pos.Y', y)
+operandi.undo()
+"
+        ),
+    );
+    assert_eq!(e.scene.item(id).unwrap().transform.translation.y, 7.);
 }
 
 #[test]
