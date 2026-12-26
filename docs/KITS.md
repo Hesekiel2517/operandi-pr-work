@@ -72,10 +72,10 @@ when it has a command: kit commands and Python run any command line.
 | Pictures on the kit's own buttons and tools (`iconFile`, `icon`) | Yes | - | app `kits/kit_icons.rs` |
 | Key bindings | Yes | `[[keymap]]` | app `kits/kit_keys.rs` |
 | Preferences of its own | Yes | `[[setting]]` | `kits/kit_setting_rows.rs`, app `kits/kit_setting_page.rs` |
-| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs` |
+| Modeling tools: a function with values, drags and handles | Yes | `[[tool]]` | `kits/kit_tools.rs`, `kits/kit_tool_decl.rs`, app `tools/kit_tool_form.rs`, `viewport/kit_tool_handles.rs`; in C or C++ (API 4.1, experimental): `operandi-kit-worker/src/native/mesh.rs` |
 | Tools that react to clicks, drags and keys | Yes | `[[tool]]` | `kits/kit_tool_events.rs`, `editor/kit_event_tool.rs`, app `viewport/kit_event_tool.rs` |
 | One recorded viewport tool per API 4 kit | Yes | `[interaction]` | app `viewport/kit_tool.rs` |
-| Falloff kinds | No | - | `deformers/falloff.rs` |
+| Falloff kinds | Yes | `[[falloff]]` | `kits/kit_falloffs.rs`, `kits/kit_falloff_weights.rs`, `meshops/meshop_kit_falloff.rs`, app `deformers/kit_falloff_panel.rs`, `viewport/kit_falloff_view.rs` |
 | Other Shader Tree layer kinds | No | - | `materials/shader_tree/layers.rs` |
 | Paint inks | No | - | `painting/paint_inks.rs` |
 | Sculpt brushes | No | - | `sculpting/sculpt.rs` |
@@ -183,6 +183,8 @@ Modo "the reference app", as the whole User Guide does.
 | [`examples/kits/off_import`](../examples/kits/off_import) | An importer with a compiled Rust helper and a `build-kit.sh` (API 1). |
 | [`examples/kits/panel_press`](../examples/kits/panel_press) | A modeling tool that is also a Mesh Stack step (API 4). |
 | [`examples/kits/stud_placer`](../examples/kits/stud_placer) | A tool that reacts to clicks, drags and a key (API 4). |
+| [`examples/kits/box_falloff`](../examples/kits/box_falloff) | A falloff with handles in the view (API 4). |
+| [`examples/kits/random_falloff`](../examples/kits/random_falloff) | Yoshiaki Tazaki's RandomFalloff, brought over (API 4, MPL-2.0). |
 | [`examples/kits/same_way`](../examples/kits/same_way) | A selection rule for the Mesh Stack, and a tool that selects with a click (API 4). |
 | [`examples/kits/command_macro`](../examples/kits/command_macro) | Commands only, no helper (API 2). |
 | [`examples/kits/block_shop`](../examples/kits/block_shop) | A toolbox tab, a menu entry, a pie and a key (API 2). |
@@ -452,14 +454,36 @@ op says `callback` and `effect = "mesh"` and gets `(mesh, values,
 context)`. Both, and `operandi.mesh_read`/`mesh_write`, use one packet:
 `operandi-kit-api/src/mesh_packet.rs` (bytes), core `kits/mesh_packet.rs`
 (a `Mesh` to a packet) and `kits/mesh_packet/reply.rs` (a kit's packet back
-onto its input), `operandi-python/src/operandi_mesh.py` (Python). Guide:
-[Whole meshes](guide/src/kits/mesh-packet.md).
+onto its input), `operandi-python/src/operandi_mesh.py` (Python),
+`operandi-kit-api/include/operandi_mesh_packet.h` (C and C++, for
+`op_mesh_evaluate_<name>` in a native library; the worker side is
+`operandi-kit-worker/src/native/mesh.rs`). Guides:
+[Whole meshes](guide/src/kits/mesh-packet.md),
+[Tools in C or C++](guide/src/kits/native-tools.md). The native part
+(API 4.1) is experimental: it may change until it is declared stable, and
+kit makers should expect to build again. A kit hands over the
+`OP_MESH_EVALUATE_REVISION` it was built for in `op_kit_open`, and one
+built for another revision is turned down in words before any of its
+functions is called (`Evaluators::same_revision`). The outside review of
+the header is still to come.
 
 The function must be pure: it gets data and returns data, and must not
 call Operandi (evaluation runs in the background and at any time). A
 failure makes the op pass its input through with the message, as any op
 does. A scene with the op opens without the kit: the op loads as a
 placeholder that keeps its values and runs once the kit is on.
+
+**Falloffs** (API 4). A `[[falloff]]` names a worker function,
+`weights(mesh, values, context)`, that answers one number a point, in the
+order of the points: 0 to 1, or -1 to 1 with `signed = true`. It gets the
+whole mesh packet with the points in the falloff's own space (`space =
+"item"`, `"world"` or `"none"`), is called once per mesh, selection and set
+of values, and must give the same answer for the same input. Its
+`[[falloff.handle]]` tables are data: Operandi draws them, and a drag only
+changes values. In commands and scene files it is
+`falloff.kit.<kit id>.<id>`; a scene keeps the values without the kit, and
+leaves the falloff out until the kit is on. Guide:
+[Falloffs](guide/src/kits/falloffs.md).
 
 **Permissions.** `network` names programs on this computer
 (`localhost`, `127.0.0.1` or `[::1]` with a port); kit API 2 allows no

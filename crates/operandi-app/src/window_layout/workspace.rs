@@ -1459,6 +1459,8 @@ impl Operandi {
                     });
                     crate::option_row::check(ui, "Crease by Smoothing Angle", &mut next.crease_by_angle)
                         .on_hover_text("Off: every connected polygon blends, except across smoothing groups");
+                    crate::option_row::check(ui, "Crease by Hard Edges", &mut next.crease_by_hard_edges)
+                        .on_hover_text("On: smoothing breaks at edges marked hard. Off: hard edges are ignored");
                     crate::option_row::choice(
                         ui,
                         "smoothing-groups",
@@ -1936,6 +1938,7 @@ impl Operandi {
     pub(crate) fn workspace_dialogs(&mut self, ctx: &Context) {
         self.option_popovers_frame(ctx);
         self.diagnostics_window(ctx);
+        self.tips_frame(ctx);
     }
     pub(crate) fn load_layout(&mut self, ctx: &Context) {
         let path = self.environment.paths().layout();

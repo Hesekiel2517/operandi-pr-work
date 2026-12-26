@@ -27,7 +27,7 @@ const OUT_VOXELS: usize = 2;
 const OUT_INSET: f32 = 0.05;
 /// Half the side of the cube of voxels a material point fills, in point
 /// spacings: a little more than half, so the cubes of neighbours overlap.
-const REACH: f32 = 0.75;
+pub(crate) const REACH: f32 = 0.75;
 
 /// A material the liquid meets: which one and how far apart its points
 /// started.

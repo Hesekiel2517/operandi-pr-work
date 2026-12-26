@@ -212,6 +212,24 @@ impl crate::prefs_file::PrefsFile for UnitsPreferences {
     }
 }
 
+/// `p` rounded to whole `step`s from `center` along `plane`'s two axes.
+pub(crate) fn rounded_on_plane(
+    p: glam::DVec3,
+    plane: u8,
+    center: glam::DVec3,
+    step: Option<f64>,
+) -> glam::DVec3 {
+    let Some(step) = step else {
+        return p;
+    };
+    let normal = crate::primitive_input::plane_normal(plane);
+    let mut q = p;
+    for axis in (0..3).filter(|&axis| axis != normal) {
+        q[axis] = center[axis] + ((p[axis] - center[axis]) / step).round() * step;
+    }
+    q
+}
+
 impl crate::Operandi {
     /// The work plane point under `pos` (`Camera::plane_point`), rounded by
     /// Coordinate Rounding along the plane's two axes.
@@ -223,30 +241,14 @@ impl crate::Operandi {
         center: glam::DVec3,
     ) -> Option<glam::DVec3> {
         let p = self.camera.plane_point(pos, r, plane, center)?;
-        let Some(step) = self
-            .camera
+        let step = self.rounding_step_at(p, r);
+        Some(rounded_on_plane(p, plane, center, step))
+    }
+    /// Coordinate Rounding's step at world point `p`; `None` when it is off.
+    pub(crate) fn rounding_step_at(&self, p: glam::DVec3, r: eframe::egui::Rect) -> Option<f64> {
+        self.camera
             .metres_per_pixel(p, r)
             .and_then(|mpp| self.units_preferences.rounding_step(mpp))
-        else {
-            return Some(p);
-        };
-        let round = |v: f64, c: f64| c + ((v - c) / step).round() * step;
-        let mut q = p;
-        match plane {
-            1 => {
-                q.y = round(p.y, center.y);
-                q.z = round(p.z, center.z);
-            }
-            2 => {
-                q.x = round(p.x, center.x);
-                q.y = round(p.y, center.y);
-            }
-            _ => {
-                q.x = round(p.x, center.x);
-                q.z = round(p.z, center.z);
-            }
-        }
-        Some(q)
     }
     /// Preferences > Input > Distance Units.
     pub(crate) fn distance_units_page(&mut self, ui: &mut egui::Ui) {

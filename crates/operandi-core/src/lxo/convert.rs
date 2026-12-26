@@ -587,7 +587,7 @@ impl LayerGeometry<'_> {
             b"BSPL" | b"WGHT" | b"SUBV" => 1,
             b"NORM" | b"RGB " | b"MORF" | b"SPOT" => 3,
             b"RGBA" => 4,
-            b"PICK" | b"EPCK" => 0,
+            b"PICK" | b"EPCK" | b"HARD" => 0,
             _ => {
                 return Err(r.error(
                     "unsupported_modeling_map",

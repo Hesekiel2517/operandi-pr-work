@@ -722,7 +722,12 @@ impl Simulation {
     /// only, and `begin_frame` makes that again without stepping.
     fn update_whitewater(&mut self, new: SimSetup, new_hash: u64) -> Result<()> {
         match self.stepper.as_mut() {
-            Some(stepper) => stepper.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes),
+            Some(stepper) => {
+                stepper.whitewaters = WhitewaterRuns::new(&new, &mut self.shapes);
+                // Only the rules on the whitewater differ, if any.
+                let clock = crate::clock::Clock::new(&new.settings);
+                stepper.rules = crate::rules::Rules::new(&new.rules, &clock)?;
+            }
             // The step that is out has the whitewater before: what it
             // brings back is thrown away, and a new stepper carries on.
             None => {

@@ -734,6 +734,10 @@ fn run_op(
         return Ok((input.clone(), notes));
     }
     let (clean, groups) = crate::meshop_selection::split_groups(input);
+    chain.validate()?;
+    let (chain, left_out) = chain.with_kit_weights(&clean)?;
+    let chain = &*chain;
+    notes.extend(left_out);
     let ctx = OpContext {
         input: &clean,
         op: op.id,
@@ -746,7 +750,6 @@ fn run_op(
         reads,
         effector: None,
     };
-    chain.validate()?;
     // G5 (MFP-11): a file or script can leave a Selection link on an op
     // that has no Selection input (some lost theirs); it isn't used.
     if !def.takes_selection() && selection_len > 0 {
@@ -812,6 +815,9 @@ pub fn guarded_point_op(
                 ));
             }
         };
+        chain.validate()?;
+        let (chain, mut notes) = chain.with_kit_weights(input)?;
+        let chain = &*chain;
         let ctx = OpContext {
             input,
             op: op.id,
@@ -824,8 +830,6 @@ pub fn guarded_point_op(
             notes: Default::default(),
             falloff: (!chain.is_empty()).then_some(chain),
         };
-        chain.validate()?;
-        let mut notes = Vec::new();
         if chain.missing > 0 {
             notes.push(crate::meshop_types::OpNote {
                 item: 0,
@@ -1505,7 +1509,20 @@ impl Runtime {
                 .instance_stack_source(id)
                 .filter(|s| s.id != reader && !visiting.contains(&s.id)),
         };
-        let mesh = if let Some(stacked) = stacked {
+        // A Particles item's simulated points stand for its mesh
+        // (physics_particles::with_particles runs after the stacks), with
+        // their data for the scripts that read it.
+        let shown = (source.shows_simulated_points())
+            .then(|| scene.particle_points.get(id))
+            .flatten();
+        let mesh = if let Some(shown) = shown {
+            match scene.world_matrix(id) {
+                Ok(world) if world != shown.world => {
+                    crate::physics_particles::points_mesh(&shown.data, world).into()
+                }
+                _ => shown.mesh(true).shared().clone(),
+            }
+        } else if let Some(stacked) = stacked {
             visiting.push(reader);
             let result = match want {
                 Want::Display => self.result_in(scene, stacked, visiting),
@@ -1537,6 +1554,7 @@ impl Runtime {
                 to_local,
                 world,
                 rest,
+                points: shown.map(|s| s.data.clone()),
             }),
         })
     }

@@ -315,6 +315,25 @@ fn curves(
     dragging
 }
 
+/// A plain value curve: the strip and the key list, for another panel
+/// (a Python Mesh Op's gradient channel). `id` keeps two of them apart.
+/// Returns whether a drag continues.
+pub(crate) fn value_curve(ui: &mut Ui, id: &str, curve: &mut Curve<f64>) -> bool {
+    let strip_id = format!("{id}-strip");
+    let keys_id = format!("{id}-keys");
+    let mut dragging = strip(ui, &strip_id, curve, false, Heights::INLINE.value);
+    dragging |= key_list(ui, &keys_id, curve, Unit::Number, |ui, out| {
+        let r = ui.add(
+            crate::numeric_tab::DragValue::new(out)
+                .range(-1e6..=1e6)
+                .speed(0.01)
+                .max_decimals(3),
+        );
+        r.dragged() && !r.drag_started()
+    });
+    dragging
+}
+
 /// The span a strip shows: the keys' span, widened to at least one unit.
 fn view(curve: &Curve<impl CurveOut>) -> (f64, f64) {
     let (lo, hi) = curve.span().unwrap_or((0., 1.));

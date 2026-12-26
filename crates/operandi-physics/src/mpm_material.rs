@@ -96,6 +96,27 @@ impl Law {
         }
     }
 
+    /// This law for a point `wet` through (0 to 1, values.rs `WET`):
+    /// sand and soil hold together by the water between their grains, and
+    /// once the gaps are full of it that hold is gone, so a wet point
+    /// loses that share of its cohesion.
+    pub fn wetted(self, wet: f32) -> Law {
+        match self {
+            Law::DruckerPrager {
+                mu,
+                lambda,
+                alpha,
+                cohesion,
+            } if wet > 0.0 => Law::DruckerPrager {
+                mu,
+                lambda,
+                alpha,
+                cohesion: cohesion * (1.0 - wet.min(1.0)),
+            },
+            other => other,
+        }
+    }
+
     /// This law with `pa` pascals more cohesion, for a point whose
     /// `cohesion` value says so; only sand and soil have cohesion.
     pub fn with_cohesion(self, pa: f32) -> Law {

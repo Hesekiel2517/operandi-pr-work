@@ -19,8 +19,8 @@
   melting out for liquids and Position Based bodies.
 - Tests: `mpm_melt_tests.rs` (6), core `tests/physics_continua_melting.rs`
   (6, one a fire under a wax block built from commands only),
-  `melting_defaults_are_the_solvers`. Not hand-checked in the app or
+  `melting_defaults_are_the_solvers`. Looked at in the app (a wax block
+  on a hot plate melts into a puddle and drips over the edge); not
   rendered.
-- Open: a hot body doesn't heat the material, the material doesn't heat
-  the smoke, a molten skin under about two cells doesn't drip, coarse
+- Open: the material doesn't heat or cool the smoke or bodies, a molten skin under about two cells doesn't drip, coarse
   smoke heats unevenly, no graphics card path.

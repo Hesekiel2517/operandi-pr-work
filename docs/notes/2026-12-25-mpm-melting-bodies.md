@@ -10,5 +10,5 @@
   smoke), used by `mpm_melt.rs`. Core `PhysicsBody.temperature`, scene
   feature `body_temperature`, `operandi.physics.set attr:temperature`.
   Tests: `a_hot_body_heats_the_points_that_touch_it`,
-  `a_hot_plate_melts_what_rests_on_it_and_saves`. Not hand-checked in the
-  app. The body's own temperature doesn't change.
+  `a_hot_plate_melts_what_rests_on_it_and_saves`. Looked at in the app
+  with a wax block on a 400 K plate. The body's own temperature doesn't change.
