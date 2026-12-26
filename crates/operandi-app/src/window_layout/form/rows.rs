@@ -58,6 +58,8 @@ struct State {
     /// Inside `plain`: rows are settings, not channels, so none shows a
     /// status light (UIC-112).
     plain: usize,
+    /// Inside `wide`: rows without a label start at the panel's left edge.
+    wide: usize,
     /// Sections whose fold differs from their default, by name.
     flipped: BTreeSet<String>,
     /// Labels of settings an instance overrides (shader layer menu §3):
@@ -645,6 +647,15 @@ pub(crate) fn plain<R>(add: impl FnOnce() -> R) -> R {
     r
 }
 
+/// Runs `add` with every row that has no label spanning the panel instead of
+/// the field column: for a panel that is mostly buttons (UIC-116).
+pub(crate) fn wide<R>(add: impl FnOnce() -> R) -> R {
+    STATE.with(|s| s.borrow_mut().wide += 1);
+    let r = add();
+    STATE.with(|s| s.borrow_mut().wide -= 1);
+    r
+}
+
 /// Gives the next row a status light (UIC-110/112): "Constant" when
 /// `non_default`, else "None" (a plain ring).
 pub(crate) fn status(non_default: bool) {
@@ -847,6 +858,14 @@ fn paint_status(ui: &Ui, at: Pos2, status: Option<ChannelStatus>) {
 /// Lays out a row's label, circle and field rect. `label` is `None` for
 /// rows with no left label (checkboxes, buttons; UIC-115/116).
 pub(crate) fn frame(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRects, Response) {
+    let (mut rects, response) = frame_in_columns(ui, label, tooltip);
+    if label.is_none() && STATE.with(|s| s.borrow().wide > 0) {
+        rects.field.min.x = rects.label.left();
+    }
+    (rects, response)
+}
+
+fn frame_in_columns(ui: &mut Ui, label: Option<&str>, tooltip: &str) -> (RowRects, Response) {
     let status = take_status();
     if super::captions::on() {
         let rects = super::captions::frame(ui, label.unwrap_or_default());

@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 
 /// The same width as the Snapping popover.
 const WIDTH: f32 = 300.;
-/// Work Plane Settings, so Align Work Plane to Selection fits with its key.
-const WORK_PLANE_WIDTH: f32 = 340.;
+/// Work Plane Settings is mostly buttons, which span it: just wide enough for
+/// Align Work Plane to Selection with its key.
+const WORK_PLANE_WIDTH: f32 = 240.;
 /// The popup frame's margin and edge around it.
 const FRAME: f32 = 14.;
 /// Kept free above and below the rows, so a short window scrolls them
@@ -232,7 +233,7 @@ impl Operandi {
             rows::plain(|| {
                 rows::scope(ui, which.id(), |ui| match which {
                     OptionPopover::Symmetry => self.symmetry_popover_rows(ui),
-                    OptionPopover::WorkPlane => self.work_plane_popover_rows(ui),
+                    OptionPopover::WorkPlane => rows::wide(|| self.work_plane_popover_rows(ui)),
                 });
             });
         });
