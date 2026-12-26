@@ -44,8 +44,8 @@ are at the top of the screen.
 | Button | What it does |
 | --- | --- |
 | [**Action Center**](action-centers.md) | Where tools turn and scale from |
-| **Falloff** | Makes a tool fade out across the selection |
-| **Symmetry** | Repeats your edits on the other side |
+| [**Falloff**](falloffs.md) | Makes a tool fade out across the selection |
+| [**Symmetry**](symmetry.md) | Repeats your edits on the other side |
 | **Mesh Constraint** | Keeps what you move on the surface of the other visible meshes |
 | [**Snapping**](snapping.md) | Makes points jump to the grid or to other geometry |
 | [**Work Plane**](work-plane.md) | Lays the work plane on what you selected |

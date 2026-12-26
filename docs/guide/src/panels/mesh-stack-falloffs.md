@@ -46,7 +46,7 @@ moves nothing. The row's **Invert** uses 1 minus the value, before
 
 On the falloff item's **Falloff** tab, choose **Shape → Curve** for a Linear,
 Radial or Cylinder falloff. The graph starts with the same fade as Linear.
-[Add, drag or remove keys](../interface/action-centers.md#draw-a-custom-falloff-curve)
+[Add, drag or remove keys](../interface/falloffs.md#draw-a-custom-falloff-curve)
 to change how the linked steps fade. A drag previews the operation and takes
 one Undo step. The keys save with the falloff item.
 
