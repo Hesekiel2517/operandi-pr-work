@@ -16,8 +16,8 @@
   grid-work-plane-settings. `transforms/workplane_bookmarks.rs`,
   `viewport/work_plane_bookmarks_ui.rs`.
 - A bookmark is a name on polygons, stored with the polygon sets under a
-  reserved prefix and kept out of every set list. LWO and LXO files don't
-  carry them; the export report says so.
+  reserved prefix and kept out of every set list. LWO, LXO and USD
+  files don't carry them; the export report says so.
 - Use on a name no selected mesh has changes nothing and says so (GS-42c).
 - `panel::content_height` left out the spacing after each bar and row, so a
   long tab came up short; `every_tab_opens_showing_its_last_row`.
