@@ -96,14 +96,17 @@ fn a_particle_hangs_under_a_held_one_when_cohesion_beats_its_weight() {
     assert!(dropped < 1.0, "too weak, it falls: {dropped}");
 }
 
-/// Poured on one spot, sticky particles heap up higher and narrower than
-/// dry ones, which spread side by side over the ground.
+/// Poured in a stream on one spot, sticky particles heap up higher and
+/// narrower than dry ones, which spread side by side over the ground.
 #[test]
 fn a_sticky_pour_heaps_up_instead_of_spreading() {
     let pour = |c: f32| {
         let mut e = one(200, [0.0, 0.5, 0.0], &[(COHESION, c)]);
-        e.burst = 40;
+        e.burst = 0;
+        e.rate = 48.0;
+        e.end = 22;
         let p = run(scene(vec![e]), FRAMES);
+        assert!(p.len() > 30, "{}", p.len());
         assert!(p.positions.iter().flatten().all(|v| v.is_finite()));
         let top = p.positions.iter().map(|q| q[1]).fold(f32::MIN, f32::max);
         let wide = (p.positions.iter())
@@ -156,4 +159,89 @@ fn a_crowd_of_sticky_bubbles_does_not_squash_into_lumps() {
     let dry = spacing(0.0);
     let wet = spacing(2.0);
     assert!(wet > 0.8 * dry, "{wet} vs {dry} of touching");
+}
+
+fn run_all(setup: SimSetup, to: i32) -> Vec<ParticleFrame> {
+    let mut sim = Simulation::new(setup).unwrap();
+    sim.advance_to(to, &AtomicBool::new(false), |_| {}).unwrap();
+    sim.frame(to).unwrap().state.particles.clone()
+}
+
+/// With gravity turned to point away from the ground, a particle resting
+/// on it clings on when `cohesion · π r²` beats its weight (about 125 Pa
+/// here) and falls away when it doesn't.
+#[test]
+fn a_particle_clings_to_a_body_when_cohesion_beats_its_weight() {
+    let cling = |c: f32| {
+        let mut setup = scene(vec![one(200, [0.0, RADIUS, 0.0], &[(COHESION, c)])]);
+        setup.settings.gravity = [0.0, 9.81, 0.0];
+        run(setup, FRAMES).positions[0][1]
+    };
+    let held = cling(250.0);
+    assert!(held < 1.3 * RADIUS, "clings on: {held}");
+    let dropped = cling(60.0);
+    assert!(dropped > 1.0, "too weak, it falls off: {dropped}");
+    let dry = cling(0.0);
+    assert!(dry > 1.0, "dry, it falls off: {dry}");
+}
+
+/// Two Particles items, one particle each, `gap` apart without gravity.
+fn two_items(gap: f32, c: f32) -> f32 {
+    let values = [(COHESION, c)];
+    let mut setup = scene(vec![one(200, [0.0, 2.0, 0.0], &values)]);
+    let mut other = setup.particles[0].clone();
+    other.id = ParticleSystemId(SYSTEM + 1);
+    other.emitters = vec![one(201, [gap, 2.0, 0.0], &values)];
+    setup.particles.push(other);
+    setup.settings.gravity = [0.0; 3];
+    let p = run_all(setup, 30);
+    let (a, b) = (p[0].positions[0], p[1].positions[0]);
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
+}
+
+#[test]
+fn sticky_particles_of_two_items_pull_together_and_keep_apart() {
+    let touch = 2.0 * RADIUS;
+    let d = two_items(1.2 * touch, 50.0);
+    assert!((d - touch).abs() < 0.05 * touch, "pulled to touching: {d}");
+    let d = two_items(0.5 * touch, 50.0);
+    assert!(d > 0.95 * touch, "kept apart: {d}");
+    let dry = two_items(0.5 * touch, 0.0);
+    assert!(
+        (dry - 0.5 * touch).abs() < 1e-4,
+        "dry ones pass as before: {dry}"
+    );
+}
+
+/// `cohesionLoad` tells how hard a hanging particle pulls on its hold
+/// (its weight over `cohesion · π r²`), and a rule that takes its
+/// cohesion away once it is loaded past a share breaks it off for good.
+#[test]
+fn a_rule_on_cohesion_load_breaks_a_particle_off() {
+    let hanging = |rule: Option<&str>| {
+        let mut setup = scene(vec![
+            one(200, [0.0, 2.0, 0.0], &[(SLEEP, 1.0), (COHESION, 250.0)]),
+            one(201, [0.0, 2.0 - 2.0 * RADIUS, 0.0], &[(COHESION, 250.0)]),
+        ]);
+        if let Some(when) = rule {
+            setup.rules = vec![crate::rules::RuleDesc {
+                name: "break".into(),
+                target: crate::rules::RuleTarget::Particles(ParticleSystemId(SYSTEM)),
+                when: when.into(),
+                set: COHESION.into(),
+                to: "0".into(),
+                points: Vec::new(),
+                fields: Vec::new(),
+                every_substep: false,
+            }];
+        }
+        run(setup, FRAMES)
+    };
+    let p = hanging(None);
+    let load = p.values.value(crate::values::COHESION_LOAD, 1);
+    let weight = 0.1 * 9.81 / (250.0 * std::f32::consts::PI * RADIUS * RADIUS);
+    assert!((load - weight).abs() < 0.1, "{load} vs {weight}");
+    assert!(p.positions[1][1] > 1.85, "hangs: {:?}", p.positions[1]);
+    let p = hanging(Some("@cohesionLoad > 0.3"));
+    assert!(p.positions[1][1] < 1.0, "broke off: {:?}", p.positions[1]);
 }

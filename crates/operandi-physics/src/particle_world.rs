@@ -276,6 +276,7 @@ impl ParticleWorld {
         for (si, system) in self.systems.iter().enumerate() {
             let p = &mut state[si];
             size_by_radius(system, p);
+            crate::particle_cohesion::start_frame(p);
             let every_substep = rules.every_substep(system.id);
             let mut afloat = self.carry(system, p, (before, &now), &movers);
             #[cfg(feature = "gpu")]
@@ -298,11 +299,14 @@ impl ParticleWorld {
                 self.emit_timed(si, p, frame, t0, h, k == 0, cap);
                 self.move_particles(system, p, (frame, fields), t1, h);
                 if system.keep_apart {
-                    crate::particle_cohesion::cohere(system, p, h);
+                    // Apart first: a hold sets the speed it needs, which
+                    // Keep Apart's moves mustn't change after it.
                     keep_apart(system, p, h);
+                    crate::particle_cohesion::cohere(system, p, h);
                 }
                 if system.collide && afloat.is_empty() {
                     let keep = self.collide(system, p, &colliders[k as usize], h, None);
+                    self.stick_to_bodies(system, p, &colliders[k as usize], h);
                     retain(p, keep);
                 } else if system.collide {
                     // With bodies carried, every body where this substep
@@ -316,6 +320,7 @@ impl ParticleWorld {
                     let masses: Vec<f32> =
                         (p.scales.iter()).map(|s| system.mass * s.powi(3)).collect();
                     reaction.hand_over(&mut afloat, h, &masses, p);
+                    self.stick_to_bodies(system, p, &posed, h);
                     retain(p, keep);
                 }
                 age(p, h);
@@ -334,7 +339,26 @@ impl ParticleWorld {
                 colliders = poses(&now);
             }
         }
+        crate::particle_cohesion::between(&self.systems, state, self.frame_seconds);
         pushes
+    }
+
+    /// Holds sticky particles to the bodies `colliders` within reach of
+    /// them (`particle_cohesion.rs`).
+    fn stick_to_bodies(
+        &self,
+        s: &ParticleSystemDesc,
+        p: &mut ParticleFrame,
+        colliders: &[(usize, RPose, Vector, Vector)],
+        h: f32,
+    ) {
+        if p.values.get(crate::values::COHESION).is_none() {
+            return;
+        }
+        let bodies: Vec<crate::particle_cohesion::Surface> = (colliders.iter())
+            .map(|(ci, pose, lin, ang)| (&self.colliders[*ci].shape, *pose, *lin, *ang))
+            .collect();
+        crate::particle_cohesion::cohere_bodies(s, p, &bodies, h);
     }
 
     /// The graphics card's path, when it steps any system.
