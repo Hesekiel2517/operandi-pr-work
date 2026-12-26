@@ -109,14 +109,6 @@ fn sand_heaps_on_a_solid_block() {
 const CLOTH_FRAMES: i32 = 48;
 const SHEET: u64 = CLOTH + 1;
 
-fn cloth_of(sim: &Simulation, id: u64) -> ClothFrame {
-    let state = &sim.frame(CLOTH_FRAMES).unwrap().state;
-    (state.cloths.iter())
-        .find(|c| c.cloth == ClothId(id))
-        .unwrap()
-        .clone()
-}
-
 /// A rubber block dropped in a hammock lies in it and pulls it down.
 #[test]
 fn a_solid_block_lies_in_a_hammock() {
@@ -140,10 +132,27 @@ fn a_solid_block_lies_in_a_hammock() {
             .map(|p| p[1])
             .fold(f32::INFINITY, f32::min)
     };
-    let h = cloth_of(&sim, SHEET);
-    let b = cloth_of(&sim, CLOTH);
-    let (hl, bl) = (low(&h, h.positions.len()), low(&b, n));
-    println!("hammock down to {hl:.3}, block's lowest {bl:.3}");
-    assert!(bl > hl - 0.01, "the block lies in it: {bl} vs {hl}");
-    assert!(hl < 0.97, "it pulls the hammock down: {hl}");
+    // The pushes between two cloths come a frame late, so the block
+    // bobs a little on the hammock: look at every frame once it has
+    // landed, not at one.
+    let mut deepest = f32::INFINITY;
+    for f in 12..=CLOTH_FRAMES {
+        let state = &sim.frame(f).unwrap().state;
+        let of = |id: u64| {
+            state
+                .cloths
+                .iter()
+                .find(|c| c.cloth == ClothId(id))
+                .unwrap()
+        };
+        let (h, b) = (of(SHEET), of(CLOTH));
+        let (hl, bl) = (low(h, h.positions.len()), low(b, n));
+        assert!(
+            bl > hl - 0.01,
+            "frame {f}: the block lies in it: {bl} vs {hl}"
+        );
+        deepest = deepest.min(hl);
+    }
+    println!("hammock down to {deepest:.3}");
+    assert!(deepest < 0.97, "it pulls the hammock down: {deepest}");
 }

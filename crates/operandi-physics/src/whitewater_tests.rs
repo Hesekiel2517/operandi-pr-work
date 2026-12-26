@@ -57,7 +57,9 @@ fn one(position: Vec3, velocity: Vec3, lifetime: f32) -> WhitewaterFrame {
         velocities: vec![velocity],
         kinds: vec![WhitewaterKind::Spray],
         lifetimes: vec![lifetime],
+        ages: vec![0.0],
         next_id: 1,
+        ..WhitewaterFrame::default()
     }
 }
 

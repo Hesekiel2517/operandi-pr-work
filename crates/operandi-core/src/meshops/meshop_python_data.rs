@@ -245,7 +245,11 @@ pub fn input_extra(ctx: &OpContext) -> Value {
     let mut inputs = Vec::new();
     for l in ctx.links {
         match &l.source {
-            Ok(s) => inputs.push(input_json(s.item, &s.name, &s.local_mesh())),
+            Ok(s) => {
+                let mut one = input_json(s.item, &s.name, &s.local_mesh());
+                one["particles"] = crate::meshops::meshop_python_particles::particles_json(s);
+                inputs.push(one);
+            }
             Err(why) => ctx.note(crate::meshop_types::OpNote {
                 item: l.item,
                 text: format!("Input {} left out: {why}", l.item),

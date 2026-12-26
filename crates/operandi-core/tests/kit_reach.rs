@@ -103,6 +103,15 @@ fn reach() -> Vec<Reach> {
             ),
         ),
         r(
+            "Selection rules for Mesh Stack steps",
+            Yes,
+            "[[selection_op]]",
+            (
+                "crates/operandi-core/src/kits/kit_selection_op.rs",
+                "pub fn register(",
+            ),
+        ),
+        r(
             "Entries in the Kits menu",
             Yes,
             "[[menu]]",
@@ -283,11 +292,11 @@ fn reach() -> Vec<Reach> {
         ),
         r(
             "Falloff kinds",
-            No,
-            "",
+            Yes,
+            "[[falloff]]",
             (
-                "crates/operandi-core/src/deformers/falloff.rs",
-                "pub enum Falloff ",
+                "crates/operandi-core/src/kits/kit_falloffs.rs",
+                "pub struct KitFalloff ",
             ),
         ),
         r(
