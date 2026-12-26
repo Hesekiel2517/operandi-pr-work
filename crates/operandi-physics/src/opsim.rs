@@ -19,7 +19,9 @@ use crate::cache::{CachedFrame, Kind, SimCache};
 use crate::error::{PhysicsError, Result};
 use crate::opsim_read::{CacheFile, Keep};
 #[cfg(test)]
-pub(crate) use crate::opsim_read::{decode_made_by, flip_frames, mpm_frames, particle_frames};
+pub(crate) use crate::opsim_read::{
+    decode_made_by, flip_frames, mpm_frames, particle_frames, smoke_frames,
+};
 use crate::setup::{FrameRate, SimSetup};
 use crate::simulation::{Simulation, spill_lost};
 use crate::solver::ComputePath;
@@ -49,6 +51,9 @@ pub(crate) const SHAPES_FORMAT: u8 = 1;
 /// then postcard `Vec<(i32, Values)>`, the frames that have any.
 pub(crate) const TAG_BODY_VALUES: [u8; 4] = *b"BVAL";
 pub(crate) const BODY_VALUES_FORMAT: u8 = 1;
+/// The values of the constraints rules run on (constraint_drive.rs), in
+/// the form of the body values.
+pub(crate) const TAG_CONSTRAINT_VALUES: [u8; 4] = *b"CVAL";
 /// Every frame's particles (stage 4): a format byte, then the frames and
 /// their systems in postcard form; only written when there are particles.
 const TAG_PARTICLES: [u8; 4] = *b"PRTC";
@@ -71,7 +76,8 @@ pub(crate) const PARTICLES_FORMAT_NO_VALUES: u8 = 1;
 /// Every frame's cloth (stage 6), laid out like the particles; only
 /// written when there is cloth.
 const TAG_CLOTHS: [u8; 4] = *b"CLTH";
-pub(crate) const CLOTHS_FORMAT: u8 = 3;
+pub(crate) const CLOTHS_FORMAT: u8 = 4;
+pub(crate) const CLOTHS_FORMAT_NO_RODS: u8 = 3;
 pub(crate) const CLOTHS_FORMAT_NO_TEARS: u8 = 2;
 pub(crate) const CLOTHS_FORMAT_NO_VALUES: u8 = 1;
 /// Every frame's material points (stage 8), laid out like the particles;
@@ -86,14 +92,22 @@ pub(crate) const MPMS_FORMAT_NO_VALUES: u8 = 2;
 pub(crate) const MPMS_FORMAT_NO_REST: u8 = 1;
 /// Every frame's smoke voxels (stage 9), laid out like the particles;
 /// only written when there is smoke. The smoke's full state (velocity
-/// included) rides in the checkpoints.
+/// included) rides in the checkpoints. Format 2 added tiled frames
+/// (`SmokeFrame::tiles`); format 1 still reads.
 const TAG_SMOKES: [u8; 4] = *b"SMOK";
-pub(crate) const SMOKES_FORMAT: u8 = 1;
+pub(crate) const SMOKES_FORMAT: u8 = 2;
+pub(crate) const SMOKES_FORMAT_DENSE: u8 = 1;
 /// Every frame's whitewater (spray, foam and bubbles), laid out like the
 /// particles; only written when a liquid makes whitewater. It is the
-/// whitewater's whole state, so a resume needs nothing else.
+/// whitewater's whole state, so a resume needs nothing else. Format 2
+/// added each particle's age and simulation values; format 1 still reads.
 const TAG_WHITEWATERS: [u8; 4] = *b"WHWT";
-pub(crate) const WHITEWATERS_FORMAT: u8 = 1;
+pub(crate) const WHITEWATERS_FORMAT: u8 = 2;
+pub(crate) const WHITEWATERS_FORMAT_NO_VALUES: u8 = 1;
+/// The worlds on the common solver interface: each frame's `WorldFrame`s.
+/// Builds before it skip the chunk.
+const TAG_WORLDS: [u8; 4] = *b"WRLD";
+pub(crate) const WORLDS_FORMAT: u8 = 1;
 pub(crate) const PATH_CPU: u8 = 0;
 pub(crate) const PATH_GPU: u8 = 1;
 pub(crate) const CODEC_STORED: u8 = 0;
@@ -161,6 +175,7 @@ impl Kind {
             Kind::Mpms => TAG_MPMS,
             Kind::Smokes => TAG_SMOKES,
             Kind::Whitewaters => TAG_WHITEWATERS,
+            Kind::Worlds => TAG_WORLDS,
         }
     }
 
@@ -173,6 +188,7 @@ impl Kind {
             Kind::Mpms => MPMS_FORMAT,
             Kind::Smokes => SMOKES_FORMAT,
             Kind::Whitewaters => WHITEWATERS_FORMAT,
+            Kind::Worlds => WORLDS_FORMAT,
         }
     }
 
@@ -185,6 +201,7 @@ impl Kind {
             Kind::Mpms => "material points",
             Kind::Smokes => "smoke",
             Kind::Whitewaters => "whitewater",
+            Kind::Worlds => "worlds",
         }
     }
 }
@@ -367,13 +384,15 @@ fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Sav
     let cache = &mut block.cache;
     let broken = encode_broken(cache);
     let shapes = encode_shapes(cache);
-    let body_values = encode_body_values(cache);
+    let body_values = encode_values(cache, |s| &s.body_values);
+    let constraint_values = encode_values(cache, |s| &s.constraint_values);
     let has = |kind: &Kind| cache.frames.values().any(|f| f.has(*kind));
     let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(has).collect();
     let chunks = 2
         + u32::from(broken.is_some())
         + u32::from(shapes.is_some())
         + u32::from(body_values.is_some())
+        + u32::from(constraint_values.is_some())
         + kinds.len() as u32
         + cache.checkpoints.len() as u32;
     let mut head = Vec::new();
@@ -398,6 +417,9 @@ fn write_block(out: &mut Out, block: &mut SolverBlock, watch: &mut Watch) -> Sav
     }
     if let Some(raw) = body_values {
         put_chunk(out, TAG_BODY_VALUES, &raw)?;
+    }
+    if let Some(raw) = constraint_values {
+        put_chunk(out, TAG_CONSTRAINT_VALUES, &raw)?;
     }
     for kind in kinds {
         stream_chunk(out, kind.tag(), |chunk| {
@@ -555,10 +577,14 @@ fn encode_shapes(cache: &SimCache) -> Option<Vec<u8>> {
     postcard::to_extend(&frames, vec![SHAPES_FORMAT]).ok()
 }
 
-/// The frames with body values, those values (`TAG_BODY_VALUES`).
-fn encode_body_values(cache: &SimCache) -> Option<Vec<u8>> {
+/// The frames with values of one kind (`TAG_BODY_VALUES`,
+/// `TAG_CONSTRAINT_VALUES`), those values.
+fn encode_values(
+    cache: &SimCache,
+    of: impl Fn(&crate::results::FrameState) -> &crate::values::Values,
+) -> Option<Vec<u8>> {
     let frames: Vec<(i32, &crate::values::Values)> = (cache.frames.iter())
-        .map(|(&frame, f)| (frame, &f.small().state.body_values))
+        .map(|(&frame, f)| (frame, of(&f.small().state)))
         .filter(|(_, values)| !values.is_empty())
         .collect();
     if frames.is_empty() {
@@ -615,6 +641,7 @@ fn write_kind(
             Kind::Mpms => chunk.postcard(&(frame, lists.mpms()), what)?,
             Kind::Smokes => chunk.postcard(&(frame, lists.smokes()), what)?,
             Kind::Whitewaters => chunk.postcard(&(frame, lists.whitewaters()), what)?,
+            Kind::Worlds => chunk.postcard(&(frame, lists.worlds()), what)?,
         }
         drop(lists);
         if !later.iter().any(|&k| cached.has(k)) {

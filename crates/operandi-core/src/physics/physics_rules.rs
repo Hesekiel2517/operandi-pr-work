@@ -32,6 +32,14 @@ pub struct SimRule {
     pub set: String,
     /// The new value.
     pub to: String,
+    /// Runs after every substep instead of once a frame; particles only
+    /// (native version 191, PHYS-Q43).
+    #[serde(skip_serializing_if = "is_false")]
+    pub every_substep: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl Default for SimRule {
@@ -42,6 +50,7 @@ impl Default for SimRule {
             when: String::new(),
             set: "heat".into(),
             to: "1".into(),
+            every_substep: false,
         }
     }
 }
@@ -54,6 +63,7 @@ pub enum RulePart {
     When(String),
     Set(String),
     To(String),
+    EverySubstep(bool),
 }
 
 impl RulePart {
@@ -64,6 +74,7 @@ impl RulePart {
             RulePart::When(v) => r.when = v.clone(),
             RulePart::Set(v) => r.set = v.clone(),
             RulePart::To(v) => r.to = v.clone(),
+            RulePart::EverySubstep(v) => r.every_substep = *v,
         }
     }
 }
@@ -107,15 +118,18 @@ pub fn check(rules: &[SimRule]) -> Result<()> {
 }
 
 /// Whether item `id` is something a rule can change: a Particles item, a
-/// Material Body (liquids too, PHYS-Q41), a cloth, a dynamic body,
-/// or a Dynamics Solver (all its dynamic bodies, PHYS-Q40).
+/// Material Body (liquids too, PHYS-Q41), a cloth, a Whitewater (its
+/// spray, foam and bubbles), a dynamic body, or a Dynamics Solver (all its dynamic bodies, PHYS-Q40).
 pub fn can_target(scene: &Scene, id: u64) -> bool {
     scene.item(id).is_some_and(|i| {
         i.is_particles()
             || i.continuum().is_some()
             || i.is_cloth()
+            || i.whitewater().is_some()
             || i.is_dynamics_solver()
             || (i.physics_body()).is_some_and(|b| b.role == BodyRole::Dynamic)
+            || (i.physics_constraint())
+                .is_some_and(|c| c.kind != crate::physics_constraints::ConstraintType::Bond)
     })
 }
 
@@ -140,7 +154,7 @@ fn target_arg(scene: &Scene, a: &Args) -> Result<Option<u64>> {
     .ok_or("target is an item id")?;
     if !can_target(scene, id) {
         return Err(
-            "A rule's target is a Particles item, a Material Body, a cloth, a dynamic body or the Dynamics Solver"
+            "A rule's target is a Particles item, a Material Body, a cloth, a dynamic body, a constraint or the Dynamics Solver"
                 .into(),
         );
     }
@@ -181,6 +195,11 @@ pub fn rule_command(e: &Editor, name: &str, a: &Args) -> Result<Option<Command>>
             if let Some(t) = text_arg(a, "to") {
                 r.to = t;
             }
+            if a.contains_key("everySubstep") {
+                let mut v = a.clone();
+                v.insert("value".into(), a["everySubstep"].clone());
+                r.every_substep = crate::physics_commands::boolean(&v)?;
+            }
             rules.push(r);
         }
         "operandi.physics.rule.set" => {
@@ -203,9 +222,10 @@ pub fn rule_command(e: &Editor, name: &str, a: &Args) -> Result<Option<Command>>
                 "when" => RulePart::When(value()?),
                 "set" => RulePart::Set(value()?),
                 "to" => RulePart::To(value()?),
+                "everySubstep" => RulePart::EverySubstep(crate::physics_commands::boolean(a)?),
                 other => {
                     return Err(format!(
-                        "Unknown rule part {other}: enable, target, when, set or to"
+                        "Unknown rule part {other}: enable, target, when, set, to or everySubstep"
                     ));
                 }
             };
@@ -233,6 +253,7 @@ pub fn query(rules: &[SimRule]) -> Value {
                 "when": r.when,
                 "set": r.set,
                 "to": r.to,
+                "everySubstep": r.every_substep,
             })
         })
         .collect()

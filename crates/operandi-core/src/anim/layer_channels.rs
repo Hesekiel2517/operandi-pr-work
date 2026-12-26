@@ -359,7 +359,7 @@ fn replace_quietly(scene: &mut Scene, node: Node) -> Result<()> {
     if scene.shader_tree.get(node.id).is_none()
         && let std::borrow::Cow::Owned(tree) = scene.render_shader_tree()
     {
-        scene.shader_tree = tree;
+        scene.shader_tree = tree.into();
     }
     scene.shader_tree.replace(node)
 }

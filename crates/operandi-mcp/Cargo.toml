@@ -11,6 +11,9 @@ operandi-core = { path = "../operandi-core" }
 operandi-cycles = { path = "../operandi-cycles" }
 # python_run (Python scripting); embeds Python with `python`.
 operandi-python = { path = "../operandi-python" }
+# Kits in their own processes, headless too (kits.rs).
+operandi-kit-host = { path = "../operandi-kit-host" }
+operandi-files = { path = "../operandi-files" }
 glam.workspace = true
 # Saving and returning rendered pictures; the version core and Cycles use.
 png = "0.18"

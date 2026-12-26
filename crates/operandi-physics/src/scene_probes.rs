@@ -104,6 +104,7 @@ impl Crown {
             bodies: Vec::new(),
             colliders: Vec::new(),
             kinematic_tracks: Vec::new(),
+            constraint_tracks: Vec::new(),
             constraints: Vec::new(),
             flips: vec![desc],
             forces: Vec::new(),
@@ -115,6 +116,7 @@ impl Crown {
             mpms: Vec::new(),
             smokes: Vec::new(),
             whitewaters: Vec::new(),
+            worlds: Vec::new(),
             rules: Vec::new(),
         }
     }

@@ -383,6 +383,7 @@ impl OpKind {
             }
             map.insert(k.clone(), v.clone());
         }
+        crate::mesh_stack_tools::direction_follows_axis(kind.type_id(), changes, map);
         match Self::from_raw(kind.type_id(), kind.version(), values) {
             Self::Placeholder { reason, .. } => Err(reason),
             next => Ok(next),
@@ -727,9 +728,16 @@ fn run_op(
     };
     // A Selection input that picked nothing: nothing to do (PG-04).
     if selection.as_ref().is_some_and(Vec::is_empty) {
+        notes.push(crate::meshops::meshop_selection_empty::note(
+            &rows, input, element,
+        ));
         return Ok((input.clone(), notes));
     }
     let (clean, groups) = crate::meshop_selection::split_groups(input);
+    chain.validate()?;
+    let (chain, left_out) = chain.with_kit_weights(&clean)?;
+    let chain = &*chain;
+    notes.extend(left_out);
     let ctx = OpContext {
         input: &clean,
         op: op.id,
@@ -742,7 +750,6 @@ fn run_op(
         reads,
         effector: None,
     };
-    chain.validate()?;
     // G5 (MFP-11): a file or script can leave a Selection link on an op
     // that has no Selection input (some lost theirs); it isn't used.
     if !def.takes_selection() && selection_len > 0 {
@@ -808,6 +815,9 @@ pub fn guarded_point_op(
                 ));
             }
         };
+        chain.validate()?;
+        let (chain, mut notes) = chain.with_kit_weights(input)?;
+        let chain = &*chain;
         let ctx = OpContext {
             input,
             op: op.id,
@@ -820,8 +830,6 @@ pub fn guarded_point_op(
             notes: Default::default(),
             falloff: (!chain.is_empty()).then_some(chain),
         };
-        chain.validate()?;
-        let mut notes = Vec::new();
         if chain.missing > 0 {
             notes.push(crate::meshop_types::OpNote {
                 item: 0,
@@ -1493,11 +1501,32 @@ impl Runtime {
         else {
             return fail(MISSING_INPUT);
         };
-        let mesh = if source.mesh_stack.is_some() {
+        // An instance gives its source's result, unless that would loop
+        // back here: then its Base Mesh.
+        let stacked = match source.mesh_stack {
+            Some(_) => Some(source),
+            None => scene
+                .instance_stack_source(id)
+                .filter(|s| s.id != reader && !visiting.contains(&s.id)),
+        };
+        // A Particles item's simulated points stand for its mesh
+        // (physics_particles::with_particles runs after the stacks), with
+        // their data for the scripts that read it.
+        let shown = (source.shows_simulated_points())
+            .then(|| scene.particle_points.get(id))
+            .flatten();
+        let mesh = if let Some(shown) = shown {
+            match scene.world_matrix(id) {
+                Ok(world) if world != shown.world => {
+                    crate::physics_particles::points_mesh(&shown.data, world).into()
+                }
+                _ => shown.mesh(true).shared().clone(),
+            }
+        } else if let Some(stacked) = stacked {
             visiting.push(reader);
             let result = match want {
-                Want::Display => self.result_in(scene, source, visiting),
-                Want::Final => self.current_in(scene, source, visiting),
+                Want::Display => self.result_in(scene, stacked, visiting),
+                Want::Final => self.current_in(scene, stacked, visiting),
             };
             visiting.pop();
             match result {
@@ -1525,6 +1554,7 @@ impl Runtime {
                 to_local,
                 world,
                 rest,
+                points: shown.map(|s| s.data.clone()),
             }),
         })
     }
@@ -1554,7 +1584,11 @@ impl Runtime {
             } else {
                 Default::default()
             };
-            let selection = op.selection_rows(&scene.selection_items);
+            let mut selection = op.selection_rows(&scene.selection_items);
+            crate::meshop_selection::set_time(
+                selection.iter_mut().flatten(),
+                scene.time.current.seconds(),
+            );
             let selection_world = if crate::meshop_selection::uses_world(&selection) {
                 scene.world_matrix(item.id).unwrap_or(DMat4::IDENTITY)
             } else {
@@ -1909,6 +1943,15 @@ impl Runtime {
                 out.selection.faces.clear();
             }
             out.selection.others.remove(&item.id);
+        }
+        // Instances show their source's result (instance_stacks.rs).
+        for id in crate::instance_stacks::share_results(&mut out, scene, base_edit) {
+            if out.selection.item == Some(id) {
+                out.selection.vertices.clear();
+                out.selection.edges.clear();
+                out.selection.faces.clear();
+            }
+            out.selection.others.remove(&id);
         }
         Some(out)
     }

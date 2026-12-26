@@ -266,6 +266,13 @@ fn scene_save_as_exports_interchange_files_and_leaves_the_document_alone() {
     command(&mut b, "scene.saveAs", json!({"filename": obj})).unwrap();
     let text = std::fs::read_to_string(&obj).unwrap();
     assert_eq!(text.lines().filter(|l| l.starts_with("f ")).count(), 6);
+    // What the file couldn't take, and where a short name went, is said.
+    let short = json!({"filename": "short-name-export-test.stl"});
+    let answer = command(&mut b, "scene.saveAs", short).unwrap();
+    let note = answer["note"].as_str().unwrap();
+    let saved = std::path::absolute("short-name-export-test.stl").unwrap();
+    assert_eq!(note, format!("Saved to {}", saved.display()));
+    std::fs::remove_file(saved).unwrap();
     // format: names it (ASCII PLY), with or without export:true.
     let ply = temp("cube.ply");
     let _ = std::fs::remove_file(&ply);

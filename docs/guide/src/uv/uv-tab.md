@@ -95,6 +95,16 @@ Click **Unwrap** to open the tool. Nothing changes until you press **Apply**, so
 
 Set the options, then press **Apply**. If you change a setting afterwards, the panel says so until you press **Apply** again. Dragging left or right in a view sets **Iterations** and applies it straight away.
 
+If a closed shape has no seam, there is nothing to cut it open at, and every polygon becomes an island of its own. **Unwrap…** says so in the status line. Give the shape seams and unwrap again.
+
+## Pack several items into one square
+
+Select the items, then click **Pack UVs…**. The pieces of every selected mesh that has the UV map are packed together, sized against each other by the size of the meshes themselves, so one texture can cover them all. An item's **Scale** doesn't count: freeze it first if it should. It is one undo step.
+
+- To give each item its own tile instead, set **Pack Region** to **By Item**.
+- With hundreds of pieces, tick **Based on Bounding Box**: it packs by each piece's box and takes no time. Without it, every piece's outline is fitted, which can take a while.
+- If the pieces can't fit, with **Keep Size** on for example, the status line says some lie past the edge.
+
 ## Telling islands apart
 
 Each island's outline is drawn a little wider than the lines inside it, so a torn-off piece stands out. Turn on **Islands** in the UV view's header to give each island its own soft colour. It's off to start.

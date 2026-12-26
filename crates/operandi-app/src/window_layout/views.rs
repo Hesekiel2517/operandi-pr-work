@@ -64,7 +64,7 @@ impl egui_tiles::Behavior<Pane> for Views<'_> {
         {
             return v.decl.label.into();
         }
-        title.into()
+        crate::window_layout::kit_panel_tab::title_label(&title).into()
     }
 
     /// The grab hand on every tab: a tab reorders along its own row, or
@@ -773,6 +773,7 @@ impl Operandi {
     /// The view area: every view in the main window, then torn-off views in
     /// their own windows.
     pub fn viewport(&mut self, ctx: &Context) {
+        self.face_work_plane();
         self.cameras.insert(self.active_view, self.camera.clone());
         self.displays.insert(self.active_view, self.display.clone());
         let count = self.views.viewports().len();
@@ -1374,7 +1375,7 @@ impl Operandi {
         ui.painter().with_clip_rect(header).text(
             header.left_center() + vec2(2., 0.),
             Align2::LEFT_CENTER,
-            &name,
+            crate::window_layout::kit_panel_tab::label(kind),
             crate::typography::standard_font(),
             theme::text(),
         );

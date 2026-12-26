@@ -17,7 +17,7 @@ the speed and performance tests.
   lists themselves are data in `window_layout/tool_form.rs`.
 - `edge_slide_panel.rs`: Edge Slide's own rows (Mode, Direction, Use
   Handle Vector, Duplicate, Segments).
-- `mini_properties.rs`, `help_mode.rs`, `link_mode.rs`, `drag_readout.rs`,
+- `mini_properties.rs`, `help_mode.rs`, `link_mode.rs`, `drag_readout.rs`, `value_strip.rs`,
   `tool_exit_hint.rs`, `click_finish.rs`, `field_handoff.rs`,
   `tool_framing.rs`, `empty_expand.rs`: named after what they do.
 - `drop_action_ui.rs`, `poly_haul_drag.rs`, `weld_drag.rs`,

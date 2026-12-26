@@ -1074,7 +1074,7 @@ impl Operandi {
         if !c.background.enable {
             return None;
         }
-        let image = scene.image(c.background.image?)?;
+        let image = scene.image(c.background.image?).filter(|i| !i.is_blank())?;
         let mut problem = None;
         let pixels = self.backdrop_images.get(&image.path.clone(), &mut problem);
         if let Some(problem) = problem {
@@ -1241,7 +1241,11 @@ impl Operandi {
         if !c.background.enable {
             return None;
         }
-        let path = scene.image(c.background.image?)?.path.clone();
+        let path = scene
+            .image(c.background.image?)
+            .filter(|i| !i.is_blank())?
+            .path
+            .clone();
         let overscan = c.stored.overscan;
         let mut problem = None;
         let pixels = self.backdrop_images.get(&path, &mut problem);

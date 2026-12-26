@@ -1638,7 +1638,7 @@ struct PickedMemo {
 }
 
 /// What an item's geometry depends on; equal keys reuse the geometry.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Key {
     /// Only an edited mesh below the usual compact-wire threshold can
     /// change wire format solely because the driver changed its budget.
@@ -1661,6 +1661,56 @@ struct Key {
     patched: bool,
     /// HT-5/HT-6: what the tints show.
     tints: Tints,
+    /// The item whose materials it shows (`shade_id`). Two items may still
+    /// share lists when their looks agree (`MaterialLooks::same_looks`).
+    shade: u64,
+}
+
+impl Key {
+    /// Equal but for the item whose materials they show.
+    fn alike(&self, other: &Self) -> bool {
+        let Self {
+            budget_wire,
+            mesh,
+            selected,
+            subdivision,
+            smoothing,
+            palette,
+            materials,
+            elements,
+            show_locked,
+            patched,
+            tints,
+            shade: _,
+        } = self;
+        *budget_wire == other.budget_wire
+            && *mesh == other.mesh
+            && *selected == other.selected
+            && *subdivision == other.subdivision
+            && *smoothing == other.smoothing
+            && *palette == other.palette
+            && *materials == other.materials
+            && *elements == other.elements
+            && *show_locked == other.show_locked
+            && *patched == other.patched
+            && *tints == other.tints
+    }
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Self) -> bool {
+        self.shade == other.shade && self.alike(other)
+    }
+}
+
+/// The item whose materials `item` shows: its own, but an Instancer's copy
+/// (or a batch of them) shows its prototype's, item masks included, as it
+/// does in renders.
+fn shade_id(item: &Item) -> u64 {
+    match operandi_core::replicator::copy_replicator(item.id) {
+        Some(_) => item.instance_of.unwrap_or(item.id),
+        None => item.id,
+    }
 }
 
 /// What the viewport takes from the scene's shader tree (shader_eval.rs):
@@ -1789,7 +1839,9 @@ impl MaterialLooks {
                 tree
             }
             // The Library left out, references resolved (layer menu §4).
-            _ => scene.shader_tree.resolved().into_owned(),
+            _ => scene
+                .with_shown_images(scene.shader_tree.resolved())
+                .into_owned(),
         });
         looks.mapped &= untouched;
         looks.untextured_tree = looks.tree.as_ref().and_then(untextured_tree);
@@ -1820,6 +1872,7 @@ impl MaterialLooks {
                     width: 0,
                     height: 0,
                     colorspace: Default::default(),
+                    sequence: None,
                 };
                 looks.images.insert(id, image(&picture));
                 looks.graph_images.insert(path, id);
@@ -2297,7 +2350,10 @@ impl MaterialLooks {
     /// surface the item shows. Says no whenever that isn't cheap to tell
     /// (selection-set masks, a changed image or locator), and when `old`'s
     /// instance numbers aren't this table's (`ProgramTable::follows`).
-    fn same_surfaces(&self, old: &Self, item: &Item) -> bool {
+    /// `moving`: items move through matrices this frame, so an item's
+    /// Texture Locator frames may differ only because it moved; its
+    /// geometry is built again when it settles (`Resident::set_moving`).
+    fn same_surfaces(&self, old: &Self, item: &Item, moving: bool) -> bool {
         let same_images = self.images.len() == old.images.len()
             && self.images.iter().zip(&old.images).all(|(a, b)| {
                 a.0 == b.0
@@ -2307,7 +2363,7 @@ impl MaterialLooks {
                         _ => false,
                     }
             });
-        let id = item.id;
+        let id = shade_id(item);
         if !self.programs.follows(&old.programs)
             || self.all_flat != old.all_flat
             || !self.set_names.is_empty()
@@ -2315,7 +2371,7 @@ impl MaterialLooks {
             || !same_images
             || self.graph_images != old.graph_images
             || self.locators != old.locators
-            || self.frames.get(&id) != old.frames.get(&id)
+            || (!moving && self.frames.get(&id) != old.frames.get(&id))
             || self.graph_spaces.get(&id) != old.graph_spaces.get(&id)
         {
             return false;
@@ -2344,7 +2400,7 @@ impl MaterialLooks {
         let from = old.programs.lock();
         let mut to = self.programs.lock();
         for (tag, part) in Self::contexts(&item.mesh.face_summary()) {
-            let key = (item.id, tag.to_owned(), part.map(str::to_owned), 0);
+            let key = (shade_id(item), tag.to_owned(), part.map(str::to_owned), 0);
             if let Some(found) = from.contexts.get(&key) {
                 to.contexts.entry(key).or_insert_with(|| found.clone());
             }
@@ -2850,6 +2906,11 @@ impl Default for ProgramTable {
 /// material edits starts over (one whole rebuild) rather than grow the
 /// table without end.
 const CARRY_INSTANCES: usize = 1 << 16;
+/// Generated functions past which a table isn't carried on: a material
+/// value baked into a texture's function makes a new one each time it
+/// changes (an animated value, every frame), and the old ones are never
+/// taken out.
+const CARRY_PROGRAMS: usize = 256;
 /// Earlier tables a carried table remembers (`ProgramTable::line`): an
 /// item not drawn for this many material edits is built again.
 const CARRY_LINE: usize = 64;
@@ -2884,6 +2945,7 @@ impl ProgramTable {
     fn carried(&self, keep_textures: bool) -> Option<Self> {
         let rows = self.lock();
         if rows.instances.len() > CARRY_INSTANCES
+            || rows.bodies.len() + rows.lists.len() > CARRY_PROGRAMS
             || (!keep_textures
                 && !(rows.bodies.is_empty() && rows.lists.is_empty() && rows.images.is_empty()))
         {
@@ -3099,10 +3161,10 @@ pub struct GpuMaterials {
 /// frame so the tree is folded again only when one changes.
 #[derive(Clone, Default, PartialEq)]
 struct LookInputs {
-    tree: operandi_core::shader_tree::ShaderTree,
-    materials: std::collections::BTreeMap<String, operandi_core::Material>,
+    tree: operandi_core::Shared<operandi_core::shader_tree::ShaderTree>,
+    materials: operandi_core::Shared<std::collections::BTreeMap<String, operandi_core::Material>>,
     parents: Vec<(u64, Option<u64>)>,
-    images: Vec<operandi_core::backdrop::SceneImage>,
+    images: operandi_core::Shared<Vec<operandi_core::backdrop::SceneImage>>,
     /// Painted images' pixels (compared by buffer, not by pixel).
     paint: operandi_core::paint::PaintImages,
     locators: Vec<(
@@ -3350,6 +3412,9 @@ pub struct Resident {
     /// it was set for.
     settle_budget: usize,
     settle_pass: Option<u64>,
+    /// Items move this frame through matrices (playback, scrubbing, a
+    /// live drag: `set_moving`), and settle at their places afterwards.
+    moving: bool,
     /// Each item's selected polygons as a shared set (`picked_set`).
     picked_sets: operandi_core::fxhash::FxHashMap<u64, PickedMemo>,
     /// Whether an item kept its old geometry through a matrix this frame
@@ -3758,7 +3823,7 @@ impl Resident {
             if let Some(table) = self
                 .materials
                 .programs
-                .carried(looks.only_diffuse_edit(&self.materials))
+                .carried(looks.only_material_values_edit(&self.materials))
             {
                 looks.programs = Arc::new(table);
             }
@@ -3789,7 +3854,7 @@ impl Resident {
             // A newly assigned uniform material needs its draw reference even
             // when it starts at exactly the same colour as the old fill.
             if looks.diffuse_tag(item, entry.key.patched).is_some()
-                || !looks.same_surfaces(old, item)
+                || !looks.same_surfaces(old, item, self.moving)
             {
                 return;
             }
@@ -3907,6 +3972,11 @@ impl Resident {
         drop(table);
         self.gpu_materials = Some((ptr, version, m.clone()));
         Some(m)
+    }
+    /// The average colour of scene image `id` as the viewport reads it now.
+    #[cfg(test)]
+    pub(crate) fn shown_average(&self, id: u64) -> Option<[f64; 4]> {
+        self.materials.images.get(&id)?.as_ref()?.average
     }
     /// `set_materials` for the viewport: folds `scene`'s shader tree again
     /// only when the tree, the stored materials, the item hierarchy or the
@@ -4154,6 +4224,7 @@ impl Resident {
             show_locked: show_locked(),
             patched,
             tints: tints().for_item(item.id),
+            shade: shade_id(item),
         }
     }
 
@@ -4721,7 +4792,10 @@ impl Resident {
             // Lists given back can't be uploaded for one more item: the
             // card must still hold them.
             let usable = !source.geometry.released || on_card(source.generation);
-            (usable && key.materials.same_looks(from, item.id, &item.mesh)).then(|| {
+            let looks = key
+                .materials
+                .same_looks(source.key.shade, key.shade, &item.mesh);
+            (usable && looks).then(|| {
                 (
                     source.geometry.clone(),
                     source.generation,
@@ -4765,7 +4839,7 @@ impl Resident {
     fn sharer(&mut self, id: u64, key: &Key) -> Option<u64> {
         let addr = key.mesh.cache_id();
         let &from = self.by_mesh.get(&addr)?;
-        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key == *key;
+        let fits = |other: u64, e: &Entry| other != id && e.pool != 0 && e.key.alike(key);
         match self.items.get(&from) {
             Some(e) if e.key.mesh.cache_id() == addr => fits(from, e).then_some(from),
             _ => {
@@ -4884,6 +4958,7 @@ impl Resident {
                 && entry.key.elements == key.elements
                 && entry.key.show_locked == key.show_locked
                 && entry.key.tints == key.tints
+                && entry.key.shade == key.shade
         })
     }
 
@@ -5091,6 +5166,13 @@ impl Resident {
         (geometry, generation, None, glam::Mat4::IDENTITY)
     }
 
+    /// Whether items move through matrices this frame (the view's
+    /// `live`): a material edit then keeps the geometry of an item whose
+    /// Texture Locator frames changed only because it moved
+    /// (`MaterialLooks::same_surfaces`); it settles once time stops.
+    pub fn set_moving(&mut self, moving: bool) {
+        self.moving = moving;
+    }
     /// Starts frame `pass` (egui's pass number): placement-only rebuilds get
     /// a fresh budget. Several views drawing in one frame share it.
     pub fn begin_frame(&mut self, pass: u64) {
@@ -5994,6 +6076,8 @@ struct Source<'a> {
     /// Patch polygons whose material has a program: their UVs.
     patch_uvs: std::cell::RefCell<Vec<(usize, PatchUv)>>,
     smoothing: &'a SmoothingSettings,
+    /// The mesh's hard edges, when shading breaks at them.
+    hard: Option<operandi_core::hard_edge_map::HardShading<'a>>,
     materials: &'a MaterialLooks,
     point_faces: Held<'a, operandi_core::topology_cache::PointFaces>,
     /// The polygon across each side (`plain_sides`).
@@ -6329,6 +6413,11 @@ impl<'a> Source<'a> {
             patch_looks: Default::default(),
             patch_uvs: Default::default(),
             smoothing,
+            hard: if full {
+                operandi_core::hard_edge_map::HardShading::whole(&item.mesh, smoothing)
+            } else {
+                operandi_core::hard_edge_map::HardShading::near(&item.mesh, smoothing)
+            },
             materials,
             point_faces: match lent {
                 Some(l) => Held::Lent(l.point_faces),
@@ -6504,7 +6593,9 @@ impl<'a> Source<'a> {
         operandi_core::shading::corner_normal(
             mesh,
             self.smoothing,
+            self.hard.as_ref(),
             f,
+            v,
             self.point_faces.of(v),
             flat,
             |g| {
@@ -7016,7 +7107,10 @@ impl<'a> Source<'a> {
         self.patterned
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.pattern(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .pattern(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7039,7 +7133,10 @@ impl<'a> Source<'a> {
         self.programs
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| self.materials.program(self.item.id, key.0, key.1, key.2))
+            .or_insert_with(|| {
+                self.materials
+                    .program(shade_id(self.item), key.0, key.1, key.2)
+            })
             .clone()
     }
 
@@ -7069,11 +7166,10 @@ impl<'a> Source<'a> {
 
     fn look(&self, f: usize) -> Looked {
         let key = self.look_key(f);
-        *self
-            .looked
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| self.materials.look(self.item.id, key.0, key.1, key.2))
+        *self.looked.borrow_mut().entry(key).or_insert_with(|| {
+            self.materials
+                .look(shade_id(self.item), key.0, key.1, key.2)
+        })
     }
 
     /// The selected polygons' wire in the selection color, drawn on top,
@@ -7145,15 +7241,18 @@ fn selection_changes(
 
 /// Polygons whose own look changed between `old` and `new` (material,
 /// part, label, smooth), for the quick update; `None` when something it
-/// can't place changed (corner colours or normals, smoothing labels), so
+/// can't place changed (corner colours or normals, smoothing labels, hard
+/// edges), so
 /// the item is built again (Astra P6-002: Set Part or Set Material on an
 /// existing tag kept the old face colours).
 pub fn look_dirty_faces(old: &Mesh, new: &Mesh) -> Option<Vec<usize>> {
+    use operandi_core::hard_edge_map::hard_edges;
     let (a, b) = (&old.attributes, &new.attributes);
     if !operandi_core::Shared::same(a, b)
         && (a.corner_colors != b.corner_colors
             || a.corner_normals != b.corner_normals
-            || a.smoothing_labels != b.smoothing_labels)
+            || a.smoothing_labels != b.smoothing_labels
+            || hard_edges(old) != hard_edges(new))
     {
         return None;
     }
@@ -9171,6 +9270,57 @@ mod tests {
         assert!(face2.iter().all(|v| v.color == palette::solid()));
     }
 
+    /// KC-63: the view breaks smoothing at hard edges as exports and renders
+    /// do, whether the mesh is built whole or some polygons are rewritten,
+    /// and marking an edge rebuilds the drawn mesh.
+    #[test]
+    fn the_view_shades_hard_edges_as_exports_do() {
+        use operandi_core::hard_edge_map::set_hard_edges;
+        let soft = Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 2).unwrap();
+        let mut hard = soft.clone();
+        // The outline of the first polygon.
+        let v = hard.faces[0].vertices.clone();
+        let outline = (0..v.len())
+            .map(|i| operandi_core::topology::edge_key(v[i], v[(i + 1) % v.len()]))
+            .collect();
+        set_hard_edges(&mut hard, outline);
+        assert_eq!(look_dirty_faces(&soft, &hard), None);
+        assert_eq!(look_dirty_faces(&hard, &soft), None);
+        let mut scene = operandi_core::Scene::default();
+        scene.new_mesh().unwrap();
+        scene.items[0].mesh = hard.into();
+        let item = &scene.items[0];
+        let materials = MaterialLooks::of(&scene);
+        for crease_by_hard_edges in [true, false] {
+            let wide = SmoothingSettings {
+                angle: 100.,
+                crease_by_hard_edges,
+                ..Default::default()
+            };
+            let want = operandi_core::shading::mesh_corner_normals(&item.mesh, &wide);
+            for full in [true, false] {
+                let source = Source::patched(
+                    item,
+                    DMat4::IDENTITY,
+                    &None,
+                    None,
+                    None,
+                    &wide,
+                    &materials,
+                    full,
+                    None,
+                );
+                for (f, face) in item.mesh.faces.iter().enumerate() {
+                    let flat = source.face_normal(f);
+                    for (c, &v) in face.vertices.iter().enumerate() {
+                        let n = source.corner_normal(f, v, flat);
+                        assert!((n - want[f][c]).length() < 1e-9, "polygon {f} corner {c}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Selected polygons fill with the selection colour and carry the
     /// highlight mark (map alpha 0) so the shader puts it on top of the
     /// display style; the others carry none.
@@ -9845,6 +9995,7 @@ mod tests {
             width: 1,
             height: 1,
             colorspace: Default::default(),
+            sequence: None,
         });
         let green_image = Arc::new(ImageData::new(1, 1, vec![0, 255, 0, 255]));
         let green = |_: &operandi_core::backdrop::SceneImage| Some(green_image.clone());
@@ -9900,6 +10051,7 @@ mod tests {
             width: 2,
             height: 2,
             colorspace: Default::default(),
+            sequence: None,
         });
         scene
     }

@@ -617,6 +617,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Unparent", "Ctrl+Shift+P"),
     ("Add Locator", "L"),
     (crate::items::add_item_key::ACTION, "Shift+N"),
+    // Commands and scene items in one search (Jason, 2026-12-25).
+    (crate::window_layout::find_window::ACTION, "Cmd+F"),
     // The toolboxes at the pointer (tool_set_popover.rs).
     (crate::window_layout::tool_set_popover::MODELING_LINE, "F2"),
     (crate::window_layout::tool_set_popover::BRUSH_LINE, "F3"),

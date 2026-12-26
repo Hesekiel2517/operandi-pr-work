@@ -61,6 +61,11 @@ fn curtain() -> (Editor, u64, u64) {
     item.transform.translation = dvec3(0., 2., 0.);
     let flag = item.id;
     ok(&mut e, &format!("operandi.physics.cloth.make item:{flag}"));
+    // Pushing bodies would ask for version 195; these tests are about 164.
+    ok(
+        &mut e,
+        &format!("operandi.physics.cloth.set item:{flag} attr:pushBodies value:off"),
+    );
     let top: Vec<String> = (0..N).map(|i| i.to_string()).collect();
     ok(
         &mut e,

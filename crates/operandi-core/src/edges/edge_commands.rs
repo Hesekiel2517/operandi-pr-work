@@ -14,8 +14,9 @@
 //!   polygons it separates; they keep their sizes.
 //! * **Split** — polygons are separated along the selected edges (points are
 //!   duplicated so each side has its own); `edge_split.rs`.
-//! * **Join** / **Join Averaged** — two selected edges weld: the first moves
-//!   onto the second, or both meet at their average.
+//! * **Join** / **Join Averaged** — the selected edges weld in pairs, by
+//!   selection order from the last one back: the earlier edge moves onto the
+//!   later one, or both meet at their average (KC-05).
 //! * **Grow Quads** — a row of quads grows from a selected border, matching
 //!   the size of the row it grows from (Auto Offset) or a set Offset.
 //! * **Fill Quads** — a closed border loop with an even number of edges is
@@ -372,7 +373,10 @@ pub(crate) fn weld_with(
         mesh,
         groups,
         |members| members.iter().min().copied(),
-        keep_small,
+        Squashed {
+            keep_small,
+            keep_flat: false,
+        },
         what,
     )
 }
@@ -386,14 +390,47 @@ pub(crate) fn weld_keeping(
     keep: impl Fn(&[u32]) -> Option<u32>,
     what: &str,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
-    weld_options(mesh, groups, keep, false, what)
+    weld_options(mesh, groups, keep, Squashed::default(), what)
+}
+
+/// `weld` for Join: a polygon the join folds flat stays, marked as meant,
+/// as Spin keeps one. Joining two edges in line on a regular grid always
+/// makes one.
+fn weld_joined(
+    mesh: &Mesh,
+    groups: &[(Vec<u32>, DVec3)],
+    what: &str,
+) -> Result<(Mesh, Vec<Option<u32>>)> {
+    let squashed = Squashed {
+        keep_small: false,
+        keep_flat: true,
+    };
+    weld_options(
+        mesh,
+        groups,
+        |members| members.iter().min().copied(),
+        squashed,
+        what,
+    )
+}
+
+/// What a weld does with the polygons it squashes.
+#[derive(Clone, Copy, Default)]
+struct Squashed {
+    /// Two corners left: keep it as a two-point line (else it goes).
+    keep_small: bool,
+    /// No area left: keep it (else the weld is refused).
+    keep_flat: bool,
 }
 
 fn weld_options(
     mesh: &Mesh,
     groups: &[(Vec<u32>, DVec3)],
     keep: impl Fn(&[u32]) -> Option<u32>,
-    keep_small: bool,
+    Squashed {
+        keep_small,
+        keep_flat,
+    }: Squashed,
     what: &str,
 ) -> Result<(Mesh, Vec<Option<u32>>)> {
     let mut to: Vec<u32> = (0..mesh.vertices.len() as u32).collect();
@@ -478,6 +515,13 @@ fn weld_options(
         for &i in &squashed {
             if healed.faces[i].vertices.len() == 2 {
                 a.representations[i] = line;
+            }
+        }
+    }
+    if keep_flat {
+        for f in 0..healed.faces.len() {
+            if !healed.is_polyline(f) && healed.normal(f) == DVec3::ZERO {
+                healed.attributes.degenerate_faces.insert(f as u32);
             }
         }
     }
@@ -603,18 +647,69 @@ fn collapse(mesh: &Mesh, edges: &[(u32, u32)]) -> Result<(Mesh, Vec<(u32, u32)>)
     Ok((finish(out, "Collapse")?, Vec::new()))
 }
 
+/// KC-05: Join pairs the selected edges by selection order, from the last
+/// one back, and welds each pair; an odd first edge is left alone. A point
+/// one pair has welded isn't welded again: when only some of a later pair's
+/// ends are free, the nearest two free ones weld.
 fn join(mesh: &Mesh, edges: &[(u32, u32)], averaged: bool) -> Result<(Mesh, Vec<(u32, u32)>)> {
     let what = join_label(averaged);
-    let [first, second] = edges[..] else {
-        return Err(format!("{what} needs exactly two selected edges"));
-    };
-    let (groups, (c, d)) = join_groups(mesh, first, second, averaged)?;
-    let (out, remap) = weld(mesh, &groups, what)?;
-    let edge = match (remap[c as usize], remap[d as usize]) {
-        (Some(x), Some(y)) => vec![edge_key(x, y)],
-        _ => Vec::new(),
-    };
-    Ok((finish(out, what)?, edge))
+    if edges.len() < 2 {
+        return Err(format!("{what} needs two or more selected edges"));
+    }
+    if has_closed_ring(edges) {
+        return Err(format!(
+            "{what} can't tell where to start on a closed ring of edges; leave one edge out"
+        ));
+    }
+    let groups = pairs_by_order(mesh, edges, averaged);
+    let (out, remap) = weld_joined(mesh, &groups, what)?;
+    let selection: BTreeSet<(u32, u32)> = edges
+        .rchunks_exact(2)
+        .map(|pair| pair[1])
+        .filter_map(|(a, b)| Some((remap[a as usize]?, remap[b as usize]?)))
+        .filter(|(a, b)| a != b)
+        .map(|(a, b)| edge_key(a, b))
+        .collect();
+    Ok((finish(out, what)?, selection.into_iter().collect()))
+}
+
+/// The weld groups of every pair of `edges`, from the last pair back.
+fn pairs_by_order(mesh: &Mesh, edges: &[(u32, u32)], averaged: bool) -> Vec<WeldGroup> {
+    let mut welded = BTreeSet::new();
+    let mut groups = Vec::new();
+    for pair in edges.rchunks_exact(2) {
+        for group in join_groups(mesh, pair[0], pair[1], averaged, &welded) {
+            welded.extend(group.0.iter().copied());
+            groups.push(group);
+        }
+    }
+    groups
+}
+
+/// Whether some connected group of `edges` is a plain closed ring: every
+/// point of it on exactly two of them.
+fn has_closed_ring(edges: &[(u32, u32)]) -> bool {
+    let mut around: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &(a, b) in edges {
+        around.entry(a).or_default().push(b);
+        around.entry(b).or_default().push(a);
+    }
+    let mut seen = BTreeSet::new();
+    for &start in around.keys() {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut ring = true;
+        let mut open = vec![start];
+        while let Some(v) = open.pop() {
+            ring &= around[&v].len() == 2;
+            open.extend(around[&v].iter().copied().filter(|&w| seen.insert(w)));
+        }
+        if ring {
+            return true;
+        }
+    }
+    false
 }
 
 fn join_label(averaged: bool) -> &'static str {
@@ -624,33 +719,54 @@ fn join_label(averaged: bool) -> &'static str {
 /// Points that weld into one, and where they go.
 type WeldGroup = (Vec<u32>, DVec3);
 
-/// The weld groups that join `first` onto `second` (each end onto the
-/// nearer end of the other edge), and `second` as paired.
+/// The weld groups that join `first` onto `second`, leaving out points in
+/// `welded` (KC-05). Edges that share a point weld their outer ends; two
+/// separate edges weld both ends, paired by the smaller sum of squared
+/// distances.
 fn join_groups(
     mesh: &Mesh,
-    (a, b): (u32, u32),
-    (c, d): (u32, u32),
+    first: (u32, u32),
+    second: (u32, u32),
     averaged: bool,
-) -> Result<(Vec<WeldGroup>, (u32, u32))> {
-    let what = join_label(averaged);
+    welded: &BTreeSet<u32>,
+) -> Vec<WeldGroup> {
     let p = |v: u32| mesh.vertices[v as usize];
-    let ((a, b), (c, d)) =
-        if p(a).distance(p(c)) + p(b).distance(p(d)) <= p(a).distance(p(d)) + p(b).distance(p(c)) {
-            ((a, b), (c, d))
-        } else {
-            ((a, b), (d, c))
-        };
-    if [a, b].iter().any(|v| [c, d].contains(v)) && !(a == c || b == d) {
-        return Err(format!("{what} needs two edges that can pair their ends"));
-    }
-    let target = |x: u32, y: u32| if averaged { (p(x) + p(y)) * 0.5 } else { p(y) };
-    let mut groups = Vec::new();
-    for (x, y) in [(a, c), (b, d)] {
-        if x != y {
-            groups.push((vec![x, y], target(x, y)));
-        }
-    }
-    Ok((groups, (c, d)))
+    let apart = |&(x, y): &(u32, u32)| p(x).distance_squared(p(y));
+    let ((a, b), (c, d)) = (first, second);
+    let straight = [(a, c), (b, d)];
+    let crossed = [(a, d), (b, c)];
+    let shares = |ends: &[(u32, u32); 2]| ends.iter().any(|(x, y)| x == y);
+    let ends = if shares(&straight) {
+        straight
+    } else if shares(&crossed) {
+        crossed
+    } else if straight.iter().map(apart).sum::<f64>() <= crossed.iter().map(apart).sum::<f64>() {
+        straight
+    } else {
+        crossed
+    };
+    let free = |(x, y): &(u32, u32)| !welded.contains(x) && !welded.contains(y);
+    let pairs: Vec<(u32, u32)> = if ends.iter().all(free) {
+        ends.to_vec()
+    } else {
+        // Only some ends are free: the nearest two (a free shared point is
+        // its own nearest, so then nothing welds).
+        straight
+            .into_iter()
+            .chain(crossed)
+            .filter(free)
+            .min_by(|x, y| apart(x).total_cmp(&apart(y)))
+            .into_iter()
+            .collect()
+    };
+    pairs
+        .into_iter()
+        .filter(|(x, y)| x != y)
+        .map(|(x, y)| {
+            let to = if averaged { (p(x) + p(y)) * 0.5 } else { p(y) };
+            (vec![x, y], to)
+        })
+        .collect()
 }
 
 /// Join / Join Averaged with Symmetry on (Jason, 2026-11-15; provisional,
@@ -689,8 +805,8 @@ pub fn edge_join_symmetric_geometry(
             ));
         }
     };
-    let mut groups = join_groups(mesh, positive.0, positive.1, averaged)?.0;
-    for group in join_groups(mesh, negative.0, negative.1, averaged)?.0 {
+    let mut groups = join_groups(mesh, positive.0, positive.1, averaged, &BTreeSet::new());
+    for group in join_groups(mesh, negative.0, negative.1, averaged, &BTreeSet::new()) {
         // Pairs that meet on the plane name the same weld there.
         let same = |g: &WeldGroup| {
             let mut x = g.0.clone();
@@ -710,7 +826,7 @@ pub fn edge_join_symmetric_geometry(
         }
         groups.push(group);
     }
-    let (out, _) = weld(mesh, &groups, what)?;
+    let (out, _) = weld_joined(mesh, &groups, what)?;
     finish(out, what)
 }
 
@@ -1952,4 +2068,68 @@ fn seam_shift(mesh: &Mesh, rows: &crate::corner_uv::UvRows, t: usize) -> Option<
         }
     }
     best.map(|(_, shift)| shift)
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::*;
+
+    /// KC-05 e and f: Join pairs edges by selection order, from the last
+    /// back. Points 0 to 10 sit in a row, one metre apart.
+    #[test]
+    fn join_pairs_edges_by_selection_order() {
+        type Pairs<'a> = &'a [(u32, u32)];
+        let cases: [(Pairs, Pairs); 16] = [
+            // An open chain picked from its first edge to its last.
+            (&[(0, 1), (1, 2)], &[(0, 2)]),
+            (&[(0, 1), (1, 2), (2, 3)], &[(1, 3)]),
+            (&[(0, 1), (1, 2), (2, 3), (3, 4)], &[(2, 4)]),
+            (&[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)], &[(3, 5)]),
+            // From its last edge to its first.
+            (&[(2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+            (&[(3, 4), (2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+            (&[(4, 5), (3, 4), (2, 3), (1, 2), (0, 1)], &[(0, 2)]),
+            // From the middle outwards.
+            (&[(1, 2), (0, 1), (2, 3)], &[(0, 2), (1, 3)]),
+            (&[(1, 2), (2, 3), (0, 1), (3, 4)], &[(0, 3), (1, 4)]),
+            (
+                &[(2, 3), (1, 2), (3, 4), (0, 1), (4, 5)],
+                &[(0, 4), (1, 5), (2, 3)],
+            ),
+            // Separate edges and chains.
+            (&[(1, 2), (5, 6)], &[(1, 5), (2, 6)]),
+            (&[(1, 2), (2, 3), (6, 7), (7, 8)], &[(1, 3), (6, 8)]),
+            (&[(0, 1), (3, 4), (7, 8)], &[(3, 7), (4, 8)]),
+            (&[(1, 2), (2, 3), (3, 4), (7, 8)], &[(3, 7), (4, 8)]),
+            (&[(7, 8), (1, 2), (2, 3), (3, 4)], &[(1, 7), (2, 4)]),
+            // Which end of an edge comes first makes no difference.
+            (&[(1, 0), (2, 1), (2, 3)], &[(1, 3)]),
+        ];
+        let m = Mesh {
+            vertices: (0..=10).map(|x| DVec3::X * f64::from(x)).collect(),
+            ..Mesh::default()
+        };
+        let at = |v: u32| m.vertices[v as usize];
+        for (picked, expected) in cases {
+            for averaged in [true, false] {
+                let groups = pairs_by_order(&m, picked, averaged);
+                let mut pairs: Vec<(u32, u32)> =
+                    groups.iter().map(|(g, _)| edge_key(g[0], g[1])).collect();
+                pairs.sort_unstable();
+                assert_eq!(pairs, expected, "{picked:?}");
+                // Average: the pair's middle. Off: the point on the edge
+                // picked later stays put.
+                let last = |v: u32| picked.iter().rposition(|&(a, b)| a == v || b == v);
+                for (g, to) in &groups {
+                    let later = if last(g[0]) > last(g[1]) { g[0] } else { g[1] };
+                    let wanted = if averaged {
+                        (at(g[0]) + at(g[1])) / 2.
+                    } else {
+                        at(later)
+                    };
+                    assert_eq!(*to, wanted, "{picked:?}");
+                }
+            }
+        }
+    }
 }

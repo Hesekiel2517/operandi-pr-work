@@ -662,6 +662,14 @@ impl Operandi {
             }
             settings.light_groups.clear();
             output_notes.extend(plan.notes.iter().cloned());
+        } else {
+            // Physics stage 7: smoke and fire (VDB Volume items), Cycles only.
+            // The evaluated scene, where a simulated domain's volume names
+            // its current frame (`physics_smoke::with_smoke`).
+            let shown = self
+                .editor
+                .evaluated(operandi_core::evaluate::Purpose::Final);
+            output_notes.extend(settings.add_scene_volumes(&shown));
         }
         let (note, base) = self.start_picture(region, w, h, &mut settings);
         // The window follows the render while it runs.

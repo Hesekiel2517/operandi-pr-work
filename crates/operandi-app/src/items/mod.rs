@@ -5,6 +5,8 @@
 pub(crate) mod add_item_key;
 #[cfg(test)]
 pub(crate) mod add_item_key_tests;
+#[cfg(test)]
+mod along_path_row_tests;
 pub(crate) mod cable_sim_ui;
 pub(crate) mod cage_ui;
 pub(crate) mod color_map_forms;
@@ -53,6 +55,7 @@ pub(crate) mod mesh_stack_group_rows_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_helpers_tests;
 pub(crate) mod mesh_stack_helpers_ui;
+pub(crate) mod mesh_stack_kit_falloff_ui;
 pub(crate) mod mesh_stack_rename_ui;
 #[cfg(test)]
 pub(crate) mod mesh_stack_selection_groups_tests;
@@ -76,6 +79,9 @@ pub(crate) mod physics_awake;
 pub(crate) mod physics_cloth_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_cloth_ui_tests;
+pub(crate) mod physics_constraint_axes_ui;
+#[cfg(test)]
+mod physics_constraint_axes_ui_tests;
 pub(crate) mod physics_constraint_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_constraint_ui_tests;
@@ -85,6 +91,7 @@ pub(crate) mod physics_continua_ui_tests;
 pub(crate) mod physics_force_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_job_ui_tests;
+pub(crate) mod physics_liquid_take_ui;
 pub(crate) mod physics_particle_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_particle_ui_tests;
@@ -96,6 +103,9 @@ pub(crate) mod physics_surface_prebuild;
 pub(crate) mod physics_surface_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_surface_ui_tests;
+pub(crate) mod physics_timeline_ui;
+#[cfg(all(test, feature = "physics"))]
+pub(crate) mod physics_timeline_ui_tests;
 pub(crate) mod physics_ui;
 #[cfg(all(test, feature = "physics"))]
 pub(crate) mod physics_ui_tests;

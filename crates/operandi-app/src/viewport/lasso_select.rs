@@ -34,7 +34,7 @@ impl Operandi {
                 self.status = if self.editor.scene.selection.mode.is_item_selection() {
                     "Lasso selected the items it touched".into()
                 } else {
-                    "Lasso selected enclosed components not hidden behind a surface".into()
+                    "Lasso selected enclosed components".into()
                 };
             }
             Err(error) => {
@@ -120,13 +120,12 @@ impl Operandi {
         r: Rect,
     ) -> operandi_core::Result<Vec<Component>> {
         let partial = self.lasso_takes_partial();
-        // Shaded/right culls; shaded/middle through; Wireframe reverses it.
-        // Polygon Selection and Lasso: Ignore Shading Style (preferences).
         let prefs = self.selection_preferences;
-        let cull = !through
-            && prefs
-                .polygon_selection
-                .lasso_culls(self.wireframe_view() && !prefs.lasso_ignore_shading, middle);
+        let wireframe = self.wireframe_view() && !prefs.lasso_ignore_shading;
+        // Both buttons reach through wireframe components with the default
+        // Polygon Selection setting (#2318).
+        let middle = middle && (!wireframe || self.editor.scene.selection.mode.is_item_selection());
+        let cull = !through && prefs.polygon_selection.lasso_culls(wireframe, middle);
         // Where the points show (on a smooth surface, not its cage).
         let world: Vec<_> = self
             .shown_points(item)

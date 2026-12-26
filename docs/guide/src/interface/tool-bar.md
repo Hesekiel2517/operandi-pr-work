@@ -213,13 +213,14 @@ own Tool Properties back.
 
 ### Change the timings and scroll bars
 
-**Preferences > Defaults > UI** has three settings for the tool bar:
+**Preferences > Defaults > UI** has four settings for the tool bar:
 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | **Compact Tool Name Delay** | How soon a tool in the **Compact** tool bar shows its name. | 250 ms |
 | **Button Stack Hold Time** | How long to hold a stacked button before its list opens. | 350 ms |
 | **Tool Bar Scroll Bars** | Shows a thin scroll bar beside the tools (and in the **Collapsed** pop-out) when they don't all fit. Drag it to scroll. The wheel, dragging, flicking and the arrows still work. The bar gets its own room, so **Compact** and the pop-out get a little wider. | Off |
+| **Auto-Show Tool Properties** | Opens the floating **Tool Properties** panel when you pick a tool in **Compact** or **Collapsed**. Turn it off to open the panel only with **Space** ([Mini Properties](../panels/tool-properties.md#mini-properties)). | On |
 
 ## Related
 

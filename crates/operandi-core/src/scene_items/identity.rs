@@ -895,6 +895,15 @@ impl IdentityRuntime {
         // even when validation/allocation returns Err. No unsafe delegation.
         f(&mut m.next)
     }
+    /// Fresh identities for a mesh that is not in the scene yet, such as a
+    /// tool's intermediate stage (Extrude's swept curves, CM-05).
+    pub(crate) fn fresh_for(
+        &self,
+        mesh: &crate::MeshSlot,
+        item: u64,
+    ) -> Result<crate::LazyIdentity> {
+        self.allocate_mesh(mesh, item)
+    }
     fn allocate_mesh(&self, mesh: &crate::MeshSlot, item: u64) -> Result<crate::LazyIdentity> {
         let mut m = self
             .allocation

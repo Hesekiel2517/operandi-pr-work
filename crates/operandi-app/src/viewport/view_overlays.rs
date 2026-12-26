@@ -206,13 +206,19 @@ impl Operandi {
             (None, exit) => exit,
         };
         if let Some(line) = line {
-            painter.text(
-                r.left_bottom() + vec2(100., -16.),
-                Align2::LEFT_BOTTOM,
-                line,
-                FontId::proportional(11.),
-                palette::label(),
-            );
+            let font = FontId::proportional(11.);
+            let line = painter.layout_no_wrap(line, font, palette::label());
+            let at = r.left_bottom() + vec2(100., -16. - line.size().y);
+            // It gives way while the value strip stands on it (UIC-332).
+            let area = Rect::from_min_size(at, line.size());
+            let left = self.opacity_beside_value_strip(area);
+            if left > 0. {
+                painter.galley_with_override_text_color(
+                    at,
+                    line,
+                    palette::label().gamma_multiply(left),
+                );
+            }
         }
     }
 
@@ -308,9 +314,10 @@ impl Operandi {
         if self.advanced_widgets_hidden() || self.cycles_hides_overlays() {
             return;
         }
-        if self.plane_widget {
+        if self.display.settings.drawing.plane_badge {
             let origin = r.left_bottom() + vec2(43., -48.);
-            let (_, right, up, _) = self.camera.basis();
+            // The view's usual axes, also while it is turned (WP-96).
+            let (_, right, up, _) = self.camera.unturned().basis();
             let project_axis = |a: DVec3| {
                 vec2(
                     a.dot(right) as f32 * PLANE_WIDGET_AXIS,
@@ -532,6 +539,7 @@ impl Operandi {
         self.draw_tool_hint_line(painter, r);
         self.draw_falloff(painter, r);
         self.draw_meshop_handles(painter, r);
+        self.draw_kit_event_tool(painter, r);
         self.draw_bend(
             painter,
             r,

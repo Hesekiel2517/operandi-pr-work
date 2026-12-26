@@ -74,6 +74,13 @@ fn simulation_choice_words_follow_each_choice_list() {
         .map(|m| m.word().into())
         .collect();
     assert_eq!(words(continuum::METHOD_WORDS), solve);
+    let burn: Vec<String> = (crate::physics_smoke::BurnMode::ALL.iter())
+        .map(|m| m.word().into())
+        .collect();
+    assert_eq!(
+        words(crate::physics::physics_smoke_channels::BURN_WORDS),
+        burn
+    );
 }
 
 #[test]

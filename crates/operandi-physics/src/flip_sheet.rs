@@ -222,7 +222,7 @@ fn bridges(
             let hole = empty
                 && sheet_axis(d, closed, mc, air)
                     .is_some_and(|a| rim(d, mc, a, |x| !air(x) && !solid[x]) >= HOLE_RIM);
-            if !hole || crowded || solid[mc] || bodies.iter().any(|body| body.contains(m)) {
+            if !hole || crowded || solid[mc] || bodies.iter().any(|body| body.blocks(m)) {
                 continue;
             }
             let v =
