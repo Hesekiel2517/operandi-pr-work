@@ -902,13 +902,19 @@ impl Operandi {
         let spawned = std::thread::Builder::new()
             .name("physics-simulate".into())
             .spawn(move || {
-                let result = job.run_until(&worker.cancel, &worker.abort, |p| {
-                    if let Ok(mut shared) = worker.progress.lock() {
-                        shared.0 = p;
-                        shared.1.record(p, std::time::Instant::now());
-                    }
-                    repaint.request_repaint();
-                });
+                // Whatever happens in the run, the job is told how it
+                // ended, so a failed run never leaves "Simulating…" up and
+                // every later Simulate refused (#2532).
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    job.run_until(&worker.cancel, &worker.abort, |p| {
+                        if let Ok(mut shared) = worker.progress.lock() {
+                            shared.0 = p;
+                            shared.1.record(p, std::time::Instant::now());
+                        }
+                        repaint.request_repaint();
+                    })
+                }))
+                .unwrap_or_else(|_| Err("The simulation stopped: it failed unexpectedly".into()));
                 worker.finish(result);
                 repaint.request_repaint();
             });

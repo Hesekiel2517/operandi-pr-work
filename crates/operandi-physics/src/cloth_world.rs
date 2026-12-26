@@ -81,6 +81,14 @@ const TINY: f32 = 1.0e-9;
 const TOUCH_SLACK: f32 = 0.01;
 /// VBD looks for bodies this many thicknesses around each point.
 const CONTACT_REACH: f32 = 2.0;
+/// The most a point is moved by a contact, as a share of the contact's
+/// push. A place that sits almost on a pinned point (where it can't move)
+/// would otherwise throw the point beside it by the push over its tiny
+/// weight there: a soft ball pinned where it rests on the floor blew up
+/// to NaN in its first frame (#2531). An even
+/// triangle's points move by at most about 1.4 times the push, so this
+/// leaves those as they were.
+const MAX_PUSH_SHARE: f32 = 2.0;
 /// Passes of the strain limit per substep (a few converge the cap).
 const STRAIN_PASSES: usize = 4;
 /// Iterations finding the rest shape's turn per substep (from the last
@@ -932,6 +940,9 @@ impl ClothWorld {
                 if cloth_attach::tied_to(moves.attached, c.body) {
                     continue;
                 }
+                if let Some(stop) = through_mesh(&*c.shape, pose, prev[i], x[i], r) {
+                    x[i] = stop;
+                }
                 let proj = c.shape.project_point(pose, x[i], false);
                 let offset = x[i] - proj.point;
                 let distance = offset.length();
@@ -1150,6 +1161,38 @@ impl ClothWorld {
     }
 }
 
+/// Where a point that went from `from` to `to` this substep stops when
+/// that way crosses a Mesh collider's surface: `r` off it on the side it
+/// came from. A Mesh collider has no inside, so a point that went further
+/// than its Thickness in one substep was past the surface before the
+/// contact could see it: a soft ball with a Thickness of 4 mm fell
+/// through a Mesh floor (#2516). Other shapes find a point inside them.
+fn through_mesh(
+    shape: &dyn Shape,
+    pose: &RPose,
+    from: Vector,
+    to: Vector,
+    r: f32,
+) -> Option<Vector> {
+    shape.as_trimesh()?;
+    let travel = to - from;
+    if travel.length() <= r {
+        return None;
+    }
+    let ray = query::Ray::new(from, travel);
+    let hit = shape.cast_ray_and_get_normal(pose, &ray, 1.0, false)?;
+    let normal = hit.normal.normalize_or_zero();
+    if normal == Vector::ZERO {
+        return None;
+    }
+    let back = if normal.dot(travel) > 0.0 {
+        -normal
+    } else {
+        normal
+    };
+    Some(ray.point_at(hit.time_of_impact) + back * r)
+}
+
 /// A body collider at a moment of the step: its index, pose, linear and
 /// angular velocity, and bounding box.
 type PosedCollider = (
@@ -1242,7 +1285,7 @@ fn push_out(ids: &[usize], weights: &[f32], shift: Vector, w: &[f32], x: &mut [V
         return;
     }
     for (&i, b) in ids.iter().zip(weights) {
-        x[i] += shift * (w[i] * b / sum);
+        x[i] += shift * (w[i] * b / sum).min(MAX_PUSH_SHARE);
     }
 }
 
