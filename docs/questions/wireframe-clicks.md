@@ -12,9 +12,9 @@ WFP-01..10, 13 and 14 (`viewport/wireframe_click.rs`, 2026-12-26).
 - **WFP-Q03 (measured, WFP-11; waits for the maintainer).** In solid views a
   click takes every visible vertex within reach. Not built: it still takes
   the nearest one.
-- **WFP-Q04 (open).** How far must a press move before it paints, and does
-  the stroke take every edge within reach or only the closest? Until it's
-  measured any movement paints, and takes every edge within reach.
+- **WFP-Q04 (answered 2026-12-26, WFP-30..33).** Any movement paints, and a
+  stroke takes at each spot what a click there takes: the closest edge, every
+  vertex within reach.
 - **WFP-Q05 (open).** Polygon Selection decides the click's reach (WFP-10).
   Does it decide the paint stroke's too? Until it's measured a stroke in
   Wireframe always reaches the far side.

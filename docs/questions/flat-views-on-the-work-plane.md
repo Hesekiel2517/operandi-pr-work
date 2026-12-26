@@ -12,8 +12,6 @@
 - **WP-Q14 (open).** A centre placed by a press is stored on a 5 mm step
   along the scene's axes (RBQ-3). Is the step along the plane's axes in a
   turned view? Unchanged until it's measured.
-- **WP-Q15 (open).** WP-90 gives Bottom -X to the right and -Z up. Ours has
-  always shown +X to the right and +Z up, half a turn round, with or without
-  a work plane. Should the plain Bottom view change? It would move what
-  people see there today, so it stays until the maintainer decides; a turned
-  Bottom keeps ours too.
+- **WP-Q15 (answered 2026-12-26).** Bottom used to be half a turn from
+  WP-90's, with or without a work plane. The maintainer chose to match the
+  reference: -X to the right and -Z up.

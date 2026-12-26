@@ -82,7 +82,7 @@ you, set **Preferences > Input > Selection > Polygon Selection** to
 the far side in every view style.
 
 Paint drags in a **Wireframe** view reach vertices, edges and polygons on
-both sides of the mesh. With the default **Polygon Selection** and
+both sides of the mesh, taking the closest edge at each spot. With the default **Polygon Selection** and
 **Lasso: Ignore Shading Style** settings, either lasso button also reaches
 both sides in Wireframe.
 

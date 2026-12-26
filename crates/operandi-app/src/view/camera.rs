@@ -391,8 +391,8 @@ impl Camera {
             DVec3::new(self.yaw.cos(), 0., -self.yaw.sin())
         } else {
             let up_seed = match self.view {
-                View::Top => -DVec3::Z,
-                View::Bottom => DVec3::Z,
+                // Bottom is Top seen from below, -Z up in both (WP-90).
+                View::Top | View::Bottom => -DVec3::Z,
                 _ => DVec3::Y,
             };
             forward.cross(up_seed).normalize()

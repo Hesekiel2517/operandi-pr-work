@@ -206,3 +206,33 @@ fn another_mesh_in_front_does_not_block() {
         a.run(Command::ClearSelection);
     }
 }
+
+/// Presses at `from`, moves to `to` and releases there.
+fn stroke(a: &mut Operandi, ctx: &Context, from: Pos2, to: Pos2) {
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(from)]);
+    draw(a, ctx, SIZE, vec![pointer(from, true, Modifiers::NONE)]);
+    draw(a, ctx, SIZE, vec![Event::PointerMoved(to)]);
+    draw(a, ctx, SIZE, vec![pointer(to, false, Modifiers::NONE)]);
+}
+
+/// WFP-32: a slip while clicking doesn't pick up the edges around it.
+#[test]
+fn a_stroke_takes_only_the_closest_edge_at_each_spot() {
+    let (near, far) = ((0, 3), (4, 7));
+    // (pixels right of the near edge at the press, slip, what it takes).
+    for (right, slip, expected) in [
+        (0., 1., vec![near]),
+        (0., 2., vec![near]),
+        (0., 4.2, vec![near, far]),
+    ] {
+        let (mut a, ctx) = squares(Mode::Edge, Style::Wireframe, 7.4);
+        let from = spot(&a, -1., 0., right);
+        stroke(&mut a, &ctx, from, from + vec2(slip, 0.));
+        assert_eq!(edges(&a), expected, "{slip} px");
+    }
+    // Along both edges, 3 px from the far one and 4.4 from the near one.
+    let (mut a, ctx) = squares(Mode::Edge, Style::Wireframe, 7.4);
+    let from = spot(&a, -1., 0., 4.4);
+    stroke(&mut a, &ctx, from, from + vec2(0., 60.));
+    assert_eq!(edges(&a), [far]);
+}
