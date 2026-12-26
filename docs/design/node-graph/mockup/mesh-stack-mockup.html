@@ -1342,6 +1342,21 @@ function valueConnect(m, A, B) {
     msg: na.label + ' ' + A[1] + ' → ' + nb.label + ' ' + B[1] + ': a rig link (rig.linkAdd driven:' + linkId(m, bp) + ' driver:' + linkId(a, ap) + '). ' + (na.kind === 'ref' ? 'The rig page shows the same wire, ' + na.label + ' → ' + meshName(m) + '’s ' + bp : 'Both ends are in this stack: on the rig page it shows only inside the unfolded frame') + ' (NG-288b). One undo step.' };
 }
 // Map a step value (or an item channel) as a port, unwired (graph.map).
+// A wire dragged from a "+" menu row: its port is drawn on the node while
+// it is dragged, where the drop makes it (NG-178). [item, channel, side].
+function freshPort() {
+  const d = ui.drag; if (!d) return null;
+  if (d.kind === 'rigwire' && d.fresh) return [d.from.k, d.from.port, d.from.side];
+  if (d.kind === 'wire' && d.fresh) { const st = S.stacks[d.m], n = st && node(st, d.key); if (!n) return null; return [n.kind === 'ref' ? n.rig : d.m, n.kind === 'ref' ? d.port : chOf(n, d.port), d.side]; }
+  return null;
+}
+// Runs fn as if channel ch were already a port of item k on that side:
+// where the port a "+" menu is about to make will sit (NG-178).
+function withMapped(k, ch, side, fn) {
+  const mp = (S.rig.mapped[k] = S.rig.mapped[k] || { ins: [], outs: [] }), list = mp[side === 'in' ? 'ins' : 'outs'];
+  if (list.includes(ch)) return fn();
+  list.push(ch); try { return fn(); } finally { list.splice(list.indexOf(ch), 1); }
+}
 function mapValue(m, n, c, inSide) {
   const cmd = 'graph.map level:stack:' + meshId(m) + ' node:' + nodeRef(n) + ' channel:' + c + ' as:' + (inSide ? 'input' : 'output');
   if (n.kind === 'ref' && inSide) { ui.before = null; say(cmd, REF_IN, true); return; }
@@ -1647,7 +1662,7 @@ function renderStage() {
   stage.append(canvas);
   const t = activeTab();
   if (t.preset) renderPresetLevel(canvas, presetOf(t.preset)); else if (t.mat) renderMatBoard(canvas, S.mats[t.mat]); else if (t.mgraph) renderMtlGraph(canvas, S.mgraphs[t.mgraph]);
-  else if (isRig()) renderRig(canvas); else renderStack(canvas);
+  else { const draw = () => (isRig() ? renderRig(canvas) : renderStack(canvas)), f = freshPort(); if (f) withMapped(f[0], f[1], f[2], draw); else draw(); }
   if (ui.menu) renderMenu(stage);
   if (ui.snMenu && !isRig() && cur()) stage.append(stackNodeMenuEl());
   if (ui.rigMenu && isRig()) stage.append(rigMenuEl());
@@ -1721,7 +1736,9 @@ function drawStack(container, st, m, banks) {
   }
   if (mine && ui.drag && ui.drag.kind === 'wire') {
     const d = ui.drag; const [px, py] = d.at;
-    const [ax, ay] = portPos(st, d.key, d.port, d.side);
+    // From a "+" menu the port isn't made yet: start where it will sit (NG-178).
+    const dn = node(st, d.key), has = ports(dn)[d.side === 'in' ? 'ins' : 'outs'].some((q) => q[0] === d.port);
+    const [ax, ay] = has || !d.value ? portPos(st, d.key, d.port, d.side) : withMapped(dn.kind === 'ref' ? dn.rig : m, dn.kind === 'ref' ? d.port : chOf(dn, d.port), d.side, () => portPos(st, d.key, d.port, d.side));
     svg.append(svgEl('path', { d: d.side === 'out' ? wirePath(ax, ay, px, py) : wirePath(px, py, ax, ay), stroke: T[d.type][0], 'stroke-width': 2, fill: 'none', 'stroke-dasharray': '5 4' })); if (d.side === 'out') addArrow(svg, ax, ay, px, py, T[d.type][0]); else addArrow(svg, px, py, ax, ay, T[d.type][0]);
   }
   if (mine && ui.lasso) svg.append(svgEl('polygon', { points: ui.lasso.map((q) => q.join(',')).join(' '), stroke: '#f2a33a', 'stroke-width': 1, fill: 'rgba(242,163,58,.08)', 'stroke-dasharray': '4 3' }));
@@ -2184,7 +2201,8 @@ function renderPlusMenu() {
     begin(); const mp = (S.rig.mapped[m.k] = S.rig.mapped[m.k] || { ins: [], outs: [] }); mp[inSide ? 'ins' : 'outs'].push(c);
     commit('Map', 'graph.map node:' + RIG_IDS[m.k] + ' channel:' + c + ' as:' + (inSide ? 'input' : 'output'), rigItem(m.k)[1] + ' now has ' + c + ' as an ' + (inSide ? 'input' : 'output') + ' port, unwired (its ✕ removes it). One undo step.'); render();
   };
-  const drag = (r, e) => { const at = toRig(e.clientX, e.clientY); ui.plusMenu = null; ui.drag = { kind: 'rigwire', from: { k: m.k, port: r.c, side: m.side, type: r.ty }, start: at, at }; render(); };
+  // The wire starts on the node, at the port the drop makes, not on the menu row (NG-178).
+  const drag = (r, e) => { const at = toRig(e.clientX, e.clientY), pp = withMapped(m.k, r.c, m.side, () => rigPortPos(m.k)[inSide ? 'ins' : 'outs'][r.c]); ui.plusMenu = null; ui.drag = { kind: 'rigwire', fresh: true, from: { k: m.k, port: r.c, side: m.side, type: r.ty }, start: pp ? pp.outer : at, at }; render(); };
   ui.plusBox = chanMenu(m, (inSide ? 'Input' : 'Output') + ' channel' + (m.wire ? ' · wire from ' + rigItem(m.wire.k)[1] + ' ' + m.wire.port : ''), rows, pick, drag, () => { ui.plusMenu = null; render(); });
 }
 // A stack node's "+" menu (NG-288c, NG-288d): a step lists its values by
@@ -2208,7 +2226,7 @@ function renderStackPlusMenu() {
     else commit('Connect', res.cmd, res.msg.replace(' One undo step.', ' Picked from the menu the wire opened: mapping and wiring are one undo step.'));
     render();
   };
-  const drag = (r, e) => { ui.stackPlus = null; if (!ui.before) begin(); ui.drag = { kind: 'wire', value: true, m: M.m, key: n.key, port: r.c, side: M.side, type: r.ty, at: toPage(st, e.clientX, e.clientY), lifted: false }; render(); };
+  const drag = (r, e) => { ui.stackPlus = null; if (!ui.before) begin(); ui.drag = { kind: 'wire', value: true, fresh: !have.includes(r.c), m: M.m, key: n.key, port: r.c, side: M.side, type: r.ty, at: toPage(st, e.clientX, e.clientY), lifted: false }; render(); };
   const title = n.label + ' · ' + (inSide ? 'input' : 'output') + ' value' + (M.wire ? ' · wire from ' + node(st, M.wire.key).label + ' ' + M.wire.port : '');
   ui.splusBox = chanMenu(M, title, rows, pick, drag, () => { closeStackPlus(); render(); });
 }
