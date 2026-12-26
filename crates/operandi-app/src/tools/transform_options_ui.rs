@@ -66,7 +66,7 @@ impl Operandi {
             );
             // Smooth has Slip UVs but no Morph row (LO-06).
             if tool == Tool::Tweak {
-                self.element_map_rows(p, normal_on, f);
+                self.element_map_rows(normal_on, f);
             } else if tool != Tool::Smooth {
                 morph_row(f, Some(NOT_MEASURED));
             }
@@ -227,11 +227,8 @@ fn grey_switched_off_rows(p: &Parameters, f: &mut ToolForm<LiveP>) {
 impl Operandi {
     /// Element Move's Morph and Normal (EMV-30, EMV-43..45), greyed with
     /// why where they have nothing to act on.
-    fn element_map_rows(&self, p: &Parameters, normal_on: bool, f: &mut ToolForm<LiveP>) {
+    fn element_map_rows(&self, normal_on: bool, f: &mut ToolForm<LiveP>) {
         use operandi_core::tweak_maps;
-        let falloff = self.editor.active_falloff();
-        let partly = tweak_maps::moves_partly(&p.tweak_options, falloff.as_ref());
-        let partly = partly.then_some(tweak_maps::PARTLY);
         let refused = |why: fn(&operandi_core::Mesh) -> Option<&'static str>| {
             let mesh = self.editor.scene.active().filter(|i| i.is_mesh());
             mesh.map_or(Some("Select a mesh"), |item| why(&item.mesh))
@@ -239,12 +236,9 @@ impl Operandi {
         let picked = self.editor.edit_morph().map(|_| MORPH_PICKED);
         let morph = picked
             .or_else(|| normal_on.then_some(NORMAL_ON))
-            .or_else(|| refused(tweak_maps::morph_refusal))
-            .or(partly);
+            .or_else(|| refused(tweak_maps::morph_refusal));
         morph_row(f, morph);
-        let normal = picked
-            .or_else(|| refused(tweak_maps::normal_refusal))
-            .or(partly);
+        let normal = picked.or_else(|| refused(tweak_maps::normal_refusal));
         f.field(
             tf::choice(
                 "element_normal",
@@ -277,7 +271,7 @@ fn morph_row(f: &mut ToolForm<LiveP>, why: Option<&'static str>) {
             |p: &LiveP| p.params.hands_on.morph,
             |p, m| p.params.hands_on.morph = m,
         )
-        .tip("None: the morph's offsets stay. Transform: the move is added to them. Keep Positions: the morphed points stay where they were")
+        .tip("Works on every morph map. Transform: the morphed shapes move along. Keep Positions: they stay where they were. None: a relative morph moves along, an absolute one stays")
         .enabled_if(why.is_none(), why.unwrap_or(NOT_MEASURED)),
     );
 }

@@ -23,9 +23,8 @@
     The tool's own Mix Mode is kept but changes nothing, as in the reference.
     Topology Pen, Drag Snap and Drag Snap Rigid still refuse a falloff
     (`Editor::takes_falloff`).
-  - Normal and Morph (EMV-30, EMV-43..45): `deformers/tweak_maps.rs`, with the
-    measured numbers as its tests. Not built: partly moved points, absolute and
-    several morphs.
+  - Normal and Morph (EMV-30, EMV-43..45, EMV-53/54): `deformers/tweak_maps.rs`,
+    with the measured numbers as its tests.
   - Tool States (EMV-46..50): `editor/tweak_states.rs`, kept in the tools' memory
     file; Reset All Tool Settings keeps them. Mode comes back and Position
     doesn't, by our own choice (EMV-47).

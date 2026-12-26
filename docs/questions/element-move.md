@@ -19,8 +19,9 @@
   mirror position.
 - **EMV-Q14 (open).** A falloff edited while an element is held: ours is for the
   next grab.
-- **EMV-Q15 (open).** Normal and Morph where points move only partly, absolute
-  morphs, and several morphs: not built, the rows grey out.
+- **EMV-Q15 (open).** Normal and Morph with an added falloff, and relative and
+  absolute morphs in one mesh: the same rule, by each point's own weight and
+  each map's own kind.
 - **EMV-Q16 (open).** Normal's Edit needs the normal map selected in the
   reference. Ours has no normal map to select: it works on the map the mesh is
   drawn with. The offset is added in the mesh's own units.
@@ -28,6 +29,7 @@
   element's.
 - **EMV-Q18 (open).** Saving under a name that exists: ours replaces that state,
   as our other Tool States do.
-- **EMV-Q19 (open).** Duplicate Mode, Pivot, Gimbal and Child Compensate have no
-  row: what they do on this tool isn't measured (UIC-117 leaves such rows out).
-  Items mode's whole-item drag (EMV-51) is measured and not built yet.
+- **EMV-Q19 (open).** What Ctrl+Shift dragging does with Duplicate Mode, so that
+  row is left out (UIC-117). Gimbal is always grey in the reference: left out.
+  Items mode with Pivot and Child Compensate (EMV-51, EMV-55..58) is measured
+  and comes in its own PR.

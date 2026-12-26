@@ -1,20 +1,11 @@
 //! What Element Move does to a mesh's normal map and morph map while it
 //! moves points (EMV-30, EMV-43, EMV-44, `element-move-2026-12-26`).
 //!
-//! Measured on points that move all the way and on one relative morph.
-//! Points that move only partly (Range, an added falloff), absolute morphs
-//! and several morphs aren't, so with those both options act as None.
+//! Every point uses its own offset, its weight's share of the drag (EMV-53,
+//! EMV-44).
 use crate::editor::transform_options::{HandsOnOptions, MorphMode, NormalMaps};
-use crate::{ActiveFalloff, Mesh, TweakOptions, TweakPlan};
+use crate::{Mesh, TweakPlan};
 use glam::DVec3;
-
-/// Why Normal and Morph wait with Range or an added falloff on.
-pub const PARTLY: &str = "Works with Range at 0 and no added falloff so far";
-
-/// Whether some points can move only partly.
-pub fn moves_partly(options: &TweakOptions, falloff: Option<&ActiveFalloff>) -> bool {
-    falloff.is_some() || (options.connect.uses_range() && options.range > 0.)
-}
 
 /// Why Normal has nothing to work on in `mesh`, if so.
 pub fn normal_refusal(mesh: &Mesh) -> Option<&'static str> {
@@ -23,29 +14,15 @@ pub fn normal_refusal(mesh: &Mesh) -> Option<&'static str> {
         .then_some("The mesh has no vertex normal map")
 }
 
-/// The one relative morph Morph works on.
-fn morph_name(mesh: &Mesh) -> Option<&String> {
-    let morphs = &mesh.attributes.relative_morphs;
-    let name = morphs.keys().next().filter(|_| morphs.len() == 1)?;
-    (!mesh.attributes.absolute_morphs.contains(name)).then_some(name)
-}
-
 /// Why Morph has nothing to work on in `mesh`, if so.
 pub fn morph_refusal(mesh: &Mesh) -> Option<&'static str> {
-    if mesh.attributes.relative_morphs.is_empty() {
-        return Some("The mesh has no morph map");
-    }
-    morph_name(mesh)
-        .is_none()
-        .then_some("Works on a mesh with one relative morph so far")
+    let none = mesh.attributes.relative_morphs.is_empty();
+    none.then_some("The mesh has no morph map")
 }
 
 /// Applies Normal and Morph to `mesh`, whose points `plan` has just moved
 /// from `base`.
 pub(crate) fn carry_maps(mesh: &mut Mesh, base: &Mesh, plan: &TweakPlan, options: &HandsOnOptions) {
-    if plan.moves.iter().any(|m| m.1 != 1.) {
-        return;
-    }
     let moved: Vec<(u32, DVec3)> = plan
         .moves
         .iter()
@@ -64,15 +41,37 @@ pub(crate) fn carry_maps(mesh: &mut Mesh, base: &Mesh, plan: &TweakPlan, options
         }
         return;
     }
-    let Some(name) = morph_name(base).filter(|_| options.morph == MorphMode::Keep) else {
-        return;
-    };
-    if let Some(morph) = mesh.attributes.relative_morphs.get_mut(name) {
-        for (v, by) in moved {
-            let offset = morph.entry(v).or_insert(DVec3::ZERO);
-            *offset -= by;
-            if *offset == DVec3::ZERO {
-                morph.remove(&v);
+    if options.morph != MorphMode::None && !base.attributes.relative_morphs.is_empty() {
+        carry_morphs(mesh, base, &moved, options.morph);
+    }
+}
+
+/// EMV-44, EMV-54: what the move does to every morph map. A relative morph
+/// follows the base by itself and an absolute one stays by itself, so each
+/// choice has work on one kind only.
+fn carry_morphs(mesh: &mut Mesh, base: &Mesh, moved: &[(u32, DVec3)], mode: MorphMode) {
+    let attributes = &mut *mesh.attributes;
+    for (name, morph) in &mut attributes.relative_morphs {
+        let absolute = attributes.absolute_morphs.contains(name);
+        for &(v, by) in moved {
+            match (mode, absolute) {
+                (MorphMode::Transform, true) => {
+                    if let Some(place) = morph.get_mut(&v) {
+                        *place += by;
+                    }
+                }
+                (MorphMode::Keep, true) => {
+                    // A point without a place of its own sits on the base.
+                    morph.entry(v).or_insert(base.vertices[v as usize]);
+                }
+                (MorphMode::Keep, false) => {
+                    let offset = morph.entry(v).or_insert(DVec3::ZERO);
+                    *offset -= by;
+                    if *offset == DVec3::ZERO {
+                        morph.remove(&v);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -109,7 +108,7 @@ fn turn_normals(mesh: &mut Mesh, base: &Mesh, moved: &[(u32, DVec3)]) {
 mod tests {
     use super::*;
     use crate::geometry::normal_rows::NormalRow;
-    use crate::{TweakElement, TweakGrab};
+    use crate::{TweakElement, TweakGrab, TweakOptions};
 
     fn cube() -> Mesh {
         Mesh::box_mesh(DVec3::ZERO, DVec3::ONE, 1).unwrap()
@@ -189,18 +188,23 @@ mod tests {
         assert_eq!(mesh.vertices[0], cube().vertices[0] + DVec3::X);
     }
 
-    /// EMV-44, the measured case.
+    /// EMV-44, the measured move on a relative and an absolute morph.
     #[test]
-    fn emv44_the_morph_follows_or_stays() {
+    fn emv44_every_morph_moves_along_or_stays() {
         let mut base = cube();
         let offset = DVec3::new(0., 0.2, 0.);
-        let morph = ("Smile".to_string(), [(0, offset)].into());
-        base.attributes.relative_morphs = [morph].into();
-        let by = DVec3::new(0.39, 0.044, 0.);
-        for (mode, want) in [
-            (MorphMode::None, offset),
-            (MorphMode::Transform, DVec3::new(0.39, 0.244, 0.)),
-            (MorphMode::Keep, DVec3::new(-0.39, 0.156, 0.)),
+        let place = base.vertices[0] + offset;
+        base.attributes.relative_morphs = [
+            ("Follows".to_string(), [(0, offset)].into()),
+            ("Place".to_string(), [(0, place)].into()),
+        ]
+        .into();
+        base.attributes.absolute_morphs = ["Place".to_string()].into();
+        let by = DVec3::new(0.336, 0.074, 0.);
+        for (mode, relative, absolute) in [
+            (MorphMode::None, offset, place),
+            (MorphMode::Transform, offset, place + by),
+            (MorphMode::Keep, DVec3::new(-0.336, 0.126, 0.), place),
         ] {
             let options = HandsOnOptions {
                 morph: mode,
@@ -208,7 +212,59 @@ mod tests {
             };
             let mesh = moved(&base, by, options);
             assert!(close(mesh.vertices[0], base.vertices[0] + by));
-            assert!(close(mesh.attributes.relative_morphs["Smile"][&0], want));
+            let morphs = &mesh.attributes.relative_morphs;
+            assert!(close(morphs["Follows"][&0], relative), "{mode:?}");
+            assert!(close(morphs["Place"][&0], absolute), "{mode:?}");
+        }
+    }
+
+    /// EMV-53, EMV-54: with a Range every point's maps take its own share of
+    /// the drag, and Keep Positions gives a value to points that had none.
+    #[test]
+    fn emv53_partly_moved_points_use_their_own_offset() {
+        let mut base = cube();
+        let old = DVec3::Y;
+        let rows = base.faces.iter().map(|_| NormalRow::filled(4, old));
+        let map = ("Vertex Normal".to_string(), rows.collect());
+        base.attributes.corner_normals = [map].into();
+        base.attributes.relative_morphs = [("Smile".to_string(), Default::default())].into();
+        let grab = TweakGrab {
+            item: 1,
+            element: TweakElement::Vertex(0),
+        };
+        let ranged = TweakOptions {
+            range: 2.,
+            ..Default::default()
+        };
+        let world = glam::DMat4::IDENTITY;
+        let plan = crate::tweak_plan(&base, world, grab, ranged, Default::default()).unwrap();
+        assert!(plan.moves.iter().any(|m| m.1 > 0. && m.1 < 1.));
+        let run = |options: HandsOnOptions| {
+            let mut mesh = base.clone();
+            crate::tweak_apply(&mut mesh, &base, &plan, DVec3::X * 0.2).unwrap();
+            carry_maps(&mut mesh, &base, &plan, &options);
+            mesh
+        };
+        let turned = run(HandsOnOptions {
+            normal_maps: NormalMaps::Update,
+            ..Default::default()
+        });
+        let kept = run(HandsOnOptions {
+            morph: MorphMode::Keep,
+            ..Default::default()
+        });
+        for &(v, weight) in &plan.moves {
+            let by = DVec3::X * 0.2 * weight;
+            let (f, c) = (0..turned.faces.len())
+                .find_map(|f| {
+                    let points = &turned.faces[f].vertices;
+                    Some((f, points.iter().position(|&p| p == v)?))
+                })
+                .unwrap();
+            let normal = crate::vertex_normals::custom_corner_normal(&turned, f, c).unwrap();
+            assert!(close(normal, (old + by).normalize()));
+            let offset = kept.attributes.relative_morphs["Smile"].get(&v);
+            assert!(close(offset.copied().unwrap_or_default(), -by));
         }
     }
 }
