@@ -502,6 +502,7 @@ impl Stepper {
         let parents = self.element_parents(before, frame);
         let takes = self.liquid_takes(setup);
         self.give_bodies_air();
+        self.give_bodies_lift(frame);
         self.give_points_air();
         self.give_bodies_hooks(frame);
         let mut solved = self.solver.step_frame(frame)?;
@@ -579,6 +580,24 @@ impl Stepper {
             }
             None => self.solver.read_air(&|_, _, _| None),
         }
+    }
+
+    /// A liquid that pushes bodies gives the rigid solver Archimedes'
+    /// share of its push ahead, worked out where the frame into `frame`
+    /// starts (`flip_lift.rs`).
+    fn give_bodies_lift(&mut self, frame: i32) {
+        let lifts = match &self.flips {
+            Some(world) if world.pushes_bodies() => {
+                let state = self.solver.current(frame - 1).state;
+                let movers = self.solver.movers();
+                world.lifts(&self.flip_state, &state, &movers)
+            }
+            _ => Vec::new(),
+        };
+        let lifts: Vec<_> = (lifts.iter())
+            .map(|l| (l.body, l.force, l.torque))
+            .collect();
+        self.solver.read_lift(&lifts);
     }
 
     /// Gives every world the length of the step into `frame` (slow
