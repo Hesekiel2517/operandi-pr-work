@@ -40,6 +40,10 @@ pub struct Node {
     /// column (NG-91); 0 with no value to show.
     #[serde(skip)]
     pub value_w: f32,
+    /// Its composed ports (`pos`, a colour), which open into a row per part
+    /// (NG-120; composed_ports.rs).
+    #[serde(skip)]
+    pub composed: Vec<String>,
 }
 
 /// A wire from an output port to an input port.
@@ -157,9 +161,11 @@ pub fn build_with_drivers(scene: &Scene, catalog: &Catalog) -> Schematic {
     {
         driver_projection::extend(&mut out, scene, catalog);
     }
+    crate::rigging::composed_ports::gather(scene, &mut out);
     crate::rigging::rig_node_maps::extend(&mut out, scene);
     for n in &mut out.nodes {
         n.value_w = value_w(scene, n);
+        n.composed = crate::rigging::composed_ports::composed(scene, n);
     }
     out
 }
@@ -234,6 +240,7 @@ fn build_rig(scene: &Scene) -> Schematic {
             broken: broken.contains(&p.id) || p.is_missing(),
             column: 1,
             value_w: 0.,
+            composed: Vec::new(),
         };
         if p.kind.starts_with("mod.") {
             // Unwired inputs a modifier names (A, B...) as ports too; an
@@ -298,6 +305,7 @@ fn build_rig(scene: &Scene) -> Schematic {
                 _ => 2,
             },
             value_w: 0.,
+            composed: Vec::new(),
         });
     }
     out

@@ -30,6 +30,7 @@
 use crate::Editor;
 use crate::Scene;
 use crate::rig_schematic;
+use crate::rigging::composed_ports;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -81,7 +82,7 @@ impl GraphPort {
             && model
                 .nodes
                 .iter()
-                .any(|n| n.key == self.node && n.outputs.contains(&self.channel))
+                .any(|n| n.key == self.node && composed_ports::lists(&n.outputs, &self.channel))
     }
 }
 
@@ -233,7 +234,7 @@ fn feeds_arg(e: &Editor, a: &Args, id: u64) -> Result<Vec<String>, String> {
             .iter()
             .find(|n| n.key == node)
             .ok_or_else(|| format!("No node {node} on the rig level"))?;
-        if !n.inputs.iter().any(|i| i == channel) {
+        if !composed_ports::lists(&n.inputs, channel) {
             return Err(format!("{} has no input {channel}", n.label));
         }
         out.push(feed(node, channel));
@@ -282,7 +283,7 @@ fn source_args(e: &Editor, a: &Args) -> Result<(String, String), String> {
     let Some(n) = found else {
         return Err(format!("No node {node} on the rig level"));
     };
-    if !n.outputs.iter().any(|o| o == channel) {
+    if !composed_ports::lists(&n.outputs, channel) {
         return Err(format!("{} has no output {channel}", n.label));
     }
     if let Some(p) = port_from(&e.scene, node, channel) {

@@ -89,6 +89,42 @@ pub fn short_name(port: &str) -> &str {
     crate::stack_values::split(port).map_or(port, |(_, key)| key)
 }
 
+/// The room of a composed port's ▸ or ▾ before its name (NG-120), and how
+/// far its parts' names are set in under it (NG-121).
+pub const ARROW_W: f32 = 11.;
+pub const PART_INDENT: f32 = 18.;
+
+/// What a port shows in its column: its name and how far it is set in. In
+/// an open composed port, a part shows its letter.
+pub struct RowName<'a> {
+    pub text: &'a str,
+    pub indent: f32,
+}
+
+/// [`RowName`] of `port` on a side listing `list`; `arrow`: this side holds
+/// the ▸ of its composed ports, `composed`.
+pub fn row_name<'a>(
+    port: &'a str,
+    list: &[String],
+    composed: &[String],
+    arrow: bool,
+) -> RowName<'a> {
+    match super::composed_ports::split(port) {
+        Some((_, part)) if super::composed_ports::head(list, port).is_some() => RowName {
+            text: part,
+            indent: PART_INDENT,
+        },
+        _ => RowName {
+            text: short_name(port),
+            indent: if arrow && composed.iter().any(|c| c == port) {
+                ARROW_W
+            } else {
+                0.
+            },
+        },
+    }
+}
+
 /// How wide a port's name is in its column, in page units.
 pub fn name_width(name: &str) -> f32 {
     title_width(name) * LABEL_SHARE
@@ -116,10 +152,34 @@ pub fn columns<'a>(
     value: f32,
     outputs: impl Iterator<Item = &'a str>,
 ) -> [f32; 3] {
-    let widest =
-        |names: &mut dyn Iterator<Item = &'a str>| names.map(name_width).fold(0., f32::max);
-    let (mut inputs, mut outputs) = (inputs, outputs);
-    [widest(&mut inputs), value, widest(&mut outputs)]
+    columns_wide(inputs.map(name_width), value, outputs.map(name_width))
+}
+
+/// [`columns`] from the entries' widths.
+pub fn columns_wide(
+    inputs: impl Iterator<Item = f32>,
+    value: f32,
+    outputs: impl Iterator<Item = f32>,
+) -> [f32; 3] {
+    [inputs.fold(0., f32::max), value, outputs.fold(0., f32::max)]
+}
+
+/// The columns of a node with these ports, composed ones with their arrow
+/// on the input side when they have one.
+pub fn node_columns(
+    [inputs, outputs]: [&[String]; 2],
+    composed: &[String],
+    value: f32,
+) -> [f32; 3] {
+    let width = |r: RowName| name_width(r.text) + r.indent;
+    let arrow = |p: &String| !inputs.contains(p);
+    columns_wide(
+        inputs
+            .iter()
+            .map(|p| width(row_name(p, inputs, composed, true))),
+        value,
+        (outputs.iter()).map(|p| width(row_name(p, outputs, composed, arrow(p)))),
+    )
 }
 
 #[cfg(test)]

@@ -23,8 +23,10 @@ use crate::node_canvas::view::Transform;
 const SAME_MOVE: f32 = 0.5;
 
 /// A canvas wire's [`wire_key`]: its output end and its input end.
-fn key_of(w: &Wire) -> String {
-    key_between(&w.from, &w.to)
+/// On a closed composed port, by the part it ends on (`RigModel::landed`).
+pub(super) fn key_of(built: &RigModel, w: &Wire) -> String {
+    let landed = built.landed.get(&w.id).cloned();
+    landed.unwrap_or_else(|| key_between(&w.from, &w.to))
 }
 
 /// The [`wire_key`] of a wire between two canvas ports.
@@ -61,7 +63,7 @@ pub(super) fn cut_clears(built: &RigModel, ids: &[usize]) -> Vec<String> {
     ids.iter()
         .filter_map(|i| built.model.wires.get(*i))
         .filter(|w| !w.elbows.is_empty())
-        .map(|w| elbows_line(ws, &key_of(w), &[]))
+        .map(|w| elbows_line(ws, &key_of(built, w), &[]))
         .collect()
 }
 
@@ -124,7 +126,7 @@ impl Operandi {
             if super::stack_elbows::is_stacks(&w.id) {
                 continue;
             }
-            let key = key_of(w);
+            let key = key_between(&w.from, &w.to);
             w.elbows = schematic_elbows::elbows(scene, ws, &key).to_vec();
             if let Some((k, i)) = &picked
                 && *k == key
@@ -150,7 +152,7 @@ impl Operandi {
         let Some(ws) = built.elbow_ws else {
             return false;
         };
-        let saved = |w: &Wire| (key_of(w), w.elbows.clone());
+        let saved = |w: &Wire| (key_of(built, w), w.elbows.clone());
         let wires = &built.model.wires;
         let edit = elbow_edit(
             event,
@@ -158,7 +160,7 @@ impl Operandi {
             pointer.map(|p| t.to_page(p)),
             |id| wires.iter().find(|w| w.id == id).map(saved),
             |key| {
-                let w = wires.iter().find(|w| key_of(w) == key)?;
+                let w = wires.iter().find(|w| key_of(built, w) == key)?;
                 Some(w.elbows.clone())
             },
         );

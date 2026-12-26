@@ -94,6 +94,8 @@ fn pill_edge(names: &[String], across: bool) -> f32 {
 /// the same height and as wide as its ports or its whole name need. The
 /// name is never cut (NG-75a).
 pub fn compact_size(n: &Node, vertical: bool) -> [f32; 2] {
+    // Its composed ports show closed: rows are an expanded node's.
+    let n = &super::composed_ports::closed(n);
     compact_box_size(
         compact_name_width(&n.label, !n.piece),
         [&n.inputs, &n.outputs],
@@ -145,10 +147,10 @@ pub fn expanded_size(n: &Node, m: &Metrics) -> [f32; 2] {
 
 /// What an expanded node's three columns need (NG-90, NG-91).
 fn body_width(n: &Node) -> f32 {
-    node_rows::body_width(node_rows::columns(
-        n.inputs.iter().map(|p| node_rows::short_name(p)),
+    node_rows::body_width(node_rows::node_columns(
+        [&n.inputs, &n.outputs],
+        &n.composed,
         n.value_w,
-        n.outputs.iter().map(|p| node_rows::short_name(p)),
     ))
 }
 

@@ -26,6 +26,7 @@ use crate::node_canvas::style::{
 use crate::node_canvas::view::CanvasView;
 use crate::*;
 use operandi_core::rig_schematic::driver_projection;
+use operandi_core::rigging::composed_ports;
 use operandi_core::rigging::node_rows;
 use operandi_core::schematic_layout::{ADD, Metrics};
 use operandi_core::schematic_pages::{self, PageId, PageView};
@@ -240,6 +241,9 @@ pub(super) struct RigModel {
     /// The saved workspace the page's elbows live on (NG-135c); `None`
     /// on a page not saved yet.
     pub(super) elbow_ws: Option<u64>,
+    /// Wires drawn on a closed composed port that end on one of its parts
+    /// (NG-29b), by id: the name their elbows are saved under.
+    pub(super) landed: BTreeMap<String, String>,
 }
 
 impl RigModel {
@@ -357,6 +361,7 @@ pub(super) fn rig_model(ui: &Ui, look: &NodeLook, view: &PageView, lit: &Lit) ->
         offsets,
         cuts: BTreeMap::new(),
         elbow_ws: None,
+        landed: BTreeMap::new(),
     }
 }
 
@@ -393,6 +398,9 @@ fn rig_box(
     } else {
         look.family(n)
     };
+    // A compact node has no rows: its composed ports show closed.
+    let shut = place.compact.then(|| composed_ports::closed(n));
+    let n = shut.as_ref().unwrap_or(n);
     // Items take new channels through their "+" port, on either side.
     let add_port = [ADD.to_owned()];
     let add: &[String] = if n.piece { &[] } else { &add_port };
@@ -410,6 +418,15 @@ fn rig_box(
                 continue;
             };
             let (colour, shape) = look.port_dot(n, port, output);
+            // A part under a whole wire takes no wire (NG-29a, NG-123).
+            let blocked = super::split_ports::blocked(view, &n.key, port, output);
+            let colour = if blocked.is_some() {
+                colour.gamma_multiply(super::split_ports::FADED)
+            } else {
+                colour
+            };
+            let row =
+                node_rows::row_name(port, list, &n.composed, !output || !n.inputs.contains(port));
             ports.push(Port {
                 shape,
                 name: port.clone(),
@@ -419,17 +436,18 @@ fn rig_box(
                 label: Some(match (port == ADD, output) {
                     (true, false) => "IN".to_owned(),
                     (true, true) => "OUT".to_owned(),
-                    _ => node_rows::short_name(port).to_owned(),
+                    _ => row.text.to_owned(),
                 }),
+                indent: if place.compact { 0. } else { row.indent },
                 label_colour: None,
                 colour,
                 // "+" opens its channel menu on the press (it holds the
                 // pointer). A drag from any other port draws a wire, from
                 // an input as from an output (Sylvain, 2026-12-16).
-                drag: if port == ADD {
-                    PortDrag::Hold
-                } else {
-                    PortDrag::StartWire
+                drag: match blocked {
+                    _ if port == ADD => PortDrag::Hold,
+                    Some(why) => PortDrag::Refuse(why),
+                    None => PortDrag::StartWire,
                 },
                 drops_ignored: false,
                 removable: mapped(port, output),
@@ -595,6 +613,7 @@ impl Operandi {
         );
         // Elbows on the wires as finally drawn (NG-135c).
         self.schematic_elbow_fill(page, &mut built);
+        super::split_ports::land(&mut built);
         self.schematic_group_feedback(ui, &built);
         let fit = self
             .schematic
@@ -645,6 +664,9 @@ impl Operandi {
         });
         let steps = self.schematic.steps.clone();
         let cells = self.value_cells(&built.model, None);
+        let arrows = super::split_ports::arrows(view, &built.model);
+        let can_split = matches!(page, PageId::Saved(_));
+        let mut split = None;
         let mut edits = Vec::new();
         let mut extras = |ui: &mut Ui, f: BoxFrame| {
             if let Some((enter, leave)) = &drop {
@@ -657,6 +679,7 @@ impl Operandi {
             super::stack_frames::paint_mark(&f, &steps);
             paint_detail(&f, &details, &metrics, weak);
             cells.show(ui, &f, &mut edits);
+            split = arrows.show(ui, &f, can_split).or(split.take());
             if let Some(ring) = rings.get(f.canvas_box.id.0.as_str()) {
                 super::schematic_ng_ports::paint_ring(&f, *ring, vertical);
             }
@@ -666,6 +689,9 @@ impl Operandi {
         self.schematic
             .set_view(page, canvas_view.pan, canvas_view.zoom);
         self.value_cells_edit(edits);
+        if let (Some(split), PageId::Saved(ws)) = (split, page) {
+            lines.push(split.line(ws));
+        }
         self.schematic_after_canvas(ui, &shown, &built, (page, view), &metrics, bars_view, lines);
     }
 
@@ -904,6 +930,7 @@ impl Operandi {
                 continue;
             }
             match event {
+                CanvasEvent::Refused(why) => self.status = why.clone(),
                 CanvasEvent::MoveEnded {
                     id,
                     to,

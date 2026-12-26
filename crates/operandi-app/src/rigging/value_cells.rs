@@ -13,7 +13,7 @@ use crate::node_canvas::model::{CanvasBox, CanvasModel, Display, Port, PortRef, 
 use crate::node_canvas::value_cell::{CellEdit, CellKind, ValueCell};
 use crate::*;
 use operandi_core::animation::ChannelKey;
-use operandi_core::rigging::node_rows;
+use operandi_core::rigging::{composed_ports, node_rows};
 use std::collections::HashMap;
 
 /// A page's cells, by box.
@@ -75,7 +75,16 @@ fn row_ports(b: &CanvasBox) -> impl Iterator<Item = &Port> {
 
 /// What a wire into this input comes from, as its tooltip names it.
 fn driver(model: &CanvasModel, at: &PortRef) -> Option<String> {
-    let wire = model.wires.iter().find(|w| w.to == *at)?;
+    if at.side == Side::Output {
+        return None;
+    }
+    let into = |port: &str| {
+        let mut wires = model.wires.iter();
+        wires.find(|w| w.to.node == at.node && w.to.port == port)
+    };
+    // A part under a whole wire is driven by it (NG-29a).
+    let whole = || into(composed_ports::split(&at.port)?.0);
+    let wire = into(&at.port).or_else(whole)?;
     let from = &wire.from;
     let title = |id| model.boxes.iter().find(|b| &b.id == id).map(|b| &b.title);
     let name = title(&from.node).map_or("another node", |t| t.as_str());
@@ -130,11 +139,14 @@ impl Operandi {
             if b.hidden || b.value_w <= 0. || b.display != Display::Expanded {
                 continue;
             }
-            let names = |side: Side| {
+            let widths = |side: Side| {
                 let ports = b.ports.iter().filter(move |p| p.side == side && !p.button);
-                ports.map(|p| p.label.as_deref().unwrap_or(&p.name))
+                ports.map(|p| {
+                    node_rows::name_width(p.label.as_deref().unwrap_or(&p.name)) + p.indent
+                })
             };
-            let columns = node_rows::columns(names(Side::Input), b.value_w, names(Side::Output));
+            let columns =
+                node_rows::columns_wide(widths(Side::Input), b.value_w, widths(Side::Output));
             let Some(span) = node_rows::value_span(columns, b.rect[2]) else {
                 continue;
             };

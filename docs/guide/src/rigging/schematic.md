@@ -171,6 +171,18 @@ A note is a block of text on the page that explains part of the rig. It only cha
 
 Each of these is one undo step (`operandi.graph.noteAdd`, `noteSet`, `noteRemove`). The Unplaced page has no notes: save it as a page first.
 
+## Vectors and colours
+
+A position, rotation, scale or colour is one port made of three values. On an expanded node, a small arrow before its name opens it.
+
+- Click **▸** to open the port into a row per part (X, Y, Z or R, G, B), each with its own value and its own dot. Click **▾** to close it. Hold Alt and click to open or close every such port of the node.
+- Wire the whole port, or wire its parts one by one. Wiring the whole port replaces the wires on its parts, after asking.
+- While the whole port has a wire, its parts take none on that side: their dots are faded and their values greyed. Cut the wire to wire the parts.
+- Wiring X, Y and Z of one port to X, Y and Z of another is the same as wiring the whole port, so the three become one wire. Cutting it removes all three.
+- A closed port whose parts are wired gathers those wires on its dot, with a small badge such as **x z**. Hover the badge to see what each part is wired to.
+
+Each open or closed port is saved with the page, and changing one is one undo step (`operandi.graph.split`). It never changes a wire. The Unplaced page can't keep the choice, so its arrows don't click.
+
 ## Wire elbows
 
 An elbow is a point a wire passes through, so you can lead a wire around nodes instead of across them. Like notes, elbows only change the page's layout, never the rig.

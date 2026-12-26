@@ -290,6 +290,7 @@ fn node(key: &str, inputs: &[&str], outputs: &[&str]) -> Node {
         broken: false,
         column: 0,
         value_w: 0.,
+        composed: Vec::new(),
     }
 }
 

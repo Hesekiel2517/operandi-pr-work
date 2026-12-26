@@ -95,6 +95,9 @@ pub(crate) mod schematic_values_ui;
 #[cfg(test)]
 pub(crate) mod skeleton_tool_tests;
 pub(crate) mod skeleton_tool_ui;
+mod split_ports;
+#[cfg(test)]
+mod split_ports_tests;
 mod stack_add;
 mod stack_bar;
 pub(crate) mod stack_canvas;

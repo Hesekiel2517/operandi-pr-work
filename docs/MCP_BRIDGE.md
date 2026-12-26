@@ -1307,6 +1307,11 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Node keys, comma-separated (item:<id>, piece:<id>).
   - `on` (string): true, false or toggle (the default).
+- **`operandi.graph.split`** — Open or close composed ports of the nodes, one undo step: a layout choice kept with the page, never a change to a wire. Toggle opens them all unless every one is open.
+  - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
+  - `nodes` (string, required): Item node keys, comma-separated (item:<id>).
+  - `port` (string): One composed port (pos, rot, scl or a colour); every one when left out.
+  - `on` (string): true, false or toggle (the default).
 - **`operandi.graph.unfold`** — Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.
   - `workspace` (integer, required): The workspace id (operandi.rig.workspaces).
   - `nodes` (string, required): Mesh node keys, comma-separated (item:<id>); each needs a Mesh Stack to unfold.

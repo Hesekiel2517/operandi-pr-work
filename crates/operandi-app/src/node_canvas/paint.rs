@@ -737,9 +737,10 @@ fn paint_ports(painter: &Painter, geo: &ScreenGeometry, p: &PaintStyle, b: &Canv
         else {
             continue;
         };
+        let pad = (p.label_pad + port.indent) * zoom;
         let (offset, align) = match port.side {
-            Side::Input => (p.label_pad * zoom, Align2::LEFT_CENTER),
-            Side::Output => (-p.label_pad * zoom, Align2::RIGHT_CENTER),
+            Side::Input => (pad, Align2::LEFT_CENTER),
+            Side::Output => (-pad, Align2::RIGHT_CENTER),
         };
         painter.text(
             at + vec2(offset, 0.),

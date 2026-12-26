@@ -1199,6 +1199,7 @@ fn with_item_node(model: &Schematic, item: u64) -> Schematic {
             broken: false,
             column: 0,
             value_w: 0.,
+            composed: Vec::new(),
         });
     }
     model

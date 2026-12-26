@@ -65,6 +65,7 @@ pub(super) fn inner_size(n: &StackNode, flow: FrameFlow) -> [f32; 2] {
         broken: false,
         column: 1,
         value_w: 0.,
+        composed: Vec::new(),
     };
     // Its whole title after its icon, in both flows (NG-75a).
     compact_size(&node, flow.vertical)

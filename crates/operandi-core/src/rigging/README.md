@@ -28,6 +28,9 @@ Auto Rig (a port of the ACS3 biped rig, MIT, credit Lukasz Pazera).
   stays repeatable (NG-75a).
 - `node_rows.rs`: an expanded node's rows and its three columns' widths
   (NG-90, NG-91), read by Arrange and by the canvas.
+- `composed_ports.rs`: vectors and colours as one port (NG-27..29c):
+  three matching links shown as one whole wire, parts opened into rows on
+  a page (`operandi.graph.split`), parts blocked under a whole wire.
 - `rig_node_maps.rs`: item nodes' mapped channels (`Rig::node_maps`,
   NG-17a) and `operandi.graph.map`; `rig_schematic::build` adds them as
   item ports. Unmapping uses `rig_commands::unwire`, the same removal as

@@ -23,6 +23,7 @@ use crate::node_canvas::model::{
 };
 use crate::node_canvas::view::Transform;
 use crate::*;
+use operandi_core::rigging::composed_ports;
 use operandi_core::rigging::graph_ports::{self, GraphPort};
 use operandi_core::rigging::schematic_elbows;
 use operandi_core::schematic_pages::{PageId, PageView};
@@ -109,6 +110,7 @@ fn instance_box(
             side,
             y: h / 2.,
             label: None,
+            indent: 0.,
             label_colour: None,
             colour,
             drag,
@@ -283,7 +285,7 @@ pub(super) fn wire_keys(built: &super::schematic_canvas::RigModel, ids: &[String
         .wires
         .iter()
         .filter(|w| (port(&w.from) || port(&w.to)) && ids.contains(&w.id))
-        .map(|w| super::schematic_elbows_ui::key_between(&w.from, &w.to))
+        .map(|w| super::schematic_elbows_ui::key_of(built, w))
         .collect()
 }
 
@@ -470,7 +472,7 @@ fn map_first(view: &PageView, from: &PortRef) -> Vec<String> {
         .schematic
         .nodes
         .iter()
-        .any(|n| n.key == from.node.0 && n.outputs.contains(&from.port));
+        .any(|n| n.key == from.node.0 && composed_ports::lists(&n.outputs, &from.port));
     if shown {
         return vec![];
     }

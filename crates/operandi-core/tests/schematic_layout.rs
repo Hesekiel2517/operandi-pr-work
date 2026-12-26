@@ -245,6 +245,7 @@ fn compact_node(label: &str, ports: usize) -> Node {
         broken: false,
         column: 0,
         value_w: 0.,
+        composed: Vec::new(),
     }
 }
 

@@ -81,11 +81,7 @@ impl Rig {
         let key = format!("item:{item}");
         let n = view.schematic.nodes.iter().find(|n| n.key == key).unwrap();
         let m = Metrics::default();
-        let columns = node_rows::columns(
-            n.inputs.iter().map(String::as_str),
-            n.value_w,
-            n.outputs.iter().map(String::as_str),
-        );
+        let columns = node_rows::node_columns([&n.inputs, &n.outputs], &n.composed, n.value_w);
         let [from, to] = node_rows::value_span(columns, expanded_size(n, &m)[0]).unwrap();
         let y = m.port_y(n, port, output).unwrap();
         // From the node's title, at zoom 1: 8 points of padding and an

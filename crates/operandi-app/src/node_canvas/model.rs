@@ -137,6 +137,9 @@ pub(crate) struct Port {
     pub y: f32,
     /// The text beside it; `None` shows none.
     pub label: Option<String>,
+    /// How far the label is set in from its usual place, in page units: a
+    /// composed port's arrow, or a part's row under it (NG-120, NG-121).
+    pub indent: f32,
     /// The label's colour; `None` uses the style's, then the box's text.
     pub label_colour: Option<Color32>,
     pub colour: Color32,

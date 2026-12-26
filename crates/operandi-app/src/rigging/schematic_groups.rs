@@ -211,6 +211,7 @@ fn group_port(name: String, side: Side, y: f32, label: Option<String>, colour: C
         side,
         y,
         label,
+        indent: 0.,
         label_colour: None,
         colour,
         drag: PortDrag::StartWire,

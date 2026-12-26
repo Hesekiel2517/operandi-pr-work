@@ -281,6 +281,7 @@ fn stand_in(key: String) -> Node {
         broken: false,
         column: 1,
         value_w: 0.,
+        composed: Vec::new(),
     }
 }
 

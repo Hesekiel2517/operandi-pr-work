@@ -47,6 +47,7 @@ pub mod acs3_templates;
 pub mod acs3_twist;
 pub mod character_rig;
 pub mod character_rig_commands;
+pub mod composed_ports;
 pub mod graph_connect;
 pub mod graph_delete;
 pub mod graph_edit;

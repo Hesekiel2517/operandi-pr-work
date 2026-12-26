@@ -772,6 +772,20 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.pin workspace:40 nodes:item:3 on:true"),
+    script("operandi.graph.split", Items, "Opens or closes a node's composed ports on a Schematic workspace: open, a vector or a colour has a row per part, with its value and its own dot (node graph, NG-28, NG-120).")
+        .on_editor(
+            "Open or close composed ports of the nodes, one undo step: a layout choice kept with the page, never a change to a wire. Toggle opens them all unless every one is open.",
+            &[
+            jreq("workspace", "integer", "The workspace id (operandi.rig.workspaces)."),
+            jreq("nodes", "string", "Item node keys, comma-separated (item:<id>)."),
+            jopt("port", "string", "One composed port (pos, rot, scl or a colour); every one when left out."),
+            jopt("on", "string", "true, false or toggle (the default)."),
+        ],
+            crate::rigging::composed_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.split workspace:40 nodes:item:3 port:pos on:true"),
     script("operandi.graph.unfold", Items, "Unfolds or folds a mesh node's Mesh Stack on a Schematic workspace: unfolded, the stack shows in a frame under the node and edits there as in its own tab (node graph, NG-465).")
         .on_editor(
             "Unfold or fold the mesh nodes' stacks, one undo step: a layout flag on the page, never a change to the stack. Toggle unfolds them all unless every one is unfolded.",

@@ -11,6 +11,9 @@
   any other wire.
 - Wires in a Mesh Stack's graph and a tool preset's graph take elbows, as
   the rig's do: double-click to add or remove one, drag, Delete.
+- A vector or colour port on a rig node opens with ▸ into a row per part,
+  with its own value and dot. Linking X, Y and Z to the same parts of
+  another port shows as one wire.
 - A wire dragged out of a **+** menu starts at the port it will make on the
   node, and letting it go on empty space changes nothing. While you drag a
   wire, the nearest node keeps its **+** buttons shown, steps inside an
@@ -21,7 +24,7 @@
 
 ## Build log
 
-- Node graph canvas rules, lots 1 to 7 of the implementation plan
+- Node graph canvas rules, lots 1 to 8 of the implementation plan
   (Sylvain, 2026-12-26; #1283, branch ng-canvas-rules). The rules' wording
   is on branch ng-mockup-ref (`docs/design/node-graph/`).
 - Lot 1, NG-132 and NG-76b: `node_canvas/lift.rs`, `paint.rs` `BAND_EXTRA`.
@@ -44,6 +47,18 @@
   pointer is over a value cell.
 - Tool presets' rows have the same cells: `rigging/preset_values.rs`. The
   popup stays on the row's port, for Exposed.
+- Lot 8, NG-28, NG-29a..c, NG-120..123: core `rigging/composed_ports.rs`
+  (`operandi.graph.split`, scene feature `split_ports`), app
+  `rigging/split_ports.rs`.
+- Decision (Sylvain, 2026-12-26): a whole wire on the rig is worked out
+  from the three links between matching parts; nothing new is saved for
+  it. So `operandi.graph.query` lists it as one wire `pos` to `pos`, and
+  `operandi.rig.unwire port:{pos}` removes the three. Links a group port
+  or a nodegraph port names by part stay separate.
+- Lot 8 leaves out: opening a world matrix, the half-filled dot of NG-111
+  and the row animation of NG-124. A Mesh Stack step has no composed
+  values to open. `nodes/graph_components.rs` (the graph model, not used
+  by the rig) still replaces instead of refusing.
 - Lot 7 leaves out: the status light and mini-slider arrows of NG-95, a mesh output's
   polygon count, and rig piece nodes' values. A group's bank ports keep
   their whole label ("Sphere pos.Z"), where NG-94 shortens it.

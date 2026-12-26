@@ -28,6 +28,10 @@ tab and the Schematic window. Core is
   on the Schematic panel, drawn on the shared node canvas from core's
   `stack_level` (node graph plan 4.1) with the Schematic's style; edits
   run `operandi.graph.*` lines.
+- `split_ports.rs`: composed ports on the rig's nodes (NG-120..123): the
+  ▸ / ▾ arrow, faded dots under a whole wire, and part wires gathered on
+  a closed port with their badge. The rules are core's
+  `rigging/composed_ports.rs`.
 - `stack_elbows.rs`: wire elbows on the stack level and in unfolded
   stacks, saved with the stack (NG-130c, NG-135c). The gestures are
   `node_canvas/elbow_edit.rs`, shared with the rig and presets.
