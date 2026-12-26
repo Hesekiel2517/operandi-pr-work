@@ -127,6 +127,10 @@ pub struct Fields<'a> {
     free: Option<&'a crate::smoke_free_air::FreeAir>,
     /// The liquids rules and Liquid Flow forces read (liquid_field.rs).
     liquids: Option<&'a crate::liquid_field::LiquidFields>,
+    /// The bodies as the step stands now, for `near()` of a body.
+    state: Option<&'a FrameState>,
+    /// The centre of each cloth a `near()` follows (`Rules::cloth_centres`).
+    centres: &'a [(crate::cloth::ClothId, Vec3)],
 }
 
 impl<'a> Fields<'a> {
@@ -143,6 +147,8 @@ impl<'a> Fields<'a> {
             shapes: shapes.map(|s| (s, state)),
             free: None,
             liquids: None,
+            state: Some(state),
+            centres: &[],
         }
     }
 
@@ -158,6 +164,23 @@ impl<'a> Fields<'a> {
     /// Liquid Flow forces read it (forces.rs).
     pub(crate) fn liquid_flow(&self, id: crate::flip::FlipId, at: Vec3) -> Option<Vec3> {
         self.liquids?.flow(id, at)
+    }
+
+    /// These fields, with `near()` of a cloth reading `centres`.
+    pub(crate) fn with_centres(self, centres: &'a [(crate::cloth::ClothId, Vec3)]) -> Self {
+        Fields { centres, ..self }
+    }
+
+    /// Where body `id` is now, if the step has it.
+    pub(crate) fn body_position(&self, id: BodyId) -> Option<Vec3> {
+        Some(self.state?.body(id)?.pose.position)
+    }
+
+    /// The centre of cloth `id`'s points now, if a `near()` follows it.
+    pub(crate) fn cloth_centre(&self, id: crate::cloth::ClothId) -> Option<Vec3> {
+        (self.centres.iter())
+            .find(|(c, _)| *c == id)
+            .map(|(_, at)| *at)
     }
 
     /// These fields, with Flow forces and smoke reads reading the air

@@ -336,14 +336,15 @@ fn is_zero_band(value: &u32) -> bool {
     *value == 0
 }
 
-/// The hardening a new snow body starts with. The type's own value
-/// (Stomakhin et al.'s reference, 10) made a snowball thrown at a wall
-/// bounce off whole, like rubber, at 6 and 15 m/s; at 7 it splats at
-/// 15 m/s, part of it sticks and the rest breaks into clumps, and at 6 m/s
-/// it stays whole (measured with a 10 cm ball, 4 mm points). Bodies saved
-/// without a hardening keep the type's own, so they simulate as before;
+/// The hardening a new snow body starts with: the type's own value
+/// (Stomakhin et al.'s reference, 10). It was 7 while packed snow grew as
+/// strong in tension as it grew stiff, so a snowball at 10 bounced off a
+/// wall whole. Now that packed snow breaks in tension as fresh snow does,
+/// a 10 cm ball (4 mm points) at 6 m/s leaves 15 % of itself on the wall
+/// and at 15 m/s bursts, leaving 6 %; at 7 nothing stays, because looser
+/// snow packs too little to hold. Bodies saved with 7 keep it;
 /// *provisional*.
-pub const NEW_SNOW_HARDENING: f64 = 7.0;
+pub const NEW_SNOW_HARDENING: f64 = 10.0;
 
 impl Default for ContinuumSettings {
     fn default() -> Self {
@@ -396,9 +397,8 @@ impl Default for ContinuumSettings {
 }
 
 impl ContinuumSettings {
-    /// A new body of `kind` with that kind's defaults. New snow hardens
-    /// less than the type's own value (`NEW_SNOW_HARDENING`), which bodies
-    /// saved before keep.
+    /// A new body of `kind` with that kind's defaults; new snow writes its
+    /// hardening (`NEW_SNOW_HARDENING`).
     pub fn of(kind: ContinuumKind) -> Self {
         Self {
             kind,

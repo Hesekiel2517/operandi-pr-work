@@ -498,8 +498,8 @@ pub fn built_in(e: &mut Editor, name: &str, a: &Map<String, Value>) -> Result<Op
     if let Some(cmd) = crate::mesh_stack_editor::script_command(e, name, a)? {
         return Ok(Some(cmd));
     }
-    if let Some(cmd) = crate::uv_ops::script_command(e, name, a)? {
-        return Ok(Some(cmd));
+    if let Some(ran) = crate::uv_ops::script_command(e, name, a)? {
+        return Ok(ran);
     }
     if let Some(cmd) = crate::bridge_commands::script_command(e, name, a)? {
         return Ok(Some(cmd));
