@@ -34,8 +34,8 @@ use crate::meshop_curve_common::push_curve;
 use crate::meshop_types::{Field, FieldKind, OpContext, OpDef, Typed, TypedOp};
 use crate::meshops::meshop_image_values::{ImageValues, image_values};
 use crate::meshops::meshop_strand_surface::{
-    Root, TINY, Tri, image_share, kept_share, point_values, root_on, smooth_normals, triangles,
-    uv_at, uv_map, value_at,
+    Root, SurfaceGrid, TINY, Tri, image_share, kept_share, point_values, root_on, smooth_normals,
+    triangles, uv_at, uv_map, value_at,
 };
 use crate::{Mesh, Result, Tag, TypedMap};
 use glam::{DVec2, DVec3};
@@ -69,6 +69,9 @@ const CURL_RAMP: f64 = 0.1;
 /// A comb laid flat on the surface shorter than this (the comb points
 /// along the normal) leaves the strand along the normal.
 const NO_COMB: f64 = 1.0e-6;
+/// How quickly a combed strand turns from the normal to the comb: the
+/// power of (1 − the distance along) the turn still to come falls by.
+const LIE_DOWN: i32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -199,6 +202,11 @@ struct Surface<'a> {
     uvs: Option<&'a [Vec<Option<DVec2>>]>,
     density_image: Option<Arc<ImageValues>>,
     length_image: Option<Arc<ImageValues>>,
+    /// For combed strands, the whole mesh's polygons (not only the
+    /// chosen ones, so hair follows the head past its scalp) in a grid.
+    grid: Option<(SurfaceGrid, Vec<Tri>)>,
+    /// Smooth normals over the whole mesh.
+    all_normals: Vec<DVec3>,
 }
 
 impl<'a> Surface<'a> {
@@ -215,9 +223,18 @@ impl<'a> Surface<'a> {
         if wants_uvs && uvs.is_none() {
             return Err(format!("the surface has no UV map {:?}", op.uv_map.trim()));
         }
+        let tris = triangles(mesh, faces, density.as_deref());
+        let grid = (op.lean > 0.0).then(|| {
+            let every: Vec<usize> = (0..mesh.faces.len()).collect();
+            let all = triangles(mesh, &every, None);
+            (SurfaceGrid::new(mesh, &all), all)
+        });
+        let every: Vec<usize> = (0..mesh.faces.len()).collect();
         Ok(Surface {
             mesh,
-            tris: triangles(mesh, faces, density.as_deref()),
+            tris,
+            grid,
+            all_normals: smooth_normals(mesh, &every),
             normals: smooth_normals(mesh, faces),
             density,
             length: point_values(mesh, &op.length_map),
@@ -225,6 +242,13 @@ impl<'a> Surface<'a> {
             density_image: image(&op.density_image)?,
             length_image: image(&op.length_image)?,
         })
+    }
+
+    /// The smooth normal of the surface's nearest place to `p`.
+    fn normal_near(&self, p: DVec3) -> Option<DVec3> {
+        let (grid, all) = self.grid.as_ref()?;
+        let near = grid.nearest(self.mesh, &self.all_normals, all, p)?;
+        Some(near.normal)
     }
 
     /// The share of strands kept at `root`.
@@ -300,16 +324,18 @@ impl StrandGrowOp {
             let long = long * surface.length_scale(&root);
             let phase = random.next() * std::f64::consts::TAU;
             if random.next() <= surface.kept(&root) && long > TINY {
-                out.push(self.strand(&root, (long, phase), segments));
+                out.push(self.strand(surface, &root, (long, phase), segments));
             }
         }
         out
     }
 
-    /// Where the comb lays a strand from `root` by its tip: the comb (and
-    /// the parting) flat on the surface there; `None` where that has no
-    /// direction.
-    fn comb_at(&self, root: &Root) -> Option<DVec3> {
+    /// The comb at `root`, with the parting's turn away from it; zero
+    /// without Lean.
+    fn comb_at(&self, root: &Root) -> DVec3 {
+        if self.lean <= 0.0 {
+            return DVec3::ZERO;
+        }
         let mut comb = DVec3::new(self.comb_x, self.comb_y, self.comb_z).normalize_or_zero();
         if let 1..=3 = self.part_axis {
             let axis = (self.part_axis - 1) as usize;
@@ -317,21 +343,25 @@ impl StrandGrowOp {
             away[axis] = (root.place[axis] - self.part_offset).signum();
             comb += away;
         }
-        let n = root.normal;
-        let flat = comb - n * n.dot(comb);
-        (flat.length() > NO_COMB).then(|| flat.normalize())
+        comb
     }
 
     /// One strand's points from `root`, `long` metres, its curl starting
-    /// at `phase`.
-    fn strand(&self, root: &Root, (long, phase): (f64, f64), segments: u32) -> Vec<DVec3> {
-        let normal = root.normal;
+    /// at `phase`. Each step goes between the surface's normal nearest it
+    /// and the comb laid flat on the surface there, so a combed strand
+    /// follows the surface's curve.
+    fn strand(
+        &self,
+        surface: &Surface,
+        root: &Root,
+        (long, phase): (f64, f64),
+        segments: u32,
+    ) -> Vec<DVec3> {
         let step = long / f64::from(segments);
-        let side = normal.any_orthonormal_vector();
-        let other = normal.cross(side);
+        let side = root.normal.any_orthonormal_vector();
+        let other = root.normal.cross(side);
         let comb = self.comb_at(root);
-        let lean = comb.map_or(0.0, |_| self.lean.clamp(0.0, 1.0));
-        let towards = comb.unwrap_or(normal);
+        let lean = self.lean.clamp(0.0, 1.0);
         let mut line = root.place;
         let mut points = Vec::with_capacity(segments as usize + 1);
         for i in 0..=segments {
@@ -340,8 +370,19 @@ impl StrandGrowOp {
             let angle = phase + self.curl_turns * std::f64::consts::TAU * u;
             let curl = (side * angle.cos() + other * angle.sin()) * (self.curl_radius * ramp);
             points.push(line + curl);
-            let dir = (normal * (1.0 - lean * u) + towards * (lean * u)).normalize_or(normal);
-            line += dir * step;
+            let normal = match i {
+                0 => root.normal,
+                _ => surface.normal_near(line).unwrap_or(root.normal),
+            };
+            let flat = comb - normal * normal.dot(comb);
+            let dir = if flat.length() > NO_COMB {
+                // Most of the turn comes near the root, so hair lies down.
+                let w = lean * (1.0 - (1.0 - u).powi(LIE_DOWN));
+                normal * (1.0 - w) + flat.normalize() * w
+            } else {
+                normal
+            };
+            line += dir.normalize_or(normal) * step;
         }
         points
     }

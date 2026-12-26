@@ -257,5 +257,8 @@ fn simulated_strands_show_as_tubes_with_tube_sides() {
         &mut e,
         &format!("operandi.physics.cloth.set item:{hair} attr:tubeSides value:99"),
     );
-    assert!(matches!(refused, Some(Err(_))), "too many sides are refused");
+    assert!(
+        matches!(refused, Some(Err(_))),
+        "too many sides are refused"
+    );
 }

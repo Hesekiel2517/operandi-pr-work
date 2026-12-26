@@ -178,3 +178,108 @@ pub(crate) fn image_share(
     }
     (image.at(uv.x, uv.y) / image.most()).clamp(0.0, 1.0)
 }
+
+/// The surface's triangles in a grid of cubes, for the nearest place on
+/// it to a point, so a combed strand can follow the surface's curve.
+pub(crate) struct SurfaceGrid {
+    cell: f64,
+    cells: std::collections::HashMap<[i64; 3], Vec<usize>>,
+}
+
+/// Cubes of the grid across the surface's longest side at least.
+const GRID_CELLS: f64 = 64.0;
+/// How many rings of cubes round a point are searched.
+const GRID_REACH: i64 = 2;
+/// The most cubes one triangle is listed in along one side.
+const MOST_SPAN: i64 = 8;
+
+impl SurfaceGrid {
+    pub(crate) fn new(mesh: &Mesh, tris: &[Tri]) -> SurfaceGrid {
+        let corners = |t: &Tri| t.corners.map(|i| mesh.vertices[i as usize]);
+        let (mut lo, mut hi) = (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN));
+        let mut sizes = 0.0;
+        for t in tris {
+            let [a, b, c] = corners(t);
+            let (l, h) = (a.min(b).min(c), a.max(b).max(c));
+            (lo, hi) = (lo.min(l), hi.max(h));
+            sizes += (h - l).max_element();
+        }
+        let typical = sizes / tris.len().max(1) as f64;
+        let cell = typical.max((hi - lo).max_element() / GRID_CELLS).max(TINY);
+        let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = Default::default();
+        for (k, t) in tris.iter().enumerate() {
+            let [a, b, c] = corners(t);
+            let l = key(a.min(b).min(c), cell);
+            let h = key(a.max(b).max(c), cell);
+            for x in l[0]..=h[0].min(l[0] + MOST_SPAN) {
+                for y in l[1]..=h[1].min(l[1] + MOST_SPAN) {
+                    for z in l[2]..=h[2].min(l[2] + MOST_SPAN) {
+                        cells.entry([x, y, z]).or_default().push(k);
+                    }
+                }
+            }
+        }
+        SurfaceGrid { cell, cells }
+    }
+
+    /// The nearest place on the surface to `p` within the grid's reach,
+    /// as a root there (its smooth normal and corner weights).
+    pub(crate) fn nearest(
+        &self,
+        mesh: &Mesh,
+        normals: &[DVec3],
+        tris: &[Tri],
+        p: DVec3,
+    ) -> Option<Root> {
+        let at = key(p, self.cell);
+        let mut best: Option<(f64, usize, DVec3)> = None;
+        for x in -GRID_REACH..=GRID_REACH {
+            for y in -GRID_REACH..=GRID_REACH {
+                for z in -GRID_REACH..=GRID_REACH {
+                    let Some(list) = self.cells.get(&[at[0] + x, at[1] + y, at[2] + z]) else {
+                        continue;
+                    };
+                    for &k in list {
+                        let [a, b, c] = tris[k].corners.map(|i| mesh.vertices[i as usize]);
+                        let q = crate::background_constraint::closest_on_triangle(p, a, b, c);
+                        let d = q.distance_squared(p);
+                        if best.is_none_or(|(e, _, _)| d < e) {
+                            best = Some((d, k, q));
+                        }
+                    }
+                }
+            }
+        }
+        let (_, k, q) = best?;
+        let [a, b, c] = tris[k].corners.map(|i| mesh.vertices[i as usize]);
+        let w = weights_at([a, b, c], q);
+        let [na, nb, nc] = tris[k].corners.map(|i| normals[i as usize]);
+        let n = na * w[0] + nb * w[1] + nc * w[2];
+        let flat = (b - a).cross(c - a);
+        let n = if n.length() > TINY { n } else { flat };
+        Some(Root {
+            place: q,
+            normal: n.normalize_or(DVec3::Y),
+            tri: k,
+            w,
+        })
+    }
+}
+
+fn key(p: DVec3, cell: f64) -> [i64; 3] {
+    (p / cell).floor().as_i64vec3().to_array()
+}
+
+/// The weights of a triangle's corners at `p`, a point on it.
+fn weights_at([a, b, c]: [DVec3; 3], p: DVec3) -> [f64; 3] {
+    let (v0, v1, v2) = (b - a, c - a, p - a);
+    let (d00, d01, d11) = (v0.dot(v0), v0.dot(v1), v1.dot(v1));
+    let (d20, d21) = (v2.dot(v0), v2.dot(v1));
+    let den = d00 * d11 - d01 * d01;
+    if den.abs() <= TINY {
+        return [1.0, 0.0, 0.0];
+    }
+    let v = (d11 * d20 - d01 * d21) / den;
+    let w = (d00 * d21 - d01 * d20) / den;
+    [1.0 - v - w, v, w]
+}
