@@ -1,6 +1,6 @@
 # Node graphs: canvas and drawing
 
-**Draft 38, 2026-12-26** (value cells: an expanded node is three columns sized to their content, an input and an output of one channel face each other, a port named node.port shows port, only a wired input blocks editing, NG-90, NG-91, NG-94, NG-95; **Draft 37, 2026-12-22**: the Node View is the Schematic panel, NG-453a; **Draft 36, 2026-12-21**: a closed group is drawn like any node: a compact node's size and port places, ▸ before its name, go-in square at its header's right end, the double contour the only difference, NG-75b, NG-90b; **Draft 35, 2026-12-21**: an expanded node fits its whole name too, NG-75a; the go-in mark is Sylvain's open-in-a-tab icon, NG-81; **Draft 34, 2026-12-20**: a compact node, group or stack is as wide as its whole name, NG-75a; expanded port rows 20.75, NG-75; one orange go-in square on closed and open groups and stacks, NG-90b; wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
+**Draft 38, 2026-12-26** (value cells: an expanded node is three columns sized to their content, an input and an output of one channel face each other, a port named node.port shows port, only a wired input blocks editing, a value that doesn't edit is its greyed number only, a composed port shows no value until opened and the field fills the value column, NG-90, NG-91, NG-94, NG-95, NG-120, NG-121; **Draft 37, 2026-12-22**: the Node View is the Schematic panel, NG-453a; **Draft 36, 2026-12-21**: a closed group is drawn like any node: a compact node's size and port places, ▸ before its name, go-in square at its header's right end, the double contour the only difference, NG-75b, NG-90b; **Draft 35, 2026-12-21**: an expanded node fits its whole name too, NG-75a; the go-in mark is Sylvain's open-in-a-tab icon, NG-81; **Draft 34, 2026-12-20**: a compact node, group or stack is as wide as its whole name, NG-75a; expanded port rows 20.75, NG-75; one orange go-in square on closed and open groups and stacks, NG-90b; wire handles capped by h/2 along the port, at least the Gap, NG-130b; toolbar laid out as Sylvain drew it: name, icon segments, domain buttons at the right end, no Undo/Redo, NG-452; one icon per port type on a dark disc or rounded square, values orange and meshes blue, unwired ports faded, NG-110, NG-111; a node carrying a stack has a double contour, ▸ before its icon, its steps count and a go-in mark, NG-90b; the mockup's card look for the rig, Mesh Stack level and frames, NG-90b; port names on hover in black pills that never overlap, NG-91, NG-94; a node shows its item's or operation's icon instead of its kind word, NG-90a; the + IN / + OUT buttons follow the flow, keep their screen size and sit on a black pill, NG-115; the toolbar loses the domain default and moves Arrange after Flow, NG-452, NG-452a; an unfolded stack frame shows its item's + buttons, NG-127e; tabs for open pages and stacks, pinned and unpinned tabs, one toolbar for every domain, one panel kind with several windows, links light up under the pointer: NG-450..454; read-only layout saved per user; group C settled: families, type colours, live values, notes, elbows, pinned sides; port links; nodegraph port instances; unused mapped ports get a ✕; hover "+" on compact nodes; array inputs as pills; locked rig wires; connected channels not editable; channel rows are Properties rows; one expanded node at a time; expanded nodes on top with a shadow; pin mark; group frames keep room for port labels; ✕ on unused group ports; minimap move and resize; minimap, Q13 settled; double-click expands a node, Q43 settled; node dims behind its port fan; pill port labels; reference nodes; values centred in their rows; selected nodes expand; port fan; wire arrows; gesture overlays; closing in place; drop feedback; looks for the domain types; groups; targets; channel mapping; orientation, compact nodes, free port sides). Part of the node graph specification. It says how
 every node graph is drawn: the panel, levels and pages, nodes, ports,
 wires, stubs and their states. What gestures do comes in the interaction
 page. The words come from `02-glossary-data-model.md`; rules continue its
@@ -304,7 +304,9 @@ sizes are *provisional* and belong to the theme, not to this page.
     their order, then the outputs left over. The row's **three
     columns**, each as wide as its widest entry on that node:
     1. the **input's name**, when the row has an input;
-    2. the **value** (NG-95): editable while the input isn't wired;
+    2. the **value** (NG-95): **one value per row**, editable while
+       the input isn't wired; an editable field fills the whole column
+       and its value is centred in it;
     3. the **output's name**, when the row has an output.
     A column no row uses takes no room.
 - **NG-90a** **The icon of what a node stands for** (Sylvain,
@@ -476,26 +478,29 @@ sizes are *provisional* and belong to the theme, not to this page.
     precision ("0.80 m", "45.0 °") and the mini-slider arrows (UIC-53);
     a colour field (UIC-58); a checkbox row (UIC-115); a dropdown for a
     choice (UIC-88); a text field;
-  - **vector channels** on one row, their components side by side in
-    the value column (Sylvain, 2026-12-26, from the reference mockup;
-    departs from UIC-114's row per component); split with the composed
-    switch (NG-120), each component gets its own row;
+  - **composed channels** (a vector, a colour) show **no value** on
+    their row, only the ▸ of the composed switch before their name
+    (NG-120). Opened (▾), each component gets its own row under it with
+    its own value (NG-121), so the value column never holds more than
+    one value per row (Sylvain, 2026-12-26; one row per component as
+    UIC-114, shown only while the port is open);
   - the channel's **limits, steps, detents and presets** (UIC-54, UIC-55);
   - **only a wired input blocks editing** (Sylvain, 2026-12-26;
     replaces "connected channels can't be edited", 2026-12-13): while
-    the row's input has a wire, the value shows what it receives,
-    dimmed, followed by "(driven)", with **no mini-slider arrows**, a
-    click doesn't type, and its tooltip names the driver. Otherwise the
+    the row's input has a wire, the value shows what it receives as
+    its **number only, greyed**, no word added (no "(driven)", no unit
+    name such as "polys"; Sylvain, 2026-12-26), with **no mini-slider
+    arrows**; a click doesn't type, and its tooltip names the driver. Otherwise the
     value edits the channel, even when the row's output is wired: a
     drag or a click and typing, Enter keeps, Esc cancels, **one undo
     step**, the same command Properties runs, and every wire it drives
     follows. The edit controls come back as soon as the input's wire
     goes. *(This departs from UIC-53, where a greyed field keeps greyed
     arrows: to raise with Jason.)* A node's computed output that isn't a
-    channel (a Math result) is a read-only value with no light and no
-    arrows;
-  - **chain ports** (mesh, selection, falloff) have no value, except a
-    mesh output, which shows its polygon count, read-only;
+    channel (a Math result) is a read-only value, its greyed number
+    only, with no light and no arrows;
+  - **chain ports** (mesh, selection, falloff) and matrices have no
+    value, except a mesh output, which shows its polygon count, greyed;
   - zoomed out below 70%, a value is plain text and doesn't edit
     (*provisional*, the reference mockup).
 
@@ -644,10 +649,12 @@ sizes are *provisional* and belong to the theme, not to this page.
 
 - **NG-120** Every composed port's row (NG-27) has a small **disclosure
   arrow** before its label: ▸ when composed, ▾ when decomposed. Clicking
-  it is the switch of NG-28.
+  it is the switch of NG-28. A composed row shows **no value**, open or
+  closed: its values are on its component rows (NG-95).
 - **NG-121** **Decomposed**, the port's row stays as a header row and its
   components are listed under it, indented, each with its own dot on the
-  same side. Components that are composed have their own arrow, so a
+  same side (both sides when the channel is an input and an output,
+  NG-17b) and its own value (NG-95). Components that are composed have their own arrow, so a
   `matrix` can open to `translation / rotation / scale` and `translation`
   further to `x / y / z`.
 - **NG-122** **Composed with component wires** (NG-29b): those wires all

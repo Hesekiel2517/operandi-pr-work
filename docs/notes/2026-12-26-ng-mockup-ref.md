@@ -7,11 +7,13 @@
   name, value, output name); an input and an output of one channel share a
   row; a port named `node.port` shows `port`; only a wired input stops a
   value from being edited; a channel can be both an input and an output on
-  one node.
+  one node. A vector or colour port shows no value until it is opened (one
+  row and one value per component); an editable field fills its column with
+  the value centred; a value that can't be edited is its greyed number only.
 
 ## Build log
 
 - Docs only (docs/design/node-graph). Branch ng-mockup-ref, Sylvain
-  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95,
+  2026-12-26. Spec: NG-17b (Q39 reversed), NG-90, NG-91, NG-94, NG-95, NG-120, NG-121,
   NG-179; Q60 settled. Mockup `mesh-stack-mockup.html` replaces
   `node-graph-mockup.html` (kept in Git history). Not in the app yet.
