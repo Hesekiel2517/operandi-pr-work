@@ -281,7 +281,7 @@ fn a_changed_map_option_ends_the_hold() {
 }
 
 /// `grid_app` in Items mode with Element Move on, and a second, unselected
-/// grid 5 m to the right.
+/// grid 4.6 m to the right.
 fn items_app() -> (Operandi, Context, u64, u64) {
     let (mut a, ctx) = grid_app(View::Front);
     let first = a.editor.scene.active().unwrap().id;
@@ -289,7 +289,7 @@ fn items_app() -> (Operandi, Context, u64, u64) {
     a.run(Command::NewMesh);
     let other = a.editor.scene.active_mut().unwrap();
     other.mesh = mesh;
-    other.transform.translation.x = 5.;
+    other.transform.translation.x = 4.6;
     let second = other.id;
     a.run(Command::Mode(Mode::Item));
     a.run(Command::SelectItem(Some(first)));
@@ -321,10 +321,11 @@ fn emv55_items_move_from_any_press() {
     assert!(near(&a, spot + step));
     assert!(shown(&a).abs_diff_eq(step, 1e-6));
 
-    let on_other = screen(&a, DVec3::new(5.3, 0.6, 0.));
+    let on_other = screen(&a, DVec3::new(2.9, 0.6, 0.));
     drag(&mut a, &ctx, on_other, on_other - vec2(0., 20.));
     let step = step + DVec3::new(0., 20. * px, 0.);
-    assert!(place(&a, first).abs_diff_eq(step, 1e-6));
+    let now = place(&a, first);
+    assert!(now.abs_diff_eq(step, 1e-6), "{now} {step} {}", a.status);
     assert!(near(&a, spot + step));
 
     let empty = screen(&a, DVec3::new(0., -3.2, 0.));
@@ -333,7 +334,7 @@ fn emv55_items_move_from_any_press() {
     assert!(place(&a, first).abs_diff_eq(step, 1e-6));
     assert!(near(&a, spot + step));
 
-    assert_eq!(place(&a, second), DVec3::new(5., 0., 0.));
+    assert_eq!(place(&a, second), DVec3::new(4.6, 0., 0.));
     assert_eq!(a.editor.scene.selection, selection);
     assert_eq!(at(&a, 1, 1), DVec3::new(1., 1., 0.) + place(&a, first));
 }
