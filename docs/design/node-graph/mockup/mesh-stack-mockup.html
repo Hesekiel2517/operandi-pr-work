@@ -1315,7 +1315,7 @@ function valueConnect(m, A, B) {
   if (!ta || !tb) return { err: 'Wire an output into an input' };
   const an = (t) => (/^[aeiou]/.test(t) ? 'an ' : 'a ') + t;
   if (!fits(ta, tb)) return { err: na.label + ' gives ' + an(ta) + ' and ' + nb.label + '’s ' + B[1] + ' takes ' + an(tb) + ': they don’t connect' };
-  if (nb.kind === 'step' && ((S.rig.mapped[m] || { outs: [] }).outs.includes(chOf(nb, B[1])) || S.rig.wires.some((q) => q[0] === m && q[1] === chOf(nb, B[1])))) return { err: nb.label + '’s ' + B[1] + ' is an output: one side per value (NG-17b)' };
+  // NG-17b: a value can be both an input and an output; only a real loop is refused (below).
   if (nb.kind !== 'step') return { err: 'A value goes into a step’s value port' };
   const a = na.kind === 'ref' ? na.rig : m, ap = na.kind === 'ref' ? A[1] : chOf(na, A[1]), bp = chOf(nb, B[1]);
   if ((a === m && ap === bp) || dependsOn(m + '|' + bp, a + '|' + ap)) return { err: 'This would make ' + nb.label + '’s ' + B[1] + ' depend on itself' };
@@ -1850,7 +1850,6 @@ function portTy(k, c) { return pieceOf(k) ? "number" : valType(k, c) || chanType
 function rigConnect(a, ap, b, bp, replace) {
   if (a === b) return say('', 'A node can’t be wired to itself.', true);
   const ty = portTy(a, ap), tb = portTy(b, bp); if (!fits(ty, tb)) return say('', 'These ports don’t fit: ' + ap + ' is ' + ty + ', ' + bp + ' is ' + tb + ' (NG-22).', true);
-  if (opChan(bp) && rigPorts(b).outs.some((q) => q[0] === bp)) return say('', rigItem(b)[1] + '’s ' + bp + ' is an output: one side per value (NG-17b).', true);
   if (ty !== 'mesh' && dependsOn(b + '|' + bp, a + '|' + ap)) return say('', 'This would make ' + rigItem(b)[1] + '’s ' + bp + ' depend on itself (RG-50).', true);
   begin();
   const ob = opChan(bp), driven = ob && S.stacks[b] ? node(S.stacks[b], ob.key) : null;
@@ -2143,7 +2142,7 @@ function renderStackPlusMenu() {
   const inSide = M.side === 'in', p = ports(n), have = p[inSide ? 'ins' : 'outs'].map((q) => q[0]), other = p[inSide ? 'outs' : 'ins'].map((q) => q[0]);
   const list = n.kind === 'ref' ? ITEM_CHANS.filter((c) => c.includes('.')).map((c) => [c, portTy(n.rig, c)]) : OP_VALS[n.op] || [];
   const rows = list.map(([c, ty]) => {
-    const taken = have.includes(c) && !M.wire, twice = n.kind === 'step' && other.includes(c), misfit = M.wire && !fits(M.wire.type, ty);
+    const taken = have.includes(c) && !M.wire, twice = false, misfit = M.wire && !fits(M.wire.type, ty);
     return { c, ty, off: taken || twice || misfit, why: misfit ? c + ' is ' + ty + ' and the wire carries a ' + M.wire.type + ': they don’t connect' : twice ? 'Already a port on the other side: one side per value (NG-17b)' : taken ? 'Already a port on this side' : '' };
   });
   const pick = (r) => {
@@ -2970,12 +2969,13 @@ function ngPropsEl() {
 // ---------- Value cells on expanded rig cards (proposal, Sylvain 2026-12-26) ----------
 // The card is a view of the scene: a port stands for an item's channel (or a
 // step value op<id>.<key>, or a piece's input), and its cell shows and edits
-// that same value, the one Properties shows. One row per port, inputs first;
-// a free input is editable (drag, or click and type; Enter keeps, Esc
-// cancels; one undo step), a wired input shows what it receives, "(driven)",
-// an output shows its value. Compact cards have no cells; under a zoom of
-// CELL_ZOOM a cell is plain text.
-const CELL_W = 220, CELL_ZOOM = 0.7, CELL_FROM = 0.48;
+// that same value, the one Properties shows. One row per channel (an input
+// and an output of one name face each other), in three columns (cols below).
+// The value edits (drag, or click and type; Enter keeps, Esc cancels; one
+// undo step) unless the row's input is wired: then it shows what it
+// receives, "(driven)". A computed output only shows its value. Compact
+// cards have no cells; under a zoom of CELL_ZOOM a cell is plain text.
+const CELL_ZOOM = 0.7;
 const ITEM_DEFAULTS = { pos: [0, 0, 0], rot: [0, 0, 0], scl: [1, 1, 1] };
 const PIECE_DEFAULTS = { Blend: 0.5, Max: 1 };
 const COMP = { X: 0, Y: 1, Z: 2 };
@@ -3107,17 +3107,23 @@ function cardCols(rows, own, title) {
   for (const r of rows) {
     if (r.inP) a = Math.max(a, textW(labelOf(r.inP)));
     if (r.outP) b = Math.max(b, textW(labelOf(r.outP)));
-    const [k, c] = own(r), p = r.inP || r.outP; v = Math.max(v, cellW(k, c, r.inP ? 'in' : 'out', p[1]));
+    const [k, c] = own(r), p = r.inP || r.outP; v = Math.max(v, cellW(k, c, rowSide(r, k, c), p[1]));
   }
   // The row always holds the value column (flex), plus a name column on each side that has one.
   const gaps = ((a > 0) + (b > 0)) * COL_GAP;
   return { a, v, b, w: Math.max(title, 2 * CARD_PAD + a + v + b + Math.max(0, gaps)) };
 }
+// NG-95: a row edits its channel unless its input is wired; an output-only
+// row of a scene value (item channel, step value) edits too, a computed one doesn't.
+function rowSide(r, k, c) {
+  if (r.inP || !k || pieceOf(k)) return r.inP ? 'in' : 'out';
+  const ty = r.outP[1]; return ['mesh', 'selection', 'falloff', 'matrix'].includes(ty) || chanStored(k, c) == null ? 'out' : 'in';
+}
 function cardRowEl(r, cols, own, z) {
   const [k, c] = own(r), p = r.inP || r.outP;
   const row = h('div', { cls: 'row vc3', style: 'height:' + RH + 'px;padding:0 ' + CARD_PAD + 'px;gap:' + COL_GAP + 'px' });
   row.append(h('span', { cls: 'pl', style: 'width:' + cols.a + 'px' + (cols.a ? '' : ';display:none') }, r.inP ? labelOf(r.inP) : ''));
-  const cell = k ? valueCell(k, c, r.inP ? 'in' : 'out', p[1], z) : h('span', {});
+  const cell = k ? valueCell(k, c, rowSide(r, k, c), p[1], z) : h('span', {});
   cell.style.flex = '1'; cell.style.justifyContent = 'flex-end'; row.append(cell);
   row.append(h('span', { cls: 'pl r', style: 'width:' + cols.b + 'px' + (cols.b ? '' : ';display:none') }, r.outP ? labelOf(r.outP) : ''));
   return row;
@@ -4273,7 +4279,7 @@ const AS_BUILT = [
 
 // ---------- Spec notes: draft rules (S) and questions (Q) ----------
 const NOTES = [
-  ['V1 Value cells (proposal, Sylvain 2026-12-26; not in the app yet).', true, 'A card is a view of the scene: each port stands for an item’s channel, a step value (op<id>.<key>) or a piece’s input, and its cell shows that very value, the one Properties shows. An expanded card has three columns whose widths fit their content: the input’s name (when the row has an input), the value, the output’s name (when it has an output); the card is as wide as the three together (or its title, if wider). A channel that is both an input and an output sits on one row, the two names facing each other with the value between them. A port named node.port shows only port (op102.inset shows inset; a group port shows its source’s port name). A free input’s cell edits the value (drag, or click and type; Enter keeps, Esc cancels; one undo step, the same command as Properties), a wired input shows what it receives, greyed, “(driven)”, an output shows its value. Mesh, selection and falloff ports have no cell, a mesh output shows its polys. Compact cards have none (edit in Properties); under 70% zoom a cell is plain text. Same on the rig and in the Mesh Stack. The side panel lists the selected item’s channels with the same cells. Open: cells in a downward flow (no rows there today).'],
+  ['V1 Value cells (Sylvain 2026-12-26; in the spec: NG-17b, NG-90, NG-91, NG-94, NG-95; not in the app yet).', false, 'A card is a view of the scene: each port stands for an item’s channel, a step value (op<id>.<key>) or a piece’s input, and its cell shows that very value, the one Properties shows. An expanded card has three columns whose widths fit their content: the input’s name (when the row has an input), the value, the output’s name (when it has an output); the card is as wide as the three together (or its title, if wider). A channel that is both an input and an output sits on one row, the two names facing each other with the value between them. A port named node.port shows only port (op102.inset shows inset; a group port shows its source’s port name). A free input’s cell edits the value (drag, or click and type; Enter keeps, Esc cancels; one undo step, the same command as Properties), a wired input shows what it receives, greyed, “(driven)”. Only a wired input blocks editing: an output row of an item channel or a step value edits it too (its wires follow); a computed output (a piece’s result) only shows its value. A channel can be both an input and an output on one node (NG-17b, Q39 reversed): its two ports share a row. Mesh, selection and falloff ports have no cell, a mesh output shows its polys. Compact cards have none (edit in Properties); under 70% zoom a cell is plain text. Same on the rig and in the Mesh Stack. The side panel lists the selected item’s channels with the same cells. Open: cells in a downward flow (no rows there today).'],
   ['S1 Tabs.', false, 'A tab is a page or graph you opened: a rig page (Workspace is there by default, and your own pages) or a Mesh Stack. Every tab has, in this order, a pin button, its name and a close button. Tabs look like the app’s other panel tabs (blue line and blue name on the active one), and you drag them to reorder. + at the end opens a rig page or a stack. A tab goes away only when you click its close button; closing it never changes what it showed. Entering a group stays in the same tab, with the breadcrumb to come back out. (Sylvain, 2026-12-19.)'],
   ['S1a Pinned and unpinned tabs.', false, 'A pinned tab keeps what it shows until you close it. Picking a mesh that has a Mesh Stack in the Items list (scene tree) brings forward the tab already showing that stack, if there is one (never two tabs on the same stack or page). Otherwise it replaces what the unpinned stack tab shows, or opens in a new unpinned tab if there is none. Pinned tabs never change. An unpinned stack tab shows only while its item is selected: picking another item in the Items list (or nothing) closes it. Picking a node in a graph selects its item but changes no tab. There is at most one unpinned stack tab: unpinning one pins the other. + opens a new pinned tab, unless the active tab is unpinned and of the same kind, which then takes the new content. Double-clicking a mesh or a linked mesh in a graph opens its stack the same way as the Items list. There is no separate Follow selection switch any more. (Sylvain, 2026-12-19.)'],
   ['S2 Free layout.', false, 'Every node on a stack level can be moved anywhere, Base Mesh and Result included. Places are saved with the stack, and a move is one undo step, as on the rig (NG-141). (Sylvain, 2026-12-19.)'],

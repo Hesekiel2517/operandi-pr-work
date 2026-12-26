@@ -1,6 +1,6 @@
 # Node graphs: glossary and data model
 
-**Draft 22, 2026-12-25** (a port follows its channel: deleted with it, renamed with it, NG-17a; rig → mesh wires are rig links, drawn on both levels, NG-35; **Draft 21, 2026-12-21**: a channel is mapped from its menu in Properties and the Channels list too, NG-17c, NG-178c; **Draft 20, 2026-12-20**: each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
+**Draft 23, 2026-12-26** (a channel can be both an input and an output on one node, NG-17b; **Draft 22, 2026-12-25**: a port follows its channel: deleted with it, renamed with it, NG-17a; rig → mesh wires are rig links, drawn on both levels, NG-35; **Draft 21, 2026-12-21**: a channel is mapped from its menu in Properties and the Channels list too, NG-17c, NG-178c; **Draft 20, 2026-12-20**: each nodegraph keeps its own orientation, the domain defaults move to Preferences, switching re-arranges, NG-40a, NG-44; group A decided by Jason: Q6, Q7; Q32 to Q35 settled; assemblies proposed; Q42, Q44, Q45 settled; nodegraph ports, NG-64..69; Q38 settled: several nodes for one target; Q39, Q40 settled; mapping works like group ports; Q1d, Q1e, Q2, Q3, Q5 settled: curve type, one mesh per wire, free: keys, array inputs, locked rig wires; Q1, Q1b, Q1c settled: Euler rotation, T/R/S matrix split, colours and UVs are vectors; Q43 settled; reference nodes: deleting one never deletes its target; moving nodes in and out of groups; every port typed; composed / decomposed ports; domain types for meshes and tools; groups; nodes as views of targets; the user-built channel mapping; orientation-free layout). Part of the node graph specification. It defines
 the words and the structure every Operandi node graph shares (rig
 Schematic, material board, imported material graphs, and future levels
 such as procedural modelling). UI and interaction come in later pages.
@@ -178,12 +178,14 @@ targets its nodes may reference.
   and level, in the same undo step as its links; renaming it renames
   the port. A mapped channel that is gone some other way (a step deleted
   from the Mesh Stack list, a script's channel removed) shows no port; its saved entry is dropped the next time that node's ports change, and `graph.map … as:none` removes it outright.
-- **NG-17b** **One direction per channel per node.** Mapping the same
-  channel as both an input and an output on one node would read a value
-  the graph is driving: it's refused with the reason ("pos is already an
-  input here: reading it back would make a loop"). Decided (Sylvain,
-  2026-12-13, Q39); a "rest value" output can be added later if a real
-  need appears.
+- **NG-17b** **A channel can be both an input and an output on one
+  node** (Sylvain, 2026-12-26; replaces the refusal decided 2026-12-13,
+  Q39). Its input sets the channel and its output gives the value that
+  results: what the input receives while it's wired, else the channel's
+  own value. On an expanded node the two ports share **one row**, facing
+  each other with the value between them (page 03, NG-90). A wire that
+  would bring that output back into that input, directly or through
+  other nodes, is a loop and is refused like any loop (NG-32).
 - **NG-17c** **Mapping and unmapping work like group ports** (Sylvain,
   2026-12-13, Q40; NG-54, NG-128a, NG-217). A channel is mapped by dropping a
   wire on the node's add connector or by its hover "+" (page 04,
