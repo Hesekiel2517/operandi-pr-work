@@ -843,7 +843,7 @@ impl Stepper {
         }
         if let (Some(mpms), Some(cloths)) = (&self.mpms, &mut self.cloths) {
             cloths.push_by_grains(mpms.take_cloth_grains());
-            cloths.weigh_by_grains(mpms.take_cloth_grain_masses());
+            cloths.weigh_by_grains(mpms.take_cloth_grain_masses(), mpms.take_cloth_grain_flow());
         }
         let Some(world) = &self.cloths else {
             return;

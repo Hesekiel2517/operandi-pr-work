@@ -344,6 +344,9 @@ pub(crate) struct ClothWorld {
     /// How much of the material leant on each point, kg
     /// (`weigh_by_grains`).
     grain_mass: Vec<(ClothId, u32, f32)>,
+    /// How the material moved where it met each cloth point in that
+    /// frame, m/s (`weigh_by_grains`).
+    grain_flow: Vec<(ClothId, u32, [f32; 3])>,
     /// The cloths that meet other cloths (`cloth_cloth.rs`), and what
     /// they pushed on each other this frame, per cloth, point and impulse.
     sheets: Vec<crate::flip_cloth::ClothSheet>,
@@ -480,6 +483,7 @@ impl ClothWorld {
             pressed: Vec::new(),
             grains: Vec::new(),
             grain_mass: Vec::new(),
+            grain_flow: Vec::new(),
             sheets: crate::flip_cloth::ClothSheet::meeting(&setup.cloths),
             between: Mutex::new(Vec::new()),
             between_mass: Mutex::new(BTreeMap::new()),
@@ -494,9 +498,16 @@ impl ClothWorld {
 
     /// How much material leant on each cloth point in that frame, kg
     /// (`cloth_grains.rs`): the point carries that along. Points left out
-    /// are laden by what their push would hold up.
-    pub fn weigh_by_grains(&mut self, masses: Vec<(ClothId, u32, f32)>) {
+    /// are laden by what their push would hold up. `flow`: how the
+    /// material moved where it met each point (m/s): no push takes a point
+    /// past it.
+    pub fn weigh_by_grains(
+        &mut self,
+        masses: Vec<(ClothId, u32, f32)>,
+        flow: Vec<(ClothId, u32, [f32; 3])>,
+    ) {
         self.grain_mass = masses;
+        self.grain_flow = flow;
     }
 
     /// What the liquids' pressure did to the cloth in the frame about to
@@ -579,6 +590,8 @@ impl ClothWorld {
             let grains = (Grains::of(
                 (&self.grains, &pushed),
                 (&self.grain_mass, &leant),
+                &self.grain_flow,
+                (&run.mass, &cloth.velocities),
                 (run.desc.id, n),
                 fall,
                 self.frame_seconds,

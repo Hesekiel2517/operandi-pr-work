@@ -21,6 +21,11 @@
 //! where the load a push would hold up was far more than the mass behind
 //! it, and a sheet dropped on resting sand fell through the bed.
 //!
+//! The material stops at the cloth as it was at the slice's start, so a
+//! point it meets keeps meeting it, substep after substep: what a push
+//! does beyond holding up the point's load moves the laden point no faster
+//! than the fastest stop the material made there.
+//!
 //! Own design, provisional: the material meets the cloth where it was at
 //! the slice's start.
 //! XPBD cloth (one projection per spring and substep) gives under a point
@@ -59,10 +64,14 @@ pub(super) struct Grains {
 impl Grains {
     /// The pushes on cloth `id` with `n` points, from material in `all`
     /// and from other cloths in `cloths`; `None` when there is none.
+    /// `flow`: how the material moved where it met each point (m/s);
+    /// `own`, `moving`: the cloth's own point masses (kg) and velocities.
     /// `gravity`: on the cloth, `frame_seconds`: the frame's length.
     pub fn of(
         (all, cloths): (&[PointPush], &[PointPush]),
         (sand, others): (&[PointMass], &[PointMass]),
+        flow: &[PointPush],
+        (own, moving): (&[f32], &[[f32; 3]]),
         (id, n): (ClothId, usize),
         fall: Vector,
         frame_seconds: f32,
@@ -113,7 +122,7 @@ impl Grains {
         // whole, a push across a sloping sheet lifted it as well (`apply`
         // takes gravity off the weight), which shook a hammock under a heap
         // apart once the push came every slice (`stepper_slices.rs`).
-        let weight = (push.iter().enumerate())
+        let weight: Vec<f32> = (push.iter().enumerate())
             .map(|(i, j)| {
                 let held = match down == Vector::ZERO {
                     true => j.length() / per_kg,
@@ -129,6 +138,43 @@ impl Grains {
                 }
             })
             .collect();
+        let mut met = vec![None; n];
+        for (cloth, p, v) in flow {
+            if *cloth == id && (*p as usize) < n {
+                met[*p as usize] = Some(Vector::from_array(*v));
+            }
+        }
+        let drop = fall * frame_seconds;
+        for (i, p) in push.iter_mut().enumerate() {
+            let (Some(load), Some(flow)) = (known(i), met[i]) else {
+                continue;
+            };
+            // The material holds the cloth still while it steps: a point
+            // meeting it again every substep, it hands over every substep's
+            // stop, though the point would have stopped after the first. On
+            // the mass that leant on it, a light point then took many
+            // times the speed it met the material with, the other way, and
+            // next slice the material stopped it again harder: a thin
+            // ribbon on snow sprang off at 150 m/s. So along the push, the
+            // push and gravity together take the laden point no further
+            // than the material's own velocity there, as two masses that
+            // meet and stop: a point at rest stays held up, one that lands
+            // stops on the heap.
+            let rest = *p - fall * (weight[i] * frame_seconds);
+            let size = rest.length();
+            if size <= TINY {
+                continue;
+            }
+            let along = rest / size;
+            let mass = load + own.get(i).copied().unwrap_or(0.0);
+            let v = moving
+                .get(i)
+                .map_or(Vector::ZERO, |v| Vector::from_array(*v));
+            let most = ((flow - v - drop).dot(along) * mass).max(0.0);
+            if size > most {
+                *p -= along * (size - most);
+            }
+        }
         for (p, h) in push.iter_mut().zip(hit) {
             *p += h;
         }

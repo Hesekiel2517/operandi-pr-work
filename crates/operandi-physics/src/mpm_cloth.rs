@@ -83,22 +83,28 @@ impl MpmWorld {
         // About a point's radius: the points rest this far off the sheet.
         let band = TOUCH_BAND * run.desc.spacing;
         // Every point on its own: all cores; the sums below go in order.
-        let hits: Vec<Option<Hit>> = (&mut s.x[..], &mut s.v[..], from)
+        let hits: Vec<Option<(Hit, Vector)>> = (&mut s.x[..], &mut s.v[..], from)
             .into_par_iter()
             .with_min_len(POINTS_PER_TASK)
             .map(|(x, v, a)| {
+                let was = *v;
                 (walls.stop_with(*a, (x, v), dt, friction))
                     .or_else(|| walls.touch(*a, (x, v), (dt, band, friction)))
+                    .map(|hit| (hit, was))
             })
             .collect();
         // The material on each cloth point this substep: what the cloth
         // carries along with it (`cloth_grains.rs`).
         let mut leaning: std::collections::BTreeMap<(u32, u32), f32> = Default::default();
-        for hit in hits.iter().flatten() {
+        let mut flow = self.grain_flow.lock().unwrap_or_else(|e| e.into_inner());
+        for (hit, was) in hits.iter().flatten() {
             for (p, w) in hit.points.iter().zip(hit.weights) {
                 *leaning.entry((hit.sheet, *p)).or_default() += w * run.mass;
+                let at = flow.entry((hit.sheet, *p)).or_insert((Vector::ZERO, 0.0));
+                *at = (at.0 + *was * (w * run.mass), at.1 + w * run.mass);
             }
         }
+        drop(flow);
         let mut most = self.grain_mass.lock().unwrap_or_else(|e| e.into_inner());
         for (at, m) in leaning {
             let was = most.entry(at).or_default();
@@ -106,7 +112,7 @@ impl MpmWorld {
         }
         drop(most);
         let mut grains = self.grains.lock().unwrap_or_else(|e| e.into_inner());
-        for hit in hits.into_iter().flatten() {
+        for (hit, _) in hits.into_iter().flatten() {
             // What the point lost the cloth gains.
             let push = -hit.change * run.mass;
             for (p, w) in hit.points.iter().zip(hit.weights) {
@@ -130,6 +136,19 @@ impl MpmWorld {
         let all = std::mem::take(&mut *self.grain_mass.lock().unwrap_or_else(|e| e.into_inner()));
         (all.into_iter())
             .filter_map(|((s, p), m)| Some((self.sheets.get(s as usize)?.cloth, p, m)))
+            .collect()
+    }
+
+    /// How the material moved where it met each cloth point this frame,
+    /// per cloth and point: its mean velocity over the stops there (m/s),
+    /// by mass.
+    pub fn take_cloth_grain_flow(&self) -> Vec<(ClothId, u32, [f32; 3])> {
+        let all = std::mem::take(&mut *self.grain_flow.lock().unwrap_or_else(|e| e.into_inner()));
+        (all.into_iter())
+            .filter(|(_, (_, m))| *m > 0.0)
+            .filter_map(|((s, p), (v, m))| {
+                Some((self.sheets.get(s as usize)?.cloth, p, (v / m).to_array()))
+            })
             .collect()
     }
 
