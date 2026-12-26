@@ -6,6 +6,7 @@
 //! Each tool's rows edit its `Parameters`; the rows every live tool shares
 //! sit around them: the title, the selected camera or light's channels (CL-14), Negative Scale (IT-04/05) and the
 //! Drop / Cancel buttons. One publish hands all of it to the editor.
+use crate::element_states_ui::element_states;
 use crate::form::Unit;
 use crate::tool_form::{self as tf, ToolFields, ToolForm};
 use crate::*;
@@ -151,6 +152,7 @@ impl ToolFields for LiveFields {
         if app.is_uv_view(app.active_view) && operandi_core::uv_pipe::supports_tear_off(tool) {
             uv_transform_options(app, tool, &mut f);
         }
+        element_states(app, &mut f);
         live_footer(app, &mut f);
         f
     }

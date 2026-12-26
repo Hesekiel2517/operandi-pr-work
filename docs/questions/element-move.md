@@ -26,3 +26,5 @@
   drawn with. The offset is added in the mesh's own units.
 - **EMV-Q17 (open).** Which normals show as lines with Edit: ours, the held
   element's.
+- **EMV-Q18 (open).** Saving under a name that exists: ours replaces that state,
+  as our other Tool States do.

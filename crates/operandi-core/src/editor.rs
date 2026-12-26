@@ -38,6 +38,7 @@ mod script_items;
 mod tool;
 pub mod tool_memory;
 mod transform_stack_edit;
+pub mod tweak_states;
 
 /// The Transform tool's batch 4 options (switches, hands-on rows).
 pub use crate::transforms::transform_options;

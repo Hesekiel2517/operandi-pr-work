@@ -71,6 +71,10 @@ impl Editor {
             | Command::SurfaceStateRecall(_)
             | Command::SurfaceStateRename(_)
             | Command::SurfaceStateDelete) => self.dispatch_surface(cmd)?,
+            cmd @ (Command::TweakStateSave(_)
+            | Command::TweakStateRecall(_)
+            | Command::TweakStateRename(_)
+            | Command::TweakStateDelete) => self.dispatch_tweak_state(cmd)?,
             Command::ArmBridge => self.arm_bridge()?,
             Command::ConfigureBridge(p) => self.configure_bridge(p)?,
             Command::ResetBridge => self.configure_bridge(Default::default())?,

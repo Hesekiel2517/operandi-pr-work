@@ -49,6 +49,7 @@ impl Editor {
         // never its last amounts.
         self.presets
             .reset_amounts(&crate::tool_memory::preset_amounts_of(t));
+        self.unpick_tweak_state();
         self.multi_extrude = None;
         // Several active meshes: the tool starts on each (multi_tools.rs).
         if let Some(targets) = Self::tool_mesh_targets(t, &self.scene) {

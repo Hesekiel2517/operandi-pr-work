@@ -46,6 +46,13 @@ the edge or polygon. Click another element to move the handle there.
 
 **Morph** and **Normal** work with **Range** at 0 and no added falloff.
 
+## Tool States
+
+Keep settings you use often under a name. **Save** asks for the name; pick it in
+the **Tool State** list to bring the settings back. **Reset** returns to the
+picked state's values, or to the starting ones with **(none)**. **Position** is
+not part of a state. States are kept between launches.
+
 ## Adding a falloff
 
 Pick one in the **Falloff** menu and it works on top of **Range**. Its own
