@@ -1204,7 +1204,9 @@ Added 2026-11-14, the maintainer's OK.
 - **UIC-334** **Tips** is a floating window of its own kind: one picture,
   a title and one or two sentences, with the arrows and "1 of 4" at the
   bottom center, **Don't show this again** at the bottom right, and **Try
-  It** at the bottom left when there is something to open. It opens by
+  It** at the bottom left when there is something to open. A small **Star Us
+  on GitHub** link sits at the right of the title on every tip, never as a
+  pop-up or a badge (2026-12-26). It opens by
   itself at launch, last: after the first frame, the recovery question, the
   crash prompt and the update question, and never on top of another. Each
   launch shows the next tip. The checkbox stops that, but a tip marked as

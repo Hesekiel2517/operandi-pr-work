@@ -1058,8 +1058,7 @@ pub(crate) fn op_icon(id: &str) -> Option<crate::icons::Icon> {
         | "curve.star.item" => "bezier-curve",
         "curve.extrude.item" => "sketch-extrude",
         "curve.sweep" | "laceGeom" => "curve-extrude",
-        // Placeholder icon: cable.grow (borrowed until a studio icon).
-        "cable.grow" => "curve",
+        "cable.grow" => "cable-grow",
         "cable.sim" => "cable-sim",
         "cable.geometry" => "cable-geometry",
         "curve.clone.item" | "pen.clone.item" | "scatter.clone.item" => "clone",

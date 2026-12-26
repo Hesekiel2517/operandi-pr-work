@@ -35,7 +35,13 @@ impl Operandi {
     }
     /// The plane a shape is drawn on and its centre, in the shapes' axes.
     pub(crate) fn shape_plane(&self) -> (u8, DVec3) {
-        if self.editor.scene.workplane.fixed {
+        if self.camera.turned().is_some() {
+            // Front, Left and the others draw square to the view (WP-98).
+            // Counted in the shapes' axes, which stand up with an unturned
+            // plane that faces sideways; the view's don't.
+            let axes = DMat3::from_mat4(self.shape_frame());
+            (self.camera.plane_faced(axes), DVec3::ZERO)
+        } else if self.editor.scene.workplane.fixed {
             (OWN_GROUND, DVec3::ZERO)
         } else {
             (self.actual_plane(), self.workplane_center())

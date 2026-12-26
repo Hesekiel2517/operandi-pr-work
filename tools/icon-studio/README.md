@@ -463,7 +463,7 @@ scripts/render-icons.sh --install --samples 512 tools/icon-studio/icons/{preset-
 
 ## Physics, cables and point items
 
-Eighteen icons for the physics items, the cable, screw and ocean steps, the
+Twenty icons for the physics items, the cable, screw and ocean steps, the
 point items and the propagate commands (maintainer's picks, 2026-12-26;
 UIC-22, UIC-23, UIC-139). Colours follow Gold & Ice: violet for procedural
 items and steps, and on the two toolbox commands gold for the source, ice

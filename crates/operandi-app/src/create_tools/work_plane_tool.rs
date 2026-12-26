@@ -259,6 +259,9 @@ impl Operandi {
     /// The point of the current work plane under the pointer.
     fn work_plane_tool_point(&self, pos: Pos2, r: Rect) -> Option<DVec3> {
         let plane = self.current_workplane();
+        if self.camera.turned().is_some() {
+            return self.work_point(pos, r, self.actual_plane(), plane.center);
+        }
         let normal = plane.normal();
         // The major planes round to the grid as other tools' points do.
         for (major, axis) in [(0, DVec3::Y), (1, DVec3::X), (2, DVec3::Z)] {
