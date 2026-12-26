@@ -105,6 +105,28 @@ Unless a line says otherwise: 30 fps, gravity off for force tests, balls of
   +Z. Not imported yet: Operandi's start spin is rad/s, and the import
   doesn't know the body's inertia (see Q14).
 
+- **LXOD-Q26 (answered 2026-12-26, measured).** A falloff hangs on a
+  force through the `forceFalloff` graph (falloff to force). A Radial
+  Falloff with its usual Smooth decay weighs a Linear force of 0.25 N on
+  a 1 kg body by 1 - (3t² - 2t³), t the distance from the falloff's own
+  centre over its radius (1 m: 1, 0.896, 0.648, 0.5, 0.352, 0.104, 0.007
+  and 0 at 0, 0.2, 0.4, 0.5, 0.6, 0.8, 0.95 and 1.2 m). Its Strength
+  scales the weight (0.5: 0.448 and 0.176 at 0.2 and 0.6 m), Invert gives
+  1 - weight (0.104, 0.648, and 1 outside), and moving it moves where the
+  force is full. Power and Gaussian decay weigh differently (0.96 and 0.74,
+  0.95 and 0.61 at 0.2 and 0.6 m). Imported as Operandi's Sphere falloff
+  with the Smooth curve, its Strength folded into the force's, for a
+  round Radial Falloff of Smooth decay and no core; a Linear or Drag
+  force moves to the falloff's centre (where they are doesn't change
+  their push), a Radial force only maps when the falloff sits on its
+  centre. Every other falloff leaves its force out, reported.
+- **LXOD-Q27 (measured 2026-12-26).** A body made of two separate cubes
+  with the Multi Hull shape falls and lands as one body; with Glue
+  Strength -1, 0, 0.01, 1 and 100 it never came apart in a 1.15 m drop
+  onto a static floor. What Glue does needs another setup (open);
+  imported as before: Multi Hull as Convex Decomposition, glue strengths
+  reported.
+
 ## Not measured (open; left out and listed in the import report)
 
 - **LXOD-Q11 (measured 2026-12-26, no Operandi counterpart).** Wind
@@ -142,5 +164,5 @@ Unless a line says otherwise: 30 fps, gravity off for force tests, balls of
 - **LXOD-Q18 (open).** Not read at all yet: soft bodies' settings (their
   cached points play, Q20), dynamic curves, shatter, compounds and glue,
   stickiness, Affected by Gravity (Operandi has Gravity Scale now),
-  continuous impulses, Curve Force, falloffs (Q24 covers the constraint
-  types).
+  continuous impulses, Curve Force, falloffs other than a round Smooth
+  Radial Falloff (Q24 covers the constraint types, Q26 falloffs).
