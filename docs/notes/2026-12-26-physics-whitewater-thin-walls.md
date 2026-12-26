@@ -28,6 +28,8 @@
   its start now passes a wall goes back too (`keep_off_walls`). Test:
   `a_thin_walled_glass_holds_a_crowd_of_sticky_particles` (6,432 of
   8,000 out of a closed thin can without it, none with it).
-  Not done: the graphics card's particle step still has the old test.
+  The graphics card's particle step needs no change: a system steps
+  there only without Keep Apart, values or a mesh collider
+  (`particle_world.rs` `on_gpu`), so it never meets a thin wall.
 - Showcase probe "beer": its head bubbles emit from the foam; 41,000 of
   its 60,000 were outside the glass and falling, so the budget ran out.
