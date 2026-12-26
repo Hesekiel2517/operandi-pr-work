@@ -10,8 +10,8 @@
      Group's board and a Node Material layer's graph. Standalone: open this
      file in a browser. "As built" (right panel) lists where the domains
      still differ; "Spec notes" the draft rules it illustrates. Features
-     not here yet are listed in As built B20 (node-graph-mockup.html keeps
-     them meanwhile). -->
+     not built in the app yet are listed in As built B20; the first rig
+     mockup (node-graph-mockup.html) is in Git history. -->
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#1b1c1f;color:#e4e5e8;font:13px Inter,system-ui,sans-serif;overflow:hidden}
@@ -247,7 +247,7 @@ kbd{font:11px ui-monospace,monospace;padding:0 4px;border:1px solid #4a4d55;bord
   <div class="tabs" id="tabs"></div>
   <div class="crumbbar">
     <div class="crumb" id="crumb"></div>
-    <div style="color:#8a8c93;font-size:12px"><a id="prefs-open" href="#" style="color:#f2a33a">Preferences…</a> · Reference mockup: the node graph as the app draws it today · older <a href="node-graph-mockup.html" style="color:#f2a33a">rig mockup</a> (nested groups, several nodes per item)</div>
+    <div style="color:#8a8c93;font-size:12px"><a id="prefs-open" href="#" style="color:#f2a33a">Preferences…</a> · Reference mockup: the node graph as the app draws it today</div>
   </div>
   <div class="main">
     <div class="items" id="itemsbox"><h4>Items</h4><div id="items"></div></div>
@@ -1166,7 +1166,7 @@ function initial() {
     active: 'rig:1',
     item: null,
     stacks: { cube, sphere, torus },
-    rig: { nodes: { cube: { x: 420, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 260 }, null: { x: 200, y: 160 }, aim: { x: 800, y: 120 }, camera: { x: 1020, y: 120 }, light: { x: 240, y: 420 } }, open: {}, off: {}, mapped: { cube: { ins: ['op' + bevel.key.slice(3) + '.inset'], outs: [] } }, wires: [['null', 'pos', 'cube', 'pos'], ['null', 'pos.X', 'cube', 'op' + slice.key.slice(3) + '.count'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked'], ['null', 'pos', 'light', 'pos']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h', groups: [{ id: 1, name: 'Camera Rig', members: ['aim', 'camera'], closed: false, kept: [], names: {}, order: [], feeds: [] }], elbows: {}, raised: {}, inside: null, ngports: [{ id: 90, name: 'Target', global: false, src: ['null', 'pos'], recv: { x: 450, y: 330 }, gives: [{ id: 91, x: 160, y: 470, feeds: [['light', 'pos']] }] }] },
+    rig: { nodes: { cube: { x: 420, y: 160 }, sphere: { x: 40, y: 40 }, torus: { x: 40, y: 260 }, null: { x: 200, y: 160 }, aim: { x: 800, y: 120 }, camera: { x: 1330, y: 120 }, light: { x: 240, y: 420 } }, open: {}, off: {}, mapped: { cube: { ins: ['op' + bevel.key.slice(3) + '.inset'], outs: [] } }, wires: [['null', 'pos', 'cube', 'pos'], ['null', 'pos.X', 'cube', 'op' + slice.key.slice(3) + '.count'], ['cube', 'world', 'aim', 'target 1'], ['aim', 'out', 'camera', 'world', 'locked'], ['null', 'pos', 'light', 'pos']], view: { x: 30, y: 40, z: 1 }, display: 'expanded', orient: 'h', groups: [{ id: 1, name: 'Camera Rig', parent: null, members: ['aim'], closed: false, kept: [], names: {}, order: [], feeds: [] }, { id: 2, name: 'Lens', parent: 1, members: ['camera'], closed: false, kept: [], names: {}, order: [], feeds: [] }], elbows: {}, raised: {}, inside: null, ngports: [{ id: 90, name: 'Target', global: false, src: ['null', 'pos'], recv: { x: 450, y: 330 }, gives: [{ id: 91, x: 160, y: 470, feeds: [['light', 'pos']] }] }] },
     // Preferences: one per user, the same for every domain (S10).
     prefs: { domOrient: { Rig: 'h', Stack: 'h' }, sides: 'fixed', dots: 'type', selMode: 'box', mini: true, portLinks: true, safe: 24 },
     selected: [], rigSel: [], side: 'list', recent: [],
@@ -2202,7 +2202,8 @@ function renderRig(canvas) {
   const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
   const inner = [];
   // Open groups' frames behind everything; closed groups as nodes (NG-127, NG-127a).
-  if (S.rig.inside == null) for (const g of groups()) if (!g.closed) rigGroupFrame(layer, g);
+  const shownGroups = groups().filter((g) => g.id !== S.rig.inside && !rigHidden(gKey(g))).sort((x, y) => ancestors(gKey(x)).length - ancestors(gKey(y)).length);
+  for (const g of shownGroups) if (!gClosedNow(g)) rigGroupFrame(layer, g);
   const raised = [];
   for (const [k, , kind] of RIG) {
     if (rigHidden(k)) continue;
@@ -2210,7 +2211,7 @@ function renderRig(canvas) {
     else if (raisedOf(k)) raised.push(k);
     else rigNode(layer, k);
   }
-  if (S.rig.inside == null) for (const g of groups()) if (g.closed) rigClosedGroup(layer, g);
+  for (const g of shownGroups) if (gClosedNow(g)) rigClosedGroup(layer, g);
   if (S.rig.inside != null) rigInsideBars(layer, canvas);
   // The rig's wires end on the nodes' ports, or on an open stack's frame
   // edge: the channel wires, and each mesh into the stacks that read it.
@@ -2240,7 +2241,7 @@ function renderRig(canvas) {
   if (ui.rigBox) { const [a, b] = ui.rigBox; layer.append(h('div', { cls: 'box', style: 'left:' + Math.min(a[0], b[0]) + 'px;top:' + Math.min(a[1], b[1]) + 'px;width:' + Math.abs(a[0] - b[0]) + 'px;height:' + Math.abs(a[1] - b[1]) + 'px' })); }
   if (ui.rigLasso) svg.append(svgEl('polygon', { points: ui.rigLasso.map((q) => q.join(',')).join(' '), stroke: '#f2a33a', 'stroke-width': 1, fill: 'rgba(242,163,58,.08)', 'stroke-dasharray': '4 3' }));
   canvas.append(layer);
-  minimap(canvas, S.rig, [...RIG.filter(([k]) => !rigHidden(k)).map(([k]) => rigRect(k)), ...(S.rig.inside == null ? groups().map((g) => (g.closed ? gClosedRect(g) : Object.assign(gFrame(g) || {}, { frame: true }))).filter((r) => r && r.w) : [])]);
+  minimap(canvas, S.rig, [...RIG.filter(([k]) => !rigHidden(k)).map(([k]) => rigRect(k)), ...groups().filter((g) => g.id !== S.rig.inside && !rigHidden(gKey(g))).map((g) => (gClosedNow(g) ? gClosedRect(g) : Object.assign(gFrame(g) || {}, { frame: true }))).filter((r) => r && r.w)]);
   canvas.append(h('div', { cls: 'help' }, 'Rig page. A mesh node carries its Mesh Stack: ▸ unfolds it here as an open group. The frame takes the node’s place and keeps its ports on its edges (inputs left, outputs right), so the rig’s wires still reach it; the stack is inside, edited like its tab. ▾ folds it back. Double-click a mesh or a frame title to open the stack in its own tab. A rig channel wired to a step value (op<id>.<key>) ends on the mesh node’s port; unfolded, it goes through the frame’s bank on to the step.'));
   canvasEvents(canvas);
 }
@@ -2288,11 +2289,11 @@ function addPiece(kind) {
 function rigWireAt(cx, cy) {
   const [px, py] = toRig(cx, cy), lim = LINK_HIT / S.rig.view.z; let best = null, bd = lim;
   for (const q of rigWires()) {
-    if (q[0] === q[2] || !onPage(q[0]) || !onPage(q[2])) continue;
+    if (q[0] === q[2] || !onPage(q[0]) || !onPage(q[2]) || ngHides(q)) continue;
     const r = rigRoute(q); if (!r) continue;
-    for (const [pts, isMain] of [[rigMainPts(q, r), true], ...(r.inner || []).map((x) => [x, false])]) for (let sg = 0; sg + 1 < pts.length; sg++) {
+    for (const [pts, isMain] of rigLines(q, r)) for (let sg = 0; sg + 1 < pts.length; sg++) {
       const [x1, y1] = pts[sg], [x2, y2] = pts[sg + 1], c = ctrl(x1, y1, x2, y2);
-      for (let t = 0; t <= 1; t += 0.02) { const u = 1 - t; const bx = u * u * u * x1 + 3 * u * u * t * c[0] + 3 * u * t * t * c[2] + t * t * t * x2, by = u * u * u * y1 + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * y2; const dd = Math.hypot(bx - px, by - py); if (dd < bd) { bd = dd; best = Object.assign(q.slice(), { seg: isMain && !r.bar ? sg : -1, at: [px, py] }); } }
+      for (let t = 0; t <= 1; t += 0.02) { const u = 1 - t; const bx = u * u * u * x1 + 3 * u * u * t * c[0] + 3 * u * t * t * c[2] + t * t * t * x2, by = u * u * u * y1 + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t * t * t * y2; const dd = Math.hypot(bx - px, by - py); if (dd < bd) { bd = dd; best = Object.assign(q.slice(), { seg: isMain ? sg : -1, at: [px, py] }); } }
     }
   }
   return best;
@@ -2375,15 +2376,27 @@ function groups() { return S.rig.groups || (S.rig.groups = []); }
 function groupById(id) { return groups().find((g) => g.id === id) || null; }
 function groupOfKey(key) { return String(key).startsWith('group:') ? groupById(+String(key).slice(6)) : null; }
 function groupOf(k) { return groups().find((g) => g.members.includes(k)) || null; }
+function gParent(g) { return g && g.parent != null ? groupById(g.parent) : null; }
+function gChildren(g) { return groups().filter((c) => c.parent === g.id); }
+// The groups round a node or a group, innermost first (graph_groups::ancestors).
+function ancestors(key) { const out = []; let g = groupOfKey(key) ? gParent(groupOfKey(key)) : groupOf(key); while (g && !out.includes(g)) { out.push(g); g = gParent(g); } return out; }
+function gClosedNow(g) { return g.closed && S.rig.inside !== g.id; }
 // Not drawn: inside a closed group, or outside the group gone into (NG-216).
-function rigHidden(k) { const g = groupOf(k); if (S.rig.inside != null) return !g || g.id !== S.rig.inside; return !!(g && g.closed); }
+function rigHidden(k) {
+  const anc = ancestors(k);
+  if (S.rig.inside != null) { const ig = groupById(S.rig.inside); if (ig && k !== gKey(ig) && !anc.includes(ig)) return true; }
+  return anc.some(gClosedNow);
+}
+// Every node inside a group, at any depth.
+function gAllNodes(g) { return [...g.members, ...gChildren(g).flatMap(gAllNodes)]; }
+// Not drawn: inside a closed group, or outside the group gone into (NG-216).
 function nodeLabel(k) { const r = rigItem(k); return r ? r[1] : k; }
 function raisedOf(k) { return vset().C && !!(S.rig.raised || {})[k]; }
 // A group's ports (NG-59): one per source whose wire crosses its edge, plus
 // the ports a drop on a "+" slot kept or a click made (NG-217), in the
 // user's order; a port's name is the user's, else what it's wired to (NG-127e).
 function gPorts(g) {
-  const ins = [], outs = [], inG = (k) => g.members.includes(k);
+  const ins = [], outs = [], inG = (k) => ancestors(k).includes(g);
   for (const q of S.rig.wires) {
     const [a, ap, b, bp] = q; if (!onPage(a) || !onPage(b)) continue;
     const key = a + '|' + ap;
@@ -2404,10 +2417,16 @@ function gWidest(l) { return l.reduce((m, p) => Math.max(m, p.label.length * G_C
 // An open group's frame round its members (schematic_groups.rs frame_rect):
 // a bank on each side, deep enough for the longest name, and a wire's bend
 // of room between a bank with ports and the members.
+// What a frame goes round: its nodes and the groups inside it (as frames
+// or closed nodes), deepest first (schematic_groups.rs rects).
+function gContentBox(g, without) {
+  const rs = g.members.filter((k) => onPage(k) && !(without || []).includes(k)).map((k) => rigRect(k));
+  for (const c of gChildren(g)) { const r = gClosedNow(c) ? gClosedRect(c, without) : gFrame(c, without); if (r) rs.push(r); }
+  return rs.length ? bounds(rs) : null;
+}
 function gFrame(g, without) {
-  const V = vset().V, p = gPorts(g), ms = g.members.filter((k) => onPage(k) && !(without || []).includes(k));
-  if (!ms.length) return null;
-  const b = bounds(ms.map((k) => rigRect(k)));
+  const V = vset().V, p = gPorts(g), b = gContentBox(g, without);
+  if (!b) return null;
   const depth = (l) => (!l.length ? G_MIN : V ? G_ROW : gWidest(l) + 2 * G_PAD), room = (l) => (l.length ? G_ROOM : G_MARGIN);
   const step = V ? Math.max(gWidest(p.ins), gWidest(p.outs)) + G_GAP : G_STEP;
   const din = depth(p.ins), dout = depth(p.outs), need = (Math.max(p.ins.length, p.outs.length) + 1) * step;
@@ -2435,11 +2454,13 @@ function gPortPos(fr) {
 }
 // A closed group: one node at its frame's top-left corner (NG-127a), its
 // dots spread along its edges as on a compact node (NG-77).
-function gClosedRect(g) {
-  const fr = gFrame(g); if (!fr) return null;
-  const V = vset().V, m = Math.max(1, fr.p.ins.length, fr.p.outs.length);
+// A closed group: one node at its content's top-left corner (NG-127a),
+// its dots spread along its edges as on a compact node (NG-77).
+function gClosedRect(g, without) {
+  const b = gContentBox(g, without); if (!b) return null;
+  const p = gPorts(g), V = vset().V, m = Math.max(1, p.ins.length, p.outs.length);
   const w = V ? Math.max(130, 70 * m + 16) : Math.max(130, g.name.length * 7 + 64), hh = V ? HD + 8 : Math.max(32, G_CLOSED_STEP * m + 10);
-  return { key: gKey(g), x: fr.x, y: fr.y, w, h: hh, p: fr.p };
+  return { key: gKey(g), x: b[0], y: b[1], w, h: hh, p };
 }
 function gClosedPortPos(g) {
   const r = gClosedRect(g), V = vset().V, out = { ins: {}, outs: {} }; if (!r) return out;
@@ -2458,39 +2479,58 @@ const rigWid = (q) => q[0] + '|' + q[1] + '>' + q[2] + '|' + q[3];
 // The stretches a rig wire is drawn as (schematic_groups.rs route): out of
 // its source through the frame round it, then into its input through the
 // frame round that; null where it isn't drawn (inside a closed group).
+// One half of group g's port carrying `key`: on its frame (`outer` the
+// outside one, `inner` the members' one), on its closed node, or on the
+// canvas-edge bars while inside it.
+function gHalf(g, key, input, half) {
+  const side = input ? 'ins' : 'outs';
+  if (S.rig.inside === g.id) { const ins = gInside(); const P = ins && ins.pos[side][key]; return P ? P[half] : null; }
+  if (gClosedNow(g)) { const P = gClosedPortPos(g)[side][key]; return P ? P.outer : null; }
+  const fr = gFrame(g); const P = fr && gPortPos(fr)[side][key]; return P ? P[half] : null;
+}
+// The stretches a rig wire is drawn as (schematic_groups.rs route): out of
+// its source through every frame round it the input isn't in, then in
+// through every frame round its input; nothing inside a closed group, and
+// a closed group's node stands for all it holds. `main` is the stretch
+// between the outermost ports, where elbows go.
 function rigRoute(q) {
   try {
-    const [a, ap, b, bp] = q, ga = groupOf(a), gb = groupOf(b), key = a + '|' + ap, ty = portTy(a, ap);
-    const src = () => rigPortPos(a).outs[ap].outer, dst = () => rigPortPos(b).ins[bp].outer;
-    const ins = gInside();
-    if (S.rig.inside != null) {
-      if (!ins) return null;
-      const ia = ga === ins.g, ib = gb === ins.g; if (!ia && !ib) return null;
-      if (ia && ib) return { pts: [src(), dst()], ty };
-      if (ib) return { pts: [ins.pos.ins[key].inner, dst()], ty, bar: true };
-      return { pts: [src(), ins.pos.outs[key].inner], ty, bar: true };
+    const [a, ap, b, bp] = q, key = a + '|' + ap, ty = portTy(a, ap), up = ancestors(a), down = ancestors(b);
+    const ig = S.rig.inside != null ? groupById(S.rig.inside) : null, above = (g) => !!ig && ancestors(gKey(ig)).includes(g);
+    let ends = [rigHidden(a) ? null : (rigPortPos(a).outs[ap] || {}).outer || null];
+    for (const g of up.filter((x) => !down.includes(x))) {
+      if (rigHidden(gKey(g))) continue;
+      if (gClosedNow(g)) ends = [gHalf(g, key, false, 'outer')];
+      else ends.push(gHalf(g, key, false, 'inner'), gHalf(g, key, false, 'outer'));
     }
-    if (ga && ga === gb) return ga.closed ? null : { pts: [src(), dst()], ty };
-    const inner = []; let start, end;
-    if (ga) { if (ga.closed) start = gClosedPortPos(ga).outs[key].outer; else { const pp = gPortPos(gFrame(ga)).outs[key]; inner.push([src(), pp.inner]); start = pp.outer; } } else start = src();
-    if (gb) { if (gb.closed) end = gClosedPortPos(gb).ins[key].outer; else { const pp = gPortPos(gFrame(gb)).ins[key]; inner.push([pp.inner, dst()]); end = pp.outer; } } else end = dst();
-    return { pts: [start, end], inner, ty };
+    const mainAt = ends.length - 1; let done = false;
+    for (const g of down.slice().reverse().filter((x) => !up.includes(x))) {
+      if (above(g)) continue;
+      if (rigHidden(gKey(g))) { done = true; break; }
+      if (gClosedNow(g)) { ends.push(gHalf(g, key, true, 'outer')); done = true; break; }
+      ends.push(gHalf(g, key, true, 'outer'), gHalf(g, key, true, 'inner'));
+    }
+    if (!done && !rigHidden(b)) ends.push((rigPortPos(b).ins[bp] || {}).outer || null);
+    const segs = []; let main = -1;
+    for (let i = 0; i + 1 < ends.length; i += 2) if (ends[i] && ends[i + 1]) { if (i === mainAt && !(ig && (rigHidden(a) || rigHidden(b) || up.includes(ig) !== down.includes(ig)))) main = segs.length; segs.push([ends[i], ends[i + 1]]); }
+    return segs.length ? { segs, main, ty } : null;
   } catch (err) { return null; }
 }
 // A curve through elbows (NG-135c): one wire curve per stretch between points.
 function rigPolyPath(pts) { let d = ''; for (let i = 0; i + 1 < pts.length; i++) { const s = wirePath(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]); d += i ? s.replace(/^M[^C]*/, ' ') : s; } return d; }
-function rigMainPts(q, r) { return r.bar ? r.pts : [r.pts[0], ...((S.rig.elbows || {})[rigWid(q)] || []), r.pts[1]]; }
+function rigMainPts(q, r) { const sg = r.segs[r.main]; return [sg[0], ...((S.rig.elbows || {})[rigWid(q)] || []), sg[1]]; }
+function rigLines(q, r) { return r.segs.map((sg, i) => [i === r.main ? rigMainPts(q, r) : sg, i === r.main]); }
 function drawRigWire(svg, q) {
   if (ngHides(q)) return;
   const r = rigRoute(q); if (!r) return;
-  const col = (T[r.ty] || T.kit)[0], wid = rigWid(q), main = rigMainPts(q, r);
+  const col = (T[r.ty] || T.kit)[0], wid = rigWid(q), lines = rigLines(q, r);
   const wsel = S.rigWire && S.rigWire.join('|') === q.join('|');
-  for (const pts of [main, ...(r.inner || [])]) {
+  for (const [pts] of lines) {
     if (wsel) svg.append(svgEl('path', { d: rigPolyPath(pts), stroke: '#F49C1C', 'stroke-width': 4.5, fill: 'none' }));
-    svg.append(svgEl('path', { d: rigPolyPath(pts), stroke: col, 'stroke-width': 2, fill: 'none', 'stroke-dasharray': q[4] === 'locked' ? '' : '' }));
+    svg.append(svgEl('path', { d: rigPolyPath(pts), stroke: col, 'stroke-width': 2, fill: 'none' }));
   }
-  addArrow(svg, main[0][0], main[0][1], main[1][0], main[1][1], col);
-  if (r.bar) return;
+  const first = lines[r.main >= 0 ? r.main : 0][0]; addArrow(svg, first[0][0], first[0][1], first[1][0], first[1][1], col);
+  if (r.main < 0) return;
   ((S.rig.elbows || {})[wid] || []).forEach((pt, i) => {
     const on = S.rigElbow && S.rigElbow[0] === wid && S.rigElbow[1] === i;
     const c = svgEl('circle', { cx: pt[0], cy: pt[1], r: 4, fill: on ? '#F49C1C' : '#2b2d31', stroke: col, 'stroke-width': 1.5, style: 'pointer-events:all;cursor:move' });
@@ -2527,7 +2567,7 @@ function rigChain(start, downstream) {
 // brings its members (NG-127).
 function rigMovers(k, e) {
   let ids = e.shiftKey ? rigChain(k, !e.metaKey) : S.rigSel.includes(k) ? S.rigSel.slice() : [k];
-  ids = ids.flatMap((m) => (groupOfKey(m) ? groupOfKey(m).members.filter(onPage) : [m]));
+  ids = ids.flatMap((m) => (groupOfKey(m) ? gAllNodes(groupOfKey(m)).filter(onPage) : [m]));
   return [...new Set(ids)];
 }
 function rigDragStart(e, k, ids) {
@@ -2538,49 +2578,68 @@ function rigDragStart(e, k, ids) {
 }
 // Cmd-drag (schematic_group_drag.rs): into the open frame under the dragged
 // node's centre, or out of its own frame; a plain drag only grows the frame.
+// Cmd-drag (schematic_group_drag.rs): into the innermost open frame under
+// the dragged node's centre, or out of its own frame onto the level; a
+// plain drag only grows the frames round it.
 function rigGroupDropTarget(d) {
   if (!d.cmd || groupOfKey(d.k)) return null;
   const keys = d.start.map((q) => q[0]), r = rigRect(d.k), cx = r.x + r.w / 2, cy = r.y + r.h / 2, own = groupOf(d.k);
-  const into = groups().find((g) => g !== own && !g.closed && (() => { const f = gFrame(g, keys); return f && cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h; })());
-  if (into) return { into: into.id, out: own ? own.id : null };
-  if (own) { const f = gFrame(own, keys); if (!f || !(cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h)) return { into: null, out: own.id }; }
-  return null;
+  const under = groups().filter((g) => !gClosedNow(g) && !rigHidden(gKey(g)) && S.rig.inside !== g.id && (() => { const f = gFrame(g, keys); return f && cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h; })());
+  under.sort((x, y) => ancestors(gKey(y)).length - ancestors(gKey(x)).length);
+  const into = under.length ? under[0].id : S.rig.inside;
+  if ((own ? own.id : null) === (into == null ? null : into)) return null;
+  return { into: into == null ? null : into, out: own ? own.id : null, level: !under.length };
 }
 function rigGroupMove(keys, to) {
-  for (const g of groups()) g.members = g.members.filter((m) => !keys.includes(m));
-  if (to != null) groupById(to).members.push(...keys);
-  S.rig.groups = groups().filter((g) => g.members.length);
+  for (const k of keys) {
+    const sub = groupOfKey(k);
+    if (sub) { sub.parent = to; continue; }
+    for (const g of groups()) g.members = g.members.filter((m) => m !== k);
+    if (to != null) groupById(to).members.push(k);
+  }
+  // A group left with nothing in it goes (its parent may follow).
+  let gone = true;
+  while (gone) { const before = groups().length; S.rig.groups = groups().filter((g) => g.members.length || gChildren(g).length); gone = groups().length < before; }
 }
-let groupUid = 2;
+let groupUid = 3;
 // Cmd+G groups the selected nodes, Cmd+Shift+G ungroups a selected group (NG-53).
 function rigGroupKeys(e) {
   if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'g' || !isRig() || cur()) return false;
   e.preventDefault();
   if (e.shiftKey) {
     const g = S.rigSel.map(groupOfKey).find(Boolean); if (!g) { say('', 'Select a group to ungroup it.', true); return true; }
-    begin(); S.rig.groups = groups().filter((x) => x !== g); S.rigSel = g.members.slice(); if (S.rig.inside === g.id) S.rig.inside = null;
-    commit('Ungroup', 'operandi.graph.ungroup group:' + g.id, g.name + ' ungrouped: its nodes stay where they are, its wires are the same (NG-57).'); render(); return true;
+    // Its nodes and groups go to the group round it, or the level.
+    begin(); const up = g.parent ?? null; const back = [...g.members, ...gChildren(g).map(gKey)];
+    for (const c of gChildren(g)) c.parent = up; if (up != null) groupById(up).members.push(...g.members);
+    S.rig.groups = groups().filter((x) => x !== g); S.rigSel = back; if (S.rig.inside === g.id) S.rig.inside = up;
+    commit('Ungroup', 'operandi.graph.ungroup group:' + g.id, g.name + ' ungrouped: what it held goes to ' + (up != null ? groupById(up).name : 'the page') + '; its wires are the same (NG-57).'); render(); return true;
   }
-  const keys = S.rigSel.filter((k) => !groupOfKey(k) && onPage(k));
+  // Selected nodes and groups go into a new group inside the group they share (or the level gone into).
+  const keys = S.rigSel.filter((k) => (groupOfKey(k) ? !rigHidden(k) : onPage(k)));
   if (!keys.length) { say('', 'Select nodes to group them.', true); return true; }
-  begin(); rigGroupMove(keys, null); const g = { id: groupUid++, name: 'Group ' + (groups().length + 1), members: keys, closed: false, kept: [], names: {}, order: [], feeds: [] }; groups().push(g);
-  if (S.rig.inside != null) { /* a group made inside a group stays on the level */ }
+  const parents = [...new Set(keys.map((k) => { const a = ancestors(k)[0]; return a ? a.id : null; }))];
+  const parent = parents.length === 1 ? parents[0] : S.rig.inside;
+  begin(); const g = { id: groupUid++, name: 'Group ' + groupUid, parent, members: [], closed: false, kept: [], names: {}, order: [], feeds: [] }; groups().push(g); rigGroupMove(keys, g.id);
   S.rigSel = [gKey(g)];
-  commit('Group', 'operandi.graph.group nodes:{' + keys.map((k) => RIG_IDS[k] || k).join(',') + '} name:' + g.name, g.name + ' made: a frame round ' + keys.length + ' node(s); the wires crossing its edge show as its ports (NG-53, NG-59). One undo step.'); render(); return true;
+  commit('Group', 'operandi.graph.group nodes:{' + keys.map((k) => RIG_IDS[k] || k).join(',') + '} name:' + g.name, g.name + ' made' + (parent != null ? ' inside ' + groupById(parent).name : '') + ': a frame round ' + keys.length + ' node(s) or group(s); the wires crossing its edge show as its ports (NG-53, NG-59). One undo step.'); render(); return true;
 }
 function gToggle(g) {
   begin(); g.closed = !g.closed; S.rigSel = [gKey(g)];
   commit(g.closed ? 'Close Group' : 'Open Group', 'operandi.graph.groupOpen group:' + g.id + ' workspace:1 open:toggle', g.name + (g.closed ? ' closed: one node, its members hidden; its wires end on its ports (NG-127a).' : ' opened: a frame round its members again.')); render();
 }
 function gGoIn(g) {
-  S.rig.outView = Object.assign({}, S.rig.view); S.rig.inside = g.id; S.rigSel = [];
-  say('operandi.graph.openLevel level:group:' + g.id, 'Inside ' + g.name + ': only its nodes show; its ports are bars along the canvas’s edges. The breadcrumb or Cmd+Up goes back out (NG-216).');
+  S.rig.views = S.rig.views || {}; S.rig.views[S.rig.inside == null ? 'top' : S.rig.inside] = Object.assign({}, S.rig.view);
+  S.rig.inside = g.id; S.rigSel = [];
+  say('operandi.graph.openLevel level:group:' + g.id, 'Inside ' + g.name + ': only what it holds shows; its ports are bars along the canvas’s edges. The breadcrumb or Cmd+Up goes back out (NG-216).');
   render(); act('frameAll');
 }
-function gGoOut() {
-  if (S.rig.inside == null) return false; S.rig.inside = null; if (S.rig.outView) S.rig.view = S.rig.outView;
-  say('operandi.graph.openLevel level:rig', 'Back on the page; it kept its view (NG-82).'); render(); return true;
+// Out to the group round it, or the page, with the view it had (NG-82).
+function gGoTo(id) {
+  S.rig.views = S.rig.views || {}; if (S.rig.inside != null) S.rig.views[S.rig.inside] = Object.assign({}, S.rig.view);
+  S.rig.inside = id; const v = S.rig.views[id == null ? 'top' : id]; if (v) S.rig.view = Object.assign({}, v);
+  say('operandi.graph.openLevel level:' + (id == null ? 'rig' : 'group:' + id), id == null ? 'Back on the page; it kept its view (NG-82).' : 'Inside ' + groupById(id).name + ' (NG-216).'); render();
 }
+function gGoOut() { if (S.rig.inside == null) return false; const g = groupById(S.rig.inside); gGoTo(g ? g.parent ?? null : null); return true; }
 function gSelect(e, g) {
   e.stopPropagation(); ui.ctxHit = true; if (e.button === 2) { e.preventDefault(); return; } if (e.button !== 0) return;
   S.rigWire = null; S.rigElbow = null; const k = gKey(g);
@@ -2656,13 +2715,15 @@ function rigInsideBars(layer, canvas) {
     for (const p of list) { const d = pos[side][p.key]; layer.append(dir === 'in' ? gDot(d.inner, p, 'out', g, null) : gDot(d.inner, p, 'in', g, 'inner')); gBankLabel(layer, d, p, dir, g, V ? fr.step : dir === 'in' ? fr.din : fr.dout, V); }
     gSlot(layer, pos.slot[side], dir, g, V, V ? fr.step : dir === 'in' ? fr.din : fr.dout);
   }
-  canvas.append(h('div', { cls: 'gcrumb' }, h('span', { cls: 'tbx', title: 'Back out (Cmd+Up)', onmousedown: (e) => { e.stopPropagation(); gGoOut(); } }, 'Workspace'), ' › ', h('b', {}, g.name)));
+  const crumb = h('div', { cls: 'gcrumb' }, h('span', { cls: 'tbx', title: 'Back to the page', onmousedown: (e) => { e.stopPropagation(); gGoTo(null); } }, 'Workspace'));
+  for (const a of ancestors(gKey(g)).reverse()) crumb.append(' › ', h('span', { cls: 'tbx', title: 'Out to ' + a.name, onmousedown: (e) => { e.stopPropagation(); gGoTo(a.id); } }, a.name));
+  crumb.append(' › ', h('b', {}, g.name)); canvas.append(crumb);
 }
 // A group port's own wires (a port made by a click, NG-217): from its inner
 // half to the members it feeds.
 function rigGroupFeeds(svg) {
   for (const g of groups()) {
-    if (!(g.feeds || []).length || (g.closed && S.rig.inside !== g.id)) continue;
+    if (!(g.feeds || []).length || gClosedNow(g) || (rigHidden(gKey(g)) && S.rig.inside !== g.id)) continue;
     const ins = S.rig.inside === g.id ? gInside() : null, fr = ins ? ins.fr : gFrame(g); if (!fr) continue;
     const pos = ins ? ins.pos : gPortPos(fr);
     for (const [key, m, mp] of g.feeds) { const P = pos.ins[key], B = rigPortPos(m).ins[mp]; if (!P || !B || rigHidden(m)) continue; svg.append(svgEl('path', { d: wirePath(P.inner[0], P.inner[1], B.outer[0], B.outer[1]), stroke: OR, 'stroke-width': 2, fill: 'none' })); }
@@ -2678,13 +2739,13 @@ function gPortRemove(g, p) {
   begin();
   g.kept = (g.kept || []).filter((x) => x.key !== p.key); g.feeds = (g.feeds || []).filter((f) => f[0] !== p.key);
   let gone = 0;
-  if (!p.kept) { const inG = (k) => g.members.includes(k); const before = S.rig.wires.length; S.rig.wires = S.rig.wires.filter((q) => !(q[0] + '|' + q[1] === p.key && (inG(q[0]) !== inG(q[2])) && q[4] !== 'locked')); gone = before - S.rig.wires.length; }
+  if (!p.kept) { const inG = (k) => ancestors(k).includes(g); const before = S.rig.wires.length; S.rig.wires = S.rig.wires.filter((q) => !(q[0] + '|' + q[1] === p.key && (inG(q[0]) !== inG(q[2])) && q[4] !== 'locked')); gone = before - S.rig.wires.length; }
   commit('', 'operandi.graph.groupPortRemove group:' + g.id + ' port:{' + p.key + '}', 'Port ' + p.label + ' removed from ' + g.name + (gone ? ', with its ' + gone + ' wire(s)' : '') + '. One undo step.'); render();
 }
 // A wire let go on a group port or slot (schematic_group_wire.rs).
 function rigGroupDrop(t, f) {
   const g = groupById(+t.g); if (!g) return;
-  const inG = (k) => g.members.includes(k), inside = S.rig.inside === g.id;
+  const inG = (k) => ancestors(k).includes(g), inside = S.rig.inside === g.id;
   if (t.gslot) {
     if (f.side !== 'out' || f.gport) return say('', 'Drag from an output onto a “+” slot.', true);
     const input = t.gslot === 'in';
@@ -3314,7 +3375,7 @@ window.addEventListener('mouseup', (e) => {
     if (!d.moved && d.shiftClick && !groupOfKey(d.k)) { S.rigSel = S.rigSel.includes(d.k) ? S.rigSel.filter((x) => x !== d.k) : [...S.rigSel, d.k]; ui.before = null; render(); return; }
     if (d.moved && gd) {
       const keys = d.start.map((q) => q[0]); rigGroupMove(keys, gd.into);
-      commit('Move', 'operandi.graph.groupMove nodes:{' + keys.map((k) => RIG_IDS[k] || k).join(',') + '} group:' + (gd.into == null ? 'none' : gd.into), keys.map(nodeLabel).join(', ') + (gd.into != null ? ' moved into ' + groupById(gd.into).name : ' moved out of its group') + ', and placed, in one undo step (Cmd-drag).'); render(); return;
+      commit('Move', 'operandi.graph.groupMove nodes:{' + keys.map((k) => RIG_IDS[k] || k).join(',') + '} group:' + (gd.into == null ? 'none' : gd.into), keys.map(nodeLabel).join(', ') + (gd.into != null ? ' moved into ' + groupById(gd.into).name : ' moved out onto the page') + ', and placed, in one undo step (Cmd-drag).'); render(); return;
     }
     if (d.moved) commit('Move', 'graph.place level:rig page:rig/Workspace nodes:{' + d.start.map((q) => q[0]).join(',') + '}', 'Moved ' + d.start.length + ' node(s) together' + (d.shiftClick ? ' (Shift-drag: ' + (d.cmd ? 'the nodes feeding it' : 'the nodes it feeds') + ', NG-210a)' : '') + ' (layout, one undo step).'); else ui.before = null; render(); return;
   }
@@ -3330,7 +3391,7 @@ window.addEventListener('mouseup', (e) => {
       if (f.side === 'out') ngNewAt(f, d.at); else ui.ngUse = { to: [f.k, f.port], at: d.at, sx: e.clientX - sr.left, sy: e.clientY - sr.top, q: '' };
     } else if (f.gport && t && t.port && t.side === 'in') {
       // A port made by a click feeds a member's input (its own value, NG-56).
-      const g = groupById(f.g); if (!g.members.includes(t.k)) say('', 'A port’s ends must see each other: ' + nodeLabel(t.k) + ' is outside ' + g.name + ' (NG-55).', true);
+      const g = groupById(f.g); if (!ancestors(t.k).includes(g)) say('', 'A port’s ends must see each other: ' + nodeLabel(t.k) + ' is outside ' + g.name + ' (NG-55).', true);
       else { begin(); g.feeds = (g.feeds || []).filter((x) => !(x[1] === t.k && x[2] === t.port)); g.feeds.push([f.gport, t.k, t.port]); commit('Connect', 'operandi.graph.groupPortSet group:' + g.id + ' port:{' + f.gport + '} feeds:{' + t.k + '|' + t.port + '}', 'The port now feeds ' + nodeLabel(t.k) + ' ' + t.port + '. One undo step.'); }
     } else if (f.gport) { say('', 'Drop it on a member’s input.', true); }
     else if (t && (t.gslot || t.gport)) rigGroupDrop(t, f);
@@ -4027,10 +4088,10 @@ const AS_BUILT = [
   ['B14 Toolbar.', 'Rig: every group. Mesh Stack: Arrange, Fit, the zoom; Flow, Mode, Select, Pin, Show greyed. Presets: Arrange, Select (ng-level-shell), Fit, the zoom, Start; the rest greyed. Material: every group greyed, no zoom readout, Follow selection.'],
   ['B15 Menus.', 'Rig node: Math operations or Edit Expression…, Delete Piece, Select, Remove from Page, Cancel; background: Add Note, Rename / Clear / Delete Workspace, Cancel. Mesh Stack node: Add Step After…, Freeze, Duplicate and Freeze, Delete (Freeze All on Result, Go In / Unlink on a linked mesh), Cancel. Material box: Delete Node, Remove from Page, Hide Node, Split / Join Output, Open; background: Add ▸ (Texture, Input, Color, Value, Adjust), Add to Page, Show All. Presets: Add a layer, Cancel.'],
   ['B16 Wires both ways.', 'Rig and material board: drag from an output or an unwired input. Mesh Stack: from either end. Presets: every drag refuses.'],
-  ['B17 Groups (schematic_groups.rs, NG-53..59, NG-127, NG-216, NG-217).', 'Open: a dashed frame round its members, its title chip outside (▾, name, go-in mark), a bank on each side with a port per source whose wire crosses the edge, named after what it is wired to; wires go out through the ports. A “+ input” / “+ output” slot takes a drop (a port carrying that output) or a click (an empty port with its own value). Closed: one node at the frame’s top-left with the double contour, IN / OUT + buttons. Cmd+G groups, Cmd+Shift+G ungroups, a double-click on the title or the closed node opens or closes it; dragging the chip moves the members. A plain drag grows the frame; a Cmd-drag moves a node in (“drop to move in”) or out (“drop to move out”) in one undo step. The go-in mark shows only the members, the ports as bars along the canvas edges; the breadcrumb or Cmd+Up goes back with the old view. A selected group’s properties sit at the top right: name, ports with ▲ ▼ ✕, an own value.'],
+  ['B17 Groups (schematic_groups.rs, NG-53..59, NG-127, NG-216, NG-217).', 'Groups nest: a frame holds nodes and groups, a wire goes out through every frame round its source and in through every frame round its input, and a closed group stands for all it holds. Open: a dashed frame round its members, its title chip outside (▾, name, go-in mark), a bank on each side with a port per source whose wire crosses the edge, named after what it is wired to; wires go out through the ports. A “+ input” / “+ output” slot takes a drop (a port carrying that output) or a click (an empty port with its own value). Closed: one node at the frame’s top-left with the double contour, IN / OUT + buttons. Cmd+G groups, Cmd+Shift+G ungroups, a double-click on the title or the closed node opens or closes it; dragging the chip moves the members. A plain drag grows the frame; a Cmd-drag moves a node into the innermost open frame under it (“drop to move in”) or out onto the level (“drop to move out”) in one undo step; Cmd+G inside a group makes the new one there, Cmd+Shift+G gives what it held to the group round it. The go-in mark shows only what the group holds, its ports as bars along the canvas edges; the breadcrumb lists every group round it, Cmd+Up goes out one level, each level keeping its view. A selected group’s properties sit at the top right: name, ports with ▲ ▼ ✕, an own value.'],
   ['B18 Elbows, chains, Replace Wire, compact expand, minimap.', 'A double-click on a wire adds an elbow, on an elbow removes it; elbows drag, a clicked one goes with Delete, and they follow only when both ends move (NG-135c, NG-184b). Shift-drag moves the nodes a node feeds, Cmd+Shift-drag those feeding it (NG-210a). Wiring a taken input asks “Replace Wire” (Cancel: “Kept the wire that was there”; the same ports again: “Those ports are already wired”). On a compact page a double-click expands one node on top with a shadow (NG-76a). The minimap moves by its strip, resizes by its corner, hides with ✕ (preferences, NG-135a).'],
   ['B19 Nodegraph ports (schematic_ng_ports.rs, NG-64..69, NG-127c, NG-188, NG-189).', 'An output’s wire let go on the background asks for a name and Local / Global (or offers another instance of a port it already feeds, or Bind for an unbound port); an input’s wire there lists the ports it can use, greyed with the reason. Instances are a dot in a dashed ring (wider when global) with the name; the rig wires they stand for aren’t drawn. Delete on a giving instance removes it; on the receiving one it leaves the port unbound. A selected instance shows the port’s properties with Delete port.'],
-  ['B20 Not in this mockup yet.', 'Groups inside groups (a frame in a frame, ports through several edges), several nodes of one item on a page (item:11#2, NG-14a), the hover that lights a port’s other instances. The older rig mockup (node-graph-mockup.html) keeps the first two until they move here.'],
+  ['B20 Not built in the app, so not here.', 'Several nodes of one item on a page (item:11#2, NG-14a: in core’s shared graph keys, unused by the Schematic), array inputs drawn as pills (NG-31a, NG-110a), the hover that lights a port’s other instances. The first rig mockup drew the first two; it is in Git history (node-graph-mockup.html).'],
 ];
 
 // ---------- Spec notes: draft rules (S) and questions (Q) ----------
