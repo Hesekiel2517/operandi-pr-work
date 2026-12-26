@@ -3,7 +3,9 @@
 //! one group per mode, each shown only in its mode (`operandi.mode.is`):
 //! Vertices, Edges and Polygons hold the shipped Vertex, Edge and Polygon
 //! tabs, and Items holds the shipped item tools (`toolbox.items`, Jason,
-//! 2026-12-24), which isn't a tab of its own. Each group is an
+//! 2026-12-24), which isn't a tab of its own. Materials (Jason, same day)
+//! holds `toolbox.materials`; it takes the Polygons group's place in that
+//! mode (`command_form::gives_way`). Each group is an
 //! ordinary inline form, so the canvas, the In Mode picker and every edit
 //! work on it as on any other; nothing here is special at run time.
 //!
@@ -25,11 +27,12 @@ pub(crate) const OPEN_LINE: &str = "operandi.panel.popover panel:form.toolbox.dy
 const MODE_LINE: &str = "operandi.mode.is";
 
 /// Each group's name, its mode word and the shipped form it starts with.
-const MODES: [(&str, &str, &str); 4] = [
+const MODES: [(&str, &str, &str); 5] = [
     ("Vertices", "vertex", "toolbox.vertex"),
     ("Edges", "edge", "toolbox.edge"),
     ("Polygons", "polygon", "toolbox.polygon"),
     ("Items", "item", "toolbox.items"),
+    ("Materials", "material", "toolbox.materials"),
 ];
 
 /// A new Dynamic Toolbox's controls: one group per selection mode.
@@ -220,6 +223,7 @@ impl Operandi {
             .filter(|p| p.panel == panel)
         {
             open.pinned = true;
+            open.held = false;
             open.opened_from = None;
         }
     }

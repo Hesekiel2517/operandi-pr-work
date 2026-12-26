@@ -315,3 +315,27 @@ fn write_feature_scene() {
     .unwrap();
     println!("notes: {:?}", report.notes);
 }
+
+/// A work plane bookmark is stored beside the polygon sets, but isn't one:
+/// it stays out of the file and gets a line in the report.
+#[test]
+fn work_plane_bookmarks_stay_behind_and_are_reported() {
+    let mut scene = crate::plan_tests::box_scene("Box");
+    let mesh = scene.items[0].mesh.shared_mut();
+    let sets = &mut mesh.attributes.polygon_sets;
+    sets.insert("Top".into(), [0].into());
+    sets.insert("#planebookmark:Roof".into(), [1].into());
+    let plan = crate::plan(&scene, &Default::default()).unwrap();
+    assert!(
+        plan.notes
+            .iter()
+            .any(|n| n.contains("Work plane bookmarks")),
+        "{:?}",
+        plan.notes
+    );
+    let (_, back, text) = export_and_import(&scene, ExportFormat::Usda);
+    assert!(!text.contains("planebookmark"), "{text}");
+    let item = back.items.iter().find(|i| i.is_mesh()).unwrap();
+    let kept: Vec<_> = item.mesh.attributes.polygon_sets.keys().collect();
+    assert_eq!(kept, ["Top"]);
+}

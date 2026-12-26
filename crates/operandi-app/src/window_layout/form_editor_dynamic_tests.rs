@@ -55,6 +55,7 @@ fn new_dynamic_toolbox_has_a_group_per_mode() {
             ("Edges".to_owned(), when("edge"), 1),
             ("Polygons".to_owned(), when("polygon"), 1),
             ("Items".to_owned(), when("item"), 1),
+            ("Materials".to_owned(), when("material"), 1),
         ]
     );
     assert_eq!(
@@ -95,7 +96,7 @@ fn dynamic_toolbox_follows_the_selection_mode() {
         "Primitives",
         "Duplicate",
         "Center and Pivot",
-        "Arrange",
+        "Match and Parent",
         "Clean Up",
     ];
     assert_eq!(sections(&a, id), items);
@@ -206,13 +207,13 @@ fn a_form_turns_into_a_dynamic_toolbox_and_back() {
             })
             .collect()
     };
-    assert_eq!(groups(&a), [2, 2, 2, 2]);
+    assert_eq!(groups(&a), [2, 2, 2, 2, 2]);
     set(&mut a, false);
     assert_eq!(a.forms.get(id), Some(&before), "back as it was");
     // One mode changed on its own keeps its own group.
     set(&mut a, true);
     a.execute(&format!("operandi.workbench.delete index:0 form:{id}#1"));
-    assert_eq!(groups(&a), [2, 1, 2, 2], "{}", a.status);
+    assert_eq!(groups(&a), [2, 1, 2, 2, 2], "{}", a.status);
     set(&mut a, false);
     assert!(!a.is_mode_toolbox(id));
     assert_eq!(groups(&a), [2, 1]);

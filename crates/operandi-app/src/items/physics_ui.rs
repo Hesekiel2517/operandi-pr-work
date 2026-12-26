@@ -606,6 +606,30 @@ impl Operandi {
                 crate::physics_force_ui::goal_rows(ui, item.id, &mut next, &goals, &light);
             });
         }
+        if item.replicator.is_some() {
+            let links: Vec<(Option<u64>, String)> = std::iter::once((None, "Nothing".to_string()))
+                .chain(
+                    (self.editor.scene.physics_constraints()).map(|i| (Some(i.id), i.name.clone())),
+                )
+                .collect();
+            let mut add = false;
+            crate::form::rows::section(ui, "Link Copies", false, |ui| {
+                add = link_rows(ui, item.id, &mut next, &links);
+            });
+            if add {
+                self.run_command_line(&format!(
+                    "operandi.physics.constraint.add type:ball bodyA:{}",
+                    item.id
+                ));
+                if let Some(link) = self.editor.scene.physics_constraints().map(|i| i.id).max() {
+                    self.run_command_line(&format!(
+                        "operandi.physics.set item:{} attr:link value:{link}",
+                        item.id
+                    ));
+                }
+                return;
+            }
+        }
         let solvers: Vec<(Option<u64>, String)> = std::iter::once((None, "First Solver".into()))
             .chain(
                 self.editor
@@ -1244,7 +1268,7 @@ fn own_steps_note(uses: operandi_core::physics_items::SolverUses) -> String {
         (uses.cloth, "Cloth"),
         (uses.smoke, "Smoke"),
         (uses.flip, "Liquid"),
-        (uses.mpm, "Sand, Snow, Soil and Slurry"),
+        (uses.mpm, "Sand, Snow, Soil, Slurry and Jelly"),
     ]
     .into_iter()
     .filter_map(|(has, name)| has.then_some(name))
@@ -1283,6 +1307,34 @@ fn vector(ui: &mut Ui, label: &str, value: &mut DVec3, hint: &str) {
 }
 
 /// The one setting the panel changed this frame, as an edit.
+/// An Instancer's Link Copies rows: the constraint each pair of
+/// neighbouring copies is joined with, and Closed Loop. Whether Add Link
+/// Constraint was clicked.
+fn link_rows(
+    ui: &mut Ui,
+    id: u64,
+    next: &mut PhysicsBody,
+    links: &[(Option<u64>, String)],
+) -> bool {
+    let choices: Vec<(Option<u64>, &str)> = links.iter().map(|(i, n)| (*i, n.as_str())).collect();
+    crate::option_row::choice(ui, &format!("physics-link-{id}"), "Link With", &mut next.link, &choices)
+        .response
+        .on_hover_text("Join each copy to the next with a constraint like this one: its type, limits, motor and breaking, turned on the copy as the constraint item is turned");
+    ui.gated_ui(
+        next.link
+            .is_none()
+            .then_some("Pick a Link constraint first"),
+        |ui| {
+            crate::option_row::check(ui, "Closed Loop", &mut next.link_closed)
+                .on_hover_text("Join the last copy back to the first: a track or a necklace");
+        },
+    );
+    next.link.is_none()
+        && crate::option_row::button(ui, "Add Link Constraint")
+            .on_hover_text("Make a Ball constraint to link the copies with; change its type and settings on its own tab")
+            .clicked()
+}
+
 fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
     let edits = [
         (old.role != new.role).then_some(BodyEdit::Role(new.role)),
@@ -1305,6 +1357,8 @@ fn body_change(old: &PhysicsBody, new: &PhysicsBody) -> Option<BodyEdit> {
             .then_some(BodyEdit::GoalStiffness(new.goal_stiffness)),
         (old.goal_damping != new.goal_damping).then_some(BodyEdit::GoalDamping(new.goal_damping)),
         (old.goal_turn != new.goal_turn).then_some(BodyEdit::GoalTurn(new.goal_turn)),
+        (old.link != new.link).then_some(BodyEdit::Link(new.link)),
+        (old.link_closed != new.link_closed).then_some(BodyEdit::LinkClosed(new.link_closed)),
     ];
     edits.into_iter().flatten().next()
 }

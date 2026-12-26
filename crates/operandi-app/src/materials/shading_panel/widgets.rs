@@ -3,7 +3,7 @@ use super::gang;
 use super::*;
 
 /// A layer's type icon (generator batch 19b, in place of letter badges).
-pub(super) fn type_icon(node: &Node) -> crate::icons::Icon {
+pub(crate) fn type_icon(node: &Node) -> crate::icons::Icon {
     use crate::icons::Icon;
     match &node.kind {
         NodeKind::RenderOutput(_) => Icon::TreeOutput,
@@ -595,7 +595,7 @@ pub(crate) fn channel_widget(ui: &mut Ui, channel: Channel<'_>) -> bool {
 /// reports the scene's images, as the Image Map rows show them. Names are
 /// Operandi's own (`<domain>.<verb>`): the reference name map has no entry
 /// for these (VIT-Q05).
-pub(crate) const IMAGE_COMMANDS: [(&str, &str); 6] = [
+pub(crate) const IMAGE_COMMANDS: [(&str, &str); 8] = [
     (
         "clip.addStill",
         "Help: clip.addStill [filename:]<file path> loads a picture as a scene image entry without showing it anywhere (what dropping a picture outside a 3D view does, BD-60). One undo step.",
@@ -603,6 +603,10 @@ pub(crate) const IMAGE_COMMANDS: [(&str, &str); 6] = [
     (
         "clip.reload",
         "Help: clip.reload [image name|file path|all] (old spelling image.reload; bare reloads all) reads the picture file again (Image Map layer menu > Reload Image) and updates the viewport. Changes no scene data, so there is nothing to undo.",
+    ),
+    (
+        crate::materials::image_sequence_ui::ADD,
+        "Help: operandi.clip.addSequence filename:<file path> loads numbered picture files as one moving image; name any one of them (Images panel > Load Sequence…). One undo step.",
     ),
     (
         "operandi.clip.delete",
@@ -615,6 +619,10 @@ pub(crate) const IMAGE_COMMANDS: [(&str, &str); 6] = [
     (
         "operandi.clip.replace",
         "Help: operandi.clip.replace image:<image name> filename:<file path> puts another picture file under everything that shows the image (Images panel > Replace…). Layers keep their settings; names made for the old picture follow the new one. One undo step.",
+    ),
+    (
+        crate::materials::image_sequence_ui::SET,
+        "Help: operandi.clip.sequence image:<image name> [first:<number>] [last:<number>] [speed:<number>] [start:<number>] [end:hold|repeat|mirror] [hold:on|off] changes an image sequence's settings; what you leave out stays. One undo step.",
     ),
     (
         "image.list",

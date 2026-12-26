@@ -369,10 +369,9 @@ impl Mesh {
             .filter(|&f| self.is_polyline(f as usize))
             .collect()
     }
-    /// Polygon tools run with curves in the mesh (#1868, CM-01). Extrude,
-    /// Spike and Bridge act on a selected curve in the measured behaviour
-    /// (CM-05..07), which isn't built yet, so a curve in their selection is
-    /// still refused rather than skipped.
+    /// Polygon tools run with curves in the mesh (#1868, CM-01). The face
+    /// part of Extrude takes polygons only: the Extrude tool sweeps a
+    /// selected curve itself (`extrude_curve_ribbon`, CM-05).
     pub fn require_no_curves_in(&self, faces: &[u32]) -> Result<()> {
         if faces.iter().any(|&f| self.is_polyline(f as usize)) {
             return Err(

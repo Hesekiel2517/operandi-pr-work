@@ -146,9 +146,9 @@ impl Editor {
         if tracked {
             // The nested Preview belongs to the falloff edit, including
             // when it changes the mesh without changing the tool fields.
-            self.without_preview_tweak(|editor| editor.dispatch_bevel(cmd))?;
+            self.without_preview_tweak(|editor| editor.dispatch_falloff(cmd))?;
         } else {
-            self.dispatch_bevel(cmd)?;
+            self.dispatch_falloff(cmd)?;
         }
         if reweight {
             self.reapply_transform_falloff()?;

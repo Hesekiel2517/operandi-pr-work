@@ -76,6 +76,23 @@ pub(crate) struct LiquidLevel {
     pub liquid: Vec<bool>,
 }
 
+impl LiquidLevel {
+    /// Takes the voxels of `count` particles that hold more than `share`
+    /// (what fills one) in with the liquid, whatever the level set says.
+    /// Particles crowded into a voxel's corner lie further from its centre
+    /// than the surface's radius, so it reads as air there. Air takes in
+    /// any flow, so ever more liquid would run into that corner and never
+    /// leave it (shallow water on a floor that cuts through its voxels).
+    pub(crate) fn take_in_full(&mut self, d: &Dims, count: &[u32], solid: &[bool], share: u32) {
+        for (c, &held) in count.iter().enumerate() {
+            if held > share && !solid[c] && !self.liquid[c] {
+                self.liquid[c] = true;
+                self.phi[c] = self.phi[c].min(-SIDE_MARGIN * d.dx);
+            }
+        }
+    }
+}
+
 /// The level set and liquid voxels from the particles and the voxels
 /// holding one or filled under a narrow band (`occupied`, solids already
 /// left out; `filled`, the deep voxels, which count as full of particles).
@@ -346,6 +363,57 @@ pub(crate) struct NodeDistance {
     body: Option<u32>,
 }
 
+impl NodeDistance {
+    /// No further than `phi` from `body` (`flip_thin.rs`).
+    pub fn at_most(&mut self, phi: f32, body: u32) {
+        if phi < self.phi {
+            *self = NodeDistance {
+                phi,
+                body: Some(body),
+            };
+        }
+    }
+}
+
+/// Samples along each axis of a voxel for [`room_in`].
+const ROOM_SAMPLES: usize = 4;
+
+/// The share of voxel `c` outside every body, from the distances at its
+/// eight corners (linear between them).
+pub(crate) fn room_in(d: &Dims, nodes: &[NodeDistance], c: usize) -> f32 {
+    let nn = node_dims(d);
+    let ijk = ijk_of(d, c);
+    let corner = |s: usize| {
+        let at = [0, 1, 2].map(|a| ijk[a] + ((s >> a) & 1));
+        nodes[at[0] + nn[0] * (at[1] + nn[1] * at[2])].phi
+    };
+    let phi: [f32; 8] = std::array::from_fn(corner);
+    if phi.iter().all(|&p| p >= 0.0) {
+        return 1.0;
+    }
+    let step = 1.0 / ROOM_SAMPLES as f32;
+    let place = |n: usize| (n as f32 + 0.5) * step;
+    let mut open = 0.0;
+    for n in 0..ROOM_SAMPLES.pow(3) {
+        let at = [n, n / ROOM_SAMPLES, n / ROOM_SAMPLES.pow(2)].map(|v| place(v % ROOM_SAMPLES));
+        let here: f32 = (0..8)
+            .map(|s| {
+                let weight = |a: usize| {
+                    if (s >> a) & 1 == 1 {
+                        at[a]
+                    } else {
+                        1.0 - at[a]
+                    }
+                };
+                phi[s] * weight(0) * weight(1) * weight(2)
+            })
+            .sum();
+        // A sample's own little voxel, cut by the surface through it.
+        open += (0.5 + here / (step * d.dx)).clamp(0.0, 1.0);
+    }
+    open * step.powi(3)
+}
+
 fn node_dims(d: &Dims) -> [usize; 3] {
     d.n.map(|v| v + 1)
 }
@@ -494,6 +562,7 @@ pub(crate) fn square_inside(corners: [f32; 4]) -> f32 {
 /// `unknown` is the voxels that get a pressure (the liquid and the solid
 /// voxels beside it); `cell_velocity` is the solid voxels' velocity, for
 /// faces deep inside a body.
+#[cfg(test)]
 pub(crate) fn solid_faces(
     d: &Dims,
     closed: [bool; 6],

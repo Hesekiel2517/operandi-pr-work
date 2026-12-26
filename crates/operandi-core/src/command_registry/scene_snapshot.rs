@@ -425,8 +425,7 @@ fn snapshot(
             Geometry::Some(ids) => ids.contains(&item.id),
         };
         if wanted && let Value::Object(o) = &mut m {
-            let surface =
-                maps::render_surface(&item.mesh, item.subdivision.as_ref(), maps_wanted.any());
+            let surface = maps::render_surface(&item.mesh, item.subdivision.as_ref());
             for (k, v) in mesh_geometry(scene, item, surface.as_ref()) {
                 o.insert(k, v);
             }
@@ -618,12 +617,9 @@ fn mesh_geometry(
     let cage: &crate::Mesh = &item.mesh;
     let mesh = surface.map_or(cage, |s| &s.mesh);
     let normals = crate::shading::mesh_corner_normals(mesh, &scene.smoothing);
-    // A subdivided surface sends no `uvs`, as before `maps:` (which may
-    // have carried its UV maps onto it); `maps` has them.
-    let first_map = surface
-        .is_none()
-        .then(|| crate::scene_items::vertex_map_order::first_uv_map_name(mesh))
-        .flatten()
+    // The cage knows which map is first; a subdivided surface has the same
+    // maps, carried onto its polygons.
+    let first_map = crate::scene_items::vertex_map_order::first_uv_map_name(cage)
         .and_then(|n| mesh.uv_maps.get(n));
     let has_uvs = first_map.is_some() || mesh.faces.iter().any(|f| f.uv.is_some());
     let mut uvs: Vec<[f64; 2]> = Vec::new();

@@ -225,6 +225,19 @@ jobs:
           OPERANDI_TEST_GPU: ${{ runner.os == 'Linux' && runner.environment == 'self-hosted' && 'off' || '' }}
         run: cargo test --locked $SCOPE
 
+      # The published kits (Leo's and ours) at fixed commits: what each one
+      # registers and answers must match the saved report (docs/KITS.md,
+      # "Published kits"). The kits are parts of the app: without the app in
+      # the scope, nothing here can have changed them.
+      - name: Published kits
+        if: runner.os == 'Linux'
+        run: |
+          case " $SCOPE " in
+            *" --workspace "* | *" -p operandi-app "*) ;;
+            *) echo "The app isn't in this scope ($SCOPE): no kit can have changed."; exit 0 ;;
+          esac
+          KIT_COMPAT_SCOPE="$SCOPE" scripts/kit-compat.sh
+
   # Windows on GitHub's machine, with painting, physics and the same
   # pinned Python as the release build. No Cycles or USD. Advisory for now
   # (continue-on-error): some tests are known to fail on Windows at main;

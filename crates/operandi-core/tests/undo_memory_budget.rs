@@ -188,6 +188,7 @@ fn commands_and_undo_steps_share_the_shading() {
         width: 1,
         height: 1,
         colorspace: Default::default(),
+        sequence: None,
     });
     let before = e.scene.clone();
     let shares = |a: &Scene, b: &Scene| {

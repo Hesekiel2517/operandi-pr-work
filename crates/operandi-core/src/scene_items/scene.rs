@@ -526,11 +526,29 @@ impl Selection {
     /// ends of the edges or the corners of the polygons (none in Item mode).
     /// Point indices are not checked against `mesh`.
     pub fn points(&self, mesh: &Mesh) -> BTreeSet<u32> {
+        self.component_points(mesh, &self.vertices, &self.edges, &self.faces)
+    }
+    /// The selected points of mesh `id` in the current mode, using that
+    /// mesh's own component indices.
+    pub fn points_of(&self, id: u64, mesh: &Mesh) -> BTreeSet<u32> {
+        self.component_points(
+            mesh,
+            self.vertices_of(id),
+            self.edges_of(id),
+            self.faces_of(id),
+        )
+    }
+    fn component_points(
+        &self,
+        mesh: &Mesh,
+        vertices: &[u32],
+        edges: &[(u32, u32)],
+        faces: &[u32],
+    ) -> BTreeSet<u32> {
         match self.mode {
-            crate::Mode::Vertex => self.vertices.iter().copied().collect(),
-            crate::Mode::Edge => self.edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
-            crate::Mode::Polygon => self
-                .faces
+            crate::Mode::Vertex => vertices.iter().copied().collect(),
+            crate::Mode::Edge => edges.iter().flat_map(|&(a, b)| [a, b]).collect(),
+            crate::Mode::Polygon => faces
                 .iter()
                 .filter_map(|&f| mesh.faces.get(f as usize))
                 .flat_map(|f| f.vertices.iter().copied())
@@ -745,6 +763,10 @@ pub struct Scene {
     /// when there are any.
     #[serde(default, skip_serializing_if = "crate::kept_records::Kept::is_empty")]
     pub lxo_kept: crate::kept_records::Kept,
+    /// What kits keep in the scene, by kit id (scene_items/kit_scene_data.rs).
+    /// Saved only when there is any.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub kit_data: crate::scene_items::kit_scene_data::KitSceneData,
 }
 fn unit_draw_size() -> f64 {
     1.
@@ -797,6 +819,7 @@ impl Default for Scene {
             physics_motion: Default::default(),
             material_pins: Default::default(),
             lxo_kept: Default::default(),
+            kit_data: Default::default(),
         }
     }
 }
@@ -973,6 +996,15 @@ impl Scene {
             }
         } else {
             self.select_item(Some(id));
+        }
+    }
+    /// Makes `id` the primary item, as the newest pick, without letting go
+    /// of the others. Every mesh keeps its components.
+    pub(crate) fn add_item_pick(&mut self, id: u64) {
+        if self.selection.item != Some(id) {
+            // Its components wait in `others`, where `toggle_item` finds them.
+            self.selection.also.retain(|&a| a != id);
+            self.toggle_item(id);
         }
     }
     pub(crate) fn validate_for_import(&self) -> std::result::Result<(), SceneValidationError> {
@@ -1528,7 +1560,14 @@ impl Scene {
         }
         crate::replica_carry::copies_stay(self, |s| s.reparent(item, parent, true))
     }
-    fn reparent(&mut self, item: u64, parent: Option<u64>, keep_position: bool) -> Result<()> {
+    /// [`Self::set_parent`] without keeping Instancers' copies in place:
+    /// the same thing in a scene that has no Instancer.
+    pub(crate) fn reparent(
+        &mut self,
+        item: u64,
+        parent: Option<u64>,
+        keep_position: bool,
+    ) -> Result<()> {
         if !self.item(item).is_some() {
             return Err("Select an item to parent".into());
         }
@@ -1598,27 +1637,36 @@ impl Scene {
     /// Every item id in tree order: roots in list order, each followed by
     /// its children depth-first. Sibling order is the order of `items`.
     pub fn tree_order(&self) -> Vec<u64> {
-        let exists = |id: u64| self.item(id).is_some();
+        // Sets and a map, not a search of the list per item: that took
+        // minutes with tens of thousands of items.
+        let ids: crate::fxhash::FxHashSet<u64> = self.items.iter().map(|i| i.id).collect();
+        let children = self.children_by_parent();
+        let mut seen = crate::fxhash::FxHashSet::default();
         let mut out = Vec::with_capacity(self.items.len());
         let mut stack: Vec<u64> = self
             .items
             .iter()
             .rev()
-            .filter(|i| i.parent.is_none_or(|p| !exists(p)))
+            .filter(|i| i.parent.is_none_or(|p| !ids.contains(&p)))
             .map(|i| i.id)
             .collect();
         while let Some(id) = stack.pop() {
-            if out.contains(&id) || out.len() > self.items.len() {
+            if !seen.insert(id) {
                 break;
             }
             out.push(id);
-            stack.extend(
-                self.items
-                    .iter()
-                    .rev()
-                    .filter(|c| c.parent == Some(id))
-                    .map(|c| c.id),
-            );
+            stack.extend(children.get(&id).into_iter().flatten().rev());
+        }
+        out
+    }
+    /// The ids of each parent's children, in list order. For work that asks
+    /// for the children of many items: one pass over the list, not one each.
+    pub(crate) fn children_by_parent(&self) -> crate::fxhash::FxHashMap<u64, Vec<u64>> {
+        let mut out = crate::fxhash::FxHashMap::<u64, Vec<u64>>::default();
+        for item in &self.items {
+            if let Some(parent) = item.parent {
+                out.entry(parent).or_default().push(item.id);
+            }
         }
         out
     }

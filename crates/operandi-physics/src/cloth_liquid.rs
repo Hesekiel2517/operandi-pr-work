@@ -29,6 +29,9 @@ const DRAG_ALONG: f32 = 0.05;
 /// How wet a point is where it is at the liquid's surface (the voxel
 /// shares go from 1 under water to 0 a voxel above it).
 const SURFACE_SHARE: f32 = 0.5;
+/// A surface flatter than this (share per voxel) shows no way out of the
+/// liquid: the point is deep under it.
+const LEAST_SLOPE: f32 = 0.1;
 /// Shorter than this a length counts as none.
 const TINY: f32 = 1.0e-12;
 
@@ -81,9 +84,14 @@ pub(crate) struct Wet {
 impl LiquidField {
     /// The liquids `of` from the particles in `now`.
     pub fn new(of: &[LiquidOf], now: &FrameState) -> LiquidField {
+        LiquidField::of_frames(of, &now.flips)
+    }
+
+    /// The liquids `of` from their particles in `flips`.
+    pub fn of_frames(of: &[LiquidOf], flips: &[crate::flip::FlipFrame]) -> LiquidField {
         let liquids = (of.iter())
             .filter_map(|&l| {
-                let frame = now.flips.iter().find(|f| f.flip == l.flip)?;
+                let frame = flips.iter().find(|f| f.flip == l.flip)?;
                 let mut cells: HashMap<[i32; 3], (f32, Vector)> = HashMap::new();
                 for (p, v) in frame.positions.iter().zip(&frame.velocities) {
                     let key = (Vector::from_array(*p) / l.dx)
@@ -104,6 +112,12 @@ impl LiquidField {
         self.liquids.is_empty()
     }
 
+    /// Each liquid with its particles per voxel: how many and their summed
+    /// velocity.
+    pub fn counted(&self) -> impl Iterator<Item = (LiquidOf, &HashMap<[i32; 3], (f32, Vector)>)> {
+        self.liquids.iter().map(|l| (l.of, &l.cells))
+    }
+
     /// The liquid at `x`, trilinear between voxel centres; the wettest of
     /// the liquids there.
     pub fn at(&self, x: Vector) -> Wet {
@@ -113,23 +127,7 @@ impl LiquidField {
             density: 0.0,
         };
         for l in &self.liquids {
-            let g = x / l.of.dx - Vector::splat(0.5);
-            let base = g.floor();
-            let f = g - base;
-            let base = base.as_ivec3();
-            let (mut share, mut count, mut momentum) = (0.0f32, 0.0f32, Vector::ZERO);
-            for corner in 0..8 {
-                let step = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1];
-                let weight: f32 = (0..3)
-                    .map(|a| if step[a] == 1 { f[a] } else { 1.0 - f[a] })
-                    .product();
-                let key = [0, 1, 2].map(|a| base[a] + step[a]);
-                if let Some(&(n, sum)) = l.cells.get(&key) {
-                    share += weight * (n / l.of.per_cell).min(1.0);
-                    count += weight * n;
-                    momentum += sum * weight;
-                }
-            }
+            let (share, count, momentum) = l.sample(x);
             if share > best.share && count > TINY {
                 best = Wet {
                     share: share.min(1.0),
@@ -139,6 +137,59 @@ impl LiquidField {
             }
         }
         best
+    }
+
+    /// The shortest step from `x` out of the liquid it is in to its
+    /// surface (the middle of the surface voxels), along the way the
+    /// liquid thins; `None` above the surface, or deep under it where no
+    /// way out shows.
+    pub fn way_out(&self, x: Vector) -> Option<Vector> {
+        let (l, share) = (self.liquids.iter())
+            .map(|l| (l, l.sample(x).0.min(1.0)))
+            .fold(None, |best: Option<(&Counted, f32)>, l| match best {
+                Some(b) if b.1 >= l.1 => Some(b),
+                _ => Some(l),
+            })?;
+        if share <= SURFACE_SHARE {
+            return None;
+        }
+        let d = 0.5 * l.of.dx;
+        let along = |a: usize| {
+            let e = Vector::AXES[a] * d;
+            (l.sample(x + e).0.min(1.0) - l.sample(x - e).0.min(1.0)) / (2.0 * d)
+        };
+        let slope = Vector::new(along(0), along(1), along(2));
+        let steep = slope.length();
+        if steep * l.of.dx < LEAST_SLOPE {
+            return None;
+        }
+        let depth = ((share - SURFACE_SHARE) / steep).min(l.of.dx);
+        Some(-slope / steep * depth)
+    }
+}
+
+impl Counted {
+    /// The liquid at `x`, trilinear between voxel centres: its share of
+    /// the space (each voxel at most full), particles and momentum.
+    fn sample(&self, x: Vector) -> (f32, f32, Vector) {
+        let g = x / self.of.dx - Vector::splat(0.5);
+        let base = g.floor();
+        let f = g - base;
+        let base = base.as_ivec3();
+        let (mut share, mut count, mut momentum) = (0.0f32, 0.0f32, Vector::ZERO);
+        for corner in 0..8 {
+            let step = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1];
+            let weight: f32 = (0..3)
+                .map(|a| if step[a] == 1 { f[a] } else { 1.0 - f[a] })
+                .product();
+            let key = [0, 1, 2].map(|a| base[a] + step[a]);
+            if let Some(&(n, sum)) = self.cells.get(&key) {
+                share += weight * (n / self.of.per_cell).min(1.0);
+                count += weight * n;
+                momentum += sum * weight;
+            }
+        }
+        (share, count, momentum)
     }
 }
 

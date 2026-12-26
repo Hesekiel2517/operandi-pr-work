@@ -133,14 +133,14 @@ pub fn on_curve_points(
 }
 
 /// Points of span `i` cut in `n` steps (n + 1 points, both ends included).
-fn span_run(draw: Drawer, i: usize, n: usize) -> Vec<DVec3> {
+pub(crate) fn span_run(draw: Drawer, i: usize, n: usize) -> Vec<DVec3> {
     let s = draw(&|j| if j == i { n } else { 1 });
     // Every span before `i` gave one point, so span `i` starts at `i`.
     (0..=n).map(|k| s[(i + k) % s.len()]).collect()
 }
 
 /// Angles between neighbouring chords of a run (zero-length chords skipped).
-fn turns(run: &[DVec3]) -> Vec<f64> {
+pub(crate) fn turns(run: &[DVec3]) -> Vec<f64> {
     let dirs: Vec<DVec3> = run
         .windows(2)
         .filter_map(|w| (w[1] - w[0]).try_normalize())
@@ -279,7 +279,7 @@ fn span_pieces(run: &[DVec3]) -> usize {
 /// Drops the points marked `may_go` that sit on the straight line through
 /// their neighbours, so a straight run is one piece (RS-02). Ends of an
 /// open chain always stay.
-fn merge_straight(points: Vec<DVec3>, may_go: &[bool], closed: bool) -> Vec<DVec3> {
+pub(crate) fn merge_straight(points: Vec<DVec3>, may_go: &[bool], closed: bool) -> Vec<DVec3> {
     let n = points.len();
     let min = if closed { 3 } else { 2 };
     let mut keep = vec![true; n];

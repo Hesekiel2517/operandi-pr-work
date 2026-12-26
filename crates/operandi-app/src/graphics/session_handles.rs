@@ -20,11 +20,12 @@ use crate::arc_handles::ArcEnd;
 use crate::*;
 use operandi_core::shapes::ShapeParameters;
 
-/// Where the open session's shape is, read at the press.
+/// Where the open session's shape is, read at the press, in the shapes'
+/// axes (`shape_plane.rs`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SessionShape {
     pub position: DVec3,
-    /// Half size along each world axis; `None` for Text (move only).
+    /// Half size along each of the shape's axes; `None` for Text (move only).
     pub radius: Option<DVec3>,
     /// The squares resize about the centre (else the far side stays).
     pub from_center: bool,
@@ -81,16 +82,17 @@ impl Operandi {
         if self.editor.is_armed() || !self.handle_preferences.selected_shown() {
             return Vec::new();
         }
-        let Some((center, _)) = self.camera.project(shape.position, r) else {
+        let origin = self.shape_to_world(shape.position);
+        let Some((center, _)) = self.camera.project(origin, r) else {
             return Vec::new();
         };
-        let zoom = self.handle_zoom_at(shape.position);
+        let zoom = self.handle_zoom_at(origin);
         self.handle_zoom.set(zoom);
         let s = self.handle_preferences.scale * zoom;
         let mut out = Vec::new();
         for axis in 0..3 {
-            let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
-            if let Some((_, arrow)) = self.handle_arrow(shape.position, direction, 72. * s, r) {
+            let direction = self.shape_axis(axis);
+            if let Some((_, arrow)) = self.handle_arrow(origin, direction, 72. * s, r) {
                 out.push((
                     axis,
                     center,
@@ -104,14 +106,14 @@ impl Operandi {
             return out;
         };
         for axis in 0..3 {
-            let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
             if radius[axis] <= 0. {
                 continue;
             }
             for maximum in [false, true] {
                 let sign = if maximum { 1. } else { -1. };
-                let at = shape.position + direction * radius[axis] * sign;
-                if let Some((point, _)) = self.camera.project(at, r) {
+                let mut at = shape.position;
+                at[axis] += radius[axis] * sign;
+                if let Some(point) = self.project_shape(at, r) {
                     out.push((
                         3 + axis * 2 + usize::from(maximum),
                         point,
@@ -150,8 +152,8 @@ impl Operandi {
             return self.arc_end_drag(end, ends, start, pos, r);
         }
         let axis = if id < 3 { id } else { (id - 3) / 2 };
-        let direction = [DVec3::X, DVec3::Y, DVec3::Z][axis];
-        let Some((screen, end_on)) = self.axis_per_unit(base.position, direction, r) else {
+        let (origin, direction) = (self.shape_to_world(base.position), self.shape_axis(axis));
+        let Some((screen, end_on)) = self.axis_per_unit(origin, direction, r) else {
             return;
         };
         if end_on {
@@ -163,10 +165,8 @@ impl Operandi {
             let mut at = base.position;
             at[axis] += amount;
             // #1919: the snap aim follows the pointer, off the arrow's line.
-            let aim = self.snap_aim(base.position, pos - start, r);
-            let at = self.snap_along_line(at, aim, direction, r);
             let mut position = base.position;
-            position[axis] = at[axis];
+            position[axis] = self.snap_shape_side(at, base.position, pos - start, axis, r);
             self.set_session_shape(position, None);
             return;
         }
@@ -179,8 +179,7 @@ impl Operandi {
         at[axis] = side + amount;
         let mut from = base.position;
         from[axis] = side;
-        let aim = self.snap_aim(from, pos - start, r);
-        let amount = self.snap_along_line(at, aim, direction, r)[axis] - side;
+        let amount = self.snap_shape_side(at, from, pos - start, axis, r) - side;
         let mut position = base.position;
         let value = if base.from_center {
             radius[axis] + amount * sign

@@ -9,6 +9,8 @@ use crate::clock::Clock;
 use crate::flip::{FlipDesc, FlipFrame};
 use crate::rapier_solver::rapier_pose;
 use crate::results::FrameState;
+use crate::rule_fields::Fields;
+use crate::rules::{RuleTarget, Rules};
 use crate::setup::{SimSetup, Vec3};
 use crate::shape_cache::ShapeCache;
 use crate::smoke_world::{SmokeCollider, body_colliders, vector};
@@ -28,6 +30,9 @@ struct Run {
     gravity: Vec3,
     /// Bodies are in its way, as they are in its liquid's.
     collide: bool,
+    /// Something reads its values (a rule, a smoke source or an
+    /// emitter): it writes its particles' kind into them.
+    read: bool,
 }
 
 /// The setup's whitewaters, in id order.
@@ -70,7 +75,9 @@ impl WhitewaterRuns {
             .filter_map(|desc| {
                 let liquid = liquids.iter().position(|f| f.id == desc.liquid)?;
                 let of = liquids[liquid];
+                let read = reads(setup, desc.id);
                 Some(Run {
+                    read,
                     liquid,
                     domain: WhitewaterDomain::from(of),
                     gravity: setup.settings.gravity.map(|g| g * of.gravity_scale),
@@ -104,13 +111,15 @@ impl WhitewaterRuns {
     }
 
     /// Steps every whitewater in `state` into `frame`, over that frame's
-    /// liquids and around its bodies.
+    /// liquids and around its bodies, then runs the rules on it (reading
+    /// `fields`) and takes out what they remove.
     pub fn step(
         &self,
         state: &mut [WhitewaterFrame],
         liquids: &[FlipFrame],
         bodies: &FrameState,
         frame: i32,
+        (rules, fields): (&Rules, &Fields),
     ) {
         let seconds = self.clock.step_seconds(frame) as f32;
         let solids = self.solids(bodies);
@@ -126,6 +135,13 @@ impl WhitewaterRuns {
                 bodies: (run.collide && !solids.is_empty()).then_some(inside),
             };
             whitewater_step(&run.desc, liquid, &world, seconds, frame, state);
+            if run.read {
+                state.mark_kinds();
+            }
+            if rules.touch_whitewater(run.desc.id) {
+                rules.apply_whitewaters(std::slice::from_mut(state), frame, fields);
+                state.remove_marked();
+            }
         }
     }
 
@@ -143,4 +159,18 @@ impl WhitewaterRuns {
         });
         placed.collect()
     }
+}
+
+/// Whether a rule, a smoke source or an emitter of `setup` reads
+/// whitewater `id`'s values.
+fn reads(setup: &SimSetup, id: crate::whitewater::WhitewaterId) -> bool {
+    let target = RuleTarget::Whitewater(id);
+    let ruled = setup.rules.iter().any(|r| r.target == target);
+    let followed = (setup.smokes.iter().flat_map(|s| &s.sources)).any(|s| {
+        matches!(s.from, Some(crate::smoke::SmokeFrom::Whitewater { whitewater, .. }) if whitewater == id)
+    });
+    let emitted = (setup.particles.iter().flat_map(|p| &p.emitters)).any(|e| {
+        matches!(e.source, crate::particles::EmitterSource::Elements { from, .. } if from == target)
+    });
+    ruled || followed || emitted
 }

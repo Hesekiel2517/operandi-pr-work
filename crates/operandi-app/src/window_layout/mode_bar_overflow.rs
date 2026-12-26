@@ -31,12 +31,15 @@ pub(crate) enum ModeBarPart {
     DropAction,
     /// Render (F9) and Preview (F8).
     Render,
+    /// The slot kits add buttons to (mode_bar_kits.rs); only there while
+    /// something is in it.
+    Kits,
     /// TK-70: the timeline's clock button.
     Timeline,
 }
 
 impl ModeBarPart {
-    pub(crate) const ALL: [ModeBarPart; 11] = [
+    pub(crate) const ALL: [ModeBarPart; 12] = [
         ModeBarPart::Components,
         ModeBarPart::Tags,
         ModeBarPart::ActionCenter,
@@ -47,6 +50,7 @@ impl ModeBarPart {
         ModeBarPart::WorkPlane,
         ModeBarPart::DropAction,
         ModeBarPart::Render,
+        ModeBarPart::Kits,
         ModeBarPart::Timeline,
     ];
 
@@ -63,17 +67,26 @@ impl ModeBarPart {
             ModeBarPart::WorkPlane => "Work Plane",
             ModeBarPart::DropAction => "Drop Action",
             ModeBarPart::Render => "Render and Preview",
+            ModeBarPart::Kits => "Kit Buttons",
             ModeBarPart::Timeline => "Timeline",
         }
     }
 
+    /// The part's place in [`Self::ALL`].
+    fn place(self) -> usize {
+        self as usize
+    }
+
     /// Parts that start a group have a separator before them, as the bar
-    /// always had: after the selection modes, after Materials and before
-    /// the timeline button.
+    /// always had: after the selection modes, after Materials, before what
+    /// kits add and before the timeline button.
     fn starts_group(self) -> bool {
         matches!(
             self,
-            ModeBarPart::Tags | ModeBarPart::ActionCenter | ModeBarPart::Timeline
+            ModeBarPart::Tags
+                | ModeBarPart::ActionCenter
+                | ModeBarPart::Kits
+                | ModeBarPart::Timeline
         )
     }
 }
@@ -164,7 +177,11 @@ impl Operandi {
         let widths = ui
             .data(|d| d.get_temp::<[f32; ModeBarPart::ALL.len()]>(widths_id()))
             .unwrap_or_default();
-        let widths = &widths[..parts.len()];
+        let widths = self
+            .shown_parts(parts)
+            .into_iter()
+            .map(|p| widths[p.place()]);
+        let widths = &widths.collect::<Vec<f32>>()[..];
         if widths.iter().any(|&w| w <= 0.) {
             ui.ctx().request_repaint();
         }
@@ -195,10 +212,19 @@ impl Operandi {
         self.mode_bar_parts_of(ui, &ModeBarPart::ALL);
     }
 
+    /// `parts` without the kits' slot while nothing is in it.
+    fn shown_parts(&self, parts: &[ModeBarPart]) -> Vec<ModeBarPart> {
+        let kits = self.mode_bar_has_kits();
+        let mut shown = parts.to_vec();
+        shown.retain(|&p| kits || p != ModeBarPart::Kits);
+        shown
+    }
+
     /// `mode_bar_parts` for `parts`, the first of `ModeBarPart::ALL` (the
     /// top bar pins the last ones to the window's right edge).
     pub(crate) fn mode_bar_parts_of(&mut self, ui: &mut Ui, parts: &[ModeBarPart]) {
         debug_assert_eq!(parts, &ModeBarPart::ALL[..parts.len()]);
+        let parts = &self.shown_parts(parts)[..];
         let mut widths = ui
             .data(|d| d.get_temp::<[f32; ModeBarPart::ALL.len()]>(widths_id()))
             .unwrap_or_default();
@@ -209,19 +235,19 @@ impl Operandi {
             .available_width()
             .min(ui.clip_rect().right() - ui.cursor().min.x);
         let count = shown_count(
-            &widths[..parts.len()],
+            &parts.iter().map(|p| widths[p.place()]).collect::<Vec<_>>(),
             available,
             ui.spacing().item_spacing.x,
             OVERFLOW_BUTTON_WIDTH,
         );
-        for (k, &part) in parts[..count].iter().enumerate() {
+        for &part in &parts[..count] {
             let drawn = ui.scope(|ui| {
                 if part.starts_group() {
                     ui.separator();
                 }
                 self.mode_bar_part(ui, part);
             });
-            widths[k] = drawn.response.rect.width();
+            widths[part.place()] = drawn.response.rect.width();
             #[cfg(test)]
             self.layouts
                 .mode_bar_rects
@@ -315,6 +341,7 @@ impl Operandi {
             ModeBarPart::WorkPlane => self.work_plane_button(ui),
             ModeBarPart::DropAction => self.drop_action_menu(ui),
             ModeBarPart::Render => self.render_buttons(ui),
+            ModeBarPart::Kits => self.mode_bar_kits(ui),
             ModeBarPart::Timeline => self.timeline_toggle_button(ui),
         }
     }

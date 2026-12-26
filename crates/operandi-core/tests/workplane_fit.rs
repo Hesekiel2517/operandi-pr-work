@@ -46,6 +46,95 @@ fn assert_frame(f: DMat3) {
     assert!((f.determinant() - 1.).abs() < 1e-9, "right-handed {f}");
 }
 
+fn editor_on_slanted_polygon() -> Editor {
+    let mut e = box_editor(Mode::Polygon);
+    let face = face_facing(&e, DVec3::Y);
+    // The face stays closest to XZ, but its normal and in-plane axes turn.
+    let turn = DQuat::from_rotation_z(0.3);
+    for point in e.scene.active_mut().unwrap().mesh.vertices.iter_mut() {
+        *point = turn * *point;
+    }
+    e.scene.selection.faces = vec![face].into();
+    let plane = fit_workplane(&e.scene, 0);
+    assert!(plane.fixed && plane.rotation.is_some());
+    assert_eq!(plane.plane, 0);
+    e.dispatch(Command::Workplane(plane)).unwrap();
+    e
+}
+
+#[test]
+fn aligned_workplane_orients_move() {
+    let mut e = editor_on_slanted_polygon();
+    let axes = e.scene.workplane.frame();
+    let face = e.scene.selection.faces[0] as usize;
+    let selected = mesh(&e).faces[face].vertices[0] as usize;
+    let before = mesh(&e).vertices[selected];
+    e.dispatch(Command::Activate(Tool::Move)).unwrap();
+    assert!(e.handle_frame().unwrap().basis.abs_diff_eq(axes, 1e-9));
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    params.delta = DVec3::Y;
+    e.dispatch(Command::Preview(params)).unwrap();
+    assert!(close(mesh(&e).vertices[selected], before + axes.y_axis));
+    e.dispatch(Command::Drop).unwrap();
+    assert!(close(mesh(&e).vertices[selected], before + axes.y_axis));
+}
+
+/// One Item-mode drag of `tool` by `delta` under (none) on the slanted
+/// work plane; the active item's channels afterwards.
+fn item_drag_on_slanted_plane(tool: Tool, delta: DVec3) -> (Editor, Transform, DMat3) {
+    let mut e = editor_on_slanted_polygon();
+    let axes = e.scene.workplane.frame();
+    e.dispatch(Command::Mode(Mode::Item)).unwrap();
+    let id = e.scene.selection.item.unwrap();
+    let before = e.scene.item(id).unwrap().transform.clone();
+    e.dispatch(Command::Activate(tool)).unwrap();
+    let mut params = e.session.live.as_ref().unwrap().params.clone();
+    params.delta = delta;
+    e.dispatch(Command::Preview(params)).unwrap();
+    e.dispatch(Command::Drop).unwrap();
+    (e, before, axes)
+}
+
+#[test]
+fn wpt30_item_move_follows_a_slanted_work_plane() {
+    let (e, before, axes) = item_drag_on_slanted_plane(Tool::Move, DVec3::Y);
+    let after = &e
+        .scene
+        .item(e.scene.selection.item.unwrap())
+        .unwrap()
+        .transform;
+    assert!(close(after.translation, before.translation + axes.y_axis));
+    assert_eq!(after.rotation, before.rotation);
+}
+
+#[test]
+fn wpt31_item_rotate_with_none_writes_its_own_channel() {
+    let (e, before, _) = item_drag_on_slanted_plane(Tool::Rotate, DVec3::new(0., 30., 0.));
+    let after = &e
+        .scene
+        .item(e.scene.selection.item.unwrap())
+        .unwrap()
+        .transform;
+    assert!(close(
+        after.rotation,
+        before.rotation + DVec3::new(0., 30f64.to_radians(), 0.)
+    ));
+    assert_eq!(after.translation, before.translation);
+}
+
+#[test]
+fn wpt33_item_scale_with_none_writes_its_own_channel() {
+    let (e, before, _) = item_drag_on_slanted_plane(Tool::Scale, DVec3::new(1., 2., 1.));
+    let after = &e
+        .scene
+        .item(e.scene.selection.item.unwrap())
+        .unwrap()
+        .transform;
+    assert!(close(after.scale, before.scale * DVec3::new(1., 2., 1.)));
+    assert_eq!(after.rotation, before.rotation);
+    assert_eq!(after.translation, before.translation);
+}
+
 #[test]
 fn wp20_one_polygon_its_centre_its_normal_z_along_its_longest_edge() {
     for normal in [

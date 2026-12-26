@@ -1,3 +1,17 @@
 # Scene file versions of the features in this folder, oldest first.
 # Written by scripts/scene-features.py when a feature lands. Don't edit it in
 # a pull request, and never change or remove a line (README.md).
+204 image_sequences
+205 constraint_follow
+206 flame_life
+207 replica_links
+208 flow_force
+209 jelly
+210 keep_full
+211 kit_scene_data
+212 liquid_take
+213 kit_selection_ops
+214 flame_speed
+215 kit_falloffs
+216 hard_edges
+217 work_plane_bookmarks

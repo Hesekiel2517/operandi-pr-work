@@ -63,9 +63,9 @@ impl Editor {
             target,
         )?;
         if p.symmetry_axis.is_some() {
-            return Ok(mesh);
+            return Ok(self.scene.mesh_from_workplane(mesh));
         }
-        crate::user_defaults::primitive_symmetry(self.active_symmetry()).doubled(mesh)
+        self.new_shape_in_world(&self.scene, mesh)
     }
     pub(crate) fn configure_ellipsoid(&mut self, p: EllipsoidParameters) -> Result<()> {
         let target = self
@@ -159,8 +159,8 @@ impl Editor {
             .active()
             .ok_or("Select a visible mesh for Ellipsoid unit insertion")?
             .id;
-        let result =
-            staged.ellipsoid_scene(target, ellipsoid_geometry(&EllipsoidParameters::default())?)?;
+        let shape = ellipsoid_geometry(&EllipsoidParameters::default())?;
+        let result = staged.ellipsoid_scene(target, staged.scene.mesh_from_workplane(shape))?;
         let before = self.scene.clone();
         self.scene = result;
         self.next_item_id = self.next_item_id.max(self.scene.next_id);

@@ -577,9 +577,10 @@ impl Operandi {
             && self.open_dialog().is_none()
             && self.navigation.is_none()
             && self.editor.selection_start.is_none();
+        // `tool.event` is for the tool that is on, as the falloff's are.
         let route = if matches!(
             entry.name,
-            "operandi.falloff.setCurve" | "operandi.falloff.getCurve"
+            "operandi.falloff.setCurve" | "operandi.falloff.getCurve" | "tool.event"
         ) {
             "app_command"
         } else {
@@ -605,6 +606,7 @@ impl Operandi {
             // A query's answer; nothing changed.
             Some(Ok(Some(answer))) => self.status = answer,
             Some(Ok(None)) => {
+                let steps = self.editor.history.history_serial;
                 self.editor = staged;
                 // Numeric field drafts describe the scene before the line.
                 self.clear_fields();
@@ -615,6 +617,7 @@ impl Operandi {
                     .editor
                     .command_note
                     .take()
+                    .or_else(|| self.frame_move_note(text, steps))
                     .unwrap_or_else(|| "Ready".into());
             }
             // A refusal is the line's failure: scripts and kit commands
@@ -742,6 +745,10 @@ impl Operandi {
                 } else {
                     fail(self, "No tool is active, so there is nothing to reset");
                 }
+            }
+            // `a: b: t:` name one edge: core's form of the same command.
+            "edge.addloop" | "edge.addpoint" if edge_panel::names_one_edge(&args[1..]) => {
+                self.headless_command(trimmed);
             }
             "edge.addloop" => self.edge_insert_command(edge_panel::EdgeClick::AddLoop, &args[1..]),
             "edge.growquads" => {
@@ -1308,6 +1315,9 @@ impl Operandi {
             self.const_bg_set(mode);
             return;
         }
+        if operandi_core::kit_tools::is_name(preset) {
+            return self.kit_tool_set(preset, mode);
+        }
         // Solid Sketch: the bare tool (Subdiv Mode Level 2) or the button's
         // `SS Default` preset (Level 1), spec 2 and test 13.
         if preset.eq_ignore_ascii_case("solid.sketch") || preset.eq_ignore_ascii_case("SS Default")
@@ -1428,6 +1438,9 @@ impl Operandi {
         attr: &str,
         value: &str,
     ) -> Option<std::result::Result<Option<String>, String>> {
+        if let Err(e) = self.kit_tool_owns(owner) {
+            return Some(Err(e));
+        }
         if let Some(i) = self.command_active()
             && !IDS[i].0.eq_ignore_ascii_case(owner)
             && !IDS[i].1.eq_ignore_ascii_case(owner)

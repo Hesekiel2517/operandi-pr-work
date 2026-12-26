@@ -230,6 +230,7 @@ pub(super) const SPEC: &[&str] = &[
     "SC-AUDIT-4 | Alt+NumpadMinus | VEPI | Catmull-Clark Level Down",
     "SC-AUDIT-4 | Alt+NumpadPlus | VEPI | Catmull-Clark Level Up",
     "SC-AUDIT-4 | Cmd+Alt+2 | VEP | Boundary Edges",
+    "SC-AUDIT-4 | Cmd+F | VEPI | Find",
     "SC-AUDIT-4 | Cmd+F9 | VEPI | Render Visible",
     "SC-AUDIT-4 | Cmd+I | VEPI | Load Image",
     "SC-AUDIT-4 | Cmd+Numpad0 | VEPI | Lux View",
