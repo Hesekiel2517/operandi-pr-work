@@ -2434,18 +2434,20 @@ function rigWireAt(cx, cy) {
   }
   return best;
 }
-// Delete takes the selected link away; Backspace takes the selected nodes off the page (SC-41).
+// Delete and Backspace mean the same (NG-200): a selected wire goes; selected
+// pieces are deleted with their wires; item nodes leave this page only.
 function rigDeleteKey(backspace) {
   if (deleteSelWire(backspace ? 'Backspace' : 'Delete')) return;
-  if (!backspace && ngDeleteKey()) return;
+  if (ngDeleteKey()) return;
   // A selected wire or elbow goes with Delete or Backspace alike (Sylvain, 2026-12-26).
   if (S.rigElbow) { const [wid, i] = S.rigElbow; begin(); const l = S.rig.elbows[wid]; l.splice(i, 1); if (!l.length) delete S.rig.elbows[wid]; S.rigElbow = null; commit('', elbowsLine(wid), 'Elbow removed (' + (backspace ? 'Backspace' : 'Delete') + ', NG-184b).'); render(); return; }
   if (S.rigWire) { const w0 = S.rigWire; begin(); S.rig.wires = S.rig.wires.filter((q) => q.join('|') !== w0.join('|')); S.rigWire = null; commit('Delete', 'rig.unlink', 'Link deleted: ' + w0[1] + ' → ' + w0[3] + '.'); render(); return; }
   if (!S.rigSel.length) return;
-  if (backspace) { rigOffPage(S.rigSel); return; }
   const pieces = S.rigSel.filter((k) => pieceOf(k));
-  if (!pieces.length) { rigOffPage(S.rigSel); return; }
-  begin(); S.rig.pieces = S.rig.pieces.filter((pc) => !pieces.includes(pc.k)); S.rig.wires = S.rig.wires.filter((q) => !pieces.includes(q[0]) && !pieces.includes(q[2])); S.rigSel = []; syncRig();
+  const items = S.rigSel.filter((k) => !pieceOf(k));
+  if (!pieces.length) { rigOffPage(items); return; }
+  begin(); if (items.length) S.rig.offPage = [...new Set([...(S.rig.offPage || []), ...items])];
+  S.rig.pieces = S.rig.pieces.filter((pc) => !pieces.includes(pc.k)); S.rig.wires = S.rig.wires.filter((q) => !pieces.includes(q[0]) && !pieces.includes(q[2])); S.rigSel = []; syncRig();
   commit('Delete', 'operandi.rig.remove piece:' + pieces.join(','), 'Deleted ' + pieces.length + ' piece(s) and their wires from the scene.'); render();
 }
 function rigOffPage(keys) {
@@ -3132,7 +3134,7 @@ function ngPropsEl() {
 // undo step) unless the row's input is wired: then it shows what it
 // receives, greyed, number only. A computed output only shows its value. Compact
 // cards have no cells; under a zoom of CELL_ZOOM a cell is plain text.
-const CELL_ZOOM = 0.7;
+const CELL_ZOOM = 0.6;
 const ITEM_DEFAULTS = { pos: [0, 0, 0], rot: [0, 0, 0], scl: [1, 1, 1] };
 const PIECE_DEFAULTS = { Blend: 0.5, Max: 1 };
 const COMP = { X: 0, Y: 1, Z: 2 };

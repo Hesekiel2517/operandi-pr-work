@@ -351,8 +351,7 @@ Default keys are *provisional*: every one lives in the editable Input Map.
 - **NG-184** **Disconnect** also by selecting a wire (a left click on
   it) and pressing **Delete or Backspace**, either key, on every level
   and page, a stack's wires on the rig included (NG-200; Sylvain,
-  2026-12-26: Backspace, which takes a node off a rig page, still
-  deletes a selected wire); one undo step. Or with *Disconnect* in a wire's or an input's right-click
+  2026-12-26: both keys mean the same everywhere, NG-200); one undo step. Or with *Disconnect* in a wire's or an input's right-click
   menu. A disconnected input goes back to its own value (NG-24).
 - **NG-184a** **Cut line** (Sylvain, 2026-12-13): **middle-drag**
   anywhere, or on a trackpad or a mouse without a middle button, press

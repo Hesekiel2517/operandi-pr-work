@@ -523,8 +523,8 @@ sizes are *provisional* and belong to the theme, not to this page.
     read-only value, its greyed number only, with no light and no arrows;
   - **chain ports** (mesh, selection, falloff) and matrices have no
     value, except a mesh output, which shows its polygon count, greyed;
-  - zoomed out below 70%, a value is plain text and doesn't edit
-    (*provisional*, the reference mockup).
+  - zoomed out below 60%, a value is plain text and doesn't edit
+    (*provisional*; the material board's limit today, `VALUE_MIN_ZOOM`).
 
   So a channel looks and behaves the same in a node, in Properties and
   in the Channels list, and a change to its definition (a new unit, a
