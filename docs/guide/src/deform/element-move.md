@@ -41,6 +41,10 @@ the edge or polygon. Click another element to move the handle there.
 | **Shape**, **In**, **Out** | How the move fades over **Range**. | Linear |
 | **Mix Mode** | Counts only on a falloff added on top: see below. | Multiply |
 | **Slip UVs** | Moved points take the UVs the surface had where they land, so the texture stays put. | Off |
+| **Morph** | For a mesh with one relative morph: **None** leaves the morph's offsets alone, **Transform** adds the move to them, **Keep Positions** leaves the morphed points where they were. With the morph map picked, a drag edits the morph instead. | None |
+| **Normal** | For a mesh with a vertex normal map: **Update** leans the moved points' normals with the move, **Edit** leans them and leaves the points where they are. | None |
+
+**Morph** and **Normal** work with **Range** at 0 and no added falloff.
 
 ## Adding a falloff
 

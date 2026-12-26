@@ -3,6 +3,9 @@
 //! (EMV-34..37, `element-move-2026-12-26`).
 use super::*;
 
+/// How long Normal's lines are drawn, in pixels.
+const NORMAL_LINE: f64 = 40.;
+
 /// How a handle part limits the move.
 enum Along {
     Axis(DVec3),
@@ -178,5 +181,68 @@ impl Operandi {
             return;
         }
         self.run(Command::CommitViewportTransformStep);
+    }
+
+    /// EMV-43: with Normal on Edit, a short line along each stored normal
+    /// of the held element.
+    pub(super) fn draw_edited_normals(&self, painter: &Painter, r: Rect) {
+        use operandi_core::editor::transform_options::NormalMaps;
+        let live = self.editor.session.live.as_ref();
+        let editing = live.is_some_and(|l| l.params.hands_on.normal_maps == NormalMaps::Edit);
+        if !editing || !self.element_move_live() {
+            return;
+        }
+        let Some(held) = self.editor.held_element() else {
+            return;
+        };
+        let grabbed = held
+            .tweak
+            .and_then(|grab| Some((grab, self.grabbed_item(grab.item)?)));
+        let Some((grab, item)) = grabbed else {
+            return;
+        };
+        let elements = std::iter::once(grab.element).chain(held.tweak_more.iter().copied());
+        let points: std::collections::BTreeSet<u32> = elements
+            .filter_map(|e| e.points(&item.mesh).ok())
+            .flatten()
+            .collect();
+        let stroke = Stroke::new(1_f32, palette::selection());
+        for (at, normal) in self.stored_normals(item, &points) {
+            let length = NORMAL_LINE * self.camera.metres_per_pixel(at, r).unwrap_or(0.);
+            if let (Some((from, _)), Some((to, _))) = (
+                self.camera.project(at, r),
+                self.camera.project(at + normal * length, r),
+            ) {
+                painter.line_segment([from, to], stroke);
+            }
+        }
+    }
+
+    /// The stored normals at `points`, in world space, with where each is.
+    fn stored_normals(
+        &self,
+        item: &operandi_core::Item,
+        points: &std::collections::BTreeSet<u32>,
+    ) -> Vec<(DVec3, DVec3)> {
+        let Ok(world) = self.editor.scene.world_matrix(item.id) else {
+            return Vec::new();
+        };
+        let turn = glam::DMat3::from_mat4(world).inverse().transpose();
+        let mesh = &item.mesh;
+        let faces = mesh.point_faces();
+        let mut out = Vec::new();
+        for &v in points {
+            let at = world.transform_point3(mesh.vertices[v as usize]);
+            for &f in faces.of(v) {
+                let f = f as usize;
+                let corners = &mesh.faces[f].vertices;
+                for c in (0..corners.len()).filter(|&c| corners[c] == v) {
+                    let normal = operandi_core::vertex_normals::custom_corner_normal(mesh, f, c);
+                    let normal = normal.and_then(|n| (turn * n).try_normalize());
+                    out.extend(normal.map(|n| (at, n)));
+                }
+            }
+        }
+        out
     }
 }

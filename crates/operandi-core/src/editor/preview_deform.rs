@@ -291,6 +291,11 @@ impl Editor {
             };
             let item = scene.active_mut().ok_or("Select a mesh")?;
             crate::tweak_apply(&mut item.mesh, base_mesh, &plan, offset)?;
+            // With a morph picked the drag edits that morph (EMV-45).
+            if uv_space.is_none() && self.takes_falloff(Tool::Tweak) && self.edit_morph().is_none()
+            {
+                crate::tweak_maps::carry_maps(&mut item.mesh, base_mesh, &plan, &p.hands_on);
+            }
             p.tweak_plan = Some(plan);
         } else if p.delta != DVec3::ZERO {
             return Err("Tweak: press on a vertex, edge or polygon and drag".into());

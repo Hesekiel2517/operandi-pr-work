@@ -19,3 +19,10 @@
   mirror position.
 - **EMV-Q14 (open).** A falloff edited while an element is held: ours is for the
   next grab.
+- **EMV-Q15 (open).** Normal and Morph where points move only partly, absolute
+  morphs, and several morphs: not built, the rows grey out.
+- **EMV-Q16 (open).** Normal's Edit needs the normal map selected in the
+  reference. Ours has no normal map to select: it works on the map the mesh is
+  drawn with. The offset is added in the mesh's own units.
+- **EMV-Q17 (open).** Which normals show as lines with Edit: ours, the held
+  element's.

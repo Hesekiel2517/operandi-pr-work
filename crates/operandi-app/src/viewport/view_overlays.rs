@@ -493,6 +493,7 @@ impl Operandi {
         self.draw_backdrop_outline(painter, r);
         self.draw_locators(painter, r);
         self.draw_selection_normals(painter, r);
+        self.draw_edited_normals(painter, r);
         self.draw_item_labels(painter, r);
         self.draw_item_extras(painter, r);
         // CP-A06: the hovered item's Tooltip.
