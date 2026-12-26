@@ -27,10 +27,11 @@
 
 use parry3d::math::Vector;
 
+use super::grains::ClothPush;
 use super::{ClothRun, ClothWorld};
 use crate::cloth::{ClothFrame, ClothId};
 use crate::flip_cloth::{ClothSheet, ClothWalls};
-use crate::values::PUSHED_AT;
+use crate::values::{PUSHED_AT, PUSHED_MASS};
 
 /// Two cloths keep this many Thicknesses apart.
 const GAP_THICKNESSES: f32 = 2.0;
@@ -102,6 +103,14 @@ impl ClothWorld {
     ) {
         let d = &run.desc;
         let gap = GAP_THICKNESSES * d.thickness.max(TINY);
+        // The cloth's own masses, without what other cloths laid on it
+        // this frame (`run` is laden): pushing with those, two cloths
+        // that pressed on each other passed each other's mass back and
+        // forth, ever more of it, until they flew apart.
+        let own = (self.cloths.iter())
+            .find(|r| r.desc.id == d.id)
+            .map_or(&run.mass[..], |r| &r.mass[..]);
+        let substeps = self.substeps_of(d) as f32;
         let mut pushes = self.between.lock().unwrap_or_else(|e| e.into_inner());
         for i in 0..x.len().min(prev.len()) {
             if run.inv_mass[i] <= 0.0 {
@@ -138,12 +147,16 @@ impl ClothWorld {
             if away > 0.0 {
                 prev[i] += n * away;
             }
-            let push = -((x[i] - prev[i]) - went) * (run.mass[i] / h);
+            let mass = own.get(i).copied().unwrap_or(run.mass[i]);
+            let push = -((x[i] - prev[i]) - went) * (mass / h);
             let Some(&cloth) = others.ids.get(hit.sheet as usize) else {
                 continue;
             };
+            // The mass that pressed, a substep's share of it, so a point
+            // pressed through the whole frame carries all of it.
+            let kg = mass / substeps;
             for (p, w) in hit.points.iter().zip(hit.weights) {
-                pushes.push((cloth, *p, push * w));
+                pushes.push((cloth, *p, push * w, kg * w));
             }
         }
     }
@@ -190,8 +203,8 @@ impl ClothWorld {
         }
         for cloth in state.iter_mut() {
             let n = cloth.positions.len();
-            let mine: Vec<&(ClothId, u32, Vector)> = (all.iter())
-                .filter(|(c, p, _)| *c == cloth.cloth && (*p as usize) < n)
+            let mine: Vec<&(ClothId, u32, Vector, f32)> = (all.iter())
+                .filter(|(c, p, ..)| *c == cloth.cloth && (*p as usize) < n)
                 .collect();
             if mine.is_empty() {
                 continue;
@@ -199,9 +212,14 @@ impl ClothWorld {
             for (a, name) in PUSHED_AT.iter().enumerate() {
                 let channel = cloth.values.channel_mut(name, n);
                 channel.iter_mut().for_each(|c| *c = 0.0);
-                for (_, p, push) in &mine {
+                for (_, p, push, _) in &mine {
                     channel[*p as usize] += push[a];
                 }
+            }
+            let channel = cloth.values.channel_mut(PUSHED_MASS, n);
+            channel.iter_mut().for_each(|c| *c = 0.0);
+            for (_, p, _, kg) in &mine {
+                channel[*p as usize] += kg;
             }
         }
     }
@@ -209,17 +227,18 @@ impl ClothWorld {
 
 /// The pushes other cloths left on `cloth` in the frame before, taken off
 /// it.
-pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3])> {
+pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<ClothPush> {
     let values = &mut cloth.values;
-    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter())
+    // A frame from before pushes carried mass has none: 0 kg.
+    let channels: Vec<Option<Vec<f32>>> = (PUSHED_AT.iter().chain([&PUSHED_MASS]))
         .map(|name| values.get(name).map(<[f32]>::to_vec))
         .collect();
-    if channels.iter().all(Option::is_none) {
+    if channels[..3].iter().all(Option::is_none) {
         return Vec::new();
     }
     values
         .channels
-        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()));
+        .retain(|c| !PUSHED_AT.contains(&c.name.as_str()) && c.name != PUSHED_MASS);
     let n = cloth.positions.len();
     let at = |a: usize, i: usize| {
         (channels[a].as_ref())
@@ -231,6 +250,6 @@ pub(super) fn take_pushes(cloth: &mut ClothFrame) -> Vec<(ClothId, u32, [f32; 3]
         .map(|i| [at(0, i), at(1, i), at(2, i)])
         .enumerate()
         .filter(|(_, p)| p.iter().any(|c| *c != 0.0))
-        .map(|(i, p)| (cloth.cloth, i as u32, p))
+        .map(|(i, p)| (cloth.cloth, i as u32, p, at(3, i)))
         .collect()
 }
