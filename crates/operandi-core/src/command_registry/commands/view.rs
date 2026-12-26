@@ -101,18 +101,18 @@ pub(super) const COMMANDS: &[Entry] = &[
         .args(&[arg("direction", ArgType::Choice(&["out", "in"]), N)])
         .example("operandi.workPlane.walk out")
         .operandi().ui(),
-    script("operandi.workPlane.rotate", View, "Turns the work plane about its local axis by the given degrees.")
-        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("degrees", FLOAT, N)])
+    script("operandi.workPlane.rotate", View, "Turns the work plane about its own axis by the given degrees, opposite to the Rotation fields; bare opens the dialog.")
+        .args(&[opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None), opt("degrees", FLOAT, N, None)])
         .example("operandi.workPlane.rotate x 90")
         .operandi().ui(),
-    script("operandi.workPlane.offset", View, "Moves the work plane along its local axis by the given distance in metres.")
-        .args(&[arg("axis", ArgType::Choice(&["x", "y", "z"]), N), arg("distance", FLOAT, N)])
+    script("operandi.workPlane.offset", View, "Moves the work plane along its own axis by the given distance in metres; bare opens the dialog.")
+        .args(&[opt("axis", ArgType::Choice(&["x", "y", "z"]), N, None), opt("distance", FLOAT, N, None)])
         .example("operandi.workPlane.offset y 1")
         .operandi().ui(),
-    script("operandi.workPlane.edit", View, "Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic.")
+    script("operandi.workPlane.edit", View, "Sets the work plane’s world centre in metres and its rotation in degrees (Y, then X, then Z). Six zeros restore automatic; bare opens the dialog.")
         .args(&[
-            arg("cx", FLOAT, N), arg("cy", FLOAT, N), arg("cz", FLOAT, N),
-            arg("rx", FLOAT, N), arg("ry", FLOAT, N), arg("rz", FLOAT, N),
+            opt("cx", FLOAT, N, None), opt("cy", FLOAT, N, None), opt("cz", FLOAT, N, None),
+            opt("rx", FLOAT, N, None), opt("ry", FLOAT, N, None), opt("rz", FLOAT, N, None),
         ])
         .example("operandi.workPlane.edit 0 1 0 0 0 0")
         .operandi().ui(),

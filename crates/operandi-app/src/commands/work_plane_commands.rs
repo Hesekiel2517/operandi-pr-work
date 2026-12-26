@@ -38,6 +38,7 @@ pub(crate) fn register(r: &mut Commands) {
         r,
         &["operandi.workPlane.rotate"],
         |a, c| match axis_and_number(c.rest) {
+            None if c.rest.trim().is_empty() => a.open_rotate_work_plane(),
             Some((axis, degrees)) => a.rotate_workplane(axis, degrees),
             None => a.workplane_error("Usage: operandi.workPlane.rotate x|y|z <degrees>"),
         },
@@ -46,12 +47,15 @@ pub(crate) fn register(r: &mut Commands) {
         r,
         &["operandi.workPlane.offset"],
         |a, c| match axis_and_number(c.rest) {
+            None if c.rest.trim().is_empty() => a.open_offset_work_plane(),
             Some((axis, metres)) => a.offset_workplane(axis, metres),
             None => a.workplane_error("Usage: operandi.workPlane.offset x|y|z <metres>"),
         },
     );
     on_words(r, &["operandi.workPlane.edit"], |a, c| {
-        if let Some((center, degrees)) = edit_arguments(c.rest) {
+        if c.rest.trim().is_empty() {
+            a.open_edit_work_plane();
+        } else if let Some((center, degrees)) = edit_arguments(c.rest) {
             a.edit_workplane(center, degrees);
         } else {
             a.workplane_error(
