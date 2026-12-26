@@ -21,7 +21,7 @@
 //!   moves freely and stays put (plan 4.6, `stack_add.rs`);
 //! - Delete deletes the selected steps, or unlinks the selected items,
 //!   or takes the selected wire away;
-//! - double-click a linked item that has a stack to go into its level
+//! - click a linked item's go-in mark to go into its stack's level
 //!   (NG-153); the breadcrumb or the go-out key comes back;
 //! - right-click a step to Freeze it into the Base Mesh (NG-288,
 //!   `stack_menu.rs`); a stack frozen or deleted away goes back out.
@@ -665,11 +665,7 @@ impl Operandi {
                     lines.push(format!("select.item item:{row}"));
                 }
             }
-            CanvasEvent::OpenLevel(id)
-            | CanvasEvent::DoubleClicked(crate::node_canvas::geometry::Hits {
-                node: Some(id),
-                ..
-            }) => {
+            CanvasEvent::OpenLevel(id) => {
                 if let Some(other) =
                     id.0.strip_prefix("item:")
                         .and_then(|i| i.parse::<u64>().ok())

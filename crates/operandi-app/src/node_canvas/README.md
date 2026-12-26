@@ -49,12 +49,15 @@ editor uses yet, which fails the build once it is no longer needed.
   `group_moves` (a selected box drags the selection; Shift and Cmd+Shift
   drag chains, reported as `MovedWith` before the dragged box's
   `MoveEnded`) and `middle_cuts`. Only the rig Schematic opts in so far.
+- `lift.rs` (NG-76b): the boxes last dragged are drawn and hit above the
+  others, with their wires, until the next drag; display only.
 - `dots.rs` (node graph 1.5, #1387): where a box's port dots sit.
   Expanded boxes keep their rows; a `Display::Compact` box gets one dot
   per edge that has wires, on the edge facing its neighbours (free sides,
   NG-77, inputs only on upstream edges), a hollow dot on the default
   edge for each `Port::declared` port with no wire, plus the hover fan (`Fan`,
-  NG-78) of every port, or the ports that accept the wire being drawn:
+  NG-78) of every port, or the ports that accept the wire being drawn ("+" buttons only on the
+  box near the pointer, `CanvasState::accepting`, NG-178d):
   a fan port with a dot on the box gets a fan dot on top of it (the
   painter labels it), the others are buttons (`Dot::button`, the "+"
   affordances) placed by `button_spot` (NG-115): by the flow only, in

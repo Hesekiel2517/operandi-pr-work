@@ -7,6 +7,7 @@
 //! unwired value port unmaps it. Every gesture is one undo step.
 
 use super::schematic_channel_pick::{ChannelPick, StackScope};
+use crate::node_canvas::events::{CanvasEvent, WireDrop};
 use crate::node_canvas::geometry::Hits;
 use crate::node_canvas::model::{Port, PortDrag, PortRef, Side};
 use crate::*;
@@ -112,7 +113,72 @@ fn pick(g: &StackGraph, port: &PortRef, line: Option<String>, at: Pos2) -> Optio
     })
 }
 
+/// A "+" inside an unfolded stack that a rig wire was let go on: the port
+/// it is on the rig, and what its menu lists.
+pub(super) struct StackPlus {
+    /// The "+" of the mesh's own node (a step's values are its channels),
+    /// or of the rig item the stack's node stands for.
+    pub(super) port: PortRef,
+    scope: StackScope,
+    taken: Vec<String>,
+}
+
 impl Operandi {
+    /// The rig "+" that `to` stands for, when it is one inside an unfolded
+    /// stack's frame.
+    pub(super) fn stack_plus(&self, to: &PortRef) -> Option<StackPlus> {
+        let (mesh, key) = super::stack_frames::split(&to.node.0)?;
+        if to.port != ADD {
+            return None;
+        }
+        let g = &self.schematic.frames.iter().find(|f| f.item == mesh)?.graph;
+        let (item, scope, taken) = scope(g, g.node(key)?, to.side == Side::Input)?;
+        Some(StackPlus {
+            port: PortRef::new(format!("item:{item}"), ADD, to.side),
+            scope,
+            taken,
+        })
+    }
+
+    /// `event`, with a rig wire's drop on a stack node's "+" taken to the
+    /// rig port it stands for, which `plus` then remembers.
+    pub(super) fn stack_plus_event(
+        &self,
+        event: &CanvasEvent,
+        plus: &mut Option<StackPlus>,
+    ) -> CanvasEvent {
+        if let CanvasEvent::WireDropped {
+            from,
+            lifted,
+            drop: WireDrop::Compatible { to },
+        } = event
+            && !super::stack_frames::in_frame(&from.node.0)
+            && let Some(p) = self.stack_plus(to)
+        {
+            let to = p.port.clone();
+            *plus = Some(p);
+            return CanvasEvent::WireDropped {
+                from: from.clone(),
+                lifted: lifted.clone(),
+                drop: WireDrop::Compatible { to },
+            };
+        }
+        event.clone()
+    }
+
+    /// Narrows the menu a drop on `plus` opened to that node: a step lists
+    /// its own values, wired as the mesh's `op<id>.<key>` (NG-288b).
+    pub(super) fn stack_plus_scope(&mut self, plus: Option<StackPlus>) {
+        let (Some(plus), Some(pick)) = (plus, &mut self.schematic.pick) else {
+            return;
+        };
+        if let (Some(prefix), Some(line)) = (&plus.scope.prefix, &mut pick.line) {
+            *line = line.replace("{}", &format!("{prefix}{{}}"));
+            pick.taken = plus.taken;
+            pick.stack = Some(plus.scope);
+        }
+    }
+
     /// A click on a stack node's "+" opens its channel menu with no wire
     /// (NG-288c). Returns whether it did, or the menu is open.
     pub(super) fn stack_add_clicked(&mut self, g: &StackGraph, hits: &Hits, at: Pos2) -> bool {
@@ -190,8 +256,10 @@ impl Operandi {
     /// The ✕ beside an unwired value port: unmapped, one undo step.
     pub(super) fn stack_remove_port(level: &str, port: &PortRef) -> String {
         format!(
-            "operandi.graph.map level:{level} node:{} channel:{{{}}} as:none",
-            port.node.0, port.port
+            "operandi.graph.map level:{level} node:{} channel:{{{}}} as:none side:{}",
+            port.node.0,
+            port.port,
+            port.side.word()
         )
     }
 

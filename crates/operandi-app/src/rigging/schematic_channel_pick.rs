@@ -345,14 +345,13 @@ impl Operandi {
             } else {
                 Side::Output
             };
-            self.schematic.menu_wire = Some(super::schematic_menu_wire::MenuWire {
-                from: crate::node_canvas::model::PortRef::new(
-                    format!("item:{}", pick.item),
-                    channel,
-                    side,
-                ),
-                start,
-            });
+            let from = crate::node_canvas::model::PortRef::new(
+                format!("item:{}", pick.item),
+                channel,
+                side,
+            );
+            let wire = super::schematic_menu_wire::MenuWire::new(from, start);
+            self.schematic.menu_wire = Some(wire);
         }
         if self.schematic.menu_wire.is_some() {
             self.schematic_paint_menu_wire(ui);

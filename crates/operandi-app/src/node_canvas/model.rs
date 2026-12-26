@@ -38,6 +38,14 @@ impl Side {
             Side::Output => Side::Input,
         }
     }
+
+    /// As a command's argument names it.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Side::Input => "input",
+            Side::Output => "output",
+        }
+    }
 }
 
 /// One port of one box.
@@ -253,7 +261,7 @@ pub(crate) struct CanvasBox {
     /// Whether a drag may move it.
     pub movable: bool,
     /// It opens another level (NG-81): a go-in mark in its header's
-    /// corner; a double-click on the mark reports `OpenLevel`.
+    /// corner; a click on the mark reports `OpenLevel`.
     pub opens: bool,
     pub display: Display,
     /// Drawn with a deep drop shadow (NG-76a: the node expanded on a

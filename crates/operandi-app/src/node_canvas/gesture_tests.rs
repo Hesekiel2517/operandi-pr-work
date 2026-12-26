@@ -593,9 +593,10 @@ fn a_read_only_canvas_navigates_and_clicks_but_edits_nothing() {
 }
 
 #[test]
-fn a_double_click_on_the_go_in_mark_opens_the_level() {
-    // One Schematic 5A (NG-153): only a box that opens a level has the
-    // mark; a double-click anywhere else stays a double-click.
+fn ng153_one_click_on_the_go_in_mark_opens_the_level() {
+    // Only a box that opens a level has the mark. A double-click never
+    // opens one (NG-76a): on the mark its first click already did, and
+    // anywhere else it stays a double-click.
     let mut model = pair();
     model.boxes[0].opens = true;
     model.boxes[0].header_h = 20.;
@@ -610,10 +611,20 @@ fn a_double_click_on_the_go_in_mark_opens_the_level() {
         double_clicked: true,
         ..over(p)
     };
-    let events = rig.step(double(a));
+    let click = |p| PointerFrame {
+        clicked: true,
+        ..over(p)
+    };
+    let events = rig.step(click(a));
     assert!(
         matches!(events.as_slice(), [CanvasEvent::OpenLevel(id)] if *id == BoxId::new("a")),
         "{events:?}"
+    );
+    assert!(rig.step(double(a)).is_empty(), "it opens once");
+    let events = rig.step(click(b));
+    assert!(
+        matches!(events.as_slice(), [CanvasEvent::Clicked(_)]),
+        "b opens nothing: {events:?}"
     );
     let events = rig.step(double(pos2(20., 45.)));
     assert!(

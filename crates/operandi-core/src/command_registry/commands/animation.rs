@@ -633,12 +633,13 @@ pub(super) const COMMANDS: &[Entry] = &[
         .example("operandi.rig.schematicChannels workspace:40 channels:3:pos.X at:40/60"),
     script("operandi.graph.map", Items, "Maps a channel on an item's node as an input or an output, or unmaps it (node graph, NG-17a; rig level for now).")
         .on_editor(
-            "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.",
+            "Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. A channel can be both: its output then gives the value its input sets; side: takes off just one of the two. The mapping is the node's, the same on every Schematic page. Refused with the reason when it is already mapped on that side or would remove a locked wire.",
             &[
             jopt("level", "string", "The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph."),
             jreq("node", "string", "The node: item:<id>, or on a stack level op:<step id> (a step's value)."),
             jreq("channel", "string", "The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X)."),
             jreq("as", "string", "input, output or none."),
+            jopt("side", "string", "With as:none, the side to take off: input or output (default both)."),
         ],
             crate::rigging::rig_node_maps::run,
         )
@@ -902,6 +903,19 @@ pub(super) const COMMANDS: &[Entry] = &[
         .undo()
         .operandi()
         .example("operandi.graph.ngPortFeed port:52 instance:1 feeds:piece:9|B"),
+    script("operandi.graph.ngPortUnfeed", Items, "Takes inputs off a nodegraph port's giving instance (node graph, NG-130c).")
+        .on_editor(
+            "Stop the giving instance feeding these inputs, one undo step (the ordinary wires from the port's source are removed separately). Refused for an input it doesn't feed.",
+            &[
+            jreq("port", "integer", "The port id."),
+            jreq("instance", "integer", "The giving instance."),
+            jreq("feeds", "string", "Inputs, node|channel, comma-separated."),
+        ],
+            crate::rigging::graph_ports::run,
+        )
+        .undo()
+        .operandi()
+        .example("operandi.graph.ngPortUnfeed port:52 instance:1 feeds:piece:9|B"),
     script("operandi.graph.ngPortUnplace", Items, "Removes a nodegraph port's giving instance (node graph, NG-189).")
         .on_editor(
             "Remove the giving instance, one undo step; its wires are removed separately. Refused on the receiving instance (delete the port instead).",

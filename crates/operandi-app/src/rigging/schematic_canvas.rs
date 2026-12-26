@@ -505,6 +505,10 @@ impl Operandi {
         view: &PageView,
         lines: &mut Vec<String>,
     ) {
+        // A wire dragged from the "+" menu shows the port it would make on
+        // its node (NG-178b).
+        let with_port = self.schematic.menu_wire.as_ref().map(|w| w.shown_in(view));
+        let view = with_port.as_ref().unwrap_or(view);
         let metrics = Metrics::default();
         let items = self.editor.scene.selected_items();
         let lit = Lit {
@@ -535,7 +539,10 @@ impl Operandi {
             &look,
             view,
             page,
-            &self.schematic.selected_nodes,
+            (
+                &self.schematic.selected_nodes,
+                &self.schematic.selected_port_wires,
+            ),
             (
                 self.schematic_vertical(),
                 self.ui_preferences.graph_port_links,
@@ -560,6 +567,23 @@ impl Operandi {
         self.schematic_bank_hide(&mut built);
         // NG-465: the page's unfolded Mesh Stacks, in frames.
         self.stack_frames_add(ui, page, &mut built);
+        super::schematic_groups::refit(
+            &self.editor.scene,
+            view,
+            page,
+            self.schematic_vertical(),
+            &mut built,
+        );
+        #[cfg(test)]
+        {
+            let frames = built.model.boxes.iter();
+            self.schematic.group_rects = frames
+                .filter_map(|b| {
+                    let id = operandi_core::rigging::graph_groups::parse_key(&b.id.0)?;
+                    Some((id, b.page_rect()))
+                })
+                .collect();
+        }
         // NG-75a: every node shows its whole name, compact or expanded.
         crate::node_canvas::compact_fit::fit_titles(
             ui,
@@ -662,6 +686,9 @@ impl Operandi {
         self.schematic_dropped_channels(ui, shown, built, page, view, lines);
         self.schematic_dropped_items(ui, shown, page, view, lines);
         self.schematic_add_pressed(shown, &view.schematic);
+        if let (Some(w), Some((at, out))) = (&mut self.schematic.menu_wire, shown.outside_start) {
+            (w.start, w.out) = (at, out);
+        }
         self.schematic.wire_target =
             self.schematic.menu_wire.as_ref().and_then(|w| {
                 super::schematic_menu_wire::wire_target(w, shown.hover.port.as_ref())
@@ -855,7 +882,11 @@ impl Operandi {
         // the same line as it, so the whole move is one undo step.
         let mut moved_with = Vec::new();
         let at = (shown.transform, shown.response.hover_pos());
+        let mut plus = None;
         for event in &shown.events {
+            // A rig wire let go on a "+" inside an unfolded stack goes on
+            // as one to its mesh (or item), then opens that node's menu.
+            let event = &self.stack_plus_event(event, &mut plus);
             if self.stack_frames_events(event, built, (page, at.0, at.1), lines) {
                 continue;
             }
@@ -947,13 +978,21 @@ impl Operandi {
                     ));
                 }
                 CanvasEvent::RemovePort(port) => {
+                    // The channel's other side stays (NG-17b).
                     lines.push(format!(
-                        "operandi.graph.map node:{} channel:{{{}}} as:none",
-                        port.node.0, port.port
+                        "operandi.graph.map node:{} channel:{{{}}} as:none side:{}",
+                        port.node.0,
+                        port.port,
+                        port.side.word()
                     ));
                 }
                 CanvasEvent::Resized { id, size } => {
                     Self::schematic_note_resized(&id.0, *size, lines);
+                }
+                CanvasEvent::OpenLevel(id)
+                    if let Some(g) = operandi_core::rigging::graph_groups::parse_key(&id.0) =>
+                {
+                    self.schematic_group_open_tab(page, g);
                 }
                 CanvasEvent::OpenLevel(id) if id.0.starts_with("item:") => {
                     // Plan 4.1: into the item's Mesh Stack (NG-153).
@@ -976,11 +1015,13 @@ impl Operandi {
                 _ => {}
             }
         }
+        self.stack_plus_scope(plus);
     }
 
     /// A double-click on the canvas: type a note's text or a bank port's
-    /// name in place, bring a stub's node beside (SC-14), open or close a
-    /// group (NG-127a), or expand or shrink a compact node (NG-76a).
+    /// name in place, bring a stub's node beside (SC-14), or expand or
+    /// shrink a compact node (NG-76a). It never opens a group or a level:
+    /// their marks do.
     fn schematic_double_clicked(
         &mut self,
         view: &PageView,
@@ -996,14 +1037,17 @@ impl Operandi {
             // NG-127e: a port's name in its bank is typed in.
         } else if let Some(line) = self.schematic_bring_beside(view, metrics, page, hits) {
             lines.push(line);
-        } else if hits.port.is_none()
-            && let Some(node) = &hits.node
-            && self.schematic_group_toggle(page, node, lines)
-        {
-            // NG-127a: a group opens or closes.
-        } else if let (Some(node), None, true, false) =
-            (&hits.node, &hits.port, self.schematic_compact(), mods.any())
-        {
+        } else if let (Some(node), None, false) = (&hits.node, &hits.port, mods.any()) {
+            if operandi_core::rigging::graph_groups::parse_key(&node.0).is_some() {
+                self.status =
+                    "A double-click expands a node: click the group's \u{25be} or \u{25b8} mark to close or open it"
+                        .into();
+                return;
+            }
+            if !self.schematic_compact() {
+                self.status = "This page's nodes are all expanded".into();
+                return;
+            }
             // NG-76a: a plain double-click on a compact page
             // expands or shrinks a node (Shift- and Cmd-clicks
             // in a row only select, NG-160).
@@ -1061,15 +1105,19 @@ impl Operandi {
         if let (Some(node), Some(at)) = (&hits.node, at)
             && let Some(id) = super::schematic_groups::on_go_in(built, node, transform, at)
         {
-            // NG-81: the go-in mark opens the group in a new tab.
-            let tab = crate::nodes::schematic_tabs::Tab::Group(page, id);
-            self.schematics.current_mut().tabs.open_new(tab.clone());
-            self.schematic_show_tab(&tab);
+            self.schematic_group_open_tab(page, id);
             return true;
         }
         matches!((&hits.node, at), (Some(node), Some(at))
             if super::schematic_groups::on_mark(built, node, transform, at)
                 && self.schematic_group_toggle(page, node, lines))
+    }
+
+    /// NG-81: a group's go-in mark opens it in a new tab.
+    fn schematic_group_open_tab(&mut self, page: PageId, group: u64) {
+        let tab = crate::nodes::schematic_tabs::Tab::Group(page, group);
+        self.schematics.current_mut().tabs.open_new(tab.clone());
+        self.schematic_show_tab(&tab);
     }
 
     /// SC-14: a double-clicked stub brings the other end onto the page

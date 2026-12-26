@@ -17,6 +17,7 @@ use crate::node_canvas::view::Transform;
 use crate::*;
 use eframe::egui::Pos2;
 use operandi_core::rigging::schematic_pages::PageId;
+use operandi_core::schematic_layout::ADD;
 use operandi_core::stack_level;
 
 /// A port taken back to its stack's own key.
@@ -102,6 +103,9 @@ pub(super) fn accepts(frames: &[Frame], a: &PortRef, b: &PortRef) -> bool {
     }
     match (split(&a.node.0), split(&b.node.0)) {
         (None, None) => true,
+        // A rig wire let go on a "+" opens that node's menu (NG-178d).
+        (None, Some(_)) => b.port == ADD,
+        (Some(_), None) => a.port == ADD,
         (Some((x, _)), Some((y, _))) if x == y => {
             frames.iter().find(|f| f.item == x).is_some_and(|f| {
                 let (from, to) = ends(a, b);
@@ -271,7 +275,7 @@ impl Operandi {
             CanvasEvent::WireDropped { from, lifted, drop } => {
                 return self.stack_frames_wire(from, lifted.as_ref(), drop, lines);
             }
-            CanvasEvent::DoubleClicked(h) => return self.stack_frames_double(h, lines),
+            CanvasEvent::DoubleClicked(h) => return self.stack_frames_double(h),
             CanvasEvent::ContextMenu {
                 hits,
                 page: p,
@@ -377,6 +381,7 @@ impl Operandi {
         }
         self.schematic.selected_nodes.clear();
         self.schematic.selected_wires.clear();
+        self.schematic.selected_port_wires.clear();
         self.stack_frame_event(item, CanvasEvent::Clicked(hits_back(h)));
         true
     }
@@ -461,14 +466,14 @@ impl Operandi {
         }
     }
 
-    /// A double-click on a frame's title band opens its stack in a tab
-    /// (NG-451, NG-465); on a box in it, what it does on the level.
-    fn stack_frames_double(&mut self, h: &Hits, lines: &mut Vec<String>) -> bool {
+    /// A double-click on a frame's title band opens nothing (NG-76a); on a
+    /// box in it, what it does on the level.
+    fn stack_frames_double(&mut self, h: &Hits) -> bool {
         let Some(node) = &h.node else {
             return false;
         };
-        if let Some(item) = frame_of(&self.schematic.frames, &node.0) {
-            lines.push(format!("operandi.graph.openLevel level:stack:{item}"));
+        if frame_of(&self.schematic.frames, &node.0).is_some() {
+            self.status = "Click the stack's go-in mark to open it in a tab".into();
             return true;
         }
         let Some((item, _)) = split(&node.0) else {

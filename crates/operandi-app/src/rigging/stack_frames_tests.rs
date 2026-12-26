@@ -1085,3 +1085,81 @@ fn ng288c_a_cut_across_a_frames_value_wire_unmaps_the_value() {
     assert!(!linked(&rig, id, &channel));
     assert!(!mesh_maps(&rig, id).0.contains(&channel));
 }
+
+#[test]
+fn ng178d_a_rig_wire_let_go_on_a_steps_plus_in_a_frame_links_the_picked_value() {
+    use super::schematic_channel_pick::{pick_line, pick_rows};
+    let (mut rig, id) = rig();
+    unfold(&mut rig, id);
+    let op = rig.s.a.editor.scene.item(id).unwrap().mesh_stack.as_ref();
+    let op = op.unwrap().ops[0].id;
+    let frames = rig.s.a.schematic.frames.clone();
+    let from = PortRef::new(rig.item(2), "pos.X", Side::Output);
+    let step = key_in(id, &format!("op:{op}"));
+    let plus = PortRef::new(step.clone(), "+", Side::Input);
+    assert!(accepts(&frames, &from, &plus));
+    let size = PortRef::new(step, "size", Side::Input);
+    assert!(!accepts(&frames, &from, &size), "only its + takes it");
+    let mut took = None;
+    let event = rig.s.a.stack_plus_event(
+        &crate::node_canvas::events::CanvasEvent::WireDropped {
+            from: from.clone(),
+            lifted: None,
+            drop: WireDrop::Compatible { to: plus },
+        },
+        &mut took,
+    );
+    let crate::node_canvas::events::CanvasEvent::WireDropped {
+        drop: WireDrop::Compatible { to },
+        ..
+    } = event
+    else {
+        panic!("still a drop");
+    };
+    assert_eq!(to.node.0, frame_key(id));
+    // The rig's own drop opens the menu; it lists the step's values.
+    let model = operandi_core::rig_schematic::Schematic::default();
+    let source: u64 = from.node.0["item:".len()..].parse().unwrap();
+    let mut model = model;
+    model.nodes.push(operandi_core::rig_schematic::Node {
+        key: from.node.0.clone(),
+        label: String::new(),
+        id: source,
+        piece: false,
+        kind: None,
+        detail: None,
+        inputs: vec![],
+        outputs: vec!["pos.X".into()],
+        broken: false,
+        column: 0,
+    });
+    let a = &mut rig.s.a;
+    a.schematic_drop(
+        &model,
+        &from.node.0,
+        "pos.X",
+        &to.node.0,
+        &to.port,
+        None,
+        &mut vec![],
+    );
+    a.stack_plus_scope(took);
+    let pick = a.schematic.pick.take().expect("the menu opened");
+    let rows = pick_rows(&a.editor.scene, &pick);
+    assert!(rows.iter().all(|r| r.name != "pos.X"), "{rows:?}");
+    let row = rows
+        .into_iter()
+        .find(|r| r.refused.is_none())
+        .expect("a value that fits a number");
+    let line = pick_line(&pick, &row.name);
+    assert_eq!(
+        line,
+        format!(
+            "operandi.rig.linkAdd driven:{id}:op{op}.{} driver:{source}:pos.X",
+            row.name
+        )
+    );
+    a.execute(&line);
+    let ok = a.history.log.records.back().is_some_and(|r| r.ok);
+    assert!(ok, "{}", a.status);
+}

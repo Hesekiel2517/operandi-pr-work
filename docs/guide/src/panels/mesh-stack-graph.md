@@ -11,7 +11,7 @@ the list.
 - In the Mesh Stack panel, click **Graph** (it shows once the mesh has a
   step). The Schematic opens on the stack.
 - On the Schematic, a mesh item whose stack has steps has a go-in mark in
-  its header's corner: double-click the mark.
+  its header's corner: click the mark.
 
 - On a rig page, click the **▸** beside that go-in mark to open the
   stack right there, in the mesh node's place (see
@@ -231,8 +231,8 @@ nodes:item:<id>` (add `on:true` or `on:false`; without it, it toggles).
 - **Delete:** select a step and press Delete. Deleting a linked mesh's,
   selection's or falloff's node unlinks it from the steps; the item
   itself stays in the scene.
-- **Go into another mesh:** double-click a linked mesh's node (or the
-  go-in mark) to show that mesh's own stack.
+- **Go into another mesh:** click the go-in mark on a linked mesh's node
+  to show that mesh's own stack.
 
 ## Driving a step's values
 

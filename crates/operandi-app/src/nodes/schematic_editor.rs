@@ -8,7 +8,7 @@
 //!   read only (`node_edit_ui.rs`, `node_material_ui.rs`);
 //! - **a node graph** (`mtlx:<id>`): read only (`node_material_ui.rs`).
 //!
-//! Going in is the go-in mark on a box that opens a level (double-click
+//! Going in is the go-in mark on a box that opens a level (click
 //! it) or *Open* in its menu; going out is a breadcrumb part or the go-out
 //! key (Cmd+Up; Ctrl+Up off macOS). Each level and page keeps its view
 //! (NG-82). Which panel shows what: `schematic_instances.rs`.

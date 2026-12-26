@@ -1264,7 +1264,7 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `channels` (string, required): item:name pairs, comma-separated: 3:pos.X,3:rot.Y.
   - `at` (string): x/y on the page for items not on it yet.
   - `as` (string): output (the default) or input.
-- **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. The mapping is the node's, the same on every Schematic page. Refused with the reason when it would loop, is already mapped, or would remove a locked wire.
+- **`operandi.graph.map`** — Map a channel on an item node, one undo step: as:input lets the graph drive it, as:output lets the graph read it, as:none removes the port and its wires. A channel can be both: its output then gives the value its input sets; side: takes off just one of the two. The mapping is the node's, the same on every Schematic page. Refused with the reason when it is already mapped on that side or would remove a locked wire.
   - `level` (string): The graph level: rig (the default) or stack:<mesh id>, a Mesh Stack graph.
   - `node` (string, required): The node: item:<id>, or on a stack level op:<step id> (a step's value).
   - `channel` (string, required): The channel: pos, pos.X, world, a user channel's name, or a step value's key (count, size.X).
@@ -1347,6 +1347,10 @@ used in the app; `primitive_add` always starts from the Reset values.
   - `at` (string, required): Where the instance goes on the page: x/y.
   - `feeds` (string): Inputs it feeds, node|channel, comma-separated: piece:7|A.
 - **`operandi.graph.ngPortFeed`** — Add inputs the giving instance feeds, one undo step (each also needs its ordinary wire from the port's source). Refused on the receiving instance.
+  - `port` (integer, required): The port id.
+  - `instance` (integer, required): The giving instance.
+  - `feeds` (string, required): Inputs, node|channel, comma-separated.
+- **`operandi.graph.ngPortUnfeed`** — Stop the giving instance feeding these inputs, one undo step (the ordinary wires from the port's source are removed separately). Refused for an input it doesn't feed.
   - `port` (integer, required): The port id.
   - `instance` (integer, required): The giving instance.
   - `feeds` (string, required): Inputs, node|channel, comma-separated.

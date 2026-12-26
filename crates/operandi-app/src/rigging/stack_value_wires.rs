@@ -41,8 +41,14 @@ pub(super) fn keep_ports(scene: &Scene, wires: &[Wire], keys: &[WireSelection]) 
             else {
                 continue;
             };
-            let mapped = map_of(scene, item)
-                .is_some_and(|m| m.inputs.iter().chain(&m.outputs).any(|c| c == channel));
+            let mapped = map_of(scene, item).is_some_and(|m| {
+                let list = if side == "input" {
+                    &m.inputs
+                } else {
+                    &m.outputs
+                };
+                list.contains(channel)
+            });
             let line = format!("operandi.graph.map node:item:{item} channel:{channel} as:{side}");
             if !mapped && !out.contains(&line) {
                 out.push(line);
@@ -56,9 +62,14 @@ pub(super) fn keep_ports(scene: &Scene, wires: &[Wire], keys: &[WireSelection]) 
 /// runs on stack level `level`: the value unmapped, with its links.
 pub(super) fn bank_unmap(level: &str, id: &str) -> Option<String> {
     let name = id.strip_prefix("bank/")?;
-    let channel = name.split_once(':').map_or(name, |(_, c)| c);
+    // The value's other side stays (NG-17b).
+    let (channel, side) = match name.split_once(':') {
+        Some(("in", c)) => (c, " side:input"),
+        Some((_, c)) => (c, " side:output"),
+        None => (name, ""),
+    };
     let (op, key) = stack_values::split(channel)?;
     Some(format!(
-        "operandi.graph.map level:{level} node:op:{op} channel:{key} as:none"
+        "operandi.graph.map level:{level} node:op:{op} channel:{key} as:none{side}"
     ))
 }

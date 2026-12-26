@@ -6,6 +6,7 @@
 //! step by `operandi.graph.wireElbows`, layout only.
 
 use operandi_core::Scene;
+use operandi_core::rigging::graph_ports;
 use operandi_core::rigging::schematic_elbows::{self, wire_key};
 use operandi_core::schematic_pages::{PageId, PageView};
 
@@ -13,7 +14,7 @@ use super::schematic_canvas::RigModel;
 use super::schematic_ui::WireSelection;
 use crate::Operandi;
 use crate::node_canvas::events::CanvasEvent;
-use crate::node_canvas::model::Wire;
+use crate::node_canvas::model::{PortRef, Wire};
 use crate::node_canvas::view::Transform;
 
 /// How far apart two ends' moves may be and still count as one move,
@@ -22,7 +23,12 @@ const SAME_MOVE: f32 = 0.5;
 
 /// A canvas wire's [`wire_key`]: its output end and its input end.
 fn key_of(w: &Wire) -> String {
-    wire_key(&w.from.node.0, &w.from.port, &w.to.node.0, &w.to.port)
+    key_between(&w.from, &w.to)
+}
+
+/// The [`wire_key`] of a wire between two canvas ports.
+pub(super) fn key_between(from: &PortRef, to: &PortRef) -> String {
+    wire_key(&from.node.0, &from.port, &to.node.0, &to.port)
 }
 
 pub(super) use operandi_core::rigging::schematic_elbows::elbows_line;
@@ -73,7 +79,11 @@ pub(super) fn move_lines(
     };
     let delta = |key: &str| {
         let (_, to) = places.iter().find(|(k, _)| k == key)?;
-        let from = view.positions.get(key)?;
+        let from = view.positions.get(key).copied().or_else(|| {
+            let (id, n) = graph_ports::parse_key(key)?;
+            let p = graph_ports::ports(scene).iter().find(|p| p.id == id)?;
+            p.instances.get(n).map(|i| [i.x, i.y])
+        })?;
         Some([to[0] - from[0], to[1] - from[1]])
     };
     let mut out = vec![];

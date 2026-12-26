@@ -717,8 +717,8 @@ fn schematic_channels(e: &mut Editor, a: &Args, m: &Metrics) -> Result<(), Strin
     let to = match text(a, "as")? {
         None => MapAs::Output,
         Some(t) => match MapAs::parse(t)? {
-            MapAs::None => return Err("as is input or output here, not none".into()),
-            to => to,
+            to @ (MapAs::Input | MapAs::Output) => to,
+            _ => return Err("as is input or output here, not none".into()),
         },
     };
     let model = crate::rig_schematic::build_with_drivers(&e.scene, &e.eval.driver_catalog());
