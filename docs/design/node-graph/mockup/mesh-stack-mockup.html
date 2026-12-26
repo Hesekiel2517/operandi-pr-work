@@ -134,6 +134,8 @@ svg.wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .gprops{position:absolute;right:8px;top:8px;width:200px;box-sizing:border-box;padding:8px;background:#2a2c31;border:1px solid #4a4d55;border-radius:6px;z-index:7;font-size:12px;display:flex;flex-direction:column;gap:4px}
 .gprops .gpr{display:flex;align-items:center;gap:4px}.gprops .gpr .tbx{padding:0 4px}
 .node.raised{box-shadow:0 6px 18px rgba(0,0,0,.6);z-index:3}
+/* The node being dragged, its dots and its wires sit above everything (NG-76b). */
+.layer>.lift,.node.lift{z-index:6}.layer>.dot.lift{z-index:7}svg.wires.lift{z-index:5}.node.lift{box-shadow:0 6px 18px rgba(0,0,0,.6)}
 .plus.gplus{display:none}.node:hover>.plus.gplus{display:flex}
 .nglab{position:absolute;font-size:12px;line-height:16px;height:16px;color:#d6d7db;white-space:nowrap;cursor:grab}
 .nglab.dim{color:#7d8088}.nglab.sel{color:#f2a33a}
@@ -530,13 +532,17 @@ function renderPresetLevel(canvas, p) {
   if (p.factory) $('stage').append(h('div', { cls: 'banner' }, h('span', { style: 'color:#f2a33a' }, READ_ONLY), h('span', { cls: 'tbx', onmousedown: (e) => { e.stopPropagation(); duplicatePreset(p); } }, 'Duplicate')));
   const layer = h('div', { cls: 'layer', style: 'transform:translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')' });
   const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
+  // The dragged nodes and their wires go on top (NG-76b).
+  const top = svgEl('svg', { class: 'wires lift', width: 1, height: 1 }), up = (k) => lifted('px:' + p.id, k), on = (wr) => (up(wr.from) || up(wr.to) ? top : svg);
   g.wires.forEach((wr) => {
     const a = pPort(g.nodes.find((n) => n.key === wr.from), wr.port, 'out'), b = pPort(g.nodes.find((n) => n.key === wr.to), wr.port, 'in'), id = pxWid(p, wr);
     // The same wire look and behaviour as every level (NG-130a).
-    drawWireLine(svg, wPts(id, a, b), OR, { picked: ui.px.selId === id, drop: wr.chain != null && ui.px.dropWire === wr.chain, hot: ui.px.hotWire === (wr.chain == null ? 'f' : wr.chain) });
-    drawWireElbows(svg, id, OR, v.z);
+    drawWireLine(on(wr), wPts(id, a, b), OR, { picked: ui.px.selId === id, drop: wr.chain != null && ui.px.dropWire === wr.chain, hot: ui.px.hotWire === (wr.chain == null ? 'f' : wr.chain) });
+    drawWireElbows(on(wr), id, OR, v.z);
   });
-  for (const n of g.nodes) layer.append(presetNodeEl(p, g, n));
+  for (const n of g.nodes) if (!up(n.key)) layer.append(presetNodeEl(p, g, n));
+  layer.append(top);
+  for (const n of g.nodes) if (up(n.key)) { const el = presetNodeEl(p, g, n); el.classList.add('lift'); layer.append(el); }
   if (ui.px.box) layer.append(selBoxEl(ui.px.box));
   if (ui.px.lasso) layer.append(lassoEl(ui.px.lasso));
   if (ui.px.cut) layer.append(cutLineEl(ui.px.cut));
@@ -637,6 +643,7 @@ function presetNodeDown(e, p, n) {
   const start = ui.px.sel.map((k) => { const m = g.nodes.find((q) => q.key === k); return [k, m.x, m.y]; });
   const elb = elbowsMoving(g.wires.filter((wr) => ui.px.sel.includes(wr.from) && ui.px.sel.includes(wr.to)).map((wr) => pxWid(p, wr)));
   let moved = false; begin();
+  liftTo('px:' + p.id, ui.px.sel);
   ui.px.drag = true;
   const mm = (ev) => {
     const dx = (ev.clientX - x0) / v.z, dy = (ev.clientY - y0) / v.z; if (Math.hypot(dx, dy) > 2) moved = true; if (!moved) return;
@@ -1685,14 +1692,16 @@ function drawStack(container, st, m, banks) {
   const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 });
   container.append(svg);
   const order = chain(st), mine = curMesh() === m;
+  // The dragged nodes and their wires go on top (NG-76b).
+  const top = svgEl('svg', { class: 'wires lift', width: 1, height: 1 }), up = (k) => lifted('st:' + m, k), on = (a, b) => (up(a) || up(b) ? top : svg);
   st.wires.forEach((x, i) => {
     const [x1, y1] = (banks && banks[x.from[0]]) || portPos(st, x.from[0], x.from[1], 'out'); const [x2, y2] = portPos(st, x.to[0], x.to[1], 'in');
     const ty = portType(st, x.from[0], x.from[1], 'out');
     const drop = mine && ui.hoverWire === i, id = stWid(m, x);
     // The same wire look and behaviour as every level (NG-130a).
     const picked = S.selWire && S.selWire.id === id, over = ui.hot && ui.hot.id === id;
-    drawWireLine(svg, wPts(id, [x1, y1], [x2, y2]), T[ty][0], { picked, hot: over, drop });
-    drawWireElbows(svg, id, T[ty][0], space(st).z);
+    drawWireLine(on(x.from[0], x.to[0]), wPts(id, [x1, y1], [x2, y2]), T[ty][0], { picked, hot: over, drop });
+    drawWireElbows(on(x.from[0], x.to[0]), id, T[ty][0], space(st).z);
   });
   // Value wires: rig links seen from the stack (NG-288b). In a frame on a
   // rig page an item's link comes in through the frame's bank: its inner
@@ -1701,8 +1710,8 @@ function drawStack(container, st, m, banks) {
   for (const vw of stackValueWires(st, m)) {
     if (!vw.from || !vw.to || (banks && !vw.from[0].startsWith('op:'))) continue;
     const id = vlWid(m, vw.q), a = portPos(st, vw.from[0], vw.from[1], 'out'), b = portPos(st, vw.to[0], vw.to[1], 'in');
-    drawWireLine(svg, wPts(id, a, b), OR, { picked: S.selWire && S.selWire.id === id, hot: ui.hot && ui.hot.id === id });
-    drawWireElbows(svg, id, OR, space(st).z);
+    drawWireLine(on(vw.from[0], vw.to[0]), wPts(id, a, b), OR, { picked: S.selWire && S.selWire.id === id, hot: ui.hot && ui.hot.id === id });
+    drawWireElbows(on(vw.from[0], vw.to[0]), id, OR, space(st).z);
   }
   if (banks) for (const bk in banks) {
     if (!bk.startsWith('v:')) continue;
@@ -1717,14 +1726,15 @@ function drawStack(container, st, m, banks) {
   }
   if (mine && ui.lasso) svg.append(svgEl('polygon', { points: ui.lasso.map((q) => q.join(',')).join(' '), stroke: '#f2a33a', 'stroke-width': 1, fill: 'rgba(242,163,58,.08)', 'stroke-dasharray': '4 3' }));
   const VS = vset();
-  for (const n of st.nodes) {
+  for (const n of [...st.nodes.filter((q) => !up(q.key)), ...st.nodes.filter((q) => up(q.key))]) {
+    if (up(n.key) && !top.parentNode) container.append(top);
     // On a rig page a linked mesh comes in through the frame's port (S9).
     if (banks && banks[n.key]) continue;
     // ...and an item giving values through the frame's bank (NG-288c).
     if (banks && n.kind === 'ref') continue;
     const g = geo(n); const sel = mine && S.selected.includes(n.key); const NC = nodeC(n), off = nodeOff(n);
     const cls = { base: 'locked', result: 'locked', step: 'step', sel: 'selnode', falloff: 'falloff', link: 'link', ref: 'link' }[n.kind];
-    const el = h('div', { cls: 'node ' + cls + (sel ? ' sel' : '') + (NC ? ' compact' : '') + (n.raised && VS.C ? ' raised' : '') + (n.pin ? ' pinned' : ''), 'data-key': n.key, 'data-mesh': m, style: 'left:' + (n.x + off[0]) + 'px;top:' + (n.y + off[1]) + 'px;width:' + g.w + 'px;height:' + g.h + 'px' },
+    const el = h('div', { cls: 'node ' + cls + (sel ? ' sel' : '') + (NC ? ' compact' : '') + (n.raised && VS.C ? ' raised' : '') + (n.pin ? ' pinned' : '') + (up(n.key) ? ' lift' : ''), 'data-key': n.key, 'data-mesh': m, style: 'left:' + (n.x + off[0]) + 'px;top:' + (n.y + off[1]) + 'px;width:' + g.w + 'px;height:' + g.h + 'px' },
       h('div', { cls: 'hd', style: VS.V && !NC ? 'margin-top:' + RH + 'px;border-radius:0' : '', onmousedown: (e) => nodeDown(e, n, m), title: n.kind === 'link' ? 'Another mesh’s Result. Its go-in mark opens its stack.' : n.kind === 'ref' ? 'A rig item: on a Mesh Stack graph it only gives values (+ OUT). Its channels drive step values through rig links (NG-288d).' : n.kind === 'step' ? 'Drag anywhere: the place doesn’t change the order. Drop it on a chain wire to move it there.' : 'Drag anywhere.' }, ico(nodeIcon(n, m)), h('span', { cls: 'nm' }, n.label), n.kind === 'base' || n.kind === 'result' ? lockMark() : null,
         n.kind === 'link' ? h('span', { cls: 'gi', title: 'Open ' + meshName(n.mesh) + '’s stack in its tab (S8)', onmousedown: (e) => { e.stopPropagation(); openStackTab(n.mesh, meshName(n.mesh) + '’s stack opens in the unpinned stack tab (S8).'); render(); } }) : null));
     if (n.kind === 'step') { const i = order.indexOf(n.key); el.append(h('div', { cls: 'ord', title: 'Its place in the stack (from the wires)' }, i < 0 ? '–' : String(i + 1))); }
@@ -2268,6 +2278,7 @@ function renderRig(canvas) {
   const v = S.rig.view;
   const layer = h('div', { cls: 'layer', style: 'transform: translate(' + v.x + 'px,' + v.y + 'px) scale(' + v.z + ')' });
   const svg = svgEl('svg', { class: 'wires', width: 1, height: 1 }); layer.append(svg);
+  const top = svgEl('svg', { class: 'wires lift', width: 1, height: 1 }), up = (k) => lifted('rig', k), late = [];
   const inner = [];
   // Open groups' frames behind everything; closed groups as nodes (NG-127, NG-127a).
   const shownGroups = groups().filter((g) => g.id !== S.rig.inside && !rigHidden(gKey(g))).sort((x, y) => ancestors(gKey(x)).length - ancestors(gKey(y)).length);
@@ -2276,10 +2287,11 @@ function renderRig(canvas) {
   for (const [k, , kind] of RIG) {
     if (rigHidden(k)) continue;
     if (kind === 'mesh' && S.rig.open[k]) rigFrame(layer, svg, k, inner);
+    else if (up(k)) late.push(() => rigNode(layer, k));
     else if (raisedOf(k)) raised.push(k);
     else rigNode(layer, k);
   }
-  for (const g of shownGroups) if (gClosedNow(g)) rigClosedGroup(layer, g);
+  for (const g of shownGroups) if (gClosedNow(g)) { if (up(gKey(g))) late.push(() => rigClosedGroup(layer, g)); else rigClosedGroup(layer, g); }
   if (S.rig.inside != null) rigInsideBars(layer, canvas);
   // The rig's wires end on the nodes' ports, or on an open stack's frame
   // edge: the channel wires, and each mesh into the stacks that read it.
@@ -2292,13 +2304,15 @@ function renderRig(canvas) {
     if (!onPage(a)) continue;
     if (ap === 'mesh' && S.rig.open[b]) { if (rigHidden(a) || rigHidden(b)) continue; const from = rigPortPos(a).outs[ap], to = rigPortPos(b).ins[bp]; if (!from || !to) continue; const [x1, y1] = from.outer, [x2, y2] = to.outer; svg.append(svgEl('path', { d: wirePath(x1, y1, x2, y2), stroke: T.mesh[0], 'stroke-width': 2, fill: 'none' })); addArrow(svg, x1, y1, x2, y2, T.mesh[0]); continue; }
     // Through the groups' ports (NG-127) and any elbows (NG-135c).
-    drawRigWire(svg, rigWires().find((q) => q[0] === a && q[1] === ap && q[2] === b && q[3] === bp) || [a, ap, b, bp]);
+    drawRigWire(up(a) || up(b) ? top : svg, rigWires().find((q) => q[0] === a && q[1] === ap && q[2] === b && q[3] === bp) || [a, ap, b, bp]);
   }
   rigGroupFeeds(svg);
   drawNgPorts(layer, svg);
   inner.forEach((sub) => layer.append(sub));
   // Expanded on a compact page: drawn on top with a shadow (NG-76a).
   for (const k of raised) rigNode(layer, k);
+  // The dragged nodes last, above the raised one, their wires just under them (NG-76b).
+  layer.append(top); liftAppended(layer, () => late.forEach((f) => f()));
   for (const nt of S.rig.notes || []) layer.append(noteEl(nt));
   if (ui.drag && ui.drag.kind === 'rigwire') {
     const d = ui.drag, [p1, p2] = d.from.side === 'out' ? [d.start, d.at] : [d.at, d.start];
@@ -2466,6 +2480,12 @@ function rigHidden(k) {
 function gAllNodes(g) { return [...g.members, ...gChildren(g).flatMap(gAllNodes)]; }
 // Not drawn: inside a closed group, or outside the group gone into (NG-216).
 function nodeLabel(k) { const r = rigItem(k); return r ? r[1] : k; }
+// The last dragged nodes stay on top, with their dots and wires (NG-76b).
+// Display only: not saved, not an undo step.
+function liftTo(scope, keys) { ui.lift = { scope, keys: new Set(keys) }; }
+function lifted(scope, k) { return !!ui.lift && ui.lift.scope === scope && ui.lift.keys.has(k); }
+// Draws with fn, then marks everything it appended to layer as lifted.
+function liftAppended(layer, fn) { const n0 = layer.children.length; fn(); for (const el of [...layer.children].slice(n0)) el.classList.add('lift'); }
 function raisedOf(k) { return vset().C && !!(S.rig.raised || {})[k]; }
 // A group's ports (NG-59): one per source whose wire crosses its edge, plus
 // the ports a drop on a "+" slot kept or a click made (NG-217), in the
@@ -2642,6 +2662,7 @@ function rigDragStart(e, k, ids) {
   begin();
   const els = [];
   for (const q of S.rig.wires) if (ids.includes(q[0]) && ids.includes(q[2])) for (const pt of (S.rig.elbows || {})[rigWid(q)] || []) els.push([pt, pt[0], pt[1]]);
+  liftTo('rig', [k, ...ids]);
   ui.drag = { kind: 'rig', k, sx: e.clientX, sy: e.clientY, start: ids.map((m) => { const r = rigRect(m); return [m, r.x, r.y]; }), elbows: els, z: S.rig.view.z, moved: false, shiftClick: e.shiftKey, cmd: e.metaKey || e.ctrlKey };
 }
 // Cmd-drag (schematic_group_drag.rs): into the open frame under the dragged
@@ -3347,6 +3368,7 @@ function nodeDown(e, n, m) {
   begin();
   const st = cur();
   const m0 = curMesh(), ids = st.wires.filter((x) => S.selected.includes(x.from[0]) && S.selected.includes(x.to[0])).map((x) => stWid(m0, x));
+  liftTo('st:' + m, S.selected);
   ui.drag = { kind: 'node', key: n.key, sx: e.clientX, sy: e.clientY, start: S.selected.map((k) => [k, node(st, k).x, node(st, k).y]), elbows: elbowsMoving(ids), moved: false };
   if (n.kind === 'step') say('select.item item:op:' + meshId(curMesh()) + ':' + n.key.slice(3), 'Selected ' + n.label + ': its row is selected in the list, and the 3D view shows the mesh at this step.');
   render();
