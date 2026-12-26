@@ -46,6 +46,10 @@ impl Fields {
     pub(super) fn typed(&self) -> bool {
         self.edited || !self.drafts.is_empty()
     }
+    /// Whether a number field holds text that couldn't be read.
+    pub(super) fn unread(&self) -> bool {
+        !self.drafts.is_empty()
+    }
     /// Commits the text typed into number fields (OK pressed while
     /// typing). Returns an error for text that isn't a number.
     pub(super) fn commit(
@@ -279,6 +283,22 @@ fn outline_refused(ui: &Ui, rect: Rect) {
     );
 }
 
+/// Puts the keyboard in a field the dialog asked to open on, with its text
+/// selected if it asked for that too.
+fn focus_field(field: &Response, text: &str, fields: &mut Fields) {
+    if !fields.select_on_focus {
+        field.request_focus();
+        fields.focus = None;
+        return;
+    }
+    crate::numeric_tab::focus_and_select_on_open(field, text, &mut fields.select_on_focus);
+    // A dialog's first frame can draw its fields disabled; keep the
+    // request until the field could take it, or nothing is selected.
+    if !fields.select_on_focus {
+        fields.focus = None;
+    }
+}
+
 /// In the value strip a field that isn't open shows fewer digits (UIC-332).
 /// Returns whether `text` was shortened.
 fn shorten(text: &mut String, unit: Unit) -> bool {
@@ -336,8 +356,7 @@ fn number(
     );
     fields.text_ids.push(text_id);
     if fields.focus.as_deref() == Some(row.key.as_str()) {
-        edit.request_focus();
-        fields.focus = None;
+        focus_field(&edit, &text, fields);
     }
     let mut changed = false;
     if edit.has_focus() && edit.gained_focus() && !refused && (mixed || short) {
@@ -828,21 +847,7 @@ fn text_field(
     fields.text_ids.push(text_id);
     crate::numeric_tab::register(ui, &response, Some(text));
     if fields.focus.as_deref() == Some(row.key.as_str()) {
-        if fields.select_on_focus {
-            crate::numeric_tab::focus_and_select_on_open(
-                &response,
-                text,
-                &mut fields.select_on_focus,
-            );
-            // A dialog's first frame can draw its fields disabled; keep the
-            // request until the field could take it, or nothing is selected.
-            if !fields.select_on_focus {
-                fields.focus = None;
-            }
-        } else {
-            response.request_focus();
-            fields.focus = None;
-        }
+        focus_field(&response, text, fields);
     }
     if has_list {
         let arrow = ui

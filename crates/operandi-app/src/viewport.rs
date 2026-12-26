@@ -61,6 +61,9 @@ mod work_plane;
 mod work_plane_bookmarks_ui;
 #[cfg(test)]
 mod work_plane_bookmarks_ui_tests;
+pub(crate) mod work_plane_dialogs;
+#[cfg(test)]
+mod work_plane_dialogs_tests;
 mod work_plane_moves;
 pub(crate) use crate::picking::PickCandidates;
 pub(crate) use base_memo::{BaseMemo, SymmetryMemo, VertexFrameMemo};

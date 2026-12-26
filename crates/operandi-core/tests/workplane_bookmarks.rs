@@ -90,14 +90,15 @@ fn adding_with_nothing_selected_names_the_whole_mesh() {
     let mut e = box_editor();
     run(&mut e, "operandi.workPlane.addBookmark All");
     assert_eq!(members(&mut e, "All"), [0, 1, 2, 3, 4, 5]);
-    // A closed mesh faces every way: the plane given decides.
-    for (plane, normal) in [(0, DVec3::Y), (1, DVec3::X), (2, DVec3::Z)] {
-        run(
-            &mut e,
-            &format!("operandi.workPlane.useBookmark All plane:{plane}"),
-        );
-        assert!(e.scene.workplane.frame().y_axis.distance(normal) < NEAR);
-    }
+    // The fit is the mesh's own (WP-42c): the plane given plays no part.
+    let mut planes = (0..3).map(|plane| {
+        let line = format!("operandi.workPlane.useBookmark All plane:{plane}");
+        run(&mut e, &line);
+        e.scene.workplane.clone()
+    });
+    let first = planes.next().unwrap();
+    assert!(first.center.distance(DVec3::ZERO) < NEAR);
+    assert!(planes.all(|plane| plane == first));
 }
 
 #[test]

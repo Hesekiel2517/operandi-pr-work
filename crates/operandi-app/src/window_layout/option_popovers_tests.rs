@@ -73,7 +73,7 @@ fn every_row_is_in_view() {
         (
             WorkPlane,
             "Reset Work Plane",
-            ["Edit Work Plane", "Ground Grid"],
+            ["Edit Work Plane…", "Use Bookmark"],
             "Work Plane Opacity",
         ),
         (
@@ -105,7 +105,7 @@ fn every_row_is_in_view() {
     }
 }
 
-/// GS-20/21/25: the reference's rows in its order, then Operandi's own.
+/// GS-20/21: the reference's rows in its order, then Work Plane Opacity.
 /// The app-wide Show Work Plane is gone (GS-10).
 #[test]
 fn work_plane_rows_follow_the_reference_order() {
@@ -118,19 +118,15 @@ fn work_plane_rows_follow_the_reference_order() {
     let rows = [
         "Reset Work Plane",
         "Align Work Plane to Selection",
-        "Rotate Work Plane",
-        "Offset Work Plane",
-        "Edit Work Plane",
+        "Rotate Work Plane…",
+        "Offset Work Plane…",
+        "Edit Work Plane…",
+        "Work Plane Tool",
         "Align to Screen",
         "Draw Axes",
         "Assign Bookmark…",
         "Use Bookmark",
         "Grid and Work Plane Settings",
-        "Fixed",
-        "Plane",
-        "Ground Grid",
-        "Ground X/Z Axes",
-        "Actual Plane Badge",
         "Work Plane Opacity",
     ];
     let mut last = rect.top();
@@ -144,7 +140,17 @@ fn work_plane_rows_follow_the_reference_order() {
         assert!(y > last, "{row} comes next");
         last = y;
     }
-    let gone = |t: &String| t == "Show Work Plane" || t == "Reset / Automatic";
+    // Jason, 2026-12-26: a short list. The rest is in Viewport Properties
+    // and Preferences.
+    let moved = [
+        "Show Work Plane",
+        "Fixed",
+        "Plane",
+        "Ground Grid",
+        "Ground X/Z Axes",
+        "Actual Plane Badge",
+    ];
+    let gone = |t: &String| moved.contains(&t.as_str());
     assert!(!texts.iter().any(|(t, at)| gone(t) && rect.contains(*at)));
 }
 

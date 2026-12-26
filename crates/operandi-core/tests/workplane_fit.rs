@@ -175,24 +175,246 @@ fn wp20_one_polygon_its_centre_its_normal_z_along_its_longest_edge() {
     }
 }
 
-#[test]
-fn wp21_several_polygons_average_centres_and_normals() {
+fn face(corners: &[u32]) -> Face {
+    Face {
+        vertices: corners.to_vec(),
+        uv: None,
+        material: Default::default(),
+        smooth: false,
+        part: None,
+        material_label: None,
+    }
+}
+
+/// The active mesh made of `points` and `polygons`.
+fn mesh_editor(points: &[[f64; 3]], polygons: &[&[u32]]) -> Editor {
     let mut e = box_editor(Mode::Polygon);
+    e.scene.active_mut().unwrap().mesh = Mesh {
+        vertices: points.iter().map(|p| DVec3::from_array(*p)).collect(),
+        faces: (polygons.iter())
+            .map(|p| face(p))
+            .collect::<Vec<_>>()
+            .into(),
+        ..Mesh::default()
+    }
+    .into();
+    e.synchronize_identities().unwrap();
+    e
+}
+
+/// WP-42h's box: its corners and its sides, in the order they were measured.
+fn box_corners(center: [f64; 3], size: [f64; 3]) -> Vec<[f64; 3]> {
+    let side = |axis: usize, high: bool| center[axis] + size[axis] * if high { 0.5 } else { -0.5 };
+    (0..8)
+        .map(|i| {
+            [
+                side(0, i & 4 != 0),
+                side(1, i & 2 != 0),
+                side(2, i & 1 != 0),
+            ]
+        })
+        .collect()
+}
+const BOX_SIDES: [&[u32]; 6] = [
+    &[0, 1, 3, 2],
+    &[4, 6, 7, 5],
+    &[0, 4, 5, 1],
+    &[2, 3, 7, 6],
+    &[0, 2, 6, 4],
+    &[1, 5, 7, 3],
+];
+
+/// The measured numbers are printed to three decimals.
+const PRINTED: f64 = 2e-3;
+
+fn assert_plane(w: &Workplane, center: [f64; 3], x: [f64; 3], y: [f64; 3], what: &str) {
+    let frame = w.frame();
+    assert!(w.fixed, "{what}");
+    assert_frame(frame);
+    for (got, wanted) in [(w.center, center), (frame.x_axis, x), (frame.y_axis, y)] {
+        let wanted = DVec3::from_array(wanted);
+        assert!(
+            got.distance(wanted) < PRINTED,
+            "{what}: {got} is not {wanted}"
+        );
+    }
+}
+
+/// WP-42h's skewed box (H).
+fn skewed_box() -> Editor {
+    let points = [
+        [0.3, 1.4, 1.6],
+        [0.7, 1.6, 2.7],
+        [1.7, -0.2, 0.5],
+        [2.1, 0., 1.6],
+        [-1.2, 1.4, 1.6],
+        [-0.8, 1.6, 2.7],
+        [0.2, -0.2, 0.5],
+        [0.6, 0., 1.6],
+    ];
+    let [a, b, c, d, e, f] = BOX_SIDES;
+    mesh_editor(&points, &[f, c, a, b, d, e])
+}
+
+/// The measured whole meshes of WP-42h, from every view plane: the view
+/// plays no part.
+#[test]
+fn wp42_whole_meshes_match_the_measured_planes() {
+    let cube = box_corners([0.; 3], [1.; 3]);
+    let without = |side: usize| -> Vec<&[u32]> {
+        let all = BOX_SIDES.iter().enumerate();
+        all.filter(|(i, _)| *i != side).map(|(_, s)| *s).collect()
+    };
+    let floor = [[-1., 0., -2.], [-1., 0., 2.], [1., 0., 2.], [1., 0., -2.]];
+    let wall = [[0., 0., 0.], [2., 0., 0.], [2., 2., 0.], [0., 2., 0.]];
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let (x, y, z) = ([1., 0., 0.], [0., 1., 0.], [0., 0., 1.]);
+    let uneven = [
+        [0., 0., 0.],
+        [2., 0.1, 0.2],
+        [0.3, 0.1, 1.7],
+        [0.4, 1.3, 0.2],
+    ];
+    let strip = [
+        [0.134, 0.202, 0.177],
+        [0.856, -0.416, 1.424],
+        [1.692, -0.362, 0.144],
+        [2.6, -0.482, 1.33],
+        [3.339, 0.082, 0.044],
+    ];
+    let cases: [(&str, Editor, [[f64; 3]; 3]); 7] = [
+        (
+            "A, a box",
+            mesh_editor(&box_corners([4., 5., 6.], [1., 2., 3.]), &BOX_SIDES),
+            [[4., 5., 6.], y, z],
+        ),
+        (
+            "B, uneven",
+            mesh_editor(&uneven, &[&[0, 1, 2], &[0, 3, 1], &[0, 2, 3], &[1, 3, 2]]),
+            [
+                [1., 0.65, 0.85],
+                [-0.866, 0.335, 0.370],
+                [-0.406, -0.044, -0.913],
+            ],
+        ),
+        (
+            "D, a floor and a wall",
+            mesh_editor(&[floor, wall].concat(), &[&[0, 1, 2, 3], &[4, 5, 6, 7]]),
+            [[0.5, 1., 0.], x, [0., half, half]],
+        ),
+        (
+            "E, a cube without one side",
+            mesh_editor(&cube, &without(0)),
+            [[0.; 3], y, x],
+        ),
+        (
+            "F, a cube without its top",
+            mesh_editor(&cube, &without(3)),
+            [[0.; 3], x, y],
+        ),
+        (
+            "H, a skewed box",
+            skewed_box(),
+            [
+                [0.45, 0.7, 1.6],
+                [0.385, 0.145, 0.912],
+                [-0.856, 0.427, 0.293],
+            ],
+        ),
+        (
+            "I, a strip of triangles",
+            mesh_editor(&strip, &[&[0, 1, 2], &[2, 1, 3], &[2, 3, 4]]),
+            [
+                [1.7365, -0.14, 0.734],
+                [-0.980, 0.065, -0.189],
+                [0.026, 0.979, 0.202],
+            ],
+        ),
+    ];
+    for (what, e, [center, x, y]) in cases {
+        for view_plane in 0..3 {
+            assert_plane(&fit_workplane(&e.scene, view_plane), center, x, y, what);
+        }
+    }
+}
+
+#[test]
+fn wp42_several_polygons_are_fitted_together_in_any_order() {
+    let mut e = mesh_editor(&box_corners([0.; 3], [1., 2., 3.]), &BOX_SIDES);
+    for picked in [vec![4, 5], vec![5, 4]] {
+        e.scene.selection.faces = picked.into();
+        let w = fit_workplane(&e.scene, 1);
+        assert_plane(&w, [0.; 3], [1., 0., 0.], [0., 1., 0.], "G");
+    }
+    // Two sides that meet: the middle of the box round them, not of their
+    // centres, and between the ways they face.
     let (top, side) = (face_facing(&e, DVec3::Y), face_facing(&e, DVec3::X));
     e.scene.selection.faces = vec![top, side].into();
     let w = fit_workplane(&e.scene, 0);
-    let centres = (DVec3::new(5., 2., 2.) + DVec3::new(5.5, 1., 2.)) / 2.;
-    assert!(close(w.center, centres), "{}", w.center);
+    assert!(close(w.center, DVec3::ZERO), "{}", w.center);
     assert!(close(w.normal(), DVec3::new(1., 1., 0.).normalize()));
-    assert!(w.rotation.is_some(), "a slanted plane keeps its turn");
-    assert_eq!(w.plane, 0, "nearest major plane, ties to the ground");
     assert_frame(w.frame());
+}
 
-    // All six faces cancel: the major plane facing the view (WP-Q4).
+/// WP-42g: an edge two selected polygons share is left out (mesh J), unless
+/// that leaves none (WP-42i).
+#[test]
+fn wp42_edges_between_selected_polygons_do_not_count() {
+    let mut e = skewed_box();
+    e.scene.selection.faces = vec![0, 1].into();
+    let (x, y) = ([-0.950, 0.257, 0.176], [0.285, 0.490, 0.824]);
+    assert_plane(&fit_workplane(&e.scene, 0), [0.45, 0.8, 2.15], x, y, "J");
+
+    let mut e = mesh_editor(&box_corners([4., 5., 6.], [1., 2., 3.]), &BOX_SIDES);
+    let nothing_selected = fit_workplane(&e.scene, 0);
     e.scene.selection.faces = (0..6).collect::<Vec<u32>>().into();
-    let w = fit_workplane(&e.scene, 2);
-    assert!(close(w.center, DVec3::new(5., 1., 2.)));
-    assert_eq!((w.plane, w.rotation), (2, None));
+    assert_eq!(fit_workplane(&e.scene, 0), nothing_selected);
+}
+
+/// WP-42g: with no two edges running the same way, the second one is X.
+#[test]
+fn wp42_a_lone_near_even_triangle_follows_its_second_edge() {
+    let points = [[0., 0., 0.], [2., 0., 0.], [1., 0., -1.75]];
+    let e = mesh_editor(&points, &[&[0, 1, 2]]);
+    let frame = fit_workplane(&e.scene, 0).frame();
+    let second = DVec3::new(-1., 0., -1.75).normalize();
+    assert!(close(frame.x_axis, second), "{}", frame.x_axis);
+    assert!(close(frame.y_axis, DVec3::Y), "{}", frame.y_axis);
+}
+
+#[test]
+fn wp42_hidden_polygons_do_not_count() {
+    let mut e = mesh_editor(&box_corners([0.; 3], [1., 2., 3.]), &BOX_SIDES);
+    let only_top = face_facing(&e, DVec3::Y);
+    let hidden = (0..6).filter(|f| *f != only_top).collect();
+    e.scene.active_mut().unwrap().elements.hidden.faces = hidden;
+    assert!(close(fit_workplane(&e.scene, 0).center, DVec3::Y));
+    e.scene.selection.faces = (0..6).collect::<Vec<u32>>().into();
+    let w = fit_workplane(&e.scene, 0);
+    assert!(close(w.center, DVec3::Y) && close(w.normal(), DVec3::Y));
+}
+
+#[test]
+fn wp42_selected_meshes_are_fitted_as_one() {
+    let mut e = box_editor(Mode::Polygon);
+    e.scene.new_mesh().unwrap();
+    let second = e.scene.selection.item.unwrap();
+    let mesh = cube_geometry(DVec3::new(-5., 1., 2.), DVec3::ONE).unwrap();
+    e.scene.active_mut().unwrap().mesh = mesh.into();
+    e.synchronize_identities().unwrap();
+    let first = e.scene.items.iter().find(|i| i.is_mesh() && i.id != second);
+    let first = first.unwrap().id;
+    let alone = fit_workplane(&e.scene, 0);
+    assert!(close(alone.center, DVec3::new(-5., 1., 2.)));
+    e.scene.selection.also = vec![first].into();
+    let both = fit_workplane(&e.scene, 0);
+    // From -5.5 to 5.5 along X, and the first box's own sides elsewhere.
+    assert!(
+        close(both.center, DVec3::new(0., 1., 2.)),
+        "{}",
+        both.center
+    );
+    assert_frame(both.frame());
 }
 
 #[test]
@@ -307,11 +529,7 @@ fn wp27_nothing_selected_uses_the_visible_polygons() {
     let w = fit_workplane(&e.scene, 1);
     assert!(w.fixed, "WP-13: still fixes a plane");
     assert!(close(w.center, DVec3::new(5., 1., 2.)));
-    assert_eq!(
-        (w.plane, w.rotation),
-        (1, None),
-        "cancelled: the view's plane"
-    );
+    assert_frame(w.frame());
 
     // No mesh at all: the view's plane through the origin.
     let mut e = Editor::default();
@@ -333,6 +551,26 @@ fn wp28_items_take_the_first_items_position_and_axes() {
     assert!(close(w.center, DVec3::new(3., 4., 5.)));
     let expected = DMat3::from_rotation_y(40f64.to_radians());
     assert!(w.frame().abs_diff_eq(expected, 1e-9), "{}", w.frame());
+}
+
+/// WP-42: in Items mode with nothing selected the plane is fixed with its
+/// centre and rotation all zero, whichever way the view faces.
+#[test]
+fn wp42_items_mode_with_nothing_selected_is_flat_at_the_origin() {
+    let mut e = box_editor(Mode::Item);
+    let id = e.scene.selection.item.unwrap();
+    e.scene.item_mut(id).unwrap().transform.translation = DVec3::new(3., 4., 5.);
+    e.dispatch(Command::SelectItems(vec![])).unwrap();
+    assert!(e.scene.selected_items().is_empty());
+    for view_plane in 0..3 {
+        let w = fit_workplane(&e.scene, view_plane);
+        assert!(w.fixed, "from view plane {view_plane}");
+        assert_eq!(
+            (w.plane, w.center, w.rotation),
+            (0, DVec3::ZERO, None),
+            "from view plane {view_plane}"
+        );
+    }
 }
 
 #[test]
