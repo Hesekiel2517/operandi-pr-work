@@ -120,7 +120,7 @@ report a problem.
     it off: the plane goes back to automatic and its grid is hidden. The
     ground grid stays either way: **Show Grid** in **Viewport Properties**
     is its own switch.
-    **End** and **Reset / Automatic** do the same. Each edit gives you one
+    **End** and **Reset Work Plane** do the same. Each edit gives you one
     **Work Plane** undo step. A fixed plane is saved with the scene.
 
     Option-click or right-click **Work Plane**, or press **Shift+End**, to
@@ -131,13 +131,23 @@ report a problem.
     again to close it.
     **Work Plane Opacity**, at the bottom of the panel, sets how strongly
     the work plane's grid draws, from 0% to 100% (50% to start with).
-    Untick **Show Work Plane** above it to work with the plane on but its
-    grid hidden. Both are also in Preferences > Display.
-    Use **Position and Rotation** to enter the centre and angles in world
-    coordinates. The angles apply in Y, X, Z order. Set all six fields to
-    zero to return to Automatic. In **Rotate and Offset**, choose one of
-    the plane's own axes, then enter an angle and click **Rotate**, or
-    enter a distance and click **Offset**.
+    It is also in **Preferences > Display**. To work with the plane on but
+    its grid hidden in one view, set **Show Work Plane** to **Never** in
+    that view's **Viewport Properties > Visibility**, or press **Numpad \***.
+
+    From the top, the panel has:
+
+    | Row | What it does |
+    | --- | --- |
+    | **Reset Work Plane** | Back to the automatic plane. |
+    | **Align Work Plane to Selection** | Lays the plane on the selection, as the button does. |
+    | **Rotate Work Plane** | Choose one of the plane's own axes and an **Angle**, then click **Rotate**. |
+    | **Offset Work Plane** | Choose one of the plane's own axes and a **Distance**, then click **Offset**. |
+    | **Edit Work Plane** | The centre and angles in world coordinates. The angles apply in Y, X, Z order. Set all six fields to zero to return to Automatic. |
+    | **Draw Axes** | Draws the plane's own axes. |
+    | **Grid and Work Plane Settings** | Opens [that page of Preferences](../panels/preferences.md#grid-and-work-plane). |
+    | **Placement** | **Fixed** keeps the plane where it is; **Plane** picks **XZ**, **YZ** or **XY**. |
+    | **Display** | The ground grid and its axes, the plane badge and **Work Plane Opacity**. |
 
     | Key | Work Plane action |
     | --- | --- |

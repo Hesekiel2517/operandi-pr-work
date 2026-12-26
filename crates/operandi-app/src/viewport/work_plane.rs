@@ -13,7 +13,7 @@ impl Operandi {
         self.set_workplane(plane, "Work plane aligned to the selection");
     }
     /// `operandi.workPlane.reset` (WP-40): back to the automatic plane
-    /// through the origin, as Work Plane Settings > Reset / Automatic.
+    /// through the origin, as Work Plane Settings > Reset Work Plane.
     pub(crate) fn reset_workplane(&mut self) {
         self.set_workplane(
             operandi_core::Workplane::default(),
@@ -38,7 +38,7 @@ impl Operandi {
         let plane = &self.editor.scene.workplane;
         let moved = plane.fixed || plane.center != DVec3::ZERO;
         let drawing = &mut self.display.settings.drawing;
-        if self.viewport_preferences.workplane_display && drawing.work_plane_grid(moved) {
+        if drawing.work_plane_grid(moved) {
             drawing.work_plane = WorkPlaneShow::Never;
         } else {
             // Asked for by key, the automatic plane's grid draws too,
@@ -48,18 +48,15 @@ impl Operandi {
             } else {
                 WorkPlaneShow::Always
             };
-            self.enable_workplane_display();
         }
     }
-    /// Turn on the work plane's grid: Show Work Plane in the display
-    /// preferences and in the current view.
+    /// Turn on the work plane's grid in the current view.
     pub(crate) fn show_workplane(&mut self) {
         use crate::view::view_display::WorkPlaneShow;
         let drawing = &mut self.display.settings.drawing;
         if drawing.work_plane == WorkPlaneShow::Never {
             drawing.work_plane = WorkPlaneShow::Active;
         }
-        self.enable_workplane_display();
     }
 
     /// The automatic work plane draws no grid in any view (Jason,
@@ -74,18 +71,6 @@ impl Operandi {
         }
     }
 
-    fn enable_workplane_display(&mut self) {
-        if self.viewport_preferences.workplane_display {
-            return;
-        }
-        self.viewport_preferences.workplane_display = true;
-        if let Err(error) = self
-            .viewport_preferences
-            .save(&self.environment.paths().viewport_display())
-        {
-            self.status = format!("Work plane shown; could not save display preference: {error}");
-        }
-    }
     pub(crate) fn actual_plane(&self) -> u8 {
         if self.editor.scene.workplane.fixed {
             return self.editor.scene.workplane.plane;

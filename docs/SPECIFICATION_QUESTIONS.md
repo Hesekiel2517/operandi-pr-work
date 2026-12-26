@@ -2856,8 +2856,8 @@ defined; most keep Operandi's behaviour so far. Readings to confirm:
   Area light's real size). The current scene's value is saved in the
   scene; it is not an undo step.
 - **PREF-Q16 Grid increments.** The reference's Plane and Grid Increments
-  choices aren't listed (GRD-Q1); Operandi offers 1-2-5 (as before), 1-5,
-  powers of 10 and powers of 2.
+  choices weren't listed (GRD-Q1). Answered 2026-12-25 by GS-12 and GS-33:
+  seven series, "10, 20, 50" to start with.
 - **PREF-Q17 Use OS Color Picker** switches the light colour, shading and
   Preferences colour swatches. Set Material keeps the macOS picker it
   already had (its spec says so), whatever this preference says.

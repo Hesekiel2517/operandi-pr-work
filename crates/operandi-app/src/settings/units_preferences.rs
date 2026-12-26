@@ -1,6 +1,6 @@
 //! Units and grid preferences (spec preferences-2026-11-04/UNITS-GRID.md):
-//! Input > Distance Units, Input > Grid and Work Plane, and Viewport Fit
-//! Factor from Display > OpenGL. Saved per user in `units-preferences.json`.
+//! Input > Distance Units, Input > Grid and Work Plane, and Display's
+//! Viewport Fit Factor (its row is in `viewport_preferences.rs`). Saved per user in `units-preferences.json`.
 //! Values the spec has not measured yet are marked *provisional*.
 use crate::prefs_file::PrefsFile;
 use crate::unavailable::Gate;
@@ -66,7 +66,7 @@ pub struct UnitsPreferences {
     version: u8,
     pub distance: DistanceUnits,
     pub grid_type: GridType,
-    /// Fixed grid square size in metres. Provisional: 1 m.
+    /// Fixed grid square size in metres. Measured: 0.1 m (GS-11).
     pub grid_size: f64,
     /// Fit All / Fit Selected margin. Measured: 1.5.
     pub fit_factor: f64,
@@ -98,15 +98,20 @@ pub struct UnitsPreferences {
 }
 /// The units file's version. 2 (2026-11-21): Display Color Values in
 /// Display Space became the default; a version 1 file only ever held the
-/// old default, so loading it turns the option on once.
-const UNITS_VERSION: u8 = 2;
+/// old default, so loading it turns the option on once. 3 (2026-12-25): the
+/// fixed grid starts at 0.1 m.
+const UNITS_VERSION: u8 = 3;
+/// The fixed grid's starting size, metres (GS-11).
+const GRID_SIZE: f64 = 0.1;
+/// The starting size that version 1 and 2 files saved.
+const OLD_GRID_SIZE: f64 = 1.;
 impl Default for UnitsPreferences {
     fn default() -> Self {
         Self {
             version: UNITS_VERSION,
             distance: DistanceUnits::default(),
             grid_type: GridType::Dynamic,
-            grid_size: 1.,
+            grid_size: GRID_SIZE,
             fit_factor: 1.5,
             preferred_plane: 0,
             preferred_bias: 0,
@@ -206,6 +211,15 @@ impl crate::prefs_file::PrefsFile for UnitsPreferences {
     fn upgrade(mut self) -> Self {
         if self.version < 2 {
             self.color_display_space = true;
+        }
+        // Saving any units setting wrote the old default too. With a Fixed
+        // grid it is the size in use, so it stays; with a Dynamic one the
+        // Size row was greyed, so nobody picked it.
+        if self.version < 3
+            && self.grid_type == GridType::Dynamic
+            && self.grid_size == OLD_GRID_SIZE
+        {
+            self.grid_size = GRID_SIZE;
         }
         self.version = UNITS_VERSION;
         self
@@ -338,13 +352,14 @@ impl crate::Operandi {
         );
         self.save_units(before);
     }
-    /// Preferences > Input > Grid and Work Plane (and Viewport Fit Factor).
+    /// Preferences > Input > Grid and Work Plane, in the reference's two
+    /// groups (GS-23).
     pub(crate) fn grid_page(&mut self, ui: &mut egui::Ui) {
         let before = self.units_preferences;
         let u = &mut self.units_preferences;
         let d = UnitsPreferences::default();
         use crate::form::{Unit, rows};
-        rows::section(ui, "Grid and Work Plane", false, |ui| {
+        rows::section(ui, "Work Plane and Grid", false, |ui| {
             rows::choice_d(
                 ui,
                 "Grid Type",
@@ -370,22 +385,24 @@ impl crate::Operandi {
                     );
                 },
             );
-            rows::number_d(
-                ui,
-                "Viewport Fit Factor",
-                &mut u.fit_factor,
-                d.fit_factor,
-                Unit::Scalar,
-                FIT_RANGE,
-                "How much room Fit leaves around what it frames",
-            );
-            rows::choice_d(
-                ui,
-                "Preferred Plane",
-                &mut u.preferred_plane,
-                &d.preferred_plane,
-                &PLANES,
-                "The plane the work plane leans toward",
+        });
+        rows::section(ui, "Alignment", false, |ui| {
+            // GS-13, UIC-92.
+            ui.gated_ui(
+                crate::unavailable::unless(
+                    u.preferred_bias > 0 || u.lock_preferred,
+                    "Raise Preferred Plane Bias or turn on Lock Preferred Plane first",
+                ),
+                |ui| {
+                    rows::choice_d(
+                        ui,
+                        "Preferred Plane",
+                        &mut u.preferred_plane,
+                        &d.preferred_plane,
+                        &PLANES,
+                        "The plane the work plane leans toward",
+                    );
+                },
             );
             rows::number_d(
                 ui,
@@ -434,8 +451,8 @@ impl crate::Operandi {
             ui,
             "A fixed grid switches to dynamic spacing when zoomed out so far that its \
              lines would crowd. Preferred Plane settings apply when the scene's work \
-             plane isn't fixed. Grid Visibility and Flatness of Perspective are on \
-             Display.",
+             plane isn't fixed. Grid Visibility, Flatness of Perspective and Viewport \
+             Fit Factor are on Display.",
         );
         self.save_units(before);
     }
@@ -634,6 +651,31 @@ mod tests {
             .save(&path)
             .is_err()
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// GS-11: the fixed grid starts at 0.1 m. An old file's 1 m becomes it
+    /// only where nobody can have picked it: Size was greyed while Dynamic.
+    #[test]
+    fn the_old_saved_grid_size_moves_to_the_new_default() {
+        assert_eq!(UnitsPreferences::default().grid_size, 0.1);
+        let dir = std::env::temp_dir().join(format!("operandi-units-v2-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("units-preferences.json");
+        for (version, grid_type, saved, loaded) in [
+            (2, "Dynamic", 1., 0.1),
+            (2, "Dynamic", 0.5, 0.5),
+            (2, "Fixed", 1., 1.),
+            (3, "Dynamic", 1., 1.),
+        ] {
+            let mut file = serde_json::to_value(UnitsPreferences::default()).unwrap();
+            file["version"] = version.into();
+            file["grid_type"] = grid_type.into();
+            file["grid_size"] = saved.into();
+            fs::write(&path, file.to_string()).unwrap();
+            let size = UnitsPreferences::load(&path).grid_size;
+            assert_eq!(size, loaded, "version {version} {grid_type} {saved}");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

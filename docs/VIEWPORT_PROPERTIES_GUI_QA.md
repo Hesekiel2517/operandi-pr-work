@@ -64,8 +64,8 @@ the left view to Top.
     Inactive Work Plane, turning the work plane on hides the floor grid.
     Show Work Plane Always in this tab shows the automatic plane's grid
     too, until the work plane is next turned off. Draw Faded Grid off:
-    far grid lines no longer fade. Faded Grid Color Axes off: the floor's
-    axis lines draw plain. Show Locators off hides group locators; Show
+    far grid lines no longer fade and the floor's axis lines turn grey.
+    Faded Grid Color Axes off: they are grey too, not gone. Show Locators off hides group locators; Show
     Texture Locators on draws every texture gizmo.
 15. **Selections.** Polygon mode with polygons selected: Show Selection
     Normals draws dashed lines out of them; Show Selected Filling off
