@@ -14,10 +14,11 @@
 //! to the place it was bound to, by the share `1 - slide`: at slide 1 it
 //! is free to slide over the body and bunch up.
 //!
-//! Cloths step in id order. A body that steps after the layer (one with
-//! a higher id) is read at the frame's start only, so the layer follows
-//! its changes of speed a frame late. The layer doesn't push back on the
-//! body.
+//! The cloth world steps a body before the layers that read it
+//! (`cloth_world::step_order`), so the layer reads where the body ends
+//! the frame. Only in a loop of cloths following each other is one read
+//! at the frame's start, and it follows that body's changes of speed a
+//! frame late. The layer doesn't push back on the body.
 //!
 //! Operandi's own code.
 

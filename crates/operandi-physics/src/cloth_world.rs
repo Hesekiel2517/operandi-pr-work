@@ -362,6 +362,10 @@ pub(crate) struct ClothWorld {
     /// they pushed on each other this frame, per cloth, point and impulse.
     sheets: Vec<crate::flip_cloth::ClothSheet>,
     between: Mutex<Vec<(ClothId, u32, Vector)>>,
+    /// The order the cloths step in: by id, except that a cloth an
+    /// extension reads steps before the cloth that reads it
+    /// (`step_order`).
+    order: Vec<usize>,
 }
 
 impl ClothWorld {
@@ -433,6 +437,7 @@ impl ClothWorld {
                 cloth_attach::spans(a, along)
             })
             .collect();
+        let order = step_order(&cloths);
         Ok(Some(ClothWorld {
             cloths,
             attached,
@@ -453,6 +458,7 @@ impl ClothWorld {
             grains: Vec::new(),
             sheets: crate::flip_cloth::ClothSheet::of(&setup.cloths),
             between: Mutex::new(Vec::new()),
+            order,
         }))
     }
 
@@ -520,8 +526,11 @@ impl ClothWorld {
             .then(|| state.to_vec());
         // The cloths stepped so far this frame, as they ended it.
         let mut stepped: Vec<ClothFrame> = Vec::new();
-        let cloths = self.cloths.iter().zip(&self.attached).zip(&self.spans);
-        for (((run, attached), spans), cloth) in cloths.zip(state.iter_mut()) {
+        for &i in &self.order {
+            let (run, attached, spans) = (&self.cloths[i], &self.attached[i], &self.spans[i]);
+            let Some(cloth) = state.get_mut(i) else {
+                continue;
+            };
             let removed = cloth.removed();
             let whole = removed.is_empty() && cloth.torn.is_empty();
             let cut = (!whole).then(|| run.cut(&removed, &cloth.torn));
@@ -2057,4 +2066,37 @@ mod tests {
         // Points no burnt triangle touched keep their mass exactly.
         assert_eq!(cut.mass[15], whole.mass[15]);
     }
+}
+
+/// The order `cloths` (sorted by id) step in: each cloth after the ones
+/// its extensions read (`ClothExtension::reads_cloth`), so a layer reads
+/// its body where the body ends the frame, whichever was made first;
+/// otherwise by id. Cloths in a loop of reading each other stop moving
+/// back once the depth passes the cloths' count.
+fn step_order(cloths: &[ClothRun]) -> Vec<usize> {
+    let index = |id: ClothId| cloths.iter().position(|c| c.desc.id == id);
+    let reads = |i: usize| -> Vec<usize> {
+        (cloths[i].extensions.iter())
+            .filter_map(|e| e.reads_cloth().and_then(index))
+            .filter(|&j| j != i)
+            .collect()
+    };
+    let n = cloths.len();
+    let mut depth = vec![0usize; n];
+    for _ in 0..n {
+        let mut changed = false;
+        for i in 0..n {
+            let d = reads(i).iter().map(|&j| depth[j] + 1).max().unwrap_or(0);
+            if d > depth[i] && d <= n {
+                depth[i] = d;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&i| depth[i]);
+    order
 }

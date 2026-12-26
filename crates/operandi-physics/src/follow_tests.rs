@@ -473,8 +473,7 @@ const BODY: u64 = CLOTH + 1;
 const BODY_FIRST: u64 = CLOTH - 1;
 
 /// The setup of [`skin_on_body`], simulated for a second, with the body
-/// a cloth that steps before the skin each frame when `body_first`
-/// (cloths step in id order) or after it. Returns the simulation and the skin's
+/// a cloth of lower id than the skin when `body_first` or of higher id. Returns the simulation and the skin's
 /// and the body's points at rest.
 fn skin_and_body(slide: f32, body_first: bool) -> (Simulation, Vec<Vec3>, Vec<Vec3>) {
     let (points, triangles) = grid(6, 0.4, [0.0, 1.0, 0.0], false);
@@ -550,11 +549,12 @@ fn a_skin_rides_on_a_simulated_body_and_slides_over_it() {
 }
 
 #[test]
-fn a_skin_keeps_closer_to_a_body_that_steps_before_it() {
-    let (before, after) = (skin_lag(true), skin_lag(false));
+fn a_skin_keeps_as_close_to_its_body_whichever_has_the_lower_id() {
+    let (lower, higher) = (skin_lag(true), skin_lag(false));
+    assert!(lower < 0.002, "read where the body ends the frame: {lower}");
     assert!(
-        before < 0.6 * after,
-        "read where the body ends the frame, it lags less: {before} {after}"
+        (lower - higher).abs() < 1e-6,
+        "the body steps first either way: {lower} {higher}"
     );
 }
 
