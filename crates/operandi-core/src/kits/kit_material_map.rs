@@ -74,7 +74,8 @@ impl MaterialMap {
         if render.renderer != self.renderer {
             return Err("The renderer changed".into());
         }
-        self.value(row)?;
+        // A kit upgrade can invalidate a saved value. Validate its replacement
+        // even when the old value can no longer be read by this row.
         let next = row.check(next)?;
         let values = self
             .entries

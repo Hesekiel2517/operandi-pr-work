@@ -236,9 +236,14 @@ named *Blue finish* in a group tagged *Bottle glass*, the command might be
 
 ### Edit a renderer setting on a Material layer
 
-You can put fields directly on **Material Ref**. Each edit changes the
-scene for that renderer and Material tag. Two groups with the same tag
-share the values. Renaming a tag leaves its old values under the old name.
+You can put fields directly on **Material Ref**. The renderer stores
+these values in the scene under the exact Material tag name. Groups
+with the same tag share the values.
+
+If you rename a tag, its old values stay under the old name. Rename it
+back to use them again. Copying or importing a material into another
+scene leaves its renderer settings behind. The copy uses the destination
+scene's values for that tag, or the defaults if the tag has none.
 
 In your renderer's API 3 or later [list response](renderers.md#renderer-settings),
 add a string setting to `settings`. Use an empty JSON object as its default.
@@ -286,6 +291,10 @@ defaults and a missing setting as an empty object. Distances use metres,
 angles use radians, percentages use fractions and choices use names.
 Resetting the last changed field removes the tag. Disabled fields keep
 their values, so check the controlling switch in your helper too.
+
+If a saved value no longer fits a field, the row shows the default.
+Hover over the field for an explanation. Edit the field to replace the
+saved value. Opening the panel leaves the scene unchanged.
 
 Scripts can read or replace the whole string with
 `operandi.render.rendererSetting key:finishes` and its `value` argument.

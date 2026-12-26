@@ -795,6 +795,28 @@ max = 1.0
     (a, ctx)
 }
 
+fn tick_material_field(
+    a: &mut Operandi,
+    ctx: &Context,
+    layer: operandi_core::shader_tree::NodeId,
+    field: &str,
+) {
+    let mut frame = |events| {
+        let input = egui::RawInput {
+            events,
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| a.kit_material_sections(ui, layer));
+        });
+        a.form_rects[&key("Finish", field)].center()
+    };
+    let at = frame(vec![]);
+    frame(vec![Event::PointerMoved(at)]);
+    frame(vec![pointer(at, true, Modifiers::NONE)]);
+    frame(vec![pointer(at, false, Modifiers::NONE)]);
+}
+
 #[test]
 fn material_inline_fields_follow_tags_and_undo_and_reopen() {
     use operandi_core::{Material, kit_render, persistence};
@@ -806,36 +828,20 @@ fn material_inline_fields_follow_tags_and_undo_and_reopen() {
     let first = tree.ensure_material(tag, &Material::default()).unwrap();
     let other = tree.ensure_material("Other", &Material::default()).unwrap();
     let steps = a.editor.history.undo.len();
-    let tick = |a: &mut Operandi, layer, field: &str| {
-        let mut frame = |events| {
-            let input = egui::RawInput {
-                events,
-                ..Default::default()
-            };
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| a.kit_material_sections(ui, layer));
-            });
-            a.form_rects[&key("Finish", field)].center()
-        };
-        let at = frame(vec![]);
-        frame(vec![Event::PointerMoved(at)]);
-        frame(vec![pointer(at, true, Modifiers::NONE)]);
-        frame(vec![pointer(at, false, Modifiers::NONE)]);
-    };
-    tick(&mut a, 4, "polished");
-    tick(&mut a, first, "coat");
+    tick_material_field(&mut a, &ctx, 4, "polished");
+    tick_material_field(&mut a, &ctx, first, "coat");
     assert_eq!(a.editor.history.undo.len(), steps);
-    tick(&mut a, first, "polished");
+    tick_material_field(&mut a, &ctx, first, "polished");
     assert_eq!(a.editor.history.undo.len(), steps + 1);
     let values = |a: &Operandi| {
         let map = &a.editor.scene.render.renderer_settings["toy.fast"]["finishes"];
         serde_json::from_str::<serde_json::Value>(&map.to_string()).unwrap()
     };
     assert_eq!(values(&a), json!({(tag): {"polished": true}}));
-    tick(&mut a, first, "coat");
-    tick(&mut a, other, "coat");
+    tick_material_field(&mut a, &ctx, first, "coat");
+    tick_material_field(&mut a, &ctx, other, "coat");
     assert_eq!(a.editor.history.undo.len(), steps + 2);
-    tick(&mut a, other, "polished");
+    tick_material_field(&mut a, &ctx, other, "polished");
     let both = json!({(tag): {"polished":true, "coat":true}, "Other":{"polished":true}});
     assert_eq!(values(&a), both);
     a.execute("Undo");
@@ -848,10 +854,53 @@ fn material_inline_fields_follow_tags_and_undo_and_reopen() {
         opened.render.renderer_settings,
         a.editor.scene.render.renderer_settings
     );
-    tick(&mut a, other, "polished");
-    tick(&mut a, first, "coat");
-    tick(&mut a, first, "polished");
+    tick_material_field(&mut a, &ctx, other, "polished");
+    tick_material_field(&mut a, &ctx, first, "coat");
+    tick_material_field(&mut a, &ctx, first, "polished");
     assert!(a.editor.scene.render.renderer_settings.is_empty());
+    kit_render::set_kit_renderers(Vec::new());
+}
+
+#[test]
+fn material_inline_repairs_one_invalid_field_and_undo_restores_it() {
+    use operandi_core::kit_render::{self, SettingValue};
+    let _turn = turn();
+    let root = Root(data_root());
+    let (mut a, ctx) = finish_kit(&root);
+    let layer = a
+        .editor
+        .scene
+        .shader_tree
+        .ensure_material("A", &Default::default())
+        .unwrap();
+    let mut values = json!({"A":{"polished":"bad","future":42},"B":{"polished":true}});
+    a.editor
+        .scene
+        .render
+        .renderer_settings
+        .entry("toy.fast".into())
+        .or_default()
+        .insert("finishes".into(), SettingValue::Text(values.to_string()));
+    let before = a.editor.scene.render.renderer_settings.clone();
+    let steps = a.editor.history.undo.len();
+
+    // Drawing the fallback must neither save it nor enable a dependent row.
+    tick_material_field(&mut a, &ctx, layer, "coat");
+    assert_eq!(a.editor.scene.render.renderer_settings, before);
+    assert_eq!(a.editor.history.undo.len(), steps);
+    tick_material_field(&mut a, &ctx, layer, "polished");
+    assert_eq!(a.editor.history.undo.len(), steps + 1);
+    values["A"]["polished"] = json!(true);
+    let after = a.editor.scene.render.renderer_settings.clone();
+    let saved = after["toy.fast"]["finishes"].to_string();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        values
+    );
+    a.execute("Undo");
+    assert_eq!(a.editor.scene.render.renderer_settings, before);
+    a.execute("Redo");
+    assert_eq!(a.editor.scene.render.renderer_settings, after);
     kit_render::set_kit_renderers(Vec::new());
 }
 
@@ -906,6 +955,23 @@ fn material_map_keeps_unknown_values_and_refuses_bad_data() {
         expected
     );
     assert_eq!(read(&after).unwrap().value(&edge).unwrap(), json!(1));
+    let map = read(&after).unwrap();
+    assert!(map.edit(&after, &radius, &json!(1.1)).is_err());
+    let fixed = read(&after)
+        .unwrap()
+        .edit(&after, &radius, &json!(0.25))
+        .unwrap();
+    assert_eq!(read(&fixed).unwrap().value(&radius).unwrap(), json!(0.25));
+    let reset = read(&after)
+        .unwrap()
+        .edit(&after, &radius, &radius.default_value())
+        .unwrap();
+    let saved = reset.renderer_settings["toy.fast"]["finishes"].to_string();
+    expected["A"].as_object_mut().unwrap().remove("radius");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+        expected
+    );
     kit_render::set_kit_renderers(Vec::new());
 }
 

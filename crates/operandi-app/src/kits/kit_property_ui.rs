@@ -328,18 +328,25 @@ impl Operandi {
         let mut change = None;
         for field in &section.decl.fields {
             let Some(row) = field.row() else { continue };
-            let value = match &map {
-                Ok(map) => map.value(&row),
-                Err(why) => Err(why.clone()),
-            };
+            // A broken map blocks edits. For one bad field, show the default
+            // without writing it back or using it to enable dependent rows.
+            let mut look = row.field();
+            let shown = map.as_ref().ok().and_then(|map| match map.value(&row) {
+                Ok(value) => Some(value),
+                Err(why) => {
+                    look.hint = Some(format!(
+                        "{why}. Showing the default. Edit this field to replace the saved value."
+                    ));
+                    None
+                }
+            });
             let disabled = field.enabled_by.as_deref().and_then(|condition| {
                 let name = condition.strip_prefix('!').unwrap_or(condition);
                 let required = !condition.starts_with('!');
                 (checks.get(name).copied() != Some(required))
                     .then_some("Disabled by another material option")
             });
-            let why = value.as_ref().err().map(String::as_str).or(disabled);
-            let shown = value.as_ref().ok().cloned();
+            let why = map.as_ref().err().map(String::as_str).or(disabled);
             if why.is_none()
                 && let Some(on) = shown.as_ref().and_then(Value::as_bool)
             {
@@ -347,7 +354,7 @@ impl Operandi {
             }
             let (response, next) = ui
                 .push_id(&row.key, |ui| {
-                    ui.gated_ui(why, |ui| field_row(ui, &row.field(), shown.clone(), &[]))
+                    ui.gated_ui(why, |ui| field_row(ui, &look, shown.clone(), &[]))
                         .inner
                 })
                 .inner;
