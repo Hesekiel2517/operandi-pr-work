@@ -37,15 +37,6 @@ impl Operandi {
         }
     }
 
-    /// The drawing plane's two axes: the screen's while it faces the view.
-    pub(crate) fn drawing_axes(&self) -> [DVec3; 2] {
-        if self.facing_normal().is_some() {
-            let (_, right, up, _) = self.camera.basis();
-            return [right, up];
-        }
-        crate::draw_tools::plane_axes(self.actual_plane())
-    }
-
     /// Turn Align to Screen on or off and keep it for the next launch.
     pub(crate) fn set_align_to_screen(&mut self, on: bool) {
         self.units_preferences.align_to_screen = on;

@@ -167,8 +167,9 @@ report a problem.
     it, moved or tilted: **Position**, size and **Axis** count along the
     plane's own X, Y and Z, from its centre. Only the points are turned, so
     the item keeps its own rotation. With Automatic they are world values.
-    The curve and pen tools still draw on the nearest upright or flat plane
-    through the centre. The grid follows the full tilt.
+    **Curve**, **B-Spline**, **Bezier**, **Pen** and **Sketch** draw on the
+    plane too: each click lands on it, and the point fields count along it
+    from its centre. The grid follows the full tilt.
 16. **Axis marker**: shows which way X, Y and Z point. The line under it
     names the work plane (here **XY**, picked automatically).
 17. **Readout**: what is selected, how much the screen is drawing (**GL**),
@@ -216,7 +217,9 @@ report a problem.
     **Options**, and a click opens their options (right-click does too).
     **Symmetry**'s options open as a panel under the button: choose the
     **Axis**, its **Offset** and the rest there, or run a command such as
-    **Symmetrize Positive**. A click outside closes the panel. To keep it
+    **Symmetrize Positive**. On a moved or tilted work plane, see
+    [where the mirror plane is](action-centers.md#where-the-mirror-plane-is).
+    A click outside closes the panel. To keep it
     open, click the circle at its top right; it then comes back in the
     same place the next time you start Operandi.
 23. **Render and Preview**: make a finished picture of your scene

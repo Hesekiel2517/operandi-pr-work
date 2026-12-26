@@ -18,7 +18,9 @@ impl Operandi {
             (Some(d), Some(plane)) if !d.points().is_empty() => plane,
             _ => self.pen_plane_now(),
         };
-        plane.normal()
+        plane
+            .facing
+            .unwrap_or_else(|| self.shape_axis(crate::primitive_input::plane_normal(plane.plane)))
     }
     /// The view Make UVs maps from (BD-62): the axis view being drawn in,
     /// when it shows Backdrops. Perspective, the free Orthographic view and
@@ -84,7 +86,8 @@ pub(crate) struct PenFields;
 pub(crate) struct PenP {
     options: PenOptions,
     current: Option<usize>,
-    point: Option<DVec3>,
+    /// Along the work plane, from its centre (WPT-17c).
+    pub(crate) point: Option<DVec3>,
 }
 
 impl ToolFields for PenFields {
@@ -96,7 +99,7 @@ impl ToolFields for PenFields {
         Some(PenP {
             options: draft.options(),
             current,
-            point: current.map(|i| draft.points()[i]),
+            point: current.map(|i| app.shape_from_world(draft.points()[i])),
         })
     }
     fn form(_: &Operandi, p: &PenP) -> ToolForm<PenP> {
@@ -119,7 +122,7 @@ impl ToolFields for PenFields {
             options.plane_normal = app.pen_plane_normal();
         }
         let current = draft.current();
-        let moved = p.point != current.map(|i| draft.points()[i]);
+        let moved = p.point != current.map(|i| app.shape_from_world(draft.points()[i]));
         let picked = p.current != current;
         if moved && picked {
             return Err("Confirm point coordinates before changing Current Point".into());
@@ -132,7 +135,7 @@ impl ToolFields for PenFields {
         if let (true, Some(index)) = (picked, p.current) {
             candidate.dispatch(Command::PenSelect(index))?;
         } else if let (true, Some(point)) = (moved, p.point) {
-            candidate.dispatch(Command::PenRefine(point))?;
+            candidate.dispatch(Command::PenRefine(app.shape_to_world(point)))?;
         }
         app.editor = candidate;
         Ok(())

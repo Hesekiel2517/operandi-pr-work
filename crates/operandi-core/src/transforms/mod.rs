@@ -23,6 +23,7 @@ pub(crate) mod symmetrize_region;
 pub mod symmetrize_tool;
 pub mod symmetry;
 pub mod symmetry_fix;
+pub mod symmetry_on_work_plane;
 pub mod symmetry_sides;
 pub mod symmetry_support;
 pub mod transform_options;
